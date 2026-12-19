@@ -1,0 +1,305 @@
+# The editor tree (`container/emacs-next/`)
+
+The old name of the project may not appear in this tree or in `tests/el-next/` in any case (the
+user, 12-12): `bin/neom-gate` (fast and full) fails on it. The editor reaches the launcher through
+`$NEOMOON_LAUNCHER` (default `/opt/neomoon-launcher`, mounted by the run script), the roles through
+`$ROLES_FILE`, the session daemon as `neomoond`, the CLI's eval form as `(neomoon-rpc)`, and the gateway
+with the `X-Neomoon-Key` and `X-Neomoon-Pair` headers (the gateway still reads the old ones for devices paired before).
+
+## Layout: what lives where
+
+The editor has the prefix `neomoon-` (`nm-` for the device boot). Both Neomacs slots and the GNU
+backup daemon run it (`container/emacs/` keeps only the flake, `fonts.conf`, the fonts and the Doom
+glue). The core files are held to the caps of `caps.json` by `bin/neomoon-next-check`.
+
+| File (under `container/emacs-next/`) | What it holds |
+| --- | --- |
+| `init.el` | the daemon's init, loaded by each Neomacs slot's run |
+| `neomoon.el` | the package entry: apps, commands, settings |
+| `neomoon-core.el` | the replica, sources, paths, timers (`neomoon-defer`, `neomoon-idle`), the API registry |
+| `neomoon-link.el` | transports, the session shim's client, ops |
+| `neomoon-view.el` | palette, faces, Markdown text, the render core, `neomoon-defview` |
+| `neomoon-frame.el` | the room, regions and shapes, the strip, GPU effects, confirm gestures |
+| `neomoon-live.el` | the API door, live reload, `neomoon-heal`, the profiler, the inspector |
+| `neomoon-elc.el` | the tree byte-compiled into a directory beside the slot (see "The compiled copy") |
+| `apps/neomoon-board.el` | the work tree: sessions, agents, tasks, the queue |
+| `apps/neomoon-transcript.el`, `-transcript-tokens.el`, `-widget.el`, `-fences.el` | reading a session: rows, folds, search, the look tokens, Live widgets, fence renderers |
+| `apps/neomoon-talk.el` | the compose box, rewind, drafts |
+| `apps/neomoon-inbox.el` | permission cards, reviews, questions |
+| `apps/neomoon-presence.el` | wisps: bodies, moods, moments, motion |
+| `apps/neomoon-health.el` | doctor, live fixer, warnings |
+| `apps/neomoon-services.el` | update, sign-in, tools and terminal views of the host's services |
+| `apps/neomoon-devices.el` | pairing, the device's status entries, the look mirrored to a device |
+| `apps/neomoon-stage.el` | scenes agents show |
+| `apps/neomoon-preset.el` | the default workspace: evil, the SPC leader, role tabs, plan, notes, history |
+| `remote/` | the remote client (`neomoon-remote.el`, `nm-boot.el`), `bundle.order`, `INSTALL.md` |
+| `phone/neomoon-phone.el` | touch, notification links, the push endpoint |
+
+The sections below describe each part in detail.
+
+## The frame and the views
+
+A slot's file `roles` names on its first line the roles it follows, comma-separated
+(`neom editor roles stable|dev <roles>|none` writes it, e.g. a test role on the session daemon's broker); without
+it the slot follows the manager; it takes effect when the editor restarts. The phone runs the same code through
+its own client (see below). It lays the frame out as the wide, tall, slim (a landscape frame under 110 columns: transcript first, the board, stage and inbox as tabs) or narrow shape the frame's size calls for, with room around the text (`neomoon-frame-room`: line spacing, margins, fringes, the frame's border) and a header line per view in its role's colour, (regions work, main,
+foot, stage; every shape ends in the foot, the compose box; `neomoon-region-pick` pins a view to a region), shows the board in the work region (sessions,
+agents, task records and the tracker queue from the board package (`apps/neomoon-board.el`), whose sources read the tracker file
+and the usage forecast with one file watch each; the task records come through the link from `session docs`) and, in the main region (the preset's default, `neomoon-preset--main-buffer`), what the focus names (core: `neomoon-focus`, `neomoon-focus-role` and `neomoon-focus-set` over the document `ui/focus`, {role, id?, pinned?}):
+a session's transcript, read only, one buffer in three sections drawn (the one look on every screen): a dense log, each entry with its time, a dot on a timeline gutter and its speaker in the margin (no bubbles; a run of one speaker's messages names the speaker on the first only and shows a time only when it differs from the last one shown, and a blank line sits where the speaker changes), the chat on top (older messages further up), then Live, then its commands (newest first, behind a divider). The compose box (a seam, one status line: empty when idle, the link when it is not live, "working since HH:MM" and Interrupt while the turn runs; the draft; the hint) is in the foot region, the window at the frame's bottom that every shape has (under the main window, between the sides of a wide shape), sized to the box's rows up to 12 or 40 % of the frame, and it follows the focused role; it is never a child frame, which a Wayland compositor maps as a window of its own. Live is the transcript's own section (progress: a turn under way and the todos not done; the role's running agents and commands (background work only), each a row that never wraps and is cut at the window's edge, drawn from the parts of `apps/neomoon-widget.el` (a chip "agent" or "cmd", a meter only where the row carries real steps, a state mark; each an SVG where the frame can draw one, else text properties; `neomoon-widget-renderer` is auto, svg or text): on a phone the chip, task and elapsed time, then the meter and "└ last step" below; wide, one line in columns; the mark on the timeline is ◆ for an agent, ◆◆ for one with agents under it, $ for a command; with more than one item a first line counts them ("◆ 2 agents · $ 1 cmd", and their steps together as a meter); a line per tracker milestone being worked on (an item DOING, STRT or NEXT, or a running task of it), with its items done of all, so Live helps keep focus; the widgets apps put there through `neomoon-transcript-middle-functions`, such as a waiting permission's card: the whole command, its description and Deny, a command over 12 lines folds to five by TAB; there is no Allow button, the broker refuses an Allow from the editor, so the card says where it is given; C-c d denies the oldest, also from the box), a divider ("commands") and the commands below it (tool rows with a dot that says how the call went, notes; older further down). Each section has its own tint across the window, from the palette. All the look (colours, tints, columns, glyphs) is the tokens of `apps/neomoon-transcript-tokens.el`; every kind of element is registered with its section, renderer and the Penpot board (`neomoon-transcript-register`), and `tests/el-next/neomoon-transcript-kinds-test.el` draws each kind from fixture data and compares text and faces to `tests/el-next/snapshots/transcript.eld` (a change of look is accepted on purpose with `NEOMOON_SNAPSHOT_ACCEPT=1`); `bin/neomoon-next-check` refuses a literal colour or face attribute in the transcript's and the inbox's code. The middle is the anchor: a window resting on it stays there however much
+arrives above or below. Above the
+commands gg goes to the start of the chat and G to its end (the commands' divider, where the window rests); below it gg goes to the chat's end and G to the very end
+of the buffer (so G G always reaches the last command) (without evil, `g g` and G). Each section draws its `neomoon-transcript-viewport` nodes nearest the middle and
+a row for the older ones at its far end. The reader meets no hard top edge: a window that starts within two screens of the buffer's top draws more of them (a viewport more, RET on the row does it at once), and when all held blocks are drawn it asks for the earlier turn, one deferred job through `neomoon-defer`, never inside redisplay (`window-scroll-functions`).
+Older turns than the replica holds (the owner's snapshot keeps the newest 20; `:base` of the document's meta is the
+index of its first block) are one row at the top, "earlier turns", a button and RET (also asked by the prefetch above): it asks the owner for the
+newest turn not held (`get turn` through the transport: on the shim socket locally, the gateway's `GET /turn` remotely), one turn each time, because the replica
+takes a reply only when its block indices end exactly at `:base` (`neomoon-state-hold-below` in `neomoon-link.el`: a replica live at the
+epoch it asked at; a reply after another epoch, a gap or a wait is dropped) and one turn is the smallest piece that
+rule checks. The blocks go below the others, `:base` goes down, the viewport grows by them and each window keeps
+its start on the node it was on. An owner without blocks for the turn (a daemon older than this, or no journal)
+gets no reply or an empty one: the row then says "turn tN is not available" instead of waiting. TAB folds a command row (every one is folded by default: a chevron, `$` in amber for a Bash call with its description, or the command line, a ✓ or ✗ chip (with the exit code a failed Bash result gives) and the elapsed time from the call to its result; the body is in the buffer under an invisible property, so a toggle is no redraw, remembered per row in `ui/folds`; an open row ends in "⋯ N more lines · RET for all" when the output is longer than its 20 lines, and says so when the session daemon cut the output to its last 4000 characters). RET on a command row opens the whole output in `*nm:output ID*`, a read-only buffer in a right side window (the main window in the narrow shape): the command line, the output with line numbers, `/` search, n and N repeat it, `]e` and `[e` go to the next and previous line that looks like an error, q returns to the row, and the footer shows the line of the whole output. A cut output is shown cut at once and asked of the session daemon whole (`neomoon-shim-result`: on the local transport `get result` on the role's shim socket, remotely the gateway's `GET /result`); when the whole text comes it takes the cut text's place, point staying on its line, and the footer drops its note that the start is missing (a daemon older than the op leaves the cut text and the note as they were), C-TAB folds or opens them all, `^` goes to the divider, n and p step by command row and M-n and M-p by node; TAB also folds a ` ```more ` block of a
+reply; ]] and [[ step by node; an image of a
+reply, `![caption](FILE)` with FILE a picture under the root, is drawn inline where the host's files are,
+`M-x neomoon-transcript-inline-image-open` opens it; `neomoon-md-emphasis`, off by default, adds the emphasis hierarchy;
+a ` ```mermaid ` block is drawn by the app `neomoon-fences-mermaid`, below), or the detail of an agent, task or queued entry
+(RET or n and p on a board row focus it, P pins the focus). A task's row ends with its progress and its note
+(`12/345 syn · <last output line>` for a tracked command, `container/cmd/neomoon-track`), and its detail has the
+time it took and its exit code once it ended. An ended task keeps its row for 10 minutes (`neomoon-board-linger`),
+with `exit N` in place of the progress; the board draws on a change, so the row goes with the first one after
+that. Input is ops with ids (`neomoon-op`): the compose box
+(`M-x neomoon-talk`; C-c C-c sends), `M-x neomoon-inbox-approvals` shows a card per permission with Deny (an allow is given outside the editor: the card says where), and widget links and `widgetry` blocks in a reply answer as `say` ops. A message is a
+record in `ui/ops`, written to `~/claude/.services/emacs/next/ops.eld` before it is sent and drawn as pending
+until the owner's user block arrives; a refusal such as `input disabled` (the default, see [`docs/session-shim.md`](session-shim.md))
+shows on the row with Retry and Discard, and a say with no ack is sent again with its id, which acts once. Stop
+on an agent is the shim's `stop` op. `c` on the board asks which column to hide or show (`neomoon-board-hidden-columns`, kept).
+
+## Apps
+
+`neomoon-fx` owns all GPU drawing: marks (the stream caret, status
+LEDs, pulses, spinners) and shader layers on the GPU clock, so an idle frame has no shader and no timer; a view's marks are its app's (`neomoon-fx-bind`: the transcript's, in `apps/neomoon-transcript.el`); the
+`neomoon-presence` file (`apps/`, listed in `neomoon-apps`; five apps, each switched off alone, under the ids `neomoon-presence-wisp`, `-persona`, `-moments`, `-edit` and `-behavior`) draws each session and running subagent as a wisp (right-click
+talks). A wisp has a form per mood (a ring asking, flat failed) and wobbles once when its mood changes. A session's wisp has its role's colour; a subagent's is a lighter, smaller one tied to its parent (the agent that started it, else the session) by a faint thread with dots running down it while it works (`neomoon-presence-wisp-family`, `tether`). `neomoon-presence-edit` flashes the lines a revert from disk changed (until the next command), flies the wisp of whoever wrote the file (the newest Edit, Write, MultiEdit or NotebookEdit call on it in the session documents) to the spot for 20 s and leaves a dim "•" mark there when it goes, one per wisp and buffer (only the flash and the marks with reduced motion); it turns on `global-auto-revert-mode`. `neomoon-presence-moments` draws one short one-shot mark for a send, a subagent done, a landing, a green gate and a new error signature (none with `neomoon-reduced-motion`, the one switch for motion, on by default with `$NEOMOON_REDUCED_MOTION`: it also stops every one-shot mark and puts the wisps away). `neomoon-presence-persona` gives a resting wisp a recipe (data: a motion 0 to 2 and a place; `M-x neomoon-presence-behave`), and,
+at most `neomoon-presence-persona-per-hour` times, on a session change, lets Haiku pick one through the `wisp-chat` service (a host-local service, not shipped in `container/services`)
+(`neomoon-presence-persona-enabled`). A wisp also has a temperament: four traits (energy, curiosity, sociability, steadiness) that start from its role, drift with what it does, return to the start over days and are kept in `claude-neomacs[-b]/temperament.json`. A new tool call flickers its wisp, a failed result makes it shiver (a steady one only at its second error within 90 s), a landing lifts the resting ones, two minutes of rest settle a wisp a little dimmer, and the bob of an asking wisp grows with the wait; once in six to twelve minutes a session event may send a wisp that has rested five minutes to look towards the pointer or to sit by another wisp for 25 s (with `neomoon-presence-whimsy`, never a wisp the user put or one with a recipe). All of it is off with reduced motion; the persona stays the optional layer on top. The other apps there: `neomoon-preset-notes` (one of the five apps of `apps/neomoon-preset.el`, with `neomoon-preset` (evil, the SPC leader and its menus, winner mode and the inspector as the stage region's default), `-history`, `-role-tabs` and `-plan`: `neomoon-apps-disabled` takes its id, `neomoon-keys-evil` is an alias, and the notes need host files, so a remote client does not start them; `M-x neomoon-preset-notes-capture`: a window at the bottom, C-c C-c files the
+note at the top of `context/notes.org`, C-c C-k cancels), `neomoon-health-livefix` (one of the three apps of `apps/neomoon-health.el`, with `neomoon-health-doctor` and `neomoon-health-warnings`: `neomoon-apps-disabled` takes its id, and the old variable names are aliases; the allowlist gate every live guard patch
+passes before `neomoon-heal` loads it, the `neomoon-health-livefix` settings the livefix service reads, and the view `livefix`, the
+fixer's timeline: u undoes a row's patch, RET opens its request), `neomoon-services-signin` (one of the four apps of `apps/neomoon-services.el`, with `-update`, `-toolbox` and `-term`: `neomoon-apps-disabled` takes its id, and the settings `nm-term-mirror` and `nm-term-lines` are aliases; `M-x neomoon-services-signin`: asks the signin
+service to renew the manager's sign-in; o opens the page, c types the code without showing it, p pastes it, k cancels), `neomoon-board-heavy` (one of the five apps of `apps/neomoon-board.el`, with `neomoon-board`, `-queue`, `-next` and `-local-model`: `neomoon-apps-disabled` takes its id, the settings `nm-board-*`, `nm-queue-*` and `nm-local-model` are aliases, an app asking for host files or the owner's CLI is not started on a remote client by its own form, and the board's work region and sources are put at start, not by core; x on a running heavy job's board row
+asks, then writes its stop request), `neomoon-fences-diff` (one of the four apps of `apps/neomoon-fences.el`, with `-buttons`, `-format` and `-mermaid`: `neomoon-apps-disabled` takes its id, and the `nm-mermaid-*` settings are aliases; the wrappers of a fence go on at start and at reload, only for an app that is not disabled; the fold of an Edit, MultiEdit or Write row is a diff with
+context from the file; RET on a diff line visits it), `neomoon-transcript-search` (one of the four apps of `apps/neomoon-transcript.el`, with `neomoon-transcript`, `-modal` and `-catchup`: `neomoon-apps-disabled` takes its id; the key bindings of the modal and the search go on at start and at reload; s in a transcript searches the session's
+blocks in the replica and goes to the hit; S, or `M-x neomoon-transcript-search-sessions`, asks the role's owner for its `sessions`
+document, the list of its past sessions, finds one by its first words, date or id and copies the id; the words inside
+a past session are not searched, since only the owner holds session files, and a remote client has no list), `neomoon-transcript-modal` (in a transcript ESC drops the region, folds the open row or goes to its node's
+start; RET presses the button or opens the row; `/` is isearch, `n` and `N` repeat it; `v` and `V` select,
+`y` copies; under evil only ESC and RET are bound; M-j and M-k step between your own messages), `neomoon-preset-role-tabs` (a tab-bar tab per role with a session, the focused one marked; " !" waits on the user, " …" a turn under way, then the unread count (one per finished reply, the last text block of a turn; what the phone has read clears it too, through the gateway's `api` action `unread mark`), a role needing the user in `neomoon-preset-role-tab-attention`; a click focuses the role, a middle click or `M-x neomoon-preset-role-tab-detach` gives it a frame of its own, and the tab of a role another frame has raises that frame and wears ⧉; gt / gT and mouse-8 / mouse-9 step the roles through `neomoon-preset-step-function`, which is `neomoon-region-next` (gt only) without the app, `o` still steps region tabs; no tab bar on the phone, where the strip shows the role and steps it on a tap, SPC r picks one; focus is one document, so a detached frame follows it too), `neomoon-talk-living` (one of the three apps of `apps/neomoon-talk.el`, with `-compose`, the box, and `-rewind`: `neomoon-apps-disabled` takes its id, and the settings `nm-compose-emoji` and `nm-compose-history-size` are aliases; the box is placed in the foot region at start, not by core, and folds to its bar and one line while another window is selected, opening to the shape's foot size when selected (`neomoon-talk-compose-tuck`, default on); SPC e on one of your messages opens its words in a buffer; C-c C-c sends the word changes as one message, C-c C-k drops them), `neomoon-preset-plan` (SPC t p, or showing an Org buffer with a `#+PLAN:` line: that document takes the main region and the transcript the stage region until it is toggled off), `neomoon-talk-rewind` (R on one of your messages in a transcript, or `M-x neomoon-talk-rewind`,
+asks and then sends the shim's `rewind` op with that block's id: the owner restarts the session on a copy cut just
+before the message, the words go back into an empty compose box, else onto the kill ring; a refusal such as
+`input disabled` shows on the op's row; see [`docs/session-shim.md`](session-shim.md), "Input"), `neomoon-board-queue` (on a queued row of the board M-k/M-j or M-up/M-down move
+it, S marks it go-now, x drops it after a confirm and B opens its brief, `briefs/ID.md`, made from the entry when
+new, each through the `tracker` CLI; `M-x neomoon-board-next` lists the NEXT entries of every owner (the owner in its role colour) as the view `next`, with the same keys, RET visits the entry; the board's TRAINS
+come from the manager's `~/claude/.services/manager/trains.json` (the document `trains`: trains, `plan` by tracker id, hand-kept `gates`) with
+the documents `tracker` (every entry of `context/tracker.org`) and `tasks`: a train's items are the tracker entries whose
+milestone is the train (id or name, not DROP), the tasks with a `train` and no `item`, and its gates, in plan order, each
+in the state `bin/neom-trains show tasks` derives (landed > working > lost > failed > queued; `neomoon-board--train-items`
+is the same rule, held equal by a test); the rail shows state, must meter and the open train's items; without the file
+the board falls back to the task records' `train`; a session waiting on a permission says "wait input"; `M-x neomoon-board-queue-done` shows DONE TODAY, the view `queue-done`, where r or
+Reopen puts an entry back to TODO), `neomoon-health-doctor` (`M-x neomoon-health-doctor` runs `neomoon-doctor json` with the daemon's
+probe and shows the checks that are not ok as the stage scene `doctor`; API entries `doctor probe` and `doctor
+get`), `neomoon-inbox-questions` (one of the two apps of `apps/neomoon-inbox.el`: `neomoon-apps-disabled` takes its id, `nm-questions-chain` is an alias, and it needs the owner's CLI, so a remote client does not start it; `M-x neomoon-inbox-questions` answers the pending questions in the minibuffer, one after another),
+`neomoon-presence-wisps` (C-c n W, SPC t W: the wisps panel, the view `wisps` pinned to the stage region in the manner of a Magit buffer; sections Motion, Light, Text, Edits and All that TAB folds, one line a switch with its letter and its state as a button; the letter flips its switch, RET or a click the one at point, `+` and `-` move the number at point by its step, `g` refreshes, `q` hides the region and the key again closes the panel and gives the region back what it showed; the switches are settings of the group `neomoon-presence`, applied at once and kept: `neomoon-presence-roam` and `-edge-excursion` (a wisp at home wanders the frame, and past an edge now and then), `-flight-speed` (1.0), `-lantern`, `-lantern-strength` (0.55) and `-lens` (what a wisp does to the text near it), `-reading-band` (an agent's Read of a shown file sends its wisp down the lines read in the window, about 6 lines a second for 1.5 to 8 s, under a band of light: one `read` mark the shader moves, the wisp stepped once a second by one deferred job; a Read whose file no window shows, a Grep or a Glob plays over its row of the transcript instead, 0.15 s after the call so the row is drawn: the same mark with no lines in its value, which the shader crosses left to right twice in 1.5 s, the wisp held beside the row), `-ink` (the newest words of a reply fade in out of the wisp's light: an `ink` mark at the end of the open reply, placed again by one named job 0.25 s after a change to the running session, so at most four times a second and never at rest), `-nibble-spill` (at an edit, motes stream from the changed lines into the wisp when text went and out of it when text came: the mark kinds `nibble` and `spill`, 1 s; an edit of a file no window shows plays at its row of the transcript, from the call's `old_string` and `new_string` or `content`, the wisp held at the row for 1.5 s; the four kinds are the presence file's own, added to the marks layer with `neomoon-fx-defkind`, core's hook point for an app's one-shot mark kind), `-fishing-line` (a wisp held at its edit, in the file or at its row of the transcript, hangs off the place on a fine thread, one vec4 uniform a wisp slot) and `-make-way` (a wisp within 80 px of point backs off while the user types and returns 2 s after; two command hooks that do nothing with no wisp out); the lens, the lantern, the speed and the excursion reach the wisp layer in one uniform, `wk`, so a switch needs no new shader; the layers use 28 of the renderer's 40 vec4 uniforms),
+`neomoon-presence-behavior` (SPC t v, the behaviour menu: wisps, the behaviour agent and its rate, calm everyone, Vibe, a `neomoon-fx` layer that dims every region but main and foot, whimsy, `neomoon-presence-whimsy`, whether resting wisps play recipes, and reduced motion; each switch is a setting, kept across a restart; the variables keep their old `nm-` names as aliases, so a kept setting and a host's init still work),
+`neomoon-board-local-model` (a board row for the local model from `local-model/status.json`, none when the status is older than 60 s, and the setting `neomoon-board-local-model`, whose off writes `.services/local-model/off`), `neomoon-services-toolbox` (rows of the tools menu, SPC T, a transient built from the tools and dev rows of the key table: g opens the newest daily digest, M the Mechanic's newest report, e lists the services),
+`neomoon-services-update` (`M-x neomoon-services-update`: the build, a staged image, the last roll and each role's image, read only; it has
+no Recreate button), `neomoon-fences-buttons` (Copy under every code block, Eval, pressed twice, under the elisp of a
+reply: it tells the session `[eval HASH => RESULT]`) `neomoon-fences-mermaid` (a ` ```mermaid ` fence is rendered in the background by `mmdr` to an SVG in `.neomoon/cache/diagrams/` and shown as an inline image; until then, and when the renderer fails, it stays code) and `neomoon-fences-format` (elisp and JSON wider than the window
+are shown formatted; Copy keeps the text as written). An app that acts on a board row binds its key to
+`neomoon-board-row-key` and takes it at the point `neomoon-board-row-functions`. `neomoon-inbox` (`apps/neomoon-inbox.el`, with the cards of `neomoon-inbox-approvals`; its region and pill are put at start) is the one list of what waits on the user (asked
+permissions, the questions of `ask/pending`, and the unfinished reviews of the served `inbox`) with its "N for you" pill;
+a review decision runs `bin/neom-review decide` (through `neomoon-proc`) and then tells the manager
+`[decided ENTRY/DECISION=OPTION]` as a `say` op. `neomoon-stage` (`apps/neomoon-stage.el`; its scenes come back at start, not by core) keeps the scenes agents show (`ui/stage`, a file, six
+open tabs at most), validates and patches them by id, resolves `{bind}` values from published topics, draws pictures
+as their label and value and sends a widget press to the manager as `[stage SCENE/NODE KIND VALUE]`; its nine
+entries (show, patch, publish, focus, get, snapshot, close, reset, list) are registered in `neomoon-api`.
+`M-x neomoon-state-inspect` shows its replica of the shim documents.
+
+## The compiled copy
+
+The tree runs byte-compiled, and no `.elc` is ever written beside the sources (the tests and the batch tools load
+the tree with `-L` and would take a stale one for the source). `neomoon-elc.el` keeps the compiled copy in
+`$NEOMOON_SLOT_DIR/tree-elc/<key>/` (`~/claude/.services/claude-neomacs[-b]/tree-elc/`; under Emacs's own directory
+for a daemon that is no slot): every file of the tree and its apps as `.elc`, each beside a link to its source, so a
+definition's file still leads to the source. The key is a hash of the Emacs build, the packages' path and the name,
+size and modification time of every file, so one changed file is a new copy of all (a macro of one file changes the
+code of another). `init.el` puts the copy for the current sources first on `load-path` when it exists. When it does
+not, and after every live reload, the sources run at once as before, and a batch Emacs (the daemon's own binary and
+`load-path`, under `nice`) compiles the whole tree in the background into `<key>.tmp`, renamed when complete, so a
+directory that exists is whole. When it ends, the daemon loads the `.elc` of each file that ran from source (all
+loaded files after a start without a copy, the reloaded ones after a reload), redraws and runs
+`neomoon-reload-functions`, as a reload does. A file that does not compile means no copy: the sources stay in use and a
+warning (`neomoon-elc`) says so with the compiler's last lines. The two newest copies are kept. To see what runs:
+`(byte-code-function-p (symbol-function 'neomoon-view-render))`; to start over, delete `tree-elc/`.
+
+## The gate
+
+The first of the six core files, `neomoon-core.el`, holds the replica, the file sources, the paths, the timers, the bounded
+commands, `neomoon-report` (where a failure goes to be noticed) and the registry of the API's typed calls; the door that serves it
+is `neomoon-live.el`. The second, `neomoon-link.el`, holds the transports, the session shim's client (`neomoon-shim-*`) and the ops
+(`neomoon-op-*`). The third, `neomoon-view.el`, holds the palette and the faces, Markdown as display strings, the render
+core (`neomoon-defview`), the widgets and the countdown: what goes into a buffer. The fourth, `neomoon-frame.el`, holds what needs a window or the GPU: the
+room around text and the `neomoon-desk` theme, the regions and shapes with the strip (`neomoon-region-*`), the effects
+(`neomoon-fx-*`) and the hold and drag gestures that confirm a widget (`neomoon-confirm-*`). The fifth, `neomoon-live.el`, holds the API door (`neomoon-rpc`, `neomoon-api-serve`), the live reload
+(`neomoon-reload`, `neomoon-redraw`), the heal (`neomoon-heal-*`), the profiler and the inspector. The sixth, `neomoon.el`, is the package file: its Commentary has the Terminology, and it holds `neomoon-app`
+and the points (`neomoon-start-hook` and `neomoon-stop-hook` at the ends of `neomoon-start` and `neomoon-stop`; `neomoon-setup-hook`, which runs at start and after every reload, for what is safe to repeat: an app puts one function there, not on both the start and the reload hook), the command table (`neomoon-keys-*`), the settings page (`neomoon-settings`) and `neomoon-start` and `neomoon-stop`;
+the settings group is `neomoon`, and a choice kept under an `nm-` name moves to its `neomoon-` variable once.
+Its gate is `bin/neomoon-next-check`
+(also run by `bin/neom-gate`): a line cap per module and 15,000 in all (`container/emacs-next/caps.json`, which holds the cap of each core module and the total), a ratchet on the count of distinct `nm-` names in the tree and its tests (`container/emacs-next/nm-names.json`: it only falls, new names are `neomoon-`), no timer
+outside `neomoon-core.el`, no `insert-file-contents` outside it (and the device's boot, `remote/nm-boot.el`), no `write-region` or `with-temp-file` outside it either (files are written through `neomoon-file-write`: a temporary file, a rename, optional modes, the parent directory made; an append to a log may keep `write-region` and says so with `writes: append`), no app required by
+core, zero byte-compile warnings, and the ERT files of `tests/el-next/`.
+
+## Documents
+
+Every document has one writer and, on each client, one replica path.
+Those `session docs` serves and the desktop reads (`:docs t` in `neomoon-source-docs`) are followed on the
+desktop through the link as on a remote client, from `~/claude/.services/docs/<name>.sock`, with its seq,
+gap check and one snapshot to resync; with the service down `ui/shim/<name>` says `down`, the strip, the
+board (tasks) and the inbox show it, and the link retries after 1, 2, 4 ... 30 s.
+
+| Document                                                                                               | Writer                                                 | `session docs`                        | Desktop                         | Remote client |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------- | ------------------------------- | ------------- |
+| `session/<role>`                                                                                       | the role's session daemon                              | no (its own `shim.sock`)              | link                            | link, gateway |
+| `tasks`                                                                                                | the task store (`neomoond task`)                         | yes                                   | link                            | link, gateway |
+| `inbox`                                                                                                | `bin/neom-review` (reviews.jsonl), askd (approve/requests) | yes                                   | link                            | link, gateway |
+| `resolved`                                                                                             | the desktop's `errors resolve`                         | yes                                   | link                            | link, gateway |
+| `role-colours`                                                                                         | the role registry (`ROLES_FILE`)                       | yes                                   | link                            | link, gateway |
+| `queue`                                                                                                | the tracker file                                       | yes                                   | link                            | link, gateway |
+| `doctor`                                                                                               | `neomoon-doctor json`                                  | yes, every 30 s, no editor probe      | runs the doctor on demand       | link, gateway |
+| `look`                                                                                                 | the desktop (`neomoon-devices-look`)                   | yes                                   | writes it                       | link, gateway |
+| `stage`                                                                                                | the editor (`neomoon-stage`)                           | no                                    | its own                         | link, gateway |
+| `roles`                                                                                                | the role registry, `identities/agent.json`             | no (the gateway)                      | file                            | link, gateway |
+| `tracker`                                                                                              | the tracker file                                       | yes        | link, else file                 | link, gateway |
+| `questions`                                                                                            | `claude-question` (ask/pending)                        | yes        | link, else file                 | link, gateway |
+| `usage`, `trains`, `queue-done`, `local-model`, `livefix`, `update`, `digests`, `host/term`            | their services                                         | no                                    | file                            | link, gateway |
+| `ui/*`                                                                                                 | the editor itself                                      | no                                    | its own                         | its own       |
+
+`doctor` stays a run of the desktop because the run is fresh and carries the editor's own probe, `look` because the desktop writes it.
+
+## The remote client
+
+The
+remote client (`emacs-next/remote/`, `neomoon-remote`) is this same
+editor, not a second one: the desktop and a remote client call the
+same `neomoon-start`, which takes a transport (`neomoon-link.el`: OPEN and SEND, and what it gives, the capabilities
+`files`, `cli` and `relay`): `local` is the shim's sockets (files and CLIs), `remote` is `neomoon-remote-link` (the
+gateway's channel, or its `GET /state` long polls and `POST /op`; it relays, and has no files and no CLI, so
+nothing runs an owner's CLI or serves the bus). `neomoon-remote` only sets the device's root and apps and calls
+`(neomoon-start 'remote)`. The documents are one table, `neomoon-source-docs` (what, from whom, relayed or not; the gate
+holds its relayed names equal to the gateway's `docRe`); an app that needs `files` or `cli` says so in
+`neomoon-apps-needs` and, where the transport lacks it, is not started and Settings names it as "not available
+remotely: needs host files (...)". The desktop's editor is not in its path and a laptop runs it as well as a phone. The narrow
+shape (a phone, a slim desktop frame) shows the regions as tabs of one window over the compose box (a narrow frame, the phone, has the tabs at its bottom, under the compose box, within thumb reach: `neomoon-region-tabs-bottom`, default `(narrow)`; the desktop's tab bar stays on top): Talk
+(the main region: transcript or detail, with Back and Stop buttons) and Settings in the narrow shape (no Work or
+Inbox: agent switching on a phone gets its own design; until then, without the tab bar, the strip names the role in
+focus and a tap on it steps to the next, gt / gT step the roles and SPC r picks one); the slim shape has Talk, Work
+(the board with the trains), Stage and Inbox (`neomoon-inbox`; on a device a review decision is only the `say` op
+`[decided ENTRY/DECISION=OPTION]`, which the manager records); `C-c n o` goes to the next tab.
+The strip (beside the tabs, else in the mode line) names every link that is not live with Retry now, "N for
+you" and, with the `neomoon-transcript-catchup` app (a reader of the unread replies, on where `neomoon-transcript-catchup` is: by default on Android), "N new"; on a touch screen a swipe steps the catch-up (left the next
+reply, right the previous, past the last it is done). The narrow shape shows neither pill (it has no Inbox tab); on
+Android its strip shows instead a tappable ▼ while the transcript's window is away from its middle, which goes back
+to it (`phone-bottom` in `phone/neomoon-phone.el`).
+The remote client is one file, `remote/neomoon-remote.el` (the link, the client and the apps `remote-telemetry`, new error
+signatures to the gateway as telemetry, and `remote-update`); on Android `phone/neomoon-phone.el` adds the apps `phone-touch`
+(the compose sheet and the keyboard), `phone-intent` (a notification tap opens its target) and `phone-push`. The last sends the
+UnifiedPush endpoint the APK writes to `nm-remote/push-endpoint` as the `/act` kind `push` (args `endpoint`, an
+https URL; empty unregisters); the gateway keeps it as `devices/<name>/push-endpoint` and POSTs
+`{title, message, target}` there for each bus message to the user and each new pending approval (its tool
+only, plus `deny`, its request id, for a device that is not read-only: the APK's notification then has a Deny
+button that runs `libneomoon-iroh.so act deny <id>` with Emacs closed and shows the outcome, see
+`docs/iroh-tunnel.md`), never with a key or request content; a failed POST is logged and the event goes on. The same endpoint gets a silent status push,
+`{kind: "status", roles: [{name, busy}], waiting}`, when a role's busy state (`~/claude/.services/busy/<role>.json`) or the
+count waiting on the user (pending approvals plus bus words to the user since the user last wrote) changes: at most one a
+minute, a rise of the count at once. The APK shows it, not as a notification, in its home-screen widget (one line, the time
+of the last push, a tap opens `neomoon://open?region=main`). `neomoon-stop` ends following.
+A device boots it with `remote/nm-boot.el`, loaded by a small block in its `init.el`: the gateway
+serves the files as one version (`GET /client/bundle/manifest`: `neomoon-bundle 1 <version>` and a
+`<sha256> <name> <length>` line per file in load order; `GET /client/bundle[?files=]` the files; `GET
+/client/boot.el` the boot; `GET /client/boot` the block, configured on the tunnel door), the load order is
+`remote/bundle.order` (written by `bin/neomoon-next-bundle` with `neomoon-reload-order`; the gate fails on a stale
+one and the gateway then serves nothing), and the device keeps each version whole under
+`~/.emacs.d/nm-remote/versions/`. A start and an update load the whole set in manifest order; an update
+(`neomoon-remote-update`: once at start, and the Update button at the top of Settings) fetches only the files whose
+hash differs. Below it a Host head has Recreate (hold to confirm) and Live on / off: gateway
+actions, taken from any device that is not read-only. The head also has Speed test: `neomoon-remote-speedtest` asks for a link label (lan, iroh-lan, iroh-5g, vpn-5g or free text) and a size (50 MB), then times five pings, a download and an upload through the gateway's `/speed` over the link the client uses now (`neomoon-remote-link-url`), shows Mbps and latency in `*neomoon speedtest*` and files the result at `/speed/log`, one line of `speed.jsonl` in the gateway's directory. A load that fails loads the last good version whole again and says so on the settings page and
+as a telemetry `error`. A running client also updates itself live (`neomoon-remote-update-live`, on for a laptop, off on Android):
+it holds `GET /client/bundle/version?wait=25&have=V` (the version, then `upgrade` when an upgrade command waits for the
+device), and on news fetches the bundle and `nm-boot-live` loads only the changed files in `bundle.order`, redraws and reports
+`live update a→b: N files` as telemetry; an error is reported and the running code stays. A version that drops a file of the
+running one (a rename does) is not loaded live: the client reports it and restarts Emacs, and the boot then loads the
+served version whole (`neomoon-remote-update-restart-function`). It works with a device key over HTTPS and over the iroh tunnel, where the gateway asks no key (the APK pairs over iroh when the QR code carries the `neomoon-iroh` ticket, runs its own iroh client and keeps a local key only that client checks: `docs/iroh-tunnel.md`). The API entries `remote status`, `remote frame` and `remote check` (in `apps/neomoon-devices.el`) read a paired device's last status snapshot from the gateway, with its screen (frame and display in pixels and characters, character cell, DPI, and a fold posture read from the display's shape), and ask it for a fresh one; a new device pairs with `M-x neomoon-devices-pair` on the desktop (app `neomoon-devices-pair` of `apps/neomoon-devices.el`, with `neomoon-devices-look`: `neomoon-apps-disabled` takes its id, and the `nm-pair-*` and `nm-look-max-source` settings are aliases). Pairing is by a stamped APK: the one text is `emacs-next/remote/INSTALL.md`. The expressions and
+the details: `emacs-next/remote/INSTALL.md`.
+
+## Healing, the API and keys
+
+`neomoon-heal` counts every error, `:error` warning, slow
+flush, late op, block that does not draw and shim resync by signature, and a new signature is one record in
+`emacs/errors.jsonl`, one `error.new` event, a hook and, for a stale definition, a reload; a guard patch
+(`patch apply id path target`, only a `defun` or `advice-add` of the target) is undone with `patch undo`.
+A stall clock (one `neomoon-defer` job of 1 s that re-arms itself) measures how late each tick is: a tick 0.5 s late is a
+stall, written to `errors.jsonl`; one of 2 s, or 3 in a minute, from the active slot only, sends the mechanic a
+`stall:` request (slowest flush, log path), at most once in 10 minutes. A late tick after the host's suspend counter
+(`/sys/power/suspend_stats/success`) changed is the sleep, not a stall.
+`neomoon-profile` is the CPU profiler as an API pair: `profile start target cpu seconds N` samples every 10 ms for N seconds
+(at most 300), `profile report` returns the call tree and the functions by their own time. While it runs, the stall
+record and the `stall:` request name the stack that was on the CPU most since the last tick (`top:`); without it they
+say `top: none`. A transcript's nodes cost its viewport, not the session: only each section's `neomoon-transcript-viewport` blocks
+nearest the middle get data, so a flush does not grow with the transcript beyond one cheap pass over its blocks.
+`neomoon-reload` (`live reload`, `M-x neomoon-live-reload`) loads the changed files in dependency order and redraws every
+view; the app `neomoon-health-devlog` keeps the last 20 reloads in the document `ui/devlog`, and on a dev slot `C-c n L` (`neomoon-health-devlog-toggle`, off at start, for the session) shows them in the `devlog` view, a bottom side window in the right half of the foot beside the compose box, when the foot is at least `neomoon-health-devlog-min-width` (120) columns wide. `neomoon-api` is the registry (each entry defined in the module it acts on; `api list` and `api schema` show
+it) and answers the rpc form and the bus requests of its slot, so the emacs MCP tools reach slot b. `neomoon-keys`
+is the one command table (leader `C-c n`, the `?` menu, the tools menu; the SPC leader and its menus are the preset's), `neomoon-apps` declares an app with
+`(neomoon-app NAME ...)` and lists the shipped ones in `neomoon-apps-index`, `neomoon-settings` draws the `defcustom` group
+`neomoon`. Evil (with evil-collection, undo-redo, C-u scrolling) is turned on at start when it is installed (`neomoon-preset-evil`, default on, in the preset). In evil's normal, motion and visual states `SPC` opens the leader menu (transients: `SPC` the buffer's own action: in a transcript the reply (its middle at the window's foot, its role's compose box in insert state), elsewhere a file of the project; `b` buffers, `w` windows,
+`f` files, `t` toggles, `n` the command table, `T` tools, `W` the work region, `z` focus, `o` next tab) and `gt`
+shows the next tab. The regions are Emacs side windows around the main window (Talk); the work and stage regions start hidden
+(`neomoon-region-start-hidden`, also after a change of shape) until summoned (`SPC W`); every view opens through
+`display-buffer`, one rule of `display-buffer-alist` sends it to its region. The windows are vim's: `C-w o` and
+`C-x 1` clear the splits of the main area, then hide and show the side windows (`window-toggle-side-windows`),
+`C-w =` gives each side its shape size back, any close of a side window (`C-w c`, `C-x 0`, `SPC w d`, `q`) hides
+its region until it is summoned (the buffer stays; `SPC w e` is the picker), `SPC w v`, `s` and `d` split and close
+plain windows. Views open in evil's
+normal state, `gr` draws one again. `C-c n w` goes to the work region. Every MCP tool takes an optional `neomacs_slot` (a or b; `slot` stays the window tool's own), `neom-emacs --slot b` does too, and
+the editor puts `editor.start` on the event log at start, which is when the live fixer asks for the patch list.
+
+## Stable and dev: the slot ratchet
+
+A slot reads the tree from the live checkout at every start, so a restart takes whatever main has, broken or
+not. The ratchet gives the user a slot that only ever starts on a known-good commit while the other keeps taking
+main:
+
+- **dev**: the slot with no `stable` file (the one agents develop in, `editor/dev`): reads
+  `container/emacs-next` of the live checkout, as before.
+- **stable**: a slot with a file `stable` in its directory (`touch ~/claude/.services/claude-neomacs-b/stable`):
+  `claude-neomacs/run` points it at `~/claude/.services/editor/good`, a detached git worktree of the launcher's
+  repository, instead. Without that checkout it says so on stderr and runs the live tree. The marker is per slot,
+  not derived from `editor/use`, so the choice is one visible file and the run script stays free of the use logic.
+- **good**: the ref `refs/heads/nm-good`, the last promoted commit. It only moves forward.
+
+`bin/neomoon-promote [<rev>] [--soak <min> | --no-soak <reason>] [--dry-run]` (default local main, soak 10) moves nm-good to `<rev>`
+only when all of these pass, and otherwise names the failing check and changes nothing:
+
+1. `soak`: the dev slot's socket is newer than the commit (it started on it or later), at least `--soak` minutes
+   old, and `emacs/errors.jsonl` holds no `stall` or `unhandled` record of that slot since it started.
+2. `next-check`: `bin/neomoon-next-check` on a clean checkout of `<rev>` (size caps, timers, readers, compile,
+   every `tests/el-next` test, among them `neomoon-remote-test.el`).
+3. `remote-say`: the gateway's `go test -run ^TestRemoteSay`.
+
+`--replace <reason>` lets a candidate that is not a descendant replace the good commit (a cherry-pick line
+superseded by main); the checks still run and the reason is logged. `--no-soak <reason>` skips check 1 for a hotfix the dev slot cannot have run yet; the reason goes into the log.
+
+On success it updates the ref (compare and swap, forward only), makes or advances the good checkout and appends a
+line to `~/claude/.services/editor/good.log`. Then each running stable slot takes it live: its entry `good apply` loads the
+files the checkout changed, and the reload hook runs `neomoon-setup` again (the theme, the frame room, the GC
+threshold: what the start sets). A promote that removes or renames a file of the tree cannot be taken live (the old
+definitions stay); it says the stable slot needs a restart, which is the host's (`neom container restart editor`). Order of
+work: land, restart the dev slot (host) for the soak, `bin/neomoon-promote`. Test: `tests/py/test_promote.py`.

@@ -1,0 +1,8 @@
+{
+  "act": {
+    "id": "say-1",
+    "kind": "compose",
+    "args": {"role": "manager", "text": "héllo from the laptop"}
+  },
+  "inbox": "claude/.services/bus/manager/user/neomoon-phone"
+}

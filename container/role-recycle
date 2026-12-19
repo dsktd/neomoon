@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+# role-recycle ROLE [IDLE [MIN]]: end an idle standing role session so its next start is fresh.
+# Run by the role's own watcher (no model) on each pass. A resumed session re-reads its whole
+# context on every wake (cache reads of 300k+ tokens for a one-line reply); a fresh one starts
+# from the system prompt and the role's state file, and costs nothing until a wake arrives.
+# When ROLE's pinned transcript (~/.claude/ROLE-session) has not changed for IDLE seconds
+# (600), its last assistant message ended its turn (end_turn: no tool still running) and that
+# turn's context was at least MIN tokens (40000) and the session has answered more than one turn
+# (its first prompt alone is no work: a headless role's first-prompt turn alone costs over 40000
+# tokens, so a fresh session would be recycled every IDLE seconds, a paid first prompt each time), it writes
+# ~/claude/.services/ROLE/fresh and sends SIGTERM to the role's claude (the process whose
+# parent is its CLAUDE_ROLE_PID, so start.sh's or run.sh's child). The launcher sees the
+# marker, removes it and starts claude again with no --resume and no prompt.
+# Never while the session still runs a background shell or a subagent.
+# Prints one line when it recycles; silent otherwise. Never touches the Manager.
+role=$1 idle=${2:-600} min=${3:-40000}
+case $role in '' | manager | */* | .*) exit 2 ;; esac
+exec "neomoond" session recycle "$role" "$idle" "$min"

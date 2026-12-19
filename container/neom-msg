@@ -1,0 +1,3 @@
+#!/bin/sh
+# neom-msg: the bus door, `neomoond msg`.
+exec "${HOMUND:-neomoond}" msg "$@"

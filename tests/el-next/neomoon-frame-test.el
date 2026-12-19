@@ -1,0 +1,677 @@
+;;; neomoon-frame-test.el --- the room, regions and shapes, the GPU effects and the confirm gestures -*- lexical-binding: t -*-
+
+(require 'ert)
+(require 'cl-lib)
+(require 'neomoon-view)
+(require 'neomoon-frame)
+(require 'neomoon-transcript)
+
+
+;;;; Room
+
+(ert-deftest neomoon-theme-room-is-the-desktops-on-a-wide-graphic-frame ()
+  (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+            ((symbol-function 'frame-width) (lambda (&rest _) 200)))
+    (should (eq (neomoon-frame--room) neomoon-frame-room-desk))
+    (let ((neomoon-region-wide-cols most-positive-fixnum)) (should (eq (neomoon-frame--room) neomoon-frame-room))))
+  (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+            ((symbol-function 'frame-width) (lambda (&rest _) 80)))
+    (should (eq (neomoon-frame--room) neomoon-frame-room))))
+
+(ert-deftest neomoon-frame-fixed-pitch-is-the-default-font ()
+  "fixed-pitch inherits default, whatever family default gets later (12-12)."
+  (should (eq (face-attribute 'fixed-pitch :inherit nil) 'default))
+  (should (eq (face-attribute 'fixed-pitch :family nil) 'unspecified)))
+
+
+;;;; Regions and shapes
+
+(neomoon-defview neomoon-region-test-view
+  :reads '(("r"))
+  :nodes (lambda (arg) (list (cons 'k (format "%s:%s" arg (neomoon-get "r" 'v)))))
+  :draw (lambda (d _) (concat d "\n"))
+  :args (lambda () '("one" "two")))
+
+(defmacro neomoon-region-test--with (&rest body)
+  "Run BODY with a fresh replica and the frame to itself."
+  `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
+         (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-region--defaults nil)
+         (neomoon-region--homes nil) (neomoon-region--hidden nil) (neomoon-region-start-hidden nil)
+         (display-buffer-alist display-buffer-alist))
+     (neomoon-state-load "r" '((v . "x")))
+     (save-window-excursion
+       (unwind-protect (progn (neomoon-region-apply 'wide) ,@body)
+         (let ((ignore-window-parameters t)) (delete-other-windows))
+         (mapc #'kill-buffer (seq-filter (lambda (b) (string-prefix-p "*nm:" (buffer-name b)))
+                                         (buffer-list)))))))
+
+(ert-deftest neomoon-region-wide-lays-out-its-three-regions ()
+  "Every shape has the foot, the compose box under the main window."
+  (neomoon-region-test--with
+   (should (equal (neomoon-region-leaves (alist-get 'wide neomoon-region--shapes))
+                  '(work stage foot main)))
+   (dolist (r '(work main stage foot)) (should (window-live-p (neomoon-region-window r))))
+   (should (= 4 (length (window-list nil 'no-minibuf))))
+   (dolist (r '(work stage))
+     (should (window-parameter (neomoon-region-window r) 'window-side))
+     (should (window-parameter (neomoon-region-window r) 'no-delete-other-windows)))
+   (should-not (window-parameter (neomoon-region-window 'main) 'window-side))
+   (let ((main (neomoon-region-window 'main)) (work (neomoon-region-window 'work)))
+     (should (< (abs (- (window-total-width work) (round (* 0.19 (frame-width))))) 2))
+     (should (>= (window-total-width main) (window-total-width work)))
+     (should (< (abs (- (window-total-width (neomoon-region-window 'stage)) (round (* 0.32 (frame-width))))) 2)))))
+
+(ert-deftest neomoon-region-shows-the-default-and-then-the-pin ()
+  (neomoon-region-test--with
+   (neomoon-region-default 'main (lambda () (get-buffer-create "*nm:default*")))
+   (neomoon-region-update)
+   (should (equal (buffer-name (window-buffer (neomoon-region-window 'main))) "*nm:default*"))
+   (neomoon-region-pin 'main 'neomoon-region-test-view "two")
+   (should (equal (buffer-name (window-buffer (neomoon-region-window 'main)))
+                  "*nm:neomoon-region-test-view two*"))
+   (should (equal (neomoon-get "ui/regions" 'main) "neomoon-region-test-view two"))
+   (should (equal (with-current-buffer (window-buffer (neomoon-region-window 'main))
+                    (substring-no-properties (buffer-string)))
+                  "two:x\n"))
+   (neomoon-region-pin 'main nil)
+   (should (equal (buffer-name (window-buffer (neomoon-region-window 'main))) "*nm:default*"))))
+
+(ert-deftest neomoon-region-a-closed-side-window-stays-closed-until-summoned ()
+  (neomoon-region-test--with
+   (let ((main (neomoon-region-window 'main)))
+     (select-window main)
+     (select-window (split-window-right))
+     (delete-window)
+     (should (= 4 (length (window-list nil 'no-minibuf))))
+     (delete-window (neomoon-region-window 'stage))
+     (neomoon-region-update)
+     (should-not (neomoon-region-window 'stage))
+     (should (= 3 (length (window-list nil 'no-minibuf))))
+     (should (eq main (neomoon-region-window 'main)))
+     (neomoon-region-show 'stage)
+     (should (window-live-p (neomoon-region-window 'stage))))))
+
+(ert-deftest neomoon-region-delete-other-windows-keeps-the-side-windows ()
+  (neomoon-region-test--with
+   (let ((main (neomoon-region-window 'main)))
+     (select-window main)
+     (split-window-right)
+     (should (= 5 (length (window-list nil 'no-minibuf))))
+     (delete-other-windows)
+     (should (= 4 (length (window-list nil 'no-minibuf))))
+     (dolist (r '(work stage)) (should (window-live-p (neomoon-region-window r))))
+     (should (window-live-p (neomoon-region-window 'main))))))
+
+(ert-deftest neomoon-region-a-view-opened-with-pop-to-buffer-lands-in-its-region ()
+  (neomoon-region-test--with
+   (neomoon-region-pin 'stage 'neomoon-region-test-view "one")
+   (neomoon-region-pin 'stage nil)
+   (should-not (equal (buffer-name (window-buffer (neomoon-region-window 'stage)))
+                      "*nm:neomoon-region-test-view one*"))
+   (let ((buf (pop-to-buffer (neomoon-view-open 'neomoon-region-test-view "one"))))
+     (should (eq buf (window-buffer (neomoon-region-window 'stage))))
+     (should (eq (selected-window) (neomoon-region-window 'stage))))
+   ;; a buffer no region owns goes to the main area, never a side window
+   (let ((other (get-buffer-create "*nm:unowned*")))
+     (should-not (window-parameter (display-buffer other) 'window-side)))))
+
+(ert-deftest neomoon-region-a-user-display-buffer-rule-wins ()
+  (neomoon-region-test--with
+   (neomoon-region-pin 'stage 'neomoon-region-test-view "one")
+   (push '("\\`\\*nm:neomoon-region-test-view" display-buffer-pop-up-window) display-buffer-alist)
+   (let ((win (display-buffer (neomoon-view-open 'neomoon-region-test-view "two"))))
+     (should-not (window-parameter win 'window-side))
+     (should-not (eq win (neomoon-region-window 'stage))))))
+
+(ert-deftest neomoon-region-picker-pins-the-chosen-view-to-the-selected-region ()
+  (neomoon-region-test--with
+   (select-window (neomoon-region-window 'stage))
+   (cl-letf (((symbol-function 'completing-read)
+              (lambda (_p choices &rest _)
+                (should (member "neomoon-region-test-view one" choices))
+                "neomoon-region-test-view one")))
+     (neomoon-region-pick))
+   (should (equal (neomoon-get "ui/regions" 'stage) "neomoon-region-test-view one"))
+   (select-window (neomoon-region-window 'work))
+   (neomoon-region-pin 'work nil)
+   (should-not (neomoon-get "ui/regions" 'work))))
+
+(ert-deftest neomoon-region-pick-in-a-plain-window-leaves-the-pin ()
+  (neomoon-region-test--with
+   (select-window (neomoon-region-window 'main))
+   (select-window (split-window-right))
+   (set-window-parameter nil 'neomoon-region nil)
+   (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "neomoon-region-test-view one")))
+     (neomoon-region-pick))
+   (should-not (neomoon-get "ui/regions" 'main))
+   (should (equal (buffer-name (window-buffer)) "*nm:neomoon-region-test-view one*"))))
+
+(ert-deftest neomoon-region-the-frame-size-picks-the-shape ()
+  (should (eq (neomoon-region-shape-for 60 50) 'narrow))
+  (should (eq (neomoon-region-shape-for 100 60) 'tall))
+  (should (eq (neomoon-region-shape-for 120 70) 'tall))
+  (should (eq (neomoon-region-shape-for 90 30) 'slim))
+  (should (equal (neomoon-region-leaves (alist-get 'slim neomoon-region--shapes))
+                 '(foot (one main work stage inbox))))
+  (should (eq (neomoon-region-shape-for 200 60) 'wide))
+  (let ((neomoon-region-narrow-cols most-positive-fixnum)) (should (eq (neomoon-region-shape-for 200 60) 'narrow)))
+  (dolist (shape neomoon-region--shapes)
+    (should (assq 'foot (cadr shape)))))
+
+(ert-deftest neomoon-region-tall-puts-work-and-stage-on-top-and-narrow-drops-the-stage ()
+  (neomoon-region-test--with
+   (neomoon-region-apply 'tall)
+   (let ((y (lambda (r) (nth 1 (window-edges (neomoon-region-window r))))))
+     (should (< (funcall y 'work) (funcall y 'main)))
+     (should (= (funcall y 'work) (funcall y 'stage))))
+   (neomoon-region-apply 'narrow)
+   (should (= 2 (length (window-list nil 'no-minibuf))))
+   (should-not (neomoon-region-window 'stage))
+   (neomoon-region-update)
+   (should (= 2 (length (window-list nil 'no-minibuf))))))
+
+(ert-deftest neomoon-region-narrow-shows-a-popping-buffer-in-the-main-window ()
+  "A phone has one window: *Messages* or a warning takes the main window, no split (12-13)."
+  (neomoon-region-test--with
+   (neomoon-region-default 'main (lambda () (get-buffer-create "*nm:main*")))
+   (neomoon-region-apply 'narrow)
+   (let ((n (length (window-list nil 'no-minibuf))) (win (neomoon-region-window 'main)))
+     (display-buffer (get-buffer-create "*Messages*"))
+     (should (= n (length (window-list nil 'no-minibuf))))
+     (should (equal (buffer-name (window-buffer win)) "*Messages*")))))
+
+(ert-deftest neomoon-region-narrow-shows-its-regions-as-tabs-of-one-window ()
+  "A phone has Talk and Settings as tabs; no Work or Inbox (12-13)."
+  (neomoon-region-test--with
+   (dolist (r '(main work inbox settings))
+     (neomoon-region-default r (lambda () (get-buffer-create (format "*nm:%s*" r)))))
+   (neomoon-region-apply 'narrow)
+   (should (equal (neomoon-get "ui/shape" 'name) 'narrow))
+   (let ((win (neomoon-region-window 'main)))
+     (should (equal (buffer-name (window-buffer win)) "*nm:main*"))
+     (should-not (neomoon-region-window 'work))
+     ;; the tabs are the foot's mode line, the frame's bottom (thumb reach), not atop the window
+     (should-not (window-parameter win 'tab-line-format))
+     (should (window-parameter (neomoon-region-window 'foot) 'mode-line-format))
+     (let ((neomoon-region-tabs-bottom nil))
+       (neomoon-region-update)
+       (should (window-parameter win 'tab-line-format))
+       (should-not (window-parameter (neomoon-region-window 'foot) 'mode-line-format)))
+     (neomoon-region-update)
+     (with-selected-window win
+       (should (string-match-p "Talk.*Settings" (neomoon-region--tabs (cadr (neomoon-region--layout))))))
+     (should-not (neomoon-region-show 'work))
+     (should-not (neomoon-region-show 'inbox))
+     (should (neomoon-region-show 'settings))
+     (should (eq win (neomoon-region-window 'settings)))
+     (should (equal (buffer-name (window-buffer win)) "*nm:settings*"))
+     (neomoon-region-next)
+     (should (eq win (neomoon-region-window 'main)))
+     ;; a region the shape does not have is not shown; the caller opens a window
+     (should-not (neomoon-region-show 'stage)))
+   (neomoon-region-apply 'wide)
+   (should-not (window-parameter (neomoon-region-window 'main) 'tab-line-format))
+   (should-not (window-parameter (neomoon-region-window 'foot) 'mode-line-format))
+   (should-not (neomoon-region-show 'inbox))))
+
+(ert-deftest neomoon-region-the-strip-is-beside-the-tabs-or-in-the-mode-line ()
+  (neomoon-region-test--with
+   (let ((neomoon-region-strip-functions (list (lambda () " 2 for you ") #'ignore))
+         (global-mode-string nil))
+     (should (equal (neomoon-region-strip) " 2 for you "))
+     (should (equal (neomoon-region-strip t) ""))
+     (neomoon-region-apply 'narrow)
+     (should (equal (neomoon-region-strip) ""))
+     (let ((hit nil))
+       (funcall (lookup-key (get-text-property 1 'keymap (neomoon-region-tap " x " (lambda () (setq hit t))))
+                            [tab-line mouse-1]))
+       (should hit)))))
+
+(ert-deftest neomoon-region-reset-forgets-pins-and-the-focus-shape ()
+  (neomoon-region-test--with
+   (neomoon-region-pin 'stage 'neomoon-region-test-view "one")
+   (neomoon-region-focus-toggle)
+   (neomoon-region-reset)
+   (should-not (neomoon-get "ui/regions" 'stage))
+   (should-not (neomoon-region-focused-p))
+   (should (memq 'work (flatten-tree (neomoon-region-leaves))))))
+
+(ert-deftest neomoon-region-focus-toggle-hides-the-sides-and-restores ()
+  (neomoon-region-test--with
+   (neomoon-region-focus-toggle)
+   (should (eq neomoon-region-shape 'focus))
+   (should (neomoon-region-window 'main))
+   (should (neomoon-region-window 'foot))
+   (should-not (neomoon-region-window 'work))
+   (should-not (neomoon-region-window 'stage))
+   (should (equal (neomoon-region--focus-strip) " [focus]"))
+   (cl-letf (((symbol-function 'neomoon-region-shape-for) (lambda (&rest _) 'tall)))
+     (let ((noninteractive nil)) (neomoon-region-resized (selected-frame))))
+   (should (eq neomoon-region-shape 'focus))
+   (neomoon-region-focus-toggle)
+   (should-not (eq neomoon-region-shape 'focus))
+   (should-not (neomoon-region--focus-strip))
+   (should (memq 'work (flatten-tree (neomoon-region-leaves))))))
+
+
+;;;; Effects
+
+;; The renderer is stubbed: the tests record what would reach the shader.  An
+;; idle frame has no shader and no timer (P8, P9).
+
+(defvar neomoon-fx-test--shader nil "The last shader source installed, or `off'.")
+
+(defvar neomoon-fx-test--written nil "Uniform writes, newest first.")
+
+(defmacro neomoon-fx-test--with (&rest body)
+  "Run BODY with a stubbed renderer and fresh effect state."
+  `(let ((neomoon-fx--on nil) (neomoon-fx--subs nil) (neomoon-fx--origin nil) (neomoon-fx--refused nil)
+         (neomoon-fx--sent (make-hash-table :test #'eq)) (neomoon-fx--marks nil)
+         (neomoon-sched--pending (make-hash-table :test #'equal))
+         (neomoon-fx-test--shader nil) (neomoon-fx-test--written nil))
+     (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () t))
+               ((symbol-function 'neomacs-frame-shader)
+                (lambda (src &rest _) (setq neomoon-fx-test--shader (or src 'off)) 1.0))
+               ((symbol-function 'neomacs-frame-shader-set-uniform)
+                (lambda (n v) (push (cons n v) neomoon-fx-test--written))))
+       ,@body)))
+
+(ert-deftest neomoon-fx-installs-while-an-effect-is-on-and-removes-after-the-last ()
+  (neomoon-fx-test--with
+   (should (neomoon-fx-mark 'l 'led '(1 2 3 4) [1.0 1.0 1.0]))
+   (should (stringp neomoon-fx-test--shader))
+   (should (string-match-p "layer_marks" neomoon-fx-test--shader))
+   (neomoon-fx-unmark 'l)
+   (should (eq neomoon-fx-test--shader 'off))
+   (should-not neomoon-fx--origin)))
+
+(ert-deftest neomoon-fx-writes-only-the-uniforms-that-changed ()
+  (neomoon-fx-test--with
+   (neomoon-fx-mark 'a 'led '(1 2 3 4) (neomoon-fx-rgb 'accent))
+   (let ((n (length neomoon-fx-test--written)))
+     (should (> n 0))
+     (neomoon-fx-update 'marks)
+     (should (= n (length neomoon-fx-test--written))))))
+
+(ert-deftest neomoon-fx-a-one-shot-frees-its-slot-with-one-job-and-the-shader-goes ()
+  (neomoon-fx-test--with
+   (let ((timers (length timer-list)))
+     (neomoon-fx-mark 'g 'glow '(1 2 3 4) (neomoon-fx-rgb 'warn) :duration 0.0)
+     (should (= 1 (hash-table-count neomoon-sched--pending)))
+     (setf (alist-get 'g neomoon-fx--marks nil nil #'equal)
+           (plist-put (alist-get 'g neomoon-fx--marks nil nil #'equal) :end (- (float-time) 5)))
+     (neomoon-fx--sweep)
+     (should-not neomoon-fx--marks)
+     (should (eq neomoon-fx-test--shader 'off))
+     (neomoon-sched-cancel 'neomoon-fx-sweep)
+     (should (= 0 (hash-table-count neomoon-sched--pending)))
+     (should (= timers (length timer-list))))))
+
+(ert-deftest neomoon-fx-a-persistent-mark-arms-no-job ()
+  (neomoon-fx-test--with
+   (let ((timers (length timer-list)) (idle (length timer-idle-list)))
+     (neomoon-fx-mark 'c 'caret '(1 2 3 4) (neomoon-fx-rgb 'accent))
+     (neomoon-fx-mark 's 'spin '(1 2 3 4) (neomoon-fx-rgb 'accent))
+     (should (= 0 (hash-table-count neomoon-sched--pending)))
+     (should (= timers (length timer-list)))
+     (should (= idle (length timer-idle-list))))))
+
+(ert-deftest neomoon-fx-slots-are-limited-and-the-text-stands-alone ()
+  (neomoon-fx-test--with
+   (dotimes (i neomoon-fx-slots) (should (neomoon-fx-mark i 'led '(1 2 3 4) [1.0 1.0 1.0])))
+   (should-not (neomoon-fx-mark 'extra 'led '(1 2 3 4) [1.0 1.0 1.0]))))
+
+(ert-deftest neomoon-fx-a-refused-shader-turns-effects-off-once ()
+  (neomoon-fx-test--with
+   (cl-letf (((symbol-function 'neomacs-frame-shader) (lambda (&rest _) (error "no uniforms")))
+             ((symbol-function 'display-warning) #'ignore))
+     (should-not (neomoon-fx-on 'marks))
+     (should-not (neomoon-fx-mark 'x 'led '(1 2 3 4) [1.0 1.0 1.0]))
+     (should (memq 'marks neomoon-fx--refused)))))
+
+(ert-deftest neomoon-fx-transcript-wants-a-caret-a-spinner-and-an-led-while-running ()
+  (neomoon-fx-test--with
+   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
+         (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-transcript--asked (make-hash-table :test #'equal)))
+     (neomoon-state-load "session/r"
+                    '((session (state . "running")) (turns ((id . "t") (state . "running")))
+                      (permissions ((id . "p") (state . "asked")))
+                      (blocks ((id . "m1") (turn . "t") (type . "text") (state . "open") (text . "Hi"))
+                              ((id . "m2") (turn . "t") (type . "tool_use") (tool . "Bash") (use_id . "u")
+                               (state . "closed")))))
+     (let ((buf (neomoon-transcript-open "r")))
+       (unwind-protect
+           (with-current-buffer buf
+             (let ((want (neomoon-transcript--fx buf)))
+               (should (equal (mapcar #'car want) '((caret "r") (spin "m2") (led "r"))))
+               (should (equal (mapcar #'cadr want) '(caret spin led)))
+               (should (assoc '(ask "r") neomoon-fx--marks))
+               (neomoon-state-load "session/r" '((session (state . "idle"))))
+               (should-not (neomoon-transcript--fx buf))))
+         (kill-buffer buf))))))
+
+(ert-deftest neomoon-fx-writes-changed-uniforms-in-one-update-when-the-build-has-it ()
+  (neomoon-fx-test--with
+   (let ((updates nil))
+     (cl-letf (((symbol-function 'neomacs-frame-shader-set-uniforms)
+                (lambda (alist) (push (mapcar #'car alist) updates))))
+       (neomoon-fx--write '((u1 . [1 2 3 4]) (u2 . [0 0 0 0])))
+       (neomoon-fx--write '((u1 . [1 2 3 4]) (u2 . [5 5 5 5]))))
+     (should (equal (nreverse updates) '((u1 u2) (u2))))
+     (should-not neomoon-fx-test--written))))
+
+(ert-deftest neomoon-fx-writes-per-uniform-on-an-older-build ()
+  (neomoon-fx-test--with
+   (cl-letf (((symbol-function 'neomacs-frame-shader-set-uniforms) nil))
+     (neomoon-fx--write '((u1 . [1 2 3 4]) (u2 . [0 0 0 0])))
+     (should (equal (mapcar #'car (reverse neomoon-fx-test--written)) '(u1 u2))))))
+
+(ert-deftest neomoon-fx-a-refused-shader-degrades-quietly-and-once ()
+  (neomoon-fx-test--with
+   (let ((warned 0) (reports nil))
+     (cl-letf (((symbol-function 'display-warning) (lambda (&rest _) (cl-incf warned)))
+               ((symbol-function 'neomoon-report) (lambda (&rest a) (push a reports)))
+               ((symbol-function 'neomacs-frame-shader)
+                (lambda (&rest _) (error "too many uniforms: 12 given, 8 slots available"))))
+       (should-not (neomoon-fx-mark 'a 'led '(1 2 3 4) [1.0 1.0 1.0]))
+       (should-not (neomoon-fx-mark 'b 'led '(1 2 3 4) [1.0 1.0 1.0]))
+       (should-not neomoon-fx--on)
+       (should-not neomoon-fx--marks)
+       (should (= 0 warned))
+       (should (= 1 (length reports)))
+       (should (string-match-p "refused" (nth 2 (car reports))))))))
+
+(ert-deftest neomoon-fx-a-lost-shader-stops-the-uniform-writes ()
+  (neomoon-fx-test--with
+   (let ((warned 0) (reports nil) (tries 0))
+     (cl-letf (((symbol-function 'display-warning) (lambda (&rest _) (cl-incf warned)))
+               ((symbol-function 'neomoon-report) (lambda (&rest a) (push a reports)))
+               ((symbol-function 'neomacs-frame-shader-set-uniform)
+                (lambda (&rest _) (cl-incf tries) (error "no frame shader installed"))))
+       (neomoon-fx-mark 'a 'led '(1 2 3 4) [1.0 1.0 1.0])
+       (let ((n tries))
+         (should (> n 0))
+         (neomoon-fx-update 'marks)
+         (neomoon-fx-mark 'b 'led '(1 2 3 4) [1.0 1.0 1.0])
+         (should (= n tries)))
+       (should (= 0 warned))
+       (should (= 1 (length reports)))))))
+
+(ert-deftest neomoon-fx-reduced-motion-skips-one-shots-and-keeps-leds ()
+  (neomoon-fx-test--with
+   (let ((neomoon-reduced-motion t))
+     (should-not (neomoon-fx-mark 'g 'glow '(1 2 3 4) [1.0 1.0 1.0] :duration 1))
+     (should (neomoon-fx-mark 'l 'led '(1 2 3 4) [1.0 1.0 1.0]))
+     (should (equal (mapcar #'car neomoon-fx--marks) '(l))))))
+
+(ert-deftest neomoon-fx-an-app-adds-a-one-shot-mark-kind-with-its-own-shader-and-value ()
+  (neomoon-fx-test--with
+   (let ((neomoon-fx--kinds-more nil))
+     (neomoon-fx-defkind 'test-a "    k = 1.0 - x;\n")
+     (neomoon-fx-defkind 'test-b "    w = 0.5;\n")
+     (should (= 6 (floor (neomoon-fx--pack 'test-a [0.0 0.0 0.0]) 262144)))
+     (should (= 7 (floor (neomoon-fx--pack 'test-b [0.0 0.0 0.0]) 262144)))
+     (should (neomoon-fx-mark 'r 'test-a '(1 2 3 4) [1.0 1.0 1.0] :duration 4 :value 12.25))
+     (let ((m (cdr (assq 'r neomoon-fx--marks))))
+       (should (= 12.25 (plist-get m :strength)))
+       (should (= 4 (round (- (plist-get m :end) (plist-get m :start))))))
+     (should (string-match-p "else if (kind < 6.5) {\n    k = 1.0 - x;\n  }\n  else if (kind < 7.5) {" neomoon-fx-test--shader))
+     ;; the kind drawn anew replaces the shader that is on, and keeps its number
+     (neomoon-fx-defkind 'test-a "    k = x;\n")
+     (should (string-match-p "kind < 6.5) {\n    k = x;" neomoon-fx-test--shader))
+     (should (= 6 (floor (neomoon-fx--pack 'test-a [0.0 0.0 0.0]) 262144)))
+     (let ((neomoon-reduced-motion t))
+       (should-not (neomoon-fx-mark 'r2 'test-a '(1 2 3 4) [1.0 1.0 1.0]))))))
+
+(ert-deftest neomoon-fx-rgb-takes-any-colour-without-error ()
+  (should (= 3 (length (neomoon-fx-rgb 'bad))))
+  (should (= 3 (length (neomoon-fx-rgb 'no-such-role))))
+  (should (= 3 (length (neomoon-fx-rgb "not a colour"))))
+  (should (equal (neomoon-fx-rgb "#ffffff") [1.0 1.0 1.0])))
+
+
+;;;; Confirm
+
+(defmacro neomoon-confirm-test--with (kind &rest body)
+  "Run BODY with a KIND confirm button shown; `n' counts its actions."
+  (declare (indent 1))
+  `(save-window-excursion
+     (with-temp-buffer
+       (let ((n 0) (msgs nil) (neomoon-confirm-drag-distance 40) (neomoon-confirm--down nil))
+         (insert "x " (neomoon-widget-button "Drop" 'danger (lambda () (cl-incf n)) :confirm ,kind))
+         (set-window-buffer nil (current-buffer))
+         (cl-letf (((symbol-function 'message)
+                    (lambda (f &rest a) (push (apply #'format f a) msgs))))
+           ,@body)))))
+
+(defun neomoon-confirm-test--ev (type pos x ms &optional start)
+  "A mouse event TYPE at POS, pixel X, time MS; START is a drag's start posn."
+  (let ((posn `(,(selected-window) ,pos (,x . 0) ,ms nil ,pos nil nil nil nil)))
+    (if start (list type start posn) (list type posn))))
+
+(ert-deftest neomoon-confirm-a-hold-acts-only-when-held-long-enough ()
+  (neomoon-confirm-test--with 'hold
+    (should (eq (lookup-key (get-text-property 4 'keymap) [down-mouse-1]) #'neomoon-confirm-down))
+    (neomoon-confirm-down (neomoon-confirm-test--ev 'down-mouse-1 4 30 1000))
+    (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 4 30 1200))   ; 0.2 s: too short
+    (should (= n 0))
+    (should (string-match-p "▰.*Hold" (car msgs)))
+    (neomoon-confirm-down (neomoon-confirm-test--ev 'down-mouse-1 4 30 2000))
+    (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 5 30 2700))   ; 0.7 s
+    (should (= n 1))))
+
+(ert-deftest neomoon-confirm-a-drag-acts-only-when-dragged-far-left ()
+  (neomoon-confirm-test--with 'drag
+    (let ((s (car (cdr (neomoon-confirm-test--ev 'down-mouse-1 6 100 0)))))
+      (neomoon-confirm-down (list 'down-mouse-1 s))
+      (neomoon-confirm-up (neomoon-confirm-test--ev 'drag-mouse-1 3 80 900 s))   ; 20 px
+      (should (= n 0))
+      (neomoon-confirm-down (list 'down-mouse-1 s))
+      (neomoon-confirm-up (neomoon-confirm-test--ev 'drag-mouse-1 8 150 900 s))  ; right
+      (should (= n 0))
+      (neomoon-confirm-down (list 'down-mouse-1 s))
+      (neomoon-confirm-up (neomoon-confirm-test--ev 'drag-mouse-1 1 50 300 s))   ; 50 px left
+      (should (= n 1)))))
+
+(ert-deftest neomoon-confirm-cancel-and-the-keyboard ()
+  (neomoon-confirm-test--with 'hold
+    ;; a hold released off the button cancels, however long
+    (neomoon-confirm-down (neomoon-confirm-test--ev 'down-mouse-1 4 30 0))
+    (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 1 0 5000))
+    (should (= n 0))
+    (should-not neomoon-confirm--down)
+    ;; a release with no press on a button does nothing
+    (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 4 30 9000))
+    (should (= n 0))
+    ;; RET arms, RET again confirms
+    (goto-char 4)
+    (neomoon-widget-press)
+    (should (= n 0))
+    (neomoon-widget-press)
+    (should (= n 1))))
+
+(ert-deftest neomoon-confirm-the-link-and-form-syntax-ask-for-it ()
+  (should (eq (plist-get (neomoon-transcript--inline-link-spec "Rm" "neomoon:click/rm?confirm=drag") :confirm) 'drag))
+  (should-not (plist-get (neomoon-transcript--inline-link-spec "Rm" "neomoon:click/rm?confirm=no") :confirm))
+  (let ((neomoon-widget-context '("r" . "u1")))
+    (cl-letf (((symbol-function 'neomoon-transcript--answers) #'ignore))
+      (let ((s (neomoon-transcript--inline-form "(buttons :confirm hold (a \"A\") (b \"B\" ?confirm=drag))")))
+        (should (string-match-p "Hold: A" s))
+        (should (string-match-p "Drag: B" s))
+        (should (eq (get-text-property (string-match "Drag" s) 'neomoon-widget-confirm s) 'drag))))))
+
+(ert-deftest neomoon-frame-the-oled-ground-stays-black-over-other-themes ()
+  "A reload, the desk or a look's theme enabled later leave the ground black (12-14)."
+  (let ((neomoon-theme-oled t))
+    (unwind-protect
+        (progn (neomoon-theme-ground)
+               (load (locate-library "neomoon-frame") nil t)
+               (deftheme neomoon-test-look)
+               (custom-theme-set-faces 'neomoon-test-look '(default ((t :background "#123456"))))
+               (dolist (theme '(neomoon-desk neomoon-test-look))
+                 (enable-theme theme)
+                 (should (equal (face-background 'default) "#000000"))
+                 (should (equal (face-background 'tab-bar) "#000000"))))
+      (disable-theme 'neomoon-device) (disable-theme 'neomoon-test-look))))
+
+(provide 'neomoon-frame-test)
+
+;;; neomoon-frame-test.el ends here
+
+
+;;;; Pointer
+
+(defmacro neomoon-pointer-test--with (event keys at &rest body)
+  "Run BODY after `neomoon-pointer-fix' on EVENT read as KEYS, with AT under every pixel."
+  (declare (indent 3))
+  `(let ((last-command-event ,event) (this-command 'mwheel-scroll))
+     (cl-letf (((symbol-function 'this-command-keys-vector) (lambda () ,keys))
+               ((symbol-function 'posn-at-x-y) (lambda (&rest _) ,at)))
+       (neomoon-pointer-fix)
+       ,@body)))
+
+(ert-deftest neomoon-pointer-a-frame-position-becomes-the-window-under-it ()
+  "mwheel-scroll and evil's drag got a frame for a window (12-12, #501)."
+  (let* ((posn (list (selected-frame) nil '(40 . 30) 0))
+         (event (list 'wheel-up posn)))
+    (neomoon-pointer-test--with event (vector event) (list (selected-window) 1 '(0 . 0) 0)
+      (should (eq (posn-window (event-start event)) (selected-window)))
+      (should (eq this-command 'mwheel-scroll)))))
+
+(ert-deftest neomoon-pointer-a-frame-position-with-no-window-drops-the-command ()
+  "A press on the tab bar that reached a window command does nothing."
+  (let ((event (list 'down-mouse-1 (list (selected-frame) 'tab-bar '(40 . 3) 0))))
+    (neomoon-pointer-test--with event (vector event) nil
+      (should (eq this-command #'ignore)))))
+
+(ert-deftest neomoon-pointer-a-window-position-without-a-point-is-fixed-or-dropped ()
+  "evil-mouse-drag-region got a window position with no buffer position:
+number-or-marker-p nil (12-13, #501)."
+  (let ((event (list 'down-mouse-1 (list (selected-window) nil '(40 . 30) 0))))
+    (neomoon-pointer-test--with event (vector event) (list (selected-window) 7 '(0 . 0) 0)
+      (should (eql (posn-point (event-start event)) 7))))
+  (let ((event (list 'down-mouse-1 (list (selected-window) nil '(40 . 30) 0))))
+    (neomoon-pointer-test--with event (vector event) (list (selected-window) nil '(0 . 0) 0)
+      (should (eq this-command #'ignore)))))
+
+(ert-deftest neomoon-pointer-leaves-a-command-bound-for-the-area-alone ()
+  "A tab bar command is bound under the tab-bar prefix and takes the frame."
+  (let ((event (list 'mouse-1 (list (selected-frame) 'tab-bar '(40 . 3) 0))))
+    (neomoon-pointer-test--with event (vector 'tab-bar event) nil
+      (should (eq this-command 'mwheel-scroll))
+      (should (framep (posn-window (event-start event)))))))
+
+
+;;;; Windows
+
+(ert-deftest neomoon-region-only-keeps-and-restores-the-side-windows ()
+  (neomoon-region-test--with
+   (let ((main (neomoon-region-window 'main)))
+     (select-window main)
+     (split-window main nil 'right)
+     (should (= 5 (length (window-list nil 'no-minibuf))))
+     (neomoon-region-only)
+     (should (= 4 (length (window-list nil 'no-minibuf))))
+     (neomoon-region-only)
+     (should (= 1 (length (window-list nil 'no-minibuf))))
+     (neomoon-region-only)
+     (should (= 4 (length (window-list nil 'no-minibuf))))
+     (should (window-live-p (neomoon-region-window 'stage))))))
+
+(ert-deftest neomoon-region-the-sides-start-hidden-until-summoned ()
+  "The user, 12-13: Emacs opens on the transcript and compose only; SPC W brings the board."
+  (neomoon-region-test--with
+   (let ((neomoon-region-start-hidden '(work stage)))
+     (neomoon-region-apply 'tall) (neomoon-region-apply 'wide)
+     (should-not (neomoon-region-window 'work)) (should-not (neomoon-region-window 'stage))
+     (should (= 2 (length (window-list nil 'no-minibuf))))
+     (neomoon-region-work)
+     (should (window-live-p (neomoon-region-window 'work))))))
+
+(ert-deftest neomoon-region-hide-lasts-until-summoned ()
+  (neomoon-region-test--with
+   (neomoon-region-hide (neomoon-region-window 'stage))
+   (neomoon-region-update)
+   (should-not (neomoon-region-window 'stage))
+   (should-error (neomoon-region-hide (neomoon-region-window 'main)) :type 'user-error)
+   (neomoon-region-show 'stage)
+   (should (window-live-p (neomoon-region-window 'stage)))))
+
+(ert-deftest neomoon-region-balance-restores-shape-sizes ()
+  (neomoon-region-test--with
+   (neomoon-region-apply 'narrow)
+   (let ((foot (neomoon-region-window 'foot)))
+     (window-resize foot 3)
+     (neomoon-region-balance)
+     (should (= (window-total-height (neomoon-region-window 'foot)) 5)))))
+
+(ert-deftest neomoon-view-q-hides-the-region-without-killing-the-buffer ()
+  (neomoon-region-test--with
+   (neomoon-region-pin 'stage 'neomoon-region-test-view "q")
+   (let* ((w (neomoon-region-window 'stage)) (buf (window-buffer w)))
+     (with-current-buffer buf (should (derived-mode-p 'neomoon-view-mode)))
+     (select-window w)
+     (with-current-buffer buf (should (eq (key-binding "q") #'neomoon-view-hide)))
+     (neomoon-view-hide)
+     (should (buffer-live-p buf))
+     (should-not (neomoon-region-window 'stage)))))
+
+(ert-deftest neomoon-view-opens-in-evil-normal-and-q-does-not-record ()
+  (skip-unless (require 'evil nil t))
+  (neomoon-region-test--with
+   (evil-mode 1)
+   (unwind-protect
+       (let ((buf (neomoon-view-open 'neomoon-region-test-view "evil")))
+         (with-current-buffer buf
+           (evil-local-mode 1)
+           (neomoon-view--evil-keys)
+           (should (eq evil-state 'normal))
+           (evil-normalize-keymaps)
+           (should (eq (key-binding "q") #'neomoon-view-hide))
+           (should (eq (key-binding "gr") #'revert-buffer))
+           (evil-motion-state)
+           (should (eq (key-binding "q") #'neomoon-view-hide))))
+     (evil-mode -1))))
+
+(ert-deftest neomoon-region-update-replaces-the-windows-of-the-old-split-tree ()
+  (neomoon-region-test--with
+   (let ((ignore-window-parameters t)) (delete-other-windows))
+   (set-window-parameter (selected-window) 'neomoon-leaf 'main)
+   (select-window (split-window-right))
+   (set-window-parameter nil 'neomoon-leaf 'work)
+   (neomoon-region-update)
+   (should (= 4 (length (window-list nil 'no-minibuf))))
+   (should-not (cl-some (lambda (w) (window-parameter w 'neomoon-leaf)) (window-list)))))
+
+;;;; Node positions and the fx flush
+
+(ert-deftest neomoon-view-pos-follows-a-render-that-moves-a-node ()
+  (neomoon-region-test--with
+   (neomoon-state-load "r" '((v . "a")))
+   (let ((buf (neomoon-view-open 'neomoon-region-test-view "pos")))
+     (unwind-protect
+         (with-current-buffer buf
+           (let ((at (neomoon-view-pos 'k)))
+             (should (= at (text-property-any (point-min) (point-max) 'neomoon-node (nth 2 (neomoon-view-cell 'k)))))
+             ;; text inserted before the node moves it: the cached start must not be reused
+             (let ((inhibit-read-only t)) (goto-char (point-min)) (insert "xxxx"))
+             (should (= (neomoon-view-pos 'k) (+ at 4)))))
+       (kill-buffer buf)))))
+
+(ert-deftest neomoon-fx-flush-binds-only-a-view-that-rendered ()
+  (neomoon-region-test--with
+   (neomoon-state-load "r" '((v . "a")))
+   (let ((buf (neomoon-view-open 'neomoon-region-test-view "flush")) (neomoon-fx--binds nil) (runs 0))
+     (unwind-protect
+         (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () t))
+                   ((symbol-function 'neomoon-fx--place) #'ignore))
+           (set-window-buffer (selected-window) buf)
+           (neomoon-fx-bind 'neomoon-region-test-view (lambda (_) (cl-incf runs) nil))
+           (neomoon-fx--flush)
+           (should (= runs 1))
+           (neomoon-fx--flush)
+           (should (= runs 1))
+           (with-current-buffer buf (setq neomoon-view--at (1+ neomoon-view--at)))
+           (neomoon-fx--flush)
+           (should (= runs 2)))
+       (kill-buffer buf)))))

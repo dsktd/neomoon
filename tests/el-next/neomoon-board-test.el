@@ -1,0 +1,788 @@
+;;; neomoon-board-test.el --- the board, its detail and sources, and the apps that act on its rows -*- lexical-binding: t -*-
+
+;; Five apps of one file: the board with its detail view and the sources it
+;; reads, the queue, the NEXT view, the heavy job's stop and the local model's
+;; row.
+
+(require 'ert)
+(require 'cl-lib)
+(require 'neomoon-frame)
+(require 'neomoon-core)
+(require 'neomoon-test-stub)
+(require 'neomoon-test-util)
+(require 'neomoon-board)
+(require 'neomoon-preset)
+
+
+;;;; Sources
+
+(defconst neomoon-board-test--source-root
+  (expand-file-name "fixtures/board/root" (file-name-directory (or load-file-name buffer-file-name)))
+  "A workspace root with the data files, trimmed copies of the live ones.")
+
+(defmacro neomoon-board-test--source-with (&rest body)
+  "Run BODY on a fresh replica with `neomoon-root' on the fixtures."
+  `(let ((neomoon-root neomoon-board-test--source-root) (neomoon-state--docs (make-hash-table :test #'equal))
+         (neomoon-source--seen (make-hash-table :test #'equal))
+         (neomoon-state--dirty nil) (neomoon-state--subs nil))
+     ,@body))
+
+(defun neomoon-board-test--tasks (records)
+  "Load RECORDS as the document \"tasks\" `session docs' serves: by id."
+  (neomoon-state-load "tasks" `((tasks . ,(mapcar (lambda (tk) (cons (intern (alist-get 'id tk)) tk)) records)))))
+
+(defun neomoon-board-test--queue (entries)
+  "Load ENTRIES as the document \"queue\" `session docs' serves: by id."
+  (neomoon-state-load "queue" `((queue . ,(mapcar (lambda (e) (cons (intern (alist-get 'id e)) e)) entries)))))
+
+(defun neomoon-board-test--tracker (entries)
+  "Load ENTRIES as the document \"tracker\": by id, the position for one without."
+  (neomoon-state-load "tracker" `((tracker . ,(cl-loop for e in entries for i from 0
+                                                       collect (cons (intern (or (alist-get 'id e) (format "n%d" i))) e))))))
+
+(defconst neomoon-board-test--queued
+  '(((id . "101") (title . "Port the examples page") (repo . "context") (order . "2") (agent . "implementer"))
+    ((id . "102") (title . "Fix the retry loop") (repo . "context") (order . "1") (go . t))
+    ((id . "104") (title . "Unordered entry") (repo . "wrapper") (owner . "mechanic extra")))
+  "The fixtures' NEXT entries as the daemon serves them.")
+
+(defun neomoon-board-test--fixture-tasks ()
+  "Load the fixtures' task records as the document \"tasks\"."
+  (neomoon-board-test--tasks (mapcar #'neomoon-test-json (directory-files (neomoon-service-file "tasks/records") t "\\.json\\'"))))
+
+(ert-deftest neomoon-board-the-served-tasks-come-oldest-first ()
+  (neomoon-board-test--source-with
+   (neomoon-board-test--fixture-tasks)
+   (should (equal (mapcar (lambda (r) (alist-get 'id r)) (neomoon-board-detail-tasks))
+                  '("agent-lost-1" "build-neomacs-1" "cmd-behaviour-1")))
+   (should (equal (alist-get 'state (nth 2 (neomoon-board-detail-tasks))) "running"))))
+
+(ert-deftest neomoon-board-source-reads-usage-without-the-series ()
+  (neomoon-board-test--source-with
+   (neomoon-source-read "usage")
+   (should (equal (neomoon-get "usage" 'five_hour 'used) 25.0))
+   (should (equal (neomoon-get "usage" 'mode) "hold"))
+   (should-not (neomoon-get "usage" 'series))))
+
+
+;;;; Detail
+
+(defconst neomoon-board-detail-test--dir
+  (expand-file-name "fixtures/board/" (file-name-directory (or load-file-name buffer-file-name))))
+
+(defmacro neomoon-board-detail-test--with (&rest body)
+  "Run BODY on a fresh replica holding the board fixtures: sessions and the three sources."
+  `(let ((neomoon-root (concat neomoon-board-detail-test--dir "root")) (neomoon-state--docs (make-hash-table :test #'equal))
+         (neomoon-state--dirty nil) (neomoon-state--subs nil) (neomoon-view--live nil))
+     (dolist (kv (neomoon-test-json (concat neomoon-board-detail-test--dir "state.json")))
+       (neomoon-state-load (symbol-name (car kv)) (cdr kv)))
+     (neomoon-source-read "usage")
+     (neomoon-board-test--queue neomoon-board-test--queued)
+     (neomoon-board-test--fixture-tasks)
+     (unwind-protect (progn ,@body)
+       (mapc #'kill-buffer (seq-filter (lambda (b) (string-prefix-p "*nm:detail" (buffer-name b)))
+                                       (buffer-list))))))
+
+(defun neomoon-board-detail-test--text (arg)
+  "The plain text of the detail view of ARG."
+  (with-current-buffer (neomoon-board-detail-open arg) (neomoon-test-visible (buffer-string))))
+
+(ert-deftest neomoon-board-detail-agent-shows-goal-state-and-current-tool ()
+  (neomoon-board-detail-test--with
+   (let ((text (neomoon-board-detail-test--text "manager/toolu_a")))
+     (should (string-match-p "^neomoon-next step 5: sources \\+ board" text))
+     (should (string-match-p "Type +implementer" text))
+     (should (string-match-p "State +running" text))
+     (should (string-match-p "Model +sonnet-5.5" text))
+     (should (string-match-p "Goal +Build step 5 of the plan" text))
+     (should (string-match-p "Now +" text))
+     (should (string-match-p "Last output +Reading the plan" text))
+     (should (string-match-p "Tokens +–" text)))))
+
+(ert-deftest neomoon-board-detail-finished-agent-shows-its-result-and-last-tool ()
+  (neomoon-board-detail-test--with
+   (let ((text (neomoon-board-detail-test--text "manager/toolu_c")))
+     (should (string-match-p "State +done" text))
+     (should (string-match-p "Back" text))
+     (should-not (string-match-p "Stop" text))
+     (should (string-match-p "Result +Report: two findings" text))
+     (should (string-match-p "Model +claude-opus-5-5" text)))))
+
+(ert-deftest neomoon-board-detail-task-and-queue-entry ()
+  (neomoon-board-detail-test--with
+   (let ((text (neomoon-board-detail-test--text "manager/cmd-behaviour-1")))
+     (should (string-match-p "Kind +cmd" text))
+     (should (string-match-p "State +running" text)))
+   (let ((text (neomoon-board-detail-test--text "queue/102")))
+     (should (string-match-p "^#102 Fix the retry loop" text))
+     (should (string-match-p "Go now +yes" text)))
+   (should (string-match-p "nope is gone" (neomoon-board-detail-test--text "manager/nope")))))
+
+(ert-deftest neomoon-board-detail-stop-and-message-go-to-the-op-layer ()
+  (neomoon-board-detail-test--with
+   (with-current-buffer (neomoon-board-detail-open "manager/toolu_a")
+     (let (said sent)
+       (cl-letf (((symbol-function 'neomoon-op-say) (lambda (role text) (push (list role text) said)))
+                 ((symbol-function 'neomoon-op-send) (lambda (role op) (push (list role op) sent)))
+                 ((symbol-function 'read-string) (lambda (&rest _) "hello")))
+         ;; the Stop button of a running agent arms on the first press
+         (goto-char (point-min))
+         (search-forward " Stop ")
+         (backward-char 2)
+         (neomoon-widget-press)
+         (should-not sent)
+         (neomoon-widget-press)
+         (should (equal sent '(("manager" ((op . "stop") (agent . "toolu_a") (place . "stop manager/toolu_a"))))))
+         (neomoon-board--detail-act 'message)
+         (should (equal said '(("manager" "[to agent toolu_a] hello")))))))))
+
+(ert-deftest neomoon-board-detail-a-stop-is-pending-then-refused-on-the-button ()
+  (neomoon-board-detail-test--with
+   (let ((neomoon-op--resumed (make-hash-table :test #'equal)))
+     (cl-letf (((symbol-function 'neomoon-op--transmit) #'ignore))
+       (with-current-buffer (neomoon-board-detail-open "manager/toolu_a")
+         (let ((before (buffer-string)))
+           (neomoon-board--detail-act 'stop)
+           (neomoon-view-render)
+           (should (string-match-p "… Stop" (neomoon-test-visible (buffer-string))))
+           (neomoon-op--done (alist-get 'id (car (neomoon-op-list))) nil "link lost before the owner answered")
+           (neomoon-view-render)
+           (should (string-match-p " Stop .*✗ link lost before the owner answered" (neomoon-test-visible (buffer-string))))
+           (should-not (string-match-p "…" (neomoon-test-visible (buffer-string))))
+           (neomoon-board--detail-act 'stop)
+           (neomoon-op--done (alist-get 'id (car (neomoon-op-list))) t nil)
+           (neomoon-view-render)
+           (should (equal (buffer-string) before))))))))
+
+(ert-deftest neomoon-board-detail-back-focuses-the-whole-session ()
+  (neomoon-board-detail-test--with
+   (with-current-buffer (neomoon-board-detail-open "manager/toolu_a") (neomoon-board-detail-back))
+   (should (equal (neomoon-get "ui/focus" 'role) "manager"))
+   (should-not (neomoon-get "ui/focus" 'id))))
+
+(ert-deftest neomoon-board-detail-tracked-command-shows-progress-last-line-time-and-exit ()
+  (neomoon-board-detail-test--with
+   (neomoon-board-test--tasks (append (neomoon-board-detail-tasks)
+                                  '(((id . "cmd-cargo-1") (kind . "cmd") (title . "cargo build") (state . "failed")
+                                     (where . "manager") (started . 1000) (ended . 1125) (note . "error: could not compile")
+                                     (progress . ((done . 12) (total . 345) (current . "syn")))
+                                     (result . ((exit . 101) (last . "error: could not compile")))))))
+   (let ((text (neomoon-board-detail-test--text "manager/cmd-cargo-1")))
+     (should (string-match-p "Progress +12/345 syn" text))
+     (should (string-match-p "Note +error: could not compile" text))
+     (should (string-match-p "Took +2m" text))
+     (should (string-match-p "Exit +101" text)))
+   ;; a running task has no time taken and no exit yet
+   (let ((text (neomoon-board-detail-test--text "manager/cmd-behaviour-1")))
+     (should-not (string-match-p "Took\\|Exit\\|Progress" text)))))
+
+;;;; Board
+
+(defvar neomoon-roles)
+
+(defun neomoon-board-test--start (roles)
+  "Start the board on ROLES, without watching any file."
+  (let ((neomoon-roles roles))
+    (cl-letf (((symbol-function 'neomoon-source-watch) #'ignore))
+      (neomoon-board--start)
+      (neomoon-preset--follow-focus))))
+
+(defconst neomoon-board-test--dir
+  (expand-file-name "fixtures/board/" (file-name-directory (or load-file-name buffer-file-name))))
+
+(defmacro neomoon-board-test--with (&rest body)
+  "Run BODY on a fresh replica with the board fixtures and the roles manager and mechanic."
+  `(let ((neomoon-root (concat neomoon-board-test--dir "root")) (neomoon-state--docs (make-hash-table :test #'equal))
+         (neomoon-state--dirty nil) (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-region--defaults nil)
+         (neomoon-board-roles '("manager" "mechanic")))
+     (dolist (kv (neomoon-test-json (concat neomoon-board-test--dir "state.json")))
+       (neomoon-state-load (symbol-name (car kv)) (cdr kv)))
+     (neomoon-source-read "usage")
+     (neomoon-board-test--queue neomoon-board-test--queued)
+     (neomoon-board-test--fixture-tasks)
+     (unwind-protect (progn ,@body)
+       (mapc #'kill-buffer (seq-filter (lambda (b) (string-prefix-p "*nm:" (buffer-name b))) (buffer-list))))))
+
+(defun neomoon-board-test--labels ()
+  "The label and kind of every row."
+  (mapcar (lambda (r) (cons (string-trim (plist-get r :label)) (plist-get r :kind))) (neomoon-board-rows)))
+
+(ert-deftest neomoon-board-lists-the-tree-in-order ()
+  (neomoon-board-test--with
+   (should (equal (neomoon-board-test--labels)
+                  '(("manager" . container) ("manager" . main)
+                    ("neomoon-next step 5: sources + board" . agent) ("neomoon-next step 4: input" . agent)
+                    ("Behaviour agent · no pick yet, 0/6 an hour, next 09:47" . cmd)
+                    ("mechanic" . container) ("mechanic" . main)
+                    ("other" . container) ("Audit the docs" . agent)
+                    ("QUEUED (3)" . divider) ("#102 Fix the retry loop" . queued)
+                    ("#101 Port the examples page" . queued) ("#104 Unordered entry" . queued))))))
+
+(ert-deftest neomoon-board-a-tasks-link-not-live-is-the-first-row ()
+  "With the docs daemon down the board says so, not an empty list (P4)."
+  (neomoon-board-test--with
+   (neomoon-state-load "ui/shim/tasks" '((state . down) (text . "the socket closed")))
+   (should (equal (plist-get (car (neomoon-board-rows)) :label) "tasks: link down: the socket closed"))))
+
+(ert-deftest neomoon-board-cells-are-the-old-boards-columns ()
+  (neomoon-board-test--with
+   (let ((main (nth 1 (neomoon-board-rows))) (agent (nth 2 (neomoon-board-rows))))
+     (should (= 10 (length (neomoon-board-cells main))))
+     (should (equal (nth 2 (neomoon-board-cells main)) "opus 5.5"))
+     (should (equal (nth 4 (neomoon-board-cells main)) "36%"))
+     (should (equal (nth 1 (neomoon-board-cells agent)) "implementer"))
+     (should (equal (nth 2 (neomoon-board-cells agent)) "sonnet 5.5"))
+     (should (equal (nth 9 (neomoon-board-cells agent)) "text"))
+     (should (equal (nth 9 (neomoon-board-cells (nth 3 (neomoon-board-rows)))) "edit")))))
+
+(ert-deftest neomoon-board-has-no-done-row-and-hides-the-finished ()
+  (neomoon-board-test--with
+   (let ((labels (mapcar #'car (neomoon-board-test--labels))))
+     (should-not (seq-find (lambda (l) (string-match-p "[0-9]+ done" l)) labels))
+     (should-not (member "Audit stage 2" labels))
+     (should-not (member "neomacs build 60b5bd8" labels)))
+   (should-not (seq-find (lambda (r) (eq 'done (plist-get r :kind))) (neomoon-board-rows)))))
+
+(ert-deftest neomoon-board-a-subagent-nests-under-the-agent-that-started-it ()
+  (neomoon-board-test--with
+   (let ((doc (neomoon-get "session/manager")))
+     (neomoon-state-load "session/manager"
+                    `(,@(assq-delete-all 'agents (copy-sequence doc))
+                      (agents ,@(neomoon-get "session/manager" 'agents)
+                              ((id . "toolu_d") (parent_block . "a1:0") (type . "explorer") (state . "running") (task_id . ""))))))
+   (should (equal (mapcar (lambda (r) (plist-get r :depth)) (seq-filter (lambda (r) (eq (plist-get r :kind) 'agent)) (neomoon-board-rows)))
+                  '(2 3 2 1)))))
+
+(ert-deftest neomoon-board-focus-pin-and-follow ()
+  (neomoon-board-test--with
+   (save-window-excursion
+     (neomoon-region-apply 'wide)
+     (neomoon-board-test--start '("manager" "mechanic"))
+     (neomoon-region-update)
+     (let ((main (lambda () (buffer-name (window-buffer (neomoon-region-window 'main))))))
+       (should (equal (funcall main) "*nm:transcript manager*"))
+       (neomoon-focus-set "manager" "toolu_a")
+       (should (equal (funcall main) "*nm:detail manager/toolu_a*"))
+       (neomoon-board-pin)
+       (should (neomoon-get "ui/focus" 'pinned))
+       (neomoon-focus-set "mechanic")
+       (should (equal (funcall main) "*nm:detail manager/toolu_a*"))
+       (neomoon-board-pin)
+       (neomoon-focus-set "mechanic")
+       (should (equal (funcall main) "*nm:transcript mechanic*"))))))
+
+(ert-deftest neomoon-board-tab-opens-and-closes-a-peek-under-an-agent-row ()
+  (neomoon-board-test--with
+   (with-current-buffer (neomoon-view-open 'board)
+     (goto-char (point-min))
+     (while (not (equal (neomoon-view-key-at) "manager/toolu_b")) (forward-line 1))
+     (should-not (string-match-p "no output yet\\|⚙" (buffer-string)))
+     (neomoon-board-peek)
+     (neomoon-view-render)
+     (should (string-match-p "no output yet\\|⚙\\|^  " (buffer-string)))
+     (should (alist-get 'manager/toolu_b (neomoon-get "ui/peeks")))
+     (goto-char (point-min))
+     (while (not (equal (neomoon-view-key-at) "manager/toolu_b")) (forward-line 1))
+     (neomoon-board-peek)
+     (should-not (neomoon-get "ui/peeks" 'manager/toolu_b))
+     (goto-char (point-min))
+     (should-error (neomoon-board-peek) :type 'user-error))))
+
+(ert-deftest neomoon-board-select-on-a-row-focuses-it ()
+  (neomoon-board-test--with
+   (with-current-buffer (neomoon-view-open 'board)
+     (goto-char (point-min))
+     (while (not (equal (neomoon-view-key-at) "manager/toolu_b")) (forward-line 1))
+     (neomoon-board-select)
+     (should (equal (neomoon-get "ui/focus" 'id) "toolu_b"))
+     (neomoon-view-render)
+     (goto-char (point-min))
+     (while (not (equal (neomoon-view-key-at) "manager/toolu_b")) (forward-line 1))
+     (should (equal (buffer-substring (line-beginning-position) (1+ (line-beginning-position))) "▶")))))
+
+(ert-deftest neomoon-board-a-tap-brings-the-detail-forward-where-main-is-a-tab ()
+  (neomoon-board-test--with
+   (save-window-excursion
+     (neomoon-board-test--tasks (append (neomoon-board-detail-tasks)
+                                    '(((id . "tr1") (kind . "cmd") (title . "t") (state . "running")
+                                       (where . "manager") (train . "Now")))))
+     (neomoon-board-test--start '("manager"))
+     (neomoon-region-apply 'wide)
+     (let ((text (with-current-buffer (neomoon-view-open 'board)
+                   (neomoon-view-render) (substring-no-properties (buffer-string)))))
+       (should (string-match-p "^ TRAINS\n Now  1 running, 0 of 1 done" text)))
+     (neomoon-region-apply 'slim)
+     (neomoon-region-show 'work)
+     (with-current-buffer (window-buffer (neomoon-region-window 'work))
+       (goto-char (point-min))
+       (while (not (equal (neomoon-view-key-at) "manager/toolu_b")) (forward-line 1))
+       ;; moving does not leave the list; RET or a tap opens the detail's tab
+       (neomoon-board-select)
+       (should (neomoon-region-window 'work))
+       (neomoon-board-select nil t))
+     (should (equal (buffer-name (window-buffer (neomoon-region-window 'main))) "*nm:detail manager/toolu_b*")))))
+
+(ert-deftest neomoon-board-a-row-never-shows-a-raw-tool-use-id ()
+  (neomoon-board-test--with
+   (should (equal (plist-get (neomoon-board--agent-row "manager" '((id . "toolu_zz") (type . "reviewer")) 1) :label)
+                  "reviewer"))
+   (should (equal (plist-get (neomoon-board--agent-row "manager" '((id . "toolu_zz")) 1) :label) "agent"))
+   (should (equal (plist-get (neomoon-board--task-row "manager" '((id . "toolu_t") (kind . "agent")) 1) :label)
+                  "agent"))))
+
+(ert-deftest neomoon-board-finished-agents-get-no-row ()
+  "The daemon's state decides: a background agent's launch result does not end it (620)."
+  (let ((blocks '(((id . "p1") (type . "tool_use") (use_id . "toolu_x"))
+                  ((id . "r1") (type . "tool_result") (tool_use . "toolu_x")))))
+    (should (neomoon-board--agent-live-p '((state . "running") (parent_block . "p1") (task_id . "a7f3")) blocks))
+    (should-not (neomoon-board--agent-live-p '((state . "done") (parent_block . "p1")) blocks))
+    (should-not (neomoon-board--agent-live-p '((state . "lost") (parent_block . "p1")) blocks))
+    (should-not (neomoon-board--agent-live-p '((state . "running") (parent_block . "gone")) blocks))))
+
+(ert-deftest neomoon-board-train-items-agree-with-neom-trains-show-tasks ()
+  ;; the fixture of tests/neom-trains-test.sh: the same entries, tasks, plan and gates
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
+    (progn
+      (neomoon-state-load
+       "tracker"
+       `((tracker . ,(mapcar (lambda (e) `(,(intern (format "%d" (nth 0 e))) (state . ,(nth 1 e)) (title . ,(nth 2 e))
+                                          (tags . ,(nth 3 e)) (milestone . "R9")))
+                             '((901 "DOING" "Lost one" ("agent")) (902 "DONE" "Landed one" nil)
+                               (903 "DOING" "Running one" nil) (904 "TODO" "Failed one" nil)
+                               (905 "TODO" "Queued one" nil) (906 "DONE" "Landed beats running" nil)
+                               (907 "DROP" "Dropped" nil))))))
+          (neomoon-state-load "trains" '((trains . (((id . "R9") (name . "Drill") (state . "open") (eta . ""))))
+                                    (plan . ((\905 . ((must . t) (order . 1)))))
+                                    (gates . (((train . "R9") (t . "g2") (state . "queued"))))))
+          (neomoon-board-test--tasks '(((id . "a") (kind . "agent") (state . "lost") (item . 901) (started . 1))
+                                   ((id . "b") (kind . "agent") (state . "running") (item . 903) (started . 1))
+                                   ((id . "c") (kind . "agent") (state . "failed") (item . 904) (started . 5))
+                                   ((id . "c2") (kind . "agent") (state . "done") (item . 904) (started . 2))
+                                   ((id . "e") (kind . "agent") (state . "running") (item . 906) (started . 2))
+                                   ((id . "d") (kind . "cmd") (title . "loose") (state . "queued") (train . "R9") (started . 2))))
+          (should (equal (mapcar (lambda (i) (format "[%s] %s" (alist-get 'state i) (alist-get 't i)))
+                                 (neomoon-board--train-items (car (neomoon-get "trains" 'trains))))
+                         '("[queued] #905 Queued one" "[lost] #901 Lost one" "[landed] #902 Landed one"
+                           "[working] #903 Running one" "[failed] #904 Failed one"
+                           "[landed] #906 Landed beats running" "[queued] g2" "[queued] loose"))))))
+
+(ert-deftest neomoon-board-trains-are-rebuilt-only-when-their-documents-change ()
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+        (neomoon-board--trains-memo nil) (builds 0))
+    (neomoon-state-load "trains" '((trains . (((id . "R9") (name . "Drill") (state . "open"))))))
+    (advice-add 'neomoon-board--trains-build :before (lambda () (cl-incf builds)) '((name . count)))
+    (unwind-protect
+        (progn
+          (neomoon-board--trains)
+          (neomoon-state-load "session/manager" '((blocks)))
+          (neomoon-board--trains)
+          (should (= builds 1))
+          (neomoon-board-test--tasks '(((id . "d") (kind . "cmd") (state . "queued") (train . "R9"))))
+          (should (member "queued d" (mapcar (lambda (r) (format "%s %s" (plist-get r :latest) (plist-get r :label)))
+                                               (neomoon-board--trains))))
+          (should (= builds 2)))
+      (advice-remove 'neomoon-board--trains-build 'count))))
+
+(ert-deftest neomoon-board-task-row-shows-progress-before-the-last-line ()
+  (neomoon-board-test--with
+   (neomoon-board-test--tasks (append (neomoon-board-detail-tasks)
+                                  '(((id . "cmd-cargo-1") (kind . "cmd") (title . "cargo build") (state . "running")
+                                     (where . "manager") (started . 1000) (note . "Compiling syn v2.0.0")
+                                     (progress . ((done . 12) (total . 345) (current . "syn"))))
+                                    ((id . "cmd-pv-1") (kind . "cmd") (title . "pv image") (state . "running")
+                                     (where . "manager") (started . 1001) (progress . ((done . 45) (total . 100)))))))
+   (let ((latest (lambda (label) (nth 9 (neomoon-board-cells (seq-find (lambda (r) (equal (plist-get r :label) label))
+                                                                  (neomoon-board-rows)))))))
+     (should (equal (funcall latest "cargo build") "12/345 syn · Compiling syn v2.0.0"))
+     (should (equal (funcall latest "pv image") "45/100"))
+     (should (equal (funcall latest "Behaviour agent · no pick yet, 0/6 an hour, next 09:47") "")))))
+
+(ert-deftest neomoon-board-an-ended-task-lingers-ten-minutes-with-its-exit ()
+  (neomoon-board-test--with
+   (let ((now (float-time)))
+     (neomoon-board-test--tasks (append (neomoon-board-detail-tasks)
+                                    `(((id . "cmd-a") (kind . "cmd") (title . "just failed") (state . "failed")
+                                       (where . "manager") (started . ,(- now 100)) (ended . ,(- now 60))
+                                       (note . "error: boom") (result . ((exit . 2))))
+                                      ((id . "cmd-b") (kind . "cmd") (title . "just done") (state . "done")
+                                       (where . "manager") (started . ,(- now 100)) (ended . ,(- now 599)))
+                                      ((id . "cmd-c") (kind . "cmd") (title . "long done") (state . "done")
+                                       (where . "manager") (started . ,(- now 900)) (ended . ,(- now 601)))))))
+   (let* ((rows (neomoon-board-rows)) (labels (mapcar (lambda (r) (plist-get r :label)) rows))
+          (failed (neomoon-board-cells (seq-find (lambda (r) (equal (plist-get r :label) "just failed")) rows))))
+     (should (member "just done" labels))
+     (should-not (member "long done" labels))
+     (should (equal (nth 9 failed) "exit 2 · error: boom")))))
+
+(ert-deftest neomoon-board-toggle-column-hides-and-shows-a-column ()
+  (neomoon-board-test--with
+   (let ((neomoon-board-hidden-columns nil) (row (car (neomoon-board-rows))))
+     (cl-letf (((symbol-function 'neomoon-settings-set)
+                (lambda (_var value) (setq neomoon-board-hidden-columns value)))
+               ((symbol-function 'neomoon-view-render) #'ignore))
+       (should (string-match-p (regexp-quote (nth 8 (neomoon-board-cells row)))
+                               (neomoon-board--draw row nil)))
+       (neomoon-board-toggle-column 'status)
+       (should (equal neomoon-board-hidden-columns '(status)))
+       (should-not (string-match-p (regexp-quote (nth 8 (neomoon-board-cells row)))
+                                   (neomoon-board--draw row nil)))
+       (neomoon-board-toggle-column 'status)
+       (should-not neomoon-board-hidden-columns)
+       (should-error (neomoon-board-toggle-column 'bogus) :type 'user-error)))))
+
+;;;; Queue
+
+(defmacro neomoon-board-queue-test--with (&rest body)
+  "Run BODY in the board of a fresh replica with two queued entries.
+`ran' collects the tracker's argument lists, `code' and `out' are what it
+answers, `on' puts point on a row and `asked' collects the confirms."
+  (declare (indent 0))
+  `(let* ((neomoon-root (make-temp-file "neomoon-board-queue" t)) (neomoon-state--docs (make-hash-table :test #'equal))
+          (neomoon-state--dirty nil) (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-board-roles nil)
+          (neomoon-source--watches nil) (ran nil) (code 0) (out "") (asked nil) (answer t)
+          (neomoon-board-queue-runner (lambda (argv done) (push (cdr argv) ran) (funcall done code out))))
+     (neomoon-board-test--queue '(((id . "7") (title . "First") (repo . "launcher") (agent . "implementer"))
+                              ((id . "9") (title . "Second") (repo . "launcher"))))
+     (cl-letf (((symbol-function 'y-or-n-p) (lambda (prompt) (push prompt asked) answer)))
+       (cl-flet ((on (key) (goto-char (neomoon-view-pos key))))
+         (unwind-protect (with-current-buffer (neomoon-view-open 'board) ,@body)
+           (mapc (lambda (b) (when (buffer-live-p b) (kill-buffer b))) neomoon-view--live)
+           (delete-directory neomoon-root t))))))
+
+(ert-deftest neomoon-board-queue-keys-run-the-tracker-on-a-queued-row ()
+  (neomoon-board-queue-test--with
+    (neomoon-board--queue-keys)
+    (should (eq (key-binding (kbd "M-k")) #'neomoon-board-row-key))
+    (on "queue/9")
+    (dolist (key '("M-k" "M-<up>" "M-j" "M-<down>" "S")) (neomoon-board-row-key key))
+    (should (equal (reverse ran) '(("move" "9" "up") ("move" "9" "up") ("move" "9" "down")
+                                   ("move" "9" "down") ("go" "9"))))
+    ;; the divider and a key the app does not know are not taken
+    (on "queue")
+    (should-error (neomoon-board-row-key "S") :type 'user-error)
+    (on "queue/9")
+    (should-error (neomoon-board-row-key "z") :type 'user-error)))
+
+(ert-deftest neomoon-board-queue-drop-asks-first ()
+  (neomoon-board-queue-test--with
+    (on "queue/7")
+    (setq answer nil)
+    (neomoon-board-row-key "x")
+    (should (equal asked '("Drop #7 First? ")))
+    (should-not ran)
+    (setq answer t)
+    (neomoon-board-row-key "x")
+    (should (equal ran '(("state" "7" "drop"))))))
+
+(ert-deftest neomoon-board-queue-a-failing-tracker-is-reported ()
+  (neomoon-board-queue-test--with
+    (setq code 2 out "no such entry\n")
+    (let (warned)
+      (cl-letf (((symbol-function 'display-warning) (lambda (_ text &rest _) (push text warned))))
+        (on "queue/7")
+        (neomoon-board-row-key "S"))
+      (should (equal warned '("tracker go 7 failed (2): no such entry"))))))
+
+(ert-deftest neomoon-board-queue-brief-is-made-from-the-entry-once ()
+  (neomoon-board-queue-test--with
+    (setq out "{\"id\":9,\"body\":\"Do the thing.\\n\"}")
+    (on "queue/9")
+    (save-window-excursion
+      (neomoon-board-row-key "B")
+      (let ((file (neomoon-board-queue-brief-file "9")))
+        (should (equal (neomoon-source-text file) "task: 9\n\n# Second\n\nRepo: launcher\n\nDo the thing.\n"))
+        ;; the entry had no agent type: it gets the default, then the brief is named
+        (should (equal (reverse ran) `(("show" "9") ("set" "9" "AGENT" "implementer")
+                                       ("set" "9" "BRIEF" ,file))))
+        (should (equal (buffer-file-name) file))
+        ;; an existing brief is only opened
+        (setq ran nil)
+        (with-current-buffer "*nm:board*" (neomoon-board-row-key "B"))
+        (should-not ran)
+        (kill-buffer (get-file-buffer file))))))
+
+(defun neomoon-board-queue-test--org (today yesterday)
+  "A tracker file with entries closed TODAY, YESTERDAY and long ago."
+  (concat "* launcher\n"
+          "** DONE [#B] Ship it :enhancement:\n   CLOSED: [" today " Fri 10:00]\n"
+          "   :PROPERTIES:\n   :ID:       41\n   :END:\n"
+          "** NEXT Still queued\n   :PROPERTIES:\n   :ID:       42\n   :END:\n"
+          "** DROP Not this\n   CLOSED: [" today " Fri 11:00]\n   :PROPERTIES:\n   :ID:       43\n   :END:\n"
+          "* context\n"
+          "** DONE Old\n   CLOSED: [2026-01-02 Fri 09:00]\n   :PROPERTIES:\n   :ID:       5\n   :END:\n"
+          "** DONE Late\n   CLOSED: [" yesterday " Thu 23:00]\n   :PROPERTIES:\n   :ID:       6\n   :END:\n"))
+
+(ert-deftest neomoon-board-queue-done-today-lists-what-closed-today-and-reopens ()
+  (neomoon-board-queue-test--with
+    (let ((today (format-time-string "%Y-%m-%d"))
+          (yesterday (format-time-string "%Y-%m-%d" (time-subtract nil 86400)))
+          (file (neomoon-root-file "context/tracker.org")))
+      (make-directory (file-name-directory file) t)
+      (write-region (neomoon-board-queue-test--org today yesterday) nil file nil 'silent)
+      (neomoon-source-read "queue-done")
+      (should (equal (mapcar (lambda (e) (alist-get 'id e)) (neomoon-get "queue-done")) '("41" "43" "6")))
+      (with-current-buffer (neomoon-view-open 'queue-done)
+        (should (equal (neomoon-test-visible (buffer-string))
+                       "DONE TODAY (2)\n✓ #41 Ship it  launcher   Reopen \n✗ #43 Not this  launcher   Reopen"))
+        (should-error (neomoon-board-queue-reopen-at) :type 'user-error)
+        (goto-char (neomoon-view-pos "43"))
+        (neomoon-board-queue-reopen-at)
+        (should (equal ran '(("state" "43" "todo"))))
+        (save-window-excursion
+          (neomoon-board-queue-visit)
+          (should (looking-at-p "\\*\\* DROP Not this"))
+          (kill-buffer))))))
+
+(ert-deftest neomoon-board-queue-a-remote-client-reads-the-served-map-and-changes-nothing ()
+  (neomoon-board-queue-test--with
+    (let ((neomoon-transport 'remote))
+      (neomoon-state-load "queue" '((queue ("9" (id . "9") (title . "Second") (order . "5"))
+                                      ("7" (id . "7") (title . "First") (order . "2"))
+                                      ("8" (id . "8") (title . "Last")))))
+      (should (equal (mapcar (lambda (e) (alist-get 'id e)) (neomoon-board-detail-queue)) '("7" "9" "8")))
+      (should (alist-get 'title (neomoon-board--queue-entry "9")))
+      (should-error (neomoon-board--queue-tracker '("go" "9")) :type 'user-error)
+      (should-not ran))))
+
+(ert-deftest neomoon-board-queue-is-an-app-with-its-source-and-points ()
+  (should (assq 'neomoon-board-queue neomoon-apps--table))
+  (should (memq 'neomoon-board-queue-key neomoon-board-row-functions))
+  (should (assoc "queue-done" neomoon-source--defs))
+  (should (assq 'neomoon-board-queue-done neomoon-keys--rows)))
+
+;;;; Next
+
+(defmacro neomoon-board-next-test--with (&rest body)
+  "Run BODY on a fresh replica holding two queued entries; `ran' collects tracker calls."
+  (declare (indent 0))
+  `(let* ((neomoon-root (make-temp-file "neomoon-board-next" t)) (neomoon-state--docs (make-hash-table :test #'equal))
+          (neomoon-state--dirty nil) (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-board-roles nil)
+          (ran nil) (neomoon-board-queue-runner (lambda (argv done) (push (cdr argv) ran) (funcall done 0 ""))))
+     (neomoon-board-test--queue '(((id . "7") (title . "First") (agent . "implementer") (model . "opus") (go . t))
+                              ((id . "9") (title . "Second") (owner . "mechanic"))))
+     (unwind-protect (progn ,@body)
+       (mapc (lambda (b) (when (buffer-live-p b) (kill-buffer b))) neomoon-view--live)
+       (delete-directory neomoon-root t))))
+
+(ert-deftest neomoon-board-next-lists-entries-and-takes-the-queue-keys ()
+  (neomoon-board-next-test--with
+    (with-current-buffer (neomoon-view-open 'next)
+      (let ((text (substring-no-properties (buffer-string))))
+        (should (string-match-p "#7 +manager +go implementer opus · First" text))
+        (should (string-match-p "#9 +mechanic +Second" text)))
+      (goto-char (neomoon-view-pos "9"))
+      (neomoon-board-next-key "M-k") (neomoon-board-next-key "S")
+      (should (equal (reverse ran) '(("move" "9" "up") ("go" "9"))))
+      (should-error (neomoon-board-next-key "z") :type 'user-error))))
+
+(ert-deftest neomoon-board-shows-the-schedule-and-who-waits ()
+  (neomoon-board-next-test--with
+    (neomoon-state-load "trains" '((trains . (((id . "r1") (name . "Done one") (state . "released") (eta . ""))
+                                         ((id . "r2") (name . "Now") (state . "open") (eta . "21:00"))))
+                              (plan . ((\7 . ((must . t) (order . 1))) (\8 . ((must . t) (order . 2)))))))
+    (neomoon-board-test--tracker '(((id . "6") (state . "DONE") (title . "x") (tags . ("fix")) (milestone . "r1"))
+                               ((id . "7") (state . "DONE") (title . "Fix it") (tags . ("fix")) (milestone . "r2"))
+                               ((id . "8") (state . "DOING") (title . "Add it") (tags . ("feat")) (milestone . "Now"))))
+    (neomoon-board-test--tasks '(((id . "a") (kind . "agent") (state . "running") (item . 8) (started . 1))))
+    (neomoon-state-load "session/manager" '((permissions . (((id . "p") (state . "asked"))))))
+    (let ((neomoon-board-roles '("manager")))
+      (should (string-match-p "wait input" (plist-get (nth 1 (neomoon-board-rows)) :latest))))))
+
+;;;; Heavy
+
+(defmacro neomoon-board-heavy-test--with (&rest body)
+  "Run BODY in the board of a fresh replica with one heavy job and one agent task.
+`on' puts point on the row of a key; `asked' collects the confirm prompts."
+  `(let* ((neomoon-root (make-temp-file "neomoon-board-heavy" t)) (neomoon-state--docs (make-hash-table :test #'equal))
+          (neomoon-state--dirty nil) (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-board-roles '("manager"))
+          (asked nil) (answer t))
+     (neomoon-board-test--tasks '(((id . "heavy-7") (kind . "heavy") (title . "cargo: build") (state . "running")
+                               (where . "manager") (started . 10))
+                              ((id . "heavy-8") (kind . "heavy") (title . "nix: old") (state . "done")
+                               (where . "manager") (started . 5))
+                              ((id . "a1") (kind . "agent") (title . "Audit") (state . "running")
+                               (where . "manager") (started . 20))))
+     (cl-letf (((symbol-function 'y-or-n-p) (lambda (prompt) (push prompt asked) answer)))
+       (cl-flet ((on (key) (goto-char (neomoon-view-pos key)))
+                 (stops () (let ((dir (neomoon-service-file "heavy/stop")))
+                             (and (file-directory-p dir) (directory-files dir nil "\\`[^.]")))))
+         (unwind-protect (with-current-buffer (neomoon-view-open 'board) ,@body)
+           (kill-buffer "*nm:board*")
+           (delete-directory neomoon-root t))))))
+
+(ert-deftest neomoon-board-heavy-x-is-a-key-of-the-board ()
+  (neomoon-board-heavy-test--with
+   (neomoon-board--heavy-keys)
+   (should (eq (key-binding "x") #'neomoon-board-row-key))
+   (should (memq 'neomoon-board-heavy-key neomoon-board-row-functions))
+   (on "task/heavy-7")
+   (neomoon-board-row-key "x")
+   (should (equal (stops) '("heavy-7")))
+   ;; a row no app takes says so, and so does a key none of them knows
+   (on "task/a1")
+   (should-error (neomoon-board-row-key "x") :type 'user-error)
+   (on "task/heavy-7")
+   (should-error (neomoon-board-row-key "y") :type 'user-error)))
+
+(ert-deftest neomoon-board-heavy-stop-asks-then-writes-the-request ()
+  (neomoon-board-heavy-test--with
+   (on "task/heavy-7")
+   (neomoon-board-heavy-stop)
+   (should (equal asked '("Stop cargo: build (SIGTERM)? ")))
+   (should (equal (stops) '("heavy-7")))))
+
+(ert-deftest neomoon-board-heavy-a-refused-confirm-writes-nothing ()
+  (neomoon-board-heavy-test--with
+   (setq answer nil)
+   (on "task/heavy-7")
+   (neomoon-board-heavy-stop)
+   (should asked)
+   (should-not (stops))))
+
+(ert-deftest neomoon-board-heavy-other-rows-and-ended-jobs-are-refused ()
+  (neomoon-board-heavy-test--with
+   (on "task/a1")
+   (should-error (neomoon-board-heavy-stop) :type 'user-error)
+   (on "main/manager")
+   (should-error (neomoon-board-heavy-stop) :type 'user-error)
+   (should-not asked)
+   (should-not (stops))))
+
+;;;; Local model
+
+(defun neomoon-board-local-model-test--row (status)
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
+    (neomoon-state-load "local-model" status)
+    (car (neomoon-board-local-model-rows))))
+
+(ert-deftest neomoon-board-local-model-row-states ()
+  (let ((now (float-time)))
+    (should-not (neomoon-board-local-model-test--row nil))
+    (should-not (neomoon-board-local-model-test--row `((at . ,(- now 100)) (up . t))))
+    (let ((row (neomoon-board-local-model-test--row `((at . ,now) (up . t) (busy . :false) (model . "q.gguf") (tps . 42.5) (caller . "mechanic")))))
+      (should (equal (plist-get row :state) "running"))
+      (should (equal (plist-get row :latest) "busy: mechanic · q.gguf · 42.5 tok/s")))
+    (should (equal (plist-get (neomoon-board-local-model-test--row `((at . ,now) (up . t) (busy . :false))) :latest) "idle"))
+    (let ((row (neomoon-board-local-model-test--row `((at . ,now) (up . :false)))))
+      (should (equal (plist-get row :state) "failed"))
+      (should (equal (plist-get row :latest) "server down")))))
+
+(ert-deftest neomoon-board-local-model-setting-writes-the-off-file ()
+  (let* ((neomoon-root (make-temp-file "lm" t)) (off (neomoon-service-file "local-model/off")))
+    (unwind-protect
+        (progn (set-default 'neomoon-board-local-model nil)
+               (should (file-exists-p off))
+               (set-default 'neomoon-board-local-model t)
+               (should-not (file-exists-p off)))
+      (set-default 'neomoon-board-local-model t)
+      (delete-directory neomoon-root t))))
+
+
+;;;; Start
+
+(ert-deftest neomoon-board-start-lists-the-roles-sets-the-regions-and-watches-the-sources ()
+  (let ((neomoon-roles '("manager" "mechanic")) (neomoon-board-roles nil) (neomoon-region--defaults nil)
+        (neomoon-state--subs nil) watched (neomoon-transport 'local))
+    (cl-letf (((symbol-function 'neomoon-source-watch) (lambda (name) (push name watched))))
+      (neomoon-board--start))
+    (should (equal neomoon-board-roles neomoon-roles))
+    (should (assq 'work neomoon-region--defaults))
+    (should (equal (sort watched #'string<) '("trains" "usage")))))
+
+(ert-deftest neomoon-board-get-is-an-api-entry ()
+  (should (assoc "board get" neomoon-api-entries)))
+
+(ert-deftest neomoon-board-middle-shows-live-agents-and-commands-apart ()
+  "The middle of a transcript shows the role's running agents and commands, a summary
+line first when there are several; a done agent or one whose call is gone from the
+session (a restart) has none."
+  (let ((neomoon-widget-renderer 'text) (neomoon-region-shape 'wide) (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
+        (neomoon-state--subs nil) (now (float-time)))
+    (neomoon-state-load
+     "session/manager"
+     `((blocks ((id . "c1") (type . "tool_use") (use_id . "u1") (name . "Agent") (input (description . "Done long ago")))
+               ((id . "r1") (type . "tool_result") (tool_use . "u1") (text . "ok"))
+               ((id . "c2") (type . "tool_use") (use_id . "u2") (name . "Agent") (started . ,(- now 125))
+                (input (description . "Still at it")))
+               ((id . "b2") (type . "tool_use") (agent . "a2") (tool . "Bash")))
+       (agents ((id . "a1") (state . "done") (parent_block . "c1"))
+               ((id . "a2") (state . "running") (type . "implementer") (parent_block . "c2"))
+               ((id . "a0") (state . "running") (parent_block . "gone")))))
+    (cl-letf (((symbol-function 'neomoon-board-detail-tasks)
+               (lambda () `(((id . "cmd-1") (kind . "cmd") (title . "neom-land x") (state . "running") (where . "manager")
+                             (started . ,(- now 30)) (note . "gate fast"))
+                            ((id . "heavy-1") (kind . "heavy") (title . "nix: build .#wayfarer") (state . "running")
+                             (where . "manager") (started . ,(- now 60)))
+                            ((id . "svc-x") (kind . "service") (title . "proxy") (state . "running") (where . "manager"))
+                            ((id . "cmd-2") (kind . "cmd") (title . "old") (state . "done") (where . "manager")
+                             (started . 1) (ended . ,now))
+                            ((id . "agent-x") (kind . "agent") (title . "old") (state . "lost") (where . "manager"))))))
+      (let ((lines (mapcar (lambda (w) (neomoon-test-visible (funcall (nth 2 w) (nth 3 w) "manager")))
+                           (neomoon-board-middle "manager"))))
+        (should (= (length lines) 4))
+        (should (string-match-p "Still at it" (nth 1 lines)))
+        (should (string-match-p "neom-land x" (nth 2 lines)))
+        ;; a heavy build left running shows; a service does not (12-19)
+        (should (string-match-p "nix: build" (nth 3 lines)))
+        (should-not (string-match-p "Done long ago\\|old\\|proxy" (string-join lines "\n")))))))
+
+(ert-deftest neomoon-board-middle-sums-up-several-live-items ()
+  "More than one item puts a summary line first, with the steps of all that report them."
+  (cl-letf (((symbol-function 'neomoon-board--role-rows)
+             (lambda (_) '((:key "a" :depth 2 :kind agent :state "running" :label "A" :since 1)
+                           (:key "c" :depth 2 :kind cmd :state "running" :label "C" :since 1 :progress ((done . 2) (total . 5)))
+                           (:key "d" :depth 2 :kind cmd :state "running" :label "D" :since 1 :progress ((done . 1) (total . 3)))))))
+    (let* ((neomoon-widget-renderer 'text) (nodes (neomoon-board-middle "r"))
+           (first (nth 3 (car nodes))))
+      (should (equal (mapcar #'car nodes) '("live/summary" "live/a" "live/c" "live/d")))
+      (should (equal (plist-get first :progress) '((done . 3) (total . 8)))))))
+
+(ert-deftest neomoon-board-middle-shows-quiet-and-project-progress ()
+  "Nothing running is said; a milestone with a DOING, STRT or NEXT item (or a running task) has
+its items done of all, dropped ones left out; TODO/WAIT-only and finished ones are hidden."
+  (let ((neomoon-widget-renderer 'text) (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
+    (neomoon-board-test--tracker '(((state . "DONE") (milestone . "Now")) ((state . "DOING") (milestone . "Now"))
+                                    ((state . "DROP") (milestone . "Now")) ((state . "NEXT") (milestone . "Later")) ((state . "DONE"))
+                                    ((state . "TODO") (milestone . "Idle")) ((state . "WAIT") (milestone . "Idle"))
+                                    ((state . "DONE") (milestone . "Old"))))
+    (cl-letf (((symbol-function 'neomoon-board--role-rows) (lambda (_) nil)))
+      (should (equal (mapcar #'car (neomoon-board-middle "r")) '("quiet" "live/project/Now" "live/project/Later"))))
+    (should (equal (neomoon-board--projects) '(("Now" 1 2) ("Later" 0 1))))
+    (should (string-match-p "Now.*1/2" (neomoon-test-visible (neomoon-board-middle-draw '(:kind project :label "Now" :progress ((done . 1) (total . 2))) "r"))))))
+
+(ert-deftest neomoon-board-middle-shows-the-foreground-call-while-the-turn-runs ()
+  "A tool call of the role's own without its result is a Live row while the turn runs;
+an answered one, an agent's or an Agent call is not; an idle session has none."
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+        (doc (lambda (state)
+               `((session (state . ,state))
+                 (blocks ((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (input (description . "Build it")))
+                         ((id . "c2") (type . "tool_use") (use_id . "u2") (tool . "Read") (input))
+                         ((id . "r2") (type . "tool_result") (tool_use . "u2"))
+                         ((id . "c3") (type . "tool_use") (use_id . "u3") (tool . "Agent") (input (description . "Sub")))
+                         ((id . "c4") (type . "tool_use") (use_id . "u4") (tool . "Bash") (agent . "a1")))))))
+    (neomoon-state-load "session/r" (funcall doc "running"))
+    (should (equal (mapcar (lambda (row) (plist-get row :label)) (neomoon-board--foreground "r")) '("Build it")))
+    (neomoon-state-load "session/r" (funcall doc "idle"))
+    (should-not (neomoon-board--foreground "r"))))
+
+(ert-deftest neomoon-board-rows-use-one-block-index ()
+  "The agent rows and the live check read the index, not the blocks, while one is bound (12-12)."
+  (let* ((blocks '(((id . "p1") (type . "tool_use") (use_id . "toolu_1") (started . 5)
+                    (input . ((description . "Fix it"))))
+                   ((id . "b1") (type . "tool_use") (agent . "a1") (tool . "Bash"))))
+         (neomoon-board--index (neomoon-board--block-index blocks))
+         (agent '((id . "a1") (state . "running") (parent_block . "p1"))))
+    (should (neomoon-board--agent-live-p agent nil))
+    (cl-letf (((symbol-function 'neomoon-board--blocks) (lambda (_) nil)))
+      (let ((row (neomoon-board--agent-row "manager" agent 2)))
+        (should (equal (plist-get row :since) 5))
+        (should (equal (plist-get row :latest) "bash"))))))
+
+(ert-deftest neomoon-board-a-lost-task-lingers-like-an-ended-one ()
+  (let ((now (float-time)))
+    (should (neomoon-board--task-shown-p `((state . "lost") (updated . ,(- now 60)))))
+    (should-not (neomoon-board--task-shown-p `((state . "lost") (updated . ,(- now 172800)))))
+    (should (neomoon-board--task-shown-p '((state . "running"))))))
+
+;;; neomoon-board-test.el ends here

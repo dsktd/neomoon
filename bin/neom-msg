@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# neom-msg: the host's door to the bus (container/neom-msg); the sender is "host" here.
+exec sh "$(dirname "$(readlink -f "$0")")/../container/neom-msg" "$@"

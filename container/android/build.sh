@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# The Neomoon APK (net.dsktd.neomoon): GNU Emacs for Android, aarch64, with Neomoon's boot.
+# Usage, from the repository root:
+#   NEOMOON_KEYSTORE=/host/path/neomoon.keystore nix develop .#android -c container/android/build.sh
+# The Emacs source is the pristine pinned fetch $EMACS_SRC (flake.nix, devShells.android); the
+# build rebrands a throwaway copy of it. nm-boot.el comes from container/emacs-next/remote at
+# build time, so the APK ships the tree's own copy. The iroh client is the service's own crate
+# (container/services/neomoon-iroh), cross-built here for aarch64 Android.
+# Out: $NEOMOON_APK_OUT (default container/android/out)/neomoon.apk and neomoon.apk.version, the
+# two files the gateway serves at /client/apk/ (NEOMOON_APK).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+APP_ID=${APP_ID:-net.dsktd.neomoon}
+APP_NAME=${APP_NAME:-Neomoon}
+API=${API:-37} # minSdk
+OUT=${NEOMOON_APK_OUT:-$here/out}
+: "${ANDROID_HOME:?run inside nix develop .#android}"
+: "${EMACS_SRC:?run inside nix develop .#android}"
+NDK=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 | head -1)
+LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | head -1)
+JAR="$ANDROID_HOME/platforms/android-37.2/android.jar"
+W=$(mktemp -d "${TMPDIR:-/tmp}/neomoon-apk.XXXXXX")
+trap 'rm -rf "$W"' EXIT
+start=$(date +%s)
+
+# 1. A writable copy of the pinned source.
+mkdir -p "$W/bin" "$OUT"
+cp -r "$EMACS_SRC" "$W/src"
+chmod -R u+w "$W/src"
+cd "$W/src"
+
+# 2. Rebrand. Java classes stay in org.gnu.emacs; only the application id changes.
+sed -i "s|android:authorities=\"org.gnu.emacs\"|android:authorities=\"$APP_ID\"|;
+        s|android:label=\"Emacs\"|android:label=\"$APP_NAME\"|" java/AndroidManifest.xml.in
+# versionCode: the minute (Unix time / 60) of the last commit touching what the APK ships, so it
+# rises with every packaging change, even two in one hour, stays above the old yyDDDHH codes
+# (2635xxx) and below Android's 2100000000 limit.
+VERSION_CODE=${VERSION_CODE:-$(($(git -C "$repo" log -1 --format=%ct \
+  -- container/android flake.nix flake.lock container/emacs-next/remote/nm-boot.el \
+  container/services/neomoon-iroh) / 60))}
+sed -i "s|android:versionCode=\"30\"|android:versionCode=\"$VERSION_CODE\"|" java/AndroidManifest.xml.in
+# Target the same level as the minimum (Android 17 only); the pinned source says 36.
+sed -i "s|android:targetSdkVersion=\"[0-9]*\"|android:targetSdkVersion=\"$API\"|" java/AndroidManifest.xml.in
+grep -q "android:targetSdkVersion=\"$API\"" java/AndroidManifest.xml.in
+sed -i "s|(\"org.gnu.emacs\",|(\"$APP_ID\",|g" \
+  java/org/gnu/emacs/EmacsDocumentsProvider.java \
+  java/org/gnu/emacs/EmacsService.java \
+  java/org/gnu/emacs/EmacsNoninteractive.java \
+  java/org/gnu/emacs/EmacsDesktopNotification.java
+sed -i "s|setPackage (\"org.gnu.emacs\")|setPackage (\"$APP_ID\")|" \
+  java/org/gnu/emacs/EmacsDesktopNotification.java
+# Pairing links: neomoon://pair?gw=..&code=..&pin=.. (the desktop's neomoon-devices-pair QR code) open
+# Neomoon, which hands the URI to Emacs like org-protocol links; default.el pairs from it.
+sed -i 's|^\( *\)<data android:scheme="org-protocol"/>|&\n\1<data android:scheme="neomoon"/>|' \
+  java/AndroidManifest.xml.in
+sed -i 's|scheme.equals ("org-protocol"))|(scheme.equals ("org-protocol") \|\| scheme.equals ("neomoon")))|' \
+  java/org/gnu/emacs/EmacsOpenActivity.java
+grep -q 'android:scheme="neomoon"' java/AndroidManifest.xml.in
+grep -q 'scheme.equals ("neomoon")' java/org/gnu/emacs/EmacsOpenActivity.java
+# Push: NeomoonPush receives UnifiedPush messages and posts notifications while Emacs is
+# closed; the app registers with the distributor at every start.
+cp "$here/java/NeomoonPush.java" java/org/gnu/emacs/
+sed -i 's|^\( *\)<receiver android:name=".EmacsDesktopNotification.CancellationReceiver"|\1<receiver android:name=".NeomoonPush" android:exported="true">\n\1  <intent-filter>\n\1    <action android:name="org.unifiedpush.android.connector.MESSAGE"/>\n\1    <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT"/>\n\1    <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED"/>\n\1    <action android:name="org.unifiedpush.android.connector.UNREGISTERED"/>\n\1  </intent-filter>\n\1</receiver>\n\n&|' \
+  java/AndroidManifest.xml.in
+sed -i 's|^\( *\)super.onCreate ();|\1NeomoonPush.register (this);\n&|' \
+  java/org/gnu/emacs/EmacsApplication.java
+grep -q 'android:name=".NeomoonPush"' java/AndroidManifest.xml.in
+grep -q 'NeomoonPush.register' java/org/gnu/emacs/EmacsApplication.java
+# Share: NeomoonShare takes text and images from another app's Share sheet into the compose box.
+# Translucent, not NoDisplay: it may stay open while it asks for storage access.
+cp "$here/java/NeomoonShare.java" java/org/gnu/emacs/
+sed -i 's|^\( *\)<activity android:name="org.gnu.emacs.EmacsMultitaskActivity"|\1<activity android:name=".NeomoonShare" android:exported="true" android:label="Neomoon"\n\1          android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true">\n\1  <intent-filter>\n\1    <action android:name="android.intent.action.SEND"/>\n\1    <action android:name="android.intent.action.SEND_MULTIPLE"/>\n\1    <category android:name="android.intent.category.DEFAULT"/>\n\1    <data android:mimeType="text/*"/>\n\1    <data android:mimeType="image/*"/>\n\1  </intent-filter>\n\1</activity>\n\n&|' \
+  java/AndroidManifest.xml.in
+grep -q 'android:name=".NeomoonShare"' java/AndroidManifest.xml.in
+# Widget: NeomoonWidget shows the roles' busy state and what waits on the user, from the silent
+# status pushes NeomoonPush hands it; a tap opens Neomoon.
+cp "$here/java/NeomoonWidget.java" java/org/gnu/emacs/
+sed -i 's|^\( *\)<receiver android:name=".EmacsDesktopNotification.CancellationReceiver"|\1<receiver android:name=".NeomoonWidget" android:exported="true">\n\1  <intent-filter>\n\1    <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>\n\1  </intent-filter>\n\1  <meta-data android:name="android.appwidget.provider" android:resource="@xml/neomoon_widget"/>\n\1</receiver>\n\n&|' \
+  java/AndroidManifest.xml.in
+grep -q 'android:name=".NeomoonWidget"' java/AndroidManifest.xml.in
+mkdir -p java/res/xml java/res/layout
+cat >java/res/xml/neomoon_widget.xml <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp" android:minHeight="40dp"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/neomoon_widget"
+    android:resizeMode="horizontal|vertical"/>
+XML
+cat >java/res/layout/neomoon_widget.xml <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/neomoon_widget_text"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:padding="8dp" android:textSize="14sp" android:gravity="center_vertical"
+    android:textColor="#ffffff" android:background="#cc202020"/>
+XML
+grep -q 'neomoon_widget_text' java/res/layout/neomoon_widget.xml
+# Neomoon's Lisp goes in assets/lisp/site-lisp, which update-subdirs puts on load-path and the
+# lisp build byte-compiles: default.el, the tree's nm-boot.el and nm-apk.el, the version code
+# nm-remote-update compares with the gateway's /client/apk/manifest.
+mkdir -p lisp/site-lisp
+cp "$here/site-lisp/default.el" "$repo/container/emacs-next/remote/nm-boot.el" lisp/site-lisp/
+printf ';;; nm-apk.el --- The APK this Emacs runs in -*- lexical-binding: t -*-\n(defconst nm-apk-version-code %s)\n(provide (quote nm-apk))\n' \
+  "$VERSION_CODE" >lisp/site-lisp/nm-apk.el
+# The iroh client goes in lib/arm64-v8a/ as libneomoon-iroh.so: Android keeps a lib*.so there
+# executable (the manifest extracts native libraries), and Emacs has that directory on
+# exec-path. NEOMOON_LIBS is ours, so nothing else of the build links against it.
+sed -i 's|^\(\t\$(AM_V_at) chmod +x install_temp/lib/\$(ANDROID_ABI)/librcs2log.so\)$|\1\n\t$(AM_V_at) cp -f $(NEOMOON_LIBS) install_temp/lib/$(ANDROID_ABI)\n\t$(AM_V_at) $(NEOMOON_STRIP) --strip-unneeded install_temp/lib/$(ANDROID_ABI)/libemacs.so|' \
+  java/Makefile.in
+grep -q 'NEOMOON_STRIP' java/Makefile.in
+grep -q 'android:extractNativeLibs="true"' java/AndroidManifest.xml.in
+# No Lisp source beside its byte code: Emacs loads the .elc, and the .el (76 MB of the assets)
+# only served help's links to the source. A file with no .elc (subdirs.el, leim-list.el) stays.
+sed -i 's|^# Compress files if AAPT otherwise will not\.$|# Neomoon: no Lisp source beside its byte code (the phone never loads it).\n\t$(AM_V_SILENT) cd install_temp/assets/lisp \&\& find . -name "*.elc" \| sed "s/c$$//" \| xargs rm -f\n&|' \
+  java/Makefile.in
+grep -q 'Neomoon: no Lisp source' java/Makefile.in
+# Nor what only a desktop reader opens (#578): the info manuals (6 MB), the input methods of leim
+# (4 MB; startup loads leim-list only if there), the tutorials, refcards and NEWS files of etc.
+sed -i 's|^# Compress files if AAPT otherwise will not\.$|# Neomoon: no manuals, input methods, tutorials, refcards or NEWS.\n\t$(AM_V_SILENT) rm -rf install_temp/assets/info/* install_temp/assets/lisp/leim install_temp/assets/etc/tutorials install_temp/assets/etc/refcards install_temp/assets/etc/NEWS* install_temp/assets/etc/*-NEWS\n&|' \
+  java/Makefile.in
+grep -q 'Neomoon: no manuals' java/Makefile.in
+# The icon (res/icon.png, 192 px).
+rm -f java/res/mipmap-v26/emacs_icon.xml
+cp "$here/res/icon.png" java/res/mipmap/emacs_icon.png
+
+# 3. aapt wrapper: rename the manifest package on "package" runs only, so R.java stays in
+#    org.gnu.emacs.
+cat >"$W/bin/aapt" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = p ] || [ "\$1" = package ]; then
+  c=\$1; shift; exec "$BT/aapt" "\$c" --rename-manifest-package "$APP_ID" "\$@"
+fi
+exec "$BT/aapt" "\$@"
+EOF
+chmod +x "$W/bin/aapt"
+
+# 4. Signing key: a keystore on the host, never in git, named by NEOMOON_KEYSTORE (alias
+#    "Emacs keystore"). Runtime updates only install over an APK signed with the same key, so
+#    keep it. A missing file gets a fresh key (password "android" unless NEOMOON_KS_PASS).
+KS=${NEOMOON_KEYSTORE:?set NEOMOON_KEYSTORE to the signing keystore path on the host}
+KS_PASS=${NEOMOON_KS_PASS:-android}
+[ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -alias "Emacs keystore" -keyalg RSA \
+  -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" \
+  -dname "CN=Neomoon" >/dev/null 2>&1
+
+# 5. The iroh client. Its target directory is kept between builds.
+CLANG="$LLVM/aarch64-linux-android$API-clang"
+CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG" CC_aarch64_linux_android="$CLANG" \
+  AR_aarch64_linux_android="$LLVM/llvm-ar" \
+  cargo build --release --locked --target aarch64-linux-android \
+  --manifest-path "$repo/container/services/neomoon-iroh/Cargo.toml" \
+  --target-dir "${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk/target" >"$OUT/cargo.log" 2>&1
+cp "${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk/target/aarch64-linux-android/release/neomoon-iroh" \
+  "$W/libneomoon-iroh.so"
+
+# 6. Configure and build (a host Emacs is built first to compile the Lisp).
+./autogen.sh >/dev/null
+./configure --with-android="$JAR" \
+  ANDROID_CC="$CLANG" \
+  SDK_BUILD_TOOLS="$BT" \
+  --without-x --with-gnutls=ifavailable --without-native-compilation >"$OUT/configure.log" 2>&1
+# configure resets AAPT, so the wrapper goes in on the make line.
+make -j"$(nproc)" all AAPT="$W/bin/aapt" NEOMOON_LIBS="$W/libneomoon-iroh.so" NEOMOON_STRIP="$LLVM/llvm-strip" \
+  SIGN_EMACS="-keystore $KS -storepass $KS_PASS" \
+  SIGN_EMACS_V2="sign --v2-signing-enabled --ks $KS --ks-pass pass:$KS_PASS -debuggable-apk-permitted" \
+  >"$OUT/make.log" 2>&1
+
+cp java/emacs-*.apk "$OUT/neomoon.apk"
+echo "$VERSION_CODE" >"$OUT/neomoon.apk.version"
+echo "build_seconds=$(($(date +%s) - start))"
+echo "apk=$OUT/neomoon.apk size=$(stat -c %s "$OUT/neomoon.apk")"

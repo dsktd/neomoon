@@ -1,0 +1,149 @@
+#!/usr/bin/env nu
+# (To drive the daemon itself, use `homun-emacs`; raw `emacsclient --eval` asks the user first.)
+# Talk to Claude's Emacs, the `emacs` service in the claude-emacs container, over
+# its socket at ~/claude/.services/emacs/socket (the same path on the
+# host and inside). `ping` checks that the daemon answers. `frame` is the host side of `neom emacs`: a
+# frame on the display with the host's own emacsclient, starting the service through podman first
+# when its socket is missing.
+
+const ROOT = path self | path expand | path dirname | path dirname
+use ($ROOT | path join lib emacs-rpc.nu) [rpc socket]
+
+
+# --hold keeps the message on screen when run from the keybind's floating pane
+def fail [msg: string, code: int = 1, --hold] {
+    print -e $"claude-emacs: ($msg)"
+    if $hold and (is-terminal --stdin) { input "Press Enter to close." }
+    exit $code
+}
+
+# One call through (neomoon-rpc) (lib/emacs-rpc.nu): its answer, or exit with its code
+def send [...words: any]: nothing -> string {
+    let r = rpc ($words | compact | each { into string })
+    if $r.code == 2 {
+        fail $"($r.body) \(the first start installs Emacs into the Nix profile: `claude-services logs emacs`)" 2
+    }
+    if $r.code != 0 { fail $r.body }
+    $r.body
+}
+
+def main [] { print (help main) }
+
+# This help
+def "main help" [] { print (help main) }
+
+# Check that the server answers
+def "main ping" [] {
+    send daemon get view ping | ignore
+    print "ok"
+}
+
+# Wait up to 5 min until the slot DIR in container RUNS is ready: its daemon runs, its socket is
+# newer than its pid file (one left by an earlier run is not) and the Wayland socket is there.
+# Each change of what is missing is printed; a daemon still not running after 10 s (its container
+# came back without it) is started once.
+def editor-ready [runs: string, dir: path]: nothing -> bool {
+    let check = 'd=$1
+        [ -S /run/claude-wayland.d/wayland-0 ] || { echo "no Wayland socket yet"; exit 1; }
+        { [ -s "$d/pid" ] && kill -0 "$(cat "$d/pid")" 2>/dev/null; } || { echo "its daemon is not running"; exit 2; }
+        { [ -S "$d/socket" ] && ! [ "$d/pid" -nt "$d/socket" ]; } || { echo "its daemon is starting"; exit 1; }'
+    mut last = ""
+    mut started = false
+    for i in 1..300 {
+        let r = ^podman exec $runs sh -c $check sh $dir | complete
+        if $r.exit_code == 0 { return true }
+        let why = $r.stdout | str trim | if ($in | is-empty) { $"($runs) is not running yet" } else { $in }
+        if $why != $last { print $"waiting for the editor: ($why) \(($i) s\)"; $last = $why }
+        if $r.exit_code == 2 and $i >= 10 and not $started {
+            print $"starting ($dir | path basename) in ($runs)"
+            ^podman exec $runs claude-services start ($dir | path basename) | complete | ignore
+            $started = true
+        }
+        sleep 1sec
+    }
+    false
+}
+
+# Host side of `neom emacs`: a frame on the display with the host's emacsclient
+# (`-n -c`), after starting the service in the container when it is not up
+def "main frame" [
+    file?: path
+    line?: int
+] {
+    if (which emacsclient | is-empty) { fail --hold "no emacsclient on the host's PATH" }
+    let socket = $env.NEOMOON_FRAME_SOCKET? | default (socket)  # `neom emacs stable|dev` names the slot
+    let neo = ($socket | path dirname | path basename) in [claude-neomacs claude-neomacs-b]
+    if not $neo and not ($socket | path exists) {
+        let container = $env.CLAUDE_CONTAINER? | default "claude-emacs"
+        print $"No Emacs server yet; starting the emacs service in ($container)"
+        let r = ^podman exec $container claude-services start emacs | complete
+        if $r.exit_code != 0 { fail --hold $"could not start it: ($r.stderr | str trim)" }
+        for _ in 1..30 {
+            if ($socket | path exists) { break }
+            sleep 1sec
+        }
+        if not ($socket | path exists) {
+            fail --hold "still no server after 30 s. The first start installs Emacs into the Nix profile, which takes a while: follow `claude-services logs emacs` in a container pane and try again"
+        }
+    }
+    # No file: the tree opens its own layout
+    let target = if $file == null {
+        [-e "t"]
+    } else {
+        [...(if $line == null { [] } else { [$"+($line)"] }) ($file | path expand)]
+    }
+    # A GUI frame even when this shell has no display set (SSH, a terminal not started from
+    # the compositor): the daemon puts every GUI frame on its mounted socket anyway
+    let display = $env.WAYLAND_DISPLAY? | default (
+        try {
+            ls ($env.XDG_RUNTIME_DIR? | default $"/run/user/(^id -u)" | path join "wayland-*" | into glob)
+            | where type == socket | get name | first | path basename
+        } catch { "" }
+    )
+    let gui = if ($display | is-empty) { [] } else { [--display $display] }
+    # A fixed frame title, so the compositor's focus-or-spawn binds find Neomoon again
+    let title = if $neo { "Homun Neomacs" } else { "Homun cockpit" }
+    let named = [-F ('((name . "' + $title + '") (title . "' + $title + '"))')]
+    let r = if $neo {
+        # The shipped service (container/services/claude-neomacs) runs in the editor container (slot b's,
+        # claude-neomacs-b, in claude-emacs-b: its pid is read there), with
+        # its drivers linked in its own directory and the client next to the binary named in `bin`
+        # (as its run script and `open` use them). The old hand-made service (a gpu.env there) has its
+        # client built under ~/claude, run from the Manager's container.
+        let dir = $socket | path dirname
+        let old = ($dir | path join gpu.env | path exists)
+        let editor = $env.CLAUDE_CONTAINER? | default (if ($dir | path basename) == claude-neomacs-b { "claude-emacs-b" } else { "claude-emacs" })
+        let container = if $old { $env.CLAUDE_MANAGER_CONTAINER? | default claude-manager } else { $editor }
+        # Where the service runs (its pid is read there): the role in its file `only`, as services.sh reads it.
+        # Both slots run in their editor container, the hand-made one too
+        let runs = if ((try { open --raw ($dir | path join only) | str trim } catch { "manager" }) == "editor") { $editor } else { $env.CLAUDE_MANAGER_CONTAINER? | default claude-manager }
+        # Every slot waits until it is ready, so a frame right after a restart or a reboot needs no
+        # retry by hand (tracker 499; the user, 12-14: `neom emacs` always ends in a frame)
+        if not (editor-ready $runs $dir) {
+            fail --hold $"the editor is not ready after 5 min: `claude-services logs ($dir | path basename)` in ($runs); as a last resort run `neom container restart`"
+        }
+        let client = if $old { $env.HOME | path join claude neomacs neomacs target release neomacsclient } else { "" }
+        let script = 'd=$1; c=$2; shift 2
+            if [ -f "$d/gpu.env" ]; then . "$d/gpu.env"; else
+                icd=$(printf "%s:" "$d"/mesa/share/vulkan/icd.d/*.json)
+                export VK_ICD_FILENAMES="${icd%:}" LIBGL_DRIVERS_PATH="$d/mesa/lib/dri" LD_LIBRARY_PATH="$d/vulkan/lib:$d/mesa/lib"
+                c=$(dirname "$(cat "$d/bin")")/neomacsclient
+            fi
+            export XDG_RUNTIME_DIR="$d/state/run" WAYLAND_DISPLAY=/run/claude-wayland.d/wayland-0
+            exec "$c" "$@"'
+        let frame = {|| ^podman exec $container sh -c $script sh $dir $client -s $socket -n -c ...$named ...$target | complete }
+        let first = do $frame
+        # A daemon without a display (it raced the compositor's socket, or lost it) makes the client
+        # fall back to a terminal frame and fail. Restart the service once, wait for it, retry
+        if $first.exit_code != 0 and ($first.stderr | str contains "terminal name") {
+            ^podman exec $runs claude-services restart ($dir | path basename) | complete | ignore
+            sleep 2sec
+            if (editor-ready $runs $dir) { do $frame } else { $first }
+        } else { $first }
+    } else {
+        ^emacsclient -s $socket -n -c ...$gui ...$named ...$target | complete
+    }
+    if $r.exit_code != 0 {
+        fail --hold $"emacsclient failed: ($r.stderr | str trim)\nThe editor service was restarted once and still has no display; as a last resort run `neom container restart`"
+    }
+}

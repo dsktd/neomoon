@@ -1,0 +1,81 @@
+# What Neomoon shows: frame, board, transcript, inbox, fences
+
+Neomoon's editor is `container/emacs-next/` of the launcher; `docs/emacs-next.md` is the full description, this page what a session needs to know of it.
+
+## The frame
+
+The frame is laid out in regions (work, main, stage, and on a phone a foot) in the shape its size calls for:
+wide, tall, slim (a landscape frame under 110 columns: the transcript first, the board, stage and inbox as tabs)
+or narrow (a phone: one window at a time under a tab line, the compose box below). Each view has a header line in
+its role's colour; the strip names the slot (STABLE or DEV) and, on a phone, the role in focus. Keys: evil with
+the SPC leader and its menus (the preset app; SPC h help, SPC T tools, SPC r picks a role), `C-c n` the command
+table, `?` a view's menu. Roles are tab-bar tabs (`gt` / `gT`, mouse-8 / mouse-9); a click focuses one, a
+middle click gives it a frame of its own.
+
+## The board
+
+The work region holds the board: per role its container row, the session, the session's running agents (nested
+under the agent that started them), task records with their progress and note (`12/345 syn · <last line>` for a
+tracked command, `container/cmd/neomoon-track`; an ended one keeps its row 10 minutes with `exit N`), the
+tracker queue and the trains (from `~/claude/.services/manager/trains.json` and the tracker). RET, n and p focus a row and the main
+region follows (a session's transcript, or the detail of an agent, task or queued entry), P pins the focus, `c`
+hides or shows a column. On a queued row M-k / M-j move it, S marks it go-now, x drops it, B opens its brief;
+`M-x neomoon-board-next` lists every owner's NEXT entries. x on a running heavy job asks, then writes its stop
+request.
+
+## The transcript
+
+A session's transcript is read only, in three sections: the chat above (a dense log: time, a dot on the
+timeline gutter, the speaker named once per run), then Live (the compose box's room, the turn under way and the
+open todos, the role's background agents and commands as one-line widgets, a waiting permission's card), then
+the commands below a divider (tool rows, folded by default). TAB folds a row, C-TAB all, `^` goes to the divider,
+n and p step by command row, M-n and M-p by node, ]] and [[ by node; RET on a command row opens its whole output
+in a side window (asked of the session daemon when it was cut). s searches the session's blocks, S lists the
+role's past sessions. The row "earlier turns" at the top (also asked by scrolling near the top) fetches one older
+turn at a time. ]u and [u step through what is new since you looked, gU marks it read.
+R on one of the user's messages rewinds the role to just before it (the shim's `rewind` op; the words go back
+into the compose box). Like every input op it is the user's: never send it for a role yourself.
+
+## Compose and ops
+
+The compose box is the sticky end of the transcript (on the desktop a child frame over its room, pinned to the
+window's bottom edge while the room is below it; SPC SPC focuses it, ESC goes back). C-c C-c sends: a `say` op
+with an id, kept in `ui/ops` (`~/claude/.services/emacs/next/ops.eld`) and drawn as pending until the session
+holds the text; a session socket with input off takes it through the role's bus inbox ("queued"), and a refusal
+shows on the row with Retry and Discard. Every transition is a line of `claude-neomacs[-b]/ops.jsonl`. The box's
+status line has Interrupt while a turn runs; C-c d denies the oldest permission.
+
+## What waits on the user
+
+The inbox (`apps/neomoon-inbox.el`, its "N for you" pill) is one list: permissions the sessions ask (Deny, also
+as a card in the transcript's Live; Allow is only the host popup, `neom sign`, never the editor), the questions
+of `ask/pending` (`M-x neomoon-inbox-questions` answers them one after another) and the unfinished entries of the
+review inbox (a decision runs `bin/neom-review decide` and tells the manager `[decided ENTRY/DECISION=OPTION]`).
+
+## In a reply: fences, widgets, links
+
+- Widgets: links such as `[Yes](neomoon:click/ID)` and fenced `widgetry` blocks (buttons, chips, checks, meter,
+  slider, toggle, selector, form, countdown) are drawn as buttons; an answer comes back as the user's
+  `[clicked ID on UUID]` or `[set ID=VALUE on UUID]` (a say op). Syntax: the `transcript-widgets` skill.
+- Blocks: ` ```status `, `result`, `choice`, `steps`, `compare` and `progress` fences are drawn as such;
+  a ` ```more ` block folds (TAB).
+- Code: every closed fence has Copy, an elisp fence of the manager's reply Eval (pressed twice; it sends
+  `[eval HASH => RESULT]`), wide elisp and JSON are shown formatted, a ` ```mermaid ` fence is rendered by `mmdr`
+  to an inline image, a one-line `nu` or `sh` fence of the manager's reply gets Run on host (it proposes the line
+  to the user's host terminal, `docs/host-term.md`). A word after the language marks intent (` ```sh example `,
+  ` ```nu later `): a header line says the block is not to run now, and no Run or Eval is offered.
+- Images: `![caption](FILE)` with FILE under the root is drawn inline.
+
+## The phone
+
+A phone runs the same tree through its remote client (the Neomoon APK, `container/emacs-next/remote/INSTALL.md`):
+the narrow shape, Talk with the compose box below, Settings (version, update, link). Sharing to Neomoon from any
+app puts the text and images into the focused role's compose box (`neomoon-phone-share`). It pairs with
+`M-x neomoon-devices-pair` on the desktop; the API entries `remote status`, `remote frame` and `remote check`
+read and steer a paired device. The APK needs Android 17 or later.
+
+## Speed test on the phone
+
+The settings page also shows the phone's connection path with a Refresh button: `Path: direct <addr> · <ms> ms`, `Path: relay <host> · <ms> ms` or `Path: lan` (from `GET /client/path` and neomoon-iroh's `paths.json`; asked at start and on Refresh only).
+
+Settings, Host, Speed test (or M-x `neomoon-remote-speedtest`) asks for a label (lan, iroh-lan, iroh-5g, vpn-5g) and a size in MB, then measures the link the phone uses at that moment: median of five pings, a download and an upload through the gateway's `/speed`. The phone shows Mbps down and up and the latency; each result is also one JSON line (ts, device, label, link host:port, bytes, latency_ms, down_mbps, up_mbps, errors) in `~/claude/.services/neomoon-gateway/speed.jsonl`, which you can read to compare paths.
