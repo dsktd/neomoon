@@ -60,7 +60,7 @@
         pkgs.imv
         pkgs.mesa
         # Tree-sitter grammars as libtree-sitter-<lang>.so in the profile's lib/
-        # (neomoon.el adds it to treesit-extra-load-path)
+        # (the slot's run exports it as NEOMOON_GRAMMARS, init.el adds it to treesit-extra-load-path)
         (pkgs.emacsPackages.treesit-grammars.with-grammars (g: with g; [
           tree-sitter-rust tree-sitter-python tree-sitter-go tree-sitter-c
           tree-sitter-cpp tree-sitter-bash tree-sitter-json tree-sitter-toml
