@@ -221,7 +221,9 @@ the directory of the user's own Emacs configuration:
 
 The Neomacs slots always run the plain packages with the tree's own init; neither flavour loads the
 directory's `init.el` into the tree. Neomacs is the default: the shipped `claude-neomacs`
-service runs unless the host sets `"neomoon": {"neomacs": false}` (home-manager `neomacs = false`; the host then runs GNU Emacs only): it builds Neomacs and Mesa into its directory on its first start (long), then
+service runs unless the host sets `"neomoon": {"neomacs": false}` (home-manager `neomacs = false`; the host then runs GNU Emacs only): it builds Neomacs and Mesa into its directory on its first start (long; with
+home-manager `neomacsPackage` (and `neomacsCache`, a binary cache that holds it) it fetches that
+build by its store path instead, repoints to it whenever it changes, and builds only when the fetch fails), then
 `neom editor use stable` points the entry points at it. A host's own `claude-neomacs` directory is left alone.
 
 The directory is mounted read-only into `claude-emacs` and `claude-emacs-b` at the same path. After changing the

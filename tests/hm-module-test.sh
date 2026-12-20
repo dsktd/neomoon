@@ -104,6 +104,11 @@ out=$(ev 'neomacs = false;' 'builtins.fromJSON eval.config.xdg.configFile."claud
 echo "$out" | grep -q '"neomoon":{"neomacs":false}' || fail "neomacs = false does not reach the host config: $out"
 ok "neomacs = false reaches the host config"
 
+out=$(ev 'neomacsPackage = pkgs.hello; neomacsCache = { url = "https://c.example"; publicKey = "c-1:K"; };' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "neomacsPackage: $out"
+echo "$out" | grep -q '"neomacs_cache":{"key":"c-1:K","url":"https://c.example"}' || fail "neomacsCache does not reach the host config: $out"
+echo "$out" | grep -q '"neomacs_store":"/nix/store/[a-z0-9]*-hello-' || fail "neomacsPackage does not reach the host config as a store path: $out"
+ok "neomacsPackage and neomacsCache reach the host config"
+
 out=$(ev 'cockpit.config = "/y/doom";' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text' homun) || fail "old cockpit option: $out"
 echo "$out" | grep -q '"neomoon":{"config":"/y/doom","neomacs":true}' || fail "the old cockpit.config option no longer reaches the host config: $out"
 ok "the old programs.homun.cockpit.config option still works"

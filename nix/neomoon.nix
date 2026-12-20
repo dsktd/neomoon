@@ -15,7 +15,13 @@ let
     inherit (cfg) allow;
     report = if cfg.reportRepo == null then null else { repo = cfg.reportRepo; };
     neomoon = lib.mapNullable (c: if c == { } then null else c)
-      (lib.filterAttrs (_: v: v != null) { inherit (cfg) config neomacs; avatar = cfg.userAvatar; });
+      (lib.filterAttrs (_: v: v != null) {
+        inherit (cfg) config neomacs;
+        avatar = cfg.userAvatar;
+        # Only the path: the host never builds it for this, the editor container fetches it
+        neomacs_store = lib.mapNullable (p: builtins.unsafeDiscardStringContext "${p}") cfg.neomacsPackage;
+        neomacs_cache = lib.mapNullable (c: { inherit (c) url; key = c.publicKey; }) cfg.neomacsCache;
+      });
     # the local model's port is one more relay from the host (lib/ports.nu), declared like the others
     ports = map (p: lib.filterAttrs (_: v: v != null) p)
       (cfg.ports ++ lib.optional cfg.localModel.enable { host = cfg.localModel.port; container = cfg.localModel.port; from = "host"; });
@@ -207,6 +213,22 @@ in
       type = lib.types.bool;
       default = true;
       description = "Whether Neomoon runs in Neomacs (the claude-neomacs service, which builds Neomacs in the container on its first start). Set false to opt out.";
+    };
+    neomacsPackage = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      default = null;
+      example = lib.literalExpression "inputs.neomacs.packages.x86_64-linux.neomacs";
+      description = "The Neomacs build the editor container runs, by store path: claude-neomacs fetches it (from neomacsCache, then the container's substituters) in place of building its built-in pin, and builds that pin only when the fetch fails. null keeps the built-in pin.";
+    };
+    neomacsCache = lib.mkOption {
+      type = lib.types.nullOr (lib.types.submodule {
+        options = {
+          url = lib.mkOption { type = lib.types.str; example = "https://example.cachix.org"; };
+          publicKey = lib.mkOption { type = lib.types.str; example = "example.cachix.org-1:AAAA..."; };
+        };
+      });
+      default = null;
+      description = "A binary cache that holds neomacsPackage (a Cachix your CI pushes to), trusted for that one fetch.";
     };
     editorNext = lib.genAttrs [ "stable" "dev" ] (slot: lib.mkOption {
       type = lib.types.nullOr (lib.types.listOf lib.types.str);

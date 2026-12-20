@@ -3,7 +3,7 @@
 # socket and state here, bus reader "neomacs"). Shipped `disabled`: host config neomoon.neomacs (dotfiles:
 # programs.homun.neomoon.neomacs) turns it on (emacs-container.sh). Runs only in the editor
 # container (`only`). First start builds into links here (GC roots), later starts are instant:
-#   neomacs  $NEOMACS_FLAKE (env; the upstream rev the dotfiles pin)
+#   neomacs  the host's build (NEOMOON_NEOMACS_STORE, fetched), else $NEOMACS_FLAKE (env; a built-in upstream pin)
 #   neomoon  the plain configuration's Emacs packages (container/emacs#default)
 #   mesa, vulkan  the GPU drivers Neomacs renders with (lavapipe without /dev/dri)
 # The neomoon link is rebuilt at start when flake.nix or flake.lock changed. Remove a link to build it again. A host's own Neomacs build: set NEOMACS_BIN in env.
@@ -16,7 +16,26 @@ here=$(pwd)
 slot=${NEOMOON_SLOT_DIR:-$here}
 conf=${CLAUDE_EMACS_CONF:-/opt/homun/emacs}
 build() { [ -e "$1" ] || { echo "claude-neomacs: building $1 ($2)" >&2; nix build --no-update-lock-file -o "$1" "$2"; }; }
+# The host's own Neomacs (programs.neomoon.neomacsPackage, run.nu): fetched by its store path from
+# the host's cache (NEOMOON_NEOMACS_CACHE, "<url> <key>") and the container's substituters, and the
+# link moved to it whenever it changes. A failed fetch keeps the link, or builds the pin below.
+realise_host_neomacs() {
+	p=$NEOMOON_NEOMACS_STORE
+	[ "$(readlink neomacs 2>/dev/null)" = "$p" ] && return 0
+	set --
+	[ -n "${NEOMOON_NEOMACS_CACHE:-}" ] && set -- --option extra-substituters "${NEOMOON_NEOMACS_CACHE%% *}" \
+		--option extra-trusted-public-keys "${NEOMOON_NEOMACS_CACHE#* }"
+	echo "claude-neomacs: fetching the host's Neomacs $p" >&2
+	nix-store "$@" --realise "$p" --add-root neomacs.new >/dev/null || {
+		rm -f neomacs.new
+		echo "claude-neomacs: could not fetch $p; keeping the current Neomacs" >&2
+		return 1
+	}
+	# A root is registered by its link's path: make it again at neomacs instead of moving neomacs.new
+	rm -f neomacs && nix-store --realise "$p" --add-root neomacs >/dev/null && rm -f neomacs.new
+}
 if [ -z "${NEOMACS_BIN:-}" ]; then
+	[ -n "${NEOMOON_NEOMACS_STORE:-}" ] && realise_host_neomacs
 	build neomacs "${NEOMACS_FLAKE:?NEOMACS_FLAKE unset in env}" || exit
 	NEOMACS_BIN=$here/neomacs/bin/neomacs
 fi

@@ -494,7 +494,10 @@ def shape [role: record]: nothing -> record {
         return {
             workdir: (root), paths: $all, gh: false, mkdirs: [...$shared ...(bus-dirs) (secrets-host)], own_claude: false
             env: [--env CLAUDE_ROLE=editor ...(if ($role.slot? | default a) == b { [--env NEOMOON_SLOT=b] } else { [] }) ...(if $config == null { [] } else { [--env $'NEOMOON_USER_CONFIG=($config)'] })
-                ...[--env $"NEOMOON_NEOMACS=(if (neomoon-key neomacs | default true) == false { 0 } else { 1 })"]]
+                ...[--env $"NEOMOON_NEOMACS=(if (neomoon-key neomacs | default true) == false { 0 } else { 1 })"]
+                # programs.neomoon.neomacsPackage and neomacsCache (container/services/claude-neomacs/run)
+                ...(neomoon-key neomacs_store | if $in == null { [] } else { [--env $'NEOMOON_NEOMACS_STORE=($in)'] })
+                ...(neomoon-key neomacs_cache | if $in == null { [] } else { [--env $'NEOMOON_NEOMACS_CACHE=($in.url) ($in.key)'] })]
             extra: [
                 ...(if $config == null or not ($config | path exists) or ($config | str starts-with $'(root)/') { [] } else { [{src: $config, dst: $config, mode: ro}] })
                 # The user's inboxes and secrets stay writable here and nowhere else
