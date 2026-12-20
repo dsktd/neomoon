@@ -16,7 +16,10 @@
 #            first_prompt (what a start says first; default: wait for the user), relay (run under
 #            the compact relay), rotate (honour the session-rotate marker), recycle (false: an ended
 #            idle session is not started fresh), boot_record (record each start and its timing
-#            under .services/<key>), shim_input (true: clients of the role's shim socket may say, interrupt,
+#            under .services/<key>), permission_mode (Claude Code's --permission-mode at every start,
+#            terminal or headless: acceptEdits, auto, manual, dontAsk or plan; unset leaves its
+#            default; a headless session denies every prompt, so it runs only what that mode allows
+#            without one), shim_input (true: clients of the role's shim socket may say, interrupt,
 #            approve and deny; false by default, so the socket only shows state).
 #   access   what the container reaches beyond ~/claude and its own state, all off by default:
 #            gh (its own gh state), notify (the desktop notification socket), wayland (the host's

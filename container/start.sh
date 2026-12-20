@@ -315,6 +315,13 @@ launch() {
 	l_n=$#
 	set -- "$@" --name "$m_name"
 	[ -z "$m_model" ] || set -- "$@" --model "$m_model"
+	# `session.permission_mode`: a flag, which Claude Code trusts where it ignores a project
+	# settings file raising the mode; headless needs it most, since its broker denies every prompt
+	case $m_permission_mode in
+	'') ;;
+	acceptEdits | auto | manual | dontAsk | plan) set -- "$@" --permission-mode "$m_permission_mode" ;;
+	*) echo "start.sh: session.permission_mode '$m_permission_mode' is not one start.sh passes on; ignored" >&2 ;;
+	esac
 	[ -z "$settings" ] || set -- "$@" --settings "$settings"
 	[ -z "$identity" ] || set -- "$@" --append-system-prompt "$identity"
 	# --channels is variadic: every call puts -- before the prompt, or it is read as a channel

@@ -162,7 +162,10 @@ A role's session runs in one of two modes:
   mode, so a tool call outside the role's allowlist is denied at once with a message that names
   the allowlist and `neom role mode <role> terminal` (only an AskUserQuestion waits for its
   answers, 5 minutes at most). A headless role needs every tool it uses in `permissions.allow`,
-  and the broker lists the session's background tasks, its subagents' included, for the board.
+  or a permission mode that allows it without a prompt: `session.permission_mode` in the role's
+  host-local file (home-manager `roleSettings.<key>.session.permission_mode = "auto"`) is passed
+  as `--permission-mode` at every start, terminal and headless; a project settings file's
+  `defaultMode` is not honoured for that. The broker lists the session's background tasks, its subagents' included, for the board.
   An idle-session recycle (`role-recycle`) makes the next start fresh, the Manager's compact
   request (the relay's) sends `/compact` as a turn when none runs, the broker also compacts by itself at a quiet moment (manager only), and an AskUserQuestion
   shows on the approve card as one button per option (several questions or multi-select: pick,

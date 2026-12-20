@@ -190,6 +190,13 @@ the running mode instead of `unknown`. If a headless session will not start, fli
 " | save -f ~/claude/.services/<key>/session-mode`. The stream, the turn index, the
 task list and the broker's log are in `~/claude/.services/<key>/stream/`. Details: the skill's `reference/bus.md`.
 
+A headless session cannot answer a permission prompt (its broker denies every one but a question),
+so it runs only what its permission mode allows without asking. Give the role a mode with
+`session.permission_mode` in its host-local file (home-manager:
+`programs.neomoon.roleSettings.<key>.session.permission_mode = "auto";`): `container/start.sh`
+passes it as `--permission-mode` at every start, terminal and headless alike. A project settings
+file's `defaultMode` does not do it: Claude Code does not let a project raise its own mode.
+
 To reach a headless role: `session-view <key>`. RET sends a line as the
 user's words, C-g interrupts the turn, C-d on an empty line leaves, and ESC c
 switches the role back to `terminal` (the container restarts). A bare ^C is ignored. The
