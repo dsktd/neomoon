@@ -1,0 +1,101 @@
+;;; neomoon-widget.el --- Graphical parts of the transcript's Live rows -*- lexical-binding: t -*-
+
+;; Package-Requires: ((emacs "29.1"))
+;; Version: 0.1.0
+;; Keywords: convenience
+;; SPDX-License-Identifier: Unlicense
+
+;;; Commentary:
+
+;; The small parts a Live row is made of (design/live-widgets/DESIGN.md, task 538): a chip, a
+;; meter, a state mark and a tail.  Each has two renderers, chosen once per call: an SVG one where
+;; the frame can draw it, else text properties, which work in a terminal too.  Both take the
+;; same number of character cells (`string-width' of the result), so a caller lays a row out without
+;; knowing which one it got: chip = label width + 2, meter = 10 (+ its d/t and estimate), state = 1.  An SVG is sized in cells and cached
+;; by its data; nothing here runs a timer.  Colours are the transcript tokens' palette roles.
+
+;;; Code:
+
+(require 'subr-x)
+(require 'xml)
+(require 'neomoon-view)
+(require 'neomoon-transcript-tokens)
+
+(defcustom neomoon-widget-renderer 'auto
+  "The Live widgets' renderer: `svg', `text', or `auto' (SVG where drawable)."
+  :type '(choice (const auto) (const svg) (const text)) :group 'neomoon)
+
+(defvar neomoon-widget--images (make-hash-table :test #'equal) "Images by SVG data.")
+
+(defun neomoon-widget-svg-p ()
+  "Non-nil when the widgets are drawn as SVG."
+  (pcase neomoon-widget-renderer
+    ('svg t) ('text nil)
+    (_ (and (display-graphic-p) (image-type-available-p 'svg)))))
+
+(defun neomoon-widget-room ()
+  "Columns of the narrowest window of this buffer (80 if none), less one."
+  (let ((windows (get-buffer-window-list nil nil t)))
+    (1- (if windows (apply #'min (mapcar #'window-body-width windows)) 81))))
+
+(defun neomoon-widget--svg (cells body)
+  "CELLS spaces showing one image of BODY, cached by its data.
+BODY is a function of the pixel width and height that returns SVG elements."
+  (let* ((w (* cells (frame-char-width))) (h (frame-char-height))
+         (data (format "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d'>%s</svg>" w h (funcall body w h))))
+    (propertize (make-string cells ?\s) 'display (or (gethash data neomoon-widget--images)
+                                 (puthash data (create-image data 'svg t :ascent 'center) neomoon-widget--images)))))
+
+(defun neomoon-widget--hex (kind) (neomoon-transcript-colour kind))
+
+(defun neomoon-widget-chip (label kind)
+  "LABEL as a pill in the colour of KIND (`:agent', `:command'), 2 cells wider."
+  (let ((ink (neomoon-widget--hex kind)) (tint (neomoon-transcript-mix (neomoon-transcript-token :colour kind) 'surf 0.2)))
+    (if (neomoon-widget-svg-p)
+        (neomoon-widget--svg
+         (+ 2 (string-width label))
+         (lambda (w h)
+           (format "<rect x='1' y='%f' width='%d' height='%f' rx='%f' fill='%s'/><text x='%f' y='%f' font-size='%f' font-family='monospace' text-anchor='middle' fill='%s'>%s</text>"
+                   (* h 0.12) (- w 2) (* h 0.76) (* h 0.38) tint (/ w 2.0) (* h 0.68) (* h 0.6) ink (xml-escape-string label))))
+      (propertize (concat " " label " ") 'face `(:foreground ,ink :background ,tint :box (:line-width -1 :color ,tint))))))
+
+(defun neomoon-widget-meter (done total &optional eta)
+  "Ten cells filled DONE of TOTAL, then \"d/t\" and ETA seconds as \"~4m\".
+Nil without a positive TOTAL."
+  (when (and (numberp done) (numberp total) (> total 0))
+    (concat (if (neomoon-widget-svg-p)
+                (neomoon-widget--svg
+                 10 (lambda (w h)
+                      (format "<rect y='%f' width='%d' height='%f' rx='%f' fill='%s'/><rect y='%f' width='%f' height='%f' rx='%f' fill='%s'/>"
+                              (* h 0.4) w (* h 0.2) (* h 0.1) (neomoon-theme-color 'line)
+                              (* h 0.4) (* w (/ (min done total) (float total))) (* h 0.2) (* h 0.1) (neomoon-theme-color 'run))))
+              (neomoon-transcript-bar done total))
+            (propertize (format " %s/%s" done total) 'face 'neomoon-time)
+            (and (numberp eta) (> eta 0)
+                 (propertize (format " ~%d%s" (if (< eta 3600) (max 1 (round eta 60)) (round eta 3600)) (if (< eta 3600) "m" "h"))
+                             'face 'neomoon-time)))))
+
+(defun neomoon-widget-wait (what)
+  "A warning-colour chip for WHAT a run waits on: build, lock, user or agent."
+  (neomoon-widget-chip (if (equal what "user") "you" (format "%s" what)) :pending))
+
+(defun neomoon-widget-state (state kind)
+  "One cell: STATE (`running', `ok', `fail') in KIND's colour (ok, error: theirs)."
+  (let* ((key (pcase state ('ok :ok) ('fail :error) (_ kind))) (ink (neomoon-widget--hex key)))
+    (if (neomoon-widget-svg-p)
+        (neomoon-widget--svg
+         1 (lambda (w h)
+             (let ((r (* 0.22 (min w h))) (cx (/ w 2.0)) (cy (/ h 2.0)))
+               (pcase state
+                 ('running (format "<circle cx='%f' cy='%f' r='%f' fill='none' stroke='%s' stroke-width='1.5'/>" cx cy r ink))
+                 ('ok (format "<circle cx='%f' cy='%f' r='%f' fill='%s'/>" cx cy r ink))
+                 (_ (format "<path d='M%f %fL%f %fM%f %fL%f %f' stroke='%s' stroke-width='1.5'/>"
+                            (- cx r) (- cy r) (+ cx r) (+ cy r) (+ cx r) (- cy r) (- cx r) (+ cy r) ink))))))
+      (propertize (neomoon-transcript-glyph (pcase state ('ok :ok) ('fail :fail) (_ :dot))) 'face `(:foreground ,ink)))))
+
+(defun neomoon-widget-col (col)
+  "A space to column COL."
+  (propertize " " 'display `(space :align-to ,col)))
+
+(provide 'neomoon-widget)
+;;; neomoon-widget.el ends here

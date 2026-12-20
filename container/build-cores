@@ -1,0 +1,39 @@
+#!/bin/sh
+# build-cores [N]: how many cores a build may use (the user, 2026-12-06: 16 of the 32).
+# The one knob is ~/claude/.build/cores (default 16); N writes it. Applies it to Cargo
+# (`jobs` in the marked ~/.cargo/config.toml), Gradle (workers in its gradle.properties)
+# and Nix (`cores` in a marked ~/.config/nix/nix.conf). Each tool reads its file per build,
+# so a run takes effect at once in this container; the others apply it on their next start
+# (entrypoint.sh runs this). A config file without the marker is the user's own and is left alone.
+set -eu
+knob="$HOME/claude/.build/cores"
+if [ $# -gt 0 ]; then
+	case $1 in '' | *[!0-9]* | 0) echo "build-cores: N must be a positive number" >&2 && exit 2 ;; esac
+	mkdir -p "${knob%/*}" && echo "$1" >"$knob"
+fi
+n=$(cat "$knob" 2>/dev/null || echo 16)
+case $n in '' | *[!0-9]* | 0) n=16 ;; esac
+marker='^# neomoon build dirs'
+
+# put FILE KEY LINE: replace the line that sets KEY with LINE, or append LINE (FILE must exist).
+put() {
+	if grep -q "^$2 *=" "$1"; then
+		sed -i "s|^$2 *=.*|$3|" "$1"
+	else
+		echo "$3" >>"$1"
+	fi
+}
+
+cargo="$HOME/.cargo/config.toml"
+if [ -f "$cargo" ] && head -n1 "$cargo" | grep -q "$marker"; then
+	grep -q '^jobs *=' "$cargo" || sed -i "s|^\[build\]\$|[build]\njobs = $n|" "$cargo"
+	put "$cargo" jobs "jobs = $n"
+fi
+
+gradle="$HOME/claude/.build/gradle/gradle.properties"
+mkdir -p "${gradle%/*}" && touch "$gradle" && put "$gradle" org.gradle.workers.max "org.gradle.workers.max=$n"
+
+nix="$HOME/.config/nix/nix.conf"
+[ -e "$nix" ] || { mkdir -p "${nix%/*}" && echo '# neomoon build dirs (cores from build-cores)' >"$nix"; }
+if head -n1 "$nix" | grep -q "$marker"; then put "$nix" cores "cores = $n"; fi
+echo "build-cores: $n"

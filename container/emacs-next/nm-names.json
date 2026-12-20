@@ -1,0 +1,1 @@
+{"count": 177, "reason": "The count of distinct nm- names (symbols) in container/emacs-next and tests/el-next may only fall (design/neomoon-next/RESTRUCTURE.md): new names are neomoon-, and a step that renames lowers this. Distinct, so that a test calling a name that exists is not a new name."}

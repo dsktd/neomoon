@@ -1,0 +1,4 @@
+#!/bin/sh
+# neomoond on PATH in a container whose image only has the old name (an older image installs homund; the
+# new one links homund to neomoond, so this works in both). Rename step 13 drops it with the link.
+exec homund "$@"

@@ -1,0 +1,162 @@
+# Session shim (`shim.sock`)
+
+The socket that serves a session's state to Neomoon and, through the gateway, to paired devices.
+
+The session daemon's `session broker` also serves the session's state document on
+`~/claude/.services/<role>/stream/shim.sock` (JSON lines, mode 0600; snapshot, then deltas with
+`<epoch>-<seq>` cursors). Debug it with the daemon's `session tap <role|socket> [verify [<secs>]]`: it
+prints the snapshot and deltas, and `verify` checks that a replica built from them equals a fresh
+snapshot (the exit code says which). The broker and shim are hardened: journal, id, request and
+answer files are read bounded and never through symlinks, writes are atomic, a long line is
+skipped, a line to claude is capped and stripped of escapes, open permission prompts are capped
+and a repeated request id acts once. The broker (`neomoond session broker`) is the one session engine. Agents: read session state through the shim, not by parsing the stream files.
+
+The document keeps the last 4000 characters of a tool's result. `{"op":"get","what":"result","id":"<tool_use id>"}`
+answers its whole text from the journal (`{"type":"result","id","ok","text"}`, its last 2M characters with
+`"capped":true` past that, or `"error":"not in the journal"`) and needs no `hello`: one line each way.
+`{"op":"get","what":"turn","id"}` (an old turn's blocks, which the editor and the phone ask for
+on a one-off connection) needs none either.
+
+## Kinds and clients
+
+What a socket can send is one list in the daemon (`session/caps.rs` of its source, printed as
+`protocol` by its `schema session`, version `schema`): the kinds `snapshot`, `delta.set`,
+`delta.append`, `delta.add`, `delta.remove`, `ack` (essential), `turn` and `result` (optional), `error` and
+`notice` (base, always sent). A client's `hello` may carry `"kinds": [...]`, the kinds it has a
+handler for, and `"schema": n`; the owner then drops every line of a kind that is not listed and,
+for an essential one, sends once per kind and hello
+`{"type":"notice","kind","schema","text":"unsupported: please update"}`. A dropped delta is a gap
+in `seq`, so the client resyncs from a snapshot. A delta line carries the `epoch` its `seq` counts
+in (a restart starts `seq` again, so the number alone does not tell): the daemon's own replica
+(`session tap`) and the Emacs client (`neomoon-shim`, so the phone transport too) apply it only to a
+document of that epoch and resync otherwise. A hello without `kinds` (an older client) gets
+everything, as before. The Emacs client makes its list from its own dispatch tables
+(`neomoon-shim-handlers`, `neomoon-state-ops`), so it cannot claim a kind it has no handler for, and shows a
+notice or an error on the link. The contract is recorded in `tests/contract/shim-kinds.json` (the
+daemon's list), `shim-client-hello.json` (what the client says) and `shim-old-client.json` (a
+client from before, which must keep working), and tested on each side.
+
+## The Lean model
+
+The filter, the cursor, the ring, the restart, the replica's blocks and a client's ops, and the repair lease, have Lean 4 models with proved promises and trace vectors the daemon replays: [`docs/spec.md`](spec.md). Change the daemon's `src/session/` and the model changes with it.
+
+## Input
+
+A user block made by a `say` while a turn runs carries `"queued": true` until claude replays the message (or the turn ends): the message waits in claude's queue and clients draw it at the end of the chat, not in the timeline.
+
+`heard` (`{"op":"heard","id","device"}`) is the one op that works with input off: it only records a user block for a message in the user's bus box (`<bus>/<role>/user/<device>/<id>`, which the daemon reads itself: the caller sends no text, so the socket cannot forge one; a missing file, a bad id or device, empty or over-long text is refused) the queue hook handed claude as `additionalContext` (claude writes that to its session file, never to the stream) and sends nothing to claude. The hook calls it with the bus file name as the id, so a retry makes one block.
+
+Input over the socket (`say`, `interrupt`, `background`, `stop <agent>`, `rewind <block>`, `approve`, `deny`, each with an `id` that acts once; an
+unanswered permission expires after 300 s) is off: it answers `input disabled`, because every
+container that mounts `~/claude` can reach the socket file (design/session-shim, decision 5). One role
+turns it on with `"session": {"shim_input": true}` in its manifest or host-local file (it applies at
+the role's next start; only the session daemon's broker honours it). The daemon's
+`session op <role|socket> say <text> | heard <id> <device> | interrupt | background | stop <agent> | rewind <block> | approve <id> | deny <id> [<msg>]` sends one op
+and prints the ack. `rewind` takes the id of a user block (`{"op":"rewind","id","block":"u12"}`) and goes back
+to just before that message: the owner knows the block's entry in the session file (claude names it
+when it replays the message; the document does not carry it; a message the user sent by channel,
+source `cal` or `user` (as a plugin's channel `plugin:<name>:cal|user`), has no shim say, so it becomes a user block from that event), writes `{"uuid"}` to
+`~/claude/.services/<role>/rewind`, and the role's `start.sh` pins a copy of the session cut there
+(`container/session-fork`) and restarts claude on it. The old session file is kept, files the session
+changed stay changed, and the blocks after the cut stay in the document as history, under a note. It
+answers `unknown block`, `not a user message`, or `no session entry for that message yet` (not replayed
+yet, or said before the owner's last 1024 messages). The gateway does not relay it. The test role is a host-local role (see `docs/development.md`, "Session shim test role"); the
+manager does not get input until the boundary is built.
+
+## Client actions and ops
+
+What the Emacs client sends an owner when the user acts (tracker 513). The model is `spec/Shim/Ops.lean` (promises 9 to 12 of `docs/spec.md`): every
+action on state someone else owns is an op with an id, pending until the owner acks it, settled or
+refused, kept across a restart and replayed once on a new connection; the owner acts on an id once.
+`neomoon-op-send` (`neomoon-link.el`) is that path, records in `ui/ops`; the table is where each
+action stands against it (12-13).
+
+| Action (code)                                                                   | Owner, how sent                                                                          | Id                | Ack                                       | While pending                                  | On refusal                                                  | Restart, reconnect                                                  |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| say from compose (`neomoon-talk-compose-send`)                                  | session: shim `say`; local `input disabled` goes to the bus box; remote: gateway compose | `o<boot>-<n>`     | daemon `ACKS`, gateway `done`             | transcript row "… sending", header "N waiting"; once the bus box has it, "… queued" until the session holds its text, "✗ not sent: expired" after 330 s (the reader sends none past 300) | row "✗ not sent" with Retry and Discard                     | kept, sent again with its id; a lost link leaves it pending         |
+| widget click, a set's send (`neomoon-transcript--click`, `neomoon-widget-answer`)    | session: a say `[clicked ID on UUID]`, `[set ...]`                                       | the say's         | as say                                    | the button, dim and inert: "… label"           | the button as it was, "✗ reason" after it (a press again replaces it) | as say                                                              |
+| stage click or set (`neomoon-stage-event`)                                      | manager: a say `[stage ...]`                                                             | the say's         | as say                                    | the node's button dim and inert; a row in the transcript | the button as it was, "✗ reason"; a set's value is kept only on accept | as say                                                              |
+| message an agent (`neomoon-board--detail-act`), living edit, decide on a device | session or manager: a say; a device's decide writes `ui/decided` when the op settles     | the say's         | as say                                    | the transcript row, dim; a decide's button dim | the row; a decide's button as it was with the reason; `ui/decided` untouched | as say; `ui/decided` is written on the accept after a restart too   |
+| interrupt, background (`neomoon-talk-compose-interrupt`, `-background`)         | session: shim op; local `input disabled` goes to the stream FIFO (`stream/in`)                                                                      | `o<boot>-<n>`     | daemon                                    | transcript row                                 | row "✗ not sent" with Retry                                 | refused on a lost link or a restart (`neomoon-op-unreplayed`, below)  |
+| deny a permission (`neomoon-inbox-approve-deny`)                                | session: shim `deny`                                                                     | `o<boot>-<n>`     | daemon (`answered`, `unknown permission`) | card "… answering"                             | card "✗ not answered" and Deny again                        | as say: kept, sent again with its id                                |
+| stop an agent (`neomoon-board--detail-act`)                                     | session: shim `stop`                                                                     | `o<boot>-<n>`     | daemon                                    | transcript row, dim; the detail's Stop dim and inert | transcript row; the Stop as it was with the reason          | as interrupt                                                        |
+| rewind (`neomoon-talk-rewind`)                                                  | session: shim `rewind`; on accept the words go back to compose                           | `o<boot>-<n>`     | daemon                                    | transcript row, "Rewind asked"                 | transcript row                                              | as interrupt; the words are in the record, so an accept after a restart gives them back |
+| answer a question (`neomoon-inbox-answer`)                                      | the questions box: CLI `claude-question answer`, local only                              | none              | exit code                                 | nothing (busy key in memory)                   | a warning; a second answer is refused as "already answered" | lost                                                                |
+| review decide, read, done (`neomoon-inbox-decide`, `-review-status`)            | the review inbox: CLI `neom-review`, local only                                          | none              | exit code                                 | nothing                                        | a warning                                                   | lost (the CLI sets a value, so a repeat is harmless)                |
+| queue moves and states (`neomoon-board--queue-tracker`)                         | the tracker: its CLI, local only                                                         | none              | exit code                                 | nothing                                        | a warning                                                   | lost; a move repeated moves twice                                   |
+| `neomoon-remote-recreate` and `neomoon-remote-live` on a device | the host: gateway action `recreate` or `live`, as an op of the first role's link | `o<boot>-<n>` | gateway `done` or its `error` (it answers by id, in memory) | the op record (ui/ops), place "host live on" | the record keeps "✗ reason" (the gateway's message) | Live: kept, sent again with its id; Recreate: refused (`neomoon-op-unreplayed`), as a recreate restarts the gateway and its dedupe |
+
+Allowing a permission is the host popup's or the terminal's (no op). Not user
+actions: hello, snapshot, `get turn`, `get result` (reads), telemetry and the push endpoint (the
+device's own gateway actions, fire and forget, deduped by id). Not ops: the documents the editor
+is the one writer of, `ui/folds`, `ui/focus`, `ui/shape`, `ui/regions`, `ui/tab`, `ui/widgets` (a
+value before it is sent), `ui/draft`, `ui/decided`, `ui/read`, `ui/peeks`, `ui/catchup`,
+`ui/history`, `ui/settings`, `ui/apps` and the desktop's own `ui/stage` and `ui/topics` (it writes
+the stage that the gateway relays).
+
+The lifecycle follows the model (step P1 of tracker 513): a pending op stays pending across a lost
+link, a retry (`neomoon-shim-retry`, the remote link's wake nudge), an absent document
+(`neomoon-shim-absent`) and an editor restart; the three link cases share one helper
+(`neomoon-shim--drop`), which ends the wait of what was in flight, and every pending op is sent
+again with its id each time the link is live (`neomoon-op--watch`). The owner dedupes by id. One
+exception, the list `neomoon-op-unreplayed` (interrupt, background, stop, rewind, recreate): until the image
+runs the daemon of #518 the client refuses such an op itself after a link loss or a restart ("link lost before the owner
+answered", a Retry where it was shown). The daemon now keeps the acks of the ops it answered in
+`acks.jsonl` beside the journal (the last 4096, read back when the broker starts) and takes
+`"replay": true` on an op line: an unseen replayed interrupt, background, stop or rewind is answered
+`ok:false, error:"not taken: sent again after the link was lost"` and not acted on, a seen id gets
+its stored ack, and say, deny and approve are judged as before. Emptying `neomoon-op-unreplayed` and
+sending the flag on every replayed op is the follow-up client step, once the image is rebuilt.
+Recreate stays on the list for good: the gateway dedupes device actions by id in memory only, and a recreate restarts it, so a lost ack must not recreate twice.
+`tests/el-next/neomoon-link-ops-test.el` replays the model's traces through these functions.
+
+Where an op is shown (step P2 of tracker 513): a place of the UI that made an op names itself
+(`place` in the record, outside the wire fields) and asks `neomoon-op-at` for it, the one question
+every view puts: pending (dim, inert), failed (as it was, with `error`) or nil (settled). A new op at
+a place replaces the old record there. `neomoon-widget-op-button` draws that for the widget, stage,
+board and inbox buttons; the transcript's op rows are dim from the token face `pending`. What an
+accept must write (a stage set's widget value, a decide's `ui/decided`, a rewind's words) is a field
+of the record, applied by a function on `neomoon-op-settled-functions`, so it survives a restart.
+
+The local say fallback (input off) keeps its bus file named by the time, as the readers take digit
+names only, and writes it once per op id: a marker `<bus>/<role>/user-ids/<op id>`, which no
+reader looks at, keeps a resent say out of the box.
+
+## Past sessions
+
+A role's broker also serves the `sessions` document, read only and in the same socket form, on
+`~/claude/.services/<role>/stream/sessions.sock`:
+`{"sessions": {<id>: {"id", "started", "ended", "bytes", "title", "current"}}}`. A session is an id the
+role's `start.log` names (every pin, rotation and rewind writes one) whose file exists in the role's
+own Claude Code state, and the one pinned now; `started` and `ended` are epoch seconds (the first
+entry, the file's last change), `title` the first words the user said in it (120 characters at most).
+It is read again every ten seconds. Only the owner reads session files: a client gets this list, not
+their text, and the gateway does not relay it.
+
+## Other documents and the relay
+
+The `tasks` and `inbox` documents (task records; unfinished reviews and open permission requests)
+are served in the same socket form, read only, by the session daemon's `session docs` verb (service `docs`, sockets
+`~/claude/.services/docs/<name>.sock`; the desktop follows `tasks`, `inbox`, `resolved`, `role-colours`, `queue`, `tracker`, `questions` and `look` there, a remote also `read`, docs/emacs-next.md). The gateway relays them to a paired device (thirteen document names, `docRe` in `container/neomoon-gateway/relay.go`): `GET /state/<doc>?since=<epoch>-<seq>[&wait=<s>][&kinds=a,b&schema=<n>][&window=<n>]` (`window`, 1 to 20,
+is the number of turns whose blocks a first snapshot carries, so a remote client draws at once on a slow link and then
+asks for the plain snapshot; without it the snapshot holds all 20, as for an older client;
+a long poll answering the owner's own lines, the next cursor in `X-Neomoon-Cursor`, 204 when nothing
+came; `kinds` and `schema` are the client's hello, passed to the owner as they are) and `POST /op` (`{role, op, id, ...}`; every op needs a device that is not read-only: `say`, `approve`,
+`deny`, `interrupt`, `background` and `stop`). The device key is checked on every request,
+the gateway names the device itself, and a role with input off answers `input disabled` as above.
+`GET /result?role=<role>&id=<tool_use id>` (read access is enough) is the owner's one answer to `get result`, as it is; `GET /turn?role=<role>&id=<tN>` the same for `get turn` (an older turn's blocks, which the snapshot holds only for the last 20).
+Recorded in `tests/contract/relay*.json`. The `look` document is the desktop's look for a remote client: the
+app `neomoon-devices-look` writes themes (with the source of one that is not built in), nm- and base face specs, the font and
+the user's settings (not the host-specific or secret ones) to `~/claude/.services/look/look.json`, `session docs`
+serves it, and a remote client applies it at start and on change, the settings through their `:set` as the settings page
+does (so `neomoon-preset-evil` turns evil on or off there too); the client has no font, theme or evil of its own, so with
+no document yet it has Emacs's defaults under Neomoon's base faces.
+The `resolved` document (`{sigs: {<sig>: {at}}}`, from `.services/warnings/resolved.json`, written by the API entry `errors resolve`) names the warnings that are handled: the app `neomoon-health-warnings` tags each _Warnings_ entry with its `neomoon-heal` signature and removes the tagged entries that resolve, on the desktop and on a remote client; untagged text is never touched.
+The stage is relayed read only as the document `stage`
+(`{scenes: {id: scene}, topics: {topic: value}}`, snapshots, served by the gateway from
+`.services/emacs/next/stage.json`, which the desktop's `neomoon-stage` keeps equal to its scenes and published topics).
+A client that sends `caps=mux` can instead open one channel for all of it:
+`GET /mux?caps=mux` (a stream of NDJSON frames: every subscribed document with its epoch and seq, op acks, the roles
+that run, the bundle version and `upgrade`) and `POST /mux/up?s=<id>` (subscribe with a cursor, ops, telemetry); the
+remote client's `neomoon-remote-link` uses it by default (`neomoon-remote-link-mux`) and falls back to the routes above when the
+gateway has none (`design/session-shim` section 6).

@@ -1,0 +1,535 @@
+//! The tracker CLI: it reads and edits the org file itself (`org.rs`), with no editor in
+//! between. A read parses the file as it is; a write takes an exclusive lock on a lock file
+//! beside it, changes only the lines it must and renames a temporary file over it.
+
+mod org;
+
+use std::env::args;
+use std::env::var_os;
+use std::fs::File;
+use std::io::Read;
+use std::io::stdin;
+use std::path::Path;
+use std::path::PathBuf;
+use std::process::Command;
+use std::process::exit;
+
+use anyhow::Result;
+use anyhow::anyhow;
+use org::Doc;
+
+const HELP: &str = "\
+Usage: tracker list [state open|closed|all|KEYWORD] [tag TAG] [repo REPO] [id ID]
+       tracker show ID
+       tracker add repo REPO title TITLE [body TEXT] [prio a|b|c] [tags T1,T2] [parent ID]
+       tracker state ID todo|next|doing|wait|done|drop
+       tracker note ID TEXT|-        (- reads the text from stdin)
+       tracker set ID PROPERTY VALUE (priority and title set those)
+       tracker tag ID add|del TAG
+       tracker start ID [repo R]...  (workspace ID-slug under ~/claude with a worktree
+                                      per repo, default the issue's project; sets
+                                      :WORKSPACE: and DOING; prints the paths)
+       tracker done ID               (removes the workspace if every worktree is clean
+                                      and merged; sets DONE; never forces)
+       tracker archive               (moves DONE/DROP entries closed over 14 days ago
+                                      to archive.org beside the file; prints their ids)
+       tracker next                  (the NEXT queue in order, each a prepared agent: AGENT type, BRIEF
+                                      text (a file's content when the property is a path), MODEL, GO;
+                                      the first entry is the one to launch)
+       tracker go ID                 (flag NEXT entry ID go-now and move it to the top)
+       tracker move ID up|down|top|bottom   (reorder a NEXT entry; ORDER property)
+       tracker help
+Any verb takes --op-id OP last: the same OP again does nothing and succeeds
+(the last 64 are kept in the file beside the tracker file, with .ops for .org).
+Reads print JSON, writes the entry's id. The file is $TRACKER_FILE, default
+~/claude/context/tracker.org, read and edited in place under a lock
+beside it.";
+
+/// Repositories whose work happens elsewhere, with the reason `start` gives.
+const NO_WORKSPACE: [(&str, &str); 3] = [
+    (
+        "homun",
+        "work happens on main in ~/claude/_tools/neomoon",
+    ),
+    (
+        "dotfiles",
+        "work happens in ~/claude/_tools/dotfiles on nixnixnix",
+    ),
+    ("treebundel", "the user's own project, hands-off"),
+];
+
+fn home() -> Result<PathBuf> {
+    var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or(anyhow!("HOME is not set"))
+}
+
+fn id(text: &str) -> Result<u64> {
+    text.parse::<u64>()
+        .map_err(|_| anyhow!("Not an id: {text}"))
+}
+
+/// `KEY VALUE` pairs from ARGS, each key one of KEYS.
+fn pairs(
+    args: &[String],
+    keys: &[&str],
+) -> Result<Vec<(String, String)>> {
+    let mut found = Vec::new();
+    let mut rest = args;
+    while let [key, value, tail @ ..] = rest {
+        if !keys.contains(&key.as_str()) {
+            return Err(anyhow!("Unknown keyword {key}; one of {}", keys.join(", ")));
+        }
+        found.push((key.clone(), value.clone()));
+        rest = tail;
+    }
+    if let [key] = rest {
+        return Err(anyhow!("{key} needs a value"));
+    }
+    Ok(found)
+}
+
+fn get<'a>(
+    pairs: &'a [(String, String)],
+    key: &str,
+) -> Option<&'a String> {
+    pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
+fn git(
+    dir: &Path,
+    args: &[&str],
+) -> Result<String> {
+    let out = Command::new("git").arg("-C").arg(dir).args(args).output()?;
+    if !out.status.success() {
+        return Err(anyhow!(
+            "git {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Fetch `origin`; dsktd org clones need the org token's credential helper.
+fn fetch(
+    home: &Path,
+    bare: &Path,
+) -> Result<()> {
+    let url = git(bare, &["remote", "get-url", "origin"])?;
+    let ghd = var_os("TRACKER_GHD")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join("claude/_tools/neomoon/bin/ghd"));
+    if url.trim().starts_with("https://github.com/dsktd/") && ghd.exists() {
+        let helper = format!("credential.helper=!{} auth git-credential", ghd.display());
+        git(bare, &["-c", "credential.helper=", "-c", &helper, "fetch"])?;
+    } else {
+        git(bare, &["fetch"])?;
+    }
+    Ok(())
+}
+
+/// The one place that knows the layout: the bare clone and a workspace's worktree.
+fn bare_dir(
+    home: &Path,
+    repo: &str,
+) -> PathBuf {
+    home.join("claude/.bare").join(format!("{repo}.git"))
+}
+
+fn workspace_dir(
+    home: &Path,
+    ws: &str,
+) -> PathBuf {
+    home.join("claude").join(ws)
+}
+
+fn worktree_dir(
+    home: &Path,
+    ws: &str,
+    repo: &str,
+) -> PathBuf {
+    workspace_dir(home, ws).join(repo)
+}
+
+/// `id-slug`: lowercase words of the title, at most 5 and 40 characters.
+fn workspace_name(
+    id: &str,
+    title: &str,
+) -> String {
+    let lower = title.to_lowercase();
+    let words: Vec<String> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(5)
+        .map(str::to_owned)
+        .collect();
+    let slug: String = words.join("-").chars().take(40).collect();
+    format!("{id}-{}", slug.trim_end_matches('-'))
+}
+
+fn default_branch(bare: &Path) -> Result<String> {
+    Ok(git(bare, &["symbolic-ref", "--short", "HEAD"])?
+        .trim()
+        .to_owned())
+}
+
+/// The file as it is now (empty when it does not exist).
+fn read(file: &Path) -> Result<Doc> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => Ok(Doc::parse(&text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Doc::parse("")),
+        Err(e) => Err(anyhow!("{}: {e}", file.display())),
+    }
+}
+
+/// `date +FORMAT`, DAYS days from now.
+fn date(
+    format: &str,
+    days: i64,
+) -> Result<String> {
+    let out = Command::new("date")
+        .env("LC_ALL", "C")
+        .args(["-d", &format!("{days} days"), format])
+        .output()?;
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+/// The time stamp an edit writes, as Org writes an inactive one.
+fn stamp() -> Result<String> {
+    date("+[%Y-%m-%d %a %H:%M]", 0)
+}
+
+/// Change FILE under its lock: read it, run CHANGE, write the result through a rename.
+fn edit<T>(
+    file: &Path,
+    change: impl FnOnce(&mut Doc) -> Result<T>,
+) -> Result<T> {
+    let file = file.canonicalize().unwrap_or_else(|_| file.to_owned());
+    std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+    let lock = File::options()
+        .create(true)
+        .append(true)
+        .open(format!("{}.lock", file.display()))?;
+    lock.lock()?;
+    let mut doc = read(&file)?;
+    let out = change(&mut doc)?;
+    let tmp = PathBuf::from(format!("{}.tmp", file.display()));
+    std::fs::write(&tmp, doc.text())?;
+    if let Ok(meta) = std::fs::metadata(&file) {
+        std::fs::set_permissions(&tmp, meta.permissions())?;
+    }
+    std::fs::rename(&tmp, &file)?;
+    Ok(out)
+}
+
+fn archive_file(file: &Path) -> PathBuf {
+    file.with_file_name("archive.org")
+}
+
+/// Move the entries closed over 14 days ago to archive.org beside FILE; their ids as JSON.
+fn archive(file: &Path) -> Result<String> {
+    let cutoff = date("+%Y-%m-%d %H:%M", -14)?;
+    edit(file, |doc| {
+        let moved = doc.archive(&cutoff);
+        let ids: Vec<String> = moved.iter().filter_map(|m| m.0).map(|id| id.to_string()).collect();
+        if !moved.is_empty() {
+            edit(&archive_file(file), |old| {
+                if old.text().is_empty() {
+                    *old = Doc::parse(org::ARCHIVE_HEADER);
+                }
+                old.paste(moved);
+                Ok(())
+            })?;
+        }
+        Ok(format!("[{}]", ids.join(",")))
+    })
+}
+
+fn start(
+    home: &Path,
+    file: &Path,
+    id: u64,
+    repos: &[String],
+) -> Result<()> {
+    let (project, title, linked) = read(file)?.link(id)?;
+    let repos = if repos.is_empty() {
+        vec![project]
+    } else {
+        repos.to_vec()
+    };
+    for repo in &repos {
+        if let Some((_, why)) = NO_WORKSPACE.iter().find(|(name, _)| name == repo) {
+            return Err(anyhow!("{repo} has no workspaces: {why}"));
+        }
+        if !bare_dir(home, repo).is_dir() {
+            return Err(anyhow!("No bare clone {}", bare_dir(home, repo).display()));
+        }
+    }
+    let ws = if linked.is_empty() {
+        workspace_name(&id.to_string(), &title)
+    } else {
+        linked
+    };
+    for repo in &repos {
+        let path = worktree_dir(home, &ws, repo);
+        if !path.exists() {
+            let bare = bare_dir(home, repo);
+            fetch(home, &bare)?;
+            let base = format!("origin/{}", default_branch(&bare)?);
+            git(
+                &bare,
+                &[
+                    "worktree",
+                    "add",
+                    &path.to_string_lossy(),
+                    "-b",
+                    &format!("feature/{ws}"),
+                    &base,
+                ],
+            )?;
+        }
+        println!("{}", path.display());
+    }
+    let stamp = stamp()?;
+    edit(file, |doc| {
+        doc.set(id, "WORKSPACE", &ws)?;
+        doc.set_state(id, "doing", &stamp)
+    })
+}
+
+fn finish(
+    home: &Path,
+    file: &Path,
+    id: u64,
+) -> Result<()> {
+    let (_, _, ws) = read(file)?.link(id)?;
+    if ws.is_empty() {
+        return Err(anyhow!("#{id} has no workspace"));
+    }
+    let dir = workspace_dir(home, &ws);
+    let mut trees = Vec::new();
+    for entry in std::fs::read_dir(&dir)? {
+        let path = entry?.path();
+        if path.join(".git").exists() {
+            trees.push(path);
+        }
+    }
+    for tree in &trees {
+        let repo = tree.file_name().unwrap().to_string_lossy();
+        if !git(tree, &["status", "--porcelain"])?.is_empty() {
+            return Err(anyhow!("{repo} is dirty"));
+        }
+        let base = format!("origin/{}", default_branch(&bare_dir(home, &repo))?);
+        if git(tree, &["cherry", &base, "HEAD"])?
+            .lines()
+            .any(|l| l.starts_with('+'))
+        {
+            return Err(anyhow!("{repo} has commits not in {base}"));
+        }
+    }
+    for tree in &trees {
+        let repo = tree.file_name().unwrap().to_string_lossy();
+        git(
+            &bare_dir(home, &repo),
+            &["worktree", "remove", &tree.to_string_lossy()],
+        )?;
+    }
+    std::fs::remove_dir(&dir)?;
+    let stamp = stamp()?;
+    edit(file, |doc| doc.set_state(id, "done", &stamp))
+}
+
+/// Run one verb: JSON for a read, the entry's id for a write.
+fn run_verb(
+    home: &Path,
+    file: &Path,
+    args: &[String],
+) -> Result<String> {
+    let strings: Vec<&str> = args.iter().map(String::as_str).collect();
+    // The id of the write's entry
+    let wrote = |id: u64, result: Result<()>| result.map(|()| id.to_string());
+    Ok(match strings.as_slice() {
+        ["list", ..] => {
+            let pairs = pairs(&args[1..], &["state", "tag", "repo", "id"])?;
+            let id = get(&pairs, "id").map(|t| id(t)).transpose()?;
+            read(file)?.list_json(
+                get(&pairs, "state").map(String::as_str),
+                get(&pairs, "tag").map(String::as_str),
+                get(&pairs, "repo").map(String::as_str),
+                id,
+            )
+        }
+        ["show", id_] => read(file)?.show_json(id(id_)?)?,
+        ["add", ..] => {
+            let pairs = pairs(
+                &args[1..],
+                &["repo", "title", "body", "prio", "tags", "parent"],
+            )?;
+            let repo = get(&pairs, "repo").ok_or(anyhow!("add needs repo"))?;
+            let title = get(&pairs, "title").ok_or(anyhow!("add needs title"))?;
+            let tags: Vec<String> = get(&pairs, "tags")
+                .map(|t| t.split(',').filter(|t| !t.is_empty()).map(str::to_owned).collect())
+                .unwrap_or_default();
+            let parent = get(&pairs, "parent").map(|t| id(t)).transpose()?;
+            let other = archive_file(file);
+            let above = if other.exists() { read(&other)?.max_id() } else { 0 };
+            let stamp = stamp()?;
+            edit(file, |doc| {
+                doc.add(
+                    above,
+                    repo,
+                    title,
+                    get(&pairs, "body").map(String::as_str),
+                    get(&pairs, "prio").map(String::as_str),
+                    &tags,
+                    parent,
+                    &stamp,
+                )
+            })?
+            .to_string()
+        }
+        ["state", id_, state] => {
+            let (id, stamp) = (id(id_)?, stamp()?);
+            wrote(id, edit(file, |doc| doc.set_state(id, state, &stamp)))?
+        }
+        ["note", id_, text] => {
+            let text = if *text == "-" {
+                let mut text = String::new();
+                stdin().read_to_string(&mut text)?;
+                text.trim_end().to_owned()
+            } else {
+                (*text).to_owned()
+            };
+            let (id, stamp) = (id(id_)?, stamp()?);
+            wrote(id, edit(file, |doc| doc.note(id, &text, &stamp)))?
+        }
+        ["set", id_, property, value] => {
+            let id = id(id_)?;
+            wrote(id, edit(file, |doc| doc.set(id, property, value)))?
+        }
+        ["tag", id_, action @ ("add" | "del"), tag] => {
+            let id = id(id_)?;
+            wrote(id, edit(file, |doc| doc.tag(id, action, tag)))?
+        }
+        ["next"] => read(file)?.next_json(),
+        ["move", id_, place @ ("up" | "down" | "top" | "bottom")] => {
+            let id = id(id_)?;
+            wrote(id, edit(file, |doc| doc.move_to(id, place)))?
+        }
+        ["go", id_] => {
+            let id = id(id_)?;
+            wrote(
+                id,
+                edit(file, |doc| {
+                    doc.set(id, "GO", "t")?;
+                    doc.move_to(id, "top")
+                }),
+            )?
+        }
+        ["archive"] => archive(file)?,
+        ["start", id_, ..] => {
+            let repos = pairs(&args[2..], &["repo"])?;
+            let repos: Vec<String> = repos.into_iter().map(|(_, v)| v).collect();
+            start(home, file, id(id_)?, &repos)?;
+            String::new()
+        }
+        ["done", id_] => {
+            finish(home, file, id(id_)?)?;
+            String::new()
+        }
+        _ => return Err(anyhow!("{HELP}")),
+    })
+}
+
+/// ARGS without a trailing `--op-id OP`, and the OP.
+fn split_op(mut args: Vec<String>) -> (Vec<String>, Option<String>) {
+    let n = args.len();
+    if n > 2 && args[n - 2] == "--op-id" {
+        let op = args.pop();
+        args.pop();
+        return (args, op);
+    }
+    (args, None)
+}
+
+/// Whether OP was done before, by the `.ops` file beside FILE.
+fn op_seen(
+    file: &Path,
+    op: &str,
+) -> bool {
+    let seen = std::fs::read_to_string(file.with_extension("ops")).unwrap_or_default();
+    seen.lines().any(|line| line == op)
+}
+
+/// Note OP as done: the last 64 are kept.
+fn op_note(
+    file: &Path,
+    op: &str,
+) -> Result<()> {
+    let ops = file.with_extension("ops");
+    let seen = std::fs::read_to_string(&ops).unwrap_or_default();
+    let kept: Vec<&str> = seen.lines().chain([op]).collect();
+    let tail = &kept[kept.len().saturating_sub(64)..];
+    Ok(std::fs::write(&ops, tail.join("\n") + "\n")?)
+}
+
+fn run() -> Result<()> {
+    let (args, op) = split_op(args().skip(1).collect());
+    if args.is_empty() || args[0] == "help" {
+        println!("{HELP}");
+        return Ok(());
+    }
+    let home = home()?;
+    let file = match var_os("TRACKER_FILE") {
+        Some(file) => PathBuf::from(file),
+        None => home.join("claude/context/tracker.org"),
+    };
+    if op.as_deref().is_some_and(|op| op_seen(&file, op)) {
+        return Ok(());
+    }
+    let out = run_verb(&home, &file, &args)?;
+    if let Some(op) = &op {
+        op_note(&file, op)?;
+    }
+    if !out.is_empty() {
+        println!("{out}");
+    }
+    Ok(())
+}
+
+fn main() {
+    if let Err(err) = run() {
+        eprintln!("tracker: {err}");
+        exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_op_id_is_split_off_and_noted_once() {
+        let words = ["move", "3", "up", "--op-id", "o1"].map(String::from);
+        let (args, op) = split_op(words.to_vec());
+        assert_eq!(args, ["move", "3", "up"]);
+        assert_eq!(op.as_deref(), Some("o1"));
+        let (args, op) = split_op(vec!["list".to_owned()]);
+        assert_eq!((args.len(), op), (1, None));
+
+        let dir = std::env::temp_dir().join(format!("tracker-op-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.org");
+        assert!(!op_seen(&file, "o1"));
+        op_note(&file, "o1").unwrap();
+        assert!(op_seen(&file, "o1"));
+        assert!(!op_seen(&file, "o2"));
+        for n in 0..70 {
+            op_note(&file, &format!("x{n}")).unwrap();
+        }
+        assert!(!op_seen(&file, "o1"));
+        assert!(op_seen(&file, "x69"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

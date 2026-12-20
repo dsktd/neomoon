@@ -1,0 +1,3 @@
+#!/bin/sh
+# neom-push on PATH in the containers: the attention ladder, one script beside this directory (homun-push is the old name)
+exec sh "$(dirname "$0")/../neom-push" "$@"

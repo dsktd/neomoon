@@ -1,0 +1,9 @@
+#!/usr/bin/env sh
+# wake: starts a stopped project service when its proxy route is opened, and stops idle ones
+# (#552). The proxy sends /<name>/... of a stopped service with a `project` file here; serve.py
+# starts it and answers with a page that reloads itself, which then reaches the service; every
+# 5 minutes it runs `claude-services idle-stop`. Started by claude-services.
+set -u
+cd "$(dirname "$0")" || exit
+command -v python3 >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#python3 || exit
+exec python3 -I ./serve.py "${PORT:-8479}"

@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""The gates of the new tree, container/emacs-next/ (design/neomoon-next/PLAN.md).
+
+neomoon-next-check [<dir>]            every check below, then the ERT files of tests/el-next
+neomoon-next-check [<dir>] static     only the checks that read the files (no Emacs)
+neomoon-next-check [<dir>] counts     the size of every module against its cap
+
+Checks, one `file:line: message` line per failure, exit 1 when there is any:
+  size      each top-level module is under its cap in container/emacs-next/caps.json (a module with no cap
+            fails: name its cap and the reason there), and the total is under the core gate (15,000).
+            The apps (emacs-next/apps/) are not counted: their growth is named in the commit (neom-gate's
+            growth note) instead of capped (the user, 12-17).
+            The remote client (emacs-next/remote/) and the Android specifics
+            (emacs-next/phone/) are not core and not counted.
+  names     the count of distinct `nm-` names in emacs-next/ and tests/el-next/ is at most the one in emacs-next/nm-names.json
+            (the rename ratchet: it only falls).
+  timers    run-with-timer, run-at-time and run-with-idle-timer only in neomoon-core.el (P9).
+  reads     insert-file-contents only in neomoon-core.el: no view reads a file (P1). The
+            device's boot (remote/nm-boot.el) reads its own files: it runs before the replica is loaded.
+  writes    write-region and with-temp-file only in neomoon-core.el: files are written through
+            neomoon-file-write (temp, rename, modes); an append to a log may keep write-region (name why
+            beside it with "writes: append"). The device's boot (remote/nm-boot.el) writes its own files, and
+            the boot form that installs it (a line marked "writes: boot") runs before there is a core.
+  writers   only neomoon-core and neomoon-link call neomoon-state-load, -apply, -drop or -set-meta (P1).
+  apps      core never requires an app (P10).
+  paths     no user name or /home/ path in the tree (P6).
+  compile   every .el byte-compiles without a warning, each in its own Emacs.
+  docs      the documents neomoon-source-docs relays are the names of the gateway's docRe (relay.go).
+  tests     every tests/el-next/*-test.el passes in its own Emacs with a temp HOME (bin/neom-ert's load path).
+The Emacs is $NEOMOON_GATE_EMACS, else the suite's (tests/el/emacs.nix); none found is a failure.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+CAPS = "container/emacs-next/caps.json"
+TREE = "container/emacs-next"
+TIMER = re.compile(r"\((?:run-with-timer|run-at-time|run-with-idle-timer)\b")
+READ = re.compile(r"\(insert-file-contents(?:-literally)?\b")
+FILEWRITE = re.compile(r"\((?:write-region|with-temp-file)\b")
+WRITE = re.compile(r"\((?:nm|neomoon)-state-(?:load|apply|drop|set-meta)\b")
+REQUIRE = re.compile(r"\((?:require|load|autoload)\s+'?\(?\"?([\w-]+)")
+# Both prefixes while the tree is renamed (design/neomoon-next/RESTRUCTURE.md): the nm- files, then the neomoon- ones.
+TIMERS = {"neomoon-core.el"}
+READERS = {"neomoon-core.el",
+           "remote/nm-boot.el", "remote/neomoon-remote-boot.el"}  # the boot runs before there is a replica
+FILEWRITERS = READERS  # the same two: core and the boot
+WRITERS = {"neomoon-core.el", "neomoon-link.el"}
+SOURCES = ("neomoon-core.el",)  # the file that holds the document table
+# Option 7's look is in the tokens file only: the transcript and the inbox's card name tokens.
+DESIGNED = {"apps/neomoon-transcript.el", "apps/neomoon-inbox.el"}
+LITERAL = re.compile(r"#[0-9a-fA-F]{6}\b|:(?:foreground|background|strike-through|extend|height|box|overline|underline)\b")
+NM_NAME = re.compile(r"\bnm-[\w/*+<>=!?-]*")  # a symbol, so a call of one that exists is not a new name
+NAMES = "container/emacs-next/nm-names.json"
+NAME_DIRS = ("container/emacs-next", "tests/el-next")
+
+
+def sources(root):
+    """Every .el of the tree, as (path relative to the tree, path); symlinks left out."""
+    base = Path(root) / TREE
+    return sorted((p.relative_to(base).as_posix(), p) for p in base.rglob("*.el") if p.is_file() and not p.is_symlink())
+
+
+def code_lines(path):
+    """(number, text) of the lines of PATH that are not comments."""
+    for n, text in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        if not text.lstrip().startswith(";"):
+            yield n, text
+
+
+def size(root):
+    caps = json.loads((Path(root) / CAPS).read_text())
+    found, total = [], 0
+    for rel, path in sources(root):
+        if "/" in rel:
+            continue
+        lines = path.read_text(errors="replace").count("\n")
+        total += lines
+        cap = caps["modules"].get(rel)
+        if cap is None:
+            found.append(f"{TREE}/{rel}: no cap in {CAPS}: add one with the reason")
+        elif lines > cap:
+            found.append(f"{TREE}/{rel}: {lines} lines, over its cap {cap} in {CAPS}: cut code or raise the cap with a reason")
+    if total > caps["total"]:
+        found.append(f"{TREE}: {total} lines, over the core gate {caps['total']}")
+    return found, total, caps
+
+
+def scan(root):
+    found = []
+    apps = {Path(rel).stem for rel, _ in sources(root) if rel.startswith("apps/")}
+    for rel, path in sources(root):
+        core = "/" not in rel
+        for n, text in code_lines(path):
+            at = f"{TREE}/{rel}:{n}"
+            if TIMER.search(text) and rel not in TIMERS:
+                found.append(f"{at}: a timer outside neomoon-core.el: use neomoon-idle or neomoon-defer")
+            if READ.search(text) and rel not in READERS:
+                found.append(f"{at}: insert-file-contents outside neomoon-core.el: read through the replica")
+            if FILEWRITE.search(text) and rel not in FILEWRITERS and not re.search(r"writes: (?:boot|append)", text):
+                found.append(f"{at}: write-region or with-temp-file outside neomoon-core.el: use neomoon-file-write")
+            if WRITE.search(text) and rel not in WRITERS:
+                found.append(f"{at}: only neomoon-core and neomoon-link write the replica")
+            if core:
+                for dep in REQUIRE.findall(text):
+                    if dep in apps:
+                        found.append(f"{at}: core requires the app {dep}: offer a point instead")
+            if rel in DESIGNED and LITERAL.search(text):
+                found.append(f"{at}: a literal colour or face attribute: the look is a token of apps/neomoon-transcript-tokens.el")
+            if re.search(r"purplg|/home/", text):
+                found.append(f"{at}: a user name or /home/ path: derive paths from neomoon-root")
+    return found
+
+
+DOC_ROW = re.compile(r'^[^"\n]*\("([a-z-]+)"[^\n]*:relay t', re.M)
+DOC_RE = re.compile(r'docRe\s*=\s*regexp\.MustCompile\(`\\A\(([^`]*?)\|session/')
+GATEWAY = "container/neomoon-gateway/relay.go"
+
+
+def docs(root):
+    """The documents neomoon-source-docs relays are the ones the gateway's docRe lets through."""
+    source = next((Path(root) / TREE / n for n in SOURCES if (Path(root) / TREE / n).is_file()), None)
+    gate = Path(root) / GATEWAY
+    if not (source and gate.is_file()):
+        return []
+    table = DOC_ROW.findall(source.read_text(errors="replace"))
+    m = DOC_RE.search(gate.read_text(errors="replace"))
+    if not m:
+        return [f"{GATEWAY}: docRe not found: this check reads its first alternatives up to session/"]
+    if set(m.group(1).split("|")) != set(table):
+        return [f"{TREE}/{source.name}: the relayed documents {sorted(table)} differ from docRe in {GATEWAY} "
+                f"{sorted(m.group(1).split('|'))}: change both"]
+    return []
+
+
+def names(root):
+    """The ratchet of the rename: the nm- names of the new tree and its tests may only fall."""
+    base = Path(root)
+    path = base / NAMES
+    if not path.is_file():
+        return []
+    count = len({m for d in NAME_DIRS if (base / d).is_dir() for p in sorted((base / d).rglob("*.el"))
+                 if p.is_file() and not p.is_symlink() for m in NM_NAME.findall(p.read_text(errors="replace"))})
+    allowed = json.loads(path.read_text())["count"]
+    if count > allowed:
+        return [f"{NAMES}: {count} distinct nm- names in {' and '.join(NAME_DIRS)}, over the {allowed} the rename allows: "
+                f"new names are neomoon-, and the count only falls"]
+    return []
+
+
+def emacs(root):
+    named = os.environ.get("NEOMOON_GATE_EMACS")
+    if named:
+        return named
+    nix = Path(root) / "tests/el/emacs.nix"
+    p = subprocess.run(["nix", "build", "--impure", "--no-link", "--print-out-paths", "-f", str(nix)], capture_output=True, text=True)
+    if p.returncode:
+        raise RuntimeError(f"no Emacs: {' '.join(p.stderr.split())[-200:]}")
+    return p.stdout.strip() + "/bin/emacs"
+
+
+def compile_all(root, exe):
+    base = Path(root) / TREE
+
+    def one(item):
+        rel, path = item
+        with tempfile.TemporaryDirectory() as tmp:
+            p = subprocess.run([exe, "-Q", "--batch", "-L", str(base), "-L", str(base / "apps"), "-L", str(base / "phone"),
+                                "-L", str(base / "remote"),
+                                "--eval", f'(setq byte-compile-dest-file-function (lambda (_) "{tmp}/out.elc"))',
+                                "-f", "batch-byte-compile", str(path)], capture_output=True, text=True)
+        found = [f"{TREE}/{rel}: {line}" for line in p.stderr.splitlines() if re.search(r"(Warning|Error): ", line)]
+        return found or ([f"{TREE}/{rel}: does not byte-compile: {p.stderr.strip()[-300:]}"] if p.returncode else [])
+
+    with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
+        return [line for lines in pool.map(one, sources(root)) for line in lines]
+
+
+def run_tests(root, exe):
+    root = Path(root)
+    tests = sorted((root / "tests/el-next").glob("*-test.el"))
+
+    def one(path):
+        with tempfile.TemporaryDirectory(prefix="nm-test-home-", dir="/var/tmp") as home:
+            env = dict(os.environ, HOME=home)
+            p = subprocess.run([exe, "-Q", "--batch", "-L", str(root / TREE), "-L", str(root / TREE / "apps"),
+                                "-L", str(root / TREE / "phone"), "-L", str(root / TREE / "remote"), "-L", str(root / "tests/el-next"), "-l", str(path), "--eval", "(progn (require 'neomoon-test-util) (neomoon-test-wire-index) (ert-run-tests-batch-and-exit t))"],
+                               capture_output=True, text=True, env=env, timeout=300)
+        if p.returncode:
+            tail = " | ".join((p.stdout + p.stderr).strip().splitlines()[-6:])
+            return [f"tests/el-next/{path.name}: failed: {tail}"]
+        return []
+
+    with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
+        return [line for lines in pool.map(one, tests) for line in lines]
+
+
+def main(argv):
+    root = argv[0] if argv and argv[0] not in ("static", "counts") else "."
+    if not (Path(root) / TREE).is_dir():
+        print(f"{TREE}: missing")
+        return 1
+    found, total, caps = size(root)
+    if "counts" in argv:
+        for rel, path in sources(root):
+            if "/" not in rel:
+                print(f"{path.read_text(errors='replace').count(chr(10)):6} / {caps['modules'].get(rel, '-'):>5} {rel}")
+        print(f"{total:6} / {caps['total']:>5} total")
+        return 0
+    found += scan(root) + docs(root) + names(root)
+    if "static" not in argv:
+        try:
+            exe = emacs(root)
+            found += compile_all(root, exe) + run_tests(root, exe)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+            found.append(f"emacs-next not compiled or tested: {e}")
+    print("\n".join(found))
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

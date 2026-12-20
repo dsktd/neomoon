@@ -1,0 +1,91 @@
+;;; neomoon-transcript-tokens.el --- The design tokens of the transcript (option 7) -*- lexical-binding: t -*-
+
+;; Package-Requires: ((emacs "29.1"))
+;; Version: 0.1.0
+;; Keywords: convenience
+;; SPDX-License-Identifier: Unlicense
+
+;;; Commentary:
+
+;; Every colour, tint, column and glyph of the transcript's option 7 is here and
+;; nowhere else (design/neomoon-next/TRANSCRIPT-OPTION7.md, the Penpot file "nm-next
+;; transcript options", page "7 Combined").  A colour is a role of
+;; `neomoon-theme-palette' or a mix of two (the tints); the transcript, the board's
+;; middle and the inbox's card ask for a token by name and write no colour or face
+;; attribute of their own: `bin/neomoon-next-check' refuses one in their code.  A
+;; change of the look is an edit of this file and of the snapshots that show it.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'neomoon-view)
+
+(defconst neomoon-transcript-tokens
+  '(:cols (:time 6 :dot 8 :text 8 :speaker 18 :name 9)
+    :cols-narrow (:time 0 :dot 2 :text 2 :speaker 2 :name 16)
+    :fold (:long 12 :folded 5)
+    :glyph (:dot "●" :gutter "│" :agent "◆" :workflow "◆◆" :step "└" :command "$" :running "⋮"
+            :ask "?" :pending "◌" :queued "∥" :more "⋯" :bar "▰" :bar-off "▱" :project "⚑"
+            :fold-open "▾" :fold-shut "▸" :ok "✓" :fail "✗"
+            :new-bar "┃" :new-cap "┏" :read "○" :wait "⏸")
+    :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait)
+    :tint (:live (surf bg 0.9) :card (err bg 0.14)) :space (:margin 1))
+  "The tokens of option 7: columns, folds, glyphs, palette roles, tints, space.
+A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.")
+
+(defvar neomoon-region-shape)
+
+(defun neomoon-transcript-token (group key)
+  "The token KEY of GROUP, a keyword of `neomoon-transcript-tokens'.
+In the narrow shape (a phone) the columns are :cols-narrow: text to the edge."
+  (plist-get (plist-get neomoon-transcript-tokens
+                        (if (and (eq group :cols) (eq (bound-and-true-p neomoon-region-shape) 'narrow)) :cols-narrow group))
+             key))
+
+(defun neomoon-transcript-glyph (key) "The glyph KEY." (neomoon-transcript-token :glyph key))
+
+(defun neomoon-transcript-colour (key)
+  "The palette colour of the token KEY."
+  (neomoon-theme-color (neomoon-transcript-token :colour key)))
+
+(defun neomoon-transcript-mix (a b ratio)
+  "The palette colour A mixed with B, RATIO of A, as a hex colour.
+The palette's hex is read here: `color-name-to-rgb' needs a display."
+  (let ((ha (neomoon-theme-color a)) (hb (neomoon-theme-color b)))
+    (apply #'format "#%02x%02x%02x"
+           (mapcar (lambda (i) (round (+ (* ratio (string-to-number (substring ha i (+ i 2)) 16))
+                                         (* (- 1 ratio) (string-to-number (substring hb i (+ i 2)) 16)))))
+                   '(1 3 5)))))
+
+(defun neomoon-transcript-tint-of (key)
+  "The face that tints KEY (`live', `card') to the edge, or nil for no tint."
+  (pcase-let ((`(,a ,b ,ratio) (neomoon-transcript-token :tint (intern (format ":%s" key)))))
+    (and a `(:extend t :background ,(neomoon-transcript-mix a b ratio)))))
+
+(defvar neomoon-transcript-tint nil
+  "The tint face of the section being drawn, or nil: it goes under every piece.")
+
+(defun neomoon-transcript-face (kind &optional colour margin)
+  "The face of the piece KIND; a MARGIN piece has the section's tint under it.
+KIND is `time', `dot' (in COLOUR), `gutter', `speaker' (in COLOUR), `rule',
+`note', `pending' (an op not yet accepted), `code' or `ask'.
+The text gets its tint from its node."
+  (append (pcase kind
+            ((or 'time 'note) '(neomoon-time))
+            ('dot `((:foreground ,colour)))
+            ('gutter `((:foreground ,(neomoon-transcript-colour :gutter))))
+            ('speaker `((:inherit neomoon-name :foreground ,colour)))
+            ('pending '(neomoon-time (:slant italic)))
+            ('rule '((:inherit neomoon-time :strike-through t)))
+            ('code '(neomoon-code (:extend t)))
+            ('ask '(bold neomoon-error)))
+          (and margin neomoon-transcript-tint (list neomoon-transcript-tint))))
+
+(defun neomoon-transcript-bar (done total)
+  "A bar of ten, DONE of TOTAL filled, as text."
+  (let ((n (round (* 10.0 (min total done)) total)))
+    (concat (propertize (make-string n (string-to-char (neomoon-transcript-glyph :bar))) 'face 'neomoon-status-run)
+            (propertize (make-string (- 10 n) (string-to-char (neomoon-transcript-glyph :bar-off))) 'face 'neomoon-time))))
+
+(provide 'neomoon-transcript-tokens)
+;;; neomoon-transcript-tokens.el ends here

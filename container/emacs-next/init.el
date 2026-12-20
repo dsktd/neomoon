@@ -1,0 +1,29 @@
+;;; init.el --- The daemon's init -*- lexical-binding: t -*-
+
+;; Loaded by each Neomacs slot's run (services/claude-neomacs/run).  It puts
+;; this directory, its compiled copy and the plain configuration's packages
+;; on load-path and starts.
+
+;;; Code:
+
+(let ((site (getenv "NEOMOON_SITE_LISP")))
+  (when (and site (file-directory-p site))
+    (let ((default-directory site))
+      (add-to-list 'load-path site)
+      (normal-top-level-add-subdirs-to-load-path)
+      ;; -q and a load-path added this late skip package activation: read each package's autoloads
+      (dolist (f (file-expand-wildcards (expand-file-name "elpa/*/*-autoloads.el")))
+        (load f t t)))))
+(declare-function neomoon-elc-use nil)
+(declare-function neomoon-elc-start nil)
+(let ((tree (file-name-directory (or load-file-name buffer-file-name))))
+  (add-to-list 'load-path tree)
+  ;; the tree's compiled copy goes ahead of it, when there is one for these sources (neomoon-elc.el);
+  ;; a failure there costs speed, never the start
+  (condition-case err (progn (load (expand-file-name "neomoon-elc.el" tree) nil t t) (neomoon-elc-use tree))
+    (error (display-warning 'neomoon-elc (format "No compiled copy, the tree runs from source: %s"
+                                                 (error-message-string err))))))
+(require 'neomoon)
+(neomoon-start)
+(when (fboundp 'neomoon-elc-start) (neomoon-elc-start))
+;;; init.el ends here

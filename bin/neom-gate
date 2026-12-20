@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""The gates a launcher tree must pass before its container code may go live.
+
+neom-gate [<dir>] fast
+    The landing gate: static checks only, no test suite, seconds. A commit of the branch (main..HEAD) that
+    grows container/emacs-next/ by more than 30 lines net needs a line `Grows: <why>`. It fails when
+    container/emacs-next/ or tests/el-next/ contain the old name in any case. Of the files <dir> changes
+    against main it checks:
+    conflict markers (all tracked text), `sh -n`, py_compile, nu-check and valid JSON; nu-check also covers every
+    Nushell file that uses or sources a .nu file the branch changes or deletes. When the new tree,
+    tests/el-next or tests/contract changed it runs bin/neomoon-next-check in full (the tree's byte-compile with
+    zero warnings and its ERT files, each in its own Emacs), else its static checks. When spec/, the daemon's
+    session code (its src/session), neomoon-iroh's src or tests/contract/*-traces.json changed, with or without
+    `fast`, it runs bin/neom-spec check (the Lean models of the session shim, the repair lease and service
+    forwards: proofs, axioms, vectors, their replay; seconds). When container/digest/ or the flake changed it builds .#digest (nix build --no-link). No
+    other Python, Nushell or ERT tests (neom-gate without `fast` runs the Python ones).
+neom-gate [<dir>]
+    Check <dir> (default: the current directory), a checkout of the launcher, and print one line
+    per failure. Syntax, plus the Python unit tests:
+      - container/entrypoint.sh and container/start.sh exist
+      - no file of container/emacs (the editor's flake, fonts.conf, the Doom glue) names a user or a /home/ path
+      - no tracked text file has a line starting with a conflict marker (<<<<<<<, =======, >>>>>>>) or a run of `> > > > > `
+      - every shell script under container/ reads with `sh -n`
+      - every Python script under container/ and bin/ compiles
+      - every Nushell script under container/ and bin/ parses (`nu-check`), when nu is installed
+      - the Elisp tree container/emacs-next: bin/neomoon-next-check (size caps, no timers outside neomoon-core,
+        no file reads outside it, no app required by core, its byte-compile with zero warnings and its ERT files,
+        each in its own Emacs)
+      - every tests/py/test_*.py passes, one process each, in parallel (test_gate and test_land are skipped:
+        the first runs this gate, the second takes a minute)
+    The Elisp checks run the Emacs of the ERT suite (tests/el/emacs.nix of <dir>, else of this checkout), built
+    with nix once and its store path kept a day in ~/.cache/neomoon/gate-emacs. The tree fails with one
+    `emacs-next not checked: ...` line when that Emacs cannot be had (no nix, a failed build). On a host without
+    nix, NEOMOON_GATE_EMACS=<emacs> names the Emacs to use instead.
+    A Nushell check is skipped when nu is missing (shell and Python are always there). Exit: 0 passed,
+    1 failed. Used by neom-land before main moves and by the host's live sync before it advances.
+"""
+
+import hashlib
+import json
+import os
+import py_compile
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+SKIP = {"__pycache__", ".git", "node_modules", "tools"}
+
+
+def files(root):
+    for base, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP]
+        for name in names:
+            path = Path(base) / name
+            if path.is_file() and not path.is_symlink():
+                yield path
+
+
+def shebang(path):
+    try:
+        with open(path, "rb") as f:
+            line = f.readline(128)
+    except OSError:
+        return ""
+    return line.decode("utf-8", "replace") if line.startswith(b"#!") else ""
+
+
+def kind(path):
+    """sh, py, nu, el or None."""
+    if path.suffix == ".el":
+        return "el"
+    first = shebang(path)
+    if "python" in first:
+        return "py"
+    if path.suffix == ".sh" or "/sh" in first or "bash" in first:
+        return "sh"
+    if path.suffix == ".py" or "python" in first:
+        return "py"
+    if path.suffix == ".nu" or "nu" in first.split("/")[-1].split():
+        return "nu"
+    return None
+
+
+def run(cmd):
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    return p.returncode, (p.stderr or p.stdout).strip()
+
+
+# test_gate runs this gate (it would recurse) and test_land lands for a minute
+PY_TESTS_SKIPPED = {"test_gate.py", "test_land.py"}
+
+
+def py_tests(root):
+    """Run each tests/py/test_*.py of ROOT in its own process, in parallel; one `file: failed` line (with the
+    last lines of its output) per failing file."""
+    tests = sorted(p for p in (root / "tests/py").glob("test_*.py") if p.name not in PY_TESTS_SKIPPED)
+
+    def one(path):
+        try:
+            p = subprocess.run([sys.executable, str(path)], cwd=root, capture_output=True, text=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            return f"{path.relative_to(root)}: failed: timed out after 300 s"
+        if p.returncode:
+            tail = " | ".join((p.stderr or p.stdout).strip().splitlines()[-6:])
+            return f"{path.relative_to(root)}: failed: {tail}"
+
+    with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
+        return [line for line in pool.map(one, tests) if line]
+
+
+DEBRIS = re.compile(r"^(<{7}( |$)|={7}$|>{7}( |$)|(> ){5})")
+
+
+def debris(root):
+    """Merge-conflict markers, or a marker a Markdown formatter turned into nested blockquotes, in tracked text files."""
+    r = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True)
+    out = []
+    for name in r.stdout.decode(errors="replace").split("\0") if r.returncode == 0 else []:
+        path = root / name
+        if not name or not path.is_file() or path.is_symlink():
+            continue
+        data = path.read_bytes()
+        if b"\0" in data:
+            continue
+        for n, text in enumerate(data.decode(errors="replace").splitlines(), 1):
+            if DEBRIS.match(text):
+                out.append(f"{name}:{n}: conflict marker or '> > > > >' debris")
+    return out
+
+
+def digest(root, only):
+    """nix build .#digest (no out-link, so nothing to collect) when ONLY holds a file of container/digest/ or the flake:
+    the build sandbox lacks what a dev shell has. ~90 s cold. No nix is a failure, never a pass."""
+    if not any(str(p.relative_to(root)).startswith("container/digest/") or p.name in ("flake.nix", "flake.lock") for p in only):
+        return []
+    if not shutil.which("nix"):
+        return ["digest not built: nix is missing"]
+    p = subprocess.run(["nix", "build", "--no-link", f"path:{root}#digest"], capture_output=True, text=True)
+    return [] if p.returncode == 0 else [f"nix build .#digest failed: {' | '.join(p.stderr.strip().splitlines()[-8:])}"]
+
+
+def spec(root):
+    """bin/neom-spec check (the Lean models of the session shim, the repair lease and service forwards: their proofs,
+    axioms, test vectors and their replay through the daemon and neomoon-iroh) when the tree changes spec/, the daemon's
+    session code, its lease, neomoon-iroh's src or the vectors against main.
+    Seconds when warm. No nix is a failure, never a pass."""
+    tool = root / "bin/neom-spec"
+    if not tool.is_file() or subprocess.run([sys.executable, str(tool), str(root), "due"]).returncode:
+        return []
+    if not shutil.which("nix"):
+        return ["spec not checked: nix is missing (lean4 and cargo come from it)"]
+    p = subprocess.run([sys.executable, str(tool), str(root), "check"], capture_output=True, text=True)
+    lines = p.stdout.strip().splitlines()
+    return lines if lines or p.returncode == 0 else [f"spec: bin/neom-spec check failed: {p.stderr.strip()[-300:]}"]
+
+
+def changed_files(root):
+    """The files this tree changes against main (None when git cannot tell)."""
+    p = subprocess.run(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=AM", "main"], capture_output=True, text=True)
+    return {root / n for n in p.stdout.split() if (root / n).is_file()} if p.returncode == 0 else None
+
+
+def importers(root, only):
+    """Nushell files of ROOT that `use`, `source` or `overlay use` a .nu file the tree changes or deletes against
+    main (an importer parses against its module, so a change or deletion there can break it untouched);
+    not the regress fixtures, which run on past revisions with their own -I path."""
+    p = subprocess.run(["git", "-C", str(root), "diff", "--name-only", "--diff-filter=ADMR", "main"], capture_output=True, text=True)
+    mods = {Path(n).name for n in p.stdout.split() if n.endswith(".nu")}
+    if not mods:
+        return set()
+    uses = re.compile(r"^\s*(?:overlay use|use|source)\s.*?(?:" + "|".join(map(re.escape, mods)) + r")\b", re.M)
+    found = set()
+    for top in ("bin", "container", "lib", "tests"):
+        for path in files(root / top):
+            if path not in only and "fixtures/regress/" not in str(path) and kind(path) == "nu" and uses.search(path.read_text(errors="replace")):
+                found.add(path)
+    return found
+
+
+def bad_json(paths):
+    out = []
+    for path in paths:
+        try:
+            json.loads(path.read_text())
+        except (ValueError, OSError) as e:
+            out.append(f"{path.name}: not valid JSON: {e}")
+    return out
+
+
+CLI_DEF = re.compile(r'^\s*(?:export )?def\b[^"\n]*"main ([a-z][a-z -]*)"', re.M)
+CLI_CALL = re.compile(r"\blauncher ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?")
+
+
+def bad_commands(root):
+    """`launcher <group> <verb>` calls (lib/*.nu) naming a verb run.nu does not define for that group."""
+    run = root / "run.nu"
+    if not run.is_file():
+        return []
+    cmds = {tuple(m.split()) for m in CLI_DEF.findall(run.read_text(errors="replace"))}
+    groups = {c[0] for c in cmds if len(c) > 1}
+    bad = []
+    for path in files(root):
+        if path.suffix not in (".nu", ".sh", ".el", ".py") and not kind(path):
+            continue
+        rel = path.relative_to(root)
+        for n, text in enumerate(path.read_text(errors="replace").splitlines(), 1):
+            if text.lstrip().startswith(("#", ";")):
+                continue
+            for a, b in CLI_CALL.findall(text):
+                if a in groups and b and (a, b) not in cmds and not any(c[:2] == (a, b) for c in cmds):
+                    bad.append(f"{rel}:{n}: `launcher {a} {b}` is not a subcommand run.nu defines")
+    return bad
+
+
+def rename_ratchet(root):
+    """bin/neomoon-rename-check: the old names' counts may not rise above the baseline."""
+    script = Path(root) / "bin/neomoon-rename-check"
+    if not script.is_file() or not (Path(root) / "tests/neomoon-rename-baseline.json").is_file():
+        return []
+    code, msg = run([sys.executable, script, root])
+    return [line for line in msg.splitlines() if line] if code else []
+
+
+GROWS_MARK, GROWS_LINES = "Grows:", 30
+
+
+def growth_note(root):
+    """Growth of the new tree is named, not capped (the user, 12-17): a commit of this branch that adds more
+    than GROWS_LINES lines net to container/emacs-next/ needs a line `Grows: <why>`."""
+    log = subprocess.run(["git", "-C", str(root), "log", "--format=%H%x00%B%x01", "main..HEAD"], capture_output=True, text=True)
+    bad = []
+    for entry in log.stdout.split("\x01") if log.returncode == 0 else []:
+        sha, _, body = entry.strip().partition("\x00")
+        if not sha or any(line.startswith(GROWS_MARK) for line in body.splitlines()):
+            continue
+        stat = subprocess.run(["git", "-C", str(root), "show", "--numstat", "--format=", sha, "--", "container/emacs-next"],
+                              capture_output=True, text=True).stdout
+        net = sum(int(a) - int(d) for a, d, *_ in (line.split("\t") for line in stat.splitlines()) if a.isdigit() and d.isdigit())
+        if net > GROWS_LINES:
+            bad.append(f"{sha[:9]}: grows container/emacs-next/ by {net} lines; name why in a line '{GROWS_MARK} <why>'")
+    return bad
+
+
+NO_OLD_NAME = ("container/emacs-next", "tests/el-next")
+
+
+def no_old_name(root):
+    """The old name may not exist in the new tree (the user, 12-12 12:01: \"homun will NOT be added ANYWHERE
+    EVER again. It will NOT exist ANYWHERE in nm-next or any future projects.\"): a case-blind search of
+    container/emacs-next/ and tests/el-next/."""
+    out = subprocess.run(["git", "-C", str(root), "grep", "-n", "-i", "-I", "-e", "homun", "--", *NO_OLD_NAME],
+                         capture_output=True, text=True).stdout
+    return [f"{line.strip()}: the old name may not exist in the new tree (the user: \"homun will NOT be added "
+            f"ANYWHERE EVER again\"); use the neomoon name" for line in out.splitlines()[:20]]
+
+
+def next_check(root, only=None):
+    """bin/neomoon-next-check: the new tree's size caps and rules always; its byte-compile and tests when it changed."""
+    script = Path(root) / "bin/neomoon-next-check"
+    if not script.is_file() or not (Path(root) / "container/emacs-next").is_dir():
+        return []
+    touched = only is None or any(p.relative_to(root).parts[:2] in (("container", "emacs-next"), ("tests", "el-next"), ("bin", "neomoon-next-check"), ("tests", "contract"))
+                                  for p in only)
+    env = dict(os.environ)
+    if touched:
+        try:
+            env["NEOMOON_GATE_EMACS"] = suite_emacs(root)
+        except NoEmacs as e:
+            return [f"emacs-next not checked: {e}"]
+    p = subprocess.run([sys.executable, str(script), str(root), *([] if touched else ["static"])], capture_output=True, text=True, env=env)
+    return [line for line in (p.stdout + p.stderr).splitlines() if line] if p.returncode else []
+
+
+def gateway_say(root, only=None):
+    """The remote's say reaches a role (go test -run TestRemoteSay in container/neomoon-gateway): when the gateway
+    or tests/contract changed, or always without `only`. The Elisp side of the same contract is in the ERT of the
+    new tree (neomoon-remote-test.el). Skipped, with no failure, when go is missing."""
+    gw = Path(root) / "container/neomoon-gateway"
+    if not (gw / "remotesay_test.go").is_file() or not shutil.which("go"):
+        return []
+    if only is not None and not any(p.relative_to(root).parts[:2] in (("container", "neomoon-gateway"), ("tests", "contract"))
+                                    for p in only):
+        return []
+    p = subprocess.run(["go", "test", "-count=1", "-run", "^TestRemoteSay", "."], cwd=gw, capture_output=True, text=True, env={**os.environ, "CGO_ENABLED": "0"})
+    return [f"remote say (go test TestRemoteSay) failed: {(p.stdout + p.stderr).strip()[-600:]}"] if p.returncode else []
+
+
+def gate(root, fast=False):
+    root = Path(root).resolve()
+    only = changed_files(root) if fast else None  # fast: the changed files only
+    bad = []
+    for need in ("container/entrypoint.sh", "container/start.sh"):
+        if not (root / need).is_file():
+            bad.append(f"{need}: missing")
+    for path in files(root / "container/emacs"):
+        if path.suffix not in (".el", ".nix", ".conf"):
+            continue
+        for n, text in enumerate(path.read_text(errors="replace").splitlines(), 1):
+            if re.search(r"purplg|/home/", text):
+                bad.append(f"{path.relative_to(root)}:{n}: a user name or /home/ path (derive paths from neomoon-root)")
+    bad += debris(root)
+    bad += bad_commands(root)
+    bad += rename_ratchet(root)
+    bad += next_check(root, only)
+    bad += no_old_name(root)
+    if fast:
+        bad += growth_note(root)
+    bad += gateway_say(root, only)
+    todo = {"sh": [], "py": [], "nu": []}
+    for top in ("container", "bin"):
+        for path in files(root / top):
+            k = kind(path)
+            if k in todo and (only is None or path in only):
+                todo[k].append(path)
+    if only is not None:
+        todo["nu"] += sorted(p for p in importers(root, only) if p not in todo["nu"])
+        bad += bad_json(sorted(p for p in only if p.suffix == ".json"))
+    for path in todo["sh"]:
+        code, msg = run(["sh", "-n", path])
+        if code:
+            bad.append(f"{path.relative_to(root)}: sh -n: {msg}")
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, path in enumerate(todo["py"]):
+            try:
+                py_compile.compile(str(path), cfile=os.path.join(tmp, f"{i}.pyc"), doraise=True)
+            except py_compile.PyCompileError as e:
+                bad.append(f"{path.relative_to(root)}: {str(e).strip().splitlines()[-1]}")
+    if todo["nu"] and shutil.which("nu"):
+        for path in todo["nu"]:
+            code, msg = run(["nu", "-c", f"nu-check '{path}'"])
+            if code or msg.endswith("false"):
+                bad.append(f"{path.relative_to(root)}: nu-check failed")
+    if only is not None:
+        bad += digest(root, only)
+    bad += spec(root)
+    if not fast:
+        bad += py_tests(root)
+    return bad
+
+
+class NoEmacs(Exception):
+    """There is no Emacs to check the Elisp with; the message says why."""
+
+
+def suite_emacs(root):
+    """The Emacs every Elisp check runs: $NEOMOON_GATE_EMACS when set, else the ERT suite's (tests/el/emacs.nix
+    of ROOT, else of this checkout). Asking nix takes seconds, so its answer is kept for a day per content of that file."""
+    named = os.environ.get("NEOMOON_GATE_EMACS")
+    if named:
+        if not shutil.which(named):
+            raise NoEmacs(f"NEOMOON_GATE_EMACS={named} is not an executable")
+        return named
+    nix = next((f for f in (root / "tests/el/emacs.nix", Path(__file__).resolve().parents[1] / "tests/el/emacs.nix") if f.is_file()), None)
+    if not nix:
+        raise NoEmacs("no tests/el/emacs.nix")
+    if not shutil.which("nix"):
+        raise NoEmacs("nix is not installed, so the suite Emacs cannot be built")
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "neomoon/gate-emacs"
+    key = hashlib.sha256(nix.read_bytes()).hexdigest()
+    try:
+        was, emacs = cache.read_text().split()
+        if was == key and time.time() - cache.stat().st_mtime < 86400 and os.access(emacs, os.X_OK):
+            return emacs
+    except (OSError, ValueError):
+        pass
+    p = subprocess.run(["nix", "build", "--impure", "--no-link", "--print-out-paths", "-f", str(nix)], capture_output=True, text=True)
+    if p.returncode:
+        raise NoEmacs(f"the suite Emacs ({nix}) does not build: {' '.join(p.stderr.split())[-300:]}")
+    emacs = p.stdout.strip() + "/bin/emacs"
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache.with_name(f"{cache.name}.{os.getpid()}")
+        tmp.write_text(f"{key} {emacs}\n")
+        tmp.replace(cache)
+    except OSError:
+        pass
+    return emacs
+
+
+def flaky():
+    """One line per excused test of the metrics store's gate_excused series: count, last time seen (UTC), test."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "container"))
+    import neomoon_findings
+    try:
+        rows = sqlite3.connect(f"file:{neomoon_findings.metrics_db()}?mode=ro", uri=True).execute(
+            "select json_extract(labels, '$.test') t, count(*), max(ts) from metrics where name = 'gate_excused' group by t order by 2 desc").fetchall()
+    except sqlite3.Error:
+        return []
+    return [f"{n:4d}  {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(last))}  {t}" for t, n, last in rows]
+
+
+def main(argv):
+    if argv == ["flaky"]:
+        print("\n".join(flaky()))
+        return 0
+    fast = "fast" in argv
+    argv = [a for a in argv if a != "fast"]
+    if len(argv) > 1 or argv[:1] in (["help"], ["-h"], ["--help"]):
+        print(__doc__)
+        return 0 if argv else 2
+    bad = gate(argv[0] if argv else ".", fast)
+    for line in bad:
+        print(line)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

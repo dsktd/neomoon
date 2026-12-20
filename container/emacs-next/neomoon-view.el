@@ -1,0 +1,842 @@
+;;; neomoon-view.el --- The palette, faces, Markdown text, the render core, widgets and the countdown -*- lexical-binding: t -*-
+
+;; Package-Requires: ((emacs "29.1"))
+;; Version: 0.1.0
+;; Keywords: convenience
+;; SPDX-License-Identifier: Unlicense
+
+;;; Commentary:
+
+;; What goes into a buffer, and nothing that needs a window (that is
+;; `neomoon-frame'): the look's palette and every face drawn from it (P12:
+;; calm by default), Markdown as display strings, the render core that turns
+;; documents into keyed nodes and redraws only the nodes that changed (P1,
+;; P9), the widgets (every pressable thing, one click rule, P11) and the
+;; countdown, text that counts down to a time.  A face carries no motion:
+;; effects are `neomoon-fx' (P8).  Terms: see neomoon.el.
+
+
+;;;; Structure:
+
+;; Customization, Palette and faces, Layout (the speaker bar and the header
+;; line), Text (Markdown), Views (`neomoon-defview'), Widgets and Countdown,
+;; each using only what comes before it.  The palette is the desktop
+;; facelift's colour for colour; tests/el-next/neomoon-view-test.el fails when
+;; the two drift.  A view is a pure function from state paths to keyed nodes;
+;; the flush (`neomoon-state-flush-hook') draws the dirty views that are on
+;; screen, once, and a draw replaces, inserts or deletes only the nodes that
+;; differ, so a streamed delta costs one node.  Views read the replica and
+;; never a file.
+
+
+;;;; Configuration:
+
+;; `neomoon-theme-palette' (the facelift's colours by role), `neomoon-theme-oled'
+;; (a pure black ground, on by default on the phone), `neomoon-reduced-motion'
+;; (nothing moves: on with $NEOMOON_REDUCED_MOTION), `neomoon-md-emphasis'
+;; (a hierarchy by face only, off) and `neomoon-widget-confirm-time' (3 seconds
+;; a confirm button stays armed).  The points `neomoon-md-fence-function',
+;; `neomoon-md-link-function' and `neomoon-md-image-function' are set by the
+;; app that draws that kind of block.
+
+
+;;;; Usage:
+
+;; (neomoon-defview NAME :reads PATHS :nodes FN :draw FN :keys MAP :args FN :every SECS)
+;; defines a view; `neomoon-view-open' shows it in a buffer.  `neomoon-md-render'
+;; turns Markdown into one string.  `neomoon-widget-button' makes a pressable
+;; string; a click or RET acts only where the text is a widget.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'color)
+(require 'subr-x)
+(require 'neomoon-core)
+(require 'neomoon-link)
+
+
+
+;;;; Customization
+
+(defcustom neomoon-reduced-motion (and (getenv "NEOMOON_REDUCED_MOTION") t)
+  "Non-nil: nothing moves.  The one switch: no one-shot mark, no wisp.
+On by default with $NEOMOON_REDUCED_MOTION set."
+  :type 'boolean :group 'neomoon)
+
+(defcustom neomoon-theme-oled nil
+  "Non-nil: a pure black ground (#000000) for OLED; the phone sets it.
+The old tree's `neomoon-facelift-oled'."
+  :type 'boolean :group 'neomoon)
+
+(defcustom neomoon-md-emphasis nil
+  "Non-nil gives Markdown the emphasis hierarchy: faces only, the same text."
+  :type 'boolean :group 'neomoon)
+
+(defcustom neomoon-widget-confirm-time 3 "Seconds a confirm button stays armed."
+  :type 'number :group 'neomoon)
+
+
+;;;; Palette and faces
+
+;; The palette is a customization of its own; every face takes its colours from it at compile time.
+
+(eval-and-compile           ; the faces below take their colours at compile time
+  (defcustom neomoon-theme-palette
+    '((bg . "#14161a") (surf . "#1f2228") (line . "#2c3038") (text . "#e8eaed") (dim . "#a3a9b3")
+      (you . "#d77ae8") (manager . "#4f8dff") (link . "#8ab4f8") (code . "#d6dae0")
+      (done . "#8bd49c") (run . "#b9a2f2") (wait . "#d9c56a") (err . "#f4877f"))
+    "The colours of the look, by role: the facelift's palette."
+    :type '(alist :key-type symbol :value-type color) :group 'neomoon)
+
+  (defconst neomoon-theme--aliases '((accent . manager) (calm . dim) (warn . wait) (bad . err))
+    "Roles named by what they mean to an effect, as palette roles.")
+
+  (defun neomoon-theme-color (role)
+    "The palette colour of ROLE."
+    (alist-get (alist-get role neomoon-theme--aliases role) neomoon-theme-palette)))
+
+(defmacro neomoon-theme--defaces (&rest specs)
+  "Define the faces of SPECS, each (NAME DOC . ATTRS); a palette role
+symbol as a colour attribute is its colour."
+  `(progn
+     ,@(mapcar
+        (lambda (s)
+          (let ((attrs (cl-loop for (k v) on (cddr s) by #'cddr
+                                append (list k (if (and (memq k '(:foreground :background))
+                                                        (symbolp v))
+                                                   (neomoon-theme-color v)
+                                                 v)))))
+            `(defface ,(car s) '((t ,@attrs)) ,(cadr s) :group 'neomoon)))
+        specs)))
+
+(neomoon-theme--defaces
+ (neomoon-title "A view's heading line." :inherit bold :foreground dim)
+ (neomoon-you "The name of the user's turn." :inherit bold :foreground you :height 0.85)
+ (neomoon-name "The name of the assistant's reply." :inherit bold :foreground manager :height 0.85)
+ (neomoon-time "Times, counts and statuses." :inherit shadow :height 0.75)
+ (neomoon-tool "A tool row." :inherit (shadow fixed-pitch) :height 0.75)
+ (neomoon-error "A failure." :foreground err)
+ (neomoon-pending "Something sent and not yet acknowledged." :foreground wait)
+ (neomoon-note "A note of the session." :inherit (italic shadow))
+ (neomoon-code "Code, inline and in fences." :inherit fixed-pitch :background surf :foreground code)
+ (neomoon-heading "A Markdown heading." :inherit bold :height 1.1)
+ (neomoon-bold "Markdown strong text." :inherit bold)
+ (neomoon-italic "Markdown emphasis." :inherit italic)
+ (neomoon-quote "A Markdown quote." :inherit (italic shadow))
+ (neomoon-link "A link." :foreground link :underline t)
+ (neomoon-rule "A horizontal rule." :foreground line)
+ (neomoon-table "A table's lines." :inherit fixed-pitch :foreground line)
+ (neomoon-button "A button: roles differ by colour, never by shape." :background line :foreground text :box (:line-width -1))
+ (neomoon-hover "Under the mouse: a button or a tab." :background dim :foreground bg)
+ (neomoon-button-primary "The one action a view is for: Send, Allow." :inherit neomoon-button :weight bold :foreground manager)
+ (neomoon-button-danger "An action that loses something: Deny, Discard." :inherit neomoon-button :foreground err)
+ (neomoon-button-on "A choice taken." :inherit neomoon-button :weight bold :underline t)
+ (neomoon-button-off "A button that does nothing now." :inherit (neomoon-button shadow))
+ (neomoon-status-ok "A finished step." :foreground done)
+ (neomoon-status-run "A running step." :foreground run)
+ (neomoon-header "A header line's title: its colour is the view's speaker's." :inherit bold :height 1.05))
+
+;; A box's and an overline's colour are not resolved by `neomoon-theme--defaces'
+;; (a client updating from an older bundle expands these with its own macro)
+(defface neomoon-code-block
+  `((t :inherit neomoon-code :extend t :box (:line-width (8 . 4) :color ,(neomoon-theme-color 'surf))))
+  "A fenced code block: a card, unlike inline code." :group 'neomoon)
+
+
+;;;; Layout
+
+;; The speaker bar and the gap before a turn, the header line of a view, the ground and the colour of a role.
+
+;;; Layout: the speaker bar and the gap before a turn
+
+(defun neomoon-theme-bar (colour)
+  "The margin of a turn: a 3 pixel bar in COLOUR, then a 10 pixel indent."
+  (concat (propertize " " 'display '(space :width (3)) 'face `(:background ,colour))
+          (propertize " " 'display '(space :width (10)))))
+
+(defun neomoon-theme-header (title colour &optional note)
+  "A header line: the bar in COLOUR, TITLE in COLOUR, then NOTE."
+  (concat (neomoon-theme-bar colour) (propertize title 'face `(:inherit neomoon-header :foreground ,colour))
+          (and note (concat "  " note))))
+
+(defun neomoon-role-colour (role)
+  "The colour of ROLE (a key): the palette's for the manager, else the
+registry's (the document role-colours) fitted to the dark ground as
+15% text, else the dim grey."
+  (or (and (equal role "manager") (neomoon-theme-color 'manager))
+      (when-let* ((hex (neomoon-get "role-colours" 'colours (intern role)))
+                  (rgb (color-name-to-rgb hex)))
+        (apply #'color-rgb-to-hex
+               (append (color-blend rgb (color-name-to-rgb (neomoon-theme-color 'text)) 0.85) '(2))))
+      (neomoon-theme-color 'dim)))
+
+
+;;;; Text
+
+;; Markdown as display strings: one propertized string, complete on any Emacs without overlays or timers.
+
+(defvar neomoon-md-fence-function nil
+  "A function of (LANG BODY) giving a fenced block's string, or nil.
+Nil draws plain code.
+The transcript's package sets it: components and widget blocks are drawn there.")
+
+(defun neomoon-md-open-link ()
+  "Open the web link at point in the browser; other targets are refused."
+  (interactive)
+  (let ((url (get-text-property (point) 'neomoon-url)))
+    (if (and url (string-match-p "\\`https?://" url))
+        (browse-url url)
+      (user-error "No web link here"))))
+
+(defvar neomoon-md-link-map
+  (define-keymap "<mouse-1>" #'neomoon-md-open-link "RET" #'neomoon-md-open-link)
+  "The keymap a link carries, over the view's own RET.")
+
+(defvar neomoon-md-link-function nil
+  "A function of (LABEL URL) giving a link's string, or nil.
+Nil draws the plain link.
+neomoon-transcript sets it: a widget link is drawn there.")
+
+(defvar neomoon-md-image-function nil
+  "A function of (CAPTION TARGET) giving an image's string, or nil.
+Nil draws the dim line of `neomoon-md-image-line'.
+neomoon-transcript sets it: a picture under the root is drawn there.")
+
+(defconst neomoon-md--inline-re
+  (concat "!\\[\\([^]\n]*\\)\\](\\([^) \t\n]+\\))\\|"
+          "`\\([^`\n]+\\)`\\|\\*\\*\\([^*\n]+\\)\\*\\*\\|\\*\\([^* \n][^*\n]*\\)\\*"
+          "\\|\\_<_\\([^_\n]+\\)_\\_>\\|\\[\\([^]\n]+\\)\\](\\([^)\n ]+\\))")
+  "Inline spans: an image, code, strong, emphasis twice, and a link.")
+
+(defconst neomoon-md--plain-re
+  (concat "\\(\\(?:~\\|\\.\\.?\\)?\\(?:/[[:alnum:]_.+-]+\\)\\{2,\\}/?\\)"
+          "\\|\\_<\\([0-9a-f]\\{7,40\\}\\|[0-9]\\{1,2\\}:[0-9]\\{2\\}\\)\\_>")
+  "What emphasis finds in plain text: a file path, or a hash or a clock time.")
+
+(defconst neomoon-md--status-faces
+  '((?✓ . neomoon-status-ok) (?✅ . neomoon-status-ok) (?✗ . neomoon-error) (?❌ . neomoon-error) (?⚠ . neomoon-pending))
+  "The face of a line that opens with each sign, under emphasis.")
+
+(defun neomoon-md-image-line (caption target)
+  "The dim line standing for the image CAPTION whose TARGET is not drawn."
+  (propertize (if (string-empty-p caption) (format "image not reachable: %s" target)
+                (format "%s (image not reachable: %s)" caption target))
+              'face 'neomoon-time))
+
+(defconst neomoon-md--url-re "https?://[^][ \t\n<>\"'`*]+"
+  "A bare web address in plain text; `neomoon-md--url-end' trims its tail.")
+
+(defun neomoon-md--url-end (text beg end)
+  "The end of the address in TEXT from BEG to END.\nNo trailing .,;:!? and no unbalanced close parenthesis."
+  (while (and (> end beg)
+              (let ((c (aref text (1- end))))
+                (or (memq c '(?. ?, ?\; ?: ?! ??))
+                    (and (eq c ?\)) (> (cl-count ?\) text :start beg :end end)
+                                        (cl-count ?\( text :start beg :end end))))))
+    (setq end (1- end)))
+  end)
+
+(defun neomoon-md--link (label url)
+  "LABEL as the web link to URL."
+  (propertize label 'face 'neomoon-link 'neomoon-url url 'help-echo url 'keymap neomoon-md-link-map))
+
+(defun neomoon-md--plain (text)
+  "TEXT, which holds no span.
+A bare web address is a link, as one in brackets is; under emphasis the
+paths, hashes and times of the rest are faced."
+  (let ((pos 0) out)
+    (while (string-match neomoon-md--url-re text pos)
+      (let* ((beg (match-beginning 0)) (end (neomoon-md--url-end text beg (match-end 0))))
+        (push (neomoon-md--faced (substring text pos beg)) out)
+        (push (neomoon-md--link (substring text beg end) (substring text beg end)) out)
+        (setq pos end)))
+    (if (not out) (neomoon-md--faced text)
+      (apply #'concat (nreverse (cons (neomoon-md--faced (substring text pos)) out))))))
+
+(defun neomoon-md--faced (text)
+  "TEXT with its paths, hashes and times faced, under emphasis."
+  (if (not neomoon-md-emphasis) text
+    (let ((pos 0) (text (copy-sequence text)))
+      (while (string-match neomoon-md--plain-re text pos)
+        (setq pos (match-end 0))
+        (cond ((match-beginning 1) (put-text-property (match-beginning 1) pos 'face 'neomoon-code text))
+              ((string-match-p "[0-9]" (match-string 2 text))
+               (put-text-property (match-beginning 2) pos 'face 'neomoon-time text))))
+      text)))
+
+(defun neomoon-md--status (text)
+  "TEXT with its inline spans.
+Under emphasis a line that opens with a sign has that sign's face."
+  (let ((drawn (neomoon-md--inline text))
+        (face (and neomoon-md-emphasis (not (string-empty-p text))
+                   (alist-get (aref text 0) neomoon-md--status-faces))))
+    (when face (add-face-text-property 0 (length drawn) face t drawn))
+    drawn))
+
+(defvar neomoon-md-line nil
+  "The whole line whose inline spans are being drawn.
+For `neomoon-md-link-function'.")
+
+(defun neomoon-md--inline (text)
+  "TEXT with its inline spans as faced text."
+  (let ((pos 0) out (neomoon-md-line text))
+    (while (string-match neomoon-md--inline-re text pos)
+      (let ((caption (match-string 1 text)) (target (match-string 2 text))
+            (code (match-string 3 text)) (strong (match-string 4 text))
+            (em (or (match-string 5 text) (match-string 6 text)))
+            (label (match-string 7 text)) (url (match-string 8 text)) (at (match-beginning 0)) (end (match-end 0)))
+        (push (neomoon-md--plain (substring text pos at)) out)
+        (push (cond (caption            ; a picture has a line of its own
+                     (let ((img (or (and neomoon-md-image-function
+                                         (save-match-data (funcall neomoon-md-image-function caption target)))
+                                    (neomoon-md-image-line caption target))))
+                       (concat (and (> at 0) "\n") img
+                               (and (< end (length text))
+                                    (not (string-suffix-p "\n" img)) "\n"))))
+                    (code (propertize code 'face 'neomoon-code))
+                    ((or strong em) (let ((s (neomoon-md--plain (or strong em)))) ; bare address: still a link
+                                      (add-face-text-property 0 (length s) (if strong 'neomoon-bold 'neomoon-italic) t s) s))
+                    ((and neomoon-md-link-function (save-match-data (funcall neomoon-md-link-function label url))))
+                    (t (neomoon-md--link label url)))
+              out)
+        (setq pos (match-end 0))))
+    (apply #'concat (nreverse (cons (neomoon-md--plain (substring text pos)) out)))))
+
+(defun neomoon-md--cells (line)
+  "The trimmed cells of the table LINE."
+  (mapcar #'string-trim (split-string (string-trim line "[ \t]*|?" "|?[ \t]*") "|")))
+
+(defun neomoon-md--table (lines)
+  "The table LINES as aligned rows: the header strong, the dash row a rule."
+  (let* ((rows (cl-remove-if (lambda (c) (cl-every (lambda (x) (string-match-p "\\`:?-+:?\\'" x)) c))
+                             (mapcar #'neomoon-md--cells lines)))
+         (rows (mapcar (lambda (r) (mapcar #'neomoon-md--inline r)) rows))
+         (widths (apply #'cl-mapcar (lambda (&rest c) (apply #'max (mapcar #'string-width c))) rows)))
+    (cl-loop for r in rows for i from 0
+             collect (propertize
+                      (string-join
+                       (cl-mapcar (lambda (c w) (concat c (make-string (- w (string-width c)) ?\s)))
+                                  r widths)
+                       " │ ")
+                      'face (if (= i 0) 'neomoon-bold 'neomoon-table)))))
+
+(defun neomoon-md--line (line)
+  "The block-level reading of one LINE that is not in a fence or a table."
+  (cond ((string-match "\\`\\(#+\\) +\\(.*\\)" line)
+         (let ((level (length (match-string 1 line))))
+           (propertize (neomoon-md--inline (match-string 2 line))
+                       'face (if (not neomoon-md-emphasis) 'neomoon-heading
+                               `(:inherit neomoon-heading :height ,(pcase level (1 1.2) (2 1.1) (_ 1.0)))))))
+        ((string-match-p "\\`\\(?:---+\\|\\*\\*\\*+\\|___+\\)[ \t]*\\'" line)
+         (propertize (make-string 24 ?─) 'face 'neomoon-rule))
+        ((string-match "\\`> ?\\(.*\\)" line)
+         (propertize (concat "▎ " (neomoon-md--inline (match-string 1 line))) 'face 'neomoon-quote))
+        ((string-match "\\`\\( *\\)[-*+] +\\(.*\\)" line)
+         (concat (match-string 1 line) "• " (neomoon-md--status (match-string 2 line))))
+        (t (neomoon-md--status line))))
+
+(defun neomoon-md-render (text)
+  "TEXT, Markdown, as a propertized string without a final newline."
+  (let ((lines (split-string text "\n")) out)
+    (while lines
+      (let ((line (pop lines)))
+        (cond ((string-match "\\`\\([ \t]*\\)```\\([A-Za-z]*\\)\\(?:[ \t]+\\([a-z][a-z-]*\\)\\)?" line)
+               ;; ```sh later: a word after the language marks a block not to run now (the user, 12-14);
+               ;; the fence functions get "sh later", which no Run on host or Eval takes
+               (let* ((indent (length (match-string 1 line))) (intent (match-string 3 line))
+                      (lang (concat (match-string 2 line) (and intent " ") intent)) body)
+                 (when intent (push (propertize (format "◇ %s · not to run now" intent) 'face '(neomoon-pending bold)) out))
+                 (while (and lines (not (string-match-p "\\`[ \t]*```" (car lines))))
+                   (push (replace-regexp-in-string (format "\\`[ \t]\\{0,%d\\}" indent) "" (pop lines)) body))
+                 (setq body (nreverse body))
+                 ;; A fence still streaming has no closing line: shown as code until it does
+                 (let ((drawn (and (pop lines) neomoon-md-fence-function
+                                   (funcall neomoon-md-fence-function lang (string-join body "\n")))))
+                   (if drawn (push drawn out)
+                     (dolist (l body) (push (propertize l 'face 'neomoon-code-block) out))))))
+              ((string-match-p "\\`[ \t]*|" line)
+               (let (table)
+                 (push line table)
+                 (while (and lines (string-match-p "\\`[ \t]*|" (car lines))) (push (pop lines) table))
+                 (dolist (row (neomoon-md--table (nreverse table))) (push row out))))
+              (t (push (neomoon-md--line line) out)))))
+    (string-join (nreverse out) "\n")))
+
+
+;;;; Views
+
+;; A view is a pure function from state paths to keyed nodes (P1, P9).
+
+(defvar neomoon-view--defs (make-hash-table :test #'eq) "The defined views, by name.")
+
+(defvar neomoon-view--live nil "The view buffers that are open.")
+
+(defvar neomoon-view-drawn nil "The keys of the nodes the last render of a buffer drew.")
+
+(cl-defstruct (neomoon-view--def (:constructor neomoon-view--def-make)) name reads nodes draw keys args)
+
+(defvar-local neomoon-view--at 0 "When this buffer was last drawn, a float time.")
+
+(defvar-local neomoon-view--def nil "The definition this buffer shows.")
+
+(defvar-local neomoon-view-arg nil "The argument this buffer was opened with.")
+
+(defvar-local neomoon-view--cells nil "The nodes on screen, each (KEY DATA SERIAL).")
+
+(defvar-local neomoon-view--dirty nil "Non-nil when a read path changed since the last draw.")
+
+(defvar-local neomoon-view--subs nil "This buffer's subscriptions.")
+
+(defvar-local neomoon-view--serial 0 "The last serial given to a drawn node.")
+
+(defvar-local neomoon-view--starts nil "(TICK . TABLE): node serial starts, valid at buffer tick TICK.")
+
+;; q hides the view's region and gr draws it again, in evil's normal and motion states as without
+;; evil.  Evil's own q in normal state records a macro.
+(declare-function neomoon-region-hide "neomoon-frame")
+(declare-function evil-local-set-key "evil-core")
+(declare-function evil-normalize-keymaps "evil-core")
+(declare-function evil-set-initial-state "evil-core")
+
+(defun neomoon-view-hide ()
+  "Hide the region this view is in; the buffer stays."
+  (interactive)
+  (neomoon-region-hide))
+
+(defvar-keymap neomoon-view-mode-map :parent special-mode-map
+  :doc "Keys of a view."
+  "q" #'neomoon-view-hide "g r" #'revert-buffer)
+
+(defun neomoon-view--evil-keys ()
+  "Give this buffer q and gr in evil's normal and motion states."
+  (when (bound-and-true-p evil-local-mode)
+    (dolist (state '(normal motion))
+      (evil-local-set-key state "q" #'neomoon-view-hide)
+      (evil-local-set-key state "gr" #'revert-buffer))
+    (evil-normalize-keymaps)))
+
+(with-eval-after-load 'evil (evil-set-initial-state 'neomoon-view-mode 'normal))
+
+(define-derived-mode neomoon-view-mode special-mode "nm"
+  "Major mode of a view buffer."
+  (setq header-line-format '(:eval (neomoon-view-header))
+        revert-buffer-function (lambda (&rest _) (neomoon-view-clear)))
+  (add-hook 'window-buffer-change-functions #'neomoon-view--shown nil t)
+  (add-hook 'kill-buffer-hook #'neomoon-view--kill nil t)
+  (buffer-disable-undo))   ; each redraw kept its old text in the undo list: 1.4M intervals in a day
+(dolist (b (buffer-list)) (with-current-buffer b (when (derived-mode-p 'neomoon-view-mode) (buffer-disable-undo)))) ; a reload
+
+(defvar-local neomoon-view-note nil "What the header line says after the view's title, or nil.")
+
+(defun neomoon-view-header ()
+  "The header line of a view: its title, in its role's colour when its
+argument names a role, else the accent, then `neomoon-view-note'.
+A view whose name has the symbol property `neomoon-view-bare-title' shows
+only the role's name."
+  (let* ((name (if neomoon-view--def (symbol-name (neomoon-view--def-name neomoon-view--def)) (buffer-name)))
+         (role (and neomoon-view-arg (car (split-string neomoon-view-arg))))
+         (role (and role (neomoon-get "roles" (intern role)) role)))
+    (neomoon-theme-header (cond ((and role (get (intern-soft name) 'neomoon-view-bare-title)) (neomoon-role-name role))
+                           (role (format "%s · %s" (capitalize name) (neomoon-role-name role)))
+                           (t (capitalize name)))
+                     (if role (neomoon-role-colour role) (neomoon-theme-color 'accent))
+                     neomoon-view-note)))
+
+(defun neomoon-view-define (name &rest props)
+  "Define the view NAME from the keyword PROPS of `neomoon-defview'."
+  ;; :every and :anchor live on the name, not in the struct: a live reload keeps the old structs (12-12)
+  (dolist (k '(:every :anchor))
+    (put name (intern (concat "neomoon-view-" (substring (symbol-name k) 1))) (plist-get props k)) (cl-remf props k))
+  (puthash name (apply #'neomoon-view--def-make :name name props) neomoon-view--defs))
+
+(defmacro neomoon-defview (name &rest props)
+  "Define the view NAME; PROPS are :reads, :nodes, :draw, :keys, :args, :every,
+the least seconds between two draws of a view that changes many times a second
+(a change of a ui/ document, the user's own, draws at once), and :anchor, the key
+of the node a window that rests on it stays on (default: the end)."
+  (declare (indent 1))
+  `(neomoon-view-define ',name ,@props))
+
+(defun neomoon-view-names ()
+  "The names of the defined views, sorted."
+  (sort (hash-table-keys neomoon-view--defs) (lambda (a b) (string< (symbol-name a) (symbol-name b)))))
+
+(defun neomoon-view-args (name)
+  "The arguments view NAME can be opened with: its :args, or nil."
+  (let ((fn (neomoon-view--def-args (gethash name neomoon-view--defs)))) (and fn (funcall fn))))
+
+(defun neomoon-view-keymap (name)
+  "The keymap of view NAME: where an app adds a key on that view's rows."
+  (neomoon-view--def-keys (gethash name neomoon-view--defs)))
+
+(defun neomoon-view--skip (cell)
+  "Move point past CELL's text at point; an empty node (no serial) has none.
+Anything else at point, CELL's text gone or elsewhere, means the buffer is out
+of step with its cells (a draw cut short by a quit, 12-13): throw."
+  (when-let* ((serial (nth 2 cell)))
+    (unless (eq (get-text-property (point) 'neomoon-node) serial) (throw 'neomoon-view-desync t))
+    (goto-char (or (next-single-property-change (point) 'neomoon-node) (point-max)))))
+
+(defun neomoon-view--cut (cell)
+  "Delete CELL's text at point."
+  (let ((beg (point))) (neomoon-view--skip cell) (delete-region beg (point))))
+
+(defun neomoon-view--put (node)
+  "Draw NODE, (KEY . DATA), at point; its cell."
+  (let ((text (funcall (neomoon-view--def-draw neomoon-view--def) (cdr node) neomoon-view-arg))
+        (serial (cl-incf neomoon-view--serial)))
+    (setq text (copy-sequence text))
+    (add-text-properties 0 (length text) (list 'neomoon-node serial) text)
+    (insert text)
+    (push (car node) neomoon-view-drawn)
+    (list (car node) (cdr node) (and (> (length text) 0) serial))))
+
+(defun neomoon-view--reconcile (new)
+  "Make the buffer show the nodes NEW; the cells now on screen."
+  (let ((old neomoon-view--cells) cells)
+    (goto-char (point-min))
+    (dolist (n new)
+      (when (and (assoc (car n) old) (not (equal (car n) (car (car old)))))
+        (while (not (equal (car (car old)) (car n))) (neomoon-view--cut (pop old))))
+      (if (not (equal (car (car old)) (car n)))
+          (push (neomoon-view--put n) cells)
+        (let ((o (pop old)))
+          (if (equal (nth 1 o) (cdr n))
+              (progn (neomoon-view--skip o) (push o cells))
+            (neomoon-view--cut o)
+            (push (neomoon-view--put n) cells)))))
+    ;; what is left is the old nodes after the last and any text no cell owns
+    (delete-region (point) (point-max))
+    (nreverse cells)))
+
+(defun neomoon-view-render ()
+  "Bring this buffer up to date with the replica: draw the nodes that differ.
+A window at the anchor (default: the end) stays there while it is on screen;
+a scroll, even of pixels, leaves it.  Any other keeps start and point on the
+node and offset they were at (or its start)."
+  (setq neomoon-view--dirty nil neomoon-view-drawn nil neomoon-view--at (float-time))
+  (let* ((new (funcall (neomoon-view--def-nodes neomoon-view--def) neomoon-view-arg))
+         (anchor (get (neomoon-view--def-name neomoon-view--def) 'neomoon-view-anchor))
+         (at (lambda () (or (and anchor (neomoon-view-pos anchor)) (point-max))))
+         (windows (get-buffer-window-list nil nil t))
+         (spot (lambda (pos) (and-let* ((k (neomoon-view-key-at pos))) (cons k (- pos (previous-single-property-change (1+ pos) 'neomoon-node nil (point-min)))))))
+         (back (lambda (s) (let ((p (and s (neomoon-view-pos (car s))))) (and p (min (point-max) (+ p (cdr s)))))))
+         ;; a window follows the anchor while it is wholly on screen, or not yet redisplayed since it followed
+         (still (lambda (w) (let ((s (window-parameter w 'neomoon-view-start))) (and (or (null s) (eql s (window-start w))) (zerop (window-vscroll w t))))))
+         (ends (let ((p (funcall at))) (cl-loop for w in windows when (and (= (window-point w) p) (or (pos-visible-in-window-p p w) (funcall still w))) collect w)))
+         (keep (cl-loop for w in windows unless (memq w ends) collect   ; a cut node or an erase sent a reader to the top (12-13)
+                        (list w (funcall spot (window-start w)) (funcall spot (if (= (window-point w) (funcall at)) (window-start w) (window-point w))))))
+         (inhibit-read-only t) (inhibit-modification-hooks t) cells)
+    (save-excursion
+      (setq neomoon-view--cells
+            (if (catch 'neomoon-view-desync (setq cells (neomoon-view--reconcile new)) nil)
+                (progn (erase-buffer) (setq neomoon-view--cells nil neomoon-view-drawn nil)
+                       (neomoon-view--reconcile new))
+              cells)))
+    (setq neomoon-view-drawn (nreverse neomoon-view-drawn))
+    (dolist (w ends) (when (window-live-p w)   ; a draw can outlast a window
+                       (set-window-point w (funcall at)) (set-window-parameter w 'neomoon-view-start (window-start w))))
+    (pcase-dolist (`(,w ,s ,p) keep)
+      (when (window-live-p w)
+        (let ((s (funcall back s)) (p (funcall back p)))
+          (when (and s (/= s (window-start w))) (set-window-start w s t))
+          (when p (set-window-point w p)))))))
+
+(defun neomoon-view-key-at (&optional pos)
+  "The key of the node at POS (default point), or nil."
+  (and-let* ((serial (get-text-property (or pos (point)) 'neomoon-node)))   ; no text of a node: not a node that drew nothing
+    (car (cl-find serial neomoon-view--cells :key #'caddr))))
+
+(defun neomoon-view-node-next (&optional count)
+  "Go to the start of the next node, COUNT times (back when negative)."
+  (interactive "p")
+  (let ((back (< (or count 1) 0)))
+    (dotimes (_ (abs (or count 1)))
+      (let ((pos (if back
+                     (let ((start (or (previous-single-property-change
+                                       (min (1+ (point)) (point-max)) 'neomoon-node)
+                                      (point-min))))
+                       (and (> start (point-min))
+                            (or (previous-single-property-change start 'neomoon-node)
+                                (point-min))))
+                   (next-single-property-change (point) 'neomoon-node))))
+        (when pos (goto-char pos))))))
+
+(defun neomoon-view-node-prev (&optional count)
+  "Go to the start of the previous node, COUNT times."
+  (interactive "p")
+  (neomoon-view-node-next (- (or count 1))))
+
+(defun neomoon-view-pos (key)
+  "Where the node KEY starts in this buffer, or nil when it is not drawn."
+  (when-let* ((serial (nth 2 (neomoon-view-cell key))))
+    (unless (eq (car neomoon-view--starts) (buffer-modified-tick)) ; any edit moves text
+      (let ((table (make-hash-table :test #'eq)))
+        (cl-loop for pos = (point-min) then (next-single-property-change pos 'neomoon-node nil (point-max))
+                 while (< pos (point-max))
+                 do (when-let* ((s (get-text-property pos 'neomoon-node))) (puthash s pos table)))
+        (setq neomoon-view--starts (cons (buffer-modified-tick) table))))
+    (gethash serial (cdr neomoon-view--starts))))
+
+(defun neomoon-view-drawn-at (buf) "When BUF last rendered." (buffer-local-value 'neomoon-view--at buf))
+
+;; The one door to a view buffer's state for other files.
+(defun neomoon-view-name (&optional buffer)
+  "The name of the view BUFFER (default current) shows, or nil when it shows none."
+  (with-current-buffer (or buffer (current-buffer))
+    (and neomoon-view--def (neomoon-view--def-name neomoon-view--def))))
+
+(defun neomoon-view-defined-p (name)
+  "Non-nil when a view called NAME is defined."
+  (and (gethash name neomoon-view--defs) t))
+
+(defun neomoon-view-buffers ()
+  "The open view buffers."
+  (seq-filter #'buffer-live-p neomoon-view--live))
+
+(defun neomoon-view-cell (key)
+  "The cell (KEY DATA SERIAL) of the node KEY in this buffer, or nil."
+  (assoc key neomoon-view--cells))
+
+(defun neomoon-view-mark-dirty (&optional buffer)
+  "Say that BUFFER (default current) must be drawn again."
+  (with-current-buffer (or buffer (current-buffer)) (setq neomoon-view--dirty t)))
+
+(defun neomoon-view-redefine ()
+  "Point every view buffer at the current definition of its view and mark it dirty."
+  (dolist (buf (neomoon-view-buffers))
+    (with-current-buffer buf
+      (when-let* ((def (gethash (neomoon-view-name) neomoon-view--defs))) (setq neomoon-view--def def))
+      (setq neomoon-view--dirty t))))
+
+(defun neomoon-view-clear ()
+  "Erase this buffer and draw it from nothing."
+  (let ((inhibit-read-only t)) (erase-buffer) (setq neomoon-view--cells nil) (neomoon-view-render)))
+
+(defun neomoon-view--render-safe ()
+  "Draw this buffer; one that cannot draw is a warning, not a failed flush or open."
+  (neomoon-guard 'neomoon-view (buffer-name) #'neomoon-view-render))
+
+(defun neomoon-view-flush ()
+  "Draw every dirty view that is on screen: once per `neomoon-state-flush'."
+  (dolist (buf (copy-sequence neomoon-view--live))
+    (if (not (buffer-live-p buf)) (setq neomoon-view--live (delq buf neomoon-view--live))
+      (with-current-buffer buf
+        (when (and neomoon-view--dirty (get-buffer-window buf t))
+          ;; a view with :every that drew less than that ago stays dirty until then, unless
+          ;; the user's own ui/ state changed ('now)
+          (if-let* (((not (eq neomoon-view--dirty 'now))) (every (get (neomoon-view--def-name neomoon-view--def) 'neomoon-view-every))
+                    (wait (- (+ neomoon-view--at every) (float-time))) ((> wait 0)))
+              (neomoon-defer #'neomoon-view-flush wait 'neomoon-view-flush)
+            (neomoon-view--render-safe)))))))
+
+(defun neomoon-view--shown (_)
+  "Draw a view that changed while hidden, the moment it is shown."
+  (when (and neomoon-view--dirty (get-buffer-window (current-buffer) t))
+    (neomoon-view--render-safe)))
+
+(defun neomoon-view--kill ()
+  "Forget this buffer's subscriptions."
+  (mapc #'neomoon-unsubscribe neomoon-view--subs)
+  (setq neomoon-view--live (delq (current-buffer) neomoon-view--live)))
+
+(defun neomoon-view-open (name &optional arg)
+  "The buffer of view NAME for ARG, subscribed and drawn once when new."
+  (let ((def (or (gethash name neomoon-view--defs) (error "No view %s" name)))
+        (buf (get-buffer-create (format "*nm:%s%s*" name (if arg (concat " " arg) "")))))
+    (with-current-buffer buf
+      (unless (derived-mode-p 'neomoon-view-mode)
+        (neomoon-view-mode)
+        (setq neomoon-view--def def neomoon-view-arg arg)
+        (use-local-map (make-composed-keymap (delq nil (list (neomoon-view--def-keys def)))
+                                             neomoon-view-mode-map))
+        (neomoon-view--evil-keys)
+        (let ((reads (neomoon-view--def-reads def)))
+          (setq neomoon-view--subs
+                (mapcar (lambda (p) (neomoon-subscribe p (lambda (_) (when (buffer-live-p buf)
+                                                                  (with-current-buffer buf
+                                                                    (setq neomoon-view--dirty (if (string-prefix-p "ui/" (or (car p) "")) 'now
+                                                                                            (or neomoon-view--dirty t))))))))
+                        (if (functionp reads) (funcall reads arg) reads))))
+        (push buf neomoon-view--live)
+        (add-hook 'neomoon-state-flush-hook #'neomoon-view-flush)
+        (neomoon-view--render-safe)))
+    buf))
+
+(neomoon-api-define "view refresh" "Draw the view BUFFER again from nothing (default: the first view open)."
+    ((buffer string))
+  (let ((buf (if buffer (or (get-buffer buffer) (neomoon-api-fail 'invalid "no buffer %s" buffer))
+               (or (car neomoon-view--live) (neomoon-api-fail 'invalid "no view is open")))))
+    (with-current-buffer buf (neomoon-view-clear))
+    (buffer-name buf)))
+
+
+;;;; Widgets
+
+;; A button is a string with its action in a property (P11).
+
+(defconst neomoon-widget--faces
+  '((primary . neomoon-button-primary) (danger . neomoon-button-danger) (chip . neomoon-button)
+    (chip-on . neomoon-button-on) (disabled . neomoon-button-off) (secondary . neomoon-button))
+  "The face of each button role.")
+
+(defvar neomoon-widget-map
+  (define-keymap "<mouse-1>" #'neomoon-widget-press "RET" #'neomoon-widget-press)
+  "The keymap every widget string carries.")
+
+(defvar neomoon-widget-confirm-maps nil
+  "Alist of a confirm kind (`hold', `drag') and the keymap of its gesture.")
+
+(defvar neomoon-widget--running nil "Non-nil while a widget's action runs.")
+
+(defun neomoon-widget-at (&optional pos)
+  "The action of the widget at POS (default point), or nil."
+  (get-text-property (or pos (point)) 'neomoon-widget))
+
+(defun neomoon-widget--arm (action confirm)
+  "ACTION, or when CONFIRM a function that runs it on the second press in time."
+  (if (not confirm) action
+    (let (armed)
+      (lambda ()
+        (if (and armed (< (- (float-time) armed) neomoon-widget-confirm-time))
+            (progn (setq armed nil) (funcall action))
+          (setq armed (float-time))
+          (message "Press again to confirm"))))))
+
+(cl-defun neomoon-widget-button (label role action &key help confirm)
+  "LABEL as a button of ROLE (a key of `neomoon-widget--faces') running ACTION.
+ACTION is a function of no arguments; nil, like the `disabled' role, makes
+a button that shows and does nothing.  HELP is its tooltip; CONFIRM makes
+the first press only arm it; `hold' or `drag' also asks for that gesture
+of the mouse when `neomoon-widget-confirm-maps' has it."
+  (let* ((face (or (cdr (assq role neomoon-widget--faces)) 'neomoon-button))
+         (text (concat " " label " "))
+         (live (and action (not (eq role 'disabled))))
+         (string (propertize text 'face face)))
+    (when live
+      (add-text-properties 0 (length string)
+                           (list 'neomoon-widget (neomoon-widget--arm action confirm) 'neomoon-widget-act action
+                                 'neomoon-widget-confirm confirm
+                                 'keymap (or (alist-get confirm neomoon-widget-confirm-maps) neomoon-widget-map)
+                                 'mouse-face 'neomoon-hover 'pointer 'hand)
+                           string))
+    (when help (put-text-property 0 (length string) 'help-echo help string))
+    string))
+
+(defun neomoon-widget-press (&optional event)
+  "Press the widget under the pointer or point; elsewhere only move point."
+  (interactive (list last-nonmenu-event))
+  (let* ((posn (and (mouse-event-p event) (event-start event)))
+         (window (and posn (posn-window posn))))
+    (with-current-buffer (if (window-live-p window) (window-buffer window) (current-buffer))
+      (when posn (goto-char (posn-point posn)))
+      (neomoon-widget-run (neomoon-widget-at)))))
+
+(defun neomoon-widget-run (action)
+  "Run ACTION, a widget's, unless one runs; say why when it does not or fails."
+  (cond (neomoon-widget--running (message "Already pressed"))
+        ((null action) (message "Nothing to press here"))
+        (t (let ((neomoon-widget--running t))
+             (condition-case err (funcall action)
+               (error (display-warning 'neomoon-widget (format "a press failed: %s"
+                                                          (error-message-string err))
+                                       :error)))))))
+
+(defun neomoon-widget-value (uuid id &optional default)
+  "The value of widget ID of message UUID in ui/widgets, or DEFAULT."
+  (let ((cell (assoc (cons uuid id) (neomoon-get "ui/widgets"))))
+    (if cell (cdr cell) default)))
+
+(defun neomoon-widget-set (uuid id value)
+  "Make VALUE the value of widget ID of message UUID."
+  (neomoon-ui-set "widgets" (cons (cons (cons uuid id) value)
+                             (seq-remove (lambda (c) (equal (car c) (cons uuid id)))
+                                         (neomoon-get "ui/widgets")))))
+
+(defun neomoon-widget--settled (rec)
+  "Keep the value of an accepted op's `widget', (UUID ID VALUE)."
+  (pcase (alist-get 'widget rec) (`(,uuid ,id ,value) (neomoon-widget-set uuid id value))))
+
+(add-hook 'neomoon-op-settled-functions #'neomoon-widget--settled)
+
+(defvar neomoon-widget-context nil
+  "(ROLE . UUID) of the message being drawn, bound by the transcript, or nil.")
+
+(defvar neomoon-widget--answered (make-hash-table :test #'equal) "PLACE to the time of its last answer.")
+
+(defun neomoon-widget-answer (role text &optional place)
+  "Send TEXT to ROLE's session as the user's answer, a say op: its id.
+A GUARD: PLACE answered within 2 s, with no op left at it, is not sent again."
+  (let ((last (and place (gethash place neomoon-widget--answered))))
+    (unless (and last (< (- (float-time) last) 2) (not (neomoon-op-at place)))
+      (when place (puthash place (float-time) neomoon-widget--answered))
+      (neomoon-op-say role text place))))
+
+(defun neomoon-widget-op-button (place label role action &rest keys)
+  "The button LABEL of ROLE running ACTION, which makes an op at PLACE.
+While that op is pending it is dim and inert; once refused it is the button
+as it was, with the reason after it (see `neomoon-op-at')."
+  (let* ((rec (neomoon-op-at place)) (pending (eq (alist-get 'state rec) 'pending)))
+    (if pending
+        (neomoon-widget-button (concat "… " label) 'disabled nil)
+      (concat (apply #'neomoon-widget-button label role
+                     ;; a press drawn before the op was made does not make a second
+                     (and action (lambda () (unless (eq (alist-get 'state (neomoon-op-at place)) 'pending) (funcall action))))
+                     keys)
+              (and rec (propertize (format " ✗ %s" (alist-get 'error rec)) 'face 'neomoon-error))))))
+
+(neomoon-api-define "ui click" "Press what mouse-1 would at LABEL or POSITION of BUFFER."
+    ((buffer string :required t) (label string) (position int))
+  (with-current-buffer (or (get-buffer buffer) (neomoon-api-fail 'invalid "no buffer %s" buffer))
+    (goto-char (cond (position position)
+                     (label (save-excursion (goto-char (point-min))
+                                            (or (search-forward label nil t)
+                                                (neomoon-api-fail 'invalid "no %s" label))
+                                            (match-beginning 0)))
+                     (t (neomoon-api-fail 'invalid "give a label or a position"))))
+    (neomoon-widget-press)
+    "pressed"))
+
+
+;;;; Countdown
+
+;; A string "Label · 9:42" that carries its label and time; one named job redraws each visible one.
+
+(defvar neomoon-countdown-time-function #'float-time
+  "Returns the time a countdown counts to.")
+
+(defun neomoon-countdown--string (label until props)
+  "`LABEL · 9:42' (`LABEL · now' in `success' at zero) to UNTIL, keeping PROPS."
+  (let* ((left (max 0 (ceiling (- until (funcall neomoon-countdown-time-function)))))
+         (s (format "%s · %s" label
+                    (if (zerop left) "now" (format "%d:%02d" (/ left 60) (% left 60))))))
+    (set-text-properties 0 (length s) props s)
+    (put-text-property 0 (length s) 'neomoon-countdown (list label until) s)
+    (when (zerop left) (add-face-text-property 0 (length s) 'success nil s))
+    s))
+
+(defun neomoon-countdown (label until)
+  "The countdown string of LABEL to UNTIL (unix seconds), ticking in a window."
+  (neomoon-defer #'neomoon-countdown--tick 1 'neomoon-countdown)
+  (neomoon-countdown--string label until nil))
+
+(defun neomoon-countdown--tick ()
+  "Redraw the countdowns shown in a window; go on while one has time left."
+  (let (live)
+    (dolist (buf (delete-dups (mapcar #'window-buffer (window-list nil 'no))))
+      (with-current-buffer buf
+        (save-excursion
+          (let ((pos (point-min)) (inhibit-read-only t) (inhibit-modification-hooks t))
+            (while (setq pos (text-property-not-all pos (point-max) 'neomoon-countdown nil))
+              (let* ((end (or (next-single-property-change pos 'neomoon-countdown) (point-max)))
+                     (spec (get-text-property pos 'neomoon-countdown))
+                     (new (neomoon-countdown--string (car spec) (cadr spec) (text-properties-at pos))))
+                (unless (equal new (buffer-substring pos end))
+                  (goto-char pos) (delete-region pos end) (insert new))
+                (when (< (funcall neomoon-countdown-time-function) (cadr spec)) (setq live t))
+                (setq pos (+ pos (length new)))))))))
+    (when live (neomoon-defer #'neomoon-countdown--tick 1 'neomoon-countdown))))
+
+(provide 'neomoon-view)
+;;; neomoon-view.el ends here

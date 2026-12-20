@@ -1,0 +1,3 @@
+#!/bin/sh
+# neom-msg on PATH in the containers: the bus door, one script beside this directory (homun-msg is the old name)
+exec sh "$(dirname "$0")/../neom-msg" "$@"

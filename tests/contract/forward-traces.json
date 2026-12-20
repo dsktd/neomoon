@@ -1,0 +1,78 @@
+{
+  "about": "written by spec/Forward/Vectors.lean (bin/neom-spec vectors): do not edit",
+  "traces": [
+    {"name": "an old line reaches the gateway only",
+      "lines": [
+        {"node": 0, "words": ["neomoon-phone"], "parsed": {"device": "neomoon-phone -", "services": []}},
+        {"node": 1, "words": ["laptop", "readonly", "alarms"], "parsed": {"device": "laptop readonly,alarms", "services": []}}],
+      "asks": [
+        {"node": 0, "name": "gateway", "target": "gateway"},
+        {"node": 0, "name": "graphs", "target": "refuse"},
+        {"node": 1, "name": "gateway", "target": "gateway"},
+        {"node": 1, "name": "design", "target": "refuse"},
+        {"node": 2, "name": "gateway", "target": "refuse"}]},
+    {"name": "a line lists its services among its flags",
+      "lines": [
+        {"node": 0, "words": ["laptop", "+graphs", "secrets", "+design", "approve"], "parsed": {"device": "laptop secrets,approve", "services": ["graphs", "design"]}},
+        {"node": 1, "words": ["tab", "+graphs"], "parsed": {"device": "tab -", "services": ["graphs"]}}],
+      "asks": [
+        {"node": 0, "name": "gateway", "target": "gateway"},
+        {"node": 0, "name": "graphs", "target": "service graphs"},
+        {"node": 0, "name": "design", "target": "service design"},
+        {"node": 0, "name": "penpot", "target": "refuse"},
+        {"node": 1, "name": "graphs", "target": "service graphs"},
+        {"node": 1, "name": "design", "target": "refuse"},
+        {"node": 2, "name": "graphs", "target": "refuse"}]},
+    {"name": "a bad word makes the line ignored, and the node unknown",
+      "lines": [
+        {"node": 0, "words": ["laptop", "+Graphs"], "parsed": null},
+        {"node": 1, "words": ["tab", "+gateway"], "parsed": null},
+        {"node": 2, "words": ["box", "+"], "parsed": null},
+        {"node": 3, "words": ["pad", "graphs"], "parsed": null},
+        {"node": 4, "words": ["+graphs"], "parsed": null},
+        {"node": 5, "words": ["Laptop"], "parsed": null},
+        {"node": 6, "words": [], "parsed": null},
+        {"node": 7, "words": ["ok", "+a_b-9", "+0"], "parsed": {"device": "ok -", "services": ["a_b-9", "0"]}}],
+      "asks": [
+        {"node": 0, "name": "gateway", "target": "refuse"},
+        {"node": 1, "name": "gateway", "target": "refuse"},
+        {"node": 2, "name": "gateway", "target": "refuse"},
+        {"node": 3, "name": "graphs", "target": "refuse"},
+        {"node": 4, "name": "graphs", "target": "refuse"},
+        {"node": 5, "name": "gateway", "target": "refuse"},
+        {"node": 6, "name": "gateway", "target": "refuse"},
+        {"node": 7, "name": "a_b-9", "target": "service a_b-9"},
+        {"node": 7, "name": "0", "target": "service 0"},
+        {"node": 7, "name": "gateway", "target": "gateway"}]},
+    {"name": "a target name is only ever a listed service's",
+      "lines": [
+        {"node": 0, "words": ["laptop", "+graphs"], "parsed": {"device": "laptop -", "services": ["graphs"]}}],
+      "asks": [
+        {"node": 0, "name": "", "target": "refuse"},
+        {"node": 0, "name": "Graphs", "target": "refuse"},
+        {"node": 0, "name": "../graphs", "target": "refuse"},
+        {"node": 0, "name": "graphs.sock", "target": "refuse"},
+        {"node": 0, "name": "graphs/x", "target": "refuse"},
+        {"node": 0, "name": "-graphs", "target": "refuse"},
+        {"node": 0, "name": "graphs ", "target": "refuse"},
+        {"node": 0, "name": "GATEWAY", "target": "refuse"},
+        {"node": 0, "name": "proxy", "target": "refuse"}]},
+    {"name": "the first line of a node counts",
+      "lines": [
+        {"node": 0, "words": ["bad", "+Nope"], "parsed": null},
+        {"node": 0, "words": ["laptop", "+graphs"], "parsed": {"device": "laptop -", "services": ["graphs"]}},
+        {"node": 0, "words": ["laptop", "+design"], "parsed": {"device": "laptop -", "services": ["design"]}}],
+      "asks": [
+        {"node": 0, "name": "graphs", "target": "service graphs"},
+        {"node": 0, "name": "design", "target": "refuse"},
+        {"node": 0, "name": "gateway", "target": "gateway"}]},
+    {"name": "a long name",
+      "lines": [
+        {"node": 0, "words": ["a234567890123456789012345678901b", "+a234567890123456789012345678901b"], "parsed": {"device": "a234567890123456789012345678901b -", "services": ["a234567890123456789012345678901b"]}},
+        {"node": 1, "words": ["a234567890123456789012345678901bc"], "parsed": null},
+        {"node": 2, "words": ["tab", "+a234567890123456789012345678901bc"], "parsed": null}],
+      "asks": [
+        {"node": 0, "name": "a234567890123456789012345678901b", "target": "service a234567890123456789012345678901b"},
+        {"node": 1, "name": "gateway", "target": "refuse"},
+        {"node": 2, "name": "gateway", "target": "refuse"}]}]
+}

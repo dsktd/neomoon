@@ -1,0 +1,27 @@
+{
+  "api_denied": {
+    "body": "{\"ok\":false,\"error\":\"not allowed for this device\"}\n",
+    "status": 403,
+    "type": "application/json"
+  },
+  "api_err": {
+    "body": "{\"ok\":true,\"reply\":\"\\\"err neomoon-api-error\\\\nno such agent\\\"\\n\"}\n",
+    "status": 200,
+    "type": "application/json"
+  },
+  "api_ok": {
+    "body": "{\"ok\":true,\"reply\":\"\\\"ok\\\\n{\\\\\\\"agent\\\\\\\":\\\\\\\"abcdef0123456789\\\\\\\",\\\\\\\"known\\\\\\\":true,\\\\\\\"title\\\\\\\":\\\\\\\"Fix it\\\\\\\",\\\\\\\"status\\\\\\\":\\\\\\\"running\\\\\\\",\\\\\\\"model\\\\\\\":\\\\\\\"m1\\\\\\\",\\\\\\\"elapsed\\\\\\\":5}\\\"\\n\"}\n",
+    "status": 200,
+    "type": "application/json"
+  },
+  "compose": {
+    "body": "{\"ok\":true,\"reply\":\"ID\"}\n",
+    "status": 200,
+    "type": "application/json"
+  },
+  "compose_again": {
+    "body": "{\"ok\":true,\"reply\":\"ID\",\"again\":true}\n",
+    "status": 200,
+    "type": "application/json"
+  }
+}

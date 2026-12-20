@@ -1,0 +1,60 @@
+{
+  "mcpServers": {
+    "scheduler": {
+      "command": "/usr/local/bin/scheduler-channel",
+      "args": [],
+      "env": {
+        "CHANNEL_SERVER": "scheduler"
+      }
+    },
+    "mechanic": {
+      "command": "/usr/local/bin/scheduler-channel",
+      "args": [],
+      "env": {
+        "CHANNEL_SERVER": "mechanic"
+      }
+    },
+    "runner": {
+      "command": "/usr/local/bin/scheduler-channel",
+      "args": [],
+      "env": {
+        "CHANNEL_SERVER": "runner"
+      }
+    },
+    "role": {
+      "command": "/usr/local/bin/scheduler-channel",
+      "args": [],
+      "env": {
+        "CHANNEL_SERVER": "role"
+      }
+    },
+    "user": {
+      "command": "/usr/local/bin/scheduler-channel",
+      "args": [],
+      "env": {
+        "CHANNEL_SERVER": "user"
+      }
+    },
+    "cal": {
+      "command": "/usr/local/bin/scheduler-channel",
+      "args": [],
+      "env": {
+        "CHANNEL_SOURCE": "cal"
+      }
+    },
+    "emacs": {
+      "command": "python3",
+      "args": [
+        "-I",
+        "${CLAUDE_PLUGIN_ROOT}/servers/emacs.py"
+      ]
+    },
+    "git": {
+      "command": "python3",
+      "args": [
+        "-I",
+        "${CLAUDE_PLUGIN_ROOT}/servers/git.py"
+      ]
+    }
+  }
+}

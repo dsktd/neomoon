@@ -1,0 +1,146 @@
+# Neomoon's Emacs: slots, apps, MCP tools, the Stage, the eval log
+
+## Neomoon's Emacs
+
+UI rules for any Emacs view: `docs/emacs-ui.md` in the launcher repository; the editor itself:
+`docs/emacs-next.md`.
+
+Neomoon is an Emacs daemon: Neomacs by default, unless the host config key `neomoon.neomacs` is false (service `claude-neomacs`, socket
+`~/claude/.services/claude-neomacs/socket`), with GNU Emacs (service `emacs`, socket
+`~/claude/.services/emacs/socket`) otherwise, and as the backup. Both run the same Elisp, the launcher's
+`container/emacs-next/`, in the `claude-emacs` container; Neomacs slot dev (`claude-neomacs-b`) runs in
+its own, `claude-emacs-b` (same mounts, `NEOMOON_SLOT=b`, no GNU Emacs, gateway or phone notifier;
+`neom container start|stop|restart editor` covers both). Their `only`
+file is `editor` in both containers; their sockets work from every container through the shared
+`~/claude`. From the manager you cannot start or restart either; on the host:
+`podman exec claude-emacs claude-services restart <name>`. `neom editor use stable|dev|gnu` on the
+host persists the choice, `container/editor-socket` resolves it for every entry point (host frames,
+`neom-emacs`, the MCP emacs tools). Calls never fall back to the other daemon: a chosen daemon that
+does not answer fails them (`~/claude/.services/editor/log`, a failed doctor row, which also names the
+daemon that answered the last call). The GNU service does not start while
+`~/claude/.services/emacs/disabled` exists; `neom editor use gnu` removes it and starts the backup,
+`neom editor use stable` (or `dev`) puts it back. In the GNU daemon the tree answers the bus as `gnu`.
+
+The phone's tree: the gateway serves each paired device its Elisp bundle from the promoted checkout (stable, the default) or
+the live checkout `~/claude/_tools/neomoon/container/emacs-next` (dev; `NEOMOON_ELISP_DEV` changes it). The Stable and Dev buttons on the
+phone's settings page choose and load it (no APK change); the choice is `~/claude/.services/neomoon-gateway/tree.json`, a JSON
+object of device to `"dev"` read at every request. Way back when a dev tree breaks the toggle: `echo '{}' > ~/claude/.services/neomoon-gateway/tree.json`
+(or edit the device out of it); the phone loads stable at its next check.
+
+Stable and dev slots: Neomacs runs twice, slot stable (`claude-neomacs`, bus name `neomacs`; `a` is its old word) and slot dev
+(`claude-neomacs-b`, bus name `b`, its own state, errors, settings, bus cursors and socket under its service directory;
+same binary and packages). `neom editor use stable|dev|gnu` names the active one (`editor/use` holds `neomacs` for
+stable); `neom emacs` opens a frame on it, `neom emacs stable|dev` on the slot named (every frame shows its slot,
+STABLE or DEV, in the strip; bold on the slot you use) (with a Neomacs slot active, first through the host's own
+`neomacsclient` on that slot's socket; if that client or socket is missing or fails, through the editor container).
+`neom editor roles [stable|dev [<roles>|none]]` names the roles a slot follows (the file `roles` in its service
+directory, the manager without it; from its next start). The active slot is the user's; the other is the development
+slot. Routing: `neom-emacs` and the MCP emacs tools go to the development slot for an agent (a session another session
+started, `CLAUDE_CODE_CHILD_SESSION`), to the active one for the manager, Neomoon's frames and scripts;
+`NEOMOON_EMACS_TARGET=live|dev`, `neom-emacs --target live|dev` or a tool's `neomacs_slot` (a or b) overrides.
+`live reload` aimed at the active slot passes through the development slot first (`editor/dev/health` keeps the
+outcome). The user switches slots with `neom editor use stable|dev` on the host. The development slot has no
+emacsclient fallback: down is `noserver: dev slot not running`. Develop and shoot in the development slot; never
+restart the active one. Which is which is mechanical: `container/editor-socket` (behind `neom editor use`) keeps two
+symlinks, `editor/active` and `editor/dev`, at the slots' service directories, swapped atomically on every look at
+`editor/use`. Live calls resolve through `active`, dev calls only through `dev`, and the rpc router refuses a dev call
+(`refused: dev call blocked ...`, nothing sent, never routed to live) unless the two links name different Neomacs
+directories and sockets and the dev daemon's bus registry reports a `slot` other than the active one. Never work
+around a refusal or reach the active slot by `--target live` or a raw `emacsclient` to test.
+
+`claude-neomacs` runs by default (slot b follows it); host config `neomoon.neomacs: false` (the old key
+`cockpit.neomacs` is still read) turns it off, and that host runs GNU Emacs only.
+`neomoon-ask` needs Claude Code's sign-in, which only the manager has, so `claude-emacs` asks
+the manager's `ask` service over its socket (`~/claude/.services/ask/sock`).
+A message from an Emacs carries a `client` attribute (neomoon-desktop or neomoon-phone).
+All of its Elisp is in the launcher's `container/emacs-next/`: six core files (`neomoon-core.el`, `-link`,
+`-view`, `-frame`, `-live`, `neomoon.el`), `apps/` (the board, transcript, compose, inbox, stage, presence and
+the rest, each an app declared with `neomoon-app`, switched off by `neomoon-apps-disabled`), and the device
+client in `remote/` and `phone/`. Core never requires an app; it offers points. `bin/neomoon-next-check` holds
+the size caps, the timer, reader and writer rules and the tests (`tests/el-next/`). An edit reaches the running
+daemon only through `live reload` (or a promote, for the stable slot); never load single files into the active
+slot. The daemon runs the tree byte-compiled from a copy beside its slot (`tree-elc/<key>/`, built in the
+background by `neomoon-elc.el` at start and after each reload; never an `.elc` beside the sources): a reloaded
+file runs from source for the seconds its copy takes, and a tree that does not compile is a `neomoon-elc` warning
+and runs from source (`docs/emacs-next.md`, "The compiled copy").
+
+Builds and tests: run them as `neom-compile <dir> <command...>` (`bin/`), not directly; it shows them as a `*compile: ...*` buffer in the user's Emacs (errors clickable), prints the output and exits with the command's status.
+
+### Git as MCP tools
+
+The `git` server of the `neomoon` plugin (`mcp__plugin_neomoon_git__*`) runs the treebundel steps
+with fixed argv, no shell, so a commit or landing shows in the transcript as one card (hash,
+subject, diffstat). Prefer it over git in Bash:
+
+- `git_status(path)`, `git_log(path, n, range)`, `git_diff(path, staged, files)`: read-only,
+  allowed without a prompt.
+- `git_worktree(op, repo, workspace, branch, base)`: `add` fetches the bare clone and adds
+  `~/claude/<workspace>/<repo>` on `branch` (default `feature/<workspace>`) from `base` (default
+  `origin/main`, else `main`); `remove` removes it and the workspace when empty.
+- `git_commit(path, message, files | all)`: stages exactly those files (or everything) and
+  commits; returns `{hash, subject, stat}`.
+- `homun_land(branch, worktree, wait, holder, tree)`: `bin/neom-land ... as <holder>` (default
+  `manager`; `tree` is `[run, node]`); returns the landed main commit or the gate failure text.
+
+Every tool refuses a path under `~/claude/.bare`, a value starting with `-`, and a commit message
+with an attribution line (`Co-Authored-By`, `Generated with`).
+
+### Calling it: the emacs MCP tools
+
+The daemon has one checked door, a registry of entries `<object> <verb> [key value]...`
+(`container/emacs-next/neomoon-core.el`, each entry defined in the module it acts on). The MCP server goes through `neomoond rpc call`; when that says
+"not serving" (a stale neomoond binary) it calls the primary's socket with the same entry itself and
+notes it in `bus/editor/rpc/fallback.jsonl`, so the tools stay up. Reach it in this order:
+
+1. **The `emacs` MCP tools** of the `neomoon` plugin (`mcp__plugin_neomoon_emacs__<object>_<verb>`):
+   one tool per registry entry with typed arguments, generated from the registry at session
+   start. A tool list that lacks a new entry is refreshed by a new session.
+2. **`neom-emacs <object> <verb> [key value]...`**, the same entries from a shell;
+   `neom-emacs help` lists them.
+3. **Raw `emacsclient --eval`**, only for developing Neomoon itself; it asks the user.
+
+**Rule: prefer the MCP tools, never raw `emacsclient`.** Every raw eval is a permission prompt for
+the user. Reading text or properties, refreshing a view, reading a display variable, running ERT and
+byte-compiling all have tools (below); when one is missing, add an entry rather than eval.
+
+Neither 1 nor 2 evaluates anything you pass, and both are in the eval log as `rpc`. The entries
+(`api list` is the source; `api schema` the arguments; a tool name is the entry with `_`):
+
+- Read: `daemon get` (`view`: ping, probe, statistics, timers, processes, messages, ...), `buffer get|props`, `window get`, `board get`, `compose get`, `face get`, `variable get`, `settings get`, `library check`, `doctor get`, `errors list`, `remote status|frame|check`, `term read`.
+- Draw and open: `buffer open` (`file` beside the transcript, at `line`), `view refresh`, `transcript refresh`, `ui click`.
+- Change: `variable set` and `mode set` (only `nm-` and `neomoon-` names), `settings set`, `term propose`, `errors resolve|triage`, `patch apply|undo|list|alert|approve`.
+- Develop: `ert run`, `compile check|start|result` (poll `result`), `load file` (a name under the tree), `live reload|result`, `good apply`, `profile start|report`.
+- Stage: `stage show|patch|focus|get|publish|snapshot|close|list|reset` (see "Explaining with the Stage"); `stage snapshot` is a PNG of what the user sees.
+
+A call that needs the user fails with `approval` and is not run: ask the user to do it themselves in Neomoon (there is no remote approval until a verifier outside the containers lands). Answers are capped at 4000 characters; the JSON ones drop rows to fit and say how many in `cut`.
+To add an entry, add one `neomoon-api-define` in the module it acts on and land it: after the live reload it is a
+tool, a CLI verb and a help line.
+
+Emacs itself comes in two flavours for the GNU backup: plain (stock Emacs started with the tree's `init.el`) or a
+Doom build of the user's own Doom directory, when the host config names it in `neomoon.config` (home-manager:
+`programs.neomoon.config`), whose `local.el` slot starts the tree. The Neomacs slots run the
+plain packages. The user's configuration is theirs: do not edit it, and put nothing personal into
+`container/emacs-next/`. Changing the key or rebuilding is the user's (`neom container restart editor`).
+
+### Explaining with the Stage
+
+Show a scene when words alone are slow: a mechanism, a flow, a plan with states, numbers that move. A short answer needs none. Draw with `stage_show`, change it with `stage_patch`, say where to look with `stage_focus`; then write one line in the reply that points at it.
+
+Nodes (`type`; each may have a string `id`, unique in the scene; every one has a text render, so the terminal and phone read it too):
+
+- `col`, `row` (`children`), `text`/`md` (`text`), `table` (`rows`), `stepper` (`steps`), `meter` (`value`, `min`, `max`).
+- `widget` (`kind` button, toggle, check, selector, chips or meter, `label`): pressed by the user, it reaches the manager as `[stage SCENE/NODE KIND VALUE]`.
+- Pictures `bar`, `ring`, `spark`, `pulse`, `gauge`, `arc`, `area`, `trail`, `heat`, `slots`, `bars` (`label`, `value`), drawn as their label and value.
+- A value may be a literal or `{"bind":"topic.path"}`, read from the published topics: `stage_publish {topic, value}` sets one; bound nodes redraw when it changes.
+
+Patch ops are `{path, set|insert|remove|animate}`, paths by id (`/ID`, `/ID/FIELD`, `/ID/LIST/ITEM`, `/ID/LIST/ITEM/FIELD`, an item `-` appends), all or none, at most 64 ops and 20 patches/s, a scene at most 256 kB and 2000 nodes. Only the owner patches or closes. Refusals are `{error, field, limit?}`: fix the field named.
+
+Lifetimes (`lifetime`): `turn` (default), `ephemeral`, `pinned`, `system`. At most 6 scenes are open, the least recently used first to go. Check your work with `stage_snapshot`. The gateway relays the scenes read only to a paired device.
+
+## Emacs eval log
+
+Every raw `emacsclient --eval` and every `rpc` call is logged; the log, its fields and rotation are in `docs/state.md`. Prefer the emacs MCP tools or `neom-emacs` over raw evals.
+
+## Stable and dev slots
+
+The two slots, the promote (`bin/neomoon-promote`), its soak and what a promote needs restarted: `docs/emacs-next.md`, "Stable and dev".
