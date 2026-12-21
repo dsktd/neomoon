@@ -1198,18 +1198,20 @@ The record is kept for `neomoon-transcript-uncancel'."
   (let* ((id (or id (neomoon-transcript--op-at)))
          (rec (and id (seq-find (lambda (r) (equal (alist-get 'id r) id)) (neomoon-get "ui/ops")))))
     (if (not rec) (message "No unsent message here")
-      (push rec neomoon-transcript--cancelled)
-      (when (alist-get 'text rec) (kill-new (alist-get 'text rec)))
       (setq neomoon-transcript--armed nil)
-      (neomoon-op-discard id)
-      (message "Cancelled; u undoes"))))
+      (let ((how (neomoon-op-discard id)))
+        (unless (eq how 'late)   ; the session has it: the discard said so
+          (push (if how (cons '(recalled . t) rec) rec) neomoon-transcript--cancelled)
+          (when (alist-get 'text rec) (kill-new (alist-get 'text rec)))
+          (when (or how (not (eq (alist-get 'state rec) 'queued))) (message "Cancelled; u undoes")))))))
 
 (defun neomoon-transcript-uncancel ()
-  "Put the message cancelled last back where it was."
+  "Put the message cancelled last back where it was; one taken back is sent again."
   (interactive)
   (if-let* ((rec (pop neomoon-transcript--cancelled)))
-      (progn (neomoon-ui-set "ops" (sort (cons rec (seq-remove (lambda (r) (equal (alist-get 'id r) (alist-get 'id rec))) (neomoon-get "ui/ops")))
-                                         (lambda (a b) (< (alist-get 'at a 0) (alist-get 'at b 0)))))
+      (progn (if (alist-get 'recalled rec) (neomoon-op-again rec)
+               (neomoon-ui-set "ops" (sort (cons rec (seq-remove (lambda (r) (equal (alist-get 'id r) (alist-get 'id rec))) (neomoon-get "ui/ops")))
+                                         (lambda (a b) (< (alist-get 'at a 0) (alist-get 'at b 0))))))
              (message "Message restored"))
     (message "Nothing to undo")))
 
@@ -1233,9 +1235,10 @@ The record is kept for `neomoon-transcript-uncancel'."
 (defun neomoon-transcript--draw-op (data role)
   "The entry of the op record: what the user sent and has not seen arrive (P4).
 Each offers Discard; a failed one says why and offers Retry; a queued one
-waits behind the turn and offers Send now, which interrupts it."
+waits behind the turn and offers Send now, which interrupts it.  One the
+session has taken (a Discard came too late) offers nothing."
   (let* ((r (nth 1 data)) (id (alist-get 'id r)) (err (alist-get 'error r)) (failed (eq (alist-get 'state r) 'failed))
-         (queued (eq (alist-get 'state r) 'queued)) (say (equal (alist-get 'op r) "say")))
+         (taken (alist-get 'taken r)) (queued (eq (alist-get 'state r) 'queued)) (say (equal (alist-get 'op r) "say")))
     (neomoon-transcript--cancellable
      (neomoon-transcript-logged
      (concat (propertize (if say (alist-get 'text r)
@@ -1243,14 +1246,15 @@ waits behind the turn and offers Send now, which interrupts it."
                          'face (and (not failed) (neomoon-transcript-face 'pending)))
              "\n"
              (propertize (cond (failed (format "✗ not sent: %s" err))
+                               (taken "too late to discard: the session has it")
                                (queued "⏸ queued behind the turn")
                                ((alist-get 'late r) "… no answer yet")
                                (err (format "… waiting: %s" err))
                                (t "… sending"))
                          'face (if failed 'neomoon-error 'neomoon-pending))
              "  " (cond (failed (concat (neomoon-widget-button "Retry" 'primary (lambda () (neomoon-op-retry id))) " "))
-                        (queued (concat (neomoon-widget-button "Send now" 'primary (lambda () (neomoon-op-interrupt role))) " ")))
-             (neomoon-widget-button "Discard" 'danger (lambda () (neomoon-op-discard id)))
+                        ((and queued (not taken)) (concat (neomoon-widget-button "Send now" 'primary (lambda () (neomoon-op-interrupt role))) " ")))
+             (if (and taken (not failed)) "" (neomoon-widget-button "Discard" 'danger (lambda () (neomoon-op-discard id))))
              "\n")
      (neomoon-transcript-colour :you) nil (neomoon-transcript--cancel-mark id (if queued :queued :pending)) "You"
      (neomoon-transcript-token :cols :speaker))

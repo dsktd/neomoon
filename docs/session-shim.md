@@ -120,7 +120,9 @@ of the record, applied by a function on `neomoon-op-settled-functions`, so it su
 
 The local say fallback (input off) keeps its bus file named by the time, as the readers take digit
 names only, and writes it once per op id: a marker `<bus>/<role>/user-ids/<op id>`, which no
-reader looks at, keeps a resent say out of the box.
+reader looks at, keeps a resent say out of the box. The marker holds the file's `<device>/<name>`, so
+Discard of a queued say deletes the file while no reader has claimed it (`user-state/<device>/sending`
+or `claimed`); once one has, Discard says it is too late and the row stays until the message shows.
 
 ## Past sessions
 

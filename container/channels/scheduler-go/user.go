@@ -188,6 +188,11 @@ func (u *userBox) send(m pending) (bool, error) {
 		return false, err
 	}
 	text, err := os.ReadFile(filepath.Join(u.dir, m.dev, m.name))
+	if errors.Is(err, fs.ErrNotExist) { // the user took it back between waiting() and the claim
+		os.Remove(u.marker(m.dev, "sending", m.name))
+		u.log(map[string]any{"device": m.dev, "id": m.name, "note": "taken back before it was read"})
+		return false, nil
+	}
 	if err != nil {
 		u.fail(m, err.Error())
 		return true, nil

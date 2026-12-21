@@ -537,9 +537,23 @@ bus/ROLE/user-ids/ID; readers take digit names): nil, `skipped' or the error."
         (if (and mark (file-exists-p mark))
             (progn (neomoon-op--log 'bus-skipped-marker `((role . ,role) ,@op)) 'skipped)
           (neomoon-file-write file (alist-get 'text op) #o600)
-          (when mark (neomoon-file-write mark "" #o600))
+          (when mark (neomoon-file-write mark (file-relative-name file (neomoon-service-file (format "bus/%s/user/" role))) #o600))
           (neomoon-op--log 'bus-written `((role . ,role) ,@op)) nil)
       (error (error-message-string e)))))
+
+(defun neomoon-shim--bus-recall (role id)
+  "Take the say ID back from ROLE's bus box: `recalled', `late' when a reader
+has it already, nil when this device did not write it there.
+A reader's claim is a marker in user-state/DEVICE/, which only it writes; one
+that claims a file just gone lets it go."
+  (when-let* (((string-match-p "\\`[A-Za-z0-9-]+\\'" id)) (bus (neomoon-service-file (format "bus/%s/" role)))
+              (at (ignore-errors (neomoon-source-text (concat bus "user-ids/" id))))
+              ((string-match "\\`\\([a-z0-9-]+\\)/\\([0-9]+\\)\\'" at))
+              (dev (match-string 1 at)) (name (match-string 2 at)))
+    (let ((taken (lambda () (seq-some (lambda (kind) (file-exists-p (format "%suser-state/%s/%s/%s" bus dev kind name))) '("sending" "claimed")))))
+      (if (funcall taken) 'late
+        (ignore-errors (delete-file (concat bus "user/" at)))
+        (if (funcall taken) 'late 'recalled)))))
 
 ;;;; Local transport
 
@@ -784,10 +798,21 @@ outside `neomoon-op--wire' stay here, `place' among them (see `neomoon-op-at')."
   (neomoon-op-send role `((op . "deny") (permission . ,permission) ,@(and message `((message . ,message))))))
 
 (defun neomoon-op-discard (id)
-  "Drop the record ID: a failed message the user gives up on."
+  "Drop the record ID, a message the user gives up on, and take a queued one back.
+What became of it: `recalled' from the bus; `late', the session has it, so the
+record stays, marked `taken', until it shows; else nil, dropped here only."
   (when-let* ((rec (seq-find (lambda (r) (equal (alist-get 'id r) id)) (neomoon-get "ui/ops"))))
-    (neomoon-op--log 'discarded rec))
-  (neomoon-op--edit id #'ignore))
+    (let* ((queued (and (eq (alist-get 'state rec) 'queued) (not (alist-get 'taken rec))))
+           (how (and queued (neomoon-shim--bus-recall (alist-get 'role rec) id))))
+      (neomoon-op--log (if (eq how 'late) 'discard-late 'discarded) rec how)
+      (neomoon-op--edit id (if (eq how 'late) (lambda (r) (neomoon-op--field r 'taken t)) #'ignore))
+      (cond ((eq how 'late) (message "Too late to discard: the session has the message already"))
+            ((and queued (not how)) (message "Dropped here only: the message was sent and may still be read")))
+      how)))
+
+(defun neomoon-op-again (rec)
+  "Send the op of the record REC as a new one, with a new id."
+  (neomoon-op-send (alist-get 'role rec) (assq-delete-all 'id (seq-filter (lambda (c) (memq (car c) neomoon-op--wire)) rec))))
 
 (defun neomoon-op-retry (id)
   "Send the failed record ID again as a new op, with a new id."
@@ -795,7 +820,7 @@ outside `neomoon-op--wire' stay here, `place' among them (see `neomoon-op-at')."
                                               (eq (alist-get 'state r) 'failed)))
                              (neomoon-get "ui/ops"))))
     (neomoon-op-discard id)
-    (neomoon-op-send (alist-get 'role rec) (assq-delete-all 'id (seq-filter (lambda (c) (memq (car c) neomoon-op--wire)) rec)))))
+    (neomoon-op-again rec)))
 
 (defun neomoon-op-restore ()
   "Load ui/ops from its file; what was in flight is sent again.

@@ -1314,6 +1314,24 @@ another editor wrote with an older marker; a later one in that file moves it on.
       (neomoon-transcript-uncancel)
       (should (equal (neomoon-op-list "manager") (list rec))))))
 
+(ert-deftest neomoon-transcript-cancel-of-a-recalled-say-is-undone-by-sending-it-again ()
+  (let ((rec '((id . "o1") (role . "manager") (op . "say") (text . "hi") (state . queued) (at . 1))) (neomoon-transcript--cancelled nil) (how 'recalled) sent)
+    (cl-letf (((symbol-function 'neomoon-shim--bus-recall) (lambda (&rest _) how))
+              ((symbol-function 'neomoon-op-send) (lambda (role op) (push (cons role op) sent))))
+      (neomoon-state-load "ui/ops" (list rec))
+      (neomoon-transcript-cancel "o1")
+      (neomoon-transcript-uncancel)
+      (should (equal sent '(("manager" (op . "say") (text . "hi")))))
+      ;; too late: nothing to undo, and the row has no buttons
+      (setq how 'late)
+      (neomoon-state-load "ui/ops" (list rec))
+      (neomoon-transcript-cancel "o1")
+      (should-not neomoon-transcript--cancelled)
+      (let ((case-fold-search nil)
+            (text (neomoon-test-visible (neomoon-transcript--draw-op `(op ,(car (neomoon-op-list "manager"))) "manager"))))
+        (should (string-match-p "the session has it" text))
+        (should-not (string-match-p "Discard\\|Send now" text))))))
+
 (ert-deftest neomoon-transcript-unsent-mark-is-a-cancel-button-with-a-cross ()
   "The gutter mark of a queued say is the queued glyph, a button; the hot prefix has the cross."
   (let* ((op (neomoon-transcript--draw-op '(op ((id . "o1") (op . "say") (text . "hi") (state . queued))) "manager"))

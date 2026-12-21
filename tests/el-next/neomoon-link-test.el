@@ -536,6 +536,33 @@ Its scheduled jobs (reopen, retry) must not trip over a changed layout."
       (should (= 2 (length names)))
       (should (string-prefix-p "1797890834" (car names))))))   ; its first ten digits are the time
 
+(ert-deftest neomoon-op-discard-takes-a-queued-say-back-unless-the-session-has-it ()
+  "Discard dropped the row only: the session still read the message (#8)."
+  (let* ((neomoon-root (file-name-as-directory (make-temp-file "nmroot" t)))
+         (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+         (box (neomoon-service-file "bus/manager/user/host/"))
+         (files (lambda () (directory-files box nil "\\`[0-9]+\\'")))
+         (say (lambda (id) (let ((rec `((id . ,id) (role . "manager") (op . "say") (text . "x") (device . "host") (state . queued))))
+                             (neomoon-shim--bus-say "manager" rec)
+                             (neomoon-ui-set "ops" (list rec))))))
+    (funcall say "o1-1")
+    (should (= 1 (length (funcall files))))
+    (should (eq 'recalled (neomoon-op-discard "o1-1")))
+    (should-not (funcall files))
+    (should-not (neomoon-op-list))
+    ;; a reader claimed it: the file and the row stay, and the row says so
+    (funcall say "o1-2")
+    (neomoon-file-write (neomoon-service-file (concat "bus/manager/user-state/host/claimed/" (car (funcall files)))) "")
+    (should (eq 'late (neomoon-op-discard "o1-2")))
+    (should (= 1 (length (funcall files))))
+    (should (alist-get 'taken (car (neomoon-op-list))))
+    (should-not (neomoon-op-discard "o1-2"))   ; a second one drops the row
+    (should-not (neomoon-op-list))
+    ;; not written here (a remote, a session with its input on)
+    (neomoon-ui-set "ops" '(((id . "o1-3") (role . "manager") (op . "say") (text . "x") (state . queued))))
+    (should-not (neomoon-op-discard "o1-3"))
+    (should-not (neomoon-op-list))))
+
 (ert-deftest neomoon-shim-a-bus-say-is-written-once-per-op-id ()
   "A resent say with the same op id lands in the bus inbox once (#519)."
   (let ((neomoon-root (file-name-as-directory (make-temp-file "nmroot" t))))
