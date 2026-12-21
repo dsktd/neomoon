@@ -107,7 +107,9 @@ let
     # the whole run in one file the containers read (~/claude is shared); build.sh adds its
     # cargo.log, configure.log and make.log beside it
     exec >"$out/build.log" 2>&1
-    echo "neomoon-apk: building ${apk.appId} (${apk.appName}) from ${apkSrc}, $(date -Is)"
+    # quoted once here: appName may hold $, ` or ' (only " & < > | \ are refused)
+    export APP_ID=${lib.escapeShellArg apk.appId} APP_NAME=${lib.escapeShellArg apk.appName}
+    echo "neomoon-apk: building $APP_ID ($APP_NAME) from ${apkSrc}, $(date -Is)"
     # the keystore's directory is the user's alone; build.sh makes the key 0600
     ks=${lib.escapeShellArg apkKeystore}
     (umask 077 && mkdir -p "$(dirname "$ks")")
@@ -115,7 +117,6 @@ let
     cache=''${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk
     export TMPDIR=$cache/tmp
     mkdir -p "$TMPDIR"
-    export APP_ID=${lib.escapeShellArg apk.appId} APP_NAME=${lib.escapeShellArg apk.appName}
     export NEOMOON_KEYSTORE="$ks" NEOMOON_APK_OUT="$out" VERSION_CODE=${apkVersionCode}
     rm -f "$out/.built-from"
     echo ${apkStamp} >"$out/.building"
@@ -318,7 +319,8 @@ in
           description = "The app's Android id. A second host's app needs its own, or a phone overwrites one app with the other (or refuses it, signed by another key). The phone's updater refuses an APK of another id.";
         };
         appName = lib.mkOption {
-          type = lib.types.strMatching "[^\"&<>|\\\\]+";
+          # build.sh puts it into sed commands and XML attributes: no newline either
+          type = lib.types.strMatching "[^\"&<>|\\\\\n]+";
           default = "Neomoon";
           example = "Neomoon (laptop)";
           description = "The app's label: under its icon, on its Share entry and notifications.";

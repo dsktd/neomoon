@@ -177,6 +177,7 @@ ok "appId, appName and keystoreFile reach build.sh and the host config, and chan
 
 out=$(ev 'remote.apk = { enable = true; appId = "bad id"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "an appId that is no package name is accepted: $out"
 out=$(ev 'remote.apk = { enable = true; appName = "a&b"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "an appName with & is accepted: $out"
+out=$(ev 'remote.apk = { enable = true; appName = "a\nb"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "an appName with a newline is accepted: $out"
 out=$(ev 'remote.apk.enable = true; units = false;' '{ units = builtins.attrNames eval.config.systemd.user.services; act = builtins.attrNames eval.config.home.activation; }') || fail "apk without units: $out"
 echo "$out" | grep -q neomoon-apk && fail "units = false still declares neomoon-apk: $out"
 echo "$out" | grep -q neomoonApk && fail "units = false still starts neomoon-apk: $out"
