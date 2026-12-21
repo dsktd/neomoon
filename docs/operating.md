@@ -316,7 +316,7 @@ builds nothing, a build of the same inputs that still runs is left alone, a fail
 stamp and the next switch tries again. `systemctl --user start neomoon-apk` builds again by hand.
 The first build fetches the Android SDK and NDK and builds Emacs and the iroh client: long, at
 nice 19 (the dev shell is kept as a GC root in `~/.cache/neomoon-apk/dev-shell`, the work tree under
-`~/.cache/neomoon-apk/tmp`).
+`~/.cache/neomoon-apk/tmp`). With `units = false` the option only warns: nothing builds the APK.
 
 Two hosts that each serve a phone need two app ids, or the phone overwrites one app with the other
 (or refuses it, signed by another key); the label tells them apart under their icons. The gateway's

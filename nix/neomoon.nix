@@ -475,7 +475,9 @@ in
       fi
     '');
     warnings = lib.optional (apk.enable && pkgs.stdenv.hostPlatform.system != "x86_64-linux")
-      "programs.neomoon.remote.apk: the APK's toolchain (devShells.android) is x86_64-linux only; neomoon-apk will fail here";
+      "programs.neomoon.remote.apk: the APK's toolchain (devShells.android) is x86_64-linux only; neomoon-apk will fail here"
+      ++ lib.optional (apk.enable && !cfg.units)
+      "programs.neomoon.remote.apk.enable is set but units = false: the APK unit neomoon-apk is not installed, so nothing builds the APK (build it by hand: container/emacs-next/remote/INSTALL.md)";
 
     # The host half of an allow (docs/ask-sign.md). askd listens in a runtime directory of its own,
     # which the launcher mounts read-only into the container that runs the permission hook
