@@ -189,4 +189,6 @@ echo "$out" | grep -q '"units":\[[^]]*neomoon-apk' && fail "units = false still 
 echo "$out" | grep -q '"act":\[[^]]*neomoonApk' && fail "units = false still starts neomoon-apk: $out"
 out=$(ev '' '{ units = builtins.attrNames eval.config.systemd.user.services; act = builtins.attrNames eval.config.home.activation; }') || fail "default apk: $out"
 echo "$out" | grep -q -i 'neomoon-\?apk' && fail "the default declares the APK unit: $out"
+out=$(ev 'remote.apk = { enable = true; keystoreFile = "/k/a'"'"'b"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "a keystoreFile with a quote is accepted: $out"
+out=$(ev 'remote.apk = { enable = true; keystoreFile = "/k/a b"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') || fail "a keystoreFile with a space is refused: $out"
 ok "remote.apk: bad ids and labels refused; no unit without units or by default"

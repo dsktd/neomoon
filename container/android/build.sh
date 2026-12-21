@@ -158,6 +158,14 @@ chmod +x "$W/bin/aapt"
 #    keep it. A missing file gets a fresh key (password "android" unless NEOMOON_KS_PASS).
 KS=${NEOMOON_KEYSTORE:?set NEOMOON_KEYSTORE to the signing keystore path on the host}
 KS_PASS=${NEOMOON_KS_PASS:-android}
+# Both reach the signing tools through make's SIGN_EMACS variables, single-quoted for the recipe's
+# shell (a path with spaces works); make would still expand a $, and a ' or newline ends the quote
+for v in "$KS" "$KS_PASS"; do
+  case $v in *\'* | *\$* | *"
+"*)
+    echo "build.sh: the keystore path and password must hold no ', \$ or newline" >&2; exit 2 ;;
+  esac
+done
 if [ ! -f "$KS" ]; then
   # made 0600 from the start: keystoreFile may name a directory others can read
   (umask 077 && mkdir -p "$(dirname "$KS")" && keytool -genkeypair -keystore "$KS" \
@@ -184,8 +192,8 @@ cp "${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk/target/aarch64-linux-android/rel
   --without-x --with-gnutls=ifavailable --without-native-compilation >"$OUT/configure.log" 2>&1
 # configure resets AAPT, so the wrapper goes in on the make line.
 make -j"$(nproc)" all AAPT="$W/bin/aapt" NEOMOON_LIBS="$W/libneomoon-iroh.so" NEOMOON_STRIP="$LLVM/llvm-strip" \
-  SIGN_EMACS="-keystore $KS -storepass $KS_PASS" \
-  SIGN_EMACS_V2="sign --v2-signing-enabled --ks $KS --ks-pass pass:$KS_PASS -debuggable-apk-permitted" \
+  SIGN_EMACS="-keystore '$KS' -storepass '$KS_PASS'" \
+  SIGN_EMACS_V2="sign --v2-signing-enabled --ks '$KS' --ks-pass 'pass:$KS_PASS' -debuggable-apk-permitted" \
   >"$OUT/make.log" 2>&1
 
 # The gateway reads the three together: each is written beside and moved over, the version

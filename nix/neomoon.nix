@@ -359,7 +359,8 @@ in
           description = "The app's label: under its icon, on its Share entry and notifications.";
         };
         keystoreFile = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
+          # build.sh single-quotes it for make's recipe: no ', $ or newline
+          type = lib.types.nullOr (lib.types.strMatching "[^'$\n]+");
           default = null;
           example = "/run/secrets/neomoon-apk.keystore";
           description = "The signing keystore (alias \"Emacs keystore\", password `android`), outside the store and the containers. null: ~/.local/state/neomoon/apk/<appId>.keystore, made (mode 600) by the first build. Keep a backup: Android installs an update only over an APK signed with the same key, so a lost key means reinstalling the app and pairing again.";

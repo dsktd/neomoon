@@ -323,7 +323,8 @@ Two hosts that each serve a phone need two app ids, or the phone overwrites one 
 APK manifest names the app id and a phone's updater refuses another app's APK. Both apps register
 `neomoon://` links, so a pairing link that is not stamped into an APK asks which app opens it.
 The keystore defaults to `~/.local/state/neomoon/apk/<appId>.keystore`, made with mode 600 by the
-first build; `keystoreFile` names one a secret manager holds. Back it up: Android installs an update
+first build; `keystoreFile` names one a secret manager holds (no `'`, `$` or newline in its path:
+build.sh quotes it for make's signing commands). Back it up: Android installs an update
 only over an APK signed with the same key, so a lost key means uninstalling the app and pairing
 again. The hand build (`container/emacs-next/remote/INSTALL.md`) is the fallback.
 
