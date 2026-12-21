@@ -8,16 +8,22 @@
    message is JSON {"title", "message", "target"}, or plain text; target
    is a query such as "region=main" or "role=manager&id=ID".  A tap opens
    neomoon://open?TARGET in Neomoon, with TARGET also in the extra
-   net.dsktd.neomoon.TARGET; Lisp's nm-phone-intent opens it.  A message
+   <package>.TARGET (net.dsktd.neomoon.TARGET in the default build);
+   Lisp's nm-phone-intent opens it.  A message
    {"kind":"status", ...} is no notification: NeomoonWidget keeps it.
 
    An approval carries "deny", the request's id: the notification then has
    a Deny button, which works with Neomoon closed.  The button comes back
-   here as the broadcast DENY; the receiver runs the APK's own
+   here as the broadcast <package>.DENY; the receiver runs the APK's own
    libneomoon-iroh.so (`act deny ID': one request over the tunnel, with
    the key and host ticket the pairing left) and replaces the notification
    with the outcome.  There is no Approve button: an allow is the
-   terminal's (docs/ask-sign.md).  */
+   terminal's (docs/ask-sign.md).
+
+   Nothing here names the app: the action strings come from the package
+   name (APP_ID of build.sh) and the words shown from the app's label
+   (APP_NAME), so two builds with their own ids live side by side on one
+   phone.  */
 
 package org.gnu.emacs;
 
@@ -42,11 +48,45 @@ import org.json.JSONObject;
 
 public final class NeomoonPush extends BroadcastReceiver
 {
-  public static final String EXTRA_TARGET = "net.dsktd.neomoon.TARGET";
   private static final String UP = "org.unifiedpush.android.";
   private static final String CHANNEL = "neomoon-push";
-  private static final String DENY = "net.dsktd.neomoon.DENY";
   private static final String TAG = "neomoon";
+
+  /* The extra that carries a notification's target.  */
+
+  public static String
+  extraTarget (Context context)
+  {
+    return context.getPackageName () + ".TARGET";
+  }
+
+  /* The broadcast of a Deny button.  */
+
+  private static String
+  denyAction (Context context)
+  {
+    return context.getPackageName () + ".DENY";
+  }
+
+  /* The app's label (APP_NAME of build.sh): the title of a notification
+     that has none, the channel's name, the widget's first line.  */
+
+  public static String
+  label (Context context)
+  {
+    try
+      {
+	CharSequence name
+	  = context.getApplicationInfo ().loadLabel (context.getPackageManager ());
+	if (name != null && name.length () > 0)
+	  return name.toString ();
+      }
+    catch (Exception e)
+      {
+	/* The default below.  */
+      }
+    return "Neomoon";
+  }
 
   /* Ask the first UnifiedPush distributor for an endpoint.  Safe to
      repeat: the token stays the same, so the endpoint does too.  */
@@ -100,7 +140,7 @@ public final class NeomoonPush extends BroadcastReceiver
 
     try
       {
-	if (action.equals (DENY))
+	if (action.equals (denyAction (context)))
 	  deny (context, intent, goAsync ());
 	else if (action.equals (UP + "connector.NEW_ENDPOINT"))
 	  {
@@ -143,7 +183,7 @@ public final class NeomoonPush extends BroadcastReceiver
 
   /* Whether a notification of ours for request ID is up with its Deny
      button: the receiver is exported for UnifiedPush, so another app
-     could send DENY, and only a prompt Neomoon is showing is answered.
+     could send the Deny broadcast, and only a prompt Neomoon is showing is answered.
      The outcome that replaces it has no button, so it answers nothing.  */
 
   private static boolean
@@ -203,7 +243,7 @@ public final class NeomoonPush extends BroadcastReceiver
 	      result = "Failed: " + e.getMessage ();
 	    }
 
-	  show (context, manager, id.hashCode (), "Neomoon", result, null, null);
+	  show (context, manager, id.hashCode (), label (context), result, null, null);
 	  pending.finish ();
 	}
       }).start ();
@@ -214,7 +254,7 @@ public final class NeomoonPush extends BroadcastReceiver
 	  String body, PendingIntent tap, PendingIntent deny)
   {
     manager.createNotificationChannel
-      (new NotificationChannel (CHANNEL, "Neomoon",
+      (new NotificationChannel (CHANNEL, label (context),
 				NotificationManager.IMPORTANCE_HIGH));
     Notification.Builder builder = new Notification.Builder (context, CHANNEL);
 
@@ -231,7 +271,7 @@ public final class NeomoonPush extends BroadcastReceiver
   private static void
   post (Context context, String text)
   {
-    String title = "Neomoon", body = text, target = "region=main", deny = "";
+    String title = label (context), body = text, target = "region=main", deny = "";
 
     try
       {
@@ -249,7 +289,7 @@ public final class NeomoonPush extends BroadcastReceiver
     Intent open = new Intent (Intent.ACTION_VIEW,
 			      Uri.parse ("neomoon://open?" + target));
     open.setClass (context, EmacsOpenActivity.class);
-    open.putExtra (EXTRA_TARGET, target);
+    open.putExtra (extraTarget (context), target);
     open.addFlags (Intent.FLAG_ACTIVITY_NEW_TASK);
     int id = target.hashCode ();
     PendingIntent tap
@@ -268,7 +308,7 @@ public final class NeomoonPush extends BroadcastReceiver
       {
 	id = deny.hashCode ();
 	button = PendingIntent.getBroadcast
-	  (context, id, new Intent (DENY).setClass (context, NeomoonPush.class)
+	  (context, id, new Intent (denyAction (context)).setClass (context, NeomoonPush.class)
 	   .putExtra ("id", deny),
 	   PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
       }

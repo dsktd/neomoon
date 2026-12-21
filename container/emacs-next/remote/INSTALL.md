@@ -26,8 +26,11 @@ makes a device key by hand.
 NEOMOON_KEYSTORE=/path/on/host/neomoon.keystore nix develop .#android -c container/android/build.sh
 ```
 
-The output is `container/android/out/neomoon.apk` and `neomoon.apk.version` (`NEOMOON_APK_OUT`
-moves it); put both where the gateway's `NEOMOON_APK` points (default `apk/neomoon.apk` in its
+The output is `container/android/out/neomoon.apk`, `neomoon.apk.version` and `neomoon.apk.app-id`
+(`NEOMOON_APK_OUT` moves it); `APP_ID` and `APP_NAME` (default `net.dsktd.neomoon` and `Neomoon`)
+make an app of its own, which a phone keeps beside the default one: the push actions come from the
+package name and the notification channel, Share entry and default titles from the label. Put all
+three where the gateway's `NEOMOON_APK` points (default `apk/neomoon.apk` in its
 directory) to offer them as a runtime update. The Emacs source is a pristine pinned fetch
 (`flake.nix`, `devShells.android`); the build rebrands a throwaway copy, ships the tree's
 `remote/nm-boot.el` as it is at build time and cross-builds the iroh client from

@@ -69,10 +69,10 @@ public final class NeomoonWidget extends AppWidgetProvider
     Intent open = new Intent (Intent.ACTION_VIEW, Uri.parse ("neomoon://open?region=main"));
 
     open.setClass (context, EmacsOpenActivity.class);
-    open.putExtra (NeomoonPush.EXTRA_TARGET, "region=main");
+    open.putExtra (NeomoonPush.extraTarget (context), "region=main");
     open.addFlags (Intent.FLAG_ACTIVITY_NEW_TASK);
     views.setTextViewText (R.id.neomoon_widget_text,
-			   prefs (context).getString ("line", "Neomoon"));
+			   prefs (context).getString ("line", NeomoonPush.label (context)));
     views.setOnClickPendingIntent
       (R.id.neomoon_widget_text,
        PendingIntent.getActivity (context, 0, open,
