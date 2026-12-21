@@ -159,10 +159,10 @@ chmod +x "$W/bin/aapt"
 KS=${NEOMOON_KEYSTORE:?set NEOMOON_KEYSTORE to the signing keystore path on the host}
 KS_PASS=${NEOMOON_KS_PASS:-android}
 if [ ! -f "$KS" ]; then
-  (umask 077 && mkdir -p "$(dirname "$KS")")
-  keytool -genkeypair -keystore "$KS" -alias "Emacs keystore" -keyalg RSA \
-    -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" \
-    -dname "CN=Neomoon" >/dev/null 2>&1
+  # made 0600 from the start: keystoreFile may name a directory others can read
+  (umask 077 && mkdir -p "$(dirname "$KS")" && keytool -genkeypair -keystore "$KS" \
+    -alias "Emacs keystore" -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Neomoon" >/dev/null 2>&1)
   chmod 600 "$KS"
 fi
 
