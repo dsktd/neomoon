@@ -530,7 +530,8 @@ as the old tree sent it, with 5 s to find a broker reading."
   "Write the say OP to bus/ROLE/user/DEVICE/NS once per op id (marker
 bus/ROLE/user-ids/ID; readers take digit names): nil, `skipped' or the error."
   (let* ((dir (neomoon-service-file (format "bus/%s/user/%s/" role (or (alist-get 'device op) "host"))))
-         (file (expand-file-name (format-time-string "%s%N") dir)) (id (alist-get 'id op))
+         (file (expand-file-name (format "%d" (truncate (* 1e9 (float-time)))) dir))   ; Neomacs has no %N: two says of one second had one name
+         (id (alist-get 'id op))
          (mark (and id (string-match-p "\\`[A-Za-z0-9-]+\\'" id) (neomoon-service-file (format "bus/%s/user-ids/%s" role id)))))
     (condition-case e
         (if (and mark (file-exists-p mark))

@@ -523,6 +523,19 @@ Its scheduled jobs (reopen, retry) must not trip over a changed layout."
     (neomoon-shim--local-way "manager" '((op . "background")) (lambda (ok err) (setq answer (list ok err))))
     (should (equal answer '(nil "no broker")))))
 
+(ert-deftest neomoon-shim-two-bus-says-of-one-second-are-two-files ()
+  "Neomacs prints %N as zeros, so the second say of a second took the first one's place."
+  (let ((neomoon-root (file-name-as-directory (make-temp-file "nmroot" t))) (now 1797890834.25)
+        (real (symbol-function 'format-time-string)))
+    (cl-letf (((symbol-function 'float-time) (lambda (&rest _) (cl-incf now 0.001)))
+              ((symbol-function 'format-time-string)
+               (lambda (f &rest a) (apply real (string-replace "%N" "000000000" f) a))))
+      (neomoon-shim--bus-say "manager" '((id . "o1-1") (text . "a") (device . "host")))
+      (neomoon-shim--bus-say "manager" '((id . "o1-2") (text . "b") (device . "host"))))
+    (let ((names (directory-files (neomoon-service-file "bus/manager/user/host/") nil "\\`[0-9]\\{19\\}\\'")))
+      (should (= 2 (length names)))
+      (should (string-prefix-p "1797890834" (car names))))))   ; its first ten digits are the time
+
 (ert-deftest neomoon-shim-a-bus-say-is-written-once-per-op-id ()
   "A resent say with the same op id lands in the bus inbox once (#519)."
   (let ((neomoon-root (file-name-as-directory (make-temp-file "nmroot" t))))
