@@ -936,10 +936,15 @@ the request function is given it as a sixth argument (bytes so far)."
 ;; higher code is a runtime update, drawn beside the bundle's version.  Its
 ;; Update button fetches the APK, checks the hash and opens it through an
 ;; intent, so the system's installer asks to install it.  The state is ui/apk.
+;; An APK of another app id (the manifest's app_id, another host's app) is
+;; never offered: each host's app is updated by its own gateway only.
 
 (require 'nm-apk nil t)
 (defvar nm-apk-version-code nil
   "The running APK's version code; nil when Emacs is not the Neomoon APK.")
+(defvar nm-apk-app-id nil
+  "The running APK's app id, as its build wrote it into `nm-apk'.
+nil in an APK built before it, which takes any manifest.")
 (declare-function android-browse-url "androidfns.c" (url &optional send))
 
 (defun neomoon-remote-update--apk-set (state &rest more)
@@ -954,8 +959,15 @@ the request function is given it as a sixth argument (bytes so far)."
       (error "the gateway's APK manifest is incomplete"))
     m))
 
+(defun neomoon-remote-update--apk-other (m)
+  "The app id of manifest M when it names an app other than this one, or nil.
+A manifest without one, or an APK that does not know its own, matches."
+  (let ((id (alist-get 'app_id m)))
+    (and (stringp id) (stringp nm-apk-app-id) (not (equal id nm-apk-app-id)) id)))
+
 (defun neomoon-remote-update-apk-check (&optional then)
   "Ask the gateway for its APK's version code when this Emacs is the APK.
+An APK of another app id is not offered (state other-app).
 Then call THEN with no arguments, whatever the answer."
   (if (not nm-apk-version-code)
       (when then (funcall then))
@@ -966,9 +978,12 @@ Then call THEN with no arguments, whatever the answer."
                                  (neomoon-remote-update--apk-manifest
                                   (encode-coding-string
                                    (if (consp (cdr reply)) (cadr reply) (cdr reply)) 'utf-8 t)))))
-                     (if (and m (> (alist-get 'version_code m) nm-apk-version-code))
-                         (neomoon-remote-update--apk-set "available" (cons 'manifest m))
-                       (neomoon-remote-update--apk-set "current")))
+                     (cond ((and m (neomoon-remote-update--apk-other m))
+                            (neomoon-remote-update--apk-set
+                             "other-app" (cons 'app_id (neomoon-remote-update--apk-other m))))
+                           ((and m (> (alist-get 'version_code m) nm-apk-version-code))
+                            (neomoon-remote-update--apk-set "available" (cons 'manifest m)))
+                           (t (neomoon-remote-update--apk-set "current"))))
                  ;; no APK served, or an unreadable manifest: nothing to offer
                  (error (neomoon-remote-update--apk-set "current")))
                (when then (funcall then))))))
@@ -1025,6 +1040,8 @@ A head of its own, so each change of ui/apk (the fetch's progress) redraws it."
       ("available" (concat "  " (propertize "runtime update available" 'face 'neomoon-pending)))
       ("fetching" (neomoon-remote-update--apk-fetching doc))
       ("installing" "  the installer has the runtime; tap Update to open it again")
+      ("other-app" (format "  the gateway's runtime is another app's (%s), not offered"
+                           (alist-get 'app_id doc)))
       ("failed" (concat "  runtime update failed: " (alist-get 'text doc))))))
 
 (defun neomoon-remote-update-check (&optional install)

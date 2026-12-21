@@ -822,6 +822,36 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
           (neomoon-remote-update)
           (should (string-match-p "failed: .*no activity" (neomoon-remote-update--apk-head))))))))
 
+(ert-deftest neomoon-remote-update-refuses-another-apps-apk ()
+  "Another host's app (the manifest's app_id) is never offered; no app_id, or an
+APK that does not know its own id, keeps the old offer."
+  (neomoon-remote-update-test--with
+    (let* ((code 2634013) (id nil)
+           (neomoon-remote-link-request-function
+            (lambda (_method _path _body _secs callback &optional _progress)
+              (funcall callback
+                       (cons 200 (cons (json-serialize
+                                        `((version_code . ,code) (sha256 . ,(make-string 64 ?a))
+                                          (size . 3) (url . "client/apk/neomoon.apk")
+                                          ,@(when id `((app_id . ,id)))))
+                                       ""))))))
+      (let ((nm-apk-version-code (1- code)) (nm-apk-app-id "net.dsktd.neomoon"))
+        (setq id "net.example.neomoon.laptop")
+        (neomoon-remote-update-apk-check)
+        (should (equal (neomoon-get "ui/apk" 'state) "other-app"))
+        (should (string-match-p "another app's (net.example.neomoon.laptop), not offered"
+                                (neomoon-remote-update--apk-head)))
+        (setq id "net.dsktd.neomoon")
+        (neomoon-remote-update-apk-check)
+        (should (equal (neomoon-get "ui/apk" 'state) "available"))
+        (setq id nil)
+        (neomoon-remote-update-apk-check)
+        (should (equal (neomoon-get "ui/apk" 'state) "available")))
+      (let ((nm-apk-version-code (1- code)) (nm-apk-app-id nil))
+        (setq id "net.example.neomoon.laptop")
+        (neomoon-remote-update-apk-check)
+        (should (equal (neomoon-get "ui/apk" 'state) "available"))))))
+
 
 (ert-deftest neomoon-remote-update-apk-fetch-shows-its-progress ()
   (neomoon-remote-update-test--with

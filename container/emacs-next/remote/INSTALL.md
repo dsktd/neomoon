@@ -109,7 +109,9 @@ the device's name) and the two calls that load `~/.emacs.d/nm-remote/nm-boot.el`
 - **A runtime update** (the Neomoon APK only, which ships its version code as `nm-apk`): the
   same check asks `client/apk/manifest` (version code, sha256, URL of the APK the host built;
   `NEOMOON_APK` names the file, default `apk/neomoon.apk` in the gateway's directory, its version
-  code in `<apk>.version` beside it). A higher code shows "runtime update available" beside the
+  code in `<apk>.version` and its app id in `<apk>.app-id` beside it). An APK of another app id
+  than the running one's (`nm-apk-app-id`, which the build writes into `nm-apk`) is never offered:
+  the settings page says "the gateway's runtime is another app's". A higher code shows "runtime update available" beside the
   version; Update then fetches the APK (with its progress), checks its hash and opens Android's installer on it; a tap while an update runs says what it is doing, and an error shows as "runtime update failed: why".
   The installer only takes an APK signed with the same key, which stays on the host.
 - **The link** is HTTPS with the device key and the pinned CA (a phone, a laptop on the VPN), or
