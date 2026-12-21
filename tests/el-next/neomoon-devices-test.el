@@ -110,6 +110,21 @@
                      (append neomoon-devices-pair-qrencode
                              (list "-t" "SVG" "-s" "4" "-l" "L" "-o" "-" (alist-get 'apk doc))))))))
 
+;; The first `nix shell' in a container prints its fetch before the SVG: the page showed no code
+(ert-deftest neomoon-devices-pair-qr-drops-what-nix-prints-around-the-svg ()
+  (let ((svg "<svg width=\"1cm\"><g/></svg>"))
+    (neomoon-devices-test--pair-with
+      (cl-letf (((symbol-function 'neomoon-proc-run)
+                 (lambda (_argv callback &rest _)
+                   (funcall callback 0 (concat "this path will be fetched (0.01 MiB download)\n"
+                                               "<?xml version=\"1.0\"?>\n" svg "\nwarning: late\n")))))
+        (neomoon-devices-pair)
+        (should (equal (neomoon-get "ui/pair" 'qr) svg)))
+      (cl-letf (((symbol-function 'neomoon-proc-run)
+                 (lambda (_argv callback &rest _) (funcall callback 0 "warning: no output\n"))))
+        (neomoon-devices-pair)
+        (should (eq (neomoon-get "ui/pair" 'qr) 'none))))))
+
 (ert-deftest neomoon-devices-pair-apk-url-carries-the-link-under-the-gateway ()
   (neomoon-devices-test--pair-with
     (neomoon-devices-pair)

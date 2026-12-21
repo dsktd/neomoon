@@ -145,13 +145,21 @@ One scan of its QR code downloads an app that pairs itself at its first start."
           `((link . ,link) (apk . ,(neomoon-devices-pair-apk-url base link))))
       (expires . ,(+ now neomoon-devices-pair-ttl)))))
 
+(defun neomoon-devices--pair-svg (out)
+  "The SVG in OUT, a command's output, or nil.
+A first `nix shell' prints what it fetches before it; with that in
+front `create-image' still makes an image, but an empty one."
+  (when-let* ((start (string-search "<svg" out)))
+    (let ((end (string-search "</svg>" out start)))
+      (substring out start (and end (+ end (length "</svg>")))))))
+
 (defun neomoon-devices--pair-qr (url)
   "Draw URL, the stamped APK's address, as a QR code into ui/pair.
 Only when qrencode answers."
   (neomoon-proc-run (append neomoon-devices-pair-qrencode (list "-t" "SVG" "-s" "4" "-l" "L" "-o" "-" url))
                (lambda (code out)
                  (when (equal url (neomoon-get "ui/pair" 'apk))
-                   (neomoon-ui-set "pair" (cons (cons 'qr (if (eql code 0) out 'none))
+                   (neomoon-ui-set "pair" (cons (cons 'qr (or (and (eql code 0) (neomoon-devices--pair-svg out)) 'none))
                                            (assq-delete-all 'qr (copy-alist (neomoon-get "ui/pair")))))))
                120))
 
