@@ -31,6 +31,12 @@ let
     };
     inherit (cfg) mounts;
     edge = if cfg.edgeDomain == null then null else { domain = cfg.edgeDomain; };
+    # remote.gateway and remote.iroh: the containers' starts enable those services (run.nu, remote-env);
+    # left out while off, so a host that enabled them by hand keeps its markers
+    remote = let r = lib.filterAttrs (_: v: v != null) {
+      gateway = if cfg.remote.gateway.enable then true else null;
+      iroh = if cfg.remote.iroh.enable then true else null;
+    }; in if r == { } then null else r;
   };
 
   mountType = lib.types.submodule {
@@ -240,6 +246,10 @@ in
       type = lib.types.bool;
       default = true;
       description = "Enable the host service neomoon-host, which answers the containers' requests, keeps them up and follows the pin (`neom host systemd add` otherwise, which never moves the clone).";
+    };
+    remote = {
+      gateway.enable = lib.mkEnableOption "the remote Neomoon's gateway (the neomoon-gateway service in the editor's container): the host config key remote.gateway, which removes its `disabled` marker and starts it at every start of that container. Off writes nothing: the marker stays as `neom device add|del` or the user left it";
+      iroh.enable = lib.mkEnableOption "the iroh node (the neomoon-iroh service in the Manager's container, docs/iroh-tunnel.md) for remote clients on no shared network: the host config key remote.iroh, which removes its `disabled` marker at every start of that container. Off writes nothing. Its `allowed` lines stay the user's";
     };
     allow = lib.mkOption {
       type = lib.types.bool;

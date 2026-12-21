@@ -137,3 +137,11 @@ out=$(ev 'editorNext.dev = [ "manager" "mechanic" ];' 'eval.config.home.activati
 echo "$out" | grep -q 'neomoon-roles-dev /home/sample/claude/.services/claude-neomacs-b/roles' || fail "editorNext.dev writes no dev marker: $out"
 echo "$out" | grep -q 'claude-neomacs/roles' && fail "editorNext.dev touches the stable slot: $out"
 ok "editorNext.dev writes the dev slot's roles file only"
+
+out=$(ev 'remote.gateway.enable = true; remote.iroh.enable = true;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "remote: $out"
+echo "$out" | grep -q '"remote":{"gateway":true,"iroh":true}' || fail "remote.gateway and remote.iroh do not reach the host config: $out"
+out=$(ev 'remote.iroh.enable = true;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "remote.iroh: $out"
+echo "$out" | grep -q '"remote":{"iroh":true}' || fail "remote.iroh alone: $out"
+out=$(ev '' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "default remote: $out"
+echo "$out" | grep -q '"remote"' && fail "the default writes a remote key, which would override hand-set markers: $out"
+ok "remote.gateway.enable and remote.iroh.enable become the remote key; the defaults write nothing"

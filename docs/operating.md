@@ -258,6 +258,29 @@ The module writes the host config key `local_model` and adds the port to `ports`
 
 `neomoon-ask-local` (the exit codes, the Settings switch `neomoon-board-local-model`, the doctor row and the board row) is described in the skill's `reference/services.md`, "The local model".
 
+## Remote access
+
+The remote Neomoon (a paired phone or laptop, [`docs/neomoon.md`](neomoon.md)) needs the
+`neomoon-gateway` service in the editor's container, and a client on no shared network the
+`neomoon-iroh` node in the Manager's ([`docs/iroh-tunnel.md`](iroh-tunnel.md)). Both ship
+`disabled`. Declare them in home-manager:
+
+```nix
+programs.neomoon.remote = {
+  gateway.enable = true;
+  iroh.enable = true;
+};
+```
+
+which writes the host config key `remote` (`{"gateway": true, "iroh": true}`); run.nu passes it as
+`NEOMOON_GATEWAY` to slot a's editor container and `NEOMOON_IROH` to the container that runs the
+services, whose starts remove the service's `disabled` marker and start it (`true`) or put the
+marker back (`false`, for a hand-written host config). Without the key nothing changes: the marker
+stays as `neom device add` (which enables the gateway) and `neom device del` of the last device (which
+disables it) or the user left it, so a host that enabled them by hand keeps working. A changed key
+applies when those containers are recreated (`neom container restart`, whose plan includes the env).
+Pairing, device keys and the iroh `allowed` lines stay the user's.
+
 ## Device forwards
 
 `neom device forward add <device> <service>`, `del <device> <service>` and `show [<device>]` list or

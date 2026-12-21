@@ -10,8 +10,10 @@ Scan it with the phone's camera, install the APK (`net.dsktd.neomoon`; allow ins
 source) and start it: it finds the link stamped into it and pairs itself. Nothing is typed. The
 link also stays as text, for a phone that already has the app.
 
-Over iroh (no VPN, no LAN): start the `neomoon-iroh` service on the host once
-(`claude-services start neomoon-iroh`; its first start builds it). The QR code then carries the
+Over iroh (no VPN, no LAN): declare `programs.neomoon.remote.iroh.enable = true` on the host
+(`docs/operating.md`, "Remote access"), or start the `neomoon-iroh` service by hand once
+(`claude-services start neomoon-iroh` in the Manager's container; its first start builds it). The
+gateway itself is `remote.gateway.enable`, or the first `neom device add`. The QR code then carries the
 service's ticket and the APK pairs over iroh with the same code; the steps and the threat model
 are in `docs/iroh-tunnel.md`. Without the service the APK pairs over HTTPS.
 

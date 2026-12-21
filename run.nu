@@ -45,6 +45,14 @@ def neomoon-key [name: string]: nothing -> any {
     hostcfg load | get -o neomoon | default {} | get -o $name
 }
 
+# programs.neomoon.remote.<key>.enable, the host config key remote.<key> (gateway, iroh): the
+# container's start enables the shipped service on 1 and disables it on 0 (container/emacs-container.sh,
+# container/entrypoint.sh); unset passes nothing and leaves its `disabled` marker as it is
+def remote-env [key: string, var: string]: nothing -> list<string> {
+    let v = hostcfg load | get -o remote | default {} | get -o $key
+    if $v == null { [] } else { [--env $"($var)=(if $v == true { 1 } else { 0 })"] }
+}
+
 # The directory of the user's own Emacs configuration, or null
 def neomoon-config []: nothing -> any {
     let dir = neomoon-key config
@@ -497,7 +505,9 @@ def shape [role: record]: nothing -> record {
                 ...[--env $"NEOMOON_NEOMACS=(if (neomoon-key neomacs | default true) == false { 0 } else { 1 })"]
                 # programs.neomoon.neomacsPackage and neomacsCache (container/services/claude-neomacs/run)
                 ...(neomoon-key neomacs_store | if $in == null { [] } else { [--env $'NEOMOON_NEOMACS_STORE=($in)'] })
-                ...(neomoon-key neomacs_cache | if $in == null { [] } else { [--env $'NEOMOON_NEOMACS_CACHE=($in.url) ($in.key)'] })]
+                ...(neomoon-key neomacs_cache | if $in == null { [] } else { [--env $'NEOMOON_NEOMACS_CACHE=($in.url) ($in.key)'] })
+                # programs.neomoon.remote.gateway.enable: only slot a's container runs the gateway
+                ...(if ($role.slot? | default a) == b { [] } else { remote-env gateway NEOMOON_GATEWAY })]
             extra: [
                 ...(if $config == null or not ($config | path exists) or ($config | str starts-with $'(root)/') { [] } else { [{src: $config, dst: $config, mode: ro}] })
                 # The user's inboxes and secrets stay writable here and nowhere else
@@ -525,8 +535,10 @@ def shape [role: record]: nothing -> record {
     {
         workdir: (do $at ($session.workdir? | default "@root")), paths: $all, gh: ($access.gh? | default false)
         mkdirs: [...$shared ...(bus-dirs) ...(if $secrets == null { [] } else { [(secrets-host)] })]
-        # The primary's container is not told its role: it is what CLAUDE_ROLE defaults to inside
-        env: (if $role.role == $roles.PRIMARY { [] } else { [--env $'CLAUDE_ROLE=($role.role)'] })
+        # The primary's container is not told its role: it is what CLAUDE_ROLE defaults to inside.
+        # programs.neomoon.remote.iroh.enable goes to the container that runs the services
+        env: [...(if $role.role == $roles.PRIMARY { [] } else { [--env $'CLAUDE_ROLE=($role.role)'] })
+            ...(if ($access.services? | default false) { remote-env iroh NEOMOON_IROH } else { [] })]
         extra: [
             ...$inbox_ro
             # The user's words on the bus, written by Neomoon alone, and other roles' claim markers

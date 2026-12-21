@@ -195,6 +195,13 @@ if [ "$m_services" = true ]; then
 	mark 'entrypoint: tools ready'
 	claude-services install-bundled
 	mark 'entrypoint: services installed'
+	# The iroh node runs here (no `only` file): host config remote.iroh (NEOMOON_IROH, run.nu) 1
+	# removes its `disabled` marker, so start-all starts it, 0 puts the marker back; unset leaves
+	# the marker as the user left it
+	case ${NEOMOON_IROH:-} in
+	1) rm -f "$HOME/claude/.services/neomoon-iroh/disabled" ;;
+	0) [ ! -d "$HOME/claude/.services/neomoon-iroh" ] || : >"$HOME/claude/.services/neomoon-iroh/disabled" ;;
+	esac
 	start_all() {
 		claude-services start-all || echo 'claude-services: some services failed to start' >&2
 		mark 'entrypoint: services started'
