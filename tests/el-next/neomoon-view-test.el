@@ -355,6 +355,30 @@ the next draw pulled the reader back to the end (12-19, three times)."
              (should (= (window-point window) (+ 2 (neomoon-view-pos "c"))))))
        (kill-buffer buf)))))
 
+(ert-deftest neomoon-view-a-window-gets-its-node-back-when-it-returns ()
+  "A session filled again draws without the reader's node for a moment: the place comes back with it."
+  (neomoon-view-test--with
+   (let* ((buf (neomoon-view-open 'neomoon-view-test-anchor)) (window (selected-window))
+          (block (lambda (id) `((id . ,id) (text . ,(concat id " one\ntwo\nthree")))))
+          (show (lambda (&rest ids) (neomoon-state-load "d/x" `((blocks . ,(mapcar block ids)))) (neomoon-state-flush)))
+          (at (lambda (key) (with-current-buffer buf (+ 2 (neomoon-view-pos key))))))
+     (unwind-protect
+         (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (and (eq (window-buffer window) (current-buffer)) (list window)))))
+           (set-window-buffer window buf)
+           (dolist (between '(("d" "e") ()))
+             (funcall show "a" "b" "c" "d" "e")
+             (set-window-start window (funcall at "c")) (set-window-point window (funcall at "c"))
+             (apply show between)
+             (funcall show "a" "b" "c" "d" "e")
+             (should (= (window-point window) (funcall at "c")))
+             (should (= (window-start window) (funcall at "c"))))
+           ;; moved while it was gone: she stays where she went
+           (funcall show "d" "e")
+           (set-window-point window (funcall at "e"))
+           (funcall show "a" "b" "c" "d" "e")
+           (should (= (window-point window) (funcall at "e"))))
+       (kill-buffer buf)))))
+
 ;; "a" is the anchor, so a window at the buffer's end is a reader's, kept on its node
 (neomoon-defview neomoon-view-test-gaps-anchor
   :reads (lambda (arg) (list (list (concat "d/" arg))))

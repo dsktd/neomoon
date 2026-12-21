@@ -514,7 +514,8 @@ of step with its cells (a draw cut short by a quit, 12-13): throw."
   "Bring this buffer up to date with the replica: draw the nodes that differ.
 A window at the anchor (default: the end) stays there while it is on screen;
 a scroll, even of pixels, leaves it.  Any other keeps start and point on the
-node and offset they were at (or its start)."
+node and offset they were at (or its start); a node that is gone and comes back
+within a minute (a session filled again) gets back a window not moved since."
   (setq neomoon-view--dirty nil neomoon-view-drawn nil neomoon-view--at (float-time))
   (let* ((new (funcall (neomoon-view--def-nodes neomoon-view--def) neomoon-view-arg))
          (anchor (get (neomoon-view--def-name neomoon-view--def) 'neomoon-view-anchor))
@@ -524,9 +525,13 @@ node and offset they were at (or its start)."
          (back (lambda (s) (let ((p (and s (neomoon-view-pos (car s))))) (and p (min (point-max) (+ p (cdr s)))))))
          ;; a window follows the anchor while it is wholly on screen, or not yet redisplayed since it followed
          (still (lambda (w) (let ((s (window-parameter w 'neomoon-view-start))) (and (or (null s) (eql s (window-start w))) (zerop (window-vscroll w t))))))
-         (ends (let ((p (funcall at))) (cl-loop for w in windows when (and (= (window-point w) p) (or (pos-visible-in-window-p p w) (funcall still w))) collect w)))
+         ;; (TIME LANDED START POINT) of a window whose node went, while it is still where that left it
+         (lost (lambda (w) (let ((l (window-parameter w 'neomoon-view-lost)))
+                             (and l (< (- (float-time) (car l)) 60) (equal (nth 1 l) (funcall spot (window-point w))) l))))
+         (ends (let ((p (funcall at))) (cl-loop for w in windows when (and (not (funcall lost w)) (= (window-point w) p) (or (pos-visible-in-window-p p w) (funcall still w))) collect w)))
          (keep (cl-loop for w in windows unless (memq w ends) collect   ; a cut node or an erase sent a reader to the top (12-13)
-                        (list w (funcall spot (window-start w)) (funcall spot (if (= (window-point w) (funcall at)) (window-start w) (window-point w))))))
+                        (cons w (or (cddr (funcall lost w))
+                                    (list (funcall spot (window-start w)) (funcall spot (if (= (window-point w) (funcall at)) (window-start w) (window-point w))))))))
          (inhibit-read-only t) (inhibit-modification-hooks t) cells)
     (save-excursion
       (setq neomoon-view--cells
@@ -539,9 +544,11 @@ node and offset they were at (or its start)."
                        (set-window-point w (funcall at)) (set-window-parameter w 'neomoon-view-start (window-start w))))
     (pcase-dolist (`(,w ,s ,p) keep)
       (when (window-live-p w)
-        (let ((s (funcall back s)) (p (funcall back p)))
-          (when (and s (/= s (window-start w))) (set-window-start w s t))
-          (when p (set-window-point w p)))))))
+        (let ((start (funcall back s)) (point (funcall back p)) (since (car (funcall lost w))))
+          (when (and start (/= start (window-start w))) (set-window-start w start t))
+          (when point (set-window-point w point))
+          (set-window-parameter w 'neomoon-view-lost
+                                (and p (not point) (list (or since (float-time)) (funcall spot (window-point w)) s p))))))))
 
 (defun neomoon-view-key-at (&optional pos)
   "The key of the node at POS (default point), or nil."
