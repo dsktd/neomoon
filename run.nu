@@ -821,7 +821,16 @@ def stop-one [name: string] {
 # after it ends (podman attach returns 0 whatever that code was); remove what is
 # left of it before starting another under the same name
 def remove-container [name: string = $NAME] {
-    podman rm --ignore $name | complete | ignore
+    # Another restart may be stopping it: `podman ps` no longer lists it, but the name is still taken
+    wait-while $name [stopping] 30sec
+    let r = podman rm --ignore $name | complete
+    if $r.exit_code != 0 { log warning $"Could not remove ($name): ($r.stderr | str trim)" }
+}
+
+# Wait, `limit` at most, while podman calls the container one of `words`
+def wait-while [name: string, words: list<string>, limit: duration] {
+    let until = (date now) + $limit
+    while (roll state $name).status in $words and (date now) < $until { sleep 200ms }
 }
 
 const PLAN_LABEL = "claude.plan"
@@ -905,6 +914,8 @@ def --env ensure-container [plan: record] {
         log debug $"podman run failed \(possibly already started concurrently\): ($err.msg)"
     }
 
+    # Another start that took the name has its container a moment before it runs
+    wait-while $name [created configured initialized] 10sec
     if not (is-running $name) {
         error make {msg: $'Failed to start container ($name)'}
     }
