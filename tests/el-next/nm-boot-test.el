@@ -262,7 +262,7 @@ The ports in `taken' are another program's; the machine's own do not count."
                  "  printf '%s\\n' \"$2\" > host-ticket; echo neomoon-phone;;\n"
                  " key) echo 00112233445566778899aabbccddeeff;;\n"
                  ;; connect: say it listens, then stay until Emacs closes its input
-                 (format " connect) echo \"$NEOMOON_TUNNEL_KEY $2\" > %s; echo \"$*\" > %s.args; echo listening; exec cat;;\n" env env)
+                 (format " connect) echo \"$NEOMOON_TUNNEL_KEY $2\" > %s; echo \"$*\" > %s.args; echo \"listening 127.0.0.1:$2 for x\"; exec cat;;\n" env env)
                  "esac\n"))
        (set-file-modes fake #o755)
        (unwind-protect
