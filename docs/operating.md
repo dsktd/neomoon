@@ -294,15 +294,24 @@ programs.neomoon.remote.apk = {
 
 declares the user unit `neomoon-apk` (with `units`; x86_64 hosts only): a oneshot that runs
 `container/android/build.sh` in the flake's dev shell `android`, from the launcher flake's own source
-in the store (with `fromStore` or a clone alike: a clone follows the same pin), into
-`~/claude/.services/neomoon-gateway/apk/`, where the gateway serves it to paired phones as a runtime
-update and as the stamped pairing APK. The whole run is logged to `apk/build.log` there, beside
-build.sh's `cargo.log`, `configure.log` and `make.log`, so a session in a container can read why a
-build failed. Its version code is the flake commit's minute.
+in the store (with `fromStore` or a clone alike: a clone follows the same pin). It builds into the
+host-only `~/.cache/neomoon-apk/out/` (mode 700), logs included, and then publishes the APK, its
+`.app-id` and its `.version` (last) into `~/claude/.services/neomoon-gateway/apk/`, where the gateway
+serves it to paired phones as a runtime update and as the stamped pairing APK. Every container can
+write under `~/claude`, so the unit never opens a path there for writing itself: `nix/apk-publish.py`
+opens each directory on the way without following symlinks (a symlink planted in place of `apk/` or a
+parent is refused), writes a fresh temp file through that directory and renames it over the name,
+which replaces a planted symlink instead of writing through it. `build.log` is published the same
+way once a minute while the build runs, and at its end with build.sh's `cargo.log`, `configure.log`
+and `make.log`, so a session in a container can follow it and read why a build failed. The version
+code is the flake commit's minute, but always at least one above the last good build of the same
+app id (kept in `~/.local/state/neomoon/apk/<appId>.version-code`), so a rebuild at the same commit
+(a new `appName` or keystore) is still offered to phones.
 
 A switch starts the unit only when this generation's stamp (a hash of the APK's part of the launcher
 source, the files build.sh reads, and of `appId`, `appName` and the keystore path) differs from
-the one its last good build wrote to `apk/.built-from`: a launcher update that does not touch the APK
+the one its last good build wrote to `~/.local/state/neomoon/apk/built-from` (host-only, so no
+container can suppress or force a build): a launcher update that does not touch the APK
 builds nothing, a build of the same inputs that still runs is left alone, a failed one leaves no
 stamp and the next switch tries again. `systemctl --user start neomoon-apk` builds again by hand.
 The first build fetches the Android SDK and NDK and builds Emacs and the iroh client: long, at

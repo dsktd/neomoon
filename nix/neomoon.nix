@@ -77,12 +77,18 @@ let
 
   # The phone APK (remote.apk): the user unit neomoon-apk runs container/android/build.sh in the
   # flake's dev shell `android`, from the flake's own source in the store (fromStore or not: a clone
-  # follows the same pin), into the gateway's apk/ directory, which serves it to paired phones.
+  # follows the same pin). It builds into a host-only directory and publishes the result into the
+  # gateway's apk/ directory (apk-publish.py), which serves it to paired phones: every container
+  # can write under ~/claude, so the unit never opens a path there for writing itself.
   apk = cfg.remote.apk;
   # with its context: the script keeps the source alive (a GC root through the generation)
   apkSrc = self.outPath;
-  apkOut = "${home}/claude/.services/neomoon-gateway/apk";
-  apkKeystore = if apk.keystoreFile != null then apk.keystoreFile else "${home}/.local/state/neomoon/apk/${apk.appId}.keystore";
+  apkRoot = "${home}/claude";
+  apkPub = ".services/neomoon-gateway/apk";
+  # host-only: the build's output and logs, the stamps and the version codes (no container sees them)
+  apkCache = "${home}/.cache/neomoon-apk";
+  apkState = "${home}/.local/state/neomoon/apk";
+  apkKeystore = if apk.keystoreFile != null then apk.keystoreFile else "${apkState}/${apk.appId}.keystore";
   # What the APK is made of, the paths build.sh reads (and the version code its git fallback looks
   # at): a launcher commit that touches none of them starts no build
   apkFiles = builtins.path {
@@ -92,46 +98,73 @@ let
       lib.any (p: rel == p || lib.hasPrefix "${p}/" rel || (type == "directory" && lib.hasPrefix "${rel}/" p))
         [ "flake.nix" "flake.lock" "container/android" "container/emacs-next/remote/nm-boot.el" "container/services/neomoon-iroh" ];
   };
-  # The stamp a good build leaves in apkOut; activation starts the unit only when it differs
+  # The stamp a good build leaves in apkState; activation starts the unit only when it differs
   apkStamp = builtins.hashString "sha256" (builtins.toJSON {
     files = builtins.unsafeDiscardStringContext "${apkFiles}";
     inherit (apk) appId appName;
     keystore = apkKeystore;
   });
   # The commit's minute, as build.sh takes it from git in a clone (the store copy has no history)
-  apkVersionCode = if (self.lastModified or 0) > 0 then toString (self.lastModified / 60) else "";
+  apkCommitMinute = if (self.lastModified or 0) > 0 then toString (self.lastModified / 60) else "0";
+  apkPublish = "${pkgs.python3}/bin/python3 -I ${./apk-publish.py} ${lib.escapeShellArg apkRoot} ${apkPub}";
   apkBuild = pkgs.writeShellScript "neomoon-apk-build" ''
     set -u
-    out=${lib.escapeShellArg apkOut}
-    mkdir -p "$out"
-    # the whole run in one file the containers read (~/claude is shared); build.sh adds its
-    # cargo.log, configure.log and make.log beside it
+    state=${lib.escapeShellArg apkState}
+    cache=${lib.escapeShellArg apkCache}
+    out=$cache/out
+    (umask 077 && mkdir -p "$state" "$out" "$cache/tmp")
+    chmod 700 "$state" "$out"
+    # the whole run in one host-only file, published into apk/ for the containers (pub, below)
     exec >"$out/build.log" 2>&1
-    # quoted once here: appName may hold $, ` or ' (only " & < > | \ are refused)
+    # quoted once here: appName may hold $, ` or ' (only " & < > | \ and newlines are refused)
     export APP_ID=${lib.escapeShellArg apk.appId} APP_NAME=${lib.escapeShellArg apk.appName}
-    echo "neomoon-apk: building $APP_ID ($APP_NAME) from ${apkSrc}, $(date -Is)"
+    # The version code: the commit's minute, but always above this app id's last good build, so a
+    # rebuild at the same commit (a new appName or keystore, a retry) is still offered to phones
+    last=$(cat "$state/$APP_ID.version-code" 2>/dev/null) || last=0
+    case $last in "" | *[!0-9]*) last=0 ;; esac
+    code=${apkCommitMinute}
+    [ "$code" -gt "$last" ] || code=$((last + 1))
+    echo "neomoon-apk: building $APP_ID ($APP_NAME) version $code from ${apkSrc}, $(date -Is)"
     # the keystore's directory is the user's alone; build.sh makes the key 0600
     ks=${lib.escapeShellArg apkKeystore}
     (umask 077 && mkdir -p "$(dirname "$ks")")
     # the Emacs tree is copied and built under TMPDIR: on disk, not a tmpfs /tmp
-    cache=''${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk
     export TMPDIR=$cache/tmp
-    mkdir -p "$TMPDIR"
-    export NEOMOON_KEYSTORE="$ks" NEOMOON_APK_OUT="$out" VERSION_CODE=${apkVersionCode}
-    rm -f "$out/.built-from"
-    echo ${apkStamp} >"$out/.building"
+    export NEOMOON_KEYSTORE="$ks" NEOMOON_APK_OUT="$out" VERSION_CODE="$code"
+    rm -f "$state/built-from" "$out/neomoon.apk" "$out/neomoon.apk.version" "$out/neomoon.apk.app-id"
+    echo ${apkStamp} >"$state/building"
+    pub() { ${apkPublish} "$@" || echo "neomoon-apk: could not publish into ~/claude/${apkPub}"; }
     # --profile: the dev shell (SDK, NDK, Rust) is a GC root, not fetched again after a collection
-    if nix --extra-experimental-features 'nix-command flakes' develop --no-write-lock-file \
+    nix --extra-experimental-features 'nix-command flakes' develop --no-write-lock-file \
       --profile "$cache/dev-shell" \
-      ${lib.escapeShellArg "path:${apkSrc}#android"} -c bash ${apkSrc}/container/android/build.sh; then
-      echo ${apkStamp} >"$out/.built-from"
-      rm -f "$out/.building"
-      echo "neomoon-apk: done, $(date -Is)"
+      ${lib.escapeShellArg "path:${apkSrc}#android"} -c bash ${apkSrc}/container/android/build.sh &
+    pid=$!
+    trap 'kill $pid 2>/dev/null' TERM INT
+    # progress for the containers: the log, published once a minute while the build runs
+    while kill -0 "$pid" 2>/dev/null; do
+      pub "$out/build.log"
+      sleep 60 &
+      wait $!
+    done
+    wait "$pid"
+    rc=$?
+    if [ "$rc" = 0 ] && [ -s "$out/neomoon.apk" ]; then
+      # the APK first, the version code last: a manifest read in between offers nothing new
+      if ${apkPublish} "$out/neomoon.apk" "$out/neomoon.apk.app-id" "$out/neomoon.apk.version"; then
+        echo "$code" >"$state/$APP_ID.version-code"
+        echo ${apkStamp} >"$state/built-from"
+        rm -f "$state/building"
+        echo "neomoon-apk: done, $(date -Is)"
+      else
+        echo "neomoon-apk: built, but publishing into ~/claude/${apkPub} was refused, $(date -Is)"
+        rc=1
+      fi
     else
-      rc=$?
+      [ "$rc" = 0 ] && rc=1
       echo "neomoon-apk: failed (exit $rc), $(date -Is); the logs beside this one say why"
-      exit "$rc"
     fi
+    pub "$out/build.log" "$out/cargo.log" "$out/configure.log" "$out/make.log"
+    exit "$rc"
   '';
 
   portType = lib.types.submodule {
@@ -430,9 +463,9 @@ in
     # A build of these same inputs that is still running is left alone; one of older inputs is
     # restarted with the new ones.
     home.activation.neomoonApk = lib.mkIf (cfg.units && apk.enable) (lib.hm.dag.entryAfter [ "reloadSystemd" ] ''
-      apk_out=${lib.escapeShellArg apkOut}
-      if [ "$(cat "$apk_out/.built-from" 2>/dev/null)" != ${apkStamp} ]; then
-        if [ "$(cat "$apk_out/.building" 2>/dev/null)" = ${apkStamp} ] \
+      apk_state=${lib.escapeShellArg apkState}
+      if [ "$(cat "$apk_state/built-from" 2>/dev/null)" != ${apkStamp} ]; then
+        if [ "$(cat "$apk_state/building" 2>/dev/null)" = ${apkStamp} ] \
           && [ "$(${config.systemd.user.systemctlPath} --user show -p ActiveState --value neomoon-apk.service 2>/dev/null)" = activating ]; then
           echo "neomoon-apk: the APK of this generation is being built" >&2
         else

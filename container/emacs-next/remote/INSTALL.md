@@ -23,8 +23,8 @@ The gateway serves the plain APK at `client/apk/neomoon.apk` as well. `neom devi
 makes a device key by hand.
 
 **Building the APK.** A host with `programs.neomoon.remote.apk.enable` builds it itself: the user
-unit `neomoon-apk` runs the build below after a switch that changed the APK's inputs and puts the
-output where the gateway serves it (`docs/operating.md`, "The phone APK of this host"; its log is
+unit `neomoon-apk` runs the build below after a switch that changed the APK's inputs, in a host-only
+directory, and publishes the output where the gateway serves it (`docs/operating.md`, "The phone APK of this host"; its log is
 `apk/build.log` in the gateway's directory). The fallback, by hand on an x86_64 host with Nix, from
 the repository root:
 
