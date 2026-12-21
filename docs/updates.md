@@ -102,7 +102,8 @@ role that fails stops the roll: the roles after it keep running on the old image
 lines and plan are written to `~/claude/.services/update/failed-<role>.log`, and the mechanic is
 woken to repair it. The mechanic can ask the host to retry that role or to put it back on its
 previous image (a `role` request to the host service, `bin/claude-role-on-request`: fixed
-commands, role names checked, rate-limited, logged in `~/claude/.services/mechanic/role-request.log`). When the
+commands, role names checked, rate-limited, logged in `~/claude/.services/mechanic/role-request.log`); the host
+acts only on published code: a clean checkout at its pin, or the Nix package's store path, which has no pin. When the
 mechanic itself fails, or there is none, the role goes back to its previous image automatically,
 once. `bin/claude-supervise` hands a role it gave up on to the same path. Nothing loops: when the
 attempts are used up the manager is told (`update-failed`), or the user by a desktop notification

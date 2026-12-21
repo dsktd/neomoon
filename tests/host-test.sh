@@ -37,7 +37,7 @@ for n in podman pgrep pkill systemctl journalctl systemd-run xdg-dbus-proxy noti
 printf '#!/usr/bin/env nu\ndef main [...a] { $"update ($a | str join " ")\\n" | save -a $env.FAKE_LOG }\n' > "$tmp/update"
 
 home=$tmp/home; s=$home/claude/.services; host=$s/host
-mkdir -p "$s/mechanic" "$s/scheduler" "$home/.config/claude" "$home/.config/homun"
+mkdir -p "$s/mechanic" "$s/scheduler" "$home/.config/claude" "$home/.config/neomoon"
 run() {
 	env HOME="$home" XDG_RUNTIME_DIR="$tmp/runtime" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
 		NEOMOON_CONTAINERENV="$tmp/not-a-container" NEOMOON_FLAKE=1 CLAUDE_SERVICES_DIR="$s" \
@@ -69,7 +69,7 @@ done
 ok "first pass: the status snapshot names the host service, the containers, the units and the disk"
 
 # --- requests through the spool, one per kind ---
-printf '{"rev":"%s","url":"%s"}' "$(git -C "$clone" rev-parse HEAD)" "$tmp/origin.git" > "$home/.config/homun/pin"
+printf '{"rev":"%s","url":"%s"}' "$(git -C "$clone" rev-parse HEAD)" "$tmp/origin.git" > "$home/.config/neomoon/pin"
 ask "$host/requests" r1 "\"kind\":\"restart\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"reason\":\"heartbeat stale\",\"force\":false}"
 once
 has r1 '"ok":true' "restart was not granted"
@@ -87,7 +87,7 @@ ok "restart: granted, logged, recreated; limiter and validation as before"
 
 ask "$host/requests" o1 "\"kind\":\"role\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"action\":\"retry\",\"role\":\"nosuch\",\"reason\":\"x\"}"
 ask "$host/requests" o2 "\"kind\":\"role\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"action\":\"delete\",\"role\":\"editor\",\"reason\":\"x\"}"
-ask "$host/requests" o3 "\"kind\":\"role\",\"from\":\"mechanic\",\"ts\":$(($(now) - 900)),\"args\":{\"action\":\"retry\",\"role\":\"editor\",\"reason\":\"x\"}"
+ask "$host/requests" o3 "\"kind\":\"role\",\"from\":\"mechanic\",\"ts\":$(($(now) - 900)),\"args\":{\"action\":\"retry\",\"role\":\"editor-a\",\"reason\":\"x\"}"
 once
 has o1 'not a role container of this host' "an unknown role passed"
 has o2 'action is not retry or rollback' "an unknown action passed"
@@ -180,8 +180,14 @@ once; wait
 [ -s "$tmp/report" ] || fail "neom-report got no answer"
 ok "writers: claude-mechanic-request and homun-report use the spool, else the old files"
 
+# --- a host on the Nix package has no pin: its store path may act, a checkout with no pin may not ---
+unpublished() { run env XDG_CONFIG_HOME="$tmp/nopin" XDG_STATE_HOME="$tmp/nopin" nu -c "use $here/lib/pin.nu; pin unpublished $1 | default ok"; }
+[ "$(unpublished /nix/store/0123-source)" = ok ] || fail "a store host may not act: $(unpublished /nix/store/0123-source)"
+[ "$(unpublished "$clone")" = "no pin: nothing is published" ] || fail "a checkout with no pin may act: $(unpublished "$clone")"
+ok "role and restart requests: allowed from the store without a pin, refused from a checkout without one"
+
 # --- the pin ---
-pin() { printf '{"rev":"%s","url":"%s"}' "$1" "${2:-$tmp/origin.git}" > "$home/.config/homun/pin"; }
+pin() { printf '{"rev":"%s","url":"%s"}' "$1" "${2:-$tmp/origin.git}" > "$home/.config/neomoon/pin"; }
 apply() { run nu -c "use $clone/lib/pin.nu; pin apply $clone ${1:-false} | to json --raw"; }
 state() { case "$(apply "${2:-false}")" in *"\"state\":\"$1\""*) ;; *) fail "$3: $(apply "${2:-false}")" ;; esac; }
 head() { git -C "$clone" rev-parse HEAD; }
