@@ -18,10 +18,13 @@ import (
 // host built, so a phone can see that its runtime is older and hand the file to the system's
 // installer. The APK and its version code are the build's output: NEOMOON_APK names the file
 // (default apk/neomoon.apk in the service directory) and the build writes the version code beside
-// it, as <apk>.version. The signing key never comes here; Android installs an update only over
-// an APK signed with the same key.
+// it, as <apk>.version, and the app id it was built as, as <apk>.app-id (absent from builds
+// before it). The phone refuses an APK of another id: two hosts' apps live side by side on one
+// phone, each updated by its own gateway. The signing key never comes here; Android installs an
+// update only over an APK signed with the same key.
 //
-//	GET /client/apk/manifest   JSON {"version_code", "sha256", "size", "url"}; 404 when no APK is there
+//	GET /client/apk/manifest   JSON {"version_code", "sha256", "size", "url", "app_id"}, app_id
+//	                           only when <apk>.app-id is there; 404 when no APK is there
 //	GET /client/apk/neomoon.apk  the APK itself
 //	GET /client/pair/neomoon.apk?link=<neomoon://pair link>  the APK stamped with the link, no key,
 //	                             for a live unspent pairing code: installing it pairs the phone
@@ -49,6 +52,7 @@ type APKManifest struct {
 	SHA256      string `json:"sha256"`
 	Size        int64  `json:"size"`
 	URL         string `json:"url"`
+	AppID       string `json:"app_id,omitempty"`
 }
 
 // manifest reads the version code and hashes the APK, again only when its size or time changed.
@@ -75,7 +79,12 @@ func (a *APK) manifest() (APKManifest, error) {
 		sum := sha256.Sum256(body)
 		a.seen = apkSeen{size: st.Size(), mod: st.ModTime(), sum: hex.EncodeToString(sum[:])}
 	}
-	return APKManifest{VersionCode: code, SHA256: a.seen.sum, Size: a.seen.size, URL: "client/apk/" + apkName}, nil
+	// The app id is optional: an APK built before it was written is offered without one
+	id := ""
+	if text, err := os.ReadFile(a.path + ".app-id"); err == nil {
+		id = strings.TrimSpace(string(text))
+	}
+	return APKManifest{VersionCode: code, SHA256: a.seen.sum, Size: a.seen.size, URL: "client/apk/" + apkName, AppID: id}, nil
 }
 
 func (s *Server) apkRoute(w http.ResponseWriter, r *http.Request) {
