@@ -890,6 +890,13 @@ is, so point far ahead marks nothing."
     (append older (and older `(((id . "divider:now") (type . "divider"))))
             (neomoon-get key 'blocks))))
 
+(defun neomoon-transcript--reader-first ()
+  "The key of the first message drawn here, for a window that reads above the
+chat's end; nil when none does."
+  (when-let* ((rule (neomoon-view-pos "rule"))
+              ((seq-some (lambda (w) (< (window-point w) rule)) (get-buffer-window-list nil nil t))))
+    (car (seq-find (lambda (c) (memq (car-safe (nth 1 c)) '(user text))) neomoon-view--cells))))
+
 (defun neomoon-transcript--nodes (role)
   "The nodes (KEY . DATA) of ROLE's transcript, in three sections: the chat,
 oldest first, queued ops; Live, the widgets of
@@ -906,7 +913,11 @@ and a row for the rest; only those get data, so a flush costs the window."
          (limit (or neomoon-transcript-limit neomoon-transcript-viewport))
          (talks (cl-count-if (lambda (k) (memq k '(user text))) kinds))
          (rows (cl-count-if (lambda (k) (memq k '(tool note))) kinds))
-         (hidden (cons (max 0 (- talks limit)) (max 0 (- rows limit))))
+         ;; what arrives does not push out the messages of a window that reads above
+         (first (and (> talks limit) (neomoon-transcript--reader-first)))
+         (first (and first (cl-loop with n = 0 for b in blocks for k in kinds
+                                    when (memq k '(user text)) do (if (equal (alist-get 'id b) first) (cl-return n) (cl-incf n)))))
+         (hidden (cons (min (max 0 (- talks limit)) (or first talks)) (max 0 (- rows limit))))
          (by-turn (make-hash-table :test #'equal))
          (seen (cons 0 0)) (described nil) prev clock chat commands waiting
          (unread (neomoon-transcript--unread role (cl-loop for b in blocks for k in kinds when (eq k 'text) collect b)))

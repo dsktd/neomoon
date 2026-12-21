@@ -499,6 +499,24 @@ the newest commands at their head; a row stands for the older ones at either end
         (neomoon-transcript-test--say "fourth")
         (should (= (window-point window) (neomoon-view-pos "rule")))))))
 
+(ert-deftest neomoon-transcript-what-arrives-does-not-push-out-the-message-being-read ()
+  "With more messages than the limit, each new one hid the oldest drawn: its reader went to the top."
+  (neomoon-transcript-test--with "edits"
+    (let ((window (selected-window)) (neomoon-transcript-viewport 3))
+      (set-window-buffer window (current-buffer))
+      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window))))
+        (dolist (s '("one" "two" "three" "four")) (neomoon-transcript-test--say s))
+        (let* ((first (lambda () (car (seq-find (lambda (c) (memq (car-safe (nth 1 c)) '(user text))) neomoon-view--cells))))
+               (key (funcall first)) (at (1+ (neomoon-view-pos key))))
+          (set-window-start window at) (set-window-point window at)
+          (neomoon-transcript-test--say "five") (neomoon-transcript-test--say "six")
+          (should (equal (funcall first) key))
+          (should (= (window-point window) (1+ (neomoon-view-pos key))))
+          ;; back at the chat's end the limit counts again
+          (set-window-point window (neomoon-view-pos "rule"))
+          (neomoon-transcript-test--say "seven")
+          (should-not (neomoon-view-cell key)))))))
+
 (ert-deftest neomoon-transcript-gg-and-g-go-by-the-middle ()
   "Above the commands gg is the start of the chat and G its end; below it gg is
 the chat's end and G the buffer's end (#504)."
