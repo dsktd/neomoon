@@ -35,6 +35,18 @@
 (defvar neomoon-preload--queue nil "The (LIBRARY . SYMBOL) pairs not loaded yet; SYMBOL autoloads LIBRARY.")
 (defvar neomoon-preload--started nil "Non-nil once the queue was filled: a reload starts no second loader.")
 
+(defun neomoon-preload--index ()
+  "The library files on `load-path', by bare name; the first directory wins.
+One listing per directory: `locate-library' probes every directory for
+every name, which took seconds over the hundreds of autoloaded ones."
+  (let ((index (make-hash-table :test #'equal))
+        (suffix (concat (regexp-opt (get-load-suffixes)) "\\'")))
+    (dolist (dir load-path index)
+      (dolist (file (ignore-errors (directory-files (or dir default-directory) nil suffix t)))
+        (let ((name (substring file 0 (string-match suffix file))))
+          (unless (gethash name index)
+            (puthash name (expand-file-name file dir) index)))))))
+
 (defun neomoon-preload--collect ()
   "The autoloads defined now, one (LIBRARY . SYMBOL) per library.
 Only libraries under the site packages or the tree, named by load path:
@@ -44,14 +56,15 @@ and would pull in whole modes nobody opened."
   ;; each package's own store path, and that one compares true names.
   (let ((roots (mapcar (lambda (d) (file-name-as-directory (expand-file-name d)))
                        (delq nil (list (getenv "NEOMOON_SITE_LISP") neomoon-dir))))
-        seen out)
+        (index (neomoon-preload--index)) (seen (make-hash-table :test #'equal)) out)
     (mapatoms
      (lambda (sym)
        (let ((def (and (fboundp sym) (symbol-function sym))))
          (when (and (autoloadp def) (stringp (cadr def)) (not (file-name-absolute-p (cadr def)))
-                    (not (member (cadr def) seen)))
-           (push (cadr def) seen)
-           (let ((path (locate-library (cadr def))))
+                    (not (gethash (cadr def) seen)))
+           (puthash (cadr def) t seen)
+           ;; a name with a directory or a suffix in it is not in the index
+           (let ((path (or (gethash (cadr def) index) (locate-library (cadr def)))))
              (when (and path (seq-some (lambda (r) (string-prefix-p r (expand-file-name path))) roots))
                (push (cons (cadr def) sym) out)))))))
     out))
