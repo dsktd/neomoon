@@ -22,7 +22,11 @@ and pin `neomoon-devices-pair` shows, for a phone without a camera app that open
 The gateway serves the plain APK at `client/apk/neomoon.apk` as well. `neom device add <name>`
 makes a device key by hand.
 
-**Building the APK** (on an x86_64 host with Nix, from the repository root):
+**Building the APK.** A host with `programs.neomoon.remote.apk.enable` builds it itself: the user
+unit `neomoon-apk` runs the build below after a switch that changed the APK's inputs and puts the
+output where the gateway serves it (`docs/operating.md`, "The phone APK of this host"; its log is
+`apk/build.log` in the gateway's directory). The fallback, by hand on an x86_64 host with Nix, from
+the repository root:
 
 ```sh
 NEOMOON_KEYSTORE=/path/on/host/neomoon.keystore nix develop .#android -c container/android/build.sh

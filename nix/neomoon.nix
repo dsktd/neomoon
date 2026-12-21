@@ -36,6 +36,7 @@ let
     remote = let r = lib.filterAttrs (_: v: v != null) {
       gateway = if cfg.remote.gateway.enable then true else null;
       iroh = if cfg.remote.iroh.enable then true else null;
+      apk = if apk.enable then { app_id = apk.appId; app_name = apk.appName; } else null;
     }; in if r == { } then null else r;
   };
 
@@ -73,6 +74,64 @@ let
   launcher = if cfg.dir == defaultDir
     then { source = pkgs.writeShellScript "neom" "${resolveDir}exec \"$d/run.nu\" \"$@\"\n"; }
     else { source = config.lib.file.mkOutOfStoreSymlink "${cfg.dir}/run.nu"; };
+
+  # The phone APK (remote.apk): the user unit neomoon-apk runs container/android/build.sh in the
+  # flake's dev shell `android`, from the flake's own source in the store (fromStore or not: a clone
+  # follows the same pin), into the gateway's apk/ directory, which serves it to paired phones.
+  apk = cfg.remote.apk;
+  # with its context: the script keeps the source alive (a GC root through the generation)
+  apkSrc = self.outPath;
+  apkOut = "${home}/claude/.services/neomoon-gateway/apk";
+  apkKeystore = if apk.keystoreFile != null then apk.keystoreFile else "${home}/.local/state/neomoon/apk/${apk.appId}.keystore";
+  # What the APK is made of, the paths build.sh reads (and the version code its git fallback looks
+  # at): a launcher commit that touches none of them starts no build
+  apkFiles = builtins.path {
+    name = "neomoon-apk-inputs";
+    path = self.outPath;
+    filter = path: type: let rel = lib.removePrefix "${toString self.outPath}/" (toString path); in
+      lib.any (p: rel == p || lib.hasPrefix "${p}/" rel || (type == "directory" && lib.hasPrefix "${rel}/" p))
+        [ "flake.nix" "flake.lock" "container/android" "container/emacs-next/remote/nm-boot.el" "container/services/neomoon-iroh" ];
+  };
+  # The stamp a good build leaves in apkOut; activation starts the unit only when it differs
+  apkStamp = builtins.hashString "sha256" (builtins.toJSON {
+    files = builtins.unsafeDiscardStringContext "${apkFiles}";
+    inherit (apk) appId appName;
+    keystore = apkKeystore;
+  });
+  # The commit's minute, as build.sh takes it from git in a clone (the store copy has no history)
+  apkVersionCode = if (self.lastModified or 0) > 0 then toString (self.lastModified / 60) else "";
+  apkBuild = pkgs.writeShellScript "neomoon-apk-build" ''
+    set -u
+    out=${lib.escapeShellArg apkOut}
+    mkdir -p "$out"
+    # the whole run in one file the containers read (~/claude is shared); build.sh adds its
+    # cargo.log, configure.log and make.log beside it
+    exec >"$out/build.log" 2>&1
+    echo "neomoon-apk: building ${apk.appId} (${apk.appName}) from ${apkSrc}, $(date -Is)"
+    # the keystore's directory is the user's alone; build.sh makes the key 0600
+    ks=${lib.escapeShellArg apkKeystore}
+    (umask 077 && mkdir -p "$(dirname "$ks")")
+    # the Emacs tree is copied and built under TMPDIR: on disk, not a tmpfs /tmp
+    cache=''${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk
+    export TMPDIR=$cache/tmp
+    mkdir -p "$TMPDIR"
+    export APP_ID=${lib.escapeShellArg apk.appId} APP_NAME=${lib.escapeShellArg apk.appName}
+    export NEOMOON_KEYSTORE="$ks" NEOMOON_APK_OUT="$out" VERSION_CODE=${apkVersionCode}
+    rm -f "$out/.built-from"
+    echo ${apkStamp} >"$out/.building"
+    # --profile: the dev shell (SDK, NDK, Rust) is a GC root, not fetched again after a collection
+    if nix --extra-experimental-features 'nix-command flakes' develop --no-write-lock-file \
+      --profile "$cache/dev-shell" \
+      ${lib.escapeShellArg "path:${apkSrc}#android"} -c bash ${apkSrc}/container/android/build.sh; then
+      echo ${apkStamp} >"$out/.built-from"
+      rm -f "$out/.building"
+      echo "neomoon-apk: done, $(date -Is)"
+    else
+      rc=$?
+      echo "neomoon-apk: failed (exit $rc), $(date -Is); the logs beside this one say why"
+      exit "$rc"
+    fi
+  '';
 
   portType = lib.types.submodule {
     options = {
@@ -250,6 +309,27 @@ in
     remote = {
       gateway.enable = lib.mkEnableOption "the remote Neomoon's gateway (the neomoon-gateway service in the editor's container): the host config key remote.gateway, which removes its `disabled` marker and starts it at every start of that container. Off writes nothing: the marker stays as `neom device add|del` or the user left it";
       iroh.enable = lib.mkEnableOption "the iroh node (the neomoon-iroh service in the Manager's container, docs/iroh-tunnel.md) for remote clients on no shared network: the host config key remote.iroh, which removes its `disabled` marker at every start of that container. Off writes nothing. Its `allowed` lines stay the user's";
+      apk = {
+        enable = lib.mkEnableOption "the phone APK of this host: with `units`, the user unit neomoon-apk builds it (container/android/build.sh in the flake's dev shell `android`) into the gateway's apk/ directory, which serves it to paired phones as a runtime update. A switch starts it only when the APK's inputs (its part of the launcher source, appId, appName, the keystore path) changed since its last good build. x86_64 only";
+        appId = lib.mkOption {
+          type = lib.types.strMatching "[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+";
+          default = "net.dsktd.neomoon";
+          example = "net.dsktd.neomoon.laptop";
+          description = "The app's Android id. A second host's app needs its own, or a phone overwrites one app with the other (or refuses it, signed by another key). The phone's updater refuses an APK of another id.";
+        };
+        appName = lib.mkOption {
+          type = lib.types.strMatching "[^\"&<>|\\\\]+";
+          default = "Neomoon";
+          example = "Neomoon (laptop)";
+          description = "The app's label: under its icon, on its Share entry and notifications.";
+        };
+        keystoreFile = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "/run/secrets/neomoon-apk.keystore";
+          description = "The signing keystore (alias \"Emacs keystore\", password `android`), outside the store and the containers. null: ~/.local/state/neomoon/apk/<appId>.keystore, made (mode 600) by the first build. Keep a backup: Android installs an update only over an APK signed with the same key, so a lost key means reinstalling the app and pairing again.";
+        };
+      };
     };
     allow = lib.mkOption {
       type = lib.types.bool;
@@ -323,6 +403,44 @@ in
       } // lib.optionalAttrs (!store) { ExecStartPre = "${hostPre}"; };
       Install.WantedBy = [ "default.target" ];
     };
+
+    # The phone APK (remote.apk): a oneshot, no Install section. Activation starts it after a switch
+    # only when the stamp of its last good build differs from this generation's (its part of the
+    # launcher source, appId, appName, keystore path), so an unchanged switch builds nothing; a
+    # failed build leaves no stamp and the next switch tries again. `systemctl --user start
+    # neomoon-apk` builds again by hand.
+    systemd.user.services.neomoon-apk = lib.mkIf (cfg.units && apk.enable) {
+      Unit.Description = "Neomoon's phone APK: build it for the gateway (container/android/build.sh)";
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${apkBuild}";
+        # a build of Emacs and the iroh client: long, in the background of the desktop
+        TimeoutStartSec = "4h";
+        Nice = 19;
+        IOSchedulingClass = "idle";
+        Environment = [
+          "PATH=${lib.makeBinPath (with pkgs; [ nix bash coreutils git ])}:${toolPath}"
+          "NIX_SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+          "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+        ];
+      };
+    };
+    # A build of these same inputs that is still running is left alone; one of older inputs is
+    # restarted with the new ones.
+    home.activation.neomoonApk = lib.mkIf (cfg.units && apk.enable) (lib.hm.dag.entryAfter [ "reloadSystemd" ] ''
+      apk_out=${lib.escapeShellArg apkOut}
+      if [ "$(cat "$apk_out/.built-from" 2>/dev/null)" != ${apkStamp} ]; then
+        if [ "$(cat "$apk_out/.building" 2>/dev/null)" = ${apkStamp} ] \
+          && [ "$(${config.systemd.user.systemctlPath} --user show -p ActiveState --value neomoon-apk.service 2>/dev/null)" = activating ]; then
+          echo "neomoon-apk: the APK of this generation is being built" >&2
+        else
+          run ${config.systemd.user.systemctlPath} --user restart --no-block neomoon-apk.service \
+            || echo "warning: could not start neomoon-apk.service; see: systemctl --user status neomoon-apk" >&2
+        fi
+      fi
+    '');
+    warnings = lib.optional (apk.enable && pkgs.stdenv.hostPlatform.system != "x86_64-linux")
+      "programs.neomoon.remote.apk: the APK's toolchain (devShells.android) is x86_64-linux only; neomoon-apk will fail here";
 
     # The host half of an allow (docs/ask-sign.md). askd listens in a runtime directory of its own,
     # which the launcher mounts read-only into the container that runs the permission hook
