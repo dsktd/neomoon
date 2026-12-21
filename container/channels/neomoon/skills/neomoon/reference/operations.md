@@ -72,7 +72,8 @@ container is still starting.
 
 A recreate is a roll: the manager's container first, then the other role containers one at a
 time, the mechanic's last, each checked against a health gate (running and passing its own health
-check within `update.gate_seconds` of the host config, 180 by default). The first role that fails
+check within `update.gate_seconds` of the host config, 180 by default). A role that fails is
+tried once more after 30 s (roles already up on the new image are left alone); failing again
 stops the roll; the roles after it keep running on the old image. What the failed container left
 behind is in `~/claude/.services/update/failed-<role>.log`, `update/state` reads
 `failed <time> <role> <outcome>`, and the mechanic is woken to repair it: it may fix code under

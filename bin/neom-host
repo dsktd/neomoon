@@ -502,7 +502,7 @@ def "main sync" [force?: string] {
     if $force not-in [null force] { print -e "usage: neom host sync [--force]"; exit 2 }
     let p = follow ($force == force)
     if $p.state in [held failed] { print -e $"The checkout stays at ($p.head | str substring 0..11): ($p.why)"; exit 1 }
-    rm -f (failed-file)
+    # sync-failed stays: it tells the sync that a roll stopped half-way
     cd ($env.HOME | path join claude)
     exec nu (update-script) sync
 }

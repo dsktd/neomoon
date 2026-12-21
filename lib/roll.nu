@@ -14,6 +14,8 @@
 #                 container runs, else (the mechanic itself failed, or there is none) puts the role
 #                 back on its previous image once. When that is not possible either it stops and
 #                 tells the manager, or the user by a desktop notification when the manager is down.
+# A roll that fails goes over the roles once more after a pause (what stopped it is often gone by
+# then), leaving alone those that are up on the new image; only a second failure counts.
 # Nothing here loops: one recreate, one gate, at most one rollback per call.
 
 const ROOT = path self | path expand | path dirname | path dirname
@@ -22,6 +24,7 @@ use request.nu
 use rev.nu
 use store.nu
 
+const IMAGE = "claude"
 const TAG = "claude:previous-"
 const ESCALATIONS_A_DAY = 3
 
@@ -166,6 +169,17 @@ def recreate [r: record, image: any, always: bool]: nothing -> record {
     }
 }
 
+# Record the image the role's container has now as its current one
+def enter [r: record, good: bool] {
+    let mine = load | get -o $r.role | default {}
+    let cur = $mine | get -o current
+    let image = (state $r.name).image
+    let new = {image: (if $image == "" { $cur | get -o image | default "" } else { $image }), rev: (head-rev), time: (request now), good: $good}
+    # The image before this one stays the way back only if it had passed the gate
+    let prev = if $cur == null or $cur.image == $new.image { $mine | get -o previous } else if $cur.good { $cur | reject good } else { $mine | get -o previous }
+    put $r.role ($mine | upsert current $new | merge (if $prev == null { {} } else { {previous: $prev} }))
+}
+
 # Recreate one role on the current image (or `image`: the staged one, before it is taken) and gate
 # it: {role, why, untouched}. `why` is null when it passed (or was left as it is); `untouched` when
 # the old container still runs.
@@ -176,13 +190,7 @@ export def deploy [r: record, --always, --image: string]: nothing -> record {
         if $res.err == null { say $"($r.name) kept: its plan did not change" }
         return {role: $r.role, why: $res.err, untouched: true}
     }
-    let mine = load | get -o $r.role | default {}
-    let cur = $mine | get -o current
-    let image = (state $r.name).image
-    let new = {image: (if $image == "" { $cur | get -o image | default "" } else { $image }), rev: (head-rev), time: (request now), good: false}
-    # The image before this one stays the way back only if it had passed the gate
-    let prev = if $cur == null or $cur.image == $new.image { $mine | get -o previous } else if $cur.good { $cur | reject good } else { $mine | get -o previous }
-    put $r.role ($mine | upsert current $new | merge (if $prev == null { {} } else { {previous: $prev} }))
+    enter $r false
     let why = if $res.err != null { $res.err } else { gate $r.name }
     if $why == null {
         put $r.role (load | get $r.role | upsert current.good true)
@@ -264,13 +272,37 @@ export def failed [r: record, why: string]: nothing -> string {
     escalate $r $why
 }
 
-# Recreate every role in order, stopping at the first that fails: null, or {role, why, outcome}
-# (outcome: untouched, or escalate's). The roles after the failed one keep running as they were.
-export def all []: nothing -> any {
+# Recreate the roles in order, stopping at the first that fails: null, or {role, res}. With `again`
+# a role that is up on the current image is left alone (recorded: another restart may have done it).
+def pass [again: bool]: nothing -> any {
+    let image = ^podman image inspect --format '{{.Id}}' $IMAGE | complete | get stdout | str trim
     for r in (roles) {
+        if $again and $image != "" {
+            let s = state $r.name
+            if $s.status == running and $s.image == $image and (healthy $r.name) {
+                enter $r true
+                say $"($r.name) is up on this image already"
+                continue
+            }
+        }
         let res = deploy $r
-        if $res.why == null { continue }
-        return {role: $r.role, why: $res.why, outcome: (if $res.untouched { "untouched" } else { escalate $r $res.why })}
+        if $res.why != null { return {role: $r, res: $res} }
     }
     null
+}
+
+# Recreate every role in order, twice at most: null, or {role, why, outcome} (outcome: untouched, or
+# escalate's). The roles after the failed one keep running as they were. `again`: go on with a roll
+# that failed before.
+export def all [again: bool = false]: nothing -> any {
+    mut bad = pass $again
+    if $bad != null {
+        let pause = $env.NEOMOON_ROLL_PAUSE? | default "30" | into int
+        say $"the roll stopped at ($bad.role.name) \(($bad.res.why)); once more in ($pause) s"
+        sleep ($pause * 1sec)
+        $bad = pass true
+    }
+    if $bad == null { return null }
+    let why = $bad.res.why
+    {role: $bad.role.role, why: $why, outcome: (if $bad.res.untouched { "untouched" } else { escalate $bad.role $why })}
 }

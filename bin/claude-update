@@ -35,7 +35,7 @@
 # The staged record is ~/.config/claude/staged.json (host-only, what a recreate trusts); a copy in
 # ~/claude/.services/update/staged.json is what the sessions read. A sync that failed leaves its
 # launcher commit in ~/.config/claude/sync-failed, so that a switch does not try the same commit
-# again on its own (`neom host sync` does).
+# again on its own (`neom host sync` does, and goes on with a roll that stopped half-way).
 
 const ROOT = path self | path expand | path dirname | path dirname
 use ($ROOT | path join lib alarmed.nu)
@@ -325,8 +325,8 @@ def finish [started_at: string, fail: any, note: string = ""] {
 }
 
 # Recreate the containers on the current image; an image a sync left staged is taken first.
-# `gated`: the caller has asked about running work already.
-def recreate [forced: bool, --gated] {
+# `gated`: the caller has asked about running work already. `again`: go on with a roll that failed.
+def recreate [forced: bool, --gated, --again] {
     let why = inconsistent
     if $why != null { print -e $why; exit 1 }
     let name = $env.CLAUDE_CONTAINER
@@ -360,10 +360,15 @@ def recreate [forced: bool, --gated] {
     let fail = if $result != null {
         {role: manager, why: $result, outcome: (do $early)}
     } else {
-        try { roll all } catch {|err| {role: manager, why: $err.msg, outcome: (do $early)} }
+        try { roll all $again } catch {|err| {role: manager, why: $err.msg, outcome: (do $early)} }
     }
     finish $started_at $fail
-    if $fail != null { exit 1 }
+    if $fail != null {
+        # The image is taken, so only this says that some roles still run the old one
+        mark-failed
+        exit 1
+    }
+    rm -f (failed-file)
     print $"\n(ansi green_bold)Recreated(ansi reset); the claude pane reattaches on its own."
     # What changed, for claude-changelog (`claude-changelog`)
     let after = versions
@@ -401,6 +406,11 @@ def one [mode: string, key: string, forced: bool] {
 
 def failed-file []: nothing -> path { $env.HOME | path join .config claude sync-failed }
 
+def mark-failed [] {
+    mkdir (failed-file | path dirname)
+    $"(rev | if $in == '' { '-' } else { $in }) (date now | format date '%s')\n" | save -f (failed-file)
+}
+
 # Whether the image is missing or was built from another launcher commit than `rev`
 def stale [rev: string]: nothing -> bool {
     let built = try { open --raw (shared-path | path dirname | path join running-rev) | str trim } catch { "" }
@@ -426,13 +436,18 @@ def lagging []: nothing -> bool {
 def sync [forced: bool] {
     let rev = rev | if $in == "" { "-" } else { $in }
     if not (stale $rev) {
+        let failed = try { open --raw (failed-file) | split row " " | first } catch { "" }
+        if $failed == $rev {
+            print "The last roll of this image stopped half-way: going on with it."
+            recreate true --gated --again
+            return
+        }
         rm -f (failed-file)
         print $"the image is current for launcher ($rev | str substring 0..11)"
         return
     }
     # Said first and taken back at the end: a run that dies half-way counts as failed
-    mkdir (failed-file | path dirname)
-    $"($rev) (date now | format date '%s')\n" | save -f (failed-file)
+    mark-failed
     # An image a held-back sync built for this commit is not built again
     let built = {|| let rec = (try { open (record-path) } catch { {} }); ($rec | get -o rev) == $rev and ($rec | get -o image) == (image-id $STAGED) }
     if not (do $built) { stage }

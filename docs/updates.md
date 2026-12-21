@@ -17,9 +17,11 @@ runs `bin/claude-update sync` in the background, which stages the image for that
 check also raises an `update-unverified` alarm); `NEOMOON_IMAGE_REGISTRY=""` always builds (a set one is the only registry tried); progress in `~/claude/.services/update/stage-state` and `stage.log`, shown on
 Neomoon's status line) and then recreates the containers from it. While
 work is running, the image stays staged and the manager
-gets an `update-ready` alarm; the next recreate takes it. A build or roll that failed is not
-tried again by itself for the same commit (`~/.config/claude/sync-failed`):
-`neom host sync` retries by hand, in the foreground.
+gets an `update-ready` alarm; the next recreate takes it. A roll that stops is tried once more by
+itself after 30 s, leaving alone the roles that are up on the new image. A build that failed, or a
+roll that failed twice, is not tried again by itself for the same commit
+(`~/.config/claude/sync-failed`): `neom host sync` retries by hand, in the foreground, and goes on
+where a roll stopped.
 
 **`neom release [--dry-run]`** (maintainer, the manager's container; `bin/neom-release` through the flake
 app `release`, its tools pinned by Nix) does the whole chain: publish Neomoon (squash, origin and
@@ -98,7 +100,7 @@ only when its plan changed and otherwise stays on its old image (the user's flip
 the other the idle one, so the next roll recreates it), then the other roles one at a time, the
 mechanic last. Each must pass a health gate (its container runs and passes its own health check
 three polls in a row within `update.gate_seconds`, 180 by default) before the next is touched. A
-role that fails stops the roll: the roles after it keep running on the old image, its last log
+role that fails twice stops the roll: the roles after it keep running on the old image, its last log
 lines and plan are written to `~/claude/.services/update/failed-<role>.log`, and the mechanic is
 woken to repair it. The mechanic can ask the host to retry that role or to put it back on its
 previous image (a `role` request to the host service, `bin/claude-role-on-request`: fixed

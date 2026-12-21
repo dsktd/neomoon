@@ -239,7 +239,7 @@ once; sleep 0.5
 grep -q "^update sync" "$tmp/log" && fail "a failed commit was synced again by itself"
 grep -q "failed before" "$tmp/out" || fail "the failed sync is not said: $(cat "$tmp/out")"
 run nu "$clone/run.nu" host sync > "$tmp/out" 2>&1 || fail "host sync: $(cat "$tmp/out")"
-grep -q "^update sync" "$tmp/log" && [ ! -e "$home/.config/claude/sync-failed" ] || fail "host sync did not retry"
+grep -q "^update sync" "$tmp/log" || fail "host sync did not retry"
 echo running "$(now)" > "$s/update/state"; G=$(publish g); pin "$G"
 once
 [ "$(head)" = "$F" ] || fail "the checkout was moved under a running update"
