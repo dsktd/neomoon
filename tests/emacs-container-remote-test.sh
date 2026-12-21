@@ -38,6 +38,7 @@ started() { grep -qx 'start neomoon-gateway' "$t/calls"; }
 run 1 marker
 marker && fail "remote.gateway true kept the disabled marker"
 started || fail "remote.gateway true did not start the gateway: $(cat "$t/calls")"
+grep -qx 'install-bundled' "$t/calls" || fail "remote.gateway true did not install a gateway directory without run (state only): $(cat "$t/calls")"
 echo "ok   remote.gateway true removes the marker and starts the gateway"
 
 run 0 nomarker

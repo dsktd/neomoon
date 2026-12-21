@@ -37,7 +37,9 @@ start_a() {
 	gw=$HOME/claude/.services/neomoon-gateway
 	case ${NEOMOON_GATEWAY:-} in
 	1)
-		[ -d "$gw" ] || claude-services install-bundled
+		# not installed yet: the directory alone may be state (pair/, the host unit's apk/), and the
+		# first install would copy the shipped marker back over the rm below
+		[ -e "$gw/run" ] || claude-services install-bundled
 		rm -f "$gw/disabled"
 		;;
 	0) [ ! -d "$gw" ] || : >"$gw/disabled" ;;
