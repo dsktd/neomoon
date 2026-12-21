@@ -475,7 +475,9 @@ CA-FILE becomes the pinned one."
 (defvar neomoon-boot-tunnel-program '("neomoon-iroh" "libneomoon-iroh.so")
   "The iroh client's names, tried in order on `exec-path'.
 The APK ships libneomoon-iroh.so; a laptop has neomoon-iroh from the flake.")
-(defvar neomoon-boot-tunnel-port 18443 "The local port of a tunnel a pairing over iroh sets up.")
+(defvar neomoon-boot-tunnel-port 18443
+  "The first local port a tunnel set up over iroh tries.
+Another app on the device may hold it: `neomoon-boot-tunnel--settle'.")
 (defvar neomoon-boot-tunnel--process nil "The running iroh client, or nil.")
 (defvar neomoon-boot-tunnel--quick 0 "The client's exits in a row that came within a minute of its start.")
 (defvar neomoon-boot-tunnel-forwards nil
@@ -500,6 +502,47 @@ It has one when the block has a key and names the local end."
     (and (plist-get nm-boot-conf :key)
          (string-match "\\`http://127\\.0\\.0\\.1:\\([0-9]+\\)/" url)
          (string-to-number (match-string 1 url)))))
+
+(defun neomoon-boot-tunnel--url (port)
+  "The gateway's base URL at the local PORT."
+  (format "http://127.0.0.1:%d/" port))
+
+(defun neomoon-boot-tunnel--free-p (port)
+  "Non-nil when nothing listens on PORT or on the forwards' ports after it."
+  (seq-every-p (lambda (p)
+                 (ignore-errors
+                   (delete-process (make-network-process :name "nm-boot-port" :server t :noquery t
+                                                         :family 'ipv4 :host "127.0.0.1" :service p))
+                   t))
+               (number-sequence port (+ port (length neomoon-boot-tunnel-forwards)))))
+
+(defun neomoon-boot-tunnel--settle (port)
+  "The port the client is to listen on: PORT, or a free one when it is taken.
+A second app on the same phone, paired with another host, has the same
+first port.  A new port goes into the block, so it stays this device's;
+each try is 100 on, clear of the other app's forwards.  A client of our
+own that was just stopped may hold PORT a moment longer: wait for it."
+  (let ((deadline (+ (float-time) 2)) (free (neomoon-boot-tunnel--free-p port)))
+    (while (and (not free) (< (float-time) deadline))
+      (sleep-for 0.1)
+      (setq free (neomoon-boot-tunnel--free-p port)))
+    (if-let* (((not free))
+              (new (seq-find #'neomoon-boot-tunnel--free-p
+                             (number-sequence neomoon-boot-tunnel-port (+ neomoon-boot-tunnel-port 1900) 100)))
+              (url (neomoon-boot-tunnel--url new)))
+        (progn
+          (message "nm-boot: port %d is taken, the iroh tunnel moves to %d" port new)
+          (nm-boot-install (plist-put (copy-sequence nm-boot-conf) :url url))
+          ;; a remote that runs already connects to the new end from its next try on
+          (when (bound-and-true-p neomoon-remote-link-url) (setq neomoon-remote-link-url url))
+          new)
+      port)))
+
+(defun neomoon-boot-tunnel--stop ()
+  "Stop the running client, if any, without its sentinel starting it again."
+  (when-let* ((old neomoon-boot-tunnel--process))
+    (setq neomoon-boot-tunnel--process nil)
+    (delete-process old)))
 
 (defun neomoon-boot-tunnel--said (text)
   "TEXT, what the client said: from its error on, else all of it, trimmed.
@@ -567,9 +610,7 @@ says one line.  Non-nil when the client was restarted."
         (if (equal names neomoon-boot-tunnel-forwards)
             (when link-changed (run-hooks 'neomoon-boot-tunnel-forwards-hook))
           (setq neomoon-boot-tunnel-forwards names)
-          (when-let* ((old neomoon-boot-tunnel--process))
-            (setq neomoon-boot-tunnel--process nil)
-            (delete-process old))
+          (neomoon-boot-tunnel--stop)
           (neomoon-boot-tunnel-start)
           (run-hooks 'neomoon-boot-tunnel-forwards-hook)
           t)))))
@@ -578,6 +619,7 @@ says one line.  Non-nil when the client was restarted."
   "Start the APK's iroh client unless it runs or this device has no tunnel.
 It is started with the block's key, which it asks of every local
 connection, and waited for until it listens, five seconds at most.
+When another program has its port it gets another, kept in the block.
 Non-nil when it runs."
   (let ((port (neomoon-boot-tunnel--local-port)))
     (cond ((process-live-p neomoon-boot-tunnel--process))
@@ -589,7 +631,8 @@ Non-nil when it runs."
            (nm-boot--fail "" "not paired: M-x neomoon-boot-tunnel-setup")
            nil)
           (t
-           (let* ((default-directory (neomoon-boot-tunnel-dir))
+           (let* ((port (neomoon-boot-tunnel--settle port))
+                  (default-directory (neomoon-boot-tunnel-dir))
                   (process-environment (cons (concat "NEOMOON_TUNNEL_KEY=" (plist-get nm-boot-conf :key))
                                              process-environment))
                   (proc (make-process
@@ -641,8 +684,10 @@ device's own, which only the local client checks."
                     (string-trim (buffer-string))))))
     (unless (and key (string-match-p "\\`[0-9a-f]\\{32\\}\\'" key))
       (user-error "The iroh client made no key: %s" key))
-    (nm-boot-install (list :url (format "http://127.0.0.1:%d/" neomoon-boot-tunnel-port)
-                           :key key :device device))
+    (let ((port (or (neomoon-boot-tunnel--local-port) neomoon-boot-tunnel-port)))
+      ;; paired again: the running client asks for the old key
+      (neomoon-boot-tunnel--stop)
+      (nm-boot-install (list :url (neomoon-boot-tunnel--url port) :key key :device device)))
     (or (neomoon-boot-tunnel-start)
         (user-error "The iroh client does not start: see the buffer \" *neomoon-iroh*\""))))
 

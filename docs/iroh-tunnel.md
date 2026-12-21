@@ -102,7 +102,10 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
    `<node id> <device> [flags]` to `allowed`, the node id being the one the handshake proved and
    the device and flags the pairing's. A line of the same node or the same device name goes, so
    a phone paired again has only its new key. The client keeps the ticket, Emacs writes its
-   block for `http://127.0.0.1:18443/` with the local key, starts the client and boots.
+   block for `http://127.0.0.1:18443/` with the local key, starts the client and boots. When
+   another program holds that port (a second app on the phone, paired with another host), the
+   client takes the first free one of 18543, 18643, ... and the block keeps it; the forwards
+   follow it (18544 and up).
 
 Nobody edits `allowed` for this. The pairing does not touch the device's HTTPS key in the
 gateway's `devices/`; a phone that had one keeps it until it is removed there.

@@ -134,7 +134,7 @@ the code. Its one button copies a line; pasted into the device's `*scratch*` and
 menu, it writes `nm-boot.el`, puts the block with the code into `init.el` and starts: the boot
 trades the code for the device key, once, and writes the key into the block.
 
-**Forwards.** A device whose host lists services for it (`neom device forward add`) gets them on local ports 18444 and up by itself; the Settings page lists them and `M-x neomoon-remote-forward-open` opens one. When the host sets a device link host the gateway tells the device, and a link `https://<host>/d/<service>` or `neomoon://d/<service>` opens that forward (the Settings page says "device links: off" otherwise).
+**Forwards.** A device whose host lists services for it (`neom device forward add`) gets them on the local ports after its tunnel's by itself (18444 and up; a second app on the same phone has its own, 18544 and up); the Settings page lists them and `M-x neomoon-remote-forward-open` opens one. When the host sets a device link host the gateway tells the device, and a link `https://<host>/d/<service>` or `neomoon://d/<service>` opens that forward (the Settings page says "device links: off" otherwise).
 
 **A laptop on the iroh tunnel.** Put the flake's `neomoon-iroh` on `exec-path` and
 `neomoon-remote-boot` (`nm-boot.el`) on `load-path`, then `M-x neomoon-boot-tunnel-setup` with a
