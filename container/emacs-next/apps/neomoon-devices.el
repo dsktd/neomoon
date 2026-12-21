@@ -259,10 +259,15 @@ Only when qrencode answers."
         ((stringp v) (not (string-match-p "[/\\]" v)))
         ((proper-list-p v) (cl-every #'neomoon-devices--look-plain-p v))))
 
+(defun neomoon-devices--look-frame ()
+  "The frame whose look travels: a window's, never the daemon's own terminal frame
+while there is another; nil when no window is open."
+  (if (display-graphic-p) (selected-frame) (seq-find #'display-graphic-p (frame-list))))
+
 (defun neomoon-devices--look-spec (face)
   "The own attributes of FACE that travel, as a plist."
   (let (plist)
-    (pcase-dolist (`(,attr . ,value) (face-all-attributes face (selected-frame)))
+    (pcase-dolist (`(,attr . ,value) (face-all-attributes face (or (neomoon-devices--look-frame) (selected-frame))))
       (when (and (memq attr neomoon-devices--look-face-attrs) value (not (eq value 'unspecified))
                  (not (and (eq attr :height) (integerp value)))
                  (neomoon-devices--look-plain-p value))
@@ -293,10 +298,12 @@ Only when qrencode answers."
            collect `(,(symbol-name name) . ((order . ,i) (source . ,(neomoon-devices--look-theme-source name))))))
 
 (defun neomoon-devices--look-font ()
-  "The font section: family and size of default, families of the pitch faces."
-  (let ((family (lambda (f) (let ((x (face-attribute f :family (selected-frame))))
-                              (and (stringp x) (not (string= x "unspecified")) x))))
-        (height (face-attribute 'default :height (selected-frame))))
+  "The font section: family and size of default, families of the pitch faces.
+None with no window open: the terminal frame's font is \"default\", of height 1."
+  (when-let* ((frame (neomoon-devices--look-frame))
+              (family (lambda (f) (let ((x (face-attribute f :family frame)))
+                                    (and (stringp x) (not (string= x "unspecified")) x))))
+              (height (face-attribute 'default :height frame)))
     (delq nil
           (list (when-let* ((x (funcall family 'default)))
                   `("default" . ((family . ,x) ,@(and (integerp height) `((height . ,height))))))
@@ -442,6 +449,7 @@ as the settings page does: through its :set (evil follows
         ((neomoon-can 'files)
          (add-hook 'enable-theme-functions #'neomoon-devices--look-changed)
          (add-hook 'disable-theme-functions #'neomoon-devices--look-changed)
+         (add-hook 'after-make-frame-functions #'neomoon-devices--look-changed)   ; the first window brings the font
          (setq neomoon-devices--look-local-sub (neomoon-subscribe '("ui/settings") #'neomoon-devices--look-changed))
          (neomoon-devices--look-changed))))
 
