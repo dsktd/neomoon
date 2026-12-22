@@ -35,6 +35,7 @@ What a wisp does besides showing its mood, each with a switch (a boolean setting
 | Nibble and spill | `neomoon-presence-nibble-spill`   | at an edit of a shown file, motes stream from the changed lines into the wisp when text went, and out of it over the lines when text came (1 s). An Edit, Write, MultiEdit or NotebookEdit of a file no window shows plays at its row of the transcript: in for what it deletes, out for what it writes |
 | Fishing line     | `neomoon-presence-fishing-line`   | a wisp held at its edit hangs a little off the place, tied to it by a fine thread; at an edit's row of the transcript too, for 1.5 s               |
 | Make way         | `neomoon-presence-make-way`       | a wisp within 80 px of point backs off while the user types and comes back 2 s after the last keystroke                                            |
+| Play             | `neomoon-presence-play`           | now and then a wisp that has rested five minutes slides through the white space of the main window, into the gaps between paragraphs and out again, never over the text (with whimsy on, at most one trip or game in 6 to 12 minutes, started by a session event). It ends after its path, or at once when that text changes or scrolls, the wisp is grabbed or its agent has work. `M-x neomoon-presence-play-now` (P in the panel) plays one now |
 
 `neomoon-presence-flight-speed` (1.0: about 3 s a flight; 2 is twice as fast) is how fast a wisp flies to a new place.
 
