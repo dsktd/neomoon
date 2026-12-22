@@ -806,9 +806,22 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
 ;; scrolls are noticed before redisplay instead.
 (defvar neomoon-scroll-functions nil "Called with (WINDOW START) when a window's start moved.")
 
+(defvar-local neomoon-scroll--late nil "The functions `neomoon-scroll--quiet' took out of `pre-command-hook'.")
+
+(defun neomoon-scroll--quiet ()
+  "Keep an emptied `pre-command-hook' of the current buffer empty.
+`add-hook' without LOCAL adds to a local value that has no t, so each blink
+of the cursor left `blink-cursor-end' in a transcript and native scrolling
+went off.  What it finds there runs once, after the next command."
+  (when (and (local-variable-p 'pre-command-hook) (consp pre-command-hook) (not (memq t pre-command-hook)))
+    (setq neomoon-scroll--late (seq-union pre-command-hook neomoon-scroll--late))
+    (setq-local pre-command-hook nil)))
+
 (defun neomoon-scroll--notice (win)
   "Run `neomoon-scroll-functions' in WIN's buffer when its start moved."
   (when (window-live-p win)
+    (when (neomoon-view-name (window-buffer win))
+      (with-current-buffer (window-buffer win) (neomoon-scroll--quiet)))
     (let ((start (window-start win)))
       (unless (eql start (window-parameter win 'neomoon-scroll-start))
         (set-window-parameter win 'neomoon-scroll-start start)
@@ -846,6 +859,8 @@ shorter together than the window: a longer step scrolls by lines."
   "After a scroll step: draw it, then make the steps that wait one.
 Other input keeps its place: the first event that is no part of the step
 ends it and is read after it."
+  (when neomoon-scroll--late
+    (with-demoted-errors "neomoon-scroll: %S" (mapc #'funcall (prog1 neomoon-scroll--late (setq neomoon-scroll--late nil)))))
   (when (and (eq this-command 'pixel-scroll-precision) (not executing-kbd-macro) (input-pending-p))
     (redisplay)
     (let (step other next)

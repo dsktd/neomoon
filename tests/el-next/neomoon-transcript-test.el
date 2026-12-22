@@ -739,6 +739,23 @@ and a message to an agent still names the Agent call that started it."
           (should (equal (nth 5 n) (format "job %s" (substring (alist-get 'to (alist-get 'input (nth 2 n))) 1)))))))))
 
 
+(ert-deftest neomoon-transcript-nothing-stays-in-the-hooks-that-end-native-scrolling ()
+  "Neomacs scrolls natively only with these two empty; a blinking cursor adds to the first."
+  (neomoon-transcript-test--with "edits"
+    (let ((window (selected-window)) (ends 0))
+      (set-window-buffer window (current-buffer))
+      (should-not (or pre-command-hook window-scroll-functions))
+      (cl-letf (((symbol-function 'blink-cursor-end) (lambda () (cl-incf ends))))
+        (add-hook 'pre-command-hook #'blink-cursor-end)   ; as `blink-cursor-start' does, from a timer in this buffer
+        (should pre-command-hook)
+        (run-hook-with-args 'pre-redisplay-functions window)
+        (should-not (or pre-command-hook window-scroll-functions))
+        (should-not (memq #'blink-cursor-end (default-value 'pre-command-hook)))
+        ;; it still runs, once, after the next command
+        (run-hooks 'post-command-hook) (run-hooks 'post-command-hook)
+        (should (= ends 1))))))
+
+
 ;;;; Stream
 
 ;; A stub of the shim socket (as in neomoon-shim-test) is fed the session document
