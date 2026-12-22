@@ -27,6 +27,8 @@
          (neomoon-sched--pending (make-hash-table :test #'equal))
          (neomoon-presence--temper nil) (neomoon-presence--temper-dirty nil) (neomoon-presence--react-seen (make-hash-table :test #'equal))
          (neomoon-presence--trips nil) (neomoon-presence--trip-next 0) (neomoon-presence--play nil)
+         (neomoon-presence--mail-now nil) (neomoon-presence--mail-seen (make-hash-table :test #'equal))
+         (neomoon-presence--mail-last (make-hash-table :test #'equal))
          (neomoon-presence-test--temper-file (make-temp-name (expand-file-name "neomoon-temper" temporary-file-directory)))
          (neomoon-presence-test--wisp-shader nil) (neomoon-presence-test--wisp-uniforms nil))
      (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () t))
@@ -278,6 +280,142 @@
      (neomoon-state-load "ui/settings" '((neomoon-reduced-motion . t)))
      (neomoon-state-flush)
      (should (cl-every (lambda (w) (plist-get w :fade)) neomoon-presence--wisps)))))
+
+;;;; Messages
+
+(defun neomoon-presence-test--mail-doc (role agents &optional blocks)
+  "Load session ROLE running with AGENTS, each (ID STATE . MORE), and BLOCKS."
+  (neomoon-state-load (concat "session/" role)
+                      `((session (state . "running")) (permissions)
+                        (blocks ((id . "b0") (type . "user")) ,@blocks)
+                        (agents . ,(cl-loop for (id state . more) in agents
+                                            collect `((id . ,id) (state . ,state) ,@more)))))
+  (neomoon-state-flush))
+
+(defun neomoon-presence-test--mail-pairs ()
+  "The messages under way as (FROM . TO), oldest first."
+  (reverse (mapcar (lambda (m) (cons (plist-get m :from) (plist-get m :to))) neomoon-presence--mail-now)))
+
+(defun neomoon-presence-test--mail-code (id)
+  "The message code and start in the uniform of wisp ID."
+  (let ((u (alist-get (intern (format "wc%d" (plist-get (neomoon-presence--wisp-find id) :slot)))
+                      neomoon-presence-test--wisp-uniforms)))
+    (cons (floor (aref u 2) 2) (aref u 3))))
+
+(defun neomoon-presence-test--mail-end ()
+  "Make every message over and run the job of the messages."
+  (neomoon-sched-cancel 'neomoon-presence-mail)
+  (dolist (m neomoon-presence--mail-now) (plist-put m :at (- (plist-get m :at) 10)))
+  (neomoon-presence--mail-step))
+
+(ert-deftest neomoon-presence-mail-a-brief-and-a-report-run-between-parent-and-child ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--mail-doc "a" nil)
+   (neomoon-presence-wisp-start)
+   (neomoon-presence-test--mail-doc "a" '(("x0" "running")))
+   (should (equal '(("a" . "a/x0")) (neomoon-presence-test--mail-pairs)))
+   ;; drawn in the child's slot: the parent's slot, dots towards it, the family thread there
+   (should (= (car (neomoon-presence-test--mail-code "a/x0")) (+ 1 0 4 8)))
+   (should (gethash 'neomoon-presence-mail neomoon-sched--pending))
+   (neomoon-presence-test--mail-end)
+   (should-not neomoon-presence--mail-now)
+   (should (= 0 (car (neomoon-presence-test--mail-code "a/x0"))))
+   (clrhash neomoon-presence--mail-last)
+   (neomoon-presence-test--mail-doc "a" '(("x0" "done")))
+   (should (equal '(("a/x0" . "a")) (neomoon-presence-test--mail-pairs)))
+   ;; the child fades, so its thread does too: a passing one, dots towards the parent
+   (should (= (car (neomoon-presence-test--mail-code "a/x0")) (+ 1 0)))
+   ;; the child stays until the message is over
+   (plist-put (neomoon-presence--wisp-find "a/x0") :fade (- (float-time) 10))
+   (neomoon-presence--wisp-free)
+   (should (neomoon-presence--wisp-find "a/x0"))
+   (neomoon-presence-test--mail-end)
+   (neomoon-presence--wisp-free)
+   (should-not (neomoon-presence--wisp-find "a/x0"))))
+
+(ert-deftest neomoon-presence-mail-the-receiver-flickers-as-the-dots-arrive ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--mail-doc "a" nil)
+   (neomoon-presence-test--mail-doc "b" nil)
+   (neomoon-presence-wisp-start)
+   (should (neomoon-presence--mail "a" "b"))
+   ;; between roles: a passing thread in the sender's slot
+   (should (= (car (neomoon-presence-test--mail-code "a"))
+              (1+ (plist-get (neomoon-presence--wisp-find "b") :slot))))
+   (plist-put (neomoon-presence--wisp-find "b") :hop (- (float-time) 100))
+   (neomoon-presence--mail-step)
+   (should-not (plist-get (neomoon-presence--wisp-find "b") :react))
+   (plist-put (car neomoon-presence--mail-now) :at (- (float-time) 1.3))
+   (neomoon-presence--mail-step)
+   (should (eql 1 (plist-get (neomoon-presence--wisp-find "b") :react)))
+   (should neomoon-presence--mail-now)))
+
+(ert-deftest neomoon-presence-mail-a-send-message-finds-its-agent-and-main ()
+  (neomoon-presence-test--wisp-with
+   (let ((agents '(("x0" "running" (task_id . "t0") (parent_block . "p0"))
+                   ("x1" "running" (task_id . "t1") (parent_block . "p1"))))
+         (start '(((id . "p0") (type . "tool_use") (tool . "Agent"))
+                  ((id . "p1") (type . "tool_use") (tool . "Agent") (input (name . "scout"))))))
+     (neomoon-presence-test--mail-doc "a" agents start)
+     (neomoon-presence-wisp-start)
+     (should-not neomoon-presence--mail-now)
+     (neomoon-presence-test--mail-doc
+      "a" agents (append start '(((id . "s0") (type . "tool_use") (tool . "SendMessage") (input (to . "t0")))
+                                 ((id . "s1") (type . "tool_use") (tool . "SendMessage") (agent . "x1") (input (to . "main")))
+                                 ((id . "s2") (type . "tool_use") (tool . "SendMessage") (input (to . "nobody"))))))
+     (should (equal '(("a" . "a/x0") ("a/x1" . "a")) (neomoon-presence-test--mail-pairs)))
+     (should (equal "a/x1" (neomoon-presence--mail-to "session/a" "scout"))))))
+
+(ert-deftest neomoon-presence-mail-a-burst-is-one-and-a-few-at-most ()
+  (neomoon-presence-test--wisp-with
+   (dolist (r '("a" "b" "c" "d")) (neomoon-presence-test--mail-doc r nil))
+   (neomoon-presence-wisp-start)
+   (should-not (neomoon-presence--mail "a" "nobody"))
+   (should-not (neomoon-presence--mail "a" "a"))
+   (should (neomoon-presence--mail "a" "b"))
+   (should-not (neomoon-presence--mail "a" "b"))
+   (should-not (neomoon-presence--mail "b" "a"))
+   (should (neomoon-presence--mail "c" "d"))
+   ;; both ends draw one already
+   (should-not (neomoon-presence--mail "a" "c"))
+   (should (neomoon-presence--mail "b" "c"))
+   (should-not (neomoon-presence--mail "d" "a"))))
+
+(ert-deftest neomoon-presence-mail-nothing-with-the-switch-off-or-reduced-motion ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--mail-doc "a" nil)
+   (neomoon-presence-test--mail-doc "b" nil)
+   (neomoon-presence-wisp-start)
+   (let ((neomoon-presence-mail nil)) (should-not (neomoon-presence--mail "a" "b")))
+   (let ((neomoon-reduced-motion t)) (should-not (neomoon-presence--mail "a" "b")))
+   (should-not (gethash 'neomoon-presence-mail neomoon-sched--pending))))
+
+(ert-deftest neomoon-presence-mail-wakes-dozing-wisps-and-lets-them-doze-again ()
+  (neomoon-presence-test--wisp-with
+   (let ((neomoon-presence-wisp-doze 60))
+     (neomoon-presence-test--wisp-session "a" "idle")
+     (neomoon-presence-test--wisp-session "b" "idle")
+     (neomoon-state-flush)
+     (neomoon-presence-wisp-start)
+     (dolist (w neomoon-presence--wisps) (plist-put w :hop (- (float-time) 100)))
+     (neomoon-presence--wisp-show)
+     (should neomoon-presence--wisp-dozed)
+     (should (neomoon-presence--mail "a" "b"))
+     (should-not neomoon-presence--wisp-dozed)
+     (neomoon-presence-test--mail-end)
+     ;; long after the flicker's hop
+     (dolist (w neomoon-presence--wisps) (plist-put w :hop (- (float-time) 100)))
+     (neomoon-presence--wisp-show)
+     (should neomoon-presence--wisp-dozed)
+     (should-not (gethash 'neomoon-presence-mail neomoon-sched--pending)))))
+
+(ert-deftest neomoon-presence-mail-is-a-switch-of-the-panel-and-dots-mean-only-that ()
+  (should (equal "a" (cadr (neomoon-presence--panel-row 'neomoon-presence-mail))))
+  (let ((keys (cl-loop for (_ . rows) in neomoon-presence--panel append (mapcar #'cadr rows))))
+    (should (= (length keys) (length (delete-dups (copy-sequence keys))))))
+  (let ((wgsl (plist-get (alist-get 'wisp neomoon-fx--defs) :layer)))
+    (should (string-match-p "wmail(p / s - h" wgsl))
+    (should-not (string-match-p "mood - 1\\.0) < 0\\.5 && along" wgsl))))
 
 ;;;; Temperament
 

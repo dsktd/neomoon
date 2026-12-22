@@ -11,12 +11,14 @@
 ;; small light the frame shader moves.  It goes to where the agent works (the
 ;; row of the tool it runs, the tool that asks, else the corner of the main
 ;; region), breathes when it asks, circles while it works, rings once when a
-;; turn ends well and goes dim red when one failed.  Right-click a wisp to talk
+;; turn ends well and goes dim red when one failed.  When one agent sends another
+;; a message, dots run along a thread from the sender to the receiver, which
+;; flickers as they arrive (P7, P12).  Right-click a wisp to talk
 ;; to it, hold it to drag and fling it (P7, P12: calm).  The hop, the wander,
 ;; the breath and the fade run in WGSL from a start time, so a wisp costs no
 ;; Lisp wakeup while it moves (P8, P9).  A session's wisp has its role's colour;
-;; a subagent's is a lighter, smaller one tied to its parent by a thread, with
-;; dots running down it while it works.  Terms: see neomoon.el.
+;; a subagent's is a lighter, smaller one tied to its parent by a faint thread.
+;; The dots mean a message, never work.  Terms: see neomoon.el.
 
 
 ;;;; Structure:
@@ -81,7 +83,7 @@
   :type 'boolean :group 'neomoon-presence)
 (defcustom neomoon-presence-wisp-family '(tether)
   "How a subagent's wisp is tied to its parent's.
-`tether': a faint thread, with dots running down it while the child works."
+`tether': a faint thread.  A message runs along it as dots."
   :type '(set (const tether)) :group 'neomoon-presence)
 (defcustom neomoon-presence-vibe nil
   "Non-nil: Vibe, every region but main and foot dimmed."
@@ -122,6 +124,11 @@
 (defcustom neomoon-presence-play t
   "Non-nil: a long-rested wisp now and then slides through the white space.
 It threads the gaps between paragraphs of the main window, around the text."
+  :type 'boolean :group 'neomoon-presence)
+(defcustom neomoon-presence-mail t
+  "Non-nil: a message between two agents runs as dots from wisp to wisp.
+A brief to a subagent, a SendMessage and a subagent's report; never the
+text of one."
   :type 'boolean :group 'neomoon-presence)
 (defcustom neomoon-presence-vibe-dim 0.45
   "How bright a dimmed region stays under Vibe, 0 to 1."
@@ -407,17 +414,24 @@ Trips that are over are dropped first: one left would keep the wisps awake."
   "Free the slots of the wisps that finished fading.
 Re-arm while one is still fading."
   (let ((now (float-time)))
-    (setq neomoon-presence--wisps (cl-remove-if (lambda (w) (and (plist-get w :fade) (> now (+ (plist-get w :fade) neomoon-presence--wisp-fade))))
+    (setq neomoon-presence--wisps (cl-remove-if (lambda (w) (and (plist-get w :fade) (> now (+ (plist-get w :fade) neomoon-presence--wisp-fade))
+                                                     (not (neomoon-presence--mail-tied-p (plist-get w :id)))))
                                        neomoon-presence--wisps))
     (when (cl-find-if (lambda (w) (plist-get w :fade)) neomoon-presence--wisps) (neomoon-defer #'neomoon-presence--wisp-free 0.5 'neomoon-presence-wisp-free))
     (neomoon-presence--wisp-show)))
+
+(defvar neomoon-presence--mail-now nil
+  "The messages under way: a list of plists :from :to :carrier :partner :at :done.
+:carrier is the wisp whose uniform draws it, :partner the other end, :done
+non-nil once the receiver flickered.")
 
 (defun neomoon-presence--wisp-dozing-p (now)
   "Non-nil when at NOW every wisp has rested `neomoon-presence-wisp-doze' seconds.
 Resting is mood 0 or done, untouched since its last hop, none fading,
 ambling, on a trip or held at an edit or a read."
   (and neomoon-presence-wisp-doze
-       (not (or neomoon-presence--trips neomoon-presence--edit-held neomoon-presence--read-held))
+       (not (or neomoon-presence--trips neomoon-presence--edit-held neomoon-presence--read-held
+                neomoon-presence--mail-now))
        (cl-every (lambda (w) (and (memql (plist-get w :mood) '(0 3)) (not (plist-get w :fade)) (not (plist-get w :amble))
                                   (> (- now (plist-get w :hop)) neomoon-presence-wisp-doze)))
                  neomoon-presence--wisps)))
@@ -455,7 +469,9 @@ Every change to a session, its `stream' too, lets the ink follow its reply."
               ((cl-some (lambda (p) (or (string-prefix-p "session/" (car p)) (member (car p) '("ui/regions" "ui/settings")))) paths)))
     (neomoon-presence--wisp-sync)
     (dolist (key (delete-dups (mapcar #'car paths)))
-      (when (string-prefix-p "session/" key) (neomoon-presence--react-scan key)))
+      (when (string-prefix-p "session/" key)
+        (neomoon-presence--react-scan key)
+        (neomoon-presence--mail-session key)))
     (neomoon-presence--trip-maybe)))
 
 ;;;; Reactions
@@ -522,6 +538,139 @@ With QUIET only learn what is there."
           (puthash (cons key 'bad-at) now neomoon-presence--react-seen)
           (when (or (< (neomoon-presence-temper role 'steadiness) 0.65) (< (- now at) 90))
             (neomoon-presence--react id 'shiver)))))))
+
+;;;; Messages
+;; One agent tells another something: dots run along the thread between their
+;; wisps, from the sender's to the receiver's, in the sender's colour, and the
+;; receiver flickers as they arrive.  Two wisps with no thread between them get
+;; a passing one.  Within a session they are found in its document.  One deferred
+;; job times the arrivals and the ends; the dots run on the GPU clock.
+
+(defconst neomoon-presence--mail-travel 1.2 "Seconds until the dots reach the receiver.")
+(defconst neomoon-presence--mail-secs 1.5 "Seconds a message is drawn, as the shader has it.")
+(defconst neomoon-presence--mail-most 3 "Messages drawn at a time; the rest are dropped.")
+(defconst neomoon-presence--mail-burst 2.0 "Seconds within which the same two wisps show one message.")
+(defconst neomoon-presence--mail-live '("running" "paused" "queued") "The states of a subagent at work.")
+(defvar neomoon-presence--mail-seen (make-hash-table :test #'equal)
+  "What was there at the last look, under (KIND . NAME).")
+(defvar neomoon-presence--mail-last (make-hash-table :test #'equal)
+  "When each pair of wisps last showed a message, under their sorted ids.")
+
+(defun neomoon-presence--mail-tied-p (id)
+  "Non-nil when a message under way starts or ends at the wisp ID."
+  (cl-some (lambda (m) (or (equal id (plist-get m :from)) (equal id (plist-get m :to)))) neomoon-presence--mail-now))
+
+(defun neomoon-presence--mail-carrier (from to)
+  "The wisp whose uniform draws a message from FROM to TO, or nil.
+A subagent's before its parent's, else the sender's, else the receiver's:
+each draws one at a time."
+  (cl-find-if-not (lambda (id) (cl-find id neomoon-presence--mail-now :test #'equal
+                                        :key (lambda (m) (plist-get m :carrier))))
+                  (if (equal (plist-get (neomoon-presence--wisp-find to) :parent) from) (list to from) (list from to))))
+
+(defun neomoon-presence--mail (from to)
+  "Show a message from the wisp FROM to the wisp TO; non-nil when shown.
+Nothing with the switch off or under reduced motion, without both wisps,
+for a receiver that fades, within a burst, or with enough under way."
+  (let* ((a (neomoon-presence--wisp-find from)) (b (neomoon-presence--wisp-find to))
+         (now (float-time)) (pair (sort (list from to) #'string<))
+         (carrier (and a b (neomoon-presence--mail-carrier from to))))
+    (when (and neomoon-presence-mail (not neomoon-reduced-motion) carrier (not (equal from to)) (not (plist-get b :fade))
+               (< (length neomoon-presence--mail-now) neomoon-presence--mail-most)
+               (> (- now (gethash pair neomoon-presence--mail-last 0)) neomoon-presence--mail-burst))
+      (puthash pair now neomoon-presence--mail-last)
+      (push (list :from from :to to :carrier carrier :partner (if (equal carrier from) to from) :at now)
+            neomoon-presence--mail-now)
+      (neomoon-presence--mail-arm)
+      (neomoon-presence--wisp-show) ; dozing wisps wake: a message is a change
+      t)))
+
+(defun neomoon-presence--mail-arm ()
+  "Have the one job of the messages run at the next arrival or end."
+  (when neomoon-presence--mail-now
+    (neomoon-defer #'neomoon-presence--mail-step
+                   (max 0.01 (- (cl-loop for m in neomoon-presence--mail-now
+                                         minimize (+ (plist-get m :at) (if (plist-get m :done) neomoon-presence--mail-secs
+                                                                         neomoon-presence--mail-travel)))
+                                (float-time)))
+                   'neomoon-presence-mail)))
+
+(defun neomoon-presence--mail-step ()
+  "Flicker the receivers the dots have reached, and drop the messages over."
+  (let ((now (float-time)))
+    (dolist (m neomoon-presence--mail-now)
+      (when (and (not (plist-get m :done)) (>= now (+ (plist-get m :at) neomoon-presence--mail-travel)))
+        (plist-put m :done t)
+        (when neomoon-presence-mail (neomoon-presence--react (plist-get m :to) 'flicker))))
+    (setq neomoon-presence--mail-now
+          (cl-remove-if (lambda (m) (>= now (+ (plist-get m :at) neomoon-presence--mail-secs))) neomoon-presence--mail-now))
+    (neomoon-presence--mail-arm)
+    (neomoon-presence--wisp-show)))
+
+(defun neomoon-presence--mail-uniform (w)
+  "What wisp W's uniform says of the message it draws, as (CODE . START).
+CODE is 0 with none, else 1 plus the other end's slot, 4 when the dots run
+towards W and 8 when a family thread joins the two already."
+  (let* ((id (plist-get w :id))
+         (m (and neomoon-presence-mail
+                 (cl-find id neomoon-presence--mail-now :key (lambda (m) (plist-get m :carrier)) :test #'equal)))
+         (o (and m (neomoon-presence--wisp-find (plist-get m :partner)))))
+    (if (not o) '(0 . 0)
+      (cons (+ 1 (plist-get o :slot)
+               (if (equal id (plist-get m :to)) 4 0)
+               (if (and (memq 'tether neomoon-presence-wisp-family)
+                        (not (plist-get w :fade)) (not (plist-get o :fade))
+                        (or (equal (plist-get w :parent) (plist-get o :id)) (equal (plist-get o :parent) id)))
+                   8 0))
+            (neomoon-fx-time (plist-get m :at))))))
+
+(defun neomoon-presence--mail-to (key to)
+  "The wisp id the SendMessage address TO names in the session document KEY.
+A subagent by its task id, its id or the name it was started with; \"main\"
+and \"team-lead\" are the session.  Nil for any other."
+  (let ((role (substring key 8)))
+    (if (member to '("main" "team-lead")) role
+      (when-let* ((a (cl-find-if
+                      (lambda (a)
+                        (or (equal to (alist-get 'task_id a)) (equal to (alist-get 'id a))
+                            (equal to (alist-get 'name (alist-get 'input (cl-find (alist-get 'parent_block a) (neomoon-get key 'blocks)
+                                                                                  :key (lambda (b) (alist-get 'id b)) :test #'equal))))))
+                      (neomoon-get key 'agents) :from-end t)))
+        (concat role "/" (alist-get 'id a))))))
+
+(defun neomoon-presence--mail-session (key &optional quiet)
+  "Send what is new in the session document KEY: briefs, reports, SendMessages.
+A new live subagent was briefed by its parent; one that is done now reports
+back to it.  With QUIET, and at the first look, only learn what is there."
+  (let* ((role (substring key 8)) (agents (neomoon-get key 'agents)) (blocks (neomoon-get key 'blocks))
+         (sends (cl-remove-if-not (lambda (b) (and (equal (alist-get 'tool b) "SendMessage")
+                                                   (alist-get 'to (alist-get 'input b))))
+                                  (last blocks 40)))
+         (old (gethash (cons 'session key) neomoon-presence--mail-seen)))
+    (when (or blocks agents) ; a document not read yet teaches nothing
+      (puthash (cons 'session key)
+               (cons (mapcar (lambda (a) (cons (alist-get 'id a) (alist-get 'state a))) agents)
+                     (mapcar (lambda (b) (alist-get 'id b)) sends))
+               neomoon-presence--mail-seen)
+      (when (and old (not quiet))
+        (dolist (a agents)
+          (let ((id (concat role "/" (alist-get 'id a))) (was (cdr (assoc (alist-get 'id a) (car old))))
+                (state (alist-get 'state a)))
+            (cond ((and (not was) (member state neomoon-presence--mail-live))
+                   (neomoon-presence--mail (neomoon-presence--wisp-parent key a) id))
+                  ((and (member was neomoon-presence--mail-live) (equal state "done"))
+                   (neomoon-presence--mail id (neomoon-presence--wisp-parent key a))))))
+        (dolist (b sends)
+          (unless (member (alist-get 'id b) (cdr old))
+            (when-let* ((to (neomoon-presence--mail-to key (alist-get 'to (alist-get 'input b)))))
+              (neomoon-presence--mail (concat role (and (alist-get 'agent b) (concat "/" (alist-get 'agent b)))) to))))))))
+
+(defun neomoon-presence--mail-forget ()
+  "Drop the messages under way and what was learnt."
+  (neomoon-sched-cancel 'neomoon-presence-mail)
+  (setq neomoon-presence--mail-now nil)
+  (clrhash neomoon-presence--mail-seen)
+  (clrhash neomoon-presence--mail-last))
 
 ;;;; Idle trips
 ;; A wisp that has rested long may stroll off for a while.  No timer decides:
@@ -744,7 +893,31 @@ fn wthread(pl: vec2<f32>, ab: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(distance(pl, ab * clamp(along / len, 0.0, 1.0)), along);
 }
 
-// c: the frame point a wisp held at an edit is tied to (xy), when z is 1
+// the message slot i draws, between it and slot m % 4: c.z is 2 (m + 1), c.w its start.  m has 4
+// when the dots run towards this wisp, 8 when a family thread is there already, else a passing one
+// is drawn.  The dots run from the sender in its colour, their front there in 1.2 s; all of it
+// fades in and out in 1.5 s
+fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> vec3<f32> {
+  let m = i32(floor(c.z / 2.0)) - 1;
+  let age = t - c.w;
+  if (m < 0 || age < 0.0 || age > 1.5) { return vec3<f32>(0.0); }
+  let other = wisp_pos(m % 4, t);
+  let ab = other.xy - h;
+  let len = max(length(ab), 1.0);
+  let th0 = wthread(pl, ab);
+  let back = (m / 4) % 2 == 1;
+  let along = select(th0.y, len - th0.y, back);
+  var th = 0.0;
+  if (m < 8) { th = exp(-th0.x * th0.x / 1.2) * 0.22; }
+  if (along > 0.0 && along < len && along < len * smoothstep(0.0, 1.0, age / 1.2)) {
+    let ph = fract((along - age * 90.0) / 18.0) - 0.5;
+    th = th + exp(-ph * ph * 108.0) * exp(-th0.x * th0.x / 1.5) * 0.5;
+  }
+  let ink = select(rgb, wisp_ink(m % 4), back);
+  return ink * th * other.z * min(1.0, age / 0.15) * (1.0 - smoothstep(1.2, 1.5, age));
+}
+
+// c: the frame point a wisp held at an edit is tied to (xy), when z is odd; the message (wmail)
 fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<f32> {
   let seed = wseed(a);
   let mood = wmood(b.w);
@@ -786,23 +959,14 @@ fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<
     let r = 5.0 + 45.0 * (t - b.x);
     col = col + rgb * exp(-(d0 - r) * (d0 - r) / 8.0) * (1.0 - (t - b.x) / 0.9) * 0.6;
   }
-  // a faint thread to the parent; dots run down it from the parent while this one works
+  // a faint thread to the parent
   if (pk >= 0) {
     let pp = wisp_pos(pk, t);
-    let ab = pp.xy - h;
-    let len = max(length(ab), 1.0);
-    let th0 = wthread(p / s - h, ab);
-    let dl = th0.x;
-    let along = th0.y;
-    var th = exp(-dl * dl / 1.2) * 0.22;
-    if (abs(mood - 1.0) < 0.5 && along > 0.0 && along < len) {
-      let ph = fract((len - along - t * 40.0) / 18.0) - 0.5;
-      th = th + exp(-ph * ph * 108.0) * exp(-dl * dl / 1.5) * 0.5;
-    }
-    col = col + rgb * th * pp.z;
+    let dl = wthread(p / s - h, pp.xy - h).x;
+    col = col + rgb * exp(-dl * dl / 1.2) * 0.22 * pp.z;
   }
   // the fishing line: a fine thread down to the line it changes, cast as the wisp comes near
-  if (c.z > 0.5) {
+  if (c.z % 2.0 > 0.5) {
     let ab = c.xy - h;
     let dl = wthread(p / s - h, ab).x;
     col = col + rgb * exp(-dl * dl / 0.6) * 0.4 * (1.0 - smoothstep(80.0, 260.0, length(ab)));
@@ -811,7 +975,8 @@ fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<
   if (abs(rk - 1.0) < 0.5) { rg = 1.0 + 0.8 * exp(-r * 6.0) * (0.5 + 0.5 * sin(r * 30.0)); }
   if (abs(rk - 3.0) < 0.5) { rg = 1.0 + 0.4 * (1.0 - clamp(r / 1.4, 0.0, 1.0)); }
   if (abs(rk - 4.0) < 0.5) { rg = 1.0 - 0.3 * smoothstep(0.0, 5.0, r); }
-  return col * fade * rg;
+  // outside the fade: the report of a subagent that fades out is still seen whole
+  return col * fade * rg + wmail(p / s - h, h, rgb, c, t);
 }
 
 fn layer_wisp(p: vec2<f32>, base: vec4<f32>) -> vec4<f32> {
@@ -878,22 +1043,28 @@ speed and the edge excursion (0 or 1)."
                                               (if (plist-get w :fade) (neomoon-fx-time (plist-get w :fade)) (- -1 (or (plist-get w :react) 0)))
                                               (neomoon-presence--wisp-pack w))
                                   [0 0 0 0]))
-                          ;; the point a wisp held at an edit is tied to: in its file, else at its row
+                          ;; the point a wisp held at an edit is tied to (in its file, else at its
+                          ;; row), and the message this slot draws
                           (cons (intern (format "wc%d" i))
-                                (if-let* ((id (and w (not (plist-get w :fade)) (plist-get w :id)))
-                                          (to (or (nth 5 (assoc id neomoon-presence--edit-held))
-                                                  (nth 6 (assoc id neomoon-presence--read-held))))
-                                          ((consp to)))
-                                    (vector (car to) (cdr to) 1 0)
-                                  [0 0 0 0]))))))
+                                (let* ((id (and w (not (plist-get w :fade)) (plist-get w :id)))
+                                       (to (and id (or (nth 5 (assoc id neomoon-presence--edit-held))
+                                                       (nth 6 (assoc id neomoon-presence--read-held)))))
+                                       (line (and (consp to) to))
+                                       (mail (if w (neomoon-presence--mail-uniform w) '(0 . 0))))
+                                  (vector (if line (car line) 0) (if line (cdr line) 0)
+                                          (+ (if line 1 0) (* 2 (car mail))) (cdr mail))))))))
 
 (defconst neomoon-presence--wisp-pos-wgsl
   (concat "fn wisp_pos(k: i32, t: f32) -> vec3<f32> {\n  var r = vec3<f32>(0.0);\n"
           (mapconcat (lambda (i)
                        (format "  if (k == %1$d) { let b = u_wb%1$d(); r = vec3<f32>(at(u_wa%1$d(), b, t, wseed(u_wa%1$d()), wmood(b.w)), step(-0.5, wmood(b.w))); }\n" i))
                      (number-sequence 0 (1- neomoon-presence-wisp-slots)) "")
+          "  return r;\n}\n"
+          "fn wisp_ink(k: i32) -> vec3<f32> {\n  var r = vec3<f32>(0.0);\n"
+          (mapconcat (lambda (i) (format "  if (k == %1$d) { r = wcol(u_wb%1$d()); }\n" i))
+                     (number-sequence 0 (1- neomoon-presence-wisp-slots)) "")
           "  return r;\n}\n")
-  "WGSL: where slot K's wisp is drawn at T, and whether it is lit (z).")
+  "WGSL: slot K's place at T and whether it is lit (z), and its colour.")
 
 (neomoon-deffx wisp
   :layer (concat neomoon-presence--wisp-pos-wgsl neomoon-presence--wisp-wgsl
@@ -2237,7 +2408,9 @@ of the tab bar, the borders and the mode lines never open."
   (add-hook 'window-size-change-functions #'neomoon-presence--play-check)
   (neomoon-presence--wisp-sync)
   (dolist (key (neomoon-state-keys))
-    (when (string-prefix-p "session/" key) (neomoon-presence--react-scan key t))))
+    (when (string-prefix-p "session/" key)
+      (neomoon-presence--react-scan key t)
+      (neomoon-presence--mail-session key t))))
 
 (defun neomoon-presence-wisp-stop ()
   "Put every wisp away."
@@ -2250,6 +2423,7 @@ of the tab bar, the borders and the mode lines never open."
   (remove-hook 'neomoon-scroll-functions #'neomoon-presence--play-check)
   (remove-hook 'window-size-change-functions #'neomoon-presence--play-check)
   (neomoon-presence--play-forget)
+  (neomoon-presence--mail-forget)
   (neomoon-sched-cancel 'neomoon-presence-way)
   (setq neomoon-presence--way nil)
   (remove-hook 'neomoon-presence-wisp-shape-functions #'neomoon-presence--trip-shape)
@@ -2342,8 +2516,9 @@ of the tab bar, the borders and the mode lines never open."
 
 (defun neomoon-presence-demo ()
   "Play each effect that waits for an agent once, in the main window.
-A reading band down eight lines, ink along a line, then a nibble and a
-spill at the first wisp: to see and tune them without waiting for work."
+A reading band down eight lines, ink along a line, a nibble and a spill at
+the first wisp, then a message from the second wisp to the first (with two
+out): to see and tune them without waiting for work."
   (interactive)
   (let* ((win (or (neomoon-region-window 'main) (selected-window)))
          (e (window-inside-pixel-edges win)) (h (frame-char-height (window-frame win)))
@@ -2362,7 +2537,11 @@ spill at the first wisp: to see and tune them without waiting for work."
       (neomoon-defer (lambda () (neomoon-fx-mark (list 'neomoon-presence-demo kind) kind (list x (- mid (* 2 h)) (min w 400) (* 2 h))
                                                  rgb :duration 1.0 :value to :restart t))
                      secs (list 'neomoon-presence-demo kind)))
-    (message "Wisps: reading band, ink, nibble, spill")))
+    (when-let* ((w1 (cadr neomoon-presence--wisps)))
+      (neomoon-defer (lambda () (clrhash neomoon-presence--mail-last)
+                       (neomoon-presence--mail (plist-get w1 :id) (plist-get w0 :id)))
+                     8.0 '(neomoon-presence-demo mail)))
+    (message "Wisps: reading band, ink, nibble, spill, message")))
 
 (defconst neomoon-presence--panel
   '(("Motion"
@@ -2371,7 +2550,8 @@ spill at the first wisp: to see and tune them without waiting for work."
      (neomoon-presence-flight-speed "f" "Flight speed" 0.25 0.25 4.0)
      (neomoon-presence-make-way "m" "Make way while I type")
      (neomoon-presence-whimsy "y" "Whimsy")
-     (neomoon-presence-play "G" "Games in the white space"))
+     (neomoon-presence-play "G" "Games in the white space")
+     (neomoon-presence-mail "a" "Messages between agents"))
     ("Light"
      (neomoon-presence-lantern "L" "Lantern")
      (neomoon-presence-lantern-strength "s" "Lantern strength" 0.05 0.0 1.5)
