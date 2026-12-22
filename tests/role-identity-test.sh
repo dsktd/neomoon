@@ -1,7 +1,7 @@
 #!/bin/sh
 # The identity block of container/start.sh, run alone with /opt/homun and HOME in a temp dir: the
 # voice (a host's own identity file, else the shipped default) is replaceable, the working rules
-# are not.
+# are not; a host-local role file's `identity` text goes first; {{edge}} lines follow the domain.
 # Run it alone: sh tests/role-identity-test.sh
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -70,3 +70,17 @@ has "$out" '# Playbook' || fail "mechanic: no playbook"
 ok "mechanic, own identity file: keeps its rules, guide and playbook"
 rm "$tmp/home/claude/.services/identities/mechanic.md"
 
+for kind in agent:manager :mechanic; do
+	out=$(run "${kind%:*}" "${kind#*:}" 'HOST TEXT {{name}}')
+	[ "$(printf '%s\n' "$out" | head -n 1)" = 'HOST TEXT {{name}}' ] || fail "${kind#*:}: host identity text not first: $(printf '%s\n' "$out" | head -n 3)"
+done
+ok "the host identity text goes first, for the manager and another role"
+
+printf 'plain\n{{edge}}shared at {{edge_domain}}\n' >"$tmp/home/claude/.services/identities/mechanic.md"
+out=$(run '' mechanic '' '' example.org)
+has "$out" 'shared at example.org' || fail "edge on: $out"
+has "$out" '{{edge' && fail "edge marker left"
+out=$(run '' mechanic '')
+has "$out" 'shared at' && fail "edge line kept without a domain"
+has "$out" 'plain' || fail "edge off: plain line lost"
+ok "{{edge}} lines: filled with a domain, left out without"

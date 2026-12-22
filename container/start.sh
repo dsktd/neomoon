@@ -121,8 +121,8 @@ fi
 # replaces that text wholesale. The working rules, agent-rules.md, follow it in either case, with
 # the same fields filled in. Any other role: its own identity text, local-only in
 # ~/claude/.services/identities/<role>.md with the repository's <role>/identity.md as the neutral
-# default, then its operating guide <role>/CLAUDE.md and the shared playbook.md; the `identity` text of a host-local role
-# file goes first.
+# default, then its operating guide <role>/CLAUDE.md and the shared playbook.md. For every role
+# the `identity` text of its host-local role file goes first.
 if [ "$m_identity" = agent ]; then
 	ag=/opt/homun/agent-get
 	identity_src=$("$ag" identity_file)
@@ -146,8 +146,8 @@ else
 	else
 		identity=$(printf '%s\n' "$identity" | sed -e '/{{edge}}/d')
 	fi
-	[ -z "$m_local_identity" ] || identity=$(printf '%s\n\n%s' "$m_local_identity" "$identity")
 fi
+[ -z "$m_local_identity" ] || identity=$(printf '%s\n\n%s' "$m_local_identity" "$identity")
 
 # The first prompt of a start: `session.first_prompt`, else that nothing is asked yet
 prompt=$m_prompt
