@@ -108,7 +108,7 @@ line, the brief: goal, repository and worktree, what done looks like, limits):
 title: Port the views to neomoon-view
 model: sonnet
 effort: medium
-workdir: ~/claude/views-port/homun
+workdir: ~/claude/views-port/neomoon
 
 <brief>
 ```
