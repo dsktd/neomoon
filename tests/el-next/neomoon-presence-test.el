@@ -418,6 +418,21 @@
        (should neomoon-presence--trips)))))
 
 
+(ert-deftest neomoon-presence-trip-once-over-the-wisps-may-doze-again-without-another-event ()
+  (neomoon-presence-test--wisp-with
+   (let ((neomoon-reduced-motion nil) (neomoon-presence-wisp-doze 60))
+     (neomoon-presence-test--wisp-session "a" "idle")
+     (neomoon-presence-wisp-start)
+     (setq neomoon-presence--trips (list (cons "a" (cons '(5 . 5) (- (float-time) 0.1)))))
+     (neomoon-presence-wisp-refresh)
+     (should-not neomoon-presence--trips)
+     (should (neomoon-presence--wisp-dozing-p (+ (float-time) 100)))
+     ;; one still under way holds them awake
+     (setq neomoon-presence--trips (list (cons "a" (cons '(5 . 5) (+ (float-time) 200)))))
+     (neomoon-presence-wisp-refresh)
+     (should-not (neomoon-presence--wisp-dozing-p (+ (float-time) 100))))))
+
+
 ;;;; The persona
 
 (ert-deftest neomoon-presence-persona-every-preset-is-valid ()

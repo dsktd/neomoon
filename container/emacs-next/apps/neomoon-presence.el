@@ -354,10 +354,13 @@ none with `neomoon-reduced-motion'."
   "Non-nil when a wisp whose place is SPOT roams: at home, with the switch on."
   (and neomoon-presence-roam (equal spot (neomoon-presence--wisp-corner))))
 
+(defvar neomoon-presence--trips)
 (defun neomoon-presence--wisp-sync (&optional _frame)
   "Make the wisps out be the ones wanted.
 Place, retarget and fade them, and tell the shader.  Places are measured on a
-graphic frame: the daemon's text frame counts characters, not pixels."
+graphic frame: the daemon's text frame counts characters, not pixels.
+Trips that are over are dropped first: one left would keep the wisps awake."
+  (setq neomoon-presence--trips (cl-remove-if (lambda (c) (< (cddr c) (float-time))) neomoon-presence--trips))
   (let ((now (float-time))
         (wanted (with-selected-frame (neomoon-presence--wisp-frame) (neomoon-presence--wisp-wanted))))
     (pcase-dolist (`(,id ,role ,mood ,spot ,parent) wanted)
@@ -404,7 +407,6 @@ Re-arm while one is still fading."
     (when (cl-find-if (lambda (w) (plist-get w :fade)) neomoon-presence--wisps) (neomoon-defer #'neomoon-presence--wisp-free 0.5 'neomoon-presence-wisp-free))
     (neomoon-presence--wisp-show)))
 
-(defvar neomoon-presence--trips)
 (defun neomoon-presence--wisp-dozing-p (now)
   "Non-nil when at NOW every wisp has rested `neomoon-presence-wisp-doze' seconds.
 Resting is mood 0 or done, untouched since its last hop, none fading,
@@ -545,7 +547,6 @@ selected window's middle); visit, beside another wisp."
 Curiosity and sociability weigh them; none under reduced motion, without
 whimsy, for a wisp the user put or one with a recipe."
   (let ((now (float-time)))
-    (setq neomoon-presence--trips (cl-remove-if (lambda (c) (< (cddr c) now)) neomoon-presence--trips))
     (when-let* (((and neomoon-presence-whimsy (not neomoon-reduced-motion) (> now neomoon-presence--trip-next)))
                 (cands (cl-remove-if-not
                         (lambda (w) (let ((id (plist-get w :id)))
