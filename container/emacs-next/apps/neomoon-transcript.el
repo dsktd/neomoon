@@ -867,12 +867,12 @@ What came while it was hidden is drawn first: the view's own hook runs later."
     (set-window-point window at)))
 
 (defun neomoon-transcript--read ()
-  "After a command: point on the first unread chat reply has read it.
+  "After a command: point on the first unread chat reply, not in Live, reads it.
 One at a time (the user, 12-18): a reply is read only when the one before it
 is, so point far ahead marks nothing."
   (when-let* ((cell (neomoon-view-cell "unread")) ((eq (window-buffer) (current-buffer)))
               (ids (nth 2 (nth 1 cell))) (at (neomoon-view-pos (car ids)))
-              ((<= at (point) (1- (or (and (cdr ids) (neomoon-view-pos (cadr ids))) (neomoon-transcript--middle))))))
+              ((<= at (point) (1- (or (and (cdr ids) (neomoon-view-pos (cadr ids))) (neomoon-view-pos "rule:chat") (neomoon-transcript--middle))))))
     (neomoon-transcript--catchup-mark (car (split-string neomoon-view-arg)) (car ids))))
 
 (defun neomoon-transcript-unread-step (n)

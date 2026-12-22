@@ -903,6 +903,17 @@ replies IDS, read up to MARKER; (hold IDS) makes IDS what its session holds."
       (goto-char (neomoon-view-pos "r2")) (neomoon-transcript--read)
       (should (equal (neomoon-transcript--catchup-marker "manager") "r2")))))
 
+(ert-deftest neomoon-transcript-point-in-live-reads-no-reply ()
+  "Only the chat's own rows read a reply: Live, between the chat and the commands, is not after it."
+  (let* ((draw (lambda (&rest _) "live\n"))
+         (neomoon-transcript-kinds (cons `(live-test :section live :draw ,draw) neomoon-transcript-kinds))
+         (neomoon-transcript-middle-functions (list (lambda (_) `(("live" widget ,draw nil))))))
+    (neomoon-transcript-unread-test--with "r1" '("r1" "r2")
+      (goto-char (neomoon-view-pos "live")) (neomoon-transcript--read)
+      (should (equal (neomoon-transcript--catchup-marker "manager") "r1"))
+      (goto-char (1- (neomoon-view-pos "rule:chat"))) (neomoon-transcript--read)
+      (should (equal (neomoon-transcript--catchup-marker "manager") "r2")))))
+
 (ert-deftest neomoon-transcript-unread-keys-step-between-the-marker-and-the-new-replies ()
   (with-temp-buffer
     (insert (propertize "m\n" 'neomoon-unread 'marker) (propertize "a\n" 'neomoon-unread "r2") (propertize "b\n" 'neomoon-unread "r3") "x\n")
