@@ -762,9 +762,13 @@ an answer whose bullet was not shown.")
   (goto-char (neomoon-transcript--middle)))
 
 (defun neomoon-transcript-top ()
-  "Below the chat go to its end, else to the start of the chat (evil's gg)."
+  "Below the chat's bar go to it, else to the start of the chat (evil's gg).
+The bar opens Live; with Live empty it is the middle.  On the commands' bar
+itself, where the window rests, it is the start of the chat."
   (interactive)
-  (if (> (point) (neomoon-transcript--middle)) (neomoon-transcript-middle) (goto-char (point-min))))
+  (let* ((mid (neomoon-transcript--middle))
+         (bar (or (neomoon-view-pos "rule:chat") mid)))
+    (goto-char (if (and (> (point) bar) (/= (point) mid)) bar (point-min)))))
 
 (defun neomoon-transcript-bottom ()
   "Above the commands go to the chat's end, else to the buffer's end (G).

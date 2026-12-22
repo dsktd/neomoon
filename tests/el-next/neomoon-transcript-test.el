@@ -531,8 +531,28 @@ the chat's end and G the buffer's end (#504)."
       (neomoon-transcript-bottom) (should (= (point) (neomoon-view-pos "rule")))   ; the end of the chat
       (neomoon-transcript-bottom)
       (should (= (point) (point-max)))                   ; G G: the very end
-      (neomoon-transcript-top) (should (= (point) mid))
+      (neomoon-transcript-top) (should (= (point) mid))   ; Live empty: the one plain rule
       (neomoon-transcript-top) (should (bobp)))))
+
+(ert-deftest neomoon-transcript-gg-from-below-the-chat-bar-goes-to-it ()
+  "With something in Live, gg from the commands or from inside Live is the chat's
+bar; from the bar, above it and on the commands' bar it is the start of the chat."
+  (neomoon-transcript-test--with "toolrows"
+    (let* ((draw (lambda (_data _r) "a card\n"))
+           (neomoon-transcript-kinds (cons (cons 'test-card (list :section 'live :board "none" :draw draw)) neomoon-transcript-kinds))
+           (neomoon-transcript-middle-functions (list (lambda (_role) (list (list "w1" 'widget draw nil))))))
+      (neomoon-view-render)
+      (let ((chat (neomoon-view-pos "rule:chat")) (commands (neomoon-view-pos "rule")))
+        (dolist (from (list (point-max) (1+ commands) (neomoon-view-pos "w1") (1+ chat)))
+          (goto-char from)
+          (neomoon-transcript-top) (should (= (point) chat)))
+        (neomoon-transcript-top) (should (bobp))
+        (dolist (from (list (1- chat) commands))
+          (goto-char from)
+          (neomoon-transcript-top) (should (bobp)))
+        ;; G does not stop at the chat's bar
+        (goto-char chat)
+        (neomoon-transcript-bottom) (should (= (point) commands))))))
 
 (ert-deftest neomoon-transcript-live-holds-the-widgets-of-its-point-above-the-commands ()
   (neomoon-transcript-test--with "toolrows"
