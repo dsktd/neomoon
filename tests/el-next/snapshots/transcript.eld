@@ -1547,6 +1547,25 @@
 	   (display (space :align-to 8) face
 		    (neomoon-time (:extend t :background "#1e2127"))))))))
  ("live, agent with five fields"
+  ("Draw Live"
+   (line-prefix
+    ((" "
+      (display (space :align-to 8) face
+	       (neomoon-time (:extend t :background "#1e2127")))))
+    wrap-prefix
+    ((" "
+      (display (space :align-to 8) face
+	       (neomoon-time (:extend t :background "#1e2127")))))
+    face (bold (:extend t :background "#1e2127"))))
+  ("\n"
+   (face (:extend t :background "#1e2127") line-prefix
+	 ((" "
+	   (display (space :align-to 8) face
+		    (neomoon-time (:extend t :background "#1e2127")))))
+	 wrap-prefix
+	 ((" "
+	   (display (space :align-to 8) face
+		    (neomoon-time (:extend t :background "#1e2127")))))))
   (" implementer "
    (line-prefix
     ((" "
@@ -1677,16 +1696,6 @@
 	 ((" "
 	   (display (space :align-to 8) face
 		    (neomoon-time (:extend t :background "#1e2127")))))))
-  ("Draw Live"
-   (line-prefix
-    ((" "
-      (display (space :align-to 8) face
-	       (neomoon-time (:extend t :background "#1e2127")))))
-    wrap-prefix
-    ((" "
-      (display (space :align-to 8) face
-	       (neomoon-time (:extend t :background "#1e2127")))))
-    face (shadow (:extend t :background "#1e2127"))))
   (" "
    (face (:extend t :background "#1e2127") line-prefix
 	 ((" "
@@ -1980,25 +1989,6 @@
       (display (space :align-to 8) face
 	       (neomoon-time (:extend t :background "#1e2127")))))
     face (neomoon-time (:extend t :background "#1e2127"))))
-  ("\n"
-   (face (:extend t :background "#1e2127") line-prefix
-	 ((" "
-	   (display (space :align-to 8) face
-		    (neomoon-time (:extend t :background "#1e2127")))))
-	 wrap-prefix
-	 ((" "
-	   (display (space :align-to 8) face
-		    (neomoon-time (:extend t :background "#1e2127")))))))
-  ("redesign"
-   (line-prefix
-    ((" "
-      (display (space :align-to 8) face
-	       (neomoon-time (:extend t :background "#1e2127")))))
-    wrap-prefix
-    ((" "
-      (display (space :align-to 8) face
-	       (neomoon-time (:extend t :background "#1e2127")))))
-    face (shadow (:extend t :background "#1e2127"))))
   ("\n"
    (face (:extend t :background "#1e2127") line-prefix
 	 ((" "

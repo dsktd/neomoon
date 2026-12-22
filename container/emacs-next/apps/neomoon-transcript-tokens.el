@@ -68,7 +68,8 @@ The palette's hex is read here: `color-name-to-rgb' needs a display."
 (defun neomoon-transcript-face (kind &optional colour margin)
   "The face of the piece KIND; a MARGIN piece has the section's tint under it.
 KIND is `time', `dot' (in COLOUR), `gutter', `speaker' (in COLOUR), `rule',
-`note', `pending' (an op not yet accepted), `code' or `ask'.
+`note', `pending' (an op not yet accepted), `code', `ask' or `heading' (a Live
+entry's title).
 The text gets its tint from its node."
   (append (pcase kind
             ((or 'time 'note) '(neomoon-time))
@@ -78,7 +79,8 @@ The text gets its tint from its node."
             ('pending '(neomoon-time (:slant italic)))
             ('rule '((:inherit neomoon-time :strike-through t)))
             ('code '(neomoon-code (:extend t)))
-            ('ask '(bold neomoon-error)))
+            ('ask '(bold neomoon-error))
+            ('heading '(bold)))
           (and margin neomoon-transcript-tint (list neomoon-transcript-tint))))
 
 (defun neomoon-transcript-busy-mark ()

@@ -39,7 +39,7 @@ the commands (tool rows, folded by default). With something in Live it sits betw
 `commands` below; with nothing running or queued and no card they are one plain rule. TAB folds a row, C-TAB all, `^` goes to the bar above
 the commands (the plain rule, or `commands`),
 n and p step by command row, M-n and M-p by node, ]] and [[ by node; RET on a command row opens its whole output
-in a side window (asked of the session daemon when it was cut); RET or a click (a tap on the phone) on a Live agent row opens that agent's detail (type, state, model, start, goal, current tool, last output). s searches the session's blocks, S lists the
+in a side window (asked of the session daemon when it was cut). A Live entry whose title (the agent's description) differs from its purpose has that title as its first line, a heading. RET or a click (a tap on the phone) on a Live agent row opens that agent's detail (type, state, model, start, goal, current tool, last output). s searches the session's blocks, S lists the
 role's past sessions. An agent's type is shown without its plugin prefix ("implementer" for
 `neomoon:implementer`), here and on the board; data and the tracker keep the full name. The row "earlier turns" at
 the top (also asked by scrolling near the top) fetches one older turn at a time. ]u and [u step through what is new since you looked, gU marks it read.
