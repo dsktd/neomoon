@@ -101,5 +101,12 @@ Nil without a positive TOTAL."
   "A space to column COL."
   (propertize " " 'display `(space :align-to ,col)))
 
+(defun neomoon-agent-type-name (type)
+  "TYPE, an agent's type, as shown: without a plugin's prefix (\"plugin:name\").
+For display only; data and matching keep TYPE.  Text with a space stays."
+  (if (and type (string-match "\\`\\(?:[^: \t\n]+:\\)+\\([^: \t\n]+\\)\\'" type))
+      (match-string 1 type)
+    type))
+
 (provide 'neomoon-widget)
 ;;; neomoon-widget.el ends here

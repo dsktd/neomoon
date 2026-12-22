@@ -40,8 +40,9 @@ the commands (tool rows, folded by default). With something in Live it sits betw
 the commands (the plain rule, or `commands`),
 n and p step by command row, M-n and M-p by node, ]] and [[ by node; RET on a command row opens its whole output
 in a side window (asked of the session daemon when it was cut); RET or a click (a tap on the phone) on a Live agent row opens that agent's detail (type, state, model, start, goal, current tool, last output). s searches the session's blocks, S lists the
-role's past sessions. The row "earlier turns" at the top (also asked by scrolling near the top) fetches one older
-turn at a time. ]u and [u step through what is new since you looked, gU marks it read.
+role's past sessions. An agent's type is shown without its plugin prefix ("implementer" for
+`neomoon:implementer`), here and on the board; data and the tracker keep the full name. The row "earlier turns" at
+the top (also asked by scrolling near the top) fetches one older turn at a time. ]u and [u step through what is new since you looked, gU marks it read.
 R on one of the user's messages rewinds the role to just before it (the shim's `rewind` op; the words go back
 into the compose box). Like every input op it is the user's: never send it for a role yourself.
 

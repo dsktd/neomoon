@@ -635,6 +635,10 @@ it; a reader's point and window start stay."
             (should (= (window-start window) above))
             (should (= (window-point window) above))))))))
 
+(ert-deftest neomoon-transcript-an-agent-calls-type-has-no-plugin-prefix ()
+  (should (equal (neomoon-transcript--tools-agent "Agent" '((description . "Fix it") (subagent_type . "neomoon:implementer")) nil nil)
+                 "Fix it · implementer")))
+
 (ert-deftest neomoon-transcript-nodes-do-not-scan-per-block ()
   "The nodes of a long session cost one pass: no scan of turns or agents per block.
 Every delta of a live session redraws them, so a scan per block made a flush

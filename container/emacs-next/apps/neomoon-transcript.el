@@ -125,7 +125,8 @@
 (defun neomoon-transcript--tools-agent (_name input _text _ctx)
   "Description and type of an Agent call."
   (when-let* ((d (neomoon-transcript-tools-str input 'description)))
-    (concat d (and-let* ((type (neomoon-transcript-tools-str input 'subagent_type))) (concat " · " type)))))
+    (concat d (and-let* ((type (neomoon-transcript-tools-str input 'subagent_type)))
+                (concat " · " (neomoon-agent-type-name type))))))
 
 (defun neomoon-transcript--tools-mcp (name input text _ctx)
   "server · tool, two scalar arguments and → the result's first line."

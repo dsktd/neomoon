@@ -747,6 +747,34 @@ session (a restart) has none."
           (cl-letf (((symbol-function 'neomoon-view-key-at) #'ignore)) (neomoon-transcript-modal-enter))
           (should (equal opened "manager/a2")))))))
 
+(ert-deftest neomoon-board-shows-an-agents-type-without-its-plugin ()
+  "Every place that shows a type leaves out the plugin's prefix; the row keeps the
+full name, and the agent still finds its record by it."
+  (should (equal (mapcar #'neomoon-agent-type-name '("neomoon:implementer" "a:b:scout" "general-purpose" "Fix: the run" nil))
+                 '("implementer" "scout" "general-purpose" "Fix: the run" nil)))
+  (let ((neomoon-widget-renderer 'text) (neomoon-region-shape 'wide) (neomoon-state--docs (make-hash-table :test #'equal))
+        (neomoon-state--dirty nil) (neomoon-state--subs nil) (now (float-time)))
+    (neomoon-state-load
+     "session/manager"
+     `((blocks ((id . "c1") (type . "tool_use") (use_id . "u1") (name . "Agent") (started . ,now) (input)))
+       (agents ((id . "a1") (state . "running") (type . "neomoon:implementer") (parent_block . "c1")))))
+    (neomoon-board-test--tasks
+     `(((id . "agent-z") (kind . "agent") (title . "neomoon:implementer") (state . "running") (where . "manager") (started . ,now))
+       ((id . "agent-y") (kind . "agent") (title . "neomoon:scout") (state . "running") (where . "manager") (started . ,now))))
+    (neomoon-board-test--queue '(((id . "7") (title . "First") (agent . "neomoon:reviewer"))))
+    (let* ((rows (neomoon-board-rows))
+           (agent (seq-find (lambda (r) (eq (plist-get r :kind) 'agent)) (seq-filter (lambda (r) (plist-get r :state)) rows)))
+           (shown (concat (neomoon-board-text) "\n"
+                          (mapconcat (lambda (w) (neomoon-test-visible (funcall (nth 2 w) (nth 3 w) "manager")))
+                                     (neomoon-board-middle "manager") "")
+                          (format "%S" (mapcar #'neomoon-board--detail-facts '("manager/a1" "manager/agent-y" "queue/7"))))))
+      (should (equal (plist-get agent :type) "neomoon:implementer"))
+      (should (equal (plist-get agent :record) "agent-z"))
+      (should (string-match-p "implementer" shown))
+      (should (string-match-p "scout" shown))
+      (should (string-match-p "reviewer" shown))
+      (should-not (string-match-p "neomoon:" shown)))))
+
 (ert-deftest neomoon-board-middle-sums-up-several-live-items ()
   "More than one item puts a summary line first, with the steps of all that report them."
   (cl-letf (((symbol-function 'neomoon-board--role-rows)
