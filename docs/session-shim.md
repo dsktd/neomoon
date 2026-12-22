@@ -73,7 +73,7 @@ action stands against it (12-13).
 
 | Action (code)                                                                   | Owner, how sent                                                                          | Id                | Ack                                       | While pending                                  | On refusal                                                  | Restart, reconnect                                                  |
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------- |
-| say from compose (`neomoon-talk-compose-send`)                                  | session: shim `say`; local `input disabled` goes to the bus box; remote: gateway compose | `o<boot>-<n>`     | daemon `ACKS`, gateway `done`             | transcript row with its pending mark, header "N waiting"; once the bus box has it, the queued mark until the session holds its text, "✗ not sent: expired" after 330 s (the reader sends none past 300) | row "✗ not sent" with Retry and Discard                     | kept, sent again with its id; a lost link leaves it pending         |
+| say from compose (`neomoon-talk-compose-send`)                                  | session: shim `say`; local `input disabled` goes to the bus box; remote: gateway compose | `o<boot>-<n>`     | daemon `ACKS`, gateway `done`             | transcript row with its pending mark, header "N waiting"; once the bus box has it, the queued mark until the session holds its text, "✗ not sent: expired" after 330 s (the reader sends none past 300) unless the reader claimed it | row "✗ not sent" with Retry and Discard                     | kept, sent again with its id; a lost link leaves it pending         |
 | widget click, a set's send (`neomoon-transcript--click`, `neomoon-widget-answer`)    | session: a say `[clicked ID on UUID]`, `[set ...]`                                       | the say's         | as say                                    | the button, dim and inert: "… label"           | the button as it was, "✗ reason" after it (a press again replaces it) | as say                                                              |
 | stage click or set (`neomoon-stage-event`)                                      | manager: a say `[stage ...]`                                                             | the say's         | as say                                    | the node's button dim and inert; a row in the transcript | the button as it was, "✗ reason"; a set's value is kept only on accept | as say                                                              |
 | message an agent (`neomoon-board--detail-act`), living edit, decide on a device | session or manager: a say; a device's decide writes `ui/decided` when the op settles     | the say's         | as say                                    | the transcript row, dim; a decide's button dim | the row; a decide's button as it was with the reason; `ui/decided` untouched | as say; `ui/decided` is written on the accept after a restart too   |
@@ -122,9 +122,12 @@ The local say fallback (input off) keeps its bus file named by the time, as the 
 names only, and writes it once per op id: a marker `<bus>/<role>/user-ids/<op id>`, which no
 reader looks at, keeps a resent say out of the box. The marker holds the file's `<device>/<name>`, so
 Discard of a queued say deletes the file while no reader has claimed it (`user-state/<device>/sending`
-or `claimed`); once one has, Discard says it is too late and the row stays until the message shows.
+or `claimed`); once one has, the echo area says it is already delivered. The `claimed` markers are a
+file source the editor watches: a claimed say is settled, its row gone, and is never shown as expired
+(while the reader is still `sending` it, a late Discard leaves a plain row without buttons until then).
 The text of a say is cleaned when it is made (escape sequences and control characters but newline
-and tab go, as `clean` of the daemon's `broker.rs` does), so what is sent is what the session holds.
+and tab go, as `clean` of the daemon's `broker.rs` does), so what is sent is what the session holds. A
+device without the bus files (a phone) settles a say by the session's block alone.
 
 ## Past sessions
 

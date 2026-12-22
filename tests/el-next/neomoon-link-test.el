@@ -550,14 +550,12 @@ Its scheduled jobs (reopen, retry) must not trip over a changed layout."
     (should (eq 'recalled (neomoon-op-discard "o1-1")))
     (should-not (funcall files))
     (should-not (neomoon-op-list))
-    ;; a reader claimed it: the file and the row stay, and the row says so
+    ;; a reader is sending it: too late, the row stays, quiet
     (funcall say "o1-2")
-    (neomoon-file-write (neomoon-service-file (concat "bus/manager/user-state/host/claimed/" (car (funcall files)))) "")
+    (neomoon-file-write (neomoon-service-file (concat "bus/manager/user-state/host/sending/" (car (funcall files)))) "")
     (should (eq 'late (neomoon-op-discard "o1-2")))
     (should (= 1 (length (funcall files))))
     (should (alist-get 'taken (car (neomoon-op-list))))
-    (should-not (neomoon-op-discard "o1-2"))   ; a second one drops the row
-    (should-not (neomoon-op-list))
     ;; not written here (a remote, a session with its input on)
     (neomoon-ui-set "ops" '(((id . "o1-3") (role . "manager") (op . "say") (text . "x") (state . queued))))
     (should-not (neomoon-op-discard "o1-3"))
@@ -578,6 +576,11 @@ Its scheduled jobs (reopen, retry) must not trip over a changed layout."
 (defun neomoon-op-test--holds (text)
   "Make the manager's session hold one user block of TEXT."
   (neomoon-state-load "session/manager" `((blocks ((type . "user") (text . ,text))))))
+
+(defun neomoon-op-test--claim (id)
+  "Write the reader's claimed marker of the bus file of op ID."
+  (let ((at (neomoon-source-text (neomoon-service-file (concat "bus/manager/user-ids/" id)))))
+    (neomoon-file-write (neomoon-service-file (concat "bus/manager/user-state/host/claimed/" (file-name-nondirectory at))) "")))
 
 ;; what the daemon's `clean' makes of the raw text (session/broker.rs)
 (defconst neomoon-op-test--raw
@@ -602,6 +605,46 @@ Its scheduled jobs (reopen, retry) must not trip over a changed layout."
     (neomoon-op-test--holds neomoon-op-test--clean)
     (neomoon-op--sweep "manager")
     (should-not (neomoon-op-list))))
+
+(ert-deftest neomoon-op-a-claimed-say-is-never-not-sent ()
+  "An expiry and a sweep find the reader's marker: the session has it."
+  (neomoon-op-test--bus
+    (dolist (rec '(((id . "o1-1") (state . queued) (bus . t)) ((id . "o1-2") (state . failed) (error . "expired"))))
+      (setq rec (append rec '((role . "manager") (op . "say") (text . "x") (device . "host"))))
+      (neomoon-shim--bus-say "manager" rec)
+      (neomoon-op-test--claim (alist-get 'id rec))
+      (neomoon-ui-set "ops" (list rec))
+      (neomoon-op--sweep "manager" (alist-get 'id rec))
+      (should-not (neomoon-op-list)))))
+
+(ert-deftest neomoon-op-a-claim-settles-the-row-without-a-session-change ()
+  "The claimed markers are a file source: no poll, and no Discard to press."
+  (neomoon-op-test--bus
+    (make-directory (neomoon-service-file "bus/manager/user-state/host/claimed/") t)
+    (neomoon-op-say "manager" "x")
+    (let ((rec (neomoon-op--field (car (neomoon-op-list)) 'state 'queued)))
+      (neomoon-ui-set "ops" (list rec))
+      (neomoon-shim--bus-say "manager" rec)
+      (neomoon-op-test--claim (alist-get 'id rec))
+      (with-timeout (5 (ert-fail "the claim was not seen"))
+        (while (neomoon-op-list) (read-event nil nil 0.05) (accept-process-output nil 0.05))))))
+
+(ert-deftest neomoon-op-a-late-discard-leaves-no-stuck-row ()
+  (neomoon-op-test--bus
+    (let ((rec '((id . "o1-1") (role . "manager") (op . "say") (text . "x") (device . "host") (state . failed) (error . "expired")))
+          (said nil) (again nil))
+      (neomoon-shim--bus-say "manager" rec)
+      (neomoon-op-test--claim "o1-1")
+      (cl-letf (((symbol-function 'message) (lambda (f &rest a) (push (apply #'format f a) said)))
+                ((symbol-function 'neomoon-op-again) (lambda (r) (push r again))))
+        (neomoon-ui-set "ops" (list rec))
+        (should (eq 'late (neomoon-op-discard "o1-1")))
+        (should-not (neomoon-op-list))
+        (should (member "Already delivered, so it can't be taken back" said))
+        ;; and a Retry does not send it twice
+        (neomoon-ui-set "ops" (list rec))
+        (neomoon-op-retry "o1-1")
+        (should-not again)))))
 
 (ert-deftest neomoon-shim-a-bus-say-is-written-once-per-op-id ()
   "A resent say with the same op id lands in the bus inbox once (#519)."

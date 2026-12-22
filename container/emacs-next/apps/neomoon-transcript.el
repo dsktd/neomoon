@@ -1033,11 +1033,10 @@ and a row for the rest; only those get data, so a flush costs the window."
                              (> (or (neomoon-get key 'session 'compacting) 0) 0)))
                    (ops (seq-remove #'neomoon-transcript--click-p (neomoon-op-list role)))
                    (waits (lambda (r) (and busy (equal (alist-get 'op r) "say") (not (eq (alist-get 'state r) 'failed))
-                                           (not (alist-get 'error r)))))
+                                           (not (or (alist-get 'error r) (alist-get 'taken r))))))
                    (info (and (or waiting (seq-some waits ops))
                               (neomoon-transcript--blocked
-                               role (or waiting (seq-some (lambda (r) (and (funcall waits r) (eq (alist-get 'state r) 'queued)
-                                                                           (not (alist-get 'taken r))))
+                               role (or waiting (seq-some (lambda (r) (and (funcall waits r) (eq (alist-get 'state r) 'queued)))
                                                           ops))))))
               (append (nreverse waiting)
                       (mapcar (lambda (r) (cons (concat "op:" (alist-get 'id r))   ; what waits behind the turn; a click shows on its widget
@@ -1332,28 +1331,29 @@ The record is kept for `neomoon-transcript-uncancel'."
 
 (defun neomoon-transcript--draw-op (data _role)
   "The entry of the op record: what the user sent and has not seen arrive (P4).
-Each offers Discard; a failed one says why and offers Retry.  One the
-session has taken (a Discard came too late) offers nothing.  A message
+Each offers Discard; a failed one says why and offers Retry.  One the session
+is taking (a late Discard) offers nothing and no longer waits.  A message
 for a busy role wears the activity mark, DATA's third element; what it
 waits for is the blocked row below (`neomoon-transcript--draw-blocked')."
   (let* ((r (nth 1 data)) (id (alist-get 'id r)) (err (alist-get 'error r)) (failed (eq (alist-get 'state r) 'failed))
-         (taken (alist-get 'taken r)) (queued (eq (alist-get 'state r) 'queued)) (say (equal (alist-get 'op r) "say"))
+         (taken (and (alist-get 'taken r) (not failed))) (queued (eq (alist-get 'state r) 'queued)) (say (equal (alist-get 'op r) "say"))
          (note (cond (failed (format "✗ not sent: %s" err))
-                     (taken "too late to discard: the session has it")
-                     (queued nil)
+                     ((or taken queued) nil)
                      ((alist-get 'late r) "… no answer yet")
                      (err (format "… waiting: %s" err)))))
-    (neomoon-transcript--cancellable
+    (funcall
+     (if taken (lambda (text _) text) #'neomoon-transcript--cancellable)
      (neomoon-transcript-logged
      (concat (propertize (if say (alist-get 'text r)
                            (string-join (delq nil (list (alist-get 'op r) (alist-get 'permission r))) " "))
-                         'face (and (not failed) (neomoon-transcript-face 'pending)))
+                         'face (and (not (or failed taken)) (neomoon-transcript-face 'pending)))
              "\n"
              (and note (concat (propertize note 'face (if failed 'neomoon-error 'neomoon-pending)) "  "))
              (and failed (concat (neomoon-widget-button "Retry" 'primary (lambda () (neomoon-op-retry id))) " "))
-             (if (and taken (not failed)) "" (neomoon-widget-button "Discard" 'danger (lambda () (neomoon-op-discard id))))
+             (if taken "" (neomoon-widget-button "Discard" 'danger (lambda () (neomoon-op-discard id))))
              "\n")
-     (neomoon-transcript-colour :you) nil (neomoon-transcript--cancel-mark id (if queued :queued :pending) (nth 2 data)) "You"
+     (neomoon-transcript-colour :you) nil
+     (if taken (neomoon-transcript-glyph :dot) (neomoon-transcript--cancel-mark id (if queued :queued :pending) (nth 2 data))) "You"
      (neomoon-transcript-token :cols :speaker))
      id)))
 

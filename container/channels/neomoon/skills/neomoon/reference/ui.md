@@ -55,7 +55,7 @@ The compose box is the sticky end of the transcript (on the desktop a child fram
 window's bottom edge while the room is below it; SPC SPC focuses it, ESC goes back). C-c C-c sends: a `say` op
 with an id, kept in `ui/ops` (`~/claude/.services/emacs/next/ops.eld`) and drawn as pending until the session
 holds the text; a session socket with input off takes it through the role's bus inbox ("queued"), and a refusal
-shows on the row with Retry and Discard. Discard of a queued message takes it back from the bus, or says that the session has it already. Escape sequences and control characters are stripped from a message when it is sent. Every transition is a line of `claude-neomacs[-b]/ops.jsonl`. The box's
+shows on the row with Retry and Discard. Discard of a queued message takes it back from the bus. Once the session took it (its `claimed` marker), the row goes by itself; a press that comes too late says "Already delivered, so it can't be taken back". Escape sequences and control characters are stripped from a message when it is sent. Every transition is a line of `claude-neomacs[-b]/ops.jsonl`. The box's
 status line has Interrupt while a turn runs; C-c d denies the oldest permission.
 
 ## What waits on the user
