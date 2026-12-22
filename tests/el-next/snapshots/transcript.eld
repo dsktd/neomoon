@@ -1,34 +1,5 @@
 ;; Snapshots of neomoon-transcript-kinds-test.el; NEOMOON_SNAPSHOT_ACCEPT=1 rewrites them.
-(("quiet"
-  ("nothing running\n"
-   (wrap-prefix
-    ((" "
-      (face ((:extend t :background "#1e2127")) display
-	    (space :align-to (6 . width))))
-     ("│"
-      (face
-       ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-     (" "
-      (face ((:extend t :background "#1e2127")) display
-	    (space :align-to (8 . width))))
-     (" "
-      (face ((:extend t :background "#1e2127")) display
-	    (space :align-to (8 . width)))))
-    line-prefix
-    ((" "
-      (face ((:extend t :background "#1e2127")) display
-	    (space :align-to (6 . width))))
-     ("│"
-      (face
-       ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-     (" "
-      (face ((:extend t :background "#1e2127")) display
-	    (space :align-to (8 . width))))
-     (" "
-      (face ((:extend t :background "#1e2127")) display
-	    (space :align-to (8 . width)))))
-    face (neomoon-time (:extend t :background "#1e2127")))))
- ("user"
+(("user"
   ("Fix run.nu\n"
    (line-prefix
     (("23:10" (face (neomoon-time)))
@@ -1375,6 +1346,23 @@
    (face ((:inherit neomoon-time :strike-through t)) display
 	 (space :align-to (7 . width))))
   (" commands " (face (neomoon-time)))
+  (" "
+   (face ((:inherit neomoon-time :strike-through t)) display
+	 (space :align-to (- right (1 . width)))))
+  ("\n" nil))
+ ("rule, chat"
+  (" "
+   (face ((:inherit neomoon-time :strike-through t)) display
+	 (space :align-to (7 . width))))
+  (" chat " (face (neomoon-time)))
+  (" "
+   (face ((:inherit neomoon-time :strike-through t)) display
+	 (space :align-to (- right (1 . width)))))
+  ("\n" nil))
+ ("rule, Live empty"
+  (" "
+   (face ((:inherit neomoon-time :strike-through t)) display
+	 (space :align-to (7 . width))))
   (" "
    (face ((:inherit neomoon-time :strike-through t)) display
 	 (space :align-to (- right (1 . width)))))

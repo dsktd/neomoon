@@ -458,14 +458,13 @@ and not updated for `neomoon-board-stale-after' seconds."
                         (seq-remove (lambda (i) (equal (plist-get (nth 3 i) :wait) "user")) items)))
          (steps (delq nil (mapcar (lambda (i) (plist-get (nth 3 i) :progress)) items)))
          (sum (lambda (k) (apply #'+ (mapcar (lambda (p) (or (alist-get k p) 0)) steps)))))
-    (append (cond ((cdr items)
-                   (cons (list "live/summary" 'widget #'neomoon-board-middle-draw
-                               (list :kind 'summary :agents (cl-count 'agent items :key (lambda (i) (plist-get (nth 3 i) :kind)))
-                                     :cmds (cl-count-if-not (lambda (i) (eq (plist-get (nth 3 i) :kind) 'agent)) items)
-                                     :progress (and steps (list (cons 'done (funcall sum 'done)) (cons 'total (funcall sum 'total))))))
-                         items))
-                  (items)
-                  (t (list (cons "quiet" '(quiet)))))   ; nothing runs: Live says so
+    (append (if (cdr items)
+                (cons (list "live/summary" 'widget #'neomoon-board-middle-draw
+                            (list :kind 'summary :agents (cl-count 'agent items :key (lambda (i) (plist-get (nth 3 i) :kind)))
+                                  :cmds (cl-count-if-not (lambda (i) (eq (plist-get (nth 3 i) :kind) 'agent)) items)
+                                  :progress (and steps (list (cons 'done (funcall sum 'done)) (cons 'total (funcall sum 'total))))))
+                      items)
+              items)
             (mapcar (lambda (p) (list (concat "live/project/" (car p)) 'widget #'neomoon-board-middle-draw
                                            (list :kind 'project :label (car p) :progress `((done . ,(nth 1 p)) (total . ,(nth 2 p))))))
                     (neomoon-board--projects)))))

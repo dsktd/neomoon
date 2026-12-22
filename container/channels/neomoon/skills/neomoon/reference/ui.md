@@ -32,11 +32,12 @@ request.
 ## The transcript
 
 A session's transcript is read only, in three sections: the chat above (a dense log: time, a dot on the
-timeline gutter, the speaker named once per run), then Live (the compose box's room, the turn under way and the
-open todos, the role's running agents, commands and builds, each with its purpose, step, progress and estimate,
+timeline gutter, the speaker named once per run), then Live (the role's running agents, commands and builds, each with its purpose, step, progress and estimate,
 what it waits on and what is next, a build folded into the agent that runs it and a wait on you first, a waiting
-permission's card), then
-the commands below a divider (tool rows, folded by default). TAB folds a row, C-TAB all, `^` goes to the divider,
+permission's card, a milestone's progress), then
+the commands (tool rows, folded by default). With something in Live it sits between two bars, `chat` above and
+`commands` below; with nothing there they are one plain rule. TAB folds a row, C-TAB all, `^` goes to the bar above
+the commands (the plain rule, or `commands`),
 n and p step by command row, M-n and M-p by node, ]] and [[ by node; RET on a command row opens its whole output
 in a side window (asked of the session daemon when it was cut); RET or a click (a tap on the phone) on a Live agent row opens that agent's detail (type, state, model, start, goal, current tool, last output). s searches the session's blocks, S lists the
 role's past sessions. The row "earlier turns" at the top (also asked by scrolling near the top) fetches one older

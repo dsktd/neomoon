@@ -9,9 +9,10 @@
 
 ;; The view `transcript' (argument: a role) turns the blocks of the document
 ;; session/ROLE into keyed nodes (P1: it reads the replica and nothing else) in
-;; three sections: the chat; Live, the widgets of a point (a waiting permission,
-;; the compose box's room); the commands, newest first, behind the rule where the
-;; window rests.
+;; three sections: the chat; Live, the widgets of a point (running work, a
+;; waiting permission); the commands, newest first.  A rule, where the window
+;; rests, ends the chat; with something in Live it is two, `chat' above it and
+;; `commands' below, and with nothing one plain rule.
 ;; Each block is its own node, so a delta redraws one node, with no timer and no
 ;; polling (P9); a section draws its `neomoon-transcript-viewport' nodes nearest
 ;; the middle.  What an agent writes in a reply is drawn here too: tool rows and
@@ -751,7 +752,7 @@ an answer whose bullet was not shown.")
 (defvar-local neomoon-transcript-limit nil "How many nodes this buffer draws.")
 
 (defun neomoon-transcript--middle ()
-  "Where the window rests: the divider of the commands, at the chat's end."
+  "Where the window rests: the rule above the commands, at the chat's end."
   (or (neomoon-view-pos "rule") (point-max)))
 
 (defun neomoon-transcript-middle ()
@@ -903,8 +904,9 @@ chat's end; nil when none does."
 (defun neomoon-transcript--nodes (role)
   "The nodes (KEY . DATA) of ROLE's transcript, in three sections: the chat,
 oldest first, queued ops; Live, the widgets of
-`neomoon-transcript-middle-functions'; the commands' rule where the window
-rests; the commands, newest first.
+`neomoon-transcript-middle-functions' between the rules `chat' and
+`commands', or one plain rule when there are none; the commands, newest first.
+The window rests on the rule keyed \"rule\", the last before the commands.
 Each section draws its `neomoon-transcript-viewport' blocks nearest the middle
 and a row for the rest; only those get data, so a flush costs the window."
   (let* ((key (concat "session/" role)) (blocks (neomoon-transcript--taken (neomoon-transcript--held key))) (turns (neomoon-get key 'turns))
@@ -967,8 +969,9 @@ and a row for the rest; only those get data, so a flush costs the window."
                                                 `(op ,r ,(and (funcall waits r) t))))
                               ops)
                       (and info (list (cons "blocked" `(blocked ,info))))))
-            (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)
-            (list (cons "rule" '(rule)))
+            (if-let* ((live (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)))
+                (append (list (cons "rule:chat" '(rule "chat"))) live (list (cons "rule" '(rule "commands"))))
+              (list (cons "rule" '(rule))))
             commands
             (and (> (cdr hidden) 0) (list (cons "more:commands" `(more ,(cdr hidden) commands)))))))
 
@@ -1022,9 +1025,10 @@ a name) on the others, wrapped ones too; a message's blank ends are dropped."
   (and started (format-time-string "%H:%M" started)))
 
 (defun neomoon-transcript-divider (label &optional note)
-  "A row that splits two sections: LABEL, a rule across, and NOTE flush right."
+  "A row that splits two sections: LABEL, a rule across, and NOTE flush right.
+Without a LABEL the rule runs unbroken."
   (concat (propertize " " 'display '(space :align-to (7 . width)) 'face (neomoon-transcript-face 'rule))
-          (propertize (concat " " label " ") 'face (neomoon-transcript-face 'time))
+          (and label (propertize (concat " " label " ") 'face (neomoon-transcript-face 'time)))
           (propertize " " 'display `(space :align-to (- right (,(if note (+ 2 (string-width note)) 1) . width)))
                       'face (neomoon-transcript-face 'rule))
           (and note (propertize (concat " " note) 'face (neomoon-transcript-face 'time))) "\n"))
@@ -1408,15 +1412,12 @@ While one does, queue the next tick."
            (propertize (concat " " (nth 2 data) "\n") 'face (neomoon-transcript-face 'note)))
    (neomoon-transcript-colour :muted)))
 
-(defun neomoon-transcript--draw-quiet (_data _role)
-  (neomoon-transcript-logged (propertize "nothing running\n" 'face (neomoon-transcript-face 'note)) (neomoon-transcript-colour :muted)))
-
-(defun neomoon-transcript--draw-rule (_data _role)
-  (neomoon-transcript-divider "commands"))
+(defun neomoon-transcript--draw-rule (data _role)
+  (neomoon-transcript-divider (nth 1 data)))
 
 (let ((board "7 Combined"))
-  (neomoon-transcript-register 'rule 'commands (concat board ": commands divider") #'neomoon-transcript--draw-rule)
-  (neomoon-transcript-register 'quiet 'live (concat board ": empty live") #'neomoon-transcript--draw-quiet)
+  (neomoon-transcript-register 'rule (lambda (data) (if (equal (nth 1 data) "chat") 'chat 'commands))
+                               (concat board ": section dividers") #'neomoon-transcript--draw-rule)
   (neomoon-transcript-register 'user 'chat (concat board ": chat entry, user") #'neomoon-transcript--draw-user)
   (neomoon-transcript-register 'unread 'chat (concat board ": new since you looked") #'neomoon-transcript--draw-unread)
   (neomoon-transcript-register 'text 'chat (concat board ": chat entry, role") #'neomoon-transcript--draw-text)

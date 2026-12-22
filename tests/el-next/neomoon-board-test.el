@@ -758,7 +758,7 @@ session (a restart) has none."
       (should (equal (mapcar #'car nodes) '("live/summary" "live/a" "live/c" "live/d")))
       (should (equal (plist-get first :progress) '((done . 3) (total . 8)))))))
 
-(ert-deftest neomoon-board-middle-shows-quiet-and-project-progress ()
+(ert-deftest neomoon-board-middle-shows-nothing-but-project-progress-when-idle ()
   "Nothing running is said; a milestone with a DOING, STRT or NEXT item (or a running task) has
 its items done of all, dropped ones left out; TODO/WAIT-only and finished ones are hidden."
   (let ((neomoon-widget-renderer 'text) (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
@@ -767,7 +767,7 @@ its items done of all, dropped ones left out; TODO/WAIT-only and finished ones a
                                     ((state . "TODO") (milestone . "Idle")) ((state . "WAIT") (milestone . "Idle"))
                                     ((state . "DONE") (milestone . "Old"))))
     (cl-letf (((symbol-function 'neomoon-board--role-rows) (lambda (_) nil)))
-      (should (equal (mapcar #'car (neomoon-board-middle "r")) '("quiet" "live/project/Now" "live/project/Later"))))
+      (should (equal (mapcar #'car (neomoon-board-middle "r")) '("live/project/Now" "live/project/Later"))))
     (should (equal (neomoon-board--projects) '(("Now" 1 2) ("Later" 0 1))))
     (should (string-match-p "Now.*1/2" (neomoon-test-visible (neomoon-board-middle-draw '(:kind project :label "Now" :progress ((done . 1) (total . 2))) "r"))))))
 

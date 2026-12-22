@@ -546,6 +546,70 @@ the chat's end and G the buffer's end (#504)."
       (neomoon-view-render)
       (should-not (string-match-p "a card" (neomoon-transcript-test--text))))))
 
+(ert-deftest neomoon-transcript-an-empty-live-is-one-plain-bar ()
+  "Nothing in Live: one unlabelled rule.  Something in it: the chat's bar, the
+widgets, the commands' bar.  The rule the window rests on is there in both."
+  (neomoon-transcript-test--with "toolrows"
+    (let* ((draw (lambda (_data _r) "a card\n"))
+           (neomoon-transcript-kinds (cons (cons 'test-card (list :section 'live :board "none" :draw draw)) neomoon-transcript-kinds))
+           (card (lambda (_role) (list (list "w1" 'widget draw nil))))
+           (middle (lambda () (let (keys)
+                                (dolist (c neomoon-view--cells (nreverse keys))
+                                  (when (or (member (car c) '("rule" "rule:chat")) (equal (car c) "w1"))
+                                    (push (car c) keys))))))
+           (line (lambda (key) (save-excursion
+                                 (goto-char (neomoon-view-pos key))
+                                 (string-trim (neomoon-test-visible (buffer-substring (point) (line-beginning-position 2))))))))
+      (let ((neomoon-transcript-middle-functions nil))
+        (neomoon-view-render)
+        (should (equal (funcall middle) '("rule")))
+        (should (equal (funcall line "rule") ""))
+        (should-not (string-match-p "nothing running\\| commands \\| chat " (neomoon-transcript-test--text)))
+        (should (= (point) (neomoon-view-pos "rule")))
+        (setq neomoon-transcript-middle-functions (list card))
+        (neomoon-view-render)
+        (should (equal (funcall middle) '("rule:chat" "w1" "rule")))
+        (should (equal (funcall line "rule:chat") "chat"))
+        (should (equal (funcall line "rule") "commands"))
+        (neomoon-transcript-top) (neomoon-transcript-bottom)
+        (should (= (point) (neomoon-view-pos "rule")))
+        (setq neomoon-transcript-middle-functions nil)
+        (neomoon-view-render)
+        (should (equal (funcall middle) '("rule")))
+        (should (equal (funcall line "rule") ""))))))
+
+(ert-deftest neomoon-transcript-live-splitting-and-collapsing-moves-no-reader ()
+  "A reader above or below Live keeps point and window start; one resting on
+the rule stays on it."
+  (neomoon-transcript-test--with "toolrows"
+    (let* ((draw (lambda (_data _r) "a card\n"))
+           (neomoon-transcript-kinds (cons (cons 'test-card (list :section 'live :board "none" :draw draw)) neomoon-transcript-kinds))
+           (card (lambda (_role) (list (list "w1" 'widget draw nil))))
+           (neomoon-transcript-middle-functions nil)
+           (window (selected-window)))
+      (set-window-buffer window (current-buffer))
+      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window))))
+        (neomoon-view-render)
+        (let* ((at (lambda (pos) (list (neomoon-view-key-at pos)
+                                       (buffer-substring-no-properties pos (min (point-max) (+ pos 12))))))
+               (above (point-min))
+               (below (save-excursion (goto-char (neomoon-view-pos "rule")) (forward-line 2) (point))))
+          (dolist (pos (list above below))
+            (set-window-start window pos) (set-window-point window pos) (goto-char pos)
+            (let ((was (funcall at pos)))
+              (dolist (functions (list (list card) nil))
+                (setq neomoon-transcript-middle-functions functions)
+                (neomoon-view-render)
+                (should (equal (funcall at (window-start window)) was))
+                (should (equal (funcall at (window-point window)) was)))))
+          (set-window-start window above)
+          (set-window-point window (neomoon-view-pos "rule"))
+          (dolist (functions (list (list card) nil))
+            (setq neomoon-transcript-middle-functions functions)
+            (neomoon-view-render)
+            (should (= (window-point window) (neomoon-view-pos "rule")))
+            (should (= (window-start window) above))))))))
+
 (ert-deftest neomoon-transcript-nodes-do-not-scan-per-block ()
   "The nodes of a long session cost one pass: no scan of turns or agents per block.
 Every delta of a live session redraws them, so a scan per block made a flush
@@ -616,7 +680,7 @@ and a message to an agent still names the Agent call that started it."
       (let* ((nodes (neomoon-transcript--nodes "manager"))
              (sends (seq-filter (lambda (n) (and (eq (cadr n) 'tool) (equal (alist-get 'tool (nth 2 n)) "SendMessage")))
                                 nodes)))
-        (should (= 84 (length nodes)))         ; each section's 40 and its row, Live's placeholder, the commands divider
+        (should (= 83 (length nodes)))         ; each section's 40 and its row, the one bar of an empty Live
         (should (equal (cadr (car nodes)) 'more))
         (should (equal (cadr (car (last nodes))) 'more))
         (should (<= calls 40))
