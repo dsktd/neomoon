@@ -194,12 +194,15 @@ a delta once per op of `neomoon-state-ops'."
 
 (defun neomoon-shim--older (key was epoch turns)
   "The blocks of earlier epochs session KEY keeps below those of EPOCH.
-WAS is the epoch held, TURNS the ids of the new snapshot's turns: held
-blocks of a turn the owner lists again come back by refill, the rest stay,
-after a divider, up to `neomoon-shim-older-max'."
+WAS is the epoch held, TURNS the new snapshot's turns: held blocks of a turn
+listed again (by its start: a shorter journal numbers them anew) come back by
+refill, the rest stay, after a divider, up to `neomoon-shim-older-max'."
   (let* ((old (neomoon-get key 'older)) (held (neomoon-get key 'blocks))
+         (name (lambda (x) (or (alist-get 'started x) (alist-get 'id x))))
+         (again (cl-loop with listed = (mapcar name turns) for x in (neomoon-get key 'turns)
+                         when (member (funcall name x) listed) collect (alist-get 'id x)))
          (fresh (and was (not (equal was epoch))
-                     (seq-remove (lambda (b) (and (consp b) (member (alist-get 'turn b) turns))) held))))
+                     (seq-remove (lambda (b) (and (consp b) (member (alist-get 'turn b) again))) held))))
     (last (append old (and old fresh `(((id . ,(format "divider:%s" was)) (type . "divider"))))
                   fresh)
           neomoon-shim-older-max)))
@@ -221,7 +224,7 @@ Fewer blocks than the epoch's most (`:want') start the refill, windowed or not."
       (when (and was (not (equal was epoch)))
         (setf (neomoon-shim--conn-why conn) (format "new epoch %s" epoch)))
       (when kept (setf (alist-get 'blocks state) (append kept (alist-get 'blocks state))))
-      (when-let* ((older (neomoon-shim--older key was epoch (mapcar (lambda (x) (alist-get 'id x)) (alist-get 'turns state)))))
+      (when-let* ((older (neomoon-shim--older key was epoch (alist-get 'turns state))))
         (setf (alist-get 'older state) older))
       ;; held blocks of its epoch: one line, so a shrinking transcript is provable
       (when (and held (equal was epoch))
