@@ -1252,6 +1252,29 @@ another editor wrote with an older marker; a later one in that file moves it on.
     (should-not (alist-get 'queued (car (neomoon-transcript--taken (list q '((id . "u2") (type . "user") (turn . "t1")))))))
     (should-not (alist-get 'queued (car (neomoon-transcript--taken (list q '((id . "x") (type . "text") (turn . "t2")))))))))
 
+(defun neomoon-transcript-busy-test--mark (row)
+  "The gutter of ROW's first line, as text."
+  (substring-no-properties (get-text-property 0 'line-prefix row)))
+
+(ert-deftest neomoon-transcript-busy-marks-what-waits-for-a-busy-session ()
+  "A message that waits wears the activity mark, a state and no words, until it is taken."
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
+    (cl-flet ((row (state)
+                (neomoon-state-load "session/manager" `((session (state . ,state)) (turns ((id . "t") (started . 0)))))
+                (neomoon-state-load "ui/ops" '(((id . "o1") (role . "manager") (op . "say") (text . "hi") (state . queued))))
+                (let ((node (assoc "op:o1" (neomoon-transcript--nodes "manager"))))
+                  (cons (cdr node) (neomoon-transcript-busy-test--mark (neomoon-transcript--draw-op (cdr node) "manager"))))))
+      (let ((running (row "running")) (idle (row "idle")))
+        (should (string-match-p "…" (cdr running)))
+        (should-not (string-match-p "…" (cdr idle)))
+        (should-not (equal (car running) (car idle)))))   ; so the row is drawn again
+    ;; a message the session holds behind its turn, on any of its lines' speaker runs
+    (dolist (lead '(name nil))
+      (should (string-match-p "…" (neomoon-transcript-busy-test--mark
+                                   (neomoon-transcript--draw-user `(user ((queued . t) (text . "hi")) nil ,lead nil) "manager")))))
+    (should-not (string-match-p "…" (neomoon-transcript-busy-test--mark
+                                     (neomoon-transcript--draw-user '(user ((text . "hi")) nil name nil) "manager"))))))
+
 ;;; neomoon-transcript-test.el ends here
 
 (ert-deftest neomoon-transcript-has-no-mode-line ()

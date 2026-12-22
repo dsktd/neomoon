@@ -949,7 +949,9 @@ and a row for the rest; only those get data, so a flush costs the window."
     (append (and-let* ((id (neomoon-shim-earlier-id key))) (list (cons "earlier" `(earlier ,id ,neomoon-transcript--earlier-note))))
             (and (> (car hidden) 0) (list (cons "more" `(more ,(car hidden) chat))))
             (nreverse chat) (nreverse waiting)
-            (mapcar (lambda (r) (cons (concat "op:" (alist-get 'id r)) `(op ,r)))   ; what waits behind the turn; a click shows on its widget
+            (mapcar (lambda (r) (cons (concat "op:" (alist-get 'id r))   ; what waits behind the turn; a click shows on its widget
+                                      `(op ,r ,(and (equal (alist-get 'op r) "say") (not (eq (alist-get 'state r) 'failed)) (not (alist-get 'error r))
+                                                    (member (neomoon-get key 'session 'state) '("running" "waiting")) t))))
                     (seq-remove #'neomoon-transcript--click-p (neomoon-op-list role)))
             (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)
             (list (cons "rule" '(rule)))
@@ -974,7 +976,7 @@ and a row for the rest; only those get data, so a flush costs the window."
 without one), then NAME, and the text from column COL."
   (concat (propertize (if (> (neomoon-transcript-token :cols :time) 0) (or time "") "") 'face (neomoon-transcript-face 'time nil t))
           (neomoon-transcript--at (neomoon-transcript-token :cols :time))
-          (cond (mark (propertize mark 'face (neomoon-transcript-face 'dot colour t)))
+          (cond (mark (if (get-text-property 0 'face mark) mark (propertize mark 'face (neomoon-transcript-face 'dot colour t))))
                 (neomoon-transcript--bar (propertize neomoon-transcript--bar 'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :new) t)))
                 (t (propertize (neomoon-transcript-glyph :gutter) 'face (neomoon-transcript-face 'gutter nil t))))
           (neomoon-transcript--at (neomoon-transcript-token :cols :dot))
@@ -1041,20 +1043,22 @@ A widget is found by its renderer."
   (let ((s (plist-get (cdr (neomoon-transcript--kind-of data)) :section)))
     (if (memq s '(chat live commands)) s (funcall s data))))
 
-(defun neomoon-transcript--said (text colour at lead name &optional span)
+(defun neomoon-transcript--said (text colour at lead name &optional span mark)
   "TEXT as a message of NAME in COLOUR, with its time AT (an epoch or nil).
 LEAD says it starts a run of one speaker's messages: only that one has the
 name; `gap' puts a blank line before it, where the speaker changes.
-SPAN is `read' (the last read message, a hollow dot) or `bar' (new)."
+SPAN is `read' (the last read message, a hollow dot) or `bar' (new); MARK,
+when given, is the gutter's instead."
   (concat (and (eq lead 'gap) (propertize "\n" 'line-prefix (neomoon-transcript--prefix nil (neomoon-transcript-token :cols :text))))
           (neomoon-transcript-logged text colour (neomoon-transcript--clock at)
-                                     (cond ((eq span 'read) (neomoon-transcript-glyph :read)) ((or lead at) (neomoon-transcript-glyph :dot)))
+                                     (cond (mark) ((eq span 'read) (neomoon-transcript-glyph :read)) ((or lead at) (neomoon-transcript-glyph :dot)))
                                      (if lead name "") (neomoon-transcript-token :cols :speaker))))
 
 (defun neomoon-transcript--draw-user (data _role)
   (pcase-let ((`(,_ ,b ,at ,lead ,span) data))
     (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar)))) (neomoon-transcript--said (concat (or (alist-get 'text b) "") (and (alist-get 'queued b) (propertize "\n⏸ queued behind the turn" 'face 'neomoon-pending)))
-                              (neomoon-transcript-colour :you) at lead "You"))))
+                              (neomoon-transcript-colour :you) at lead "You" nil
+                              (and (alist-get 'queued b) (neomoon-transcript-busy-mark))))))
 
 (defconst neomoon-transcript--hold-cap 200 "Characters a `[' is held back at most while its reply streams.")
 
@@ -1153,9 +1157,10 @@ buffer, invisible, so a toggle is a property change and not a redraw."
 (defvar neomoon-transcript-cancel-map (define-keymap "<mouse-1>" #'neomoon-transcript-cancel-click)
   "The keymap of a cancellable message's mark.")
 
-(defun neomoon-transcript--cancel-mark (id key)
-  "The mark of the unsent op ID: the glyph KEY, a cancel button."
-  (propertize (neomoon-transcript-glyph key) 'neomoon-cancel id 'keymap neomoon-transcript-cancel-map
+(defun neomoon-transcript--cancel-mark (id key &optional busy)
+  "The mark of the unsent op ID: the glyph KEY, a cancel button.
+BUSY: the activity mark instead, the message waits for a busy session."
+  (propertize (if busy (neomoon-transcript-busy-mark) (neomoon-transcript-glyph key)) 'neomoon-cancel id 'keymap neomoon-transcript-cancel-map
               'mouse-face 'neomoon-hover 'pointer 'hand 'help-echo "Cancel this message"))
 
 (defun neomoon-transcript--cancellable (text id)
@@ -1236,7 +1241,8 @@ The record is kept for `neomoon-transcript-uncancel'."
   "The entry of the op record: what the user sent and has not seen arrive (P4).
 Each offers Discard; a failed one says why and offers Retry; a queued one
 waits behind the turn and offers Send now, which interrupts it.  One the
-session has taken (a Discard came too late) offers nothing."
+session has taken (a Discard came too late) offers nothing.  A message
+for a busy role wears the activity mark, DATA's third element."
   (let* ((r (nth 1 data)) (id (alist-get 'id r)) (err (alist-get 'error r)) (failed (eq (alist-get 'state r) 'failed))
          (taken (alist-get 'taken r)) (queued (eq (alist-get 'state r) 'queued)) (say (equal (alist-get 'op r) "say")))
     (neomoon-transcript--cancellable
@@ -1256,7 +1262,7 @@ session has taken (a Discard came too late) offers nothing."
                         ((and queued (not taken)) (concat (neomoon-widget-button "Send now" 'primary (lambda () (neomoon-op-interrupt role))) " ")))
              (if (and taken (not failed)) "" (neomoon-widget-button "Discard" 'danger (lambda () (neomoon-op-discard id))))
              "\n")
-     (neomoon-transcript-colour :you) nil (neomoon-transcript--cancel-mark id (if queued :queued :pending)) "You"
+     (neomoon-transcript-colour :you) nil (neomoon-transcript--cancel-mark id (if queued :queued :pending) (nth 2 data)) "You"
      (neomoon-transcript-token :cols :speaker))
      id)))
 

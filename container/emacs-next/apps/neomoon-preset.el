@@ -259,13 +259,25 @@ The settings page and a remote's copy of the desktop's look set it so."
 
 (defvar neomoon-preset--role-tabs-sig nil "The tab states last drawn, to redraw only on a change.")
 
+(defun neomoon-preset--role-mark (role)
+  "ROLE's state on its tab and strip piece: asking, busy or nothing."
+  (let ((key (concat "session/" role)))
+    (cond ((or (equal (neomoon-get key 'session 'state) "waiting")
+               (seq-some (lambda (p) (equal (alist-get 'state p) "asked")) (neomoon-get key 'permissions)))
+           " !")
+          ((equal (neomoon-get key 'session 'state) "running") (concat " " (neomoon-transcript-busy-mark)))
+          (t ""))))
+
+(defun neomoon-preset--busy-colour (s)
+  "S with its activity mark in the busy colour, over the face of the whole piece."
+  (when-let* ((i (text-property-any 0 (length s) 'neomoon-busy t s)))
+    (add-face-text-property i (1+ i) (car (get-text-property 0 'face (neomoon-transcript-busy-mark))) nil s))
+  s)
+
 (defun neomoon-preset--role-tabs-state (role)
   "(MARK UNREAD ATTENTION) of ROLE: waiting, working, the unread replies."
-  (let* ((key (concat "session/" role)) (state (neomoon-get key 'session 'state))
-         (waiting (or (equal state "waiting")
-                      (seq-some (lambda (p) (equal (alist-get 'state p) "asked")) (neomoon-get key 'permissions)))))
-    (list (cond (waiting " !") ((equal state "running") " …") (t ""))
-          (neomoon-transcript-catchup-count role) waiting)))
+  (let ((mark (neomoon-preset--role-mark role)))
+    (list mark (neomoon-transcript-catchup-count role) (equal mark " !"))))
 
 (defun neomoon-preset-role-frame (role)
   "The other frame that shows ROLE, if any."
@@ -316,10 +328,11 @@ The settings page and a remote's copy of the desktop's look set it so."
                              (if (> unread 0) (format " %d" unread) "")
                              (if (neomoon-preset-role-frame role) " ⧉") pad)))
     `(,(intern (concat "neomoon-role-" role)) menu-item
-      ,(propertize text 'face (neomoon-preset--tab-face
-                               (append (if attn '(neomoon-preset-role-tab-attention)
-                                         `((:foreground ,(neomoon-role-colour role))))
-                                       (list (if here 'tab-bar-tab 'tab-bar-tab-inactive)))))
+      ,(neomoon-preset--busy-colour
+        (propertize text 'face (neomoon-preset--tab-face
+                                (append (if attn '(neomoon-preset-role-tab-attention)
+                                          `((:foreground ,(neomoon-role-colour role))))
+                                        (list (if here 'tab-bar-tab 'tab-bar-tab-inactive))))))
       ,(lambda () (interactive) (neomoon-preset-role-show role))
       :help ,(format "Show %s" (neomoon-role-name role)))))
 
@@ -404,7 +417,9 @@ A frame that has ROLE already is raised."
 (defun neomoon-preset--role-strip ()
   "Without the tab bar, the role in focus as a strip piece; a tap steps on."
   (unless (bound-and-true-p tab-bar-mode)
-    (concat " " (neomoon-region-tap (format " %s ▸ " (neomoon-role-name (neomoon-focus-role))) (lambda () (neomoon-preset-role-step 1)) 'neomoon-button))))
+    (concat " " (neomoon-preset--busy-colour
+                 (neomoon-region-tap (concat " " (neomoon-role-name (neomoon-focus-role)) (neomoon-preset--role-mark (neomoon-focus-role)) " ▸ ")
+                                     (lambda () (neomoon-preset-role-step 1)) 'neomoon-button)))))
 
 (defun neomoon-preset-role-pick (role)
   "Show ROLE, chosen from the sessions."

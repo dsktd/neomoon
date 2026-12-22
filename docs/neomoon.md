@@ -14,6 +14,8 @@ container `claude-manager`.
   documents and gate are [`docs/emacs-next.md`](emacs-next.md). Core offers hook points instead of
   requiring an app, starts with an app absent, and a user turns one off with `neomoon-apps-disabled`
   (Settings). `bin/neomoon-next-check` holds the size caps (one per core module and a total).
+  A busy session is a mark, not a sentence: `…` in the run colour on the role's tab (the phone: its
+  strip piece) and in the gutter of each message of the user's that waits for it, until it is taken.
   Every Emacs view follows `docs/emacs-ui.md` (ten rules, each with a check). Read
   `container/emacs-next/MISSION.md` before changing it.
   The Neomoon daemon is GNU Emacs, or Neomacs, the default, unless the host config key `neomoon.neomacs` is false (the same tree; `neom editor use gnu|stable|dev`),

@@ -25,10 +25,10 @@
     :cols-narrow (:time 0 :dot 2 :text 2 :speaker 2 :name 16)
     :fold (:long 12 :folded 5)
     :glyph (:dot "●" :gutter "│" :agent "◆" :workflow "◆◆" :step "└" :command "$" :running "⋮"
-            :ask "?" :pending "◌" :queued "∥" :more "⋯" :bar "▰" :bar-off "▱" :project "⚑"
+            :ask "?" :pending "◌" :queued "∥" :busy "…" :more "⋯" :bar "▰" :bar-off "▱" :project "⚑"
             :fold-open "▾" :fold-shut "▸" :ok "✓" :fail "✗"
             :new-bar "┃" :new-cap "┏" :read "○" :wait "⏸")
-    :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait)
+    :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait :busy run)
     :tint (:live (surf bg 0.9) :card (err bg 0.14)) :space (:margin 1))
   "The tokens of option 7: columns, folds, glyphs, palette roles, tints, space.
 A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.")
@@ -80,6 +80,12 @@ The text gets its tint from its node."
             ('code '(neomoon-code (:extend t)))
             ('ask '(bold neomoon-error)))
           (and margin neomoon-transcript-tint (list neomoon-transcript-tint))))
+
+(defun neomoon-transcript-busy-mark ()
+  "The activity mark in its colour: the role is busy (turn, compaction).
+It marks its tab and what waits for it; `neomoon-busy' finds it again."
+  (propertize (neomoon-transcript-glyph :busy) 'neomoon-busy t
+              'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :busy) t)))
 
 (defun neomoon-transcript-bar (done total)
   "A bar of ten, DONE of TOTAL filled, as text."
