@@ -208,7 +208,8 @@ you" and, with the `neomoon-transcript-catchup` app (a reader of the unread repl
 reply, right the previous, past the last it is done). The narrow shape shows neither pill (it has no Inbox tab); on
 Android its strip shows instead "▲ N unread" with a ✓ beside it while replies are unread (the first goes to the first
 unread one, ✓ marks them all read), else a tappable ▼ while the transcript's window is away from its middle, which goes back
-to it (`phone-bottom` in `phone/neomoon-phone.el`). The read marker is one, the desktop's: every remote's app `remote-read`
+to it (`phone-bottom` in `phone/neomoon-phone.el`). After the app has downloaded the desktop's fonts the strip has a
+"Restart for fonts" button (`phone-fonts`): Emacs on Android reads `~/fonts` only at its start. The read marker is one, the desktop's: every remote's app `remote-read`
 (in `remote/neomoon-remote.el`, a laptop's as well as the phone's) tells the desktop its marker through the gateway's `api` action `unread mark`, which answers with the desktop's, and moves
 its own forward to that (never back), when its marker moves and when a transcript is shown, a frame gets the focus or a link is live again.
 The desktop's markers are also the relayed document `read` (session docs serves `emacs/next/read.eld` as `{role: id}`), so a move on the desktop

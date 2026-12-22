@@ -258,6 +258,30 @@
     (should-not (neomoon-phone-fonts-install frames dir))
     (should-error (neomoon-phone-fonts-frames (concat (make-string 64 ?0) " b.ttf 1\nx\n")))))
 
+(ert-deftest neomoon-phone-fonts-offer-a-restart-once-new-ones-are-written ()
+  "New fonts put a button on the strip that restarts; fonts already there put none."
+  (let* ((home (make-temp-file "fonts-home" t))
+         (process-environment (cons (concat "HOME=" home) process-environment))
+         (framed (format "%s a.ttf 2\nab\n" (secure-hash 'sha256 "ab")))
+         (neomoon-remote-link-request-function (lambda (_method _path _body _secs then) (funcall then (list 200 framed))))
+         (restarts 0)
+         (neomoon-remote-update-restart-function (lambda () (cl-incf restarts)))
+         (global-mode-string nil) (neomoon-state-flush-hook nil) (neomoon-region-strip-functions nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'neomoon-phone-fonts-apply) #'ignore)
+                  ((symbol-function 'neomoon-defer) (lambda (fn &rest _) (funcall fn))))
+          (neomoon-phone-fonts)
+          (should (file-exists-p (expand-file-name "fonts/a.ttf" home)))
+          (let ((strip (mapconcat #'funcall neomoon-region-strip-functions "")))
+            (should (string-match-p "Restart for fonts" strip))
+            (should (= restarts 0))
+            (funcall (lookup-key (get-text-property 0 'keymap strip) [mode-line mouse-1]))
+            (should (= restarts 1)))
+          (setq neomoon-region-strip-functions nil)
+          (neomoon-phone-fonts)
+          (should-not neomoon-region-strip-functions))
+      (delete-directory home t))))
+
 (ert-deftest neomoon-phone-wrap-wraps-at-words-without-a-backslash ()
   (let ((standard-display-table nil) (dw (default-value 'word-wrap)))
     (unwind-protect

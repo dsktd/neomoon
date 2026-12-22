@@ -40,7 +40,8 @@
 ;;          under `user-emacs-directory' goes to the gateway as the /act kind
 ;;          push: at start, when the device gets its key, and when the file
 ;;          changes (watched by `file-notify', no timer)
-;; fonts    the desktop's mono face and the symbol fallbacks in ~/fonts
+;; fonts    the desktop's mono face and the symbol fallbacks in ~/fonts; new ones put
+;;          a button on the strip that restarts the app, which is what draws them
 ;; bottom   a transcript window away from its middle shows a tappable "▼" in the
 ;;          strip that goes back to it
 ;; wrap     with no fringe a continued line's mark is a `\' in the text: every
@@ -449,10 +450,20 @@ Each is checked against its hash; a mismatch is an error."
           (neomoon-file-write file body nil 'binary)
           (push name written))))))
 
+(defun neomoon-phone-fonts-restart ()
+  "Restart the app so that it draws the new fonts; a second later, when an
+unsent draft has been stored (`neomoon-sched-idle-delay')."
+  (message "Restarting Neomoon...")
+  (neomoon-defer (lambda () (funcall neomoon-remote-update-restart-function)) 1 'neomoon-phone-fonts-restart))
+
+(defun neomoon-phone-fonts-strip ()
+  "The strip's button while fonts wait for a restart."
+  (neomoon-region-tap " Restart for fonts " #'neomoon-phone-fonts-restart 'neomoon-button-on))
+
 (defun neomoon-phone-fonts ()
   "Fetch the desktop's fonts into ~/fonts when they are missing or changed.
 Emacs on Android scans that directory only at its start, so new fonts
-take effect at the next start; that is said."
+take effect at the next start: a button on the strip offers it."
   (interactive)
   (neomoon-phone-fonts-apply)
   (funcall neomoon-remote-link-request-function "GET" "fonts" nil 120
@@ -462,7 +473,8 @@ take effect at the next start; that is said."
                              (body (encode-coding-string (cadr reply) 'utf-8-unix))
                              (written (neomoon-phone-fonts-install (neomoon-phone-fonts-frames body)
                                                                    (expand-file-name "~/fonts/"))))
-                   (neomoon-phone-fonts-apply)
+                   (neomoon-region-strip-add #'neomoon-phone-fonts-strip)
+                   (force-mode-line-update t)
                    (message "Fonts installed (%s): restart Neomoon to draw them" (string-join written ", ")))
                (error (message "Fonts not installed: %s" (error-message-string err)))))))
 
