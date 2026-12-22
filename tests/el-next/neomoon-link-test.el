@@ -563,6 +563,46 @@ Its scheduled jobs (reopen, retry) must not trip over a changed layout."
     (should-not (neomoon-op-discard "o1-3"))
     (should-not (neomoon-op-list))))
 
+(defmacro neomoon-op-test--bus (&rest body)
+  "Run BODY with an empty replica and a temporary root, nothing sent."
+  (declare (indent 0))
+  `(let* ((neomoon-root (file-name-as-directory (make-temp-file "nmroot" t)))
+          (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+          (neomoon-source--defs neomoon-source--defs) (neomoon-source--watches nil)
+          (neomoon-op--resumed (make-hash-table :test #'equal)))
+     (unwind-protect
+         (cl-letf (((symbol-function 'neomoon-op--transmit) #'ignore)) ,@body)
+       (mapc (lambda (w) (file-notify-rm-watch (cdr w))) neomoon-source--watches)
+       (delete-directory neomoon-root t))))
+
+(defun neomoon-op-test--holds (text)
+  "Make the manager's session hold one user block of TEXT."
+  (neomoon-state-load "session/manager" `((blocks ((type . "user") (text . ,text))))))
+
+;; what the daemon's `clean' makes of the raw text (session/broker.rs)
+(defconst neomoon-op-test--raw
+  "\e[1;32mok\e[0m \e]0;title\aa\r\nb\tc\0\u0085\u009b \e(Bd\ePq\e\\é 漢 🎉\ex\e[3")
+(defconst neomoon-op-test--clean "ok a\nb\tc Bdé 漢 🎉")
+
+(ert-deftest neomoon-op-a-say-with-escape-codes-is-one-text-sent-and-held ()
+  "The session strips escapes and controls, so the row never matched its block."
+  (neomoon-op-test--bus
+    (neomoon-op-say "manager" neomoon-op-test--raw)
+    (let ((rec (car (neomoon-op-list))))
+      (should (equal (alist-get 'text rec) neomoon-op-test--clean))
+      (neomoon-ui-set "ops" (list (neomoon-op--field rec 'state 'queued)))
+      (neomoon-op-test--holds neomoon-op-test--clean)
+      (neomoon-op--sweep "manager")
+      (should-not (neomoon-op-list)))))
+
+(ert-deftest neomoon-op-a-record-made-before-the-cleaning-settles-too ()
+  (neomoon-op-test--bus
+    (neomoon-ui-set "ops" `(((id . "o1-1") (role . "manager") (op . "say") (text . ,neomoon-op-test--raw)
+                             (state . failed) (error . "expired"))))
+    (neomoon-op-test--holds neomoon-op-test--clean)
+    (neomoon-op--sweep "manager")
+    (should-not (neomoon-op-list))))
+
 (ert-deftest neomoon-shim-a-bus-say-is-written-once-per-op-id ()
   "A resent say with the same op id lands in the bus inbox once (#519)."
   (let ((neomoon-root (file-name-as-directory (make-temp-file "nmroot" t))))

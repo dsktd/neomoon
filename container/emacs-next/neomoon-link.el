@@ -691,9 +691,18 @@ An op of `neomoon-op-unreplayed' is refused instead."
 
 (defconst neomoon-op-queued-wait 330 "Seconds a queued say waits for its text (readers send none past 300).")
 
+(defun neomoon-op--clean (text)
+  "TEXT without escape sequences and control characters but newline and tab,
+as the session daemon keeps it (`clean' of session/broker.rs): a say is sent,
+stored and compared as one text."
+  (let ((case-fold-search nil))
+    (replace-regexp-in-string
+     "\e\\(?:\\[[^@-~]*[@-~]?\\|[]PX^_][^\a\u009c\e]*\\(?:\a\\|\u009c\\|\e\\\\?\\)?\\|.\\|\n\\)?\\|[\0-\b\u000b-\u001f\u007f-\u009f]"
+     "" (or text "") t t)))
+
 (defun neomoon-op--taken (rec)
   "How many user blocks of REC's role, each channel message of one, hold its text."
-  (let ((text (string-trim (or (alist-get 'text rec) ""))) (sep "</channel>[ \t\n]*<channel[^>]*>"))
+  (let ((text (string-trim (neomoon-op--clean (alist-get 'text rec)))) (sep "</channel>[ \t\n]*<channel[^>]*>"))
     (seq-reduce (lambda (n b) (+ n (if (equal (alist-get 'type b) "user") (seq-count (lambda (s) (equal (string-trim s) text)) (split-string (or (alist-get 'text b) "") sep)) 0)))
                 (neomoon-get (concat "session/" (alist-get 'role rec)) 'blocks) 0)))
 
@@ -776,6 +785,7 @@ outside `neomoon-op--wire' stay here, `place' among them (see `neomoon-op-at')."
   (let* ((id (format "o%s-%d" neomoon-op--boot (cl-incf neomoon-op--serial)))
          (rec `((id . ,id) (role . ,role) ,@op (state . pending) (at . ,(float-time)))))
     (when (equal (alist-get 'op op) "say")
+      (setq rec (neomoon-op--field rec 'text (neomoon-op--clean (alist-get 'text rec))))
       (setq rec (neomoon-op--field (neomoon-op--field rec 'device neomoon-op-device) 'seen
                                    (+ (neomoon-op--taken rec)
                                       (seq-count (lambda (r) (and (equal (alist-get 'role r) role) (equal (alist-get 'text r) (alist-get 'text rec))))

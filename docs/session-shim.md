@@ -123,6 +123,8 @@ names only, and writes it once per op id: a marker `<bus>/<role>/user-ids/<op id
 reader looks at, keeps a resent say out of the box. The marker holds the file's `<device>/<name>`, so
 Discard of a queued say deletes the file while no reader has claimed it (`user-state/<device>/sending`
 or `claimed`); once one has, Discard says it is too late and the row stays until the message shows.
+The text of a say is cleaned when it is made (escape sequences and control characters but newline
+and tab go, as `clean` of the daemon's `broker.rs` does), so what is sent is what the session holds.
 
 ## Past sessions
 
