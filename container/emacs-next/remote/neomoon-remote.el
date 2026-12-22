@@ -1372,6 +1372,7 @@ While the link's channel is up the gateway pushes versions, so nothing is asked.
 (declare-function neomoon-transcript--read-shared "neomoon-transcript" (doc))
 (declare-function neomoon-view-name "neomoon-view" (&optional buffer))
 (defvar neomoon-view-arg)
+(defvar neomoon-transcript-first-marker)
 
 (declare-function neomoon-devices-link "neomoon-devices" (service))
 (defvar neomoon-remote--read-told nil "Each role's marker as the desktop last heard or told it: (ROLE . ID).")
@@ -1390,7 +1391,7 @@ While the link's channel is up the gateway pushes versions, so nothing is asked.
 
 (defun neomoon-remote--read-adopt (role reply)
   "Move the marker of ROLE forward to the desktop's, the REPLY of \"unread mark\"."
-  (when-let* ((text (ignore-errors (car (read-from-string reply)))) ((stringp text)) ((string-prefix-p "ok\n" text)))
+  (when-let* ((text (ignore-errors (car (read-from-string reply)))) ((stringp text)) ((string-match-p "\\`ok\n." text)))
     (neomoon-remote--read-note role (substring text 3))   ; first: the move below flushes, and is not told back
     (neomoon-transcript--catchup-mark role (substring text 3))))
 
@@ -1417,7 +1418,9 @@ While the link's channel is up the gateway pushes versions, so nothing is asked.
       (neomoon-remote--read-ask (car (split-string (buffer-local-value 'neomoon-view-arg (window-buffer window))))))))
 
 (defun neomoon-remote-read-start ()
-  "Share the marker at its moves, a shown transcript, the focus and a live link."
+  "Share the marker at its moves, a shown transcript, the focus and a live link.
+A role without one waits for the desktop's: one made here would be told."
+  (setq neomoon-transcript-first-marker nil)
   (neomoon-subscribe '("ui/read") #'neomoon-remote--read-moved)
   (neomoon-subscribe '("read") #'neomoon-remote--read-pushed)
   (add-hook 'window-buffer-change-functions #'neomoon-remote--read-shown)

@@ -993,6 +993,30 @@ APK that does not know its own id, keeps the old offer."
       (should (equal (alist-get 'argv (caar sent)) ["unread" "mark" "role" "manager"])))))
 
 
+(ert-deftest neomoon-remote-read-a-new-remote-reads-nothing-by-connecting ()
+  "A remote without a marker takes the desktop's; it made its newest reply one and told
+it, which read every reply on the desktop (task 20)."
+  (require 'neomoon-transcript)
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+        (neomoon-state-flush-hook nil) (neomoon-transcript-first-marker neomoon-transcript-first-marker)
+        (neomoon-remote--read-told nil) (neomoon-roles nil) (window-buffer-change-functions nil)
+        (after-focus-change-function #'ignore) sent)
+    (cl-letf (((symbol-function 'neomoon-remote-link-act) (lambda (a _cb) (push a sent)))
+              ((symbol-function 'neomoon-defer) (lambda (fn &rest _) (funcall fn))))
+      (neomoon-remote-read-start)
+      (neomoon-state-load "session/manager" '((blocks ((type . "text") (id . "r1")) ((type . "text") (id . "r2")))))
+      (neomoon-transcript--nodes "manager")
+      (neomoon-state-flush)
+      (should-not sent)
+      (should (= (neomoon-transcript-catchup-count "manager") 0))
+      (neomoon-remote--read-adopt "manager" "\"ok\\n\"\n")   ; the desktop has none either
+      (should-not (neomoon-transcript--catchup-marker "manager"))
+      ;; the desktop's marker, even one older than what is held here
+      (neomoon-state-load "read" '((manager . "r0")))
+      (neomoon-state-flush)
+      (should-not sent)
+      (should (= (neomoon-transcript-catchup-count "manager") 2)))))
+
 (ert-deftest neomoon-remote-read-follows-the-pushed-document-forward-and-quietly ()
   "The relayed \"read\" document moves the marker forward, and what it moves is not told back (task 645)."
   (require 'neomoon-transcript)

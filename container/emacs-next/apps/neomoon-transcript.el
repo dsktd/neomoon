@@ -846,14 +846,20 @@ A MARKER not in TEXTS leaves every one unread."
   (let ((at (cl-position marker texts :key (lambda (b) (alist-get 'id b)) :test #'equal)))
     (nthcdr (if at (1+ at) 0) texts)))
 
+(defvar neomoon-transcript-first-marker t
+  "Non-nil: a role with no marker yet has read all; nil on a remote.")
+
+(defun neomoon-transcript--first-mark (role)
+  "Give ROLE its first marker, its newest reply, when it has none."
+  (when (and neomoon-transcript-first-marker (not (neomoon-transcript--catchup-marker role)))
+    (neomoon-transcript--catchup-mark role)))
+
 (defun neomoon-transcript--unread (role texts)
   "(MARKER . UNREAD) for ROLE: the last read reply and the ids of the replies after it in TEXTS.
-A role with no marker yet has read all of TEXTS."
-  (let ((marker (neomoon-transcript--catchup-marker role)) (newest (alist-get 'id (car (last texts)))))
-    (when (and newest (null marker))
-      (neomoon-transcript--catchup-mark role newest)
-      (setq marker newest))
-    (cons marker (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--after texts marker)))))
+With no marker none is unread."
+  (neomoon-transcript--first-mark role)
+  (let ((marker (neomoon-transcript--catchup-marker role)))
+    (cons marker (and marker (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--after texts marker))))))
 
 (defun neomoon-transcript--shown (window)
   "Unread replies in a buffer switched to in the selected WINDOW: point goes to
@@ -1778,15 +1784,15 @@ every flush."
   "Move the read marker of ROLE forward to the reply ID, default its newest.
 Never back: an ID not after the marker changes nothing, so a caller with a
 stale view (drawn before the marker moved) cannot unread a reply.  An ID not
-held, another editor's marker, waits for its reply."
+held, another editor's marker, waits for its reply, or is the first."
   (let* ((ids (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--catchup-texts role)))
-         (id (or id (car (last ids))))
-         (at (cl-position id ids :test #'equal)) (was (cl-position (neomoon-transcript--catchup-marker role) ids :test #'equal)))
-    (when (and id (not at) (not (equal id (neomoon-transcript--catchup-marker role))))
-      (setf (alist-get role neomoon-transcript--ahead nil nil #'equal) id)
-      (add-hook 'neomoon-state-flush-hook #'neomoon-transcript--read-ahead))
-    (when (and at (or (null was) (> at was)))
-      (neomoon-ui-set "read" (cons (cons role id) (assoc-delete-all role (copy-alist (neomoon-get "ui/read"))))))))
+         (id (or id (car (last ids)))) (marker (neomoon-transcript--catchup-marker role))
+         (at (cl-position id ids :test #'equal)) (was (cl-position marker ids :test #'equal)))
+    (cond ((and id (if at (or (null was) (> at was)) (null marker)))
+           (neomoon-ui-set "read" (cons (cons role id) (assoc-delete-all role (copy-alist (neomoon-get "ui/read"))))))
+          ((and id (not at) (not (equal id marker)))
+           (setf (alist-get role neomoon-transcript--ahead nil nil #'equal) id)
+           (add-hook 'neomoon-state-flush-hook #'neomoon-transcript--read-ahead)))))
 
 (neomoon-api-define "unread mark" "Move the read marker of ROLE forward to the reply ID, the phone's reading; answer the marker."
     ((role string :required t) (id string))
@@ -1887,8 +1893,7 @@ so a slot never writes back, or starts from, a marker older than the other's."
   (when neomoon-transcript-catchup
     (dolist (role neomoon-roles)
       (neomoon-subscribe (list (concat "session/" role))
-                    (lambda (_) (unless (neomoon-transcript--catchup-marker role)
-                                  (neomoon-transcript--catchup-mark role)))))
+                    (lambda (_) (neomoon-transcript--first-mark role))))
     (neomoon-region-strip-add #'neomoon-transcript-catchup-pill)))
 
 
