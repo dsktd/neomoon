@@ -30,7 +30,9 @@ The fields are those of `container/roles.json` (`name`, `status`, `emoji`, `colo
   for a built-in role): `name` (what they are called in the wisp cards and labels), `size`
   (`"small"`, the default, or `"normal"`) and `thread` (`false` drops the faint thread to the parent
   wisp). They always take their parent's hue, lighter.
-- `identity`: text put first in the role's session prompt (container/start.sh).
+- `identity`: text put first in the role's session prompt (container/start.sh), for every role,
+  the manager included. It adds to the role's identity file or shipped default and replaces neither.
+  Identity texts set the voice; the working rules are appended whatever they say.
 - `container`: `true` runs the role in a container of its own, `homun-<key>`, through the same path
   as the mechanic's: it starts with every `neom container restart`, the host supervisor keeps it up,
   and `CLAUDE_ROLE=<key>` makes `container/is-role.sh <key>` true inside it. Its guide, start-up and

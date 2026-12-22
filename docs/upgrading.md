@@ -2,6 +2,20 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## Identity files only set the voice
+
+A host's own identity file (`~/claude/.services/identities/<role>.md`, or the manager's
+`identity_file`) replaces the shipped default, which also held working rules: they were lost with
+it. The rules now live in files that every start appends (`container/agent-rules.md` for the
+manager, the mechanic's guide for the mechanic), and the shipped defaults hold only the voice.
+
+**Nothing is lost** if you have your own identity file and do nothing; rules in it that now
+appear twice may be deleted. The shipped style words (short replies and the like) are part of the
+default voice, so put them in your file if you want them.
+
+The `identity` text of a host-local role file (option `roleSettings`) now reaches the manager
+too; it was ignored there before. Check that text if you set one for the manager.
+
 ## A role's permissions follow the launcher
 
 The mechanic's and the runner's `~/.claude/settings.json` were copied once and never refreshed.
