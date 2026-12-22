@@ -437,7 +437,8 @@ and not updated for `neomoon-board-stale-after' seconds."
                       (> (- (float-time) updated) neomoon-board-stale-after)))))
 
 (defun neomoon-board-middle (role)
-  "Widgets for the middle of ROLE's transcript: its running agents and commands."
+  "Widgets for the middle of ROLE's transcript: its running agents and commands,
+and, while there are any, the milestones being worked on."
   (let* ((rows (append (neomoon-board--role-rows role) (neomoon-board--foreground role)))
          (index (neomoon-board--record-index (neomoon-board-detail-tasks)))
          (folded (cl-loop for row in rows append (gethash (plist-get row :record) (cdr index))))
@@ -465,9 +466,10 @@ and not updated for `neomoon-board-stale-after' seconds."
                                   :progress (and steps (list (cons 'done (funcall sum 'done)) (cons 'total (funcall sum 'total))))))
                       items)
               items)
-            (mapcar (lambda (p) (list (concat "live/project/" (car p)) 'widget #'neomoon-board-middle-draw
+            (and items   ; a milestone alone does not keep Live open
+                 (mapcar (lambda (p) (list (concat "live/project/" (car p)) 'widget #'neomoon-board-middle-draw
                                            (list :kind 'project :label (car p) :progress `((done . ,(nth 1 p)) (total . ,(nth 2 p))))))
-                    (neomoon-board--projects)))))
+                         (neomoon-board--projects))))))
 
 (defun neomoon-board--foreground (role)
   "Rows of ROLE's own tool calls waiting for their result while its turn runs:

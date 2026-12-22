@@ -610,6 +610,31 @@ the rule stays on it."
             (should (= (window-point window) (neomoon-view-pos "rule")))
             (should (= (window-start window) above))))))))
 
+(ert-deftest neomoon-transcript-a-milestone-alone-leaves-live-one-plain-bar ()
+  "The end of the last running item takes the milestone's row and both bars with
+it; a reader's point and window start stay."
+  (neomoon-transcript-test--with "toolrows"
+    (let* ((rows '((:key "c" :depth 2 :kind cmd :state "running" :label "C" :since 1)))
+           (running rows)
+           (neomoon-transcript-middle-functions (list #'neomoon-board-middle))
+           (window (selected-window)))
+      (set-window-buffer window (current-buffer))
+      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window)))
+                ((symbol-function 'neomoon-board--role-rows) (lambda (_) running))
+                ((symbol-function 'neomoon-board--foreground) #'ignore)
+                ((symbol-function 'neomoon-board--projects) (lambda () '(("Now" 1 2)))))
+        (neomoon-view-render)
+        (should (neomoon-view-pos "live/project/Now"))
+        (let ((above (point-min)))
+          (set-window-start window above) (set-window-point window above) (goto-char above)
+          (dolist (now (list nil rows))
+            (setq running now)
+            (neomoon-view-render)
+            (should (eq (not now) (not (neomoon-view-pos "live/project/Now"))))
+            (should (eq (not now) (not (neomoon-view-pos "rule:chat"))))
+            (should (= (window-start window) above))
+            (should (= (window-point window) above))))))))
+
 (ert-deftest neomoon-transcript-nodes-do-not-scan-per-block ()
   "The nodes of a long session cost one pass: no scan of turns or agents per block.
 Every delta of a live session redraws them, so a scan per block made a flush

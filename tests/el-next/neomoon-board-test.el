@@ -758,8 +758,8 @@ session (a restart) has none."
       (should (equal (mapcar #'car nodes) '("live/summary" "live/a" "live/c" "live/d")))
       (should (equal (plist-get first :progress) '((done . 3) (total . 8)))))))
 
-(ert-deftest neomoon-board-middle-shows-nothing-but-project-progress-when-idle ()
-  "Nothing running is said; a milestone with a DOING, STRT or NEXT item (or a running task) has
+(ert-deftest neomoon-board-middle-shows-project-progress-only-while-something-runs ()
+  "Idle, Live is empty; with something running or queued, a milestone with a DOING, STRT or NEXT item (or a running task) has
 its items done of all, dropped ones left out; TODO/WAIT-only and finished ones are hidden."
   (let ((neomoon-widget-renderer 'text) (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
     (neomoon-board-test--tracker '(((state . "DONE") (milestone . "Now")) ((state . "DOING") (milestone . "Now"))
@@ -767,7 +767,11 @@ its items done of all, dropped ones left out; TODO/WAIT-only and finished ones a
                                     ((state . "TODO") (milestone . "Idle")) ((state . "WAIT") (milestone . "Idle"))
                                     ((state . "DONE") (milestone . "Old"))))
     (cl-letf (((symbol-function 'neomoon-board--role-rows) (lambda (_) nil)))
-      (should (equal (mapcar #'car (neomoon-board-middle "r")) '("live/project/Now" "live/project/Later"))))
+      (should-not (neomoon-board-middle "r")))
+    (dolist (state '("running" "queued"))
+      (cl-letf (((symbol-function 'neomoon-board--role-rows)
+                 (lambda (_) `((:key "c" :depth 2 :kind cmd :state ,state :label "C" :since 1)))))
+        (should (equal (mapcar #'car (neomoon-board-middle "r")) '("live/c" "live/project/Now" "live/project/Later")))))
     (should (equal (neomoon-board--projects) '(("Now" 1 2) ("Later" 0 1))))
     (should (string-match-p "Now.*1/2" (neomoon-test-visible (neomoon-board-middle-draw '(:kind project :label "Now" :progress ((done . 1) (total . 2))) "r"))))))
 
