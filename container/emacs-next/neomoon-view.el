@@ -550,6 +550,22 @@ within a minute (a session filled again) gets back a window not moved since."
           (set-window-parameter w 'neomoon-view-lost
                                 (and p (not point) (list (or since (float-time)) (funcall spot (window-point w)) s p))))))))
 
+(defun neomoon-view-node-update (key data)
+  "Draw node KEY again with DATA, in place and alone.
+Each window keeps its point and start, shifted when they follow the node."
+  (when-let* ((cell (neomoon-view-cell key)) ((not (equal (nth 1 cell) data))) (beg (neomoon-view-pos key)))
+    (let* ((end (next-single-property-change beg 'neomoon-node nil (point-max)))
+           (at (cons (point) (mapcan (lambda (w) (list (window-start w) (window-point w))) (get-buffer-window-list nil nil t))))
+           (inhibit-read-only t) (inhibit-modification-hooks t) neomoon-view-drawn
+           (new (save-excursion (goto-char beg) (delete-region beg end) (neomoon-view--put (cons key data))))
+           (to (save-excursion (goto-char beg) (neomoon-view--skip new) (point)))
+           (moved (lambda (p) (cond ((< p beg) p) ((< p end) (min p (max beg (1- to)))) (t (+ p (- to end)))))))
+      (setcdr cell (cdr new))
+      (goto-char (funcall moved (pop at)))
+      (dolist (w (get-buffer-window-list nil nil t))
+        (set-window-start w (funcall moved (pop at)) t)
+        (set-window-point w (funcall moved (pop at)))))))
+
 (defun neomoon-view-key-at (&optional pos)
   "The key of the node at POS (default point), or nil."
   (and-let* ((serial (get-text-property (or pos (point)) 'neomoon-node)))   ; no text of a node: not a node that drew nothing

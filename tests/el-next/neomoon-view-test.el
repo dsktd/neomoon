@@ -188,6 +188,16 @@
      (revert-buffer)
      (should (equal (neomoon-view-test--text) "one\ntwo\nthree\n")))))
 
+(ert-deftest neomoon-view-node-update-draws-one-node-and-keeps-point ()
+  (neomoon-view-test--with
+   (with-current-buffer buf
+     (goto-char (neomoon-view-pos "c"))
+     (forward-char 2)
+     (neomoon-view-node-update "b" "two more")
+     (should (equal (buffer-substring-no-properties (point-min) (point-max)) "one\ntwo more\nthree\n"))
+     (should (equal (neomoon-view-key-at) "c"))
+     (should (= (point) (+ 2 (neomoon-view-pos "c")))))))
+
 (neomoon-defview neomoon-view-test-gaps
   :reads (lambda (arg) (list (list (concat "d/" arg))))
   :nodes (lambda (arg) (mapcar (lambda (b) (cons (alist-get 'id b) (alist-get 'text b)))
