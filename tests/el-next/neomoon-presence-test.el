@@ -29,6 +29,7 @@
          (neomoon-presence--trips nil) (neomoon-presence--trip-next 0) (neomoon-presence--play nil)
          (neomoon-presence--mail-now nil) (neomoon-presence--mail-seen (make-hash-table :test #'equal))
          (neomoon-presence--mail-last (make-hash-table :test #'equal))
+         (neomoon-source--defs (copy-sequence neomoon-source--defs)) (neomoon-source--watches nil)
          (neomoon-presence-test--temper-file (make-temp-name (expand-file-name "neomoon-temper" temporary-file-directory)))
          (neomoon-presence-test--wisp-shader nil) (neomoon-presence-test--wisp-uniforms nil))
      (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () t))
@@ -408,6 +409,63 @@
      (neomoon-presence--wisp-show)
      (should neomoon-presence--wisp-dozed)
      (should-not (gethash 'neomoon-presence-mail neomoon-sched--pending)))))
+
+(defun neomoon-presence-test--mail-line (root to id from)
+  "Append a bus line ID from FROM to TO under ROOT."
+  (let ((dir (expand-file-name (format ".services/bus/%s/" to) root)))
+    (make-directory dir t)
+    (write-region (format "{\"id\":\"%s\",\"ts\":1,\"from\":\"%s\",\"to\":\"%s\",\"alarm\":\"x\",\"msg\":\"secret words\"}\n" id from to)
+                  nil (concat dir "inbox.jsonl") t 'quiet)))
+
+(ert-deftest neomoon-presence-mail-a-new-bus-line-between-two-roles-is-a-message ()
+  (neomoon-presence-test--wisp-with
+   (let* ((root (make-temp-file "neomoon-mail" t))
+          (neomoon-root root))
+     (unwind-protect
+         (progn
+           (neomoon-presence-test--mail-line root "a" "1" "b")
+           (neomoon-presence-test--wisp-session "a" "idle")
+           (neomoon-presence-test--wisp-session "b" "idle")
+           (neomoon-state-flush)
+           (neomoon-presence-wisp-start)
+           (should-not neomoon-presence--mail-now)
+           (neomoon-presence-test--mail-line root "a" "2" "a")
+           (neomoon-presence-test--mail-line root "a" "3" "host")
+           (neomoon-source-read "mail/a")
+           (should-not neomoon-presence--mail-now)
+           (neomoon-presence-test--mail-line root "a" "4" "b")
+           (neomoon-source-read "mail/a")
+           (should (equal '(("b" . "a")) (neomoon-presence-test--mail-pairs)))
+           (should-not (string-match-p "secret" (format "%S" (neomoon-get "mail/a")))))
+       (neomoon-source-stop)
+       (delete-directory root t)))))
+
+(ert-deftest neomoon-presence-mail-an-inbox-is-followed-once-even-with-nothing-in-it ()
+  (neomoon-presence-test--wisp-with
+   (let* ((root (make-temp-file "neomoon-mail" t))
+          (neomoon-root root) (watched 0))
+     (unwind-protect
+         (cl-letf (((symbol-function 'neomoon-source-watch) (lambda (_) (cl-incf watched))))
+           (neomoon-presence-test--mail-line root "a" "1" "a")
+           (neomoon-presence-test--wisp-session "a" "idle")
+           (neomoon-state-flush)
+           (neomoon-presence-wisp-start)
+           (neomoon-presence--mail-follow)
+           (should (= 1 watched)))
+       (delete-directory root t)))))
+
+(ert-deftest neomoon-presence-mail-without-host-files-reads-no-inbox ()
+  (neomoon-presence-test--wisp-with
+   (let* ((root (make-temp-file "neomoon-mail" t))
+          (neomoon-root root))
+     (unwind-protect
+         (cl-letf (((symbol-function 'neomoon-can) (lambda (c) (not (eq c 'files)))))
+           (neomoon-presence-test--mail-line root "a" "1" "b")
+           (neomoon-presence-test--wisp-session "a" "idle")
+           (neomoon-state-flush)
+           (neomoon-presence-wisp-start)
+           (should-not (assoc "mail/a" neomoon-source--defs)))
+       (delete-directory root t)))))
 
 (ert-deftest neomoon-presence-mail-is-a-switch-of-the-panel-and-dots-mean-only-that ()
   (should (equal "a" (cadr (neomoon-presence--panel-row 'neomoon-presence-mail))))

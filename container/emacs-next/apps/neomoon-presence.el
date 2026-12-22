@@ -127,8 +127,8 @@ It threads the gaps between paragraphs of the main window, around the text."
   :type 'boolean :group 'neomoon-presence)
 (defcustom neomoon-presence-mail t
   "Non-nil: a message between two agents runs as dots from wisp to wisp.
-A brief to a subagent, a SendMessage and a subagent's report; never the
-text of one."
+A brief to a subagent, a SendMessage, a subagent's report and a line one
+role writes to another on the bus; never the text of one."
   :type 'boolean :group 'neomoon-presence)
 (defcustom neomoon-presence-vibe-dim 0.45
   "How bright a dimmed region stays under Vibe, 0 to 1."
@@ -461,8 +461,11 @@ While drawn, look again once they could doze."
 
 (defun neomoon-presence--wisp-event (paths)
   "A session document, a pin or a setting changed in PATHS: sync.
-Every change to a session, its `stream' too, lets the ink follow its reply."
+Every change to a session, its `stream' too, lets the ink follow its reply.
+A changed inbox of the bus sends its new messages."
   (neomoon-presence--play-check)
+  (dolist (key (delete-dups (mapcar #'car paths)))
+    (when (string-prefix-p "mail/" key) (neomoon-presence--mail-bus (substring key 5))))
   (dolist (key (delete-dups (mapcar #'car paths)))
     (when (string-prefix-p "session/" key) (neomoon-presence--ink-soon (substring key 8))))
   (when-let* ((paths (seq-remove #'neomoon-presence--stream-p paths))
@@ -472,6 +475,7 @@ Every change to a session, its `stream' too, lets the ink follow its reply."
       (when (string-prefix-p "session/" key)
         (neomoon-presence--react-scan key)
         (neomoon-presence--mail-session key)))
+    (neomoon-presence--mail-follow)
     (neomoon-presence--trip-maybe)))
 
 ;;;; Reactions
@@ -543,13 +547,16 @@ With QUIET only learn what is there."
 ;; One agent tells another something: dots run along the thread between their
 ;; wisps, from the sender's to the receiver's, in the sender's colour, and the
 ;; receiver flickers as they arrive.  Two wisps with no thread between them get
-;; a passing one.  Within a session they are found in its document.  One deferred
+;; a passing one.  Within a session they are found in its document; between
+;; roles in the inboxes of the bus, followed as core's sources.  One deferred
 ;; job times the arrivals and the ends; the dots run on the GPU clock.
 
 (defconst neomoon-presence--mail-travel 1.2 "Seconds until the dots reach the receiver.")
 (defconst neomoon-presence--mail-secs 1.5 "Seconds a message is drawn, as the shader has it.")
 (defconst neomoon-presence--mail-most 3 "Messages drawn at a time; the rest are dropped.")
 (defconst neomoon-presence--mail-burst 2.0 "Seconds within which the same two wisps show one message.")
+(defconst neomoon-presence--mail-lines 60 "Newest lines of an inbox that are looked at.")
+(defconst neomoon-presence--mail-nobody '("host" "editor" "update") "Senders on the bus that are no agent.")
 (defconst neomoon-presence--mail-live '("running" "paused" "queued") "The states of a subagent at work.")
 (defvar neomoon-presence--mail-seen (make-hash-table :test #'equal)
   "What was there at the last look, under (KIND . NAME).")
@@ -664,6 +671,40 @@ back to it.  With QUIET, and at the first look, only learn what is there."
           (unless (member (alist-get 'id b) (cdr old))
             (when-let* ((to (neomoon-presence--mail-to key (alist-get 'to (alist-get 'input b)))))
               (neomoon-presence--mail (concat role (and (alist-get 'agent b) (concat "/" (alist-get 'agent b)))) to))))))))
+
+(defun neomoon-presence--mail-read (file)
+  "Who wrote to another in the newest lines of the inbox FILE: ((id from to)...).
+Nothing else of a line is kept, its text least of all."
+  (let (rows)
+    (dolist (line (last (split-string (neomoon-source-text file) "\n" t) neomoon-presence--mail-lines))
+      (let* ((r (ignore-errors (neomoon-state-decode line)))
+             (id (alist-get 'id r)) (from (alist-get 'from r)) (to (alist-get 'to r)))
+        (when (and id (stringp from) (stringp to) (not (equal from to))
+                   (not (member from neomoon-presence--mail-nobody)))
+          (push `((id . ,id) (from . ,from) (to . ,to)) rows))))
+    (nreverse rows)))
+
+(defun neomoon-presence--mail-bus (role &optional quiet)
+  "Send the new lines of ROLE's inbox.  With QUIET, or at first, only learn them."
+  (let ((rows (neomoon-get (concat "mail/" role)))
+        (old (gethash (cons 'bus role) neomoon-presence--mail-seen 'none)))
+    (puthash (cons 'bus role) (mapcar (lambda (r) (alist-get 'id r)) rows) neomoon-presence--mail-seen)
+    (unless (or quiet (eq old 'none))
+      (dolist (r rows)
+        (unless (member (alist-get 'id r) old)
+          (neomoon-presence--mail (alist-get 'from r) role))))))
+
+(defun neomoon-presence--mail-follow ()
+  "Watch the inbox of every role with a wisp, once, where there are host files.
+What is in it then fires nothing."
+  (when (and neomoon-presence-mail (neomoon-can 'files))
+    (dolist (w neomoon-presence--wisps)
+      (let* ((role (plist-get w :id))
+             (dir (and (equal role (plist-get w :role)) (neomoon-service-file (format "bus/%s/" role)))))
+        (when (and dir (eq 'none (gethash (cons 'bus role) neomoon-presence--mail-seen 'none)) (file-directory-p dir))
+          (neomoon-source-define (concat "mail/" role) (lambda () (concat dir "inbox.jsonl")) #'neomoon-presence--mail-read)
+          (neomoon-source-watch (concat "mail/" role))
+          (neomoon-presence--mail-bus role t))))))
 
 (defun neomoon-presence--mail-forget ()
   "Drop the messages under way and what was learnt."
@@ -2410,7 +2451,8 @@ of the tab bar, the borders and the mode lines never open."
   (dolist (key (neomoon-state-keys))
     (when (string-prefix-p "session/" key)
       (neomoon-presence--react-scan key t)
-      (neomoon-presence--mail-session key t))))
+      (neomoon-presence--mail-session key t)))
+  (neomoon-presence--mail-follow))
 
 (defun neomoon-presence-wisp-stop ()
   "Put every wisp away."
