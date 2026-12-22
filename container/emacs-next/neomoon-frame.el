@@ -817,6 +817,46 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
 (add-hook 'pre-redisplay-functions #'neomoon-scroll--notice)
 (add-hook 'neomoon-scroll-functions #'neomoon-fx--place)
 
+;; A touchpad sends more steps a second than are drawn, and each was a command and a redisplay of
+;; its own: the queue grew and the text ran on behind the fingers (12-22).  After a step the frame
+;; is drawn, then all that came in the meantime is one step.  It happens after a command: a hook
+;; before it, a remap or an advice of `pixel-scroll-precision' would each end native scrolling.
+
+(defun neomoon-scroll--pixels (event)
+  "The pixels EVENT scrolls up (below 0: down) when it is a precise wheel event."
+  (and (consp event) (progn (ignore (event-modifiers event)) t)   ; first: it parses the symbol, which `event-basic-type' only reads
+       (memq (event-basic-type event) '(wheel-up wheel-down))
+       (let ((y (cdr-safe (nth 4 event)))) (and (numberp y) y))))
+
+(defun neomoon-scroll--join (a b)
+  "The wheel events A and B as one step, or nil when they are two.
+They are one in the same window with the same modifiers and direction, and
+shorter together than the window: a longer step scrolls by lines."
+  (let ((ya (neomoon-scroll--pixels a)) (yb (neomoon-scroll--pixels b)) (win (posn-window (event-start a)))
+        (mods (lambda (e) (seq-difference (event-modifiers e) '(click double triple)))))
+    (and ya yb (eq (event-basic-type a) (event-basic-type b))
+         (eq win (posn-window (event-start b))) (eq (posn-area (event-start a)) (posn-area (event-start b)))
+         (equal (funcall mods a) (funcall mods b))
+         (< (abs (+ ya yb)) (window-text-height (if (windowp win) win (frame-selected-window win)) t))
+         (let ((sum (copy-sequence b)))
+           (setf (nth 4 sum) (cons (+ (or (car (nth 4 a)) 0) (or (car (nth 4 b)) 0)) (+ ya yb)))
+           sum))))
+
+(defun neomoon-scroll--merge ()
+  "After a scroll step: draw it, then make the steps that wait one.
+Other input keeps its place: the first event that is no part of the step
+ends it and is read after it."
+  (when (and (eq this-command 'pixel-scroll-precision) (not executing-kbd-macro) (input-pending-p))
+    (redisplay)
+    (let (step other next)
+      (while (and (not other) (input-pending-p) (setq next (read-event nil nil 0)))
+        (cond ((and (not step) (neomoon-scroll--pixels next)) (setq step next))
+              ((and step (neomoon-scroll--join step next)) (setq step (neomoon-scroll--join step next)))
+              (t (setq other next))))
+      (setq unread-command-events (append (and step (list step)) (and other (list other)) unread-command-events)))))
+
+(add-hook 'post-command-hook #'neomoon-scroll--merge 90)
+
 (add-hook 'window-size-change-functions #'neomoon-fx--place)
 
 ;;;; Scroll margin

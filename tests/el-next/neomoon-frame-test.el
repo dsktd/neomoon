@@ -754,3 +754,48 @@ number-or-marker-p nil (12-13, #501)."
            (neomoon-fx--flush)
            (should (= runs 2)))
        (kill-buffer buf)))))
+;;;; Scrolling
+
+(defun neomoon-scroll-test--wheel (y &optional type)
+  "A precise wheel event of Y pixels in the selected window."
+  (list (or type (if (> y 0) 'wheel-up 'wheel-down)) (list (selected-window) 1 '(5 . 5) 0) 1 1 (cons 0.0 (float y))))
+
+(defun neomoon-scroll-test--run (events)
+  "Run the wheel commands of EVENTS, all pending at once, as the command loop does.
+The answer is (STEPS REDISPLAYS REST): the pixels of each step, the redisplays
+that `post-command-hook' made, and the input that was left for others."
+  (let ((unread-command-events (copy-sequence events)) (steps nil) (draws 0) (rest nil))
+    (cl-letf (((symbol-function 'redisplay) (lambda (&rest _) (cl-incf draws)))
+              ((symbol-function 'window-text-height) (lambda (&rest _) 500)))
+      (while unread-command-events
+        (let* ((last-command-event (pop unread-command-events))
+               (this-command (if (consp last-command-event) 'pixel-scroll-precision 'self-insert-command)))
+          (if (consp last-command-event) (push (cdr (nth 4 last-command-event)) steps) (push last-command-event rest))
+          (run-hooks 'post-command-hook))))
+    (list (nreverse steps) draws (nreverse rest))))
+
+(ert-deftest neomoon-scroll-a-burst-of-wheel-events-is-one-step-after-the-first ()
+  "Each small touchpad delta was a command and a redisplay: the text lagged behind the fingers (12-22)."
+  (with-temp-buffer
+    (pcase-let ((`(,steps ,draws ,_) (neomoon-scroll-test--run (make-list 40 (neomoon-scroll-test--wheel -6)))))
+      (should (equal steps '(-6.0 -234.0)))    ; no distance is lost
+      (should (= draws 1)))))
+
+(ert-deftest neomoon-scroll-a-merge-keeps-direction-order-and-other-input ()
+  (with-temp-buffer
+    (let ((up (neomoon-scroll-test--wheel 5)) (down (neomoon-scroll-test--wheel -5)))
+      ;; a turn of the fingers is a step of its own
+      (should (equal (car (neomoon-scroll-test--run (list up up up down down))) '(5.0 10.0 -10.0)))
+      ;; a key between two steps is read between them
+      (should (equal (neomoon-scroll-test--run (list up up up ?x down down down)) '((5.0 10.0 -5.0 -10.0) 3 (?x))))
+      ;; double-wheel-up is the same finger
+      (should (equal (car (neomoon-scroll-test--run (list up up (neomoon-scroll-test--wheel 5 'double-wheel-up)))) '(5.0 10.0)))
+      ;; another modifier is another command
+      (should (equal (car (neomoon-scroll-test--run (list up up (neomoon-scroll-test--wheel 5 'C-wheel-up)))) '(5.0 5.0 5.0))))))
+
+(ert-deftest neomoon-scroll-a-merged-step-stays-shorter-than-the-window ()
+  "`pixel-scroll-precision' scrolls by lines, not pixels, when a step is longer than the window."
+  (with-temp-buffer
+    (let ((steps (car (neomoon-scroll-test--run (make-list 11 (neomoon-scroll-test--wheel 100))))))
+      (should (= 1100 (apply #'+ steps)))
+      (should (< (apply #'max steps) 500)))))

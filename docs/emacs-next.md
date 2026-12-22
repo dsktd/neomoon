@@ -52,6 +52,7 @@ chat's bar (the one that opens Live: from the commands or from inside Live) goes
 the commands' divider included, it goes to the start of the chat. Above the commands' divider (where the window rests) G goes to it, the chat's end; on or below it G goes
 to the very end of the buffer (so G G always reaches the last command) (without evil, `g g` and G). Each section draws its `neomoon-transcript-viewport` nodes nearest the middle and
 a row for the older ones at its far end. The reader meets no hard top edge: a window that starts within two screens of the buffer's top draws more of them (a viewport more, RET on the row does it at once), and when all held blocks are drawn it asks for the earlier turn, one deferred job through `neomoon-defer`, never inside redisplay (`window-scroll-functions`).
+A touchpad's steps that arrive while one is drawn are one step (`neomoon-scroll--merge`, after the command, in every buffer), so the text keeps up with the fingers.
 Older turns than the replica holds (the owner's snapshot keeps the newest 20; `:base` of the document's meta is the
 index of its first block) are one row at the top, "earlier turns", a button and RET (also asked by the prefetch above): it asks the owner for the
 newest turn not held (`get turn` through the transport: on the shim socket locally, the gateway's `GET /turn` remotely), one turn each time, because the replica
