@@ -52,6 +52,13 @@ pub struct Session {
     pub state: RunState,
     pub started: f64,
     pub epoch: String,
+    /// When the compaction now running began; 0 when none does.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub compacting: f64,
+}
+
+fn is_zero(n: &f64) -> bool {
+    *n == 0.0
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -85,7 +92,11 @@ pub enum BlockState {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Kind {
     Text { text: String },
-    Thinking { text: String },
+    Thinking {
+        text: String,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        started: f64,
+    },
     ToolUse {
         #[serde(default)]
         use_id: String,
@@ -308,7 +319,7 @@ pub fn apply(
             if let (Op::Append, [i, "text"], Value::String(more)) = (delta.op, rest, &delta.value) {
                 let at = index(i, state.blocks.len())?;
                 return match &mut state.blocks[at].kind {
-                    Kind::Text { text } | Kind::Thinking { text } => {
+                    Kind::Text { text } | Kind::Thinking { text, .. } => {
                         text.push_str(more);
                         Ok(())
                     }
@@ -469,7 +480,7 @@ fn str_at<'a>(
 fn fallback(kind: &Kind) -> String {
     match kind {
         Kind::Text { text } | Kind::Note { text } | Kind::User { text, .. } => text.clone(),
-        Kind::Thinking { text } => format!("(thinking) {text}"),
+        Kind::Thinking { text, .. } => format!("(thinking) {text}"),
         Kind::ToolUse { tool, input, .. } => {
             let arg = input
                 .as_object()
@@ -552,6 +563,7 @@ impl Fold<'_> {
             }
         }
         self.set("/stream", json!(Stream::default()));
+        self.compacting(false);
         self.set("/session/state", "idle");
     }
 
@@ -584,7 +596,7 @@ impl Fold<'_> {
     ) -> Option<Kind> {
         Some(match str_at(item, "type") {
             "text" => Kind::Text { text: str_at(item, "text").into() },
-            "thinking" => Kind::Thinking { text: str_at(item, "thinking").into() },
+            "thinking" => Kind::Thinking { text: str_at(item, "thinking").into(), started: self.at },
             "tool_use" => Kind::ToolUse {
                 use_id: str_at(item, "id").into(),
                 tool: str_at(item, "name").into(),
@@ -655,8 +667,13 @@ impl Fold<'_> {
         for (n, item) in items.iter().enumerate() {
             let Some(mut kind) = self.content_kind(item) else { continue };
             let id = format!("{mid}:{}", first + n);
-            if let (Kind::ToolUse { started, .. }, Some(i)) = (&mut kind, self.block_index(&id)) {
-                if let Kind::ToolUse { started: first, .. } = &self.state.blocks[i].kind {
+            // the closing line keeps the start the stream gave the block
+            if let (Kind::ToolUse { started, .. } | Kind::Thinking { started, .. }, Some(i)) =
+                (&mut kind, self.block_index(&id))
+            {
+                if let Kind::ToolUse { started: first, .. } | Kind::Thinking { started: first, .. } =
+                    &self.state.blocks[i].kind
+                {
                     *started = *first;
                 }
             }
@@ -809,7 +826,12 @@ impl Fold<'_> {
                     self.set("/session/started", self.at);
                     self.set("/session/state", "idle");
                 }
-                "compact_boundary" => self.note("Context compacted"),
+                "compact_boundary" => {
+                    self.compacting(false);
+                    self.note("Context compacted");
+                }
+                // claude repeats `compacting` while it runs and ends it with another status
+                "status" => self.compacting(str_at(event, "status") == "compacting"),
                 "background_tasks_changed" => self.tasks(event),
                 _ => {}
             },
@@ -853,10 +875,20 @@ impl Fold<'_> {
             "shim_note" => self.note(str_at(event, "text")),
             "shim_restart" => {
                 self.end_turn("interrupted");
+                self.compacting(false);
                 self.set("/session/epoch", str_at(event, "epoch"));
                 self.note("Session restarted");
             }
             _ => {}
+        }
+    }
+
+    fn compacting(
+        &mut self,
+        on: bool,
+    ) {
+        if on != (self.state.session.compacting > 0.0) {
+            self.set("/session/compacting", if on { self.at } else { 0.0 });
         }
     }
 
@@ -1004,7 +1036,8 @@ pub fn schema() -> Value {
         "$defs": {
             "session": object(json!({"v": {"const": VERSION}, "id": s, "role": s, "backend": s,
                 "mode": {"enum": ["headless", "terminal"]}, "model": s, "cwd": s,
-                "state": {"enum": ["idle", "running", "waiting", "ended"]}, "started": n, "epoch": s})),
+                "state": {"enum": ["idle", "running", "waiting", "ended"]}, "started": n, "epoch": s,
+                "compacting": n})),
             "turn": object(json!({"id": s, "n": {"type": "integer"},
                 "state": {"enum": ["running", "done", "interrupted", "failed"]},
                 "started": n, "ended": {"type": ["number", "null"]}, "usage": {}})),
@@ -1051,6 +1084,38 @@ mod tests {
             deltas.push(out);
         }
         (states, deltas)
+    }
+
+    #[test]
+    fn a_thinking_block_keeps_the_time_it_started() {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        for line in [
+            json!({"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m1"}}, "at": 10.0}),
+            json!({"type": "stream_event", "event": {"type": "content_block_start", "index": 0,
+                "content_block": {"type": "thinking", "thinking": ""}}, "at": 11.0}),
+            json!({"type": "assistant", "message": {"id": "m1",
+                "content": [{"type": "thinking", "thinking": "hm"}]}, "at": 40.0}),
+        ] {
+            fold_in_place(&mut state, &line);
+        }
+        assert_eq!(state.blocks.len(), 1);
+        assert!(matches!(&state.blocks[0].kind, Kind::Thinking { started, .. } if *started == 11.0));
+    }
+
+    #[test]
+    fn a_running_compaction_is_in_the_session_until_it_ends() {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        let mut feed = |line: Value| {
+            fold_in_place(&mut state, &line);
+            state.session.compacting
+        };
+        let status = |s: Value, at: f64| json!({"type": "system", "subtype": "status", "status": s, "at": at});
+        assert_eq!(feed(status(json!("requesting"), 1.0)), 0.0);
+        assert_eq!(feed(status(json!("compacting"), 2.0)), 2.0);
+        assert_eq!(feed(status(json!("compacting"), 32.0)), 2.0, "the progress lines keep the start");
+        assert_eq!(feed(status(Value::Null, 40.0)), 0.0);
+        assert_eq!(feed(status(json!("compacting"), 50.0)), 50.0);
+        assert_eq!(feed(json!({"type": "shim_restart", "epoch": "e2", "at": 60.0})), 0.0);
     }
 
     const NAMES: [&str; 8] =
