@@ -228,6 +228,10 @@ A failed one goes at once, a waiting or queued one asks (queued may be read)."
   (neomoon-talk--compose-store)
   (mapc #'neomoon-unsubscribe neomoon-talk--compose-subs))
 
+(defun neomoon-talk-compose-role (buffer)
+  "The role BUFFER's compose box talks to, or nil when it is no compose box."
+  (buffer-local-value 'neomoon-talk--compose-role buffer))
+
 (defun neomoon-talk-compose-open (role)
   "The compose box of ROLE, holding the draft it had."
   (let ((buf (get-buffer-create (format "*nm:compose %s*" role))))

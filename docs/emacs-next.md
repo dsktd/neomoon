@@ -213,6 +213,10 @@ to it (`phone-bottom` in `phone/neomoon-phone.el`). After the app has downloaded
 (in `remote/neomoon-remote.el`, a laptop's as well as the phone's) tells the desktop its marker through the gateway's `api` action `unread mark`, which answers with the desktop's, and moves
 its own forward to that (never back), when its marker moves and when a transcript is shown, a frame gets the focus or a link is live again.
 A remote with no marker yet shows nothing unread and takes the desktop's; a marker whose reply is not held yet waits for it.
+A reply also counts as read when it arrives under the user's eyes: its transcript, or that role's compose box, in the selected
+window of a frame not without the focus (`frame-focus-state`, which Android reports too, so a phone in the background reads
+nothing), and its end on screen. It is judged after the draw of the flush that completes it, never while it streams; a reply
+not watched then stays unread until point reaches it.
 The desktop's markers are also the relayed document `read` (session docs serves `emacs/next/read.eld` as `{role: id}`), so a move on the desktop
 or another remote reaches every remote at once, adopted forward only and not told back. A gateway or daemon without it answers 404: the link
 notes that document absent, quietly, and asks again every `neomoon-shim-absent-every`; the tell path still works.

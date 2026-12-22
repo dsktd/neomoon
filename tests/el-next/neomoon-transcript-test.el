@@ -925,6 +925,108 @@ replies IDS, read up to MARKER; (hold IDS) makes IDS what its session holds."
     (should-not (memq #'neomoon-transcript--read-ahead neomoon-state-flush-hook))   ; nothing left to wait for
     (should (= (neomoon-transcript-catchup-count "manager") 1))))
 
+;; A reply that arrives while the user sits at the chat's end (task 23).
+
+(defmacro neomoon-transcript-seen-test--with (&rest body)
+  "Run BODY in the transcript of \"manager\", selected, read up to r1.  (arrive ID...)
+makes the session hold those replies, an (ID . STATE) one in STATE, and flushes.
+`focus' is the frame's focus state, `below' the ids whose end is under the window."
+  (declare (indent 0))
+  `(let ((focus t) (below nil))
+     (cl-letf (((symbol-function 'frame-focus-state) (lambda (&rest _) focus))
+               ((symbol-function 'pos-visible-in-window-p)
+                (lambda (&optional pos &rest _)
+                  (not (seq-some (lambda (id) (when-let* ((beg (neomoon-view-pos id))) (and (>= pos beg) (equal (neomoon-view-key-at pos) id))))
+                                 below)))))
+       (neomoon-transcript-unread-test--with "r1" '("r1")
+         (cl-flet ((arrive (&rest ids)
+                     (neomoon-state-load
+                      "session/manager"
+                      `((turns ((id . "t") (started . 1000) (state . "done")))
+                        (blocks ,@(mapcar (lambda (i) `((id . ,(if (consp i) (car i) i)) (type . "text") (turn . "t") (text . "x")
+                                                         (state . ,(if (consp i) (cdr i) "closed"))))
+                                          ids))
+                        (agents)))
+                     (neomoon-state-flush)))
+           (neomoon-state-flush)
+           ,@body)))))
+
+(defun neomoon-transcript-seen-test--marker () (neomoon-transcript--catchup-marker "manager"))
+
+(ert-deftest neomoon-transcript-a-reply-that-arrives-at-the-end-is-read-once-complete ()
+  (neomoon-transcript-seen-test--with
+    (arrive "r1" '("r2" . "open"))
+    (should (equal (neomoon-transcript-seen-test--marker) "r1"))
+    (arrive "r1" "r2")
+    (should (equal (neomoon-transcript-seen-test--marker) "r2"))))
+
+(ert-deftest neomoon-transcript-a-reply-that-arrives-unwatched-stays-unread ()
+  "Unfocused or another window: unread, also when the user comes back; the next one too."
+  (neomoon-transcript-seen-test--with
+    (setq focus nil)
+    (arrive "r1" "r2")
+    (should (equal (neomoon-transcript-seen-test--marker) "r1"))
+    (setq focus t)
+    (neomoon-state-flush)
+    (arrive "r1" "r2" "r3")
+    (should (equal (neomoon-transcript-seen-test--marker) "r1")))
+  (neomoon-transcript-seen-test--with
+    (let ((other (split-window)))
+      (unwind-protect
+          (progn (set-window-buffer other (get-buffer-create "*scratch*"))
+                 (with-selected-window other (arrive "r1" "r2"))
+                 (should (equal (neomoon-transcript-seen-test--marker) "r1")))
+        (delete-window other)))))
+
+(ert-deftest neomoon-transcript-a-reply-that-arrives-while-the-compose-box-is-selected-is-read ()
+  (neomoon-transcript-seen-test--with
+    (let ((other (split-window)) (box (get-buffer-create " *seen-box*")))
+      (unwind-protect
+          (cl-letf (((symbol-function 'neomoon-talk-compose-role) (lambda (b) (and (eq b box) "manager"))))
+            (set-window-buffer other box)
+            (with-selected-window other (arrive "r1" "r2"))
+            (should (equal (neomoon-transcript-seen-test--marker) "r2")))
+        (delete-window other) (kill-buffer box)))))
+
+(ert-deftest neomoon-transcript-a-reply-that-arrives-hidden-stays-unread ()
+  (neomoon-transcript-seen-test--with
+    (set-window-buffer (selected-window) (get-buffer-create "*scratch*"))
+    (arrive "r1" "r2")
+    (set-window-buffer (selected-window) buf)
+    (neomoon-transcript--shown (selected-window))
+    (neomoon-state-flush)
+    (should (equal (neomoon-transcript-seen-test--marker) "r1"))))
+
+(ert-deftest neomoon-transcript-replies-are-read-only-as-far-as-their-end-is-on-screen ()
+  (neomoon-transcript-seen-test--with
+    (setq below '("r2"))
+    (arrive "r1" "r2")
+    (should (equal (neomoon-transcript-seen-test--marker) "r1")))
+  (neomoon-transcript-seen-test--with
+    (setq below '("r4"))
+    (arrive "r1" "r2" "r3" "r4")
+    (should (equal (neomoon-transcript-seen-test--marker) "r3"))))
+
+(ert-deftest neomoon-transcript-a-window-about-to-scroll-to-the-end-sees-what-is-near-it ()
+  "Point rests on the rule, pushed below the window by the draw: redisplay puts it on the
+last line, so what is within a window's height above it will be seen."
+  (with-temp-buffer
+    (let ((lines 5))
+      (insert "a\nb\n")
+      (save-window-excursion
+        (set-window-buffer (selected-window) (current-buffer))
+        (set-window-point (selected-window) 5)
+        (cl-letf (((symbol-function 'pos-visible-in-window-p) (lambda (&rest _) nil))
+                  ((symbol-function 'neomoon-transcript--middle) (lambda () 5))
+                  ((symbol-function 'count-screen-lines) (lambda (&rest _) lines))
+                  ((symbol-function 'window-body-height) (lambda (&rest _) 20)))
+          (should (neomoon-transcript--visible-p 2 (selected-window)))
+          (setq lines 30)
+          (should-not (neomoon-transcript--visible-p 2 (selected-window)))
+          (setq lines 5)
+          (set-window-point (selected-window) 1)   ; a reader above: nothing scrolls to the end
+          (should-not (neomoon-transcript--visible-p 2 (selected-window))))))))
+
 (ert-deftest neomoon-transcript-unread-keys-step-between-the-marker-and-the-new-replies ()
   (with-temp-buffer
     (insert (propertize "m\n" 'neomoon-unread 'marker) (propertize "a\n" 'neomoon-unread "r2") (propertize "b\n" 'neomoon-unread "r3") "x\n")

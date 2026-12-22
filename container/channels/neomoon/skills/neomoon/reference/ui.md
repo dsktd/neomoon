@@ -43,6 +43,9 @@ in a side window (asked of the session daemon when it was cut); RET or a click (
 role's past sessions. An agent's type is shown without its plugin prefix ("implementer" for
 `neomoon:implementer`), here and on the board; data and the tracker keep the full name. The row "earlier turns" at
 the top (also asked by scrolling near the top) fetches one older turn at a time. ]u and [u step through what is new since you looked, gU marks it read.
+A reply is read when point reaches it, and also as it arrives if the chat (or its compose box) is in the selected window of a focused
+frame and the reply's end is on screen: judged once, when the reply is complete, never while it streams. One that arrives
+while the chat is hidden, another window or application is focused, or its end is below the window stays unread.
 R on one of the user's messages rewinds the role to just before it (the shim's `rewind` op; the words go back
 into the compose box). Like every input op it is the user's: never send it for a role yourself.
 
