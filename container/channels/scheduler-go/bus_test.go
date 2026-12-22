@@ -327,6 +327,11 @@ func TestUserStallAlarmsOnce(t *testing.T) {
 	}
 	idle = true
 	u.watch(later)
+	if len(alarms) != 0 {
+		t.Fatal("a turn that just ended leaves the reader time to claim: its length is no stall")
+	}
+	later = later.Add(stallAfter)
+	u.watch(later)
 	u.watch(later)
 	if len(alarms) != 1 || !strings.Contains(alarms[0], "reads idle") {
 		t.Fatalf("want one idle alarm, got %q", alarms)

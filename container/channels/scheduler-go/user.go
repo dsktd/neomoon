@@ -47,6 +47,7 @@ type userBox struct {
 	alarm   func(msg string) // nil: none (tests)
 	stalled string           // the message the last stall alarm was for
 	broken  string           // the last claim error alarmed on
+	since   time.Time        // when the session was first seen idle; zero while it is busy
 }
 
 func (u *userBox) log(entry map[string]any) {
@@ -248,11 +249,16 @@ func (u *userBox) recover() {
 	}
 }
 
-// watch fails loud when the session reads idle and the oldest pending message of a device that
-// is not paused has waited over stallAfter: one alarm and one log line per stuck message, and
-// user-state/stalled says which one while it lasts. A busy session holds the words until its
-// turn ends or they expire, which is no stall.
+// watch fails loud when the session has read idle for stallAfter and the oldest pending message
+// of a device that is not paused has waited that long too: one alarm and one log line per stuck
+// message, and user-state/stalled says which one while it lasts. A busy session holds the words
+// until its turn ends or they expire, which is no stall: that wait does not count.
 func (u *userBox) watch(now time.Time) {
+	if !u.idle() {
+		u.since = time.Time{}
+	} else if u.since.IsZero() {
+		u.since = now
+	}
 	mark := filepath.Join(u.state, "stalled")
 	w := u.waiting()
 	if len(w) == 0 {
@@ -262,7 +268,8 @@ func (u *userBox) watch(now time.Time) {
 	}
 	m := w[0]
 	st, err := os.Stat(filepath.Join(u.dir, m.dev, m.name))
-	if err != nil || now.Sub(st.ModTime()) < stallAfter || u.stalled == m.name || !u.idle() {
+	if err != nil || now.Sub(st.ModTime()) < stallAfter || u.stalled == m.name ||
+		u.since.IsZero() || now.Sub(u.since) < stallAfter {
 		return
 	}
 	u.stalled = m.name
