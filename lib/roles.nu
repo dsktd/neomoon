@@ -86,7 +86,8 @@ export def load []: nothing -> record {
         if ($f | describe | str starts-with record) and ("primary" in ($f | columns)) {
             let want = $base | get -o $k | get -o primary | default false
             if $f.primary != $want {
-                error make {msg: $"(file $k): refused: only roles/roles.toml names the primary role \(exactly one, now ($base | transpose k v | where {|r| $r.v.primary? == true } | get k | str join ', ')\); remove `primary` from this file"}
+                let file = dir | path join $"($k).json"
+                error make {msg: $"($file): refused: only roles/roles.toml names the primary role \(exactly one, now ($base | transpose k v | where {|r| $r.v.primary? == true } | get k | str join ', ')\); remove `primary` from this file"}
             }
         }
     }
