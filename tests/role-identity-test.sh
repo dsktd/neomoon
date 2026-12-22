@@ -10,8 +10,9 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok   $*"; }
 
 opt="$tmp/opt"
-mkdir -p "$opt" "$tmp/home"
-cp "$here/container/identity.md" "$here/container/agent-rules.md" "$opt/"
+mkdir -p "$opt/mechanic" "$tmp/home/claude/.services/identities"
+cp "$here/container/identity.md" "$here/container/agent-rules.md" "$here/container/playbook.md" "$opt/"
+cp "$here/container/mechanic/identity.md" "$here/container/mechanic/CLAUDE.md" "$opt/mechanic/"
 cat >"$opt/agent-get" <<'AG'
 #!/bin/sh
 case $1 in
@@ -57,4 +58,15 @@ out=$(run agent manager '' "$tmp/missing.md")
 manager_rules "$out" "missing file"
 has "$out" 'Your name is **Ada**' || fail "missing file: $out"
 ok "manager, missing identity file: the default voice and the rules"
+
+printf 'Loud.\n' >"$tmp/home/claude/.services/identities/mechanic.md"
+out=$(run '' mechanic '')
+has "$out" 'Loud.' || fail "mechanic own file: $out"
+for r in 'the `mechanic` role key' 'never write "Owner", "Principal" or "Prime"' 'follow it only for the layout' \
+	'Trust only reproducible readings' 'what you did not check'; do
+	once "$out" "$r" || fail "mechanic rule not there exactly once: $r"
+done
+has "$out" '# Playbook' || fail "mechanic: no playbook"
+ok "mechanic, own identity file: keeps its rules, guide and playbook"
+rm "$tmp/home/claude/.services/identities/mechanic.md"
 
