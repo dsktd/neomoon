@@ -438,11 +438,11 @@ the newest commands at their head; a row stands for the older ones at either end
                         (state . pending))
                        ((id . "o2") (role . "other") (op . "say") (text . "elsewhere") (state . pending))))
     (let ((text (neomoon-transcript-test--section 'chat)))
-      (should (string-match-p "typed, not arrived\n.*sending +Discard\\'" text))
+      (should (string-match-p "typed, not arrived\n +Discard\\'" text))
       (should-not (string-match-p "elsewhere" text)))
     (neomoon-ui-set "ops" '(((id . "o1") (role . "manager") (op . "say") (text . "typed, not arrived")
                         (state . queued))))
-    (should (string-match-p "typed, not arrived\n.*queued.*Send now +Discard\\'" (neomoon-transcript-test--section 'chat)))
+    (should (string-match-p "typed, not arrived\n +Discard\\'" (neomoon-transcript-test--section 'chat)))
     (neomoon-ui-set "ops" '(((id . "o1") (role . "manager") (op . "say") (text . "typed, not arrived")
                         (state . failed) (error . "input disabled"))))
     (let ((text (neomoon-transcript-test--text)))
@@ -1235,16 +1235,6 @@ another editor wrote with an older marker; a later one in that file moves it on.
 (ert-deftest neomoon-transcript-transcript-refresh-is-an-api-entry ()
   (should (assoc "transcript refresh" neomoon-api-entries)))
 
-(ert-deftest neomoon-transcript-queued-say-offers-send-now ()
-  "A queued say waits behind the turn with Send now, which interrupts."
-  (let (sent)
-    (neomoon-state-load "session/manager" '((session (state . "running")) (turns ((id . "t") (started . 0)))))
-    (cl-letf (((symbol-function 'neomoon-op-interrupt) (lambda (role) (push role sent))))
-      (let ((op (neomoon-transcript--draw-op '(op ((id . "o1") (op . "say") (text . "hi") (state . queued))) "manager")))
-        (should (string-match-p "queued behind the turn +Send now" (neomoon-test-visible op)))
-        (with-temp-buffer (insert op) (search-backward "Send now") (forward-char 2) (neomoon-widget-press))
-        (should (equal sent '("manager")))))))
-
 (ert-deftest neomoon-transcript-taken-clears-queued-once-a-later-block-shows-it-was-read ()
   "A queued user block stays queued only while it is the newest thing of its turn."
   (let ((q '((id . "u1") (type . "user") (turn . "t1") (queued . t))))
@@ -1274,6 +1264,122 @@ another editor wrote with an older marker; a later one in that file moves it on.
                                    (neomoon-transcript--draw-user `(user ((queued . t) (text . "hi")) nil ,lead nil) "manager")))))
     (should-not (string-match-p "…" (neomoon-transcript-busy-test--mark
                                      (neomoon-transcript--draw-user '(user ((text . "hi")) nil name nil) "manager"))))))
+
+;;;; What a waiting message is blocked on
+
+(defmacro neomoon-transcript-blocked-test--with (session &rest body)
+  "Run BODY with SESSION, extra keys of role manager's document, a say queued, now 1000."
+  (declare (indent 1))
+  `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+         (neomoon-view--live nil) (neomoon-widget-renderer 'text))
+     (cl-letf (((symbol-function 'float-time) (lambda (&optional _) 1000.0)))
+       (neomoon-state-load "session/manager" ,session)
+       (neomoon-state-load "ui/ops" '(((id . "o1") (role . "manager") (op . "say") (text . "hi") (state . queued))))
+       (unwind-protect (progn ,@body)
+         (neomoon-sched-cancel 'neomoon-transcript-blocked)))))
+
+(defun neomoon-transcript-blocked-test--session (blocks &rest session)
+  "A running session with turn t1 from 900, BLOCKS in it, SESSION keys added."
+  `((session (state . "running") ,@(plist-get session :session))
+    (turns ((id . "t1") (state . "running") (started . 900.0)))
+    (permissions . ,(plist-get session :permissions))
+    (blocks . ,(mapcar (lambda (b) (append b '((turn . "t1") (state . "closed")))) blocks))))
+
+(defun neomoon-transcript-blocked-test--call (started &rest input)
+  `((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . ,started)
+    (input (command . "cargo test --all") (description . "Run the tests") ,@input)))
+
+(defun neomoon-transcript-blocked-test--row ()
+  "The visible text of the blocked row of role manager, or nil."
+  (when-let* ((node (assoc "blocked" (neomoon-transcript--nodes "manager"))))
+    (neomoon-test-visible (neomoon-transcript--draw (cdr node) "manager"))))
+
+(ert-deftest neomoon-transcript-blocked-shows-the-call-and-expands-after-ten-seconds ()
+  (neomoon-transcript-blocked-test--with
+      (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 995.0)))
+    (let ((row (neomoon-transcript-blocked-test--row)))
+      (should (string-match-p "tool +Run the tests +5s" row))
+      (should-not (string-match-p "limit\\|cargo\\|Interrupt" row)))
+    ;; the card sits under the waiting message, which offers Discard alone
+    (let ((keys (mapcar #'car (neomoon-transcript--nodes "manager"))))
+      (should (equal (cadr (member "op:o1" keys)) "blocked")))
+    (neomoon-state-load "session/manager"
+                        (neomoon-transcript-blocked-test--session
+                         (list (neomoon-transcript-blocked-test--call 935.0 '(timeout . 600000)))))
+    (let ((row (neomoon-transcript-blocked-test--row)))
+      (should (string-match-p "1m05s · limit 10m" row))
+      (should (string-match-p "cargo test --all · 8m55s left" row))
+      (should (string-match-p "Interrupt turn, send now" row)))))
+
+(ert-deftest neomoon-transcript-blocked-button-interrupts-the-turn ()
+  (neomoon-transcript-blocked-test--with
+      (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 900.0)))
+    (let (sent (row (neomoon-transcript--draw (cdr (assoc "blocked" (neomoon-transcript--nodes "manager"))) "manager")))
+      (cl-letf (((symbol-function 'neomoon-op-interrupt) (lambda (role) (push role sent))))
+        (with-temp-buffer (insert row) (search-backward "send now") (neomoon-widget-press)))
+      (should (equal sent '("manager"))))))
+
+(ert-deftest neomoon-transcript-blocked-names-thinking-the-agent-the-permission-and-compaction ()
+  (neomoon-transcript-blocked-test--with
+      (neomoon-transcript-blocked-test--session
+       '(((id . "k") (type . "thinking") (text . "") (state . "open") (started . 940.0))))
+    (should (string-match-p "thinking.* 1m00s" (neomoon-transcript-blocked-test--row))))
+  ;; an older daemon gives a thinking block no start: no time shown, never a guess
+  (neomoon-transcript-blocked-test--with
+      `((session (state . "running")) (turns ((id . "t1") (state . "running") (started . 900.0)))
+        (blocks ((id . "k") (turn . "t1") (type . "thinking") (text . "") (state . "open"))))
+    (let ((row (neomoon-transcript-blocked-test--row)))
+      (should (string-match-p "thinking" row))
+      (should-not (string-match-p "[0-9]s" row))
+      (should (string-match-p "Interrupt turn, send now" row))))
+  (neomoon-transcript-blocked-test--with
+      (neomoon-transcript-blocked-test--session
+       '(((id . "a1") (type . "tool_use") (use_id . "ag") (tool . "Agent") (started . 800.0) (input (description . "Fix the board")))
+         ((id . "a2") (type . "tool_use") (use_id . "x") (tool . "Read") (agent . "ag") (started . 990.0) (input (file_path . "board.el")))))
+    (let ((row (neomoon-transcript-blocked-test--row)))
+      (should (string-match-p "agent +Fix the board +3m20s" row))
+      (should (string-match-p "└ Read board\\.el" row))))
+  (neomoon-transcript-blocked-test--with
+      (neomoon-transcript-blocked-test--session
+       (list (neomoon-transcript-blocked-test--call 900.0))
+       :permissions '(((id . "p") (tool . "Bash") (state . "asked") (at . 970.0) (input (command . "rm -rf x")))))
+    (should (string-match-p "you +rm -rf x +30s" (neomoon-transcript-blocked-test--row))))
+  (neomoon-transcript-blocked-test--with
+      (neomoon-transcript-blocked-test--session nil :session '((compacting . 940.0)))
+    (let ((row (neomoon-transcript-blocked-test--row)))
+      (should (string-match-p "compacting.* 1m00s" row))
+      (should-not (string-match-p "Interrupt" row))))
+  ;; nothing runs: no row
+  (neomoon-transcript-blocked-test--with '((session (state . "idle")))
+    (should-not (neomoon-transcript-blocked-test--row))))
+
+(ert-deftest neomoon-transcript-blocked-ticks-one-node-and-keeps-point-and-start ()
+  (let ((now 1000.0))
+    (neomoon-transcript-blocked-test--with
+        (neomoon-transcript-blocked-test--session
+         (list '((id . "m") (type . "text") (text . "before"))
+               (neomoon-transcript-blocked-test--call 995.0)))
+      (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now))
+                ((symbol-function 'neomoon-transcript--blocked-seen-p) (lambda () t)))
+        (let ((buf (neomoon-transcript-open "manager")) drawn)
+          (unwind-protect
+              (with-current-buffer buf
+                (goto-char (neomoon-view-pos "rule"))
+                (setq now 1010.0 neomoon-view-drawn nil)
+                (let ((at (point-marker)))
+                  (cl-letf (((symbol-function 'neomoon-view-render) (lambda () (setq drawn t))))
+                    (neomoon-transcript--blocked-tick))
+                  (should-not drawn)
+                  (should (equal (point) (neomoon-view-pos "rule")))
+                  (should (= at (point))))
+                (should-not neomoon-view-drawn)   ; no other node was drawn
+                (should (string-match-p "15s" (neomoon-transcript-test--text)))
+                (should (gethash 'neomoon-transcript-blocked neomoon-sched--pending)))
+            (kill-buffer buf))))
+      ;; no window shows it: nothing runs
+      (neomoon-sched-cancel 'neomoon-transcript-blocked)
+      (neomoon-transcript--blocked-tick)
+      (should-not (gethash 'neomoon-transcript-blocked neomoon-sched--pending)))))
 
 ;;; neomoon-transcript-test.el ends here
 
