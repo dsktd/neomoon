@@ -267,6 +267,12 @@ in
       '';
       description = "Host-local roles, one per key: the fields of a role file (docs/custom-roles.md), written to the role's file in the config directory. A built-in key overrides the fields it sets; any other key is a new role. A key not set here keeps its hand-written file.";
     };
+    claudeSettings = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
+      default = { };
+      example = { mechanic.permissions.allow = [ "Bash(just *)" ]; };
+      description = "Claude Code settings per role (the fields of its settings.json), laid over the shipped ones at every container start. Permission lists add up; docs/operating.md, \"A role's Claude settings\".";
+    };
     ports = lib.mkOption {
       type = lib.types.listOf portType;
       default = [ ];
@@ -377,7 +383,10 @@ in
   config = lib.mkIf cfg.enable (lib.mkMerge [ {
     # The host-local roles (lib/roles.nu), mounted into the containers
     xdg.configFile = lib.mapAttrs' (key: role:
-      lib.nameValuePair "neomoon/roles/${key}.json" { text = builtins.toJSON role; }) cfg.roleSettings;
+      lib.nameValuePair "neomoon/roles/${key}.json" { text = builtins.toJSON role; }) cfg.roleSettings
+      # and the user's Claude settings per role (container/role-settings)
+      // lib.mapAttrs' (key: settings:
+        lib.nameValuePair "neomoon/claude/${key}/settings.json" { text = builtins.toJSON settings; }) cfg.claudeSettings;
   } {
     # the launcher builds its image with just on first start
     # neomoon-term is the host terminal (docs/host-term.md), neomoon-wayland the

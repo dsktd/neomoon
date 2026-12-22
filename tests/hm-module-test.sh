@@ -85,6 +85,11 @@ echo "$out" | grep -q '"RestartPreventExitStatus":"2 3 4"' || fail "a signer tha
 echo "$out" | grep -q '"on":\["graphical-session.target"\]' || fail "the signer is not part of the graphical session: $out"
 ok "allow = true installs askd and the signer as user units and sets the host config key; the default leaves them out"
 
+out=$(ev 'claudeSettings.mechanic.permissions.allow = [ "Read" ]; roleSettings.mechanic.name = "M";' \
+	'{ s = eval.config.xdg.configFile."neomoon/claude/mechanic/settings.json".text; r = eval.config.xdg.configFile."neomoon/roles/mechanic.json".text; }') || fail "claudeSettings: $out"
+[ "$(echo "$out" | tail -n 1 | jq -r '.s, .r' | tr '\n' ' ')" = '{"permissions":{"allow":["Read"]}} {"name":"M"} ' ] || fail "claudeSettings: $out"
+ok "claudeSettings writes a role's settings file beside its role file"
+
 out=$(ev 'localModel = { enable = true; keyFile = "/k/key"; };' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "localModel: $out"
 echo "$out" | grep -q '"local_model":{"endpoint":"http://127.0.0.1:8081/v1","key_file":"/k/key","port":8081}' || fail "host config lacks local_model: $out"
 echo "$out" | grep -q '"ports":\[{"container":8081,"from":"host","host":8081' || fail "the local model port is not a relay from the host: $out"
