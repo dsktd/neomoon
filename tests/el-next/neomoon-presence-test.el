@@ -1312,7 +1312,13 @@ The window is (0 0 800 480); session \"a\" is at rest and its wisp is out."
          (neomoon-presence-wisp-start)
          (should (memq #'neomoon-presence--way-after post-command-hook))
          (let ((home (plist-get (neomoon-presence--wisp-find "a") :to)))
-           ;; a command that changes no text moves nobody
+           ;; a command that changes no text moves nobody, nor one with no note of its own (a
+           ;; transcript runs no `pre-command-hook'): text that streams in is not typing
+           (insert "s") (neomoon-presence--way-after)
+           (neomoon-presence--way-before)
+           (with-temp-buffer (insert "other") (neomoon-presence--way-after))
+           (insert "t") (neomoon-presence--way-after)
+           (should-not neomoon-presence--way)
            (neomoon-presence--way-before) (neomoon-presence--way-after)
            (should-not neomoon-presence--way)
            (neomoon-presence--way-before) (insert "x") (neomoon-presence--way-after)

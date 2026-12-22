@@ -2260,16 +2260,20 @@ screen, with reduced motion or with the effect's switches off."
 (defconst neomoon-presence--way-off 130 "Pixels from point a wisp that made way waits at.")
 (defconst neomoon-presence--way-secs 2.0 "Seconds without typing before the wisps come back.")
 (defvar neomoon-presence--way nil "The wisps that made way: an alist of id to where each waits.")
-(defvar neomoon-presence--way-tick nil "The buffer's text tick before the command that runs.")
+(defvar neomoon-presence--way-tick nil "(BUFFER . TICK), the text before the command that runs, or nil.")
 
 (defun neomoon-presence--way-before ()
-  "Before a command: note the text tick, when a wisp is out."
-  (setq neomoon-presence--way-tick (and neomoon-presence--wisps neomoon-presence-make-way (buffer-chars-modified-tick))))
+  "Before a command: note the buffer and its text tick, when a wisp is out."
+  (setq neomoon-presence--way-tick
+        (and neomoon-presence--wisps neomoon-presence-make-way (cons (current-buffer) (buffer-chars-modified-tick)))))
 
 (defun neomoon-presence--way-after ()
-  "After a command that changed the text: the wisps near point back off."
-  (when (and neomoon-presence--way-tick (/= neomoon-presence--way-tick (buffer-chars-modified-tick)))
-    (neomoon-presence--way-make)))
+  "After a command that changed the text: the wisps near point back off.
+The note is used once: a transcript runs no `pre-command-hook', and one left
+from another buffer made each command there measure and draw the wisps."
+  (pcase-let ((`(,buf . ,tick) (prog1 neomoon-presence--way-tick (setq neomoon-presence--way-tick nil))))
+    (when (and (eq buf (current-buffer)) (/= tick (buffer-chars-modified-tick)))
+      (neomoon-presence--way-make))))
 
 (defun neomoon-presence--way-make ()
   "Send each wisp drawn near point away from it, and arm their return."
