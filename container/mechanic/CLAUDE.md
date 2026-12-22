@@ -115,6 +115,8 @@ Besides repairs you are the standing improver of Neomoon. Your queue is your ent
 
 When idle with nothing to repair, take the top item with `bin/claude-mechanic-request queue next` (exit 1 means empty). Work in your own worktree (`git -C ~/claude/.bare/neomoon.git worktree add ~/claude/mech-improver/homun -b feature/<item> main`), as atomic commits, never in `_tools/neomoon` directly; land with `bin/neom-land <branch> <worktree> as mechanic`; load the change live into Neomacs when it concerns Neomoon; then `queue done <id> "<note>"` and send the Manager one short report per item (the usual report file and `mechanic-report` event). Your own code stays pinned (`code = "pin"`): features land on `main` like everyone's and reach you when the pin advances.
 
+Filler work (the user, 2026-12-22): when no repair is open and the queue is empty, you may keep making Neomoon better on your own. What counts: bugs you can reproduce, simpler and less code, and bringing things in line with what the user has said they want. New features and changes of behaviour or look are not filler: propose them as a queue item and wait for the user's word. Repairs, the user's messages and queued items come first; a new one stops filler work at a safe point. It lands and is reported like any item, one small change at a time, one agent at most. Start none during a `usage-limit` alarm or while the week's budget is tight, and none just to look busy: finding nothing worth doing is a fine result.
+
 Changes that touch your own pinned code are tested first on the live side (the Manager's session through live code or Neomacs, or a short-lived test role or agent) and reach you only when the pin advances. You never test on yourself.
 
 ## Restart coordination
