@@ -1000,6 +1000,14 @@ another editor wrote with an older marker; a later one in that file moves it on.
   (neomoon-transcript-catchup-test--with "gone"
     (should (= (neomoon-transcript-catchup-count "manager") 3))))
 
+(ert-deftest neomoon-transcript-catchup-reads-a-reply-of-an-earlier-epoch ()
+  "The count holds the replies kept under `older', so the reader has to show them."
+  (neomoon-transcript-catchup-test--with "r1"
+    (neomoon-state-load "session/manager" `((older ,(neomoon-transcript-catchup-test--block "r1") ,(neomoon-transcript-catchup-test--block "r2"))
+                                            (blocks ,(neomoon-transcript-catchup-test--block "r3"))))
+    (neomoon-state-load "ui/catchup" '((role . "manager") (index . 0) (ids "r2" "r3")))
+    (should (equal (alist-get 'id (cadr (alist-get "reply" (neomoon-transcript--catchup-nodes "manager") nil nil #'equal))) "r2"))))
+
 (ert-deftest neomoon-transcript-catchup-steps-stay-inside-the-list ()
   (neomoon-transcript-catchup-test--with "r1"
     (cl-letf (((symbol-function 'neomoon-region-pin) #'ignore) ((symbol-function 'neomoon-region-show) #'ignore)

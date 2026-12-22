@@ -1843,7 +1843,7 @@ Left past the last reply is Done."
   "The controls, the reply being read, the controls again."
   (let* ((doc (neomoon-get "ui/catchup")) (ids (alist-get 'ids doc)) (i (or (alist-get 'index doc) 0))
          (block (seq-find (lambda (b) (equal (alist-get 'id b) (nth i ids)))
-                          (neomoon-get (concat "session/" role) 'blocks))))
+                          (neomoon-transcript--catchup-texts role))))
     (if (null ids) (list (cons "none" '(none)))
       (list (cons "top" (list 'bar i (length ids)))
             (cons "reply" (list 'reply block))
@@ -1865,7 +1865,7 @@ Left past the last reply is Done."
        (propertize "This reply is no longer held.\n\n" 'face 'neomoon-time)))))
 
 (neomoon-defview catchup
-  :reads (lambda (role) (list (list "ui/catchup") (list (concat "session/" role) 'blocks)))
+  :reads (lambda (role) (list (list "ui/catchup") (list (concat "session/" role) 'blocks) (list (concat "session/" role) 'older)))
   :nodes #'neomoon-transcript--catchup-nodes
   :draw #'neomoon-transcript--catchup-draw)
 
