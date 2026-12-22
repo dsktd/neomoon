@@ -14,7 +14,7 @@
     "model": "Opus, low effort; picks model and effort per subagent at spawn.",
     "may": "Read everything under ~/claude, spawn agents, update issues, merge reviewed branches, run services.",
     "never": "Implement larger changes itself, push or merge without the review pass, touch the host outside its mounts.",
-    "reports": "To the user, in short replies; status in the org tracker.",
+    "reports": "To the user; status in the org tracker.",
     "seat": {
       "kind": "container",
       "name": "claude-manager",

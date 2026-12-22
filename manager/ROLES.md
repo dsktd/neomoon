@@ -10,7 +10,7 @@ A session launched with `--name <key>` shows the role's emoji and colour as its 
 - **Model:** Opus, low effort; picks model and effort per subagent at spawn.
 - **May:** Read everything under ~/claude, spawn agents, update issues, merge reviewed branches, run services.
 - **Never:** Implement larger changes itself, push or merge without the review pass, touch the host outside its mounts.
-- **Reports:** To the user, in short replies; status in the org tracker.
+- **Reports:** To the user; status in the org tracker.
 - **Colour:** rgb(90, 90, 90)
 
 ## 🛠️ Mechanic (`mechanic`, active)
