@@ -780,13 +780,18 @@ a timer or a process filter are real."
            (equal (error-message-string data) "Kill ring is empty"))
       (string-match-p "Non-character input-event" (error-message-string data))))
 
+(defvar neomoon-heal-mend-functions nil
+  "Called with DATA and CONTEXT of a command's error, until one is non-nil.
+That one did what the command could not: the error is not reported or shown.")
+
 (defun neomoon-heal--command-error (data context caller)
   "Report the error DATA of CONTEXT, then let the normal handler show it."
-  (unless (neomoon-heal-user-input-p data context)
-    (neomoon-heal-report 'error (or this-command context "command")
-                    (error-message-string data) (neomoon-heal--frames)))
-  (funcall (or neomoon-heal--previous-error-function #'command-error-default-function)
-           data context caller))
+  (unless (run-hook-with-args-until-success 'neomoon-heal-mend-functions data context)
+    (unless (neomoon-heal-user-input-p data context)
+      (neomoon-heal-report 'error (or this-command context "command")
+                      (error-message-string data) (neomoon-heal--frames)))
+    (funcall (or neomoon-heal--previous-error-function #'command-error-default-function)
+             data context caller)))
 
 (defun neomoon-heal--warning (type message &optional level &rest _)
   "Report a warning of TYPE at :error or worse, except the compiler's."

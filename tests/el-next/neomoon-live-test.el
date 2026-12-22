@@ -418,6 +418,16 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
     (should (string-match-p "top: neomoon-slow < neomoon-state-flush (7 samples); log " (car sent)))))
 
 
+(ert-deftest neomoon-heal-an-error-that-was-mended-is-neither-reported-nor-shown ()
+  (let ((neomoon-heal-mend-functions (list (lambda (data _) (eq (car data) 'mended)))) reported shown)
+    (cl-letf (((symbol-function 'neomoon-heal-report) (lambda (&rest _) (setq reported t))))
+      (let ((neomoon-heal--previous-error-function (lambda (&rest _) (setq shown t))))
+        (neomoon-heal--command-error '(mended) "" nil)
+        (should-not (or reported shown))
+        (neomoon-heal--command-error '(void-function foo) "" nil)
+        (should (and reported shown))))))
+
+
 ;;;; Profiler
 
 (defun neomoon-profile-test--burn (secs)

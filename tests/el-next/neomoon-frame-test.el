@@ -799,3 +799,16 @@ that `post-command-hook' made, and the input that was left for others."
     (let ((steps (car (neomoon-scroll-test--run (make-list 11 (neomoon-scroll-test--wheel 100))))))
       (should (= 1100 (apply #'+ steps)))
       (should (< (apply #'max steps) 500)))))
+
+(ert-deftest neomoon-scroll-a-step-that-failed-undrawn-is-taken-again ()
+  "Neomacs finds no text under the header line until the last step is drawn: integer-or-marker-p, nil."
+  (let ((this-command 'pixel-scroll-precision) (last-command-event (neomoon-scroll-test--wheel -5))
+        (data '(wrong-type-argument integer-or-marker-p nil)) did)
+    (cl-letf (((symbol-function 'redisplay) (lambda (&rest _) (push 'drawn did)))
+              ((symbol-function 'pixel-scroll-precision) (lambda (e) (push e did))))
+      (should (run-hook-with-args-until-success 'neomoon-heal-mend-functions data ""))
+      (should (equal did (list last-command-event 'drawn)))
+      ;; any other error, and one of another command, is reported as before
+      (should-not (run-hook-with-args-until-success 'neomoon-heal-mend-functions '(void-variable x) ""))
+      (let ((this-command 'next-line))
+        (should-not (run-hook-with-args-until-success 'neomoon-heal-mend-functions data ""))))))

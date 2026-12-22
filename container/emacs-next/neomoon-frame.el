@@ -857,6 +857,19 @@ ends it and is read after it."
 
 (add-hook 'post-command-hook #'neomoon-scroll--merge 90)
 
+(declare-function pixel-scroll-precision "pixel-scroll" (event))
+
+(defun neomoon-scroll--mend (data _context)
+  "Take the step again that failed with DATA for want of a redisplay.
+With a header line Neomacs finds no text under the top of a window whose
+last step is not drawn yet, and the step down fails."
+  (when (and (eq this-command 'pixel-scroll-precision) (equal data '(wrong-type-argument integer-or-marker-p nil))
+             (neomoon-scroll--pixels last-command-event))
+    (redisplay)
+    (ignore-errors (pixel-scroll-precision last-command-event) t)))
+
+(add-hook 'neomoon-heal-mend-functions #'neomoon-scroll--mend)
+
 (add-hook 'window-size-change-functions #'neomoon-fx--place)
 
 ;;;; Scroll margin
