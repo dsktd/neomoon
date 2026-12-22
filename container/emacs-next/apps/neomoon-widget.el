@@ -59,17 +59,21 @@ BODY is a function of the pixel width and height that returns SVG elements."
                    (* h 0.12) (- w 2) (* h 0.76) (* h 0.38) tint (/ w 2.0) (* h 0.68) (* h 0.6) ink (xml-escape-string label))))
       (propertize (concat " " label " ") 'face `(:foreground ,ink :background ,tint :box (:line-width -1 :color ,tint))))))
 
+(defun neomoon-widget-bar (done total)
+  "Ten cells filled DONE of TOTAL, a positive number."
+  (if (neomoon-widget-svg-p)
+      (neomoon-widget--svg
+       10 (lambda (w h)
+            (format "<rect y='%f' width='%d' height='%f' rx='%f' fill='%s'/><rect y='%f' width='%f' height='%f' rx='%f' fill='%s'/>"
+                    (* h 0.4) w (* h 0.2) (* h 0.1) (neomoon-theme-color 'line)
+                    (* h 0.4) (* w (/ (min done total) (float total))) (* h 0.2) (* h 0.1) (neomoon-theme-color 'run))))
+    (neomoon-transcript-bar done total)))
+
 (defun neomoon-widget-meter (done total &optional eta)
-  "Ten cells filled DONE of TOTAL, then \"d/t\" and ETA seconds as \"~4m\".
+  "A bar of DONE of TOTAL, then \"d/t\" and ETA seconds as \"~4m\".
 Nil without a positive TOTAL."
   (when (and (numberp done) (numberp total) (> total 0))
-    (concat (if (neomoon-widget-svg-p)
-                (neomoon-widget--svg
-                 10 (lambda (w h)
-                      (format "<rect y='%f' width='%d' height='%f' rx='%f' fill='%s'/><rect y='%f' width='%f' height='%f' rx='%f' fill='%s'/>"
-                              (* h 0.4) w (* h 0.2) (* h 0.1) (neomoon-theme-color 'line)
-                              (* h 0.4) (* w (/ (min done total) (float total))) (* h 0.2) (* h 0.1) (neomoon-theme-color 'run))))
-              (neomoon-transcript-bar done total))
+    (concat (neomoon-widget-bar done total)
             (propertize (format " %s/%s" done total) 'face 'neomoon-time)
             (and (numberp eta) (> eta 0)
                  (propertize (format " ~%d%s" (if (< eta 3600) (max 1 (round eta 60)) (round eta 3600)) (if (< eta 3600) "m" "h"))
