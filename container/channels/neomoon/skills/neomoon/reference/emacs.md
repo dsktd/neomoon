@@ -106,6 +106,8 @@ byte-compiling all have tools (below); when one is missing, add an entry rather 
 Neither 1 nor 2 evaluates anything you pass, and both are in the eval log as `rpc`. The entries
 (`api list` is the source; `api schema` the arguments; a tool name is the entry with `_`):
 
+Scrolling: the setting `neomoon-scroll-margin` (10, 0 off) keeps lines around point when a key moves it. Never set `scroll-margin`: with it the wheel cannot scroll away from point.
+
 - Read: `daemon get` (`view`: ping, probe, statistics, timers, processes, messages, ...), `buffer get|props`, `window get`, `board get`, `compose get`, `face get`, `variable get`, `settings get`, `library check`, `doctor get`, `errors list`, `remote status|frame|check`, `term read`.
 - Draw and open: `buffer open` (`file` beside the transcript, at `line`), `view refresh`, `transcript refresh`, `ui click`.
 - Change: `variable set` and `mode set` (only `nm-` and `neomoon-` names), `settings set`, `term propose`, `errors resolve|triage`, `patch apply|undo|list|alert|approve`.

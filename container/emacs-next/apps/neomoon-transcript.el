@@ -1784,7 +1784,7 @@ On a Live agent row open the agent's detail; else open or fold the row."
   (let* ((buf (neomoon-view-open 'transcript role)) (narrow (eq neomoon-region-shape 'narrow))
          (m (if narrow 0 (neomoon-transcript-token :space :margin))))
     (with-current-buffer buf
-      ;; no scroll-margin: with pixel scrolling the user could not scroll up (12-13)
+      ;; no `scroll-margin', here or anywhere: see `neomoon-scroll-margin' (12-13)
       (setq-local mode-line-format nil left-margin-width m right-margin-width m word-wrap t truncate-lines nil
                   fringe-indicator-alist (cons '(continuation nil nil) fringe-indicator-alist)) ; no wrap arrows (12-13)
       (add-to-invisibility-spec 'neomoon-transcript-fold)

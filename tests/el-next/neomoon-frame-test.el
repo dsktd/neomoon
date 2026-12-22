@@ -5,6 +5,7 @@
 (require 'neomoon-view)
 (require 'neomoon-frame)
 (require 'neomoon-transcript)
+(require 'neomoon)
 
 
 ;;;; Room
@@ -513,6 +514,84 @@
                  (should (equal (face-background 'default) "#000000"))
                  (should (equal (face-background 'tab-bar) "#000000"))))
       (disable-theme 'neomoon-device) (disable-theme 'neomoon-test-look))))
+
+;;;; Scroll margin
+
+(defmacro neomoon-frame-test--margin (lines &rest body)
+  "Run BODY with a buffer of LINES numbered lines alone in the selected window.
+`h' is its height and `m' the margin in force, 10 capped by the window."
+  (declare (indent 1))
+  `(save-window-excursion
+     (delete-other-windows)
+     (with-temp-buffer
+       (dotimes (i ,lines) (insert (format "%d\n" (1+ i))))
+       (set-window-buffer nil (current-buffer))
+       (let* ((neomoon-scroll-margin 10) (maximum-scroll-margin 0.25) (neomoon-scroll--last nil)
+              (h (floor (window-screen-lines))) (m (min 10 (floor (* h 0.25)))))
+         (cl-flet ((at (line) (goto-char (point-min)) (forward-line (1- line)))
+                   (top () (line-number-at-pos (window-start)))
+                   (run (event &optional command)
+                     (let ((last-command-event event) (this-command (or command 'next-line)))
+                       (neomoon-scroll-margin-keep))))
+           (ignore #'at #'top #'run h m)
+           ,@body)))))
+
+(ert-deftest neomoon-scroll-margin-follows-a-key-down-and-up ()
+  (neomoon-frame-test--margin 200
+    (set-window-start nil (point-min))
+    (at (1- h)) (run ?j)
+    (should (= (top) m))           ; m lines below line h-1
+    (at 100) (set-window-start nil (point)) (run ?k)
+    (should (= (top) (- 100 m)))))
+
+(ert-deftest neomoon-scroll-margin-leaves-the-wheel-and-scroll-commands-alone ()
+  (neomoon-frame-test--margin 200
+    (at 100) (set-window-start nil (point))
+    (run '(wheel-up nil 1 (0.0 . 30.0)) 'pixel-scroll-precision)
+    (should (= (top) 100))
+    (run ?\C-e 'evil-scroll-line-down)
+    (should (= (top) 100))
+    (at 101)
+    (run 'next 'scroll-up-command)
+    (should (= (top) 100))))
+
+(ert-deftest neomoon-scroll-margin-acts-only-when-a-key-moved-point ()
+  "A key that moves nothing does not undo where the wheel left the window."
+  (neomoon-frame-test--margin 200
+    (at 100) (set-window-start nil (point))
+    (run '(wheel-up nil 1 (0.0 . 30.0)) 'pixel-scroll-precision)
+    (run ?z 'ignore)
+    (should (= (top) 100))))
+
+(ert-deftest neomoon-scroll-margin-shows-no-empty-space-past-the-end ()
+  (neomoon-frame-test--margin 200
+    (set-window-start nil (point-min))
+    (goto-char (point-max)) (run ?G)
+    (should (= (top) (- 201 (1- h))))
+    (at 1) (run ?g)
+    (should (= (top) 1))))
+
+(ert-deftest neomoon-scroll-margin-is-off-at-zero-and-small-in-a-small-window ()
+  (neomoon-frame-test--margin 200
+    (at 100) (set-window-start nil (point))
+    (let ((neomoon-scroll-margin 0)) (run ?k))
+    (should (= (top) 100)))
+  (neomoon-frame-test--margin 200
+    (split-window nil 4 'below)
+    (at 100) (set-window-start nil (point)) (run ?k)
+    (should (= (top) 100))))
+
+(ert-deftest neomoon-scroll-margin-is-a-setting-and-setup-never-sets-scroll-margin ()
+  "`scroll-margin' stays 0: with it the wheel cannot leave a line (12-13)."
+  (let ((post-command-hook nil) (gc-cons-threshold gc-cons-threshold)
+        (scroll-conservatively scroll-conservatively) (neomoon-setup-hook nil))
+    (neomoon-setup)
+    (neomoon-setup)
+    (should (equal (seq-filter (lambda (f) (eq f #'neomoon-scroll-margin-keep)) (default-value 'post-command-hook))
+                   (list #'neomoon-scroll-margin-keep)))
+    (should (= (default-value 'scroll-margin) 0))
+    (should (memq 'neomoon-scroll-margin (neomoon-settings-vars)))
+    (should (= (default-value 'neomoon-scroll-margin) 10))))
 
 (provide 'neomoon-frame-test)
 

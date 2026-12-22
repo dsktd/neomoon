@@ -819,6 +819,45 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
 
 (add-hook 'window-size-change-functions #'neomoon-fx--place)
 
+;;;; Scroll margin
+
+;; Not `scroll-margin': redisplay would enforce it after a wheel event too, and pull the window back
+;; to point, so that no pixel scroll got past it in either direction (12-13).  It stays 0, and only a
+;; key that moved point moves the window, once, after the command.
+
+(defcustom neomoon-scroll-margin 10
+  "Lines kept between point and the window's top or bottom when a key moves point.
+Fewer in a small window (`maximum-scroll-margin').  The wheel, touch and the
+scroll commands move the window as far as they like; `scroll-margin' stays 0."
+  :type 'natnum :group 'neomoon)
+
+(defvar neomoon-scroll--last nil "(WINDOW . MARKER): the selected window and point after the last command.")
+
+(defun neomoon-scroll--command-p (command)
+  "Whether COMMAND scrolls or places the window itself."
+  (and (symbolp command)
+       (or (get command 'scroll-command) (string-match-p "scroll\\|recenter" (symbol-name command)))))
+
+(defun neomoon-scroll-margin-keep ()
+  "After a command: a key that moved point keeps `neomoon-scroll-margin' around it."
+  (let* ((win (selected-window)) (marker (cdr neomoon-scroll--last))
+         (moved (not (and (eq (car neomoon-scroll--last) win) (eq (marker-buffer marker) (current-buffer))
+                          (= marker (point))))))
+    (when (eq (window-buffer win) (current-buffer))
+      (setq neomoon-scroll--last (cons win (set-marker (or marker (make-marker)) (point))))
+      ;; a mouse, wheel or touch event is a list
+      (when (and moved (not (consp last-command-event)) (not (neomoon-scroll--command-p this-command)))
+        (let* ((height (floor (window-screen-lines)))
+               (margin (min neomoon-scroll-margin (floor (* height maximum-scroll-margin))))
+               (top (save-excursion (vertical-motion (- margin) win) (point)))
+               ;; no empty space past the end: only the lines there are
+               (below (save-excursion (vertical-motion margin win)))
+               (low (save-excursion (vertical-motion (- (- height 1 below)) win) (point)))
+               (to (max low (min (window-start win) top))))
+          (unless (or (<= margin 0) (= to (window-start win)))
+            (set-window-start win to t)   ; t: redisplay never moves point for it
+            (set-window-vscroll win 0 t)))))))
+
 ;;;; Pointer
 
 ;; A window command's event whose position names the frame (a press outside every window, the tab bar,

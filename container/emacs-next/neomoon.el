@@ -389,6 +389,7 @@ Each is safe to repeat, so a promoted fix takes effect without a restart."
   ;; a collection costs the live heap, not the threshold: the stock 800 kB ran 28 a second (12-12)
   ;; and the window scrolls a line at a time, never recentres on point (the user, 12-13)
   (setq gc-cons-threshold (* 64 1024 1024) scroll-conservatively 101)
+  (add-hook 'post-command-hook #'neomoon-scroll-margin-keep)   ; `neomoon-scroll-margin'
   ;; the palette is drawn for the dark ground of neomoon-desk: without it the colours land on white
   (unless noninteractive (or (memq 'neomoon-desk custom-enabled-themes) (enable-theme 'neomoon-desk))
     (neomoon-frame-border)
