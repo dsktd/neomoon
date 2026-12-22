@@ -65,6 +65,11 @@ def notify(role, count):
     bus_send("manager", role, f"{role}: {count} findings; run bin/claude-{role}")
 
 
+def notify_mechanic(count):
+    """Findings of the gauge's daily run in the mechanic's own container: a repair wake for the mechanic."""
+    bus_send("mechanic", "repair", f"gauge: {count} findings in the daily run; run the gauge")
+
+
 def load_registry(bin_dir):
     """The claude-registry script of `bin_dir`, loaded as a module."""
     path = os.path.join(bin_dir, "claude-registry")

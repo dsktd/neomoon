@@ -350,6 +350,27 @@ class Mechanic(unittest.TestCase):
         self.run_m("--notify")
         self.assertEqual(stubbus.sent(self.tmp.name), [])
 
+    def test_the_daily_run_in_files_mode(self):
+        self.service("up", pid=1)
+        env = self.files_mode()
+        (self.svc / "mechanic/runs.jsonl").unlink()
+        # the first scheduled run does not report that there was none before it
+        self.assertEqual(self.run_m("--notify", "--source", "cron", **env), [])
+        self.assertEqual(stubbus.sent(self.tmp.name), [])
+        self.assertEqual(self.run_m(**env), [])
+        self.service("down")
+        self.run_m("--notify", "--source", "cron", **env)
+        self.assertEqual(
+            stubbus.sent(self.tmp.name),
+            [
+                {
+                    "to": "mechanic",
+                    "alarm": "repair",
+                    "msg": "gauge: 1 findings in the daily run; run the gauge",
+                }
+            ],
+        )
+
     def test_run_source(self):
         runs = self.svc / "mechanic/runs.jsonl"
         self.run_m("--notify")

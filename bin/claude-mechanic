@@ -3,7 +3,7 @@
 
 One line per finding, `<check>: <what is wrong>`; nothing when all green; exit 0 either way.
 --json prints each finding as a JSON line {"check","msg"}. --notify sends one fixed-template
-alarm to the manager's bus when there are findings. With --notify (the scheduled form) it also appends
+alarm to the manager's bus (in files mode a `repair` to the mechanic's own) when there are findings. With --notify (the scheduled form) it also appends
 {"ts","findings","checks": {<every check run>: <count>},"ids": [<finding ids>]} (counts and hashes only, no messages) to
 mechanic/runs.jsonl (with a source: --source cron|manual|test, default manual) under the services dir, trimmed to the last 2000 lines above 1 MB. It also records disk_free_pct and, in files mode, build_bytes (the size of ~/claude/.build) in the metrics store. Paths follow the usual env
 overrides (CLAUDE_SERVICES_DIR, SCHEDULER_DIR, MAINT_DB, MECHANIC_ROOT,
@@ -14,7 +14,7 @@ MECHANIC_LIVENESS=files is the mode for the mechanic's own container (no shared 
 or ghd): a service counts as running by its `pid` file alone, the status page and context
 checks are skipped, and two file checks are added: `heartbeat` (manager/heartbeat older
 than 10 min or missing, MANAGER_HEARTBEAT) and `runs` (no scheduled gauge run in
-mechanic/runs.jsonl for 26 h). Files mode also runs `builddirs`: build output (target/, node_modules/, result
+mechanic/runs.jsonl for 26 h; skipped with --source cron, which is that run). Files mode also runs `builddirs`: build output (target/, node_modules/, result
 links, build/ with CACHEDIR.TAG, CMakeCache.txt or build.ninja, paths listed in container/mechanic/build-paths, .gradle/) inside ~/claude but outside ~/claude/.build, minus the path patterns in
 mechanic/build-allow; any hit is a finding, and the message says red above 20 GB.
 `secrets` skips each `<repo>/<path>` matching a pattern in mechanic/secrets-allow (`hermes-agent/*`
@@ -651,7 +651,10 @@ def runs_path():
 
 
 def main(argv):
-    results = {c.__name__.removeprefix("check_"): c() for c in CHECKS}
+    source = shared.run_source(argv)
+    # The scheduled run is the one `runs` asks for: it must not report its own absence
+    todo = [c for c in CHECKS if not (source == "cron" and c is check_runs)]
+    results = {c.__name__.removeprefix("check_"): c() for c in todo}
     found = [line for lines in results.values() for line in lines]
     checks = {name: len(lines) for name, lines in results.items()}
     for line in found:
@@ -661,10 +664,12 @@ def main(argv):
         else:
             print(line)
     if "--notify" in argv:
-        shared.record_run("mechanic", runs_path(), found, checks, shared.run_source(argv))
+        shared.record_run("mechanic", runs_path(), found, checks, source)
         build = tree_bytes(build_dir()) if FILES and os.path.isdir(build_dir()) else None
         shared.record([("disk_free_pct", disk_free(), {}), ("build_bytes", build, {})])
-        if found:
+        if found and FILES:
+            shared.notify_mechanic(len(found))
+        elif found:
             shared.notify("mechanic", len(found))
     return 0
 
