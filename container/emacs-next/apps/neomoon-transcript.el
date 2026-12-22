@@ -857,7 +857,9 @@ A role with no marker yet has read all of TEXTS."
 
 (defun neomoon-transcript--shown (window)
   "Unread replies in a buffer switched to in the selected WINDOW: point goes to
-the marker row, the old point pushed on the mark ring.  A redraw is no switch."
+the marker row, the old point pushed on the mark ring.  A redraw is no switch.
+What came while it was hidden is drawn first: the view's own hook runs later."
+  (with-current-buffer (window-buffer window) (neomoon-view--shown window))
   (when (with-current-buffer (window-buffer window) (neomoon-view-cell "blocked")) (neomoon-transcript--blocked-arm))
   (when-let* (((eq window (selected-window))) (buf (window-buffer window)) ((buffer-local-value 'neomoon-view--cells buf))
               (at (with-current-buffer buf (neomoon-view-pos "unread"))))

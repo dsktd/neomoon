@@ -862,6 +862,37 @@ it in the chat, moves the marker to it."
             (should (= (point) (point-min))))
         (kill-buffer buf)))))
 
+;; The ways the marker was lost (task 20).
+
+(defmacro neomoon-transcript-unread-test--with (marker ids &rest body)
+  "Run BODY in the transcript of \"manager\" in the selected window, drawn with the
+replies IDS, read up to MARKER; (hold IDS) makes IDS what its session holds."
+  (declare (indent 2))
+  `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state-flush-hook nil)
+         (neomoon-state--subs nil) (neomoon-view--live nil) (window-buffer-change-functions nil))
+     (cl-flet ((hold (ids) (neomoon-state-load "session/manager"
+                                               `((turns ((id . "t") (started . 1000) (state . "done")))
+                                                 (blocks ,@(mapcar (lambda (i) `((id . ,i) (type . "text") (turn . "t") (text . ,i))) ids))
+                                                 (agents)))))
+       (hold ,ids)
+       (neomoon-state-load "ui/read" (and ,marker (list (cons "manager" ,marker))))
+       (let ((buf (neomoon-transcript-open "manager")))
+         (unwind-protect
+             (with-current-buffer buf (set-window-buffer (selected-window) buf) ,@body)
+           (kill-buffer buf))))))
+
+(ert-deftest neomoon-transcript-a-chat-that-grew-while-hidden-opens-on-its-marker-row ()
+  "Its window hook ran on the text drawn before it was hidden, which had no marker row."
+  (neomoon-transcript-unread-test--with "r1" '("r1")
+    (should-not (neomoon-view-cell "unread"))
+    (set-window-buffer (selected-window) (get-buffer-create "*scratch*"))
+    (hold '("r1" "r2"))
+    (neomoon-state-flush)
+    (set-window-buffer (selected-window) buf)
+    (dolist (f window-buffer-change-functions) (unless (eq f t) (funcall f (selected-window))))
+    (should (neomoon-view-cell "unread"))
+    (should (= (window-point) (neomoon-view-pos "unread")))))
+
 (ert-deftest neomoon-transcript-unread-keys-step-between-the-marker-and-the-new-replies ()
   (with-temp-buffer
     (insert (propertize "m\n" 'neomoon-unread 'marker) (propertize "a\n" 'neomoon-unread "r2") (propertize "b\n" 'neomoon-unread "r3") "x\n")
