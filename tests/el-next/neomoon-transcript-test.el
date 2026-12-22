@@ -512,7 +512,8 @@ the newest commands at their head; a row stands for the older ones at either end
           (neomoon-transcript-test--say "five") (neomoon-transcript-test--say "six")
           (should (equal (funcall first) key))
           (should (= (window-point window) (1+ (neomoon-view-pos key))))
-          ;; back at the chat's end the limit counts again
+          ;; back at the chat's end and all read, the limit counts again
+          (neomoon-transcript--catchup-mark "manager")
           (set-window-point window (neomoon-view-pos "rule"))
           (neomoon-transcript-test--say "seven")
           (should-not (neomoon-view-cell key)))))))
@@ -892,6 +893,15 @@ replies IDS, read up to MARKER; (hold IDS) makes IDS what its session holds."
     (dolist (f window-buffer-change-functions) (unless (eq f t) (funcall f (selected-window))))
     (should (neomoon-view-cell "unread"))
     (should (= (window-point) (neomoon-view-pos "unread")))))
+
+(ert-deftest neomoon-transcript-the-first-unread-reply-is-drawn-however-many-follow ()
+  "With more unread replies than the viewport the row was not drawn, so no point could read one."
+  (let ((neomoon-transcript-viewport 2))
+    (neomoon-transcript-unread-test--with "r1" '("r0" "r1" "r2" "r3" "r4" "r5")
+      (should (equal (nth 1 (neomoon-view-cell "unread")) '(unread 4 ("r2" "r3" "r4" "r5"))))
+      (should (equal (nth 1 (neomoon-view-cell "more")) '(more 2 chat)))
+      (goto-char (neomoon-view-pos "r2")) (neomoon-transcript--read)
+      (should (equal (neomoon-transcript--catchup-marker "manager") "r2")))))
 
 (ert-deftest neomoon-transcript-unread-keys-step-between-the-marker-and-the-new-replies ()
   (with-temp-buffer

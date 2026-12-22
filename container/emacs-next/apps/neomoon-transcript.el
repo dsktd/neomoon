@@ -921,15 +921,16 @@ and a row for the rest; only those get data, so a flush costs the window."
          (limit (or neomoon-transcript-limit neomoon-transcript-viewport))
          (talks (cl-count-if (lambda (k) (memq k '(user text))) kinds))
          (rows (cl-count-if (lambda (k) (memq k '(tool note))) kinds))
-         ;; what arrives does not push out the messages of a window that reads above
-         (first (and (> talks limit) (neomoon-transcript--reader-first)))
-         (first (and first (cl-loop with n = 0 for b in blocks for k in kinds
-                                    when (memq k '(user text)) do (if (equal (alist-get 'id b) first) (cl-return n) (cl-incf n)))))
+         (unread (neomoon-transcript--unread role (cl-loop for b in blocks for k in kinds when (eq k 'text) collect b)))
+         (marker (car unread)) (unread (cdr unread)) span
+         ;; what arrives does not push out the messages of a window that reads above, nor the first
+         ;; unread one: without its row point can read none (task 20)
+         (keep (and (> talks limit) (delq nil (list (neomoon-transcript--reader-first) (car unread)))))
+         (first (and keep (cl-loop with n = 0 for b in blocks for k in kinds
+                                   when (memq k '(user text)) do (if (member (alist-get 'id b) keep) (cl-return n) (cl-incf n)))))
          (hidden (cons (min (max 0 (- talks limit)) (or first talks)) (max 0 (- rows limit))))
          (by-turn (make-hash-table :test #'equal))
-         (seen (cons 0 0)) (described nil) prev clock chat commands waiting
-         (unread (neomoon-transcript--unread role (cl-loop for b in blocks for k in kinds when (eq k 'text) collect b)))
-         (marker (car unread)) (unread (cdr unread)) span)
+         (seen (cons 0 0)) (described nil) prev clock chat commands waiting)
     (dolist (x turns) (unless (gethash (alist-get 'id x) by-turn) (puthash (alist-get 'id x) x by-turn)))
     (cl-loop
      for b in blocks for kind in kinds when kind do
