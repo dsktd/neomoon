@@ -96,7 +96,8 @@ There is one session engine, `neomoond session`; no manifest key selects an olde
 A recreate is a roll (`lib/roll.nu`): the manager first, then the editor's two containers (the dev slot's
 `claude-emacs-b` and the stable slot's `claude-emacs`, keys `editor-b` and `editor-a`; the old key `editor` still names slot a for `claude-update retry|rollback`; its image record starts again under `editor-a`), idle one first: the one
 `editor use` does not name is recreated every time and gated before the active one, which is recreated
-only when its plan changed and otherwise stays on its old image (the user's flip of `editor use` makes
+only when its plan changed and otherwise stays as it is, on its old image unless a restart just before had put
+it on the new one: `images.json` records which, and the log line says so (the user's flip of `editor use` makes
 the other the idle one, so the next roll recreates it), then the other roles one at a time, the
 mechanic last. Each must pass a health gate (its container runs and passes its own health check
 three polls in a row within `update.gate_seconds`, 180 by default) before the next is touched. A

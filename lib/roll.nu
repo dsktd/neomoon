@@ -180,6 +180,11 @@ def enter [r: record, good: bool] {
     put $r.role ($mine | upsert current $new | merge (if $prev == null { {} } else { {previous: $prev} }))
 }
 
+# The id of the image a recreate uses now, "" when there is none
+def current-image []: nothing -> string {
+    ^podman image inspect --format '{{.Id}}' $IMAGE | complete | get stdout | str trim
+}
+
 # Recreate one role on the current image (or `image`: the staged one, before it is taken) and gate
 # it: {role, why, untouched}. `why` is null when it passed (or was left as it is); `untouched` when
 # the old container still runs.
@@ -187,7 +192,13 @@ export def deploy [r: record, --always, --image: string]: nothing -> record {
     adopt $r
     let res = recreate $r $image $always
     if $res.kept {
-        if $res.err == null { say $"($r.name) kept: its plan did not change" }
+        if $res.err == null {
+            # A restart just before the roll may have put it on this image without a record
+            let runs = (state $r.name).image
+            let on_current = $runs != "" and $runs == (current-image)
+            if $on_current and $runs != (load | get $r.role | get current.image) { enter $r (healthy $r.name) }
+            say $"($r.name) kept: its plan did not change \((if $on_current { 'it runs this image already' } else { $'it stays on image (short $runs)' }))"
+        }
         return {role: $r.role, why: $res.err, untouched: true}
     }
     enter $r false
@@ -275,7 +286,7 @@ export def failed [r: record, why: string]: nothing -> string {
 # Recreate the roles in order, stopping at the first that fails: null, or {role, res}. With `again`
 # a role that is up on the current image is left alone (recorded: another restart may have done it).
 def pass [again: bool]: nothing -> any {
-    let image = ^podman image inspect --format '{{.Id}}' $IMAGE | complete | get stdout | str trim
+    let image = current-image
     for r in (roles) {
         if $again and $image != "" {
             let s = state $r.name
