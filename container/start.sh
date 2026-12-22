@@ -175,6 +175,12 @@ if [ -n "$m_settings" ] && mkdir -p "$state_dir" && sed "s|@HOME@|$HOME|g" "/opt
 	settings="$state_dir/settings.json"
 fi
 
+# The role's own ~/.claude/settings.json, from the file the launcher seeds and the user's
+# (role-settings). Not for a pane: its ~/.claude is the role's whose container it sits in.
+[ "$m_seat" = pane ] ||
+	"$here/role-settings" "$HOME/.claude/settings.json" "${m_seed_settings:+$here/$m_seed_settings}" /run/claude-settings.json ||
+	echo "start.sh: the $role's settings were not refreshed; the last ones stay" >&2
+
 # A role may bring its own start-up, /opt/homun/<role>/start.sh, sourced here: credentials,
 # anything it adds to its identity or first prompt, a wake channel of its own (chan_flag).
 chan_flag=""

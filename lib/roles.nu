@@ -9,7 +9,8 @@
 #            A `box` seat is a container that runs one program and nothing of Neomoon's (see `box`).
 #   session  how the session is launched (container/start.sh, through container/role-manifest.sh):
 #            workdir (default @root), seed ({src, dst}: a file of the checkout copied to `dst`
-#            once, when nothing is there yet), mode (`terminal`, the default, or `headless`;
+#            once, when nothing is there yet; a role's Claude settings, `@state/claude/settings.json`,
+#            are also brought up to date at every start, container/role-settings), mode (`terminal`, the default, or `headless`;
 #            `neom role mode <key>` flips it live over this value), name (the session's plate,
 #            default the key), model, settings (a settings file under container/, its @HOME@
 #            filled in), identity (`agent`: the agent identity's text; else the role's own),
@@ -99,6 +100,9 @@ export def load []: nothing -> record {
 export def dir []: nothing -> path {
     ($env.XDG_CONFIG_HOME? | default ($env.HOME | path join .config)) | path join neomoon roles
 }
+
+# The user's own Claude settings for a role, laid over the shipped ones (container/role-settings)
+export def claude-settings [key: string]: nothing -> path { dir | path dirname | path join claude $key settings.json }
 
 # The local roles: {key: <its file's record>}
 export def local []: nothing -> record {

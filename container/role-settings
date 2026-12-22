@@ -1,0 +1,46 @@
+#!/bin/sh
+# role-settings <live> [<shipped>] [<user>]: bring a role's Claude settings (<live>, its
+# ~/.claude/settings.json) up to date at a container start (start.sh). <shipped> is the file the
+# launcher seeds for the role, <user> the user's own (~/.config/neomoon/claude/<role>/settings.json
+# on the host, mounted at /run/claude-settings.json); either may be empty or missing.
+#   permissions  rebuilt from shipped + user when either has any, so a rule taken out of both is
+#                gone and one added inside the container does not last. Lists add up (the user's
+#                file cannot drop a shipped deny); any other field is the user's, else shipped.
+#   the rest     the user's file wins, then what is live (plugins, theme, a model picked inside),
+#                then shipped.
+# <live> stays a plain file Claude Code can write. It is replaced only when something changed, the
+# one before kept as <live>.prev. A file that is not a JSON object is left out with a message.
+set -eu
+live=$1 shipped=${2:-} user=${3:-}
+
+# object <file> <what>: the file as one JSON object with @HOME@ filled in, else null
+object() {
+	if [ -n "$1" ] && [ -s "$1" ]; then
+		jq -ces --arg home "$HOME" 'if length == 1 and (.[0] | type) == "object" and ((.[0].permissions // {}) | type) == "object"
+			then .[0] | walk(if type == "string" then gsub("@HOME@"; $home) else . end) else error("not an object") end' "$1" 2>/dev/null && return
+		echo "role-settings: $2 $1 is not valid settings JSON; left out" >&2
+	fi
+	echo null
+}
+s=$(object "$shipped" "the shipped file")
+u=$(object "$user" "the user's file")
+[ "$s$u" != nullnull ] || exit 0
+l=$(object "$live" "the live file")
+
+umask 077
+tmp=$live.tmp.$$
+trap 'rm -f "$tmp"' EXIT
+mkdir -p "$(dirname "$live")"
+jq -n --argjson s "$s" --argjson u "$u" --argjson l "$l" '
+def add_up($a; $b): reduce ($b | to_entries[]) as $e ($a;
+	if (.[$e.key] | type) == "array" and ($e.value | type) == "array"
+	then .[$e.key] += ($e.value - .[$e.key]) else .[$e.key] = $e.value end);
+def rest: (. // {}) | del(.permissions);
+add_up($s.permissions // {}; $u.permissions // {}) as $p
+| (if $p == {} then $l.permissions // {} else $p end) as $p
+| (if $p == {} then {} else {permissions: $p} end) + (($s | rest) * ($l | rest) * ($u | rest))' >"$tmp"
+if [ -s "$live" ]; then
+	[ "$(jq -S . "$tmp")" != "$(jq -S . "$live" 2>/dev/null)" ] || exit 0
+	cp -f "$live" "$live.prev"
+fi
+mv -f "$tmp" "$live"

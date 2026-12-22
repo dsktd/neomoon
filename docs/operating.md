@@ -166,6 +166,32 @@ role uses one now). Hooks that belong to the session Neomoon opens on ask
 `container/is-role.sh primary`, never a role key. After editing a manifest run
 `bin/claude-roles build`; the change applies at that role's next start.
 
+### A role's Claude settings
+
+Claude Code settings of your own for a role go in one file per role on the host:
+
+    ${XDG_CONFIG_HOME:-~/.config}/neomoon/claude/<role>/settings.json
+
+or in the home-manager module's option `claudeSettings.<role>`, which writes that file. It is
+mounted read-only into that role's container alone (`/run/claude-settings.json`), and every
+container start lays it over the settings the launcher ships for the role (`container/role-settings`),
+so a new file needs one `neom container restart <role>`:
+
+- Permission lists (`allow`, `deny`, `ask`) add up: your file adds rules, it cannot drop a shipped
+  deny. Any other field of your file wins.
+- Permissions are rebuilt from the two files, so a rule added inside the container ("always
+  allow") lasts until the next start. A role with no shipped settings, like the manager, keeps
+  its permissions until your file has some.
+- Everything else Claude Code writes itself (plugins, theme, the model picked inside) stays unless
+  your file sets it. The settings before the last change are in `settings.json.prev`.
+
+```nix
+claudeSettings.mechanic.permissions.allow = [ "Bash(just *)" ];   # in the module's options
+```
+
+The live file is `~/.claude/settings.json` in the container, on the host
+`~/.local/share/claude/<role>/claude/settings.json` (the manager's: `~/.local/share/claude/claude/`).
+
 ## Session mode (experimental)
 
 A role's session runs as `terminal` (the default: Claude Code's own interface) or

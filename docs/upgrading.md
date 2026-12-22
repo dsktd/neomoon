@@ -2,6 +2,15 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## A role's permissions follow the launcher
+
+The mechanic's and the runner's `~/.claude/settings.json` were copied once and never refreshed.
+Now each container start rebuilds their permissions from the shipped file and, when there is one,
+yours. If you edited the live file on the host by hand, put those rules in
+`~/.config/neomoon/claude/<role>/settings.json` or the module's `claudeSettings.<role>` before the
+update (docs/operating.md, "A role's Claude settings"); what was there is kept once as
+`settings.json.prev`. The manager's stay as they are until you write such a file for it.
+
 ## Neomacs is the default editor
 
 A host that never set `neomoon.neomacs` now gets Neomacs: at the next editor start (after

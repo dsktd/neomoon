@@ -683,6 +683,12 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
             [{src: ($env.HOME | path join .config claude agent.json), dst: /run/claude-agent.json, mode: ro}]
         } else { [] })
 
+        # The user's Claude settings for this role (container/role-settings merges them at the start),
+        # resolved: home-manager writes a link into the host's store
+        ...(if ($shape.own_claude? | default true) and (roles claude-settings $role.role | path exists) {
+            [{src: (roles claude-settings $role.role | path expand), dst: /run/claude-settings.json, mode: ro}]
+        } else { [] })
+
         # The host config, read by container tools too (the emacs build)
         ...(if (hostcfg file | path exists) { [{src: (hostcfg file), dst: /run/claude-config.json, mode: ro}] } else { [] })
 

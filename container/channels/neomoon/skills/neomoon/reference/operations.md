@@ -208,6 +208,10 @@ host prints the plan to compare.
   first in the session prompt) and `container` (`true` gives it its own container `homun-<key>`).
   Names, personalities and local roles stay in that directory, never in the repository. The
   home-manager module's option `roleSettings.<key>` writes these files (docs/upgrading.md).
+- **A role's Claude settings**: the user's file `~/.config/neomoon/claude/<role>/settings.json`
+  (host; module option `claudeSettings.<role>`) is laid over the shipped `container/<role>/settings.json`
+  at every container start. Permission lists add up and are rebuilt each time, so a rule added
+  inside a container does not last; ask for it in one of the two files (docs/operating.md).
 - **Host**: write or delete the file `~/.config/neomoon/roles/<key>.json` (template in
   `docs/custom-roles.md`), `neom container start|stop|restart <key>` and `neom session attach <key>`
   (any role with a container of its own).
