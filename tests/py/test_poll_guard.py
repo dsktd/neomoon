@@ -36,9 +36,46 @@ class PollGuard(unittest.TestCase):
             "make; sleep 2m",
             "while ! test -f done; do sleep 5; done",
             "until grep -q ok log; do sleep 1; done",
+            "make &&\n  watch ls",
+            "if true; then sleep 30; fi",
+            "timeout 600 tail -f log",
+            "LC_ALL=C nice -n 19 sleep 60",
+            "nix shell nixpkgs#procps -c watch -n 1 ls",
+            "/opt/homun/cmd/neomoon-track -- sleep 60",
+            'echo "it\'s"; tail -n "$n" -f log',
+            "echo it\\'s; sleep 60",
         ):
             with self.subTest(cmd=cmd):
                 self.assertIsNotNone(run(cmd))
+
+    def test_denies_waits_a_shell_runs_from_text(self):
+        for cmd in (
+            "bash -c 'sleep 60'",
+            'sh -c "while true; do sleep 1; done"',
+            'eval "sleep 60"',
+            'echo "done: $(sleep 60)"',
+            'echo "done: `sleep 60`"',
+            "sh <<'E'\nsleep 60\nE",
+            "cat > f <<'E'\ntext\nE\nsleep 60",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(run(cmd))
+
+    def test_passes_words_in_text(self):
+        for cmd in (
+            'homun-msg send user note "The watch runs daily; watch it, tail -f it; sleep 60"',
+            "git commit -m 'the watch runs once; while it waits; sleep 60 passes'",
+            "git commit -F - <<'E'\nthe hook\nwatch the log\nsleep 60\nE",
+            "cat > f <<-E\n\tsleep 60\n\tE\necho ok",
+            "ls  # then; watch the log; sleep 60",
+            "sh container/mechanic/watch once",
+            "grep -n watch container/poll-guard",
+            'echo "a \\"quoted; watch this\\" word"',
+            'cat <<< "sleep 60"',
+            "tail -n 5 log\ngrep -f words log",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(run(cmd))
 
     def test_passes_the_rest(self):
         for cmd in (
