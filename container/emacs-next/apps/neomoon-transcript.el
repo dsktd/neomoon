@@ -1766,13 +1766,25 @@ every flush."
   "The id of the newest reply of ROLE that was read, or nil."
   (alist-get role (neomoon-get "ui/read") nil nil #'equal))
 
+(defvar neomoon-transcript--ahead nil "The markers that came before their reply is held: (ROLE . ID).")
+
+(defun neomoon-transcript--read-ahead ()
+  "At a flush: move the markers whose reply has come."
+  (pcase-dolist (`(,role . ,id) (prog1 neomoon-transcript--ahead (setq neomoon-transcript--ahead nil)))
+    (neomoon-transcript--catchup-mark role id))
+  (unless neomoon-transcript--ahead (remove-hook 'neomoon-state-flush-hook #'neomoon-transcript--read-ahead)))
+
 (defun neomoon-transcript--catchup-mark (role &optional id)
   "Move the read marker of ROLE forward to the reply ID, default its newest.
-Never back: an ID not held, or not after the marker, changes nothing, so a
-caller with a stale view (drawn before the marker moved) cannot unread a reply."
+Never back: an ID not after the marker changes nothing, so a caller with a
+stale view (drawn before the marker moved) cannot unread a reply.  An ID not
+held, another editor's marker, waits for its reply."
   (let* ((ids (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--catchup-texts role)))
          (id (or id (car (last ids))))
          (at (cl-position id ids :test #'equal)) (was (cl-position (neomoon-transcript--catchup-marker role) ids :test #'equal)))
+    (when (and id (not at) (not (equal id (neomoon-transcript--catchup-marker role))))
+      (setf (alist-get role neomoon-transcript--ahead nil nil #'equal) id)
+      (add-hook 'neomoon-state-flush-hook #'neomoon-transcript--read-ahead))
     (when (and at (or (null was) (> at was)))
       (neomoon-ui-set "read" (cons (cons role id) (assoc-delete-all role (copy-alist (neomoon-get "ui/read"))))))))
 

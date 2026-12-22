@@ -914,6 +914,17 @@ replies IDS, read up to MARKER; (hold IDS) makes IDS what its session holds."
       (goto-char (1- (neomoon-view-pos "rule:chat"))) (neomoon-transcript--read)
       (should (equal (neomoon-transcript--catchup-marker "manager") "r2")))))
 
+(ert-deftest neomoon-transcript-a-marker-that-comes-before-its-reply-waits-for-it ()
+  "Another editor's marker can be ahead of the replies held here; dropped, a read reply came as unread."
+  (neomoon-transcript-unread-test--with "r1" '("r1" "r2")
+    (neomoon-transcript--read-shared '(("manager" . "r3")))
+    (should (equal (neomoon-transcript--catchup-marker "manager") "r1"))
+    (hold '("r1" "r2" "r3" "r4"))
+    (neomoon-state-flush)
+    (should (equal (neomoon-transcript--catchup-marker "manager") "r3"))
+    (should-not (memq #'neomoon-transcript--read-ahead neomoon-state-flush-hook))   ; nothing left to wait for
+    (should (= (neomoon-transcript-catchup-count "manager") 1))))
+
 (ert-deftest neomoon-transcript-unread-keys-step-between-the-marker-and-the-new-replies ()
   (with-temp-buffer
     (insert (propertize "m\n" 'neomoon-unread 'marker) (propertize "a\n" 'neomoon-unread "r2") (propertize "b\n" 'neomoon-unread "r3") "x\n")
