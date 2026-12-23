@@ -8,6 +8,7 @@ from pathlib import Path
 
 PERIOD = 300
 FIELDS = "number,title,url,state,additions,deletions,statusCheckRollup"
+FAILED = {}  # cache path to the time of its last failed fetch
 
 
 class Prs:
@@ -21,7 +22,8 @@ class Prs:
         return self.path.stat().st_mtime if self.path.exists() else 0.0
 
     def due(self, requested, now):
-        return now - self.mtime() >= PERIOD or requested > self.mtime()
+        tried = max(self.mtime(), FAILED.get(self.path, 0.0))
+        return now - tried >= PERIOD or requested > tried
 
     def fetch(self):
         cmd = [
@@ -61,11 +63,11 @@ def once(root, now=None):
     got = []
     for p in repos(root):
         if p.due(requested, now):
-            # a failed fetch leaves the old cache; the request mtime would stay newer, so back off
+            # a failed fetch leaves the old cache, or none; it waits like a good one, so back off
             if p.fetch():
                 got.append(p.repo)
-            elif p.path.exists():
-                os.utime(p.path)
+            else:
+                FAILED[p.path] = time.time()
     return got
 
 
