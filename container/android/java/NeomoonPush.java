@@ -4,7 +4,9 @@
 
    The distributor (for example the ntfy app, on the server #433 uses)
    holds the connection, so Doze does not cut it.  The endpoint it gives
-   is written to ~/.emacs.d/nm-remote/push-endpoint for the gateway.  A
+   is written to ~/.emacs.d/nm-remote/push-endpoint for the gateway, and
+   how far registering got to push-state beside it (never the endpoint),
+   which Lisp reports while there is no endpoint.  A
    message is JSON {"title", "message", "target"}, or plain text; target
    is a query such as "region=main" or "role=manager&id=ID".  A tap opens
    neomoon://open?TARGET in Neomoon, with TARGET also in the extra
@@ -49,6 +51,7 @@ import org.json.JSONObject;
 public final class NeomoonPush extends BroadcastReceiver
 {
   private static final String UP = "org.unifiedpush.android.";
+  private static final String NTFY = "io.heckel.ntfy";
   private static final String CHANNEL = "neomoon-push";
   private static final String TAG = "neomoon";
 
@@ -88,8 +91,29 @@ public final class NeomoonPush extends BroadcastReceiver
     return "Neomoon";
   }
 
-  /* Ask the first UnifiedPush distributor for an endpoint.  Safe to
-     repeat: the token stays the same, so the endpoint does too.  */
+  /* The package of the distributor to ask, null when there is none.  An
+     app that carries a distributor for itself only is found too, with a
+     receiver that is not exported: a broadcast to it is dropped without
+     an error, so it does not count.  Of several, ntfy goes first.  */
+
+  private static String
+  distributor (List<ResolveInfo> found)
+  {
+    String first = null;
+
+    for (ResolveInfo info : found)
+      if (info.activityInfo.exported)
+	{
+	  if (info.activityInfo.packageName.equals (NTFY))
+	    return NTFY;
+	  if (first == null)
+	    first = info.activityInfo.packageName;
+	}
+    return first;
+  }
+
+  /* Ask a UnifiedPush distributor for an endpoint.  Safe to repeat: the
+     token stays the same, so the endpoint does too.  */
 
   public static void
   register (Context context)
@@ -103,8 +127,14 @@ public final class NeomoonPush extends BroadcastReceiver
 	List<ResolveInfo> found
 	  = context.getPackageManager ().queryBroadcastReceivers (query, 0);
 
-	if (found.isEmpty ())
-	  return;
+	String distributor = distributor (found);
+
+	if (distributor == null)
+	  {
+	    state (context, "no distributor app (" + found.size ()
+		   + " found, none open to other apps)");
+	    return;
+	  }
 
 	if (token == null)
 	  {
@@ -112,14 +142,41 @@ public final class NeomoonPush extends BroadcastReceiver
 	    prefs.edit ().putString ("token", token).apply ();
 	  }
 
-	query.setPackage (found.get (0).activityInfo.packageName);
+	query.setPackage (distributor);
 	query.putExtra ("token", token);
+	/* Who asks: the name for older distributors, a PendingIntent, whose
+	   creator the system vouches for, for newer ones.  */
 	query.putExtra ("application", context.getPackageName ());
+	query.putExtra ("pi", PendingIntent.getBroadcast
+			(context, 0,
+			 new Intent ().setPackage (context.getPackageName ()),
+			 PendingIntent.FLAG_IMMUTABLE));
+	/* Before the broadcast: the answer writes its own state.  */
+	state (context, "asked " + distributor + ", no answer yet");
 	context.sendBroadcast (query);
       }
     catch (Exception e)
       {
 	/* No push is not an error: Emacs still works without it.  */
+	state (context, "registering failed: " + e);
+      }
+  }
+
+  /* Say in push-state how far registering got.  */
+
+  private static void
+  state (Context context, String text)
+  {
+    File file = new File (endpointFile (context).getParentFile (), "push-state");
+
+    file.getParentFile ().mkdirs ();
+    try (FileOutputStream out = new FileOutputStream (file))
+      {
+	out.write (text.getBytes (StandardCharsets.UTF_8));
+      }
+    catch (Exception e)
+      {
+	/* The state is for a diagnosis only.  */
       }
   }
 
@@ -151,9 +208,17 @@ public final class NeomoonPush extends BroadcastReceiver
 		out.write (intent.getStringExtra ("endpoint")
 			   .getBytes (StandardCharsets.UTF_8));
 	      }
+	    state (context, "registered");
 	  }
+	else if (action.equals (UP + "connector.REGISTRATION_FAILED"))
+	  state (context, "the distributor refused: "
+		 + intent.getStringExtra ("reason") + " "
+		 + intent.getStringExtra ("message"));
 	else if (action.equals (UP + "connector.UNREGISTERED"))
-	  endpointFile (context).delete ();
+	  {
+	    endpointFile (context).delete ();
+	    state (context, "the distributor unregistered the app");
+	  }
 	else if (action.equals (UP + "connector.MESSAGE"))
 	  {
 	    byte[] bytes = intent.getByteArrayExtra ("bytes");
