@@ -372,6 +372,28 @@ Anything else goes to FN with ARGS: \"Open with\" from another app is a share."
   (let ((file (neomoon-phone-push-file)))
     (if (file-readable-p file) (string-trim (neomoon-source-text file)) "")))
 
+(defvar neomoon-phone-push--said nil "The state last reported, so a repeat is not sent again.")
+
+(defun neomoon-phone-push-state ()
+  "How far the APK got with registering for push, in words.
+It writes nm-remote/push-state; an APK older than that file leaves only the
+token it makes once it found a distributor app."
+  (let ((file (expand-file-name "nm-remote/push-state" user-emacs-directory)))
+    (cond ((file-readable-p file) (string-trim (neomoon-source-text file)))
+          ((file-exists-p (expand-file-name "../shared_prefs/neomoon-push.xml"
+                                            (file-name-directory (directory-file-name user-emacs-directory))))
+           "a distributor app was asked, no answer")
+          (t "no distributor app was found"))))
+
+(defun neomoon-phone-push-report ()
+  "While there is no endpoint, log at the gateway why, once per state."
+  (let ((state (neomoon-phone-push-state)))
+    (when (and neomoon-remote-link-url neomoon-remote-link-key
+               (not (string-empty-p state)) (not (equal state neomoon-phone-push--said))
+               (string-empty-p (neomoon-phone-push-endpoint)))
+      (setq neomoon-phone-push--said state)
+      (neomoon-remote-telemetry-send "warning" (concat "neomoon-phone no push endpoint: " state)))))
+
 (defun neomoon-phone-push-send (&optional key)
   "Send the endpoint to the gateway, if it changed since the last send.
 KEY is the device key, `neomoon-remote-link-key' when nil."
@@ -397,10 +419,12 @@ KEY is the device key, `neomoon-remote-link-key' when nil."
       (setq neomoon-phone-push--watch
             (file-notify-add-watch dir '(change)
                                    (lambda (ev)
-                                     (when (equal (file-name-nondirectory (nth 2 ev)) "push-endpoint")
-                                       (neomoon-phone-push-send)))))))
+                                     (pcase (file-name-nondirectory (nth 2 ev))
+                                       ("push-endpoint" (neomoon-phone-push-send))
+                                       ("push-state" (neomoon-phone-push-report))))))))
   (add-variable-watcher 'neomoon-remote-link-key #'neomoon-phone-push--key-set)
-  (neomoon-phone-push-send))
+  (neomoon-phone-push-send)
+  (neomoon-phone-push-report))
 
 (neomoon-app phone-push :points ((neomoon-start-hook . neomoon-phone-push-start)))
 

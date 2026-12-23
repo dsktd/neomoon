@@ -155,6 +155,26 @@
     (neomoon-phone-push-send)
     (should (equal (alist-get 'endpoint (alist-get 'args (car sent))) ""))))
 
+(ert-deftest neomoon-phone-push-reports-why-there-is-no-endpoint ()
+  (neomoon-phone-push-test--with nil
+    (let ((neomoon-phone-push--said nil)
+          (text (lambda () (alist-get 'text (alist-get 'args (car sent))))))
+      (neomoon-phone-push-report)
+      (should (string-match-p "no distributor app was found" (funcall text)))
+      (make-directory (expand-file-name "nm-remote" user-emacs-directory))
+      (with-temp-file (expand-file-name "nm-remote/push-state" user-emacs-directory)
+        (insert "the distributor refused: NETWORK"))
+      (neomoon-phone-push-report)
+      (neomoon-phone-push-report)
+      (should (= (length sent) 2))
+      (should (string-match-p "refused: NETWORK" (funcall text))))))
+
+(ert-deftest neomoon-phone-push-reports-nothing-with-an-endpoint ()
+  (neomoon-phone-push-test--with "https://ntfy.example/up"
+    (let ((neomoon-phone-push--said nil))
+      (neomoon-phone-push-report)
+      (should-not sent))))
+
 (ert-deftest neomoon-phone-push-waits-for-a-key ()
   (neomoon-phone-push-test--with "https://ntfy.example/up"
     (let ((neomoon-remote-link-key nil))

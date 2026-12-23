@@ -228,7 +228,7 @@ The remote client is one file, `remote/neomoon-remote.el` (the link, the client 
 signatures to the gateway as telemetry, `remote-update` and `remote-read`, the shared read marker); `phone/neomoon-phone.el` is loaded by every remote device and changes nothing by loading: its apps are only recorded at load; the remote's app list wires them on Android only. There it adds `phone-look` (what the phone sets in the shared code, at the setup hook: OLED ground, narrow cols, no tab bar, the compose bar's Send, Stop and Clear, button height), `phone-touch`
 (the compose sheet and the keyboard), `phone-intent` (a notification tap opens its target) and `phone-push`. The last sends the
 UnifiedPush endpoint the APK writes to `nm-remote/push-endpoint` as the `/act` kind `push` (args `endpoint`, an
-https URL; empty unregisters); the gateway keeps it as `devices/<name>/push-endpoint` and POSTs
+https URL; empty unregisters), and while there is none it logs why (`nm-remote/push-state`, from the APK) as a telemetry warning, `neomoon-phone no push endpoint: ...`; the gateway keeps it as `devices/<name>/push-endpoint` and POSTs
 `{title, message, target}` there for each bus message to the user and each new pending approval (its tool
 only, plus `deny`, its request id, for a device that is not read-only: the APK's notification then has a Deny
 button that runs `libneomoon-iroh.so act deny <id>` with Emacs closed and shows the outcome, see
