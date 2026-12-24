@@ -335,6 +335,15 @@ They come before a pin or a default: a temporary view (a plan) uses them.")
     (window--display-buffer buffer window 'window alist)))
 (add-to-list 'display-buffer-alist '("\\` \\*transient\\*\\'" (neomoon-region--menu)))
 
+;; a file opened from a side region goes to the main window: the region is dedicated, and Emacs would split main for it
+(defun neomoon-region--from-side-p (_buffer action)
+  "Whether ACTION asks for the selected window, and that is a side region."
+  (and (eq (car-safe action) 'display-buffer-same-window) (window-parameter nil 'window-side)))
+(defun neomoon-region--in-main (buffer alist)
+  "Show BUFFER in the main window."
+  (when-let* ((main (neomoon-region--main-window))) (window--display-buffer buffer main 'reuse alist)))
+(add-to-list 'display-buffer-alist '(neomoon-region--from-side-p (neomoon-region--in-main)) t)
+
 ;; narrow: every other buffer that pops (messages, warnings, help) takes the main window, a phone has one (12-13)
 (add-to-list 'display-buffer-alist '((lambda (&rest _) (eq neomoon-region-shape 'narrow))
                                      ((lambda (b _) (when-let* ((w (neomoon-region--main-window))) (set-window-buffer w b) w)))) t)

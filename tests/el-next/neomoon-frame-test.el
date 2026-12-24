@@ -66,6 +66,24 @@
              (should (equal (funcall state) before)))
          (kill-buffer menu))))))
 
+(ert-deftest neomoon-region-a-file-opened-from-a-side-goes-to-main ()
+  "find-file from a side region shows the file in the main window and splits nothing."
+  (dolist (shape '(wide tall slim narrow))
+    (dolist (from '(foot work stage))
+      (neomoon-region-test--with
+       (neomoon-region-apply shape)
+       (when-let* ((side (neomoon-region-window from)) ((window-parameter side 'window-side)))
+         (let ((windows (window-list nil 'no-minibuf (frame-first-window))) (main (neomoon-region-window 'main))
+               (shown (window-buffer side)) (file (find-file-noselect "AGENTS.md")))
+           (unwind-protect
+               (progn (select-window side)
+                      (pop-to-buffer-same-window file)
+                      (should (eq (selected-window) main))
+                      (should (eq (window-buffer main) file))
+                      (should (eq (window-buffer side) shown))
+                      (should (equal (window-list nil 'no-minibuf (frame-first-window)) windows)))
+             (kill-buffer file))))))))
+
 (ert-deftest neomoon-region-wide-lays-out-its-three-regions ()
   "Every shape has the foot, the compose box under the main window."
   (neomoon-region-test--with
