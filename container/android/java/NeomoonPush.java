@@ -29,6 +29,9 @@
 
 package org.gnu.emacs;
 
+import android.Manifest;
+import android.app.Activity;
+import android.app.Application;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -39,6 +42,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.os.Bundle;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
@@ -112,14 +116,65 @@ public final class NeomoonPush extends BroadcastReceiver
     return first;
   }
 
-  /* Ask a UnifiedPush distributor for an endpoint.  Safe to repeat: the
-     token stays the same, so the endpoint does too.  */
+  /* Whether Android shows this app's notifications: a new install may
+     not, until the user allows it, and drops them without an error.  */
+
+  private static boolean
+  allowed (Context context)
+  {
+    return ((NotificationManager) context.getSystemService
+	    (Context.NOTIFICATION_SERVICE)).areNotificationsEnabled ();
+  }
+
+  /* Ask the user to allow notifications, once per process, on the first
+     activity that comes up: only an activity can ask.  Android itself
+     stops showing the question after the user said no twice.  */
+
+  private static void
+  askPermission (Context context)
+  {
+    if (allowed (context) || !(context instanceof Application))
+      return;
+
+    final Application app = (Application) context;
+
+    app.registerActivityLifecycleCallbacks (new Application.ActivityLifecycleCallbacks ()
+      {
+	@Override
+	public void
+	onActivityResumed (Activity activity)
+	{
+	  app.unregisterActivityLifecycleCallbacks (this);
+	  activity.requestPermissions
+	    (new String[] { Manifest.permission.POST_NOTIFICATIONS }, 0);
+	}
+
+	@Override
+	public void onActivityCreated (Activity activity, Bundle state) { }
+	@Override
+	public void onActivityStarted (Activity activity) { }
+	@Override
+	public void onActivityPaused (Activity activity) { }
+	@Override
+	public void onActivityStopped (Activity activity) { }
+	@Override
+	public void onActivitySaveInstanceState (Activity activity, Bundle state) { }
+	@Override
+	public void onActivityDestroyed (Activity activity) { }
+      });
+  }
+
+  /* Ask a UnifiedPush distributor for an endpoint, and the user for the
+     notifications.  Safe to repeat: the token stays the same, so the
+     endpoint does too.  */
 
   public static void
   register (Context context)
   {
     try
       {
+	askPermission (context);
+
 	SharedPreferences prefs
 	  = context.getSharedPreferences ("neomoon-push", Context.MODE_PRIVATE);
 	String token = prefs.getString ("token", null);
@@ -162,7 +217,8 @@ public final class NeomoonPush extends BroadcastReceiver
       }
   }
 
-  /* Say in push-state how far registering got.  */
+  /* Say in push-state how far registering got, and whether Android shows
+     what arrives (neomoon-phone-push-report looks for these words).  */
 
   private static void
   state (Context context, String text)
@@ -172,6 +228,8 @@ public final class NeomoonPush extends BroadcastReceiver
     file.getParentFile ().mkdirs ();
     try (FileOutputStream out = new FileOutputStream (file))
       {
+	if (!allowed (context))
+	  text += "; notifications are off";
 	out.write (text.getBytes (StandardCharsets.UTF_8));
       }
     catch (Exception e)

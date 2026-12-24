@@ -175,6 +175,19 @@
       (neomoon-phone-push-report)
       (should-not sent))))
 
+(ert-deftest neomoon-phone-push-reports-hidden-notifications ()
+  (neomoon-phone-push-test--with "https://ntfy.example/up"
+    (let ((neomoon-phone-push--said nil))
+      (with-temp-file (expand-file-name "nm-remote/push-state" user-emacs-directory)
+        (insert "registered"))
+      (neomoon-phone-push-report)
+      (should-not sent)
+      (with-temp-file (expand-file-name "nm-remote/push-state" user-emacs-directory)
+        (insert "registered; notifications are off"))
+      (neomoon-phone-push-report)
+      (should (equal (alist-get 'text (alist-get 'args (car sent)))
+                     "neomoon-phone push: registered; notifications are off")))))
+
 (ert-deftest neomoon-phone-push-waits-for-a-key ()
   (neomoon-phone-push-test--with "https://ntfy.example/up"
     (let ((neomoon-remote-link-key nil))

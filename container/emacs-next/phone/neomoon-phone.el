@@ -386,13 +386,15 @@ token it makes once it found a distributor app."
           (t "no distributor app was found"))))
 
 (defun neomoon-phone-push-report ()
-  "While there is no endpoint, log at the gateway why, once per state."
-  (let ((state (neomoon-phone-push-state)))
+  "Log at the gateway why no push can show, once per state.
+That is while there is no endpoint, or while Android hides the notifications."
+  (let* ((state (neomoon-phone-push-state))
+         (none (string-empty-p (neomoon-phone-push-endpoint))))
     (when (and neomoon-remote-link-url neomoon-remote-link-key
                (not (string-empty-p state)) (not (equal state neomoon-phone-push--said))
-               (string-empty-p (neomoon-phone-push-endpoint)))
+               (or none (string-search "notifications are off" state)))
       (setq neomoon-phone-push--said state)
-      (neomoon-remote-telemetry-send "warning" (concat "neomoon-phone no push endpoint: " state)))))
+      (neomoon-remote-telemetry-send "warning" (concat "neomoon-phone " (if none "no push endpoint: " "push: ") state)))))
 
 (defun neomoon-phone-push-send (&optional key)
   "Send the endpoint to the gateway, if it changed since the last send.
