@@ -472,7 +472,8 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
               place
               (concat (pcase confirm ('hold "◉ Hold: ") ('drag "◂ Drag: ")) label)
               (if confirm 'danger 'secondary)
-              (lambda () (neomoon-widget-answer role text place))
+              ;; the drawing this came from may be older than the press before it
+              (lambda () (unless (neomoon-transcript--click-sent-p uuid id) (neomoon-widget-answer role text place)))
               :confirm confirm
               :help (pcase confirm ('hold "Hold to confirm, or RET twice")
                       ('drag "Drag left to confirm, or RET twice")))))))
@@ -731,14 +732,27 @@ same objects at the next flush and are not scanned again.")
       (puthash text (and (string-match-p "[a-z]+:\\(?:click\\|meter\\|slider\\|toggle\\|selector\\|chips\\|checks\\|link\\)\\|^[ \t]*```[a-z]" text) t)
                neomoon-transcript--inline-widget-text))))
 
+(defun neomoon-transcript--clicks (uuid)
+  "What became of the clicks on message UUID: (PLACE . STATE) of each under way,
+refused or taken."
+  (let ((prefix (format "click %s/" uuid)) out)
+    (dolist (r (neomoon-get "ui/ops"))
+      (when (string-prefix-p prefix (or (alist-get 'place r) ""))
+        (push (list (alist-get 'place r) (alist-get 'state r) (alist-get 'error r)) out)))
+    (maphash (lambda (place _)
+               (when (and (string-prefix-p prefix place) (neomoon-transcript--click-sent-p uuid (substring place (length prefix))))
+                 (push (list place 'taken) out)))
+             neomoon-widget--answered)
+    out))
+
 (defun neomoon-transcript-inline-state (role block)
   "What the drawing of BLOCK depends on beyond itself, or nil.
-That is its answers and its set values.
+That is its answers, its clicks on their way and its set values.
 The transcript keeps it in the node's data, so an answer redraws the node (P9)."
   (let ((text (alist-get 'text block)))
     (when (and (stringp text) (neomoon-transcript--inline-widget-text-p text))
       (let ((uuid (alist-get 'id block)))
-        (list (neomoon-transcript--answers role uuid)
+        (list (neomoon-transcript--answers role uuid) (neomoon-transcript--clicks uuid)
               (seq-filter (lambda (c) (equal (car (car c)) uuid)) (neomoon-get "ui/widgets"))
               (seq-filter (lambda (c) (string-prefix-p (concat uuid "/") (symbol-name (car c))))
                           (neomoon-get "ui/folds")))))))

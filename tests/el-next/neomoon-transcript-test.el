@@ -74,7 +74,8 @@
   "Run BODY in the transcript of role r, whose one reply says TEXT, on the stub owner."
   (declare (indent 1))
   `(let ((neomoon-root (make-temp-file "nminline" t)) (neomoon-view--live nil) (neomoon-transcript--inline-seen (make-hash-table :test #'equal))
-         (neomoon-op--inflight (make-hash-table :test #'equal)) (neomoon-op--resumed (make-hash-table :test #'equal)))
+         (neomoon-op--inflight (make-hash-table :test #'equal)) (neomoon-op--resumed (make-hash-table :test #'equal))
+         (neomoon-widget--answered (make-hash-table :test #'equal)))
      (unwind-protect
          (cl-letf (((symbol-function 'get-buffer-window) (lambda (&rest _) t))
                    ((symbol-function 'get-buffer-window-list) (lambda (&rest _) nil)))
@@ -113,6 +114,24 @@
     (neomoon-transcript-inline-test--press "No")
     (should (= (length neomoon-stub-acts) 1))
     (should-not (neomoon-op-list))))
+
+(ert-deftest neomoon-transcript-inline-a-click-taken-by-a-busy-session-is-drawn-so-and-not-sent-again ()
+  (neomoon-transcript-inline-test--with "Rebuild? [Yes](neomoon:click/yes) [No](neomoon:click/no)"
+    ;; busy: the answer's block comes with the next turn
+    (cl-letf (((symbol-function 'neomoon-transcript--answers) #'ignore))
+      (let ((old (progn (goto-char (point-min)) (search-forward "Yes") (get-text-property (1- (point)) 'neomoon-widget-act))))
+        (neomoon-transcript-inline-test--press "Yes")
+        (neomoon-transcript-inline-test--settle)
+        (neomoon-state-flush)
+        (neomoon-view-render)
+        (should (string-match-p "… Yes" (neomoon-transcript-inline-test--text)))
+        (puthash "click m1/yes" (- (float-time) 5) neomoon-widget--answered)   ; past the 2 s guard
+        ;; the button as it was drawn before the press sends nothing either
+        (neomoon-widget-run old)
+        (neomoon-transcript-inline-test--press "Yes")
+        (neomoon-transcript-inline-test--press "No")
+        (neomoon-transcript-inline-test--settle)
+        (should (= (length neomoon-stub-acts) 1))))))
 
 (ert-deftest neomoon-transcript-inline-a-toggle-keeps-its-value-in-state-and-send-is-a-set ()
   (neomoon-transcript-inline-test--with "[Mute](neomoon:toggle?id=mute&on=0)"
