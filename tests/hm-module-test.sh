@@ -147,9 +147,12 @@ out=$(ev 'remote.gateway.enable = true; remote.iroh.enable = true;' 'builtins.fr
 echo "$out" | grep -q '"remote":{"gateway":true,"iroh":true}' || fail "remote.gateway and remote.iroh do not reach the host config: $out"
 out=$(ev 'remote.iroh.enable = true;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "remote.iroh: $out"
 echo "$out" | grep -q '"remote":{"iroh":true}' || fail "remote.iroh alone: $out"
+out=$(ev 'remote.iroh = { enable = true; port = 47614; };' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "remote.iroh.port: $out"
+echo "$out" | grep -q '"remote":{"iroh":true,"iroh_port":47614}' || fail "remote.iroh.port does not reach the host config: $out"
+out=$(ev 'remote.iroh.port = 70000;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') && fail "a remote.iroh.port out of range is accepted: $out"
 out=$(ev '' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "default remote: $out"
 echo "$out" | grep -q '"remote"' && fail "the default writes a remote key, which would override hand-set markers: $out"
-ok "remote.gateway.enable and remote.iroh.enable become the remote key; the defaults write nothing"
+ok "remote.gateway.enable, remote.iroh.enable and remote.iroh.port become the remote key; the defaults write nothing"
 
 out=$(ev 'remote.apk.enable = true;' '{ cfg = builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text;
 	   svc = eval.config.systemd.user.services.neomoon-apk;

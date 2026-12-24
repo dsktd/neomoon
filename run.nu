@@ -14,6 +14,7 @@ use ($LIB | path join cpu.nu)
 use ($LIB | path join hostcfg.nu)
 use ($LIB | path join live.nu)
 use ($LIB | path join homuncfg.nu)
+use ($LIB | path join lan.nu)
 use ($LIB | path join mounts.nu)
 use ($LIB | path join need.nu)
 use ($LIB | path join pin.nu)
@@ -51,6 +52,13 @@ def neomoon-key [name: string]: nothing -> any {
 def remote-env [key: string, var: string]: nothing -> list<string> {
     let v = hostcfg load | get -o remote | default {} | get -o $key
     if $v == null { [] } else { [--env $"($var)=(if $v == true { 1 } else { 0 })"] }
+}
+
+# programs.neomoon.remote.iroh.port: the UDP port the iroh node binds, for the direct LAN path
+# (lib/lan.nu). A NEOMOON_IROH_PORT in the service's own env file wins over it.
+def iroh-port-env []: nothing -> list<string> {
+    let port = lan port
+    if $port == null { [] } else { [--env $"NEOMOON_IROH_PORT=($port)"] }
 }
 
 # The directory of the user's own Emacs configuration, or null
@@ -307,7 +315,8 @@ def wayland-link [] {
     }
 }
 
-# Relays every new Manager container gets: the proxy service's port (container/services/proxy/env)
+# Relays every new Manager container gets: the proxy service's port (container/services/proxy/env),
+# and with remote.iroh_port set the iroh node's UDP port, from every interface (ensure-container)
 const DEFAULT_PORTS = ["8080"]
 
 # Left by `just snap-enable`: a snapshot of ~/claude is taken before every container recreate
@@ -538,7 +547,7 @@ def shape [role: record]: nothing -> record {
         # The primary's container is not told its role: it is what CLAUDE_ROLE defaults to inside.
         # programs.neomoon.remote.iroh.enable goes to the container that runs the services
         env: [...(if $role.role == $roles.PRIMARY { [] } else { [--env $'CLAUDE_ROLE=($role.role)'] })
-            ...(if ($access.services? | default false) { remote-env iroh NEOMOON_IROH } else { [] })]
+            ...(if ($access.services? | default false) { [...(remote-env iroh NEOMOON_IROH) ...(iroh-port-env)] } else { [] })]
         extra: [
             ...$inbox_ro
             # The user's words on the bus, written by Neomoon alone, and other roles' claim markers
@@ -939,6 +948,10 @@ def --env ensure-container [plan: record] {
                 if $"($port):($port)/tcp" not-in $declared {
                     try { ports open-port $name $port container host } catch {|err| log warning $"port ($port): ($err.msg)" }
                 }
+            }
+            let iroh = lan port
+            if $iroh != null and $"($iroh):($iroh)/udp" not-in $declared {
+                try { ports open-port $name $"($iroh)/udp" container lan } catch {|err| log warning $"port ($iroh)/udp: ($err.msg)" }
             }
         }
         # A relay that cannot start is told, never fails the start; the supervisor tries again

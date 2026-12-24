@@ -36,6 +36,7 @@ let
     remote = let r = lib.filterAttrs (_: v: v != null) {
       gateway = if cfg.remote.gateway.enable then true else null;
       iroh = if cfg.remote.iroh.enable then true else null;
+      iroh_port = cfg.remote.iroh.port;
       apk = if apk.enable then { app_id = apk.appId; app_name = apk.appName; } else null;
     }; in if r == { } then null else r;
   };
@@ -349,6 +350,12 @@ in
     remote = {
       gateway.enable = lib.mkEnableOption "the remote Neomoon's gateway (the neomoon-gateway service in the editor's container): the host config key remote.gateway, which removes its `disabled` marker and starts it at every start of that container. Off writes nothing: the marker stays as `neom device add|del` or the user left it";
       iroh.enable = lib.mkEnableOption "the iroh node (the neomoon-iroh service in the Manager's container, docs/iroh-tunnel.md) for remote clients on no shared network: the host config key remote.iroh, which removes its `disabled` marker at every start of that container. Off writes nothing. Its `allowed` lines stay the user's";
+      iroh.port = lib.mkOption {
+        type = lib.types.nullOr (lib.types.ints.between 1 65535);
+        default = null;
+        example = 47614;
+        description = "UDP port of the iroh node's direct path on the LAN (docs/iroh-tunnel.md): the host config key remote.iroh_port. The launcher relays it from every IPv4 interface to the Manager's container and the node binds it. It listens on every network the machine joins, and the host's firewall must allow it. null opens nothing";
+      };
       apk = {
         enable = lib.mkEnableOption "the phone APK of this host: with `units`, the user unit neomoon-apk builds it (container/android/build.sh in the flake's dev shell `android`) into the gateway's apk/ directory, which serves it to paired phones as a runtime update. A switch starts it only when the APK's inputs (its part of the launcher source, appId, appName, the keystore path) changed since its last good build. x86_64 only";
         appId = lib.mkOption {

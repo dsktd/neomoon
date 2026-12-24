@@ -314,6 +314,7 @@ def test-detach []: nothing -> list<record> {
                 assert-not-called $sb (relay-call $sb in tcp 8080 3000)
                 assert-not-called $sb (relay-call $sb in tcp 8443 8443 --lan)
                 assert-called-with $sb systemd-run [$"--unit=claude-port-($NAME)-in-tcp-8080-8080" "inbound tcp 8080 8080 127.0.0.1"]
+                assert equal (calls $sb | where ($it | str contains "inbound udp") or ($it | str contains "NEOMOON_IROH_PORT")) [] "a udp relay or iroh port without remote.iroh_port"
                 # the declared 9443 is not saved: it comes from the host config
                 assert equal (saved $sb port | get host) [8080]
             })
@@ -358,6 +359,18 @@ def test-detach []: nothing -> list<record> {
                 assert-not-called $sb (relay-call $sb in tcp 8080 3000)
                 assert-not-called $sb (relay-call $sb out udp 5432 5433)
                 assert-called-with $sb systemd-run [$"--unit=claude-port-($NAME)-in-tcp-8080-8080" "inbound tcp 8080 8080 127.0.0.1"]
+            })
+        ]
+    }) | append (with-sandbox {|sb|
+        let config = $sb.home | path join .config claude
+        mkdir $config
+        {remote: {iroh_port: 47614}} | to json | save ($config | path join config.json)
+        let r = launch $sb container start
+        [
+            (check "remote.iroh_port relays its udp port from every interface and passes it to the node" {
+                assert-ok $r
+                assert-called-with $sb systemd-run [$"--unit=claude-port-($NAME)-in-udp-47614-47614" "inbound udp 47614 47614 0.0.0.0"]
+                assert-called-with $sb "podman run" ["--env NEOMOON_IROH_PORT=47614"]
             })
         ]
     })
