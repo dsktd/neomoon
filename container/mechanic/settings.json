@@ -36,9 +36,7 @@
       "Bash(date*)"
     ],
     "deny": [
-      "Bash(git push*)",
       "Bash(git remote*)",
-      "Bash(gh *)",
       "Bash(*ghd*)",
       "Bash(claude-worker*)",
       "WebFetch",
