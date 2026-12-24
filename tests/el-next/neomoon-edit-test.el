@@ -9,7 +9,14 @@
 (require 'neomoon-board)
 (require 'neomoon-edit)
 
-(defvar vertico--index) (defvar vertico--candidates)
+(defconst neomoon-edit-test--stub
+  (expand-file-name "fixtures/lsp-stub.py" (file-name-directory (or load-file-name buffer-file-name)))
+  "The language server of the tests, wherever they are run from.")
+
+(declare-function eglot-managed-p "eglot")
+(declare-function eglot-current-server "eglot")
+(declare-function eglot--request "eglot")
+(defvar neomoon-edit--request-timeout)
 
 (defmacro neomoon-edit-test--on (&rest body)
   "Run BODY with the app on, warnings collected in `warned', and turn it off."
@@ -135,6 +142,128 @@
       (neomoon-edit-test--file "a.py" (concat "x = 1\n# Local " "Variables:\n# eval: (setq neomoon-edit-test--ran t)\n# compile-command: \"rm\"\n# fill-column: 90\n# End:\n")
         (should-not (boundp 'neomoon-edit-test--ran))
         (should (eql fill-column 90))))))
+
+
+;;;; Projects, trust and language servers
+
+(defmacro neomoon-edit-test--project (files &rest body)
+  "Run BODY in a buffer on a.py of a new repository with FILES, ((NAME . TEXT)...).
+`root' is its directory, trusted when the body says so."
+  (declare (indent 1) (debug t))
+  `(let* ((root (file-name-as-directory (file-truename (make-temp-file "edit-project" t))))
+          (neomoon-edit-trusted nil) (neomoon-edit--told nil)
+          (neomoon-edit--environments (make-hash-table :test #'equal)) (neomoon-edit--waiting (make-hash-table :test #'equal)))
+     (call-process "git" nil nil nil "init" "-q" root)
+     (pcase-dolist (`(,name . ,text) (append ,files '(("a.py" . "x = 1\n"))))
+       (write-region text nil (expand-file-name name root) nil 'quiet))
+     (let ((buffer (find-file-noselect (expand-file-name "a.py" root))))
+       (unwind-protect (with-current-buffer buffer ,@body)
+         (when (buffer-live-p buffer)
+           (with-current-buffer buffer (set-buffer-modified-p nil))
+           (kill-buffer buffer))
+         (delete-directory root t)))))
+
+(defun neomoon-edit-test--wait (done &optional secs)
+  "Let processes and timers run until DONE returns non-nil, at most SECS (10)."
+  (let ((end (+ (float-time) (or secs 10))) value)
+    (while (and (not (setq value (funcall done))) (< (float-time) end)) (accept-process-output nil 0.02))
+    value))
+
+(ert-deftest neomoon-edit-opening-a-file-runs-nothing-of-an-untrusted-project ()
+  (neomoon-edit-test--on
+    (let (ran)
+      (cl-letf (((symbol-function 'neomoon-proc-run) (lambda (argv &rest _) (push argv ran)))
+                ((symbol-function 'eglot) (lambda (&rest _) (push 'eglot ran))))
+        (neomoon-edit-test--project '((".envrc" . "touch ran\n") ("flake.nix" . "{}"))
+          (neomoon-edit-test--wait #'ignore 0.3)
+          (should-not ran)
+          (should (equal neomoon-edit--told (list root)))
+          (cl-letf (((symbol-function 'yes-or-no-p) #'ignore)) (should-error (neomoon-edit-server-start)))
+          (should-not (or ran neomoon-edit-trusted)))))))
+
+(ert-deftest neomoon-edit-trust-is-for-a-directory-and-below ()
+  (let ((neomoon-edit-trusted '("/tmp/one/")))
+    (should (neomoon-edit--trusted-p "/tmp/one"))
+    (should (neomoon-edit--trusted-p "/tmp/one/two/"))
+    (should-not (neomoon-edit--trusted-p "/tmp/one-more/"))))
+
+(ert-deftest neomoon-edit-an-envrc-that-is-blocked-is-said-and-the-server-starts-without ()
+  (neomoon-edit-test--project '((".envrc" . "touch ran\n"))
+    (let (argv said (env 'unset))
+      (cl-letf (((symbol-function 'neomoon-proc-run)
+                 (lambda (a callback &rest _) (setq argv a) (funcall callback 1 "direnv: error .envrc is blocked. Run `direnv allow`")))
+                ((symbol-function 'message) (lambda (f &rest args) (push (apply #'format f args) said) nil)))
+        (neomoon-edit--environment root (lambda (e) (setq env e))))
+      (should (equal (seq-take argv 3) (list "direnv" "exec" root)))
+      (should-not env)
+      (should (string-match-p "SPC c e" (car said)))
+      ;; and it is not asked again
+      (neomoon-edit--environment root (lambda (e) (should-not e))))))
+
+(ert-deftest neomoon-edit-the-environment-is-what-comes-after-the-mark ()
+  (should (equal (neomoon-edit--parse-environment "direnv: loading\nA=0\0neomoon-env\0PATH=/x:/y\0TMPDIR=/tmp/gone\0B=1\n2\0BASH_FUNC_f%%=() { }\0")
+                 '("PATH=/x:/y" "B=1\n2")))
+  (should-not (neomoon-edit--parse-environment "error")))
+
+(ert-deftest neomoon-edit-one-run-answers-everyone-who-waits ()
+  (let ((neomoon-edit--waiting (make-hash-table :test #'equal)) (starts 0) done got)
+    (dolist (n '(1 2))
+      (neomoon-edit--once 'k (lambda (d) (cl-incf starts) (setq done d)) (lambda (v) (push (cons n v) got))))
+    (funcall done 'env)
+    (should (equal starts 1))
+    (should (equal got '((2 . env) (1 . env))))))
+
+(ert-deftest neomoon-edit-two-files-opened-at-once-start-one-server ()
+  (neomoon-edit-test--project nil
+    (let ((neomoon-edit--connecting nil))
+      (should-not (neomoon-edit--connecting-p))
+      (should (neomoon-edit--connecting-p))
+      (setf (cdar neomoon-edit--connecting) (- (float-time) 61))
+      (should-not (neomoon-edit--connecting-p)))))
+
+(defmacro neomoon-edit-test--served (mode &rest body)
+  "Run BODY in a trusted project whose server is the stub, silent or not by MODE.
+`log' is the file of the methods it got."
+  (declare (indent 1) (debug t))
+  `(let* ((log (make-temp-file "lsp")) (python (executable-find "python3"))
+          (neomoon-edit--connecting nil)
+          (neomoon-edit-servers
+           `((python (python-base-mode) nil
+                     (,python ,neomoon-edit-test--stub ,log ,,mode)))))
+     (skip-unless python)
+     (neomoon-edit-test--on
+       (neomoon-edit-test--project nil
+         (setq neomoon-edit-trusted (list root))
+         (neomoon-edit--serve buffer)
+         (ignore log)
+         ,@body))))
+
+(ert-deftest neomoon-edit-a-server-that-never-answers-is-not-waited-for ()
+  (neomoon-edit-test--served "silent"
+    (should (neomoon-edit-test--wait (lambda () (string-match-p "initialize" (with-temp-buffer (insert-file-contents log) (buffer-string))))))
+    (let ((start (float-time)))
+      (goto-char (point-max)) (insert "y = 2\n") (run-hooks 'post-command-hook)
+      (should (< (- (float-time) start) 0.5)))
+    (should-not (eglot-managed-p))))
+
+(ert-deftest neomoon-edit-a-server-that-hangs-later-does-not-hold-typing ()
+  "Connected, then silent: a typed `=' (on type formatting) and completion cost no wait."
+  (neomoon-edit-test--served "once"
+    (should (neomoon-edit-test--wait #'eglot-managed-p))
+    (should (equal exec-path (append (parse-colon-path (getenv "PATH")) (list exec-directory))))
+    (let ((start (float-time)))
+      (goto-char (point-max))
+      (dolist (c '(?y ?=)) (let ((last-command-event c)) (self-insert-command 1)) (run-hooks 'post-command-hook))
+      (should (< (- (float-time) start) 0.5)))
+    (should-not (string-match-p "onTypeFormatting" (with-temp-buffer (insert-file-contents log) (buffer-string))))
+    ;; a request made by hand says what is wrong, and closing the last buffer waits for nothing
+    (let ((neomoon-edit--request-timeout 0.2) (server (eglot-current-server)) (start (float-time)))
+      (should (equal (cadr (should-error (eglot--request server :textDocument/definition nil) :type 'user-error))
+                     "The language server does not answer"))
+      (set-buffer-modified-p nil)
+      (kill-buffer (current-buffer))
+      (should (< (- (float-time) start) 0.6))
+      (should (neomoon-edit-test--wait (lambda () (not (jsonrpc-running-p server))))))))
 
 
 ;;;; Neomoon's own views

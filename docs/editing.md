@@ -31,10 +31,42 @@ on and off.
 A list of plain choices, such as a question's options, keeps its order, and `RET` with nothing typed or chosen
 answers nothing.
 
+## Code
+
+Rust, Go, Nix, Python and shell files have a language server (eglot). It starts once per project after
+`SPC c l`, which asks whether the project is trusted: a language server may run the project's build scripts, and its
+dev shell is loaded. The answer is kept (`neomoon-edit-trusted`, a list of directories; what is below one is trusted
+too), and from then on the server starts with the first file.
+
+| Key | What it does |
+| --- | --- |
+| `gd`, `gD` | definition; references. Without a server both search the project for the symbol |
+| `gI`, `gy` | implementation; type |
+| `K` | documentation of the thing at point |
+| `C-o` | back from a jump |
+| `]e`, `[e`, `C-j`, `C-k` | next and previous error |
+| `SPC c a`, `r`, `f` | code action, rename, format |
+| `SPC c x`, `X` | errors of the file, of the project |
+| `SPC c j`, `h` | a symbol of the project by name; inlay hints while the key is held |
+| `SPC c l`, `q` | start the language server, stop it |
+| `SPC c e` | show this project's `.envrc`, ask, and let direnv run it |
+
+**Where the server comes from.** A project's own environment is its `.envrc` (direnv), else the dev shell of its
+`flake.nix`; it is read once per session, in the background, for at most ten minutes. The server is the first of
+`neomoon-edit-servers` on that `PATH`, else the one of the flake `container/emacs` (its outputs `server-rust`, `server-go`,
+`server-nix`, `server-python`, `server-shell`), fetched at the first use of the language and kept in
+`~/claude/.services/editor/servers/`. An `.envrc` stays blocked until `SPC c e`; the editor's list of allowed ones is the slot's own.
+
+**Nothing waits for a server.** It starts in the background with a limit of 60 seconds. A request made by hand
+(`gd`, rename) gives up after 5 seconds, and `C-g` ends it before; a server that does not answer never holds a typed
+character, a save or the closing of a buffer.
+
 ## Files that agents edit too
 
 - A file that changed on disk since it was read is never saved over without a question.
 - A buffer without edits follows its file at once, by file watches.
 - A code buffer puts nothing beside its file: no lock file, no backup. Its auto-save file is in the slot's
   `emacs/neomoon-auto-save/`; `M-x recover-this-file` takes it back.
+- Opening a file runs nothing of its repository: no language server, no dev shell and no direnv before the project
+  is trusted.
 - File-local variables are taken when Emacs knows them as safe and dropped when not, without a question.

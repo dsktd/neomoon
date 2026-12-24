@@ -73,7 +73,8 @@ Builds and tests: run them as `neom-compile <dir> <command...>` (`bin/`), not di
 
 The app `neomoon-edit` (off by default; `C-c n E` or the setting `neomoon-edit`, at once, no restart) gives the user code
 editing: vertico and consult in the minibuffer (SPC / searches the project, SPC s, SPC ,), corfu completion, line
-numbers and folding in buffers that visit code. It leaves the views alone. For you: a file you change on disk shows at
+numbers and folding in buffers that visit code, and language servers (gd, gD, K, SPC c) in projects the user trusted with
+SPC c l. Never answer that question or run `direnv allow` for them. It leaves the views alone. For you: a file you change on disk shows at
 once in a buffer without edits; in one with the user's edits it does not, and their save asks first. All keys: `docs/editing.md`.
 
 ### Git as MCP tools
