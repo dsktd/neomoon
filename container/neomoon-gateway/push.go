@@ -273,8 +273,8 @@ func clip(s string, n int) string {
 // oneLine is S clipped to N runes with its whitespace runs made one space.
 func oneLine(s string, n int) string { return clip(strings.Join(strings.Fields(s), " "), n) }
 
-// send posts M to every endpoint, each in its own goroutine; a failure is logged by device name,
-// never with the endpoint, which is the device's capability.
+// send posts M to every endpoint, each in its own goroutine; the outcome is logged by device name,
+// never with the endpoint, which is the device's capability (an accepted status push is not logged).
 func (p *Pusher) send(m any) {
 	for dev, ep := range p.endpoints() {
 		name, m := dev.Name, m
@@ -294,6 +294,8 @@ func (p *Pusher) send(m any) {
 			resp.Body.Close()
 			if resp.StatusCode/100 != 2 {
 				log.Printf("neomoon-gateway: push to %s failed: %s", name, resp.Status)
+			} else if _, ok := m.(Push); ok {
+				log.Printf("neomoon-gateway: push to %s accepted", name)
 			}
 		}()
 	}
