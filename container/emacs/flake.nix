@@ -68,6 +68,23 @@
           tree-sitter-markdown-inline tree-sitter-nu
         ]))
       ];
+      # direnv runs an .envrc for the editor (envrc.el in Doom, apps/neomoon-edit.el in the plain one) and
+      # only loads nix-direnv (the cached `use flake`) from a direnvrc: ship one in the profile, so the
+      # user's ~/.config/direnv is left alone
+      direnvConfig = pkgs: pkgs.runCommandLocal "claude-direnv-config" { } ''
+        mkdir -p $out/share/claude-direnv
+        echo 'source ${pkgs.nix-direnv}/share/nix-direnv/direnvrc' > $out/share/claude-direnv/direnvrc
+      '';
+      # The language servers of apps/neomoon-edit.el for a project without its own: outputs of their own,
+      # fetched at the first use of a language and no part of the editor's environment
+      servers = pkgs: lib.mapAttrs (name: paths: pkgs.buildEnv { name = "neomoon-server-${name}"; inherit paths; }) {
+        # rust-analyzer runs cargo, and a build script or a proc macro is linked by cc
+        rust = [ pkgs.rust-analyzer pkgs.cargo pkgs.rustc pkgs.rustfmt pkgs.stdenv.cc ];
+        go = [ pkgs.gopls pkgs.go ];
+        nix = [ pkgs.nixd pkgs.nixfmt ];
+        python = [ pkgs.basedpyright ];
+        shell = [ pkgs.bash-language-server pkgs.shellcheck pkgs.shfmt ];
+      };
       plain = system:
         let pkgs = nixpkgs.legacyPackages.${system};
         in pkgs.buildEnv {
@@ -89,6 +106,8 @@
               (e.treebundel.overrideAttrs (old: { packageRequires = (old.packageRequires or [ ]) ++ [ e.marginalia ]; }))
             ]))
             pkgs.git
+            pkgs.direnv
+            (direnvConfig pkgs)
           ] ++ common pkgs;
         };
       doom = system:
@@ -111,13 +130,6 @@
             # (claude-transcript, the board) and one daemon frame needs no tabs
             sed -i 's/^\(\s*\)workspaces\b/\1;; workspaces/' $out/init.el
             ! grep -q '^[[:space:]]*workspaces\b' $out/init.el
-          '';
-          # envrc.el runs direnv, which only loads nix-direnv (the cached `use flake`)
-          # from a direnvrc: ship one in the profile; services/emacs/run points
-          # DIRENV_CONFIG at it, so the user's ~/.config/direnv is left alone
-          direnvConfig = pkgs.runCommandLocal "claude-direnv-config" { } ''
-            mkdir -p $out/share/claude-direnv
-            echo 'source ${pkgs.nix-direnv}/share/nix-direnv/direnvrc' > $out/share/claude-direnv/direnvrc
           '';
           doomEmacs = pkgs.doomEmacs {
             inherit doomDir;
@@ -152,9 +164,10 @@
         assert config != "" || throw "the doom package reads $NEOMOON_USER_CONFIG: set it and pass --impure";
         pkgs.buildEnv {
           name = "neomoon-doom";
-          paths = [ doomEmacs emacsclient direnvConfig ] ++ common pkgs;
+          paths = [ doomEmacs emacsclient (direnvConfig pkgs) ] ++ common pkgs;
         };
     in {
-      packages = forSystems (system: { default = plain system; doom = doom system; });
+      packages = forSystems (system: { default = plain system; doom = doom system; }
+        // lib.mapAttrs' (name: p: lib.nameValuePair "server-${name}" p) (servers nixpkgs.legacyPackages.${system}));
     };
 }
