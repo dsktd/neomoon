@@ -25,7 +25,7 @@ where a roll stopped.
 
 **`neom release [--dry-run]`** (maintainer, the manager's container; `bin/neom-release` through the flake
 app `release`, its tools pinned by Nix) does the whole chain: publish Neomoon (squash, origin and
-tangled, under the lease), `just bump-neomoon` and the dotfiles squash-push, the dotfiles CI run of
+tangled, under the lease), `just update neomoon` and the dotfiles squash-push, the dotfiles CI run of
 the pushed commit (up to 40 minutes, reported, never fatal: a text-only push starts none, and hosts
 follow only a passed run), the conclusion of Neomoon's own publish workflow run (reported, never fatal),
 `claude-report-inbox <inbox> publish-close`, one summary line; after the CI wait a non-fatal "warm
