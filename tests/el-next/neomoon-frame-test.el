@@ -332,6 +332,28 @@
      (neomoon-fx-update 'marks)
      (should (= n (length neomoon-fx-test--written))))))
 
+;; 12-24: each mark of a streaming reply was measured in every flush, before the display had caught up.
+(ert-deftest neomoon-fx-a-mark-on-the-same-node-is-measured-by-the-place-job-not-again-in-the-flush ()
+  (neomoon-fx-test--with
+   (let* ((rect '(1 2 3 4)) (measured 0) (buf (current-buffer)) (rgb [1.0 1.0 1.0]))
+     (cl-letf (((symbol-function 'neomoon-fx-node-rect) (lambda (&rest _) (cl-incf measured) rect)))
+       (cl-flet ((at () (plist-get (alist-get 'c neomoon-fx--marks) :rect)))
+         (neomoon-fx-mark 'c 'caret (list buf "k" 'end) rgb) ; a new one at once
+         (should (= 1 measured))
+         (setq rect '(5 6 7 8))
+         (dotimes (_ 3) (neomoon-fx-mark 'c 'caret (list buf "k" 'end) rgb))
+         (should (= 1 measured))
+         (should (equal '(1 2 3 4) (at)))
+         (let ((timer (gethash 'neomoon-fx-place neomoon-sched--pending)))
+           (should timer)
+           (cancel-timer timer)
+           (funcall (timer--function timer)))
+         (should (= 2 measured))
+         (should (equal '(5 6 7 8) (at)))
+         (setq rect '(9 9 9 9))
+         (neomoon-fx-mark 'c 'caret (list buf "other" 'end) rgb) ; another node at once
+         (should (equal '(9 9 9 9) (at))))))))
+
 (ert-deftest neomoon-fx-a-one-shot-frees-its-slot-with-one-job-and-the-shader-goes ()
   (neomoon-fx-test--with
    (let ((timers (length timer-list)))

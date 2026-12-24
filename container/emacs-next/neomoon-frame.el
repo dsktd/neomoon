@@ -753,7 +753,10 @@ unless :restart is non-nil."
     (when (and (or old (< (length neomoon-fx--marks) neomoon-fx-slots)) (neomoon-fx-available-p)
                (not (and once neomoon-reduced-motion)))
       (plist-put m :end (+ (plist-get m :start) (if once (or (plist-get props :duration) 1.0) 1e6)))
-      (plist-put m :rect (neomoon-fx--rect spot))
+      ;; the text of a known node just changed: its old rect until the display caught up, measuring now lays out the window
+      (plist-put m :rect (if (and old (consp spot) (bufferp (car spot)) (equal spot (plist-get old :spot)))
+                             (progn (neomoon-defer #'neomoon-fx--place-now 0.03 'neomoon-fx-place) (plist-get old :rect))
+                           (neomoon-fx--rect spot)))
       (setf (alist-get key neomoon-fx--marks nil nil #'equal) m)
       (if (not (neomoon-fx-on 'marks))
           (setq neomoon-fx--marks (cl-remove key neomoon-fx--marks :key #'car :test #'equal))
@@ -777,14 +780,16 @@ unless :restart is non-nil."
               (t (setq next (min (or next 1e9) (+ end neomoon-fx--rest)))))))
     (when next (neomoon-defer #'neomoon-fx--sweep (- next now) 'neomoon-fx-sweep))))
 
+(defun neomoon-fx--place-now ()
+  "Measure the marks again; the mark of a killed buffer ends."
+  (setq neomoon-fx--marks (cl-remove-if (lambda (m) (let ((b (car-safe (plist-get (cdr m) :spot)))) (and (bufferp b) (not (buffer-live-p b)))))
+                                        neomoon-fx--marks))
+  (dolist (m neomoon-fx--marks) (plist-put (cdr m) :rect (neomoon-fx--rect (plist-get (cdr m) :spot))))
+  (neomoon-fx-update 'marks))
+
 (defun neomoon-fx--place (&rest _)
   "Place the marks again after a draw, scroll or resize (one 0.1 s job)."
-  (when neomoon-fx--marks
-    (neomoon-defer (lambda () (setq neomoon-fx--marks (cl-remove-if (lambda (m) (let ((b (car-safe (plist-get (cdr m) :spot)))) ; a killed buffer's mark ends
-                                                                          (and (bufferp b) (not (buffer-live-p b))))) neomoon-fx--marks))
-                     (dolist (m neomoon-fx--marks) (plist-put (cdr m) :rect (neomoon-fx--rect (plist-get (cdr m) :spot))))
-                     (neomoon-fx-update 'marks))
-                   0.1 'neomoon-fx-place)))
+  (when neomoon-fx--marks (neomoon-defer #'neomoon-fx--place-now 0.1 'neomoon-fx-place)))
 
 ;;; Bindings
 
