@@ -84,6 +84,8 @@
               e.vertico e.vertico-posframe e.orderless e.marginalia e.embark e.embark-consult
               # helpful-at-point (SPC h .) and treebundel (SPC p); treebundel-marginalia.el needs marginalia
               e.helpful e.org-super-agenda
+              # code editing (apps/neomoon-edit.el): completion in the text, and Nix by its grammar
+              e.corfu e.cape e.nix-ts-mode
               (e.treebundel.overrideAttrs (old: { packageRequires = (old.packageRequires or [ ]) ++ [ e.marginalia ]; }))
             ]))
             pkgs.git
