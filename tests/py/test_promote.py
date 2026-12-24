@@ -185,3 +185,101 @@ class LivePromoteTests(unittest.TestCase):
             (self.svc / "editor" / link).unlink()
             (self.svc / "editor" / link).symlink_to("../" + to)
         self.assertEqual(pr.dev_slot(self.svc), ("b", self.svc / "claude-neomacs-b"))
+
+
+class AutoTests(unittest.TestCase):
+    """--auto: the timer promotes what the dev slot runs, once it has soaked, and alarms once per failure."""
+
+    def setUp(self):
+        PromoteTests.setUp(self)
+        self.alarms = []
+        self.taken = True
+        for name, fake in (("alarm", lambda msg: self.alarms.append(msg) or self.taken),
+                           ("rpc", lambda target, words: (0, "done"))):
+            self.addCleanup(setattr, pr, name, getattr(pr, name))
+            setattr(pr, name, fake)
+        (self.svc / "update").mkdir()
+        self.image(self.edit("one"))
+
+    commit = PromoteTests.commit
+    good = PromoteTests.good
+
+    def edit(self, text):
+        """Commit a change of the editor tree."""
+        (self.repo / "container/emacs-next").mkdir(parents=True, exist_ok=True)
+        return self.commit(f"container/emacs-next/{text}.el")
+
+    def image(self, sha):
+        """The dev slot was started on an image of SHA."""
+        (self.svc / "update/images.json").write_text(json.dumps({"editor-b": {"current": {"rev": sha}}}))
+        self.sha = sha
+
+    def auto(self, minutes=11):
+        """The timer's run, MINUTES after the dev slot started (whole seconds: a commit has no finer time)."""
+        at = time.time() + 2
+        os.utime(self.sock, (at, at))
+        self.at = at
+        return self.again(minutes)
+
+    def again(self, minutes=11):
+        real = time.time
+        pr.time.time = lambda: self.at + minutes * 60
+        try:
+            return pr.auto(repo=self.repo, svc=self.svc)
+        finally:
+            pr.time.time = real
+
+    def test_the_dev_slots_commit_not_mains_is_promoted(self):
+        self.edit("two")
+        code, msg = self.auto()
+        self.assertEqual((code, self.good()), (0, self.sha), msg)
+        self.assertEqual(self.alarms, [])
+        self.assertEqual(self.again(), (0, ""))
+
+    def test_silent_while_soaking(self):
+        self.assertEqual(self.auto(9), (0, ""))
+        self.assertIsNone(self.good())
+
+    def test_silent_when_the_editor_did_not_change(self):
+        self.auto()
+        was = self.good()
+        self.image(self.commit("other"))
+        self.assertEqual(self.auto(), (0, ""))
+        self.assertEqual(self.good(), was)
+
+    def test_silent_when_the_image_is_older_than_the_good_commit(self):
+        older, newer = self.sha, self.edit("two")
+        self.image(newer)
+        self.auto()
+        self.image(older)
+        self.assertEqual(self.auto(), (0, ""))
+        self.assertEqual(self.good(), newer)
+
+    def test_silent_without_an_image_record(self):
+        (self.svc / "update/images.json").unlink()
+        self.assertEqual(self.auto(), (0, ""))
+
+    def test_a_failure_alarms_once_until_the_dev_slot_restarts(self):
+        self.tree_result = "next-check: size"
+        self.assertEqual(self.auto()[0], 1)
+        self.assertEqual(self.again(), (0, ""))
+        self.assertEqual(len(self.alarms), 1)
+        self.assertIn("next-check: size", self.alarms[0])
+        self.tree_result = None
+        self.at += 60
+        os.utime(self.sock, (self.at, self.at))
+        self.assertEqual(self.again()[0], 0)
+        self.assertEqual(self.good(), self.sha)
+
+    def test_an_alarm_that_did_not_go_out_is_sent_again(self):
+        self.tree_result, self.taken = "next-check: size", False
+        self.auto()
+        self.again()
+        self.assertEqual(len(self.alarms), 2)
+
+    def test_a_needed_restart_alarms(self):
+        (self.svc / "claude-neomacs").mkdir()
+        (self.svc / "claude-neomacs/socket").write_text("")
+        pr.rpc = lambda target, words: (1, "refused")
+        self.assertEqual(self.auto()[0], 0)
+        self.assertIn("needs a restart", self.alarms[0])

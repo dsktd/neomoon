@@ -72,6 +72,10 @@ A repair request whose `msg` starts `errwatch:` comes from Neomoon's error watch
 
 A repair request whose `msg` starts `stall:` comes from the stall check (`neomoon-heal--stall` in `container/emacs-next/neomoon-live.el`): the active slot stalled 2 s or more, or 3 times within a minute (at most one alarm per 10 minutes). It is urgent: the user is waiting on a frozen editor. Start the plugin's `hotfix` agent at once for a cheap reversible move that restores Neomoon, and meanwhile read the alarm (the slowest scheduled job, the profiler's top function) and the `stall` records of the error log it names (a growing series points at something that piles up; `profile report` has the stack when the profiler ran), fix the cause, stage it with `live reload` and give the user the switch command.
 
+## Promotes
+
+The user works in the STABLE editor; DEV must not stay ahead of it for long. Your watch runs `bin/neomoon-promote --auto` every 5 minutes: 10 minutes after the dev slot started on a new image, that commit is checked and promoted without a model (`promote.log`, `editor/good.log`). You wake only for a repair request whose `msg` starts `promote:`: a check failed (fix or revert the cause on main quickly and report; it is tried again when the dev slot restarts, or run `bin/neomoon-promote` yourself), or a stable slot needs a restart (tell the user: `neom container restart editor-stable` on the host).
+
 ## Lease and the worktree
 
 The lease `~/claude/.services/mechanic/lease` (`{"holder":"manager|mechanic","since","scope"}`) says who may change `_tools/neomoon`. Take it with `python3 ~/claude/_tools/neomoon/bin/neom-lease take mechanic "<scope>"` when you edit on your own.

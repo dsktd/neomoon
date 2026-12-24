@@ -346,5 +346,8 @@ On success it updates the ref (compare and swap, forward only), makes or advance
 line to `~/claude/.services/editor/good.log`. Then each running slot with promoted code takes it live: its entry `good apply` loads the
 files the checkout changed, and the reload hook runs `neomoon-setup` again (the theme, the frame room, the GC
 threshold: what the start sets). A promote that removes or renames a file of the tree cannot be taken live (the old
-definitions stay); it says that slot needs a restart, which is the host's (`neom container restart editor`). Order of
-work: land, restart a slot with live code (host) for the soak, `bin/neomoon-promote`. Test: `tests/py/test_promote.py`.
+definitions stay); it says that slot needs a restart, which is the host's (`neom container restart editor-stable`; plain `editor` restarts every slot). Order of
+work: land, restart a slot with live code (host) for the soak, `bin/neomoon-promote`. The last step is automatic: the
+mechanic's watch runs `bin/neomoon-promote --auto` every 5 minutes, which promotes the commit the dev slot's image was
+built from (`update/images.json`) once it has soaked and changes `container/emacs-next`; a failed check or a needed
+restart wakes the mechanic once (`promote: ...`), and a failure is tried again when the dev slot restarts. Test: `tests/py/test_promote.py`.

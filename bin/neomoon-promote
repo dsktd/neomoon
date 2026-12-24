@@ -2,6 +2,7 @@
 """Move the known-good commit of the new tree (container/emacs-next) forward: the slot ratchet.
 
 neomoon-promote [<rev>] [--soak <min> | --no-soak <reason>] [--replace <reason>] [--dry-run]
+neomoon-promote --auto
 
 <rev> (default: local main) becomes the ref refs/heads/nm-good and the checkout
 ~/claude/.services/editor/good only when every check passes:
@@ -24,6 +25,11 @@ directory) takes it live: its entry `good apply` loads the files the checkout ch
 the setup (neomoon-setup); `live reload` would stage on the dev slot and never touch a promoted one. Files of the tree or apps/ removed or
 renamed cannot be taken live (remote/ and phone/ are not loaded there): then the stable slot needs a restart,
 which is said, not done.
+--auto is the timer's form (container/mechanic/watch): it promotes the commit the dev slot's image was built from
+(update/images.json) once that has soaked, and prints nothing while there is nothing to do (already good, no change
+in container/emacs-next, still soaking, another promote running). A failed check, or a stable slot that needs a
+restart, wakes the mechanic with one `repair` alarm (`promote: ...`); a failure is not tried again until the dev
+slot restarts (editor/promote-failed).
 Exit 0 promoted (or already good), 1 refused, 2 usage.
 """
 
@@ -211,7 +217,50 @@ def promote(rev="main", soak=10.0, dry=False, repo=ROOT, svc=None, reason=None, 
     return 0, "\n".join([f"promoted {sha[:12]} (was {(old or 'none')[:12]})", *apply_live(sha, old, repo, svc)])
 
 
+def alarm(msg):
+    """Wake the mechanic; False when the bus did not take it."""
+    try:
+        return subprocess.run(["homun-msg", "send", "mechanic", "repair", msg[:480]], timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def auto(soak=10.0, repo=ROOT, svc=None):
+    """(exit code, message) of the timer's promote; the message is empty when there is nothing to do."""
+    svc = svc or services()
+    letter, d = dev_slot(svc)
+    try:
+        started = (d / "socket").lstat().st_mtime if d else None
+        rev = json.loads((svc / "update/images.json").read_text())[f"editor-{letter}"]["current"]["rev"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0, ""
+    sha = git("rev-parse", "--verify", "-q", f"{rev}^{{commit}}", repo=repo, check=False)
+    old = git("rev-parse", "--verify", "-q", REF, repo=repo, check=False)
+    if not sha or not started or time.time() - started < soak * 60:
+        return 0, ""
+    # an older image than the good commit (a rollback), or nothing of the editor changed
+    if old and (git("merge-base", "--is-ancestor", old, sha, repo=repo, check=False) is None
+                or not git("diff", "--name-only", old, sha, "--", "container/emacs-next", repo=repo)):
+        return 0, ""
+    failed, key = svc / "editor/promote-failed", f"{sha} {started:.0f}"
+    if failed.exists() and failed.read_text() == key:
+        return 0, ""
+    code, msg = promote(sha, soak, repo=repo, svc=svc)
+    if code:
+        if alarm(f"promote: {sha[:12]}: " + " ".join(msg.split())):
+            failed.write_text(key)
+        return code, msg
+    failed.unlink(missing_ok=True)
+    restart = [line for line in msg.splitlines() if "needs a restart" in line]
+    if restart:
+        alarm(f"promote: {sha[:12]} promoted; " + "; ".join(restart))
+    return 0, msg
+
+
 def main(argv):
+    timer = argv == ["--auto"]
+    if timer:
+        argv = []
     rev, soak, dry, reason, replace = "main", 10.0, False, None, None
     it = iter(argv)
     for a in it:
@@ -240,9 +289,12 @@ def main(argv):
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
+            if timer:
+                return 0
             print("another promote is running"); return 1
-        code, msg = promote(rev, soak, dry, reason=reason, replace=replace)
-    print(msg)
+        code, msg = auto() if timer else promote(rev, soak, dry, reason=reason, replace=replace)
+    if msg:
+        print(msg)
     return code
 
 
