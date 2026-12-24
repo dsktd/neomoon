@@ -936,6 +936,10 @@ the request function is given it as a sixth argument (bytes so far)."
 ;; higher code is a runtime update, drawn beside the bundle's version.  Its
 ;; Update button fetches the APK, checks the hash and opens it through an
 ;; intent, so the system's installer asks to install it.  The state is ui/apk.
+;; The question names the running code, and a gateway that kept that build adds
+;; a `delta' (url, size): ranges to copy from the installed APK and the bytes
+;; between them (apkdelta.go).  A delta that fails for any reason is reported
+;; and the whole APK is fetched instead.
 ;; An APK of another app id (the manifest's app_id, another host's app) is
 ;; never offered: each host's app is updated by its own gateway only.
 
@@ -971,7 +975,8 @@ An APK of another app id is not offered (state other-app).
 Then call THEN with no arguments, whatever the answer."
   (if (not nm-apk-version-code)
       (when then (funcall then))
-    (funcall neomoon-remote-link-request-function "GET" "client/apk/manifest" nil 30
+    (funcall neomoon-remote-link-request-function "GET"
+             (format "client/apk/manifest?from=%d" nm-apk-version-code) nil 30
              (lambda (reply)
                (condition-case nil
                    (let ((m (and (eql (car reply) 200)
@@ -1001,29 +1006,76 @@ Then call THEN with no arguments, whatever the answer."
   "Make the runtime update of manifest M failed with TEXT."
   (neomoon-remote-update--apk-set "failed" (cons 'manifest m) (cons 'text text)))
 
-(defun neomoon-remote-update-apk-install (m)
-  "Fetch the gateway's APK of manifest M and hand it to the installer."
-  (neomoon-remote-update--set "runtime")
-  (neomoon-remote-update--apk-set "fetching" (cons 'manifest m))
+(defvar neomoon-remote-update--apk-maps "/proc/self/maps"
+  "The file that names what this process has mapped, its own APK among it.")
+
+(defun neomoon-remote-update--apk-self ()
+  "The bytes of the APK this app runs from, else of the last one fetched, or nil."
+  (let ((maps (or (nm-boot--read neomoon-remote-update--apk-maps) "")))
+    (or (and (stringp nm-apk-app-id)
+             (string-match (concat "/[^ \n]*/" (regexp-quote nm-apk-app-id)
+                                   "-[^/ \n]*/base\\.apk")
+                           maps)
+             (nm-boot--read (match-string 0 maps)))
+        (nm-boot--read (locate-user-emacs-file "nm-remote/neomoon.apk")))))
+
+(defun neomoon-remote-update--apk-rebuild (delta old)
+  "The APK that the bytes DELTA make of the bytes OLD."
+  (let* ((at (1+ (string-search "\n" delta)))
+         (ops (alist-get 'ops (json-parse-string (substring delta 0 at)
+                                                 :object-type 'alist :array-type 'list))))
+    (mapconcat (lambda (op)
+                 (pcase-exhaustive op
+                   (`(,n) (setq at (+ at n)) (substring delta (- at n) at))
+                   (`(,from ,n) (substring old from (+ from n)))))
+               ops "")))
+
+(defun neomoon-remote-update--apk-fetch (m url size then fail)
+  "Fetch URL of manifest M, SIZE bytes, with its progress in ui/apk.
+Call THEN with the bytes, or FAIL with the message."
+  (neomoon-remote-update--apk-set "fetching" (cons 'manifest m) (cons 'size size))
   (let ((nm-boot--limit 600)
         (t0 (float-time)) (last 0))     ; tens of MB, maybe over a relay
     (neomoon-remote-update--get
-     (alist-get 'url m)
-     (lambda (bytes)
-       (condition-case err (neomoon-remote-update--apk-open m bytes)
-         (error (neomoon-remote-update--apk-fail m (error-message-string err)))))
-     (lambda (text) (neomoon-remote-update--apk-fail m text))
+     url then fail
      (lambda (got)                      ; at most one redraw a second
        (when (>= (- (float-time) last) 1)
          (setq last (float-time))
          (neomoon-remote-update--apk-set
-          "fetching" (cons 'manifest m) (cons 'received got)
+          "fetching" (cons 'manifest m) (cons 'size size) (cons 'received got)
           (cons 'seconds (round (- last t0)))))))))
+
+(defun neomoon-remote-update-apk-install (m)
+  "Fetch the gateway's APK of manifest M and hand it to the installer.
+With a delta in M and the old APK at hand only the difference is fetched."
+  (neomoon-remote-update--set "runtime")
+  (let* ((delta (alist-get 'delta m)) (old (and delta (neomoon-remote-update--apk-self)))
+         (fail (lambda (text) (neomoon-remote-update--apk-fail m text)))
+         (open (lambda (bytes)
+                 (condition-case err (neomoon-remote-update--apk-open m bytes)
+                   (error (funcall fail (error-message-string err))))))
+         (whole (lambda ()
+                  (neomoon-remote-update--apk-fetch
+                   m (alist-get 'url m) (alist-get 'size m) open fail)))
+         (miss (lambda (text)
+                 (neomoon-remote-telemetry-send
+                  "error" (concat "APK delta: " text "; fetching the whole APK"))
+                 (funcall whole))))
+    (if (not old) (funcall whole)
+      (neomoon-remote-update--apk-fetch
+       m (alist-get 'url delta) (alist-get 'size delta)
+       (lambda (bytes)
+         (let ((apk (condition-case err (neomoon-remote-update--apk-rebuild bytes old)
+                      (error (error-message-string err)))))
+           (cond ((equal (secure-hash 'sha256 apk) (alist-get 'sha256 m)) (funcall open apk))
+                 ((multibyte-string-p apk) (funcall miss apk))
+                 (t (funcall miss "the rebuilt file has another hash")))))
+       miss))))
 
 (defun neomoon-remote-update--apk-fetching (doc)
   "The words of the fetch in DOC: bytes of the size, percent, seconds."
   (let ((got (alist-get 'received doc))
-        (size (alist-get 'size (alist-get 'manifest doc))))
+        (size (alist-get 'size doc)))
     (concat "  fetching the runtime"
             (when got
               (format " %d%s MB%s, %d s" (/ got 1000000)

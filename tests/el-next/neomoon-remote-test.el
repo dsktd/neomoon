@@ -786,7 +786,7 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
               (push path nm-boot-test--asked)
               (funcall callback
                        (cons 200 (cons (decode-coding-string
-                                        (if (equal path "client/apk/manifest")
+                                        (if (string-prefix-p "client/apk/manifest?from=" path)
                                             (json-serialize `((version_code . ,code) (sha256 . ,sum)
                                                               (size . ,(length apk))
                                                               (url . "client/apk/neomoon.apk")))
@@ -865,6 +865,52 @@ APK that does not know its own id, keeps the old offer."
       (should (string-match-p "^  fetching the runtime 5 MB, 2 s$"
                               (neomoon-remote-update--apk-fetching
                                '((received . 5000000) (seconds . 2))))))))
+
+;; A delta copies from the APK the app runs from (its path is in the maps file) and adds the
+;; rest; one that does not give the manifest's hash is reported and the whole APK is fetched.
+(ert-deftest neomoon-remote-update-rebuilds-the-apk-from-a-delta ()
+  (neomoon-remote-update-test--with
+    (let* ((old (string-to-unibyte "PK\0\377 one two")) (apk (string-to-unibyte "PK\0\377 six two"))
+           (base (expand-file-name "app/net.example.app-x1==/base.apk" dir))
+           (user-emacs-directory dir) (nm-apk-version-code 7) (nm-apk-app-id "net.example.app")
+           (neomoon-remote-update--apk-maps (expand-file-name "maps" dir))
+           (delta (concat (string-to-unibyte "{\"ops\":[[0,5],[3],[8,4]]}\n") "six"))
+           (m `((version_code . 8) (sha256 . ,(secure-hash 'sha256 apk)) (size . 12)
+                (url . "client/apk/neomoon.apk")
+                (delta . ((url . "client/apk/delta?from=7") (size . 30)))))
+           asked said opened
+           (neomoon-remote-link-request-function
+            (lambda (_method path _body _secs callback &optional _progress)
+              (push path asked)
+              (funcall callback
+                       (cons 200 (cons (decode-coding-string
+                                        (if (string-search "delta" path) delta apk) 'utf-8)
+                                       ""))))))
+      (make-directory (file-name-directory base) t)
+      (let ((coding-system-for-write 'no-conversion))
+        (write-region old nil base nil 'quiet)
+        (write-region (format "7f00-7f01 r--p 0 fd:00 1  /x/com.other-y/base.apk\n7f02-7f03 r--p 0 fd:00 2  %s\n" base)
+                      nil neomoon-remote-update--apk-maps nil 'quiet))
+      (cl-letf (((symbol-function 'android-browse-url) (lambda (url &rest _) (setq opened url)))
+                ((symbol-function 'neomoon-remote-telemetry-send)
+                 (lambda (_type text &rest _) (push text said))))
+        (neomoon-remote-update-apk-install m)
+        (should (equal asked '("client/apk/delta?from=7")))
+        (should-not said)
+        (should (equal (neomoon-get "ui/apk" 'state) "installing"))
+        (should (equal (with-temp-buffer
+                         (set-buffer-multibyte nil)
+                         (insert-file-contents-literally (substring opened 7))
+                         (buffer-string))
+                       apk))
+        (dolist (bad (list (concat delta "x") "no delta" (string-replace "six" "sax" delta)))
+          (setq delta bad asked nil said nil opened nil)
+          (neomoon-remote-update-apk-install m)
+          (should (equal (neomoon-get "ui/apk" 'state) "installing"))
+          (should opened)
+          (unless (string-suffix-p "sixx" bad) ; bytes past the last op change nothing
+            (should (equal asked '("client/apk/neomoon.apk" "client/apk/delta?from=7")))
+            (should (string-match-p "\\`APK delta: .*whole APK" (car said)))))))))
 
 (defvar neomoon-remote-test--calls nil "What the stubbed `neomoon-start' did.")
 

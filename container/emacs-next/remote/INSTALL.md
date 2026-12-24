@@ -120,6 +120,10 @@ the device's name) and the two calls that load `~/.emacs.d/nm-remote/nm-boot.el`
   the settings page says "the gateway's runtime is another app's". A higher code shows "runtime update available" beside the
   version; Update then fetches the APK (with its progress), checks its hash and opens Android's installer on it; a tap while an update runs says what it is doing, and an error shows as "runtime update failed: why".
   The installer only takes an APK signed with the same key, which stays on the host.
+  The gateway keeps the last 4 builds it served (hard links in `apk/old/`). When the phone's build
+  is among them, Update fetches only the difference (about 2 of 26 MB) and rebuilds the file from
+  the installed APK; if that fails or its hash is wrong, the device's log says so and the whole APK
+  is fetched.
 - **The link** is HTTPS with the device key and the pinned CA (a phone, a laptop on the VPN), or
   plain HTTP to the local end of the iroh tunnel (`docs/iroh-tunnel.md`): the block's address
   says which. Over the tunnel the gateway asks no key; a phone paired over iroh still has one in
