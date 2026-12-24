@@ -2,6 +2,21 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## The iroh node's direct LAN path is one option
+
+Only for a host that set it up by hand (`NEOMOON_IROH_PORT` and `NEOMOON_IROH_ADDRS` in
+`~/claude/.services/neomoon-iroh/env`, and `neom port add <port>/udp --lan`); others change nothing.
+Set the same port in home-manager and switch:
+
+```nix
+programs.neomoon.remote.iroh.port = 47614;
+```
+
+Then delete both lines from the service's `env` (a port there still wins, and a hand-written
+address stays offered after the host's address changes) and recreate the Manager's container
+(`neom container restart`). The `neom port add` is no longer needed. The host's firewall must allow
+the UDP port as before (`docs/iroh-tunnel.md`, "A direct path on the LAN").
+
 ## Identity files only set the voice
 
 A host's own identity file (`~/claude/.services/identities/<role>.md`, or the manager's

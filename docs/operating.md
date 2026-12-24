@@ -307,6 +307,11 @@ disables it) or the user left it, so a host that enabled them by hand keeps work
 applies when those containers are recreated (`neom container restart`, whose plan includes the env).
 Pairing, device keys and the iroh `allowed` lines stay the user's.
 
+`remote.iroh.port = <port>` (host config key `remote.iroh_port`, unset by default) gives a phone or
+laptop on the host's LAN a direct path to the node: that UDP port is relayed from every interface,
+and the host service keeps the node told of the host's current addresses. Allow it in the host's
+firewall. Details: [`docs/iroh-tunnel.md`](iroh-tunnel.md), "A direct path on the LAN".
+
 ### The phone APK of this host
 
 ```nix
