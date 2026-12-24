@@ -521,7 +521,7 @@ Nil unless the profiler runs and sampled something."
                    (total (max 1 (apply #'+ (mapcar #'profiler-calltree-count tree))))
                    (floor (max 1 (round (* 0.01 total)))))
               (string-join
-               (append (list (format "cpu profile: asked %d s, ran %.1f s, %d samples of 10 ms, %d gcs taking %.2f s"
+               (append (list (format "cpu profile: asked %d s, ran %.1f s, %d samples of 10 ms; since the start %d gcs taking %.2f s"
                                      seconds (float-time (time-since started)) total gcs-done gc-elapsed)
                              "call tree (share, samples):")
                        (seq-take (neomoon-profile--lines tree total 0 14 floor) 140)

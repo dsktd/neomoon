@@ -902,13 +902,17 @@ None at the first ones held: what a session loads with did not just arrive."
               neomoon-transcript--judged (or (car (last done)) neomoon-transcript--judged))
         new))))
 
+(defun neomoon-transcript--nobodys-p (frame)
+  "Whether FRAME is a daemon's own first terminal, nobody's screen."
+  (and (daemonp) (equal (terminal-name (frame-terminal frame)) "initial_terminal")))
+
 (defun neomoon-transcript--watched (role)
   "The window of this transcript of ROLE the user is at, or nil.
 It is the selected one, or ROLE's compose box is, and its frame is not without
-the focus.  A daemon's own first terminal is nobody's screen."
+the focus, nor the daemon's own."
   (let* ((selected (selected-window)) (frame (window-frame selected)))
     (and (frame-focus-state frame)   ; `unknown', a terminal that cannot tell, counts
-         (not (and (daemonp) (equal (terminal-name (frame-terminal frame)) "initial_terminal")))
+         (not (neomoon-transcript--nobodys-p frame))
          (cond ((eq (window-buffer selected) (current-buffer)) selected)
                ((and (fboundp 'neomoon-talk-compose-role) (equal (neomoon-talk-compose-role (window-buffer selected)) role))
                 (get-buffer-window (current-buffer) frame))))))
@@ -933,6 +937,8 @@ Each is judged once, when it completes, also in a hidden buffer: one missed
 stays unread.  As with point, none is read before the one before it."
   (dolist (buf (neomoon-view-buffers))
     (with-current-buffer buf
+      (when (and (eq (neomoon-view-name) 'transcript) (neomoon-transcript--wide-p))
+        (neomoon-defer #'neomoon-transcript--shrink-all 1 'neomoon-transcript-shrink))
       (when (and (eq (neomoon-view-name) 'transcript)
                  (not (and neomoon-view--dirty (get-buffer-window buf t))))   ; not drawn yet
         (let ((role (car (split-string neomoon-view-arg))))
@@ -1543,14 +1549,39 @@ on its node, `neomoon-view-render')."
     (when-let* ((start (funcall at (neomoon-view-key-at (window-start window)))) (rule (funcall at "rule")))
       (<= (abs (- start rule)) neomoon-transcript-viewport))))
 
+(defun neomoon-transcript--readers ()
+  "The windows of this buffer on a screen of the user's.
+The daemon's own frame shows it too, far back for ever: it kept 2546 nodes
+(12-24)."
+  (seq-remove (lambda (w) (neomoon-transcript--nobodys-p (window-frame w))) (get-buffer-window-list nil nil t)))
+
+(defconst neomoon-transcript-hidden-keep 600
+  "Seconds a transcript no window shows keeps what was drawn for its reader.")
+
+(defvar-local neomoon-transcript--hidden-at nil "Since when no window of the user's shows this, or nil.")
+
+(defun neomoon-transcript--wide-p ()
+  "Whether more than four viewports are drawn."
+  (> (or neomoon-transcript-limit 0) (* 4 neomoon-transcript-viewport)))
+
 (defun neomoon-transcript--shrink ()
   "Draw two viewports again when more than four are drawn and nobody reads there.
 A reader who went far back left every node she passed: 1777 of them made one
-flush 8.6 s (12-24).  Two and four, so that the prefetch does not undo it."
-  (when (and (> (or neomoon-transcript-limit 0) (* 4 neomoon-transcript-viewport))
-             (seq-every-p #'neomoon-transcript--near-p (get-buffer-window-list nil nil t)))
-    (setq neomoon-transcript-limit (* 2 neomoon-transcript-viewport))
-    (neomoon-view-render)))
+flush 8.6 s (12-24).  Two and four, so that the prefetch does not undo it.
+Hidden, by a tab switch say, it keeps her place for
+`neomoon-transcript-hidden-keep'."
+  (when (neomoon-transcript--wide-p)
+    (let ((readers (neomoon-transcript--readers)) (now (float-time)))
+      (setq neomoon-transcript--hidden-at (if readers nil (or neomoon-transcript--hidden-at now)))
+      (when (if readers (seq-every-p #'neomoon-transcript--near-p readers)
+              (>= (- now neomoon-transcript--hidden-at) neomoon-transcript-hidden-keep))
+        (setq neomoon-transcript-limit (* 2 neomoon-transcript-viewport))
+        (neomoon-view-render)))))
+
+(defun neomoon-transcript--shrink-all ()
+  "Shrink every transcript that can be: one nobody scrolls has no other cue."
+  (dolist (buf (neomoon-view-buffers))
+    (with-current-buffer buf (when (eq (neomoon-view-name) 'transcript) (neomoon-transcript--shrink)))))
 
 (defun neomoon-transcript--prefetch (buf)
   "Show more above, when a window of BUF starts within two screens of its top.
@@ -1559,7 +1590,7 @@ Else let go of what was drawn for a reader who has come back."
     (with-current-buffer buf
       ;; text lines, not screen lines: a newline scan, where `vertical-motion' laid out two screens
       (if (seq-some (lambda (w) (save-excursion (goto-char (window-start w)) (forward-line (- (* 2 (window-body-height w)))) (bobp)))
-                    (get-buffer-window-list buf nil t))
+                    (neomoon-transcript--readers))
           (cond ((neomoon-view-cell "more") (neomoon-transcript-more))
                 ((not neomoon-transcript--earlier-note) (neomoon-transcript-earlier)))
         (neomoon-transcript--shrink)))))

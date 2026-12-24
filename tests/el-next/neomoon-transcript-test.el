@@ -390,6 +390,37 @@ the newest commands at their head; a row stands for the older ones at either end
         (neomoon-transcript--prefetch (current-buffer))        ; and it stays so
         (should (eql neomoon-transcript-limit 4))))))
 
+(ert-deftest neomoon-transcript-shrinks-when-only-the-daemons-own-frame-shows-it ()
+  "That window sat far back for ever, and a hidden buffer got no scroll (12-24)."
+  (neomoon-transcript-test--with "edits"
+    (let* ((neomoon-transcript-viewport 2) (window (selected-window)) (now 1000.0) (mine t)
+           (doc (copy-alist (neomoon-get "session/manager"))))
+      (setf (alist-get 'blocks doc)
+            (append (cl-loop for i below 60 collect `((id . ,(format "o%d" i)) (turn . "t1") (type . "text") (text . "old\nwords")))
+                    (alist-get 'blocks doc)))
+      (neomoon-state-load "session/manager" doc)
+      (setq neomoon-transcript-limit 60)
+      (neomoon-view-render)
+      (set-window-buffer window (current-buffer))
+      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window)))
+                ((symbol-function 'float-time) (lambda (&optional _) now))
+                ((symbol-function 'neomoon-transcript--nobodys-p) (lambda (_) (not mine))))
+        (set-window-start window (neomoon-view-pos "o30"))
+        (set-window-point window (neomoon-view-pos "o30"))
+        (neomoon-transcript--shrink)                ; the user reads there
+        (should (eql neomoon-transcript-limit 60))
+        (setq mine nil)
+        (neomoon-transcript--shrink)                ; just gone: her place is kept a while
+        (should (eql neomoon-transcript-limit 60))
+        (setq mine t now 1500.0)
+        (neomoon-transcript--shrink)                ; back: the wait begins anew
+        (setq mine nil now 1700.0)
+        (neomoon-transcript--shrink)
+        (should (eql neomoon-transcript-limit 60))
+        (setq now 2301.0)
+        (neomoon-transcript--shrink)
+        (should (eql neomoon-transcript-limit 4))))))
+
 (defun neomoon-transcript-test--older (base)
   "Give the session a turn t0 before its t1, and the replica BASE blocks held below."
   (let ((doc (copy-alist (neomoon-get "session/manager"))))
