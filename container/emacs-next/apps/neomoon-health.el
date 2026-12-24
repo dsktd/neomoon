@@ -542,7 +542,7 @@ Idempotent."
   (let* ((foot (and (fboundp 'neomoon-region-window) (neomoon-region-window 'foot)))
          (log (neomoon-health--devlog-window))
          (total (and foot (+ (window-total-width foot) (if log (window-total-width log) 0)))))
-    (if (not (and foot neomoon-health--devlog-on (equal (neomoon-slot-name) "dev") (not (eq neomoon-region-shape 'narrow))
+    (if (not (and foot neomoon-health--devlog-on (neomoon-slot-live-p) (not (eq neomoon-region-shape 'narrow))
                   (>= total neomoon-health-devlog-min-width)))
         (when log (let ((ignore-window-parameters t)) (delete-window log)))
       (unless log
@@ -557,9 +557,9 @@ Idempotent."
 
 ;;;###autoload
 (defun neomoon-health-devlog-toggle ()
-  "Open the dev log beside the compose box, or close it.  Dev slot only."
+  "Open the dev log beside the compose box, or close it.  Live code only."
   (interactive)
-  (unless (equal (neomoon-slot-name) "dev") (user-error "The dev log is for the dev slot"))
+  (unless (neomoon-slot-live-p) (user-error "The dev log is for a slot with live code"))
   (setq neomoon-health--devlog-on (not neomoon-health--devlog-on))
   (neomoon-health-devlog-place)
   (when (and neomoon-health--devlog-on (not (neomoon-health--devlog-window)))

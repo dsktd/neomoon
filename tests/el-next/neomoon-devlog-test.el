@@ -33,20 +33,20 @@
     (should (eq 'warning (get-text-property (string-search "a.el: boom" text) 'face text)))))
 
 (ert-deftest neomoon-devlog-toggle-refuses-on-the-stable-slot ()
-  (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () "stable")))
+  (cl-letf (((symbol-function 'neomoon-slot-live-p) #'ignore))
     (let ((neomoon-health--devlog-on nil))
       (should-error (neomoon-health-devlog-toggle) :type 'user-error)
       (should-not neomoon-health--devlog-on))))
 
 (ert-deftest neomoon-devlog-toggle-flips-the-state ()
-  (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () "dev"))
+  (cl-letf (((symbol-function 'neomoon-slot-live-p) #'always)
             ((symbol-function 'neomoon-health-devlog-place) #'ignore))
     (let ((neomoon-health--devlog-on nil))
       (neomoon-health-devlog-toggle) (should neomoon-health--devlog-on)
       (neomoon-health-devlog-toggle) (should-not neomoon-health--devlog-on))))
 
 (ert-deftest neomoon-devlog-is-only-for-the-dev-slot ()
-  (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () "stable"))
+  (cl-letf (((symbol-function 'neomoon-slot-live-p) #'ignore)
             ((symbol-function 'neomoon-region-window) (lambda (_) (selected-window))))
     (neomoon-health-devlog-place)
     (should-not (neomoon-health--devlog-window))))

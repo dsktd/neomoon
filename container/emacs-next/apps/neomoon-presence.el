@@ -781,7 +781,7 @@ without whimsy, for a wisp the user put or one with a recipe."
 
 (defun neomoon-presence--temper-file ()
   "The file the traits are kept in, in the editor slot's state directory."
-  (neomoon-service-file (format "claude-neomacs%s/temperament.json" (if (equal (neomoon-slot) "b") "-b" ""))))
+  (neomoon-service-file (concat (neomoon-slot-service (neomoon-slot)) "/temperament.json")))
 
 (defun neomoon-presence--temper-seed (role trait)
   "ROLE's starting TRAIT: 0.2 to 0.8 from a hash of both."

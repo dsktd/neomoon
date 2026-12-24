@@ -478,7 +478,7 @@ length and a short sha1, never its text.  One old file ops.jsonl.1 is kept
 when it passes 1 MB.  Nothing is written where the service directory is
 absent.  A failure to write is ignored: it is only a journal."
   (ignore-errors
-    (let* ((file (neomoon-service-file (format "claude-neomacs%s/ops.jsonl" (if (equal (neomoon-slot) "b") "-b" ""))))
+    (let* ((file (neomoon-service-file (concat (neomoon-slot-service (neomoon-slot)) "/ops.jsonl")))
            (text (alist-get 'text rec))
            (line (seq-filter #'cdr `((time . ,(float-time)) (slot . ,(neomoon-slot)) (state . ,(symbol-name state))
                                      (id . ,(alist-get 'id rec)) (role . ,(alist-get 'role rec)) (op . ,(alist-get 'op rec))

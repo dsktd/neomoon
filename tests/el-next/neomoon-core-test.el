@@ -42,22 +42,33 @@
     (let ((process-environment (cons "NEOMOON_LAUNCHER" process-environment)))
       (should (equal (neomoon-launcher-file "run.nu") "/opt/neomoon-launcher/run.nu")))))
 
-(ert-deftest neomoon-paths-slot-name-is-stable-with-a-stable-marker-else-dev ()
+(ert-deftest neomoon-paths-slot-name-is-the-tables-and-a-marker-promotes ()
   (let* ((root (make-temp-file "neomoon-slot" t))
          (process-environment (cl-remove-if (lambda (e) (string-match-p "\\`NEOMOON_\\(SLOT\\|NEXT\\)=" e))
                                             process-environment)))
     (cl-letf (((symbol-function 'neomoon-service-file) (lambda (rel) (expand-file-name rel root))))
       (make-directory (expand-file-name "claude-neomacs" root))
       (make-directory (expand-file-name "claude-neomacs-b" root))
+      (make-directory (expand-file-name "claude-neomacs-scratch" root))
+      (make-directory (expand-file-name "editor" root))
       (should-not (neomoon-slot-name))
+      (should-not (neomoon-slot-live-p))
       (setenv "NEOMOON_NEXT" "1")
-      (should (equal (neomoon-slot-name) "dev"))
-      (write-region "" nil (expand-file-name "claude-neomacs/stable" root))
       (should (equal (neomoon-slot-name) "stable"))
+      (should-not (neomoon-slot-live-p))
       (setenv "NEOMOON_SLOT" "b")
       (should (equal (neomoon-slot-name) "dev"))
+      (should (neomoon-slot-live-p))
       (write-region "" nil (expand-file-name "claude-neomacs-b/stable" root))
-      (should (equal (neomoon-slot-name) "stable")))))
+      (should-not (neomoon-slot-live-p))
+      ;; an added slot: its name and code count, nothing else; a taken or bad name is left out
+      (write-region "[{\"name\":\"scratch\",\"id\":\"b\"},{\"name\":\"b\"},{\"name\":\"../x\"}]" nil
+                    (expand-file-name "editor/slots.json" root))
+      (should (equal (mapcar (lambda (s) (alist-get 'name s)) (neomoon-slots)) '("stable" "dev" "scratch")))
+      (setenv "NEOMOON_SLOT" "scratch")
+      (should (equal (neomoon-slot-name) "scratch"))
+      (should (neomoon-slot-live-p))
+      (should (equal (neomoon-slot-service "scratch") "claude-neomacs-scratch")))))
 
 ;;; neomoon-paths-test.el ends here
 

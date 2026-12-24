@@ -345,15 +345,15 @@ The settings page and a remote's copy of the desktop's look set it so."
 (add-hook 'neomoon-reload-functions #'neomoon-preset-slot-tab-install)
 
 (defun neomoon-preset-slot-tab ()
-  "The slot's name at the right end of the tab bar: STABLE green, DEV yellow.
-Both slots look alike otherwise; a glance at the bar tells them apart."
+  "The slot's name, last in the tab bar: yellow with live code, else green.
+The slots look alike otherwise; a glance at the bar tells them apart."
   (when-let* ((name (neomoon-slot-name)))
     `((neomoon-slot menu-item
                     ,(propertize (format "%s%s%s" (make-string neomoon-preset-tab-padding ?\s) (upcase name)
                                          (make-string neomoon-preset-tab-padding ?\s))
                                  'face (neomoon-preset--tab-face
                                         `((:inherit bold :foreground
-                                                    ,(neomoon-theme-color (if (equal name "stable") 'done 'wait))))))
+                                                    ,(neomoon-theme-color (if (neomoon-slot-live-p) 'wait 'done))))))
                     ignore :help "The editor slot this frame belongs to"))))
 
 ;; Redisplay asks for the tab bar on every scroll step: the items are built

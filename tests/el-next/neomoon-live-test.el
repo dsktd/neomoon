@@ -404,7 +404,8 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
 (ert-deftest neomoon-heal-active-slot-follows-the-last-send ()
   (let* ((root (make-temp-file "slots" t)) (slot nil)
          (file (lambda (rel) (expand-file-name rel root)))
-         (active (lambda () (seq-filter (lambda (s) (setq slot s) (neomoon-heal--active-p)) '("a" "b")))))
+         (ids '("a" "b"))
+         (active (lambda () (seq-filter (lambda (s) (setq slot s) (neomoon-heal--active-p)) ids))))
     (unwind-protect
         (cl-letf (((symbol-function 'neomoon-slot) (lambda () slot))
                   ((symbol-function 'neomoon-service-file) file))
@@ -420,6 +421,13 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
           (set-file-times (funcall file "claude-neomacs-b/ops.jsonl") 2000)
           (delete-file (funcall file "editor/use"))
           (should (equal (funcall active) '("b")))
+          ;; a third slot: its sends count like the others'
+          (write-region "[{\"name\":\"scratch\"}]" nil (funcall file "editor/slots.json"))
+          (make-directory (funcall file "claude-neomacs-scratch"))
+          (write-region "{}" nil (funcall file "claude-neomacs-scratch/ops.jsonl"))
+          (set-file-times (funcall file "claude-neomacs-scratch/ops.jsonl") 3000)
+          (setq ids '("a" "b" "scratch"))
+          (should (equal (funcall active) '("scratch")))
           (setq slot nil)
           (should (neomoon-heal--active-p)))
       (delete-directory root t))))

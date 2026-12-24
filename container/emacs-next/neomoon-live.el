@@ -85,8 +85,8 @@
 ;;; The bus: requests of the rpc call for this slot's daemon
 
 (defun neomoon-api--daemon ()
-  "The name this daemon answers to on the bus: neomacs, b, or gnu for no slot."
-  (pcase (neomoon-slot) ("b" "b") ('nil "gnu") (_ "neomacs")))
+  "The name this daemon answers to on the bus: the slot's, or gnu for no slot."
+  (pcase (neomoon-slot) ('nil "gnu") ("a" "neomacs") (slot slot)))
 
 (defun neomoon-api--bus (&rest parts)
   "The file PARTS under the bus directory of the editor's rpc."
@@ -688,28 +688,34 @@ The first of a signature is routed; the record is returned."
 ;;; Stalls
 
 (defun neomoon-heal--last-send (slot)
-  "When SLOT (a or b) last logged an op of the user's, as a float, or nil."
-  (when-let* ((dir (if (equal slot "b") "claude-neomacs-b" "claude-neomacs"))
-              (time (neomoon-reload--mtime (neomoon-service-file (concat dir "/ops.jsonl")))))
+  "When the slot with id SLOT last logged an op of the user's, as a float, or nil."
+  (when-let* ((time (neomoon-reload--mtime (neomoon-service-file (concat (neomoon-slot-service slot) "/ops.jsonl")))))
     (float-time time)))
 
 (defun neomoon-heal--active-p ()
   "Non-nil when this daemon is the user's: the slot they sent from last.
-With no send in either slot it is the one editor/use names, else slot a.
+With no send in any slot it is the one editor/use names, else the first.
 A daemon that is no slot (`neomoon-slot' nil) counts as active."
-  (let ((slot (neomoon-slot)) (a (neomoon-heal--last-send "a")) (b (neomoon-heal--last-send "b")))
-    (or (not (member slot '("a" "b")))
-        (equal slot (if (or a b) (if (> (or b 0) (or a 0)) "b" "a")
-                      (if (equal "b" (string-trim (or (ignore-errors
-                                                        (neomoon-source-text (neomoon-service-file "editor/use")))
-                                                      "")))
-                          "b" "a"))))))
+  (let* ((slot (neomoon-slot))
+         (slots (and slot (neomoon-slots)))
+         (last 0) user)
+    (dolist (s slots)
+      (when-let* ((sent (neomoon-heal--last-send (alist-get 'id s))) ((> sent last)))
+        (setq last sent user s)))
+    (or (not (neomoon-slot-entry slot slots))
+        (equal slot (alist-get
+                     'id (or user
+                             (neomoon-slot-entry (string-trim (or (ignore-errors
+                                                                    (neomoon-source-text (neomoon-service-file "editor/use")))
+                                                                  ""))
+                                                 slots)
+                             (car slots)))))))
 
 (declare-function neomoon-region-strip-add "neomoon-frame")
 
 (defun neomoon-heal--slot-tag ()
-  "The slot's name (STABLE or DEV) for the strip.
-Bold on the user's slot, dim on the idle one."
+  "The slot's name for the strip.
+Bold on the user's slot, dim on an idle one."
   (when-let* ((name (neomoon-slot-name)))
     (propertize (format " %s " (upcase name)) 'face (if (neomoon-heal--active-p) 'neomoon-bold 'neomoon-time)
                 'help-echo (if (neomoon-heal--active-p) "The slot you use" "The idle slot"))))
