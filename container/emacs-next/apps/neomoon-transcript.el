@@ -446,6 +446,12 @@ One pass, kept while BLOCKS is the same list."
       (maphash (lambda (k v) (puthash k (nreverse v) table)) table)
       (cdr (setq neomoon-transcript--answer-cache (cons blocks table))))))
 
+(defun neomoon-transcript--click-sent-p (uuid id)
+  "Non-nil when the click ID on message UUID was taken in the last 10 minutes.
+An op still at its place, pending or refused, is the button's to show."
+  (let* ((place (format "click %s/%s" uuid id)) (at (gethash place neomoon-widget--answered)))
+    (and at (< (- (float-time) at) 600) (not (neomoon-op-at place)))))
+
 (defun neomoon-transcript--click (label id &optional group confirm)
   "A button for the message being drawn that answers `[clicked ID on UUID]'.
 Once any widget of GROUP (default: ID) is answered every one is inert, and the
@@ -459,6 +465,9 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
     (cond ((null uuid) (neomoon-widget-button label 'disabled nil))
           ((assoc id done) (neomoon-widget-button (concat "✓ " label) 'chip-on nil))
           ((seq-some (lambda (g) (assoc g done)) (or group (list id))) (neomoon-widget-button label 'disabled nil))
+          ;; taken, but a busy session shows the answer only at its next turn: pressed again till then (12-24)
+          ((neomoon-transcript--click-sent-p uuid id) (neomoon-widget-button (concat "… " label) 'disabled nil))
+          ((seq-some (lambda (g) (neomoon-transcript--click-sent-p uuid g)) group) (neomoon-widget-button label 'disabled nil))
           (t (neomoon-widget-op-button
               place
               (concat (pcase confirm ('hold "◉ Hold: ") ('drag "◂ Drag: ")) label)

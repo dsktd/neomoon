@@ -573,7 +573,7 @@ its offset in it; the start was looked up by key, the first one's, nil."
     (let ((neomoon-widget-context nil))
       (should-not (get-text-property 1 'neomoon-widget (neomoon-transcript--click "Yes" "yes"))))))
 
-(ert-deftest neomoon-widget-a-pending-click-is-dim-and-inert-until-it-settles ()
+(ert-deftest neomoon-widget-a-pending-click-is-dim-and-inert-and-stays-so-once-settled ()
   (neomoon-widget-test--with
     (let ((before (neomoon-transcript--click "Yes" "yes")))
       (should (get-text-property 1 'neomoon-widget before))
@@ -581,8 +581,8 @@ its offset in it; the start was looked up by key, the first one's, nil."
       (let ((b (neomoon-transcript--click "Yes" "yes")))
         (should (string-match-p "… Yes" b))
         (should-not (get-text-property 1 'neomoon-widget b)))
-      (neomoon-widget-test--ack t)             ; settled: the answer's block shows it, not the op
-      (should (equal (neomoon-transcript--click "Yes" "yes") before)))))
+      (neomoon-widget-test--ack t)             ; settled: still inert, the answer's block may be a turn away
+      (should-not (get-text-property 1 'neomoon-widget (neomoon-transcript--click "Yes" "yes"))))))
 
 (ert-deftest neomoon-widget-a-refused-click-is-the-button-as-it-was-and-says-why ()
   (neomoon-widget-test--with
@@ -632,6 +632,30 @@ its offset in it; the start was looked up by key, the first one's, nil."
 
 (provide 'neomoon-view-test)
 ;;; neomoon-view-test.el ends here
+
+(ert-deftest neomoon-widget-a-click-taken-stays-inert-until-the-session-shows-it ()
+  (neomoon-widget-test--with
+    (cl-flet ((yes () (neomoon-transcript--click "Yes" "yes" '("yes" "no")))
+              (no () (neomoon-transcript--click "No" "no" '("yes" "no")))
+              (live (s) (get-text-property 1 'neomoon-widget s)))
+      (with-temp-buffer (insert (yes)) (goto-char 2) (neomoon-widget-press))
+      (neomoon-widget-test--ack t)
+      (puthash "click m1/yes" (- (float-time) 5) neomoon-widget--answered)   ; past the 2 s guard
+      (should-not (live (yes)))
+      (should (string-match-p "… Yes" (yes)))
+      (should-not (live (no)))
+      (neomoon-state-load "session/r" '((blocks ((type . "user") (text . "[clicked yes on m1]")))))
+      (should (string-match-p "✓ Yes" (yes)))
+      ;; an answer that never shows gives the button back
+      (neomoon-state-load "session/r" '((blocks ((type . "text") (text . "x")))))
+      (puthash "click m1/yes" (- (float-time) 601) neomoon-widget--answered)
+      (should (live (yes))))))
+
+(ert-deftest neomoon-widget-a-refused-click-can-be-pressed-again ()
+  (neomoon-widget-test--with
+    (with-temp-buffer (insert (neomoon-transcript--click "Yes" "yes")) (goto-char 2) (neomoon-widget-press))
+    (neomoon-widget-test--ack nil "no")
+    (should (get-text-property 1 'neomoon-widget (neomoon-transcript--click "Yes" "yes")))))
 
 (ert-deftest neomoon-widget-answer-guards-a-place-answered-twice-within-two-seconds ()
   (let (said (neomoon-widget--answered (make-hash-table :test #'equal)))
