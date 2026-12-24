@@ -164,6 +164,17 @@ fringes, the frame's internal border and the window dividers (pixels)."
 (neomoon-theme-ground)                  ; a reload (the phone's Update) clears the theme's specs
 (add-hook 'enable-theme-functions #'neomoon-theme-ground)
 
+(defun neomoon-theme-background-mode (&rest _)
+  "Tell Emacs whether the ground is dark, for the faces no theme of ours sets.
+It took a daemon's frames for light: code was dark blue on near black."
+  (when-let* ((rgb (color-name-to-rgb (or (face-background 'default nil t) "")))
+              (mode (if (color-dark-p rgb) 'dark 'light))
+              ((not (eq mode frame-background-mode))))
+    (setq frame-background-mode mode)
+    (mapc #'frame-set-background-mode (frame-list))))
+(neomoon-theme-background-mode)
+(add-hook 'enable-theme-functions #'neomoon-theme-background-mode)
+
 
 ;;;; Regions and shapes
 

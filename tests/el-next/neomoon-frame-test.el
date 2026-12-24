@@ -590,6 +590,16 @@
                  (should (equal (face-background 'tab-bar) "#000000"))))
       (disable-theme 'neomoon-device) (disable-theme 'neomoon-test-look))))
 
+(ert-deftest neomoon-theme-a-dark-ground-is-a-dark-background-mode ()
+  "Emacs's own faces (code, prompts) take their colours for the ground they are on."
+  (let ((frame-background-mode nil) ground)
+    (cl-letf (((symbol-function 'face-background) (lambda (&rest _) ground)))
+      (dolist (row '(("#14161a" . dark) ("#ffffff" . light) ("unspecified-bg" . light)))
+        (setq ground (car row))
+        (neomoon-theme-background-mode)
+        (should (eq frame-background-mode (cdr row))))))
+  (mapc #'frame-set-background-mode (frame-list)))
+
 ;;;; Scroll margin
 
 (defmacro neomoon-frame-test--margin (lines &rest body)
