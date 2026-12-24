@@ -139,6 +139,12 @@ class Slots(unittest.TestCase):
         self.assertEqual(self.server.slot_target("stable", self.services), "live")
         self.assertIsNone(self.server.slot_target("nope", self.services))
 
+    def test_the_slot_dev_is_not_taken_for_the_development_slot(self):
+        link = os.path.join(self.services, "editor", "dev")
+        os.remove(link)
+        os.symlink("../claude-neomacs-scratch", link)
+        self.assertEqual(self.server.slot_target("dev", self.services), "b")
+
     def test_every_tool_takes_a_slot(self):
         tool = self.server.Tool({"name": "live reload", "doc": "", "args": []})
         with mock.patch.dict(os.environ, {"HOME": self.services}):

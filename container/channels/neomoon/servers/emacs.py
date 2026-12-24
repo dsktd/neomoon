@@ -61,7 +61,8 @@ def linked(services, link):
 
 def slot_target(word, services=None):
     """What NEOMOON_EMACS_TARGET says for the slot WORD: "live" for the active one, "dev" for the one
-    editor/dev names, else its name (guarded like dev); None for no slot."""
+    editor/dev names, else its id (guarded like dev; never its name, "dev" means editor/dev's
+    slot); None for no slot."""
     services = default_services(services)
     table = editor_slots.load(services)
     slot = editor_slots.find(table, word)
@@ -70,7 +71,7 @@ def slot_target(word, services=None):
     for link, target in (("active", "live"), ("dev", "dev")):
         if editor_slots.by_service(table, linked(services, link) or "") == slot:
             return target
-    return slot["name"]
+    return slot["id"]
 
 
 def no_slot(word, services=None):

@@ -29,7 +29,7 @@ def main [
         if $named == null { print -e $"neom-emacs: --slot is one of (slots names | str join ', '), not ($slot)"; exit 4 }
         let services = ($env.HOME | path join claude .services editor)
         let at = {|link| try { $services | path join $link | path expand | path basename } catch { "" } }
-        $target = if (do $at active) == $named.service { "live" } else if (do $at dev) == $named.service { "dev" } else { $named.name }
+        $target = if (do $at active) == $named.service { "live" } else if (do $at dev) == $named.service { "dev" } else { $named.id }  # not the name: "dev" means editor/dev's slot
     }
     let target = $target
     let words = match $words {
