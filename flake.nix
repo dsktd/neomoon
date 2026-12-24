@@ -42,10 +42,11 @@
       neomoond = pkgs: pkgs.pkgsStatic.rustPlatform.buildRustPackage {
         pname = "neomoond";
         version = "0.1.0";
-        # The unit tests read tests/contract/*.json beside the crate (../../tests/contract)
+        # The unit tests read tests/contract/*.json beside the crate (../../tests/contract), and
+        # src/slots.rs compiles the shipped slot table in
         src = pkgs.lib.fileset.toSource {
           root = ./.;
-          fileset = pkgs.lib.fileset.unions [ ./core ./tests/contract ];
+          fileset = pkgs.lib.fileset.unions [ ./core ./tests/contract ./container/editor-slots.json ];
         };
         sourceRoot = "source/core/neomoond";
         cargoLock.lockFile = ./core/neomoond/Cargo.lock;
@@ -110,10 +111,11 @@
       neomoon-sign = pkgs: pkgs.rustPlatform.buildRustPackage {
         pname = "neomoon-sign";
         version = "0.1.0";
-        # It uses the ask store of the session daemon's crate beside it, so the source is core/
+        # It uses the ask store of the session daemon's crate beside it, so the source is core/ (and
+        # the slot table that crate compiles in)
         src = pkgs.lib.fileset.toSource {
           root = ./.;
-          fileset = ./core;
+          fileset = pkgs.lib.fileset.unions [ ./core ./container/editor-slots.json ];
         };
         sourceRoot = "source/core/neomoon-sign";
         cargoLock.lockFile = ./core/neomoon-sign/Cargo.lock;

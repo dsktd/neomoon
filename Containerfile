@@ -30,6 +30,8 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /scheduler-channel .
 FROM docker.io/rust:1 AS neomoond
 RUN rustup target add "$(uname -m)-unknown-linux-musl"
 COPY ./core/neomoond /src
+# src/slots.rs compiles the shipped slot table in (../../../container from /src/src)
+COPY ./container/editor-slots.json /container/editor-slots.json
 WORKDIR /src
 RUN cargo build --release --target "$(uname -m)-unknown-linux-musl" \
 	&& install -D "target/$(uname -m)-unknown-linux-musl/release/neomoond" /out/neomoond

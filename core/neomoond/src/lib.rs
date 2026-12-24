@@ -19,6 +19,7 @@ pub mod rpc;
 pub mod sched;
 pub mod schedd;
 pub mod session;
+pub mod slots;
 pub mod stage;
 pub mod task;
 
