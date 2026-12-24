@@ -492,7 +492,7 @@ A failing subscriber is reported and the others still run."
       (let ((hit (seq-filter (lambda (p) (neomoon-state--related-p (car sub) p)) dirty)) (start (float-time)))
         (when hit
           (neomoon-guard 'neomoon-state (format "subscriber of %S" (car sub)) (lambda () (funcall (cdr sub) hit)))
-          (neomoon-sched-note (cons 'subscriber (car sub)) start)))))
+          (neomoon-sched-note (cons 'subscriber (or (car sub) (list (if (symbolp (cdr sub)) (cdr sub) 'anonymous)))) start)))))
   (run-hook-wrapped 'neomoon-state-flush-hook
                     (lambda (fn) (let ((start (float-time))) (funcall fn) (neomoon-sched-note fn start) nil))))
 
