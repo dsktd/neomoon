@@ -69,6 +69,14 @@ and runs from source (`docs/emacs-next.md`, "The compiled copy").
 
 Builds and tests: run them as `neom-compile <dir> <command...>` (`bin/`), not directly; it shows them as a `*compile: ...*` buffer in the user's Emacs (errors clickable), prints the output and exits with the command's status.
 
+### Code editing
+
+The app `neomoon-edit` (off by default; `C-c n E` or the setting `neomoon-edit`, at once, no restart) gives the user code
+editing: vertico and consult in the minibuffer (SPC / searches the project, SPC s, SPC ,), corfu completion, line
+numbers and folding in buffers that visit code. It leaves the views alone. For you: a file you change on disk shows at
+once in a buffer without edits; in one with the user's edits it does not, and their save asks first. So do not edit a file
+the user has unsaved work in: `buffer get` without a name lists the buffers. All keys: `docs/editing.md`.
+
 ### Git as MCP tools
 
 The `git` server of the `neomoon` plugin (`mcp__plugin_neomoon_git__*`) runs the treebundel steps

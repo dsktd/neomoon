@@ -9,12 +9,13 @@ neomoon.el
 neomoon-transcript.el
 neomoon-board.el
 neomoon-devices.el
+neomoon-preset.el
+neomoon-edit.el
 neomoon-fences.el
 neomoon-stage.el
 neomoon-health.el
 neomoon-inbox.el
 neomoon-preload.el
-neomoon-preset.el
 neomoon-presence.el
 neomoon-services.el
 neomoon-talk.el

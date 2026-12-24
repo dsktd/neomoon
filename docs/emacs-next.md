@@ -32,6 +32,7 @@ glue). The core files are held to the caps of `caps.json` by `bin/neomoon-next-c
 | `apps/neomoon-devices.el` | pairing, the device's status entries, the look mirrored to a device |
 | `apps/neomoon-stage.el` | scenes agents show |
 | `apps/neomoon-preset.el` | the default workspace: evil, the SPC leader, role tabs, plan, notes, history |
+| `apps/neomoon-edit.el` | code editing, off by default: completion, search, code buffers ([`editing.md`](editing.md)) |
 | `remote/` | the remote client (`neomoon-remote.el`, `nm-boot.el`), `bundle.order`, `INSTALL.md` |
 | `phone/neomoon-phone.el` | touch, notification links, the push endpoint |
 
