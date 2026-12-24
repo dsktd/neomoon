@@ -73,6 +73,12 @@ sed -i 's|scheme.equals ("org-protocol"))|(scheme.equals ("org-protocol") \|\| s
   java/org/gnu/emacs/EmacsOpenActivity.java
 grep -q 'android:scheme="neomoon"' java/AndroidManifest.xml.in
 grep -q 'scheme.equals ("neomoon")' java/org/gnu/emacs/EmacsOpenActivity.java
+# The LAN: an app that targets Android 17 reaches local addresses only with this permission, asked
+# for at the start by NeomoonPush; without it the iroh client never gets the direct path to a host
+# on the same network.
+sed -i 's|^\( *\)<uses-permission android:name="android.permission.POST_NOTIFICATIONS" */>|&\n\1<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>|' \
+  java/AndroidManifest.xml.in
+grep -q 'android.permission.ACCESS_LOCAL_NETWORK' java/AndroidManifest.xml.in
 # Push: NeomoonPush receives UnifiedPush messages and posts notifications while Emacs is
 # closed; the app registers with the distributor at every start.
 cp "$here/java/NeomoonPush.java" java/org/gnu/emacs/

@@ -52,6 +52,10 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   is the node, which refuses every key not in `allowed` at the handshake. The addresses are told
   only to connected clients, inside the encrypted connection. IPv4 only.
 
+  The phone needs Android's local network permission (`ACCESS_LOCAL_NETWORK`, in the "Nearby
+  devices" group of the app's settings): Android 17 blocks an app's traffic to LAN addresses
+  without it, and the phone stays on the relay. The app asks at its first start.
+
   The log says each client's path when it changes:
   `neomoon-iroh: <device>: path direct ip:<addr>, rtt <ms> ms` or `path relay relay:<url>, ...`.
   The connected clients' current paths are also in `paths.json` of the service directory (device to path, address, rtt in ms; an entry goes when the client disconnects); the gateway's `GET /client/path` answers a device its own entry, or `{"path":"lan"}` off the tunnel, and the phone's settings page shows it ("Path: direct 10.0.2.50:47614 · 38 ms", a Refresh button, no polling).

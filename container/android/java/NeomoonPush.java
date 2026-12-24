@@ -40,6 +40,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Bundle;
@@ -48,6 +49,7 @@ import java.io.File;
 import java.io.InputStreamReader;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.json.JSONObject;
@@ -126,14 +128,24 @@ public final class NeomoonPush extends BroadcastReceiver
 	    (Context.NOTIFICATION_SERVICE)).areNotificationsEnabled ();
   }
 
-  /* Ask the user to allow notifications, once per process, on the first
-     activity that comes up: only an activity can ask.  Android itself
-     stops showing the question after the user said no twice.  */
+  /* Ask the user for what is missing, once per process, on the first
+     activity that comes up: only an activity can ask.  Notifications,
+     and the local network: without it Android 17 blocks everything the
+     iroh client sends to a LAN address, and the phone
+     stays on the relay beside its host (docs/iroh-tunnel.md).  Android
+     itself stops showing a question after the user said no twice.  */
 
   private static void
-  askPermission (Context context)
+  askPermissions (Context context)
   {
-    if (allowed (context) || !(context instanceof Application))
+    List<String> missing = new ArrayList<> ();
+
+    if (!allowed (context))
+      missing.add (Manifest.permission.POST_NOTIFICATIONS);
+    if (context.checkSelfPermission (Manifest.permission.ACCESS_LOCAL_NETWORK)
+	!= PackageManager.PERMISSION_GRANTED)
+      missing.add (Manifest.permission.ACCESS_LOCAL_NETWORK);
+    if (missing.isEmpty () || !(context instanceof Application))
       return;
 
     final Application app = (Application) context;
@@ -145,8 +157,7 @@ public final class NeomoonPush extends BroadcastReceiver
 	onActivityResumed (Activity activity)
 	{
 	  app.unregisterActivityLifecycleCallbacks (this);
-	  activity.requestPermissions
-	    (new String[] { Manifest.permission.POST_NOTIFICATIONS }, 0);
+	  activity.requestPermissions (missing.toArray (new String[0]), 0);
 	}
 
 	@Override
@@ -165,7 +176,7 @@ public final class NeomoonPush extends BroadcastReceiver
   }
 
   /* Ask a UnifiedPush distributor for an endpoint, and the user for the
-     notifications.  Safe to repeat: the token stays the same, so the
+     permissions.  Safe to repeat: the token stays the same, so the
      endpoint does too.  */
 
   public static void
@@ -173,7 +184,7 @@ public final class NeomoonPush extends BroadcastReceiver
   {
     try
       {
-	askPermission (context);
+	askPermissions (context);
 
 	SharedPreferences prefs
 	  = context.getSharedPreferences ("neomoon-push", Context.MODE_PRIVATE);
