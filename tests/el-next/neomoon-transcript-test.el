@@ -196,7 +196,7 @@
     (should (string-prefix-p "m1/" (symbol-name (caar (neomoon-get "ui/folds")))))
     (neomoon-view-render)
     (should (string-match-p "the detail" (neomoon-transcript-inline-test--text)))
-    ;; TAB anywhere in the open body closes it; a press on the row opens it again
+    ;; za anywhere in the open body closes it; a press on the row opens it again
     (goto-char (point-min)) (search-forward "the det")
     (neomoon-transcript-fold)
     (neomoon-state-flush)
@@ -334,9 +334,31 @@
       (should (= (point) (neomoon-view-pos "rule")))
       (neomoon-transcript-fold-parent)
       (should (= (point) (neomoon-view-pos "rule"))))
-    (dolist (k '(("TAB" . neomoon-transcript-fold) ("C-<tab>" . neomoon-transcript-fold-all) ("^" . neomoon-transcript-fold-parent)
+    (dolist (k '(("TAB" . neomoon-transcript-button-next) ("<backtab>" . neomoon-transcript-button-previous) ("z a" . neomoon-transcript-fold) ("C-<tab>" . neomoon-transcript-fold-all) ("^" . neomoon-transcript-fold-parent)
                  ("M-n" . neomoon-view-node-next) ("M-p" . neomoon-view-node-prev)))
       (should (eq (keymap-lookup (neomoon-view-keymap 'transcript) (car k)) (cdr k))))))
+
+(ert-deftest neomoon-transcript-tab-goes-round-the-buttons-on-screen-and-ret-presses ()
+  (save-window-excursion
+    (with-temp-buffer
+      (set-window-buffer nil (current-buffer))
+      (let (pressed a b c)
+        (cl-flet ((button (label) (prog1 (point) (insert (neomoon-widget-button label 'chip (lambda () (push label pressed)))))))
+          (insert "text ") (setq a (button "A")) (setq b (button "B"))   ; side by side
+          (insert "\n" (propertize (concat (neomoon-widget-button "Folded" 'chip #'ignore) "\n") 'invisible t))
+          (setq c (button "C")) (insert "\n"))
+        (cl-letf (((symbol-function 'window-end) (lambda (&rest _) (point-max))))
+          (goto-char (point-min))
+          (should (equal (mapcar (lambda (_) (neomoon-transcript-button-next) (point)) '(1 2 3 4)) (list a b c a)))
+          (should (equal (mapcar (lambda (_) (neomoon-transcript-button-previous) (point)) '(1 2 3)) (list c b a)))
+          (neomoon-transcript-button-next)
+          (cl-letf (((symbol-function 'neomoon-view-key-at) #'ignore) ((symbol-function 'neomoon-view-cell) #'ignore))
+            (neomoon-transcript-modal-enter))
+          (should (equal pressed '("B")))
+          (erase-buffer)
+          (should-error (neomoon-transcript-button-next) :type 'user-error))
+        ;; the scroll margin does not move the window under it
+        (should (neomoon-scroll--command-p 'neomoon-transcript-button-next))))))
 
 (ert-deftest neomoon-transcript-viewport-shows-the-nodes-next-to-the-middle-and-more-on-request ()
   "Each section draws the blocks nearest the middle: the newest chat at its foot,

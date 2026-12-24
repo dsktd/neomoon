@@ -36,7 +36,7 @@ timeline gutter, the speaker named once per run), then Live (the role's running 
 what it waits on and what is next, a build folded into the agent that runs it and a wait on you first, a waiting
 permission's card, and, while an agent or a command runs or is queued, a milestone's progress), then
 the commands (tool rows, folded by default). With something in Live it sits between two bars, `chat` above and
-`commands` below; with nothing running or queued and no card they are one plain rule. TAB folds a row, C-TAB all, `^` goes to the bar above
+`commands` below; with nothing running or queued and no card they are one plain rule. TAB and S-TAB go round the buttons on screen, RET presses the one at point; `za` folds a row, C-TAB all, `^` goes to the bar above
 the commands (the plain rule, or `commands`),
 n and p step by command row, M-n and M-p by node, ]] and [[ by node; RET on a command row opens its whole output
 in a side window (asked of the session daemon when it was cut). A Live entry whose title (the agent's description) differs from its purpose has that title as its first line, a heading. RET or a click (a tap on the phone) on a Live agent row opens that agent's detail (type, state, model, start, goal, current tool, last output). s searches the session's blocks, S lists the
@@ -74,7 +74,7 @@ review inbox (a decision runs `bin/neom-review decide` and tells the manager `[d
   `neomoon-click-max-time` (0.3 s; nil: any click presses) only moves point, so selecting text by hand presses
   nothing. It is on the settings page (C-c n s). Not on a phone; hold and drag buttons keep their gestures.
 - Blocks: ` ```status `, `result`, `choice`, `steps`, `compare` and `progress` fences are drawn as such;
-  a ` ```more ` block folds (TAB).
+  a ` ```more ` block folds (`za`).
 - Code: every closed fence has Copy, an elisp fence of the manager's reply Eval (pressed twice; it sends
   `[eval HASH => RESULT]`), wide elisp and JSON are shown formatted, a ` ```mermaid ` fence is rendered by `mmdr`
   to an inline image, a one-line `nu` or `sh` fence of the manager's reply gets Run on host (it proposes the line

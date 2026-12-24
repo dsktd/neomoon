@@ -36,7 +36,7 @@
 ;; `neomoon-transcript-viewport' (40 nodes), `-inline-image-max-height',
 ;; `-catchup', and the point `neomoon-transcript-tools-input-functions' (the
 ;; fold of a tool row's input).  A broken block or link: `neomoon-report'.
-;; TAB folds a command row or a `more' block, C-TAB all, ^ goes to the divider,
+;; TAB and S-TAB go round the buttons on screen, za folds a command row or a `more' block, C-TAB all, ^ goes to the divider,
 ;; n and p step by command row, M-n and M-p by node, gg and G go by the chat (G stops at its end, G G is the last command),
 ;; ]] and [[ step by node.  A window that scrolls within two screens of the
 ;; top draws more earlier nodes, else holds the next older turn (prefetch);
@@ -1645,7 +1645,7 @@ ui/folds remembers it; the bodies and chevrons change in place, with no redraw."
         (when (memq (car r) ids) (put-text-property (nth 1 r) (nth 2 r) 'display (and open (neomoon-transcript-glyph :fold-open))))))))
 
 (defun neomoon-transcript-fold ()
-  "TAB: open the command row at point or fold it again; the ```more fold likewise.
+  "za: open the command row at point or fold it again; the ```more fold likewise.
 RET on the earlier row shows more."
   (interactive)
   (let ((id (neomoon-view-key-at)) (fold (get-text-property (point) 'neomoon-fold)))
@@ -1661,6 +1661,34 @@ RET on the earlier row shows more."
   (interactive)
   (neomoon-transcript-fold-set t (not (seq-some (lambda (r) (not (get-text-property (nth 1 r) 'invisible)))
                                                 (neomoon-transcript--spans 'neomoon-fold-body)))))
+
+;; TAB goes round what can be pressed on screen (the user, 12-24).  It is a scroll command for
+;; `neomoon-scroll-margin-keep': a window that moved under it would show other buttons, without end.
+(defun neomoon-transcript--buttons ()
+  "Where the buttons that show in the selected window start, in order."
+  (let ((pos (window-start)) (end (window-end nil t)) found)
+    (while (< pos end)
+      (when (and (neomoon-widget-at pos) (not (invisible-p pos))) (push pos found))
+      (setq pos (next-single-char-property-change pos 'neomoon-widget nil end)))
+    (nreverse found)))
+
+(defun neomoon-transcript-button-next (&optional count)
+  "TAB: go to the next button on screen, after the last to the first.
+With COUNT negative go back."
+  (interactive "p")
+  (let* ((buttons (or (neomoon-transcript--buttons) (user-error "No button on screen")))
+         (back (< (or count 1) 0))
+         (next (if back (cl-find-if (lambda (p) (< p (point))) buttons :from-end t)
+                 (cl-find-if (lambda (p) (> p (point))) buttons))))
+    (goto-char (or next (if back (car (last buttons)) (car buttons))))))
+
+(defun neomoon-transcript-button-previous ()
+  "S-TAB: go to the button before point on screen, before the first to the last."
+  (interactive)
+  (neomoon-transcript-button-next -1))
+
+(put 'neomoon-transcript-button-next 'scroll-command t)
+(put 'neomoon-transcript-button-previous 'scroll-command t)
 
 (defun neomoon-transcript-fold-parent ()
   "^: go to the commands' rule."
@@ -1800,11 +1828,13 @@ the cut text stays."
 (declare-function neomoon-board-live-open "neomoon-board" (&optional event))
 
 (defun neomoon-transcript-modal-enter ()
-  "RET: press the button at point; on a command row with a result show its output.
+  "RET: press the button or link at point; on a command row show its output.
 On a Live agent row open the agent's detail; else open or fold the row."
   (interactive)
   (let* ((id (neomoon-view-key-at)) (data (nth 1 (neomoon-view-cell id))))
-    (cond ((button-at (point)) (push-button))
+    (cond ((neomoon-widget-at) (neomoon-widget-press))   ; evil's RET comes here, over the button's own keymap
+          ((get-text-property (point) 'neomoon-url) (neomoon-md-open-link))
+          ((button-at (point)) (push-button))
           ((get-text-property (point) 'neomoon-detail) (neomoon-board-live-open))   ; a Live agent row
           ((and (eq (car-safe data) 'tool) (equal (alist-get 'tool (nth 1 data)) "Bash") (nth 2 data))
            (neomoon-transcript-output-open (nth 1 data) (nth 2 data) id (current-buffer)))
@@ -1818,7 +1848,8 @@ On a Live agent row open the agent's detail; else open or fold the row."
                                 (list (list (concat "ui/shim/" role)) (list "ui/folds") (list "ui/read") (list "ui/shape") (list "ui/ops") (list "ui/widgets") (list "role-colours") (list "tasks") (list "tracker"))))
   :nodes #'neomoon-transcript--nodes
   :draw #'neomoon-transcript--draw
-  :keys (define-keymap "TAB" #'neomoon-transcript-fold "C-<tab>" #'neomoon-transcript-fold-all "^" #'neomoon-transcript-fold-parent
+  :keys (define-keymap "TAB" #'neomoon-transcript-button-next "<backtab>" #'neomoon-transcript-button-previous
+                       "z a" #'neomoon-transcript-fold "C-<tab>" #'neomoon-transcript-fold-all "^" #'neomoon-transcript-fold-parent
                        "M-n" #'neomoon-view-node-next "M-p" #'neomoon-view-node-prev
                        "RET" #'neomoon-transcript-modal-enter "<" #'neomoon-transcript-more
                        "] ]" #'neomoon-view-node-next "[ [" #'neomoon-view-node-prev
@@ -1836,7 +1867,8 @@ On a Live agent row open the agent's detail; else open or fold the row."
   (evil-define-key* '(normal motion) (neomoon-view-keymap 'transcript)
     "]]" #'neomoon-view-node-next "[[" #'neomoon-view-node-prev "gg" #'neomoon-transcript-top "G" #'neomoon-transcript-bottom
     "]u" #'neomoon-transcript-unread-step "[u" (lambda () (interactive) (neomoon-transcript-unread-step -1)) "gU" #'neomoon-transcript-unread-clear
-    (kbd "TAB") #'neomoon-transcript-fold (kbd "<C-tab>") #'neomoon-transcript-fold-all "^" #'neomoon-transcript-fold-parent
+    (kbd "TAB") #'neomoon-transcript-button-next (kbd "<backtab>") #'neomoon-transcript-button-previous
+    "za" #'neomoon-transcript-fold (kbd "<C-tab>") #'neomoon-transcript-fold-all "^" #'neomoon-transcript-fold-parent
     "n" #'neomoon-transcript-command-next "p" #'neomoon-transcript-command-previous
     (kbd "M-n") #'neomoon-view-node-next (kbd "M-p") #'neomoon-view-node-prev
     "x" #'neomoon-transcript-cancel "dd" #'neomoon-transcript-cancel "u" #'neomoon-transcript-uncancel))

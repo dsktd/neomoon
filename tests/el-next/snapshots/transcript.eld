@@ -2554,8 +2554,8 @@
     face
     ((:extend t :background "#332628")
      (:extend t :background "#1e2127"))
-    display (space :align-to (- right (20 . width)))))
-  ("14 lines · TAB fold"
+    display (space :align-to (- right (19 . width)))))
+  ("14 lines · za fold"
    (wrap-prefix
     ((" "
       (face ((:extend t :background "#1e2127")) display
@@ -3220,8 +3220,8 @@
     face
     ((:extend t :background "#332628")
      (:extend t :background "#1e2127"))
-    display (space :align-to (- right (20 . width)))))
-  ("14 lines · TAB open"
+    display (space :align-to (- right (19 . width)))))
+  ("14 lines · za open"
    (wrap-prefix
     ((" "
       (face ((:extend t :background "#1e2127")) display
