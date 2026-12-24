@@ -518,7 +518,9 @@ fn send_to(
     let (cmdline, argv0) = caller();
     let client = if client.is_empty() { argv0.as_str() } else { client };
     if let Err(why) = registered(&daemon) {
-        if *target != Target::Live && daemon != live_daemon() {
+        // a dev call never falls back, even if `editor/active` moved since the guard
+        let by_name = matches!(target, Target::Slot(_)) && daemon != live_daemon();
+        if by_name || *target == Target::Dev {
             let table = slots::table(&services());
             let service = table.iter().find(|s| s.bus == daemon).map_or("", |s| s.service.as_str());
             return Err(format!("noserver: the slot {daemon} is not serving ({why}); start its service {service}"));
