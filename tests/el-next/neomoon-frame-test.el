@@ -46,6 +46,26 @@
          (mapc #'kill-buffer (seq-filter (lambda (b) (string-prefix-p "*nm:" (buffer-name b)))
                                          (buffer-list)))))))
 
+(ert-deftest neomoon-region-menu-leaves-the-regions-alone ()
+  "A transient menu gets its own window in every shape; closing it gives the rows back."
+  (dolist (shape '(wide tall slim narrow))
+    (neomoon-region-test--with
+     (neomoon-region-apply shape)
+     (let* ((main (neomoon-region-window 'main)) (foot (neomoon-region-window 'foot))
+            (state (lambda () (mapcar (lambda (w) (list w (window-buffer w) (window-total-height w))) (list main foot))))
+            (before (funcall state)) (menu (get-buffer-create " *transient*")))
+       (unwind-protect
+           (let ((w (display-buffer menu '(display-buffer-in-side-window
+                                           (side . bottom) (dedicated . t) (inhibit-same-window . t)))))
+             (should (window-live-p w))
+             (should-not (memq w (list main foot)))
+             (should-not (window-parameter w 'window-side))
+             (should (eq (window-buffer main) (nth 1 (car before))))
+             (should (equal (nth 1 (funcall state)) (nth 1 before)))
+             (delete-window w)
+             (should (equal (funcall state) before)))
+         (kill-buffer menu))))))
+
 (ert-deftest neomoon-region-wide-lays-out-its-three-regions ()
   "Every shape has the foot, the compose box under the main window."
   (neomoon-region-test--with

@@ -327,6 +327,14 @@ They come before a pin or a default: a temporary view (a plan) uses them.")
 
 (add-to-list 'display-buffer-alist '(neomoon-region--match (neomoon-region--display)) t)
 
+;; a menu (transient, SPC) gets its own rows below the main window: its bottom side window is the foot's
+(defun neomoon-region--menu (buffer alist)
+  "Show the menu BUFFER in rows of its own, split off below the main window."
+  (when-let* ((main (neomoon-region--main-window)) (window-combination-limit t)
+              (window (ignore-errors (split-window main nil 'below))))
+    (window--display-buffer buffer window 'window alist)))
+(add-to-list 'display-buffer-alist '("\\` \\*transient\\*\\'" (neomoon-region--menu)))
+
 ;; narrow: every other buffer that pops (messages, warnings, help) takes the main window, a phone has one (12-13)
 (add-to-list 'display-buffer-alist '((lambda (&rest _) (eq neomoon-region-shape 'narrow))
                                      ((lambda (b _) (when-let* ((w (neomoon-region--main-window))) (set-window-buffer w b) w)))) t)
