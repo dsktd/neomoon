@@ -500,6 +500,28 @@ its offset in it; the start was looked up by key, the first one's, nil."
           (should (equal pressed '(go)))
           (should (= (point) 13)))))))
 
+(defvar neomoon-region-shape)
+(ert-deftest neomoon-click-a-slow-click-only-moves-point ()
+  (let* ((neomoon-click--down nil) (neomoon-region-shape 'wide) (neomoon-click-max-time 0.3)
+         (after (lambda (command ms)
+                  (cl-flet ((ev (type at) `(,type (,(selected-window) 1 (0 . 0) ,at nil 1 nil nil nil nil))))
+                    (let ((last-command-event (ev 'down-mouse-1 1000)) (this-command 'mouse-drag-region))
+                      (neomoon-click-keep)
+                      (should (eq this-command 'mouse-drag-region)))
+                    (let ((last-command-event (ev 'mouse-1 (+ 1000 ms))) (this-command command))
+                      (neomoon-click-keep)
+                      this-command)))))
+    (should (memq #'neomoon-click-keep (default-value 'pre-command-hook)))
+    (dolist (c '(neomoon-widget-press neomoon-md-open-link))
+      (should (eq (funcall after c 120) c))
+      (should (eq (funcall after c 500) 'mouse-set-point)))
+    (should (eq (funcall after 'neomoon-confirm-up 700) 'neomoon-confirm-up))   ; a hold button
+    (let ((neomoon-click-max-time nil)) (should (eq (funcall after 'neomoon-widget-press 5000) 'neomoon-widget-press)))
+    (let ((neomoon-region-shape 'narrow)) (should (eq (funcall after 'neomoon-widget-press 500) 'neomoon-widget-press)))
+    ;; a key presses
+    (let ((last-command-event ?\r) (this-command 'neomoon-widget-press))
+      (neomoon-click-keep) (should (eq this-command 'neomoon-widget-press)))))
+
 (ert-deftest neomoon-widget-confirm-arms-on-the-first-press ()
   (with-temp-buffer
     (let (n)

@@ -708,6 +708,30 @@ Each window keeps its point and start, shifted when they follow the node."
   (define-keymap "<mouse-1>" #'neomoon-widget-press "RET" #'neomoon-widget-press)
   "The keymap every widget string carries.")
 
+;; A press that lasted is a selection that went nowhere, not a click (the user, 12-24).  The commands
+;; with the property `neomoon-click' press something in the text; a hold button has its own gesture.
+
+(defcustom neomoon-click-max-time 0.3
+  "Seconds a click on a button or link may last; a longer one only moves point.
+nil: every click presses.  A phone's taps always do."
+  :type '(choice (const nil) number) :group 'neomoon)
+
+(defvar neomoon-click--down nil "When mouse-1 went down, in milliseconds of the event clock, or nil.")
+
+(defun neomoon-click-keep ()
+  "Before a command: make a slow click on a button or link only move point."
+  (when (mouse-event-p last-command-event)
+    (let ((time (posn-timestamp (event-end last-command-event))))
+      (cond ((memq 'down (event-modifiers last-command-event)) (setq neomoon-click--down time))
+            ((and neomoon-click-max-time neomoon-click--down time (symbolp this-command) (get this-command 'neomoon-click)
+                  (not (eq (bound-and-true-p neomoon-region-shape) 'narrow))
+                  (> (- time neomoon-click--down) (* 1000 neomoon-click-max-time)))
+             (setq this-command #'mouse-set-point))))))
+
+(add-hook 'pre-command-hook #'neomoon-click-keep)
+(put 'neomoon-widget-press 'neomoon-click t)
+(put 'neomoon-md-open-link 'neomoon-click t)
+
 (defvar neomoon-widget-confirm-maps nil
   "Alist of a confirm kind (`hold', `drag') and the keymap of its gesture.")
 

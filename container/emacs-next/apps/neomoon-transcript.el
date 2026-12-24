@@ -1250,6 +1250,7 @@ buffer, invisible, so a toggle is a property change and not a redraw."
 (defvar-local neomoon-transcript--hot nil "The id of the op whose mark shows the cross.")
 (defvar-local neomoon-transcript--armed nil "The id of the op a tap armed, or nil.")
 
+(put 'neomoon-transcript-cancel-click 'neomoon-click t)
 (defvar neomoon-transcript-cancel-map (define-keymap "<mouse-1>" #'neomoon-transcript-cancel-click)
   "The keymap of a cancellable message's mark.")
 

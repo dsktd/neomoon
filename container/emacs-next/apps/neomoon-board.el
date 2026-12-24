@@ -520,6 +520,7 @@ train) or one of its items."
   (when (mouse-event-p event) (mouse-set-point event))
   (neomoon-board-detail-open (get-text-property (point) 'neomoon-detail)))
 
+(put 'neomoon-board-live-open 'neomoon-click t)
 (defvar neomoon-board--live-map (define-keymap "<mouse-1>" #'neomoon-board-live-open)
   "The keys of a Live agent row: a click opens its detail.")
 

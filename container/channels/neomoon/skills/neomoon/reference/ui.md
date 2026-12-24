@@ -70,6 +70,9 @@ review inbox (a decision runs `bin/neom-review decide` and tells the manager `[d
 - Widgets: links such as `[Yes](neomoon:click/ID)` and fenced `widgetry` blocks (buttons, chips, checks, meter,
   slider, toggle, selector, form, countdown) are drawn as buttons; an answer comes back as the user's
   `[clicked ID on UUID]` or `[set ID=VALUE on UUID]` (a say op). Syntax: the `transcript-widgets` skill.
+- A click on a button, link or Live row in the text presses it only when it is short: one held longer than
+  `neomoon-click-max-time` (0.3 s; nil: any click presses) only moves point, so selecting text by hand presses
+  nothing. It is on the settings page (C-c n s). Not on a phone; hold and drag buttons keep their gestures.
 - Blocks: ` ```status `, `result`, `choice`, `steps`, `compare` and `progress` fences are drawn as such;
   a ` ```more ` block folds (TAB).
 - Code: every closed fence has Copy, an elisp fence of the manager's reply Eval (pressed twice; it sends
