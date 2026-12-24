@@ -31,6 +31,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -111,7 +112,8 @@ def tree_failure(tree):
     p = subprocess.run(["python3", str(tree / "bin/neomoon-next-check"), str(tree)], capture_output=True, text=True)
     if p.returncode:
         return "next-check: " + "\n".join((p.stdout + p.stderr).strip().splitlines()[-8:])
-    p = subprocess.run(["go", "test", "-count=1", "-run", "^TestRemoteSay", "."], cwd=tree / "container/neomoon-gateway",
+    go = ["go"] if shutil.which("go") else ["nix", "shell", "nixpkgs#go", "-c", "go"]
+    p = subprocess.run([*go, "test", "-count=1", "-run", "^TestRemoteSay", "."], cwd=tree / "container/neomoon-gateway",
                        capture_output=True, text=True, env={**os.environ, "CGO_ENABLED": "0"})
     if p.returncode:
         return "remote-say: " + "\n".join((p.stdout + p.stderr).strip().splitlines()[-8:])
