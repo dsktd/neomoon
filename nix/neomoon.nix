@@ -50,7 +50,7 @@ let
 
   # What the host service runs with; podman and systemd come from the host.
   toolPath = lib.concatStringsSep ":" (
-    map (p: "${p}/bin") (with pkgs; [ nushell just git chafa imagemagick xdg-dbus-proxy ])
+    map (p: "${p}/bin") (with pkgs; [ nushell just git chafa imagemagick xdg-dbus-proxy iproute2 ])
     ++ [ "${home}/.local/bin" "${home}/.nix-profile/bin" "/run/current-system/sw/bin" "/run/wrappers/bin" "/usr/local/bin" "/usr/bin" "/bin" ]
   );
 
@@ -354,7 +354,7 @@ in
         type = lib.types.nullOr (lib.types.ints.between 1 65535);
         default = null;
         example = 47614;
-        description = "UDP port of the iroh node's direct path on the LAN (docs/iroh-tunnel.md): the host config key remote.iroh_port. The launcher relays it from every IPv4 interface to the Manager's container and the node binds it. It listens on every network the machine joins, and the host's firewall must allow it. null opens nothing";
+        description = "UDP port of the iroh node's direct path on the LAN (docs/iroh-tunnel.md): the host config key remote.iroh_port. The launcher relays it from every IPv4 interface to the Manager's container, the node binds it, and the host service writes the host's current LAN addresses for the node to offer, so it follows the network. It listens on every network the machine joins, and the host's firewall must allow it. null opens nothing";
       };
       apk = {
         enable = lib.mkEnableOption "the phone APK of this host: with `units`, the user unit neomoon-apk builds it (container/android/build.sh in the flake's dev shell `android`) into the gateway's apk/ directory, which serves it to paired phones as a runtime update. A switch starts it only when the APK's inputs (its part of the launcher source, appId, appName, the keystore path) changed since its last good build. x86_64 only";

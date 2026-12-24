@@ -68,6 +68,19 @@ for k in '"host":{"pid":' '"name":"claude-manager"' '"name":"claude-emacs"' '"un
 done
 ok "first pass: the status snapshot names the host service, the containers, the units and the disk"
 
+# --- the iroh node's LAN addresses: written while remote.iroh_port is set, else removed ---
+printf '#!/bin/sh\necho %s\n' "'[{\"ifname\":\"eth0\",\"flags\":[\"UP\",\"LOWER_UP\"],\"addr_info\":[{\"family\":\"inet\",\"local\":\"192.0.2.10\",\"scope\":\"global\"}]}]'" > "$tmp/bin/ip"
+chmod +x "$tmp/bin/ip"
+mkdir -p "$s/neomoon-iroh"
+echo '{"remote":{"iroh_port":47614}}' > "$home/.config/claude/config.json"
+once
+[ "$(cat "$s/neomoon-iroh/lan-addrs" 2>/dev/null)" = 192.0.2.10:47614 ] || fail "lan-addrs: $(cat "$tmp/out")"
+grep -q "iroh LAN addresses: 192.0.2.10:47614" "$tmp/out" || fail "the addresses are not said: $(cat "$tmp/out")"
+rm "$home/.config/claude/config.json"
+once
+[ ! -e "$s/neomoon-iroh/lan-addrs" ] || fail "lan-addrs stayed without a port"
+ok "tick: the iroh node's LAN addresses follow remote.iroh_port"
+
 # --- requests through the spool, one per kind ---
 printf '{"rev":"%s","url":"%s"}' "$(git -C "$clone" rev-parse HEAD)" "$tmp/origin.git" > "$home/.config/neomoon/pin"
 ask "$host/requests" r1 "\"kind\":\"restart\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"reason\":\"heartbeat stale\",\"force\":false}"

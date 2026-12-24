@@ -7,6 +7,7 @@
 #   - writes what only the host can see (the containers, its own state, the units, the disks) to
 #     ~/claude/.services/host/status.json at every supervise tick, for `neom doctor` and the
 #     error watch (its `journal`: the units' error lines of the last hour);
+#   - with remote.iroh_port, writes the host's LAN addresses for the iroh node (lib/lan.nu);
 #   - keeps the live container code on main when `neom live on` (lib/live.nu, every tick and at
 #     once when neom-land touches ~/claude/.services/neomoon/live-request);
 #   - holds the role containers at the CPU limit of `neom cpu` (lib/cpu.nu, every supervise tick):
@@ -45,6 +46,7 @@
 
 const ROOT = path self | path expand | path dirname | path dirname
 use ($ROOT | path join lib cpu.nu)
+use ($ROOT | path join lib lan.nu)
 use ($ROOT | path join lib live.nu)
 use ($ROOT | path join lib mounts.nu)
 use ($ROOT | path join lib pin.nu)
@@ -397,6 +399,19 @@ def --env heal-mounts [] {
     }
 }
 
+# The host's LAN addresses for the iroh node (lib/lan.nu): written when they changed, so a switch of
+# network reaches the node within a tick. Only a change is said.
+def --env lan-addrs [] {
+    let said = try {
+        let lines = lan sync (lan port)
+        if $lines == null { null } else { $"iroh LAN addresses: (if ($lines | is-empty) { 'none' } else { $lines | str join ' ' })" }
+    } catch {|err| $"iroh LAN addresses failed: ($err.msg)" }
+    if $said != null and $said != ($env.NEOMOON_HOST_LAN? | default "") {
+        say $said
+        $env.NEOMOON_HOST_LAN = $said
+    }
+}
+
 # The ticks that are due: {supervise, report} are the epochs they last ran at
 def --env ticks [last: record, started: int]: nothing -> record {
     mut last = $last
@@ -411,6 +426,7 @@ def --env ticks [last: record, started: int]: nothing -> record {
         if $r.exit_code != 0 { relay "supervise" $r }
         heal-ports
         heal-mounts
+        lan-addrs
         cpu-sync
         write-state $started
         try { write-status $started } catch {|err| say $"status failed: ($err.msg)" }
