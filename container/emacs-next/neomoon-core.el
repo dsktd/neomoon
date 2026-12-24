@@ -123,8 +123,8 @@ $NEOMOON_SLOT, else \"a\" for a hand-made slot a run setting $NEOMOON_NEXT."
 (defun neomoon-slots--read (file)
   "The list of records in the JSON FILE, nil when it is missing or does not read."
   (and (file-readable-p file)
-       (ignore-errors (neomoon-source-cached
-                       file 'slots (lambda (text) (json-parse-string text :object-type 'alist :array-type 'list))))))
+       (ignore-errors (neomoon-source-cached file 'slots (lambda (text) (seq-filter #'proper-list-p ; anyone writes it
+          (json-parse-string text :object-type 'alist :array-type 'list :null-object nil)))))))
 
 (defun neomoon-slot-words (slot)
   "The words that name SLOT, an alist of `neomoon-slots'."

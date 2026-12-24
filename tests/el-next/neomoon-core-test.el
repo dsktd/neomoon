@@ -68,7 +68,13 @@
       (setenv "NEOMOON_SLOT" "scratch")
       (should (equal (neomoon-slot-name) "scratch"))
       (should (neomoon-slot-live-p))
-      (should (equal (neomoon-slot-service "scratch") "claude-neomacs-scratch")))))
+      (should (equal (neomoon-slot-service "scratch") "claude-neomacs-scratch"))
+      ;; a null code reads as live; a table that is no list of records adds nothing
+      (dolist (case '(("[1,\"x\",{\"name\":\"nil\",\"code\":null}]" ("stable" "dev" "nil"))
+                      ("{\"name\":\"two\"}" ("stable" "dev"))
+                      ("7" ("stable" "dev"))))
+        (write-region (car case) nil (expand-file-name "editor/slots.json" root))
+        (should (equal (mapcar (lambda (s) (alist-get 'name s)) (neomoon-slots)) (cadr case)))))))
 
 ;;; neomoon-paths-test.el ends here
 

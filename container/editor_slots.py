@@ -54,7 +54,8 @@ def load(services=None):
     for entry in published if isinstance(published, list) else []:
         if not isinstance(entry, dict):
             continue
-        name, code = entry.get("name"), entry.get("code", "live")
+        name, code = entry.get("name"), entry.get("code")
+        code = "live" if code is None else code
         taken = [w for s in slots for w in words(s)]
         if isinstance(name, str) and NAME.fullmatch(name) and name not in (*RESERVED, *taken) and code in CODES:
             slots.append({"name": name, "id": name, "service": f"claude-neomacs-{name}", "bus": name,
