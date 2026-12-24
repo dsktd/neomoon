@@ -363,6 +363,33 @@ the newest commands at their head; a row stands for the older ones at either end
         (neomoon-transcript--prefetch (current-buffer)))
       (should (eql neomoon-transcript-limit 2)))))
 
+(ert-deftest neomoon-transcript-shrinks-again-when-the-reader-is-back-at-the-middle ()
+  "What was drawn for a reader far back stayed drawn, 1777 nodes of it (12-24)."
+  (neomoon-transcript-test--with "edits"
+    (let* ((neomoon-transcript-viewport 2) (window (selected-window))
+           (doc (copy-alist (neomoon-get "session/manager"))))
+      (setf (alist-get 'blocks doc)
+            (append (cl-loop for i below 60 collect `((id . ,(format "o%d" i)) (turn . "t1") (type . "text") (text . "old\nwords")))
+                    (alist-get 'blocks doc)))
+      (neomoon-state-load "session/manager" doc)
+      (setq neomoon-transcript-limit 60)
+      (neomoon-view-render)
+      (set-window-buffer window (current-buffer))
+      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window)))
+                ((symbol-function 'window-body-height) (lambda (&rest _) 1)))
+        (set-window-start window (neomoon-view-pos "o30"))   ; she reads there: it all stays
+        (set-window-point window (neomoon-view-pos "o30"))
+        (neomoon-transcript--prefetch (current-buffer))
+        (should (eql neomoon-transcript-limit 60))
+        (set-window-start window (neomoon-view-pos "rule"))
+        (set-window-point window (neomoon-view-pos "rule"))
+        (neomoon-transcript--prefetch (current-buffer))
+        (should (eql neomoon-transcript-limit 4))
+        (should-not (neomoon-view-pos "o30"))
+        (should (= (window-point window) (neomoon-view-pos "rule")))
+        (neomoon-transcript--prefetch (current-buffer))        ; and it stays so
+        (should (eql neomoon-transcript-limit 4))))))
+
 (defun neomoon-transcript-test--older (base)
   "Give the session a turn t0 before its t1, and the replica BASE blocks held below."
   (let ((doc (copy-alist (neomoon-get "session/manager"))))

@@ -1533,21 +1533,38 @@ on its node, `neomoon-view-render')."
 
 ;; The reader never meets a hard top edge: a window that scrolls within two screens of the
 ;; buffer's start widens the limit, or once all held blocks are drawn asks for the older turn.
+(defun neomoon-transcript--near-p (window)
+  "Whether WINDOW starts within `neomoon-transcript-viewport' nodes of the middle."
+  (let ((at (lambda (key) (cl-position key neomoon-view--cells :key #'car :test #'equal))))
+    (when-let* ((start (funcall at (neomoon-view-key-at (window-start window)))) (rule (funcall at "rule")))
+      (<= (abs (- start rule)) neomoon-transcript-viewport))))
+
+(defun neomoon-transcript--shrink ()
+  "Draw two viewports again when more than four are drawn and nobody reads there.
+A reader who went far back left every node she passed: 1777 of them made one
+flush 8.6 s (12-24).  Two and four, so that the prefetch does not undo it."
+  (when (and (> (or neomoon-transcript-limit 0) (* 4 neomoon-transcript-viewport))
+             (seq-every-p #'neomoon-transcript--near-p (get-buffer-window-list nil nil t)))
+    (setq neomoon-transcript-limit (* 2 neomoon-transcript-viewport))
+    (neomoon-view-render)))
+
 (defun neomoon-transcript--prefetch (buf)
-  "Show more above, when a window of BUF starts within two screens of its top."
+  "Show more above, when a window of BUF starts within two screens of its top.
+Else let go of what was drawn for a reader who has come back."
   (when (and (buffer-live-p buf) (not (equal (buffer-local-value 'neomoon-transcript--earlier-note buf) "loading")))   ; a fetch in flight draws again itself
     (with-current-buffer buf
       ;; text lines, not screen lines: a newline scan, where `vertical-motion' laid out two screens
-      (when (seq-some (lambda (w) (save-excursion (goto-char (window-start w)) (forward-line (- (* 2 (window-body-height w)))) (bobp)))
-                      (get-buffer-window-list buf nil t))
-        (cond ((neomoon-view-cell "more") (neomoon-transcript-more))
-              ((not neomoon-transcript--earlier-note) (neomoon-transcript-earlier)))))))
+      (if (seq-some (lambda (w) (save-excursion (goto-char (window-start w)) (forward-line (- (* 2 (window-body-height w)))) (bobp)))
+                    (get-buffer-window-list buf nil t))
+          (cond ((neomoon-view-cell "more") (neomoon-transcript-more))
+                ((not neomoon-transcript--earlier-note) (neomoon-transcript-earlier)))
+        (neomoon-transcript--shrink)))))
 
 (defun neomoon-transcript--scrolled (win _start)
   "Queue the prefetch for WIN's buffer when a row above has more; no real work."
   (let ((buf (window-buffer win)))
     (when (with-current-buffer buf (neomoon-view-cell "blocked")) (neomoon-transcript--blocked-arm))
-    (when (with-current-buffer buf (or (neomoon-view-cell "more") (neomoon-view-cell "earlier")))
+    (when (with-current-buffer buf (or neomoon-transcript-limit (neomoon-view-cell "more") (neomoon-view-cell "earlier")))
       (neomoon-defer (lambda () (neomoon-transcript--prefetch buf)) 0.1 'neomoon-transcript-prefetch))))
 
 (defun neomoon-transcript-earlier ()
