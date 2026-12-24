@@ -292,6 +292,18 @@
    (should-not (neomoon-region--focus-strip))
    (should (memq 'work (flatten-tree (neomoon-region-leaves))))))
 
+;; corfu's popup, a small child frame, was laid out as a phone: its window took the regions (2026-12-24)
+(ert-deftest neomoon-region-a-popup-is-not-laid-out ()
+  (let (applied (neomoon-region-shape 'tall))
+    (cl-letf (((symbol-function 'frame-parent) (lambda (&rest _) 'parent))
+              ((symbol-function 'neomoon-region-apply) (lambda (&optional shape) (push shape applied)))
+              ((symbol-function 'neomoon-region-shape-for) (lambda (&rest _) 'narrow)))
+      (let ((noninteractive nil)) (neomoon-region-resized (selected-frame)))
+      (should-not applied)
+      (fset 'frame-parent #'ignore)
+      (let ((noninteractive nil)) (neomoon-region-resized (selected-frame)))
+      (should (equal applied '(narrow))))))
+
 
 ;;;; Effects
 

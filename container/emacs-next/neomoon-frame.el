@@ -434,8 +434,8 @@ focused is not lost."
 
 (defun neomoon-region-resized (frame)
   "Lay FRAME out again when its size calls for another shape.
-Focus keeps its shape through resizes."
-  (when (and (eq frame (selected-frame)) (not noninteractive) (not (neomoon-region-focused-p)))
+Focus keeps its shape through resizes, and a popup (a child frame) has none."
+  (when (and (eq frame (selected-frame)) (not (frame-parent frame)) (not noninteractive) (not (neomoon-region-focused-p)))
     (let ((shape (neomoon-region-shape-for (frame-width frame) (frame-height frame))))
       (unless (eq shape neomoon-region-shape) (neomoon-region-apply shape)))))
 
