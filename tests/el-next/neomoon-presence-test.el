@@ -19,12 +19,19 @@
 (defvar neomoon-presence-test--temper-file nil "Where the traits go in a test.")
 (defvar neomoon-presence-test--wisp-uniforms nil "The last value written to each uniform, an alist.")
 
+(defun neomoon-presence-test--catch-up ()
+  "Run the sync a flush left for 50 ms later now: most tests look at what it does."
+  (when-let* ((timer (gethash 'neomoon-presence-wisp-sync neomoon-sched--pending)))
+    (cancel-timer timer)
+    (funcall (timer--function timer))))
+
 (defmacro neomoon-presence-test--wisp-with (&rest body)
   "Run BODY with the renderer stubbed and fresh state, effects and wisps."
   `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
          (neomoon-view--live nil) (neomoon-fx--on nil) (neomoon-fx--subs nil) (neomoon-fx--origin nil) (neomoon-fx--refused nil)
          (neomoon-fx--sent (make-hash-table :test #'eq)) (neomoon-fx--marks nil) (neomoon-presence--wisps nil) (neomoon-presence--wisp-sub nil)
-         (neomoon-sched--pending (make-hash-table :test #'equal))
+         (neomoon-sched--pending (make-hash-table :test #'equal)) (neomoon-presence--wisp-changed nil)
+         (neomoon-state-flush-hook (cons #'neomoon-presence-test--catch-up neomoon-state-flush-hook))
          (neomoon-presence--temper nil) (neomoon-presence--temper-dirty nil) (neomoon-presence--react-seen (make-hash-table :test #'equal))
          (neomoon-presence--trips nil) (neomoon-presence--trip-next 0) (neomoon-presence--play nil)
          (neomoon-presence--mail-now nil) (neomoon-presence--mail-seen (make-hash-table :test #'equal))
@@ -150,6 +157,37 @@
    (neomoon-presence-test--wisp-session "f" "idle" '(((id . "t") (state . "failed"))))
    (neomoon-state-flush)
    (should (eql 4 (plist-get (neomoon-presence--wisp-find "f") :mood)))))
+
+;; 12-24: a sync in every flush measured each row before the display had caught up, 5 ms a row.
+(ert-deftest neomoon-presence-wisp-changes-in-a-burst-are-one-sync-after-the-flushes ()
+  (neomoon-presence-test--wisp-with
+   (let ((neomoon-state-flush-hook nil) (syncs 0) (job 'neomoon-presence-wisp-sync))
+     (neomoon-presence-test--wisp-session "a" "running")
+     (neomoon-presence-test--wisp-session "b" "running")
+     (neomoon-state-flush)
+     (neomoon-presence-wisp-start)
+     (cl-letf* ((sync (symbol-function 'neomoon-presence--wisp-sync))
+                ((symbol-function 'neomoon-presence--wisp-sync) (lambda (&rest _) (cl-incf syncs) (funcall sync))))
+       (neomoon-state-load "tasks" '((x . 1)))
+       (neomoon-state-flush)
+       (should-not (gethash job neomoon-sched--pending)) ; not a wisp's document
+       (dolist (state '("idle" "running" "waiting"))
+         (neomoon-presence-test--wisp-session "a" state)
+         (neomoon-presence-test--wisp-session "b" "idle")
+         (neomoon-state-flush))
+       (should (= 0 syncs))
+       (should (<= neomoon-presence--wisp-lag 0.1))
+       (should (eql 1 (plist-get (neomoon-presence--wisp-find "a") :mood)))
+       (neomoon-presence-test--catch-up)
+       (should (= 1 syncs))
+       (should (eql 2 (plist-get (neomoon-presence--wisp-find "a") :mood)))
+       (should (eql 3 (plist-get (neomoon-presence--wisp-find "b") :mood)))
+       (should-not (gethash job neomoon-sched--pending)) ; nothing re-arms itself
+       (neomoon-presence-test--wisp-session "a" "idle")
+       (neomoon-state-flush)
+       (neomoon-presence-wisp-stop)
+       (should-not (gethash job neomoon-sched--pending))
+       (should-not neomoon-presence--wisp-changed)))))
 
 (ert-deftest neomoon-presence-wisp-an-ended-session-fades-then-frees-its-slot-and-the-shader ()
   (neomoon-presence-test--wisp-with

@@ -459,19 +459,32 @@ While drawn, look again once they could doze."
   "Non-nil when PATH is a session's per-token `stream', which no wisp reads."
   (and (string-prefix-p "session/" (car path)) (eq (cadr path) 'stream)))
 
+(defconst neomoon-presence--wisp-lag 0.05
+  "Seconds from a change to its sync: the display has caught up by then.")
+(defvar neomoon-presence--wisp-changed nil "The documents changed since the last sync.")
+
 (defun neomoon-presence--wisp-event (paths)
-  "A session document, a pin or a setting changed in PATHS: sync.
+  "A session document, a pin or a setting changed in PATHS: sync soon.
 Every change to a session, its `stream' too, lets the ink follow its reply.
-A changed inbox of the bus sends its new messages."
+A changed inbox of the bus sends its new messages.
+The sync is one deferred job for all changes until it runs: a place measured
+before the changed text is displayed lays out the window anew, 5 ms a row."
   (neomoon-presence--play-check)
   (dolist (key (delete-dups (mapcar #'car paths)))
     (when (string-prefix-p "mail/" key) (neomoon-presence--mail-bus (substring key 5))))
   (dolist (key (delete-dups (mapcar #'car paths)))
     (when (string-prefix-p "session/" key) (neomoon-presence--ink-soon (substring key 8))))
-  (when-let* ((paths (seq-remove #'neomoon-presence--stream-p paths))
-              ((cl-some (lambda (p) (or (string-prefix-p "session/" (car p)) (member (car p) '("ui/regions" "ui/settings")))) paths)))
+  (dolist (p (seq-remove #'neomoon-presence--stream-p paths))
+    (when (or (string-prefix-p "session/" (car p)) (member (car p) '("ui/regions" "ui/settings")))
+      (cl-pushnew (car p) neomoon-presence--wisp-changed :test #'equal)))
+  (when neomoon-presence--wisp-changed
+    (neomoon-defer #'neomoon-presence--wisp-catch-up neomoon-presence--wisp-lag 'neomoon-presence-wisp-sync)))
+
+(defun neomoon-presence--wisp-catch-up ()
+  "Sync the wisps, then play what is new in the documents that changed."
+  (let ((keys (nreverse (prog1 neomoon-presence--wisp-changed (setq neomoon-presence--wisp-changed nil)))))
     (neomoon-presence--wisp-sync)
-    (dolist (key (delete-dups (mapcar #'car paths)))
+    (dolist (key keys)
       (when (string-prefix-p "session/" key)
         (neomoon-presence--react-scan key)
         (neomoon-presence--mail-session key)))
@@ -2479,6 +2492,8 @@ of the tab bar, the borders and the mode lines never open."
     (neomoon-sched-cancel (list 'neomoon-presence-row (plist-get w :id))))
   (setq neomoon-presence--trips nil neomoon-presence--ink-at nil)
   (dolist (h (copy-sequence neomoon-presence--read-held)) (neomoon-presence--read-release (car h)))
+  (neomoon-sched-cancel 'neomoon-presence-wisp-sync)
+  (setq neomoon-presence--wisp-changed nil)
   (neomoon-sched-cancel 'neomoon-presence-wisp-free)
   (neomoon-sched-cancel 'neomoon-presence-temper-save)
   (neomoon-presence--temper-save)
