@@ -21,7 +21,8 @@
 
 ;; Five apps, one `neomoon-app' form each, so each switches off alone; :was names the id
 ;; role tabs, plan and notes had (`nm-role-tabs', `nm-plan', `nm-notes'; the
-;; notes need host files, so a remote client does not start them).  The preset
+;; notes need host files, so a remote client does not start them).  An app puts
+;; rows of its own in the leader menu with `neomoon-preset-leader-functions'.  The preset
 ;; itself, `neomoon-preset', is evil, the leader menus, the winner mode and the
 ;; stage region's default, all put at `neomoon-start-hook'.  The role tabs also take
 ;; gt and gT (`neomoon-preset-step-function') and the mouse's back and forward
@@ -181,10 +182,24 @@ The settings page and a remote's copy of the desktop's look set it so."
 ;;;; Leader
 ;; Doom's menus for the keys the user uses (b, w, t, f, h), as transients.
 
+(defvar neomoon-preset-leader-functions nil
+  "Functions that each return rows of the leader menu, (KEY LABEL COMMAND)...
+They are asked whenever the menu opens: an app that is off returns nil.")
+
+(defun neomoon-preset--leader-suffixes (_)
+  "The leader menu's rows of the apps, from `neomoon-preset-leader-functions'."
+  (transient-parse-suffixes 'neomoon-preset-leader-menu
+                            (mapcan (lambda (f) (copy-sequence (funcall f))) neomoon-preset-leader-functions)))
+
+(defun neomoon-preset-switch-buffer ()
+  "Switch to a buffer, with the command an app put in place of the plain one."
+  (interactive)
+  (call-interactively (or (command-remapping 'switch-to-buffer) #'switch-to-buffer)))
+
 (transient-define-prefix neomoon-preset-buffer-menu ()
   "Buffers (SPC b)."
   ["Buffer"
-   [("b" "Switch" switch-to-buffer) ("l" "Last" mode-line-other-buffer)
+   [("b" "Switch" neomoon-preset-switch-buffer) ("l" "Last" mode-line-other-buffer)
     ("n" "Next" next-buffer) ("p" "Previous" previous-buffer)]
    [("k" "Kill" kill-current-buffer) ("s" "Save" save-buffer)
     ("r" "Revert" revert-buffer) ("i" "List" ibuffer)]])
@@ -225,13 +240,14 @@ The settings page and a remote's copy of the desktop's look set it so."
 
 (transient-define-prefix neomoon-preset-leader-menu ()
   "The leader menu (SPC)."
-  [["Go" ("SPC" "Reply or find file" neomoon-preset-space) ("." "Find file" find-file) ("," "Switch buffer" switch-to-buffer)
+  [["Go" ("SPC" "Reply or find file" neomoon-preset-space) ("." "Find file" find-file) ("," "Switch buffer" neomoon-preset-switch-buffer)
     (":" "M-x" execute-extended-command) (";" "Eval" eval-expression)]
    ["Menus" ("b" "+buffer" neomoon-preset-buffer-menu) ("w" "+window" neomoon-preset-window-menu)
     ("f" "+file" neomoon-preset-file-menu) ("t" "+toggle" neomoon-preset-toggle-menu)
     ("h" "+help" neomoon-preset-help-menu)]
    ["Neomoon" ("n" "Commands" neomoon-keys-menu) ("T" "Tools" neomoon-keys-tools)
-    ("r" "Role" neomoon-preset-role-pick) ("W" "Work" neomoon-region-work) ("z" "Focus" neomoon-region-focus-toggle) ("o" "Next tab" neomoon-region-next)]])
+    ("r" "Role" neomoon-preset-role-pick) ("W" "Work" neomoon-region-work) ("z" "Focus" neomoon-region-focus-toggle) ("o" "Next tab" neomoon-region-next)]
+   [:class transient-column :setup-children neomoon-preset--leader-suffixes]])
 
 
 ;;;; History
@@ -606,6 +622,7 @@ stage region, start evil."
 
 (neomoon-app neomoon-preset
   :aliases ((neomoon-keys-evil . neomoon-preset-evil))
+  :offers (neomoon-preset-leader-functions)
   :points ((neomoon-start-hook . neomoon-preset--start)))
 (neomoon-app neomoon-preset-history
   :points ((neomoon-start-hook . neomoon-preset-history-start)))
