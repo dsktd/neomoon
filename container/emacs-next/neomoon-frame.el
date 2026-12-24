@@ -946,7 +946,7 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
 ;;;; Pointer
 
 ;; A window command's event whose position names the frame (a press outside every window, the tab bar,
-;; a Neomacs position) or no buffer position (12-13): one fix where commands start, not a guard per command.
+;; a Neomacs position), none in the buffer (12-13) or one past a text that shrank since (12-23): fixed once, here.
 
 (defun neomoon-pointer--window-posn (posn)
   "The position in the window under POSN's pixel, or nil."
@@ -958,8 +958,8 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
   "Point a window command's frame or pointless positions at text, or drop it."
   (let ((keys (append (this-command-keys-vector) nil)))
     (dolist (p (cdr-safe last-command-event))
-      (when (and (consp p) (or (framep (car p)) (and (windowp (car p)) (null (posn-area p)) (null (posn-point p))))
-                 (not (memq (posn-area p) keys)))
+      (when (and (consp p) (not (memq (posn-area p) keys))
+                 (or (framep (car p)) (and (windowp (car p)) (null (posn-area p)) (not (<= 1 (or (posn-point p) 0) (1+ (buffer-size (window-buffer (car p)))))))))
         (if-let* ((at (neomoon-pointer--window-posn p)))
             (progn (setcar p (car at)) (setcdr p (cdr at)))
           (setq this-command #'ignore))))))

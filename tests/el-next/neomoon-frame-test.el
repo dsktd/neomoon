@@ -671,6 +671,21 @@ number-or-marker-p nil (12-13, #501)."
     (neomoon-pointer-test--with event (vector event) (list (selected-window) nil '(0 . 0) 0)
       (should (eq this-command #'ignore)))))
 
+(ert-deftest neomoon-pointer-a-position-past-the-text-is-read-again ()
+  "A click that waited out a stall points past a buffer drawn shorter since:
+evil-mouse-drag-region, Args out of range (12-23, #35)."
+  (with-temp-buffer
+    (insert "short")
+    (save-window-excursion
+      (set-window-buffer nil (current-buffer))
+      (let ((click (lambda (pos) (list 'down-mouse-1 (list (selected-window) pos '(40 . 30) 0)))))
+        (should-error (mouse-on-link-p (event-start (funcall click 57))) :type 'args-out-of-range)
+        (dolist (case '((57 . 3) (6 . 6)))   ; 6 is the buffer's end, a good position
+          (let ((event (funcall click (car case))))
+            (neomoon-pointer-test--with event (vector event) (list (selected-window) 3 '(0 . 0) 0)
+              (should (eql (posn-point (event-start event)) (cdr case)))
+              (should (eq this-command 'mwheel-scroll)))))))))
+
 (ert-deftest neomoon-pointer-leaves-a-command-bound-for-the-area-alone ()
   "A tab bar command is bound under the tab-bar prefix and takes the frame."
   (let ((event (list 'mouse-1 (list (selected-frame) 'tab-bar '(40 . 3) 0))))
