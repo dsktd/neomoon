@@ -40,7 +40,7 @@ The sections below describe each part in detail.
 ## The frame and the views
 
 A slot's file `roles` names on its first line the roles it follows, comma-separated
-(`neom editor roles stable|dev <roles>|none` writes it, e.g. a test role on the session daemon's broker); without
+(`neom editor roles <slot> <roles>|none` writes it, e.g. a test role on the session daemon's broker); without
 it the slot follows the manager; it takes effect when the editor restarts. The phone runs the same code through
 its own client (see below). It lays the frame out as the wide, tall, slim (a landscape frame under 110 columns: transcript first, the board, stage and inbox as tabs) or narrow shape the frame's size calls for, with room around the text (`neomoon-frame-room`: line spacing, margins, fringes, the frame's border) and a header line per view in its role's colour, (regions work, main,
 foot, stage; every shape ends in the foot, the compose box; `neomoon-region-pick` pins a view to a region), shows the board in the work region (sessions,
@@ -271,8 +271,8 @@ record and the `stall:` request name the stack that was on the CPU most since th
 say `top: none`. A transcript's nodes cost its viewport, not the session: only each section's `neomoon-transcript-viewport` blocks
 nearest the middle get data, so a flush does not grow with the transcript beyond one cheap pass over its blocks.
 `neomoon-reload` (`live reload`, `M-x neomoon-live-reload`) loads the changed files in dependency order and redraws every
-view; the app `neomoon-health-devlog` keeps the last 20 reloads in the document `ui/devlog`, and on a dev slot `C-c n L` (`neomoon-health-devlog-toggle`, off at start, for the session) shows them in the `devlog` view, a bottom side window in the right half of the foot beside the compose box, when the foot is at least `neomoon-health-devlog-min-width` (120) columns wide. `neomoon-api` is the registry (each entry defined in the module it acts on; `api list` and `api schema` show
-it) and answers the rpc form and the bus requests of its slot, so the emacs MCP tools reach slot b. `neomoon-keys`
+view; the app `neomoon-health-devlog` keeps the last 20 reloads in the document `ui/devlog`, and on a slot with live code `C-c n L` (`neomoon-health-devlog-toggle`, off at start, for the session) shows them in the `devlog` view, a bottom side window in the right half of the foot beside the compose box, when the foot is at least `neomoon-health-devlog-min-width` (120) columns wide. `neomoon-api` is the registry (each entry defined in the module it acts on; `api list` and `api schema` show
+it) and answers the rpc form and the bus requests of its slot, so the emacs MCP tools reach every slot. `neomoon-keys`
 is the one command table (leader `C-c n`, the `?` menu, the tools menu; the SPC leader and its menus are the preset's), `neomoon-apps` declares an app with
 `(neomoon-app NAME ...)` and lists the shipped ones in `neomoon-apps-index`, `neomoon-settings` draws the `defcustom` group
 `neomoon`. One of them, `neomoon-scroll-margin` (10), is the lines kept above and below point when a key moves it, in every buffer, transcripts too (fewer in a small window: `maximum-scroll-margin`). `scroll-margin` itself stays 0, because redisplay would enforce it after a wheel or touch scroll as well and pull the window back; the margin is applied once after a command (`neomoon-scroll-margin-keep`), never after a mouse, wheel, touch or scroll command. Evil (with evil-collection, undo-redo, C-u scrolling) is turned on at start when it is installed (`neomoon-preset-evil`, default on, in the preset; setting it turns evil on or off at once, and a remote client follows the desktop's choice through the document `look`). In evil's normal, motion and visual states `SPC` opens the leader menu (transients: `SPC` the buffer's own action: in a transcript the reply (its middle at the window's foot, its role's compose box in insert state), elsewhere a file of the project; `b` buffers, `w` windows,
@@ -284,28 +284,57 @@ shows the next tab. The regions are Emacs side windows around the main window (T
 `C-w =` gives each side its shape size back, any close of a side window (`C-w c`, `C-x 0`, `SPC w d`, `q`) hides
 its region until it is summoned (the buffer stays; `SPC w e` is the picker), `SPC w v`, `s` and `d` split and close
 plain windows. Views open in evil's
-normal state, `gr` draws one again. `C-c n w` goes to the work region. Every MCP tool takes an optional `neomacs_slot` (a or b; `slot` stays the window tool's own), `neom-emacs --slot b` does too, and
+normal state, `gr` draws one again. `C-c n w` goes to the work region. Every MCP tool takes an optional `neomacs_slot` (a slot's name; `slot` stays the window tool's own), `neom-emacs --slot dev` does too, and
 the editor puts `editor.start` on the event log at start, which is when the live fixer asks for the patch list.
 
 ## Stable and dev: the slot ratchet
 
-A slot reads the tree from the live checkout at every start, so a restart takes whatever main has, broken or
-not. The ratchet gives the user a slot that only ever starts on a known-good commit while the other keeps taking
+### The slot table
+
+The editor's slots are one ordered table of named slots. The shipped one is `container/editor-slots.json`:
+
+| name | service (`~/claude/.services/`) | bus name | container | code | older words |
+| --- | --- | --- | --- | --- | --- |
+| `stable` | `claude-neomacs` | `neomacs` | `claude-emacs` | `promoted` | `a`, `neomacs`, `neo` |
+| `dev` | `claude-neomacs-b` | `b` | `claude-emacs-b` | `live` | `b` |
+
+The first slot is the default of `editor/use`; its container also runs GNU Emacs, the gateway and the notifier,
+and owns the builds the others share. A host adds slots with the host config key `neomoon.slots`
+(home-manager: `programs.neomoon.slots = [ { name = "scratch"; } ];`, `code` is `live`, the default, or
+`promoted`). A name is 1 to 24 of `a-z`, `0-9` and `-`, a letter first, unique and no shipped word; the
+launcher refuses any other. Service (`claude-neomacs-<name>`), bus name (`<name>`) and container
+(`claude-emacs-<name>`) follow from the name. `neom container restart` then creates the container, which copies
+slot b's `run` into the new service directory at each start. `neom editor use <slot>`, `neom emacs <slot>`,
+`neom editor roles <slot>`, `neom container <verb> editor-<slot>`, `neom-emacs --slot <slot>` and a tool's
+`neomacs_slot` take any name.
+
+The host builds its containers from the shipped table and the host config only. The launcher publishes the result
+to `~/claude/.services/editor/slots.json` (at a container start and `neom editor use`) for the readers inside the
+containers, which take only the added names and codes from it: every container can write there. One reader per
+language: `lib/slots.nu`, `container/editor_slots.py`, `core/neomoond/src/slots.rs`, `neomoon-slots` in core.
+
+`editor/use` holds a slot's name (or `gnu`). The agents' development slot (`editor/dev`) is the first slot with
+live code that is not active, else the first other one. A `live reload` goes to every started slot with live
+code, also the one in use; a promote goes to the slots with promoted code.
+
+### Live and promoted code
+
+A slot reads its tree at every start, so a restart of a slot with live code takes whatever main has, broken or
+not. The ratchet gives the user a slot that only ever starts on a known-good commit while the others keep taking
 main:
 
-- **dev**: the slot with no `stable` file (the one agents develop in, `editor/dev`): reads
-  `container/emacs-next` of the live checkout, as before.
-- **stable**: a slot with a file `stable` in its directory (`touch ~/claude/.services/claude-neomacs-b/stable`):
-  `claude-neomacs/run` points it at `~/claude/.services/editor/good`, a detached git worktree of the launcher's
-  repository, instead. Without that checkout it says so on stderr and runs the live tree. The marker is per slot,
-  not derived from `editor/use`, so the choice is one visible file and the run script stays free of the use logic.
+- **live**: reads `container/emacs-next` of the live checkout.
+- **promoted** (stable, or any slot with a file `stable` in its directory, `touch ~/claude/.services/claude-neomacs-b/stable`,
+  which overrides its `live`): `claude-neomacs/run` points it at `~/claude/.services/editor/good`, a detached git
+  worktree of the launcher's repository, instead. Without that checkout it says so on stderr and runs the live tree.
 - **good**: the ref `refs/heads/nm-good`, the last promoted commit. It only moves forward.
 
 `bin/neomoon-promote [<rev>] [--soak <min> | --no-soak <reason>] [--dry-run]` (default local main, soak 10) moves nm-good to `<rev>`
 only when all of these pass, and otherwise names the failing check and changes nothing:
 
-1. `soak`: the dev slot's socket is newer than the commit (it started on it or later), at least `--soak` minutes
-   old, and `emacs/errors.jsonl` holds no `stall` or `unhandled` record of that slot since it started.
+1. `soak`: a slot with live code (`editor/dev`'s when it is one) has a socket newer than the commit (it started on
+   it or later), at least `--soak` minutes old, and `emacs/errors.jsonl` holds no `stall` or `unhandled` record of
+   that slot since it started.
 2. `next-check`: `bin/neomoon-next-check` on a clean checkout of `<rev>` (size caps, timers, readers, compile,
    every `tests/el-next` test, among them `neomoon-remote-test.el`).
 3. `remote-say`: the gateway's `go test -run ^TestRemoteSay`.
@@ -314,8 +343,8 @@ only when all of these pass, and otherwise names the failing check and changes n
 superseded by main); the checks still run and the reason is logged. `--no-soak <reason>` skips check 1 for a hotfix the dev slot cannot have run yet; the reason goes into the log.
 
 On success it updates the ref (compare and swap, forward only), makes or advances the good checkout and appends a
-line to `~/claude/.services/editor/good.log`. Then each running stable slot takes it live: its entry `good apply` loads the
+line to `~/claude/.services/editor/good.log`. Then each running slot with promoted code takes it live: its entry `good apply` loads the
 files the checkout changed, and the reload hook runs `neomoon-setup` again (the theme, the frame room, the GC
 threshold: what the start sets). A promote that removes or renames a file of the tree cannot be taken live (the old
-definitions stay); it says the stable slot needs a restart, which is the host's (`neom container restart editor`). Order of
-work: land, restart the dev slot (host) for the soak, `bin/neomoon-promote`. Test: `tests/py/test_promote.py`.
+definitions stay); it says that slot needs a restart, which is the host's (`neom container restart editor`). Order of
+work: land, restart a slot with live code (host) for the soak, `bin/neomoon-promote`. Test: `tests/py/test_promote.py`.

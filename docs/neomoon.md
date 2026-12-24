@@ -24,12 +24,12 @@ container `claude-manager`.
   `neomoon-defer` job that draws this row alone, while a window shows it.
   Every Emacs view follows `docs/emacs-ui.md` (ten rules, each with a check). Read
   `container/emacs-next/MISSION.md` before changing it.
-  The Neomoon daemon is GNU Emacs, or Neomacs, the default, unless the host config key `neomoon.neomacs` is false (the same tree; `neom editor use gnu|stable|dev`),
-  both in the editor container (`only` file `editor`). Neomacs runs as two slots, a (`claude-neomacs`) and b
-  (`claude-neomacs-b`): `neom editor use [stable|dev|gnu]` names the active one, the user's; the other is
-  the development slot agents reach by default, which sends nothing the user relies on. A
-  `live reload` always goes to dev, by name, also while the user is in it (see the skill's `reference/emacs.md`).
-  `neom editor roles [stable|dev [<roles>|none]]` names the roles a slot follows (the manager by default).
+  The Neomoon daemon is GNU Emacs, or Neomacs, the default, unless the host config key `neomoon.neomacs` is false (the same tree; `neom editor use gnu|<slot>`),
+  both in the editor container (`only` file `editor`). Neomacs runs as named slots, `stable` and `dev` as shipped
+  and any more a host adds (`docs/emacs-next.md`, "The slot table"): `neom editor use [<slot>|gnu]` names the
+  active one, the user's; agents reach a development slot by default, which sends nothing the user relies on. A
+  `live reload` goes to every slot with live code (dev), also while the user is in it (see the skill's
+  `reference/emacs.md`). `neom editor roles [<slot> [<roles>|none]]` names the roles a slot follows (the manager by default).
   The user opens it with `neom emacs` (a frame on the host's Wayland display).
   Another Emacs (the Neomoon APK on Android, or a laptop's Emacs) runs the same tree as a remote
   client through the `neomoon-gateway` service: it fetches the tree as one versioned bundle

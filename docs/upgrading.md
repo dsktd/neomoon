@@ -2,6 +2,18 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## The editor's slots are a named table
+
+Nothing has to be configured. Service directories, bus names, containers and state stay as they are.
+What changes (`docs/emacs-next.md`, "The slot table"):
+
+- The `stable` slot (`claude-neomacs`) now has promoted code by default. Once a good checkout exists
+  (`bin/neomoon-promote`) it starts on it and takes no live reloads; until then it runs the live tree as before.
+- A file `stable` made by hand in `claude-neomacs-b` still overrides it to promoted code. With it no slot takes
+  live code and `live reload` is refused: remove the file.
+- The image and the host's launcher must both be new (`neom container restart`): `editor/use` now holds `stable`
+  or `dev`, which an older launcher or an older good checkout reads as stable.
+
 ## The iroh node's direct LAN path is one option
 
 Only for a host that set it up by hand (`NEOMOON_IROH_PORT` and `NEOMOON_IROH_ADDRS` in

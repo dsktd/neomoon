@@ -93,9 +93,9 @@ neom container restart       # recreate the containers on the current image, no 
 
 There is one session engine, `neomoond session`; no manifest key selects an older one. A session fault is rolled back with the image pin (`neom internal image rollback`).
 
-A recreate is a roll (`lib/roll.nu`): the manager first, then the editor's two containers (the dev slot's
-`claude-emacs-b` and the stable slot's `claude-emacs`, keys `editor-b` and `editor-a`; the old key `editor` still names slot a for `claude-update retry|rollback`; its image record starts again under `editor-a`), idle one first: the one
-`editor use` does not name is recreated every time and gated before the active one, which is recreated
+A recreate is a roll (`lib/roll.nu`): the manager first, then the editor's containers, one a slot (dev's
+`claude-emacs-b` and stable's `claude-emacs`, keys `editor-b` and `editor-a`, an added slot's `editor-<name>`; the old key `editor` still names the first slot for `claude-update retry|rollback`; its image record starts again under `editor-a`), idle ones first: those
+`editor use` does not name are recreated every time and gated before the active one, which is recreated
 only when its plan changed and otherwise stays as it is, on its old image unless a restart just before had put
 it on the new one: `images.json` records which, and the log line says so (the user's flip of `editor use` makes
 the other the idle one, so the next roll recreates it), then the other roles one at a time, the

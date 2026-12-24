@@ -11,7 +11,7 @@ updates, the host service and live code in [`docs/updates.md`](updates.md).
 Run these on the host. Destructive verbs (`container stop|restart`,
 `mount del`, `port del`) refuse while work is running (`claude-busy` in the Manager's container or a held deploy lock)
 unless `--force` is added. `container stop|restart <role>` for a role other than the manager reads only that
-role's own container (its `claude-busy`, no deploy locks); `container stop|restart editor` (`editor-stable` or `editor-dev`: one container; `editor-a` and `editor-b` still work) never refuse. Do not add `--force`
+role's own container (its `claude-busy`, no deploy locks); `container stop|restart editor` (`editor-<slot>`, such as `editor-stable` or `editor-dev`: one container; `editor-a` and `editor-b` still work) never refuse. Do not add `--force`
 without the user's say-so.
 
 | Task                                                                      | Command                                       |
@@ -140,12 +140,13 @@ at the top of `lib/roles.nu`): the launcher and the host supervisor read every c
 there. The mechanic has its own container (`claude-mechanic`,
 `neom container start|stop|restart mechanic`, `neom session attach mechanic`, `neom role enable|disable mechanic`).
 The editor is not a role; its container has `neom container start|stop|restart editor` and `neom session attach editor`.
-Neomacs slot dev (`b`) has a container of its own beside it, `claude-emacs-b` (`neom container plan editor-b`; the
-same mounts, Wayland and notify, `NEOMOON_SLOT=b`, and only the `claude-neomacs-b` service): `neom container
-start|stop|restart editor` covers both, and it is not created while the
-`claude-neomacs-b` service has its `disabled` marker (it follows slot a's, set by slot a's container at its start).
-`neom editor roles [stable|dev [<roles>|none]]` names the roles a slot follows (the file `roles` in its service
-directory; the manager without it), from the slot's next start.
+Every Neomacs slot after the first has a container of its own beside it, `claude-emacs-<id>` (dev:
+`claude-emacs-b`, `neom container plan editor-dev`; an added slot: `claude-emacs-<name>`; the same mounts, Wayland
+and notify, `NEOMOON_SLOT=<id>`, and only its `claude-neomacs-<id>` service): `neom container
+start|stop|restart editor` covers them all, and one is not created while its service or the first slot's has the
+`disabled` marker (it follows the first's, set at its start). `neom editor roles [<slot> [<roles>|none]]` names the
+roles a slot follows (the file `roles` in its service directory; the manager without it), from the slot's next
+start. The slots are one table (`docs/emacs-next.md`, "The slot table").
 After changing a manifest or the plan code, compare `neom container plan <role>` before and
 after: a changed plan recreates that container at the next restart.
 
@@ -299,7 +300,7 @@ programs.neomoon.remote = {
 ```
 
 which writes the host config key `remote` (`{"gateway": true, "iroh": true}`); run.nu passes it as
-`NEOMOON_GATEWAY` to slot a's editor container and `NEOMOON_IROH` to the container that runs the
+`NEOMOON_GATEWAY` to the first slot's editor container and `NEOMOON_IROH` to the container that runs the
 services, whose starts remove the service's `disabled` marker and start it (`true`) or put the
 marker back (`false`, for a hand-written host config). Without the key nothing changes: the marker
 stays as `neom device add` (which enables the gateway) and `neom device del` of the last device (which

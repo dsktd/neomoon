@@ -8,12 +8,12 @@ UI rules for any Emacs view: `docs/emacs-ui.md` in the launcher repository; the 
 Neomoon is an Emacs daemon: Neomacs by default, unless the host config key `neomoon.neomacs` is false (service `claude-neomacs`, socket
 `~/claude/.services/claude-neomacs/socket`), with GNU Emacs (service `emacs`, socket
 `~/claude/.services/emacs/socket`) otherwise, and as the backup. Both run the same Elisp, the launcher's
-`container/emacs-next/`, in the `claude-emacs` container; Neomacs slot dev (`claude-neomacs-b`) runs in
-its own, `claude-emacs-b` (same mounts, `NEOMOON_SLOT=b`, no GNU Emacs, gateway or phone notifier;
-`neom container start|stop|restart editor` covers both). Their `only`
+`container/emacs-next/`, in the `claude-emacs` container; every other Neomacs slot (dev, `claude-neomacs-b`) runs in
+its own, `claude-emacs-b` for dev (same mounts, `NEOMOON_SLOT=<id>`, no GNU Emacs, gateway or phone notifier;
+`neom container start|stop|restart editor` covers them all). Their `only`
 file is `editor` in both containers; their sockets work from every container through the shared
 `~/claude`. From the manager you cannot start or restart either; on the host:
-`podman exec claude-emacs claude-services restart <name>`. `neom editor use stable|dev|gnu` on the
+`podman exec claude-emacs claude-services restart <name>`. `neom editor use <slot>|gnu` on the
 host persists the choice, `container/editor-socket` resolves it for every entry point (host frames,
 `neom-emacs`, the MCP emacs tools). Calls never fall back to the other daemon: a chosen daemon that
 does not answer fails them (`~/claude/.services/editor/log`, a failed doctor row, which also names the
@@ -27,26 +27,29 @@ phone's settings page choose and load it (no APK change); the choice is `~/claud
 object of device to `"dev"` read at every request. Way back when a dev tree breaks the toggle: `echo '{}' > ~/claude/.services/neomoon-gateway/tree.json`
 (or edit the device out of it); the phone loads stable at its next check.
 
-Stable and dev slots: Neomacs runs twice, slot stable (`claude-neomacs`, bus name `neomacs`; `a` is its old word) and slot dev
-(`claude-neomacs-b`, bus name `b`, its own state, errors, settings, bus cursors and socket under its service directory;
-same binary and packages). `neom editor use stable|dev|gnu` names the active one (`editor/use` holds `neomacs` for
-stable); `neom emacs` opens a frame on it, `neom emacs stable|dev` on the slot named (every frame shows its slot,
-STABLE or DEV, in the strip; bold on the slot you use) (with a Neomacs slot active, first through the host's own
-`neomacsclient` on that slot's socket; if that client or socket is missing or fails, through the editor container).
-`neom editor roles [stable|dev [<roles>|none]]` names the roles a slot follows (the file `roles` in its service
-directory, the manager without it; from its next start). The active slot is the user's; the other is the development
-slot. Routing: `neom-emacs` and the MCP emacs tools go to the development slot for an agent (a session another session
-started, `CLAUDE_CODE_CHILD_SESSION`), to the active one for the manager, Neomoon's frames and scripts;
-`NEOMOON_EMACS_TARGET=live|dev`, `neom-emacs --target live|dev` or a tool's `neomacs_slot` (a or b) overrides.
-`live reload` always goes to the slot named DEV, also while the user is in it (`editor/dev/health` keeps the
-outcome); STABLE takes only a promote. The user switches slots with `neom editor use stable|dev` on the host. The development slot has no
+Slots: Neomacs runs as named slots, one table (`docs/emacs-next.md`, "The slot table"): `stable`
+(`claude-neomacs`, bus name `neomacs`; older word `a`; promoted code) and `dev` (`claude-neomacs-b`, bus name `b`;
+older word `b`; live code) as shipped, plus any the host config `neomoon.slots` adds (`claude-neomacs-<name>`). Each
+has its own state, errors, settings, bus cursors and socket under its service directory; the binary and packages are
+shared. `neom editor use <slot>|gnu` names the active one (`editor/use` holds its name); `neom emacs` opens a frame
+on it, `neom emacs <slot>` on the slot named (every frame shows its slot's name in the strip; bold on the slot you
+use) (with a Neomacs slot active, first through the host's own `neomacsclient` on that slot's socket; if that client
+or socket is missing or fails, through the editor container). `neom editor roles [<slot> [<roles>|none]]` names the
+roles a slot follows (the file `roles` in its service directory, the manager without it; from its next start). The
+active slot is the user's. Routing: `neom-emacs` and the MCP emacs tools go to the development slot (the first slot
+with live code that is not active, else the first other) for an agent (a session another session started,
+`CLAUDE_CODE_CHILD_SESSION`), to the active one for the manager, Neomoon's frames and scripts;
+`NEOMOON_EMACS_TARGET=live|dev`, `neom-emacs --target live|dev`, `neom-emacs --slot <name>` or a tool's
+`neomacs_slot` (a name; `a` and `b` still work) overrides. `live reload` goes to every started slot with live code,
+also the one the user is in (each slot's `health` file keeps the outcome); a slot with promoted code takes only a
+promote. The user switches slots with `neom editor use <slot>` on the host. The development slot has no
 emacsclient fallback: down is `noserver: dev slot not running`. Develop and shoot in the development slot; never
 restart the active one. Which is which is mechanical: `container/editor-socket` (behind `neom editor use`) keeps two
 symlinks, `editor/active` and `editor/dev`, at the slots' service directories, swapped atomically on every look at
-`editor/use`. Live calls resolve through `active`, dev calls only through `dev`, and the rpc router refuses a dev call
-(`refused: dev call blocked ...`, nothing sent, never routed to live) unless the two links name different Neomacs
-directories and sockets and the dev daemon's bus registry reports a `slot` other than the active one. Never work
-around a refusal or reach the active slot by `--target live` or a raw `emacsclient` to test.
+`editor/use`. Live calls resolve through `active`, dev calls through `dev`, and the rpc router refuses a dev call, or
+one to another slot by name (`refused: dev call blocked ...`, nothing sent, never routed to live), unless it and
+`active` name different Neomacs directories and sockets and its daemon's bus registry reports a slot other than the
+active one. Never work around a refusal or reach the active slot by `--target live` or a raw `emacsclient` to test.
 
 `claude-neomacs` runs by default (slot b follows it); host config `neomoon.neomacs: false` (the old key
 `cockpit.neomacs` is still read) turns it off, and that host runs GNU Emacs only.
