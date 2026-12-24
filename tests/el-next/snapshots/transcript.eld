@@ -1343,22 +1343,22 @@
     face (neomoon-time))))
  ("rule"
   (" "
-   (face ((:inherit neomoon-time :strike-through t)) display
+   (face ((:inherit neomoon-time :overline t)) display
 	 (space :align-to (7 . width))))
-  (" commands " (face (neomoon-time)))
+  (" commands " (face ((:inherit neomoon-time :overline t))))
   (" "
-   (face ((:inherit neomoon-time :strike-through t)) display
+   (face ((:inherit neomoon-time :overline t)) display
 	 (space :align-to (- right (1 . width)))))
-  ("\n" nil))
+  ("\n" (face neomoon-time)))
  ("rule, chat"
   (" "
-   (face ((:inherit neomoon-time :strike-through t)) display
+   (face ((:inherit neomoon-time :underline (:position t))) display
 	 (space :align-to (7 . width))))
-  (" chat " (face (neomoon-time)))
+  (" chat " (face ((:inherit neomoon-time :underline (:position t)))))
   (" "
-   (face ((:inherit neomoon-time :strike-through t)) display
+   (face ((:inherit neomoon-time :underline (:position t))) display
 	 (space :align-to (- right (1 . width)))))
-  ("\n" nil))
+  ("\n" (face neomoon-time)))
  ("rule, Live empty"
   (" "
    (face ((:inherit neomoon-time :strike-through t)) display

@@ -1098,14 +1098,18 @@ a name) on the others, wrapped ones too; a message's blank ends are dropped."
   "The clock time of STARTED, an epoch, or nil."
   (and started (format-time-string "%H:%M" started)))
 
-(defun neomoon-transcript-divider (label &optional note)
+(defun neomoon-transcript-divider (label &optional note edge)
   "A row that splits two sections: LABEL, a rule across, and NOTE flush right.
-Without a LABEL the rule runs unbroken."
-  (concat (propertize " " 'display '(space :align-to (7 . width)) 'face (neomoon-transcript-face 'rule))
-          (and label (propertize (concat " " label " ") 'face (neomoon-transcript-face 'time)))
-          (propertize " " 'display `(space :align-to (- right (,(if note (+ 2 (string-width note)) 1) . width)))
-                      'face (neomoon-transcript-face 'rule))
-          (and note (propertize (concat " " note) 'face (neomoon-transcript-face 'time))) "\n"))
+Without a LABEL the rule runs unbroken.  EDGE, `rule-under' or `rule-over',
+puts the rule on that edge of the row, under the label too, so it touches the
+tint next to it; the newline is then as small as the rest, or the row would be
+taller than its rule."
+  (let ((rule (neomoon-transcript-face (or edge 'rule))) (text (neomoon-transcript-face (or edge 'time))))
+    (concat (propertize " " 'display '(space :align-to (7 . width)) 'face rule)
+            (and label (propertize (concat " " label " ") 'face text))
+            (propertize " " 'display `(space :align-to (- right (,(if note (+ 2 (string-width note)) 1) . width))) 'face rule)
+            (and note (propertize (concat " " note) 'face text))
+            (if edge (propertize "\n" 'face 'neomoon-time) "\n"))))
 
 
 ;;;; Elements
@@ -1488,7 +1492,7 @@ While one does, queue the next tick."
    (neomoon-transcript-colour :muted)))
 
 (defun neomoon-transcript--draw-rule (data _role)
-  (neomoon-transcript-divider (nth 1 data)))
+  (neomoon-transcript-divider (nth 1 data) nil (pcase (nth 1 data) ("chat" 'rule-under) ("commands" 'rule-over))))
 
 (let ((board "7 Combined"))
   (neomoon-transcript-register 'rule (lambda (data) (if (equal (nth 1 data) "chat") 'chat 'commands))
