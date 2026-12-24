@@ -827,11 +827,11 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
 
 (defun neomoon-scroll--quiet ()
   "Keep an emptied `pre-command-hook' of the current buffer empty.
-`add-hook' without LOCAL adds to a local value that has no t, so each blink
-of the cursor left `blink-cursor-end' in a transcript and native scrolling
-went off.  What it finds there runs once, after the next command."
-  (when (and (local-variable-p 'pre-command-hook) (consp pre-command-hook) (not (memq t pre-command-hook)))
-    (setq neomoon-scroll--late (seq-union pre-command-hook neomoon-scroll--late))
+`add-hook' without LOCAL fills a local value that has no t (each cursor blink
+did), and native scrolling goes off.  What is found runs once, after the next
+command; an open menu keeps its function, which closes the menu's window."
+  (when (and (local-variable-p 'pre-command-hook) (consp pre-command-hook) (not (or (memq t pre-command-hook) (bound-and-true-p transient--prefix))))
+    (setq neomoon-scroll--late (seq-union (remq 'transient--pre-command pre-command-hook) neomoon-scroll--late))
     (setq-local pre-command-hook nil)))
 
 (defun neomoon-scroll--notice (win)

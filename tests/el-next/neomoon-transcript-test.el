@@ -782,6 +782,21 @@ and a message to an agent still names the Agent call that started it."
         (run-hooks 'post-command-hook) (run-hooks 'post-command-hook)
         (should (= ends 1))))))
 
+(defvar transient--prefix)
+(ert-deftest neomoon-transcript-an-open-menu-keeps-its-hook ()
+  "A redisplay under an open menu leaves transient's function, which closes its
+window; once the menu is gone the function goes too, and is not run late."
+  (neomoon-transcript-test--with "edits"
+    (let ((window (selected-window)))
+      (set-window-buffer window (current-buffer))
+      (add-hook 'pre-command-hook #'transient--pre-command)
+      (let ((transient--prefix t))
+        (run-hook-with-args 'pre-redisplay-functions window)
+        (should (memq #'transient--pre-command pre-command-hook)))
+      (run-hook-with-args 'pre-redisplay-functions window)
+      (should-not pre-command-hook)
+      (should-not neomoon-scroll--late))))
+
 
 ;;;; Stream
 
