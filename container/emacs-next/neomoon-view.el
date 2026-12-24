@@ -558,7 +558,8 @@ of step with its cells (a draw cut short by a quit, 12-13): throw."
   "Bring this buffer up to date with the replica: draw the nodes that differ.
 A window at the anchor (default: the end) stays there while it is on screen;
 a scroll, even of pixels, leaves it.  Any other keeps start and point on the
-node and offset they were at (or its start); a node that is gone and comes back
+node and offset they were at (or its start), or on the node above when theirs
+is gone; a node that is gone and comes back
 within a minute (a session filled again) gets back a window not moved since."
   (setq neomoon-view--dirty nil neomoon-view-drawn nil neomoon-view--at (float-time))
   (let* ((new (funcall (neomoon-view--def-nodes neomoon-view--def) neomoon-view-arg))
@@ -576,6 +577,11 @@ within a minute (a session filled again) gets back a window not moved since."
          (keep (cl-loop for w in windows unless (memq w ends) collect   ; a cut node or an erase sent a reader to the top (12-13)
                         (cons w (or (cddr (funcall lost w))
                                     (list (funcall spot (window-start w)) (funcall spot (if (= (window-point w) (funcall at)) (window-start w) (window-point w))))))))
+         ;; the rows above point, nearest first: one takes it when its own ends.  What follows it may be
+         ;; the anchor, and a window there is held there (12-24)
+         (above (cl-loop for w in windows for p = (window-point w) when (< p (funcall at)) collect
+                         (cons w (cl-loop for c in (cdr (cl-member (neomoon-view-key-at p) (reverse neomoon-view--cells) :key #'car :test #'equal))
+                                          when (nth 2 c) collect (car c)))))
          (inhibit-read-only t) (inhibit-modification-hooks t) cells)
     (save-excursion
       (setq neomoon-view--cells
@@ -590,7 +596,7 @@ within a minute (a session filled again) gets back a window not moved since."
       (when (window-live-p w)
         (let ((start (funcall back s)) (point (funcall back p)) (since (car (funcall lost w))))
           (when (and start (/= start (window-start w))) (set-window-start w start t))
-          (when point (set-window-point w point))
+          (when-let* ((to (or point (cl-some #'neomoon-view-pos (alist-get w above))))) (set-window-point w to))
           (set-window-parameter w 'neomoon-view-lost
                                 (and p (not point) (list (or since (float-time)) (funcall spot (window-point w)) s p))))))))
 

@@ -411,6 +411,33 @@ the next draw pulled the reader back to the end (12-19, three times)."
            (should (= (window-point window) (funcall at "e"))))
        (kill-buffer buf)))))
 
+(ert-deftest neomoon-view-point-on-a-node-that-ends-never-lands-on-the-anchor ()
+  "A row of Live ends under point: point goes to the row above it.  It fell to the
+next text, the anchor, and every later draw held it there (#51)."
+  (neomoon-view-test--with
+   (let* ((buf (neomoon-view-open 'neomoon-view-test-anchor)) (window (selected-window))
+          (show (lambda (&rest ids) (neomoon-state-load "d/x" `((blocks . ,(mapcar (lambda (id) `((id . ,id) (text . ,(concat id " row")))) ids))))
+                  (neomoon-state-flush)))
+          (at (lambda (key) (with-current-buffer buf (neomoon-view-pos key))))
+          (on (lambda () (with-current-buffer buf (neomoon-view-key-at (window-point window))))))
+     (unwind-protect
+         (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (and (eq (window-buffer window) (current-buffer)) (list window)))))
+           (set-window-buffer window buf)
+           (funcall show "chat" "live1" "live2" "b" "cmd2" "cmd1")
+           (set-window-point window (+ 2 (funcall at "live2")))
+           (funcall show "chat" "live1" "b" "cmd2" "cmd1")
+           (should (equal (funcall on) "live1"))
+           ;; the last row too, and no draw after it pulls point on
+           (funcall show "chat" "b" "cmd2" "cmd1")
+           (should (equal (funcall on) "chat"))
+           (funcall show "chat" "live3" "b" "cmd3" "cmd2" "cmd1")
+           (should (equal (funcall on) "chat"))
+           ;; under the anchor nothing changes: the next row takes its place
+           (set-window-point window (funcall at "cmd3"))
+           (funcall show "chat" "b" "cmd2" "cmd1")
+           (should (equal (funcall on) "cmd2")))
+       (kill-buffer buf)))))
+
 ;; "a" is the anchor, so a window at the buffer's end is a reader's, kept on its node
 (neomoon-defview neomoon-view-test-gaps-anchor
   :reads (lambda (arg) (list (list (concat "d/" arg))))
