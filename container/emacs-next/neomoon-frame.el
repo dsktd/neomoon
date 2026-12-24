@@ -902,6 +902,17 @@ last step is not drawn yet, and the step down fails."
 
 (add-hook 'neomoon-heal-mend-functions #'neomoon-scroll--mend)
 
+(defun neomoon-frame--drag-mend (data _context)
+  "End the drag of a divider whose window is gone, which failed with DATA.
+`mouse-drag-line' holds the window; laid out afresh under the drag, every
+movement failed until the button came up (12-24, a thousand times).  Without
+its map the next command ends the drag, as `set-transient-map' does."
+  (when (and (eq track-mouse 'dragging) (string-suffix-p "is not a valid window" (error-message-string data)))
+    (setq overriding-terminal-local-map nil)
+    t))
+
+(add-hook 'neomoon-heal-mend-functions #'neomoon-frame--drag-mend)
+
 (add-hook 'window-size-change-functions #'neomoon-fx--place)
 
 ;;;; Scroll margin

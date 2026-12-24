@@ -483,6 +483,21 @@
                     (lambda (f &rest a) (push (apply #'format f a) msgs))))
            ,@body)))))
 
+;; the drag of a divider whose window the layout took away (12-24)
+(ert-deftest neomoon-frame-a-drag-of-a-dead-window-ends-at-its-first-error ()
+  (let ((track-mouse 'dragging) (map (make-sparse-keymap)) (pre-command-hook nil) (this-command #'ignore)
+        (dead (save-window-excursion (let ((w (split-window))) (delete-window w) w))))
+    (define-key map [mouse-movement] (lambda () (interactive) nil))
+    (set-transient-map map t (lambda () (setq track-mouse nil)))
+    (let ((err (should-error (adjust-window-trailing-edge dead 3 t))))
+      ;; another error, or the same with no drag under way, is not taken
+      (should-not (neomoon-frame--drag-mend '(void-function foo) ""))
+      (let ((track-mouse nil)) (should-not (neomoon-frame--drag-mend err "")))
+      (should (neomoon-frame--drag-mend err "")))
+    (run-hooks 'pre-command-hook)   ; the next command
+    (should-not track-mouse)
+    (should-not overriding-terminal-local-map)))
+
 (defun neomoon-confirm-test--ev (type pos x ms &optional start)
   "A mouse event TYPE at POS, pixel X, time MS; START is a drag's start posn."
   (let ((posn `(,(selected-window) ,pos (,x . 0) ,ms nil ,pos nil nil nil nil)))

@@ -242,6 +242,16 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
       (neomoon-heal--command-error '(void-function foo) "" nil)
       (should (neomoon-heal-test-lines)))))
 
+(ert-deftest neomoon-heal-errors-of-one-closure-are-one-signature ()
+  (neomoon-heal-test-with
+    (let ((neomoon-heal--previous-error-function #'ignore))
+      (dotimes (i 5)
+        ;; as in mouse.el: the same code with other cells, its place in the doc slot
+        (let ((this-command (make-byte-code 0 "\300\207" (vector i) 1 '("mouse.elc" . 27856))))
+          (neomoon-heal--command-error '(error "#<window 22> is not a valid window") "" nil)))
+      (should (= (length (neomoon-heal-test-lines)) 1))
+      (should (string-match-p "mouse\\.elc" (format "%s" (neomoon-heal-test-lines)))))))
+
 (ert-deftest neomoon-heal-tenth-is-written-again ()
   (neomoon-heal-test-with
     (dotimes (_ 10) (neomoon-heal-report 'error "cmd" "same"))
