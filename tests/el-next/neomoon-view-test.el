@@ -63,7 +63,29 @@
 
 (ert-deftest neomoon-md-tables-align-their-columns ()
   (let ((s (neomoon-md-render "| a | bbb |\n|---|---|\n| cc | d |")))
-    (should (equal (substring-no-properties s) "a  │ bbb\ncc │ d  "))))
+    (should (equal (substring-no-properties s) "a  │ bbb\n───┼────\ncc │ d  "))))
+
+(ert-deftest neomoon-md-a-wide-table-wraps-in-its-columns ()
+  (let* ((neomoon-md-room 40)
+         (s (neomoon-md-render "| tool | what it does |\n|---|---|\n| **one** | stops a program long before the memory runs out, builds first |\n| two | `code` |"))
+         (lines (split-string (substring-no-properties s) "\n")))
+    (should (cl-every (lambda (l) (= (string-width l) 40)) lines))
+    ;; the bars stand in one column on every line, and no word is lost
+    (should (= 1 (length (delete-dups (mapcar (lambda (l) (string-match-p "[│┼]" l)) lines)))))
+    (dolist (w '("one" "stops" "memory" "builds" "first" "code")) (should (string-search w s)))
+    (should (= 2 (cl-count-if (lambda (l) (string-prefix-p "─" l)) lines)))))   ; under the header and between the rows
+
+(ert-deftest neomoon-md-a-table-keeps-its-cells-faces-and-reads-in-the-text-colour ()
+  (let* ((s (let ((neomoon-md-emphasis t)) (neomoon-md-render "| a | b |\n|---|---|\n| `x` | at 12:30 |")))
+         (faces (lambda (w) (flatten-tree (get-text-property (string-search w s) 'face s)))))
+    (should (memq 'neomoon-code (funcall faces "x")))
+    (should (memq 'neomoon-bold (funcall faces "a")))
+    (should-not (memq 'neomoon-time (funcall faces "12:30")))        ; smaller type would move the columns
+    (should (equal (face-attribute 'neomoon-table :foreground) (neomoon-theme-color 'text)))))
+
+(ert-deftest neomoon-md-a-table-keeps-short-rows-and-bars-in-code ()
+  (should (equal (substring-no-properties (neomoon-md-render "| a | b |\n|---|---|\n| `x|y` |\n| p\\|q | z |"))
+                 "a   │ b\n────┼──\nx|y │  \np|q │ z")))
 
 (ert-deftest neomoon-md-leaves-an-open-fence-as-code-to-the-end ()
   (should (equal (substring-no-properties (neomoon-md-render "x\n```\ny\nz"))

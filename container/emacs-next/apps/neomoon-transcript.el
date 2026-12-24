@@ -1030,7 +1030,7 @@ and a row for the rest; only those get data, so a flush costs the window."
          (when (equal id (car (last unread))) (setq span nil))   ; your messages in the span are barred too (12-15)
          (push (cons id (pcase kind
                           ('user `(user ,b ,at ,lead ,(and span 'bar)))
-                          ('text `(text ,b ,at ,(neomoon-transcript-inline-state role b) ,lead
+                          ('text `(text ,b ,at ,(cons (neomoon-transcript--table-room b) (neomoon-transcript-inline-state role b)) ,lead
                                       ,(cond ((equal id marker) (and unread 'read)) ((member id unread) 'bar))))
                           ('tool
                            (let ((to (neomoon-transcript-tools-str (alist-get 'input b) 'to)))
@@ -1203,13 +1203,22 @@ inside a fence or backticks.  HELD is non-nil when SHOWN is cut short."
         (setq i (1+ i)))
       (if start (cons (substring text 0 start) t) (cons text nil)))))
 
+(defun neomoon-transcript--table-room (block)
+  "The columns a table in BLOCK may use where this buffer shows, nil without one.
+It is in the node's data, so that another width draws the table again."
+  (when (string-match-p "^[ \t]*|" (or (alist-get 'text block) ""))
+    (let ((windows (get-buffer-window-list nil nil t)))
+      (max 24 (- (if windows (apply #'min (mapcar #'window-max-chars-per-line windows)) 80)
+                 (neomoon-transcript-token :cols :speaker) 1)))))
+
 (defun neomoon-transcript--draw-text (data role)
   (pcase-let* ((`(,_ ,b ,at ,_state ,lead . ,span) data) (span (car span))
                (new (eq span 'bar))
                (text (let ((neomoon-transcript--bar (and new (neomoon-transcript-glyph :new-bar)))
                            (h (neomoon-transcript-hold (or (alist-get 'text b) "") (not (equal (alist-get 'state b) "open")))))
                        (neomoon-transcript--said
-                        (concat (let ((neomoon-widget-context (cons role (alist-get 'id b))))
+                        (concat (let ((neomoon-widget-context (cons role (alist-get 'id b)))
+                                      (neomoon-md-room (or (neomoon-transcript--table-room b) neomoon-md-room)))
                                   (neomoon-md-render (replace-regexp-in-string neomoon-transcript--expand-re "" (car h))))
                                 (and (cdr h) (propertize "[…" 'face (neomoon-transcript-face 'note)))
                                 "\n")

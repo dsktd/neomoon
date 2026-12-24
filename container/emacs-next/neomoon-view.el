@@ -126,7 +126,7 @@ symbol as a colour attribute is its colour."
  (neomoon-quote "A Markdown quote." :inherit (italic shadow))
  (neomoon-link "A link." :foreground link :underline t)
  (neomoon-rule "A horizontal rule." :foreground line)
- (neomoon-table "A table's lines." :inherit fixed-pitch :foreground line)
+ (neomoon-table "A table's text; its lines are `neomoon-rule'." :inherit fixed-pitch :foreground text)
  (neomoon-button "A button: roles differ by colour, never by shape." :background line :foreground text :box (:line-width -1))
  (neomoon-hover "Under the mouse: a button or a tab." :background dim :foreground bg)
  (neomoon-button-primary "The one action a view is for: Send, Allow." :inherit neomoon-button :weight bold :foreground manager)
@@ -303,23 +303,67 @@ For `neomoon-md-link-function'.")
         (setq pos (match-end 0))))
     (apply #'concat (nreverse (cons (neomoon-md--plain (substring text pos)) out)))))
 
+(defvar neomoon-md-room 78 "The columns a table may use; a view binds what its window has.")
+
 (defun neomoon-md--cells (line)
-  "The trimmed cells of the table LINE."
-  (mapcar #'string-trim (split-string (string-trim line "[ \t]*|?" "|?[ \t]*") "|")))
+  "The trimmed cells of the table LINE; a | in backticks or after a \\ is text."
+  (let ((line (string-trim line "[ \t]*|?")) (i 0) (from 0) tick cells)
+    (while (< i (length line))
+      (pcase (aref line i)
+        (?\\ (when (eq (and (< (1+ i) (length line)) (aref line (1+ i))) ?|)
+               (setq line (concat (substring line 0 i) (substring line (1+ i))))))
+        (?` (setq tick (and (not tick) (string-search "`" line (1+ i)))))
+        (?| (unless tick (push (substring line from i) cells) (setq from (1+ i)))))
+      (setq i (1+ i)))
+    (unless (string-blank-p (substring line from)) (push (substring line from) cells))
+    (mapcar #'string-trim (nreverse cells))))
+
+(defun neomoon-md--wrap (text width)
+  "TEXT as lines of at most WIDTH columns, broken at spaces, else anywhere."
+  (let (out)
+    (while (> (string-width text) width)
+      (let* ((cut (max 1 (length (truncate-string-to-width text width))))
+             (at (if (eq (aref text cut) ?\s) cut (cl-position ?\s text :end cut :from-end t)))
+             (at (if (and at (> at 0)) at cut)))
+        (push (string-trim-right (substring text 0 at)) out)
+        (setq text (string-trim-left (substring text at)))))
+    (nreverse (cons text out))))
+
+(defun neomoon-md--widths (wants room)
+  "The widths of columns that want WANTS columns, ROOM in all.
+Narrow ones keep theirs, the wide ones share what is left."
+  (let* ((left room) (n (length wants)) (got (make-vector n nil)))
+    (cl-loop for (w . i) in (sort (cl-loop for w in wants for i from 0 collect (cons w i)) (lambda (a b) (< (car a) (car b))))
+             for more downfrom n
+             do (aset got i (min w (max 4 (/ left more)))) (cl-decf left (aref got i)))
+    (append got nil)))
 
 (defun neomoon-md--table (lines)
-  "The table LINES as aligned rows: the header strong, the dash row a rule."
-  (let* ((rows (cl-remove-if (lambda (c) (cl-every (lambda (x) (string-match-p "\\`:?-+:?\\'" x)) c))
+  "The table LINES as aligned rows within `neomoon-md-room'.
+The header is strong with a rule under it; a cell too wide wraps in its
+column, and then a rule parts all rows."
+  (let* ((neomoon-md-emphasis nil)      ; its small times would move the columns
+         (rows (cl-remove-if (lambda (c) (cl-every (lambda (x) (string-match-p "\\`:?-+:?\\'" x)) c))
                              (mapcar #'neomoon-md--cells lines)))
-         (rows (mapcar (lambda (r) (mapcar #'neomoon-md--inline r)) rows))
-         (widths (apply #'cl-mapcar (lambda (&rest c) (apply #'max (mapcar #'string-width c))) rows)))
+         (n (apply #'max 1 (mapcar #'length rows)))
+         (rows (cl-loop for r in rows for head = t then nil collect
+                        (cl-loop for i below n for c = (neomoon-md--inline (or (nth i r) ""))
+                                 do (add-face-text-property 0 (length c) (if head '(neomoon-bold neomoon-table) 'neomoon-table) t c)
+                                 collect c)))
+         (wants (cl-loop for i below n collect (cl-loop for r in rows maximize (string-width (nth i r)))))
+         (widths (neomoon-md--widths wants (- neomoon-md-room (* 3 (1- n)))))
+         (bar (propertize " │ " 'face '(neomoon-rule neomoon-table)))
+         (rule (propertize (mapconcat (lambda (w) (make-string w ?─)) widths "─┼─") 'face '(neomoon-rule neomoon-table)))
+         (wrapped (cl-some #'> wants widths)))
     (cl-loop for r in rows for i from 0
-             collect (propertize
-                      (string-join
-                       (cl-mapcar (lambda (c w) (concat c (make-string (- w (string-width c)) ?\s)))
-                                  r widths)
-                       " │ ")
-                      'face (if (= i 0) 'neomoon-bold 'neomoon-table)))))
+             for cells = (cl-mapcar #'neomoon-md--wrap r widths)
+             when (or (= i 1) (and wrapped (> i 1))) collect rule
+             append (cl-loop for k below (apply #'max (mapcar #'length cells)) collect
+                             (mapconcat #'identity
+                                        (cl-mapcar (lambda (c w) (let ((l (or (nth k c) "")))
+                                                                   (concat l (propertize (make-string (max 0 (- w (string-width l))) ?\s) 'face 'neomoon-table))))
+                                                   cells widths)
+                                        bar)))))
 
 (defun neomoon-md--line (line)
   "The block-level reading of one LINE that is not in a fence or a table."
