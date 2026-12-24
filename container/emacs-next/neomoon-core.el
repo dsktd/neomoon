@@ -195,6 +195,13 @@ The mount is $NEOMOON_LAUNCHER, else /opt/neomoon-launcher."
 
 (defvar neomoon-sched-slowest nil "The slowest job since it was cleared: (NAME SECS).")
 
+(defun neomoon-sched-note (name start)
+  "Keep the run of NAME since START in `neomoon-sched-slowest' if it is slowest.
+A run ends after what ran inside it: it must be clearly slower to win."
+  (let ((took (- (float-time) start)))
+    (when (> took (* 1.25 (or (cadr neomoon-sched-slowest) 0)))
+      (setq neomoon-sched-slowest (list (format "%s" name) took)))))
+
 (defvar neomoon-sched--failed (make-hash-table :test #'equal)
   "The error text of each named job whose last run failed, by name.")
 
@@ -205,9 +212,7 @@ The slowest run is kept in `neomoon-sched-slowest' for the stall alarm."
   (let ((start (float-time)))
     (let ((text (neomoon-guard 'neomoon-sched (format "job %S" name) fn (gethash name neomoon-sched--failed))))
       (if text (puthash name text neomoon-sched--failed) (remhash name neomoon-sched--failed)))
-    (let ((took (- (float-time) start)))
-      (when (> took (or (cadr neomoon-sched-slowest) 0))
-        (setq neomoon-sched-slowest (list (format "%s" (or name "an unnamed job")) took))))))
+    (neomoon-sched-note (or name "an unnamed job") start)))
 
 (defun neomoon-sched--arm (name fn make)
   "Start the timer MAKE builds for FN unless NAME is already queued."
@@ -484,10 +489,12 @@ A failing subscriber is reported and the others still run."
   (let ((dirty (nreverse neomoon-state--dirty)))
     (setq neomoon-state--dirty nil)
     (dolist (sub (reverse neomoon-state--subs))
-      (let ((hit (seq-filter (lambda (p) (neomoon-state--related-p (car sub) p)) dirty)))
+      (let ((hit (seq-filter (lambda (p) (neomoon-state--related-p (car sub) p)) dirty)) (start (float-time)))
         (when hit
-          (neomoon-guard 'neomoon-state (format "subscriber of %S" (car sub)) (lambda () (funcall (cdr sub) hit)))))))
-  (run-hooks 'neomoon-state-flush-hook))
+          (neomoon-guard 'neomoon-state (format "subscriber of %S" (car sub)) (lambda () (funcall (cdr sub) hit)))
+          (neomoon-sched-note (cons 'subscriber (car sub)) start)))))
+  (run-hook-wrapped 'neomoon-state-flush-hook
+                    (lambda (fn) (let ((start (float-time))) (funcall fn) (neomoon-sched-note fn start) nil))))
 
 
 ;;;; Sources

@@ -368,6 +368,20 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
     (should (string-match-p "(1 in the last minute); slowest run: neomoon-state-flush 1.5s; top: none, profiler on for 60 s (profile report); log "
                             (car sent)))))
 
+;; 12-24: the alarm named a small file source, whose run held a 3 s flush of other changes.
+(ert-deftest neomoon-heal-stall-names-the-slow-part-of-a-flush ()
+  (let* ((neomoon-sched-slowest nil) (neomoon-state-flush-hook nil) (now 0.0) (slow (lambda (_) (cl-incf now 3.0)))
+         (sub (neomoon-subscribe '("heal-test") slow)))
+    (unwind-protect
+        (cl-letf (((symbol-function 'float-time) (lambda (&rest _) now)))
+          (neomoon-sched--run "source small"
+                              (lambda () (cl-incf now 0.2) (neomoon-state-load "heal-test" 1) (neomoon-state-flush)))
+          (should (equal neomoon-sched-slowest '("(subscriber heal-test)" 3.0)))
+          (setq neomoon-sched-slowest nil neomoon-state-flush-hook (list (lambda () (cl-incf now 0.1))))
+          (neomoon-sched--run "a slow job" (lambda () (cl-incf now 2.0) (neomoon-state-flush)))
+          (should (equal (car neomoon-sched-slowest) "a slow job")))
+      (neomoon-unsubscribe sub))))
+
 (ert-deftest neomoon-heal-stall-burst-and-idle-slot ()
   (should-not (neomoon-heal-test-stalls t
                 (neomoon-heal--stall 1000.0 0.6) (neomoon-heal--stall 1070.0 0.6)
