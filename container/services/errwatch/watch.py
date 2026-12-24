@@ -39,6 +39,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/homun"]  # container/ in the repo, /opt/homun deployed
+import editor_slots  # noqa: E402
 import neomoon_findings as shared  # noqa: E402
 
 del sys.path[:2]
@@ -201,7 +202,8 @@ def heal(state, seen, now):
             move(e, "tracked", now, "recurred after the change")
 
 
-COCKPIT = ("/container/emacs-next/", "/.services/emacs/elc/", "/.services/claude-neomacs/elc/", "/.services/claude-neomacs-b/elc/")
+# Neomoon's own code: the tree, and the compiled copy beside GNU Emacs or any slot
+COCKPIT = re.compile(r"/container/emacs-next/|/\.services/(?:emacs|claude-neomacs(?:-[a-z0-9-]+)?)/elc/")
 STALL = int(os.environ.get("NEOMOON_STALL", 300))
 # A tool call open this long reads as a permission wait; builds and device runs often take 2+ min
 WAIT = int(os.environ.get("NEOMOON_STALL_WAIT", 240))
@@ -330,13 +332,14 @@ def stamp(r):
 
 
 def active_slot():
-    """The service of the active Neomacs slot (editor/use: `b` is claude-neomacs-b, else slot a).
-    The other slot is where agents develop: its errors are theirs, never the user's alarms."""
+    """The service of the active Neomacs slot (editor/use names it; the first slot without one).
+    The other slots are where agents develop: their errors are theirs, never the user's alarms."""
     try:
         word = (SERVICES / "editor" / "use").read_text().strip()
     except OSError:
         word = ""
-    return "claude-neomacs-b" if word == "b" else "claude-neomacs"
+    table = editor_slots.load(SERVICES)
+    return (editor_slots.find(table, word) or table[0])["service"]
 
 
 def emacs(offsets):
@@ -365,7 +368,7 @@ def emacs(offsets):
             kind, message = str(r.get("kind")), str(r.get("message"))
             if stamp(r) <= mark or "warning" in kind or USER.search(message):
                 continue
-            warn = kind == "command" and not any(c in str(r.get("file")) for c in COCKPIT)
+            warn = kind == "command" and not COCKPIT.search(str(r.get("file")))
             text = f"{kind} {r.get('source')}: {message}"
             found.append(("emacs", text, [text, " ".join(r.get("frames") or [])[:300]], warn))
     return found
@@ -677,8 +680,12 @@ def stalls(state, now):
     state["busy"] = busy_  # agent -> {text, ...}: working, not stalled
 
 
-DAEMONS = {"gnu": "emacs", "neomacs": "claude-neomacs", "b": "claude-neomacs-b"}
 EVERY = 60
+
+
+def daemons():
+    """{bus name: service directory} of GNU Emacs and every slot."""
+    return {"gnu": "emacs", **{s["bus"]: s["service"] for s in editor_slots.load(SERVICES)}}
 GAP = re.compile(r"^\(:at \S+ :gap ([0-9.]+)")
 
 
@@ -710,7 +717,7 @@ def metrics(state, now, seen):
     for e in seen.values():
         states["warning" if e.get("warning") else "alarmed" if e.get("sent") else "held"] += 1
     rows = [("errwatch_errors", n, {"state": k}) for k, n in states.items()]
-    for daemon, dirname in DAEMONS.items():
+    for daemon, dirname in daemons().items():
         d = SERVICES / dirname
         prev = old.get(daemon, {})
         gaps, largest, offset = new_gaps(d / "freeze-gaps.log", prev.get("offset"))

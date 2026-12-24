@@ -110,7 +110,7 @@ class Fallback(unittest.TestCase):
 
 
 class Slots(unittest.TestCase):
-    """A slot, a or b, names the daemon a call goes to, by which one editor/dev and editor/active name."""
+    """A slot's name, or its older word, names the daemon a call goes to."""
 
     def setUp(self):
         self.server = load()
@@ -132,9 +132,17 @@ class Slots(unittest.TestCase):
             os.symlink("../" + to, path)
         self.assertEqual(self.server.slot_target("b", self.services), "live")
 
+    def test_a_third_slot_by_name(self):
+        with open(os.path.join(self.services, "editor", "slots.json"), "w") as f:
+            f.write('[{"name": "scratch", "code": "live"}]')
+        self.assertEqual(self.server.slot_target("scratch", self.services), "scratch")
+        self.assertEqual(self.server.slot_target("stable", self.services), "live")
+        self.assertIsNone(self.server.slot_target("nope", self.services))
+
     def test_every_tool_takes_a_slot(self):
         tool = self.server.Tool({"name": "live reload", "doc": "", "args": []})
-        self.assertEqual(tool.described()["inputSchema"]["properties"]["neomacs_slot"]["enum"], ["a", "b"])
+        with mock.patch.dict(os.environ, {"HOME": self.services}):
+            self.assertEqual(tool.described()["inputSchema"]["properties"]["neomacs_slot"]["enum"], ["stable", "dev", "a", "b"])
         self.assertNotIn("neomacs_slot", tool.words({"neomacs_slot": "b"}))
 
 

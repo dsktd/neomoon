@@ -39,6 +39,7 @@ from pathlib import Path
 
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/homun"]  # container/ in the repo, /opt/homun deployed
+import editor_slots  # noqa: E402
 from neomoon_findings import launcher as shared_launcher  # noqa: E402
 
 del sys.path[:2]
@@ -327,13 +328,14 @@ def settings(root):
     """mode, daily cap (model calls) and patches an hour, from the saved settings (defaults: off, 20, 3).
     `old_cap` is set while the obsolete USD cap is still saved; it is ignored."""
     text = ""
-    # The active Neomacs slot saves its own settings page (editor/use: `b` is claude-neomacs-b,
-    # else slot a); the GNU daemon's emacs/ files are read after it, the new tree's names win
+    # The active Neomacs slot saves its own settings page (editor/use names it; the first slot without
+    # one); the GNU daemon's emacs/ files are read after it, the new tree's names win
     try:
         use = (root / "editor" / "use").read_text().strip()
     except OSError:
         use = ""
-    slot = "claude-neomacs-b" if use == "b" else "claude-neomacs"
+    table = editor_slots.load(root)
+    slot = (editor_slots.find(table, use) or table[0])["service"]
     for rel in (f"{slot}/settings.eld", "emacs/next/settings.eld", "emacs/settings.eld"):
         try:
             text += (root / rel).read_text() + "\n"
