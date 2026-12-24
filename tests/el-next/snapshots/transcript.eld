@@ -982,6 +982,33 @@
     ((" " (face nil display (space :align-to (6 . width))))
      ("│" (face ((:foreground "#2c3038"))))
      (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))))
+  (" Interrupt turn, send now "
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    pointer hand mouse-face neomoon-hover keymap
+    (keymap (13 . neomoon-widget-press)
+	    (mouse-1 . neomoon-widget-press))
+    neomoon-widget-confirm nil neomoon-widget-act <fn> neomoon-widget
+    <fn> face neomoon-button-primary))
+  ("\n"
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
      (" " (face nil display (space :align-to (18 . width))))))))
  ("blocked, a long call"
   (" tool "
@@ -1009,19 +1036,7 @@
      ("│" (face ((:foreground "#2c3038"))))
      (" " (face nil display (space :align-to (8 . width))))
      (" " (face nil display (space :align-to (18 . width)))))))
-  (" · "
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    face (neomoon-time)))
-  ("limit 10m "
+  (" · limit 10m "
    (wrap-prefix
     ((" " (face nil display (space :align-to (6 . width))))
      ("│" (face ((:foreground "#2c3038"))))
@@ -1068,64 +1083,6 @@
      ("│" (face ((:foreground "#2c3038"))))
      (" " (face nil display (space :align-to (8 . width))))
      (" " (face nil display (space :align-to (18 . width)))))))
-  ("$ cargo test"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    face (neomoon-time)))
-  (" · 8m55s left"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    face (neomoon-time)))
-  ("\n"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))))
-  ("+1 more running"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    face (neomoon-time)))
-  ("\n"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))))
   (" Interrupt turn, send now "
    (wrap-prefix
     ((" " (face nil display (space :align-to (6 . width))))
@@ -1137,11 +1094,23 @@
      ("│" (face ((:foreground "#2c3038"))))
      (" " (face nil display (space :align-to (8 . width))))
      (" " (face nil display (space :align-to (18 . width)))))
-    face neomoon-button-primary neomoon-widget <fn> neomoon-widget-act
-    <fn> neomoon-widget-confirm nil keymap
+    pointer hand mouse-face neomoon-hover keymap
     (keymap (13 . neomoon-widget-press)
 	    (mouse-1 . neomoon-widget-press))
-    mouse-face neomoon-hover pointer hand))
+    neomoon-widget-confirm nil neomoon-widget-act <fn> neomoon-widget
+    <fn> face neomoon-button-primary))
+  ("  $ cargo te… · 8m55s left · +1 more"
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    face (neomoon-time)))
   ("\n"
    (wrap-prefix
     ((" " (face nil display (space :align-to (6 . width))))
@@ -1179,29 +1148,6 @@
      ("│" (face ((:foreground "#2c3038"))))
      (" " (face nil display (space :align-to (8 . width))))
      (" " (face nil display (space :align-to (18 . width)))))))
-  ("└ Read board.el"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    face (neomoon-time)))
-  ("\n"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (6 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (8 . width))))
-     (" " (face nil display (space :align-to (18 . width)))))))
   (" Interrupt turn, send now "
    (wrap-prefix
     ((" " (face nil display (space :align-to (6 . width))))
@@ -1213,11 +1159,23 @@
      ("│" (face ((:foreground "#2c3038"))))
      (" " (face nil display (space :align-to (8 . width))))
      (" " (face nil display (space :align-to (18 . width)))))
-    face neomoon-button-primary neomoon-widget <fn> neomoon-widget-act
-    <fn> neomoon-widget-confirm nil keymap
+    pointer hand mouse-face neomoon-hover keymap
     (keymap (13 . neomoon-widget-press)
 	    (mouse-1 . neomoon-widget-press))
-    mouse-face neomoon-hover pointer hand))
+    neomoon-widget-confirm nil neomoon-widget-act <fn> neomoon-widget
+    <fn> face neomoon-button-primary))
+  ("  └ Read board.el"
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    face (neomoon-time)))
   ("\n"
    (wrap-prefix
     ((" " (face nil display (space :align-to (6 . width))))
@@ -1244,7 +1202,7 @@
     face
     (:foreground "#d9c56a" :background "#444335" :box
 		 (:line-width -1 :color "#444335"))))
-  (" the context  30s\n"
+  (" the context  30s\n\n"
    (wrap-prefix
     ((" " (face nil display (space :align-to (6 . width))))
      ("│" (face ((:foreground "#2c3038"))))

@@ -1049,7 +1049,8 @@ and a row for the rest; only those get data, so a flush costs the window."
                       (mapcar (lambda (r) (cons (concat "op:" (alist-get 'id r))   ; what waits behind the turn; a click shows on its widget
                                                 `(op ,r ,(and (funcall waits r) t))))
                               ops)
-                      (and info (list (cons "blocked" `(blocked ,info))))))
+                      ;; there when idle too, blank: the chat above stays where it is as a turn starts or ends
+                      (and (neomoon-get key 'session) (list (cons "blocked" `(blocked ,info))))))
             (if-let* ((live (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)))
                 (append (list (cons "rule:chat" '(rule "chat"))) live (list (cons "rule" '(rule "commands"))))
               (list (cons "rule" '(rule))))
@@ -1371,13 +1372,10 @@ waits for is the blocked row below (`neomoon-transcript--draw-blocked')."
 
 ;;;; What a busy session does, and a waiting message is blocked on
 ;; One row at the end of the chat while a session is busy: the call that runs and how long it has.
-;; It is one line, so that the text above stays still; when messages wait above it, it says past
-;; `neomoon-transcript-blocked-expand' also what the call is and gives the way to interrupt it.
+;; Its height is fixed, so that the text above stays still (the user, 12-24): one line, blank when
+;; idle; a second while messages wait above it, with what the call is and the way to interrupt it.
 ;; Only what the session document says: no start, no time; no timeout passed, no limit.  The
 ;; elapsed time ticks by one named job that draws this row alone, while a window shows it.
-
-(defconst neomoon-transcript-blocked-expand 10
-  "Seconds a call runs before the row of a waiting message says more.")
 
 (defun neomoon-transcript--span (secs)
   "SECS as 8s, 1m05s or 1h02m."
@@ -1433,34 +1431,43 @@ queued, so an interrupt sends it, WAIT whether one waits in any way."
         (info 'thinking "" (alist-get 'started last)))
        (turn (info 'busy "the turn" (alist-get 'started turn)))))))
 
+(defun neomoon-transcript--blocked-detail (info width)
+  "The second line of the row of INFO, in WIDTH: what runs and the interrupt.
+Always one line, whatever is known, so that the row keeps its height."
+  (pcase-let* (((map :kind :secs :limit :command :step :more :send) info)
+               (dim (lambda (text) (propertize text 'face (neomoon-transcript-face 'note))))
+               (button (if (and send (not (eq kind 'compacting)))
+                           (neomoon-widget-button "Interrupt turn, send now" 'primary
+                                                  (let ((role (plist-get info :role))) (lambda () (neomoon-op-interrupt role))))
+                         ""))
+               (tail (concat (and command limit secs (< secs limit) (format " · %s left" (neomoon-transcript--span (- limit secs))))
+                             (and more (> more 0) (format " · +%d more" more))))
+               (what (cond (command (concat (neomoon-transcript-glyph :command) " " command))
+                           (step (concat (neomoon-transcript-glyph :step) " " step))))
+               (left (- width (string-width button) (string-width tail) 2)))
+    (concat button (and what (> left 8)
+                        (funcall dim (concat "  " (truncate-string-to-width what left nil nil "…") tail)))
+            "\n")))
+
 (defun neomoon-transcript--draw-blocked (data role)
   "The row of what ROLE is busy with, under its waiting messages.
-DATA holds the plist of `neomoon-transcript--blocked'."
-  (pcase-let* (((map :kind :what :secs :limit :command :step :more :send :wait :room) (nth 1 data))
-               (narrow (eq neomoon-region-shape 'narrow))
-               (width (max 16 (- room (neomoon-transcript-token :cols :speaker))))
-               (cut (lambda (text w) (truncate-string-to-width text (max 8 w) nil nil "…")))
+DATA holds the plist of `neomoon-transcript--blocked', nil when ROLE is idle.
+Its height does not follow what runs: one line, blank when idle, and two
+while a message waits."
+  (pcase-let* ((info (nth 1 data))
+               ((map :kind :what :secs :limit :wait :room) info)
+               (width (max 16 (- (or room 80) (neomoon-transcript-token :cols :speaker))))
                (dim (lambda (text) (propertize text 'face (neomoon-transcript-face 'note))))
-               (open (and wait (not (eq kind 'compacting)) (or (null secs) (>= secs neomoon-transcript-blocked-expand))))
-               (chip (neomoon-widget-chip (pcase kind ('you "you") ('busy "busy") (_ (symbol-name kind)))
-                                          (pcase kind ('tool :command) ((or 'agent 'thinking) :agent) ('busy :muted) (_ :pending))))
-               (time (and secs (neomoon-transcript--span secs)))
-               (bound (and limit secs (concat (funcall dim (format "limit %s " (string-remove-suffix "00s" (neomoon-transcript--span limit))))
-                                              (neomoon-widget-bar secs limit))))
-               (tail (concat (and time (concat "  " time))
-                             (and bound (not narrow) (concat (funcall dim " · ") bound)))))
+               (chip (and kind (neomoon-widget-chip (pcase kind ('you "you") ('busy "busy") (_ (symbol-name kind)))
+                                                    (pcase kind ('tool :command) ((or 'agent 'thinking) :agent) ('busy :muted) (_ :pending)))))
+               (tail (concat (and secs (concat "  " (neomoon-transcript--span secs)))
+                             (and limit secs (not (eq neomoon-region-shape 'narrow))
+                                  (concat (funcall dim (format " · limit %s " (string-remove-suffix "00s" (neomoon-transcript--span limit))))
+                                          (neomoon-widget-bar secs limit))))))
     (neomoon-transcript-logged
-     (concat chip " " (funcall cut what (- width (string-width chip) (string-width tail) 1)) tail "\n"
-             (and bound narrow wait (concat bound "\n"))
-             (when open
-               (concat
-                (and command (let ((left (and limit secs (< secs limit) (format " · %s left" (neomoon-transcript--span (- limit secs))))))
-                               (concat (funcall dim (concat (neomoon-transcript-glyph :command) " "
-                                                            (funcall cut command (- width 2 (length left)))))
-                                       (and left (funcall dim left)) "\n")))
-                (and step (concat (funcall dim (concat (neomoon-transcript-glyph :step) " " (funcall cut step (- width 2)))) "\n"))
-                (and more (> more 0) (concat (funcall dim (format "+%d more running" more)) "\n"))
-                (and send (concat (neomoon-widget-button "Interrupt turn, send now" 'primary (lambda () (neomoon-op-interrupt role))) "\n")))))
+     (if (not kind) "\n"
+       (concat chip " " (truncate-string-to-width what (max 8 (- width (string-width chip) (string-width tail) 1)) nil nil "…") tail "\n"
+               (and wait (neomoon-transcript--blocked-detail (append info (list :role role)) width))))
      (neomoon-transcript-colour (if wait :you :busy)) nil nil nil (neomoon-transcript-token :cols :speaker))))
 
 (defun neomoon-transcript--blocked-seen-p ()
