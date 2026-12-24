@@ -87,8 +87,8 @@ short" (every session reads it), in full in its `reference/operations.md`, "Rout
 session". In short: worktree from local `main`,
 `bin/neom-land <branch> <worktree> wait 30 as <role>`, never `git stash` or `git worktree prune`,
 Edit/Write only, GPU jobs under `flock ~/claude/.services/locks/gpu.lock`, no raw `emacsclient`.
-Live Emacs code reaches the daemon only through `live reload` (the API entry; it passes through the
-development slot first). The repair lease is taken and released with `bin/neom-lease`, as above.
+Live Emacs code reaches the daemon only through `live reload` (the API entry; it always goes to
+the slot named DEV). The repair lease is taken and released with `bin/neom-lease`, as above.
 
 ## Changing this repository
 

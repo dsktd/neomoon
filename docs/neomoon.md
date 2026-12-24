@@ -27,8 +27,8 @@ container `claude-manager`.
   The Neomoon daemon is GNU Emacs, or Neomacs, the default, unless the host config key `neomoon.neomacs` is false (the same tree; `neom editor use gnu|stable|dev`),
   both in the editor container (`only` file `editor`). Neomacs runs as two slots, a (`claude-neomacs`) and b
   (`claude-neomacs-b`): `neom editor use [stable|dev|gnu]` names the active one, the user's; the other is
-  the development slot agents reach by default, which sends nothing the user relies on, and a
-  `live reload` of the active slot passes through it first (see the skill's `reference/emacs.md`).
+  the development slot agents reach by default, which sends nothing the user relies on. A
+  `live reload` always goes to dev, by name, also while the user is in it (see the skill's `reference/emacs.md`).
   `neom editor roles [stable|dev [<roles>|none]]` names the roles a slot follows (the manager by default).
   The user opens it with `neom emacs` (a frame on the host's Wayland display).
   Another Emacs (the Neomoon APK on Android, or a laptop's Emacs) runs the same tree as a remote

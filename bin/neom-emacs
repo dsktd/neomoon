@@ -1,8 +1,8 @@
 #!/usr/bin/env nu
 # Call Neomoon's Emacs through its API: neom-emacs [--target live|dev] <object> <verb> [key value]...
 # An agent (a session another session started) talks to the dev slot (the Neomacs that is not
-# active) by default, the manager's own session and scripts to the active one; `live reload` on
-# live goes through the dev slot first.
+# active) by default, the manager's own session and scripts to the active one; `live reload`
+# always goes to the slot named DEV.
 # `neom-emacs help` (or `api`) lists the entries, `neom-emacs <object> help` one object's.
 # Sends the constant form (neomoon-rpc) with the call as arguments (the registry of container/emacs-next/neomoon-core.el),
 # so nothing you type is evaluated. Exit: 0 ok, 1 failed, 2 no server, 3 unknown entry,
@@ -52,6 +52,6 @@ def main [
             exit (if ($check.stderr | str starts-with "noserver") { 2 } else { 1 })
         }
     }
-    # `live reload` on live goes through the dev slot first (the rpc module of the daemon)
+    # `live reload` goes to the slot named DEV whatever the target (the rpc module of the daemon)
     exit (if $target == null { call $words } else { with-env {NEOMOON_EMACS_TARGET: $target} { call $words } })
 }

@@ -154,7 +154,7 @@ Full text, with the editor-restart, work-queue and decision routines:
   Never `git stash`, `git worktree prune` or a commit to `main` by hand. A commit fixing a tracker
   issue carries `Fixes: #N` (or `Task: N`) in its body.
 - **Live reload.** Live Emacs code reaches the daemon only through the emacs MCP tool
-  `live_reload` (it passes the development slot first); read `live_result` until it shows the
+  `live_reload` (it always goes to the slot named DEV, also while the user is in it); read `live_result` until it shows the
   files and any error. Never `load_file` landed files one by one.
 - **Editor bugs.** Each gets a tracker entry tagged `editor-bug` (and `errorwatch` when the error
   watch caught it); close it only after a live check.

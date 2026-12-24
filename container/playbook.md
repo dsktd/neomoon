@@ -48,7 +48,7 @@ skill and `AGENTS.md` with the docs it indexes are the full text; this is the ch
 
 ## Neomoon's Emacs
 
-- Live Emacs code reaches the daemon in `editor/use` only through `live reload`, never by loading
+- Live Emacs code reaches an editor (the slot named DEV) only through `live reload`, never by loading
   single files. Talk to Emacs through Neomoon's emacs MCP tools, never raw `emacsclient`.
 
 - The editor is `container/emacs-next/`; `bin/neomoon-next-check` holds its rules and the gate runs it.

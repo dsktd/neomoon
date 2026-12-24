@@ -147,7 +147,7 @@ status of Neomoon show `live <rev> (pin <rev>)`. `neom container plan` has a `co
 These are the user's host commands; you never run them.
 Landed Elisp reaches a running daemon through `live reload` (`neomoon-reload` of `container/emacs-next/neomoon-live.el`:
 the changed files in dependency order, then every view drawn again): call `live_reload`, read `live_result` (state,
-files loaded, errors, milliseconds). Aimed at the active slot it passes through the development slot first; the
+files loaded, errors, milliseconds). It always goes to DEV, whichever slot the user is in; the
 stable slot takes a promoted commit by `good apply` (`bin/neomoon-promote`, `docs/emacs-next.md`). Do not reload
 landed files one by one with `load_file`.
 

@@ -38,8 +38,8 @@ directory, the manager without it; from its next start). The active slot is the 
 slot. Routing: `neom-emacs` and the MCP emacs tools go to the development slot for an agent (a session another session
 started, `CLAUDE_CODE_CHILD_SESSION`), to the active one for the manager, Neomoon's frames and scripts;
 `NEOMOON_EMACS_TARGET=live|dev`, `neom-emacs --target live|dev` or a tool's `neomacs_slot` (a or b) overrides.
-`live reload` aimed at the active slot passes through the development slot first (`editor/dev/health` keeps the
-outcome). The user switches slots with `neom editor use stable|dev` on the host. The development slot has no
+`live reload` always goes to the slot named DEV, also while the user is in it (`editor/dev/health` keeps the
+outcome); STABLE takes only a promote. The user switches slots with `neom editor use stable|dev` on the host. The development slot has no
 emacsclient fallback: down is `noserver: dev slot not running`. Develop and shoot in the development slot; never
 restart the active one. Which is which is mechanical: `container/editor-socket` (behind `neom editor use`) keeps two
 symlinks, `editor/active` and `editor/dev`, at the slots' service directories, swapped atomically on every look at

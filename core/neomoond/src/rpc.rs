@@ -36,8 +36,12 @@ use crate::journal::Journal;
 
 const TIMEOUT: Duration = Duration::from_secs(25);
 
-/// How long a promotion waits for one dev-slot reload to finish.
+/// How long a live reload may take to finish.
 const RELOAD_WAIT: Duration = Duration::from_secs(60);
+
+/// The slot that takes live code: DEV, whether or not the user is in it. STABLE takes only what
+/// was promoted (bin/neomoon-promote).
+const LIVE_CODE_SLOT: &str = "b";
 
 /// Which daemon a call goes to: `live` is the active one the user chose, `dev` the other Neomacs
 /// slot (which never falls back to emacsclient).
@@ -354,8 +358,8 @@ pub fn call(
     call_target(Target::resolve(None)?, words, timeout, client)
 }
 
-/// A call to TARGET. A `live reload` to the live daemon is staged on the dev slot instead (see
-/// `promote`): the active slot never takes a reload while the slots run; the user hands over.
+/// A call to TARGET. A `live reload` goes to the DEV slot whatever TARGET is (the user, 12-23): it
+/// follows the slot's name, not which slot is in use.
 pub fn call_target(
     target: Target,
     words: &[String],
@@ -366,8 +370,9 @@ pub fn call_target(
     // whose editor container predates the slots), a live reload goes to live alone. A dev call
     // never becomes a live one: it passes `dev_guard` or fails.
     let slots = services().join("editor/dev/bin").exists();
-    if slots && target == Target::Live && is_reload(words) {
-        let out = promote(&mut |w| send_to(Target::Dev, w, timeout, client), words, RELOAD_WAIT);
+    if slots && is_reload(words) {
+        let dev = slot_target(LIVE_CODE_SLOT)?;
+        let out = reload(&mut |w| send_to(dev, w, timeout, client), words, RELOAD_WAIT);
         let health = match &out {
             Ok(_) => format!("ok {}\n", words[2..].join(" ")),
             Err(e) => format!("{e}\n"),
@@ -382,8 +387,8 @@ fn is_reload(words: &[String]) -> bool {
     words.len() >= 2 && words[0] == "live" && words[1] == "reload"
 }
 
-/// Why the stage's result is not clean, if it is not: a finished run with no errors and verify ok.
-pub fn stage_clean(result: &str) -> Result<(), String> {
+/// Why a reload's result is not clean, if it is not: a finished run with no errors and verify ok.
+pub fn reload_clean(result: &str) -> Result<(), String> {
     let v: Value = serde_json::from_str(result).map_err(|_| format!("no result: {result}"))?;
     if v["state"] != "done" {
         return Err(format!("reload still {}", v["state"]));
@@ -398,55 +403,24 @@ pub fn stage_clean(result: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Why the stage's smoke test answer is not clean, if it is not.
-pub fn smoke_clean(answer: &str) -> Result<(), String> {
-    let v: Value = serde_json::from_str(answer).map_err(|_| format!("no smoke result: {answer}"))?;
-    let bad = v["unexpected"].as_array().map_or(0, Vec::len);
-    if bad > 0 {
-        return Err(format!("smoke tests failed: {}", v["unexpected"]));
-    }
-    Ok(())
-}
-
-/// Reload WORDS in stage twice (a second load shows stacked advice and state) and run the ERT
-/// smoke tests of the files. `stage` sends one call to the dev slot. The active slot is never
-/// sent the reload: the user hands over to the dev slot when it is clean (the user, 12-11).
-/// The failure or the answer says what stage did; `editor/dev/health` keeps it.
-fn promote(
-    stage: &mut dyn FnMut(&[String]) -> Result<String, String>,
+/// Send the reload WORDS by `send` and wait for its result, which is the answer when it is clean.
+fn reload(
+    send: &mut dyn FnMut(&[String]) -> Result<String, String>,
     words: &[String],
     wait: Duration,
 ) -> Result<String, String> {
-    let words_of = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
-    let mut files = String::new();
-    for pass in 1..=2 {
-        stage(words).map_err(|e| format!("failed: dev slot reload {pass}: {e}; active slot untouched"))?;
-        let started = Instant::now();
-        let result = loop {
-            let r = stage(&words_of("live result"))
-                .map_err(|e| format!("failed: dev slot result {pass}: {e}; active slot untouched"))?;
-            if !r.contains("\"state\":\"running\"") || started.elapsed() > wait {
-                break r;
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        };
-        stage_clean(&result)
-            .map_err(|e| format!("failed: dev slot not clean after reload {pass}: {e}; active slot untouched"))?;
-        let v: Value = serde_json::from_str(&result).unwrap_or(Value::Null);
-        files = v["files"]
-            .as_array()
-            .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
-            .unwrap_or_default();
-    }
-    let mut smoke = "no files".to_string();
-    if !files.is_empty() {
-        let mut w = words_of("ert smoke files");
-        w.push(files);
-        let answer = stage(&w).map_err(|e| format!("failed: dev slot smoke tests: {e}; active slot untouched"))?;
-        smoke_clean(&answer).map_err(|e| format!("failed: dev slot not clean: {e}; active slot untouched"))?;
-        smoke = answer;
-    }
-    Ok(format!("staged: dev slot clean after 2 reloads (smoke {smoke}); active slot untouched, hand over to switch"))
+    send(words).map_err(|e| format!("failed: DEV reload: {e}"))?;
+    let ask = ["live".to_string(), "result".to_string()];
+    let started = Instant::now();
+    let result = loop {
+        let r = send(&ask).map_err(|e| format!("failed: DEV reload result: {e}"))?;
+        if !r.contains("\"state\":\"running\"") || started.elapsed() > wait {
+            break r;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    reload_clean(&result).map_err(|e| format!("failed: DEV not clean after the reload: {e}"))?;
+    Ok(format!("reloaded in DEV: {result}"))
 }
 
 /// One call to TARGET over the bus; the live target falls back to the active daemon's socket,
@@ -543,7 +517,7 @@ fn reply_text(
 
 /// One call into the Emacs API registry, over the bus to the active daemon (else, logged, its
 /// emacsclient socket) or the other Neomacs slot, the dev slot. The default target is dev for an
-/// agent, live otherwise; `live reload` on live goes through the dev slot first. Failures print
+/// agent, live otherwise; `live reload` always goes to the slot named DEV. Failures print
 /// `kind: message`.
 #[derive(clap::Subcommand)]
 pub enum Cmd {
@@ -686,50 +660,36 @@ mod tests {
 
     #[test]
     fn cleanliness() {
-        assert!(stage_clean(r#"{"state":"done","errors":[],"verify":"ok"}"#).is_ok());
-        assert!(stage_clean(r#"{"state":"running","errors":[],"verify":null}"#).is_err());
-        assert!(stage_clean(r#"{"state":"done","errors":["x"],"verify":"ok"}"#).is_err());
-        assert!(stage_clean(r#"{"state":"done","errors":[],"verify":["w"]}"#).is_err());
-        assert!(smoke_clean(r#"{"ran":3,"unexpected":[]}"#).is_ok());
-        assert!(smoke_clean(r#"{"ran":3,"unexpected":["t"]}"#).is_err());
+        assert!(reload_clean(r#"{"state":"done","errors":[],"verify":"ok"}"#).is_ok());
+        assert!(reload_clean(r#"{"state":"running","errors":[],"verify":null}"#).is_err());
+        assert!(reload_clean(r#"{"state":"done","errors":["x"],"verify":"ok"}"#).is_err());
+        assert!(reload_clean(r#"{"state":"done","errors":[],"verify":["w"]}"#).is_err());
     }
 
-    /// Run `promote` against fake daemons: the calls each got, and the outcome.
-    fn promoted(stage_result: &'static str, smoke: &'static str) -> (Vec<String>, Result<String, String>) {
-        let stage_calls = std::cell::RefCell::new(vec![]);
-        let out = promote(
+    /// Run `reload` against a fake daemon: the calls it got, and the outcome.
+    fn reloaded(result: &'static str) -> (Vec<String>, Result<String, String>) {
+        let calls = std::cell::RefCell::new(vec![]);
+        let out = reload(
             &mut |words| {
-                stage_calls.borrow_mut().push(words.join(" "));
-                Ok(match words[0].as_str() {
-                    "live" if words[1] == "result" => stage_result.to_string(),
-                    "ert" => smoke.to_string(),
-                    _ => "plan".to_string(),
-                })
+                calls.borrow_mut().push(words.join(" "));
+                Ok(if words[1] == "result" { result } else { "" }.to_string())
             },
             &w("live reload files a.el"),
             Duration::from_millis(10),
         );
-        (stage_calls.into_inner(), out)
-    }
-
-    const CLEAN: &str = r#"{"state":"done","files":["a.el"],"errors":[],"verify":"ok"}"#;
-
-    #[test]
-    fn promotion_reloads_stage_twice_and_stops_there() {
-        let (stage, out) = promoted(CLEAN, r#"{"ran":1,"unexpected":[]}"#);
-        assert_eq!(stage.iter().filter(|c| c.starts_with("live reload")).count(), 2);
-        assert!(stage.iter().any(|c| c == "ert smoke files a.el"));
-        assert!(out.unwrap().starts_with("staged: dev slot clean"));
+        (calls.into_inner(), out)
     }
 
     #[test]
-    fn promotion_stops_on_a_dirty_stage() {
-        let (_, out) = promoted(
-            r#"{"state":"done","files":["a.el"],"errors":["boom"],"verify":"ok"}"#,
-            "{}",
-        );
-        assert!(out.unwrap_err().contains("active slot untouched"));
-        let (_, out) = promoted(CLEAN, r#"{"ran":1,"unexpected":["t"]}"#);
-        assert!(out.unwrap_err().starts_with("failed: dev slot not clean"));
+    fn a_reload_loads_once_and_answers_its_result() {
+        let (calls, out) = reloaded(r#"{"state":"done","files":["a.el"],"errors":[],"verify":"ok"}"#);
+        assert_eq!(calls, ["live reload files a.el", "live result"]);
+        assert!(out.unwrap().contains("a.el"));
+    }
+
+    #[test]
+    fn a_reload_with_errors_fails() {
+        let (_, out) = reloaded(r#"{"state":"done","files":["a.el"],"errors":["boom"],"verify":"ok"}"#);
+        assert!(out.unwrap_err().starts_with("failed: DEV not clean"));
     }
 }
