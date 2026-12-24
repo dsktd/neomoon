@@ -30,6 +30,11 @@ start_a() {
 	if [ -e "$neo-b/.from-wrapper" ]; then
 		if [ -e "$neo/disabled" ]; then : >"$neo-b/disabled"; else rm -f "$neo-b/disabled"; fi
 	fi
+	# So does an added slot, from here too: with the marker the host creates no container for it
+	for d in "$neo"-*; do
+		[ "$d" != "$neo-b" ] && [ -f "$d/only" ] || continue
+		if [ -e "$neo/disabled" ]; then : >"$d/disabled"; else rm -f "$d/disabled"; fi
+	done
 	[ -e "$HOME/claude/.services/claude-neomacs/disabled" ] || claude-services start claude-neomacs >/dev/null 2>&1 &
 	# The remote Neomoon's gateway, once a device was added (its `disabled` marker gone), or
 	# declared: host config remote.gateway (NEOMOON_GATEWAY, run.nu) 1 enables it, 0 disables it;
