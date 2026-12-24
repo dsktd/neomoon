@@ -805,11 +805,13 @@ its items done of all, dropped ones left out; TODO/WAIT-only and finished ones a
 
 (ert-deftest neomoon-board-middle-shows-the-foreground-call-while-the-turn-runs ()
   "A tool call of the role's own without its result is a Live row while the turn runs;
-an answered one, an agent's or an Agent call is not; an idle session has none."
+an answered one, an agent's, an Agent call or one a restart cut off is not; an
+idle session has none."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
         (doc (lambda (state)
-               `((session (state . ,state))
-                 (blocks ((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (input (description . "Build it")))
+               `((session (state . ,state)) (turns ((id . "t1") (state . "interrupted")) ((id . "t2") (state . "running")))
+                 (blocks ((id . "c0") (turn . "t1") (type . "tool_use") (use_id . "u0") (tool . "Bash") (input (description . "Cut off")))
+                         ((id . "c1") (turn . "t2") (type . "tool_use") (use_id . "u1") (tool . "Bash") (input (description . "Build it")))
                          ((id . "c2") (type . "tool_use") (use_id . "u2") (tool . "Read") (input))
                          ((id . "r2") (type . "tool_result") (tool_use . "u2"))
                          ((id . "c3") (type . "tool_use") (use_id . "u3") (tool . "Agent") (input (description . "Sub")))
