@@ -1034,10 +1034,11 @@ and a row for the rest; only those get data, so a flush costs the window."
                    (ops (seq-remove #'neomoon-transcript--click-p (neomoon-op-list role)))
                    (waits (lambda (r) (and busy (equal (alist-get 'op r) "say") (not (eq (alist-get 'state r) 'failed))
                                            (not (or (alist-get 'error r) (alist-get 'taken r))))))
-                   (info (and (or waiting (seq-some waits ops))
+                   (info (and busy   ; always, a message waiting or not (the user, 12-24)
                               (neomoon-transcript--blocked
                                role (or waiting (seq-some (lambda (r) (and (funcall waits r) (eq (alist-get 'state r) 'queued)))
-                                                          ops))))))
+                                                          ops))
+                               (seq-some waits ops)))))
               (append (nreverse waiting)
                       (mapcar (lambda (r) (cons (concat "op:" (alist-get 'id r))   ; what waits behind the turn; a click shows on its widget
                                                 `(op ,r ,(and (funcall waits r) t))))
@@ -1362,9 +1363,10 @@ waits for is the blocked row below (`neomoon-transcript--draw-blocked')."
      (neomoon-transcript-token :cols :speaker))
      id)))
 
-;;;; What a waiting message is blocked on
-;; One row under the messages that wait for a busy session: the call that holds them, how long it
-;; has run and, past `neomoon-transcript-blocked-expand', what it is and the way to interrupt it.
+;;;; What a busy session does, and a waiting message is blocked on
+;; One row at the end of the chat while a session is busy: the call that runs and how long it has.
+;; It is one line, so that the text above stays still; when messages wait above it, it says past
+;; `neomoon-transcript-blocked-expand' also what the call is and gives the way to interrupt it.
 ;; Only what the session document says: no start, no time; no timeout passed, no limit.  The
 ;; elapsed time ticks by one named job that draws this row alone, while a window shows it.
 
@@ -1384,10 +1386,10 @@ waits for is the blocked row below (`neomoon-transcript--draw-blocked')."
        (and-let* ((f (alist-get 'file_path input))) (concat tool " " (file-name-nondirectory f)))
        tool)))
 
-(defun neomoon-transcript--blocked (role send)
-  "What ROLE's waiting messages are blocked on, or nil when nothing runs.
+(defun neomoon-transcript--blocked (role send &optional wait)
+  "What ROLE is busy with, or nil when nothing runs.
 A plist for `neomoon-transcript--draw-blocked'; SEND is whether a message is
-queued, so an interrupt sends it."
+queued, so an interrupt sends it, WAIT whether one waits in any way."
   (let* ((key (concat "session/" role)) (state (neomoon-get key 'session 'state))
          (compacting (neomoon-get key 'session 'compacting))
          (turn (seq-find (lambda (x) (equal (alist-get 'state x) "running")) (reverse (neomoon-get key 'turns))))
@@ -1403,7 +1405,7 @@ queued, so an interrupt sends it."
          (now (float-time))
          (secs (lambda (since) (and (numberp since) (> since 0) (max 0 (floor (- now since)))))))
     (cl-flet ((info (kind what since &rest more)
-                (append (list :kind kind :what what :secs (funcall secs since) :send (and send t)
+                (append (list :kind kind :what what :secs (funcall secs since) :send (and send t) :wait (and (or send wait) t)
                               :room (neomoon-widget-room))
                         more)))
       (cond
@@ -1426,14 +1428,14 @@ queued, so an interrupt sends it."
        (turn (info 'busy "the turn" (alist-get 'started turn)))))))
 
 (defun neomoon-transcript--draw-blocked (data role)
-  "The row under ROLE's waiting messages.
+  "The row of what ROLE is busy with, under its waiting messages.
 DATA holds the plist of `neomoon-transcript--blocked'."
-  (pcase-let* (((map :kind :what :secs :limit :command :step :more :send :room) (nth 1 data))
+  (pcase-let* (((map :kind :what :secs :limit :command :step :more :send :wait :room) (nth 1 data))
                (narrow (eq neomoon-region-shape 'narrow))
                (width (max 16 (- room (neomoon-transcript-token :cols :speaker))))
                (cut (lambda (text w) (truncate-string-to-width text (max 8 w) nil nil "…")))
                (dim (lambda (text) (propertize text 'face (neomoon-transcript-face 'note))))
-               (open (and (not (eq kind 'compacting)) (or (null secs) (>= secs neomoon-transcript-blocked-expand))))
+               (open (and wait (not (eq kind 'compacting)) (or (null secs) (>= secs neomoon-transcript-blocked-expand))))
                (chip (neomoon-widget-chip (pcase kind ('you "you") ('busy "busy") (_ (symbol-name kind)))
                                           (pcase kind ('tool :command) ((or 'agent 'thinking) :agent) ('busy :muted) (_ :pending))))
                (time (and secs (neomoon-transcript--span secs)))
@@ -1443,7 +1445,7 @@ DATA holds the plist of `neomoon-transcript--blocked'."
                              (and bound (not narrow) (concat (funcall dim " · ") bound)))))
     (neomoon-transcript-logged
      (concat chip " " (funcall cut what (- width (string-width chip) (string-width tail) 1)) tail "\n"
-             (and bound narrow (concat bound "\n"))
+             (and bound narrow wait (concat bound "\n"))
              (when open
                (concat
                 (and command (let ((left (and limit secs (< secs limit) (format " · %s left" (neomoon-transcript--span (- limit secs))))))
@@ -1453,7 +1455,7 @@ DATA holds the plist of `neomoon-transcript--blocked'."
                 (and step (concat (funcall dim (concat (neomoon-transcript-glyph :step) " " (funcall cut step (- width 2)))) "\n"))
                 (and more (> more 0) (concat (funcall dim (format "+%d more running" more)) "\n"))
                 (and send (concat (neomoon-widget-button "Interrupt turn, send now" 'primary (lambda () (neomoon-op-interrupt role))) "\n")))))
-     (neomoon-transcript-colour :you) nil nil nil (neomoon-transcript-token :cols :speaker))))
+     (neomoon-transcript-colour (if wait :you :busy)) nil nil nil (neomoon-transcript-token :cols :speaker))))
 
 (defun neomoon-transcript--blocked-seen-p ()
   "Whether a visible window shows part of this buffer's blocked row."
@@ -1474,7 +1476,8 @@ While one does, queue the next tick."
       (when-let* (((eq (neomoon-view-name) 'transcript)) (cell (neomoon-view-cell "blocked"))
                   ((neomoon-transcript--blocked-seen-p))
                   (info (neomoon-transcript--blocked (car (split-string neomoon-view-arg))
-                                                     (plist-get (nth 1 (nth 1 cell)) :send))))
+                                                     (plist-get (nth 1 (nth 1 cell)) :send)
+                                                     (plist-get (nth 1 (nth 1 cell)) :wait))))
         (neomoon-view-node-update "blocked" `(blocked ,info))
         (when (plist-get info :secs) (neomoon-transcript--blocked-arm))))))
 

@@ -1656,6 +1656,21 @@ another editor wrote with an older marker; a later one in that file moves it on.
       (should (string-match-p "cargo test --all · 8m55s left" row))
       (should (string-match-p "Interrupt turn, send now" row)))))
 
+(ert-deftest neomoon-transcript-busy-row-is-one-line-when-no-message-waits ()
+  (neomoon-transcript-blocked-test--with
+      (neomoon-transcript-blocked-test--session
+       (list (neomoon-transcript-blocked-test--call 935.0 '(timeout . 600000))))
+    (neomoon-state-load "ui/ops" nil)
+    (let ((row (neomoon-transcript-blocked-test--row)))
+      (should (string-match-p "tool +Run the tests +1m05s" row))
+      (should-not (string-match-p "Interrupt\\|cargo" row))
+      (should-not (string-search "\n" row)))
+    (neomoon-state-load "session/manager" (neomoon-transcript-blocked-test--session nil))
+    (should (string-match-p "busy +the turn +1m40s" (neomoon-transcript-blocked-test--row)))
+    ;; it ends with the turn
+    (neomoon-state-load "session/manager" '((session (state . "idle")) (turns ((id . "t1") (state . "done") (started . 900.0)))))
+    (should-not (neomoon-transcript-blocked-test--row))))
+
 (ert-deftest neomoon-transcript-blocked-button-interrupts-the-turn ()
   (neomoon-transcript-blocked-test--with
       (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 900.0)))

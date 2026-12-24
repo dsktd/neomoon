@@ -12,11 +12,11 @@ the SPC leader and its menus (the preset app; SPC h help, SPC T tools, SPC r pic
 table, `?` a view's menu. Roles are tab-bar tabs (`gt` / `gT`, mouse-8 / mouse-9); a click focuses one, a
 middle click gives it a frame of its own. A busy role wears the activity mark (`…` in the run colour: a turn,
 compaction included) on its tab and on the phone's strip piece, and so does the gutter of a message of the user's
-that waits for it, until the session takes it. Under the messages that wait, one row says what the session is
-blocked on: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
-it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. Past
-10 s it adds the command and the time left, or the agent's step, and `Interrupt turn, send now` (none while compacting,
-or when nothing is queued yet).
+that waits for it, until the session takes it. While a session is busy, one row at the end of its chat (under any
+messages that wait) says with what: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
+it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. With a message
+waiting it adds past 10 s the command and the time left, or the agent's step, and `Interrupt turn, send now` (none while compacting,
+or when nothing is queued yet); with none it stays one line.
 
 ## The board
 

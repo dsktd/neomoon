@@ -16,10 +16,10 @@ container `claude-manager`.
   (Settings). `bin/neomoon-next-check` holds the size caps (one per core module and a total).
   A busy session is a mark, not a sentence: `…` in the run colour on the role's tab (the phone: its
   strip piece) and in the gutter of each message of the user's that waits for it, until it is taken.
-  Under those messages one row says what holds them: a chip (`tool`, `agent`, `thinking`, `you`,
+  While a session is busy one row at the end of its chat says with what, under any messages that wait: a chip (`tool`, `agent`, `thinking`, `you`,
   `compacting`, `busy`), the call, its elapsed time and, when the call passed a timeout, the limit and
-  a bar. Past 10 s it adds the command and time left (or the agent's step) and the button
-  `Interrupt turn, send now`. Only what the session document holds is shown; a build's progress is not
+  a bar. With a message waiting it adds past 10 s the command and time left (or the agent's step) and the button
+  `Interrupt turn, send now`; with none it stays one line. Only what the session document holds is shown; a build's progress is not
   joined to its call (no tool-call id in the record). The time ticks once a second by one
   `neomoon-defer` job that draws this row alone, while a window shows it.
   Every Emacs view follows `docs/emacs-ui.md` (ten rules, each with a check). Read
