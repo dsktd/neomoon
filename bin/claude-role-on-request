@@ -22,6 +22,7 @@ use ($ROOT | path join lib pin.nu)
 use ($ROOT | path join lib request.nu)
 use ($ROOT | path join lib roles.nu)
 use ($ROOT | path join lib roll.nu)
+use ($ROOT | path join lib slots.nu)
 
 const FRESH_S = 300
 const UPDATE_RUNNING_S = 1200
@@ -108,7 +109,7 @@ def main [file?: path] {
         return
     }
     # The role must be one the manifests know and one that has a container on this host
-    let r = try { if $req.role not-in (roles load | columns | append [editor-a editor-b]) { error make {msg: "x"} }; roll role $req.role } catch { null }
+    let r = try { if $req.role not-in (roles load | columns | append (slots load | each {|s| $"editor-($s.id)" })) { error make {msg: "x"} }; roll role $req.role } catch { null }
     if $r == null { record refused "not a role container of this host" $req; return }
     if (request age $req.ts) > $FRESH_S or (request age $req.ts) < -60 { record refused $"request is (request age $req.ts)s old" $req; return }
     for why in [(update-running) (untrusted-checkout) (if (failing $r) { null } else { "the role is not failing" })] {

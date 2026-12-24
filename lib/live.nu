@@ -8,6 +8,7 @@
 # (why says how; cand is that candidate, not gated again until main moves), the last good rev stays mounted. broken: no usable rev at all, the pin is mounted.
 # A path that does not exist is never mounted: `code` falls back to the pin.
 
+use slots.nu
 use pin.nu
 use store.nu
 
@@ -144,10 +145,11 @@ def advance [rev: string]: nothing -> string {
 # state it left. Does nothing while live is off.
 export def sync []: nothing -> record { locked { sync-locked } }
 
-# True while an editor container's (slot a's or b's) health check is still "starting": an advance
+# True while an editor container's (any slot's) health check is still "starting": an advance
 # then replaces files under an Emacs that is loading them
 def editor-starting []: nothing -> bool {
-    [($env.CLAUDE_CONTAINER? | default claude-emacs) claude-emacs-b] | any {|name|
+    let containers = slots load | get container
+    [($env.CLAUDE_CONTAINER? | default ($containers | first)) ...($containers | skip 1)] | any {|name|
         let r = ^podman inspect --format '{{.State.Health.Status}}' $name | complete
         $r.exit_code == 0 and ($r.stdout | str trim) == starting
     }

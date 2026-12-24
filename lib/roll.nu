@@ -22,6 +22,7 @@ const ROOT = path self | path expand | path dirname | path dirname
 use hostcfg.nu
 use request.nu
 use rev.nu
+use slots.nu
 use store.nu
 
 const IMAGE = "claude"
@@ -57,16 +58,16 @@ def head-rev []: nothing -> string {
 }
 
 # The role containers in rolling order: [{role, name}], the manager first (then the idle editor
-# slot's container, the active one's) and the mechanic last
+# slots' containers, the active one's) and the mechanic last
 export def roles []: nothing -> list<record> {
     let out = launcher internal roles
     if $out.exit_code != 0 { error make {msg: $"cannot list the roles: ($out.stderr | str trim | lines | last 1 | str join '')"} }
     $out.stdout | lines | parse "{role} {name}"
 }
 
-# `editor`, the key from before the slots had containers of their own, is slot a's
+# `editor`, the key from before the slots had containers of their own, is the first slot's
 export def role [key: string]: nothing -> record {
-    let key = if $key == editor { "editor-a" } else { $key }
+    let key = if $key == editor { $"editor-(slots load | first | get id)" } else { $key }
     let found = roles | where role == $key
     if ($found | is-empty) { error make {msg: $"no role container '($key)' on this host; one of: (roles | get role | str join ', ')"} }
     $found | first
@@ -145,18 +146,18 @@ def dump [r: record, why: string] {
     say $"what it left behind: ($file)"
 }
 
-# The editor container that `editor use` does not name: its slot's tree is not the user's, so a roll
-# recreates it first and always (gnu or nothing named: slot b)
-def idle-editor []: nothing -> string {
-    let word = try { open --raw ($env.HOME | path join claude .services editor use) | str trim } catch { "" }
-    if $word == b { "editor-a" } else { "editor-b" }
+# The editor containers `editor use` does not name: their slots' trees are not the user's, so a roll
+# recreates them first and always
+def idle-editors []: nothing -> list<string> {
+    let used = (slots used).id
+    slots load | where id != $used | each {|s| $"editor-($s.id)" }
 }
 
 # Recreate one role's container: {kept, err}. `kept`: the same container still runs afterwards
 # (an unchanged active editor, or a preflight that failed before anything was stopped).
 def recreate [r: record, image: any, always: bool]: nothing -> record {
     let before = state $r.name
-    let when = if ($r.role | str starts-with editor) and $r.role != (idle-editor) and not $always { [--when-changed] } else { [] }
+    let when = if ($r.role | str starts-with editor) and $r.role not-in (idle-editors) and not $always { [--when-changed] } else { [] }
     say $"recreating ($r.name)(if $image != null { $' on image (short $image)' } else { '' })"
     let out = with-env (if $image != null { {NEOMOON_IMAGE: $image} } else { {} }) {
         launcher container restart $r.role ...$when --force

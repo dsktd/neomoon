@@ -54,6 +54,7 @@ use ($ROOT | path join lib ports.nu)
 use ($ROOT | path join lib request.nu)
 use ($ROOT | path join lib rev.nu)
 use ($ROOT | path join lib roles.nu)
+use ($ROOT | path join lib slots.nu)
 use ($ROOT | path join lib store.nu)
 
 const KINDS = [restart role recreate report sync service side live]
@@ -311,7 +312,7 @@ def write-state [started: int] {
 # The containers this host keeps up, as bin/claude-supervise lists them: [{role, name}]
 def kept-containers []: nothing -> list<record> {
     let seated = roles seated | where {|r| roles enabled $r.role } | select role name
-    [...($seated | where role == $roles.PRIMARY) {role: editor, name: claude-emacs} ...(if ($env.HOME | path join claude .services claude-neomacs-b disabled | path exists) { [] } else { [{role: editor-b, name: claude-emacs-b}] }) ...($seated | where role != $roles.PRIMARY)]
+    [...($seated | where role == $roles.PRIMARY) ...(slots containers) ...($seated | where role != $roles.PRIMARY)]
 }
 
 

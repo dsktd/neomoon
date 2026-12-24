@@ -24,13 +24,12 @@ use ($LIB | path join roll.nu)
 use ($LIB | path join ports.nu)
 use ($LIB | path join report.nu)
 use ($LIB | path join roles.nu)
+use ($LIB | path join slots.nu)
 use ($LIB | path join store.nu)
 use ($LIB | path join wayland.nu)
 
 const NAME = "claude-manager"
 const MECHANIC = "claude-mechanic"
-const EDITOR = "claude-emacs"
-const EDITOR_B = "claude-emacs-b"
 const IMAGE = "claude"
 const SCRATCH = "/tmp/claude-0"
 
@@ -83,52 +82,54 @@ def role-containers []: nothing -> record {
 # The primary role's container: the one a bare `homun` attaches to
 def manager []: nothing -> record { role-containers | get $roles.PRIMARY }
 
-# Neomoon's editor: not a role (no session, no manifest). Its container runs the `emacs` service
-# (container/emacs-container.sh) on the host's Wayland socket and is always started with the
-# primary's. `editor` is its object and what CLAUDE_ROLE says inside it. Slot b of Neomacs
-# (claude-neomacs-b) has a container of its own, `editor-b` here (CLAUDE_ROLE is `editor` inside
-# too, with NEOMOON_SLOT=b): the same plan as slot a's, a function of the slot.
-def editor [slot: string = a]: nothing -> record {
-    let b = $slot == b
-    {name: (if $b { $EDITOR_B } else { $EDITOR }), role: (if $b { "editor-b" } else { "editor" }), slot: $slot, state: (state | path join emacs), notify: true, wayland: true, cockpit: true, cmd: [sh /opt/homun/emacs-container.sh]}
+# Neomoon's editor: not a role (no session, no manifest). Each slot of lib/slots.nu has a container of
+# its own, `editor` here for the first and `editor-<id>` for another (CLAUDE_ROLE is `editor` inside
+# all of them, with NEOMOON_SLOT=<id> beside the first). A container runs the slot's service
+# (container/emacs-container.sh) on the host's Wayland socket, the same plan as the first's, a function
+# of the slot; the first's also runs GNU Emacs and the gateway, and is always started with the primary's.
+def editor [slot?: record]: nothing -> record {
+    let slot = $slot | default (slots load | first)
+    {name: $slot.container, role: (slots role-key $slot), slot: $slot.id, service: $slot.service, state: (state | path join emacs), notify: true, wayland: true, editor: true, cmd: [sh /opt/homun/emacs-container.sh]}
 }
 
-# The containers next to the primary's, by their `neom <object>`: the editor (slot a, then b), then every other role's
-def side-roles []: nothing -> record { {editor: (editor), editor-b: (editor b)} | merge (role-containers | reject $roles.PRIMARY) }
+# The role keys of the slots' containers
+def editor-keys []: nothing -> list<string> { slots load | each {|s| slots role-key $s } }
+
+# The containers next to the primary's, by their `neom <object>`: the editor's (the slots in their order), then every other role's
+def side-roles []: nothing -> record {
+    let editors = slots load | reduce -f {} {|s, acc| $acc | insert (slots role-key $s) (editor $s) }
+    $editors | merge (role-containers | reject $roles.PRIMARY)
+}
 
 # Left by `neom role enable <role>` (host-only config, never mounted): while it exists a bare
 # `neom` and `container restart` also take care of that role's container
 def role-marker [role: string]: nothing -> path { roles marker $role }
 
-# Slot a's container is always on; b's unless its service carries a `disabled` marker (it follows a's, emacs-container.sh)
+# A slot's container is kept up as `slots enabled` says (the first always), a role's when enabled
 def role-enabled [role: string]: nothing -> bool {
-    if $role == editor-b { not (root | path join .services claude-neomacs-b disabled | path exists) } else { $role == editor or (roles enabled $role) }
+    let slot = slots load | where {|s| (slots role-key $s) == $role } | get -o 0
+    if $slot == null { roles enabled $role } else { slots enabled $slot }
 }
 
 
 # The side roles that are enabled, in their fixed order
 def enabled-roles []: nothing -> list<record> { side-roles | values | where {|r| role-enabled $r.role } }
 
-# The editor containers that are enabled: slot a's, then b's
-def editors []: nothing -> list<record> { enabled-roles | where role in [editor editor-b] }
+# The editor containers that are enabled, in the slots' order
+def editors []: nothing -> list<record> { enabled-roles | where {|r| $r.editor? | default false } }
 
-# The words for the two Neomacs slots: `stable` is slot a (service claude-neomacs, container claude-emacs), `dev`
-# is slot b. `a` and `b` stay as aliases until the old tree is deleted (then the slots are renamed for good).
-def slot-word [word?: any]: nothing -> any {
-    match $word { "stable" => "a", "dev" => "b", _ => $word }
-}
-
-# `editor-stable` and `editor-dev` name the slots' containers like `editor-a` and `editor-b` (same alias note)
-def slot-name [slot: string]: nothing -> string { if $slot == a { "stable" } else { "dev" } }
-
+# `editor-<slot>` names a slot's container by any word of the slot; the first's key in a list of targets
+# is `editor-a` (`editor` alone means all of them)
 def editor-word [word: string]: nothing -> string {
-    match $word { "editor-stable" => "editor-a", "editor-dev" => "editor-b", _ => $word }
+    let slot = if ($word | str starts-with "editor-") { slots by-word ($word | str replace "editor-" "") }
+    if $slot == null { $word } else { $"editor-($slot.id)" }
 }
 
-# The slot `editor use` names (a for gnu or nothing): its container is the active one, the other the idle one
-def active-slot []: nothing -> string {
-    if (try { open --raw (root | path join .services editor use) | str trim } catch { "" }) == b { "b" } else { "a" }
-}
+# A slot's container key as `side-roles` names it (`editor-<id>` already is)
+def slot-key [key: string]: nothing -> string { if $key == (first-key) { "editor" } else { $key } }
+
+# The key `editor-word` gives the first slot's container
+def first-key []: nothing -> string { $"editor-(slots load | first | get id)" }
 
 # The host service (systemd/neomoon-host.service, bin/neom-host): the one user unit that answers the
 # containers' requests, supervises the role containers and follows the pin, with this checkout
@@ -279,7 +280,7 @@ def wayland-stale []: nothing -> list<string> {
     let host = wayland-dir | path join wayland-0
     if not ($host | path exists) { return [] }
     let inode = ls -l $host | get 0.inode | into string
-    [$NAME $EDITOR $EDITOR_B] | where {|name|
+    [$NAME ...(slots load | get container)] | where {|name|
         let seen = ^timeout 5 podman exec $name stat -L -c %i /run/claude-wayland.d/wayland-0 | complete
         $seen.exit_code == 0 and ($seen.stdout | str trim) != $inode
     }
@@ -476,9 +477,9 @@ def compact-inbox []: nothing -> path { root | path join .services compact emacs
 # `shape`). bus/<role>/user-state/ is where that role's reader marks what it delivered: rw for the
 # role, read-only to every other one.
 def bus-root []: nothing -> path { root | path join .services bus }
-# Slot b's container is `editor` on the bus (CLAUDE_ROLE), so it has no directories of its own
+# The slots' containers are all `editor` on the bus (CLAUDE_ROLE), so only that one has directories of its own
 def bus-roles []: nothing -> list<string> {
-    [$roles.PRIMARY ...(side-roles | reject editor-b | values | where {|r| (role-enabled $r.role) and ($r.kind? | default container) != box } | get role)] | uniq
+    [$roles.PRIMARY ...(side-roles | reject --optional ...(editor-keys | skip 1) | values | where {|r| (role-enabled $r.role) and ($r.kind? | default container) != box } | get role)] | uniq
 }
 def bus-dirs []: nothing -> list<path> {
     [(bus-root | path join user) ...(bus-roles | each {|r| [(bus-root | path join $r) (bus-root | path join $r user host) (bus-root | path join $r user neomoon-desktop) (bus-root | path join $r user-state)] } | flatten)]
@@ -504,19 +505,20 @@ def shape [role: record]: nothing -> record {
         $'--volume=claude-code-bin:($home)/.local/bin'
     ]
     let others = role-containers
-    if ($role.cockpit? | default false) {
+    if ($role.editor? | default false) {
         # The host's own Emacs configuration, Neomoon's flavour (container/services/emacs/run): at
         # the same path inside, mounted read-only when it is not under ~/claude already
         let config = neomoon-config
+        let first = $role.slot == (slots load | first | get id)
         return {
             workdir: (root), paths: $all, gh: false, mkdirs: [...$shared ...(bus-dirs) (secrets-host)], own_claude: false
-            env: [--env CLAUDE_ROLE=editor ...(if ($role.slot? | default a) == b { [--env NEOMOON_SLOT=b] } else { [] }) ...(if $config == null { [] } else { [--env $'NEOMOON_USER_CONFIG=($config)'] })
+            env: [--env CLAUDE_ROLE=editor ...(if $first { [] } else { [--env $'NEOMOON_SLOT=($role.slot)'] }) ...(if $config == null { [] } else { [--env $'NEOMOON_USER_CONFIG=($config)'] })
                 ...[--env $"NEOMOON_NEOMACS=(if (neomoon-key neomacs | default true) == false { 0 } else { 1 })"]
                 # programs.neomoon.neomacsPackage and neomacsCache (container/services/claude-neomacs/run)
                 ...(neomoon-key neomacs_store | if $in == null { [] } else { [--env $'NEOMOON_NEOMACS_STORE=($in)'] })
                 ...(neomoon-key neomacs_cache | if $in == null { [] } else { [--env $'NEOMOON_NEOMACS_CACHE=($in.url) ($in.key)'] })
-                # programs.neomoon.remote.gateway.enable: only slot a's container runs the gateway
-                ...(if ($role.slot? | default a) == b { [] } else { remote-env gateway NEOMOON_GATEWAY })]
+                # programs.neomoon.remote.gateway.enable: only the first slot's container runs the gateway
+                ...(if $first { remote-env gateway NEOMOON_GATEWAY } else { [] })]
             extra: [
                 ...(if $config == null or not ($config | path exists) or ($config | str starts-with $'(root)/') { [] } else { [{src: $config, dst: $config, mode: ro}] })
                 # The user's inboxes and secrets stay writable here and nowhere else
@@ -567,7 +569,7 @@ def shape [role: record]: nothing -> record {
 # Where neomoon-term writes its mirror (its default), and the containers that mount it: the
 # manager's and Neomoon's (the editor slots run the term API entries)
 def term-mirror []: nothing -> path { $env.HOME | path join .local state neomoon-term mirror }
-def term-mirror-role [role: record]: nothing -> bool { $role.role == $roles.PRIMARY or ($role.cockpit? | default false) }
+def term-mirror-role [role: record]: nothing -> bool { $role.role == $roles.PRIMARY or ($role.editor? | default false) }
 
 # askd, the host's verifier of permission asks (docs/ask-sign.md), as the container sees it whose
 # permission hook asks it, the primary role's: the directory of its socket at /run/neomoon (the
@@ -772,12 +774,11 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
 # /proc directly. A role with `restart: none` has no restart policy: an exit 75 means an update
 # was requested and claude-attach must see the stopped container.
 def health [role: record]: nothing -> list<string> {
-    let cmd = if ($role.slot? | default a) == b {
-        # Slot b's container: its own daemon (no GNU Emacs here)
-        $"/nix/var/nix/profiles/emacs/bin/emacsclient -s (root)/.services/claude-neomacs-b/socket -e t"
-    } else if ($role.cockpit? | default false) {
-        # Either daemon answering is healthy: GNU Emacs, the backup, is off by default
-        $"/nix/var/nix/profiles/emacs/bin/emacsclient -s (root)/.services/claude-neomacs/socket -e t || /nix/var/nix/profiles/emacs/bin/emacsclient -s (root)/.services/emacs/socket -e t"
+    let cmd = if ($role.editor? | default false) {
+        # Another slot's container has its own daemon alone (no GNU Emacs). In the first's either
+        # daemon answering is healthy: GNU Emacs, the backup, is off by default
+        let socket = {|service| $"/nix/var/nix/profiles/emacs/bin/emacsclient -s (root)/.services/($service)/socket -e t" }
+        if $role.service != (slots load | first | get service) { do $socket $role.service } else { $"(do $socket $role.service) || (do $socket emacs)" }
     } else {
         $role.manifest.health? | default "" | str replace --all '@root' (root)
     }
@@ -865,7 +866,7 @@ def planned-notify-socket []: nothing -> any {
 # across changes of the launcher. Starts nothing; `hash` is what the container's label would carry.
 def plan-text [key: string]: nothing -> string {
     let all = {($roles.PRIMARY): (manager)} | merge (side-roles)
-    let base = $key | str replace -r '-egress$' '' | if $in == editor-a { "editor" } else { $in }  # `<box>-egress` is a box's proxy
+    let base = slot-key (editor-word ($key | str replace -r '-egress$' ''))  # `<box>-egress` is a box's proxy
     if $base not-in ($all | columns) {
         error make {msg: $"unknown role '($key)'; one of: ($all | columns | str join ', ')"}
     }
@@ -1041,13 +1042,14 @@ def --env service-run [] {
 
 # The Manager's container, and each enabled side role's too,
 def --env up [] {
+    slots publish
     let notify = ensure-notify-proxy
     wayland-link
     # The Emacs container first and on its own: neither waits for the other, a failed start of one
     # does not stop the other
     for e in (editors) { try { ensure-container (side-plan $e $notify) } catch {|err| log error $"($e.name): ($err.msg)" } }
     ensure-container (side-plan (manager) $notify)
-    for role in (enabled-roles | where {|r| not ($r.cockpit? | default false) }) { ensure-container (side-plan $role $notify) }
+    for role in (enabled-roles | where {|r| not ($r.editor? | default false) }) { ensure-container (side-plan $role $notify) }
 }
 
 # Before attaching: with neomoon.service the unit starts the container, so a launch only
@@ -1202,7 +1204,7 @@ def home-status []: nothing -> string {
     let health = if $counts == null { "doctor:     unavailable" } else { $"doctor:     ($counts.ok) ok, ($counts.warn) warn, ($counts.fail) fail" }
     let running = {|name| try { if (is-running $name) { "running" } else { "stopped" } } catch { "unknown" } }
     [
-        $"containers: manager (do $running $NAME), editor (do $running $EDITOR), editor b (do $running $EDITOR_B)"
+        $"containers: manager (do $running $NAME), (slots load | each {|s| $'(slots role-key $s | str replace '-' ' ') (do $running $s.container)' } | str join ', ')"
         $"editor:     (do $check .editor | str replace -r ' \(.*' '')"
         $"version:    live ($l.state), pin (if $pinned == '' { '-' } else { $pinned })"
         $health
@@ -1255,16 +1257,17 @@ def --env "main version" [] {
 # the containers: start, stop and recreate them (the manager's, the editor's, the mechanic's or a local role's), print the plan of one
 def --env --wrapped "main container" [...words: string] { group-help container $words }
 
-# The containers a role word names: `manager`, `editor` (both slots'), `editor-stable` and `editor-dev`
-# (one each; `editor-a` and `editor-b` too), the mechanic and any local role with a container
+# The containers a role word names: `manager`, `editor` (every slot's), `editor-<slot>` (one), the
+# mechanic and any local role with a container
 def role-targets [word: string]: nothing -> list<record> {
     let key = editor-word $word
     if $key == manager { return [(manager)] }
     if $key == editor { return (editors) }
-    if $key == editor-a { return [(editor)] }
+    if $key == (first-key) { return [(editor)] }
     let seated = side-roles | reject editor
     if $key not-in ($seated | columns) {
-        error make {msg: $"no container for '($word)'; one of: manager, editor, editor-stable, editor-dev, (side-roles | reject editor editor-b | columns | str join ', ')"}
+        let slot_words = slots names | each {|n| $"editor-($n)" }
+        error make {msg: $"no container for '($word)'; one of: manager, editor, ($slot_words | str join ', '), (side-roles | reject ...(editor-keys) | columns | str join ', ')"}
     }
     [($seated | get $key)]
 }
@@ -1284,7 +1287,7 @@ def --env side-verb-run [role: record, verb: string] {
         start => { ensure-container (side-plan $role (side-notify $role)) }
         stop => { stop-on-purpose $name }
         restart => {
-            if ($role.cockpit? | default false) { wayland-await }
+            if ($role.editor? | default false) { wayland-await }
             let plan = side-plan $role (side-notify $role)
             preflight $plan
             await-agents [$plan]
@@ -1297,15 +1300,16 @@ def --env side-verb-run [role: record, verb: string] {
 # Refuse a stop or restart of ROLE's container while it has work, unless forced: the manager's
 # also counts the deploy locks, a role's own container only its claude-busy, the editor's never
 def busy-guard [role: record, force: bool, line: string] {
-    if $role.role in [editor editor-b] { return }
+    if ($role.editor? | default false) { return }
     if $role.role == $roles.PRIMARY { busy guard $force $role.name $line } else { busy guard --own $force $role.name $line }
 }
 
 # start the containers
 #
-# make sure the containers run: all of them with no role, else the manager's, the editor's (both slots; `editor-stable` or `editor-dev` for one), the mechanic's or a local role's with a container
+# make sure the containers run: all of them with no role, else the manager's, the editor's (every slot's; `editor-<slot>` for one), the mechanic's or a local role's with a container
 def --env "main container start" [role?: string] {
     cli {
+        slots publish
         if $role != null { for r in (role-targets $role) { side-verb $r start }; return }
         bus-notice "The user started the manager container (claude-manager)."
         try { report check }
@@ -1327,31 +1331,32 @@ def --env "main container stop" [role?: string, --force] {
 
 # recreate the containers on a rebuilt image
 #
-# recreate the containers so a rebuilt image applies, without attaching: all of them with no role, else one (manager, mechanic, a local role, `editor` for both slots or `editor-stable` / `editor-dev` for one); the editor's only when its planned mounts/env changed or it is down, or with --with-editor, and always when named; --when-changed leaves a running container with an unchanged plan alone; refused while work is ongoing, unless --force (the editor's never is)
+# recreate the containers so a rebuilt image applies, without attaching: all of them with no role, else one (manager, mechanic, a local role, `editor` for every slot or `editor-<slot>` for one); the editor's only when its planned mounts/env changed or it is down, or with --with-editor, and always when named; --when-changed leaves a running container with an unchanged plan alone; refused while work is ongoing, unless --force (the editor's never is)
 def --env "main container restart" [...role: string, --with-editor, --when-changed, --force] {
     cli {
         let only = editor-word ($role | get -o 0 | default all)
-        let valid = [all manager editor editor-a editor-b ...(enabled-roles | get role)] | uniq
+        let valid = [all manager editor (first-key) ...(enabled-roles | get role)] | uniq
         if $only not-in $valid { error make {msg: $"'($only)' is not a container to restart; one of: ($valid | str join ', ')"} }
         let line = $"neom container restart ($only | if $in == all { '' } else { $in })" | str trim
         if $only in [all manager] { busy guard $force $NAME $line }
-        for r in (side-roles | reject editor editor-b | values | where {|r| ($only in [all $r.role]) and (role-enabled $r.role) }) { busy guard --own $force $r.name $line }
+        for r in (side-roles | reject ...(editor-keys) | values | where {|r| ($only in [all $r.role]) and (role-enabled $r.role) }) { busy guard --own $force $r.name $line }
         bus-notice (if $only == all { "The user restarted all containers." } else { $"The user restarted the ($only) container." })
         # Preflight all, stop all, only then start the Manager and the enabled side roles, so
         # they follow the same wrapper update. The editor (the user's Emacs) is recreated only when
         # asked (`editor`, --with-editor), when its planned arguments changed or when it is down
         # (a restart used to leave a stopped editor stopped).
+        slots publish
         let notify = ensure-notify-proxy
         wayland-link
         let editors = editors | each {|e| side-plan $e $notify }
         let plans = (if $only in [all manager] { [(side-plan (manager) $notify)] } else { [] })
-            | append (if $only == all { enabled-roles | where {|r| not ($r.cockpit? | default false) } | each {|r| side-plan $r $notify } } else { [] })
-            | append (if $only not-in [all manager editor editor-a editor-b] { [(side-plan (side-roles | get $only) $notify)] } else { [] })
-            | append ($editors | where {|p| $only in [editor $p.role] or ($only == editor-a and $p.role == editor) or $with_editor or ($only == all and (not (is-running $p.name) or (plan-changed $p))) })
+            | append (if $only == all { enabled-roles | where {|r| not ($r.editor? | default false) } | each {|r| side-plan $r $notify } } else { [] })
+            | append (if $only not-in [all manager editor (first-key) ...(editor-keys)] { [(side-plan (side-roles | get $only) $notify)] } else { [] })
+            | append ($editors | where {|p| $only in [editor $p.role] or ($only == (first-key) and $p.role == editor) or $with_editor or ($only == all and (not (is-running $p.name) or (plan-changed $p))) })
             | where {|p| (not $when_changed) or not (is-running $p.name) or (plan-changed $p) }
         if ($plans | is-empty) { log info "Nothing to recreate: running with an unchanged plan"; return }
         log info $"Recreating: ($plans | get name | str join ', ')"
-        if ($plans | any {|p| $p.role in [editor editor-b] }) { wayland-await }
+        if ($plans | any {|p| $p.role in (editor-keys) }) { wayland-await }
         $plans | each {|p| preflight $p }
         snapshot-before-recreate
         # Staggered, so that an agent always answers: with another agent (the mechanic, the runner)
@@ -1414,7 +1419,7 @@ def --env "main session attach" [role?: string, --shell] {
         }
         let target = role-targets $key | first
         ensure-container (side-plan $target (side-notify $target))
-        if $shell or $target.role in [editor editor-b] { exec podman exec -it $target.name /usr/local/bin/nu }
+        if $shell or ($target.editor? | default false) { exec podman exec -it $target.name /usr/local/bin/nu }
         exec ($SCRIPT_DIR | path join bin claude-attach) --no-update $target.name
     }
 }
@@ -1430,9 +1435,10 @@ def --env --wrapped "main internal" [...words: string] { group-help internal $wo
 # the role containers a restart covers, one `<role> <container>` per line in the order of a rolling update: the manager first, the mechanic (the repair crew) last
 def --env "main internal roles" [] {
     cli {
-        let side = enabled-roles | where {|r| not ($r.cockpit? | default false) }
-        # The idle slot's container first (lib/roll.nu recreates and gates it before the active one), named editor-a or editor-b
-        let eds = editors | each {|e| $e | upsert role (if $e.role == editor { "editor-a" } else { $e.role }) } | sort-by {|e| $e.role == $"editor-(active-slot)" }
+        let side = enabled-roles | where {|r| not ($r.editor? | default false) }
+        # The idle slots' containers first (lib/roll.nu recreates and gates them before the active one), named editor-<id>
+        let used = $"editor-(slots used | get id)"
+        let eds = editors | each {|e| $e | upsert role (if $e.role == editor { first-key } else { $e.role }) } | sort-by {|e| $e.role == $used }
         print ([{role: manager, name: $NAME} ...$eds ...($side | where role != mechanic) ...($side | where role == mechanic)] | each {|r| $"($r.role) ($r.name)" } | str join "\n")
     }
 }
@@ -1688,7 +1694,8 @@ def --env "main device add" [name: string, --secrets, --readonly, --alarms] {
         chmod 600 $"($file).tmp"
         mv -f $"($file).tmp" $file
         rm -f ($dir | path join disabled)
-        try { if (is-running $EDITOR) { podman exec $EDITOR claude-services start $svc | complete | ignore } }
+        let first = slots load | first | get container
+        try { if (is-running $first) { podman exec $first claude-services start $svc | complete | ignore } }
         print $"device ($name) added; its key, shown once:"
         print $key
         print "A phone or another Emacs pairs with M-x neomoon-devices-pair instead (container/emacs-next/remote/INSTALL.md)"
@@ -1739,7 +1746,8 @@ def --env "main device del" [name: string] {
         rm $file
         if (glob ($devices | path join "*.json") | is-empty) {
             touch ($dir | path join disabled)
-            try { if (is-running $EDITOR) { podman exec $EDITOR claude-services stop $svc | complete | ignore } }
+            let first = slots load | first | get container
+            try { if (is-running $first) { podman exec $first claude-services stop $svc | complete | ignore } }
         }
     }
 }
@@ -1826,59 +1834,61 @@ def --env --wrapped "main editor" [...words: string] { group-help editor $words 
 
 # show or set which Emacs daemon is active
 #
-# which Emacs daemon is active, the user's: the Neomacs slot stable (the default) or dev; the other slot is for agents to develop and test in; gnu is the backup; no word shows it
+# which Emacs daemon is active, the user's: a Neomacs slot (stable, the default, dev or an added one); another slot is for agents to develop and test in; gnu is the backup; no word shows it
 def --env "main editor use" [which?: string] {
     cli {
         host-only
-        if $which != null and $which not-in [stable dev gnu] { error make {msg: $"an editor is stable, dev or gnu, not '($which)'"} }
-        let word = slot-word $which
+        let slot = if $which != null { slots by-word $which }
+        if $which != null and $which != gnu and $slot == null { error make {msg: $"an editor is (slots names | str join ', ') or gnu, not '($which)'"} }
+        let word = if $slot != null { $slot.name } else { $which }
+        slots publish
         # GNU Emacs, the backup, runs only while chosen: its `disabled` marker keeps it off on boot
         let off = root | path join .services emacs disabled
         if $word == gnu {
             rm -f $off
-            try { if (is-running $EDITOR) { podman exec $EDITOR claude-services start emacs | complete | ignore } }
-        } else if $word in [a b] {
+            let first = slots load | first | get container
+            try { if (is-running $first) { podman exec $first claude-services start emacs | complete | ignore } }
+        } else if $slot != null {
             touch $off
         }
         ^python3 -I ($SCRIPT_DIR | path join container editor-socket) ...(if $word == null { [show] } else { [use $word] })
-        if $word in [a b] { log info "GNU Emacs stays off from the next editor start (neom editor use gnu turns the backup on)" }
-        if $word != null { log info "New calls follow it at once, and the slots within 5 seconds (the slot that becomes active takes the compose drafts, the other goes quiet: no alarms, messages or approvals, no animation); open frames stay on their daemon; `neom emacs` opens one on the active slot" }
+        if $slot != null { log info "GNU Emacs stays off from the next editor start (neom editor use gnu turns the backup on)" }
+        if $word != null { log info "New calls follow it at once, and the slots within 5 seconds (the slot that becomes active takes the compose drafts, the others go quiet: no alarms, messages or approvals, no animation); open frames stay on their daemon; `neom emacs` opens one on the active slot" }
     }
 }
 
 # show or set the roles a Neomacs slot follows
 #
-# the roles a Neomacs slot follows : comma-separated, none for no role; without a `roles` file a slot follows the manager; no word shows both slots. Takes effect at the slot's next start (`neom container restart editor`)
+# the roles a Neomacs slot follows : comma-separated, none for no role; without a `roles` file a slot follows the manager; no word shows every slot. Takes effect at the slot's next start (`neom container restart editor`)
 def --env "main editor roles" [slot?: string, roles?: string] {
     cli {
         host-only
-        if $slot != null and $slot not-in [stable dev] { error make {msg: $"a slot is stable or dev, not '($slot)'"} }
-        let dirs = {a: claude-neomacs, b: claude-neomacs-b}
-        let file = {|slot| root | path join .services ($dirs | get $slot) roles }
-        let slot = slot-word $slot
+        let named = if $slot != null { slots by-word $slot }
+        if $slot != null and $named == null { error make {msg: $"a slot is (slots names | str join ', '), not '($slot)'"} }
+        let file = {|s| root | path join .services $s.service roles }
         if $roles == null {
-            for s in ($slot | if $in == null { [a b] } else { [$in] }) {
+            for s in (if $named == null { slots load } else { [$named] }) {
                 let f = do $file $s
                 let names = if ($f | path exists) { open --raw $f | lines | get -o 0 | default "" } else { "manager" }
-                print $"slot (slot-name $s): roles ($names | if $in == '' { 'none' } else { $in })"
+                print $"slot ($s.name): roles ($names | if $in == '' { 'none' } else { $in })"
             }
             return
         }
-        $"(if $roles == none { '' } else { $roles })\n" | save -f (do $file $slot)
-        log info $"slot (slot-name $slot) follows ($roles) from its next start; `neom container restart editor` restarts the editor now"
+        mkdir (do $file $named | path dirname)
+        $"(if $roles == none { '' } else { $roles })\n" | save -f (do $file $named)
+        log info $"slot ($named.name) follows ($roles) from its next start; `neom container restart editor` restarts the editor now"
     }
 }
 
-# The fast path of `neom emacs`: the host's own neomacsclient on SLOT's socket (a or b), else the
-# selected Neomacs slot's (editor/use: `neomacs` is slot a, `b` is slot b; gnu, a missing client or
-# a missing socket is no fast path). True when a frame opened; false leaves the container route to do it
+# The fast path of `neom emacs`: the host's own neomacsclient on SLOT's socket (a slot's name), else
+# the selected Neomacs slot's (editor/use; gnu, a missing client or a missing socket is no fast path).
+# True when a frame opened; false leaves the container route to do it
 def emacs-host-client [rest: list<string>, slot?: string]: nothing -> bool {
     let services = $env.HOME | path join claude .services
-    let word = if $slot == "a" { "neomacs" } else if $slot == "b" { "b" } else {
-        try { open --raw ($services | path join editor use) | str trim } catch { "neomacs" }
-    }
-    let dir = match $word { "neomacs" | "" => "claude-neomacs", "b" => "claude-neomacs-b", _ => { return false } }
-    let socket = $services | path join $dir socket
+    let word = $slot | default (try { open --raw ($services | path join editor use) | str trim } catch { "" })
+    if $word == gnu { return false }
+    let chosen = if $word == "" { slots load | first } else { slots by-word $word | default (slots load | first) }
+    let socket = $services | path join $chosen.service socket
     if not ($socket | path exists) { return false }
     let target = if ($rest | is-empty) {
         # the tree opens its own layout
@@ -1899,20 +1909,19 @@ def emacs-host-client [rest: list<string>, slot?: string]: nothing -> bool {
 
 # open an Emacs frame
 #
-# open an Emacs frame, on slot stable or dev when named (else the active slot); with Neomacs selected, first through the host's neomacsclient (fast), else through the editor container
+# open an Emacs frame, on a slot (stable, dev or an added one) when named (else the active slot); with Neomacs selected, first through the host's neomacsclient (fast), else through the editor container
 def --env "main emacs" [slot?: string, file?: string, line?: string] {
     cli {
         host-only
         let words = [$slot $file $line] | compact
-        let slot = if ($words | get -o 0) in [stable dev] { slot-word $words.0 } else { null }
-        let rest = if $slot != null { $words | skip 1 } else { $words }
-        if ($rest | length) > 2 { usage-fail "neom emacs takes [stable|dev] [<file> [<line>]]" }
-        if (emacs-host-client $rest $slot) { return }
+        let named = if ($words | get -o 0) in (slots names) { slots by-word $words.0 }
+        let rest = if $named != null { $words | skip 1 } else { $words }
+        if ($rest | length) > 2 { usage-fail $"neom emacs takes [(slots names | str join '|')] [<file> [<line>]]" }
+        if (emacs-host-client $rest $named.name?) { return }
         wayland-heal
         let target = [($rest | get -o 0 | if $in != null { path expand }) ($rest | get -o 1)] | compact
         # a named slot: the container route on that slot's socket (its client runs in the slot's container)
-        let sock = match $slot { "a" => "claude-neomacs", "b" => "claude-neomacs-b", _ => null }
-        let env_sock = if $sock == null { {} } else { {NEOMOON_FRAME_SOCKET: ($env.HOME | path join claude .services $sock socket)} }
+        let env_sock = if $named == null { {} } else { {NEOMOON_FRAME_SOCKET: ($env.HOME | path join claude .services $named.service socket)} }
         with-env $env_sock { nu ($SCRIPT_DIR | path join bin claude-emacs) frame ...$target }
     }
 }

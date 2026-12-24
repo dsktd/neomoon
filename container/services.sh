@@ -939,7 +939,7 @@ case ${1:-} in
 			else
 				case $n in
 					# The editor reloads its Elisp live: never restarted here, a changed run is the user's call
-					claude-neomacs | claude-neomacs-b | emacs)
+					claude-neomacs | claude-neomacs-* | emacs)
 						if [ "$runh" != "$(echo "$was" | cut -d' ' -f1,2)" ]; then
 							echo "claude-services: refresh: $n skipped, editor never restarted; run changed" >>"$d/log"
 							homun-msg send manager editor-restart "editor restart needed: run changed ($n)" >/dev/null 2>&1

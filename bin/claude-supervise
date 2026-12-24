@@ -19,22 +19,20 @@
 const ROOT = path self | path expand | path dirname | path dirname
 use ($ROOT | path join lib busy.nu)
 use ($ROOT | path join lib roles.nu)
+use ($ROOT | path join lib slots.nu)
 use ($ROOT | path join lib request.nu) [now alarm-to]
 use ($ROOT | path join lib store.nu)
 
-# Neomoon's container: not a role, always kept up
-const COCKPIT = {role: editor, name: claude-emacs, cockpit: true}
-# Slot b's own, unless its service is disabled (it follows slot a's)
-def slot-b []: nothing -> list<record> {
-    if (home-path claude .services claude-neomacs-b disabled | path exists) { [] } else { [($COCKPIT | merge {role: editor-b, name: claude-emacs-b})] }
-}
+# Neomoon's containers, one a slot (lib/slots.nu): not roles; the first is always kept up, another
+# unless its service is disabled
+def editors []: nothing -> list<record> { slots containers | each {|c| $c | insert editor true } }
 const WINDOW = 1800
 
 # The containers to keep up: the primary's, Neomoon's, then every other enabled role's.
 # `update` marks the role whose exit 75 asks for a recreate (its manifest's access.update).
 def all-roles []: nothing -> list<record> {
     let seated = roles seated | where {|r| roles enabled $r.role } | each {|r| {role: $r.role, name: $r.name, update: ($r.manifest.access?.update? | default false)} }
-    [...($seated | where role == $roles.PRIMARY) $COCKPIT ...(slot-b) ...($seated | where role != $roles.PRIMARY)]
+    [...($seated | where role == $roles.PRIMARY) ...(editors) ...($seated | where role != $roles.PRIMARY)]
 }
 
 def home-path [...p: string]: nothing -> path { $env.HOME | path join ...$p }

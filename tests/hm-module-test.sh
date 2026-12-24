@@ -143,6 +143,13 @@ echo "$out" | grep -q 'neomoon-roles-dev /home/sample/claude/.services/claude-ne
 echo "$out" | grep -q 'claude-neomacs/roles' && fail "editorNext.dev touches the stable slot: $out"
 ok "editorNext.dev writes the dev slot's roles file only"
 
+out=$(ev 'slots = [ { name = "scratch"; } ];' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "slots: $out"
+echo "$out" | grep -q '"neomoon":{"neomacs":true,"slots":\[{"code":"live","name":"scratch"}\]}' || fail "slots do not reach the host config: $out"
+for bad in '"../x"' '"b"' '"Up"'; do
+	out=$(ev "slots = [ { name = $bad; } ];" 'eval.config.xdg.configFile."claude/config.json".text') && fail "the slot name $bad is accepted: $out"
+done
+ok "slots reach the host config, and an invalid or taken slot name is refused"
+
 out=$(ev 'remote.gateway.enable = true; remote.iroh.enable = true;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "remote: $out"
 echo "$out" | grep -q '"remote":{"gateway":true,"iroh":true}' || fail "remote.gateway and remote.iroh do not reach the host config: $out"
 out=$(ev 'remote.iroh.enable = true;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "remote.iroh: $out"

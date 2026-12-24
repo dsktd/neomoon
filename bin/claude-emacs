@@ -8,6 +8,7 @@
 
 const ROOT = path self | path expand | path dirname | path dirname
 use ($ROOT | path join lib emacs-rpc.nu) [rpc socket]
+use ($ROOT | path join lib slots.nu)
 
 
 # --hold keeps the message on screen when run from the keybind's floating pane
@@ -71,8 +72,9 @@ def "main frame" [
     line?: int
 ] {
     if (which emacsclient | is-empty) { fail --hold "no emacsclient on the host's PATH" }
-    let socket = $env.NEOMOON_FRAME_SOCKET? | default (socket)  # `neom emacs stable|dev` names the slot
-    let neo = ($socket | path dirname | path basename) in [claude-neomacs claude-neomacs-b]
+    let socket = $env.NEOMOON_FRAME_SOCKET? | default (socket)  # `neom emacs <slot>` names the slot
+    let slot = slots by-service ($socket | path dirname | path basename)
+    let neo = $slot != null
     if not $neo and not ($socket | path exists) {
         let container = $env.CLAUDE_CONTAINER? | default "claude-emacs"
         print $"No Emacs server yet; starting the emacs service in ($container)"
@@ -105,17 +107,17 @@ def "main frame" [
     let title = if $neo { "Homun Neomacs" } else { "Homun cockpit" }
     let named = [-F ('((name . "' + $title + '") (title . "' + $title + '"))')]
     let r = if $neo {
-        # The shipped service (container/services/claude-neomacs) runs in the editor container (slot b's,
-        # claude-neomacs-b, in claude-emacs-b: its pid is read there), with
+        # The shipped service (container/services/claude-neomacs) runs in the editor container (another
+        # slot's in that slot's container: its pid is read there), with
         # its drivers linked in its own directory and the client next to the binary named in `bin`
         # (as its run script and `open` use them). The old hand-made service (a gpu.env there) has its
         # client built under ~/claude, run from the Manager's container.
         let dir = $socket | path dirname
         let old = ($dir | path join gpu.env | path exists)
-        let editor = $env.CLAUDE_CONTAINER? | default (if ($dir | path basename) == claude-neomacs-b { "claude-emacs-b" } else { "claude-emacs" })
+        let editor = $env.CLAUDE_CONTAINER? | default $slot.container
         let container = if $old { $env.CLAUDE_MANAGER_CONTAINER? | default claude-manager } else { $editor }
         # Where the service runs (its pid is read there): the role in its file `only`, as services.sh reads it.
-        # Both slots run in their editor container, the hand-made one too
+        # Every slot runs in its editor container, the hand-made one too
         let runs = if ((try { open --raw ($dir | path join only) | str trim } catch { "manager" }) == "editor") { $editor } else { $env.CLAUDE_MANAGER_CONTAINER? | default claude-manager }
         # Every slot waits until it is ready, so a frame right after a restart or a reboot needs no
         # retry by hand (tracker 499; the user, 12-14: `neom emacs` always ends in a frame)

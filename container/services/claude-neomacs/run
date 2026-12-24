@@ -11,7 +11,7 @@
 set -u
 cd "$(dirname "$0")" || exit
 here=$(pwd)
-# Slot b (claude-neomacs-b/run) runs this script with its own directory for state and socket;
+# Another slot (claude-neomacs-b/run) runs this script with its own directory for state and socket;
 # the builds (links, GC roots) stay here, shared
 slot=${NEOMOON_SLOT_DIR:-$here}
 conf=${CLAUDE_EMACS_CONF:-/opt/homun/emacs}
@@ -66,9 +66,10 @@ NM_ROLES=$(if [ -e "$slot/roles" ]; then head -n1 "$slot/roles"; else echo manag
 NEOMOON_SLOT=${NEOMOON_SLOT:-a}
 export NM_ROLES NEOMOON_SLOT
 conf=${conf%/*}/emacs-next
-# A slot with a file `stable' runs the known-good checkout (bin/neomoon-promote keeps editor/good)
-# instead of the live tree; without that checkout it falls back to live, loudly
-if [ -e "$slot/stable" ]; then
+# A slot with promoted code (its entry in the slot table, or a file `stable' in its directory) runs the
+# known-good checkout (bin/neomoon-promote keeps editor/good) instead of the live tree; without that
+# checkout it falls back to live, loudly
+if [ -e "$slot/stable" ] || [ "$(python3 -I "${conf%/*}/editor_slots.py" code "$slot")" = promoted ]; then
 	good=$here/../editor/good/container/emacs-next
 	if [ -f "$good/init.el" ]; then conf=$(cd "$good" && pwd); else echo "claude-neomacs: stable slot but no good checkout at $good; running the live tree" >&2; fi
 fi

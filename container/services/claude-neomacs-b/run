@@ -1,17 +1,20 @@
 #!/usr/bin/env sh
-# claude-neomacs-b: Neomacs slot b, the second full Neomoon beside slot a (claude-neomacs). The
-# active slot (`neom editor use stable|dev`) is the user's; the other is where agents develop and test.
-# Same binary, packages, drivers and tree as slot a: its run runs here with NEOMOON_SLOT=b and this
-# directory for state, errors, settings and the socket.
-# Enabled and disabled with slot a (emacs-container.sh).
+# claude-neomacs-<id>: a Neomacs slot beside the first (claude-neomacs), slot b (dev) as shipped and
+# the same script copied for an added slot (emacs-container.sh); the id is the directory's suffix. The
+# active slot (`neom editor use <slot>`) is the user's; another is where agents develop and test.
+# Same binary, packages, drivers and tree as the first: its run runs here with NEOMOON_SLOT=<id> and
+# this directory for state, errors, settings and the socket.
+# Enabled and disabled with the first slot (emacs-container.sh).
 set -u
 cd "$(dirname "$0")" || exit
 b=$(pwd)
+name=${b##*/}
+slot=${name#claude-neomacs-}
 a=$(cd ../claude-neomacs && pwd) || exit
 # Slot a's run must be the shipped one (it reads NEOMOON_SLOT_DIR): an older copy, installed by hand
 # and so never refreshed (no .from-wrapper), would start slot a's own daemon on its socket and exit 1
 [ -f "$a/run" ] && grep -q NEOMOON_SLOT_DIR "$a/run" || {
-	echo "claude-neomacs-b: $a/run is not the shipped one (no slot support): replace it, see docs/emacs-next.md" >&2
+	echo "$name: $a/run is not the shipped one (no slot support): replace it, see docs/emacs-next.md" >&2
 	exit 1
 }
 # The client and the drivers of a frame are looked up here (bin/claude-emacs)
@@ -21,7 +24,7 @@ for l in mesa vulkan; do ln -sfn "$a/$l" "$l"; done
 set -a
 . "$a/env"
 set +a
-export NEOMOON_SLOT=b NEOMOON_SLOT_DIR="$b"
+export NEOMOON_SLOT="$slot" NEOMOON_SLOT_DIR="$b"
 # A file `roles' here names the roles this slot follows (claude-neomacs/run reads it, in either slot)
-echo "claude-neomacs-b: starting $a/run in slot b" >&2
+echo "$name: starting $a/run in slot $slot" >&2
 exec sh "$a/run"

@@ -389,9 +389,9 @@ class Server:
                 out.flush()
 
 
-if __name__ == "__main__" and sys.argv[1:] == ["dev-check"]:
-    # For bin/neom-emacs: exit 1 with the reason when a dev call must not be sent
-    refusal = dev_refusal()
+if __name__ == "__main__" and sys.argv[1:2] == ["dev-check"]:
+    # For bin/neom-emacs: exit 1 with the reason when a dev call, or one to the slot named, must not be sent
+    refusal = dev_refusal(slot=sys.argv[2] if len(sys.argv) > 2 else None)
     if refusal:
         sys.exit(refusal)
 elif __name__ == "__main__":

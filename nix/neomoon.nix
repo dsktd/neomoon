@@ -5,6 +5,8 @@ self:
 let
   cfg = config.programs.neomoon;
   units = import ./units.nix;
+  # the shipped editor slots (lib/slots.nu reads the same file)
+  shippedSlots = builtins.fromJSON (builtins.readFile ../container/editor-slots.json);
   home = config.home.homeDirectory;
 
   # The wrapper reads this one file for everything specific to the machine
@@ -18,6 +20,11 @@ let
       (lib.filterAttrs (_: v: v != null) {
         inherit (cfg) config neomacs;
         avatar = cfg.userAvatar;
+        slots = let names = map (s: s.name) cfg.slots;
+          taken = lib.concatMap (s: [ s.name s.id s.bus ] ++ (s.aliases or [ ])) shippedSlots ++ [ "gnu" "all" "live" "editor" "emacs" "none" ]; in
+          if cfg.slots == [ ] then null
+          else if lib.unique names == names && lib.intersectLists names taken == [ ] then cfg.slots
+          else throw "programs.neomoon.slots: a slot name is taken or used twice: ${lib.concatStringsSep ", " names}";
         # Only the path: the host never builds it for this, the editor container fetches it
         neomacs_store = lib.mapNullable (p: builtins.unsafeDiscardStringContext "${p}") cfg.neomacsPackage;
         neomacs_cache = lib.mapNullable (c: { inherit (c) url; key = c.publicKey; }) cfg.neomacsCache;
@@ -336,7 +343,25 @@ in
       default = null;
       description = "A binary cache that holds neomacsPackage (a Cachix your CI pushes to), trusted for that one fetch.";
     };
-    editorNext = lib.genAttrs [ "stable" "dev" ] (slot: lib.mkOption {
+    slots = lib.mkOption {
+      type = lib.types.listOf (lib.types.submodule {
+        options = {
+          name = lib.mkOption {
+            type = lib.types.strMatching "[a-z]([a-z0-9-]{0,22}[a-z0-9])?";
+            example = "scratch";
+            description = "The slot's name: its service is claude-neomacs-<name>, its container claude-emacs-<name>.";
+          };
+          code = lib.mkOption {
+            type = lib.types.enum [ "live" "promoted" ];
+            default = "live";
+            description = "live: takes every live reload. promoted: runs the known-good checkout and takes promotes.";
+          };
+        };
+      });
+      default = [ ];
+      description = "Editor slots beside stable and dev (the host config key neomoon.slots, docs/emacs-next.md), each with its own container. Names are unique and not a shipped slot's word.";
+    };
+    editorNext = lib.genAttrs (map (s: s.name) shippedSlots) (slot: lib.mkOption {
       type = lib.types.nullOr (lib.types.listOf lib.types.str);
       default = null;
       example = [ "manager" ];
@@ -426,7 +451,7 @@ in
     # editorNext: the slots' `roles` files, which `neom editor roles` writes (run.nu, main editor roles)
     home.activation.neomoonEditorNext = lib.hm.dag.entryAfter [ "writeBoundary" ]
       (lib.concatStrings (lib.mapAttrsToList (slot: roles: lib.optionalString (roles != null) (let
-        dir = "${home}/claude/.services/${if slot == "stable" then "claude-neomacs" else "claude-neomacs-b"}";
+        dir = "${home}/claude/.services/${(lib.findFirst (s: s.name == slot) null shippedSlots).service}";
         marker = pkgs.writeText "neomoon-roles-${slot}" "${lib.concatStringsSep "," roles}\n";
       in ''
         run install -D -m 644 ${marker} ${dir}/roles
