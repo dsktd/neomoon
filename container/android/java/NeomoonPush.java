@@ -25,7 +25,10 @@
    Nothing here names the app: the action strings come from the package
    name (APP_ID of build.sh) and the words shown from the app's label
    (APP_NAME), so two builds with their own ids live side by side on one
-   phone.  */
+   phone.
+
+   Emacs compiles its Java with --release 7: no lambdas, and a local
+   that an inner class uses must be final.  */
 
 package org.gnu.emacs;
 
@@ -138,7 +141,7 @@ public final class NeomoonPush extends BroadcastReceiver
   private static void
   askPermissions (Context context)
   {
-    List<String> missing = new ArrayList<> ();
+    final List<String> missing = new ArrayList<> ();
 
     if (!allowed (context))
       missing.add (Manifest.permission.POST_NOTIFICATIONS);
