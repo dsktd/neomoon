@@ -686,6 +686,15 @@ evil-mouse-drag-region, Args out of range (12-23, #35)."
               (should (eql (posn-point (event-start event)) (cdr case)))
               (should (eq this-command 'mwheel-scroll)))))))))
 
+(ert-deftest neomoon-pointer-takes-a-touchpad-step ()
+  "The pixels that end a precise wheel event are no position: the fix failed on
+them, and the error took it off `pre-command-hook' (12-24)."
+  (let* ((posn (list (selected-window) 1 '(40 . 30) 0))
+         (event (list 'wheel-up posn 1 3 '(0 . 113.0))))
+    (neomoon-pointer-test--with event (vector event) nil
+      (should (equal event (list 'wheel-up posn 1 3 '(0 . 113.0))))
+      (should (eq this-command 'mwheel-scroll)))))
+
 (ert-deftest neomoon-pointer-leaves-a-command-bound-for-the-area-alone ()
   "A tab bar command is bound under the tab-bar prefix and takes the frame."
   (let ((event (list 'mouse-1 (list (selected-frame) 'tab-bar '(40 . 3) 0))))

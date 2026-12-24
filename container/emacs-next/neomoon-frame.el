@@ -958,8 +958,8 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
   "Point a window command's frame or pointless positions at text, or drop it."
   (let ((keys (append (this-command-keys-vector) nil)))
     (dolist (p (cdr-safe last-command-event))
-      (when (and (consp p) (not (memq (posn-area p) keys))
-                 (or (framep (car p)) (and (windowp (car p)) (null (posn-area p)) (not (<= 1 (or (posn-point p) 0) (1+ (buffer-size (window-buffer (car p)))))))))
+      (when (and (consp p) (or (framep (car p)) (and (windowp (car p)) (null (posn-area p)) (not (<= 1 (or (posn-point p) 0) (1+ (buffer-size (window-buffer (car p))))))))
+                 (not (memq (posn-area p) keys)))   ; last: it fails on a touchpad step's pixels, (0 . 113.0) (12-24)
         (if-let* ((at (neomoon-pointer--window-posn p)))
             (progn (setcar p (car at)) (setcdr p (cdr at)))
           (setq this-command #'ignore))))))
