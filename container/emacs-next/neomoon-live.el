@@ -687,15 +687,23 @@ The first of a signature is routed; the record is returned."
 
 ;;; Stalls
 
+(defun neomoon-heal--last-send (slot)
+  "When SLOT (a or b) last logged an op of the user's, as a float, or nil."
+  (when-let* ((dir (if (equal slot "b") "claude-neomacs-b" "claude-neomacs"))
+              (time (neomoon-reload--mtime (neomoon-service-file (concat dir "/ops.jsonl")))))
+    (float-time time)))
+
 (defun neomoon-heal--active-p ()
-  "Non-nil when this daemon is the user's: its slot is the one editor/use names.
+  "Non-nil when this daemon is the user's: the slot they sent from last.
+With no send in either slot it is the one editor/use names, else slot a.
 A daemon that is no slot (`neomoon-slot' nil) counts as active."
-  (let ((slot (neomoon-slot)))
+  (let ((slot (neomoon-slot)) (a (neomoon-heal--last-send "a")) (b (neomoon-heal--last-send "b")))
     (or (not (member slot '("a" "b")))
-        (equal slot (let ((w (string-trim (or (ignore-errors
-                                                (neomoon-source-text (neomoon-service-file "editor/use")))
-                                              ""))))
-                      (if (equal w "b") "b" "a"))))))
+        (equal slot (if (or a b) (if (> (or b 0) (or a 0)) "b" "a")
+                      (if (equal "b" (string-trim (or (ignore-errors
+                                                        (neomoon-source-text (neomoon-service-file "editor/use")))
+                                                      "")))
+                          "b" "a"))))))
 
 (declare-function neomoon-region-strip-add "neomoon-frame")
 
