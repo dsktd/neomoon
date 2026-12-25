@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""neomacs-metrics <pid> <port> <service dir>: one editor's numbers into the metrics store, once a minute.
+
+Neomacs answers `/metrics` on 127.0.0.1:<port> when NEOMACS_DIAGNOSTICS_PORT is set (its diagnostics server:
+counters since its start, read without stopping Lisp). claude-neomacs/run starts this beside the daemon PID and it
+ends with it. Each row has the label `daemon`, the slot's name (stable, dev):
+
+    emacs_cpu_pct, emacs_rss_mb     of the process (/proc)
+    emacs_gcs, emacs_frames         garbage collections and frames drawn in the minute
+    emacs_heap_mb                   live Lisp data after the last collection
+    emacs_frame_{p95,p99,max}_ms    from a change to its frame on the way to the screen, since the start; the
+                                    percentiles are the upper bound of a bucket (1, 2, 4, 8, 16, 33, 66 ms)
+    emacs_frame_reason              frames in the minute by what asked for them (label `reason`)
+
+The same port has CPU profiles while something is slow: `/report?secs=10`, `/profile/native.svg?secs=10`.
+"""
+
+import json
+import os
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import editor_slots  # noqa: E402
+import neomoon_findings as shared  # noqa: E402
+
+EVERY = float(os.environ.get("NEOMACS_METRICS_EVERY") or 60)
+HZ = os.sysconf("SC_CLK_TCK")
+KEEP_DAYS = 30
+
+
+def process(pid, proc="/proc"):
+    """(CPU seconds, resident MB) of PID, or None once it is gone."""
+    try:
+        stat = (Path(proc) / str(pid) / "stat").read_text()
+        rest = stat[stat.rindex(")") + 2 :].split()
+        return None if rest[0] == "Z" else ((int(rest[11]) + int(rest[12])) / HZ, int(rest[21]) * os.sysconf("SC_PAGE_SIZE") / 2**20)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def fetch(port):
+    """What the diagnostics server says, or None (it is not up yet, or this Neomacs has none)."""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{port}/metrics", timeout=5) as r:
+            return json.load(r)
+    except (OSError, ValueError):
+        return None
+
+
+def rows(name, was, now):
+    """The rows of the time from sample WAS (None: the first) to NOW, each {at, cpu, rss, metrics}."""
+    out, m = [("emacs_rss_mb", now["rss"], {})], now["metrics"]
+    if was:
+        out.append(("emacs_cpu_pct", 100 * (now["cpu"] - was["cpu"]) / max(now["at"] - was["at"], 0.001), {}))
+    if m:
+        frame = m["frame"]
+        out.append(("emacs_heap_mb", m["gc"]["live_bytes"] / 2**20, {}))
+        if frame["presents"]:
+            out += [(f"emacs_frame_{k}_ms", frame[f] / 1000, {}) for k, f in
+                    (("p95", "frame_p95_us"), ("p99", "frame_p99_us"), ("max", "max_commit_to_present_us"))]
+        if was and (old := was["metrics"]):
+            out.append(("emacs_gcs", m["gc"]["collections"] - old["gc"]["collections"], {}))
+            out.append(("emacs_frames", frame["presents"] - old["frame"]["presents"], {}))
+            before = old["frame"]["demand_reasons"]
+            out += [("emacs_frame_reason", n, {"reason": r}) for r, v in frame["demand_reasons"].items() if (n := v - before.get(r, 0))]
+    return [(metric, value, {"daemon": name, **labels}) for metric, value, labels in out]
+
+
+def main(pid, port, directory):
+    slot = editor_slots.by_service(editor_slots.load(), directory)
+    name, was = slot["name"] if slot else os.path.basename(directory), None
+    while p := process(pid):
+        now = {"at": time.time(), "cpu": p[0], "rss": p[1], "metrics": fetch(port)}
+        try:
+            shared.record(rows(name, was, now), now["at"], keep_days=KEEP_DAYS)
+        except (KeyError, TypeError) as e:  # another Neomacs may name its counters otherwise
+            print(f"neomacs-metrics: {e!r} is not in what {name} reports", file=sys.stderr, flush=True)
+            now["metrics"] = None
+        was = now
+        time.sleep(EVERY)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    main(int(sys.argv[1]), int(sys.argv[2]), sys.argv[3])

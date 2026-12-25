@@ -685,14 +685,11 @@ def stalls(state, now):
 EVERY = 60
 
 
-def daemons():
-    """{bus name: service directory} of GNU Emacs and every slot."""
-    return {"gnu": "emacs", **{s["bus"]: s["service"] for s in editor_slots.load(SERVICES)}}
-GAP = re.compile(r"^\(:at \S+ :gap ([0-9.]+)")
+STALLED = re.compile(r"stall of ([0-9.]+)s")
 
 
-def new_gaps(path, offset):
-    """(count, largest, new offset) of the gaps over 0.5 s logged after byte `offset`; None starts at the end."""
+def new_stalls(path, offset):
+    """({slot id: [seconds]}, new offset) of the stalls the editors logged after byte OFFSET; None starts at the end."""
     try:
         size = path.stat().st_size
         offset = size if offset is None else 0 if size < offset else offset
@@ -700,17 +697,22 @@ def new_gaps(path, offset):
             f.seek(offset)
             data = f.read()
     except OSError:
-        return 0, 0.0, 0
-    gaps = [float(m.group(1)) for ln in data.decode(errors="replace").splitlines() if (m := GAP.match(ln))]
-    return len(gaps), max(gaps, default=0.0), offset + len(data)
+        return {}, 0
+    data, found = data[: data.rfind(b"\n") + 1], {}
+    for line in data.decode(errors="replace").splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and r.get("kind") == "stall" and (m := STALLED.match(str(r.get("message")))):
+            found.setdefault(r.get("slot"), []).append(float(m[1]))
+    return found, offset + len(data)
 
 
 def metrics(state, now, seen):
-    """Once a minute, per Neomoon daemon its CPU %, GCs, GC seconds, freezes and longest freeze (labels
-    daemon), and the count of errors per state (errwatch_errors, labels state), into the metrics store.
-
-    Each daemon's freeze-watch writes metrics.json (counters: CPU seconds, GCs, GC time) next to
-    its freeze-gaps.log; the rates are the change since the last sample."""
+    """Once a minute, per editor its freezes and the longest (labels daemon, the slot's name), from the stalls it
+    logged, and the count of errors per state (errwatch_errors, labels state), into the metrics store. The editor's
+    other numbers are container/neomacs-metrics'."""
     old = state.setdefault("metrics", {})
     if now - old.get("ts", 0) < EVERY:
         return
@@ -719,21 +721,11 @@ def metrics(state, now, seen):
     for e in seen.values():
         states["warning" if e.get("warning") else "alarmed" if e.get("sent") else "held"] += 1
     rows = [("errwatch_errors", n, {"state": k}) for k, n in states.items()]
-    for daemon, dirname in daemons().items():
-        d = SERVICES / dirname
-        prev = old.get(daemon, {})
-        gaps, largest, offset = new_gaps(d / "freeze-gaps.log", prev.get("offset"))
-        old[daemon] = {"offset": offset}
-        try:
-            m = json.loads((d / "metrics.json").read_text())
-        except (OSError, ValueError):
-            continue
-        old[daemon].update(at=m["at"], cpu=m["cpu"], gcs=m["gcs"], gc=m["gc"])
-        span = m["at"] - prev.get("at", m["at"])
-        ok = span > 0 and m["cpu"] >= prev["cpu"] and m["gcs"] >= prev["gcs"]  # a restart resets the counters
-        rate = {"emacs_cpu_pct": 100 * (m["cpu"] - prev["cpu"]) / span, "emacs_gcs": m["gcs"] - prev["gcs"],
-                "emacs_gc_s": m["gc"] - prev["gc"]} if ok else {}
-        rows += [(name, v, {"daemon": daemon}) for name, v in {**rate, "emacs_freezes": gaps, "emacs_max_freeze_s": largest}.items()]
+    stalled, old["offset"] = new_stalls(SERVICES / "emacs/errors.jsonl", old.get("offset"))
+    for slot in editor_slots.load(SERVICES):
+        gaps = stalled.get(slot["id"], [])
+        rows += [(name, v, {"daemon": slot["name"]}) for name, v in
+                 (("emacs_freezes", len(gaps)), ("emacs_max_freeze_s", max(gaps, default=0.0)))]
     shared.record(rows, now, keep_days=30)
 
 
