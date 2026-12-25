@@ -48,7 +48,8 @@ To make a whole local app public on the internet (one that authenticates its own
 `claude-services edge site add <name> <port>|<service> [auth]`: it is served over TLS at
 `https://<name>.<share suffix>/` through the edge tunnel, with no change on the relay box;
 `auth` adds basic auth in front (password in `~/claude/.services/edge/sites/<name>.password`).
-`edge site list` and `edge site del <name>` show and remove them.
+`edge site list` and `edge site del <name>` show and remove them. While a site or a published page
+exists, the edge starts at every boot; to keep it offline, remove those (a `stop` lasts until the next boot).
 
 `claude-services link <service>` prints the device link `https://<host>/d/<service>` (host:
 `NEOMOON_DEVICE_LINK_HOST` in `.services/neomoon-gateway/env`, a short-link domain of the host's own;

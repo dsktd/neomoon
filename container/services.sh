@@ -147,6 +147,9 @@ here() {
 	[ "$(cat "$1/only" 2>/dev/null || echo manager)" = "$role" ]
 }
 
+# The edge ships disabled and starts with the first share; one with something published comes back at a boot
+edge_wanted() { [ "$(basename "$1")" = edge ] && python3 -I "$(dirname "$0")/claude-edge" wanted; }
+
 # What a running service was started from: a hash of its run script alone and one of run, env and its
 # shipped files, written at every start. refresh restarts a service only when these moved.
 run_hash() { cksum <"$1/run" | cut -d' ' -f1,2; }
@@ -911,7 +914,7 @@ case ${1:-} in
 		jobs=
 		for d in "$root"/*/; do
 			[ ! -L "${d%/}" ] || continue
-			[ -x "$d/run" ] && [ ! -e "$d/disabled" ] && [ "$(basename "$d")" != proxy ] && [ "$(basename "$d")" != "$first" ] && here "${d%/}" || continue
+			[ -x "$d/run" ] && { [ ! -e "$d/disabled" ] || edge_wanted "$d"; } && [ "$(basename "$d")" != proxy ] && [ "$(basename "$d")" != "$first" ] && here "${d%/}" || continue
 			if project_idle "${d%/}"; then echo "$(date +%T) $(basename "$d") skipped: project idle"; continue; fi
 			timed "$(basename "$d")" &
 			jobs="$jobs $!"

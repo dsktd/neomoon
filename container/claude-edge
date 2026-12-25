@@ -12,6 +12,7 @@ own users, such as HedgeDoc). Rollback of a site: delete its json, claude-edge c
   claude-edge config            write the Caddyfile, reload a running Caddy
   claude-edge acme internal|staging|production   who issues certificates (default internal)
   claude-edge tick              drop expired test mappings and pages (the service runs it)
+  claude-edge wanted            exit 0 while a site or page is published (start-all then starts the edge)
   claude-edge tunnel            the ticket for the box (stable key in edge/tunnel-secret)
   claude-edge share <name>|port <n> on test [for <d>] [force] | share test stop
   claude-edge publish <dir|html> [for <d>] | unpublish <token> | published | status
@@ -744,6 +745,16 @@ def published():
         print(f"{meta.stem}\t{left}\t{m.get('source', '?')}")
 
 
+def wanted():
+    """A published site or unexpired page is there: it must be back after a boot."""
+    metas = PAGES_META.glob("*.json") if PAGES_META.exists() else []
+    pages = (read_json(m) for m in metas)
+    now = time.time()
+    return bool(DOMAIN) and (
+        bool(sites()) or any(p and (p.get("expires") or now + 1) > now for p in pages)
+    )
+
+
 def status():
     now = int(time.time())
     for meta in sorted(PAGES_META.glob("*.json")) if PAGES_META.exists() else []:
@@ -763,7 +774,7 @@ def status():
 def main(argv):
     try:
         cmd, rest = (argv[0], argv[1:]) if argv else ("", [])
-        if not DOMAIN and cmd not in ("", "help", "status", "tick"):
+        if not DOMAIN and cmd not in ("", "help", "status", "tick", "wanted"):
             raise EdgeError(
                 "the edge is off: set edge.domain in the host config (programs.neomoon.edgeDomain)"
             )
@@ -771,6 +782,8 @@ def main(argv):
             config()
         elif cmd == "tick" and not rest:
             tick()
+        elif cmd == "wanted" and not rest:
+            return 0 if wanted() else 1
         elif cmd == "acme":
             acme(rest)
         elif cmd == "tunnel" and not rest:
