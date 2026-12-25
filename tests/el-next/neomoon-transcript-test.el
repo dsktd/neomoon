@@ -1831,7 +1831,8 @@ another editor wrote with an older marker; a later one in that file moves it on.
   "Run BODY with SESSION, extra keys of role manager's document, a say queued, now 1000."
   (declare (indent 1))
   `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
-         (neomoon-view--live nil) (neomoon-widget-renderer 'text))
+         (neomoon-view--live nil) (neomoon-widget-renderer 'text)
+         (neomoon-widget--room 82))   ; the room of 80 columns between the old margins
      (cl-letf (((symbol-function 'float-time) (lambda (&optional _) 1000.0)))
        (neomoon-state-load "session/manager" ,session)
        (neomoon-state-load "ui/ops" '(((id . "o1") (role . "manager") (op . "say") (text . "hi") (state . queued))))

@@ -1270,7 +1270,7 @@ and a row for the rest; only those get data, so a flush costs the window."
 (defun neomoon-transcript--prefix (colour col &optional time mark name)
   "The margin of a line: TIME, the gutter with MARK in COLOUR (a bare rule
 without one), then NAME, and the text from column COL."
-  (concat (propertize (if (> (neomoon-transcript-token :cols :time) 0) (or time "") "") 'face (neomoon-transcript-face 'time nil t))
+  (concat (propertize (if (and time (> (neomoon-transcript-token :cols :time) 0)) (concat " " time) "") 'face (neomoon-transcript-face 'time nil t))
           (neomoon-transcript--at (neomoon-transcript-token :cols :time))
           (cond (mark (if (get-text-property 0 'face mark) mark (propertize mark 'face (neomoon-transcript-face 'dot colour t))))
                 (neomoon-transcript--bar (propertize neomoon-transcript--bar 'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :new) t)))
@@ -1310,9 +1310,9 @@ puts the rule on that edge of the row, under the label too, so it touches the
 tint next to it; the newline is then as small as the rest, or the row would be
 taller than its rule."
   (let ((rule (neomoon-transcript-face (or edge 'rule))) (text (neomoon-transcript-face (or edge 'time))))
-    (concat (propertize " " 'display '(space :align-to (7 . width)) 'face rule)
+    (concat (propertize " " 'display `(space :align-to (,(max 7 (1- (neomoon-transcript-token :cols :text))) . width)) 'face rule)
             (and label (propertize (concat " " label " ") 'face text))
-            (propertize " " 'display `(space :align-to (- right (,(if note (+ 2 (string-width note)) 1) . width))) 'face rule)
+            (propertize " " 'display `(space :align-to (- right ,(if note `(,(+ 2 (string-width note)) . width) '(1)))) 'face rule)
             (and note (propertize (concat " " note) 'face text))
             (if edge (propertize "\n" 'face 'neomoon-time) "\n"))))
 
@@ -2117,13 +2117,14 @@ On a Live agent row open the agent's detail; else open or fold the row."
     "x" #'neomoon-transcript-cancel "dd" #'neomoon-transcript-cancel "u" #'neomoon-transcript-uncancel))
 
 (defun neomoon-transcript-open (role)
-  "The buffer showing ROLE's transcript, without a mode line, spaced by the
-:space token; point at the middle when it is at the start, as in a new one."
-  (let* ((buf (neomoon-view-open 'transcript role)) (narrow (eq neomoon-region-shape 'narrow))
-         (m (if narrow 0 (neomoon-transcript-token :space :margin))))
+  "The buffer showing ROLE's transcript, without a mode line.
+Its tints and rules reach the window's edges.  Point is at the middle when
+it is at the start, as in a new one."
+  (let* ((buf (neomoon-view-open 'transcript role))
+         (fringe (if (eq neomoon-region-shape 'narrow) 0 1)))   ; without one Neomacs puts a `\\' on wrapped rows
     (with-current-buffer buf
       ;; no `scroll-margin', here or anywhere: see `neomoon-scroll-margin' (12-13)
-      (setq-local mode-line-format nil left-margin-width m right-margin-width m word-wrap t truncate-lines nil
+      (setq-local mode-line-format nil left-margin-width 0 right-margin-width 0 left-fringe-width fringe right-fringe-width fringe word-wrap t truncate-lines nil
                   fringe-indicator-alist (cons '(continuation nil nil) fringe-indicator-alist)) ; no wrap arrows (12-13)
       (add-to-invisibility-spec 'neomoon-transcript-fold)
       (add-hook 'post-command-hook #'neomoon-transcript--read nil t)
@@ -2134,7 +2135,7 @@ On a Live agent row open the agent's detail; else open or fold the row."
       ;; Neomacs scrolls natively only with this hook empty; evil's jump list and the pointer fix
       ;; are not needed to read (12-17)
       (setq-local pre-command-hook nil)
-      (dolist (w (get-buffer-window-list buf nil t)) (set-window-margins w m m) (when narrow (set-window-fringes w 0 0)))
+      (dolist (w (get-buffer-window-list buf nil t)) (set-window-margins w 0 0) (set-window-fringes w fringe fringe))
       (when (bobp) (goto-char (neomoon-transcript--middle)))
       (unless neomoon-transcript--judged-texts (neomoon-transcript--arrivals (car (split-string role))))
       (add-hook 'neomoon-state-flush-hook #'neomoon-transcript--arrived 50))   ; after the views drew

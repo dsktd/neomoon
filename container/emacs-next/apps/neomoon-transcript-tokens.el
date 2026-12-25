@@ -21,7 +21,7 @@
 (require 'neomoon-view)
 
 (defconst neomoon-transcript-tokens
-  '(:cols (:time 6 :dot 8 :text 8 :speaker 18 :name 9)
+  '(:cols (:time 7 :dot 9 :text 9 :speaker 19 :name 9)
     :cols-narrow (:time 0 :dot 2 :text 2 :speaker 2 :name 16)
     :fold (:long 12 :folded 5)
     :glyph (:dot "●" :gutter "│" :agent "◆" :workflow "◆◆" :step "└" :command "$" :running "⋮"
@@ -29,8 +29,8 @@
             :fold-open "▾" :fold-shut "▸" :ok "✓" :fail "✗"
             :new-bar "┃" :new-cap "┏" :read "○" :wait "⏸")
     :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait :busy run)
-    :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :card (err bg 0.14) :compose (you bg 0.12)) :space (:margin 1))
-  "The tokens of option 7: columns, folds, glyphs, palette roles, tints, space.
+    :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :card (err bg 0.14) :compose (you bg 0.12)))
+  "The tokens of option 7: columns, folds, glyphs, palette roles, tints.
 A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.")
 
 (defvar neomoon-region-shape)
