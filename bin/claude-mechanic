@@ -37,7 +37,7 @@ import time
 import urllib.request
 from datetime import datetime
 
-try:  # shared with claude-auditor: container/ in the repo, /opt/homun deployed
+try:  # container/ in the repo, /opt/homun deployed
     sys.path[:0] = [
         os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "container"),
         "/opt/homun",

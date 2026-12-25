@@ -107,14 +107,6 @@
             "command": "sh /opt/homun/emit-hook.sh"
           }
         ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "! sh /opt/homun/is-role.sh primary || python3 -I /opt/homun/coach-hook run || true"
-          }
-        ]
       }
     ],
     "SessionEnd": [
@@ -321,15 +313,6 @@
           {
             "type": "command",
             "command": "sh /opt/homun/emit-hook.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "! sh /opt/homun/is-role.sh primary || python3 -I /opt/homun/coach-hook brief || true"
           }
         ]
       }

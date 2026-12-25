@@ -1,4 +1,4 @@
-"""Shared by the checker and notifier scripts in bin/: the run record, the alarm, the registry loader, the finding ids
+"""Shared by the gauge and notifier scripts: the run record, the alarm, the registry loader, the finding ids
 and the metrics store.
 
 Stdlib only. Each checker passes its role name; nothing else differs between them.

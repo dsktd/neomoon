@@ -592,7 +592,7 @@ route() {
 retire() {
 	d=$(dir "$1") || return 1
 	if [ ! -d "$d" ]; then
-		# A registry entry whose directory is gone (the auditor's "registered but missing"): just drop the entry
+		# A registry entry whose directory is gone (registered but missing): just drop the entry
 		reg=${REGISTRY_DIR:-$root/registry}/service/$1
 		[ -d "$reg" ] || { echo "claude-services: $1: no such service" >&2; return 1; }
 		rm -rf "${reg:?}" && echo "$1: no directory; registry entry service/$1 removed"

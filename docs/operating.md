@@ -137,7 +137,7 @@ restart`.
 
 Built-in roles are neutral role words, one table each in `roles/roles.toml` (described in
 `manager/ROLES.md`; `container/roles.json` is built from it with
-`bin/claude-roles build`, never edited by hand): `manager`, `mechanic`, `digest`, `auditor`, `coach`, `runner`, and the planned
+`bin/claude-roles build`, never edited by hand): `manager`, `mechanic`, `runner`, and the planned
 `intake`. `neom role show` lists them. A manifest also says what the role's
 container is built from (`seat`, `session`, `access`, `health`, `restart`; the fields are described
 at the top of `lib/roles.nu`): the launcher and the host supervisor read every container from

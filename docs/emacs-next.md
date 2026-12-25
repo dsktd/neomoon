@@ -188,7 +188,7 @@ board (tasks) and the inbox show it, and the link retries after 1, 2, 4 ... 30 s
 | `roles`                                                                                                | the role registry, `identities/agent.json`             | no (the gateway)                      | file                            | link, gateway |
 | `tracker`                                                                                              | the tracker file                                       | yes        | link, else file                 | link, gateway |
 | `questions`                                                                                            | `claude-question` (ask/pending)                        | yes        | link, else file                 | link, gateway |
-| `usage`, `trains`, `queue-done`, `local-model`, `update`, `digests`, `host/term`                       | their services                                         | no                                    | file                            | link, gateway |
+| `usage`, `trains`, `queue-done`, `local-model`, `update`, `host/term`                                  | their services                                         | no                                    | file                            | link, gateway |
 | `ui/*`                                                                                                 | the editor itself                                      | no                                    | its own                         | its own       |
 
 `doctor` stays a run of the desktop because the run is fresh and carries the editor's own probe, `look` because the desktop writes it.

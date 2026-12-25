@@ -32,7 +32,7 @@ running job ends before the restart, or runs again once after it.
 `retire` is how a service goes away for good: it stops it, moves the directory to
 `.services/.retired/<name>-<date>` (saving the registry info there), removes the registry entry and
 any proxy route and regenerates the proxy config. Moving the directory by hand leaves the registry
-entry behind and the Auditor reports it as registered but missing. `unretire` restores the newest
+entry behind. `unretire` restores the newest
 copy (minus `disabled`, entry included) without starting it.
 
 Rules: bind `127.0.0.1` only; work under a path prefix (relative links, no `/...` URLs); name
@@ -46,7 +46,7 @@ container. Never touch another role's state under `.services/`.
 
 Services shipped with the launcher (`proxy`, `usage-db`, `emacs`, `display`, `graphs`, `status`, `dashboard` and `scheduler`) are refreshed from the launcher's `container/services/` on every start into `~/claude/.services/<name>/`, marked with `.from-wrapper`; a directory you wrote under the same name is left alone. `usage-db` keeps the status line's usage samples in `~/claude/.services/usage-db/usage.sqlite` (table `samples`); its charts and forecast are Grafana's Usage folder (the `graphs` service), first of all http://127.0.0.1:8080/graphs/d/forecast through the proxy. It has no page of its own: port 8420 only answers `/forecast.json` to the local services. Query it with `nu ~/claude/_tools/neomoon/bin/claude-usage db cost [--by day|session|model] [--since 7day]`, or `db sql "select ..."`.
 
-**The registry.** `~/claude/.services/registry/<kind>/<name>/info` lists every system you run (kinds: service, database, table, dashboard, schedule, alarm, role, log). Whenever you add a service, table, dashboard, schedule, alarm or role, add its directory there in the same change, as `key: value` lines: kind, name, owner, purpose, produces, how, `checked_by` (once per checker; leave out when nothing checks it, and write `how: none yet`), plus the identifying keys of its kind (see `claude-registry show service/status` for an example). `claude-registry check` validates it; the Auditor reports anything real that is missing from it.
+**The registry.** `~/claude/.services/registry/<kind>/<name>/info` lists every system you run (kinds: service, database, table, dashboard, schedule, alarm, role, log). Whenever you add a service, table, dashboard, schedule, alarm or role, add its directory there in the same change, as `key: value` lines: kind, name, owner, purpose, produces, how, `checked_by` (once per checker; leave out when nothing checks it, and write `how: none yet`), plus the identifying keys of its kind (see `claude-registry show service/status` for an example). `claude-registry check` validates it.
 
 **A display of your own.** The `display` service is your own headless Wayland display (1280x800, software rendering). Run a program on it with `wayland-run <program> [args]` (for example `wayland-run imv x.png`, in the background) and look with `claude-shot [file]`, which prints a PNG path for the Read tool. Never use `wayland-run host ...`, which opens a window on the user's own display, without asking first. To show the user an image, save it as a PNG and open it in a buffer of Neomoon (ask first, as for any window on their display): Claude Code cannot render one.
 
@@ -101,11 +101,9 @@ time taken, chime against mention). Cockpit / "Events" reads the `events` table 
 (rate per hour by source and kind, and by scheduler alarm). `python3
 ~/claude/.services/discordstats/collect.py once` runs one pass.
 
-## Builds on the board and the model check
+## Builds on the board
 
 A cargo run is a `heavy` task of the service `heavy`: one row in Live, a line per crate it compiles now, and a bar `~34/120`. That total is an estimate, the crate count of the newest earlier run of the same command in the same directory that was as large (`heavy/crates.json`); a first run has no bar.
-
-**Model check.** `bin/claude-models [--changed]` lists the models the Anthropic API offers (`/v1/models`, with the haiku service's key file, no other credential) and prints one line for a new model with no usage-db price row and for a pinned model ID in the repository that is no longer offered. The morning digest runs it with `--changed` and adds a `## Models` section only when the line differs from the last one (state `digest/models.json`). Price rows of older models stay: old usage samples need them.
 
 ## Quick questions in Neomoon
 

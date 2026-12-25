@@ -171,12 +171,6 @@ view's text as a list of lines."
      (cl-letf (((symbol-function 'find-file-other-window) (lambda (f) (setq visited f))))
        ,@body)))
 
-(ert-deftest neomoon-services-toolbox-digest-opens-the-newest ()
-  (neomoon-services-test--toolbox-with
-   (neomoon-state-load "digests" '("2026-12-04.md" "2026-12-05.md"))
-   (neomoon-services-toolbox-digest)
-   (should (equal visited (expand-file-name "2026-12-05.md" (neomoon-services--toolbox-digest-dir))))))
-
 (ert-deftest neomoon-services-toolbox-report-opens-the-newest-or-says-none ()
   (neomoon-services-test--toolbox-with
    (should-error (neomoon-services-toolbox-report) :type 'user-error)
@@ -188,7 +182,6 @@ view's text as a list of lines."
   (let ((dir (make-temp-file "neomoon-services-toolbox" t)))
     (unwind-protect
         (progn (dolist (f '("2026-12-05.md" "notes.txt" "x.md")) (write-region "" nil (expand-file-name f dir)))
-               (should (equal (neomoon-services--toolbox-digests dir) '("2026-12-05.md")))
                (should (equal (neomoon-services--toolbox-reports dir) '("2026-12-05.md" "x.md"))))
       (delete-directory dir t))))
 
@@ -201,7 +194,7 @@ view's text as a list of lines."
 
 (ert-deftest neomoon-services-toolbox-rows-are-in-the-tools-menu ()
   (let ((keys (mapcar (lambda (s) (plist-get (cdr s) :key)) (neomoon-keys--tool-suffixes nil))))
-    (dolist (k '("g" "M" "e")) (should (member k keys)))))
+    (dolist (k '("M" "e")) (should (member k keys)))))
 
 
 ;;;; Host terminal

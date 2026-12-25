@@ -9,7 +9,7 @@
 
 ;; What the host does for the editor, shown and reached from it, each as one
 ;; view of the stage or one row of the tools group: how far an update is, the
-;; manager's Claude sign-in, the newest digest and report and the service list,
+;; manager's Claude sign-in, the newest report and the service list,
 ;; and the host terminal's screen with a proposal the user runs.  All four read
 ;; the host's own files or ask its services, so none is available on a remote
 ;; client.  Terms: see neomoon.el.
@@ -26,7 +26,7 @@
 ;;          draws the times they carry, not ages, so it has no clock (P9)
 ;; signin   the signin service's socket (container/services/signin); the code
 ;;          goes to the service and nowhere else
-;; toolbox  the sources "digests" and "reports", and `claude-services list'
+;; toolbox  the source "reports", and `claude-services list'
 ;; term     the mirror of the host terminals (docs/host-term.md): read only,
 ;;          binds no RET (P4); a proposal is one request file in the spool
 
@@ -41,9 +41,8 @@
 
 ;; `neomoon-services-update' (u), `neomoon-services-signin' (S) and
 ;; `neomoon-services-term' (h) show their view in the stage region; the keys of
-;; a view are in its docstring.  `neomoon-services-toolbox-digest' (g),
-;; `-toolbox-report' (M) and `-toolbox-services' (e) are rows of the tools
-;; group.  The API entries `term read' and `term propose' are what an agent
+;; a view are in its docstring.  `neomoon-services-toolbox-report' (M) and
+;; `-toolbox-services' (e) are rows of the tools group.  The API entries `term read' and `term propose' are what an agent
 ;; uses; a one-line nu or sh block of a reply gets a Run on host button.
 
 ;;; Code:
@@ -334,14 +333,9 @@ replaces any running login and keeps its nonce; code and cancel carry it."
 
 
 ;;;; Toolbox
-;; The newest digest and report, and the service list.
-
-(defun neomoon-services--toolbox-digest-dir () "The daily digests." (neomoon-service-file "digest/"))
+;; The newest report, and the service list.
 
 (defun neomoon-services--toolbox-report-dir () "The Mechanic's reports." (neomoon-service-file "mechanic/reports/"))
-
-(defun neomoon-services--toolbox-digests (dir) "The digest names in DIR, oldest first."
-  (directory-files dir nil "\\`[0-9-]+\\.md\\'"))
 
 (defun neomoon-services--toolbox-reports (dir) "The report names in DIR, oldest first."
   (directory-files dir nil "\\.md\\'"))
@@ -362,8 +356,7 @@ replaces any running login and keeps its nonce; code and cancel carry it."
     (display-buffer (current-buffer))))
 
 (defun neomoon-services-toolbox-start ()
-  "Read and watch the two directories."
-  (neomoon-source-watch "digests")
+  "Read and watch the reports."
   (neomoon-source-watch "reports"))
 
 
@@ -578,11 +571,6 @@ The button is for one line: the host would join the lines of a longer block."
   (neomoon-region-pin 'stage 'signin)
   (neomoon-services-signin-start))
 
-(defun neomoon-services-toolbox-digest ()
-  "Open the newest daily digest."
-  (interactive)
-  (neomoon-services--toolbox-visit "digests" #'neomoon-services--toolbox-digest-dir "digest"))
-
 (defun neomoon-services-toolbox-report ()
   "Open the Mechanic's newest report."
   (interactive)
@@ -612,12 +600,10 @@ The button is for one line: the host would join the lines of a longer block."
   :needs (files "talks to the signin service's socket")
   :commands ((neomoon-services-signin "S" "tools" stage)))
 (neomoon-app neomoon-services-toolbox :was nm-toolbox
-  :needs (files "opens the newest digest and report")
-  :commands ((neomoon-services-toolbox-digest "g" "tools")
-             (neomoon-services-toolbox-report "M" "tools")
+  :needs (files "opens the newest report")
+  :commands ((neomoon-services-toolbox-report "M" "tools")
              (neomoon-services-toolbox-services "e" "tools"))
-  :sources (("digests" neomoon-services--toolbox-digest-dir neomoon-services--toolbox-digests)
-            ("reports" neomoon-services--toolbox-report-dir neomoon-services--toolbox-reports))
+  :sources (("reports" neomoon-services--toolbox-report-dir neomoon-services--toolbox-reports))
   :points ((neomoon-start-hook . neomoon-services-toolbox-start)))
 (neomoon-app neomoon-services-term :was nm-term
   :needs (files "reads the host terminal's mirror")
