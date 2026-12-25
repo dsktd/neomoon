@@ -415,6 +415,29 @@
      (should (= timers (length timer-list)))
      (should (= idle (length timer-idle-list))))))
 
+;; 12-25: a chat scrolled away from its running row kept the whole frame redrawn 30 times a second.
+(ert-deftest neomoon-fx-marks-off-screen-take-their-layer-off-until-one-is-seen ()
+  (neomoon-fx-test--with
+   (let* ((rect '(1 2 3 4)) (spot (lambda () rect))
+          (rest (lambda () (gethash 'neomoon-fx-rest neomoon-sched--pending))))
+     (should (neomoon-fx-mark 's 'spin spot [1.0 1.0 1.0]))
+     (setq rect nil)
+     (neomoon-fx--place-now)
+     (should (stringp neomoon-fx-test--shader))   ; a moment off screen builds no shader again
+     (let ((timer (funcall rest)))
+       (neomoon-fx--place-now)
+       (should (eq timer (funcall rest)))         ; and a later draw does not put the end off
+       (cancel-timer timer)
+       (funcall (timer--function timer)))
+     (should (eq neomoon-fx-test--shader 'off))
+     (should (neomoon-fx-mark 's2 'led spot [1.0 1.0 1.0]))   ; kept, but nothing to draw
+     (should (eq neomoon-fx-test--shader 'off))
+     (setq rect '(5 6 7 8))
+     (neomoon-fx--place-now)
+     (should (stringp neomoon-fx-test--shader))
+     (should-not (funcall rest))
+     (should (= 2 (length neomoon-fx--marks))))))
+
 (ert-deftest neomoon-fx-slots-are-limited-and-the-text-stands-alone ()
   (neomoon-fx-test--with
    (dotimes (i neomoon-fx-slots) (should (neomoon-fx-mark i 'led '(1 2 3 4) [1.0 1.0 1.0])))

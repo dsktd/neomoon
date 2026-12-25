@@ -763,6 +763,18 @@ SPOT is a rect, a function returning one, or (BUFFER NODE-KEY WHERE)."
         ((numberp (car spot)) spot)
         (t (apply #'neomoon-fx-node-rect spot))))
 
+;; Each shader frame draws the whole frame again, also with every mark scrolled off screen (12-25).
+(defun neomoon-fx--marks-show ()
+  "Have the shader draw the marks; nil when it cannot.
+Its layer goes 5 s after the last left the screen: coming back builds it again."
+  (let ((lit (lambda () (seq-some (lambda (m) (plist-get (cdr m) :rect)) neomoon-fx--marks))))
+    (unless (memq 'marks neomoon-fx--refused)
+      (when (funcall lit) (neomoon-sched-cancel 'neomoon-fx-rest) (neomoon-fx-on 'marks))
+      (neomoon-fx-update 'marks)
+      (when (and (memq 'marks neomoon-fx--on) (not (funcall lit)))
+        (neomoon-defer (lambda () (unless (funcall lit) (neomoon-fx-off 'marks))) 5 'neomoon-fx-rest))
+      (not (memq 'marks neomoon-fx--refused)))))
+
 (defun neomoon-fx-mark (key kind spot rgb &rest props)
   "Start or update the mark KEY of KIND over SPOT in RGB; KEY, or nil.
 Nil means nothing is drawn and the text stands alone.
@@ -784,9 +796,8 @@ unless :restart is non-nil."
                              (progn (neomoon-defer #'neomoon-fx--place-now 0.03 'neomoon-fx-place) (plist-get old :rect))
                            (neomoon-fx--rect spot)))
       (setf (alist-get key neomoon-fx--marks nil nil #'equal) m)
-      (if (not (neomoon-fx-on 'marks))
+      (if (not (neomoon-fx--marks-show))
           (setq neomoon-fx--marks (cl-remove key neomoon-fx--marks :key #'car :test #'equal))
-        (neomoon-fx-update 'marks)
         (when once (neomoon-defer #'neomoon-fx--sweep (+ (- (plist-get m :end) now) neomoon-fx--rest) 'neomoon-fx-sweep))
         key))))
 
@@ -794,7 +805,7 @@ unless :restart is non-nil."
   "End the mark KEY; the shader goes with the last effect."
   (when (assoc key neomoon-fx--marks)
     (setq neomoon-fx--marks (cl-remove key neomoon-fx--marks :key #'car :test #'equal))
-    (neomoon-fx-update 'marks)))
+    (neomoon-fx--marks-show)))
 
 (defun neomoon-fx--sweep ()
   "Free the one-shot marks that ended; re-arm for the next to end."
@@ -811,7 +822,7 @@ unless :restart is non-nil."
   (setq neomoon-fx--marks (cl-remove-if (lambda (m) (let ((b (car-safe (plist-get (cdr m) :spot)))) (and (bufferp b) (not (buffer-live-p b)))))
                                         neomoon-fx--marks))
   (dolist (m neomoon-fx--marks) (plist-put (cdr m) :rect (neomoon-fx--rect (plist-get (cdr m) :spot))))
-  (neomoon-fx-update 'marks))
+  (neomoon-fx--marks-show))
 
 (defun neomoon-fx--place (&rest _)
   "Place the marks again after a draw, scroll or resize (one 0.1 s job)."
