@@ -8,15 +8,40 @@
 
 (ert-deftest neomoon-phone-compose-bar-shows-what-applies ()
   (with-temp-buffer
-    (cl-letf (((symbol-function 'neomoon-talk--compose-running-p) #'ignore))
-      (should (equal (substring-no-properties (string-trim (neomoon-phone-compose-bar))) "Send"))
-      (insert "hi")
-      (should (string-match-p "Clear" (neomoon-phone-compose-bar)))
-      (should-not (string-match-p "Stop" (neomoon-phone-compose-bar))))
-    (cl-letf (((symbol-function 'neomoon-talk--compose-running-p) #'always))
-      (should (string-match-p "Send +Stop +Clear" (substring-no-properties (neomoon-phone-compose-bar)))))
-    (should (keymapp (get-text-property 2 'keymap (neomoon-phone-compose-bar))))))
+    (setq-local neomoon-talk--compose-role "r")
+    (cl-flet ((bar () (substring-no-properties (neomoon-phone-compose-bar))))
+      (cl-letf (((symbol-function 'neomoon-talk--compose-running-p) #'ignore)
+                ((symbol-function 'neomoon-talk-compose-target) (lambda () " To R")))
+        (should (string-match-p "\\` *\\+ +To R +Send *\\'" (bar)))
+        (insert "hi")
+        (should (string-match-p "\\+ +Clear .*Send" (bar)))
+        (should-not (string-match-p "Stop" (bar)))
+        (cl-letf (((symbol-function 'neomoon-talk--compose-running-p) #'always))
+          (should (string-match-p "\\+ +Stop +Clear .*Send" (bar))))
+        ;; the + offers what to attach, and a choice brings the buttons back
+        (let (did)
+          (cl-letf (((symbol-function 'neomoon-phone-screenshot) (lambda () (interactive) (setq did t))))
+            (neomoon-phone-compose--attach t)
+            (should (string-match-p "Screenshot +File +×.*Send" (bar)))
+            (funcall (lookup-key (get-text-property 2 'keymap (neomoon-phone-compose-bar)) [header-line mouse-1]))
+            (should did)
+            (should-not neomoon-phone-compose--attaching)))))))
 
+(ert-deftest neomoon-phone-the-box-is-as-tall-as-its-text ()
+  (save-window-excursion
+    (delete-other-windows)
+    (let ((buf (generate-new-buffer " box")) (neomoon-phone-touch-sheet-height 0.4))
+      (unwind-protect
+          (let ((w (split-window nil -5)))
+            (set-window-buffer w buf)
+            (cl-letf (((symbol-function 'neomoon-region-window) (lambda (r) (and (eq r 'foot) w))))
+              (neomoon-phone-touch--fit) (should (= (window-body-height w) 1))
+              (with-current-buffer buf (insert "a\nb\nc"))
+              (neomoon-phone-touch--fit) (should (= (window-body-height w) 3))
+              (with-current-buffer buf (insert (make-string 200 ?\n)))
+              (neomoon-phone-touch--fit)
+              (should (= (window-body-height w) (round (* 0.4 (frame-height)))))))
+        (kill-buffer buf)))))
 
 ;;;; Touch: swipes across the catch-up reader
 

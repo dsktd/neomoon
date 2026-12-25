@@ -63,6 +63,7 @@
 
 ;;; Code:
 
+(require 'face-remap)
 (require 'filenotify)
 (require 'seq)
 (require 'url-util)
@@ -84,7 +85,7 @@
   :prefix "neomoon-phone-")
 
 (defcustom neomoon-phone-touch-sheet-height 0.45
-  "The fraction of the frame the compose sheet takes while it is selected."
+  "The most of the frame the message box takes; it is as tall as its text."
   :type 'number :group 'neomoon-phone)
 
 (defcustom neomoon-phone-screenshot-dirs
@@ -101,7 +102,7 @@
 (defconst neomoon-phone-look
   `((neomoon-theme-oled . t) (neomoon-transcript-catchup . t) (neomoon-remote-update-live . nil)
     (neomoon-region-narrow-cols . ,most-positive-fixnum) (neomoon-region-wide-cols . ,most-positive-fixnum)
-    (neomoon-preset-tab-bar . nil) (neomoon-talk-compose-bar-function . neomoon-phone-compose-bar))
+    (neomoon-preset-tab-bar . nil) (neomoon-talk-compose-tuck . nil) (neomoon-talk-compose-bar-function . neomoon-phone-compose-bar))
   "The shared variables the phone sets.
 A value the user's settings keep is left alone.")
 
@@ -114,37 +115,77 @@ A value the user's settings keep is left alone.")
   (with-eval-after-load 'evil (with-no-warnings (evil-set-initial-state 'neomoon-talk-compose-mode 'insert))) ; the keyboard types past normal (12-13)
   (advice-remove 'touch-screen-pinch #'neomoon-phone-touch--unscroll)   ; 12-14's first try
   (add-hook 'pre-redisplay-functions #'neomoon-phone-touch--unscroll)
+  (add-hook 'neomoon-talk-compose-mode-hook #'neomoon-phone-compose-setup)
+  (dolist (b (buffer-list)) (with-current-buffer b (when (derived-mode-p 'neomoon-talk-compose-mode) (neomoon-phone-compose-setup))))
   (face-spec-set 'neomoon-button '((t :height 1.2)) 'face-override-spec) ; a finger's height, over any theme
   (setq truncate-partial-width-windows nil))   ; a pinch's zoom took a window under 50 columns: cut lines
 
 (neomoon-app phone-look :points ((neomoon-setup-hook . neomoon-phone-look-apply)))
 
+;; The message box (the user, 12-25): as tall as its text, on the tint of the desktop's, Send alone
+;; at the right under the thumb, what loses something at the left.
+
+(defvar-local neomoon-phone-compose--tint nil "The tint's face remapping, taken off before the next.")
+(defvar-local neomoon-phone-compose--attaching nil "Non-nil while the bar offers what to attach.")
+
+(defun neomoon-phone-compose-setup ()
+  "Tint this message box and have it follow its text; safe to repeat."
+  (when neomoon-phone-compose--tint (face-remap-remove-relative neomoon-phone-compose--tint))
+  (setq neomoon-phone-compose--tint
+        (face-remap-add-relative 'default :background (plist-get (neomoon-transcript-tint-of 'compose) :background)))
+  (add-hook 'after-change-functions #'neomoon-phone-touch--refit nil t))
+
+(defun neomoon-phone-compose--attach (on)
+  "Offer what to attach in the bar when ON, else the box's own buttons."
+  (setq neomoon-phone-compose--attaching on)
+  (force-mode-line-update))
+
 (defun neomoon-phone-compose-bar ()
-  "Send, Stop while the role works and Clear while there is text, as taps."
-  (let ((buf (current-buffer)))
-    (cl-flet ((tap (label role fn)
-                (concat " " (neomoon-region-tap (concat " " label " ") (lambda () (with-current-buffer buf (funcall fn)))
-                                                (alist-get role neomoon-widget--faces)))))
-      (concat (tap "Send" 'primary #'neomoon-talk-compose-send)
-              (and (neomoon-talk--compose-running-p) (tap "Stop" 'danger #'neomoon-talk-compose-interrupt))
-              (and (> (buffer-size) 0) (tap "Clear" 'secondary #'neomoon-talk-compose-clear))))))
+  "The box's header: attach, Stop and Clear at the left, who it is to, Send.
+Stop is there while the role works, Clear while there is text.  The + offers
+a file or the newest screenshot instead."
+  (let ((buf (current-buffer)) (scale 1.3) (role neomoon-talk--compose-role))
+    (cl-flet* ((tap (label kind fn)
+                 (concat " " (neomoon-region-tap (concat " " label " ") (lambda () (with-current-buffer buf (funcall fn)))
+                                                 `(,(alist-get kind neomoon-widget--faces) (:height ,scale)))))
+               (pick (fn) (lambda () (neomoon-phone-compose--attach nil) (call-interactively fn)))
+               (wide (s) (ceiling (* scale (string-width s)))))
+      (let* ((left (if neomoon-phone-compose--attaching
+                       (concat (tap "Screenshot" 'primary (pick #'neomoon-phone-screenshot)) (tap "File" 'primary (pick #'neomoon-phone-attach))
+                               (tap "×" 'secondary (lambda () (neomoon-phone-compose--attach nil))))
+                     (concat (tap "+" 'secondary (lambda () (neomoon-phone-compose--attach t)))
+                             (and role (neomoon-talk--compose-running-p) (tap "Stop" 'danger #'neomoon-talk-compose-interrupt))
+                             (and (> (buffer-size) 0) (tap "Clear" 'secondary #'neomoon-talk-compose-clear)))))
+             (send (tap " Send " 'primary #'neomoon-talk-compose-send))
+             (room (- (window-width) (wide left) (wide send) 1)))
+        (concat left (and role (> room 3) (truncate-string-to-width (neomoon-talk-compose-target) room nil nil "…"))
+                (propertize " " 'display `(space :align-to (- right ,(wide send)))) send)))))
 
 
 ;;;; Touch
 
+;; `neomoon-talk-compose-tuck' is off here: this sizes the box, selected or not.
+(defun neomoon-phone-touch--fit (&optional frame)
+  "Make FRAME's message box as tall as its text, at least a line.
+At most it is `neomoon-phone-touch-sheet-height' of the frame."
+  (with-selected-frame (or frame (selected-frame))
+    (when-let* ((sheet (neomoon-region-window 'foot)) ((not (window-minibuffer-p (selected-window)))))
+      (let* ((most (max 1 (round (* neomoon-phone-touch-sheet-height (frame-height)))))
+             (rows (with-current-buffer (window-buffer sheet) (count-screen-lines (point-min) (point-max) nil sheet)))
+             (want (+ (- (window-total-height sheet) (window-body-height sheet)) (max 1 (min most rows)))))
+        (unless (= want (window-total-height sheet))
+          (ignore-errors (window-resize sheet (- want (window-total-height sheet)) nil t)))))))
+
+(defun neomoon-phone-touch--refit (&rest _)
+  "Fit the message box soon, once for many changes."
+  (neomoon-defer #'neomoon-phone-touch--fit 0 'neomoon-phone-fit))
+
 (defun neomoon-phone-touch--selected (frame)
-  "Grow the foot region of FRAME while it is selected, with the keyboard up."
+  "Fit FRAME's message box; the keyboard is up while it is selected."
   (with-selected-frame frame
-    (let* ((sel (frame-selected-window frame)) (sheet (neomoon-region-window 'foot))
-           (rest (and sheet (window-parameter sheet 'neomoon-touch-rest))))
+    (let ((sel (frame-selected-window frame)) (sheet (neomoon-region-window 'foot)))
       (when (and sheet (not (window-minibuffer-p sel)))
-        (unless rest
-          (set-window-parameter sheet 'neomoon-touch-rest (setq rest (window-total-height sheet))))
-        (ignore-errors
-          (window-resize sheet (- (if (eq sel sheet)
-                                      (round (* neomoon-phone-touch-sheet-height (frame-height frame)))
-                                    rest)
-                                  (window-total-height sheet))))
+        (neomoon-phone-touch--fit frame)
         (when (fboundp 'frame-toggle-on-screen-keyboard)
           (frame-toggle-on-screen-keyboard frame (not (eq sel sheet))))))))
 
@@ -199,6 +240,7 @@ Watch the touches for swipes.  A sideways swipe is a swipe, never an
 hscroll: a scrolled window truncates its lines (a column of $, 12-13)."
   (setq touch-screen-enable-hscroll nil)
   (add-hook 'window-selection-change-functions #'neomoon-phone-touch--selected)
+  (add-hook 'window-size-change-functions #'neomoon-phone-touch--refit)   ; the keyboard comes or goes
   (advice-add 'touch-screen-handle-touch :before #'neomoon-phone-touch--watch))
 
 (neomoon-app phone-touch :points ((neomoon-start-hook . neomoon-phone-touch-install)))

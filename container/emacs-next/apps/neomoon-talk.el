@@ -163,11 +163,11 @@ The clock is read at redisplay, so an idle box runs nothing (P9)."
     (neomoon-idle (lambda () (when (buffer-live-p buf) (with-current-buffer buf (neomoon-talk--compose-store) (force-mode-line-update))))
              (list 'neomoon-talk-compose neomoon-talk--compose-role))))
 
-(defvar neomoon-talk-compose-bar-function #'ignore "Gives the buttons of a compose box's header line.")
+(defvar neomoon-talk-compose-bar-function #'ignore "Gives a compose box's whole header line, or nil for its status.")
 
 (defun neomoon-talk-compose-paint ()
   "Give this box its header, and every line a bar of the role's colour."
-  (setq header-line-format '(:eval (concat (funcall neomoon-talk-compose-bar-function) (neomoon-talk-compose-status))))
+  (setq header-line-format '(:eval (or (funcall neomoon-talk-compose-bar-function) (neomoon-talk-compose-status))))
   (setq-local line-prefix (propertize "▍ " 'face `(:foreground ,(neomoon-role-colour neomoon-talk--compose-role)))
               wrap-prefix line-prefix))
 
