@@ -998,7 +998,7 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
                (top (save-excursion (vertical-motion (- margin) win) (point)))
                (under (save-excursion (cons (vertical-motion margin win) (point))))
                ;; no empty space past the end; a window's height of rows is counted only when they do not all show
-               (low (if (< (cdr under) (window-end win)) (point-min) (save-excursion (vertical-motion (- (- height 1 (car under))) win) (point))))
+               (low (if (or (< (cdr under) (window-end win)) (= (cdr under) (window-end win) (point-max))) (point-min) (save-excursion (vertical-motion (- (- height 1 (car under))) win) (point))))
                (to (max low (min (window-start win) top))))
           (unless (or (<= margin 0) (= to (window-start win)))
             (set-window-start win to t)   ; t: redisplay never moves point for it

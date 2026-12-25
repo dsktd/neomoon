@@ -737,7 +737,11 @@
         (should (equal counts (list m m)))
         (setq counts nil)
         (forward-char 1) (run ?a 'self-insert-command)
-        (should-not counts)))))
+        (should-not counts)
+        ;; at the end of the text, all of it on screen: where the message box is
+        (goto-char (point-max)) (set-window-start nil (save-excursion (forward-line (- 3 h)) (point)))
+        (run ?\d 'delete-backward-char)
+        (should (equal counts (list m m)))))))
 
 (ert-deftest neomoon-scroll-margin-leaves-the-wheel-and-scroll-commands-alone ()
   (neomoon-frame-test--margin 200
