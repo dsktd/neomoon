@@ -562,6 +562,10 @@ along (12-24)."
   (if (eq window (selected-window)) (set-window-point window pos)
     (with-current-buffer (window-buffer window) (save-excursion (set-window-point window pos)))))
 
+(defvar-local neomoon-view-draw-function #'funcall
+  "Called with each function that changes this buffer's text to draw it.
+A node the user edits in place keeps its undo across a draw by it.")
+
 (defun neomoon-view-render ()
   "Bring this buffer up to date with the replica: draw the nodes that differ.
 A window at the anchor (default: the end) stays there while it is on screen;
@@ -591,12 +595,14 @@ within a minute (a session filled again) gets back a window not moved since."
                          (cons w (cl-loop for c in (cdr (cl-member (neomoon-view-key-at p) (reverse neomoon-view--cells) :key #'car :test #'equal))
                                           when (nth 2 c) collect (car c)))))
          (inhibit-read-only t) (inhibit-modification-hooks t) cells)
-    (save-excursion
-      (setq neomoon-view--cells
-            (if (catch 'neomoon-view-desync (setq cells (neomoon-view--reconcile new)) nil)
-                (progn (erase-buffer) (setq neomoon-view--cells nil neomoon-view-drawn nil)
-                       (neomoon-view--reconcile new))
-              cells)))
+    (funcall neomoon-view-draw-function
+             (lambda ()
+               (save-excursion
+                 (setq neomoon-view--cells
+                       (if (catch 'neomoon-view-desync (setq cells (neomoon-view--reconcile new)) nil)
+                           (progn (erase-buffer) (setq neomoon-view--cells nil neomoon-view-drawn nil)
+                                  (neomoon-view--reconcile new))
+                         cells)))))
     (setq neomoon-view-drawn (nreverse neomoon-view-drawn))
     (dolist (w ends) (when (window-live-p w)   ; a draw can outlast a window
                        (neomoon-view--window-point w (funcall at)) (set-window-parameter w 'neomoon-view-start (window-start w))))
@@ -615,7 +621,8 @@ Each window keeps its point and start, shifted when they follow the node."
     (let* ((end (next-single-property-change beg 'neomoon-node nil (point-max)))
            (at (cons (point) (mapcan (lambda (w) (list (window-start w) (window-point w))) (get-buffer-window-list nil nil t))))
            (inhibit-read-only t) (inhibit-modification-hooks t) neomoon-view-drawn
-           (new (save-excursion (goto-char beg) (delete-region beg end) (neomoon-view--put (cons key data))))
+           (new (funcall neomoon-view-draw-function
+                         (lambda () (save-excursion (goto-char beg) (delete-region beg end) (neomoon-view--put (cons key data))))))
            (to (save-excursion (goto-char beg) (neomoon-view--skip new) (point)))
            (moved (lambda (p) (cond ((< p beg) p) ((< p end) (min p (max beg (1- to)))) (t (+ p (- to end)))))))
       (setcdr cell (cdr new))
@@ -693,7 +700,8 @@ Each window keeps its point and start, shifted when they follow the node."
 
 (defun neomoon-view-clear ()
   "Erase this buffer and draw it from nothing."
-  (let ((inhibit-read-only t)) (erase-buffer) (setq neomoon-view--cells nil) (neomoon-view-render)))
+  (let ((inhibit-read-only t) (inhibit-modification-hooks t))
+    (funcall neomoon-view-draw-function (lambda () (erase-buffer) (setq neomoon-view--cells nil) (neomoon-view-render)))))
 
 (defun neomoon-view--render-safe ()
   "Draw this buffer; one that cannot draw is a warning, not a failed flush or open."
@@ -945,7 +953,7 @@ as it was, with the reason after it (see `neomoon-op-at')."
                      (spec (get-text-property pos 'neomoon-countdown))
                      (new (neomoon-countdown--string (car spec) (cadr spec) (text-properties-at pos))))
                 (unless (equal new (buffer-substring pos end))
-                  (goto-char pos) (delete-region pos end) (insert new))
+                  (funcall neomoon-view-draw-function (lambda () (goto-char pos) (delete-region pos end) (insert new))))
                 (when (< (funcall neomoon-countdown-time-function) (cadr spec)) (setq live t))
                 (setq pos (+ pos (length new)))))))))
     (when live (neomoon-defer #'neomoon-countdown--tick 1 'neomoon-countdown))))

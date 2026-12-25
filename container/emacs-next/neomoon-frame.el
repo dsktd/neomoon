@@ -195,6 +195,8 @@ It took a daemon's frames for light: code was dark blue on near black."
 
 (defvar neomoon-region--target nil "The region `neomoon-region-update' is placing a buffer in.")
 
+(defvar neomoon-region-away nil "The regions an app leaves out of every shape.")
+
 (defvar neomoon-region-shape 'wide "The shape the frame follows.")
 
 (defmacro neomoon-defshape (name sides &optional tabs)
@@ -367,8 +369,11 @@ its tabs, and draw what the change made visible."
   (when (cl-some (lambda (w) (window-parameter w 'neomoon-leaf)) (window-list nil 'no-minibuf))
     (let ((ignore-window-parameters t)) (delete-other-windows (frame-first-window)))
     (set-window-parameter (frame-first-window) 'neomoon-leaf nil))
+  (dolist (w (window-list nil 'no-minibuf))
+    (when (and (memq (window-parameter w 'neomoon-region) neomoon-region-away) (window-parameter w 'window-side))
+      (let ((ignore-window-parameters t)) (delete-window w))))
   (let ((main (neomoon-region--tab)))
-    (dolist (region (cl-remove-if (lambda (r) (memq r neomoon-region--hidden))
+    (dolist (region (cl-remove-if (lambda (r) (or (memq r neomoon-region--hidden) (memq r neomoon-region-away)))
                                   (cons main (mapcar #'car (car (neomoon-region--layout))))))
       (let ((buf (neomoon-region-buffer region)) (neomoon-region--target region))
         (setf (alist-get (neomoon-region--key (buffer-name buf)) neomoon-region--homes nil nil #'equal) region)

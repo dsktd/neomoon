@@ -163,12 +163,19 @@ The clock is read at redisplay, so an idle box runs nothing (P9)."
     (neomoon-idle (lambda () (when (buffer-live-p buf) (with-current-buffer buf (neomoon-talk--compose-store) (force-mode-line-update))))
              (list 'neomoon-talk-compose neomoon-talk--compose-role))))
 
-(defun neomoon-talk--compose-paint ()
-  "Draw a bar of the role's colour at the left of every line of this box."
-  (setq-local line-prefix (propertize "▍ " 'face `(:foreground ,(neomoon-role-colour neomoon-talk--compose-role)))
-              wrap-prefix line-prefix))
+(defvar neomoon-talk-dress-functions nil
+  "Called with the role in its compose box, after it got its header and bar.")
 
-(defun neomoon-talk--compose-status ()
+(defvar neomoon-talk-compose-bar-function #'ignore "Gives the buttons of a compose box's header line.")
+
+(defun neomoon-talk-compose-paint ()
+  "Give this box its header, and every line a bar of the role's colour."
+  (setq header-line-format '(:eval (concat (funcall neomoon-talk-compose-bar-function) (neomoon-talk-compose-status))))
+  (setq-local line-prefix (propertize "▍ " 'face `(:foreground ,(neomoon-role-colour neomoon-talk--compose-role)))
+              wrap-prefix line-prefix)
+  (run-hook-with-args 'neomoon-talk-dress-functions neomoon-talk--compose-role))
+
+(defun neomoon-talk-compose-status ()
   "The header line: the target in its role's colour, the link, what waits."
   (let* ((link (neomoon-get (concat "ui/shim/" neomoon-talk--compose-role)))
          (state (alist-get 'state link)) (why (alist-get 'text link))
@@ -221,8 +228,6 @@ A failed one goes at once, a waiting or queued one asks (queued may be read)."
   (interactive)
   (neomoon-op-background neomoon-talk--compose-role))
 
-(defvar neomoon-talk-compose-bar-function #'ignore "Gives the buttons of a compose box's header line.")
-
 (defun neomoon-talk--compose-kill ()
   "Keep the draft and forget this box's subscriptions."
   (neomoon-talk--compose-store)
@@ -240,14 +245,13 @@ A failed one goes at once, a waiting or queued one asks (queued may be read)."
         (mapc #'neomoon-unsubscribe neomoon-talk--compose-subs)
         (erase-buffer)
         (neomoon-talk-compose-mode)
-        (setq neomoon-talk--compose-role role
-              header-line-format '(:eval (concat (funcall neomoon-talk-compose-bar-function) (neomoon-talk--compose-status))))
+        (setq neomoon-talk--compose-role role)
         (insert (neomoon-talk--compose-draft role))
-        (neomoon-talk--compose-paint)
+        (neomoon-talk-compose-paint)
         (setq neomoon-talk--compose-subs
               (cons (neomoon-subscribe (list "role-colours")
                                        (lambda (_) (when (buffer-live-p buf)
-                                                     (with-current-buffer buf (neomoon-talk--compose-paint) (force-mode-line-update)))))
+                                                     (with-current-buffer buf (neomoon-talk-compose-paint) (force-mode-line-update)))))
                     (mapcar (lambda (p) (neomoon-subscribe p (lambda (_) (when (buffer-live-p buf)
                                                                       (with-current-buffer buf (force-mode-line-update))))))
                             (list (list "ui/ops") (list (concat "ui/shim/" role))
@@ -259,11 +263,13 @@ A failed one goes at once, a waiting or queued one asks (queued may be read)."
 
 (neomoon-api-define "compose get" "The compose box: its status line, who it talks to, or the queued ops."
     ((what string :required t))
-  (let* ((buf (seq-find (lambda (b) (string-prefix-p "*nm:compose " (buffer-name b)))
-                        (buffer-list)))
+  (let* ((boxes (seq-filter (lambda (b) (string-prefix-p "*nm:compose " (buffer-name b))) (buffer-list)))
+         (foot (and-let* ((w (neomoon-region-window 'foot))) (window-buffer w)))
+         ;; the one on screen, else the focused role's: it may be drawn elsewhere than in the foot
+         (buf (or (car (memq foot boxes)) (car (memq (get-buffer (format "*nm:compose %s*" (neomoon-focus-role))) boxes)) (car boxes)))
          (role (if buf (buffer-local-value 'neomoon-talk--compose-role buf) "manager")))
     (pcase what
-      ("status" (if buf (with-current-buffer buf (neomoon-talk--compose-status)) "no compose box"))
+      ("status" (if buf (with-current-buffer buf (neomoon-talk-compose-status)) "no compose box"))
       ("who" role)
       ("queued" (mapcar (lambda (r) (alist-get 'id r)) (neomoon-op-list role)))
       (_ (neomoon-api-fail 'invalid "what is status, who or queued")))))
@@ -433,10 +439,16 @@ role's compose box in insert state (SPC SPC)."
 
 (add-hook 'neomoon-talk-compose-mode-hook #'neomoon-frame-roomy)
 
+(defvar neomoon-talk-goto-functions nil
+  "Called with a role until one goes to where its message is written.
+They come before the box in the foot.")
+
 (defun neomoon-talk (&optional role)
   "Open the compose box of ROLE (default: the one in focus) and go to it."
   (interactive)
-  (pop-to-buffer (neomoon-talk-compose-open (or role (neomoon-focus-role)))))
+  (let ((role (or role (neomoon-focus-role))))
+    (or (run-hook-with-args-until-success 'neomoon-talk-goto-functions role)
+        (pop-to-buffer (neomoon-talk-compose-open role)))))
 
 (defun neomoon-talk--tuck (frame)
   "Fold the foot window of FRAME to its bar and one line while another window
@@ -472,6 +484,7 @@ the view picker, a buffer switch); the box follows each (12-16, the user)."
   :commands ((neomoon-talk "t" "talk" foot))
   :aliases ((nm-compose-emoji . neomoon-talk-compose-emoji)
             (nm-compose-history-size . neomoon-talk-compose-history-size))
+  :offers (neomoon-talk-goto-functions neomoon-talk-dress-functions)
   :points ((neomoon-start-hook . neomoon-talk--start)))
 (neomoon-app neomoon-talk-rewind :was nm-rewind
   :commands ((neomoon-talk-rewind "R" "talk"))

@@ -153,7 +153,7 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
     (should (eq (neomoon-get "ui/shim/m" 'state) 'down))
     (should (string-match-p "cannot connect" (neomoon-get "ui/shim/m" 'text)))
     (with-current-buffer (neomoon-talk-compose-open "m")
-      (should (string-match-p "link down: cannot connect" (neomoon-talk--compose-status))))
+      (should (string-match-p "link down: cannot connect" (neomoon-talk-compose-status))))
     (neomoon-op-say "m" "two")
     (let ((rec (car (neomoon-op-list "m"))))
       (should (eq (alist-get 'state rec) 'pending))

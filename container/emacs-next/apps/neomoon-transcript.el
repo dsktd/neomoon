@@ -893,6 +893,10 @@ USED is the table of result blocks a tool row took."
   "A point: functions of a role that return widgets for the middle of its
 transcript, each (KEY widget DRAW DATA); DRAW is called with DATA and the role.")
 
+(defvar neomoon-transcript-input-functions nil
+  "Functions that give the nodes to write in: called with a role and a place.
+The place is `chat', the last of the chat, or `commands', below their rule.")
+
 (defvar-local neomoon-transcript--earlier-note nil "The earlier-turns row's note: loading, or why not.")
 
 ;; New since you looked (B1, 12-14, task 549): the read marker of ui/read, which the catch-up
@@ -1107,10 +1111,12 @@ and a row for the rest; only those get data, so a flush costs the window."
                                                 `(op ,r ,(and (funcall waits r) t))))
                               ops)
                       ;; there when idle too, blank: the chat above stays where it is as a turn starts or ends
-                      (and (neomoon-get key 'session) (list (cons "blocked" `(blocked ,info))))))
+                      (and (neomoon-get key 'session) (list (cons "blocked" `(blocked ,info))))
+                      (mapcan (lambda (f) (copy-sequence (funcall f role 'chat))) neomoon-transcript-input-functions)))
             (if-let* ((live (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)))
                 (append (list (cons "rule:chat" '(rule "chat"))) live (list (cons "rule" '(rule "commands"))))
               (list (cons "rule" '(rule))))
+            (mapcan (lambda (f) (copy-sequence (funcall f role 'commands))) neomoon-transcript-input-functions)
             commands
             (and (> (cdr hidden) 0) (list (cons "more:commands" `(more ,(cdr hidden) commands)))))))
 
@@ -2461,7 +2467,7 @@ link down).  A delta glows the node it grew; a new ask pulses the head."
 ;; One form per feature; :was is its id before the rename.
 
 (neomoon-app neomoon-transcript
-  :offers (neomoon-transcript-tools-input-functions neomoon-transcript-middle-functions))
+  :offers (neomoon-transcript-tools-input-functions neomoon-transcript-middle-functions neomoon-transcript-input-functions))
 (neomoon-app neomoon-transcript-modal :was nm-modal
   :points ((neomoon-setup-hook . neomoon-transcript--modal-keys)))
 (neomoon-app neomoon-transcript-search :was nm-search
