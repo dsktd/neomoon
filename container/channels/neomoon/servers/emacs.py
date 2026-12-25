@@ -3,11 +3,10 @@
 
 Nothing is defined here: the tools are generated from the registry of
 container/emacs-next/neomoon-core.el (`api schema`), and a call is forwarded as the entry and its
-`key value` words, so no text a caller passes is evaluated as Lisp. A call goes to the
-primary daemon (`neom editor use`, ~/claude/.services/editor/use), never another one
-that happens to run, or to another Neomacs slot, by default the dev slot (agents by default; NEOMOON_EMACS_TARGET=live|dev
-overrides, and a tool's neomacs_slot names any slot), through `neomoond rpc call` (the bus; its emacsclient fallback and the
-fallback.jsonl note are there, nowhere else). Raw eval is not a tool.
+`key value` words, so no text a caller passes is evaluated as Lisp. Every call goes through
+`neomoond rpc call`, which picks the daemon (NEOMOON_EMACS_TARGET, or a tool's neomacs_slot for any
+slot), guards the slot the user is not in and owns the emacsclient fallback; its refusal is passed
+on as it is. Raw eval is not a tool.
 
 COCKPIT_OBJECTS (space separated) narrows the tools to those objects; default all.
 """
@@ -18,7 +17,6 @@ import os
 import re
 import subprocess
 import sys
-import time
 
 SERVICE = os.path.expanduser("~/claude/.services/emacs")
 CACHE = os.path.join(SERVICE, "api-schema.json")
@@ -49,182 +47,37 @@ def slots_lib():
 editor_slots = slots_lib()
 
 
-def default_services(services=None):
-    return services or os.path.expanduser("~/claude/.services")
-
-
-def linked(services, link):
-    """The directory editor/LINK points at, or None."""
-    path = os.path.join(services, "editor", link)
-    return os.path.realpath(path) if os.path.islink(path) else None
-
-
-def slot_target(word, services=None):
-    """What NEOMOON_EMACS_TARGET says for the slot WORD: "live" for the active one, "dev" for the one
-    editor/dev names, else its id (guarded like dev; never its name, "dev" means editor/dev's
-    slot); None for no slot."""
-    services = default_services(services)
-    table = editor_slots.load(services)
-    slot = editor_slots.find(table, word)
-    if slot is None:
-        return None
-    for link, target in (("active", "live"), ("dev", "dev")):
-        if editor_slots.by_service(table, linked(services, link) or "") == slot:
-            return target
-    return slot["id"]
-
-
-def no_slot(word, services=None):
-    table = editor_slots.load(default_services(services))
-    return f"refused: no slot {word}, one of: {', '.join(editor_slots.names(table))}; nothing sent"
-
-
-def staged(slot=None):
-    """True when calls go to a slot that is not the active one (the rpc call resolves the same way: a
-    SLOT, or the NEOMOON_EMACS_SLOT env, wins; else the NEOMOON_EMACS_TARGET env, else dev for an agent
-    a session started, else live). The emacsclient fallback below reaches the active daemon only, so
-    such a call never uses it."""
-    slot = slot or os.environ.get("NEOMOON_EMACS_SLOT")
-    if slot and slot_target(slot) is not None:
-        return slot_target(slot) != "live"
-    target = os.environ.get("NEOMOON_EMACS_TARGET")
-    if target:
-        return target != "live"
-    return bool(os.environ.get("CLAUDE_CODE_CHILD_SESSION"))
-
-
-def dev_refusal(services=None, bus=None, slot=None):
-    """Why a call to a slot that is not the active one must not be sent, or None: the development slot
-    (editor/dev), else SLOT. The same checks as the guard of the rpc router, here too because the
-    router is pinned on the host and an older one sends a dev call to live: the slot and editor/active
-    name different Neomacs directories and sockets, and its daemon's registry reports a slot other
-    than the active one."""
-    services = default_services(services)
-    bus = bus or os.path.join(os.environ.get("NEOMOON_BUS_DIR") or os.path.join(services, "bus"), "editor", "rpc")
-    table = editor_slots.load(services)
-    label = "dev" if slot is None else slot
-    for link in ("dev", "active") if slot is None else ("active",):
-        if linked(services, link) is None:
-            path = os.path.join(services, "editor", link)
-            return f"refused: dev call blocked, no link {path} (neom editor use writes it); nothing sent"
-    active = linked(services, "active")
-    if slot is None:
-        dev = linked(services, "dev")
-    else:
-        entry = editor_slots.find(table, slot)
-        if entry is None:
-            return no_slot(slot, services)
-        dev = os.path.realpath(os.path.join(services, entry["service"]))
-    theirs = editor_slots.by_service(table, dev)
-    if dev == active or theirs is None:
-        return f"refused: dev call blocked, editor/{label} is {dev}, active {active}; nothing sent"
-    socket = os.path.join(dev, "socket")
-    stopped = f"noserver: {label} slot not running ({{}}); start its service: claude-services start {os.path.basename(dev)} in the editor container"
-    if not os.path.exists(socket):
-        return stopped.format("no socket")
-    if os.path.realpath(socket) == os.path.realpath(os.path.join(active, "socket")):
-        return f"refused: dev call blocked, the {label} socket is the active one's; nothing sent"
-    try:
-        with open(os.path.join(bus, f"registry-{theirs['bus']}.json")) as f:
-            reported = json.load(f).get("slot")
-    except (OSError, ValueError):
-        return stopped.format("not serving the bus")
-    mine = editor_slots.by_service(table, active)
-    active_slot = mine["id"] if mine else ""
-    if reported != theirs["id"] or reported == active_slot:
-        return f"refused: dev call blocked, the dev daemon reports slot {reported!r}, the active slot is {active_slot!r}; nothing sent"
-    return None
+def services_dir():
+    return os.path.expanduser("~/claude/.services")
 
 
 class Daemon:
-    """The primary Neomoon daemon, reached through `neomoond rpc call` (which owns the fallback)."""
+    """Neomoon's Emacs, reached through `neomoond rpc call`."""
 
     def call(self, words, slot=None):
-        """(ok, body) of one registry call, to SLOT (a or b) when given."""
+        """(ok, body) of one registry call, to SLOT (a name or an older word) when given."""
         slot = slot or os.environ.get("NEOMOON_EMACS_SLOT")
-        target = slot and slot_target(slot)
-        if slot and target is None:
-            return False, no_slot(slot)
-        if staged(slot):
-            why = dev_refusal(slot=None if target in (None, "dev") else target)
-            if why:
-                return False, why
+        env = dict(os.environ, NEOMOON_EVAL_KIND="emacs-mcp")
+        if slot:
+            table = editor_slots.load(services_dir())
+            entry = editor_slots.find(table, slot)
+            if entry is None:
+                return False, f"refused: no slot {slot}, one of: {', '.join(editor_slots.names(table))}; nothing sent"
+            # The id, never the name: the target "dev" means editor/dev's slot
+            env["NEOMOON_EMACS_TARGET"] = entry["id"]
         try:
             p = subprocess.run(
                 ["neomoond", "rpc", "call"] + words,
                 capture_output=True,
                 timeout=TIMEOUT + 10,
-                env=dict(os.environ, NEOMOON_EVAL_KIND="emacs-mcp",
-                         **({"NEOMOON_EMACS_TARGET": target} if slot else {})),
+                env=env,
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as e:
             return False, f"timeout: neomoond rpc call: {e}"
         if p.returncode == 0:
             return True, p.stdout.decode(errors="replace").removesuffix("\n")
-        why = p.stderr.decode(errors="replace").strip()
-        if "not serving" in why and not staged(slot):
-            # A neomoond older than its own fallback: do what the new one does
-            self.note_fallback(why)
-            return self.eval(words)
-        return False, why
-
-    @staticmethod
-    def note_fallback(why):
-        """One line in fallback.jsonl, beside the bus registry, which the doctor reads."""
-        bus = os.environ.get("NEOMOON_BUS_DIR") or os.path.expanduser("~/claude/.services/bus")
-        folder = os.path.join(bus, "editor", "rpc")
-        try:
-            os.makedirs(folder, exist_ok=True)
-            with open(os.path.join(folder, "fallback.jsonl"), "a") as f:
-                f.write(json.dumps({"ts": int(time.time()), "client": "emacs-mcp", "why": why[:200]}) + "\n")
-        except OSError:
-            pass
-
-    def eval(self, words):
-        """(ok, body) of the call as `(neomoon-rpc)` through emacsclient to the primary's socket."""
-        services = os.path.expanduser("~/claude/.services")
-        active = os.path.join(services, "editor", "active")
-        if os.path.islink(active):
-            # The active daemon's service directory (container/editor-socket keeps the link)
-            socket = os.path.join(os.path.realpath(active), "socket")
-        else:
-            try:
-                with open(os.path.join(services, "editor", "use")) as f:
-                    gnu = f.read().strip() == "gnu"
-            except OSError:
-                gnu = False
-            first = editor_slots.load(services)[0]["service"]
-            socket = os.path.join(services, "emacs" if gnu else first, "socket")
-        if not os.path.exists(socket):
-            return False, f"noserver: the primary daemon serves neither the bus nor {socket}"
-        wrapper = os.environ.get("NEOMOON_EVAL_WRAPPER") or "/opt/homun/homun-eval"
-        cmd = ["python3", "-I", wrapper] if os.path.exists(wrapper) else ["emacsclient"]
-        cmd += ["-s", socket, "--eval", "(neomoon-rpc)"]
-        if any(w.startswith("-") for w in words):
-            cmd.append("--")
-        try:
-            p = subprocess.run(
-                cmd + words,
-                capture_output=True,
-                timeout=TIMEOUT,
-                env=dict(os.environ, NEOMOON_EVAL_KIND="emacs-mcp"),
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as e:
-            return False, f"noserver: emacsclient failed: {e}"
-        text = p.stdout.decode(errors="replace").strip()
-        if p.returncode != 0 or not (len(text) >= 2 and text[0] == text[-1] == '"'):
-            return False, "noserver: emacsclient failed: " + (p.stderr.decode(errors="replace").strip() or text)
-        text = re.sub(
-            r"\\(.)",
-            lambda m: {"n": "\n", "t": "\t", "f": "\x0c", "e": "\x1b"}.get(m[1], m[1]),
-            text[1:-1],
-        )
-        head, _, body = text.partition("\n")
-        if head == "ok":
-            return True, body
-        return False, f"{head[4:] or head}: {body}"
+        return False, p.stderr.decode(errors="replace").strip()
 
 
 class Tool:
@@ -246,7 +99,7 @@ class Tool:
         }
         if required:
             schema["required"] = required
-        table = editor_slots.load(default_services())
+        table = editor_slots.load(services_dir())
         ids = [s["id"] for s in table if s["id"] != s["name"]]
         schema["properties"]["neomacs_slot"] = {"type": "string", "enum": editor_slots.names(table) + ids,
                                         "description": "the Neomacs slot to ask (default: the usual one)"}

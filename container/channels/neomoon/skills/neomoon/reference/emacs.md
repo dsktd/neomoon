@@ -102,9 +102,9 @@ with an attribution line (`Co-Authored-By`, `Generated with`).
 ### Calling it: the emacs MCP tools
 
 The daemon has one checked door, a registry of entries `<object> <verb> [key value]...`
-(`container/emacs-next/neomoon-core.el`, each entry defined in the module it acts on). The MCP server goes through `neomoond rpc call`; when that says
-"not serving" (a stale neomoond binary) it calls the primary's socket with the same entry itself and
-notes it in `bus/editor/rpc/fallback.jsonl`, so the tools stay up. Reach it in this order:
+(`container/emacs-next/neomoon-core.el`, each entry defined in the module it acts on). The MCP server goes through `neomoond rpc call`, which calls the
+primary's socket while no Emacs serves the bus and notes that in `bus/editor/rpc/fallback.jsonl`.
+Reach it in this order:
 
 1. **The `emacs` MCP tools** of the `neomoon` plugin (`mcp__plugin_neomoon_emacs__<object>_<verb>`):
    one tool per registry entry with typed arguments, generated from the registry at session
