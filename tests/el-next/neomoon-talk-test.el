@@ -266,7 +266,7 @@
       (goto-char (neomoon-view-pos "u0"))
       (neomoon-talk-rewind))
     (should-not (neomoon-get "ui/ops"))
-    (should-not (get-buffer "*nm:compose r*"))))
+    (should (equal "" (with-current-buffer (neomoon-talk-compose-open "r") (buffer-string))))))
 
 (ert-deftest neomoon-talk-rewind-a-refusal-is-a-failed-row-with-its-reason ()
   (neomoon-talk-rewind-test--with
@@ -278,7 +278,7 @@
     (neomoon-view-render)
     (should (string-match-p "rewind\n✗ not sent: input disabled" (buffer-string)))
     ;; a refusal leaves the compose box alone
-    (should-not (get-buffer "*nm:compose r*"))
+    (should (equal "" (with-current-buffer (neomoon-talk-compose-open "r") (buffer-string))))
     ;; Retry sends the block again under a new id
     (setq neomoon-stub-mode 'on)
     (neomoon-op-retry (alist-get 'id (car (neomoon-get "ui/ops"))))

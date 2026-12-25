@@ -1,6 +1,6 @@
 ;;; neomoon-embed-test.el --- the compose box as part of the transcript -*- lexical-binding: t -*-
 
-;; Each layout of `neomoon-embed-layout' on a session of one turn, typed in with real commands.
+;; Both layouts of `neomoon-embed-layout' on a session of one turn, typed in with real commands.
 
 (require 'ert)
 (require 'cl-lib)
@@ -60,73 +60,60 @@
   (should (equal (neomoon-embed--text) text))
   (should (equal (substring-no-properties (neomoon-embed-test--box)) text)))
 
-(ert-deftest neomoon-embed-the-default-is-the-box-in-the-foot ()
-  (neomoon-embed-test--with nil
-    (should-not (default-toplevel-value 'neomoon-embed-layout))
-    (should (equal (buffer-name (window-buffer (neomoon-region-window 'foot))) "*nm:compose r*"))
-    (should-not (neomoon-view-cell "compose:head"))
-    (should (eq neomoon-view-draw-function #'funcall))
-    (should (with-current-buffer "*nm:compose r*" header-line-format))))
+;; as loaded, before a test binds it
+(defconst neomoon-embed-test--default neomoon-embed-layout)
 
-(ert-deftest neomoon-embed-the-key-is-its-own ()
-  (should (equal (mapcar #'car (seq-filter (lambda (r) (equal (nth 1 r) "c")) neomoon-keys--rows)) '(neomoon-embed-cycle))))
-
-(ert-deftest neomoon-embed-the-node-ends-the-chat-and-the-row-starts-the-commands ()
+(ert-deftest neomoon-embed-the-message-ends-the-chat ()
+  (should (eq neomoon-embed-test--default 'node))
   (neomoon-embed-test--with 'node
     (should-not (neomoon-region-window 'foot))
-    (should (< (neomoon-view-pos "a1") (neomoon-view-pos "compose") (neomoon-view-pos "rule") (neomoon-view-pos "c1")))
-    (neomoon-embed-apply 'row)
-    (should-not (neomoon-view-cell "compose"))
-    (should (< (neomoon-view-pos "rule") (neomoon-view-pos "compose:head") (neomoon-view-pos "c1")))
-    ;; the button opens it, leaving shuts it
-    (goto-char (neomoon-view-pos "compose:head"))
-    (neomoon-widget-press)
-    (should neomoon-embed--active)
-    (goto-char (point-min)) (neomoon-embed--track)
-    (should-not neomoon-embed--active)
-    (should-not (neomoon-view-cell "compose"))
-    (should buffer-read-only)))
+    (should (< (neomoon-view-pos "a1") (neomoon-view-pos "compose:head") (neomoon-view-pos "compose")
+               (neomoon-view-pos "rule") (neomoon-view-pos "c1")))))
+
+(ert-deftest neomoon-embed-nil-is-the-box-in-the-foot ()
+  (neomoon-embed-test--with nil
+    (should (equal (buffer-name (window-buffer (neomoon-region-window 'foot))) "*nm:compose r*"))
+    (should-not (neomoon-view-cell "compose:head"))
+    (should (eq neomoon-view-draw-function #'funcall))))
 
 (ert-deftest neomoon-embed-typing-sending-and-history ()
-  (dolist (layout '(node row))
-    (neomoon-embed-test--with layout
-      (let (said)
-        (cl-letf (((symbol-function 'neomoon-op-say) (lambda (role text &rest _) (push (cons role text) said))))
-          (neomoon-talk "r")
-          (should neomoon-embed--active)
-          (insert "one") (neomoon-embed-test--same "one")
-          (execute-kbd-macro (kbd "C-c C-c"))
-          (should (equal said '(("r" . "one"))))
-          (neomoon-embed-test--same "")
-          (should neomoon-embed--active)
-          (execute-kbd-macro (kbd "M-p")) (neomoon-embed-test--same "one")
-          (should (= (point) (cdr (neomoon-embed--bounds))))
-          (execute-kbd-macro (kbd "C-c C-k")) (neomoon-embed-test--same ""))))))
+  (neomoon-embed-test--with 'node
+    (let (said)
+      (cl-letf (((symbol-function 'neomoon-op-say) (lambda (role text &rest _) (push (cons role text) said))))
+        (neomoon-talk "r")
+        (should neomoon-embed--active)
+        (insert "one") (neomoon-embed-test--same "one")
+        (execute-kbd-macro (kbd "C-c C-c"))
+        (should (equal said '(("r" . "one"))))
+        (neomoon-embed-test--same "")
+        (should neomoon-embed--active)
+        (execute-kbd-macro (kbd "M-p")) (neomoon-embed-test--same "one")
+        (should (= (point) (cdr (neomoon-embed--bounds))))
+        (execute-kbd-macro (kbd "C-c C-k")) (neomoon-embed-test--same "")))))
 
 (ert-deftest neomoon-embed-a-draw-while-typing-keeps-point-text-and-undo ()
-  (dolist (layout '(node row))
-    (neomoon-embed-test--with layout
-      (neomoon-talk "r")
-      (insert "half a") (undo-boundary) (insert " thought") (undo-boundary)
-      (backward-char 3)
-      (let ((at (- (point) (car (neomoon-embed--bounds)))) (from (car (neomoon-embed--bounds))))
-        ;; a reply streams in, a message is queued, the busy row ticks
-        (neomoon-embed-test--load "Done, and a good deal more.\n\nAnother paragraph." "And one more reply.")
-        (neomoon-ui-set "ops" '(((id . "q") (role . "r") (op . "say") (text . "waits") (state . pending))))
-        (neomoon-view-render)
-        (neomoon-view-node-update "blocked" '(blocked (:kind busy :what "the turn" :secs 3)))
-        (should (> (car (neomoon-embed--bounds)) from))
-        (neomoon-embed-test--same "half a thought")
-        (should (= at (- (point) (car (neomoon-embed--bounds)))))
-        (should neomoon-embed--active)
-        (insert "X") (undo-boundary)
-        (neomoon-embed-test--same "half a thouXght")
-        (setq last-command nil)
-        (undo) (neomoon-embed-test--same "half a thought")
-        (neomoon-embed-test--load "Shorter.")   ; and between two undos
-        (setq last-command 'undo)
-        (undo) (neomoon-embed-test--same "half a")
-        (should (string-search "Shorter." (buffer-string)))))))
+  (neomoon-embed-test--with 'node
+    (neomoon-talk "r")
+    (insert "half a") (undo-boundary) (insert " thought") (undo-boundary)
+    (backward-char 3)
+    (let ((at (- (point) (car (neomoon-embed--bounds)))) (from (car (neomoon-embed--bounds))))
+      ;; a reply streams in, a message is queued, the busy row ticks
+      (neomoon-embed-test--load "Done, and a good deal more.\n\nAnother paragraph." "And one more reply.")
+      (neomoon-ui-set "ops" '(((id . "q") (role . "r") (op . "say") (text . "waits") (state . pending))))
+      (neomoon-view-render)
+      (neomoon-view-node-update "blocked" '(blocked (:kind busy :what "the turn" :secs 3)))
+      (should (> (car (neomoon-embed--bounds)) from))
+      (neomoon-embed-test--same "half a thought")
+      (should (= at (- (point) (car (neomoon-embed--bounds)))))
+      (should neomoon-embed--active)
+      (insert "X") (undo-boundary)
+      (neomoon-embed-test--same "half a thouXght")
+      (setq last-command nil)
+      (undo) (neomoon-embed-test--same "half a thought")
+      (neomoon-embed-test--load "Shorter.")   ; and between two undos
+      (setq last-command 'undo)
+      (undo) (neomoon-embed-test--same "half a")
+      (should (string-search "Shorter." (buffer-string))))))
 
 (ert-deftest neomoon-embed-an-edit-stays-in-the-text ()
   (neomoon-embed-test--with 'node
@@ -175,23 +162,21 @@
     (should-not neomoon-embed--active)
     (should (eq (key-binding "u") #'neomoon-transcript-uncancel))))
 
-(ert-deftest neomoon-embed-the-cycle-keeps-a-draft-point-and-what-waits ()
+(ert-deftest neomoon-embed-a-switch-keeps-a-draft-point-and-what-waits ()
   (neomoon-embed-test--with nil
-    (let ((ops '(((id . "q") (role . "r") (op . "say") (text . "waits") (state . pending)))) seen)
+    (let ((ops '(((id . "q") (role . "r") (op . "say") (text . "waits") (state . pending)))))
       (neomoon-ui-set "ops" ops)
       (neomoon-talk "r")
       (insert "half a thought") (backward-char 5)
-      (dotimes (_ 5)
-        (neomoon-embed-cycle)
+      (dolist (layout '(node nil node))
+        (neomoon-embed-apply layout)
         (set-buffer (window-buffer))
-        (push neomoon-embed-layout seen)
         (should (equal (substring-no-properties (neomoon-embed-test--box)) "half a thought"))
         (should (looking-at-p "ought"))
-        (should (equal (buffer-name) (if (memq neomoon-embed-layout '(node row)) "*nm:transcript r*" "*nm:compose r*")))
-        (should (eq (not (memq neomoon-embed-layout '(node row))) (and (neomoon-region-window 'foot) t)))
+        (should (equal (buffer-name) (if layout "*nm:transcript r*" "*nm:compose r*")))
+        (should (eq (not layout) (and (neomoon-region-window 'foot) t)))
         (should (equal (neomoon-get "ui/ops") ops))
-        (should (equal (neomoon-api-call '("compose" "get" "what" "who")) "ok\nr")))
-      (should (equal (nreverse seen) '(node pinned row nil node))))))
+        (should (equal (neomoon-api-call '("compose" "get" "what" "who")) "ok\nr"))))))
 
 (ert-deftest neomoon-embed-words-given-back-land-in-the-node ()
   (neomoon-embed-test--with 'node
@@ -206,20 +191,5 @@
     (should-not (neomoon-region-window 'foot))
     (neomoon-embed-apply nil)
     (should (neomoon-region-window 'foot))))
-
-(ert-deftest neomoon-embed-pinned-wears-the-gutter-and-takes-it-off ()
-  (neomoon-embed-test--with 'pinned
-    (with-current-buffer "*nm:compose r*"
-      (should-not header-line-format)
-      (should (string-search "You" line-prefix))
-      (insert "a\nb")
-      (should-not (string-search "You" line-prefix))
-      (should (string-search "You" (get-char-property (point-min) 'line-prefix)))
-      (should-not (get-char-property (point-max) 'line-prefix))
-      (neomoon-embed-apply nil)
-      (should header-line-format)
-      (should (string-search "▍" line-prefix))
-      (should (= left-margin-width 0))
-      (should-not (get-char-property (point-min) 'line-prefix)))))
 
 ;;; neomoon-embed-test.el ends here

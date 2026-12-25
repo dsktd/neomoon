@@ -535,25 +535,26 @@ Returns RESULT: it is the filter of `neomoon-reload''s value."
   (cl-find-if (lambda (w) (window-parameter w 'neomoon-devlog)) (window-list nil 'no-minibuf)))
 
 (defun neomoon-health-devlog-place ()
-  "Show the dev log in the right half of the foot, or take it away.
+  "Show the dev log beside the foot's box or at the bottom, or take it away.
 Shown when switched on, on a dev slot, in a shape that is not narrow, with
-the foot and the log `neomoon-health-devlog-min-width' columns wide together.
+`neomoon-health-devlog-min-width' columns for the two.
 Idempotent."
   (let* ((foot (and (fboundp 'neomoon-region-window) (neomoon-region-window 'foot)))
          (log (neomoon-health--devlog-window))
-         (total (and foot (+ (window-total-width foot) (if log (window-total-width log) 0)))))
-    (if (not (and foot neomoon-health--devlog-on (neomoon-slot-live-p) (not (eq neomoon-region-shape 'narrow))
+         ;; with the compose box in the chat there is no foot: the log has the frame's bottom to itself
+         (total (if foot (+ (window-total-width foot) (if log (window-total-width log) 0)) (frame-width))))
+    (if (not (and neomoon-health--devlog-on (neomoon-slot-live-p) (not (eq neomoon-region-shape 'narrow))
                   (>= total neomoon-health-devlog-min-width)))
         (when log (let ((ignore-window-parameters t)) (delete-window log)))
       (unless log
         (let* ((window-sides-vertical t) (buf (neomoon-view-open 'devlog))
                (w (display-buffer-in-side-window
-                   buf '((side . bottom) (slot . 10) (dedicated . side)
+                   buf `((side . bottom) (slot . 10) (dedicated . side) ,@(unless foot '((window-height . 6)))
                          (window-parameters (neomoon-devlog . t) (no-other-window . t) (no-delete-other-windows . t)
                                             (mode-line-format . none))))))
           (when w
             (with-current-buffer buf (setq header-line-format nil truncate-lines t))
-            (ignore-errors (window-resize w (- (/ total 2) (window-total-width w)) t))))))))
+            (when foot (ignore-errors (window-resize w (- (/ total 2) (window-total-width w)) t)))))))))
 
 ;;;###autoload
 (defun neomoon-health-devlog-toggle ()
@@ -563,7 +564,7 @@ Idempotent."
   (setq neomoon-health--devlog-on (not neomoon-health--devlog-on))
   (neomoon-health-devlog-place)
   (when (and neomoon-health--devlog-on (not (neomoon-health--devlog-window)))
-    (message "Dev log on; the foot is too narrow for it (%d columns)" neomoon-health-devlog-min-width)))
+    (message "Dev log on; the frame is too narrow for it (%d columns)" neomoon-health-devlog-min-width)))
 
 (defun neomoon-health--devlog-resized (_frame) "Place the dev log again after a size change." (neomoon-health-devlog-place))
 

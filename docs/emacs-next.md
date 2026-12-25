@@ -25,7 +25,7 @@ glue). The core files are held to the caps of `caps.json` by `bin/neomoon-next-c
 | `apps/neomoon-board.el` | the work tree: sessions, agents, tasks, the queue |
 | `apps/neomoon-transcript.el`, `-transcript-tokens.el`, `-widget.el`, `-fences.el`, `-difft.el`, `-commit.el` | reading a session: rows, folds, search, the look tokens, Live widgets, fence renderers, the diff tokens and the commit fence |
 | `apps/neomoon-talk.el` | the compose box, rewind, drafts |
-| `apps/neomoon-embed.el` | prototypes: the compose box as part of the transcript |
+| `apps/neomoon-embed.el` | the compose box as the last entry of the transcript |
 | `apps/neomoon-inbox.el` | permission cards, reviews, questions |
 | `apps/neomoon-presence.el` | wisps: bodies, moods, moments, motion |
 | `apps/neomoon-health.el` | doctor, live fixer, warnings |
@@ -78,13 +78,11 @@ until the owner's user block arrives; a refusal such as `input disabled` (the de
 shows on the row with Retry and Discard, and a say with no ack is sent again with its id, which acts once. Stop
 on an agent is the shim's `stop` op. `c` on the board asks which column to hide or show (`neomoon-board-hidden-columns`, kept).
 
-Where the box is drawn is the setting `neomoon-embed-layout` (prototypes, 12-25): nil, the box in the foot (the default), `node`, the last
-entry of the chat, `pinned`, the foot drawn as an entry of the transcript, or `row`, one line below the commands' rule that opens on a click,
-RET or SPC SPC and shuts when point leaves it. `C-c n c` (`neomoon-embed-cycle`) goes through them at once and keeps nothing; the draft, point in it
-and the queued ops stay. The compose buffer `*nm:compose ROLE*` is the one truth in all of them. In `node` and `row` the text is edited in the
-transcript: while point is in it the buffer is writable and has the compose keys, its head and end are read-only text, and a draw keeps point and the undo
-(`neomoon-view-draw-function`). An app adds such a node with `neomoon-transcript-input-functions`, takes over "go to the box" with
-`neomoon-talk-goto-functions`, dresses the box with `neomoon-talk-dress-functions` and keeps a region out of every shape with `neomoon-region-away`.
+You write in the last entry of the chat, so all of a talk with an agent is one buffer. The setting `neomoon-embed-layout` (`node`) set to nil puts
+the box in the foot, where a phone always has it; the draft, point in it and the queued ops stay when it changes. The compose buffer `*nm:compose ROLE*`
+is the one truth in both. While point is in the entry the transcript is writable and has the compose keys, its head and end are read-only text, and a
+draw keeps point and the undo (`neomoon-view-draw-function`). An app adds such an entry with `neomoon-transcript-input-functions`, takes over "go to
+the box" with `neomoon-talk-goto-functions` and keeps a region out of every shape with `neomoon-region-away`.
 
 ## Apps
 

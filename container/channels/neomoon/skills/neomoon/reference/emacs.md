@@ -120,7 +120,7 @@ byte-compiling all have tools (below); when one is missing, add an entry rather 
 Neither 1 nor 2 evaluates anything you pass, and both are in the eval log as `rpc`. The entries
 (`api list` is the source; `api schema` the arguments; a tool name is the entry with `_`):
 
-Compose box: the setting `neomoon-embed-layout` says where the user writes to a session: nil (default, the foot), or the prototypes `node` (the chat's last entry), `pinned` (the foot drawn as the transcript) and `row` (a line below the commands' rule that opens). `C-c n c` goes through them live, keeping the draft; it is not kept over a restart, the setting is.
+Compose box: the user writes to a session in the last entry of its chat. The setting `neomoon-embed-layout` (`node`) set to nil puts the box in the foot, where the phone always has it; the draft stays.
 
 Scrolling: the setting `neomoon-scroll-margin` (10, 0 off) keeps lines around point when a key moves it. Never set `scroll-margin`: with it the wheel cannot scroll away from point.
 

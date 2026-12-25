@@ -1031,8 +1031,7 @@ USED is the table of result blocks a tool row took."
 transcript, each (KEY widget DRAW DATA); DRAW is called with DATA and the role.")
 
 (defvar neomoon-transcript-input-functions nil
-  "Functions that give the nodes to write in: called with a role and a place.
-The place is `chat', the last of the chat, or `commands', below their rule.")
+  "Functions of a role that give the nodes to write in, the last of the chat.")
 
 (defvar-local neomoon-transcript--earlier-note nil "The earlier-turns row's note: loading, or why not.")
 
@@ -1249,11 +1248,10 @@ and a row for the rest; only those get data, so a flush costs the window."
                               ops)
                       ;; there when idle too, blank: the chat above stays where it is as a turn starts or ends
                       (and (neomoon-get key 'session) (list (cons "blocked" `(blocked ,info))))
-                      (mapcan (lambda (f) (copy-sequence (funcall f role 'chat))) neomoon-transcript-input-functions)))
+                      (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-input-functions)))
             (if-let* ((live (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)))
                 (append (list (cons "rule:chat" '(rule "chat"))) live (list (cons "rule" '(rule "commands"))))
               (list (cons "rule" '(rule))))
-            (mapcan (lambda (f) (copy-sequence (funcall f role 'commands))) neomoon-transcript-input-functions)
             commands
             (and (> (cdr hidden) 0) (list (cons "more:commands" `(more ,(cdr hidden) commands)))))))
 

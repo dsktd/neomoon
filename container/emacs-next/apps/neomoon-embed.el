@@ -7,16 +7,13 @@
 
 ;;; Commentary:
 
-;; Prototypes, tried live: where you write to a session.  `neomoon-embed-layout'
-;; is nil (the box in the foot), or one of
-;;   node    the last entry of the chat, scrolling with it
-;;   pinned  the foot's box, drawn as an entry of the transcript
-;;   row     one line below the commands' rule, open while you write in it
-;; `neomoon-embed-cycle' (C-c n c) goes through them; it keeps nothing.
+;; You write to a session in the last entry of its chat, so all of a talk with an
+;; agent is one buffer.  `neomoon-embed-layout' nil puts the box back in the foot,
+;; as a phone has it (`neomoon-remote').
 
 ;;;; Structure:
 
-;; The compose buffer of `neomoon-talk' stays the one truth in every layout, with
+;; The compose buffer of `neomoon-talk' stays the one truth, with
 ;; its draft, history and ops.  A node is a second place to edit it: two nodes of
 ;; the transcript, `compose:head' (who it goes to) and `compose' (the text, then
 ;; a newline that is no part of it).  Each change goes to the other at once, and a
@@ -24,8 +21,6 @@
 ;; transcript buffer is writable and has the compose keys; the head and the last
 ;; newline are read-only text, so an edit cannot leave it.  A draw of the
 ;; transcript goes through `neomoon-view-draw-function', which keeps the undo.
-;; To drop the prototypes, delete this file and its places in
-;; `neomoon-apps-index' and remote/bundle.order.
 
 ;;; Code:
 
@@ -44,13 +39,10 @@
 (declare-function evil-normalize-keymaps "evil-core")
 (defvar evil-state)
 
-(defconst neomoon-embed--layouts '(nil node pinned row) "The layouts, in the order the key goes through them.")
-
-(defcustom neomoon-embed-layout nil
-  "Where you write to a session: a prototype, or nil for the box in the foot.
-`node': the last entry of the chat.  `pinned': the foot, drawn as an entry of
-the transcript.  `row': a line below the commands' rule that opens."
-  :type '(choice (const :tag "The foot" nil) (const node) (const pinned) (const row))
+(defcustom neomoon-embed-layout 'node
+  "Where you write to a session.
+`node': the last entry of its chat.  nil: a box of its own in the foot."
+  :type '(choice (const :tag "The end of the chat" node) (const :tag "The foot" nil))
   :group 'neomoon-talk :initialize #'custom-initialize-default
   :set (lambda (s v) (if (bound-and-true-p neomoon--started) (neomoon-embed-apply v) (set-default s v))))
 
@@ -58,12 +50,9 @@ the transcript.  `row': a line below the commands' rule that opens."
 
 (defvar neomoon-embed--syncing nil "Non-nil while a change goes from one buffer to the other.")
 (defvar-local neomoon-embed--active nil "Non-nil while point is in the text of this transcript's node.")
-(defvar-local neomoon-embed--open nil "Non-nil while the row is open.")
 (defvar-local neomoon-embed--before nil "The bounds of the text before the change under way.")
 (defvar-local neomoon-embed--undo nil "(TEXT BEG . LIST): the undo of a text point has left.")
 (defvar-local neomoon-embed--keymap nil "The transcript's own keymap while the node has its own.")
-
-(defun neomoon-embed--in-transcript-p () "Whether the layout is one of the transcript's nodes." (memq neomoon-embed-layout '(node row)))
 
 (defun neomoon-embed--role () "The role of this transcript." (car (split-string neomoon-view-arg)))
 
@@ -135,7 +124,7 @@ the transcript.  `row': a line below the commands' rule that opens."
 
 (defun neomoon-embed--pull (&rest _)
   "Make the nodes of this compose buffer's role say what it says."
-  (when-let* (((not neomoon-embed--syncing)) ((neomoon-embed--in-transcript-p)) (role (neomoon-talk-compose-role (current-buffer))))
+  (when-let* (((not neomoon-embed--syncing)) (neomoon-embed-layout) (role (neomoon-talk-compose-role (current-buffer))))
     (let ((new (buffer-substring-no-properties (point-min) (point-max))))
       (dolist (buf (neomoon-embed--transcripts role))
         (with-current-buffer buf
@@ -150,20 +139,13 @@ the transcript.  `row': a line below the commands' rule that opens."
 
 ;;;; Drawing
 
-(defun neomoon-embed--draw-head (data role)
-  "The line above the text for ROLE.
-DATA is (KIND STATUS), then for a shut row t and its draft's first line."
-  (pcase-let ((`(,_ ,status ,shut ,draft) data))
-    (propertize
-     (neomoon-transcript-logged
-      (concat (if shut
-                  (concat (neomoon-widget-button (format "%s Write to %s" (neomoon-transcript-glyph :fold-shut) (neomoon-role-name role)) 'primary
-                                                 (lambda () (neomoon-embed--goto role)) :help "Open the message here")
-                          (propertize (concat "  " (truncate-string-to-width draft 60 nil nil "…")) 'face (neomoon-transcript-face 'note)))
-                (propertize (string-trim status) 'face (neomoon-transcript-face 'note)))
-              "\n")
-      (neomoon-transcript-colour :you) nil (neomoon-transcript-glyph :dot) "You" (neomoon-transcript-token :cols :speaker))
-     'read-only "Not a part of your message" 'rear-nonsticky t)))
+(defun neomoon-embed--draw-head (data _role)
+  "The line above the text; DATA is (KIND STATUS)."
+  (propertize
+   (neomoon-transcript-logged
+    (concat (propertize (string-trim (nth 1 data)) 'face (neomoon-transcript-face 'note)) "\n")
+    (neomoon-transcript-colour :you) nil (neomoon-transcript-glyph :dot) "You" (neomoon-transcript-token :cols :speaker))
+   'read-only "Not a part of your message" 'rear-nonsticky t))
 
 (defun neomoon-embed--draw-text (_data role)
   "The text of the compose box of ROLE and the newline that ends it."
@@ -171,21 +153,17 @@ DATA is (KIND STATUS), then for a shut row t and its draft's first line."
     (concat (apply #'propertize (with-current-buffer (neomoon-embed--box role) (buffer-substring-no-properties (point-min) (point-max))) props)
             (apply #'propertize "\n" 'neomoon-embed-end t 'read-only "The end of your message" props))))
 
-(neomoon-transcript-register 'compose-head (lambda (_) (if (eq neomoon-embed-layout 'row) 'commands 'chat)) "prototype: compose" #'neomoon-embed--draw-head)
-(neomoon-transcript-register 'compose (lambda (_) (if (eq neomoon-embed-layout 'row) 'commands 'chat)) "prototype: compose" #'neomoon-embed--draw-text)
+(neomoon-transcript-register 'compose-head 'chat "who a message goes to" #'neomoon-embed--draw-head)
+(neomoon-transcript-register 'compose 'chat "the message you write" #'neomoon-embed--draw-text)
 
-(defun neomoon-embed-nodes (role place)
-  "The nodes to write to ROLE in, when the layout has them at PLACE."
-  (when (eq place (pcase neomoon-embed-layout ('node 'chat) ('row 'commands)))
+(defun neomoon-embed-nodes (role)
+  "The nodes to write to ROLE in, unless that is in the foot."
+  (when neomoon-embed-layout
     (setq-local neomoon-view-draw-function #'neomoon-embed--draw)
     (add-hook 'post-command-hook #'neomoon-embed--track nil t)
-    (let ((shut (and (eq place 'commands) (not neomoon-embed--open))) (box (neomoon-embed--box role)))
-      (cons (cons "compose:head"
-                  (cons 'compose-head
-                        (with-current-buffer box
-                          (if shut (list nil t (save-excursion (goto-char (point-min)) (buffer-substring-no-properties (point) (line-end-position))))
-                            (list (substring-no-properties (neomoon-talk-compose-status)))))))
-            (unless shut (list (cons "compose" '(compose))))))))
+    (list (list "compose:head" 'compose-head
+                (with-current-buffer (neomoon-embed--box role) (substring-no-properties (neomoon-talk-compose-status))))
+          (list "compose" 'compose))))
 
 (defun neomoon-embed--shift (list delta)
   "Move every position of the undo LIST by DELTA, in place.
@@ -261,7 +239,7 @@ In place: an undo under way holds the same conses."
   (when (bound-and-true-p evil-local-mode) (evil-normalize-keymaps)))
 
 (defun neomoon-embed--leave ()
-  "Make the transcript a view again, and shut the row."
+  "Make the transcript a view again."
   (setq neomoon-embed--active nil buffer-read-only t
         neomoon-embed--undo (and-let* ((bounds (neomoon-embed--bounds)) ((listp buffer-undo-list)))
                               (cons (neomoon-embed--text) (cons (car bounds) buffer-undo-list)))
@@ -271,10 +249,7 @@ In place: an undo under way holds the same conses."
   (remove-hook 'after-change-functions #'neomoon-embed--push t)
   (when (bound-and-true-p evil-local-mode)
     (unless (eq evil-state 'normal) (save-excursion (evil-normal-state)))
-    (evil-normalize-keymaps))
-  (when neomoon-embed--open
-    (setq neomoon-embed--open nil)
-    (neomoon-view-render)))
+    (evil-normalize-keymaps)))
 
 (defun neomoon-embed--track ()
   "After a command: be a compose box when point is in the text, else a view."
@@ -285,13 +260,12 @@ In place: an undo under way holds the same conses."
 
 (defun neomoon-embed--goto (role)
   "Go to where a message to ROLE is written, when that is in its transcript."
-  (when (neomoon-embed--in-transcript-p)
+  (when neomoon-embed-layout
     (let ((buf (neomoon-transcript-open role)))
       (unless (eq (window-buffer) buf)
         (unless (get-buffer-window buf) (neomoon-region-show 'main))
         (pop-to-buffer buf))
       (with-current-buffer buf
-        (setq neomoon-embed--open (eq neomoon-embed-layout 'row))
         (neomoon-view-render)
         (neomoon-embed--restore-point)
         (neomoon-embed--track)
@@ -319,34 +293,6 @@ A range that starts in the text ends in it."
   (dolist (command '(evil-delete evil-change)) (advice-add command :around #'neomoon-embed--within-range))
   (dolist (command '(evil-paste-after evil-paste-before)) (advice-add command :around #'neomoon-embed--within)))
 
-;;;; Pinned: the foot's box in the transcript's dress
-
-(defvar-local neomoon-embed--first nil "The overlay that names the first line, or nil.")
-
-(defun neomoon-embed--dress-lines (&rest _)
-  "Give the lines the transcript's gutter, and the first one its dot and name."
-  (let* ((colour (neomoon-transcript-colour :you)) (col (neomoon-transcript-token :cols :speaker))
-         (named (neomoon-transcript--prefix colour col nil (neomoon-transcript-glyph :dot) "You")) (rest (neomoon-transcript--prefix colour col))
-         (end (save-excursion (goto-char (point-min)) (line-end-position))))
-    (unless neomoon-embed--first (setq neomoon-embed--first (make-overlay (point-min) end)))
-    (move-overlay neomoon-embed--first (point-min) (min (point-max) (1+ end)))
-    (overlay-put neomoon-embed--first 'line-prefix named)
-    ;; an empty line has no text for the overlay
-    (setq-local line-prefix (if (= (point-min) (point-max)) named rest) wrap-prefix rest)))
-
-(defun neomoon-embed-dress (_role)
-  "Draw this compose box as the layout says; called after its own look."
-  (let* ((on (eq neomoon-embed-layout 'pinned)) (margin (if (and on (not (eq neomoon-region-shape 'narrow))) (neomoon-transcript-token :space :margin) 0)))
-    (if (not on)
-        (progn (remove-hook 'after-change-functions #'neomoon-embed--dress-lines t)
-               (when neomoon-embed--first (delete-overlay neomoon-embed--first) (setq neomoon-embed--first nil)))
-      (setq header-line-format nil)
-      (add-hook 'after-change-functions #'neomoon-embed--dress-lines nil t)
-      (neomoon-embed--dress-lines))
-    (when (or on (/= margin left-margin-width) (local-variable-p 'neomoon-embed--first))
-      (setq-local left-margin-width margin right-margin-width margin)
-      (dolist (w (get-buffer-window-list nil nil t)) (set-window-margins w margin margin)))))
-
 ;;;; Switching
 
 (defun neomoon-embed--at ()
@@ -363,11 +309,9 @@ A range that starts in the text ends in it."
     (dolist (buf (neomoon-embed--transcripts))
       (with-current-buffer buf
         (when neomoon-embed--active (neomoon-embed--save-point) (neomoon-embed--leave))
-        (setq neomoon-embed--open nil neomoon-embed--undo nil)))
+        (setq neomoon-embed--undo nil)))
     (set-default 'neomoon-embed-layout layout)
-    (setq neomoon-region-away (if (neomoon-embed--in-transcript-p) (cl-adjoin 'foot neomoon-region-away) (remq 'foot neomoon-region-away)))
-    (dolist (buf (buffer-list))
-      (with-current-buffer buf (when (neomoon-talk-compose-role buf) (neomoon-talk-compose-paint))))
+    (setq neomoon-region-away (if neomoon-embed-layout (cl-adjoin 'foot neomoon-region-away) (remq 'foot neomoon-region-away)))
     (dolist (buf (neomoon-embed--transcripts)) (with-current-buffer buf (neomoon-view-render)))
     (neomoon-region-update)
     (when role
@@ -376,23 +320,13 @@ A range that starts in the text ends in it."
 
 (declare-function evil-insert-state "evil-states")
 
-(defun neomoon-embed-cycle ()
-  "Try the next place to write to a session: the foot, node, pinned, row."
-  (interactive)
-  (neomoon-embed-apply (cadr (memq neomoon-embed-layout (append neomoon-embed--layouts (list nil)))))
-  (message "Compose: %s" (pcase neomoon-embed-layout
-                           ('node "node, the last entry of the chat") ('pinned "pinned, the foot drawn as the transcript")
-                           ('row "row, a line below the commands' rule") (_ "the box in the foot"))))
-
 (defun neomoon-embed--start ()
   "Begin in the layout the settings name."
   (when neomoon-embed-layout (neomoon-embed-apply neomoon-embed-layout)))
 
 (neomoon-app neomoon-embed
-  :commands ((neomoon-embed-cycle "c" "talk"))
   :points ((neomoon-start-hook . neomoon-embed--start)
            (neomoon-transcript-input-functions . neomoon-embed-nodes)
-           (neomoon-talk-goto-functions . neomoon-embed--goto)
-           (neomoon-talk-dress-functions . neomoon-embed-dress)))
+           (neomoon-talk-goto-functions . neomoon-embed--goto)))
 (provide 'neomoon-embed)
 ;;; neomoon-embed.el ends here

@@ -163,17 +163,13 @@ The clock is read at redisplay, so an idle box runs nothing (P9)."
     (neomoon-idle (lambda () (when (buffer-live-p buf) (with-current-buffer buf (neomoon-talk--compose-store) (force-mode-line-update))))
              (list 'neomoon-talk-compose neomoon-talk--compose-role))))
 
-(defvar neomoon-talk-dress-functions nil
-  "Called with the role in its compose box, after it got its header and bar.")
-
 (defvar neomoon-talk-compose-bar-function #'ignore "Gives the buttons of a compose box's header line.")
 
 (defun neomoon-talk-compose-paint ()
   "Give this box its header, and every line a bar of the role's colour."
   (setq header-line-format '(:eval (concat (funcall neomoon-talk-compose-bar-function) (neomoon-talk-compose-status))))
   (setq-local line-prefix (propertize "▍ " 'face `(:foreground ,(neomoon-role-colour neomoon-talk--compose-role)))
-              wrap-prefix line-prefix)
-  (run-hook-with-args 'neomoon-talk-dress-functions neomoon-talk--compose-role))
+              wrap-prefix line-prefix))
 
 (defun neomoon-talk-compose-status ()
   "The header line: the target in its role's colour, the link, what waits."
@@ -484,7 +480,7 @@ the view picker, a buffer switch); the box follows each (12-16, the user)."
   :commands ((neomoon-talk "t" "talk" foot))
   :aliases ((nm-compose-emoji . neomoon-talk-compose-emoji)
             (nm-compose-history-size . neomoon-talk-compose-history-size))
-  :offers (neomoon-talk-goto-functions neomoon-talk-dress-functions)
+  :offers (neomoon-talk-goto-functions)
   :points ((neomoon-start-hook . neomoon-talk--start)))
 (neomoon-app neomoon-talk-rewind :was nm-rewind
   :commands ((neomoon-talk-rewind "R" "talk"))
