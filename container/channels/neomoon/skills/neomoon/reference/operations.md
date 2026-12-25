@@ -46,7 +46,7 @@ within the hour.
 
 ## Updating
 
-The update is the user's home-manager switch or the host's pin (`docs/updates.md` has pin, auto-follow, `fromStore` and the roll in full). New launcher code arrives as a staged image: while you have work running it is only staged and you get an `update-ready` alarm, so recreate at a quiet moment; a failed build arrives as `update-failed` (`~/claude/.services/update/stage.log`). The host commands, for the user:
+The update is the user's home-manager switch or the host's pin (`docs/updates.md` has pin, auto-follow, `fromStore` and the roll in full). New launcher code arrives as a staged image: while any role works (a turn, an agent, a command of a minute or more) it is only staged and the manager gets an `update-ready` alarm; the host applies it once every role has been quiet for 5 minutes, or recreate at a quiet moment yourself; a failed build arrives as `update-failed` (`~/claude/.services/update/stage.log`). The host commands, for the user:
 
 ```nu
 neom internal image show              # staged and running image, each role's current and previous image

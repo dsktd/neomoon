@@ -15,7 +15,8 @@
 #   - follows the pin (lib/pin.nu): brings the checkout it runs from to the pinned commit, starts
 #     itself again from the new code, and builds and rolls the image for it (`claude-update sync`,
 #     in the background, once per start and per `sync` request; a commit whose sync failed is not
-#     tried again until `neom host sync`).
+#     tried again until `neom host sync`). An image held back by work is applied by a second sync once
+#     every role has been quiet for 5 minutes.
 # Everything it does is a line on stdout, so in the journal: journalctl --user -u neomoon-host.
 #
 #   neom-host run          the loop
@@ -45,6 +46,7 @@
 # done}; the newest 50 are kept. Requests are answered one at a time.
 
 const ROOT = path self | path expand | path dirname | path dirname
+use ($ROOT | path join lib busy.nu)
 use ($ROOT | path join lib cpu.nu)
 use ($ROOT | path join lib lan.nu)
 use ($ROOT | path join lib live.nu)
@@ -67,6 +69,7 @@ const RESULTS_KEPT = 50
 const TAKEN_KEPT = 20
 const SUPERVISE_S = 30
 const REPORT_S = 120
+const QUIET_S = 300
 const UNIT = "neomoon-host.service"
 # The units this service replaces: stopped at its start, so that a request is answered once
 const RETIRED = [
@@ -301,6 +304,24 @@ def --env sync-image [] {
     ^sh -c 'nu "$1" sync </dev/null &' sh (update-script)
 }
 
+# An image that a sync left staged waits for quiet: once no role has worked for QUIET_S, sync again,
+# which takes it. Asked once a minute, and only while one is staged
+def --env apply-staged [] {
+    let staged = $env.HOME | path join claude .services update staged.json
+    let now = request now
+    if not ($staged | path exists) or (request updating) != null { $env.NEOMOON_HOST_QUIET = null; return }
+    if $now - ($env.NEOMOON_HOST_ASKED? | default 0) < 60 { return }
+    $env.NEOMOON_HOST_ASKED = $now
+    if (busy everyone --first (cpu containers | get name) | is-not-empty) { $env.NEOMOON_HOST_QUIET = null; return }
+    let since = $env.NEOMOON_HOST_QUIET? | default $now
+    $env.NEOMOON_HOST_QUIET = $since
+    if $now - $since < ($env.NEOMOON_QUIET_S? | default $QUIET_S | into int) { return }
+    $env.NEOMOON_HOST_QUIET = null
+    say "every role is quiet: applying the staged image"
+    $env.NEOMOON_HOST_SYNCED = ""
+    sync-image
+}
+
 # The live code's record for state.json and status.json: live.json and how many commits live is past the pin
 def live-record []: nothing -> record { live read | merge {ahead: (live ahead | length)} }
 
@@ -422,7 +443,7 @@ def --env ticks [last: record, started: int]: nothing -> record {
         follow | ignore
         live-sync
         # New code first: the fresh start syncs the image
-        if ($env.NEOMOON_HOST_MOVED? | default "") == "" { sync-image }
+        if ($env.NEOMOON_HOST_MOVED? | default "") == "" { sync-image; apply-staged }
         let r = script claude-supervise
         if $r.exit_code != 0 { relay "supervise" $r }
         heal-ports

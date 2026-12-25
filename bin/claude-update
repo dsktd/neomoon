@@ -8,8 +8,8 @@
 #   claude-update sync [force]      when the image is missing or was built from another launcher
 #                         commit than this checkout's HEAD: build it (`claude:staged`; progress in
 #                         update/stage-state), then recreate the containers from it. Held back,
-#                         with the image left staged and the manager told, while work is running
-#                         (`force` goes ahead). With the manager's container not running the image is only made current.
+#                         with the image left staged and the manager told, while any role works (a
+#                         turn, an agent, a command of a minute or more; `force` goes ahead). With the manager's container not running the image is only made current.
 #   claude-update recreate [force]  recreate the containers on the current image, building
 #                         nothing; an image a sync left staged is taken first. This is what a
 #                         request from inside (container/request-update.sh, exit 75, run by
@@ -464,8 +464,11 @@ def sync [forced: bool] {
         print (if $idle { $"($name) is not running: nothing is recreated, its next start uses the new image" } else { "the running containers already use this image" })
         return
     }
-    # Held back is not failed: the image stays staged, and the next recreate or sync takes it
-    let held = if $forced { null } else if (busy ongoing $name | is-not-empty) { "work is running" } else { null }
+    # Held back is not failed: the image stays staged, and the next recreate or sync takes it (the
+    # host service runs one once every role has been quiet for a while). Any role's work holds it:
+    # the roll restarts them all
+    let work = if $forced { [] } else { busy everyone (roll roles | get name) }
+    let held = if ($work | is-empty) { null } else { $"work is running \(($work | first 3 | str join '; '))" }
     if $held != null {
         rm -f (failed-file)
         # A staged image left behind by the dev main (many commits, or hours old with image inputs
@@ -474,10 +477,10 @@ def sync [forced: bool] {
             print "The staged image lags the dev main: building it again."
             stage
         }
-        print $"The new image is staged but not applied: ($held). A recreate applies it."
+        print $"The new image is staged but not applied: ($held). It is applied once every role is quiet; now, over that work: neom host sync --force."
         # One alarm per staged image: a held-back sync repeats every few minutes
         if (alarmed fresh (image-id $STAGED)) {
-            request alarm update-ready $"update-ready: a new image \(launcher ($rev | str substring 0..11)) is staged and was not applied because ($held); recreate when the work allows: sh /opt/homun/request-update.sh"
+            request alarm update-ready $"update-ready: a new image \(launcher ($rev | str substring 0..11)) is staged and waits because ($held); the host applies it once every role has been quiet for 5 minutes, or at once: sh /opt/homun/request-update.sh"
         }
         return
     }

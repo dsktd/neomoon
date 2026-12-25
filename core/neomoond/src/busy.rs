@@ -5,8 +5,12 @@
 //! says so, when its last message is the harness's interrupt marker (a stopped one writes no
 //! `finished`), or when its last message is an assistant `end_turn` (it ended its turn and no
 //! Stop was recorded). A subagent with none of these and a transcript quiet for 10 minutes is
-//! noted on stderr and treated as stopped. A probe that cannot run says so and never blocks.
+//! noted on stderr and treated as stopped. The shell commands a live session runs for a minute or
+//! more count too: a background one outlives the turn, and an agent waiting for one looks finished.
+//! `busy turns`, for the host, also counts a session in the middle of a turn; without it a session
+//! asking about itself would always be busy. A probe that cannot run says so and never blocks.
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -18,6 +22,9 @@ use std::time::SystemTime;
 use serde_json::Value;
 
 const QUIET_S: u64 = 600;
+const COMMAND_S: u64 = 60;
+/// The kernel's unit of a process's start time in /proc, 100 on every Linux we run on.
+const TICKS: u64 = 100;
 
 pub struct Env {
     pub claude: String,
@@ -44,7 +51,10 @@ impl Env {
         }
     }
 
-    fn background(&self) -> Result<Vec<String>, String> {
+    fn background(
+        &self,
+        turns: bool,
+    ) -> Result<Vec<String>, String> {
         let failed = || "could not read `claude agents --json --all`".to_owned();
         let out = Command::new("timeout")
             .args(["20", &self.claude, "agents", "--json", "--all"])
@@ -65,6 +75,10 @@ impl Env {
                     .or(a["id"].as_str())
                     .ok_or_else(failed)?;
                 lines.push(format!("agent {name} ({})", state.unwrap_or("None")));
+            }
+            if turns && kind == "interactive" && a["status"] == "busy" {
+                let name = a["name"].as_str().unwrap_or("session");
+                lines.push(format!("{name} is in a turn"));
             }
         }
         Ok(lines)
@@ -114,10 +128,59 @@ impl Env {
             .collect())
     }
 
-    /// Session ids whose Claude process runs now: sessions/<pid>.json names a pid that exists
-    /// with the same start time (files of earlier containers stay).
-    fn live_sessions(&self) -> HashSet<String> {
-        let mut live = HashSet::new();
+    /// The commands live sessions run for `COMMAND_S` or longer, by age only: a command line may
+    /// hold a secret. One this probe runs in does not count.
+    fn commands(&self) -> Vec<String> {
+        let sessions: HashSet<u64> = self.live_sessions().into_values().collect();
+        let up = fs::read_to_string(self.proc.join("uptime"))
+            .ok()
+            .and_then(|t| t.split('.').next().and_then(|s| s.parse::<u64>().ok()))
+            .unwrap_or(0);
+        let mut own = HashSet::new();
+        let mut pid = u64::from(std::process::id());
+        while pid > 1 && own.insert(pid) {
+            pid = self.stat(pid).map_or(0, |(parent, _)| parent);
+        }
+        let mut ages = vec![];
+        for entry in fs::read_dir(&self.proc).into_iter().flatten().flatten() {
+            let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
+                continue;
+            };
+            let Some((parent, start)) = self.stat(pid) else {
+                continue;
+            };
+            let age = up.saturating_sub(start / TICKS);
+            if !sessions.contains(&parent) || own.contains(&pid) || age < COMMAND_S {
+                continue;
+            }
+            // Claude Code starts every shell command from a snapshot of the user's shell; its other
+            // children (the plugins' servers) are not work
+            if fs::read(entry.path().join("cmdline"))
+                .is_ok_and(|raw| String::from_utf8_lossy(&raw).contains("/shell-snapshots/"))
+            {
+                ages.push(age);
+            }
+        }
+        ages.sort_unstable_by(|a, b| b.cmp(a));
+        ages.into_iter()
+            .map(|age| format!("command running for {} min", age / 60))
+            .collect()
+    }
+
+    /// The parent and the start time of a process.
+    fn stat(
+        &self,
+        pid: u64,
+    ) -> Option<(u64, u64)> {
+        let stat = fs::read_to_string(self.proc.join(pid.to_string()).join("stat")).ok()?;
+        let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+        Some((fields.get(1)?.parse().ok()?, fields.get(19)?.parse().ok()?))
+    }
+
+    /// Session ids, with their pid, whose Claude process runs now: sessions/<pid>.json names a pid
+    /// that exists with the same start time (files of earlier containers stay).
+    fn live_sessions(&self) -> HashMap<String, u64> {
+        let mut live = HashMap::new();
         let Ok(dir) = fs::read_dir(&self.sessions) else {
             return live;
         };
@@ -148,7 +211,7 @@ impl Env {
             if start.map(str::to_owned) == want
                 && let Some(id) = info["sessionId"].as_str()
             {
-                live.insert(id.to_owned());
+                live.insert(id.to_owned(), pid);
             }
         }
         live
@@ -176,7 +239,7 @@ impl Env {
         metas.sort_by(|a, b| a.1.cmp(&b.1));
         let mut lines = vec![];
         for (session, meta) in metas {
-            if !live.contains(
+            if !live.contains_key(
                 session
                     .file_name()
                     .unwrap_or_default()
@@ -262,10 +325,15 @@ pub fn ended(transcript: &Path) -> bool {
     false
 }
 
-pub fn run() -> ExitCode {
+pub fn run(turns: bool) -> ExitCode {
     let env = Env::from_env();
     let mut lines = vec![];
-    for probe in [env.background(), env.workers(), Ok(env.subagents())] {
+    for probe in [
+        env.background(turns),
+        env.workers(),
+        Ok(env.subagents()),
+        Ok(env.commands()),
+    ] {
         match probe {
             Ok(found) => lines.extend(found),
             Err(e) => eprintln!("claude-busy: {e}"),
