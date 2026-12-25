@@ -150,17 +150,36 @@ def dump [r: record, why: string] {
     say $"what it left behind: ($file)"
 }
 
-# What an editor's container has of the launcher, and the parts of that it does not use
-const EDITOR_USES = [container core bin managed-settings.json Containerfile]
+# What a container has of the launcher, and the parts of that an editor's or a role's does not use.
+# ROLE_DIRS: the directories in container/ that only the role of that name uses
+const USES = [container core bin managed-settings.json Containerfile seccomp.json]
 const EDITOR_SKIPS = [container/channels/ container/mechanic/]
+const ROLE_DIRS = [mechanic runner]
 
-# {path: hash} of the launcher files under `root` an editor uses, without those under `skips`
+def is-editor [r: record]: nothing -> bool { $r.role | str starts-with editor }
+
+# A role's tools come from the ~/claude/_tools/neomoon checkout, from the mounted bin/ only without one
+def role-skips [key: string]: nothing -> list<string> {
+    [container/emacs-next/]
+    | append ($ROLE_DIRS | where {|d| $d != $key } | each {|d| $"container/($d)/" })
+    | append (if ($env.HOME | path join claude _tools neomoon bin | path exists) { [bin/] } else { [] })
+}
+
+# {path: hash} of the launcher files under `root` a container uses, without those under `skips`. The
+# version of a plugin does not count: every landing bumps it
 def used-files [root: path, skips: list<string>]: nothing -> record {
     cd $root
-    $EDITOR_USES | where {|p| $p | path exists } | each {|p| if ($p | path type) == dir { glob $"($p)/**/*" --no-dir } else { [($p | path expand)] } }
+    $USES | where {|p| $p | path exists } | each {|p| if ($p | path type) == dir { glob $"($p)/**/*" --no-dir } else { [($p | path expand)] } }
     | flatten | each {|f| $f | path relative-to $root }
     | where {|f| not ($skips | any {|s| $f | str starts-with $s }) } | sort
-    | reduce -f {} {|f, acc| $acc | insert $f (open --raw $f | hash md5) }
+    | reduce -f {} {|f, acc|
+        let text = if ($f | path expand | path type) != file {
+            ^readlink $f  # a link to a directory, whose own files are in the list
+        } else if ($f | str ends-with /plugin.json) {
+            open --raw $f | decode utf-8 | str replace -r '"version": *"[^"]*"' ""
+        } else { open --raw $f }
+        $acc | insert $f ($text | hash md5)
+    }
 }
 
 # The link that keeps the store path a kept container still runs from being collected
@@ -168,19 +187,19 @@ def tree-root [name: string]: nothing -> path {
     $env.XDG_STATE_HOME? | default ($env.HOME | path join .local state) | path join neomoon roots $name
 }
 
-# Whether the editor container `r` may stay if its plan is the same: the launcher it runs still serves it.
-# In a checkout, which changes in place, that is the slot in use. From the Nix store it is the slot in use or a
-# promoted one, when no file it uses differs; a promoted slot takes container/emacs-next live from
-# neomoon-promote, a live one only by a restart. In doubt: no.
+# Whether the container `r` may stay if its plan is the same: the launcher it runs still serves it.
+# In a checkout, which changes in place, that is the editor slot in use alone. From the Nix store it is a role,
+# the slot in use or a promoted one, when no file it uses differs; a promoted slot takes container/emacs-next
+# live from neomoon-promote, a live one only by a restart. In doubt: no.
 def serves [r: record]: nothing -> bool {
     let slot = slots load | where container == $r.name | get -o 0
-    if $slot == null { return false }
-    let used = (slots used).id == $slot.id
+    if $slot == null and (is-editor $r) { return false }
+    let used = $slot != null and (slots used).id == $slot.id
     let old = ^podman inspect --format '{{range .Mounts}}{{if eq .Destination "/opt/homun-launcher"}}{{.Source}}{{end}}{{end}}' $r.name | complete | get stdout | str trim
     if $old == $ROOT { return $used }
-    let promoted = $slot.code == promoted and ($env.HOME | path join claude .services editor good container emacs-next | path exists)
-    if not ($used or $promoted) or $old == "" or not ($old | path exists) { return false }
-    let skips = $EDITOR_SKIPS | append (if $promoted { [container/emacs-next/] } else { [] })
+    let promoted = $slot != null and $slot.code == promoted and ($env.HOME | path join claude .services editor good container emacs-next | path exists)
+    if not ($slot == null or $used or $promoted) or $old == "" or not ($old | path exists) { return false }
+    let skips = if $slot == null { role-skips $r.role } else { $EDITOR_SKIPS | append (if $promoted { [container/emacs-next/] } else { [] }) }
     try {
         if (used-files $old $skips) != (used-files $ROOT $skips) { return false }
         if ($old | str starts-with /nix/store/) {
@@ -190,11 +209,19 @@ def serves [r: record]: nothing -> bool {
     } catch { false }
 }
 
+# Whether a switch leaves the role's container as it is: same plan (its label is run.nu's plan-hash), and `serves`
+def stays [r: record]: nothing -> bool {
+    if (is-editor $r) or (state $r.name).status != running { return false }
+    let has = ^podman inspect --format '{{index .Config.Labels "claude.plan"}}' $r.name | complete | get stdout | str trim
+    let plan = launcher container plan $r.role | get stdout | lines | parse "hash {h}" | get -o 0.h
+    $has != "" and $has == $plan and (serves $r)
+}
+
 # Recreate one role's container: {kept, err}. `kept`: the same container still runs afterwards
-# (an unchanged editor that `serves`, or a preflight that failed before anything was stopped).
-def recreate [r: record, image: any, always: bool]: nothing -> record {
+# (an unchanged one, `when_changed`, or a preflight that failed before anything was stopped).
+def recreate [r: record, image: any, when_changed: bool]: nothing -> record {
     let before = state $r.name
-    let when = if ($r.role | str starts-with editor) and not $always and (serves $r) { [--when-changed] } else { [] }
+    let when = if $when_changed { [--when-changed] } else { [] }
     say $"recreating ($r.name)(if $image != null { $' on image (short $image)' } else { '' })"
     let out = with-env (if $image != null { {NEOMOON_IMAGE: $image} } else { {} }) {
         launcher container restart $r.role ...$when --force
@@ -226,17 +253,18 @@ def current-image []: nothing -> string {
 
 # Recreate one role on the current image (or `image`: the staged one, before it is taken) and gate
 # it: {role, why, untouched}. `why` is null when it passed (or was left as it is); `untouched` when
-# the old container still runs.
-export def deploy [r: record, --always, --image: string]: nothing -> record {
+# the old container still runs. `stay`: a role that `stays` keeps its container, as an editor's does
+# without `always`.
+export def deploy [r: record, --always, --stay, --image: string]: nothing -> record {
     adopt $r
-    let res = recreate $r $image $always
+    let res = recreate $r $image ($stay or (not $always and (is-editor $r) and (serves $r)))
     if $res.kept {
         if $res.err == null {
             # A restart just before the roll may have put it on this image without a record
             let runs = (state $r.name).image
             let on_current = $runs != "" and $runs == (current-image)
             if $on_current and $runs != (load | get $r.role | get current.image) { enter $r (healthy $r.name) }
-            say $"($r.name) kept: its plan did not change \((if $on_current { 'it runs this image already' } else { $'it stays on image (short $runs)' }))"
+            say $"($r.name) kept: nothing it uses changed \((if $on_current { 'it runs this image already' } else { $'it stays on image (short $runs)' }))"
         }
         return {role: $r.role, why: $res.err, untouched: true}
     }
@@ -259,7 +287,7 @@ export def rollback [r: record]: nothing -> any {
     if $prev == null { return $"no previous image is recorded for ($r.role)" }
     if (^podman image exists $prev.image | complete).exit_code != 0 { return $"the previous image of ($r.role) \((short $prev.image)) no longer exists" }
     say $"rolling ($r.role) back to its previous image (short $prev.image) \(launcher ($prev.rev | str substring 0..11))"
-    let res = recreate $r $prev.image true
+    let res = recreate $r $prev.image false
     let why = if $res.err != null { $res.err } else { gate $r.name }
     if $why != null {
         put $r.role ($mine | upsert previous.failed true)
@@ -338,8 +366,8 @@ def hold [roles: list<record>] {
 
 # Recreate the roles in order, stopping at the first that fails: null, or {role, res}. With `again`
 # a role that is up on the current image is left alone (recorded: another restart may have done it);
-# with `wait` one that works is put on hold.
-def pass [again: bool, wait: bool]: nothing -> any {
+# with `wait` one that works is put on hold; with `keep` one that `stays` is left as it is, at work or not.
+def pass [again: bool, wait: bool, keep: bool]: nothing -> any {
     let image = current-image
     mut held = []
     hold []
@@ -352,14 +380,15 @@ def pass [again: bool, wait: bool]: nothing -> any {
                 continue
             }
         }
-        let work = if $wait { busy settle $r.name } else { [] }
+        let stay = $keep and (stays $r)
+        let work = if $wait and not $stay { busy settle $r.name } else { [] }
         if ($work | is-not-empty) {
             say $"($r.name) works and is recreated later: ($work | first)"
             $held = [...$held {role: $r.role, name: $r.name, work: ($work | first)}]
             hold $held
             continue
         }
-        let res = deploy $r
+        let res = deploy $r --stay=$stay
         if $res.why != null { return {role: $r, res: $res} }
     }
     null
@@ -368,13 +397,14 @@ def pass [again: bool, wait: bool]: nothing -> any {
 # Recreate every role in order, twice at most: null, or {role, why, outcome} (outcome: untouched, or
 # escalate's). The roles after the failed one keep running as they were. `again`: go on with a roll
 # that failed before, or left roles on hold. `wait`: a role that works is left for later.
-export def all [again: bool = false, wait: bool = false]: nothing -> any {
-    mut bad = pass $again $wait
+# `keep` (a switch, not a recreate someone asked for): a role whose container needs nothing new keeps it.
+export def all [again: bool = false, wait: bool = false, keep: bool = false]: nothing -> any {
+    mut bad = pass $again $wait $keep
     if $bad != null {
         let pause = $env.NEOMOON_ROLL_PAUSE? | default "30" | into int
         say $"the roll stopped at ($bad.role.name) \(($bad.res.why)); once more in ($pause) s"
         sleep ($pause * 1sec)
-        $bad = pass true $wait
+        $bad = pass true $wait $keep
     }
     if $bad == null { return null }
     let why = $bad.res.why

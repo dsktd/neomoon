@@ -705,7 +705,7 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
 
         # The agent identity (name, pronouns, emoji), when the user has one; else the image's container/agent.json
         ...(if ($env.HOME | path join .config claude agent.json | path exists) {
-            [{src: ($env.HOME | path join .config claude agent.json), dst: /run/claude-agent.json, mode: ro}]
+            [{src: ($env.HOME | path join .config claude agent.json | path expand), dst: /run/claude-agent.json, mode: ro}]
         } else { [] })
 
         # The user's Claude settings for this role (container/role-settings merges them at the start),
@@ -714,8 +714,9 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
             [{src: (roles claude-settings $role.role | path expand), dst: /run/claude-settings.json, mode: ro}]
         } else { [] })
 
-        # The host config, read by container tools too (the emacs build)
-        ...(if (hostcfg file | path exists) { [{src: (hostcfg file), dst: /run/claude-config.json, mode: ro}] } else { [] })
+        # The host config, read by container tools too (the emacs build). Resolved, as home-manager links it
+        # into the store: a changed config is then a changed plan
+        ...(if (hostcfg file | path exists) { [{src: (hostcfg file | path expand), dst: /run/claude-config.json, mode: ro}] } else { [] })
 
         # The host-local roles (lib/roles.nu): identities and new roles, never in the repo. One file
         # at a time, resolved: home-manager writes them as links into the host's store, which the

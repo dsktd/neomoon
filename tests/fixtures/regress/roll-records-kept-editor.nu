@@ -45,10 +45,17 @@ def main [root: path] {
         PATH: ($env.PATH | prepend $bin), FAKE_LOG: ($dir | path join calls.log), FAKE_STATE: $state, FAKE_PID: ($nu.pid | into string)
         NEOMOON_GATE_SECONDS: "3", NEOMOON_GATE_POLL: "0", NEOMOON_ROLL_PAUSE: "0"
     }
-    let go = {||
+    let update = {|mode|
         "" | save -f $log
-        let r = with-env $env_ { ^timeout 50 nu ($root | path join bin claude-update) recreate force | complete }
+        let r = with-env $env_ { ^timeout 50 nu ($root | path join bin claude-update) $mode force | complete }
         {code: $r.exit_code, runs: (open --raw $log | lines), out: $"($r.stdout)($r.stderr)"}
+    }
+    let go = {|| do $update recreate }
+    # What a switch runs, here as one that goes on with a roll, with every container on the old image
+    let switch = {||
+        for n in $names { "old" | save -f ($state | path join $"c-($n)") }
+        "rev1 1\n" | save -f ($cfg | path join sync-failed)
+        do $update sync
     }
     let record = $cfg | path join images.json
     let editor = {|| open $record | get editor-a }
@@ -74,7 +81,7 @@ def main [root: path] {
     # the elisp it takes live differs, in use or not; the live slot is always recreated for it
     let tree = $dir | path join tree
     mkdir $tree ($home | path join claude .services editor good container emacs-next)
-    for p in [container core bin managed-settings.json Containerfile] { cp -r ($root | path join $p) $tree }
+    for p in [container core bin managed-settings.json Containerfile seccomp.json] { cp -r ($root | path join $p) $tree }
     mkdir ($tree | path join tests)
     cp -r ($root | path join tests el) ($tree | path join tests)  # bin/neom-ert links there
     "\n;; older\n" | save -a ($tree | path join container emacs-next neomoon.el)
@@ -88,5 +95,26 @@ def main [root: path] {
     "\n" | save -a ($tree | path join container emacs-container.sh)
     let e = do $go
     do $want ($e.code == 0 and claude-emacs in $e.runs) "a change the editor uses must recreate stable" $e
+    do $want ("claude-manager" in $e.runs and claude-mechanic in $e.runs) "a recreate someone asked for must recreate every role" $e
+
+    # A switch: the elisp, a plugin's version and the mechanic's own files are nothing to the manager
+    rm -rf ($tree | path join container)
+    cp -r ($root | path join container) $tree
+    "\n;; older\n" | save -a ($tree | path join container emacs-next neomoon.el)
+    let plugin = $tree | path join container channels neomoon .claude-plugin plugin.json
+    open --raw $plugin | str replace -r '"version": *"[^"]*"' '"version": "0.0.1"' | save -f $plugin
+    let f = do $switch
+    do $want ($f.code == 0 and claude-manager not-in $f.runs and claude-mechanic not-in $f.runs and claude-emacs-b in $f.runs) "a switch must leave roles that use nothing of what changed" $f
+    "\n" | save -a ($tree | path join container mechanic watch)
+    let g = do $switch
+    do $want ($g.code == 0 and claude-manager not-in $g.runs and claude-mechanic in $g.runs) "a change in the mechanic's directory must recreate the mechanic alone" $g
+    "\n" | save -a ($tree | path join container start.sh)
+    let h = do $switch
+    do $want ($h.code == 0 and claude-manager in $h.runs and claude-mechanic in $h.runs) "a change every role uses must recreate them" $h
+    {roles: [mechanic], memory: "4g"} | to json | save -f ($cfg | path join config.json)
+    rm -rf ($tree | path join container)
+    cp -r ($root | path join container) $tree
+    let i = do $switch
+    do $want ($i.code == 0 and claude-manager in $i.runs) "a changed plan must recreate the manager" $i
     rm -rf $dir
 }

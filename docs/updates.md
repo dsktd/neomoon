@@ -101,12 +101,15 @@ A recreate is a roll (`lib/roll.nu`): the manager first, then the editor's conta
 just before had put it on the new one (`images.json` records which, and the log line says so), when its plan is the
 same and the launcher it runs still serves it (`serves`): in a checkout that is the slot `editor use` names; from the
 Nix store, where every switch has another launcher directory, it is that slot or a promoted one (stable), when no
-file it uses differs (`container/`, `core/`, `bin/`, the Containerfile). A promoted slot takes
+file it uses differs (`container/`, `core/`, `bin/`, the Containerfile, `seccomp.json`). A promoted slot takes
 `container/emacs-next` live from `neomoon-promote`, so a difference there does not recreate it; a live slot (dev) is
 recreated for it. A kept container's launcher directory has a GC root, `~/.local/state/neomoon/roots/<container>`.
 Then the other roles one at a time, the
-mechanic last. Each must pass a health gate (its container runs and passes its own health check
-three polls in a row within `update.gate_seconds`, 180 by default) before the next is touched. A
+mechanic last. From the Nix store a switch also leaves the manager's and any other role's container as it is, at
+work or not, when its plan is the same and nothing it uses differs (`stays`): `container/emacs-next`, another role's
+directory, a plugin's version and, with a `~/claude/_tools/neomoon` checkout, `bin/` do not count for it, the skill
+does. A recreate someone asks for (`request-update.sh`, the Recreate button) always recreates the roles.
+Each must pass a health gate (its container runs and passes its own health check three polls in a row within `update.gate_seconds`, 180 by default) before the next is touched. A
 role that fails twice stops the roll: the roles after it keep running on the old image, its last log
 lines and plan are written to `~/claude/.services/update/failed-<role>.log`, and the mechanic is
 woken to repair it. The mechanic can ask the host to retry that role or to put it back on its

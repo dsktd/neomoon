@@ -9,7 +9,8 @@
 #                         commit than this checkout's HEAD: build it (`claude:staged`; progress in
 #                         update/stage-state), then recreate the containers from it. A role
 #                         that works (a turn, an agent, a command of a minute or more) keeps its
-#                         container until it is quiet, the others go ahead; `force` waits for none. With the manager's container not running the image is only made current.
+#                         container until it is quiet, one that uses nothing that changed keeps it
+#                         for good, the others go ahead; `force` waits for none. With the manager's container not running the image is only made current.
 #   claude-update recreate [force]  recreate the containers on the current image, building
 #                         nothing; an image a sync left staged is taken first. This is what a
 #                         request from inside (container/request-update.sh, exit 75, run by
@@ -326,8 +327,8 @@ def finish [started_at: string, fail: any, note: string = ""] {
 
 # Recreate the containers on the current image; an image a sync left staged is taken first.
 # `gated`: the caller has asked about running work already. `again`: go on with a roll that failed.
-# `wait`: a role that works is left for later (lib/roll.nu).
-def recreate [forced: bool, --gated, --again, --wait] {
+# `wait`: a role that works is left for later; `keep`: one that needs nothing new stays (lib/roll.nu).
+def recreate [forced: bool, --gated, --again, --wait, --keep] {
     let why = inconsistent
     if $why != null { print -e $why; exit 1 }
     let name = $env.CLAUDE_CONTAINER
@@ -361,7 +362,7 @@ def recreate [forced: bool, --gated, --again, --wait] {
     let fail = if $result != null {
         {role: manager, why: $result, outcome: (do $early)}
     } else {
-        try { roll all $again $wait } catch {|err| {role: manager, why: $err.msg, outcome: (do $early)} }
+        try { roll all $again $wait $keep } catch {|err| {role: manager, why: $err.msg, outcome: (do $early)} }
     }
     finish $started_at $fail
     if $fail != null {
@@ -425,12 +426,12 @@ def sync [forced: bool] {
         let failed = try { open --raw (failed-file) | split row " " | first } catch { "" }
         if $failed == $rev {
             print "The last roll of this image stopped half-way: going on with it."
-            recreate true --gated --again --wait=(not $forced)
+            recreate true --gated --again --keep --wait=(not $forced)
             return
         }
         rm -f (failed-file)
         if (roll held | is-not-empty) {
-            recreate true --gated --again --wait=(not $forced)
+            recreate true --gated --again --keep --wait=(not $forced)
             return
         }
         print $"the image is current for launcher ($rev | str substring 0..11)"
@@ -454,7 +455,7 @@ def sync [forced: bool] {
         print (if $idle { $"($name) is not running: nothing is recreated, its next start uses the new image" } else { "the running containers already use this image" })
         return
     }
-    recreate true --gated --wait=(not $forced)
+    recreate true --gated --keep --wait=(not $forced)
     rm -f (failed-file)
     let held = roll held
     if ($held | is-not-empty) {
