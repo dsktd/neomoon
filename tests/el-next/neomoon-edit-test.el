@@ -452,6 +452,31 @@
         (should-error (neomoon-edit-show-changes root "--output=/tmp/x") :type 'user-error)
         (should-error (neomoon-edit-show-changes root "no-such") :type 'user-error)))))
 
+(ert-deftest neomoon-edit-magit-shows-a-range-and-one-file ()
+  (neomoon-edit-test--on
+    (neomoon-edit-test--project '(("b.py" . "b = 1\n"))
+      (cl-flet ((commit (subject)
+                  (process-file "git" nil nil nil "add" "a.py" "b.py")
+                  (process-file "git" nil nil nil "-c" "user.name=t" "-c" "user.email=t@example.invalid" "commit" "-qm" subject)))
+        (commit "one")
+        (write-region "x = 2\n" nil "a.py" nil 'quiet)
+        (commit "two")
+        (write-region "b = 2\n" nil "b.py" nil 'quiet)
+        (write-region "new\n" nil "c.py" nil 'quiet)
+        (save-window-excursion
+          (neomoon-edit-show-changes root "HEAD~1..HEAD")
+          (should (derived-mode-p 'magit-diff-mode))
+          (should (string-match-p "^\\+x = 2" (buffer-string)))
+          (should-error (neomoon-edit-show-changes root "HEAD~1..--output=x") :type 'user-error)
+          (neomoon-edit-show-changes root nil (expand-file-name "b.py" root))
+          (should (string-match-p "^\\+b = 2" (buffer-string)))
+          ;; committed already: the commit that did it
+          (neomoon-edit-show-changes root nil (expand-file-name "a.py" root))
+          (should (derived-mode-p 'magit-revision-mode))
+          (should (string-match-p "two" (buffer-string)))
+          (should-not (string-match-p "b = 2" (buffer-string)))
+          (should-error (neomoon-edit-show-changes root nil (expand-file-name "c.py" root)) :type 'user-error))))))
+
 (ert-deftest neomoon-edit-magit-runs-nothing-of-an-untrusted-repository ()
   (require 'magit)
   (neomoon-edit-test--hostile nil

@@ -56,6 +56,8 @@
 (require 'neomoon-core)
 (require 'neomoon-difft)
 
+(declare-function neomoon-edit-show-changes "neomoon-edit")
+
 
 ;;;; Customization
 
@@ -211,6 +213,23 @@ text is not in the file exactly once (at least once with ALL) gives nil."
                 (neomoon-fences--diff-pair file old new (or old "") (or new "") 0))
               edits)))
 
+(defun neomoon-fences-magit-button (repository &optional rev file)
+  "A button that shows a change in magit, or nil without the app neomoon-edit.
+REPOSITORY, REV and FILE are those of `neomoon-edit-show-changes', which says
+so when code editing is off."
+  (when (fboundp 'neomoon-edit-show-changes)
+    (neomoon-widget-button "Magit" 'secondary
+                           (lambda () (neomoon-edit-show-changes repository rev file))
+                           :help (if rev "Open this change in magit"
+                                   "Open in magit what changed in this file since the last commit"))))
+
+(defun neomoon-fences--diff-magit (file)
+  "The row under the diff of FILE that opens it in magit, or an empty string."
+  (let* ((root (and (file-name-absolute-p file) (not (file-remote-p file)) (file-exists-p file)
+                    (locate-dominating-file file ".git")))
+         (button (and root (neomoon-fences-magit-button root nil file))))
+    (if button (concat button "\n") "")))
+
 (defun neomoon-fences-diff-body (tool)
   "The diff of the tool_use block TOOL, or nil when it is no edit of a file."
   (let* ((input (alist-get 'input tool)) (file (alist-get 'file_path input))
@@ -227,7 +246,7 @@ text is not in the file exactly once (at least once with ALL) gives nil."
         ;; a Write is all added lines: nothing to mark
         (unless (or (equal (alist-get 'tool tool) "Write") (not (stringp id)) (> (length edits) 8))
           (neomoon-difft-offer id (lambda () (neomoon-fences--diff-pairs file edits all))))
-        (neomoon-difft-painted body)))))
+        (concat (neomoon-difft-painted body) (neomoon-fences--diff-magit file))))))
 
 (defun neomoon-fences-diff-visit ()
   "Visit the file of the diff line at point, at its line."

@@ -124,6 +124,9 @@
 (declare-function marginalia-mode "ext:marginalia")
 (declare-function magit-diff-working-tree "ext:magit-diff")
 (declare-function magit-display-buffer-same-window-except-diff-v1 "ext:magit-mode")
+(declare-function magit-diff-range "ext:magit-diff")
+(declare-function magit-git-string "ext:magit-git")
+(declare-function magit-git-success "ext:magit-git")
 (declare-function magit-rev-verify-commit "ext:magit-git")
 (declare-function magit-show-commit "ext:magit-diff")
 (declare-function project-root "project")
@@ -880,18 +883,29 @@ They are PROGRAM, INFILE, BUFFER, DISPLAY and ARGS."
    [("]" "Next change" diff-hl-next-hunk) ("[" "Previous change" diff-hl-previous-hunk) ("p" "Show this change" diff-hl-show-hunk)
     ("s" "Stage this change" diff-hl-stage-current-hunk) ("r" "Undo this change" diff-hl-revert-hunk)]])
 
-(defun neomoon-edit-show-changes (repository &optional rev)
-  "Show in magit the commit REV of REPOSITORY, or what its working tree changes.
-Without REV that is the difference from HEAD, staged or not."
-  (let ((default-directory (file-name-as-directory (expand-file-name repository))))
+(defun neomoon-edit-show-changes (repository &optional rev file)
+  "Show in magit the commit or range REV of REPOSITORY, or its working tree.
+REV is a commit or A..B.  Without REV it is the difference from HEAD, staged
+or not.  With FILE, only what changed in it; when that is nothing, the last
+commit that changed it."
+  (let ((default-directory (file-name-as-directory (expand-file-name repository)))
+        (files (and file (list (file-relative-name (file-truename file) (file-truename repository))))))
     (unless neomoon-edit--on (user-error "Code editing is off (C-c n E)"))
     (unless (file-directory-p default-directory) (user-error "No directory %s" repository))
     (neomoon-edit--git-check default-directory)
     (require 'magit)
-    (cond ((null rev) (magit-diff-working-tree "HEAD"))
-          ;; a REV out of a transcript is not an option of git
-          ((or (string-prefix-p "-" rev) (not (magit-rev-verify-commit rev))) (user-error "No commit %s here" rev))
-          (t (magit-show-commit rev)))))
+    (when (and files (not rev) (magit-git-success "diff" "--quiet" "HEAD" "--" (car files)))
+      (setq rev (or (magit-git-string "log" "-1" "--format=%H" "--" (car files))
+                    (user-error "Git does not follow %s yet" (abbreviate-file-name file)))))
+    (if (null rev) (magit-diff-working-tree "HEAD" nil files)
+      (let ((ends (split-string rev "\\.\\.")))
+        ;; a REV out of a transcript is not an option of git
+        (dolist (end ends)
+          (when (or (string-prefix-p "-" end) (not (magit-rev-verify-commit end))) (user-error "No commit %s here" end)))
+        (pcase ends
+          (`(,_) (magit-show-commit rev nil files))
+          (`(,_ ,_) (magit-diff-range rev nil files))
+          (_ (user-error "No range %s" rev)))))))
 
 (defun neomoon-edit--git-check (dir)
   "Say why magit does not open in DIR, when its repository may not be run."

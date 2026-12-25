@@ -66,17 +66,43 @@
     (neomoon-commit-test--commit repo "Change the things" '("a.py" . "x = 1\ny = 3\n") '("gone") '("old name")
                                  '("new name" . "1\n2\n3\n4\n") '("bin" . "a\0b"))
     (let ((seen (neomoon-commit-test--seen (concat repo " HEAD"))))
-      (should (string-match-p "\\`[0-9a-f]\\{8\\} Change the things\n" seen))
+      (should (string-match-p "\\`[0-9a-f]\\{8\\} Change the things\\(?:  Magit\\)?\n" seen))
       (should (string-match-p "› a\\.py +\\+1 −1$" seen))
       (should (string-match-p "› gone +\\+0 −1$" seen))
       (should (string-match-p "› old name → new name +\\+0 −0$" seen))
       (should (string-match-p "› bin +binary$" seen))
       (should-not (string-match-p "y = 3" seen)))
     ;; the root commit, and a range
-    (should (string-match-p "first\n.*a\\.py +\\+2 −0" (neomoon-commit-test--seen (concat repo " HEAD~1"))))
-    (should (string-match-p "range, ending in Change the things\n"
+    (should (string-match-p "first\\(?:  Magit\\)?\n.*a\\.py +\\+2 −0" (neomoon-commit-test--seen (concat repo " HEAD~1"))))
+    (should (string-match-p "range, ending in Change the things\\(?:  Magit\\)?\n"
                             (neomoon-commit-test--seen (concat repo " HEAD~1..HEAD"))))
     (should (zerop neomoon-commit--running))))
+
+(defun neomoon-commit-test--press (text)
+  "Press the Magit button in TEXT; the arguments the change was asked with."
+  (let ((at (string-search " Magit " text)) asked)
+    (should at)
+    (cl-letf (((symbol-function 'neomoon-edit-show-changes) (lambda (&rest args) (setq asked args))))
+      (funcall (get-text-property at 'neomoon-widget-act text)))
+    asked))
+
+(ert-deftest neomoon-commit-a-button-opens-the-change-in-magit ()
+  (neomoon-commit-test--with
+    (neomoon-commit-test--commit repo "one" '("a" . "1\n"))
+    (neomoon-commit-test--commit repo "two" '("a" . "2\n"))
+    (let ((from (neomoon-commit-test--git repo "rev-parse" "HEAD~1")) (to (neomoon-commit-test--git repo "rev-parse" "HEAD"))
+          (true (file-truename repo)))
+      (cl-letf (((symbol-function 'neomoon-edit-show-changes) nil))
+        (should-not (string-search "Magit" (neomoon-commit-test--draw (concat repo " HEAD")))))
+      (cl-letf (((symbol-function 'neomoon-edit-show-changes) #'ignore))
+        (should (equal (neomoon-commit-test--press (neomoon-commit-test--draw (concat repo " HEAD"))) (list true to nil)))
+        (should (equal (neomoon-commit-test--press (neomoon-commit-test--draw (concat repo " HEAD~1..HEAD")))
+                       (list true (concat from ".." to) nil)))
+        ;; and under an edit's diff
+        (let ((file (expand-file-name "a" repo)))
+          (should (equal (cddr (neomoon-commit-test--press
+                                (neomoon-fences-diff-body `((id . "magit") (tool . "Write") (input (file_path . ,file) (content . "2\n"))))))
+                         (list file))))))))
 
 (ert-deftest neomoon-commit-an-opened-file-shows-its-diff-with-marks ()
   (neomoon-commit-test--with

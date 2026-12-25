@@ -277,6 +277,12 @@ ROWS as `neomoon-fences--diff-text' takes them."
     (when key (put-text-property 0 (length row) 'neomoon-fold key row))
     row))
 
+(defun neomoon-commit--magit (commit)
+  "The button that opens COMMIT in magit, or nil: by its ids, not the body."
+  (let ((to (plist-get commit :to)))
+    (neomoon-fences-magit-button (plist-get commit :repo)
+                                 (if (plist-get commit :range) (concat (plist-get commit :from) ".." to) to))))
+
 (defun neomoon-commit--refused (body why)
   "The fence BODY as code, with WHY it is not drawn."
   (concat (propertize body 'face 'neomoon-code) "\n" (propertize (format "⚠ commit not drawn: %s" why) 'face 'neomoon-error)))
@@ -296,7 +302,8 @@ ROWS as `neomoon-fences--diff-text' takes them."
             (append
              (list (concat (propertize (substring (plist-get state :to) 0 8) 'face 'neomoon-time) " "
                            (and (plist-get state :range) (propertize "range, ending in " 'face 'neomoon-time))
-                           (propertize (plist-get state :subject) 'face 'neomoon-bold)))
+                           (propertize (plist-get state :subject) 'face 'neomoon-bold)
+                           (if-let* ((button (neomoon-commit--magit state))) (concat " " button) "")))
              (mapcar (lambda (f) (neomoon-commit--file-row body state f)) files)
              (cond ((null files) (list (propertize "no files changed" 'face 'neomoon-time)))
                    ((> more 0) (list (propertize (format "%d more files" more) 'face 'neomoon-time)))))

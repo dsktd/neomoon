@@ -88,7 +88,7 @@ review inbox (a decision runs `bin/neom-review decide` and tells the manager `[d
   ` ```nu later `): a header line says the block is not to run now, and no Run or Eval is offered.
 - Changes: show a commit with a ` ```commit ` fence, one line: `<absolute repo path> <rev>` or
   `<absolute repo path> <rev>..<rev>`. It draws the subject and a row per file with +N −M; a click or RET on a file
-  opens its diff. Do this in place of pasting a diff or naming a `git show` command. The repository must be under
+  opens its diff, and its Magit button opens the change in magit in the user's editor. Do this in place of pasting a diff or naming a `git show` command. The repository must be under
   `~/claude`; a refused body stays code with the reason. A dotfiles range covers a configuration change.
   An Edit, MultiEdit or Write row's fold is a diff by itself. In both, difftastic marks the changed tokens once
   the diff is open (the line diff stays for a language it does not know, a parse error, no `difft`, or a file

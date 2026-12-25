@@ -80,8 +80,12 @@ agent's git in the same worktree.
 
 In a magit buffer `j` and `k` move, `TAB` folds, `s` stages, `u` unstages, `c c` commits (`C-c C-c` finishes
 the message, `C-c C-k` gives up), `q` closes. After a commit the main window shows the transcript again, not
-the status; `SPC g g` brings it back. `M-x` knows no command for showing one repository's commit;
-code calls `(neomoon-edit-show-changes REPOSITORY &optional REV)`.
+the status; `SPC g g` brings it back.
+
+In a transcript, the **Magit** button of a commit card opens that commit or range in magit. The one under an
+opened Edit or Write diff opens what changed in that file since the last commit, or, when nothing did, the last
+commit that changed it. With code editing off (`C-c n E`) a press says so. Code calls
+`(neomoon-edit-show-changes REPOSITORY &optional REV FILE)`.
 
 ## Change marks
 
