@@ -17,6 +17,10 @@ messages that wait) says what the session does: a chip (`tool`, `agent`, `thinki
 it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. Its height is
 fixed: one line, blank when idle, and two while a message waits, the second with `Interrupt turn, send now` (none
 while compacting, or when nothing is queued yet) and the command and the time left, or the agent's step.
+While claude cannot use the API the row says why (`offline`, `API down`, `limit`, `signed out`, `API error`) and
+which retry runs; when the turn gave up it stays, with `Retry`. After a lost connection or an API that did not
+serve, the session gets "The connection to the API is back. Go on with what my last message asked." by itself (at
+most 3 times): the broker wrote that, not the user, so take up the last request where it stopped.
 
 ## The board
 

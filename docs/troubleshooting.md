@@ -23,6 +23,24 @@ refused; the marker `~/claude/.services/manager/session-rotate` exists and a lar
 was rotated into a new session on purpose. Do not edit the pin or transcripts without the
 user's say-so.
 
+**A session cannot reach the API.** The last row of its chat in Neomoon says why; claude first
+retries by itself (`retry 4 of 10`), then the turn gives up and the row stays.
+
+| Row                                         | What it means                                       | What to do                                                                              |
+| ------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `offline` no DNS                            | the API's name does not resolve in the container    | check the host's network and DNS; the session goes on by itself when it is back         |
+| `offline` no route to the API               | the name resolves, no connection comes up           | check the network, a VPN or a firewall; the session goes on by itself when it is back   |
+| `API down` the API answers 5xx or 529       | the API has a fault or is overloaded                | nothing: it is asked again after 1, 5 and 15 minutes; `Retry` asks now                  |
+| `API down` the API does not answer          | a connection comes up, claude's requests still fail | the same; if it lasts, look for a proxy between the two                                 |
+| `limit` the usage limit is reached          | HTTP 429                                            | wait for the reset, then `Retry`                                                        |
+| `signed out` sign in again                  | HTTP 401 or 403                                     | the view "Sign in: manager" (`M-x neomoon-services-signin`), then say something         |
+| `API error`                                 | any other failure                                   | read claude's own message above the row, then `Retry`                                   |
+| `... not back after 3 tries`                | it was sent on 3 times and failed again             | find the cause as above, then `Retry`                                                   |
+
+If the host is online and the row still says `offline`, look from inside:
+`podman exec claude-manager getent hosts api.anthropic.com`. No answer there and one on the host
+points to a stale resolver in the container; `neom container restart` renews it.
+
 **A stale clone.** The launcher runs from the checkout its `neom` symlink points to, and the
 containers mount _that_ checkout's `container/`. Pulling or editing another clone changes
 nothing.

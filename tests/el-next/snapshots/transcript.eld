@@ -1213,6 +1213,111 @@
      ("│" (face ((:foreground "#2c3038"))))
      (" " (face nil display (space :align-to (8 . width))))
      (" " (face nil display (space :align-to (18 . width))))))))
+ ("blocked, offline, retrying"
+  (" offline "
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    face
+    (:foreground "#d9c56a" :background "#444335" :box
+		 (:line-width -1 :color "#444335"))))
+  (" no DNS, retry 4 of 10  1m05s\n"
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width))))))))
+ ("blocked, API down, ended"
+  (" API down "
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    face
+    (:foreground "#d9c56a" :background "#444335" :box
+		 (:line-width -1 :color "#444335"))))
+  (" the API answers 529, sends again in a while "
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))))
+  (" Retry "
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    face neomoon-button-primary neomoon-widget <fn> neomoon-widget-act
+    <fn> neomoon-widget-confirm nil keymap
+    (keymap (13 . neomoon-widget-press)
+	    (mouse-1 . neomoon-widget-press))
+    mouse-face neomoon-hover pointer hand))
+  ("\n"
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width))))))))
+ ("blocked, signed out, ended"
+  (" signed out "
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    face
+    (:foreground "#f4877f" :background "#4a3639" :box
+		 (:line-width -1 :color "#4a3639"))))
+  (" sign in again\n"
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (6 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (8 . width))))
+     (" " (face nil display (space :align-to (18 . width))))))))
  ("more, chat"
   ("⋯ 3 earlier nodes\n"
    (wrap-prefix

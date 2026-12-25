@@ -1821,6 +1821,64 @@ another editor wrote with an older marker; a later one in that file moves it on.
   (neomoon-transcript-blocked-test--with '((session (state . "idle")))
     (should (equal (neomoon-transcript-blocked-test--row) ""))))
 
+(defun neomoon-transcript-blocked-test--trouble (state &rest trouble)
+  "A session in STATE with TROUBLE, keys over a DNS failure since 935."
+  `((session (state . ,state)
+             (trouble ,@trouble (kind . "dns") (since . 935.0) (attempt . 4) (max . 10) (sends . 0)))
+    (turns ((id . "t1") (state . ,(if (equal state "idle") "failed" "running")) (started . 900.0)))))
+
+(ert-deftest neomoon-transcript-blocked-says-what-keeps-claude-from-the-api ()
+  (cl-flet ((row (&rest args)
+              (neomoon-transcript-blocked-test--with (apply #'neomoon-transcript-blocked-test--trouble args)
+                (neomoon-state-load "ui/ops" nil)
+                (neomoon-transcript-blocked-test--row))))
+    ;; retrying, whatever state the document is in (a turn nobody said has none yet)
+    (dolist (state '("running" "idle"))
+      (should (string-match-p "offline +no DNS, retry 4 of 10 +1m05s" (row state))))
+    (should (string-match-p "offline +no route to the API, retry 4 of 10" (row "running" '(kind . "route"))))
+    (should (string-match-p "API down +the API answers 529, retry 4 of 10" (row "running" '(kind . "api") '(status . 529))))
+    (should (string-match-p "API down +the API does not answer, retry" (row "running" '(kind . "api"))))
+    (should (string-match-p "limit +the usage limit is reached, retry" (row "running" '(kind . "limit") '(status . 429))))
+    (should (string-match-p "signed out +sign in again, retry" (row "running" '(kind . "auth") '(status . 401))))
+    (should (string-match-p "API error +the API answers 400, retry" (row "running" '(kind . "other") '(status . 400))))
+    (should (string-match-p "API error +no answer from the API, retry" (row "running" '(kind . "other"))))
+    ;; ended
+    (should (string-match-p "offline +no DNS, sends again when it is back +Retry" (row "idle" '(ended . 990.0))))
+    (should (string-match-p "the API answers 529, sends again in a while +Retry"
+                            (row "idle" '(ended . 990.0) '(kind . "api") '(status . 529))))
+    (should (string-match-p "no DNS, not back after 3 tries +Retry" (row "idle" '(ended . 990.0) '(sends . 3))))
+    (should (string-match-p "limit +the usage limit is reached +Retry" (row "idle" '(ended . 990.0) '(kind . "limit"))))
+    (should (string-match-p "signed out +sign in again\\'" (row "idle" '(ended . 990.0) '(kind . "auth"))))
+    ;; a turn that runs after it is what the row is about
+    (should (string-match-p "busy +the turn" (row "running" '(ended . 990.0)))))
+  ;; the user's own answer comes first
+  (neomoon-transcript-blocked-test--with
+      (append (neomoon-transcript-blocked-test--trouble "waiting")
+              '((permissions ((id . "p") (tool . "Bash") (state . "asked") (at . 970.0) (input (command . "rm -rf x"))))))
+    (should (string-match-p "you +rm -rf x" (neomoon-transcript-blocked-test--row)))))
+
+(ert-deftest neomoon-transcript-blocked-retry-says-the-message-once ()
+  (neomoon-transcript-blocked-test--with (neomoon-transcript-blocked-test--trouble "idle" '(ended . 990.0))
+    (neomoon-state-load "ui/ops" nil)
+    (let (sent (row (neomoon-transcript--draw (cdr (assoc "blocked" (neomoon-transcript--nodes "manager"))) "manager")))
+      (cl-letf (((symbol-function 'neomoon-op-say) (lambda (role text &optional _) (push (list role text) sent))))
+        (with-temp-buffer (insert row) (search-backward "Retry") (neomoon-widget-press)))
+      (should (equal sent `(("manager" ,neomoon-transcript-retry-text)))))
+    ;; on its way: the row offers it no second time
+    (neomoon-state-load "ui/ops" `(((id . "o1") (role . "manager") (op . "say") (text . ,neomoon-transcript-retry-text) (state . pending))))
+    (should-not (string-match-p "Retry" (neomoon-transcript-blocked-test--row)))))
+
+(ert-deftest neomoon-transcript-blocked-trouble-keeps-one-line-and-its-button-when-narrow ()
+  (let ((neomoon-region-shape 'narrow))
+    (cl-letf (((symbol-function 'neomoon-widget-room) (lambda () 38)))
+      (dolist (trouble '(((kind . "dns")) ((kind . "route")) ((kind . "api") (status . 529))))
+        (neomoon-transcript-blocked-test--with
+            (apply #'neomoon-transcript-blocked-test--trouble "idle" '(ended . 990.0) trouble)
+          (neomoon-state-load "ui/ops" nil)
+          (let ((row (neomoon-transcript-blocked-test--row)))
+            (should (string-match-p "… +Retry" row))
+            (should (<= (string-width row) 38))))))))
+
 (ert-deftest neomoon-transcript-busy-row-keeps-its-height ()
   "One line, idle or busy, and two while a message waits, whatever runs and for how long."
   (cl-flet ((lines () (cl-count ?\n (neomoon-transcript--draw (cdr (assoc "blocked" (neomoon-transcript--nodes "manager"))) "manager"))))
@@ -1829,15 +1887,17 @@ another editor wrote with an older marker; a later one in that file moves it on.
                                                                            '((id . "c2") (type . "tool_use") (use_id . "u2") (tool . "Read") (started . 990.0))))
                            (neomoon-transcript-blocked-test--session '(((id . "k") (type . "thinking") (text . "") (started . 940.0))))
                            (neomoon-transcript-blocked-test--session nil :session '((compacting . 940.0)))
+                           (neomoon-transcript-blocked-test--trouble "running")
                            (neomoon-transcript-blocked-test--session nil)))
       (dolist (neomoon-region-shape '(wide narrow))
         (neomoon-transcript-blocked-test--with session
           (should (= (lines) 2))
           (neomoon-state-load "ui/ops" nil)
           (should (= (lines) 1)))))
-    (neomoon-transcript-blocked-test--with '((session (state . "idle")))
-      (neomoon-state-load "ui/ops" nil)
-      (should (= (lines) 1)))))
+    (dolist (session (list '((session (state . "idle"))) (neomoon-transcript-blocked-test--trouble "idle" '(ended . 990.0))))
+      (neomoon-transcript-blocked-test--with session
+        (neomoon-state-load "ui/ops" nil)
+        (should (= (lines) 1))))))
 
 (ert-deftest neomoon-transcript-blocked-ticks-one-node-and-keeps-point-and-start ()
   (let ((now 1000.0))

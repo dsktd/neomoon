@@ -23,6 +23,13 @@ container `claude-manager`.
   the button `Interrupt turn, send now` and the command and time left (or the agent's step). Only what the session document holds is shown; a build's progress is not
   joined to its call (no tool-call id in the record). The time ticks once a second by one
   `neomoon-defer` job that draws this row alone, while a window shows it.
+  When claude cannot use the API the row says so before anything but a permission: a chip (`offline`, `API down`,
+  `limit`, `signed out`, `API error`), what fails and which retry runs ("no DNS, retry 4 of 10"), and the time
+  since the first failure. Once the turn gave up, the row stays in the idle session, with what happens next ("sends
+  again when it is back") and the button `Retry`, which says the same message at once (not when signed out, nor
+  while a message is on its way); it shows no time there, so an idle session does not tick. The session goes on by
+  itself, at most 3 times ([`docs/session-shim.md`](session-shim.md), `trouble`); what to do is in
+  [`docs/troubleshooting.md`](troubleshooting.md).
   Every Emacs view follows `docs/emacs-ui.md` (ten rules, each with a check). Read
   `container/emacs-next/MISSION.md` before changing it.
   The Neomoon daemon is GNU Emacs, or Neomacs, the default, unless the host config key `neomoon.neomacs` is false (the same tree; `neom editor use gnu|<slot>`),
