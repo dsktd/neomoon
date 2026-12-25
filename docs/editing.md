@@ -72,6 +72,14 @@ opening, at a save and when the file changed on disk, never while you type.
 | `]d`, `[d` | next and previous change |
 | `SPC g p`, `s`, `r` | show, stage, undo the change at point |
 
+## Format on save
+
+When you save your edits, the language server of a trusted project formats the file, with the project's
+own formatter settings (rustfmt, gofmt, nixfmt, shfmt), and the result is saved. It is asked in the
+background: the save does not wait, and nothing is written when you typed on meanwhile or the file
+changed on disk. A server without formatting (basedpyright for Python) leaves the file as it is. The
+setting `neomoon-edit-format-on-save` turns it off.
+
 ## Files that agents edit too
 
 - A file that changed on disk since it was read is never saved over without a question.

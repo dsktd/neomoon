@@ -281,6 +281,43 @@
       (should (< (- (float-time) start) 0.6))
       (should (neomoon-edit-test--wait (lambda () (not (jsonrpc-running-p server))))))))
 
+(defun neomoon-edit-test--text (file) "The text of FILE." (with-temp-buffer (insert-file-contents file) (buffer-string)))
+
+(ert-deftest neomoon-edit-a-save-of-ones-edits-is-formatted-once ()
+  (neomoon-edit-test--served "format"
+    (should (neomoon-edit-test--wait #'eglot-managed-p))
+    (save-buffer)                       ; nothing edited here: nothing to format
+    (should-not (string-match-p "formatting" (neomoon-edit-test--text log)))
+    (goto-char (point-max)) (insert "y = 2\n")
+    (save-buffer)
+    (should (neomoon-edit-test--wait (lambda () (string-prefix-p "# formatted" (neomoon-edit-test--text buffer-file-name)))))
+    (neomoon-edit-test--wait #'ignore 0.3)
+    (should (equal (neomoon-edit-test--text buffer-file-name) "# formatted\nx = 1\ny = 2\n"))))
+
+(ert-deftest neomoon-edit-formatting-stops-for-text-typed-meanwhile ()
+  (neomoon-edit-test--served "format"
+    (should (neomoon-edit-test--wait #'eglot-managed-p))
+    (goto-char (point-max)) (insert "y = 2\n")
+    (save-buffer)
+    (insert "z = 3\n")                ; before the answer is read
+    (should (neomoon-edit-test--wait (lambda () (string-match-p "formatting" (neomoon-edit-test--text log)))))
+    (neomoon-edit-test--wait #'ignore 0.3)
+    (should (equal (buffer-string) "x = 1\ny = 2\nz = 3\n"))
+    (should (equal (neomoon-edit-test--text buffer-file-name) "x = 1\ny = 2\n"))))
+
+(ert-deftest neomoon-edit-formatting-stops-for-a-file-that-changed-meanwhile ()
+  (neomoon-edit-test--served "format"
+    (should (neomoon-edit-test--wait #'eglot-managed-p))
+    (auto-revert-mode -1)
+    (goto-char (point-max)) (insert "y = 2\n")
+    (save-buffer)                       ; the answer is read below, after the agent's write
+    (write-region "theirs\n" nil buffer-file-name nil 'quiet)
+    (set-file-times buffer-file-name (time-add nil 60))
+    (should (neomoon-edit-test--wait (lambda () (string-match-p "formatting" (neomoon-edit-test--text log)))))
+    (neomoon-edit-test--wait #'ignore 0.3)
+    (should (equal (neomoon-edit-test--text buffer-file-name) "theirs\n"))
+    (should (equal (buffer-string) "x = 1\ny = 2\n"))))
+
 (ert-deftest neomoon-edit-a-server-that-stops-reading-does-not-hold-typing ()
   "Its pipe is full after some 64 kB, and a write to it would wait for ever."
   (neomoon-edit-test--served "deaf"

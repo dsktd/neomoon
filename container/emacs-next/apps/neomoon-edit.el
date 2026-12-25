@@ -96,6 +96,9 @@
 (declare-function diff-hl-previous-hunk "ext:diff-hl")
 (declare-function consult-flymake "ext:consult-flymake")
 (declare-function eglot "eglot")
+(declare-function eglot--TextDocumentIdentifier "eglot")
+(declare-function eglot--apply-text-edits "eglot")
+(declare-function eglot-server-capable "eglot")
 (declare-function eglot--guess-contact "eglot")
 (declare-function eglot-current-server "eglot")
 (declare-function eglot-find-implementation "eglot")
@@ -140,6 +143,11 @@
   "The line numbers of a code buffer, as `display-line-numbers-type'; nil for none."
   :type '(choice (const relative) (const visual) (const :tag "Absolute" t) (const :tag "None" nil))
   :group 'neomoon-edit)
+
+(defcustom neomoon-edit-format-on-save t
+  "Whether a save has the project's language server format the file.
+Only a buffer you edited is saved, so a file others change is left alone."
+  :type 'boolean :group 'neomoon-edit)
 
 (defcustom neomoon-edit-trusted nil
   "Directories whose projects may run code: their build, their dev shell.
@@ -322,7 +330,9 @@ No lock and no backup beside the file: see the Commentary."
         (when (featurep 'cape)
           (add-hook 'completion-at-point-functions #'cape-file 90 t)
           (add-hook 'completion-at-point-functions #'cape-dabbrev 95 t))
+        (add-hook 'after-save-hook #'neomoon-edit--format-saved 90 t)
         (neomoon-edit--serve-maybe))
+    (remove-hook 'after-save-hook #'neomoon-edit--format-saved t)
     (when (featurep 'corfu) (corfu-mode -1))
     (remove-hook 'completion-at-point-functions #'cape-file t)
     (remove-hook 'completion-at-point-functions #'cape-dabbrev t)
@@ -466,6 +476,8 @@ They are read once per session, in the background, for at most ten minutes."
 
 
 ;;;; Language servers
+
+(defvar neomoon-edit--formatting nil "Non-nil during the save of what the server formatted.")
 
 (defun neomoon-edit--server ()
   "The row of `neomoon-edit-servers' for this buffer's mode."
@@ -653,6 +665,27 @@ Its own handling of a timeout fails with a type error, so say what it is."
   (if (derived-mode-p 'emacs-lisp-mode) (describe-symbol (or (symbol-at-point) (user-error "No symbol here")))
     (let ((display-buffer-overriding-action '((display-buffer-reuse-window display-buffer-below-selected) (window-height . 0.3))))
       (eldoc-doc-buffer t))))
+
+(defun neomoon-edit--format-saved ()
+  "Have the language server format this buffer after the user saved edits to it.
+The answer is taken and saved only when neither the buffer nor the file
+changed meanwhile; otherwise the next save has another go."
+  (when (and neomoon-edit-format-on-save (not neomoon-edit--formatting)
+             (eglot-managed-p) (eglot-server-capable :documentFormattingProvider))
+    (let ((buffer (current-buffer)) (tick (buffer-chars-modified-tick)))
+      (jsonrpc-async-request
+       (eglot-current-server) :textDocument/formatting
+       (list :textDocument (eglot--TextDocumentIdentifier)
+             :options (list :tabSize tab-width :insertSpaces (if indent-tabs-mode :json-false t)))
+       :error-fn #'ignore :timeout-fn #'ignore :timeout neomoon-edit--request-timeout
+       :success-fn
+       (lambda (edits)
+         (when (and (buffer-live-p buffer) (length> edits 0))
+           (with-current-buffer buffer
+             (when (and (eql tick (buffer-chars-modified-tick)) (not (buffer-modified-p)) (verify-visited-file-modtime buffer))
+               (let ((neomoon-edit--formatting t) (inhibit-message t))
+                 (eglot--apply-text-edits edits nil t)
+                 (save-buffer))))))))))
 
 (transient-define-prefix neomoon-edit-code-menu ()
   "Code (SPC c)."
