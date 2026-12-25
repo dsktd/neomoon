@@ -71,3 +71,13 @@ it has not been written for 2 seconds, with a warning; `SPC c l` starts it again
 - Opening a file runs nothing of its repository: no language server, no dev shell and no direnv before the project
   is trusted.
 - File-local variables are taken when Emacs knows them as safe and dropped when not, without a question.
+
+## Git in a project you have not trusted
+
+Agents write in these repositories, `.git/config` and hooks included, and git runs what they name, even to
+look: a status runs the fsmonitor, the filters and hooks. While code editing is on, every git that Emacs
+runs in a project that is not trusted (its own version control, the change marks, magit) has no hook
+and no fsmonitor. Where the repository's own config names any other command (a filter, an external diff
+or textconv, a merge driver, an editor or pager, a gpg or ssh program, a credential helper), git is off
+there and a message names the keys. `SPC c T` (`M-x neomoon-edit-trust`) trusts the project, after a
+question: then git does there what its config says, hooks on commit included.

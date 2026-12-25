@@ -50,6 +50,11 @@
 ;; reading is ended, else a write to its full pipe would hold the editor.
 
 
+;; Git runs what a repository's config and hooks name, even to look.  In a
+;; project that is not trusted no hook and no fsmonitor runs, and where the
+;; config names another command git finds no repository (`neomoon-edit-trust').
+
+
 ;;;; Usage:
 
 ;; SPC / searches the project, SPC s opens the search menu, SPC , and SPC b b
@@ -654,7 +659,7 @@ Its own handling of a timeout fails with a type error, so say what it is."
     ("j" "Symbol of the project" xref-find-apropos)]
    [("x" "Errors of this file" consult-flymake) ("X" "Errors of the project" flymake-show-project-diagnostics)]
    [("l" "Start the language server" neomoon-edit-server-start) ("q" "Stop it" neomoon-edit-server-stop)
-    ("e" "Allow the .envrc" neomoon-edit-direnv-allow)]])
+    ("e" "Allow the .envrc" neomoon-edit-direnv-allow) ("T" "Trust the project" neomoon-edit-trust)]])
 
 (defun neomoon-edit--managed ()
   "A buffer eglot took over has no inlay hints until asked for.
@@ -692,12 +697,104 @@ One it lets go of may have been its server's last."
   (dolist (b (buffer-list)) (with-current-buffer b (when neomoon-edit-code-mode (neomoon-edit--serve-maybe)))))
 
 
+;;;; Git in a project that is not trusted
+;; Agents write in these repositories, config and hooks included, and git runs what they name: a
+;; status runs the fsmonitor, filters and hooks.  Emacs's own vc, the change marks and magit all
+;; run git by `process-file' or `make-process', so the guard sits there.
+
+(defconst neomoon-edit--git-quiet
+  '(("core.fsmonitor" . "false") ("core.hooksPath" . "/dev/null")
+    ("diff.ignoreSubmodules" . "dirty") ("protocol.ext.allow" . "never"))
+  "What git is told in an untrusted project, over its repository's config.")
+
+(defconst neomoon-edit--git-commands
+  (concat "\\`\\(?:filter\\..*\\.\\(?:clean\\|smudge\\|process\\)\\|diff\\.external\\|diff\\..*\\.\\(?:textconv\\|command\\)"
+          "\\|merge\\..*\\.driver\\|\\(?:mergetool\\|difftool\\)\\..*\\.\\(?:cmd\\|path\\)\\|interactive\\.difffilter"
+          "\\|core\\.\\(?:editor\\|pager\\|sshcommand\\|askpass\\|gitproxy\\|alternaterefscommand\\)\\|sequence\\.editor\\|pager\\..*"
+          "\\|gpg\\.program\\|gpg\\..*\\.\\(?:program\\|defaultkeycommand\\)\\|credential\\(?:\\..*\\)?\\.helper"
+          "\\|remote\\..*\\.\\(?:uploadpack\\|receivepack\\|vcs\\)\\|uploadpack\\.packobjectshook\\)\\'")
+  "The keys of a repository's config that name a command no setting above stops.")
+
+(defvar neomoon-edit--git-told nil "The directories whose git was refused and said so.")
+
+(defun neomoon-edit--git-named (dir)
+  "The keys of the config of the repository at DIR that name commands."
+  (with-temp-buffer
+    (when (eql 0 (call-process "git" nil '(t nil) nil "-C" dir "config" "--includes" "--show-scope" "--list" "-z"))
+      (cl-loop for (scope entry) on (split-string (buffer-string) "\0") by #'cddr
+               for key = (and entry (car (split-string entry "\n")))
+               when (and (member scope '("local" "worktree")) (let (case-fold-search) (string-match-p neomoon-edit--git-commands key)))
+               collect key))))
+
+(defun neomoon-edit--git-environment (args)
+  "The environment of git run here with ARGS, or nil for the usual one.
+In a project that is not trusted it is told to run no hook and no fsmonitor;
+where its config names other commands, it finds no repository, except to
+answer where it is."
+  (let ((dir default-directory) command)
+    (while (and args (not command))
+      (let ((arg (pop args)))
+        (cond ((equal arg "-C") (setq dir (file-name-as-directory (expand-file-name (pop args) dir))))
+              ((equal arg "-c") (pop args))
+              ((not (string-prefix-p "-" arg)) (setq command arg)))))
+    (unless (or (file-remote-p dir) (not (file-directory-p dir)) (neomoon-edit--trusted-p dir))
+      (let* ((n (string-to-number (or (getenv "GIT_CONFIG_COUNT") "0")))
+             (env (cl-loop for (key . value) in neomoon-edit--git-quiet for i from n
+                           append (list (format "GIT_CONFIG_KEY_%d=%s" i key) (format "GIT_CONFIG_VALUE_%d=%s" i value))))
+             (named (and (not (member command '(nil "rev-parse" "config" "symbolic-ref" "version")))
+                         (neomoon-edit--git-named (expand-file-name dir)))))
+        (when (and named (not (member dir neomoon-edit--git-told)))
+          (push dir neomoon-edit--git-told)
+          (message "Git is off in %s, whose config runs commands (%s): M-x neomoon-edit-trust allows it"
+                   (abbreviate-file-name dir) (string-join named ", ")))
+        (append (and named '("GIT_DIR=/dev/null"))
+                (list (format "GIT_CONFIG_COUNT=%d" (+ n (length neomoon-edit--git-quiet))))
+                env process-environment)))))
+
+(defun neomoon-edit--git-program-p (program)
+  "Non-nil when PROGRAM is git."
+  (and (stringp program) (equal (file-name-nondirectory program) "git")))
+
+(defun neomoon-edit--git-process-file (fn program &optional infile buffer display &rest args)
+  "Call FN, `process-file', with its arguments; guard git.
+They are PROGRAM, INFILE, BUFFER, DISPLAY and ARGS."
+  (let ((process-environment (or (and (neomoon-edit--git-program-p program) (neomoon-edit--git-environment args))
+                                 process-environment)))
+    (apply fn program infile buffer display args)))
+
+(defun neomoon-edit--git-make-process (fn &rest plist)
+  "Call FN, `make-process', with PLIST; guard git."
+  (let* ((command (plist-get plist :command))
+         (process-environment (or (and (neomoon-edit--git-program-p (car command)) (neomoon-edit--git-environment (cdr command)))
+                                  process-environment)))
+    (apply fn plist)))
+
+(defun neomoon-edit-trust ()
+  "Trust this project: its git config, its build code and its dev shell may run."
+  (interactive)
+  (let ((root (or (neomoon-edit--root) (file-name-as-directory (expand-file-name default-directory)))))
+    (unless (neomoon-edit--trusted-p root)
+      (unless (yes-or-no-p (format "Trust %s?  Its git config, its build code and its dev shell may run. " (abbreviate-file-name root)))
+        (user-error "Not trusted"))
+      (neomoon-settings-set 'neomoon-edit-trusted (cons root neomoon-edit-trusted)))
+    (message "Trusted %s" (abbreviate-file-name root))))
+
+(defun neomoon-edit--guard-start ()
+  "Guard the git that Emacs runs."
+  (advice-add 'process-file :around #'neomoon-edit--git-process-file)
+  (advice-add 'make-process :around #'neomoon-edit--git-make-process)
+  (push (lambda () (advice-remove 'process-file #'neomoon-edit--git-process-file)
+          (advice-remove 'make-process #'neomoon-edit--git-make-process))
+        neomoon-edit--undo))
+
+
 ;;;; On and off
 
 (defun neomoon-edit--start ()
   "Turn every part on when `neomoon-edit' says so; one that fails stays off."
   (when (and neomoon-edit (not neomoon-edit--on))
     (setq neomoon-edit--on t)
+    (neomoon-edit--part 'git-guard nil #'neomoon-edit--guard-start)
     (neomoon-edit--part 'minibuffer '(vertico vertico-directory vertico-repeat vertico-sort orderless marginalia)
                         #'neomoon-edit--minibuffer-start)
     (neomoon-edit--part 'search '(consult embark embark-consult) #'neomoon-edit--search-start)

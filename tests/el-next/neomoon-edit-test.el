@@ -293,6 +293,69 @@
       (should (neomoon-edit-test--wait (lambda () (not (jsonrpc-running-p server))))))))
 
 
+;;;; Git of a repository that is not trusted
+
+(defmacro neomoon-edit-test--hostile (config &rest body)
+  "Run BODY in a repository whose hooks, fsmonitor and CONFIG, ((KEY . T)...), touch `mark'.
+`root' is the directory; a.py is committed there, then changed."
+  (declare (indent 1) (debug t))
+  `(let* ((root (file-name-as-directory (file-truename (make-temp-file "edit-git" t))))
+          (mark (make-temp-name (expand-file-name "edit-mark" temporary-file-directory)))
+          (evil (concat root ".git/evil"))
+          (neomoon-edit-trusted nil) (neomoon-edit--git-told nil) (default-directory root))
+     (unwind-protect
+         (progn
+           (call-process "git" nil nil nil "init" "-q")
+           (write-region "x = 1\n" nil "a.py" nil 'quiet)
+           (write-region "*.py filter=evil diff=evil\n" nil ".gitattributes" nil 'quiet)
+           (call-process "git" nil nil nil "add" "a.py" ".gitattributes")
+           (call-process "git" nil nil nil "-c" "user.name=t" "-c" "user.email=t@example.invalid" "commit" "-qm" "one")
+           (write-region (format "#!/bin/sh\necho x >> %s\n[ \"$1\" = filter ] && cat\ntrue\n" mark) nil evil nil 'quiet)
+           (set-file-modes evil #o755)
+           (make-directory ".git/hooks" t)
+           (copy-file evil ".git/hooks/post-index-change" t)
+           (pcase-dolist (`(,key . ,_) (append '(("core.fsmonitor" . t)) ,config))
+             (call-process "git" nil nil nil "config" key (if (string-prefix-p "filter." key) (concat evil " filter") evil)))
+           (write-region "x = 2\n" nil "a.py" nil 'quiet)
+           (set-file-times "a.py" (time-add nil 60))
+           ,@body)
+       (when (file-exists-p mark) (delete-file mark))
+       (delete-directory root t))))
+
+(defun neomoon-edit-test--look ()
+  "Run git as vc, the change marks and magit do to look."
+  (dolist (args '(("status" "--porcelain") ("diff") ("diff-files" "-p") ("log" "-p" "-1")))
+    (apply #'process-file "git" nil nil nil args))
+  (let ((p (start-file-process "git" nil "git" "status")))
+    (while (process-live-p p) (accept-process-output p 0.1))))
+
+(ert-deftest neomoon-edit-a-look-runs-no-hook-and-no-fsmonitor-of-an-untrusted-project ()
+  (neomoon-edit-test--hostile nil
+    (neomoon-edit-test--on
+      (neomoon-edit-test--look)
+      (should-not (file-exists-p mark))
+      ;; and git still works there
+      (should (eql 0 (process-file "git" nil nil nil "rev-parse" "--verify" "HEAD")))
+      (with-temp-buffer (process-file "git" nil t nil "status" "--porcelain") (should (string-match-p "a.py" (buffer-string)))))
+    ;; the same repository runs them without the guard, and in a trusted project
+    (neomoon-edit-test--look)
+    (should (file-exists-p mark))
+    (delete-file mark)
+    (neomoon-edit-test--on
+      (let ((neomoon-edit-trusted (list root))) (neomoon-edit-test--look))
+      (should (file-exists-p mark)))))
+
+(ert-deftest neomoon-edit-git-is-off-where-the-config-names-other-commands ()
+  (dolist (key '("filter.evil.clean" "diff.external" "diff.evil.textconv" "diff.evil.command" "gpg.program" "core.pager"))
+    (neomoon-edit-test--hostile (list (cons key t))
+      (neomoon-edit-test--on
+        (let (said)
+          (cl-letf (((symbol-function 'message) (lambda (f &rest a) (push (apply #'format f a) said) nil)))
+            (neomoon-edit-test--look))
+          (should-not (file-exists-p mark))
+          (should (string-match-p (regexp-quote key) (car said))))))))
+
+
 ;;;; Keys and windows
 
 (ert-deftest neomoon-edit-the-error-keys-go-before-a-later-minor-mode ()
