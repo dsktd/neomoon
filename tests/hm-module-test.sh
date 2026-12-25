@@ -103,6 +103,11 @@ out=$(ev '' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".t
 echo "$out" | grep -q local_model && fail "local_model written while off: $out"
 ok "localModel.enable writes the local_model key and a relay from the host; off leaves both out"
 
+out=$(ev 'hostServices.tool = { unit = "tool.target"; port = 9001; }; hostServices.quiet.unit = "quiet.service";' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "hostServices: $out"
+echo "$out" | grep -q '"host_services":{"quiet":{"unit":"quiet.service"},"tool":{"port":9001,"unit":"tool.target"}}' || fail "host config lacks host_services: $out"
+echo "$out" | grep -q '"ports":\[{"container":9001,"from":"host","host":9001[^]{]*}\]' || fail "a host service's port is not a relay from the host: $out"
+ok "hostServices writes the units and a relay from the host for each port"
+
 out=$(ev 'autoFollow.enable = false;' 'builtins.attrNames eval.config.xdg.configFile') || fail "autoFollow off: $out"
 echo "$out" | grep -q autofollow && fail "autoFollow.enable = false still writes the marker: $out"
 ok "autoFollow.enable = false drops the marker"

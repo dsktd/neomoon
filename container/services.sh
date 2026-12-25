@@ -149,6 +149,8 @@ here() {
 
 # The edge ships disabled and starts with the first share; one with something published comes back at a boot
 edge_wanted() { [ "$(basename "$1")" = edge ] && python3 -I "$(dirname "$0")/claude-edge" wanted; }
+# A unit of the host (host-service) that still runs there is taken up again
+host_active() { [ -e "$1/.from-host-config" ] && python3 -I "$(dirname "$0")/host-service" active "$(basename "$1")"; }
 
 # What a running service was started from: a hash of its run script alone and one of run, env and its
 # shipped files, written at every start. refresh restarts a service only when these moved.
@@ -275,6 +277,8 @@ adopt() {
 }
 
 install_bundled() {
+	# The host's units the user declared as services (host config key host_services)
+	python3 -I "$(dirname "$0")/host-service" install "$root"
 	rev=$(code_rev)
 	changed=
 	installed=
@@ -914,7 +918,7 @@ case ${1:-} in
 		jobs=
 		for d in "$root"/*/; do
 			[ ! -L "${d%/}" ] || continue
-			[ -x "$d/run" ] && { [ ! -e "$d/disabled" ] || edge_wanted "$d"; } && [ "$(basename "$d")" != proxy ] && [ "$(basename "$d")" != "$first" ] && here "${d%/}" || continue
+			[ -x "$d/run" ] && { [ ! -e "$d/disabled" ] || edge_wanted "$d" || host_active "$d"; } && [ "$(basename "$d")" != proxy ] && [ "$(basename "$d")" != "$first" ] && here "${d%/}" || continue
 			if project_idle "${d%/}"; then echo "$(date +%T) $(basename "$d") skipped: project idle"; continue; fi
 			timed "$(basename "$d")" &
 			jobs="$jobs $!"

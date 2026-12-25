@@ -35,6 +35,8 @@
 #   sync      {}                     follow the pin and sync the image, as at a start
 #   netlog    {}                     bin/neom-netlog                 save what this machine's network did,
 #                                    for the service netwatch; only reads, at most one a minute
+#   unit      {action, name}         start or stop a unit of this host that its config declares as a
+#                                    service (host_services, programs.neomoon.hostServices)
 #   service   {action, name}         restart one service of the manager's container
 #   side      {action, role}         restart one side role's container (the mechanic's: nothing of the
 #                                    mechanic is needed), recreated on the current image
@@ -50,6 +52,7 @@
 const ROOT = path self | path expand | path dirname | path dirname
 use ($ROOT | path join lib busy.nu)
 use ($ROOT | path join lib cpu.nu)
+use ($ROOT | path join lib hostcfg.nu)
 use ($ROOT | path join lib lan.nu)
 use ($ROOT | path join lib live.nu)
 use ($ROOT | path join lib mounts.nu)
@@ -62,7 +65,7 @@ use ($ROOT | path join lib roll.nu)
 use ($ROOT | path join lib slots.nu)
 use ($ROOT | path join lib store.nu)
 
-const KINDS = [restart role recreate report sync service side live netlog]
+const KINDS = [restart role recreate report sync service side live netlog unit]
 const COCKPIT_ONLY = [recreate service side]
 # What the mechanic may ask of live code outside Neomoon: switch it off, or go back one rev
 const MECHANIC_LIVE = [off to-prev]
@@ -168,6 +171,7 @@ def --env dispatch [req: record, file: path]: nothing -> record {
             let r = script claude-report-spool one $file
             {ok: ($r.exit_code == 0), text: ($r.stdout | str trim | if $in == "" { last-line $r.stderr } else { $in })}
         }
+        unit => { change-unit ($a.action? | default "") ($a.name? | default "") }
         service => { restart-service ($a.action? | default "") ($a.name? | default "") }
         side => { restart-side ($a.action? | default "") ($a.role? | default "") }
         live => { change-live ($a | if ($in.action? == "to-prev") { $in | upsert action to | upsert rev (live read | get prev) } else { $in }) }
@@ -211,6 +215,21 @@ def change-live [a: any]: nothing -> record {
             }
         }
     } catch {|err| {ok: false, text: $"live ($want.action) failed: ($err.msg)"} }
+}
+
+# Start or stop the unit the host config declares as the service `name`: the request only names it
+def change-unit [action: any, name: any]: nothing -> record {
+    if $action not-in [start stop] { return {ok: false, text: "refused: the actions are start and stop"} }
+    let unit = hostcfg value host_services {} | transpose name service | where name == $name | get -o 0.service.unit
+    if $unit == null { return {ok: false, text: "refused: no such service in the host config"} }
+    # A start is not waited for: it may download images, and requests are answered one at a time
+    let r = if $action == start { ^systemctl --user start --no-block $unit | complete } else { ^timeout 90 systemctl --user stop $unit | complete }
+    {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"($action) ($unit)" } else { $"($action) of ($unit) failed: (last-line $r.stderr)" })}
+}
+
+# {name: state} of those units, systemd's word for each
+def unit-states []: nothing -> record {
+    hostcfg value host_services {} | items {|name, s| {$name: (^systemctl --user is-active $s.unit | complete | get stdout | str trim)} } | into record
 }
 
 # Restart one service of the manager's container (`claude-services restart <name>` in it). A
@@ -413,6 +432,7 @@ def --env write-status [started: int] {
         update: (try { open --raw ($update | path join state) | str trim } catch { null })
         sync_failed: (try { open --raw (failed-file) | str trim | split row " " | first } catch { null })
         units: $units
+        services: (unit-states)
         ports: (try { ports list (roles primary-name) } catch { [] })
         mounts: (try { mounts list (roles primary-name) } catch { [] })
         journal: $journal

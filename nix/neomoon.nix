@@ -29,9 +29,11 @@ let
         neomacs_store = lib.mapNullable (p: builtins.unsafeDiscardStringContext "${p}") cfg.neomacsPackage;
         neomacs_cache = lib.mapNullable (c: { inherit (c) url; key = c.publicKey; }) cfg.neomacsCache;
       });
-    # the local model's port is one more relay from the host (lib/ports.nu), declared like the others
+    host_services = if cfg.hostServices == { } then null else lib.mapAttrs (_: lib.filterAttrs (_: v: v != null)) cfg.hostServices;
+    # a host service's port and the local model's are relays from the host (lib/ports.nu), declared like the others
     ports = map (p: lib.filterAttrs (_: v: v != null) p)
-      (cfg.ports ++ lib.optional cfg.localModel.enable { host = cfg.localModel.port; container = cfg.localModel.port; from = "host"; });
+      (cfg.ports ++ map (s: { host = s.port; container = s.port; from = "host"; }) (lib.filter (s: s.port != null) (lib.attrValues cfg.hostServices))
+        ++ lib.optional cfg.localModel.enable { host = cfg.localModel.port; container = cfg.localModel.port; from = "host"; });
     local_model = if !cfg.localModel.enable then null else lib.filterAttrs (_: v: v != null) {
       inherit (cfg.localModel) endpoint model port;
       key_file = cfg.localModel.keyFile;
@@ -316,6 +318,17 @@ in
         default = null;
         description = "File holding the server's API key, read at each call (never copied or logged). It must sit under a path mounted into the containers (`mounts`); null sends no key.";
       };
+    };
+    hostServices = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          unit = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9_.@-]+\\.(service|target)"; description = "The systemd user unit."; };
+          port = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "The port it answers on at the host's 127.0.0.1; the containers reach it at the same one."; };
+        };
+      });
+      default = { };
+      example = { penpot = { unit = "penpot.target"; port = 9001; }; };
+      description = "Systemd user units of this host that a session may start and stop, each as the service of that name (`claude-services start <name>`), for tools whose containers run on the host. Declared here only: a session names one, it cannot say what runs. Off until started.";
     };
     mounts = lib.mkOption {
       type = lib.types.listOf mountType;

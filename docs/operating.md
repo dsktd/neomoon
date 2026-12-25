@@ -290,6 +290,20 @@ The module writes the host config key `local_model` and adds the port to `ports`
 
 `neomoon-ask-local` (the exit codes, the Settings switch `neomoon-board-local-model`, the doctor row and the board row) is described in the skill's `reference/services.md`, "The local model".
 
+## Services on the host
+
+A session can start and stop systemd user units of the host that the user declares, for tools whose containers run there:
+
+```nix
+programs.neomoon.hostServices.penpot = { unit = "penpot.target"; port = 9001; };
+```
+
+Each is a service of the Manager's container under that name (`claude-services start penpot`), disabled until started, and
+its port reaches every live container. The unit itself (a quadlet, a target over several) is the user's own configuration.
+The service's run is `container/host-service`: it sends the host service a `unit` request that carries only the name;
+`bin/neom-host` looks the unit up in the host config, so a session cannot choose what runs. `claude-services stop` stops
+the unit, a recreate of the container does not, and a unit stopped on the host stops the service.
+
 ## Remote access
 
 The remote Neomoon (a paired phone or laptop, [`docs/neomoon.md`](neomoon.md)) needs the
