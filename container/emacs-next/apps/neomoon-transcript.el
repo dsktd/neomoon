@@ -1249,7 +1249,8 @@ and a row for the rest; only those get data, so a flush costs the window."
                       (and info sendable (not (eq (plist-get info :kind) 'compacting)) (list (list "send-now" 'send-now)))
                       (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-input-functions)))
             (if-let* ((live (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)))
-                (append (list (cons "rule:chat" '(rule "chat"))) live (list (cons "rule" '(rule "commands"))))
+                (append (list (cons "rule:chat" '(rule "chat"))) live
+                        (and (neomoon-transcript--raised-p) (list (cons "edge" '(edge)))) (list (cons "rule" '(rule "commands"))))
               (list (cons "rule" '(rule))))
             commands
             (and (> (cdr hidden) 0) (list (cons "more:commands" `(more ,(cdr hidden) commands)))))))
@@ -1754,12 +1755,29 @@ While one does, queue the next tick."
            (propertize (concat " " (nth 2 data) "\n") 'face (neomoon-transcript-face 'note)))
    (neomoon-transcript-colour :muted)))
 
+(defcustom neomoon-transcript-raised nil
+  "Draw Live as a raised panel: its borders are a light edge and a shadow.
+Every other task's band starts a little further in.  An experiment (the user,
+12-25); nil is Live flat, between two rules."
+  :type 'boolean :group 'neomoon)
+
+(defun neomoon-transcript--raised-p ()
+  (and neomoon-transcript-raised (not (eq neomoon-region-shape 'narrow))))
+
 (defun neomoon-transcript--draw-rule (data _role)
-  (neomoon-transcript-divider (nth 1 data) nil (pcase (nth 1 data) ("chat" 'rule-under) ("commands" 'rule-over))))
+  (neomoon-transcript-divider (nth 1 data) nil (pcase (nth 1 data)
+                                                 ("chat" (if (neomoon-transcript--raised-p) 'rule-lit 'rule-under))
+                                                 ("commands" (if (neomoon-transcript--raised-p) 'note 'rule-over)))))
+
+(defun neomoon-transcript--draw-edge (_data _role)
+  "The lower edge of the raised panel and the shadow it throws, 8 pixels in all."
+  (mapconcat (lambda (row) (propertize "\n" 'face (apply #'neomoon-transcript-edge-face row)))
+             '((shadow 0.5 surf) (shadow 0.5 bg) (shadow 0.3 bg) (shadow 0.12 bg)) ""))
 
 (let ((board "7 Combined"))
   (neomoon-transcript-register 'rule (lambda (data) (if (equal (nth 1 data) "chat") 'chat 'commands))
                                (concat board ": section dividers") #'neomoon-transcript--draw-rule)
+  (neomoon-transcript-register 'edge 'commands (concat board ": the raised panel's lower edge") #'neomoon-transcript--draw-edge)
   (neomoon-transcript-register 'user 'chat (concat board ": chat entry, user") #'neomoon-transcript--draw-user)
   (neomoon-transcript-register 'unread 'chat (concat board ": new since you looked") #'neomoon-transcript--draw-unread)
   (neomoon-transcript-register 'text 'chat (concat board ": chat entry, role") #'neomoon-transcript--draw-text)
@@ -1772,54 +1790,20 @@ While one does, queue the next tick."
   (neomoon-transcript-register 'divider 'chat (concat board ": earlier session divider") #'neomoon-transcript--draw-divider)
   (neomoon-transcript-register 'note 'commands (concat board ": command row, note") #'neomoon-transcript--draw-note))
 
-(defcustom neomoon-transcript-raised nil
-  "Draw each task of Live as a raised plate, every other one moved aside.
-An experiment (the user, 12-25); nil is Live as flat bands to the edges."
-  :type 'boolean :group 'neomoon)
-
-(defconst neomoon-transcript--stagger '(1 5) "Columns a plate leaves free at its side and at the other.")
-
-(defun neomoon-transcript--plate-edge (shade amount base left right)
-  "A row of two pixels, SHADE mixed into BASE by AMOUNT.
-It is LEFT and RIGHT columns in from the window's edges."
-  (let ((thin (neomoon-transcript-edge-face)))
-    (concat (propertize " " 'display `(space :align-to ,left) 'face thin)
-            (propertize " " 'display `(space :align-to (- right ,right)) 'face (neomoon-transcript-edge-face shade amount base))
-            (propertize "\n" 'face thin))))
-
-(defun neomoon-transcript--plate (text alt)
-  "TEXT, the untinted lines of a task in Live, as a raised plate.
-ALT moves it to the other side.
-Light falls from above: a light edge on top, a dark one below and its shadow."
-  (pcase-let* ((`(,near ,far) neomoon-transcript--stagger)
-               (left (if alt far near)) (right (if alt near far)) (base (if alt 'line 'surf))
-               (face (neomoon-transcript-tint-of (if alt 'live-alt 'live)))   ; not on the newline: it would fill the row
-               (prefix (concat (propertize " " 'display `(space :align-to ,left))
-                               (propertize " " 'display `(space :align-to ,(neomoon-transcript-token :cols :text)) 'face face)))
-               (end (propertize " " 'display `(space :align-to (- right ,right)))))
-    (concat (neomoon-transcript--plate-edge 'text 0.2 base left right)
-            (mapconcat (lambda (line)
-                         (let ((line (concat line end)))
-                           (add-face-text-property 0 (length line) face t line)
-                           (add-text-properties 0 (length line) (list 'line-prefix prefix 'wrap-prefix prefix) line)
-                           (concat line "\n")))
-                       (split-string (string-trim-right text "\n") "\n") "")
-            (neomoon-transcript--plate-edge 'bg 0.8 base left right)
-            (mapconcat (lambda (depth) (neomoon-transcript--plate-edge 'shadow depth 'bg (1+ left) (max 0 (1- right)))) '(0.7 0.45 0.2) ""))))
-
 (defun neomoon-transcript--draw (data role)
   "The text of the node DATA of ROLE's transcript, on its section's tint.
-A widget with :alt has the other tint of Live; raised, a task is a plate."
+A widget with :alt has the other tint of Live; raised, two columns further in."
   (let* ((entry (neomoon-transcript--kind-of data)) (section (neomoon-transcript--section data))
          (alt (and (eq (car data) 'widget) (plist-get (nth 2 data) :alt)))
-         (raised (and neomoon-transcript-raised (eq section 'live) (not (eq neomoon-region-shape 'narrow))))
-         (plate (and raised (eq (car data) 'widget) (plist-get (nth 2 data) :task)))
-         (neomoon-widget-inset (if plate (apply #'max neomoon-transcript--stagger) neomoon-widget-inset))
-         (neomoon-transcript-tint (and (not raised) (neomoon-transcript-tint-of (if alt 'live-alt section))))
+         (neomoon-transcript-tint (neomoon-transcript-tint-of (if alt 'live-alt section)))
          (text (funcall (plist-get (cdr entry) :draw) (if (eq (car data) 'widget) (nth 2 data) data) role)))
     (when (and (eq (car data) 'blocked) (plist-get (nth 1 data) :secs)) (neomoon-transcript--blocked-arm))
     (when neomoon-transcript-tint (add-face-text-property 0 (length text) neomoon-transcript-tint t text))
-    (if plate (neomoon-transcript--plate text alt) text)))
+    (when (and alt (neomoon-transcript--raised-p))
+      (let ((prefix (concat (propertize " " 'display '(space :align-to 2) 'face (neomoon-transcript-tint-of section))
+                            (propertize " " 'display `(space :align-to ,(neomoon-transcript-token :cols :text)) 'face neomoon-transcript-tint))))
+        (add-text-properties 0 (length text) (list 'line-prefix prefix 'wrap-prefix prefix) text)))
+    text))
 
 (defun neomoon-transcript-more ()
   "Show more of the earlier nodes."

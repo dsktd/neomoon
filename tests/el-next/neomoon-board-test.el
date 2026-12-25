@@ -806,15 +806,19 @@ full name, and the agent still finds its record by it."
       (should (equal (funcall tint (nth 0 nodes)) (plist-get (neomoon-transcript-tint-of 'live) :background)))
       (should (equal (funcall tint (nth 2 nodes)) (plist-get (neomoon-transcript-tint-of 'live-alt) :background))))))
 
-(ert-deftest neomoon-board-a-raised-task-is-a-plate-moved-aside-and-only-when-asked ()
-  (let* ((neomoon-widget-renderer 'text) (neomoon-region-shape 'wide) (row '(:kind agent :type "scout" :purpose "P" :ago "2m" :step "S" :task "a"))
-         (draw (lambda (alt) (neomoon-transcript--draw (list 'widget #'neomoon-board-middle-draw (append row (and alt '(:alt t)))) "r")))
-         (left (lambda (s) (get-text-property 0 'display s))) (flat (funcall draw nil)))
-    (should-not (equal (car-safe (funcall left flat)) 'space))
-    (let* ((neomoon-transcript-raised t) (a (funcall draw nil)) (b (funcall draw t)))
-      (should (equal (list (funcall left a) (funcall left b)) '((space :align-to 1) (space :align-to 5))))
-      (should (= (cl-count ?\n a) (+ 5 (cl-count ?\n flat))))   ; the light edge, the dark one, three of shadow
-      (let ((neomoon-region-shape 'narrow)) (should (= (cl-count ?\n (funcall draw nil)) 2))))))
+(ert-deftest neomoon-board-raised-live-adds-no-row-to-a-task-and-steps-every-other-one-in ()
+  (let* ((neomoon-widget-renderer 'text) (neomoon-region-shape 'wide)
+         (draw (lambda (alt) (neomoon-transcript--draw (list 'widget #'neomoon-board-middle-draw
+                                                             (append '(:kind agent :type "scout" :purpose "P" :ago "2m" :step "S") (and alt '(:alt t))))
+                                                       "r")))
+         (step (lambda (s) (get-text-property 0 'display (get-text-property 0 'line-prefix s))))
+         (flat (funcall draw t)))
+    (should (equal (funcall step flat) '(space :align-to 9)))
+    (let ((neomoon-transcript-raised t))
+      (should (equal (funcall step (funcall draw t)) '(space :align-to 2)))
+      (should (equal (funcall step (funcall draw nil)) '(space :align-to 9)))
+      (should (equal (substring-no-properties (funcall draw t)) (substring-no-properties flat)))
+      (let ((neomoon-region-shape 'narrow)) (should-not (neomoon-transcript--raised-p))))))
 
 (ert-deftest neomoon-board-middle-shows-project-progress-only-while-something-runs ()
   "Idle, Live is empty; with something running or queued, a milestone with a DOING, STRT or NEXT item (or a running task) has

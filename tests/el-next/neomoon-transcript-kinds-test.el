@@ -56,6 +56,7 @@
     ("rule" (rule "commands"))
     ("rule, chat" (rule "chat"))
     ("rule, Live empty" (rule))
+    ("edge" (edge))
     ("divider" (divider ((id . "divider:now") (type . "divider"))))
     ("live, summary" (widget ,#'neomoon-board-middle-draw (:kind summary :agents 2 :cmds 1 :progress ((done . 7) (total . 12)))))
     ("live, agent" (widget ,#'neomoon-board-middle-draw

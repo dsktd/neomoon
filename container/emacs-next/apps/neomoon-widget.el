@@ -45,14 +45,12 @@ it kept 2546 nodes (12-24) and cut Live to its width (12-25)."
 
 (defvar-local neomoon-widget--room 80 "The room this buffer had where the user last saw it.")
 
-(defvar neomoon-widget-inset 0 "Columns of the room that what is drawn now leaves free.")
-
 (defun neomoon-widget-room ()
   "Columns of the narrowest of `neomoon-widget-readers', less one.
 On no screen, what it was when it last was on one."
   (when-let* ((windows (neomoon-widget-readers)))
     (setq neomoon-widget--room (1- (apply #'min (mapcar #'window-body-width windows)))))
-  (- neomoon-widget--room neomoon-widget-inset))
+  neomoon-widget--room)
 
 (defun neomoon-widget--svg (cells body)
   "CELLS spaces showing one image of BODY, cached by its data.
