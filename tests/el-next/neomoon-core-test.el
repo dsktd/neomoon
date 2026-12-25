@@ -453,6 +453,12 @@ Entries of other modules sharing the Emacs would overflow the result cap."
       (should (equal (neomoon-focus-role) "tally")))))
 
 ;; the one writer
+(ert-deftest neomoon-init-turns-file-locks-off-first ()
+  "The slots write the same files: a lock the other one holds is a question nobody answers at the start."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "init.el" (file-name-directory (locate-library "neomoon-core.el"))))
+    (should (equal (read (current-buffer)) '(setq create-lockfiles nil)))))
+
 (ert-deftest neomoon-file-write-is-atomic-and-applies-modes ()
   (let* ((dir (make-temp-file "nmw" t)) (file (expand-file-name "a/b/x.txt" dir)))
     (neomoon-file-write file "héllo" #o600)

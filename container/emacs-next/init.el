@@ -6,6 +6,11 @@
 
 ;;; Code:
 
+;; No file locks, before anything is written: the slots write some of the same files, each in a
+;; container of its own, and a file the other one holds makes Emacs ask whether to steal the lock.  At
+;; the start nobody can answer, and one of the two hung after every boot (2026-12-25)
+(setq create-lockfiles nil)
+
 (let ((site (getenv "NEOMOON_SITE_LISP")))
   (when (and site (file-directory-p site))
     (let ((default-directory site))
