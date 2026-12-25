@@ -95,7 +95,7 @@ def gates [rev: string]: nothing -> string {
     let out = do {
         let a = (^timeout $GATE_S git -C (origin) archive $rev container bin lib tests/contract | ^tar -x -C $tmp | complete)
         if $a.exit_code != 0 { return $"cannot read ($rev): ($a.stderr | str trim)" }
-        let g = ^timeout $GATE_S python3 ($ROOT | path join bin homun-gate) $tmp | complete
+        let g = ^timeout $GATE_S python3 ($ROOT | path join bin neom-gate) $tmp | complete
         if $g.exit_code == 124 { return $"gates timed out after ($GATE_S) s" }
         if $g.exit_code == 0 { "" } else { $g.stdout | str trim | lines | first 3 | str join "; " }
     }

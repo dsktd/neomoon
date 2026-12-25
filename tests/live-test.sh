@@ -23,7 +23,7 @@ src=$tmp/src; live=$HOME/.local/share/neomoon/live
 # As on a host: the source is itself a worktree of a bare clone, which holds every registration
 git init -q --bare "$tmp/bare.git"
 git -C "$tmp/bare.git" worktree add -q --orphan -b main "$src"
-mkdir -p "$src/container" "$src/bin" "$src/lib" "$HOME"
+mkdir -p "$src/container" "$src/bin" "$src/lib" "$src/tests/contract" "$HOME"; echo x > "$src/tests/contract/x"
 for f in container/entrypoint.sh container/start.sh bin/tool.sh lib/part.sh; do echo ': ok' > "$src/$f"; done
 commit() { git -C "$src" add -A; git -C "$src" commit -q -m "$1"; git -C "$src" rev-parse HEAD; }
 echo one > "$src/container/changes"; echo x > "$src/container/goes"
