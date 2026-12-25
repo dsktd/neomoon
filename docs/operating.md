@@ -379,7 +379,9 @@ nix build o+e>| neom in                          # stderr too (sh: 2>&1 |)
 
 `neom in` streams stdin into `~/claude/.build/in/<time>-<random>.txt` (yours alone to read, outside the
 snapshots, deleted by a later `neom in` once a week old) and sends the role a message in your name with
-the note, the path and the size.
+the note, the command as you typed it, the path and the size. The command comes from a Nushell hook the
+home module installs (`pre_execution`; it keeps only lines with `neom in`), so from another shell it is
+left out.
 
 ## Mounts and ports
 

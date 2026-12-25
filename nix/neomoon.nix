@@ -413,6 +413,14 @@ in
   };
 
   config = lib.mkIf cfg.enable (lib.mkMerge [ {
+    # `<command> | neom in` tells the role the command too: a pipe does not show it, and the plain
+    # history is written only after it ends. Only a line with `neom in` is kept, for that line alone
+    programs.nushell.extraConfig = ''
+      $env.config.hooks.pre_execution = ($env.config.hooks.pre_execution | default [] | append {||
+        let line = commandline
+        if $line =~ '\bneom in\b' { $env.NEOM_IN_COMMAND = $line } else { hide-env --ignore-errors NEOM_IN_COMMAND }
+      })
+    '';
     # The host-local roles (lib/roles.nu), mounted into the containers
     xdg.configFile = lib.mapAttrs' (key: role:
       lib.nameValuePair "neomoon/roles/${key}.json" { text = builtins.toJSON role; }) cfg.roleSettings

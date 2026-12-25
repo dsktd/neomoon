@@ -31,6 +31,12 @@ m=$(last manager)
 [ "$(head -n 1 "$m")" = "why three?" ] || fail "note: $(cat "$m")"
 grep -q '3 lines' "$m" || fail "count: $(cat "$m")"
 
+grep -q '````' "$m" && fail "a command from nowhere: $(cat "$m")"
+# the command as typed, when the shell's hook gives it
+seq 3 | NEOM_IN_COMMAND='seq 3 | neom in "why `three`?"' neom in "why three?" --to manager >/dev/null || fail "command"
+grep -qF 'seq 3 | neom in "why `three`?"' "$(last manager)" || fail "no command: $(cat "$(last manager)")"
+rm "$(ls -t "$tmp"/claude/.build/in/* | head -n 1)"
+
 # without --to: the role the user wrote to last
 mkdir -p "$tmp/.config/claude" "$bus/mechanic/user/neomoon-desktop"
 echo '{"roles":["mechanic"]}' >"$tmp/.config/claude/config.json"
