@@ -35,7 +35,9 @@ def main [root: path] {
     mkdir ($home | path join .local share claude mechanic claude)
     for n in [pgrep pkill systemd-run systemctl git xdg-dbus-proxy claude-ns claude emacsclient] { ln -s ($root | path join tests fake) ($bin | path join $n) }
     $PODMAN | save ($bin | path join podman)
-    chmod +x ($bin | path join podman)
+    # A sync refreshes the host tools after the build: not with the real nix, which took longer than the limit
+    "#!/bin/sh\n" | save ($bin | path join nix)
+    chmod +x ($bin | path join podman) ($bin | path join nix)
     touch ($dir | path join runtime wayland-0)
     {roles: [mechanic]} | to json | save ($cfg | path join config.json)
     "rev1\n" | save ($shared | path join running-rev)
