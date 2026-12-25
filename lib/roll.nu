@@ -150,24 +150,58 @@ def dump [r: record, why: string] {
     say $"what it left behind: ($file)"
 }
 
-# The editor containers `editor use` does not name: their slots' trees are not the user's, so a roll
-# recreates them first and always
-def idle-editors []: nothing -> list<string> {
-    let used = (slots used).id
-    slots load | where id != $used | each {|s| $"editor-($s.id)" }
+# What an editor's container has of the launcher, and the parts of that it does not use
+const EDITOR_USES = [container core bin managed-settings.json Containerfile]
+const EDITOR_SKIPS = [container/channels/ container/mechanic/]
+
+# {path: hash} of the launcher files under `root` an editor uses, without those under `skips`
+def used-files [root: path, skips: list<string>]: nothing -> record {
+    cd $root
+    $EDITOR_USES | where {|p| $p | path exists } | each {|p| if ($p | path type) == dir { glob $"($p)/**/*" --no-dir } else { [($p | path expand)] } }
+    | flatten | each {|f| $f | path relative-to $root }
+    | where {|f| not ($skips | any {|s| $f | str starts-with $s }) } | sort
+    | reduce -f {} {|f, acc| $acc | insert $f (open --raw $f | hash md5) }
+}
+
+# The link that keeps the store path a kept container still runs from being collected
+def tree-root [name: string]: nothing -> path {
+    $env.XDG_STATE_HOME? | default ($env.HOME | path join .local state) | path join neomoon roots $name
+}
+
+# Whether the editor container `r` may stay if its plan is the same: the launcher it runs still serves it.
+# In a checkout, which changes in place, that is the slot in use. From the Nix store it is the slot in use or a
+# promoted one, when no file it uses differs; a promoted slot takes container/emacs-next live from
+# neomoon-promote, a live one only by a restart. In doubt: no.
+def serves [r: record]: nothing -> bool {
+    let slot = slots load | where container == $r.name | get -o 0
+    if $slot == null { return false }
+    let used = (slots used).id == $slot.id
+    let old = ^podman inspect --format '{{range .Mounts}}{{if eq .Destination "/opt/homun-launcher"}}{{.Source}}{{end}}{{end}}' $r.name | complete | get stdout | str trim
+    if $old == $ROOT { return $used }
+    let promoted = $slot.code == promoted and ($env.HOME | path join claude .services editor good container emacs-next | path exists)
+    if not ($used or $promoted) or $old == "" or not ($old | path exists) { return false }
+    let skips = $EDITOR_SKIPS | append (if $promoted { [container/emacs-next/] } else { [] })
+    try {
+        if (used-files $old $skips) != (used-files $ROOT $skips) { return false }
+        if ($old | str starts-with /nix/store/) {
+            mkdir (tree-root $r.name | path dirname)
+            ^nix-store --add-root (tree-root $r.name) --realise $old | complete | get exit_code | $in == 0
+        } else { true }
+    } catch { false }
 }
 
 # Recreate one role's container: {kept, err}. `kept`: the same container still runs afterwards
-# (an unchanged active editor, or a preflight that failed before anything was stopped).
+# (an unchanged editor that `serves`, or a preflight that failed before anything was stopped).
 def recreate [r: record, image: any, always: bool]: nothing -> record {
     let before = state $r.name
-    let when = if ($r.role | str starts-with editor) and $r.role not-in (idle-editors) and not $always { [--when-changed] } else { [] }
+    let when = if ($r.role | str starts-with editor) and not $always and (serves $r) { [--when-changed] } else { [] }
     say $"recreating ($r.name)(if $image != null { $' on image (short $image)' } else { '' })"
     let out = with-env (if $image != null { {NEOMOON_IMAGE: $image} } else { {} }) {
         launcher container restart $r.role ...$when --force
     }
     if ($env.CLAUDE_UPDATE_LOG? | is-not-empty) { $"($out.stdout)($out.stderr)" | save -a $env.CLAUDE_UPDATE_LOG }
     let after = state $r.name
+    if $after.id != $before.id { rm -f (tree-root $r.name) }
     {
         kept: ($before.status == running and $after.status == running and $after.id == $before.id)
         err: (if $out.exit_code == 0 { null } else { $"($out.stdout)($out.stderr)" | ansi strip | lines | where {|l| $l | str trim | is-not-empty } | last 1 | str join "" | str substring 0..300 })

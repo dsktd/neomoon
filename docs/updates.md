@@ -97,10 +97,14 @@ There is one session engine, `neomoond session`; no manifest key selects an olde
 
 A recreate is a roll (`lib/roll.nu`): the manager first, then the editor's containers, one a slot (dev's
 `claude-emacs-b` and stable's `claude-emacs`, keys `editor-b` and `editor-a`, an added slot's `editor-<name>`; the old key `editor` still names the first slot for `claude-update retry|rollback`; its image record starts again under `editor-a`), idle ones first: those
-`editor use` does not name are recreated every time and gated before the active one, which is recreated
-only when its plan changed and otherwise stays as it is, on its old image unless a restart just before had put
-it on the new one: `images.json` records which, and the log line says so (the user's flip of `editor use` makes
-the other the idle one, so the next roll recreates it), then the other roles one at a time, the
+`editor use` does not name come first. An editor's container stays as it is, on its old image unless a restart
+just before had put it on the new one (`images.json` records which, and the log line says so), when its plan is the
+same and the launcher it runs still serves it (`serves`): in a checkout that is the slot `editor use` names; from the
+Nix store, where every switch has another launcher directory, it is that slot or a promoted one (stable), when no
+file it uses differs (`container/`, `core/`, `bin/`, the Containerfile). A promoted slot takes
+`container/emacs-next` live from `neomoon-promote`, so a difference there does not recreate it; a live slot (dev) is
+recreated for it. A kept container's launcher directory has a GC root, `~/.local/state/neomoon/roots/<container>`.
+Then the other roles one at a time, the
 mechanic last. Each must pass a health gate (its container runs and passes its own health check
 three polls in a row within `update.gate_seconds`, 180 by default) before the next is touched. A
 role that fails twice stops the roll: the roles after it keep running on the old image, its last log

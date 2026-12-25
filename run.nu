@@ -867,9 +867,11 @@ def wait-while [name: string, words: list<string>, limit: duration] {
 const PLAN_LABEL = "claude.plan"
 
 # A hash of the planned podman arguments, stored on the container as a label: a running container
-# whose label differs (or has none) was started with other mounts or env than the plan now says
+# whose label differs (or has none) was started with other mounts or env than the plan now says. The
+# launcher's own directory is left out: from the Nix store it is another one at every switch, and
+# whether what is in it changed is roll.nu's to say (`serves`)
 def plan-hash [plan: record]: nothing -> string {
-    $plan.args | to json --raw | hash sha256 | str substring 0..15
+    $plan.args | to json --raw | str replace -a $SCRIPT_DIR "@launcher@" | hash sha256 | str substring 0..15
 }
 
 # The notification socket's directory a start would mount, without starting its proxy (ensure-notify-proxy does that)

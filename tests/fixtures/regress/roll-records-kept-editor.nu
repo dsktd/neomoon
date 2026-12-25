@@ -9,6 +9,7 @@ case "$1 $*" in
     ps*) [ ! -e "$f" ] || echo "$n" ;;
     inspect*State.Status*) [ -e "$f" ] || exit 125; echo "running id-$(stat -c %i-%Y "$f")-$(wc -l < "$FAKE_STATE/runs") $(cat "$f")" ;;
     inspect*Labels*) cat "$f.plan" ;;
+    inspect*.Mounts*) cat "$FAKE_STATE/src" ;;
     inspect*) [ -e "$f" ] || exit 125; echo "$FAKE_PID" ;;
     healthcheck*) [ -e "$f" ] ;;
     stop*|rm*) rm -f "$f" ;;
@@ -54,6 +55,7 @@ def main [root: path] {
     let want = {|ok, what, r| if not $ok { let e = do $editor; rm -rf $dir; error make {msg: $"($what): code ($r.code), runs ($r.runs | str join ' '), record ($e | to json --raw)\n($r.out)"} } }
     let old = {current: {image: old, rev: rev0, time: 1, good: true}}
 
+    $root | save ($state | path join src)
     for n in $names { "old" | save -f ($state | path join $"c-($n)") }
     let a = do $go
     do $want ($a.code == 0 and claude-emacs in $a.runs and (do $editor).current.image == new) "the first roll must recreate every role" $a
@@ -67,5 +69,24 @@ def main [root: path] {
     "old" | save -f ($state | path join c-claude-emacs)
     let c = do $go
     do $want ($c.code == 0 and claude-emacs not-in $c.runs and (do $editor) == $old) "a kept editor on its old image must stay recorded on that" $c
+
+    # From the Nix store each switch has another launcher directory. A promoted slot stays while only
+    # the elisp it takes live differs, in use or not; the live slot is always recreated for it
+    let tree = $dir | path join tree
+    mkdir $tree ($home | path join claude .services editor good container emacs-next)
+    for p in [container core bin managed-settings.json Containerfile] { cp -r ($root | path join $p) $tree }
+    mkdir ($tree | path join tests)
+    cp -r ($root | path join tests el) ($tree | path join tests)  # bin/neom-ert links there
+    "\n;; older\n" | save -a ($tree | path join container emacs-next neomoon.el)
+    $tree | save -f ($state | path join src)
+    for used in [stable dev] {
+        $used | save -f ($home | path join claude .services editor use)
+        "old" | save -f ($state | path join c-claude-emacs)
+        let d = do $go
+        do $want ($d.code == 0 and claude-emacs not-in $d.runs and claude-emacs-b in $d.runs) $"with ($used) in use and only elisp changed, stable stays and dev is recreated" $d
+    }
+    "\n" | save -a ($tree | path join container emacs-container.sh)
+    let e = do $go
+    do $want ($e.code == 0 and claude-emacs in $e.runs) "a change the editor uses must recreate stable" $e
     rm -rf $dir
 }
