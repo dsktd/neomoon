@@ -269,14 +269,14 @@ the mode line."
 
 (defun neomoon-region--strip-changed () "Draw the strip again." (force-mode-line-update t))
 
+(defvar neomoon-region-tab-height 1.0 "How much larger than a button a tab is; a phone sets it.")
+
 (defun neomoon-region--tabs (regions)
   "The tab line of the window that shows one of REGIONS: the tabs, the strip."
   (let ((on (neomoon-region--tab)))
     (concat (mapconcat (lambda (r)
-                         (neomoon-region-tap (format " %s " (or (alist-get r neomoon-region-labels)
-                                                           (capitalize (symbol-name r))))
-                                        (lambda () (neomoon-region-show r))
-                                        (if (eq r on) 'neomoon-button-on 'neomoon-button)))
+                         (neomoon-region-tap (format " %s " (or (alist-get r neomoon-region-labels) (capitalize (symbol-name r))))
+                                        (lambda () (neomoon-region-show r)) `(,(if (eq r on) 'neomoon-button-on 'neomoon-button) (:height ,neomoon-region-tab-height))))
                        regions " ")
             " " (neomoon-region-strip t))))
 

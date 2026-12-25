@@ -99,10 +99,13 @@
 ;; Loading this file changes nothing: the apps below are wired on Android only, and what the phone
 ;; sets in the shared code is done by `neomoon-phone-look-apply', the setup hook (the start and every
 ;; reload), so an Update that adds a line here takes effect at once.
+(defconst neomoon-phone-button-height 1.2 "Every button on the phone, to the text.")
+(defconst neomoon-phone-tap-height 1.3 "The message box's buttons and the bottom tabs, to the other buttons.")
+
 (defconst neomoon-phone-look
   `((neomoon-theme-oled . t) (neomoon-transcript-catchup . t) (neomoon-remote-update-live . nil)
     (neomoon-region-narrow-cols . ,most-positive-fixnum) (neomoon-region-wide-cols . ,most-positive-fixnum)
-    (neomoon-preset-tab-bar . nil) (neomoon-talk-compose-tuck . nil) (neomoon-talk-compose-bar-function . neomoon-phone-compose-bar))
+    (neomoon-preset-tab-bar . nil) (neomoon-talk-compose-tuck . nil) (neomoon-region-tab-height . ,neomoon-phone-tap-height) (neomoon-talk-compose-bar-function . neomoon-phone-compose-bar))
   "The shared variables the phone sets.
 A value the user's settings keep is left alone.")
 
@@ -117,7 +120,7 @@ A value the user's settings keep is left alone.")
   (add-hook 'pre-redisplay-functions #'neomoon-phone-touch--unscroll)
   (add-hook 'neomoon-talk-compose-mode-hook #'neomoon-phone-compose-setup)
   (dolist (b (buffer-list)) (with-current-buffer b (when (derived-mode-p 'neomoon-talk-compose-mode) (neomoon-phone-compose-setup))))
-  (face-spec-set 'neomoon-button '((t :height 1.2)) 'face-override-spec) ; a finger's height, over any theme
+  (face-spec-set 'neomoon-button `((t :height ,neomoon-phone-button-height)) 'face-override-spec) ; a finger's height, over any theme
   (setq truncate-partial-width-windows nil))   ; a pinch's zoom took a window under 50 columns: cut lines
 
 (neomoon-app phone-look :points ((neomoon-setup-hook . neomoon-phone-look-apply)))
@@ -144,12 +147,12 @@ A value the user's settings keep is left alone.")
   "The box's header: attach, Stop and Clear at the left, who it is to, Send.
 Stop is there while the role works, Clear while there is text.  The + offers
 a file or the newest screenshot instead."
-  (let ((buf (current-buffer)) (scale 1.3) (role neomoon-talk--compose-role))
+  (let ((buf (current-buffer)) (role neomoon-talk--compose-role))
     (cl-flet* ((tap (label kind fn)
                  (concat " " (neomoon-region-tap (concat " " label " ") (lambda () (with-current-buffer buf (funcall fn)))
-                                                 `(,(alist-get kind neomoon-widget--faces) (:height ,scale)))))
+                                                 `(,(alist-get kind neomoon-widget--faces) (:height ,neomoon-phone-tap-height)))))
                (pick (fn) (lambda () (neomoon-phone-compose--attach nil) (call-interactively fn)))
-               (wide (s) (ceiling (* scale (string-width s)))))
+               (wide (s) (ceiling (* neomoon-phone-button-height neomoon-phone-tap-height (string-width s)))))
       (let* ((left (if neomoon-phone-compose--attaching
                        (concat (tap "Screenshot" 'primary (pick #'neomoon-phone-screenshot)) (tap "File" 'primary (pick #'neomoon-phone-attach))
                                (tap "×" 'secondary (lambda () (neomoon-phone-compose--attach nil))))

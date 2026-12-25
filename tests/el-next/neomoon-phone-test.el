@@ -448,6 +448,7 @@ Shared with it, from another app:
   (should-not (memq #'neomoon-phone-touch--unscroll pre-redisplay-functions))
   (should-not (memq #'neomoon-phone-look-apply neomoon-setup-hook))
   (let ((neomoon-preset-tab-bar t) (neomoon-talk-compose-bar-function #'ignore) (neomoon-region-narrow-cols 70)
+        (neomoon-region-tab-height 1.0) (neomoon-talk-compose-tuck t)
         (neomoon-theme-oled nil) (truncate-partial-width-windows t) (pre-redisplay-functions nil)
         (after-focus-change-function after-focus-change-function))
     (unwind-protect
@@ -456,7 +457,10 @@ Shared with it, from another app:
           (should-not neomoon-preset-tab-bar)
           (should neomoon-theme-oled)
           (should (eq neomoon-talk-compose-bar-function 'neomoon-phone-compose-bar))
-          (should (= neomoon-region-narrow-cols most-positive-fixnum)))
+          (should (= neomoon-region-narrow-cols most-positive-fixnum))
+          ;; the bottom tabs are as large as the message box's buttons
+          (let ((tabs (neomoon-region--tabs '(main settings))))
+            (should (member `(:height ,neomoon-phone-tap-height) (get-text-property 1 'face tabs)))))
       (face-spec-set 'neomoon-button nil 'face-override-spec))))
 
 ;;; neomoon-phone-test.el ends here
