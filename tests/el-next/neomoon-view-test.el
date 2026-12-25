@@ -223,6 +223,32 @@
      (should (equal (neomoon-view-key-at) "c"))
      (should (= (point) (+ 2 (neomoon-view-pos "c")))))))
 
+(ert-deftest neomoon-view-a-window-of-another-frame-does-not-take-point-along ()
+  "In Neomacs `set-window-point' on the selected window of another frame moves the
+buffer's point as well: each tick put the reader where the daemon's hidden first
+frame rests, on the \"commands\" line (#61).  Here a second window stands for it."
+  (neomoon-view-test--with
+   (let* ((mine (selected-window)) (was (window-buffer mine)) (other (split-window)) (real (symbol-function 'set-window-point)))
+     (unwind-protect
+         (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list mine other)))
+                   ((symbol-function 'set-window-point)
+                    (lambda (w pos) (funcall real w pos)
+                      (when (eq w other) (with-current-buffer (window-buffer w) (goto-char pos))))))
+           (set-window-buffer mine buf) (set-window-buffer other buf)
+           (with-current-buffer buf
+             (funcall real other (neomoon-view-pos "c"))
+             (goto-char (1+ (neomoon-view-pos "a")))
+             (neomoon-view-node-update "b" "two more")
+             (should (= (point) (1+ (neomoon-view-pos "a"))))
+             (should (= (window-point other) (neomoon-view-pos "c")))
+             ;; a full draw too: the reader at the end, the other window above
+             (funcall real other (neomoon-view-pos "a"))
+             (goto-char (point-max))
+             (neomoon-view-render)
+             (should (= (point) (point-max)))
+             (should (= (window-point other) (neomoon-view-pos "a")))))
+       (delete-window other) (set-window-buffer mine was)))))
+
 (neomoon-defview neomoon-view-test-gaps
   :reads (lambda (arg) (list (list (concat "d/" arg))))
   :nodes (lambda (arg) (mapcar (lambda (b) (cons (alist-get 'id b) (alist-get 'text b)))

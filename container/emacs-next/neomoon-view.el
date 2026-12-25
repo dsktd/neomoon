@@ -554,6 +554,14 @@ of step with its cells (a draw cut short by a quit, 12-13): throw."
     (delete-region (point) (point-max))
     (nreverse cells)))
 
+(defun neomoon-view--window-point (window pos)
+  "`set-window-point' that moves no other window's point.
+Neomacs moves the buffer's point too when WINDOW is the selected one of
+another frame: the daemon's first frame, at the anchor, took the user's
+along (12-24)."
+  (if (eq window (selected-window)) (set-window-point window pos)
+    (with-current-buffer (window-buffer window) (save-excursion (set-window-point window pos)))))
+
 (defun neomoon-view-render ()
   "Bring this buffer up to date with the replica: draw the nodes that differ.
 A window at the anchor (default: the end) stays there while it is on screen;
@@ -591,12 +599,12 @@ within a minute (a session filled again) gets back a window not moved since."
               cells)))
     (setq neomoon-view-drawn (nreverse neomoon-view-drawn))
     (dolist (w ends) (when (window-live-p w)   ; a draw can outlast a window
-                       (set-window-point w (funcall at)) (set-window-parameter w 'neomoon-view-start (window-start w))))
+                       (neomoon-view--window-point w (funcall at)) (set-window-parameter w 'neomoon-view-start (window-start w))))
     (pcase-dolist (`(,w ,s ,p) keep)
       (when (window-live-p w)
         (let ((start (funcall back s)) (point (funcall back p)) (since (car (funcall lost w))))
           (when (and start (/= start (window-start w))) (set-window-start w start t))
-          (when-let* ((to (or point (cl-some #'neomoon-view-pos (alist-get w above))))) (set-window-point w to))
+          (when-let* ((to (or point (cl-some #'neomoon-view-pos (alist-get w above))))) (neomoon-view--window-point w to))
           (set-window-parameter w 'neomoon-view-lost
                                 (and p (not point) (list (or since (float-time)) (funcall spot (window-point w)) s p))))))))
 
@@ -614,7 +622,7 @@ Each window keeps its point and start, shifted when they follow the node."
       (goto-char (funcall moved (pop at)))
       (dolist (w (get-buffer-window-list nil nil t))
         (set-window-start w (funcall moved (pop at)) t)
-        (set-window-point w (funcall moved (pop at)))))))
+        (neomoon-view--window-point w (funcall moved (pop at)))))))
 
 (defun neomoon-view-key-at (&optional pos)
   "The key of the node at POS (default point), or nil."
