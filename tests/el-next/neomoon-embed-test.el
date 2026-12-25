@@ -1,6 +1,6 @@
 ;;; neomoon-embed-test.el --- the compose box as part of the transcript -*- lexical-binding: t -*-
 
-;; Both layouts of `neomoon-embed-layout' on a session of one turn, typed in with real commands.
+;; Typed in with real commands, on a session of one turn; and with the box in the foot, as a phone has it.
 
 (require 'ert)
 (require 'cl-lib)
@@ -25,12 +25,12 @@
                                 ((id . "c2") (turn . "t1") (type . "tool_result") (tool_use . "x1") (text . "a")))))
   (when (get-buffer "*nm:transcript r*") (with-current-buffer "*nm:transcript r*" (neomoon-view-render))))
 
-(defmacro neomoon-embed-test--with (layout &rest body)
-  "Run BODY in the main window's transcript of role r, written to in LAYOUT."
+(defmacro neomoon-embed-test--with (on &rest body)
+  "Run BODY in the main window's transcript of role r, written to there when ON."
   (declare (indent 1))
   `(let ((neomoon-root (make-temp-file "nmembed" t)) (neomoon-state--docs (make-hash-table :test #'equal))
          (neomoon-state--dirty nil) (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-region--defaults nil)
-         (neomoon-region-away nil) (neomoon-region--hidden nil) (neomoon-embed-layout nil) (neomoon-roles '("r")) (kill-ring nil)
+         (neomoon-region-away nil) (neomoon-region--hidden nil) (neomoon-embed-on ,on) (neomoon-roles '("r")) (kill-ring nil)
          (neomoon-op--inflight (make-hash-table :test #'equal)) (neomoon-op--resumed (make-hash-table :test #'equal)))
      (unwind-protect
          (save-window-excursion
@@ -39,7 +39,7 @@
            (neomoon-talk--start)
            (neomoon-region-default 'main (lambda () (neomoon-transcript-open "r")))
            (neomoon-region-update)
-           (neomoon-embed-apply ,layout)
+           (neomoon-embed--start)
            (select-window (neomoon-region-window 'main))
            (set-buffer (window-buffer))
            ,@body)
@@ -60,24 +60,21 @@
   (should (equal (neomoon-embed--text) text))
   (should (equal (substring-no-properties (neomoon-embed-test--box)) text)))
 
-;; as loaded, before a test binds it
-(defconst neomoon-embed-test--default neomoon-embed-layout)
-
 (ert-deftest neomoon-embed-the-message-ends-the-chat ()
-  (should (eq neomoon-embed-test--default 'node))
-  (neomoon-embed-test--with 'node
+  (should (default-toplevel-value 'neomoon-embed-on))
+  (neomoon-embed-test--with t
     (should-not (neomoon-region-window 'foot))
     (should (< (neomoon-view-pos "a1") (neomoon-view-pos "compose:head") (neomoon-view-pos "compose")
                (neomoon-view-pos "rule") (neomoon-view-pos "c1")))))
 
-(ert-deftest neomoon-embed-nil-is-the-box-in-the-foot ()
+(ert-deftest neomoon-embed-off-is-the-box-in-the-foot ()
   (neomoon-embed-test--with nil
     (should (equal (buffer-name (window-buffer (neomoon-region-window 'foot))) "*nm:compose r*"))
     (should-not (neomoon-view-cell "compose:head"))
     (should (eq neomoon-view-draw-function #'funcall))))
 
 (ert-deftest neomoon-embed-typing-sending-and-history ()
-  (neomoon-embed-test--with 'node
+  (neomoon-embed-test--with t
     (let (said)
       (cl-letf (((symbol-function 'neomoon-op-say) (lambda (role text &rest _) (push (cons role text) said))))
         (neomoon-talk "r")
@@ -92,7 +89,7 @@
         (execute-kbd-macro (kbd "C-c C-k")) (neomoon-embed-test--same "")))))
 
 (ert-deftest neomoon-embed-a-draw-while-typing-keeps-point-text-and-undo ()
-  (neomoon-embed-test--with 'node
+  (neomoon-embed-test--with t
     (neomoon-talk "r")
     (insert "half a") (undo-boundary) (insert " thought") (undo-boundary)
     (backward-char 3)
@@ -116,7 +113,7 @@
       (should (string-search "Shorter." (buffer-string))))))
 
 (ert-deftest neomoon-embed-an-edit-stays-in-the-text ()
-  (neomoon-embed-test--with 'node
+  (neomoon-embed-test--with t
     (neomoon-talk "r")
     (insert "ab")
     (let ((before (buffer-substring-no-properties (point-min) (car (neomoon-embed--bounds)))))
@@ -136,7 +133,7 @@
     (should-error (insert "x") :type 'buffer-read-only)))
 
 (ert-deftest neomoon-embed-evil-edits-lines-as-in-a-buffer-of-its-own ()
-  (neomoon-embed-test--with 'node
+  (neomoon-embed-test--with t
     (evil-local-mode 1)
     (neomoon-talk-reply)
     (should (eq evil-state 'insert))
@@ -162,34 +159,16 @@
     (should-not neomoon-embed--active)
     (should (eq (key-binding "u") #'neomoon-transcript-uncancel))))
 
-(ert-deftest neomoon-embed-a-switch-keeps-a-draft-point-and-what-waits ()
-  (neomoon-embed-test--with nil
-    (let ((ops '(((id . "q") (role . "r") (op . "say") (text . "waits") (state . pending)))))
-      (neomoon-ui-set "ops" ops)
-      (neomoon-talk "r")
-      (insert "half a thought") (backward-char 5)
-      (dolist (layout '(node nil node))
-        (neomoon-embed-apply layout)
-        (set-buffer (window-buffer))
-        (should (equal (substring-no-properties (neomoon-embed-test--box)) "half a thought"))
-        (should (looking-at-p "ought"))
-        (should (equal (buffer-name) (if layout "*nm:transcript r*" "*nm:compose r*")))
-        (should (eq (not layout) (and (neomoon-region-window 'foot) t)))
-        (should (equal (neomoon-get "ui/ops") ops))
-        (should (equal (neomoon-api-call '("compose" "get" "what" "who")) "ok\nr"))))))
-
 (ert-deftest neomoon-embed-words-given-back-land-in-the-node ()
-  (neomoon-embed-test--with 'node
+  (neomoon-embed-test--with t
     (should (neomoon-talk-rewind-give-back "r" "again"))
     (neomoon-embed-test--same "again")
     (should-not (neomoon-talk-rewind-give-back "r" "more"))
     (neomoon-embed-test--same "again")))
 
 (ert-deftest neomoon-embed-a-new-shape-keeps-the-foot-away ()
-  (neomoon-embed-test--with 'node
+  (neomoon-embed-test--with t
     (neomoon-region-apply 'wide)
-    (should-not (neomoon-region-window 'foot))
-    (neomoon-embed-apply nil)
-    (should (neomoon-region-window 'foot))))
+    (should-not (neomoon-region-window 'foot))))
 
 ;;; neomoon-embed-test.el ends here

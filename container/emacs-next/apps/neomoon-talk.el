@@ -171,14 +171,18 @@ The clock is read at redisplay, so an idle box runs nothing (P9)."
   (setq-local line-prefix (propertize "▍ " 'face `(:foreground ,(neomoon-role-colour neomoon-talk--compose-role)))
               wrap-prefix line-prefix))
 
-(defun neomoon-talk-compose-status ()
-  "The header line: the target in its role's colour, the link, what waits."
+(defun neomoon-talk-compose-target ()
+  "Who a message goes to, in the role's colour, and what is wrong with the link."
   (let* ((link (neomoon-get (concat "ui/shim/" neomoon-talk--compose-role)))
-         (state (alist-get 'state link)) (why (alist-get 'text link))
-         (ops (neomoon-op-list neomoon-talk--compose-role)) (failed (seq-count (lambda (r) (eq (alist-get 'state r) 'failed)) ops)))
+         (state (alist-get 'state link)) (why (alist-get 'text link)))
     (concat " To " (propertize (neomoon-role-name neomoon-talk--compose-role)
                                'face `(:foreground ,(neomoon-role-colour neomoon-talk--compose-role) :weight bold))
-            (if (memq state '(live absent)) "" (format " · link %s%s" (or state "unknown") (if (string-empty-p (or why "")) "" (concat ": " why))))
+            (if (memq state '(live absent)) "" (format " · link %s%s" (or state "unknown") (if (string-empty-p (or why "")) "" (concat ": " why)))))))
+
+(defun neomoon-talk-compose-status ()
+  "The header line of a box in the foot: its target, the turn, what waits."
+  (let* ((ops (neomoon-op-list neomoon-talk--compose-role)) (failed (seq-count (lambda (r) (eq (alist-get 'state r) 'failed)) ops)))
+    (concat (neomoon-talk-compose-target)
             (neomoon-talk--compose-working)
             (and ops (format " · %d waiting" (- (length ops) failed)))
             (and (> failed 0) (format " · %d not sent" failed)))))

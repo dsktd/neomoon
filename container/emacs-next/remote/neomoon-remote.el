@@ -1205,7 +1205,7 @@ A tap while an update runs says what it is doing."
 
 (declare-function neomoon-boot-forwards "nm-boot")
 (declare-function neomoon-boot-tunnel-forwards-sync "nm-boot")
-(defvar neomoon-embed-layout)
+(defvar neomoon-embed-on)
 (defvar neomoon-boot-tunnel-forwards-hook)
 (defvar neomoon-boot-tunnel-link)
 
@@ -1611,7 +1611,7 @@ Safe to run again."
   (neomoon-remote--cache '("ui/roles"))
   (unless neomoon-roles (setq neomoon-roles (seq-filter #'stringp (neomoon-get "ui/roles"))))
   ;; a phone writes in the foot: its buttons and tabs are on that box
-  (setq-default neomoon-embed-layout nil)
+  (setq neomoon-embed-on nil)
   (neomoon-start 'remote)
   ;; before any answer can come: the links answer later, from their callbacks
   (neomoon-remote--cache (append (mapcar (lambda (r) (concat "session/" r)) neomoon-roles)

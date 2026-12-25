@@ -8,8 +8,7 @@
 ;;; Commentary:
 
 ;; You write to a session in the last entry of its chat, so all of a talk with an
-;; agent is one buffer.  `neomoon-embed-layout' nil puts the box back in the foot,
-;; as a phone has it (`neomoon-remote').
+;; agent is one buffer.  A phone writes in the foot: it sets `neomoon-embed-on' nil.
 
 ;;;; Structure:
 
@@ -39,12 +38,9 @@
 (declare-function evil-normalize-keymaps "evil-core")
 (defvar evil-state)
 
-(defcustom neomoon-embed-layout 'node
-  "Where you write to a session.
-`node': the last entry of its chat.  nil: a box of its own in the foot."
-  :type '(choice (const :tag "The end of the chat" node) (const :tag "The foot" nil))
-  :group 'neomoon-talk :initialize #'custom-initialize-default
-  :set (lambda (s v) (if (bound-and-true-p neomoon--started) (neomoon-embed-apply v) (set-default s v))))
+(defvar neomoon-embed-on t
+  "Non-nil: you write in the chat, nil: in a box of its own in the foot.
+Set before `neomoon-start'.")
 
 ;;;; The two buffers
 
@@ -124,7 +120,7 @@
 
 (defun neomoon-embed--pull (&rest _)
   "Make the nodes of this compose buffer's role say what it says."
-  (when-let* (((not neomoon-embed--syncing)) (neomoon-embed-layout) (role (neomoon-talk-compose-role (current-buffer))))
+  (when-let* (((not neomoon-embed--syncing)) (neomoon-embed-on) (role (neomoon-talk-compose-role (current-buffer))))
     (let ((new (buffer-substring-no-properties (point-min) (point-max))))
       (dolist (buf (neomoon-embed--transcripts role))
         (with-current-buffer buf
@@ -158,11 +154,11 @@
 
 (defun neomoon-embed-nodes (role)
   "The nodes to write to ROLE in, unless that is in the foot."
-  (when neomoon-embed-layout
+  (when neomoon-embed-on
     (setq-local neomoon-view-draw-function #'neomoon-embed--draw)
     (add-hook 'post-command-hook #'neomoon-embed--track nil t)
     (list (list "compose:head" 'compose-head
-                (with-current-buffer (neomoon-embed--box role) (substring-no-properties (neomoon-talk-compose-status))))
+                (with-current-buffer (neomoon-embed--box role) (substring-no-properties (neomoon-talk-compose-target))))
           (list "compose" 'compose))))
 
 (defun neomoon-embed--shift (list delta)
@@ -260,7 +256,7 @@ In place: an undo under way holds the same conses."
 
 (defun neomoon-embed--goto (role)
   "Go to where a message to ROLE is written, when that is in its transcript."
-  (when neomoon-embed-layout
+  (when neomoon-embed-on
     (let ((buf (neomoon-transcript-open role)))
       (unless (eq (window-buffer) buf)
         (unless (get-buffer-window buf) (neomoon-region-show 'main))
@@ -293,36 +289,13 @@ A range that starts in the text ends in it."
   (dolist (command '(evil-delete evil-change)) (advice-add command :around #'neomoon-embed--within-range))
   (dolist (command '(evil-paste-after evil-paste-before)) (advice-add command :around #'neomoon-embed--within)))
 
-;;;; Switching
-
-(defun neomoon-embed--at ()
-  "The role whose message the selected window is in, or nil."
-  (with-current-buffer (window-buffer)
-    (or (neomoon-talk-compose-role (current-buffer)) (and neomoon-embed--active (neomoon-embed--role)))))
-
-(defun neomoon-embed-apply (layout)
-  "Write in LAYOUT from now on: the message, point in it and what waits stay."
-  (let ((role (neomoon-embed--at)) (insert (eq (bound-and-true-p evil-state) 'insert)))
-    (dolist (w (window-list nil 'no-minibuf))   ; a window's point is not its buffer's
-      (when (neomoon-talk-compose-role (window-buffer w))
-        (let ((at (window-point w))) (with-current-buffer (window-buffer w) (goto-char at)))))
-    (dolist (buf (neomoon-embed--transcripts))
-      (with-current-buffer buf
-        (when neomoon-embed--active (neomoon-embed--save-point) (neomoon-embed--leave))
-        (setq neomoon-embed--undo nil)))
-    (set-default 'neomoon-embed-layout layout)
-    (setq neomoon-region-away (if neomoon-embed-layout (cl-adjoin 'foot neomoon-region-away) (remq 'foot neomoon-region-away)))
-    (dolist (buf (neomoon-embed--transcripts)) (with-current-buffer buf (neomoon-view-render)))
-    (neomoon-region-update)
-    (when role
-      (neomoon-talk role)
-      (when (and insert (fboundp 'evil-insert-state) (bound-and-true-p evil-local-mode)) (evil-insert-state)))))
-
-(declare-function evil-insert-state "evil-states")
+;;;; Start
 
 (defun neomoon-embed--start ()
-  "Begin in the layout the settings name."
-  (when neomoon-embed-layout (neomoon-embed-apply neomoon-embed-layout)))
+  "Leave the foot out of every shape: the chat has the box."
+  (when neomoon-embed-on
+    (cl-pushnew 'foot neomoon-region-away)
+    (neomoon-region-update)))
 
 (neomoon-app neomoon-embed
   :points ((neomoon-start-hook . neomoon-embed--start)
