@@ -1,7 +1,7 @@
 ;;; neomoon-health-test.el --- the doctor, the patch check and the warnings that go away -*- lexical-binding: t -*-
 
-;; Three apps of one file: the checks as a stage scene, the allowlist gate and
-;; patch check, and the *Warnings* entries that go away.
+;; One file: the checks as a stage scene, the patch check, and the *Warnings*
+;; entries that go away.
 
 (require 'ert)
 (require 'cl-lib)
