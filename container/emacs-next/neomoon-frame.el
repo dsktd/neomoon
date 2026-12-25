@@ -413,7 +413,8 @@ Nil when the shape has no such region."
               (neomoon-region--shape shape))
   (dolist (w (window-list nil 'no-minibuf))
     (when (window-parameter w 'window-side) (let ((ignore-window-parameters t)) (delete-window w))))
-  (neomoon-region-update))
+  (neomoon-region-update)
+  (set-frame-parameter nil 'neomoon-region-laid-out t))
 
 (defun neomoon-region-reset ()
   "Forget every pin and lay the frame out from the frame's size."
@@ -445,9 +446,11 @@ Focus keeps its shape through resizes, and a popup (a child frame) has none."
       (unless (eq shape neomoon-region-shape) (neomoon-region-apply shape)))))
 
 (defun neomoon-region-new-frame ()
-  "Lay a client's new graphic frame out from its size, keeping the pins."
-  (when (display-graphic-p)
-    (neomoon-region-apply (neomoon-region-shape-for (frame-width) (frame-height)))))
+  "Lay a client's new graphic frame out from its size, keeping the pins.
+Run for each file a client opens too: a known frame keeps its windows."
+  (cond ((not (display-graphic-p)))
+        ((frame-parameter nil 'neomoon-region-laid-out) (neomoon-region-resized (selected-frame)))
+        (t (neomoon-region-apply (neomoon-region-shape-for (frame-width) (frame-height))))))
 
 (defun neomoon-region-follow-size ()
   "Choose the shape from the frame's size now, at every resize and for

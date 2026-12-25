@@ -871,6 +871,28 @@ them, and the error took it off `pre-command-hook' (12-24)."
      (neomoon-region-work)
      (should (window-live-p (neomoon-region-window 'work))))))
 
+;; `server-after-make-frame-hook' runs for every client that opens a file, git's editor too
+(ert-deftest neomoon-region-a-client-in-an-old-frame-keeps-the-windows ()
+  (neomoon-region-test--with
+   (cl-letf (((symbol-function 'display-graphic-p) #'always) (noninteractive nil)
+             ((symbol-function 'neomoon-region-shape-for) (lambda (&rest _) 'wide)))
+     (let ((main (neomoon-region-window 'main)) (status (get-buffer-create "a status")))
+       (unwind-protect
+           (progn
+             (set-window-buffer main status)
+             (neomoon-region-new-frame)
+             (should (eq (window-buffer main) status))
+             ;; focus stays on too
+             (neomoon-region-apply 'focus)
+             (neomoon-region-new-frame)
+             (should (neomoon-region-focused-p))
+             ;; a frame not laid out yet is
+             (set-frame-parameter nil 'neomoon-region-laid-out nil)
+             (neomoon-region-new-frame)
+             (should (eq neomoon-region-shape 'wide))
+             (should-not (eq (window-buffer (neomoon-region-window 'main)) status)))
+         (kill-buffer status))))))
+
 (ert-deftest neomoon-region-hide-lasts-until-summoned ()
   (neomoon-region-test--with
    (neomoon-region-hide (neomoon-region-window 'stage))

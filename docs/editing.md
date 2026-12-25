@@ -79,8 +79,7 @@ agent's git in the same worktree.
 | `SPC g F`      | fetch                                                |
 
 In a magit buffer `j` and `k` move, `TAB` folds, `s` stages, `u` unstages, `c c` commits (`C-c C-c` finishes
-the message, `C-c C-k` gives up), `q` closes. After a commit the main window shows the transcript again, not
-the status; `SPC g g` brings it back.
+the message, `C-c C-k` gives up), `q` closes. After a commit the windows are as before it, with the status.
 
 In a transcript, the **Magit** button of a commit card opens that commit or range in magit. The one under an
 opened Edit or Write diff opens what changed in that file since the last commit, or, when nothing did, the last
