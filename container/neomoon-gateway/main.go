@@ -69,7 +69,7 @@ type Server struct {
 	client      Client
 	pairs       Pairings
 	devlog      *DevLog
-	uploads     string        // where /upload saves: <dir>/<device>/<timestamp>-<name>
+	uploads     string        // where /upload saves (uploadsDir): <dir>/<device>/<timestamp>-<name>
 	uploadMax   int64         // the byte cap of one upload; 0 is 25 MB
 	downloads   string        // where /download serves from, read-only
 	fileRoot    string        // the tree /file serves from, read-only (files.go): ~/claude
@@ -250,7 +250,7 @@ func serve(here, home, bus string) error {
 		devices:     devices,
 		pairs:       Pairings{dir: filepath.Join(here, "pair"), devices: devices, now: time.Now},
 		journal:     j,
-		uploads:     filepath.Join(home, "claude/.services/uploads"),
+		uploads:     uploadsDir(home),
 		uploadMax:   int64(envInt("NEOMOON_UPLOAD_MAX_MB", 25)) << 20,
 		downloads:   filepath.Join(home, "claude/.services/downloads/files"),
 		fileRoot:    filepath.Join(home, "claude"),

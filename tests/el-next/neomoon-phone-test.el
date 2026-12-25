@@ -282,23 +282,70 @@
   (should-not (neomoon-phone-intent-parse "neomoon://share?dir=../.ssh"))
   (should-not (neomoon-phone-intent-parse "neomoon://share")))
 
-(ert-deftest neomoon-phone-share-puts-text-in-and-attaches-images ()
-  (let* ((home (make-temp-file "share-home" t)) (process-environment (cons (concat "HOME=" home) process-environment))
-         (dir (neomoon-phone-share-dir "5")) (stale (neomoon-phone-share-dir "1"))
-         (buf (generate-new-buffer " compose")) attached)
-    (make-directory dir t) (make-directory stale t)
-    (set-file-times stale (time-subtract nil 3600))
-    (write-region "a link https://x" nil (expand-file-name "text" dir))
-    (write-region "x" nil (expand-file-name "shared-1-shot.png" dir))
-    (cl-letf (((symbol-function 'neomoon-talk-compose-open) (lambda (_) buf))
-              ((symbol-function 'neomoon-focus-role) (lambda () "manager"))
-              ((symbol-function 'neomoon-phone-attach) (lambda (f r) (push (list (file-name-nondirectory f) r) attached))))
-      (should (neomoon-phone-intent-open '((share . "5"))))
-      (should (equal (with-current-buffer buf (buffer-string)) "a link https://x"))
-      (should (equal attached '(("shared-1-shot.png" "manager"))))
-      (should-not (file-exists-p stale))
-      (should (file-exists-p dir)))
-    (kill-buffer buf)))
+(defmacro neomoon-phone-share-test--with (&rest body)
+  "Run BODY with a spool 5 of a text and two files, a stale one, and stubs.
+`said' holds what was sent, `pinned' what the main region shows."
+  (declare (indent 0))
+  `(let* ((home (make-temp-file "share-home" t)) (process-environment (cons (concat "HOME=" home) process-environment))
+          (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+          (neomoon-roles '("manager" "mechanic")) (dir (neomoon-phone-share-dir "5")) (stale (neomoon-phone-share-dir "1")) said pinned)
+     (make-directory dir t) (make-directory stale t)
+     (set-file-times stale (time-subtract nil 100000))
+     (write-region "a link https://x\nmore" nil (expand-file-name "text" dir))
+     (write-region "x" nil (expand-file-name "shared-1-shot.png" dir))
+     (write-region "y" nil (expand-file-name "shared-2-notes.pdf" dir))
+     (cl-letf (((symbol-function 'neomoon-region-pin) (lambda (_ view &rest _) (setq pinned view)))
+               ((symbol-function 'neomoon-region-show) #'always)
+               ((symbol-function 'neomoon-focus-set) #'ignore)
+               ((symbol-function 'neomoon-op-say) (lambda (role text &rest _) (push (cons role text) said)))
+               ((symbol-function 'neomoon-remote-upload)
+                (lambda (f cb) (funcall cb (cons t (concat "/up/" (file-name-nondirectory f)))))))
+       (unwind-protect (progn ,@body) (delete-directory home t)))))
+
+(ert-deftest neomoon-phone-share-asks-who-then-uploads-and-tells-them ()
+  (neomoon-phone-share-test--with
+    (should (neomoon-phone-intent-open '((share . "5"))))
+    (should (eq pinned 'share))
+    (should-not (or said (file-exists-p stale)))
+    (let ((nodes (neomoon-phone-share--nodes nil)))
+      (should (equal (mapcar #'car nodes) '("what" "to:manager" "to:mechanic" "mine" "cancel")))
+      (let ((page (mapconcat (lambda (n) (neomoon-phone-share--draw (cdr n) nil)) nodes "")))
+        (should (string-match-p "shot\\.png\n +notes\\.pdf\n +a link https://x more" page)))
+      (with-temp-buffer
+        (insert (neomoon-phone-share--draw (cdr (assoc "to:mechanic" nodes)) nil))
+        (goto-char 2) (neomoon-widget-press)))
+    ;; one message; the other app's text is quoted, not said as the user's own
+    (should (equal said '(("mechanic" . "I'm sharing these files with you:
+- [shot.png](/up/shared-1-shot.png)
+- [notes.pdf](/up/shared-2-notes.pdf)
+
+Shared with it, from another app:
+> a link https://x
+> more"))))
+    (should-not (or pinned (neomoon-get "ui/share")))))
+
+(ert-deftest neomoon-phone-share-that-fails-sends-nothing-and-asks-again ()
+  (neomoon-phone-share-test--with
+    (cl-letf (((symbol-function 'neomoon-remote-upload) (lambda (_f cb) (funcall cb '(nil . "too big")))))
+      (neomoon-phone-share "5")
+      (neomoon-phone-share-to "5" "manager"))
+    (should-not said)
+    (should (eq pinned 'share))
+    (should (string-match-p "shot.png was not uploaded: too big" (alist-get 'say (neomoon-get "ui/share"))))))
+
+(ert-deftest neomoon-phone-share-into-my-message-puts-text-in-and-attaches ()
+  (neomoon-phone-share-test--with
+    (let ((buf (generate-new-buffer " compose")) attached)
+      (cl-letf (((symbol-function 'neomoon-talk-compose-open) (lambda (_) buf))
+                ((symbol-function 'neomoon-focus-role) (lambda () "manager"))
+                ((symbol-function 'neomoon-phone-attach) (lambda (f r) (push (list (file-name-nondirectory f) r) attached))))
+        (neomoon-phone-share "5")
+        (neomoon-phone-share-mine "5")
+        (should (equal (with-current-buffer buf (buffer-string)) "a link https://x\nmore"))
+        (should (equal attached '(("shared-2-notes.pdf" "manager") ("shared-1-shot.png" "manager"))))
+        (should-not (or said pinned))
+        (should (file-exists-p dir)))
+      (kill-buffer buf))))
 
 (ert-deftest neomoon-phone-fonts-binary-survives-the-reply-and-installs-once ()
   (let* ((font (unibyte-string 0 1 13 10 255 192 128 13 13 10 239 187 191 65))

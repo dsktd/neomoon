@@ -316,22 +316,101 @@ phone's buttons first; the file and its age are named."
   "The directory the APK's Share target spools to, or the spool ID in it."
   (expand-file-name (or id "") (expand-file-name "neomoon-share" "~")))
 
-(defun neomoon-phone-share (id &optional role)
-  "Put what another app shared, spooled as ID, in ROLE's compose box.
-ROLE defaults to the focused one.  The text goes in as written, each
-other file is attached.  Spools older than 10 minutes, whose uploads are
-done, are deleted."
-  (let ((dir (neomoon-phone-share-dir id)) (role (or role (neomoon-focus-role)))
-        (old (time-subtract nil 600)))
+;; What another app shares goes to the session you pick (the user, 12-25): the main region asks who,
+;; the files go up, then one message tells that session where they are.  Or it goes into the message
+;; you are writing.  The document ui/share holds the spool's id and what went wrong.
+
+(defun neomoon-phone-share--files (id) "The files of the spool ID." (ignore-errors (directory-files (neomoon-phone-share-dir id) t "\\`shared-")))
+
+(defun neomoon-phone-share--name (file)
+  "FILE's own name, without the spool's number."
+  (replace-regexp-in-string "\\`shared-\\(?:[0-9]+-\\)?" "" (file-name-nondirectory file)))
+
+(defun neomoon-phone-share--text (id)
+  "The text of the spool ID, or nil."
+  (let ((file (expand-file-name "text" (neomoon-phone-share-dir id))))
+    (and (file-readable-p file) (neomoon-board--text (string-trim (neomoon-source-text file))))))
+
+(defun neomoon-phone-share--message (paths text)
+  "The message for PATHS, each (NAME . PATH), and the TEXT that came along.
+The text is another app's, so it is quoted: not the user's own words."
+  (string-join
+   (delq nil (list (and paths (concat "I'm sharing " (if (cdr paths) "these files" "this file") " with you:\n"
+                                      (mapconcat (lambda (p) (format "- [%s](%s)" (string-replace "]" "\\]" (car p)) (cdr p))) paths "\n")))
+                   (and text (concat (if paths "Shared with it" "I'm sharing this with you") ", from another app:\n"
+                                     (replace-regexp-in-string "^" "> " text)))))
+   "\n\n"))
+
+(defun neomoon-phone-share--done ()
+  "Take the question away."
+  (neomoon-ui-set "share" nil)
+  (neomoon-region-pin 'main nil))
+
+(defun neomoon-phone-share-to (id role)
+  "Upload the files of the spool ID, one after the other, and tell ROLE."
+  (let ((text (neomoon-phone-share--text id)) paths)
+    (cl-labels ((say (state) (neomoon-ui-set "share" `((id . ,id) (say . ,state))))
+                (next (files)
+                  (if (null files)
+                      (progn (neomoon-op-say role (neomoon-phone-share--message (nreverse paths) text))
+                             (neomoon-phone-share--done)
+                             (neomoon-focus-set role)
+                             (message "Shared with %s" (neomoon-role-name role)))
+                    (let ((name (neomoon-phone-share--name (car files))))
+                      (say (format "Uploading %s…" name))
+                      (neomoon-remote-upload
+                       (car files)
+                       (lambda (reply)
+                         (if (not (car reply)) (say (format "%s was not uploaded: %s. Nothing was sent." name (cdr reply)))
+                           (push (cons name (cdr reply)) paths)
+                           (next (cdr files)))))))))
+      (next (neomoon-phone-share--files id)))))
+
+(defun neomoon-phone-share-mine (id &optional role)
+  "Put the spool ID in the message being written to ROLE (the focused one)."
+  (let ((role (or role (neomoon-focus-role))) (text (neomoon-phone-share--text id)))
+    (neomoon-phone-share--done)
+    (when text (neomoon-phone-attach--append role text))
+    (dolist (f (neomoon-phone-share--files id))
+      (condition-case err (neomoon-phone-attach f role)
+        (user-error (message "%s" (cadr err)))))))
+
+(defun neomoon-phone-share--nodes (_arg)
+  "What is shared, a button for each session, and the other ways out."
+  (let* ((doc (neomoon-get "ui/share")) (id (alist-get 'id doc)))
+    (if (not id) '(("none" none))
+      `(("what" what ,(mapcar #'neomoon-phone-share--name (neomoon-phone-share--files id)) ,(neomoon-phone-share--text id) ,(alist-get 'say doc))
+        ,@(mapcar (lambda (r) (list (concat "to:" r) 'to id r)) neomoon-roles)
+        ("mine" mine ,id) ("cancel" cancel)))))
+
+(defun neomoon-phone-share--draw (data _arg)
+  "The row DATA of the share page."
+  (pcase data
+    ('(none) (propertize "Nothing is being shared.\n" 'face 'neomoon-time))
+    (`(what ,files ,text ,say)
+     (concat (propertize "Share with\n" 'face 'neomoon-title)
+             (mapconcat (lambda (f) (concat "  " f "\n")) files "")
+             (and text (concat "  " (truncate-string-to-width (replace-regexp-in-string "[\n\t ]+" " " text) 120 nil nil "…") "\n"))
+             (and say (propertize (concat "  " say "\n") 'face 'neomoon-pending)) "\n"))
+    (`(to ,id ,role) (concat (neomoon-widget-button (neomoon-role-name role) 'primary (lambda () (neomoon-phone-share-to id role))) "\n\n"))
+    (`(mine ,id) (concat (neomoon-widget-button "Put it in my message" 'secondary (lambda () (neomoon-phone-share-mine id))) "\n\n"))
+    ('(cancel) (concat (neomoon-widget-button "Cancel" 'secondary #'neomoon-phone-share--done) "\n"))))
+
+(neomoon-defview share
+  :reads '(("ui/share") ("roles")) :anchor "what"
+  :nodes #'neomoon-phone-share--nodes :draw #'neomoon-phone-share--draw)
+
+(defun neomoon-phone-share (id)
+  "Ask who gets what another app shared, spooled as ID.
+Spools older than a day are deleted."
+  (let ((old (time-subtract nil 86400)))
     (dolist (d (ignore-errors (directory-files (neomoon-phone-share-dir) t "\\`[0-9]+\\'")))
       (when (time-less-p (file-attribute-modification-time (file-attributes d)) old)
-        (delete-directory d t)))
-    (let ((text (expand-file-name "text" dir)))
-      (when (file-readable-p text) (neomoon-phone-attach--append role (neomoon-source-text text))))
-    (dolist (f (ignore-errors (directory-files dir t "\\`shared-")))
-      (condition-case err (neomoon-phone-attach f role)
-        (user-error (message "%s" (cadr err)))))
-    t))
+        (delete-directory d t))))
+  (neomoon-ui-set "share" `((id . ,id)))
+  (neomoon-region-pin 'main 'share)
+  (neomoon-region-show 'main)
+  t)
 
 (neomoon-app phone-attach :commands ((neomoon-phone-attach "A" "talk") (neomoon-phone-screenshot "I" "talk")))
 

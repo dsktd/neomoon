@@ -84,3 +84,14 @@ func TestUploadTraversal(t *testing.T) {
 		t.Fatalf("safeName: %q", got)
 	}
 }
+
+func TestUploadsDirPrefersTheTemporaryDirectory(t *testing.T) {
+	home := t.TempDir()
+	if got := uploadsDir(home); got != filepath.Join(home, "claude/.services/uploads") {
+		t.Fatal(got)
+	}
+	os.MkdirAll(filepath.Join(home, "claude/.tmp"), 0o700)
+	if got := uploadsDir(home); got != filepath.Join(home, "claude/.tmp/shared") {
+		t.Fatal(got)
+	}
+}
