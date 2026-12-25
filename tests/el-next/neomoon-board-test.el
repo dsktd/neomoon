@@ -907,6 +907,23 @@ wait and next from the record; a running build of the agent is its wait; stale a
         (should (equal (mapcar #'car nodes) '("live/task/agent-a1")))
         (should (equal (plist-get (nth 3 (car nodes)) :wait) "cmd: Compiling syn v2 12/345"))))))
 
+(ert-deftest neomoon-board-middle-gives-each-crate-of-a-build-one-line-under-it ()
+  "One entry for the build, on its own or as its agent's wait, then a line for each crate."
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+        (neomoon-widget-renderer 'text)
+        (agent '((id . "agent-a1") (kind . "agent") (title . "A") (state . "running") (where . "r")))
+        (build '((id . "heavy-1") (kind . "heavy") (title . "cargo: rustc app") (state . "running") (where . "r")
+                 (step . "compiling 2 crates (9 so far)\ntokio  12s\nring  9s"))))
+    (dolist (tasks (list (list build) (list agent (cons '(owner . "a1") build))))
+      (neomoon-board-test--tasks tasks)
+      (dolist (neomoon-region-shape '(wide narrow))
+        (let* ((nodes (neomoon-board-middle "r"))
+               (lines (split-string (neomoon-test-visible (neomoon-board-middle-draw (nth 3 (car nodes)) "r")) "\n" t)))
+          (should (= (length nodes) 1))
+          (should (= (cl-count-if (lambda (l) (string-search "compiling 2 crates" l)) lines) 1))
+          (should (equal (mapcar #'string-trim (last lines 2)) '("tokio  12s" "ring  9s"))))))
+    (should-not (string-search "\n" (plist-get (neomoon-board--task-row "r" build 1) :latest)))))
+
 (ert-deftest neomoon-board-middle-draw-lays-out-the-five-fields ()
   "Narrow and wide: up to three lines; a line without data is left out; a wait on the user
 takes the warning face."

@@ -39,6 +39,7 @@ SWEEP = 60.0  # seconds between two sweeps: running tasks of this place whose pr
 HZ = os.sysconf("SC_CLK_TCK")
 CARGO_SUBS = {"build", "check", "test", "nextest", "clippy", "bench", "run", "doc", "install", "rustc", "rustdoc"}
 SCRIPTS = {"neom-compile", "neom-ert"}
+PARTS = 8  # crates of a build named one by one
 
 
 def classify(argv):
@@ -268,9 +269,18 @@ TEST_BIN = re.compile(r"/target/.*/deps/(\w+)-[0-9a-f]{16}$")
 BUILD_SCRIPT = re.compile(r"/build/([\w-]+)-[0-9a-f]{16}/build-script-build$")
 
 
-def phase(job, procs, crates):
+def uptime():
+    try:
+        return float(Path("/proc/uptime").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+def phase(job, procs, crates, up=None):
     """What JOB's tree runs now, from its processes (the user, 12-19: Live showed `test orrient`
-    for 20 min of dependency compiles). CRATES holds the crates compiled so far, kept across ticks."""
+    for 20 min of dependency compiles). CRATES holds the crates compiled so far, kept across ticks.
+    Several crates at once are a line each below the first, the oldest first, with its seconds
+    (UP: the uptime); Live draws those as the build's own rows (the user, 12-25)."""
     argvs = [procs[n]["argv"] for n in job["pids"] if n in procs and procs[n]["argv"]]
     now = sorted({c[1] for a in argvs if (c := classify(a)) and c[0] == "rustc"})
     crates.update(now)
@@ -278,8 +288,16 @@ def phase(job, procs, crates):
     scripts = sorted({m[1] for a in argvs if (m := BUILD_SCRIPT.search(a[0]))})
     if tests:
         return "running tests " + ", ".join(tests[:3])
+    if len(now) > 1:
+        up, since = uptime() if up is None else up, {}
+        for n in job["pids"]:
+            if n in procs and (c := classify(procs[n]["argv"])) and c[0] == "rustc":
+                since[c[1]] = min(procs[n]["start"], since.get(c[1], procs[n]["start"]))
+        rows = [f"{crate}  {max(0, int(up - start / HZ))}s" for crate, start in sorted(since.items(), key=lambda i: (i[1], i[0]))]
+        more = [f"+{len(rows) - PARTS} more"] if len(rows) > PARTS else []
+        return "\n".join([f"compiling {len(now)} crates ({len(crates)} so far)", *rows[:PARTS], *more])
     if now:
-        return f"compiling {', '.join(now[:3])} ({len(crates)} crates so far)"
+        return f"compiling {now[0]} ({len(crates)} crates so far)"
     if scripts:
         return "build script " + ", ".join(scripts[:3])
     return job["what"]

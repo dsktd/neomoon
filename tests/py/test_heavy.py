@@ -71,7 +71,12 @@ class Jobs(unittest.TestCase):
         found = {j["pid"]: j for j in heavy.jobs(procs)}
         self.assertEqual(set(found), {3, 7})
         self.assertEqual((found[3]["kind"], found[3]["what"], found[3]["pids"]), ("cargo", "ndk 26", {3, 4, 5}))
-        self.assertEqual(heavy.phase(found[3], procs, set()), "compiling ring, tokio (2 crates so far)")
+        # the crates are the build's own rows: a line each, the oldest first
+        self.assertEqual(heavy.phase(found[3], procs, set(), up=12 + 40 / heavy.HZ),
+                         "compiling 2 crates (2 so far)\ntokio  12s\nring  11s")
+        many = {3: procs[3], **{n: proc(n, 3, "rustc", "--crate-name", f"c{n}") for n in range(10, 20)}}
+        lines = heavy.phase(heavy.jobs(many)[0], many, set(), up=0).split("\n")
+        self.assertEqual((len(lines), lines[1], lines[-1]), (10, "c10  0s", "+2 more"))
 
     def test_commands_under_the_tracker_are_its_own(self):
         procs = {
