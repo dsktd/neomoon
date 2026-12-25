@@ -340,17 +340,34 @@ when the UI document DOCUMENT changes (a remote client's update).")
 
 (setf (alist-get "apps" neomoon-settings-heads nil nil #'equal) #'neomoon-settings--apps-head)
 
+(defun neomoon-settings--all-button ()
+  "The phone's button that lists the settings, or puts them away again."
+  (let ((all (neomoon-get "ui/settings-all" 'open)))
+    (concat "\n" (neomoon-widget-button (if all "Hide settings" "All settings") 'secondary
+                                        (lambda () (neomoon-ui-set "settings-all" `((open . ,(not all)))))))))
+
+(defun neomoon-settings--short (r)
+  "The setting R as one line of a phone: its name and as much of its value as fits."
+  (let ((print-escape-newlines t))
+    (concat (truncate-string-to-width
+             (format "%s  %S" (string-remove-prefix "neomoon-" (alist-get 'var r)) (alist-get 'value r)) (1- (frame-width)) nil nil "…")
+            "\n")))
+
+;; On a phone a hundred names with their values and texts are a wall: what the page is for there
+;; (the version, the path, the services) stays, the settings wait behind a button.
 (neomoon-defview settings
-  :reads (lambda (_) (cons '("ui/settings")
+  :reads (lambda (_) (append '(("ui/settings") ("ui/settings-all"))
                            (mapcar (lambda (h) (list (concat "ui/" (car h)))) neomoon-settings-heads)))
   :nodes (lambda (_)
            (append (cl-loop for (doc . fn) in neomoon-settings-heads for text = (funcall fn)
                             when text collect (cons (concat "head/" doc) text))
-                   (mapcar (lambda (r) (cons (alist-get 'var r) r)) (neomoon-settings-rows))))
+                   (and (eq neomoon-region-shape 'narrow) (list (cons "all" (neomoon-settings--all-button))))
+                   (and (or (not (eq neomoon-region-shape 'narrow)) (neomoon-get "ui/settings-all" 'open))
+                        (mapcar (lambda (r) (cons (alist-get 'var r) r)) (neomoon-settings-rows)))))
   :draw (lambda (r _)
-          (if (stringp r) (concat r "\n")
-            (format "%-32s %-12S %s\n" (alist-get 'var r) (alist-get 'value r)
-                    (alist-get 'doc r))))
+          (cond ((stringp r) (concat r "\n"))
+                ((eq neomoon-region-shape 'narrow) (neomoon-settings--short r))
+                (t (format "%-32s %-12S %s\n" (alist-get 'var r) (alist-get 'value r) (alist-get 'doc r)))))
   :keys (define-keymap "e" #'neomoon-settings-edit))
 
 (defun neomoon-settings-edit ()

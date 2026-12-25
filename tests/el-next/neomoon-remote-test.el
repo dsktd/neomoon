@@ -705,6 +705,26 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
             (should (equal (neomoon-get "ui/update" 'state) "updated")))
         (kill-buffer)))))
 
+;; The user, 12-24: a wall of text on the phone, a hundred names, values and texts below the buttons.
+(ert-deftest neomoon-remote-settings-on-a-phone-wait-behind-a-button ()
+  (neomoon-remote-update-test--with
+    (let ((neomoon-region-shape 'narrow) (all (length (neomoon-settings-rows))))
+      (neomoon-remote-update-check)
+      (with-current-buffer (neomoon-view-open 'settings)
+        (unwind-protect
+            (cl-flet ((press (label) (goto-char (point-min)) (search-forward label)
+                        (funcall (neomoon-widget-at (1- (point)))) (neomoon-view-render))
+                      (lines () (count-lines (point-min) (point-max))))
+              (should (string-prefix-p "Neomoon " (buffer-string)))
+              (should (< (lines) 15))
+              (press "All settings")
+              (should (> (lines) all))
+              ;; one line each, whatever the value holds
+              (should-not (seq-some (lambda (l) (> (string-width l) (frame-width))) (split-string (buffer-string) "\n")))
+              (press "Hide settings")
+              (should (< (lines) 15)))
+          (kill-buffer))))))
+
 (defvar nm-boot-test--live-ran nil "What the live hook saw.")
 
 (defmacro neomoon-remote-update-test--live (&rest body)
