@@ -837,8 +837,14 @@ impl Fold<'_> {
                     self.compacting(false);
                     self.note("Context compacted");
                 }
-                // claude repeats `compacting` while it runs and ends it with another status
-                "status" => self.compacting(str_at(event, "status") == "compacting"),
+                "status" => {
+                    // claude repeats `compacting` while it runs and ends it with another status
+                    self.compacting(str_at(event, "status") == "compacting");
+                    // it asks the API: the turn runs from here, its first byte may take minutes
+                    if str_at(event, "status") == "requesting" {
+                        self.turn();
+                    }
+                }
                 "background_tasks_changed" => self.tasks(event),
                 "api_retry" if agent.is_none() => self.trouble(event, false),
                 _ => {}
@@ -1257,6 +1263,27 @@ mod tests {
         assert_eq!(feed(status(Value::Null, 40.0)), 0.0);
         assert_eq!(feed(status(json!("compacting"), 50.0)), 50.0);
         assert_eq!(feed(json!({"type": "shim_restart", "epoch": "e2", "at": 60.0})), 0.0);
+    }
+
+    /// Its first byte came minutes later on a bad network, and the session looked idle until then (#79).
+    #[test]
+    fn a_turn_runs_from_the_request_not_from_the_first_byte_of_the_answer() {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        let mut feed = |line: Value| {
+            fold_in_place(&mut state, &line);
+            (state.session.state.clone(), state.turns.len(), state.turns.last().map(|t| t.started))
+        };
+        let status = |s: Value, at: f64| json!({"type": "system", "subtype": "status", "status": s, "at": at});
+        let idle = feed(json!({"type": "system", "subtype": "init", "session_id": "s", "at": 1.0}));
+        assert_eq!((idle.1, idle.2), (0, None));
+        let asked = feed(status(json!("requesting"), 2.0));
+        assert_ne!(asked.0, idle.0);
+        assert_eq!((asked.1, asked.2), (1, Some(2.0)));
+        let first = json!({"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m1"}}, "at": 113.0});
+        assert_eq!(feed(first), asked, "the answer is in the same turn");
+        assert_eq!(feed(status(json!("requesting"), 120.0)), asked, "so is the next request");
+        assert_eq!(feed(json!({"type": "result", "subtype": "success", "is_error": false, "at": 130.0})).0, idle.0);
+        assert_eq!(feed(status(json!("compacting"), 140.0)).1, 1, "a compaction is no turn");
     }
 
     const NAMES: [&str; 9] =
