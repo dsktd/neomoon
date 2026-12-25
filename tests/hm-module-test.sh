@@ -25,6 +25,7 @@ ev() {
 	      systemd.user.timers = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
 	      systemd.user.systemctlPath = lib.mkOption { type = lib.types.str; default = \"/bin/systemctl\"; };
 	      lib = lib.mkOption { type = lib.types.attrs; default = { }; };
+	      programs.nushell.extraConfig = lib.mkOption { type = lib.types.lines; default = \"\"; };
 	      warnings = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
 	    };
 	    config.lib.file.mkOutOfStoreSymlink = p: { outOfStore = p; };
