@@ -8,9 +8,7 @@ use mounts.nu
 # default) or `from host` (the container's port reaches the host's). Its
 # `scope` is where the host side of a `from container` relay listens: `host`
 # (127.0.0.1) or `lan` (0.0.0.0, every interface).
-export const FROM = [container host]
-export const SCOPE = [host lan]
-
+#
 # A `from host` relay is made for every live container, each with a unit of its own. A `from
 # container` relay holds a host port, which one container can have: only the primary role's. A box
 # (seat kind box) is no live container: it gets only the `from host` relays of the ports its

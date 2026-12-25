@@ -17,15 +17,11 @@
 # ~/claude/.services/mechanic/restart.log and on stdout (the journal), a notify-send to the user.
 # Without a request it does nothing.
 
-use std/log
-
 const ROOT = path self | path expand | path dirname | path dirname
-use ($ROOT | path join lib need.nu)
 use ($ROOT | path join lib pin.nu)
 use ($ROOT | path join lib request.nu)
 
 const NAME = "claude-manager"
-const UNIT = "claude-manager-restart"
 const REASON_MAX = 200
 const FRESH_S = 300
 const UPDATE_RUNNING_S = 1200

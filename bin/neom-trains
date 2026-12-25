@@ -117,8 +117,6 @@ def items-source [] {
 
 def view [data: record, src: string] { if $src == "tasks" { tasks-view $data } else { $data } }
 
-def norm [s: string] { $s | str lowercase | str trim }
-
 # The tracker id (as a string) an old item names with `#N` in its text, if the tracker has it
 def match-item [item: record, entries: list<any>] {
     let n = $item.t | parse --regex '#(?<n>\d+)' | get n.0?

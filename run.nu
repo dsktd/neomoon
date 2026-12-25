@@ -29,7 +29,6 @@ use ($LIB | path join store.nu)
 use ($LIB | path join wayland.nu)
 
 const NAME = "claude-manager"
-const MECHANIC = "claude-mechanic"
 const IMAGE = "claude"
 const SCRATCH = "/tmp/claude-0"
 
@@ -110,7 +109,6 @@ def role-enabled [role: string]: nothing -> bool {
     let slot = slots load | where {|s| (slots role-key $s) == $role } | get -o 0
     if $slot == null { roles enabled $role } else { slots enabled $slot }
 }
-
 
 # The side roles that are enabled, in their fixed order
 def enabled-roles []: nothing -> list<record> { side-roles | values | where {|r| role-enabled $r.role } }
@@ -1083,7 +1081,6 @@ def --env attach-session [] {
     exec ($SCRIPT_DIR | path join bin claude-attach) $NAME
 }
 
-
 # The remote Neomoon's device keys, devices/<name>.json in the neomoon-gateway service (only the
 # key's SHA-256 is kept; the key is printed once). The first device enables and starts the gateway
 # in the editor's container, deleting the last one stops it; the gateway reads the files on every
@@ -2046,7 +2043,6 @@ def --env "main in" [note?: string, --to: string] { cli { host-only; pipe-in $no
 #
 # the host signer (core/neomoon-sign, docs/ask-sign.md): show askd's open permission asks in a popup, one at a time, or one ask; you hold Allow, or click Deny or Later, with the pointer. Nothing on the command line answers
 def --env "main sign" [ask?: string] { cli { host-only; sign-cmd (if $ask == null { [] } else { [$ask] }) } }
-
 
 # check the health of every container, service and component
 #
