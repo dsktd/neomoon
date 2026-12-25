@@ -137,6 +137,20 @@
       (auto-revert-handler)
       (should (equal (buffer-string) "x = 2\n")))))
 
+(ert-deftest neomoon-edit-a-view-made-earlier-does-not-take-over-the-revert-of-files ()
+  (let ((was (default-value 'revert-buffer-function)))
+    (unwind-protect
+        (progn
+          (with-temp-buffer (neomoon-view-mode))
+          (should (eq (default-value 'revert-buffer-function) was))
+          (neomoon-edit-test--on
+            (neomoon-edit-test--file "a.py" "x = 1\n"
+              (write-region "x = 2\n" nil file nil 'quiet)
+              (set-file-times file (time-add nil 60))
+              (auto-revert-handler)
+              (should (equal (buffer-string) "x = 2\n")))))
+      (set-default 'revert-buffer-function was))))
+
 (ert-deftest neomoon-edit-an-unsafe-file-local-variable-is-dropped-without-a-question ()
   (neomoon-edit-test--on
     (cl-letf (((symbol-function 'hack-local-variables-confirm) (lambda (&rest _) (ert-fail "asked"))))

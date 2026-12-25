@@ -464,8 +464,8 @@ column, and then a rule parts all rows."
 
 (define-derived-mode neomoon-view-mode special-mode "nm"
   "Major mode of a view buffer."
-  (setq header-line-format '(:eval (neomoon-view-header))
-        revert-buffer-function (lambda (&rest _) (neomoon-view-clear)))
+  (setq header-line-format '(:eval (neomoon-view-header)))
+  (setq-local revert-buffer-function (lambda (&rest _) (neomoon-view-clear)))   ; else every file's
   (add-hook 'window-buffer-change-functions #'neomoon-view--shown nil t)
   (add-hook 'kill-buffer-hook #'neomoon-view--kill nil t)
   (buffer-disable-undo))   ; each redraw kept its old text in the undo list: 1.4M intervals in a day
