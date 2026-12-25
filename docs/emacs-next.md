@@ -339,9 +339,9 @@ main:
 `bin/neomoon-promote [<rev>] [--soak <min> | --no-soak <reason>] [--dry-run]` (default local main, soak 10) moves nm-good to `<rev>`
 only when all of these pass, and otherwise names the failing check and changes nothing:
 
-1. `soak`: a slot with live code (`editor/dev`'s when it is one) has a socket newer than the commit (it started on
-   it or later), at least `--soak` minutes old, and `emacs/errors.jsonl` holds no `stall` or `unhandled` record of
-   that slot since it started.
+1. `soak`: a slot with live code (`editor/dev`'s when it is one) took main after the commit, by a start or a whole
+   `live reload`, at least `--soak` minutes ago, and `emacs/errors.jsonl` holds no `stall` or `unhandled` record of
+   that slot since then.
 2. `next-check`: `bin/neomoon-next-check` on a clean checkout of `<rev>` (size caps, timers, readers, compile,
    every `tests/el-next` test, among them `neomoon-remote-test.el`).
 3. `remote-say`: the gateway's `go test -run ^TestRemoteSay`.
@@ -354,7 +354,7 @@ line to `~/claude/.services/editor/good.log`. Then each running slot with promot
 files the checkout changed, and the reload hook runs `neomoon-setup` again (the theme, the frame room, the GC
 threshold: what the start sets). A promote that removes or renames a file of the tree cannot be taken live (the old
 definitions stay); it says that slot needs a restart, which is the host's (`neom container restart editor-stable`; plain `editor` restarts every slot). Order of
-work: land, restart a slot with live code (host) for the soak, `bin/neomoon-promote`. The last step is automatic: the
-mechanic's watch runs `bin/neomoon-promote --auto` every 5 minutes, which promotes the commit the dev slot's image was
-built from (`update/images.json`) once it has soaked and changes `container/emacs-next`; a failed check or a needed
-restart wakes the mechanic once (`promote: ...`), and a failure is tried again when the dev slot restarts. Test: `tests/py/test_promote.py`.
+work: land, `live reload` for the soak, `bin/neomoon-promote`. The last step is automatic: the
+mechanic's watch runs `bin/neomoon-promote --auto` every 5 minutes, which promotes the commit main was at when the dev
+slot last took it, once it has soaked and changes `container/emacs-next`; a failed check or a needed
+restart wakes the mechanic once (`promote: ...`), and a failure is tried again when the dev slot takes code again. Test: `tests/py/test_promote.py`.

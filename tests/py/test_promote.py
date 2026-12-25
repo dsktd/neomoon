@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from loadbin import load
@@ -198,8 +199,7 @@ class AutoTests(unittest.TestCase):
                            ("rpc", lambda target, words: (0, "done"))):
             self.addCleanup(setattr, pr, name, getattr(pr, name))
             setattr(pr, name, fake)
-        (self.svc / "update").mkdir()
-        self.image(self.edit("one"))
+        self.sha = self.edit("one")
 
     commit = PromoteTests.commit
     good = PromoteTests.good
@@ -208,11 +208,6 @@ class AutoTests(unittest.TestCase):
         """Commit a change of the editor tree."""
         (self.repo / "container/emacs-next").mkdir(parents=True, exist_ok=True)
         return self.commit(f"container/emacs-next/{text}.el")
-
-    def image(self, sha):
-        """The dev slot was started on an image of SHA."""
-        (self.svc / "update/images.json").write_text(json.dumps({"editor-b": {"current": {"rev": sha}}}))
-        self.sha = sha
 
     def auto(self, minutes=11):
         """The timer's run, MINUTES after the dev slot started (whole seconds: a commit has no finer time)."""
@@ -229,8 +224,30 @@ class AutoTests(unittest.TestCase):
         finally:
             pr.time.time = real
 
+    def later(self, text):
+        """A commit of the editor tree an hour after the dev slot's start."""
+        with unittest.mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"@{int(time.time()) + 3600} +0000"}):
+            return self.edit(text)
+
+    def reload(self, text="ok "):
+        """The dev slot loaded main, two hours after its start."""
+        health = self.sock.parent / "health"
+        health.write_text(text)
+        os.utime(health, (self.at + 7200,) * 2)
+
+    def test_what_landed_after_the_start_waits_for_a_reload(self):
+        two = self.later("two")
+        self.auto()
+        self.assertEqual(self.good(), self.sha)
+        self.reload("ok files neomoon-x.el")
+        self.assertEqual(self.again(131), (0, ""))
+        self.reload()
+        self.assertEqual(self.again(125), (0, ""))  # still soaking
+        code, msg = self.again(131)
+        self.assertEqual((code, self.good()), (0, two), msg)
+
     def test_the_dev_slots_commit_not_mains_is_promoted(self):
-        self.edit("two")
+        self.later("two")
         code, msg = self.auto()
         self.assertEqual((code, self.good()), (0, self.sha), msg)
         self.assertEqual(self.alarms, [])
@@ -243,21 +260,9 @@ class AutoTests(unittest.TestCase):
     def test_silent_when_the_editor_did_not_change(self):
         self.auto()
         was = self.good()
-        self.image(self.commit("other"))
+        self.commit("other")
         self.assertEqual(self.auto(), (0, ""))
         self.assertEqual(self.good(), was)
-
-    def test_silent_when_the_image_is_older_than_the_good_commit(self):
-        older, newer = self.sha, self.edit("two")
-        self.image(newer)
-        self.auto()
-        self.image(older)
-        self.assertEqual(self.auto(), (0, ""))
-        self.assertEqual(self.good(), newer)
-
-    def test_silent_without_an_image_record(self):
-        (self.svc / "update/images.json").unlink()
-        self.assertEqual(self.auto(), (0, ""))
 
     def test_a_failure_alarms_once_until_the_dev_slot_restarts(self):
         self.tree_result = "next-check: size"

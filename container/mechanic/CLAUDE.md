@@ -82,7 +82,7 @@ A repair request whose `msg` starts `stall:` comes from the stall check (`neomoo
 
 ## Promotes
 
-The user works in the STABLE editor; DEV must not stay ahead of it for long. Your watch runs `bin/neomoon-promote --auto` every 5 minutes: 10 minutes after the dev slot started on a new image, that commit is checked and promoted without a model (`promote.log`, `editor/good.log`). You wake only for a repair request whose `msg` starts `promote:`: a check failed (fix or revert the cause on main quickly and report; it is tried again when the dev slot restarts, or run `bin/neomoon-promote` yourself), or a stable slot needs a restart (tell the user: `neom container restart editor-stable` on the host).
+The user works in the STABLE editor; DEV must not stay ahead of it for long. Your watch runs `bin/neomoon-promote --auto` every 5 minutes: 10 minutes after the dev slot took new code (a start or a `live reload`), that commit is checked and promoted without a model (`promote.log`, `editor/good.log`). You wake only for a repair request whose `msg` starts `promote:`: a check failed (fix or revert the cause on main quickly and report; it is tried again when the dev slot takes code again, or run `bin/neomoon-promote` yourself), or a stable slot needs a restart (tell the user: `neom container restart editor-stable` on the host).
 
 ## Lease and the worktree
 
