@@ -9,6 +9,7 @@ neomoon.el
 neomoon-transcript.el
 neomoon-board.el
 neomoon-devices.el
+neomoon-difft.el
 neomoon-preset.el
 neomoon-edit.el
 neomoon-talk.el
