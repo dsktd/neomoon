@@ -115,38 +115,24 @@ if [ "$m_boot" = true ]; then
 		mv -f "$state_dir/boot.tmp" "$state_dir/boot"
 fi
 
-# Who the role is, in the system prompt of every start (never in a seeded CLAUDE.md, which is not
-# overwritten). `session.identity: agent` is the agent identity: name, pronouns and emoji from
-# agent.json (agent-get), filled into the {{...}} of identity.md, the voice; an identity_file there
-# replaces that text wholesale. The working rules, agent-rules.md and the shared playbook.md, follow
-# it in either case, with the same fields filled in. Any other role: its own identity text, local-only in
-# ~/claude/.services/identities/<role>.md with the repository's <role>/identity.md as the neutral
-# default, then its operating guide <role>/CLAUDE.md and the playbook. For every role
-# the `identity` text of its host-local role file goes first.
+# Who the role is, in the system prompt of every start: its voice, then its duties, <role>/CLAUDE.md, and the
+# rules of every role, playbook.md. The voice is local-only in ~/claude/.services/identities/<role>.md, with the
+# repository's <role>/identity.md as the neutral default; `session.identity: agent` is the agent identity: name,
+# pronouns and emoji from agent.json (agent-get), filled into the {{...}} of identity.md, or of an identity_file
+# named there. The `identity` text of a role's host-local file goes first.
 if [ "$m_identity" = agent ]; then
 	ag=/opt/homun/agent-get
 	identity_src=$("$ag" identity_file)
 	[ -r "$identity_src" ] || identity_src=/opt/homun/identity.md
-	identity=$(printf '%s\n\n%s\n' "$(cat "$identity_src" 2>/dev/null)" "$(cat "$here/agent-rules.md" "$here/playbook.md")" |
-		sed -e "s/{{name}}/$("$ag" name)/g" -e "s/{{short}}/$("$ag" short)/g" \
-			-e "s/{{subj}}/$("$ag" subj)/g" -e "s/{{obj}}/$("$ag" obj)/g" -e "s/{{poss}}/$("$ag" poss)/g" \
-			-e "s/{{emoji}}/$("$ag" emoji)/g")
+	identity=$(sed -e "s/{{name}}/$("$ag" name)/g" -e "s/{{short}}/$("$ag" short)/g" \
+		-e "s/{{subj}}/$("$ag" subj)/g" -e "s/{{obj}}/$("$ag" obj)/g" -e "s/{{poss}}/$("$ag" poss)/g" \
+		-e "s/{{emoji}}/$("$ag" emoji)/g" "$identity_src")
 else
 	identity_src="$HOME/claude/.services/identities/$role.md"
 	[ -r "$identity_src" ] || identity_src="/opt/homun/$role/identity.md"
-	identity=$(cat "$identity_src" "$here/$role/CLAUDE.md" "$here/playbook.md" 2>/dev/null)
-	# Lines marked {{edge}} describe the public edge: kept, with the host's domain, only when the
-	# host config sets edge.domain; left out otherwise
-	edge_domain="${NEOMOON_EDGE_DOMAIN:-}"
-	[ -n "$edge_domain" ] || edge_domain=$(head -n 1 "$HOME/claude/.services/edge/domain" 2>/dev/null)
-	# a host name only: it is spliced into a sed script and the identity prompt
-	printf '%s' "$edge_domain" | grep -Eqx '[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+' || edge_domain=
-	if [ -n "$edge_domain" ]; then
-		identity=$(printf '%s\n' "$identity" | sed -e 's/{{edge}}//' -e "s/{{edge_domain}}/$edge_domain/g")
-	else
-		identity=$(printf '%s\n' "$identity" | sed -e '/{{edge}}/d')
-	fi
+	identity=$(cat "$identity_src" 2>/dev/null)
 fi
+identity=$(printf '%s\n\n' "$identity"; cat "$here/$role/CLAUDE.md" "$here/playbook.md" 2>/dev/null)
 [ -z "$m_local_identity" ] || identity=$(printf '%s\n\n%s' "$m_local_identity" "$identity")
 
 # The first prompt of a start: `session.first_prompt`, else that nothing is asked yet

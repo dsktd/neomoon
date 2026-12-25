@@ -2,6 +2,13 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## The manager's guide is loaded at its start, no longer from `~/claude/CLAUDE.md`
+
+`~/claude/CLAUDE.md` was the manager's guide, and every other role read it too. The guide is now
+`container/manager/CLAUDE.md`, put into the manager's prompt at each start, and the shipped `~/claude/CLAUDE.md` is a
+few lines. An existing copy is never overwritten: once the manager runs the new image, replace yours with
+`manager/CLAUDE.md` and keep only lines of your own.
+
 ## The editor's slots are a named table
 
 Nothing has to be configured. Service directories, bus names, containers and state stay as they are.
@@ -33,8 +40,8 @@ the UDP port as before (`docs/iroh-tunnel.md`, "A direct path on the LAN").
 
 A host's own identity file (`~/claude/.services/identities/<role>.md`, or the manager's
 `identity_file`) replaces the shipped default, which also held working rules: they were lost with
-it. The rules now live in files that every start appends (`container/agent-rules.md` for the
-manager, the mechanic's guide for the mechanic), and the shipped defaults hold only the voice.
+it. The rules now live in files that every start appends (`container/<role>/CLAUDE.md` and
+`container/playbook.md`), and the shipped defaults hold only the voice.
 
 **Nothing is lost** if you have your own identity file and do nothing; rules in it that now
 appear twice may be deleted. The shipped style words (short replies and the like) are part of the
