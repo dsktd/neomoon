@@ -1,4 +1,4 @@
-"""container/start-watch: a daemon without a socket is recorded, reported and killed; one with it is left alone."""
+"""container/start-watch: a daemon that does not answer is recorded, reported and killed; one that does is left alone."""
 
 import isolate  # noqa: F401, I001
 import os
@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -42,12 +43,31 @@ class StartWatch(unittest.TestCase):
         self.assertIn(str(file), (self.d / "asked").read_text())
         self.assertEqual((self.d / "hung-count").read_text(), "1\n")
 
+    def test_a_daemon_that_hangs_with_its_socket_open_is_killed(self):
+        with socket.socket(socket.AF_UNIX) as s:
+            s.bind(str(self.d / "socket"))
+            s.listen()  # the kernel takes the connection, nobody replies
+            self.watch()
+        self.assertEqual(self.daemon.wait(5), -15)
+        self.assertIn("editor-hung:", (self.d / "asked").read_text())
+
     def test_a_daemon_that_answers_is_left_alone(self):
         (self.d / "hung-count").write_text("2\n")
         with socket.socket(socket.AF_UNIX) as s:
             s.bind(str(self.d / "socket"))
             s.listen()
-            self.assertEqual(self.watch().stderr, "")
+            asked = []
+
+            def reply():
+                with s.accept()[0] as c:
+                    asked.append(c.recv(100))
+                    c.sendall(b"-emacs-pid 1\n")
+
+            thread = threading.Thread(target=reply, daemon=True)
+            thread.start()
+            self.assertEqual(self.watch(wait="5").stderr, "")
+            thread.join(5)
+        self.assertEqual(asked, [b"-eval t \n"])
         self.assertIsNone(self.daemon.poll())
         self.assertFalse((self.d / "hung-count").exists())
         self.assertFalse((self.d / "asked").exists())

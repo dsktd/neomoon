@@ -98,6 +98,6 @@ if [ -n "$pf_miss" ]; then
 	fi
 	exit 1
 fi
-# After a boot the daemon can hang before its socket exists: the watch records it and starts it again
+# The daemon can hang at its start: the watch records it and starts it again
 python3 -I "$(dirname "${CLAUDE_EMACS_CONF:-/opt/homun/emacs}")/start-watch" $$ "$slot/socket" "$slot" &
 exec "$NEOMACS_BIN" -q --init-directory="$slot/state/emacs" -l "$conf/init.el" --fg-daemon="$slot/socket"

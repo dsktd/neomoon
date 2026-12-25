@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""start-watch <pid> <socket> <dir>: is the editor's daemon PID up, that is, does SOCKET take a connection?
+"""start-watch <pid> <socket> <dir>: is the editor's daemon PID up, that is, does it answer on SOCKET?
 
-container/services/claude-neomacs/run starts it beside the daemon. After a boot the daemon can hang before its
-socket exists, and nothing said so (tracker #74). Then this writes what the daemon waits for to
+container/services/claude-neomacs/run starts it beside the daemon. The daemon can hang at its start, before
+its socket exists or just after, and nothing said so (tracker #74, #76). Then this writes what the daemon waits for to
 <dir>/hung-<time>.txt (the last 5 are kept), says so on stderr (the service's log), asks the mechanic for a
 repair and kills the daemon, so that runit starts it again.
 
@@ -21,6 +21,7 @@ from pathlib import Path
 
 PROC = Path("/proc")
 KEEP = 5
+ASK = b"-eval t \n"  # what `emacsclient -e t` sends, the container's health check
 
 
 def read(path):
@@ -36,12 +37,18 @@ def born(pid):
     return stat[19] if len(stat) > 19 and stat[0] != "Z" else None
 
 
-def answers(path):
+def answers(path, ask=b"", timeout=2.0):
+    """Does the socket PATH take a connection and, when ASK is given, reply to it within TIMEOUT seconds?
+
+    The connection alone proves little: the kernel queues it for a process that hangs."""
     with socket.socket(socket.AF_UNIX) as s:
-        s.settimeout(2)
+        s.settimeout(timeout)
         try:
             s.connect(path)
-            return True
+            if not ask:
+                return True
+            s.sendall(ask)
+            return bool(s.recv(1))
         except OSError:
             return False
 
@@ -108,10 +115,10 @@ def main(pid, sock, directory):
         hangs = 0
     wait = float(os.environ.get("NEOMOON_START_WAIT", 60)) * 2 ** min(hangs, 3)
     end = time.monotonic() + wait
-    while time.monotonic() < end:
+    while (left := end - time.monotonic()) > 0:
         if me is None or born(pid) != me:
             return
-        if answers(sock):
+        if answers(sock, ASK, left):  # a daemon that is only busy replies later, on the same connection
             count.unlink(missing_ok=True)
             return
         time.sleep(min(1, wait / 10))
@@ -120,7 +127,7 @@ def main(pid, sock, directory):
     for old in sorted(directory.glob("hung-2*.txt"))[:-KEEP]:
         old.unlink(missing_ok=True)
     count.write_text(f"{hangs + 1}\n")
-    said = f"the editor {directory.name} had no socket {wait:.0f} s after its start ({hangs + 1} in a row); started again; what it waited for: {file}"
+    said = f"the editor {directory.name} did not answer {wait:.0f} s after its start ({hangs + 1} in a row); started again; what it waited for: {file}"
     print("start-watch: " + said, file=sys.stderr, flush=True)
     ask_mechanic("editor-hung: " + said)
     for sig in (signal.SIGTERM, signal.SIGKILL):
