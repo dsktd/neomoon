@@ -290,16 +290,6 @@ The module writes the host config key `local_model` and adds the port to `ports`
 
 `neomoon-ask-local` (the exit codes, the Settings switch `neomoon-board-local-model`, the doctor row and the board row) is described in the skill's `reference/services.md`, "The local model".
 
-## Penpot
-
-`neom penpot start [--open]` runs [Penpot](https://penpot.app) at `http://localhost:9001`, on this computer and in every
-live container (a relay it opens itself); `neom penpot stop` frees its memory and `neom penpot show` lists its five
-containers. A session does the same with `neomoon-penpot start|stop|status` (`container/cmd/`), which asks the host
-service. The first start downloads the images. Nothing starts it by itself, and it does not come back after a reboot.
-
-There is no login: a page in its web server signs every browser in to one local account, so it listens on 127.0.0.1 only.
-The designs are in the podman volumes `penpot-postgres` and `penpot-assets`. The code is `lib/penpot.nu`.
-
 ## Remote access
 
 The remote Neomoon (a paired phone or laptop, [`docs/neomoon.md`](neomoon.md)) needs the

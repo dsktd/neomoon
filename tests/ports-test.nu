@@ -162,10 +162,6 @@ def main [] {
         assert str contains $r.0 "5000:5000/tcp: failed: Unit"
         assert equal $r.1 "5001:5001/tcp: not running"
     }
-    # The primary's reset forgets a relay added by hand, not one to keep
-    ports $sb "ports open-port claude-manager 9001 host host --keep; ports reset claude-manager; []" | ignore
-    let kept = open ($sb.env.NEOMOON_TOML) | get port
-    assert equal ($kept | get host) [9001]
     print "ok   outbound relays are per container, inbound ones stay with the manager, reset leaves the other container alone"
 
     # A box (seat kind box) gets the `from host` relays of its box.host_ports only

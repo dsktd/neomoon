@@ -156,31 +156,6 @@ has n2 'less than a minute ago' "netlog: a second record at once"
 [ "$(ls "$s/netwatch/evidence" | wc -l)" = 1 ] || fail "netlog: more than one record"
 ok "netlog: the network's record is saved, once a minute at most"
 
-# Something that answers on Penpot's port; when it is taken here, what has it answers as well
-mkdir "$tmp/ready"; echo ok > "$tmp/ready/readyz"
-python3 -m http.server 9001 --bind 127.0.0.1 -d "$tmp/ready" > /dev/null 2>&1 & web=$!
-: > "$tmp/log"
-run python3 "$clone/container/cmd/neomoon-penpot" start > "$tmp/penpot" 2>&1 & asked=$!
-for _ in 1 2 3 4 5 6 7 8 9 10; do ls "$host/requests"/penpot-*.json > /dev/null 2>&1 && break; sleep 0.3; done
-once
-wait "$asked" || fail "neomoon-penpot start: $(cat "$tmp/penpot" "$tmp/log")"
-[ "$(cat "$tmp/penpot")" = http://localhost:9001 ] || fail "neomoon-penpot start said: $(cat "$tmp/penpot")"
-for n in postgres valkey backend exporter frontend; do
-	grep -q "podman run --detach --rm --replace --name=penpot-$n --network=penpot --memory=" "$tmp/log" || fail "penpot-$n was not started: $(cat "$tmp/log")"
-done
-grep -q -- '--publish=127.0.0.1:9001:8080 ' "$tmp/log" || fail "Penpot is not on the loopback only"
-grep -q 'keep = true' "$home/.config/neomoon/homun.toml" || fail "no lasting relay to Penpot"
-ask "$host/requests" pp1 "\"kind\":\"penpot\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"action\":\"stop\"}"
-ask "$host/requests" pp2 "\"kind\":\"penpot\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"action\":\"rm\"}"
-once
-has pp1 '"ok":true' "Penpot was not stopped"
-has pp2 'the actions are start and stop' "an unknown Penpot action passed"
-! grep -q 'keep = true' "$home/.config/neomoon/homun.toml" || fail "the relay to Penpot outlives its stop"
-[ "$(run python3 "$clone/container/cmd/neomoon-penpot" status)" = stopped ] || fail "status after a stop"
-kill "$web" 2>/dev/null || :
-touch "$tmp/state/running"   # the stand-in takes any `podman stop` for the manager's
-ok "penpot: a session starts and stops it, with a relay of its own"
-
 ask "$host/requests" s1 "\"kind\":\"sync\",\"from\":\"manager\",\"ts\":$(now),\"args\":{}"
 ask "$host/requests" x1 "\"kind\":\"shell\",\"from\":\"manager\",\"ts\":$(now),\"args\":{}"
 ask "$host/requests" x2 "\"kind\":\"restart\",\"from\":\"Not A Role\",\"ts\":$(now),\"args\":{}"
