@@ -180,6 +180,23 @@
     ;; the turn and what waits are said once, above the box
     (should-not (string-match-p "working\\|waiting" (buffer-substring (neomoon-view-pos "compose:head") (neomoon-view-pos "compose"))))))
 
+(ert-deftest neomoon-embed-edit-takes-a-waiting-message-back-into-the-one-you-write ()
+  (neomoon-embed-test--with t
+    (neomoon-state-load "session/r" '((session (state . "running")) (turns ((id . "t1") (state . "running") (started . 900.0))) (blocks)))
+    (neomoon-ui-set "ops" '(((id . "q1") (role . "r") (op . "say") (text . "it waits") (state . queued))))
+    (neomoon-talk "r") (insert "a draft")
+    (neomoon-view-render)
+    (goto-char (neomoon-view-pos "op:q1")) (search-forward "Edit") (backward-char 2)
+    (cl-letf (((symbol-function 'neomoon-shim--bus-recall) (lambda (&rest _) 'recalled))) (neomoon-widget-press))
+    (should-not (neomoon-op-list))
+    (neomoon-embed-test--same "it waits\n\na draft")
+    (should neomoon-embed--active)
+    (should (looking-back "it waits" (pos-bol)))
+    ;; too late: it stays the session's, the box as it was
+    (neomoon-ui-set "ops" '(((id . "q2") (role . "r") (op . "say") (text . "gone") (state . queued))))
+    (cl-letf (((symbol-function 'neomoon-shim--bus-recall) (lambda (&rest _) 'late))) (neomoon-talk-edit "q2"))
+    (neomoon-embed-test--same "it waits\n\na draft")))
+
 (ert-deftest neomoon-embed-words-given-back-land-in-the-node ()
   (neomoon-embed-test--with t
     (should (neomoon-talk-rewind-give-back "r" "again"))

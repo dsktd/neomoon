@@ -755,7 +755,7 @@
 		("You"
 		 (face ((:inherit neomoon-name :foreground "#d77ae8"))))
 		(" " (face nil display (space :align-to (18 . width)))))))
-  (" Discard "
+  (" Edit "
    (neomoon-op "o1" neomoon-prefix-hot
 	       #(" x You " 0 1
 		 (face nil display (space :align-to (6 . width))) 1 2
@@ -802,7 +802,7 @@
 		("You"
 		 (face ((:inherit neomoon-name :foreground "#d77ae8"))))
 		(" " (face nil display (space :align-to (18 . width)))))
-	       face neomoon-button-danger neomoon-widget <fn>
+	       face neomoon-button neomoon-widget <fn>
 	       neomoon-widget-act <fn> neomoon-widget-confirm nil
 	       keymap
 	       (keymap (13 . neomoon-widget-press)
@@ -1001,7 +1001,7 @@
 		("│" (face ((:foreground "#2c3038"))))
 		(" " (face nil display (space :align-to (8 . width))))
 		(" " (face nil display (space :align-to (18 . width)))))))
-  (" Discard "
+  (" Edit "
    (neomoon-op "o2" wrap-prefix
 	       ((" " (face nil display (space :align-to (6 . width))))
 		("│" (face ((:foreground "#2c3038"))))
@@ -1012,7 +1012,7 @@
 		("│" (face ((:foreground "#2c3038"))))
 		(" " (face nil display (space :align-to (8 . width))))
 		(" " (face nil display (space :align-to (18 . width)))))
-	       face neomoon-button-danger neomoon-widget <fn>
+	       face neomoon-button neomoon-widget <fn>
 	       neomoon-widget-act <fn> neomoon-widget-confirm nil
 	       keymap
 	       (keymap (13 . neomoon-widget-press)

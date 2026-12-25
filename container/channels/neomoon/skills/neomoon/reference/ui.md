@@ -15,7 +15,7 @@ compaction included) on its tab and on the phone's strip piece, and so does the 
 that waits for it, until the session takes it. The busy row at the end of a chat, under
 the session's last words, says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
 it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. It is always
-one line, blank when idle. Below it, in this order: the user's messages that wait, each with `Discard`, then once
+one line, blank when idle. Below it, in this order: the user's message that waits (what they send meanwhile is added to it, while it can still be taken back) with `Edit`, then
 `Interrupt turn, send now` (none while compacting, or when nothing is queued yet), then the message they are writing.
 Before any container restart the strip says so (`Containers restart once the update is built (step 12/29)`, `Containers
 restart in a moment`, `Restarting now: manager, this editor`, `Restart waits until manager is quiet`).
@@ -63,7 +63,7 @@ into the compose box). Like every input op it is the user's: never send it for a
 The compose box is the last entry of the chat (on a phone a box at the foot); SPC SPC goes to it, G leaves it. C-c C-c sends: a `say` op
 with an id, kept in `ui/ops` (`~/claude/.services/emacs/next/ops.eld`) and drawn as pending until the session
 holds the text; a session socket with input off takes it through the role's bus inbox ("queued"), and a refusal
-shows on the row with Retry and Discard. Discard of a queued message takes it back from the bus. Once the session took it (its `claimed` marker), the row goes by itself; a press that comes too late says "Already delivered, so it can't be taken back". Escape sequences and control characters are stripped from a message when it is sent. Every transition is a line of `claude-neomacs[-b]/ops.jsonl`. C-c C-i
+shows on the row with Retry and Edit. Edit takes a queued message back from the bus and into the message box; x on it drops it. Once the session took it (its `claimed` marker), the row goes by itself; a press that comes too late says "Already delivered, so it can't be taken back". Escape sequences and control characters are stripped from a message when it is sent. Every transition is a line of `claude-neomacs[-b]/ops.jsonl`. C-c C-i
 interrupts the turn; C-c d denies the oldest permission.
 
 ## What waits on the user

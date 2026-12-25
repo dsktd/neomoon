@@ -9,7 +9,7 @@
 
 ;; What you say to a session.  The compose box holds one draft per role in the
 ;; replica, so a restart gives the text back; sending is an op, drawn where the
-;; message was with Retry and Discard when the owner refuses (P4).  Rewind asks
+;; message was with Retry and Edit when the owner refuses (P4).  Rewind asks
 ;; the owner to cut the session just before one of your messages; the living
 ;; edit sends the word changes of one message as one more message (P1).  Terms:
 ;; see neomoon.el.
@@ -187,12 +187,28 @@ The clock is read at redisplay, so an idle box runs nothing (P9)."
             (and ops (format " · %d waiting" (- (length ops) failed)))
             (and (> failed 0) (format " · %d not sent" failed)))))
 
+;; One waiting message, not several (the user, 12-25): what is typed while one waits is added to it.
+(defun neomoon-talk-say (role text)
+  "Say TEXT to ROLE, in one message with those of the user that still wait.
+Only what comes back from the bus is joined: one a reader has, or that was not
+written here, is on its way as it is.  An answer from a place of the UI and a
+message for a subagent are never part of another."
+  (let (before)
+    (dolist (r (neomoon-op-list role))
+      (when (and (equal (alist-get 'op r) "say") (eq (alist-get 'state r) 'queued)
+                 (not (or (alist-get 'place r) (alist-get 'taken r) (string-prefix-p "[to agent " (alist-get 'text r))))
+                 (eq (neomoon-shim--bus-recall role (alist-get 'id r)) 'recalled))
+        (neomoon-op--log 'joined r)
+        (neomoon-op--edit (alist-get 'id r) #'ignore)
+        (push (alist-get 'text r) before)))
+    (neomoon-op-say role (string-join (nreverse (cons text before)) "\n\n"))))
+
 (defun neomoon-talk-compose-send ()
   "Send the draft as a say op, then empty the box."
   (interactive)
   (let ((text (string-trim (neomoon-talk--compose-text))))
     (when (string-empty-p text) (user-error "Nothing to send"))
-    (neomoon-op-say neomoon-talk--compose-role text)
+    (neomoon-talk-say neomoon-talk--compose-role text)
     (neomoon-talk--compose-remember text)
     (setq neomoon-talk--compose-browse nil)
     (erase-buffer)
@@ -203,6 +219,8 @@ The clock is read at redisplay, so an idle box runs nothing (P9)."
   (interactive)
   (erase-buffer)
   (neomoon-talk--compose-store))
+
+(declare-function evil-insert-state "evil-states")
 
 (defun neomoon-talk-compose-drop ()
   "Drop the newest message of this role that is not in the transcript yet.
@@ -217,6 +235,20 @@ A failed one goes at once, a waiting or queued one asks (queued may be read)."
               (y-or-n-p (format "Drop %s message \"%s\"? " (alist-get 'state rec)
                                 (truncate-string-to-width (alist-get 'text rec) 40 nil nil "…"))))
       (neomoon-op-discard (alist-get 'id rec)))))
+
+(defun neomoon-talk-edit (id)
+  "Take the unsent message ID back and go on writing it in its role's box.
+It comes before what is there.  One the session has already stays as it is."
+  (when-let* ((rec (seq-find (lambda (r) (equal (alist-get 'id r) id)) (neomoon-get "ui/ops")))
+              (role (alist-get 'role rec))
+              ((not (eq (neomoon-op-discard id) 'late))))
+    (with-current-buffer (neomoon-talk-compose-open role)
+      (let ((rest (string-trim (neomoon-talk--compose-text))))
+        (erase-buffer)
+        (insert (alist-get 'text rec))
+        (unless (string-empty-p rest) (save-excursion (insert "\n\n" rest)))))
+    (neomoon-talk role)
+    (when (bound-and-true-p evil-local-mode) (evil-insert-state))))
 
 (defun neomoon-talk-compose-interrupt ()
   "Interrupt the turn of this box's role."
@@ -426,7 +458,6 @@ Skipped words show as an ellipsis."
   (keymap-set (neomoon-view-keymap 'transcript) "<neomoon-space>" #'neomoon-talk-reply))
 
 (declare-function neomoon-transcript-middle "neomoon-transcript")
-(declare-function evil-insert-state "evil-states")
 
 (defun neomoon-talk-reply ()
   "From a transcript: show its middle at the window's foot, then go to its

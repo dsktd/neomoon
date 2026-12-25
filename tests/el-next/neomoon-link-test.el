@@ -3,6 +3,7 @@
 (require 'ert)
 (require 'neomoon)
 (require 'neomoon-remote)
+(require 'neomoon-talk)
 (require 'neomoon)
 (require 'cl-lib)
 (require 'neomoon-link)
@@ -576,6 +577,27 @@ Its scheduled jobs (reopen, retry) must not trip over a changed layout."
 (defun neomoon-op-test--holds (text)
   "Make the manager's session hold one user block of TEXT."
   (neomoon-state-load "session/manager" `((blocks ((type . "user") (text . ,text))))))
+
+(ert-deftest neomoon-op-what-is-said-while-a-message-waits-is-added-to-it ()
+  (neomoon-op-test--bus
+    (let ((queue (lambda (id text &rest more)
+                   (let ((rec `((id . ,id) (role . "manager") (op . "say") (text . ,text) (device . "host") (state . queued) ,@more)))
+                     (neomoon-shim--bus-say "manager" rec)
+                     (neomoon-ui-set "ops" (append (neomoon-get "ui/ops") (list rec))))))
+          (texts (lambda () (mapcar (lambda (r) (alist-get 'text r)) (neomoon-op-list)))))
+      (funcall queue "o1-1" "first")
+      (funcall queue "o1-2" "[to agent x] go")
+      (funcall queue "o1-3" "a click" '(place . "w"))
+      (funcall queue "o1-4" "second")
+      (neomoon-talk-say "manager" "third")
+      (should (equal (funcall texts) '("[to agent x] go" "a click" "first\n\nsecond\n\nthird")))
+      (should (= 2 (length (directory-files (neomoon-service-file "bus/manager/user/host/") nil "\\`[0-9]+\\'"))))
+      ;; one the session has goes as it is, and so does the new one
+      (neomoon-ui-set "ops" nil)
+      (funcall queue "o1-5" "taken already")
+      (neomoon-op-test--claim "o1-5")
+      (neomoon-talk-say "manager" "alone")
+      (should (equal (car (last (funcall texts))) "alone")))))
 
 (defun neomoon-op-test--claim (id)
   "Write the reader's claimed marker of the bus file of op ID."

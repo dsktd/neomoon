@@ -1553,10 +1553,13 @@ The record is kept for `neomoon-transcript-uncancel'."
                                         (with-current-buffer buf (setq neomoon-transcript--armed nil) (neomoon-transcript--cross))))
                            3 'neomoon-transcript-arm)))))))
 
+(declare-function neomoon-talk-edit "neomoon-talk")
+
 (defun neomoon-transcript--draw-op (data _role)
   "The entry of the op record: what the user sent and has not seen arrive (P4).
-Each offers Discard; a failed one says why and offers Retry.  One the session
-is taking (a late Discard) offers nothing and no longer waits.  A message
+Each offers Edit, which takes it back into the message you write (an op that is
+no message: Discard); a failed one says why and offers Retry.  One the session
+is taking (a late Edit) offers nothing and no longer waits.  A message
 for a busy role wears the activity mark, DATA's third element; what it
 waits for is the busy row above (`neomoon-transcript--draw-blocked')."
   (let* ((r (nth 1 data)) (id (alist-get 'id r)) (err (alist-get 'error r)) (failed (eq (alist-get 'state r) 'failed))
@@ -1573,7 +1576,9 @@ waits for is the busy row above (`neomoon-transcript--draw-blocked')."
                          'face (and (not (or failed taken)) (neomoon-transcript-face 'pending)))
              (if note (concat "\n" (propertize note 'face (if failed 'neomoon-error 'neomoon-pending))) "") "  "
              (and failed (concat (neomoon-widget-button "Retry" 'primary (lambda () (neomoon-op-retry id))) " "))
-             (if taken "" (neomoon-widget-button "Discard" 'danger (lambda () (neomoon-op-discard id))))
+             (cond (taken "")
+                   (say (neomoon-widget-button "Edit" 'secondary (lambda () (neomoon-talk-edit id))))
+                   (t (neomoon-widget-button "Discard" 'danger (lambda () (neomoon-op-discard id)))))
              "\n")
      (neomoon-transcript-colour :you) nil
      (if taken (neomoon-transcript-glyph :dot) (neomoon-transcript--cancel-mark id (if queued :queued :pending) (nth 2 data))) "You"

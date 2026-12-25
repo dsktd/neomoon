@@ -19,7 +19,7 @@ container `claude-manager`.
   The busy row at the end of a chat, under the session's last words, says what the session does: a chip (`tool`, `agent`, `thinking`, `you`,
   `compacting`, `busy`), the call, its elapsed time and, when the call passed a timeout, the limit and
   a bar. It is always one line, blank when
-  the session is idle, so the text above stays still. Below it come your messages that wait, each with `Discard`,
+  the session is idle, so the text above stays still. Below it comes your message that waits (what you send meanwhile is added to it) with `Edit`, which takes it back,
   then `Interrupt turn, send now`, then the message you are writing. Only what the session document holds is shown; a build's progress is not
   joined to its call (no tool-call id in the record). The time ticks once a second by one
   `neomoon-defer` job that draws this row alone, while a window shows it.

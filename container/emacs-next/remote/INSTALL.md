@@ -148,4 +148,4 @@ and boots; the first start fetches the bundle.
 
 The session must have a shim socket and take input: see `docs/session-shim.md`. A role
 without one shows "link down: the owner does not answer" on the strip; a role with input off shows
-a refused message (`input disabled`) with Retry and Discard.
+a refused message (`input disabled`) with Retry and Edit.

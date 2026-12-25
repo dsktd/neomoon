@@ -75,12 +75,12 @@ that. Input is ops with ids (`neomoon-op`): the compose box
 (`M-x neomoon-talk`; C-c C-c sends), `M-x neomoon-inbox-approvals` shows a card per permission with Deny (an allow is given outside the editor: the card says where), and widget links and `widgetry` blocks in a reply answer as `say` ops. A message is a
 record in `ui/ops`, written to `~/claude/.services/emacs/next/ops.eld` before it is sent and drawn as pending
 until the owner's user block arrives; a refusal such as `input disabled` (the default, see [`docs/session-shim.md`](session-shim.md))
-shows on the row with Retry and Discard, and a say with no ack is sent again with its id, which acts once. Stop
+shows on the row with Retry and Edit, and a say with no ack is sent again with its id, which acts once. Stop
 on an agent is the shim's `stop` op. `c` on the board asks which column to hide or show (`neomoon-board-hidden-columns`, kept).
 
 You write in the last entry of the chat, so all of a talk with an agent is one buffer. A phone writes in the foot
-instead (`neomoon-embed-on` nil, set as `neomoon-remote` loads). The chat ends in a fixed order: the busy row, your messages behind the turn, each with
-Discard, `Interrupt turn, send now` once for all of them, then the message you write, on a tint of its own (`:tint :compose` of the tokens). The compose buffer `*nm:compose ROLE*`
+instead (`neomoon-embed-on` nil, set as `neomoon-remote` loads). The chat ends in a fixed order: the busy row, your message behind the turn (one: `neomoon-talk-say` adds what you send to the one that waits) with
+Edit, which takes it back into the box, `Interrupt turn, send now` then the message you write, on a tint of its own (`:tint :compose` of the tokens). The compose buffer `*nm:compose ROLE*`
 is the one truth in both. While point is in the entry the transcript is writable and has the compose keys, its head and end are read-only text, and a
 draw keeps point and the undo (`neomoon-view-draw-function`). An app adds such an entry with `neomoon-transcript-input-functions`, takes over "go to
 the box" with `neomoon-talk-goto-functions` and keeps a region out of every shape with `neomoon-region-away`.
