@@ -39,7 +39,7 @@
 
 ;; Opening a file runs nothing of its repository.  A language server may (cargo
 ;; runs build scripts, a dev shell its hook), so it starts only in a project the
-;; user trusted once (SPC c l), kept in `neomoon-edit-trusted'.  An .envrc is
+;; user trusted once (Start in the file's top line, or SPC c l), kept in `neomoon-edit-trusted'.  An .envrc is
 ;; blocked by direnv until SPC c e allows it, in a trusted project too.
 ;;
 ;; A trusted project's environment comes from its .envrc, else the dev shell of
@@ -136,7 +136,7 @@
 
 (defgroup neomoon-edit nil "Code editing." :group 'neomoon :prefix "neomoon-edit-")
 
-(defcustom neomoon-edit nil
+(defcustom neomoon-edit t
   "Whether this editor has its code editing: completion, search, code buffers."
   :type 'boolean :group 'neomoon-edit
   :initialize #'custom-initialize-default :set #'neomoon-edit--set-on)
@@ -344,7 +344,7 @@ No lock and no backup beside the file: see the Commentary."
     (remove-hook 'completion-at-point-functions #'cape-dabbrev t)
     (when neomoon-edit-line-numbers (display-line-numbers-mode -1))
     (when (derived-mode-p 'prog-mode) (electric-pair-local-mode -1) (hs-minor-mode -1))
-    (mapc #'kill-local-variable '(create-lockfiles backup-inhibited completion-styles completion-category-overrides
+    (mapc #'kill-local-variable '(header-line-format create-lockfiles backup-inhibited completion-styles completion-category-overrides
                                   display-line-numbers-type corfu-auto process-environment exec-path eglot-server-programs)))
   (when (bound-and-true-p evil-local-mode) (evil-normalize-keymaps)))
 
@@ -390,7 +390,7 @@ No lock and no backup beside the file: see the Commentary."
   "What each project's own shell sets, by root: a list of \"VAR=VALUE\", or `none'.")
 (defvar neomoon-edit--waiting (make-hash-table :test #'equal)
   "The functions to call when a root's environment or a server is there, by key.")
-(defvar neomoon-edit--told nil "The roots whose missing trust was said.")
+(defvar neomoon-edit--declined nil "The roots whose offer of a language server was put away.")
 
 (defun neomoon-edit--root ()
   "The root of this buffer's project, a repository, or nil."
@@ -553,14 +553,48 @@ Eglot takes every buffer of the project in once it is there."
                       (neomoon-edit--connect buffer (seq-find (lambda (c) (executable-find (car c))) (nthcdr 3 row)))))))))))))))
 
 (defun neomoon-edit--serve-maybe ()
-  "Give this code buffer its server when its project is trusted, else say how."
+  "Give this code buffer its server when its project is trusted, else offer it."
   (when-let* (((featurep 'eglot)) (buffer-file-name) ((neomoon-edit--server)) (root (neomoon-edit--root)))
     (cond ((neomoon-edit--trusted-p root)
            (let ((buffer (current-buffer)))
              (neomoon-defer (lambda () (when (buffer-live-p buffer) (neomoon-edit--serve buffer))) 0.1)))
-          ((not (member root neomoon-edit--told))
-           (push root neomoon-edit--told)
-           (message "SPC c l starts the language server of %s" (abbreviate-file-name root))))))
+          ((not (member root neomoon-edit--declined))
+           (setq header-line-format '(:eval (neomoon-edit--offer)))))))
+
+(defun neomoon-edit--offer ()
+  "The top line of a code buffer whose project the user has not trusted yet.
+A line and not a question: an agent may show the file, and keys typed on must
+not answer it."
+  (cl-flet ((button (text help fn)
+              (propertize (format " %s " text) 'face 'neomoon-button 'mouse-face 'highlight 'help-echo help
+                          'keymap (define-keymap "<header-line> <mouse-1>"
+                                    (lambda (event) (interactive "e")
+                                      (with-selected-window (posn-window (event-start event))
+                                        (funcall fn (neomoon-edit--root))))))))
+    (list " Errors, completion and gd for this project?  Its build code may run.  "
+          (button "Start" "Trust this project and start its language server, from now on by itself (SPC c l)"
+                  #'neomoon-edit--trust-and-serve)
+          " " (button "Not now" "Put this line away until the next start" #'neomoon-edit--decline))))
+
+(defun neomoon-edit--offer-end (root)
+  "Take the offer from the buffers of the project at ROOT."
+  (dolist (b (buffer-list))
+    (with-current-buffer b
+      (when (and (equal header-line-format '(:eval (neomoon-edit--offer))) (equal root (neomoon-edit--root)))
+        (kill-local-variable 'header-line-format)
+        (force-mode-line-update)))))
+
+(defun neomoon-edit--decline (root)
+  "Offer no server in the project at ROOT until the next start."
+  (cl-pushnew root neomoon-edit--declined :test #'equal)
+  (neomoon-edit--offer-end root))
+
+(defun neomoon-edit--trust-and-serve (root)
+  "Trust the project at ROOT, for good, and give its buffers their server."
+  (unless (neomoon-edit--trusted-p root)
+    (neomoon-settings-set 'neomoon-edit-trusted (cons root neomoon-edit-trusted)))
+  (neomoon-edit--offer-end root)
+  (neomoon-edit--serve-project root))
 
 (defun neomoon-edit--server-end (server)
   "Ask SERVER to stop and end it two seconds later, without waiting for it.
@@ -621,9 +655,8 @@ Its own handling of a timeout fails with a type error, so say what it is."
     (unless (neomoon-edit--trusted-p root)
       (unless (yes-or-no-p (format "Trust %s?  Its language server may run its build code, and its dev shell is loaded. "
                                    (abbreviate-file-name root)))
-        (user-error "Not trusted, nothing started"))
-      (neomoon-settings-set 'neomoon-edit-trusted (cons root neomoon-edit-trusted)))
-    (neomoon-edit--serve-project root)))
+        (user-error "Not trusted, nothing started")))
+    (neomoon-edit--trust-and-serve root)))
 
 (defun neomoon-edit--serve-project (root)
   "Give every code buffer of the project at ROOT its server."

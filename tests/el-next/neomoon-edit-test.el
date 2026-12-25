@@ -61,8 +61,8 @@
     (should-not (neomoon-edit--leader))
     (should (equal (funcall values) before))))
 
-(ert-deftest neomoon-edit-the-setting-acts-at-once-and-is-off-by-default ()
-  (should-not (eval (car (get 'neomoon-edit 'standard-value)) t))
+(ert-deftest neomoon-edit-the-setting-acts-at-once-and-is-on-by-default ()
+  (should (eval (car (get 'neomoon-edit 'standard-value)) t))
   (let ((neomoon--started t) (neomoon-edit nil) (user-emacs-directory (make-temp-file "edit" t)))
     (unwind-protect
         (progn (neomoon-edit--set-on 'neomoon-edit t) (should neomoon-edit--on)
@@ -167,7 +167,7 @@
 `root' is its directory, trusted when the body says so."
   (declare (indent 1) (debug t))
   `(let* ((root (file-name-as-directory (file-truename (make-temp-file "edit-project" t))))
-          (neomoon-edit-trusted nil) (neomoon-edit--told nil)
+          (neomoon-edit-trusted nil) (neomoon-edit--declined nil)
           (neomoon-edit--environments (make-hash-table :test #'equal)) (neomoon-edit--waiting (make-hash-table :test #'equal)))
      (call-process "git" nil nil nil "init" "-q" root)
      (pcase-dolist (`(,name . ,text) (append ,files '(("a.py" . "x = 1\n"))))
@@ -193,9 +193,25 @@
         (neomoon-edit-test--project '((".envrc" . "touch ran\n") ("flake.nix" . "{}"))
           (neomoon-edit-test--wait #'ignore 0.3)
           (should-not ran)
-          (should (equal neomoon-edit--told (list root)))
+          (should (string-match-p "Start" (string-join (eval (cadr header-line-format) t))))
           (cl-letf (((symbol-function 'yes-or-no-p) #'ignore)) (should-error (neomoon-edit-server-start)))
           (should-not (or ran neomoon-edit-trusted)))))))
+
+(ert-deftest neomoon-edit-the-offer-starts-the-server-or-goes-away ()
+  (neomoon-edit-test--on
+    (let (served)
+      (cl-letf (((symbol-function 'neomoon-edit--serve) (lambda (b) (push b served)))
+                ((symbol-function 'neomoon-settings-set) #'set))
+        (neomoon-edit-test--project nil
+          (neomoon-edit--decline root)
+          (should-not (or header-line-format served neomoon-edit-trusted))
+          (setq neomoon-edit--declined nil)
+          (neomoon-edit--serve-maybe)
+          (should header-line-format)
+          (neomoon-edit--trust-and-serve root)
+          (should-not header-line-format)
+          (should (equal neomoon-edit-trusted (list root)))
+          (should (equal served (list buffer))))))))
 
 (ert-deftest neomoon-edit-trust-is-for-a-directory-and-below ()
   (let ((neomoon-edit-trusted '("/tmp/one/")))

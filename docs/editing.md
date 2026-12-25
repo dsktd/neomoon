@@ -1,6 +1,6 @@
 # Code editing in the editor (`apps/neomoon-edit.el`)
 
-Neomoon's editor can edit code with the ergonomics of a Doom Emacs. It is off by default. `C-c n E`
+Neomoon's editor can edit code with the ergonomics of a Doom Emacs. It is on by default: open a file. `C-c n E`
 (the command `neomoon-edit-toggle`) turns it on and off in the running editor and keeps the choice for
 the next start; so do the setting `neomoon-edit` on the settings page and
 `neom-emacs settings set var neomoon-edit value t`. A package that is missing or does not load is named in one
@@ -33,9 +33,10 @@ answers nothing.
 
 ## Code
 
-Rust, Go, Nix, Python and shell files have a language server (eglot). It starts once per project after
-`SPC c l`, which asks whether the project is trusted: a language server may run the project's build scripts, and its
-dev shell is loaded. The answer is kept (`neomoon-edit-trusted`, a list of directories; what is below one is trusted
+Rust, Go, Nix, Python and shell files have a language server (eglot). The first file opened in
+a project has a line at its top with a **Start** button (`SPC c l` does the same, after a question): it trusts the project,
+since a language server may run its build scripts and its dev shell is loaded. **Not now** puts the line away until the
+next start. The answer is kept (`neomoon-edit-trusted`, a list of directories; what is below one is trusted
 too), and from then on the server starts with the first file.
 
 | Key                      | What it does                                                                    |
