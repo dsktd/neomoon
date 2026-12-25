@@ -243,7 +243,8 @@ class Mechanic(unittest.TestCase):
         )
 
     def test_schedules(self):
-        self.schedules("true", int(time.time()) - 3600)
+        # on the hour: "an hour ago" is late in the second half of every hour
+        self.schedules("true", int(time.time()) // 3600 * 3600)
         self.assertEqual(self.run_m(), [])
         self.schedules("true", int(time.time()) - 3 * 3600)
         out = self.run_m()
