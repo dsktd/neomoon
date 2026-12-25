@@ -50,12 +50,17 @@ In the narrow shape (a phone) the columns are :cols-narrow: text to the edge."
 
 (defun neomoon-transcript-mix (a b ratio)
   "The palette colour A mixed with B, RATIO of A, as a hex colour.
-The palette's hex is read here: `color-name-to-rgb' needs a display."
-  (let ((ha (neomoon-theme-color a)) (hb (neomoon-theme-color b)))
+The palette's hex is read here: `color-name-to-rgb' needs a display.
+A is black when it is `shadow', which no palette has."
+  (let ((ha (if (eq a 'shadow) "#000000" (neomoon-theme-color a))) (hb (neomoon-theme-color b)))
     (apply #'format "#%02x%02x%02x"
            (mapcar (lambda (i) (round (+ (* ratio (string-to-number (substring ha i (+ i 2)) 16))
                                          (* (- 1 ratio) (string-to-number (substring hb i (+ i 2)) 16)))))
                    '(1 3 5)))))
+
+(defun neomoon-transcript-edge-face (&optional shade amount base)
+  "The face of a row two pixels high: SHADE mixed into BASE by AMOUNT, or bare."
+  (append (and shade `(:background ,(neomoon-transcript-mix shade base amount))) '(:height 8)))   ; of 1 Neomacs makes a whole row
 
 (defun neomoon-transcript-tint-of (key)
   "The face that tints KEY to the edge, or nil for no tint.

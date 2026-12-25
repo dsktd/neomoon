@@ -806,6 +806,16 @@ full name, and the agent still finds its record by it."
       (should (equal (funcall tint (nth 0 nodes)) (plist-get (neomoon-transcript-tint-of 'live) :background)))
       (should (equal (funcall tint (nth 2 nodes)) (plist-get (neomoon-transcript-tint-of 'live-alt) :background))))))
 
+(ert-deftest neomoon-board-a-raised-task-is-a-plate-moved-aside-and-only-when-asked ()
+  (let* ((neomoon-widget-renderer 'text) (neomoon-region-shape 'wide) (row '(:kind agent :type "scout" :purpose "P" :ago "2m" :step "S" :task "a"))
+         (draw (lambda (alt) (neomoon-transcript--draw (list 'widget #'neomoon-board-middle-draw (append row (and alt '(:alt t)))) "r")))
+         (left (lambda (s) (get-text-property 0 'display s))) (flat (funcall draw nil)))
+    (should-not (equal (car-safe (funcall left flat)) 'space))
+    (let* ((neomoon-transcript-raised t) (a (funcall draw nil)) (b (funcall draw t)))
+      (should (equal (list (funcall left a) (funcall left b)) '((space :align-to 1) (space :align-to 5))))
+      (should (= (cl-count ?\n a) (+ 5 (cl-count ?\n flat))))   ; the light edge, the dark one, three of shadow
+      (let ((neomoon-region-shape 'narrow)) (should (= (cl-count ?\n (funcall draw nil)) 2))))))
+
 (ert-deftest neomoon-board-middle-shows-project-progress-only-while-something-runs ()
   "Idle, Live is empty; with something running or queued, a milestone with a DOING, STRT or NEXT item (or a running task) has
 its items done of all, dropped ones left out; TODO/WAIT-only and finished ones are hidden."
