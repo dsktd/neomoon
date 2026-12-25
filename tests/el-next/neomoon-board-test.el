@@ -793,6 +793,19 @@ full name, and the agent still finds its record by it."
       (should (equal (mapcar #'car nodes) '("live/summary" "live/a" "live/c" "live/d")))
       (should (equal (plist-get first :progress) '((done . 3) (total . 8)))))))
 
+(ert-deftest neomoon-board-middle-bands-every-other-task-with-what-is-under-it ()
+  (cl-letf (((symbol-function 'neomoon-board--role-rows)
+             (lambda (_) '((:key "a" :depth 2 :kind agent :state "running" :label "A" :since 1)
+                           (:key "a/1" :depth 3 :kind agent :state "running" :label "A1" :since 1)
+                           (:key "b" :depth 2 :kind agent :state "running" :label "B" :since 1)
+                           (:key "b/1" :depth 3 :kind cmd :state "running" :label "B1" :since 1)
+                           (:key "c" :depth 2 :kind cmd :state "running" :label "C" :since 1)))))
+    (let* ((neomoon-widget-renderer 'text) (nodes (cdr (neomoon-board-middle "r")))
+           (tint (lambda (n) (plist-get (car (last (ensure-list (get-text-property 0 'face (neomoon-transcript--draw (cdr n) "r"))))) :background))))
+      (should (equal (mapcar (lambda (n) (plist-get (nth 3 n) :alt)) nodes) '(nil nil t t nil)))
+      (should (equal (funcall tint (nth 0 nodes)) (plist-get (neomoon-transcript-tint-of 'live) :background)))
+      (should (equal (funcall tint (nth 2 nodes)) (plist-get (neomoon-transcript-tint-of 'live-alt) :background))))))
+
 (ert-deftest neomoon-board-middle-shows-project-progress-only-while-something-runs ()
   "Idle, Live is empty; with something running or queued, a milestone with a DOING, STRT or NEXT item (or a running task) has
 its items done of all, dropped ones left out; TODO/WAIT-only and finished ones are hidden."

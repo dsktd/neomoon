@@ -447,6 +447,15 @@ Stale: running and not updated for `neomoon-board-stale-after' seconds."
           :stale (and (equal (alist-get 'state record) "running") (numberp updated)
                       (> (- (float-time) updated) neomoon-board-stale-after)))))
 
+(defun neomoon-board--live-bands (items)
+  "ITEMS with :alt on those of every other task, a second tint (the user, 12-25)."
+  (let ((last (plist-get (nth 3 (car items)) :task)) alt)
+    (mapcar (lambda (i)
+              (pcase-let* ((`(,key ,widget ,draw ,data) i) (task (plist-get data :task)))
+                (unless (equal task last) (setq last task alt (not alt)))
+                (list key widget draw (if alt (append data '(:alt t)) data))))
+            items)))
+
 (defun neomoon-board-middle (role)
   "Widgets for the middle of ROLE's transcript: its running agents and commands,
 and, while there are any, the milestones being worked on."
@@ -455,12 +464,13 @@ and, while there are any, the milestones being worked on."
          (folded (cl-loop for row in rows append (gethash (plist-get row :record) (cdr index))))
          (items (cl-loop for tail on rows for row = (car tail) for kind = (plist-get row :kind)
                          for record = (gethash (plist-get row :record) (car index))
+                         for task = (if (and task (> (plist-get row :depth) 2)) task (plist-get row :key))   ; with all below it
                          ;; every running piece of work: agents, commands and the store's other kinds (a heavy
                          ;; build an agent left running, 12-19); not the role, its session or its services
                          when (and (not (memq kind '(container main service))) (member (plist-get row :state) '("running" "queued"))
                                    (not (memq record folded)))
                          collect (list (concat "live/" (plist-get row :key)) 'widget #'neomoon-board-middle-draw
-                                       (append (list :kind kind :type (plist-get row :type) :label (plist-get row :label)
+                                       (append (list :kind kind :type (plist-get row :type) :label (plist-get row :label) :task task
                                                      :detail (and (eq kind 'agent) (plist-get row :key))   ; RET or a click opens it
                                                      :ago (neomoon-board-detail-ago (plist-get row :since)) :room (neomoon-widget-room)   ; a resize redraws
                                                      :kids (cl-loop for r in (cdr tail) while (> (plist-get r :depth) (plist-get row :depth))
@@ -468,6 +478,7 @@ and, while there are any, the milestones being worked on."
                                                (if record (neomoon-board-live-item record index) (list :progress (plist-get row :progress)))))))
          (items (append (seq-filter (lambda (i) (equal (plist-get (nth 3 i) :wait) "user")) items)   ; waits on the user: first
                         (seq-remove (lambda (i) (equal (plist-get (nth 3 i) :wait) "user")) items)))
+         (items (neomoon-board--live-bands items))
          (steps (delq nil (mapcar (lambda (i) (plist-get (nth 3 i) :progress)) items)))
          (sum (lambda (k) (apply #'+ (mapcar (lambda (p) (or (alist-get k p) 0)) steps)))))
     (append (if (cdr items)

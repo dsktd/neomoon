@@ -1773,9 +1773,11 @@ While one does, queue the next tick."
   (neomoon-transcript-register 'note 'commands (concat board ": command row, note") #'neomoon-transcript--draw-note))
 
 (defun neomoon-transcript--draw (data role)
-  "The text of the node DATA of ROLE's transcript, on its section's tint."
+  "The text of the node DATA of ROLE's transcript, on its section's tint.
+A widget with :alt has the other tint of Live."
   (let* ((entry (neomoon-transcript--kind-of data))
-         (neomoon-transcript-tint (neomoon-transcript-tint-of (neomoon-transcript--section data)))
+         (neomoon-transcript-tint (neomoon-transcript-tint-of (if (and (eq (car data) 'widget) (plist-get (nth 2 data) :alt)) 'live-alt
+                                                                (neomoon-transcript--section data))))
          (text (funcall (plist-get (cdr entry) :draw) (if (eq (car data) 'widget) (nth 2 data) data) role)))
     (when (and (eq (car data) 'blocked) (plist-get (nth 1 data) :secs)) (neomoon-transcript--blocked-arm))
     (when neomoon-transcript-tint (add-face-text-property 0 (length text) neomoon-transcript-tint t text))
