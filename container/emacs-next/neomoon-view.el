@@ -300,7 +300,7 @@ For `neomoon-md-link-function'.")
                     ((and neomoon-md-link-function (save-match-data (funcall neomoon-md-link-function label url))))
                     (t (neomoon-md--link label url)))
               out)
-        (setq pos (match-end 0))))
+        (setq pos end)))
     (apply #'concat (nreverse (cons (neomoon-md--plain (substring text pos)) out)))))
 
 (defvar neomoon-md-room 78 "The columns a table may use; a view binds what its window has.")

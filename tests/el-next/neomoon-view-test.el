@@ -41,6 +41,17 @@
     (should (equal (get-text-property (string-match "https" s) 'neomoon-url s) "https://h.x:8443/f.bin"))
     (should (memq 'neomoon-bold (ensure-list (get-text-property (string-match "https" s) 'face s))))))
 
+;; 2026-12-25: such a line in a transcript never ended, and both editors hung at every start
+(ert-deftest neomoon-md-an-address-before-a-span-ends ()
+  (dolist (span '("`code`" "**strong**" "*em*" "[a](b)" "![a](b)"))
+    (let* ((calls 0) (plain (symbol-function 'neomoon-md--plain))
+           (neomoon-md-emphasis t)
+           (text (format "at http://127.0.0.1:8080/x/ (not %s; /a/b/c 12:30) see http://b.example/ or %s." span span)))
+      (cl-letf (((symbol-function 'neomoon-md--plain)
+                 (lambda (s) (when (> (cl-incf calls) 20) (error "It goes round: %s" span)) (funcall plain s))))
+        (should (string-match-p "at http://127\\.0\\.0\\.1:8080/x/ (not \\(?:.\\|\n\\)*http://b\\.example/ or"
+                                (substring-no-properties (neomoon-md-render text))))))))
+
 (ert-deftest neomoon-md-fences-and-links-can-be-drawn-by-a-function ()
   (let ((neomoon-md-fence-function (lambda (lang body) (and (equal lang "status") (concat "<" body ">"))))
         (neomoon-md-link-function (lambda (label url) (and (string-prefix-p "neomoon:" url) (concat "[" label "]")))))
