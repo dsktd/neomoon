@@ -59,7 +59,8 @@ too), and from then on the server starts with the first file.
 
 **Nothing waits for a server.** It starts in the background with a limit of 60 seconds. A request made by hand
 (`gd`, rename) gives up after 5 seconds, and `C-g` ends it before; a server that does not answer never holds a typed
-character, a save or the closing of a buffer.
+character, a save or the closing of a buffer. A server that stops reading its pipe is ended when a message to
+it has not been written for 2 seconds, with a warning; `SPC c l` starts it again.
 
 ## Files that agents edit too
 

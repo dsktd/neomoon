@@ -17,6 +17,7 @@
 (declare-function eglot-current-server "eglot")
 (declare-function eglot--request "eglot")
 (defvar neomoon-edit--request-timeout)
+(defvar neomoon-edit-test--later nil)
 
 (defmacro neomoon-edit-test--on (&rest body)
   "Run BODY with the app on, warnings collected in `warned', and turn it off."
@@ -264,6 +265,37 @@
       (kill-buffer (current-buffer))
       (should (< (- (float-time) start) 0.6))
       (should (neomoon-edit-test--wait (lambda () (not (jsonrpc-running-p server))))))))
+
+(ert-deftest neomoon-edit-a-server-that-stops-reading-does-not-hold-typing ()
+  "Its pipe is full after some 64 kB, and a write to it would wait for ever."
+  (neomoon-edit-test--served "deaf"
+    (should (neomoon-edit-test--wait #'eglot-managed-p))
+    (let ((server (eglot-current-server)) (start (float-time)))
+      (with-timeout (8 (ert-fail "held"))
+        (dotimes (_ 12)
+          (goto-char (point-max)) (insert (make-string 20000 ?x) "\n")
+          (eglot--signal-textDocument/didChange)))
+      (should (< (- (float-time) start) 4))
+      (should (neomoon-edit-test--wait (lambda () (not (jsonrpc-running-p server))))))))
+
+
+;;;; Keys and windows
+
+(ert-deftest neomoon-edit-the-error-keys-go-before-a-later-minor-mode ()
+  "As evil-collection's unimpaired, which moves the line on ]e."
+  (neomoon-edit-test--on
+    (neomoon-edit-test--file "a.py" "x = 1\n"
+      (let* ((map (make-sparse-keymap)) (minor-mode-map-alist (cons (cons 'neomoon-edit-test--later map) minor-mode-map-alist)))
+        (evil-define-key* 'normal map "]e" #'ignore)
+        (setq-local neomoon-edit-test--later t)
+        (evil-local-mode 1) (evil-normal-state) (evil-normalize-keymaps)
+        (should (eq (key-binding "]e") #'flymake-goto-next-error))))))
+
+(ert-deftest neomoon-edit-documentation-opens-below ()
+  (let (action)
+    (cl-letf (((symbol-function 'eldoc-doc-buffer) (lambda (&rest _) (setq action display-buffer-overriding-action))))
+      (with-temp-buffer (neomoon-edit-documentation)))
+    (should (memq 'display-buffer-below-selected (car action)))))
 
 
 ;;;; Neomoon's own views

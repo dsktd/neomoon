@@ -46,7 +46,8 @@
 ;; its flake.nix, once per session (`neomoon-edit--environment'); the server is
 ;; the one on that PATH, else the one of container/emacs/flake.nix, fetched at the
 ;; first use of the language.  All of it is asynchronous and has a time limit, and
-;; nothing eglot asks while one types waits for the answer.
+;; nothing eglot asks while one types waits for the answer.  A server that stops
+;; reading is ended, else a write to its full pipe would hold the editor.
 
 
 ;;;; Usage:
@@ -70,7 +71,6 @@
 (require 'neomoon-preset)
 
 (defvar auto-revert-avoid-polling)
-(defvar cape-dabbrev-buffer-function)
 (defvar consult-preview-key)
 (defvar corfu-auto) (defvar corfu-auto-delay) (defvar corfu-auto-prefix) (defvar corfu-cycle) (defvar corfu-map)
 (defvar corfu-preselect)
@@ -78,8 +78,6 @@
 (defvar eglot-ignored-server-capabilities) (defvar eglot-lsp-context) (defvar eglot-server-programs)
 (defvar eglot-sync-connect)
 (defvar display-line-numbers-type)
-(defvar orderless-matching-styles)
-(defvar savehist-additional-variables)
 (defvar treesit-auto-install-grammar)
 (defvar vertico-cycle) (defvar vertico-map) (defvar vertico-preselect) (defvar vertico-sort-function)
 (declare-function cape-dabbrev "ext:cape")
@@ -103,9 +101,11 @@
 (declare-function jsonrpc-notify "jsonrpc")
 (declare-function jsonrpc-running-p "jsonrpc")
 (declare-function eldoc-doc-buffer "eldoc")
+(declare-function object-of-class-p "eieio-core")
 (declare-function evil-add-command-properties "ext:evil-common")
 (declare-function embark-act "ext:embark")
 (declare-function evil-define-key* "ext:evil-core")
+(declare-function evil-make-intercept-map "ext:evil-core")
 (declare-function evil-normalize-keymaps "ext:evil-core")
 (declare-function marginalia-mode "ext:marginalia")
 (declare-function project-root "project")
@@ -550,6 +550,27 @@ Eglot's own shutdown holds the editor for a server that hangs."
     (unless (or (eglot--shutdown-requested server) (seq-some #'buffer-live-p (eglot--managed-buffers server)))
       (neomoon-edit--server-end server))))
 
+(defvar neomoon-edit--send-timeout 2 "Seconds a message to a language server may take to be written.")
+
+(defun neomoon-edit--send (fn server &rest args)
+  "Call FN, `jsonrpc-connection-send', on SERVER with ARGS.
+End a server that takes nothing.
+The pipe to a server that stopped reading fills up, and Emacs then waits in the
+write for ever, at a typed character too.  Timers still run there."
+  (if (not (object-of-class-p server 'eglot-lsp-server)) (apply fn server args)
+    (let ((watch (list 'neomoon-edit-send server)) stuck)
+      (neomoon-defer (lambda ()
+                       (setq stuck t)
+                       ;; no new start of it: the next one would hang the same way
+                       (funcall (gv-setter 'eglot--shutdown-requested) t server)
+                       (delete-process (jsonrpc--process server)))
+                     neomoon-edit--send-timeout watch)
+      (unwind-protect
+          (condition-case err (apply fn server args)
+            (error (if (not stuck) (signal (car err) (cdr err))
+                     (display-warning 'neomoon-edit "The language server takes no more messages: it was ended"))))
+        (neomoon-sched-cancel watch)))))
+
 (defvar neomoon-edit--request-timeout 5 "Seconds a request made by hand waits for its answer.")
 
 (defun neomoon-edit--request (fn server method params &rest args)
@@ -620,7 +641,8 @@ Its own handling of a timeout fails with a type error, so say what it is."
   "Show the documentation of the thing at point in a window."
   (interactive)
   (if (derived-mode-p 'emacs-lisp-mode) (describe-symbol (or (symbol-at-point) (user-error "No symbol here")))
-    (eldoc-doc-buffer t)))
+    (let ((display-buffer-overriding-action '((display-buffer-reuse-window display-buffer-below-selected) (window-height . 0.3))))
+      (eldoc-doc-buffer t))))
 
 (transient-define-prefix neomoon-edit-code-menu ()
   "Code (SPC c)."
@@ -653,6 +675,8 @@ One it lets go of may have been its server's last."
   (neomoon-edit--hook 'project-find-functions #'neomoon-edit--package)
   (neomoon-edit--hook 'eglot-managed-mode-hook #'neomoon-edit--managed)
   (advice-add 'eglot--request :around #'neomoon-edit--request)
+  (advice-add 'jsonrpc-connection-send :around #'neomoon-edit--send)
+  (push (lambda () (advice-remove 'jsonrpc-connection-send #'neomoon-edit--send)) neomoon-edit--undo)
   (push (lambda () (advice-remove 'eglot--request #'neomoon-edit--request)) neomoon-edit--undo)
   (push (lambda () (mapc #'neomoon-edit--server-end (apply #'append (hash-table-values eglot--servers-by-project)))) neomoon-edit--undo)
   (with-eval-after-load 'evil
@@ -662,7 +686,9 @@ One it lets go of may have been its server's last."
                    ("\C-j" . flymake-goto-next-error) ("\C-k" . flymake-goto-prev-error)))
       (evil-define-key* 'normal neomoon-edit-code-mode-map (car row) (cdr row))
       ;; C-o comes back from it
-      (evil-add-command-properties (cdr row) :jump t)))
+      (evil-add-command-properties (cdr row) :jump t))
+    ;; ahead of the minor modes loaded later: evil-collection's unimpaired moves the line on ]e
+    (evil-make-intercept-map neomoon-edit-code-mode-map 'normal t))
   (dolist (b (buffer-list)) (with-current-buffer b (when neomoon-edit-code-mode (neomoon-edit--serve-maybe)))))
 
 
