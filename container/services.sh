@@ -32,6 +32,11 @@
 # directory (shared ~/claude), unless it has a `disabled` marker.
 # One with an `own-auth` marker authenticates every request itself, so its route skips the proxy login.
 #
+# A service with work that should end at a safe point has an executable `drain`: `drain <seconds>` starts
+# nothing new and waits that long for what runs (exit 1 when it still does; the service then picks it up
+# after its next start), `drain off` goes on. `claude-services drain` asks them all before this container is
+# recreated; a stop asks with 0. A drain whose restart never comes has to end by itself.
+#
 # Services shipped with the wrapper live in `services/` next to this script.
 # `install-bundled` copies each into ~/claude/.services/<name> and marks it with
 # `.from-wrapper`; a later start refreshes only marked copies (keeping an existing
@@ -47,7 +52,7 @@ scan=${CLAUDE_SERVICES_SCAN:-/run/claude-services}
 tasks=${CLAUDE_SERVICES_TASKS-$(cd "$(dirname "$0")" && pwd)/neomoon-task}
 
 usage() {
-	echo "usage: claude-services start|stop|restart|retire|unretire|logs <name> [lines] | supervise | start-all | idle-stop | list | install-bundled | refresh | proxy-config | proxy-password [user] | proxy-rotate-session | proxy-open on|off | route add <path> <port> | route rm <path> | route list | share <name> [for <duration>] [keep] | share <name>|port <n> on test [for <duration>] [force] | share test stop | share tunnel | publish <path> [for <duration>] | unpublish <token> | published | share <name> ticket|stop | share help | shares | link <service> | send [<path>] [for <duration>] [close grace|confirm|bytes] [force] | send list|help | edge config|acme internal|staging|production|site add <name> <port>|<service> [auth]|site del <name>|site list|help" >&2
+	echo "usage: claude-services start|stop|restart|retire|unretire|logs <name> [lines] | drain <seconds>|off | supervise | start-all | idle-stop | list | install-bundled | refresh | proxy-config | proxy-password [user] | proxy-rotate-session | proxy-open on|off | route add <path> <port> | route rm <path> | route list | share <name> [for <duration>] [keep] | share <name>|port <n> on test [for <duration>] [force] | share test stop | share tunnel | publish <path> [for <duration>] | unpublish <token> | published | share <name> ticket|stop | share help | shares | link <service> | send [<path>] [for <duration>] [close grace|confirm|bytes] [force] | send list|help | edge config|acme internal|staging|production|site add <name> <port>|<service> [auth]|site del <name>|site list|help" >&2
 	exit 2
 }
 
@@ -189,6 +194,7 @@ stop() {
 	d=$(dir "$1") || return 1
 	command -v sv >/dev/null || { echo "claude-services: runit (sv) is not on PATH" >&2; return 1; }
 	[ -p "$scan/$1/supervise/ok" ] || return 0
+	[ ! -x "$d/drain" ] || ! alive "$d" >/dev/null || timeout 30 "$d/drain" 0 >>"$d/log" 2>&1
 	p=$(cat "$d/pid" 2>/dev/null)
 	# down: a restarted runsv keeps it down too
 	touch "$scan/$1/stopping" "$scan/$1/down"
@@ -917,6 +923,16 @@ case ${1:-} in
 		proxy_config
 		shares_resume || rc=1
 		echo "$(date +%T) done in $(( $(date +%s) - t0 ))s"
+		exit $rc ;;
+	drain)
+		[ $# -eq 2 ] || usage
+		case $2 in off) limit=30 ;; '' | *[!0-9]*) usage ;; *) limit=$(($2 + 30)) ;; esac
+		rc=0
+		for d in "$root"/*/; do
+			d=${d%/}
+			[ ! -L "$d" ] && [ -x "$d/drain" ] && here "$d" && alive "$d" >/dev/null || continue
+			timeout "$limit" "$d/drain" "$2" || rc=1
+		done
 		exit $rc ;;
 	supervise) supervise ;;
 	list) list ;;

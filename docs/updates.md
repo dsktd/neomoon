@@ -177,6 +177,7 @@ needs an image), `seccomp.json` and the tool profile. The doctor row `host.code`
 held, broken or more than 30 commits ahead of the pin.
 
 A recreate ends everything in the container; the sessions
-resume afterwards. Scripts under `container/` are mounted at `/opt/homun` (the pinned checkout's, or the live worktree's
+resume afterwards. Services with a `drain` (the build queue) are asked first to start nothing new and
+to finish what runs, for up to 10 minutes; with `--force` a job that is cut runs again afterwards. Scripts under `container/` are mounted at `/opt/homun` (the pinned checkout's, or the live worktree's
 while live is on), so most changes there need no image build. A session inside
 asks for a recreate on the current image with `sh /opt/homun/request-update.sh`, and a remote client's `M-x neomoon-remote-recreate` does the same; neither brings new code (see the skill's `reference/operations.md`).

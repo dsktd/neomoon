@@ -36,6 +36,30 @@ export def everyone [names: list<string>]: nothing -> list<string> {
     $work
 }
 
+# How long a restart that is not forced waits for a service's running job (the build queue's)
+export const DRAIN_S = 600
+
+# Let the services in a container reach a safe point (`claude-services drain`): for up to `limit` seconds,
+# 0 only notes what the restart cuts, `off` lets them go on. Never fails: an image from before the verb, or a
+# container that does not answer, is restarted as before.
+export def drain [name: string, limit: any] {
+    if (^podman inspect --format '{{.State.Running}}' $name | complete | get stdout | str trim) != "true" { return }
+    let bound = (if $limit == off { 0 } else { $limit }) + 60
+    let out = ^timeout $bound podman exec $name claude-services drain $limit | complete
+    for l in ($out.stdout | lines) { print $"($name): ($l)" }
+}
+
+# The work of a container that is about to be recreated, [] once its services are drained too. The wait
+# can take minutes, so it is asked again after it; work that began meanwhile lets the services go on.
+export def settle [name: string]: nothing -> list<string> {
+    let work = everyone [$name]
+    if ($work | is-not-empty) { return $work }
+    drain $name $DRAIN_S
+    let work = everyone [$name]
+    if ($work | is-not-empty) { drain $name off }
+    $work
+}
+
 # Refuse (exit 1) naming the work and the forcing command, unless forced
 export def guard [force: bool, name: string, cmd: string, --own] {
     let work = if $force { [] } else if $own { ongoing $name --own } else { ongoing $name }

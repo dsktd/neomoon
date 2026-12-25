@@ -1449,6 +1449,14 @@ def --env "main container restart" [...role: string, --with-editor, --when-chang
         let rest = $plans | where role != manager
         let agents = $rest | where {|p| agent-role $p.role }
         await-agents $plans
+        # The build queue's running job ends first, or is noted to run again (busy drain)
+        if ($first | is-not-empty) {
+            busy drain $NAME (if $force { 0 } else { $busy.DRAIN_S })
+            if not $force {
+                if (busy ongoing $NAME | is-not-empty) { busy drain $NAME off }
+                busy guard false $NAME $line
+            }
+        }
         if ($first | is-not-empty) and ($agents | is-not-empty) {
             recreate-wave $first
             let why = roll gate $NAME

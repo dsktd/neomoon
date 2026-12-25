@@ -20,7 +20,14 @@ claude-services start|stop|restart <name>
 claude-services list
 claude-services logs <name> [lines]
 claude-services retire|unretire <name>
+claude-services drain <seconds>|off
 ```
+
+A service whose work should end at a safe point has an executable `drain` beside `run`:
+`drain <seconds>` starts nothing new and waits that long for what runs, `drain 0` only notes what
+is about to be cut, `drain off` goes on. Every restart of the container asks for it first (10 minutes,
+0 with `--force`), and so does a stop of the service (0). The build queue (`pueue`) has one: its
+running job ends before the restart, or runs again once after it.
 
 `retire` is how a service goes away for good: it stops it, moves the directory to
 `.services/.retired/<name>-<date>` (saving the registry info there), removes the registry entry and

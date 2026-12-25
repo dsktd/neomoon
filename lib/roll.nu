@@ -318,7 +318,7 @@ def pass [again: bool, wait: bool]: nothing -> any {
                 continue
             }
         }
-        let work = if $wait { busy everyone [$r.name] } else { [] }
+        let work = if $wait { busy settle $r.name } else { [] }
         if ($work | is-not-empty) {
             say $"($r.name) works and is recreated later: ($work | first)"
             $held = [...$held {role: $r.role, name: $r.name, work: ($work | first)}]

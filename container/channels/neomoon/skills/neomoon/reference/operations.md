@@ -68,7 +68,8 @@ From inside the container:
 current image (a staged one is taken then). It brings no new code and builds nothing. The
 container and everything in it end at once (background jobs included); you resume with
 `--continue`. Save your work and tell the user before you run it. It refuses while the
-container is still starting.
+container is still starting. When the build queue runs a job, it first waits up to 10 minutes for
+that job (`claude-services drain`), so run it in the background.
 
 A recreate is a roll: the manager's container first, then the other role containers one at a
 time, the mechanic's last, each checked against a health gate (running and passing its own health
