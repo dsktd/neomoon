@@ -157,6 +157,15 @@ socket (or, on a device, the gateway) the callers stay quiet.
 "Claude Code gave an error 401" means the manager's sign-in ended: the user renews it (Sign in, `I`
 in the Neomoon menu); "Claude Code cannot be started here" that `claude` is not on the service's PATH.
 
+## Penpot, for designs
+
+`/opt/homun/cmd/neomoon-penpot start` has the host start Penpot (five containers there, no login) and prints
+`http://localhost:9001` once it answers here; the same address works in the user's browser. The first start downloads
+the images, so run it in the background. `stop` when the work is done: it takes up to 3.5 GB of memory. `status` says
+what the host last did. The designs stay (podman volumes `penpot-postgres` and `penpot-assets`). It needs no
+`neom port add` and is never to be shared or put behind the proxy: whoever reaches it is signed in.
+The user has the same as `neom penpot start [--open]|stop|show`.
+
 ## The LAN binary cache (the `cache` service)
 
 `container/services/cache/` (shipped like `proxy`) runs harmonia on `127.0.0.1:5000`, serving

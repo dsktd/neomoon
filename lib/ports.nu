@@ -16,12 +16,13 @@ export const SCOPE = [host lan]
 # (seat kind box) is no live container: it gets only the `from host` relays of the ports its
 # `box.host_ports` lists, and no others.
 
-export def --env open-port [container: string, spec: string, from: string, scope: string] {
+# With --keep the relay is not forgotten when the primary's container is made again
+export def --env open-port [container: string, spec: string, from: string, scope: string, --keep] {
     if $from == host and $scope == lan {
         error make {msg: "scope lan only applies to relays from the container: a relay from the host listens on the container's loopback"}
     }
 
-    let port = parse-spec $spec $from | merge {scope: $scope}
+    let port = parse-spec $spec $from | merge {scope: $scope} | merge (if $keep { {keep: true} } else { {} })
     refuse-declared $port
 
     load
@@ -60,10 +61,10 @@ export def live []: nothing -> list<string> {
     mounts live | append (roles seated | where { $in.kind == box and (host-ports $in) != [] } | get name) | uniq
 }
 
-# A container's start: stop its relays; the primary's also forgets the saved ones
+# A container's start: stop its relays; the primary's also forgets the saved ones but those to keep
 export def reset [container: string] {
     for port in (load) { stop $port $container }
-    if $container == (roles primary-name) { [] | store }
+    if $container == (roles primary-name) { load | where {|p| $p.keep? | default false } | store }
 }
 
 # Start the relays of the container

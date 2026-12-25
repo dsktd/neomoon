@@ -17,6 +17,7 @@ use ($LIB | path join homuncfg.nu)
 use ($LIB | path join lan.nu)
 use ($LIB | path join mounts.nu)
 use ($LIB | path join need.nu)
+use ($LIB | path join penpot.nu)
 use ($LIB | path join pin.nu)
 use ($LIB | path join rev.nu)
 use ($LIB | path join request.nu)
@@ -1776,6 +1777,30 @@ def --env "main port del" [spec: string, --from-host, --force] {
 #
 # list the ports; state says whether each relay is listening for the running container
 def --env "main port show" [] { cli { host-only; print (ports list $NAME) } }
+
+# Penpot, the design tool, on this computer alone
+def --env --wrapped "main penpot" [...words: string] { if ($words | is-empty) { cli { main penpot show } } else { group-help penpot $words } }
+
+# start Penpot
+#
+# start Penpot at http://localhost:9001, here and in every container; the first time it downloads its images. --open opens the browser once it answers
+def --env "main penpot start" [--open] {
+    cli {
+        host-only
+        print "Starting Penpot (the first time it downloads its images, which takes a while)..."
+        penpot start
+        print $"Ready: ($penpot.URL)"
+        if $open { ^xdg-open $penpot.URL }
+    }
+}
+
+# stop Penpot
+#
+# stop Penpot and free its memory; the designs stay
+def --env "main penpot stop" [] { cli { host-only; penpot stop } }
+
+# list Penpot's containers
+def --env "main penpot show" [] { cli { host-only; print (penpot show) } }
 
 # the paired devices of the remote Neomoon (its Elisp in another Emacs, e.g. Android Emacs over the VPN): its gateway at /neomoon-gateway/ behind the proxy and the device keys it accepts; a phone pairs with M-x neomoon-devices-pair
 def --env --wrapped "main device" [...words: string] { if ($words | is-empty) { cli { main device show } } else { group-help device $words } }

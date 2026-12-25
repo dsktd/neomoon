@@ -35,6 +35,8 @@
 #   sync      {}                     follow the pin and sync the image, as at a start
 #   netlog    {}                     bin/neom-netlog                 save what this machine's network did,
 #                                    for the service netwatch; only reads, at most one a minute
+#   penpot    {action}               start (in the background; how it goes is in host/penpot.json) or
+#                                    stop Penpot (lib/penpot.nu)
 #   service   {action, name}         restart one service of the manager's container
 #   side      {action, role}         restart one side role's container (the mechanic's: nothing of the
 #                                    mechanic is needed), recreated on the current image
@@ -53,6 +55,7 @@ use ($ROOT | path join lib cpu.nu)
 use ($ROOT | path join lib lan.nu)
 use ($ROOT | path join lib live.nu)
 use ($ROOT | path join lib mounts.nu)
+use ($ROOT | path join lib penpot.nu)
 use ($ROOT | path join lib pin.nu)
 use ($ROOT | path join lib ports.nu)
 use ($ROOT | path join lib request.nu)
@@ -62,7 +65,7 @@ use ($ROOT | path join lib roll.nu)
 use ($ROOT | path join lib slots.nu)
 use ($ROOT | path join lib store.nu)
 
-const KINDS = [restart role recreate report sync service side live netlog]
+const KINDS = [restart role recreate report sync service side live netlog penpot]
 const COCKPIT_ONLY = [recreate service side]
 # What the mechanic may ask of live code outside Neomoon: switch it off, or go back one rev
 const MECHANIC_LIVE = [off to-prev]
@@ -177,6 +180,18 @@ def --env dispatch [req: record, file: path]: nothing -> record {
             if $newest != null and (date now) - $newest < 1min { return {ok: true, text: "saved less than a minute ago"} }
             let r = ^timeout 60 sh ($ROOT | path join bin neom-netlog) $dir | complete
             {ok: ($r.exit_code == 0), text: (last-line $"($r.stderr)\n($r.stdout)")}
+        }
+        penpot => {
+            match ($a.action? | default "") {
+                start => {
+                    if (penpot starting) { return {ok: true, text: "already starting"} }
+                    # In the background: the first start downloads the images, and requests are answered one at a time
+                    ^sh -c 'nu "$@" </dev/null >/dev/null 2>&1 &' sh ($ROOT | path join run.nu) ...($env.NEOMOON_ARGS? | default "[]" | from json) penpot start
+                    {ok: true, text: "starting"}
+                }
+                stop => { penpot stop; {ok: true, text: "stopped"} }
+                _ => { {ok: false, text: "refused: the actions are start and stop"} }
+            }
         }
         sync => {
             $env.NEOMOON_HOST_SYNCED = ""
