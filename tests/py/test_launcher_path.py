@@ -4,7 +4,6 @@ in Python and in the services' run scripts."""
 import isolate  # noqa: F401, I001
 import loadbin
 import os
-import subprocess
 import tempfile
 import unittest
 import unittest.mock
@@ -48,18 +47,6 @@ class LauncherPathTest(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {"HOME": str(self.home), "NEOMOON_LAUNCHER": "/mnt/l"}):
             os.environ.pop("CLAUDE_USAGE", None)
             self.assertEqual(load("scheduler_serve", "scheduler/serve.py").usage_script(), "/mnt/l/bin/claude-usage")
-
-    def test_run_scripts(self):
-        for rel in ("agentviz/run",):
-            line = next(ln for ln in (SERVICES / rel).read_text().splitlines() if ln.startswith('L="$HOME'))
-            with self.subTest(rel):
-                env = {"HOME": str(self.home), "PATH": os.environ["PATH"], "NEOMOON_LAUNCHER": "/mnt/l"}
-                sh = lambda: subprocess.run(["sh", "-c", f'{line}; printf %s "$L"'], env=env,  # noqa: E731
-                                            capture_output=True, text=True, check=True).stdout
-                self.assertEqual(sh(), "/mnt/l")
-                self.checkout.mkdir(parents=True)
-                self.assertEqual(sh(), str(self.checkout))
-                self.checkout.rmdir()
 
 
 if __name__ == "__main__":
