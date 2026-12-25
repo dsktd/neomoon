@@ -532,6 +532,18 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
              :value (let ((v (or (plist-get plist :value) (plist-get plist :choice))))
                       (if (and (memq type '(chips checks)) (not (listp v))) (list v) v))
              :choices choices)))
+    (`(checklist ,id ,label . ,rows)
+     (let ((items (mapcar (lambda (row)
+                            (pcase row
+                              (`(,key ,(and title (pred stringp)) . ,more)
+                               (unless (string-match-p neomoon-transcript--inline-id-re (format "%s" key)) (error "bad row id %S" key))
+                               (list (format "%s" key) title (car (seq-take-while #'stringp more))
+                                     (plist-get (seq-drop-while #'stringp more) :on)))
+                              (_ (error "a checklist row is (ID \"Title\" \"detail\" :on t), not %S" row))))
+                          rows)))
+       (unless items (error "a checklist needs rows"))
+       (list :type 'checklist :id (format "%s" id) :label (format "%s" label) :items items
+             :value (mapcar #'car (seq-filter (lambda (i) (nth 3 i)) items)))))
     (`(secret ,id ,label) (list :type 'secret :id (format "%s" id) :label (format "%s" label)))
     (`(countdown ,id ,label . ,plist)
      (list :type 'countdown :id (format "%s" id) :label (format "%s" label)
@@ -620,6 +632,30 @@ The answer if there is one, else what the user set, else its start."
                       role (format "[set %s=%s on %s] neomoon:%s?id=%s&value=%s&state=done" id v uuid type id (url-hexify-string v))
                       place))))))))
 
+(defun neomoon-transcript--inline-draw-checklist (spec uuid answered)
+  "The rows of SPEC in message UUID, any number ticked and sent as one answer.
+Inert when ANSWERED.  None ticked is an answer too, \"none\"."
+  (let* ((id (plist-get spec :id)) (items (plist-get spec :items)) (keys (mapcar #'car items))
+         (have (neomoon-transcript--inline-list (neomoon-transcript--inline-current spec uuid)))
+         (have (seq-filter (lambda (k) (member k have)) keys)) (all (equal have keys))
+         (pick (lambda (new) (and (not answered) (neomoon-transcript--inline-pick spec uuid (string-join new ",")))))
+         (place (format "set %s/%s" uuid id)) (role (car neomoon-widget-context)) (value (if have (string-join have ",") "none")))
+    (concat
+     (propertize (plist-get spec :label) 'face 'neomoon-time) "\n"
+     (mapconcat (pcase-lambda (`(,key ,title ,detail . ,_))
+                  (let ((on (member key have)))
+                    (concat (neomoon-widget-button (concat (if on "☑ " "☐ ") title) (if on 'chip-on 'chip)
+                                                   (funcall pick (seq-filter (lambda (k) (if (equal k key) (not on) (member k have))) keys)))
+                            (and detail (propertize (concat "  " detail) 'face 'neomoon-time)) "\n")))
+                items "")
+     (if answered (neomoon-widget-button "✓ sent" 'disabled nil)
+       (concat (neomoon-widget-button (if all "Untick all" "Tick all") 'chip (funcall pick (if all nil keys))) " "
+               (neomoon-widget-op-button
+                place (if have (format "Send %d of %d" (length have) (length keys)) "Send none") 'primary
+                (lambda () (neomoon-widget-answer
+                            role (format "[set %s=%s on %s] neomoon:checks?id=%s&value=%s&state=done" id value uuid id (url-hexify-string value))
+                            place))))))))
+
 (defun neomoon-transcript--inline-text (v)
   "V as the text of an answer: numbers short, no spaces."
   (replace-regexp-in-string " " "_" (if (numberp v) (format "%g" v) (format "%s" v))))
@@ -645,6 +681,7 @@ The answer if there is one, else what the user set, else its start."
                                              (plist-get spec :confirm)))
           ((null uuid) (propertize (plist-get spec :label) 'face 'neomoon-link))
           ((eq type 'secret) (neomoon-transcript--secret spec uuid answered))
+          ((eq type 'checklist) (neomoon-transcript--inline-draw-checklist spec uuid (and answered t)))
           (t (neomoon-transcript--inline-draw-value spec uuid (and answered t))))))
 
 (defun neomoon-transcript-inline-link (label url)

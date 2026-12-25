@@ -156,6 +156,30 @@
     (neomoon-transcript-inline-test--press "x")
     (should (equal (neomoon-widget-value "m1" "chk") "y"))))
 
+(ert-deftest neomoon-transcript-inline-a-checklist-sends-any-number-of-its-rows-as-one-answer ()
+  (neomoon-transcript-inline-test--with "Pick:\n```widgetry\n(checklist tune \"What?\" (power \"Power mode\" \"by the charger\" :on t) (charge \"Charge limit\") (kernel \"Kernel\" \"needs a reboot\"))\n```"
+    (let ((text (neomoon-transcript-inline-test--text)))
+      (dolist (want '("What\\?" "☑ Power mode +by the charger" "☐ Charge limit" "☐ Kernel +needs a reboot" "Send 1 of 3"))
+        (should (string-match-p want text))))
+    (neomoon-transcript-inline-test--press "Tick all")
+    (should (equal (neomoon-widget-value "m1" "tune") "power,charge,kernel"))
+    (neomoon-transcript-inline-test--press "Untick all")
+    (should (string-match-p "Send none" (neomoon-transcript-inline-test--text)))
+    (neomoon-transcript-inline-test--press "Kernel")
+    (neomoon-transcript-inline-test--press "Power mode")   ; the answer has the order of the rows
+    (should-not neomoon-stub-acts)
+    (neomoon-transcript-inline-test--press "Send 2 of 3")
+    (neomoon-transcript-inline-test--settle)
+    (should (string-match-p "\\`\\[set tune=power,kernel on m1\\] neomoon:checks" (alist-get 'text (car neomoon-stub-acts))))
+    (let ((text (neomoon-transcript-inline-test--text)))
+      (should (string-match-p "☑ Power mode" text))
+      (should (string-match-p "✓ sent" text)))))
+
+(ert-deftest neomoon-transcript-inline-a-checklist-that-is-wrong-says-why ()
+  (let ((neomoon-transcript--inline-seen (make-hash-table :test #'equal)) (neomoon-report-functions nil))
+    (should (string-match-p "not drawn: a checklist needs rows" (neomoon-transcript-inline-fence "widgetry" "(checklist a \"What?\")")))
+    (should (string-match-p "not drawn: a checklist row is" (neomoon-transcript-inline-fence "widgetry" "(checklist a \"What?\" (b))")))))
+
 (ert-deftest neomoon-transcript-inline-a-widgetry-block-and-a-component-in-a-reply ()
   (neomoon-transcript-inline-test--with "Pick:\n```widgetry\n(buttons (go \"Go\") (stop \"Stop\"))\n```\n```status\n(done \"Build\" \"3 s\")\n```\nafter"
     (neomoon-transcript-inline-test--press "Stop")
