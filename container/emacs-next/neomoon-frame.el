@@ -556,14 +556,16 @@ The layer is its WGSL, or a function that returns it."
 (defun neomoon-fx--write (alist)
   "Write the uniforms of ALIST that differ from what the shader has."
   (let ((changed (seq-remove (lambda (u) (equal (cdr u) (gethash (car u) neomoon-fx--sent)))
-                             alist)))
+                             alist))
+        (start (float-time)))
     (when changed
       (if (fboundp 'neomacs-frame-shader-set-uniforms)
           (neomacs-frame-shader-set-uniforms changed)
         (pcase-dolist (`(,name . ,value) changed)
           (neomacs-frame-shader-set-uniform name value)))
       (pcase-dolist (`(,name . ,value) changed)
-        (puthash name value neomoon-fx--sent)))))
+        (puthash name value neomoon-fx--sent))
+      (neomoon-sched-note "neomoon-fx--write (the renderer's queue)" start)))) ; its queue is bounded: a full one waits
 
 (defun neomoon-fx--compose ()
   "The shader source and uniform inits of the effects that are on."
@@ -723,11 +725,12 @@ fn layer_marks(p: vec2<f32>, base: vec4<f32>) -> vec4<f32> {
 (defun neomoon-fx--box (win beg end where)
   "The frame rect of the text BEG to END in WIN, as WHERE says.
 `node' is all its lines; `line' or `end' a square after its first or last."
-  (let* ((e (window-inside-pixel-edges win)) (h (frame-char-height (window-frame win)))
+  (let* ((start (float-time)) (e (window-inside-pixel-edges win)) (h (frame-char-height (window-frame win)))
          (stop (save-excursion (goto-char (if (eq where 'line) beg end))
                                (if (eq where 'line) (line-end-position) (progn (skip-chars-backward " \t\n" beg) (point)))))
          (top (pos-visible-in-window-p (if (eq where 'node) beg stop) win t))
          (bot (and top (pos-visible-in-window-p (max beg (1- end)) win t))))
+    (neomoon-sched-note "neomoon-fx--box (measuring a row)" start)
     (when (and top bot)
       (if (eq where 'node)
           (list (nth 0 e) (+ (nth 1 e) (nth 1 top)) (- (nth 2 e) (nth 0 e)) (+ h (- (nth 1 bot) (nth 1 top))))
