@@ -611,6 +611,20 @@ def check_heartbeat():
     return [f"heartbeat: manager stale {age}s"] if age > 600 else []
 
 
+def check_errwatch():
+    """errwatch saves its state on every pass that works; one that fails each time only logs it.
+    Measured against the Manager's beat, so a suspend, which stops both, is no finding."""
+    d = os.path.join(services_dir(), "errwatch")
+    if os.path.exists(os.path.join(d, "disabled")):
+        return []
+    beat = os.environ.get("MANAGER_HEARTBEAT") or os.path.join(services_dir(), "manager", "heartbeat")
+    try:
+        behind = int(os.path.getmtime(beat) - os.path.getmtime(os.path.join(d, "state.json")))
+    except OSError:
+        return []
+    return [f"errwatch: no scan worked for {behind}s (see errwatch/log)"] if behind > 600 else []
+
+
 def check_runs():
     """FILES only: the Manager's scheduler still runs the gauge (a --notify row a day)."""
     if not FILES:
@@ -639,6 +653,7 @@ CHECKS = [
     check_context,
     check_proxy,
     check_heartbeat,
+    check_errwatch,
     check_runs,
     check_load,
 ]

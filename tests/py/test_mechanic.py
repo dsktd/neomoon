@@ -161,6 +161,23 @@ class Mechanic(unittest.TestCase):
             ],
         )
 
+    def test_an_errwatch_whose_scans_fail_is_found(self):
+        self.service("up", pid=1)
+        env = self.files_mode()
+        state = self.svc / "errwatch/state.json"
+        state.parent.mkdir()
+        state.write_text("{}")
+        self.assertEqual(self.run_m(**env), [])
+        os.utime(state, (time.time() - 5000,) * 2)
+        self.assertEqual(len(self.run_m(**env)), 1)
+        self.assertIn("errwatch: no scan worked for", self.run_m(**env)[0])
+        # both as old: the laptop slept
+        os.utime(self.svc / "manager/heartbeat", (time.time() - 5000,) * 2)
+        self.assertNotIn("errwatch", " ".join(self.run_m(**env)))
+        (state.parent / "disabled").write_text("")
+        os.utime(self.svc / "manager/heartbeat")
+        self.assertEqual(self.run_m(**env), [])
+
     def test_files_mode_skips_the_network_checks(self):
         self.service("up", pid=1)
         env = {**self.files_mode(), "MECHANIC_STATUS_URL": (self.svc / "none").as_uri()}
