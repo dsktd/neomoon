@@ -58,6 +58,21 @@ class Jobs(unittest.TestCase):
         self.assertEqual(found["cargo"]["pids"], {3, 4})
         self.assertEqual(found["cargo"]["ticks"], 40)
 
+    def test_a_build_by_any_cargo_command_is_one_job(self):
+        self.assertEqual(heavy.classify(["cargo", "rustc", "--release", "-p", "app"]), ("cargo", "rustc app"))
+        procs = {
+            2: proc(2, 1, "bash", "build.sh"),
+            3: proc(3, 2, "/nix/store/x/bin/cargo", "ndk", "--platform", "26"),
+            4: proc(4, 3, "rustc", "--crate-name", "tokio"),
+            5: proc(5, 3, "rustc", "--crate-name", "ring"),
+            6: proc(6, 1, "cargo", "fmt"),
+            7: proc(7, 1, "rustc", "--crate-name", "alone"),
+        }
+        found = {j["pid"]: j for j in heavy.jobs(procs)}
+        self.assertEqual(set(found), {3, 7})
+        self.assertEqual((found[3]["kind"], found[3]["what"], found[3]["pids"]), ("cargo", "ndk 26", {3, 4, 5}))
+        self.assertEqual(heavy.phase(found[3], procs, set()), "compiling ring, tokio (2 crates so far)")
+
     def test_commands_under_the_tracker_are_its_own(self):
         procs = {
             2: proc(2, 1, "python3", "/opt/x/cmd/neomoon-track", "--", "sh", "-c", "cargo build"),

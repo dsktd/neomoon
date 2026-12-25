@@ -37,7 +37,7 @@ DOOR = DOOR if DOOR.exists() else Path("/opt/homun/neomoon-task")
 TICK, IDLE = 2.0, 10.0
 SWEEP = 60.0  # seconds between two sweeps: running tasks of this place whose process is gone end lost
 HZ = os.sysconf("SC_CLK_TCK")
-CARGO_SUBS = {"build", "check", "test", "nextest", "clippy", "bench", "run", "doc", "install"}
+CARGO_SUBS = {"build", "check", "test", "nextest", "clippy", "bench", "run", "doc", "install", "rustc", "rustdoc"}
 SCRIPTS = {"neom-compile", "neom-ert"}
 
 
@@ -101,8 +101,14 @@ def scan(proc="/proc"):
 
 def jobs(procs):
     """The jobs of a process table: [{pid, start, kind, what, pids, ticks, cwd, argv}], the topmost
-    heavy process of each tree as the root, its descendants in `pids`."""
+    heavy process of each tree as the root, its descendants in `pids`. A cargo that runs compilers is
+    a build whatever its subcommand (an alias, `cargo ndk`): else each crate would be a job."""
     heavy = {pid: c for pid, p in procs.items() if (c := classify(p["argv"]))}
+    for pid in [pid for pid, (kind, _) in heavy.items() if kind == "rustc"]:
+        for up in ancestors(pid, procs)[1:]:
+            argv = procs[up]["argv"]
+            if up not in heavy and argv and re.match(r"cargo(-|$)", os.path.basename(argv[0])):
+                heavy[up] = "cargo", " ".join([a for a in argv[1:] if not a.startswith(("-", "+"))][:2])
     kids = {}
     for p in procs.values():
         kids.setdefault(p["ppid"], []).append(p["pid"])
