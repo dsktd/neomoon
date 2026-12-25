@@ -1,11 +1,43 @@
 # What the host service (bin/neom-host) and the scripts that answer its requests share: the clock,
 # a request's age, the manager's alarm line and whether an update is running.
 
+const REASON_MAX = 200
+
 # Epoch seconds now
 export def now []: nothing -> int { date now | format date "%s" | into int }
 
 # Seconds since an epoch-seconds timestamp (negative when it lies in the future)
 export def age [ts: int]: nothing -> int { (now) - $ts }
+
+# The request of a host service's handler (bin/claude-restart-on-request, -role-on-request), read from its
+# file: a JSON object with an epoch `ts`, `by` a role name and `reason` one printable line; an error names
+# what is wrong. The handler checks the fields of its own.
+export def checked [file: path]: nothing -> record {
+    let row = try { open --raw $file | from json } catch { error make {msg: "not JSON"} }
+    if ($row | describe -d | get type) != record { error make {msg: "not a JSON object"} }
+    if ($row.ts? | describe) != int or $row.ts <= 0 { error make {msg: "ts is not epoch seconds"} }
+    if not (role-name $row.by?) { error make {msg: "by is not a role name"} }
+    let reason = $row.reason? | default ""
+    if ($reason | describe) != string or ($reason | str trim | is-empty) { error make {msg: "reason is empty"} }
+    if ($reason | str length) > $REASON_MAX { error make {msg: $"reason is over ($REASON_MAX) characters"} }
+    if ($reason =~ '[\x00-\x1f\x7f]') { error make {msg: "reason has a control character"} }
+    $row
+}
+
+# Whether a request's word can be a role's name
+export def role-name [word: any]: nothing -> bool { ($word | describe) == string and $word =~ '^[a-z][a-z0-9-]{0,19}$' }
+
+# The rows of a limiter's file, one JSON object a line, [] without it
+export def granted [file: path]: nothing -> list<record> {
+    if not ($file | path exists) { return [] }
+    open --raw $file | lines | where ($it | str trim | is-not-empty) | each { from json }
+}
+
+# Count a granted request in the limiter's file
+export def grant [file: path, row: record] {
+    mkdir ($file | path dirname)
+    ({ts: (now)} | merge $row | to json --raw) + "\n" | save -a $file
+}
 
 # One bus message through `homun-msg send`; a failure is one line on stderr, never an error
 export def bus-send [to: string, name: string, msg: string] {

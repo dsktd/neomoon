@@ -454,22 +454,20 @@ def host_timezone []: nothing -> any {
 # by itself: `workdir`, `paths` (project mounts, first), `gh` (a persisted ~/.config/gh), `extra`
 # (mounts after the common ones), `env`, `volumes` (named volumes: the Nix store, Claude Code, the
 # API key), `mkdirs` and `seed` for prepare. A role's come from its manifest's `session` and
-# `access` (lib/roles.nu): all of ~/claude, and nothing more unless the manifest says so. The
+# `access` (lib/roles.nu): all of ~/claude, and nothing more unless the manifest says so;
 # the editor's are fixed here: all of ~/claude, no gh, every role's Claude state read-only with the
 # credentials masked, the user's inboxes and secrets writable (~/claude/design/emacs-container/DESIGN.md).
 def cal-inbox []: nothing -> path { root | path join .services mechanic cal-inbox }
-# Where Neomoon on an older image asks for a recreate (`<epoch> restart [force]`; bin/claude-update-on-request)
-def update-inbox []: nothing -> path { root | path join .services update emacs-request }
 # Neomoon's part of the host service's request spool (bin/neom-host): what only the user may
 # ask for (a recreate) is taken from here, so it is rw only in the editor
 def host-inbox []: nothing -> path { root | path join .services host requests cockpit }
 # The user's answers to the Manager's permission prompts (container/permission-hook.sh): rw only in the editor
 def approve-answers []: nothing -> path { root | path join .services approve answers }
-# The user's request for /compact in the Manager's TUI (`neomoond session relay` reads it): rw only in the editor
 # Secrets the user types into their Emacs (the secret widget): OUTSIDE ~/claude, so the shared rw root never shows it.
 # Mounted at a fixed path only in the editor (rw) and the Manager (ro); the mechanic and others get nothing.
 def secrets-host []: nothing -> path { $env.HOME | path join .local share claude-secrets inbox }
 const SECRETS_DST = "/run/claude-secrets"
+# The user's request for /compact in the Manager's TUI (`neomoond session relay` reads it): rw only in the editor
 def compact-inbox []: nothing -> path { root | path join .services compact emacs-request }
 
 # The bus (container/neom-msg): bus/<role>/inbox.jsonl for every enabled role and bus/user/ for the
@@ -512,7 +510,7 @@ def memory-flags [role: record]: nothing -> list<string> {
 def shape [role: record]: nothing -> record {
     let home = $env.HOME
     let all = [{src: (root), dst: (root), mode: rw}]
-    let shared = [(root) (root | path join .bare) (root | path join .services) (cal-inbox) (update-inbox) (host-inbox) (approve-answers) (compact-inbox)]
+    let shared = [(root) (root | path join .bare) (root | path join .services) (cal-inbox) (host-inbox) (approve-answers) (compact-inbox)]
     let volumes = [
         --volume=claude-nix:/nix
         $'--volume=claude-nix-cache:($home)/.cache/nix'
@@ -555,7 +553,7 @@ def shape [role: record]: nothing -> record {
     let secrets = $access.secrets? | default null
     # The user's words and requests (the mechanic's inbox, update, approve, compact): only Neomoon
     # keeps them rw; every role overmounts them ro
-    let inbox_ro = [(cal-inbox) (update-inbox) (host-inbox) (approve-answers) (compact-inbox)] | each {|d| {src: $d, dst: $d, mode: ro} }
+    let inbox_ro = [(cal-inbox) (host-inbox) (approve-answers) (compact-inbox)] | each {|d| {src: $d, dst: $d, mode: ro} }
     let own_state = bus-root | path join $role.role user-state
     let bus_ro = [...(bus-user-dirs) ...(bus-state-dirs | where {|d| $d != $own_state })] | each {|d| {src: $d, dst: $d, mode: ro} }
     {
