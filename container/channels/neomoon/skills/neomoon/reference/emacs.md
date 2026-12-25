@@ -84,6 +84,8 @@ The `git` server of the `neomoon` plugin (`mcp__plugin_neomoon_git__*`) runs the
 with fixed argv, no shell, so a commit or landing shows in the transcript as one card (hash,
 subject, diffstat). Prefer it over git in Bash:
 
+- To show the user a change in a reply, write a ` ```commit ` fence (`<absolute repo path> <rev>` or
+  `<rev>..<rev>`) rather than a command or a pasted diff: `ui.md`, "In a reply".
 - `git_status(path)`, `git_log(path, n, range)`, `git_diff(path, staged, files)`: read-only,
   allowed without a prompt.
 - `git_worktree(op, repo, workspace, branch, base)`: `add` fetches the bare clone and adds

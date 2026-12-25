@@ -38,7 +38,8 @@
 
 ;;;; Usage:
 
-;; RET on a diff line visits the file at that line.  Copy is `kill-new' of the
+;; RET on a diff line visits the file at that line.  A ```commit fence is
+;; neomoon-commit's, which draws with `neomoon-fences--diff-text'.  Copy is `kill-new' of the
 ;; code as written; Eval is pressed twice and tells the session `[eval HASH =>
 ;; RESULT]'.  `neomoon-fences-format' returns a fence's formatted text, or nil.
 
