@@ -501,7 +501,7 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
 (defun neomoon-transcript--inline-number (s) (and (stringp s) (string-match-p "\\`-?[0-9]+\\(?:\\.[0-9]+\\)?\\'" s) (string-to-number s)))
 (defun neomoon-transcript--inline-list (s) (and (stringp s) (split-string s "," t " ")))
 
-;; Specs: plists (:type :id :label :value :on :min :max :choices :url) from a link or a form
+;; Specs: plists (:type :id :label :value :on :min :max :choices :url :items :parts) from a link or a form
 
 (defun neomoon-transcript--inline-link-spec (label url)
   "The spec of the widget link URL with LABEL, or nil when URL is no widget link."
@@ -522,6 +522,29 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
   "The confirm kind S names, `hold' or `drag', or nil for a plain click."
   (car (member (and s (intern-soft s)) '(hold drag))))
 
+;; A row of a checklist, table or ranking is (KEY CELLS ON)
+(defun neomoon-transcript--inline-rows (type rows)
+  "The ROWS of a TYPE of widget, each (ID \"Title\" \"more\"... :on t), as items."
+  (unless rows (error "a %s needs rows" type))
+  (let ((items (mapcar (lambda (row)
+                         (let* ((cell (lambda (x) (or (stringp x) (numberp x))))
+                                (cells (and (proper-list-p row) (seq-take-while cell (cdr row)))))
+                           (unless cells (error "a %s row is (ID \"Title\" \"detail\" :on t), not %S" type row))
+                           (list (neomoon-transcript--inline-id (car row)) (mapcar (lambda (c) (format "%s" c)) cells)
+                                 (plist-get (seq-drop-while cell (cdr row)) :on))))
+                       rows)))
+    (neomoon-transcript--inline-distinct (mapcar #'car items))
+    items))
+
+(defun neomoon-transcript--inline-id (id)
+  "ID as text, or an error when it is none."
+  (let ((id (format "%s" id)))
+    (if (string-match-p neomoon-transcript--inline-id-re id) id (error "bad id %S" id))))
+
+(defun neomoon-transcript--inline-distinct (ids)
+  "An error when one of IDS is there twice."
+  (unless (equal ids (seq-uniq ids)) (error "an id is there twice in %S" ids)))
+
 (defun neomoon-transcript--inline-form-spec (form)
   "The spec of FORM, such as (toggle ID \"Label\" :on t), or an error."
   (pcase form
@@ -532,18 +555,26 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
              :value (let ((v (or (plist-get plist :value) (plist-get plist :choice))))
                       (if (and (memq type '(chips checks)) (not (listp v))) (list v) v))
              :choices choices)))
-    (`(checklist ,id ,label . ,rows)
-     (let ((items (mapcar (lambda (row)
-                            (pcase row
-                              (`(,key ,(and title (pred stringp)) . ,more)
-                               (unless (string-match-p neomoon-transcript--inline-id-re (format "%s" key)) (error "bad row id %S" key))
-                               (list (format "%s" key) title (car (seq-take-while #'stringp more))
-                                     (plist-get (seq-drop-while #'stringp more) :on)))
-                              (_ (error "a checklist row is (ID \"Title\" \"detail\" :on t), not %S" row))))
-                          rows)))
-       (unless items (error "a checklist needs rows"))
-       (list :type 'checklist :id (format "%s" id) :label (format "%s" label) :items items
-             :value (mapcar #'car (seq-filter (lambda (i) (nth 3 i)) items)))))
+    (`(,(and type (or 'checklist 'table 'ranking)) ,id ,label . ,rest)
+     (let* ((head (and (eq type 'table)
+                       (if (and (consp (car rest)) (seq-every-p #'stringp (car rest))) (pop rest)
+                         (error "a table needs its columns first, (\"Name\" \"Size\")"))))
+            (one (and (eq (car rest) :pick) (pop rest) (eq (pop rest) 'one)))
+            (items (neomoon-transcript--inline-rows type rest)))
+       (list :type type :id (format "%s" id) :label (format "%s" label) :items items :head head :one one
+             :value (mapcar #'car (if (eq type 'ranking) items (seq-filter (lambda (i) (nth 2 i)) items))))))
+    (`(text ,id ,label . ,rest)
+     (list :type 'text :id (format "%s" id) :label (format "%s" label) :hint (and (stringp (car rest)) (pop rest))
+           :value (format "%s" (or (plist-get rest :value) ""))))
+    (`(form ,id ,label . ,forms)
+     (let ((parts (mapcar #'neomoon-transcript--inline-form-spec forms)))
+       (unless parts (error "a form needs widgets"))
+       (dolist (part parts)
+         (when (memq (plist-get part :type) '(form secret countdown meter))
+           (error "a form cannot hold a %s" (plist-get part :type))))
+       (neomoon-transcript--inline-distinct
+        (mapcar (lambda (part) (neomoon-transcript--inline-id (plist-get part :id))) parts))
+       (list :type 'form :id (format "%s" id) :label (format "%s" label) :parts parts)))
     (`(secret ,id ,label) (list :type 'secret :id (format "%s" id) :label (format "%s" label)))
     (`(countdown ,id ,label . ,plist)
      (list :type 'countdown :id (format "%s" id) :label (format "%s" label)
@@ -587,7 +618,9 @@ secret, never its text."
   "The value of SPEC now.
 The answer if there is one, else what the user set, else its start."
   (let* ((id (plist-get spec :id)) (answered (assoc id (neomoon-transcript--answers (car neomoon-widget-context) uuid))))
-    (cond (answered (cdr answered))
+    (cond ((eq (plist-get spec :type) 'text)   ; an answer has no spaces: what was typed here is better
+           (or (neomoon-widget-value uuid id) (and answered (string-replace "_" " " (cdr answered))) (plist-get spec :value)))
+          (answered (cdr answered))
           (t (neomoon-widget-value uuid id (pcase (plist-get spec :type)
                                         ('toggle (if (plist-get spec :on) "on" "off"))
                                         ((or 'slider 'meter) (or (plist-get spec :value) (plist-get spec :min) 0))
@@ -599,7 +632,7 @@ The answer if there is one, else what the user set, else its start."
   (lambda () (neomoon-widget-set uuid (plist-get spec :id) new)))
 
 (defun neomoon-transcript--inline-draw-value (spec uuid answered)
-  "The widget of SPEC, its value, as chips and buttons; inert when ANSWERED."
+  "The label and value of SPEC, as chips and buttons; inert when ANSWERED."
   (let* ((type (plist-get spec :type)) (v (neomoon-transcript--inline-current spec uuid)) (label (plist-get spec :label))
          (act (lambda (new) (and (not answered) (neomoon-transcript--inline-pick spec uuid new)))))
     (concat
@@ -617,44 +650,105 @@ The answer if there is one, else what the user set, else its start."
        ((or 'selector 'chips)
         (mapconcat (lambda (c) (neomoon-widget-button c (if (equal c v) 'chip-on 'chip) (funcall act c)))
                    (plist-get spec :choices) " "))
+       ('text (neomoon-widget-button
+               (if (string-empty-p v) (concat "✎ " (or (plist-get spec :hint) "type here")) v) (if (string-empty-p v) 'chip 'chip-on)
+               (and (not answered)
+                    (lambda () (neomoon-widget-set uuid (plist-get spec :id)
+                                                   (string-trim (replace-regexp-in-string "[\n\t]+" " " (read-string (concat label ": ") v))))))
+               :help "Type it in the minibuffer"))
        ('checks
         (let ((have (neomoon-transcript--inline-list v)))
           (mapconcat (lambda (c) (neomoon-widget-button c (if (member c have) 'chip-on 'chip)
                                                    (funcall act (string-join (if (member c have) (remove c have) (append have (list c))) ","))))
-                     (plist-get spec :choices) " "))))
-     " "
-     (if answered (neomoon-widget-button "✓ sent" 'disabled nil)
-       (let* ((role (car neomoon-widget-context)) (id (plist-get spec :id)) (place (format "set %s/%s" uuid id))
-              (v (neomoon-transcript--inline-text (neomoon-transcript--inline-current spec uuid))))
-         (neomoon-widget-op-button
-          place "Send" 'primary
-          (lambda () (neomoon-widget-answer
-                      role (format "[set %s=%s on %s] neomoon:%s?id=%s&value=%s&state=done" id v uuid type id (url-hexify-string v))
-                      place))))))))
+                     (plist-get spec :choices) " ")))))))
 
-(defun neomoon-transcript--inline-draw-checklist (spec uuid answered)
-  "The rows of SPEC in message UUID, any number ticked and sent as one answer.
-Inert when ANSWERED.  None ticked is an answer too, \"none\"."
-  (let* ((id (plist-get spec :id)) (items (plist-get spec :items)) (keys (mapcar #'car items))
-         (have (neomoon-transcript--inline-list (neomoon-transcript--inline-current spec uuid)))
-         (have (seq-filter (lambda (k) (member k have)) keys)) (all (equal have keys))
-         (pick (lambda (new) (and (not answered) (neomoon-transcript--inline-pick spec uuid (string-join new ",")))))
-         (place (format "set %s/%s" uuid id)) (role (car neomoon-widget-context)) (value (if have (string-join have ",") "none")))
+(defun neomoon-transcript--inline-have (spec uuid)
+  "The keys of SPEC's rows that are picked now; of a ranking all, in its order."
+  (let ((keys (mapcar #'car (plist-get spec :items)))
+        (have (neomoon-transcript--inline-list (neomoon-transcript--inline-current spec uuid))))
+    (if (eq (plist-get spec :type) 'ranking)
+        (seq-uniq (append (seq-filter (lambda (k) (member k keys)) have) keys))
+      (seq-filter (lambda (k) (member k have)) keys))))
+
+(defun neomoon-transcript--inline-draw-rows (spec uuid answered)
+  "The title and rows of SPEC, a checklist or table; inert when ANSWERED."
+  (let* ((items (plist-get spec :items)) (keys (mapcar #'car items)) (have (neomoon-transcript--inline-have spec uuid))
+         (one (plist-get spec :one)) (head (plist-get spec :head))
+         (widths (and head (neomoon-md--widths
+                            (cl-loop for i below (length head) collect
+                                     (cl-loop for cells in (cons head (mapcar #'cadr items)) maximize (string-width (or (nth i cells) ""))))
+                            (- neomoon-md-room 2 (* 2 (length head))))))
+         (fit (lambda (cells) (cl-loop for w in widths for i from 0
+                                       collect (truncate-string-to-width (or (nth i cells) "") w nil ?\s "…"))))
+         (pick (lambda (new) (and (not answered) (neomoon-transcript--inline-pick spec uuid (string-join new ","))))))
     (concat
-     (propertize (plist-get spec :label) 'face 'neomoon-time) "\n"
-     (mapconcat (pcase-lambda (`(,key ,title ,detail . ,_))
-                  (let ((on (member key have)))
-                    (concat (neomoon-widget-button (concat (if on "☑ " "☐ ") title) (if on 'chip-on 'chip)
-                                                   (funcall pick (seq-filter (lambda (k) (if (equal k key) (not on) (member k have))) keys)))
-                            (and detail (propertize (concat "  " detail) 'face 'neomoon-time)) "\n")))
+     (propertize (plist-get spec :label) 'face 'neomoon-time)
+     (and head (propertize (concat "\n   " (string-join (funcall fit head) "  ")) 'face 'neomoon-time))
+     (mapconcat (pcase-lambda (`(,key ,cells ,_))
+                  (let ((on (member key have)) (cells (if head (funcall fit cells) cells)))
+                    (concat "\n" (neomoon-widget-button
+                                  (concat (if one (if on "● " "○ ") (if on "☑ " "☐ ")) (car cells)) (if on 'chip-on 'chip)
+                                  (funcall pick (if one (and (not on) (list key))
+                                                  (seq-filter (lambda (k) (if (equal k key) (not on) (member k have))) keys))))
+                            (and (cdr cells) (propertize (concat (if head " " "  ") (string-join (cdr cells) "  ")) 'face 'neomoon-time)))))
                 items "")
-     (if answered (neomoon-widget-button "✓ sent" 'disabled nil)
-       (concat (neomoon-widget-button (if all "Untick all" "Tick all") 'chip (funcall pick (if all nil keys))) " "
-               (neomoon-widget-op-button
-                place (if have (format "Send %d of %d" (length have) (length keys)) "Send none") 'primary
-                (lambda () (neomoon-widget-answer
-                            role (format "[set %s=%s on %s] neomoon:checks?id=%s&value=%s&state=done" id value uuid id (url-hexify-string value))
-                            place))))))))
+     (and (not answered) (not one)
+          (let ((all (equal have keys)))
+            (concat "\n" (neomoon-widget-button (if all "Untick all" "Tick all") 'chip (funcall pick (if all nil keys)))))))))
+
+(defun neomoon-transcript--inline-draw-ranking (spec uuid answered)
+  "The title and rows of SPEC in order, with ▲ and ▼; inert when ANSWERED."
+  (let* ((have (neomoon-transcript--inline-have spec uuid)) (last (1- (length have)))
+         (swap (lambda (i j) (and (not answered) (<= 0 (min i j)) (<= (max i j) last)
+                                  (let ((new (copy-sequence have)))
+                                    (cl-rotatef (nth i new) (nth j new))
+                                    (neomoon-transcript--inline-pick spec uuid (string-join new ",")))))))
+    (concat
+     (propertize (plist-get spec :label) 'face 'neomoon-time)
+     (cl-loop for key in have for i from 0
+              for (title detail) = (cadr (assoc key (plist-get spec :items)))
+              for up = (funcall swap i (1- i)) for down = (funcall swap i (1+ i))
+              concat (concat "\n" (neomoon-widget-button "▲" (if up 'chip 'disabled) up) (neomoon-widget-button "▼" (if down 'chip 'disabled) down)
+                             (format " %d. %s" (1+ i) title) (and detail (propertize (concat "  " detail) 'face 'neomoon-time)))))))
+
+(defun neomoon-transcript--inline-body (spec uuid answered)
+  "The widget of SPEC in message UUID without its Send; inert when ANSWERED."
+  (pcase (plist-get spec :type)
+    ('form (concat (propertize (plist-get spec :label) 'face 'neomoon-time) "\n"
+                   (mapconcat (lambda (part) (neomoon-transcript--inline-body part uuid answered)) (plist-get spec :parts) "\n")))
+    ('ranking (neomoon-transcript--inline-draw-ranking spec uuid answered))
+    ((or 'checklist 'table) (neomoon-transcript--inline-draw-rows spec uuid answered))
+    (_ (neomoon-transcript--inline-draw-value spec uuid answered))))
+
+(defun neomoon-transcript--inline-result (spec uuid)
+  "The value of SPEC in message UUID as an answer has it: no spaces."
+  (let ((v (neomoon-transcript--inline-current spec uuid)))
+    (pcase (plist-get spec :type)
+      ((or 'checklist 'table 'ranking) (string-join (or (neomoon-transcript--inline-have spec uuid) '("none")) ","))
+      ('text (truncate-string-to-width (replace-regexp-in-string "[][ \t\n]+" "_" v) 80))
+      (_ (neomoon-transcript--inline-text v)))))
+
+(defun neomoon-transcript--inline-send (spec uuid answered)
+  "The button that sends SPEC of message UUID as one answer; spent when ANSWERED.
+A typed text follows the answer in full, on a line of its own."
+  (if answered (neomoon-widget-button "✓ sent" 'disabled nil)
+    (let* ((type (plist-get spec :type)) (id (plist-get spec :id)) (role (car neomoon-widget-context)) (place (format "set %s/%s" uuid id))
+           (parts (or (plist-get spec :parts) (list spec))) (items (plist-get spec :items))
+           (values (mapcar (lambda (part) (cons (plist-get part :id) (neomoon-transcript--inline-result part uuid))) parts))
+           (typed (cl-loop for part in parts for text = (and (eq (plist-get part :type) 'text) (neomoon-transcript--inline-current part uuid))
+                           unless (member text '(nil "")) concat (format "\n%s: %s" (plist-get part :id) text)))
+           (have (and items (neomoon-transcript--inline-have spec uuid)))
+           (label (cond ((memq type '(ranking form)) "Send") ((null items) "Send") ((null have) "Send none")
+                        ((plist-get spec :one) "Send") (t (format "Send %d of %d" (length have) (length items))))))
+      (if (and (eq type 'text) (string-empty-p typed)) (neomoon-widget-button label 'disabled nil)
+        (neomoon-widget-op-button
+         place label 'primary
+         (lambda ()
+           (neomoon-widget-answer
+            role (concat (format "[set %s on %s] neomoon:%s?id=%s" (mapconcat (lambda (v) (format "%s=%s" (car v) (cdr v))) values " ") uuid
+                                 (if (memq type '(checklist table)) 'checks type) id)
+                         (and (not (eq type 'form)) (concat "&value=" (url-hexify-string (cdar values)))) "&state=done" typed)
+            place)))))))
 
 (defun neomoon-transcript--inline-text (v)
   "V as the text of an answer: numbers short, no spaces."
@@ -671,7 +765,9 @@ Inert when ANSWERED.  None ticked is an answer too, \"none\"."
 (defun neomoon-transcript--inline-draw (spec)
   "The string of the widget SPEC, in the message being drawn."
   (let* ((uuid (cdr neomoon-widget-context)) (type (plist-get spec :type)) (id (plist-get spec :id))
-         (answered (and uuid (assoc id (neomoon-transcript--answers (car neomoon-widget-context) uuid)))))
+         ;; a form is answered by its widgets
+         (key (if (eq type 'form) (plist-get (car (plist-get spec :parts)) :id) id))
+         (answered (and uuid (assoc key (neomoon-transcript--answers (car neomoon-widget-context) uuid)))))
     (cond ((not (string-match-p neomoon-transcript--inline-id-re id)) (error "bad id %S" id))
           ((eq type 'link)
            (let ((url (or (plist-get spec :url) (error "no web url"))))
@@ -681,8 +777,10 @@ Inert when ANSWERED.  None ticked is an answer too, \"none\"."
                                              (plist-get spec :confirm)))
           ((null uuid) (propertize (plist-get spec :label) 'face 'neomoon-link))
           ((eq type 'secret) (neomoon-transcript--secret spec uuid answered))
-          ((eq type 'checklist) (neomoon-transcript--inline-draw-checklist spec uuid (and answered t)))
-          (t (neomoon-transcript--inline-draw-value spec uuid (and answered t))))))
+          (t (concat (neomoon-transcript--inline-body spec uuid (and answered t))
+                     (cond ((memq type '(form ranking)) "\n")
+                           ((and answered (plist-get spec :items)) "\n") ((plist-get spec :one) "\n") (t " "))
+                     (neomoon-transcript--inline-send spec uuid answered))))))
 
 (defun neomoon-transcript-inline-link (label url)
   "The widget string of the link LABEL to URL, or nil when it is not a widget link."
@@ -903,8 +1001,10 @@ One pass over BLOCKS; the first call to name an id wins."
           (puthash (match-string 1 text) (neomoon-transcript-tools-str (alist-get 'input b) 'description) table))))))
 
 (defun neomoon-transcript--click-p (b)
-  "Non-nil when the user block or say op B is only a widget click or set event."
-  (string-match-p "\\`\\[\\(?:clicked\\|set\\) [^]]* on [^]]*\\]\\(?:[ \t\n]\\|neomoon:[^ \t\n]*\\)*\\'"
+  "Non-nil when the user block or say op B is only a widget click or set event.
+The texts typed into a widget, `ID: text' lines after its link, are part of it."
+  (string-match-p (concat "\\`\\[\\(?:clicked\\|set\\) [^]]* on [^]]*\\]\\(?:\\(?:[ \t\n]\\|neomoon:[^ \t\n]*\\)*"
+                          "\\| neomoon:[^ \t\n]+\\(?:\n[A-Za-z0-9_.-]+: [^\n]*\\)+\\)\\'")
                   (or (alist-get 'text b) "")))
 
 (defun neomoon-transcript--kind (b used)
@@ -1297,7 +1397,7 @@ inside a fence or backticks.  HELD is non-nil when SHOWN is cut short."
 (defun neomoon-transcript--table-room (block)
   "The columns a table in BLOCK may use where this buffer shows, nil without one.
 It is in the node's data, so that another width draws the table again."
-  (when (string-match-p "^[ \t]*|" (or (alist-get 'text block) ""))
+  (when (string-match-p "^[ \t]*\\(?:|\\|(table \\)" (or (alist-get 'text block) ""))
     (let ((windows (get-buffer-window-list nil nil t)))
       (max 24 (- (if windows (apply #'min (mapcar #'window-max-chars-per-line windows)) 80)
                  (neomoon-transcript-token :cols :speaker) 1)))))

@@ -180,6 +180,70 @@
     (should (string-match-p "not drawn: a checklist needs rows" (neomoon-transcript-inline-fence "widgetry" "(checklist a \"What?\")")))
     (should (string-match-p "not drawn: a checklist row is" (neomoon-transcript-inline-fence "widgetry" "(checklist a \"What?\" (b))")))))
 
+(defun neomoon-transcript-inline-test--said ()
+  "The text of the one answer sent."
+  (neomoon-transcript-inline-test--settle)
+  (should (= (length neomoon-stub-acts) 1))
+  (alist-get 'text (car neomoon-stub-acts)))
+
+(ert-deftest neomoon-transcript-inline-a-table-lines-up-its-columns-and-can-ask-for-one ()
+  (neomoon-transcript-inline-test--with "Pick:\n```widgetry\n(table disk \"Which?\" (\"Name\" \"Size\") :pick one (a \"cargo\" 12) (b \"node modules\" \"3 GB\" :on t))\n```"
+    (let ((lines (split-string (substring-no-properties (neomoon-transcript-inline-test--text)) "\n")))
+      (should (= (string-search "Size" (seq-find (lambda (l) (string-search "Size" l)) lines))
+                 (string-search "12" (seq-find (lambda (l) (string-search "cargo" l)) lines))
+                 (string-search "3 GB" (seq-find (lambda (l) (string-search "node" l)) lines)))))
+    (neomoon-transcript-inline-test--press "cargo")
+    (should (equal (neomoon-widget-value "m1" "disk") "a"))
+    (neomoon-transcript-inline-test--press "Send")
+    (should (string-prefix-p "[set disk=a on m1] neomoon:checks" (neomoon-transcript-inline-test--said)))))
+
+(ert-deftest neomoon-transcript-inline-a-wide-table-is-cut-to-the-room ()
+  (let ((neomoon-widget-context '("r" . "m1")) (neomoon-md-room 40) (neomoon-state--docs (make-hash-table :test #'equal)))
+    (dolist (line (split-string (neomoon-transcript-inline-fence "widgetry" (format "(table t \"T\" (\"A\" \"B\") (a \"abc\" \"%s\"))" (make-string 90 ?x))) "\n"))
+      (should (<= (string-width line) 40)))))
+
+(ert-deftest neomoon-transcript-inline-a-ranking-sends-its-order ()
+  (neomoon-transcript-inline-test--with "Order:\n```widgetry\n(ranking ord \"First?\" (a \"One\" \"the first\") (b \"Two\") (c \"Three\"))\n```"
+    (neomoon-transcript-inline-test--press "▲" 1)   ; the first cannot go up
+    (should-not (neomoon-widget-value "m1" "ord"))
+    (neomoon-transcript-inline-test--press "▲" 3)
+    (should (equal (neomoon-widget-value "m1" "ord") "a,c,b"))
+    (neomoon-transcript-inline-test--press "▼" 1)
+    (should (string-match-p "1\\. Three\\(?:.\\|\n\\)*2\\. One  the first\\(?:.\\|\n\\)*3\\. Two" (neomoon-transcript-inline-test--text)))
+    (neomoon-transcript-inline-test--press "Send")
+    (should (string-prefix-p "[set ord=c,a,b on m1] neomoon:ranking" (neomoon-transcript-inline-test--said)))))
+
+(ert-deftest neomoon-transcript-inline-a-text-field-sends-what-was-typed-in-full ()
+  (neomoon-transcript-inline-test--with "Name:\n```widgetry\n(text name \"Name\" \"for the box\")\n```"
+    (neomoon-transcript-inline-test--press "Send")   ; empty: nothing to send
+    (should-not (neomoon-op-list))
+    (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "My [old] laptop ")))
+      (neomoon-transcript-inline-test--press "for the box"))
+    (neomoon-transcript-inline-test--press "Send")
+    (let ((said (neomoon-transcript-inline-test--said)) (text (neomoon-transcript-inline-test--text)))
+      (should (string-match-p "\\`\\[set name=My_old_laptop on m1\\] neomoon:text[^ \n]*\nname: My \\[old\\] laptop\\'" said))
+      (should (neomoon-transcript--click-p `((text . ,said))))
+      (should (string-match-p "My \\[old\\] laptop" text))
+      (should (string-match-p "✓ sent" text)))
+    ;; words of the user's own after a click stay a message
+    (should-not (neomoon-transcript--click-p '((text . "[clicked a on m1]\nnote: wait"))))))
+
+(ert-deftest neomoon-transcript-inline-a-form-sends-all-its-widgets-at-once ()
+  (neomoon-transcript-inline-test--with "Set up:\n```widgetry\n(form box \"New box\" (text name \"Name\" :value \"tally\") (toggle ssh \"SSH\") (checklist parts \"Parts\" (a \"One\" :on t) (b \"Two\")) (ranking ord \"Order\" (x \"X\") (y \"Y\")))\n```"
+    (should (= 1 (cl-count-if (lambda (l) (string-search "Send" l)) (split-string (neomoon-transcript-inline-test--text) "\n"))))
+    (neomoon-transcript-inline-test--press "off")
+    (neomoon-transcript-inline-test--press "Send")
+    (should (equal (neomoon-transcript-inline-test--said)
+                   "[set name=tally ssh=on parts=a ord=x,y on m1] neomoon:form?id=box&state=done\nname: tally"))
+    (should (string-match-p "✓ sent" (neomoon-transcript-inline-test--text)))))
+
+(ert-deftest neomoon-transcript-inline-a-wrong-form-says-why ()
+  (let ((neomoon-transcript--inline-seen (make-hash-table :test #'equal)) (neomoon-report-functions nil))
+    (pcase-dolist (`(,form . ,why) '(("(form f \"F\")" . "needs widgets") ("(form f \"F\" (secret s \"S\"))" . "cannot hold a secret")
+                                     ("(form f \"F\" (toggle a \"A\") (toggle a \"B\"))" . "there twice")
+                                     ("(table t \"T\" (a \"x\"))" . "needs its columns") ("(ranking r \"R\" (a \"x\") (a \"y\"))" . "there twice")))
+      (should (string-match-p why (neomoon-transcript-inline-fence "widgetry" form))))))
+
 (ert-deftest neomoon-transcript-inline-a-widgetry-block-and-a-component-in-a-reply ()
   (neomoon-transcript-inline-test--with "Pick:\n```widgetry\n(buttons (go \"Go\") (stop \"Stop\"))\n```\n```status\n(done \"Build\" \"3 s\")\n```\nafter"
     (neomoon-transcript-inline-test--press "Stop")
@@ -582,9 +646,9 @@ the newest commands at their head; a row stands for the older ones at either end
         (neomoon-op--resumed (make-hash-table :test #'equal)) (neomoon-widget-context '("r" . "m1")))
     (cl-letf (((symbol-function 'neomoon-op--transmit) #'ignore))
       (let* ((spec '(:type toggle :id "t" :label "L" :on nil))
-             (draw (lambda () (neomoon-test-visible (neomoon-transcript--inline-draw-value spec "m1" nil)))))
+             (draw (lambda () (neomoon-test-visible (neomoon-transcript--inline-draw spec)))))
         (should (string-match-p "Send" (funcall draw)))
-        (with-temp-buffer (insert (neomoon-transcript--inline-draw-value spec "m1" nil))
+        (with-temp-buffer (insert (neomoon-transcript--inline-draw spec))
                           (goto-char (1+ (string-search "Send" (buffer-string)))) (neomoon-widget-press))
         (should (string-match-p "… Send" (funcall draw)))
         (neomoon-op--done (alist-get 'id (car (neomoon-op-list))) nil "no")
