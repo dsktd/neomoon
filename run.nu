@@ -154,6 +154,15 @@ def unit-render [file: string] {
     | save -f (unit-dir | path join $file)
 }
 
+# What systemd says of a unit: `is-enabled` or `is-active`
+def unit-says [verb: string, unit: string]: nothing -> string { ^systemctl --user $verb $unit | complete | get stdout | str trim }
+
+# Take units out of the unit directory
+def unit-remove [...units: string] {
+    for u in $units { rm -f (unit-dir | path join $u) }
+    systemctl --user daemon-reload
+}
+
 def host-unit-add [] {
     unit-render $HOST_UNIT
     systemctl --user daemon-reload
@@ -164,18 +173,16 @@ def host-unit-add [] {
 
 def host-unit-del [] {
     systemctl --user disable --now $HOST_UNIT | complete | ignore
-    rm -f (unit-dir | path join $HOST_UNIT)
-    systemctl --user daemon-reload
+    unit-remove $HOST_UNIT
 }
 
 def host-unit-show []: nothing -> record {
-    let state = {|verb| systemctl --user $verb $HOST_UNIT | complete | get stdout | str trim }
     let file = unit-dir | path join $HOST_UNIT
     {
         unit: $HOST_UNIT
         installed: ($file | path exists)
-        enabled: (do $state is-enabled)
-        active: (do $state is-active)
+        enabled: (unit-says is-enabled $HOST_UNIT)
+        active: (unit-says is-active $HOST_UNIT)
         exec: (if ($file | path exists) { open --raw $file | lines | where ($it | str starts-with "ExecStart=") | first | str substring 10.. } else { null })
     }
 }
@@ -198,15 +205,13 @@ def service-add [] {
 
 def service-del [] {
     systemctl --user disable $SERVICE_UNIT | complete | ignore
-    rm -f (service-file)
-    systemctl --user daemon-reload
+    unit-remove $SERVICE_UNIT
     log info $"($SERVICE_UNIT) removed; a running container stays until `neom container restart` or a logout"
 }
 
 def service-show []: nothing -> record {
-    let state = {|verb| systemctl --user $verb $SERVICE_UNIT | complete | get stdout | str trim }
     let linger = loginctl show-user $env.USER --property=Linger --value | complete | get stdout | str trim
-    {installed: (service-installed), enabled: (do $state is-enabled), active: (do $state is-active), linger: ($linger == yes)}
+    {installed: (service-installed), enabled: (unit-says is-enabled $SERVICE_UNIT), active: (unit-says is-active $SERVICE_UNIT), linger: ($linger == yes)}
 }
 
 # The host half of allowing a permission request (docs/ask-sign.md), for a host without the
@@ -233,15 +238,13 @@ def --env allow-add [] {
 
 def allow-del [] {
     systemctl --user disable --now ...$ALLOW_UNITS | complete | ignore
-    for unit in $ALLOW_UNITS { rm -f (unit-dir | path join $unit) }
-    systemctl --user daemon-reload
+    unit-remove ...$ALLOW_UNITS
     log info "neomoon-ask and neomoon-sign removed: permission requests are allowed at the terminal prompt only"
 }
 
 def allow-show []: nothing -> table {
     $ALLOW_UNITS | each {|unit|
-        let state = {|verb| systemctl --user $verb $unit | complete | get stdout | str trim }
-        {unit: $unit, installed: (unit-dir | path join $unit | path exists), enabled: (do $state is-enabled), active: (do $state is-active)}
+        {unit: $unit, installed: (unit-dir | path join $unit | path exists), enabled: (unit-says is-enabled $unit), active: (unit-says is-active $unit)}
     }
 }
 
@@ -1056,7 +1059,7 @@ def --env service-run [] {
     up
 }
 
-# The Manager's container, and each enabled side role's too,
+# The Manager's container, the editor's, and each enabled side role's
 def --env up [] {
     slots publish
     let notify = ensure-notify-proxy
@@ -1085,7 +1088,19 @@ def --env attach-session [] {
 # key's SHA-256 is kept; the key is printed once). The first device enables and starts the gateway
 # in the editor's container, deleting the last one stops it; the gateway reads the files on every
 # request.
-def gateway-service [] { "neomoon-gateway" }
+const GATEWAY = "neomoon-gateway"
+
+def gateway-dir []: nothing -> path { root | path join .services $GATEWAY }
+
+# The file of a device's key
+def device-file [name: string]: nothing -> path { gateway-dir | path join devices $"($name).json" }
+
+# Start or stop a service in the first slot's container, which also runs the gateway and GNU Emacs; its
+# `disabled` marker decides when that container is down
+def editor-service [verb: string, name: string] {
+    let first = slots load | first | get container
+    try { if (is-running $first) { podman exec $first claude-services $verb $name | complete | ignore } }
+}
 
 # `neom sign`: the host signer (core/neomoon-sign, docs/ask-sign.md). The arguments go to the
 # binary as they are: it takes an ask id and never a choice.
@@ -1481,8 +1496,6 @@ def --env "main container restart" [...role: string, --with-editor, --when-chang
 
 # print what a start of a container would run, starting nothing
 #
-# print what a start would run
-#
 # print the podman arguments and host preparation a start of that role's container would use (manager by default; editor or any role with a container), starting nothing
 def --env "main container plan" [role?: string] {
     cli { print (plan-text ($role | default manager)) }
@@ -1699,7 +1712,7 @@ def restart-word [roles: list<string>] {
     try {
         if ($roles | is-empty) { rm -f $file; return }
         mkdir ($file | path dirname)
-        {at: (date now | format date "%s" | into int), roles: $roles} | to json | save -f $"($file).tmp"
+        {at: (request now), roles: $roles} | to json | save -f $"($file).tmp"
         mv -f $"($file).tmp" $file
     }
 }
@@ -1722,7 +1735,7 @@ def --env "main mount add" [path: string, mode?: string, --for: string, --foreve
         if $mode not-in $mounts.MODES { error make {msg: $"mount mode must be one of ($mounts.MODES | str join '|'), not '($mode)'"} }
         if $for != null and $forever { error make {msg: "--for and --forever exclude each other"} }
         let words = if $forever { [forever] } else if $for != null { [for $for] } else { [] }
-        let until = mounts parse-expiry $words (date now | format date "%s" | into int)
+        let until = mounts parse-expiry $words (request now)
         mounts add $NAME ($path | path expand) $mode $until
         bus-notice $"The user mounted ($path | path expand) \(($mode)\)."
     }
@@ -1784,21 +1797,16 @@ def --env "main device add" [name: string, --secrets, --readonly, --alarms] {
     cli {
         host-only
         if $name !~ '^[a-z0-9][a-z0-9-]{0,31}$' or $name == host { error make {msg: "a device name is [a-z0-9-], at most 32, and not host"} }
-        let svc = gateway-service
-        let dir = root | path join .services $svc
-        let devices = $dir | path join devices
-        let file = $devices | path join $"($name).json"
+        let file = device-file $name
         if ($file | path exists) { error make {msg: $"device ($name) exists: del it first"} }
-        mkdir $devices
+        mkdir ($file | path dirname)
         let key = random binary 32 | encode hex | str lowercase
-        let created = (date now | into int) // 1_000_000_000
-        let device = {name: $name, sha256: ($key | hash sha256), created: $created, secrets: $secrets, readonly: $readonly, alarms: $alarms}
+        let device = {name: $name, sha256: ($key | hash sha256), created: (request now), secrets: $secrets, readonly: $readonly, alarms: $alarms}
         $device | to json -r | save -f $"($file).tmp"
         chmod 600 $"($file).tmp"
         mv -f $"($file).tmp" $file
-        rm -f ($dir | path join disabled)
-        let first = slots load | first | get container
-        try { if (is-running $first) { podman exec $first claude-services start $svc | complete | ignore } }
+        rm -f (gateway-dir | path join disabled)
+        editor-service start $GATEWAY
         print $"device ($name) added; its key, shown once:"
         print $key
         print "A phone or another Emacs pairs with M-x neomoon-devices-pair instead (container/emacs-next/remote/INSTALL.md)"
@@ -1841,16 +1849,12 @@ def --env "main device forward show" [device?: string] { cli { host-only; iroh-f
 def --env "main device del" [name: string] {
     cli {
         host-only
-        let svc = gateway-service
-        let dir = root | path join .services $svc
-        let devices = $dir | path join devices
-        let file = $devices | path join $"($name).json"
+        let file = device-file $name
         if not ($file | path exists) { error make {msg: $"no device ($name)"} }
         rm $file
-        if (glob ($devices | path join "*.json") | is-empty) {
-            touch ($dir | path join disabled)
-            let first = slots load | first | get container
-            try { if (is-running $first) { podman exec $first claude-services stop $svc | complete | ignore } }
+        if (glob ($file | path dirname | path join "*.json") | is-empty) {
+            touch (gateway-dir | path join disabled)
+            editor-service stop $GATEWAY
         }
     }
 }
@@ -1861,7 +1865,7 @@ def --env "main device del" [name: string] {
 def --env "main device show" [] {
     cli {
         host-only
-        let devices = root | path join .services (gateway-service) devices
+        let devices = gateway-dir | path join devices
         if not ($devices | path exists) { return }
         let words = [secrets readonly alarms]
         ls $devices | where name =~ '\.json$' | each {|f| open $f.name } | each {|d|
@@ -1949,8 +1953,7 @@ def --env "main editor use" [which?: string] {
         let off = root | path join .services emacs disabled
         if $word == gnu {
             rm -f $off
-            let first = slots load | first | get container
-            try { if (is-running $first) { podman exec $first claude-services start emacs | complete | ignore } }
+            editor-service start emacs
         } else if $slot != null {
             touch $off
         }
@@ -1962,7 +1965,7 @@ def --env "main editor use" [which?: string] {
 
 # show or set the roles a Neomacs slot follows
 #
-# the roles a Neomacs slot follows : comma-separated, none for no role; without a `roles` file a slot follows the manager; no word shows every slot. Takes effect at the slot's next start (`neom container restart editor`)
+# the roles a Neomacs slot follows: comma-separated, none for no role; without a `roles` file a slot follows the manager; no word shows every slot. Takes effect at the slot's next start (`neom container restart editor`)
 def --env "main editor roles" [slot?: string, roles?: string] {
     cli {
         host-only
