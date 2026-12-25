@@ -58,3 +58,10 @@ neomoon-host`, `~/claude/.services/update/stage.log`); `neom container restart` 
    a change of plan. Restarts requested from inside are only granted for a clean checkout at
    the pinned commit.
 4. `neom internal image show` tells a staged image from the running one.
+
+**An editor slot does not come up after a boot.** The daemon can hang before its socket exists. Its
+service watches for that (`container/start-watch`): after 60 s without a socket it writes what every
+thread waits for to `hung-<time>.txt` in the slot's service directory (`~/claude/.services/claude-neomacs`
+or `claude-neomacs-b`), files a repair request for the mechanic (`editor-hung: ...`) and starts the
+daemon again. The wait doubles after each hang in a row, to at most 8 minutes. By hand:
+`neom container restart editor-stable`.
