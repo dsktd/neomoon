@@ -15,7 +15,7 @@ file is `editor` in both containers; their sockets work from every container thr
 `~/claude`. From the manager you cannot start or restart either; on the host:
 `podman exec claude-emacs claude-services restart <name>`. `neom editor use <slot>|gnu` on the
 host persists the choice, `container/editor-socket` resolves it for every entry point (host frames,
-`neom-emacs`, the MCP emacs tools). Calls never fall back to the other daemon: a chosen daemon that
+`neomoond rpc call`, the MCP emacs tools). Calls never fall back to the other daemon: a chosen daemon that
 does not answer fails them (`~/claude/.services/editor/log`, a failed doctor row, which also names the
 daemon that answered the last call). The GNU service does not start while
 `~/claude/.services/emacs/disabled` exists; `neom editor use gnu` removes it and starts the backup,
@@ -36,10 +36,10 @@ on it, `neom emacs <slot>` on the slot named (every frame shows its slot's name 
 use) (with a Neomacs slot active, first through the host's own `neomacsclient` on that slot's socket; if that client
 or socket is missing or fails, through the editor container). `neom editor roles [<slot> [<roles>|none]]` names the
 roles a slot follows (the file `roles` in its service directory, the manager without it; from its next start). The
-active slot is the user's. Routing: `neom-emacs` and the MCP emacs tools go to the development slot (the first slot
+active slot is the user's. Routing: `neomoond rpc call` and the MCP emacs tools go to the development slot (the first slot
 with live code that is not active, else the first other) for an agent (a session another session started,
 `CLAUDE_CODE_CHILD_SESSION`), to the active one for the manager, Neomoon's frames and scripts;
-`NEOMOON_EMACS_TARGET=live|dev`, `neom-emacs --target live|dev`, `neom-emacs --slot <name>` or a tool's
+`NEOMOON_EMACS_TARGET=live|dev`, `neomoond rpc call --target live|dev|<name>` or a tool's
 `neomacs_slot` (a name; `a` and `b` still work) overrides. `live reload` goes to every started slot with live code,
 also the one the user is in (each slot's `health` file keeps the outcome); a slot with promoted code takes only a
 promote. The user switches slots with `neom editor use <slot>` on the host. The development slot has no
@@ -67,7 +67,7 @@ background by `neomoon-elc.el` at start and after each reload; never an `.elc` b
 file runs from source for the seconds its copy takes, and a tree that does not compile is a `neomoon-elc` warning
 and runs from source (`docs/emacs-next.md`, "The compiled copy").
 
-Builds and tests: run them as `neom-compile <dir> <command...>` (`bin/`), not directly; it shows them as a `*compile: ...*` buffer in the user's Emacs (errors clickable), prints the output and exits with the command's status.
+Builds and tests: `compile_start` runs one as a job in the editor daemon, `compile_result` gives its exit status and the tail of its output.
 
 ### Code editing
 
@@ -109,8 +109,8 @@ notes it in `bus/editor/rpc/fallback.jsonl`, so the tools stay up. Reach it in t
 1. **The `emacs` MCP tools** of the `neomoon` plugin (`mcp__plugin_neomoon_emacs__<object>_<verb>`):
    one tool per registry entry with typed arguments, generated from the registry at session
    start. A tool list that lacks a new entry is refreshed by a new session.
-2. **`neom-emacs <object> <verb> [key value]...`**, the same entries from a shell;
-   `neom-emacs help` lists them.
+2. **`neomoond rpc call <object> <verb> [key value]...`**, the same entries from a shell;
+   `neomoond rpc call api list` lists them.
 3. **Raw `emacsclient --eval`**, only for developing Neomoon itself; it asks the user.
 
 **Rule: prefer the MCP tools, never raw `emacsclient`.** Every raw eval is a permission prompt for
@@ -157,7 +157,7 @@ Lifetimes (`lifetime`): `turn` (default), `ephemeral`, `pinned`, `system`. At mo
 
 ## Emacs eval log
 
-Every raw `emacsclient --eval` and every `rpc` call is logged; the log, its fields and rotation are in `docs/state.md`. Prefer the emacs MCP tools or `neom-emacs` over raw evals.
+Every raw `emacsclient --eval` and every `rpc` call is logged; the log, its fields and rotation are in `docs/state.md`. Prefer the emacs MCP tools or `neomoond rpc call` over raw evals.
 
 ## Stable and dev slots
 

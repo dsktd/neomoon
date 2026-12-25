@@ -12,7 +12,7 @@ it: `container/shims/`, first on PATH, then `container/emacsclient-shim`). Call 
 name, never by its Nix store path, and prefer the checked API (the registry of `container/emacs-next/neomoon-core.el`)
 over raw evals: the Neomoon MCP tools of the `neomoon` plugin
 (`container/channels/neomoon/servers/emacs.py`, one tool per registry entry) or
-`neom-emacs` from a shell. The log
+`neomoond rpc call` from a shell. The log
 is the audit trail and the list from which raw evals become named API entries. A line has ts, role,
 session, caller, kind (`raw`, `rpc` or a known tool), form, code, ms, result_len and result (2000 characters); the file
 rotates at 20 MB and keeps 3 gz.

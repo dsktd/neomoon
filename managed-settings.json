@@ -376,9 +376,6 @@
       "Bash(*emacsclient* -e *)"
     ],
     "allow": [
-      "Bash(homun-emacs *)",
-      "Bash(nu *bin/homun-emacs *)",
-      "Bash(nu *bin/homun-emacs)",
       "mcp__plugin_homun_emacs__*",
       "mcp__plugin_homun_cockpit__*",
       "mcp__plugin_homun_git__git_status",

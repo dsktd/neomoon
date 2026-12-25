@@ -22,7 +22,7 @@ New launcher code comes only with the user's home-manager switch on the host: th
 
 ## Showing things in Emacs
 
-When we start on something concrete (reviewing a diff, a file, a report, an issue's code), run `nu ~/claude/_tools/neomoon/bin/claude-emacs show file <path> [line <n>] | dir <path> | diff <a> <b> | report <file> [title <t>] | dashboard | clear`. The focus is kept in the daemon for 2 hours: The user's next frame (`homun emacs`) starts on it, and a frame that is already open shows it in another window beside their work, without being raised, taking focus or moving their point (plus a "the manager: showing ..." message). With nothing in particular, `show dashboard` or `show clear` (a new frame then opens the dashboard). Never use `open`, `diff` or `report` unless the user asks: they raise a frame and take focus.
+When we start on a concrete file (a diff, a report, an issue's code), open it with the `buffer_open` tool: a window beside the transcript, without raising a frame or taking focus.
 
 ## Questions for the user
 

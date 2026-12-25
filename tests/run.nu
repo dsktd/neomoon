@@ -13,7 +13,6 @@ const SERVICES = $REPO | path join container services.sh
 const IMPORT = $REPO | path join container services usage-db import.nu
 const NAME = "claude-manager"
 const FAKES = [podman pgrep systemd-run systemctl git xdg-dbus-proxy claude-ns claude-update claude emacsclient cosign]
-const CLAUDE_EMACS = $REPO | path join bin claude-emacs
 # What a bare ./run.nu also wants on PATH before it re-runs itself through the flake
 const BOOTSTRAP_FAKES = [just nix]
 
@@ -33,7 +32,6 @@ def main [] {
         (test-usage-db)
         (test-transcripts)
         (test-proxy)
-        (test-emacs-cli)
         (test-emacs-frame)
         (test-resilience)
     ] | flatten
@@ -1427,34 +1425,6 @@ def test-proxy []: nothing -> list<record> {
             supervisor-down $supervisor
         }
         $results
-    }
-}
-
-# --- 17. claude-emacs: the forms it sends through emacsclient --------------------
-
-def test-emacs-cli []: nothing -> list<record> {
-    with-sandbox {|sb|
-        let service = $sb.home | path join claude .services emacs
-        let socket = $service | path join socket
-        mkdir ($socket | path dirname)
-        let ce = {|...args| with-env $sb.env { ^nu $CLAUDE_EMACS ...$args | complete } }
-        let sent = {|| calls-starting-with $sb "emacsclient " | last | str replace $"emacsclient -s ($socket) -e " "" }
-
-        [
-            (check "without the socket every command exits 2 naming claude-services" {
-                let r = do $ce ping
-                assert equal $r.exit_code 2
-                assert ("claude-services start emacs" in $r.stderr) $r.stderr
-                assert-not-called $sb "emacsclient"
-            })
-            (check "ping evaluates t against the socket" {
-                touch $socket
-                let r = do $ce ping
-                assert-ok $r
-                assert equal ($r.stdout | str trim) ok
-                assert equal (do $sent) "t"
-            })
-        ]
     }
 }
 

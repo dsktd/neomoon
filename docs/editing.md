@@ -3,7 +3,7 @@
 Neomoon's editor can edit code with the ergonomics of a Doom Emacs. It is on by default: open a file. `C-c n E`
 (the command `neomoon-edit-toggle`) turns it on and off in the running editor and keeps the choice for
 the next start; so do the setting `neomoon-edit` on the settings page and
-`neom-emacs settings set var neomoon-edit value t`. A package that is missing or does not load is named in one
+`neomoond rpc call settings set var neomoon-edit value t`. A package that is missing or does not load is named in one
 warning; its part stays off and everything else goes on.
 
 What it adds holds in two places only: the minibuffer, and _code buffers_, which visit a file of one of

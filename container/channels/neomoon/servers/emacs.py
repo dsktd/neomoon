@@ -29,7 +29,7 @@ SYMBOL = "^[a-z][a-z0-9-]*$"
 ROLE = os.environ.get("NEOMOON_ROLE") or os.environ.get("CLAUDE_ROLE") or "manager"
 INSTRUCTIONS = (
     "Typed calls into Neomoon's Emacs daemon, one tool per entry of its API registry "
-    "(the same entries as the homun-emacs command). Prefer these over emacsclient --eval."
+    "(the same entries as `neomoond rpc call`). Prefer these over emacsclient --eval."
 )
 
 
@@ -390,12 +390,7 @@ class Server:
                 out.flush()
 
 
-if __name__ == "__main__" and sys.argv[1:2] == ["dev-check"]:
-    # For bin/neom-emacs: exit 1 with the reason when a dev call, or one to the slot named, must not be sent
-    refusal = dev_refusal(slot=sys.argv[2] if len(sys.argv) > 2 else None)
-    if refusal:
-        sys.exit(refusal)
-elif __name__ == "__main__":
+if __name__ == "__main__":
     Server(Registry(Daemon(), os.environ.get("COCKPIT_OBJECTS", "").split())).serve(
         sys.stdin, sys.stdout
     )

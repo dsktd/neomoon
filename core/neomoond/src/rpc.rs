@@ -608,7 +608,7 @@ fn reply_text(
 #[derive(clap::Subcommand)]
 pub enum Cmd {
     Call {
-        /// live or dev
+        /// live, dev or a slot's name
         #[arg(long)]
         target: Option<String>,
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]

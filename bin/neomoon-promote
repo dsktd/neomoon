@@ -157,9 +157,9 @@ def move(sha, old, repo=ROOT, svc=None, reason=None, replaced=None):
 
 
 def rpc(target, words):
-    """(exit code, output) of an API call on the slot TARGET (the neom-emacs words that choose it)."""
+    """(exit code, output) of an API call on the slot TARGET (`rpc call` options)."""
     try:
-        p = subprocess.run([str(ROOT / "bin/neom-emacs"), *target, *words],
+        p = subprocess.run(["neomoond", "rpc", "call", *target, *words],
                            capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as e:
         return 1, str(e)
@@ -168,12 +168,12 @@ def rpc(target, words):
 
 def stable_targets(svc):
     """(slot, rpc words) of each running slot with promoted code: `--target live|dev` for the active and
-    the development one (an older router knows those), else `--slot <name>`."""
+    the development one, else `--target <id>` (never a name: "dev" means editor/dev's slot)."""
     out = []
     links = {linked(svc, "active"): ["--target", "live"], linked(svc, "dev"): ["--target", "dev"]}
     for slot in editor_slots.load(svc):
         if editor_slots.code(slot, svc) == "promoted" and os.path.lexists(svc / slot["service"] / "socket"):
-            out.append((slot, links.get(slot["service"], ["--slot", slot["name"]])))
+            out.append((slot, links.get(slot["service"], ["--target", slot["id"]])))
     return out
 
 

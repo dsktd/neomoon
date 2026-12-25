@@ -177,7 +177,7 @@ class LivePromoteTests(unittest.TestCase):
         (self.svc / "claude-neomacs-calm").mkdir()
         (self.svc / "claude-neomacs-calm/socket").write_text("")
         pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="t")
-        self.assertEqual(self.calls[-1], (["--slot", "calm"], ["good", "apply"]))
+        self.assertEqual(self.calls[-1], (["--target", "calm"], ["good", "apply"]))
 
     def test_a_promoted_slot_never_soaks_the_candidate(self):
         # the user is in DEV: editor/dev names the stable slot, which runs the good checkout

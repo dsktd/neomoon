@@ -342,7 +342,7 @@ def probe []: nothing -> record {
 }
 
 # The emacsclient fallback rows of bus/editor/rpc/fallback.jsonl, as records. The writers (the MCP
-# server, the gateway, tracker, doctor, lib/emacs-rpc.nu) only append: past 256 KB the file is cut
+# server, the gateway, tracker, doctor) only append: past 256 KB the file is cut
 # here to the last 7 days, which is all the row below reads anyway.
 def rpc-fallbacks []: nothing -> list<record> {
     let file = at bus editor rpc fallback.jsonl
@@ -554,14 +554,14 @@ def neomoon [p: record]: nothing -> list<record> {
     let messages = if $n == null {
         check Neomoon neomoon.messages "*Messages* errors" unknown "the daemon did not say" --open "buffer:*Messages*"
     } else {
-        check Neomoon neomoon.messages "*Messages* errors" (if $n >= 30 { "fail" } else if $n > 0 { "warn" } else { "ok" }) (if $n == 0 { "none in the last hour" } else { $"($n) in the last hour, the last: ($p.last_error? | default '' | str substring 0..<100)" }) "RET opens *Messages*; from a shell: homun-emacs messages tail match rror" --open "buffer:*Messages*"
+        check Neomoon neomoon.messages "*Messages* errors" (if $n >= 30 { "fail" } else if $n > 0 { "warn" } else { "ok" }) (if $n == 0 { "none in the last hour" } else { $"($n) in the last hour, the last: ($p.last_error? | default '' | str substring 0..<100)" }) "RET opens *Messages*; from a shell: neomoond rpc call messages tail match rror" --open "buffer:*Messages*"
     }
     let w = $p.errwatch_1h?
     let f = $p.errwatch_failed? | default 0
     let watched = if $w == null {
         check Neomoon neomoon.errors "Emacs errors (1h)" unknown "the error watch did not say" --open ($dir | path join errors.jsonl)
     } else {
-        check Neomoon neomoon.errors "Emacs errors (1h)" (if $f > 0 or $w >= 50 { "fail" } else if $w > 0 { "warn" } else { "ok" }) (if $w == 0 and $f == 0 { "none caught in the last hour" } else { $"($w) caught in the last hour, ($f) failed auto-repairs" }) "homun-emacs errors list" --open ($dir | path join errors.jsonl)
+        check Neomoon neomoon.errors "Emacs errors (1h)" (if $f > 0 or $w >= 50 { "fail" } else if $w > 0 { "warn" } else { "ok" }) (if $w == 0 and $f == 0 { "none caught in the last hour" } else { $"($w) caught in the last hour, ($f) failed auto-repairs" }) "neomoond rpc call errors list" --open ($dir | path join errors.jsonl)
     }
     let sock = ($env.DBUS_SESSION_BUS_ADDRESS? | default "" | str replace "unix:path=" "")
     let fix = "on the host: systemctl --user restart claude-dbus-proxy (then the next link retries by itself)"
@@ -612,7 +612,7 @@ def neomoon [p: record]: nothing -> list<record> {
     } else if ($unset | is-empty) {
         check Neomoon neomoon.regions "regions" ok "every region has a view"
     } else {
-        check Neomoon neomoon.regions "regions" fail $"no view for ($unset | str join ', '): an app's start point did not run" "homun-emacs errors list; a restart of the editor runs every start point"
+        check Neomoon neomoon.regions "regions" fail $"no view for ($unset | str join ', '): an app's start point did not run" "neomoond rpc call errors list; a restart of the editor runs every start point"
     }
     let over = $p.wisps_overflow? | default 0
     let wisps = if $over > 0 { check Neomoon neomoon.wisps "wisps" warn $"($over) agents have no wisp: all four slots are taken" "agents beyond four live ones show as +N in a wisp's label" } else { check Neomoon neomoon.wisps "wisps" ok "every live agent has a wisp" }
@@ -715,7 +715,7 @@ def transcript-fact [c: record, p: record]: nothing -> record {
     let text = if $t.file == null { "no transcript file" } else if not $t.open { $"transcript written (span $t.age_s) ago, not open in Neomoon" } else if $t.behind { $"transcript written (span $t.age_s) ago, Neomoon has not read it all" } else if not $t.following { $"transcript written (span $t.age_s) ago, open but not watched" } else { $"transcript followed, written (span $t.age_s) ago" }
     let bad = $t.file == null or ($t.open and ($t.behind or not $t.following))
     let status = if $bad and $c.status == ok { "warn" } else { $c.status }
-    let hint = if $bad and $c.hint == "" { "Neomoon's transcript of this session is stale: homun-emacs transcript refresh" } else { $c.hint }
+    let hint = if $bad and $c.hint == "" { "Neomoon's transcript of this session is stale: neomoond rpc call transcript refresh" } else { $c.hint }
     $c | merge {summary: $"($c.summary); ($text)", status: $status, hint: $hint}
 }
 
@@ -777,13 +777,13 @@ def table-text [d: record, --all]: nothing -> string {
 def ask [d: record]: nothing -> nothing {
     let bad = $d.checks | where status == fail
     let attempt = if (in-container) { "(not run inside a container)" } else {
-        try { ^nu ($HERE | path dirname | path join bin claude-emacs) ping | complete | $"exit ($in.exit_code)\n($in.stdout)($in.stderr)" } catch {|e| $e.msg }
+        try { ^neomoond rpc call daemon get view ping | complete | $"exit ($in.exit_code)\n($in.stdout)($in.stderr)" } catch {|e| $e.msg }
     }
     let tail = try { open --raw (at claude-neomacs log) | lines | last 60 | str join "\n" } catch { "(no log)" }
     let failed = if ($bad | is-empty) { "(none; asked by hand)" } else { $bad | each {|c| $"($c.name): ($c.summary) [($c.hint)]" } | str join "\n" }
     let file = at doctor $"ask-($d.ts).txt"
     mkdir ($file | path dirname)
-    $"Failed checks:\n($failed)\n\nLast emacs attempt (neom emacs ping):\n($attempt)\n\nTail of claude-neomacs/log:\n($tail)\n" | save -f $file
+    $"Failed checks:\n($failed)\n\nLast emacs attempt (daemon get view ping):\n($attempt)\n\nTail of claude-neomacs/log:\n($tail)\n" | save -f $file
     let names = $bad | get name | str join ", " | str substring 0..<300
     ^sh ($HERE | path join homun-msg) send manager doctor-ask $"neom doctor asks for help: failed ($names). Report: ($file)"
     print $"\nHelp request sent to the manager over the bus; details in ($file)"

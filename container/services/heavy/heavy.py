@@ -5,7 +5,7 @@
     heavy.py once        print the jobs found now as JSON lines
 
 A job is the topmost heavy process of a tree (a `cargo build` with its rustc children is one job;
-`bin/neom-compile` with the `nix build` inside it is one). Its record, id `heavy-<pid>-<start>`,
+`bin/neom-ert` with the `nix build` inside it is one). Its record, id `heavy-<pid>-<start>`,
 carries the process id (the board's stop action), its step (what the tree runs now) and a note (who, CPU). Commands
 that run under `neomoon-track` (a `cmd` task) are left to their reporter; of a `cmd` task the service sets only the
 `owner`, the agent that ran it, so Live shows its progress on that agent's row. A stop request is a file stop/<task id> in ~/claude/.services/heavy (written by the
@@ -36,7 +36,7 @@ TICK, IDLE = 2.0, 10.0
 SWEEP = 60.0  # seconds between two sweeps: running tasks of this place whose process is gone end lost
 HZ = os.sysconf("SC_CLK_TCK")
 CARGO_SUBS = {"build", "check", "test", "nextest", "clippy", "bench", "run", "doc", "install", "rustc", "rustdoc"}
-SCRIPTS = {"neom-compile", "neom-ert"}
+SCRIPTS = {"neom-ert"}
 PARTS = 8  # crates of a build named one by one
 KEEP, BUILDS = 5, 100  # runs of a command whose crate count is kept, and commands
 

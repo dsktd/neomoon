@@ -32,7 +32,7 @@ class Classify(unittest.TestCase):
         self.assertEqual(c(["emacs", "--batch", "-l", "/a/foo-test.el"]), ("ert", "foo-test.el"))
         self.assertIsNone(c(["emacs", "--batch", "-l", "init.el"]))
         self.assertEqual(c(["flock", "/h/.services/locks/gpu.lock", "bench.sh"]), ("gpu", "GPU: bench.sh"))
-        self.assertEqual(c(["sh", "/r/bin/neom-compile", "x"]), ("build", "neom-compile"))
+        self.assertEqual(c(["sh", "/r/bin/neom-ert", "x"]), ("build", "neom-ert"))
         self.assertIsNone(c(["ls"]))
         self.assertIsNone(c([]))
 

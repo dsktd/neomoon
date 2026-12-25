@@ -290,7 +290,7 @@ shows the next tab. The regions are Emacs side windows around the main window (T
 `C-w =` gives each side its shape size back, any close of a side window (`C-w c`, `C-x 0`, `SPC w d`, `q`) hides
 its region until it is summoned (the buffer stays; `SPC w e` is the picker), `SPC w v`, `s` and `d` split and close
 plain windows. Views open in evil's
-normal state, `gr` draws one again. `C-c n w` goes to the work region. Every MCP tool takes an optional `neomacs_slot` (a slot's name; `slot` stays the window tool's own), `neom-emacs --slot dev` does too, and
+normal state, `gr` draws one again. `C-c n w` goes to the work region. Every MCP tool takes an optional `neomacs_slot` (a slot's name; `slot` stays the window tool's own), `neomoond rpc call --target dev` does too, and
 the editor puts `editor.start` on the event log at start, so a reader knows the live patches are gone.
 
 ## Stable and dev: the slot ratchet
@@ -311,7 +311,7 @@ and owns the builds the others share. A host adds slots with the host config key
 launcher refuses any other. Service (`claude-neomacs-<name>`), bus name (`<name>`) and container
 (`claude-emacs-<name>`) follow from the name. `neom container restart` then creates the container, which copies
 slot b's `run` into the new service directory at each start. `neom editor use <slot>`, `neom emacs <slot>`,
-`neom editor roles <slot>`, `neom container <verb> editor-<slot>`, `neom-emacs --slot <slot>` and a tool's
+`neom editor roles <slot>`, `neom container <verb> editor-<slot>`, `neomoond rpc call --target <slot>` and a tool's
 `neomacs_slot` take any name.
 
 The host builds its containers from the shipped table and the host config only. The launcher publishes the result
