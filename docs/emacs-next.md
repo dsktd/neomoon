@@ -78,8 +78,9 @@ until the owner's user block arrives; a refusal such as `input disabled` (the de
 shows on the row with Retry and Discard, and a say with no ack is sent again with its id, which acts once. Stop
 on an agent is the shim's `stop` op. `c` on the board asks which column to hide or show (`neomoon-board-hidden-columns`, kept).
 
-You write in the last entry of the chat, so all of a talk with an agent is one buffer. The setting `neomoon-embed-layout` (`node`) set to nil puts
-the box in the foot, where a phone always has it; the draft, point in it and the queued ops stay when it changes. The compose buffer `*nm:compose ROLE*`
+You write in the last entry of the chat, so all of a talk with an agent is one buffer. A phone writes in the foot
+instead (`neomoon-embed-on` nil, set by `neomoon-remote`). The chat ends in a fixed order: the busy row, your messages behind the turn, each with
+Discard, `Interrupt turn, send now` once for all of them, then the message you write. The compose buffer `*nm:compose ROLE*`
 is the one truth in both. While point is in the entry the transcript is writable and has the compose keys, its head and end are read-only text, and a
 draw keeps point and the undo (`neomoon-view-draw-function`). An app adds such an entry with `neomoon-transcript-input-functions`, takes over "go to
 the box" with `neomoon-talk-goto-functions` and keeps a region out of every shape with `neomoon-region-away`.
@@ -279,7 +280,7 @@ record and the `stall:` request name the stack that was on the CPU most since th
 say `top: none`. A transcript's nodes cost its viewport, not the session: only each section's `neomoon-transcript-viewport` blocks
 nearest the middle get data, so a flush does not grow with the transcript beyond one cheap pass over its blocks.
 `neomoon-reload` (`live reload`, `M-x neomoon-live-reload`) loads the changed files in dependency order and redraws every
-view; the app `neomoon-health-devlog` keeps the last 20 reloads in the document `ui/devlog`, and on a slot with live code `C-c n L` (`neomoon-health-devlog-toggle`, off at start, for the session) shows them in the `devlog` view, a bottom side window in the right half of the foot beside the compose box, when the foot is at least `neomoon-health-devlog-min-width` (120) columns wide. `neomoon-api` is the registry (each entry defined in the module it acts on; `api list` and `api schema` show
+view; the app `neomoon-health-devlog` keeps the last 20 reloads in the document `ui/devlog`, and on a slot with live code `C-c n L` (`neomoon-health-devlog-toggle`, off at start, for the session) shows them in the `devlog` view, a side window at the bottom. `neomoon-api` is the registry (each entry defined in the module it acts on; `api list` and `api schema` show
 it) and answers the rpc form and the bus requests of its slot, so the emacs MCP tools reach every slot. `neomoon-keys`
 is the one command table (leader `C-c n`, the `?` menu, the tools menu; the SPC leader and its menus are the preset's), `neomoon-apps` declares an app with
 `(neomoon-app NAME ...)` and lists the shipped ones in `neomoon-apps-index`, `neomoon-settings` draws the `defcustom` group

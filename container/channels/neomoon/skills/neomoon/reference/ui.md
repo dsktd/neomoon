@@ -12,11 +12,11 @@ the SPC leader and its menus (the preset app; SPC h help, SPC T tools, SPC r pic
 table, `?` a view's menu. Roles are tab-bar tabs (`gt` / `gT`, mouse-8 / mouse-9); a click focuses one, a
 middle click gives it a frame of its own. A busy role wears the activity mark (`…` in the run colour: a turn,
 compaction included) on its tab and on the phone's strip piece, and so does the gutter of a message of the user's
-that waits for it, until the session takes it. The busy row at the end of a chat (under any
-messages that wait) says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
-it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. Its height is
-fixed: one line, blank when idle, and two while a message waits, the second with `Interrupt turn, send now` (none
-while compacting, or when nothing is queued yet) and the command and the time left, or the agent's step.
+that waits for it, until the session takes it. The busy row at the end of a chat, under
+the session's last words, says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
+it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. It is always
+one line, blank when idle. Below it, in this order: the user's messages that wait, each with `Discard`, then once
+`Interrupt turn, send now` (none while compacting, or when nothing is queued yet), then the message they are writing.
 Before any container restart the strip says so (`Containers restart once the update is built (step 12/29)`, `Containers
 restart in a moment`, `Restarting now: manager, this editor`, `Restart waits until manager is quiet`).
 While the network itself is bad the strip at the top says so in one line (`DNS is slow: 5 s per lookup (since 09:50)`)
@@ -60,12 +60,11 @@ into the compose box). Like every input op it is the user's: never send it for a
 
 ## Compose and ops
 
-The compose box is the sticky end of the transcript (on the desktop a child frame over its room, pinned to the
-window's bottom edge while the room is below it; SPC SPC focuses it, ESC goes back). C-c C-c sends: a `say` op
+The compose box is the last entry of the chat (on a phone a box at the foot); SPC SPC goes to it, G leaves it. C-c C-c sends: a `say` op
 with an id, kept in `ui/ops` (`~/claude/.services/emacs/next/ops.eld`) and drawn as pending until the session
 holds the text; a session socket with input off takes it through the role's bus inbox ("queued"), and a refusal
-shows on the row with Retry and Discard. Discard of a queued message takes it back from the bus. Once the session took it (its `claimed` marker), the row goes by itself; a press that comes too late says "Already delivered, so it can't be taken back". Escape sequences and control characters are stripped from a message when it is sent. Every transition is a line of `claude-neomacs[-b]/ops.jsonl`. The box's
-status line has Interrupt while a turn runs; C-c d denies the oldest permission.
+shows on the row with Retry and Discard. Discard of a queued message takes it back from the bus. Once the session took it (its `claimed` marker), the row goes by itself; a press that comes too late says "Already delivered, so it can't be taken back". Escape sequences and control characters are stripped from a message when it is sent. Every transition is a line of `claude-neomacs[-b]/ops.jsonl`. C-c C-i
+interrupts the turn; C-c d denies the oldest permission.
 
 ## What waits on the user
 

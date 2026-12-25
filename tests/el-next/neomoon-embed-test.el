@@ -159,6 +159,17 @@
     (should-not neomoon-embed--active)
     (should (eq (key-binding "u") #'neomoon-transcript-uncancel))))
 
+(ert-deftest neomoon-embed-the-chat-ends-with-what-runs-what-waits-and-the-message ()
+  (neomoon-embed-test--with t
+    (neomoon-state-load "session/r" '((session (state . "running")) (turns ((id . "t1") (state . "running") (started . 900.0)))
+                                      (blocks ((id . "a1") (turn . "t1") (type . "text") (text . "Working.")))))
+    (neomoon-ui-set "ops" '(((id . "q1") (role . "r") (op . "say") (text . "first") (state . queued))
+                            ((id . "q2") (role . "r") (op . "say") (text . "second") (state . queued))))
+    (neomoon-view-render)
+    (should (apply #'< (mapcar #'neomoon-view-pos '("a1" "blocked" "op:q1" "op:q2" "send-now" "compose:head" "compose" "rule"))))
+    ;; the turn and what waits are said once, above the box
+    (should-not (string-match-p "working\\|waiting" (buffer-substring (neomoon-view-pos "compose:head") (neomoon-view-pos "compose"))))))
+
 (ert-deftest neomoon-embed-words-given-back-land-in-the-node ()
   (neomoon-embed-test--with t
     (should (neomoon-talk-rewind-give-back "r" "again"))
