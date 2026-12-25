@@ -369,6 +369,18 @@ line of `~/claude/.services/neomoon-iroh/allowed`; how it works and what it expo
 need the manager and a `neomoon-iroh` build that has it (`claude-services restart neomoon-iroh`
 rebuilds). Granting is the user's, not an agent's.
 
+## Piping output to a role
+
+```nu
+journalctl -b | neom in                          # to the role you wrote to last
+journalctl -b | neom in "why did wifi drop?" --to manager
+nix build o+e>| neom in                          # stderr too (sh: 2>&1 |)
+```
+
+`neom in` streams stdin into `~/claude/.build/in/<time>-<random>.txt` (yours alone to read, outside the
+snapshots, deleted by a later `neom in` once a week old) and sends the role a message in your name with
+the note, the path and the size.
+
 ## Mounts and ports
 
 ```nu

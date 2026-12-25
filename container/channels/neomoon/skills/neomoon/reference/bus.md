@@ -8,7 +8,7 @@ most 500 printable characters, line under 4 KiB; the file rotates to `inbox.<dat
 1 MiB). `from` is `$NEOMOON_ROLE`, else `$CLAUDE_ROLE`, else `host`. A delivery problem prints one
 line on stderr and exits 0; a usage error exits 2. `homun-msg tail <to> [n]` shows the last lines.
 The user's own words to a role are files under `bus/<role>/user/<device>/`, written only by
-Neomoon: every container, the role's own included, sees those directories read-only. The role's
+Neomoon (and by `neom in` on the host): every container, the role's own included, sees those directories read-only. The role's
 reader marks what it did with each in `bus/<role>/user-state/<device>/{sending,claimed,failed}/`
 (rw for that role only); Neomoon prunes delivered messages from the box.
 Neomoon's own requests to the manager (question asks, `agent-message`) go only over the bus. A message no Neomoon consumer can use is appended to `bus/unhandled.jsonl` (`{ts,inbox,id,alarm,why,msg}`; only `container/session-view` writes it).
