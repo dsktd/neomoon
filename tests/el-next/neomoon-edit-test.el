@@ -17,6 +17,7 @@
 (declare-function eglot-current-server "eglot")
 (declare-function eglot--request "eglot")
 (defvar neomoon-edit--request-timeout)
+(defvar diff-hl-update-async)
 (defvar neomoon-edit-test--later nil)
 
 (defmacro neomoon-edit-test--on (&rest body)
@@ -291,6 +292,30 @@
           (eglot--signal-textDocument/didChange)))
       (should (< (- (float-time) start) 4))
       (should (neomoon-edit-test--wait (lambda () (not (jsonrpc-running-p server))))))))
+
+
+;;;; Change marks
+
+(ert-deftest neomoon-edit-change-marks-come-and-go-with-the-code-buffer ()
+  (neomoon-edit-test--on
+    (neomoon-edit-test--project nil
+      (should (bound-and-true-p diff-hl-mode))
+      (should diff-hl-update-async)
+      (should (eq (default-value 'flymake-fringe-indicator-position) 'right-fringe))
+      ;; nothing of it at a typed character but its cheap look for an undo
+      (should-not (memq 'diff-hl-flydiff-update (default-value 'post-command-hook)))
+      (neomoon-edit-code-mode -1)
+      (should-not (bound-and-true-p diff-hl-mode)))))
+
+(ert-deftest neomoon-edit-change-marks-show-what-a-save-changed ()
+  (neomoon-edit-test--on
+    (neomoon-edit-test--project nil
+      (process-file "git" nil nil nil "add" "a.py")
+      (process-file "git" nil nil nil "-c" "user.name=t" "-c" "user.email=t@example.invalid" "commit" "-qm" "one")
+      (vc-refresh-state)
+      (goto-char (point-max)) (insert "y = 2\n") (save-buffer)
+      (should (neomoon-edit-test--wait
+               (lambda () (seq-some (lambda (o) (overlay-get o 'diff-hl)) (overlays-in (point-min) (point-max)))))))))
 
 
 ;;;; Git of a repository that is not trusted

@@ -21,5 +21,6 @@
   e.embark-consult
   e.corfu
   e.cape
+  e.diff-hl
   e.nix-ts-mode
 ])

@@ -83,6 +83,7 @@
 (defvar eglot-ignored-server-capabilities) (defvar eglot-lsp-context) (defvar eglot-server-programs)
 (defvar eglot-sync-connect)
 (defvar display-line-numbers-type)
+(defvar flymake-fringe-indicator-position)
 (defvar treesit-auto-install-grammar)
 (defvar vertico-cycle) (defvar vertico-map) (defvar vertico-preselect) (defvar vertico-sort-function)
 (declare-function cape-dabbrev "ext:cape")
@@ -90,6 +91,9 @@
 (declare-function consult-buffer "ext:consult")
 (declare-function consult-ripgrep "ext:consult")
 (declare-function corfu-mode "ext:corfu")
+(declare-function diff-hl-mode "ext:diff-hl")
+(declare-function diff-hl-next-hunk "ext:diff-hl")
+(declare-function diff-hl-previous-hunk "ext:diff-hl")
 (declare-function consult-flymake "ext:consult-flymake")
 (declare-function eglot "eglot")
 (declare-function eglot--guess-contact "eglot")
@@ -280,7 +284,8 @@ Nothing is previewed on the way: that would swap the buffers of the regions."
   "The rows of the leader menu while the app is on."
   (when neomoon-edit--on
     '(("/" "Search project" consult-ripgrep) ("s" "+search" neomoon-edit-search-menu)
-      ("c" "+code" neomoon-edit-code-menu) ("p" "Project" project-switch-project) ("'" "Last minibuffer" vertico-repeat))))
+      ("c" "+code" neomoon-edit-code-menu) ("g" "+git" neomoon-edit-git-menu)
+      ("p" "Project" project-switch-project) ("'" "Last minibuffer" vertico-repeat))))
 
 
 ;;;; Code buffers
@@ -788,6 +793,31 @@ They are PROGRAM, INFILE, BUFFER, DISPLAY and ARGS."
         neomoon-edit--undo))
 
 
+;;;; Git
+;; Change marks beside the text (diff-hl): git runs in the background, at a save or a revert, never
+;; at a typed character.
+
+(transient-define-prefix neomoon-edit-git-menu ()
+  "Git (SPC g)."
+  ["Git"
+   [("p" "Show this change" diff-hl-show-hunk) ("s" "Stage this change" diff-hl-stage-current-hunk)
+    ("r" "Undo this change" diff-hl-revert-hunk)]])
+
+(defun neomoon-edit--git-start ()
+  "Set the change marks up, for the code buffers open already too."
+  (neomoon-edit--put 'diff-hl-update-async t)
+  ;; the errors' marks move over, else they cover these
+  (neomoon-edit--put 'flymake-fringe-indicator-position 'right-fringe)
+  (neomoon-edit--hook 'neomoon-edit-code-mode-hook #'neomoon-edit--marks)
+  (with-eval-after-load 'evil
+    (evil-define-key* 'normal neomoon-edit-code-mode-map "]d" #'diff-hl-next-hunk "[d" #'diff-hl-previous-hunk))
+  (dolist (b (buffer-list)) (with-current-buffer b (when neomoon-edit-code-mode (diff-hl-mode 1)))))
+
+(defun neomoon-edit--marks ()
+  "The change marks of a code buffer come and go with its mode."
+  (diff-hl-mode (if neomoon-edit-code-mode 1 -1)))
+
+
 ;;;; On and off
 
 (defun neomoon-edit--start ()
@@ -800,7 +830,8 @@ They are PROGRAM, INFILE, BUFFER, DISPLAY and ARGS."
     (neomoon-edit--part 'search '(consult embark embark-consult) #'neomoon-edit--search-start)
     (neomoon-edit--part 'completion '(corfu cape) #'neomoon-edit--complete-start)
     (neomoon-edit--part 'code '(autorevert hideshow) #'neomoon-edit--code-start)
-    (neomoon-edit--part 'servers '(eglot flymake consult-xref consult-flymake) #'neomoon-edit--servers-start)))
+    (neomoon-edit--part 'servers '(eglot flymake consult-xref consult-flymake) #'neomoon-edit--servers-start)
+    (neomoon-edit--part 'marks '(diff-hl diff-hl-show-hunk) #'neomoon-edit--git-start)))
 
 (defun neomoon-edit--stop ()
   "Turn every part off and put back what they changed."

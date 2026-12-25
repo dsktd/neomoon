@@ -62,6 +62,16 @@ too), and from then on the server starts with the first file.
 character, a save or the closing of a buffer. A server that stops reading its pipe is ended when a message to
 it has not been written for 2 seconds, with a warning; `SPC c l` starts it again.
 
+## Change marks
+
+A code buffer of a repository marks beside the text what differs from the index (diff-hl): read at
+opening, at a save and when the file changed on disk, never while you type.
+
+| Key | What it does |
+| --- | --- |
+| `]d`, `[d` | next and previous change |
+| `SPC g p`, `s`, `r` | show, stage, undo the change at point |
+
 ## Files that agents edit too
 
 - A file that changed on disk since it was read is never saved over without a question.
