@@ -54,6 +54,14 @@ the session on again by itself). It is folded from claude's `api_retry` lines an
 other way and a restart remove it; a message of the user's alone does not, so a turn that fails again keeps
 `since` and `sends`.
 
+A missing HTTP answer has no cause in claude's stream, so the broker looks: on such a retry it resolves the
+API's host (the proxy's or `ANTHROPIC_BASE_URL`'s when set) and connects to it, one probe at a time, and
+journals the answer as `{"type":"shim_trouble","kind"}`. `api` without a `status` means that both worked. When a
+turn ended on `dns` or `route` it probes every 10 s and, at the first success, sends claude "The connection to
+the API is back. Go on with what my last message asked." as a user message (device `neomoon`); on `api` it sends
+that 1, 5 and 15 minutes after the turn's end. It does so at most 3 times in one trouble, never for `limit`,
+`auth` or `other`, and not once a turn runs, the trouble is gone or the broker stops.
+
 `heard` (`{"op":"heard","id","device"}`) is the one op that works with input off: it only records a user block for a message in the user's bus box (`<bus>/<role>/user/<device>/<id>`, which the daemon reads itself: the caller sends no text, so the socket cannot forge one; a missing file, a bad id or device, empty or over-long text is refused) the queue hook handed claude as `additionalContext` (claude writes that to its session file, never to the stream) and sends nothing to claude. The hook calls it with the bus file name as the id, so a retry makes one block.
 
 Input over the socket (`say`, `interrupt`, `background`, `stop <agent>`, `rewind <block>`, `approve`, `deny`, each with an `id` that acts once; an

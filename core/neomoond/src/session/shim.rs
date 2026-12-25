@@ -554,6 +554,11 @@ impl Hub {
         inner.ack_file = Some((file.to_owned(), lines));
     }
 
+    /// What keeps the session from the API now.
+    pub fn trouble(&self) -> Option<super::trouble::Trouble> {
+        self.lock().state.session.trouble.clone()
+    }
+
     #[cfg(test)]
     pub fn document(&self) -> Value {
         json!(self.lock().state)

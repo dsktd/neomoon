@@ -123,7 +123,7 @@ FOLDED = {
     "system/permission_check_status", "system/task_updated", "system/task_progress",
     "system/background_tasks_changed", "system/commands_changed",
     "control_request", "control_response", "control_cancel_request", "keep_alive", "tool_progress",
-    "shim_user", "shim_permission", "shim_note", "shim_restart",
+    "shim_user", "shim_permission", "shim_note", "shim_restart", "shim_trouble",
 }  # fmt: skip
 
 
