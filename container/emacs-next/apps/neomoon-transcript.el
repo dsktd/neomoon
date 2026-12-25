@@ -1514,6 +1514,9 @@ queued, so an interrupt sends it, WAIT whether one waits in any way."
       (cond
        ((and trouble (not ended) (not ask))
         (pcase-let ((`(,kind ,what) (neomoon-transcript--trouble trouble))) (info kind what (alist-get 'since trouble))))
+       ;; the network is bad and claude has not given up yet: say so at once, not after its last retry
+       ((and (or send wait turn) (not ask) (not calls) (not ended) (neomoon-get "network" 'text))
+        (info 'network (concat "not answered yet: " (neomoon-get "network" 'text)) (neomoon-get "network" 'since)))
        ((and (numberp compacting) (> compacting 0)) (info 'compacting "the context" compacting))
        ((not (member state '("running" "waiting")))
         ;; no elapsed time: an idle session must not tick for as long as an outage lasts
@@ -1955,7 +1958,7 @@ On a Live agent row open the agent's detail; else open or fold the row."
 
 (neomoon-defview transcript
   :reads (lambda (role) (append (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(blocks older turns agents session permissions usage)) ; not stream
-                                (list (list (concat "ui/shim/" role)) (list "ui/folds") (list "ui/read") (list "ui/shape") (list "ui/ops") (list "ui/widgets") (list "role-colours") (list "tasks") (list "tracker"))))
+                                (list (list (concat "ui/shim/" role)) (list "ui/folds") (list "ui/read") (list "ui/shape") (list "ui/ops") (list "ui/widgets") (list "role-colours") (list "tasks") (list "tracker") (list "network"))))
   :nodes #'neomoon-transcript--nodes
   :draw #'neomoon-transcript--draw
   :keys (define-keymap "TAB" #'neomoon-transcript-button-next "<backtab>" #'neomoon-transcript-button-previous

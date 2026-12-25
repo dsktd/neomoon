@@ -683,6 +683,29 @@ Each leaves one pulse where it was, and its signature goes to
   (neomoon-region-pin 'stage 'livefix))
 
 
+;;;; Network
+
+;; The service netwatch looks at the network every 10 s and says in one line what is wrong with it.  Nothing
+;; shows while all is well.
+
+(defun neomoon-health--network-read (dir)
+  "The document \"network\" of the directory DIR: what is wrong and since when.
+Nil when nothing is."
+  (let* ((file (expand-file-name "state.json" dir))
+         (state (and (file-readable-p file) (ignore-errors (neomoon-source-json file)))) (text (alist-get 'text state)))
+    (and (stringp text) (not (string-empty-p text)) `((text . ,text) (since . ,(alist-get 'since state))))))
+
+(defun neomoon-health-network-strip ()
+  "The strip's piece while something is wrong with the network."
+  (when-let* ((text (neomoon-get "network" 'text)))
+    (let ((since (neomoon-get "network" 'since)))
+      (propertize (format " %s%s " text (if (numberp since) (format-time-string " (since %H:%M)" since) "")) 'face 'neomoon-pending))))
+
+(defun neomoon-health--network-start ()
+  "Show the network's trouble first in the strip."
+  (neomoon-region-strip-add #'neomoon-health-network-strip -50))
+
+
 ;;;; Apps
 ;; One form per switchable feature; :was is its id before the rename.
 
@@ -693,6 +716,10 @@ Each leaves one pulse where it was, and its signature goes to
   :commands ((neomoon-health-livefix "F" "tools" stage))
   :sources (("livefix" neomoon-health--livefix-dir neomoon-health--livefix-read))
   :points ((neomoon-start-hook . neomoon-health-livefix-refresh)))
+(neomoon-app neomoon-health-network
+  :needs (files "reads what the network watch says")
+  :sources (("network" (lambda () (neomoon-service-file "netwatch")) neomoon-health--network-read))
+  :points ((neomoon-start-hook . neomoon-health--network-start)))
 (neomoon-app neomoon-health-devlog
   :commands ((neomoon-health-devlog-toggle "L" "tools" foot)))
 (neomoon-app neomoon-health-warnings :was nm-warnings

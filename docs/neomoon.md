@@ -23,6 +23,8 @@ container `claude-manager`.
   the button `Interrupt turn, send now` and the command and time left (or the agent's step). Only what the session document holds is shown; a build's progress is not
   joined to its call (no tool-call id in the record). The time ticks once a second by one
   `neomoon-defer` job that draws this row alone, while a window shows it.
+  When the network is bad (the service `netwatch`) the strip says what is wrong and since when, and the row of a turn
+  or a waiting message says `not answered yet` with the same words, before claude has given up.
   When claude cannot use the API the row says so before anything but a permission: a chip (`offline`, `API down`,
   `limit`, `signed out`, `API error`), what fails and which retry runs ("no DNS, retry 4 of 10"), and the time
   since the first failure. Once the turn gave up, the row stays in the idle session, with what happens next ("sends
