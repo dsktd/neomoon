@@ -494,6 +494,20 @@ def state-mounts [src: path, dst: path]: nothing -> list<record> {
     [{src: $src, dst: $dst, mode: ro} {src: /dev/null, dst: ($dst | path join .credentials.json), mode: ro}]
 }
 
+# How much memory a role's container may take: the host config's `memory` ("12g", or "none"), else 60 %
+# of the machine's in whole gigabytes, and 2 GB of swap. A build that wants more is killed in there; without
+# a limit one took the laptop's memory and the desktop with it (2026-12-24). The editor has none, as with the CPU
+def memory-flags [role: record]: nothing -> list<string> {
+    let set = hostcfg value memory ""
+    if $set == "none" or ($role.editor? | default false) { return [] }
+    if $set != "" and $set !~ '^[1-9][0-9]*g$' { error make {msg: $"the host config's memory must be like 12g, or none, not '($set)'"} }
+    let gb = if $set != "" { $set | str replace g "" | into int } else {
+        let kb = open --raw /proc/meminfo | parse -r 'MemTotal:\s+(?<kb>\d+)' | get 0.kb | into int
+        [2 ($kb * 0.6 / 1024 / 1024 | math floor)] | math max
+    }
+    [$"--memory=($gb)g" $"--memory-swap=($gb + 2)g"]
+}
+
 def shape [role: record]: nothing -> record {
     let home = $env.HOME
     let all = [{src: (root), dst: (root), mode: rw}]
@@ -752,6 +766,7 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         --security-opt=unmask=/proc/*
 
         ...(cpu flags (cpu chosen) (if ($role.manifest?.access?.cpuset? | default false) { cpu boot } else { "" }))
+        ...(memory-flags $role)
     ]
 
     let prep = {

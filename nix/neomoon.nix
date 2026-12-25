@@ -12,7 +12,7 @@ let
   # The wrapper reads this one file for everything specific to the machine
   # (lib/hostcfg.nu in the wrapper); unset options are left out.
   hostConfig = lib.filterAttrs (_: v: v != null && v != [ ] && v != false) {
-    inherit (cfg) user settop cpuset gpu kvm roles;
+    inherit (cfg) user settop cpuset memory gpu kvm roles;
     wayland_unfiltered = cfg.waylandUnfiltered;
     inherit (cfg) allow;
     report = if cfg.reportRepo == null then null else { repo = cfg.reportRepo; };
@@ -254,6 +254,12 @@ in
       default = null;
       example = "12-15,28-31";
       description = "CPUs the Manager's container is pinned to; null keeps the launcher's default.";
+    };
+    memory = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "none|[1-9][0-9]*g");
+      default = null;
+      example = "12g";
+      description = "The most memory each role's container may take, the editors' excepted; null is 60 % of the machine's, \"none\" no limit.";
     };
     gpu = lib.mkEnableOption "/dev/dri inside the Manager's container";
     kvm = lib.mkEnableOption "/dev/kvm inside the Manager's container (accelerated emulators)";

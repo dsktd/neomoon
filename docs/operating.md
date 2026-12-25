@@ -49,6 +49,11 @@ containers at `low` and returns to the chosen mode when the game is over: one ch
 s) in `bin/neom-host`, which only runs `podman update` when the mode in force or the set of
 running containers changed. The doctor row `host.cpu` shows the mode in force in one line.
 
+Each role's container (not the editors') may take at most 60 % of the machine's memory, and 2 GB of
+swap: a build that wants more is killed inside it, and the desktop goes on. The module's option
+`memory` (key `memory` of `config.json`) sets another limit, such as `"12g"`, or `"none"`; it holds from the
+container's next start.
+
 ## Version
 
 `neom version` (also `neom --version` and `-V`) prints the launcher checkout's commit (12

@@ -38,7 +38,7 @@ ev() {
 	in $2" 2>&1
 }
 
-out=$(ev 'cpuset = "1-2"; roles = [ "mechanic" ]; ports = [ { host = 80; container = 80; } ]; autoFollow.dotfiles = "o/d";' \
+out=$(ev 'cpuset = "1-2"; memory = "12g"; roles = [ "mechanic" ]; ports = [ { host = 80; container = 80; } ]; autoFollow.dotfiles = "o/d";' \
 	'{ cfg = builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text;
 	   pin = builtins.fromJSON eval.config.xdg.configFile."neomoon/pin".text;
 	   af = builtins.fromJSON eval.config.xdg.configFile."neomoon/autofollow".text;
@@ -48,6 +48,7 @@ out=$(ev 'cpuset = "1-2"; roles = [ "mechanic" ]; ports = [ { host = 80; contain
 	   units = builtins.attrNames eval.config.systemd.user.services ++ builtins.attrNames eval.config.systemd.user.timers;
 	   timer = eval.config.systemd.user.timers.neom-follow.Timer.OnUnitActiveSec; }') || fail "module does not evaluate: $out"
 echo "$out" | grep -q '"cpuset":"1-2"' || fail "host config lacks cpuset: $out"
+echo "$out" | grep -q '"memory":"12g"' || fail "host config lacks memory: $out"
 echo "$out" | grep -q '"roles":\["mechanic"\]' || fail "host config lacks roles: $out"
 echo "$out" | grep -q '"user":"sample"' || fail "host config lacks the default user: $out"
 echo "$out" | grep -q '"dotfiles":"o/d"' || fail "autofollow marker lacks dotfiles: $out"
