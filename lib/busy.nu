@@ -3,12 +3,20 @@
 # `--own` reads one role's container alone: its claude-busy if it has one, and no deploy locks
 # (nothing ties a lock to that container's work)
 export def ongoing [name: string, --own]: nothing -> list<string> {
-    let up = ^podman inspect --format '{{.State.Running}}' $name | complete
-    if ($up.stdout | str trim) != "true" { return [] }
-    if $own and (^podman exec $name sh -c 'command -v claude-busy' | complete).exit_code != 0 { return [] }
-    let busy = ^timeout 10 podman exec $name claude-busy | complete
-    let work = $busy.stdout | lines
-    (if $busy.exit_code == 0 { [] } else if ($work | is-empty) { ["unknown: claude-busy failed"] } else { $work }) | append (if $own { [] } else { locks })
+    if not (running $name) or ($own and not (has-probe $name)) { return [] }
+    work-of (^timeout 10 podman exec $name claude-busy | complete) | append (if $own { [] } else { locks })
+}
+
+def running [name: string]: nothing -> bool {
+    (^podman inspect --format '{{.State.Running}}' $name | complete | get stdout | str trim) == "true"
+}
+
+def has-probe [name: string]: nothing -> bool { (^podman exec $name sh -c 'command -v claude-busy' | complete).exit_code == 0 }
+
+# The work a claude-busy run answered with
+def work-of [r: record]: nothing -> list<string> {
+    let work = $r.stdout | lines
+    if $r.exit_code == 0 { [] } else if ($work | is-empty) { ["unknown: claude-busy failed"] } else { $work }
 }
 
 # The deploy locks that are held, as work
@@ -25,13 +33,10 @@ def locks []: nothing -> list<string> {
 export def everyone [names: list<string>]: nothing -> list<string> {
     mut work = if claude-manager in $names { locks } else { [] }
     for name in $names {
-        let up = ^podman inspect --format '{{.State.Running}}' $name | complete
-        if ($up.stdout | str trim) != "true" or (^podman exec $name sh -c 'command -v claude-busy' | complete).exit_code != 0 { continue }
+        if not (running $name) or not (has-probe $name) { continue }
         let r = ^timeout 30 podman exec $name claude-busy turns | complete
         let r = if $r.exit_code == 2 { ^timeout 30 podman exec $name claude-busy | complete } else { $r }
-        let lines = $r.stdout | lines
-        let found = if $r.exit_code == 0 { [] } else if ($lines | is-empty) { ["unknown: claude-busy failed"] } else { $lines }
-        $work = $work ++ ($found | each {|l| $"($name | str replace 'claude-' ''): ($l)" })
+        $work = $work ++ (work-of $r | each {|l| $"($name | str replace 'claude-' ''): ($l)" })
     }
     $work
 }
@@ -43,7 +48,7 @@ export const DRAIN_S = 600
 # 0 only notes what the restart cuts, `off` lets them go on. Never fails: an image from before the verb, or a
 # container that does not answer, is restarted as before.
 export def drain [name: string, limit: any] {
-    if (^podman inspect --format '{{.State.Running}}' $name | complete | get stdout | str trim) != "true" { return }
+    if not (running $name) { return }
     let bound = (if $limit == off { 0 } else { $limit }) + 60
     let out = ^timeout $bound podman exec $name claude-services drain $limit | complete
     for l in ($out.stdout | lines) { print $"($name): ($l)" }

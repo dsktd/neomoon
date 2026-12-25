@@ -43,8 +43,6 @@ def fail [msg: string] {
     exit 2
 }
 
-def now []: nothing -> int { date now | format date %s | into int }
-
 def load-runs []: nothing -> list<record> {
     glob ($"(runs-dir)/*.json")
         | each {|f| try { open $f } catch { null } }
@@ -79,7 +77,7 @@ def suppressed [name: string, match: string, ts: int]: nothing -> string {
 
 # Write the event, mark the record fired, append the alarm line (unless suppressed)
 def fire [record: record, reason: string, match: string, tail_n: int]: nothing -> record {
-    let ts = now
+    let ts = request now
     let event_file = events-dir | path join $"($record.id).json"
     let why = suppressed $record.name $match $ts
     let event = {
@@ -107,7 +105,7 @@ def fire [record: record, reason: string, match: string, tail_n: int]: nothing -
 # Drop runs older than KEEP_DAYS and beyond KEEP_PER_NAME per name (log, record and event)
 def prune [] {
     let runs = load-runs | reverse
-    let cutoff = (now) - ($KEEP_DAYS * 86400)
+    let cutoff = (request now) - ($KEEP_DAYS * 86400)
     let old = $runs | enumerate | each {|r| $r.item | merge {rank: $r.index} }
         | group-by name --to-table
         | each {|g| $g.items | skip $KEEP_PER_NAME }
@@ -121,7 +119,7 @@ def prune [] {
 
 def job-start [name: string, log: path, pid: int] {
     mkdir (jobs-dir)
-    {name: $name, log: $log, since: (now), pid: $pid} | store json ((jobs-dir) | path join $"($name).json")
+    {name: $name, log: $log, since: (request now), pid: $pid} | store json ((jobs-dir) | path join $"($name).json")
 }
 def job-end [name: string] { rm -f ((jobs-dir) | path join $"($name).json") }
 
@@ -146,7 +144,7 @@ def watch-run [argv: list<string>] {
     ^chmod 600 $log
     mut record = {
         id: $id, name: $name, cmd: $cmd, cwd: $env.PWD, host: (sys host | get hostname),
-        pid: $nu.pid, since: (now), log: $log, error_re: $re, state: running, exit: null, fired: false,
+        pid: $nu.pid, since: (request now), log: $log, error_re: $re, state: running, exit: null, fired: false,
     }
     $record | store json $record_file
     job-start $name $log $nu.pid
@@ -170,7 +168,7 @@ def watch-run [argv: list<string>] {
     let state = if $record.fired {
         if ($record.reason | str starts-with exit) { 'failed' } else { 'matched' }
     } else if $code in $QUIET_EXITS { 'ok' } else { 'failed' }
-    ($record | merge {state: $state, exit: $code, ended: (now)}) | store json $record_file
+    ($record | merge {state: $state, exit: $code, ended: (request now)}) | store json $record_file
     job-end $name
     prune
     exit (if $code < 0 { 1 } else { $code })

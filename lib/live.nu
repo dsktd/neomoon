@@ -11,6 +11,7 @@
 use slots.nu
 use pin.nu
 use store.nu
+use request.nu
 
 const ROOT = path self | path dirname | path dirname
 const GATE_S = 120
@@ -159,7 +160,7 @@ def sync-locked []: nothing -> record {
     let cur = read
     if $cur.state == off { return $cur }
     if (editor-starting) { return $cur }
-    let now = (date now | format date "%s" | into int)
+    let now = (request now)
     let head = git (origin) [rev-parse --verify --quiet main^{commit}]
     let bad = {|why rev|
         let next = $cur | merge {state: (if (usable) { "held" } else { "broken" }), cand: $rev, why: $why, at: $now}
@@ -184,7 +185,7 @@ def sync-locked []: nothing -> record {
 export def set [on: bool] {
     locked {
         let cur = read
-        let now = (date now | format date "%s" | into int)
+        let now = (request now)
         write ($cur | merge {state: (if $on { "on" } else { "off" }), cand: "", why: "", at: $now})
     }
 }
@@ -200,7 +201,7 @@ def to-locked [rev: string]: nothing -> record {
     let full = $c.stdout | str trim
     let why = advance $full
     if $why != "" { error make {msg: $"cannot move to ($rev): ($why)"} }
-    let next = {state: on, rev: $full, prev: $cur.rev, cand: "", why: "moved by hand", at: (date now | format date "%s" | into int)}
+    let next = {state: on, rev: $full, prev: $cur.rev, cand: "", why: "moved by hand", at: (request now)}
     write $next
     $next
 }

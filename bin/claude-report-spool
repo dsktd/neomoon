@@ -11,6 +11,7 @@
 
 const ROOT = path self | path expand | path dirname | path dirname
 use ($ROOT | path join lib report.nu)
+use ($ROOT | path join lib request.nu)
 
 const LIMIT = 20
 
@@ -20,7 +21,7 @@ def rate-file []: nothing -> path { ($env.XDG_DATA_HOME? | default ($env.HOME | 
 
 # True (and counted) while fewer than LIMIT filings or replies happened in the last hour
 def allowed []: nothing -> bool {
-    let now = date now | format date "%s" | into int
+    let now = request now
     let f = rate-file
     let recent = (if ($f | path exists) { open $f } else { [] }) | where {|t| $now - $t < 3600 }
     if ($recent | length) >= $LIMIT { return false }

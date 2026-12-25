@@ -52,10 +52,13 @@ const STAGED = "claude:staged"
 def record-path [] { $env.HOME | path join .config claude staged.json }
 def shared-path [] { $env.HOME | path join claude .services update staged.json }
 
-def image-id [ref: string] {
-    let r = ^podman image inspect --format '{{.Id}}' $ref | complete
+# One field of an image, "" when it does not exist
+def image-field [ref: string, field: string]: nothing -> string {
+    let r = ^podman image inspect --format $field $ref | complete
     if $r.exit_code == 0 { $r.stdout | str trim } else { "" }
 }
+
+def image-id [ref: string]: nothing -> string { image-field $ref '{{.Id}}' }
 
 def running-id [] {
     let r = ^podman inspect --format '{{.Image}}' ($env.CLAUDE_CONTAINER? | default claude-manager) | complete
@@ -98,7 +101,7 @@ def progress [line: string] {
 # Build `claude:staged` and record it; the host tools (lib/need.nu) are refreshed here and nowhere else
 def build [--no-cache] {
     let rev = rev | if $in == "" { "-" } else { $in }
-    let started = date now | format date "%s" | into int
+    let started = request now
     if (pulled $rev) {
         record $rev $started
         return
@@ -134,7 +137,7 @@ def pull-verified [registry: string, rev: string]: nothing -> bool {
     }
     # Only an image signed (keyless, sigstore) by the publish workflow on main is staged, checked by
     # the digest that was pulled so the tag cannot move in between
-    let digest = image-digest $ref
+    let digest = image-field $ref '{{.Digest}}'
     let cosign = if (which cosign | is-empty) { [nix shell nixpkgs#cosign -c cosign] } else { [cosign] }
     let ok = $digest != "" and (try {
         step ($cosign | first) ...($cosign | skip 1) verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github\.com/dsktd/(neomoon|homun)/\.github/workflows/publish\.yml@refs/heads/main$' $"($registry)@($digest)"
@@ -148,11 +151,6 @@ def pull-verified [registry: string, rev: string]: nothing -> bool {
     }
     step podman tag $"($registry)@($digest)" $STAGED
     true
-}
-
-def image-digest [ref: string] {
-    let r = ^podman image inspect --format '{{.Digest}}' $ref | complete
-    if $r.exit_code == 0 { $r.stdout | str trim } else { "" }
 }
 
 def record [rev: string, started: int] {
@@ -187,14 +185,18 @@ def take [] {
     ^podman tag $STAGED $IMAGE
     # The launcher commit the running image was built from, for the Updates page
     let rev = try { open (shared-path) | get rev } catch { "-" }
-    $"($rev)\n" | save -f (shared-path | path dirname | path join running-rev)
+    $"($rev)\n" | save -f (running-rev-file)
     ^podman rmi $STAGED | complete | ignore
     rm -f (record-path) (shared-path)
 }
 
+# The launcher commit the current image was built from, "" where unknown
+def running-rev []: nothing -> string { try { open --raw (running-rev-file) | str trim } catch { "" } }
+def running-rev-file []: nothing -> path { shared-path | path dirname | path join running-rev }
+
 # [the launcher commit the current image was built from, claude version]; "-" where unknown
 def versions [] {
-    let rev = try { open --raw (shared-path | path dirname | path join running-rev) | str trim } catch { "-" }
+    let rev = running-rev | default --empty "-"
     let v = ^podman exec $env.CLAUDE_CONTAINER claude --version | complete
     [$rev (if $v.exit_code == 0 { $v.stdout | split row " " | first } else { "-" })]
 }
@@ -204,7 +206,7 @@ def log-dir [] { $env.NEOMOON_DIR? | default ($env.HOME | path join claude) | pa
 def --env open-log [] {
     let dir = log-dir
     mkdir $dir
-    let log = $dir | path join $"update-(date now | format date '%s').log"
+    let log = $dir | path join $"update-(request now).log"
     "" | save -f $log
     $env.CLAUDE_UPDATE_LOG = $log
     ls $dir | where name =~ 'update-\d+\.log$' | sort-by name | drop 5 | each { rm $in.name } | ignore
@@ -216,7 +218,7 @@ def stage [] {
     let dir = log-dir
     mkdir $dir
     let state = $dir | path join stage-state
-    let now = date now | format date "%s" | into int
+    let now = request now
     if ($state | path exists) {
         let w = open --raw $state | str trim | split row " "
         if $w.0 == building and ($now - ($w | get -o 1 | default "0" | into int)) < 1800 {
@@ -231,7 +233,7 @@ def stage [] {
     $env.CLAUDE_STAGE_START = $now
     $"building ($now) 0/0\n" | save -f $state
     let err = try { build; null } catch {|e| $e.rendered | ansi strip }
-    let end = date now | format date "%s"
+    let end = request now
     if $err == null {
         $"ready ($end) (image-id $STAGED)\n" | save -f $state
         try { refresh-tools }
@@ -243,15 +245,15 @@ def stage [] {
     }
 }
 
+def when [ts: int]: nothing -> string { $ts * 1_000_000_000 | into datetime | format date '%F %R' }
+
 def show [] {
     print $"running  (running-id | str substring 7..18 | default '-')"
     let p = record-path
     if not ($p | path exists) { print "staged   none"; return }
     let rec = open $p
-    print $"staged   ($rec.image | str substring 7..18)  built (($rec.built * 1_000_000_000 | into datetime | format date '%F %R'))  launcher ($rec.rev | str substring 0..11)(if (staged) == null { '  (stale: not applicable)' } else { '' })"
+    print $"staged   ($rec.image | str substring 7..18)  built (when $rec.built)  launcher ($rec.rev | str substring 0..11)(if (staged) == null { '  (stale: not applicable)' } else { '' })"
 }
-
-def when [ts: int]: nothing -> string { $ts * 1_000_000_000 | into datetime | format date '%F %R' }
 
 # Each role's current and previous image (lib/roll.nu)
 def show-roles [] {
@@ -410,13 +412,12 @@ def failed-file []: nothing -> path { $env.HOME | path join .config claude sync-
 
 def mark-failed [] {
     mkdir (failed-file | path dirname)
-    $"(rev | if $in == '' { '-' } else { $in }) (date now | format date '%s')\n" | save -f (failed-file)
+    $"(rev | if $in == '' { '-' } else { $in }) (request now)\n" | save -f (failed-file)
 }
 
 # Whether the image is missing or was built from another launcher commit than `rev`
 def stale [rev: string]: nothing -> bool {
-    let built = try { open --raw (shared-path | path dirname | path join running-rev) | str trim } catch { "" }
-    (image-id $IMAGE) == "" or $built != $rev
+    (image-id $IMAGE) == "" or (running-rev) != $rev
 }
 
 # Bring the image and the containers to this checkout's HEAD (see the head of this file)
