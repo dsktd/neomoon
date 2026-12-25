@@ -14,7 +14,7 @@
 ;; routes it as one deduplicated signal, with the guard patches that redefine
 ;; one function and can be undone; the CPU profiler its stall records use; and
 ;; the inspector, a raw view of the replica.  It depends on every other file,
-;; and the livefix fixer protects its names.  Terms: see neomoon.el.
+;; and the patch check protects its names.  Terms: see neomoon.el.
 
 
 ;;;; Structure:
@@ -955,20 +955,6 @@ That one did what the command could not: the error is not reported or shown.")
 (neomoon-api-define "patch list" "The ids of the live patches, newest first, as JSON."
     ()
   (json-serialize (vconcat (neomoon-heal-patch-ids))))
-
-(neomoon-api-define "patch approve" "Mode ask: let the live fixer work on the error ID."
-    ((id string :required t))
-  (unless (string-match-p "\\`[0-9a-f]\\{6\\}\\'" id) (neomoon-api-fail 'invalid "not an error id: %s" id))
-  (let ((file (neomoon-service-file (concat "livefix/approved/" id))))
-    (neomoon-file-write file ""))
-  (neomoon-heal--emit "patch.approve" (list :id id))
-  id)
-
-(neomoon-api-define "patch alert" "Show TEXT as an alert: the live fixer hit a limit."
-    ((text string :required t))
-  (display-warning 'neomoon-heal text :warning)
-  text)
-
 
 ;;;; Inspector
 

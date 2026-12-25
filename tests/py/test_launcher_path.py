@@ -1,5 +1,5 @@
 """The launcher tree the services resolve (the tools checkout, else the mount $NEOMOON_LAUNCHER),
-in Python and in the services' run scripts. livefix's copy: test_livefix."""
+in Python and in the services' run scripts."""
 
 import isolate  # noqa: F401, I001
 import loadbin
@@ -50,7 +50,7 @@ class LauncherPathTest(unittest.TestCase):
             self.assertEqual(load("scheduler_serve", "scheduler/serve.py").usage_script(), "/mnt/l/bin/claude-usage")
 
     def test_run_scripts(self):
-        for rel in ("livefix/run", "agentviz/run"):
+        for rel in ("agentviz/run",):
             line = next(ln for ln in (SERVICES / rel).read_text().splitlines() if ln.startswith('L="$HOME'))
             with self.subTest(rel):
                 env = {"HOME": str(self.home), "PATH": os.environ["PATH"], "NEOMOON_LAUNCHER": "/mnt/l"}

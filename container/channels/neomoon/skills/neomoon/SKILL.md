@@ -122,7 +122,7 @@ helper services: [`reference/services.md`](reference/services.md).
 | Doctor, updating and rolls, the runner, the landing gate, the repair lease, routines for any session, what the user runs, roles, `neom-report`, secrets, host CLI changes, the mechanic's queue and takeover | [`reference/operations.md`](reference/operations.md) |
 | Neomoon's Emacs (`container/emacs-next`): stable and dev slots, the roles a slot follows, apps, git and emacs MCP tools, Emacs flavours, the Stage (scenes, patches), the eval log                                      | [`reference/emacs.md`](reference/emacs.md)           |
 | What Neomoon shows: the frame, the board, the transcript, compose and ops, the inbox, fences and widgets in a reply, the phone                                                                                          | [`reference/ui.md`](reference/ui.md)                 |
-| Error monitor, hotfix agent, errwatch, the live fixer and its wisps, the livefix view                                                                                                                                     | [`reference/repair.md`](reference/repair.md)         |
+| Error monitor, hotfix agent, errwatch, live patches and the repair wisps                                                                                                                                     | [`reference/repair.md`](reference/repair.md)         |
 | Wisps and GPU effects (`neomoon-fx`, the presence apps)                                                                                                                                                                 | [`reference/wisps.md`](reference/wisps.md)           |
 
 ## Where to read more

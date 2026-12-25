@@ -172,11 +172,6 @@ def host [st: any, age: any]: nothing -> list<record> {
         check Host host.cpu cpu ok $st.cpu.summary (if $st.cpu.game { "held low while a game runs; on the host: neom cpu <full|half|low|N|CPUSET> sets the mode it returns to" } else { "on the host: neom cpu <full|half|low|N|CPUSET>" })
     }
     let disks = if $st == null { [] } else { $st.disk | each {|d| disk-check Host $d } }
-    let lf = read-json ((services) | path join livefix status.json)
-    let livefix = if $lf == null or ($lf.state? | default ok) == ok { null } else {
-        let errs = $lf.last_errors? | default [] | last 2 | each {|e| $e | to text | str trim } | str join "; "
-        check Host host.livefix livefix warn $"($lf.state), ($lf.skipped? | default 0) skipped(if $errs == '' { '' } else { ': ' + $errs })" "read ~/claude/.services/livefix/log; the editor's live fixes are not applying" --open ((services) | path join livefix log)
-    }
 
     # One row per port relay of the manager's container; a status file from before `ports` has none
     let ports = if $st == null { [] } else {
@@ -213,7 +208,7 @@ def host [st: any, age: any]: nothing -> list<record> {
         } | flatten | flatten
     }
 
-    [$service $pin $image $roll $cpu $livefix ...$units ...$ports ...$mounts ...$engines ...$disks] | compact
+    [$service $pin $image $roll $cpu ...$units ...$ports ...$mounts ...$engines ...$disks] | compact
 }
 
 # --- Services ---

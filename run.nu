@@ -1215,19 +1215,9 @@ def recreate-wave [plans: list<record>] {
     if ($failed | is-not-empty) { error make {msg: $"failed to start: ($failed | str join ', ')"} }
 }
 
-# One line on stderr when the livefix service is not ok (details: `neom doctor`, row host.livefix);
-# silent for the launcher's own nested calls (NEOM_NESTED)
-def livefix-warn [] {
-    if ($env.NEOM_NESTED? | default "") != "" { return }
-    let f = root | path join .services livefix status.json
-    let state = try { open $f | get -o state | default ok } catch { return }
-    if $state != ok { print --stderr $"neom: livefix is ($state): live fixes are not applying \(neom doctor has details\)" }
-}
-
 # Run a command's body the way every command runs: no stray XOFF, never as root, and a failure
 # printed as `neom: <msg>` plus its hint lines, exit 1 (NEOMOON_DEBUG=1 keeps the full trace)
 def --env cli [body: closure] {
-    livefix-warn
     # A paused terminal (C-s, XOFF) blocks every print until C-q
     if (is-terminal --stdin) { try { ^stty -ixon } }
     try {

@@ -1,7 +1,7 @@
-;;; neomoon-health-test.el --- the doctor, the live fixer and the warnings that go away -*- lexical-binding: t -*-
+;;; neomoon-health-test.el --- the doctor, the patch check and the warnings that go away -*- lexical-binding: t -*-
 
 ;; Three apps of one file: the checks as a stage scene, the allowlist gate and
-;; timeline of the live fixer, and the *Warnings* entries that go away.
+;; patch check, and the *Warnings* entries that go away.
 
 (require 'ert)
 (require 'cl-lib)
@@ -158,31 +158,31 @@ below its title."
       (delete-directory neomoon-root t))))
 
 
-;;;; The live fixer
+;;;; The patch check
 
-(defun neomoon-health-test--livefix-ok (form &optional target)
-  (neomoon-health-livefix-check form (or target 'neomoon-health-test-f)))
+(defun neomoon-health-test--patch-ok (form &optional target)
+  (neomoon-health-patch-check form (or target 'neomoon-health-test-f)))
 
-(ert-deftest neomoon-health-livefix-gate-accepts-a-guard ()
-  (neomoon-health-test--livefix-ok '(defun neomoon-health-test-f (x &optional y)
+(ert-deftest neomoon-health-patch-check-accepts-a-guard ()
+  (neomoon-health-test--patch-ok '(defun neomoon-health-test-f (x &optional y)
                           "Doc."
                           (let ((z (car-safe x))) (if (and z y) (plist-get z :a) (message "no %s" y)))))
-  (neomoon-health-test--livefix-ok '(advice-add 'neomoon-health-test-f :around
+  (neomoon-health-test--patch-ok '(advice-add 'neomoon-health-test-f :around
                                     (lambda (orig &rest args) (and (car args) (apply orig args))))))
 
-(ert-deftest neomoon-health-livefix-gate-refuses-what-is-not-on-the-list ()
+(ert-deftest neomoon-health-patch-check-refuses-what-is-not-on-the-list ()
   (dolist (form '((defun neomoon-health-test-f (x) (delete-file x))
                   (defun neomoon-health-test-f (x) (funcall x))
-                  (defun neomoon-health-test-f (x) (setq neomoon-health-livefix x))
+                  (defun neomoon-health-test-f (x) (setq neomoon-health-doctor-timeout x))
                   (defun neomoon-health-test-f (default-directory) default-directory)
                   (defun neomoon-health-test-f (x) (plist-get x :a #'ignore))
                   (defun neomoon-health-test-g (x) x)
                   (defvar neomoon-health-test-v 1)
                   (advice-add 'neomoon-health-test-f :around #'delete-file)))
-    (should-error (neomoon-health-test--livefix-ok form) :type 'user-error))
-  (should-error (neomoon-health-test--livefix-ok '(defun neomoon-heal-report () nil) 'neomoon-heal-report) :type 'user-error))
+    (should-error (neomoon-health-test--patch-ok form) :type 'user-error))
+  (should-error (neomoon-health-test--patch-ok '(defun neomoon-heal-report () nil) 'neomoon-heal-report) :type 'user-error))
 
-(ert-deftest neomoon-health-livefix-heal-applies-only-gated-patches ()
+(ert-deftest neomoon-health-patch-heal-applies-only-gated-patches ()
   (let ((dir (make-temp-file "nmlf" t)) (neomoon-heal--patches nil))
     (unwind-protect
         (let ((good (expand-file-name "g.el" dir)) (bad (expand-file-name "b.el" dir)))
@@ -193,26 +193,6 @@ below its title."
           (should (eq (neomoon-health-test-f) 'guarded)))
       (ignore-errors (fmakunbound 'neomoon-health-test-f))
       (delete-directory dir t))))
-
-(ert-deftest neomoon-health-livefix-timeline-reads-the-ledger ()
-  (let* ((neomoon-root (make-temp-file "nmlf" t)) (neomoon-state--docs (make-hash-table :test #'equal))
-         (neomoon-state--dirty nil) (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-source--watches nil)
-         (dir (neomoon-service-file "livefix")))
-    (unwind-protect
-        (progn
-          (make-directory (concat dir "/requests") t)
-          (write-region "{\"patches\":[{\"id\":\"abc123\",\"ts\":100,\"model\":\"haiku\",\"patch\":\"/p/abc123.el\"}],\"calls\":[1,2],\"done\":{}}"
-                        nil (concat dir "/state.json") nil 'silent)
-          (write-region "- error: boom in neomoon-x\n" nil (concat dir "/requests/abc123.md") nil 'silent)
-          (neomoon-source-read "livefix")
-          (should (= (alist-get 'calls (neomoon-get "livefix")) 2))
-          (with-current-buffer (neomoon-view-open 'livefix)
-            (neomoon-view-render)
-            (let ((text (neomoon-test-visible (buffer-string))))
-              (should (string-match-p "abc123 +haiku +pending +boom in neomoon-x +abc123.el" text))
-              (should (string-match-p "daily .* 2/20" text)))))
-      (mapc (lambda (b) (when (buffer-live-p b) (kill-buffer b))) neomoon-view--live)
-      (delete-directory neomoon-root t))))
 
 (ert-deftest neomoon-health-the-strip-says-what-is-wrong-with-the-network ()
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)

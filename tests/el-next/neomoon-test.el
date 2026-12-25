@@ -243,7 +243,7 @@ one already in the hook does not run again."
   (dolist (name '("api list" "api schema" "variable get" "variable set" "buffer get" "buffer props"
                   "window get" "face get" "library check" "daemon get" "load file" "mode set"
                   "live reload" "live result" "errors list" "errors triage" "patch apply"
-                  "patch undo" "patch list" "patch approve" "patch alert" "settings get"
+                  "patch undo" "patch list" "settings get"
                   "settings set" "view refresh"
                   "ui click" "compile start" "compile result" "compile check" "ert run"))
     (should (assoc name neomoon-api-entries))))
