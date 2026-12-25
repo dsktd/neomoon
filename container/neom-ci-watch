@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""neom-ci-watch: a GitHub Actions run as a row in Live, from now until it ends.
+
+  neom-ci-watch <owner/repo> [<run id> | <commit>] [--token FILE] [--title T] [--every S] [--wait S]
+  neom-ci-watch --hook < event
+
+Without a run it takes the newest one of the repository. --wait looks for the run that many seconds
+(a push's run appears a little after it); none by then is no error, as a push of text starts none.
+--hook is what `ci-hook.sh` calls after a Bash command: each commit a `git push` in it sent to GitHub
+gets a watcher of its own, detached. The row is a task of kind `build`: its title,
+elapsed time, the step it is in, and in words how long the last successful run of that workflow
+took. No meter: a run that builds more than the last one has no known length. It ends done or failed as the run does, with its page's
+address. The last line printed says the same; the exit code is 0 for a run that succeeded, 1 for one
+that did not, 2 for a bad call or when GitHub cannot be read for ten looks in a row.
+
+It only reads (`gh run list`, `gh run view`). --token names a file whose text is handed to `gh`
+in its environment, never as an argument.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+DOOR = os.environ.get("NEOMOON_TASK_DOOR") or str(Path(__file__).resolve().parent / "neomoon-task")
+MISSES = 10
+WAIT = "300"  # seconds a push's run may take to appear
+
+
+def seconds(stamp):
+    """Epoch seconds of GitHub's time STAMP, or None for its empty one (year 1)."""
+    try:
+        at = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        return None
+    return at.timestamp() if at.year > 1 else None
+
+
+def gh(repo, *args, token=None):
+    """The JSON a `gh run` call prints, or None when it fails."""
+    env = dict(os.environ)
+    if token:
+        env["GH_TOKEN"] = Path(token).read_text().strip()
+    try:
+        out = subprocess.run(["gh", "run", *args, "-R", repo], capture_output=True, text=True,
+                             env=env, timeout=60, check=True)
+        return json.loads(out.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def door(*args):
+    """One write to the task list; a failure only loses the row."""
+    try:
+        subprocess.run([sys.executable, DOOR, *args], stdin=subprocess.DEVNULL,
+                       capture_output=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def pick(runs, wanted):
+    """The run of RUNS that WANTED (an id, the start of a commit, or None for the newest) names."""
+    for run in runs:
+        if wanted is None or str(run["databaseId"]) == wanted or (len(wanted) >= 7 and run["headSha"].startswith(wanted)):
+            return run
+    return None
+
+
+def usual(runs, run):
+    """Seconds the last successful run of the workflow of RUN took, or None."""
+    for r in runs:
+        if r["conclusion"] == "success" and r["workflowName"] == run["workflowName"] and r["databaseId"] != run["databaseId"]:
+            began, ended = seconds(r["startedAt"]), seconds(r["updatedAt"])
+            if began and ended and ended > began:
+                return int(ended - began)
+    return None
+
+
+def step(view):
+    """What VIEW, a run, does now: `<job>: <step> (4 of 8)`."""
+    for job in view.get("jobs") or []:
+        steps = job.get("steps") or []
+        for i, s in enumerate(steps, 1):
+            if s["status"] == "in_progress":
+                return f"{job['name']}: {s['name']} ({i} of {len(steps)})"
+    return "waiting for a machine" if view.get("status") == "queued" else "between two steps"
+
+
+def pushed(event):
+    """The (repository, commit) pairs that EVENT, a Bash hook's event, pushed to GitHub, by git's own words."""
+    if "push" not in str((event.get("tool_input") or {}).get("command")):
+        return []
+    said = event.get("tool_response") or ""
+    if isinstance(said, dict):
+        said = "\n".join(str(said.get(k) or "") for k in ("stdout", "stderr"))
+    found, repo = [], None
+    for line in str(said).splitlines():
+        if line.startswith("To "):
+            at = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", line.strip())
+            repo = at and at.group(1)
+        elif repo and (sent := re.match(r"\s*\+?\s*[0-9a-f]{7,}\.{2,3}([0-9a-f]{7,})\s+\S+ -> ", line)):
+            found.append((repo, sent.group(1)))
+    return list(dict.fromkeys(found))
+
+
+def hook():
+    """Start a detached watcher per pushed commit of the event on stdin."""
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return 0
+    for repo, commit in pushed(event):
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), repo, commit, "--wait", WAIT],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return 0
+
+
+def find(repo, wanted, token, wait):
+    """The runs of REPO and the one WANTED names, looked for during WAIT seconds; None where there is none."""
+    until = time.monotonic() + wait
+    while True:
+        runs = gh(repo, "list", "-L", "20", "--json", "databaseId,headSha,status,conclusion,workflowName,startedAt,updatedAt", token=token)
+        run = pick(runs or [], wanted)
+        if run or time.monotonic() >= until:
+            return runs, run
+        time.sleep(min(10, wait))
+
+
+def main(argv):
+    if argv == ["--hook"]:
+        return hook()
+    opts = {"--token": None, "--title": None, "--every": "60", "--wait": "0"}
+    words = []
+    while argv:
+        if argv[0] in opts and len(argv) > 1:
+            opts[argv[0]] = argv[1]
+            argv = argv[2:]
+        else:
+            words.append(argv.pop(0))
+    if not 1 <= len(words) <= 2 or words[0].startswith("-") or "/" not in words[0]:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    repo, wanted, token = words[0], (words[1:] or [None])[0], opts["--token"]
+    wait = float(opts["--wait"])
+    runs, run = find(repo, wanted, token, wait)
+    if not run and wait:
+        if runs is None:  # nobody reads a detached watcher's words: the row says it
+            task = f"ci-{repo.replace('/', '-')}-{wanted or 'newest'}"
+            door("start", task, "build", opts["--title"] or f"{repo.split('/')[1]}: CI", "owner", os.environ.get("CLAUDE_ROLE") or "manager")
+            door("end", task, "failed", json.dumps({"exit": 2, "last": f"the runs of {repo} could not be read"}))
+        return 2 if runs is None else 0
+    if not run:
+        print(f"neom-ci-watch: no such run in {repo}" if runs is not None else f"neom-ci-watch: cannot read the runs of {repo}", file=sys.stderr)
+        return 2
+    rid, took = str(run["databaseId"]), usual(runs, run)
+    task = f"ci-{rid}"
+    title = opts["--title"] or f"{repo.split('/')[1]}: {run['workflowName']}"
+    door("start", task, "build", title, "pid", str(os.getpid()), "owner", os.environ.get("CLAUDE_ROLE") or "manager",
+         "resume", json.dumps({"kind": "cmd", "argv": [str(Path(__file__).resolve()), *sys.argv[1:]], "cwd": os.getcwd()}))
+    misses, last, url = 0, None, ""
+    while True:
+        view = gh(repo, "view", rid, "--json", "status,conclusion,url,startedAt,jobs", token=token)
+        if view is None:
+            misses += 1
+            if misses >= MISSES:
+                door("end", task, "failed", json.dumps({"exit": 2, "last": "GitHub could not be read"}))
+                print("neom-ci-watch: GitHub could not be read", file=sys.stderr)
+                return 2
+        else:
+            misses, url = 0, view["url"]
+            if view["status"] == "completed":
+                ok = view["conclusion"] == "success"
+                bad = [f"{j['name']}: {s['name']}" for j in view.get("jobs") or [] for s in j.get("steps") or [] if s["conclusion"] == "failure"]
+                text = f"{view['conclusion']}{' at ' + bad[0] if bad else ''} · {url}"
+                door("end", task, "done" if ok else "failed", json.dumps({"exit": 0 if ok else 1, "last": text}))
+                print(f"{title}: {text}")
+                return 0 if ok else 1
+            fields = ["step", step(view), "note", f"{url}{f' · the last good one took {took // 60} min' if took else ''}"]
+            if fields != last:
+                door("update", task, *fields)
+                last = fields
+        time.sleep(float(opts["--every"]))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

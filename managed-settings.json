@@ -175,6 +175,15 @@
         ]
       },
       {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh /opt/homun/ci-hook.sh"
+          }
+        ]
+      },
+      {
         "hooks": [
           {
             "type": "command",

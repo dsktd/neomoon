@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from loadbin import load
+
 SCRIPT = Path(__file__).resolve().parents[2] / "bin/neom-ci-watch"
 SHA = "a" * 40
 GH = """#!/usr/bin/env python3
@@ -73,6 +75,26 @@ class CiWatchTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(door[-1][:3], ["end", "ci-2", "failed"])
         self.assertIn("failure at build: nix build", door[-1][3])
+
+    def test_a_push_without_a_run_is_no_error_and_no_row(self):
+        r, door, _ = self.watch([view("completed", "success")], "f" * 40, "--wait", "0.1")
+        self.assertEqual((r.returncode, door), (0, []))
+
+    def test_waiting_for_runs_that_cannot_be_read_says_so_in_a_row(self):
+        (self.dir / "gh").write_text("#!/bin/sh\nexit 1\n")
+        r, door, _ = self.watch([view("completed", "success")], "f" * 40, "--wait", "0.1")
+        self.assertEqual((r.returncode, [d[0] for d in door]), (2, ["start", "end"]))
+        self.assertIn("could not be read", door[1][3])
+
+    def test_the_hook_reads_what_git_push_said(self):
+        mod = load("ci_watch", SCRIPT.resolve())
+        said = ("To https://github.com/o/dots.git\n + 1111111...2222222 main -> main (forced update)\n"
+                "   3333333..4444444  a -> b\nTo git@github.com:o/two.git\n   5555555..6666666  main -> main\n"
+                "To https://tangled.org/o/dots\n   7777777..8888888  main -> main\n")
+        event = {"tool_input": {"command": "git push"}, "tool_response": {"stdout": "", "stderr": said}}
+        self.assertEqual(mod.pushed(event), [("o/dots", "2222222"), ("o/dots", "4444444"), ("o/two", "6666666")])
+        event["tool_input"]["command"] = "cat old.log"
+        self.assertEqual(mod.pushed(event), [])
 
     def test_an_unknown_run_starts_no_row(self):
         r, door, _ = self.watch([view("completed", "success")], "999")

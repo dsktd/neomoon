@@ -64,6 +64,11 @@ def creds [dir: string, remote: string]: nothing -> list<string> {
 def push [dir: string, remote: string, ref: string, branch: string] {
     let r = ^git -C $dir ...(creds $dir $remote) push --force $remote $"($ref):refs/heads/($branch)" | complete
     if $r.exit_code != 0 { error make {msg: $"push to ($remote) failed: ($r.stderr | str trim)"} }
+    # its CI run is a row in Live, by a watcher that outlives this script
+    let url = git-in $dir remote get-url $remote | parse -r 'github\.com[:/](?<repo>[^/]+/[^/]+?)(\.git)?/?$'
+    if ($url | is-not-empty) {
+        ^sh -c 'setsid python3 "$@" </dev/null >/dev/null 2>&1 &' sh ($BIN | path join neom-ci-watch) $url.0.repo (git-in $dir rev-parse $ref) --wait 600
+    }
 }
 
 # `remote`'s branch as it is now: {sha, tree}, or null when it cannot be fetched

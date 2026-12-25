@@ -73,7 +73,7 @@ then `cmd_steps`, `cmd_step <name> <command...>`, `cmd_progress`, `cmd_done`, `c
 passes the task id (`NEOMOON_TASK_ID`), `NEOMOON_CMD_LIB` and `NU_LIB_DIRS`; run any other way the
 library starts its own `cmd` task. A failed step ends it failed with `{message, step}`; Ctrl-C under
 `neom cmd` ends it failed with `cancelled: true`. Tests: `nu tests/cmd-api-test.nu`.
-A GitHub Actions run you started or wait for is a row in Live through `bin/neom-ci-watch <owner/repo> [<run id>|<commit>] [--token FILE]` (its step, its elapsed time, how it ended; run it in the background, it ends with the run). Any long command is a cmd task through the tracker, `container/cmd/neomoon-track [--title T]
+A GitHub Actions run you started or wait for is a row in Live through `bin/neom-ci-watch <owner/repo> [<run id>|<commit>] [--token FILE]` (its step, its elapsed time, how it ended; run it in the background, it ends with the run). It starts by itself for a foreground `git push` to GitHub in a session's Bash call (`container/ci-hook.sh`; with `gh`'s own login, no `--token`) and for what `neom-release` pushes. Click the row for its detail, where the run's address is a link. Any long command is a cmd task through the tracker, `container/cmd/neomoon-track [--title T]
 [--after S] [--log FILE] -- <command...>` (`/opt/homun/cmd/neomoon-track` in a container; on the
 host the same file run by path with python3): the command runs as alone (same output, a terminal when it
 has one, same exit code) and its task `cmd-<name>-<epoch>-<pid>` holds the start (so the elapsed
