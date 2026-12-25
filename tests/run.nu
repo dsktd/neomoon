@@ -769,7 +769,6 @@ def test-resilience []: nothing -> list<record> {
     let supervise = $REPO | path join bin claude-supervise
     let update = $REPO | path join bin claude-update
     let state = {|sb, name, line| $line | save -f ($sb.env.FAKE_STATE | path join $"c-($name)") }
-    let put = $state
     with-sandbox {|sb|
         let sup = {|...a| with-env $sb.env { ^nu $supervise ...$a | complete } }
         let events = $sb.home | path join claude .services events log.jsonl
@@ -868,24 +867,6 @@ def test-resilience []: nothing -> list<record> {
                 assert-called-with $sb cosign [verify "--certificate-oidc-issuer https://token.actions.githubusercontent.com" "dsktd/(neomoon|homun)/" "publish" "@refs/heads/main"] --tail ["ghcr.io/dsktd/neomoon@sha256:ci"]
                 assert-not-called $sb "podman build"
                 assert equal (open --raw ($sb.env.FAKE_STATE | path join image-claude)) "sha256:ci"
-            })
-            (check "claude-update sync only stages while another role than the manager works" {
-                let state = $sb.env.FAKE_STATE
-                "2222222222222222222222222222222222222222" | save -f ($state | path join head)
-                "sha256:held" | save -f ($state | path join registry)
-                rm -f $sb.env.FAKE_LOG
-                touch ($state | path join running) ($state | path join exists)
-                {roles: [mechanic]} | to json | save -f ($sb.home | path join .config claude config.json)
-                "running fakeid sha256:old" | save -f ($state | path join manager-state)
-                do $put $sb claude-mechanic "running healthy 0"
-                "command running for 12 min\n" | save -f ($state | path join busy-claude-mechanic)
-                let r = with-env ($sb.env | merge {CLAUDE_CONTAINER: claude-manager}) { ^nu $update sync | complete }
-                assert equal $r.exit_code 0 $r.stderr
-                assert ("mechanic: command running for 12 min" in $r.stdout) $r.stdout
-                assert-not-called $sb "podman stop"
-                assert ($sb.home | path join claude .services update staged.json | path exists) "the image is not staged"
-                rm -f ($state | path join manager-state) ($state | path join running) ($state | path join exists) ($state | path join busy-claude-mechanic) ($state | path join c-claude-mechanic)
-                rm -f ($sb.home | path join .config claude config.json) ($sb.home | path join claude .services update staged.json) ($sb.home | path join .config claude staged.json)
             })
             (check "claude-update sync builds locally when the CI image's signature does not verify" {
                 rm -f ($sb.env.FAKE_STATE | path join signed) $sb.env.FAKE_LOG

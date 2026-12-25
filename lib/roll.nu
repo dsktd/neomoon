@@ -16,9 +16,13 @@
 #                 tells the manager, or the user by a desktop notification when the manager is down.
 # A roll that fails goes over the roles once more after a pause (what stopped it is often gone by
 # then), leaving alone those that are up on the new image; only a second failure counts.
+# A role that works (lib/busy.nu) is not waited for: the others are recreated, and it is written to
+# ~/.config/claude/roll-held.json ({rev, roles: [{role, name, work}]}; a copy for the sessions is
+# update/held.json) and goes on by itself later (bin/neom-host), unless the roll is forced.
 # Nothing here loops: one recreate, one gate, at most one rollback per call.
 
 const ROOT = path self | path expand | path dirname | path dirname
+use busy.nu
 use hostcfg.nu
 use request.nu
 use rev.nu
@@ -284,10 +288,27 @@ export def failed [r: record, why: string]: nothing -> string {
     escalate $r $why
 }
 
+def held-file []: nothing -> path { $env.HOME | path join .config claude roll-held.json }
+
+# The roles the last roll left on their old image because they worked, for this commit: [{role, name, work}]
+export def held []: nothing -> list<record> {
+    let h = store json load (held-file) {}
+    if ($h | get -o rev) == (head-rev) { $h | get -o roles | default [] } else { [] }
+}
+
+def hold [roles: list<record>] {
+    for p in [(held-file) (shared | path join held.json)] {
+        if ($roles | is-empty) { rm -f $p } else { {rev: (head-rev), roles: $roles} | store json $p }
+    }
+}
+
 # Recreate the roles in order, stopping at the first that fails: null, or {role, res}. With `again`
-# a role that is up on the current image is left alone (recorded: another restart may have done it).
-def pass [again: bool]: nothing -> any {
+# a role that is up on the current image is left alone (recorded: another restart may have done it);
+# with `wait` one that works is put on hold.
+def pass [again: bool, wait: bool]: nothing -> any {
     let image = current-image
+    mut held = []
+    hold []
     for r in (roles) {
         if $again and $image != "" {
             let s = state $r.name
@@ -297,6 +318,13 @@ def pass [again: bool]: nothing -> any {
                 continue
             }
         }
+        let work = if $wait { busy everyone [$r.name] } else { [] }
+        if ($work | is-not-empty) {
+            say $"($r.name) works and is recreated later: ($work | first)"
+            $held = [...$held {role: $r.role, name: $r.name, work: ($work | first)}]
+            hold $held
+            continue
+        }
         let res = deploy $r
         if $res.why != null { return {role: $r, res: $res} }
     }
@@ -305,14 +333,14 @@ def pass [again: bool]: nothing -> any {
 
 # Recreate every role in order, twice at most: null, or {role, why, outcome} (outcome: untouched, or
 # escalate's). The roles after the failed one keep running as they were. `again`: go on with a roll
-# that failed before.
-export def all [again: bool = false]: nothing -> any {
-    mut bad = pass $again
+# that failed before, or left roles on hold. `wait`: a role that works is left for later.
+export def all [again: bool = false, wait: bool = false]: nothing -> any {
+    mut bad = pass $again $wait
     if $bad != null {
         let pause = $env.NEOMOON_ROLL_PAUSE? | default "30" | into int
         say $"the roll stopped at ($bad.role.name) \(($bad.res.why)); once more in ($pause) s"
         sleep ($pause * 1sec)
-        $bad = pass true
+        $bad = pass true $wait
     }
     if $bad == null { return null }
     let why = $bad.res.why

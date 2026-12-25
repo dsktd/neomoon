@@ -260,22 +260,21 @@ rm "$s/update/state"; once
 [ "$(head)" = "$G" ] || fail "the pin was not followed once the update ended"
 ok "service: follows the pin, syncs once after starting again, not a failed commit; host sync retries; waits for a running update"
 
-# --- a staged image waits until no role works, the mechanic included, then a second sync takes it ---
+# --- a role left on its old image because it worked goes on once it has been quiet, by a second sync ---
 once; n=0; while ! grep -q "^update sync" "$tmp/log" && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
-echo '{"image":"sha256:new"}' > "$s/update/staged.json"; : > "$tmp/log"
-echo '{"roles":["mechanic"]}' > "$home/.config/claude/config.json"
-touch "$tmp/state/running" "$tmp/state/exists"; echo "running healthy 0" > "$tmp/state/c-claude-mechanic"
+printf '{"rev":"%s","roles":[{"role":"mechanic","name":"claude-mechanic","work":"a turn"}]}' "$(head)" > "$home/.config/claude/roll-held.json"
+echo "running healthy 0" > "$tmp/state/c-claude-mechanic"
 echo "command running for 12 min" > "$tmp/state/busy-claude-mechanic"
 quiet() { NEOMOON_QUIET_S=$1; export NEOMOON_QUIET_S; once; unset NEOMOON_QUIET_S; }
 quiet 0
-grep -q "applying the staged image" "$tmp/out" && fail "applied over the mechanic's work: $(cat "$tmp/out")"
+grep -q "quiet now" "$tmp/out" && fail "recreated over the mechanic's work: $(cat "$tmp/out")"
 rm "$tmp/state/busy-claude-mechanic"
 quiet 300
-grep -q "applying the staged image" "$tmp/out" && fail "applied at the first quiet look: $(cat "$tmp/out")"
+grep -q "quiet now" "$tmp/out" && fail "recreated at the first quiet look: $(cat "$tmp/out")"
 quiet 0
-grep -q "applying the staged image" "$tmp/out" || fail "not applied once quiet: $(cat "$tmp/out")"
-rm "$s/update/staged.json" "$home/.config/claude/config.json"
-ok "a staged image waits for every role, then for the quiet time, and is applied by itself"
+grep -q "quiet now: claude-mechanic" "$tmp/out" || fail "not recreated once quiet: $(cat "$tmp/out")"
+rm "$home/.config/claude/roll-held.json"
+ok "a role on hold waits until it is quiet, then for the quiet time, and goes on by itself"
 
 # --- the loop itself: it follows a new pin, starts again from the new code and keeps answering ---
 H=$(publish h); pin "$H"; : > "$tmp/log"

@@ -7,9 +7,9 @@
 #   claude-update         the same as `show`
 #   claude-update sync [force]      when the image is missing or was built from another launcher
 #                         commit than this checkout's HEAD: build it (`claude:staged`; progress in
-#                         update/stage-state), then recreate the containers from it. Held back,
-#                         with the image left staged and the manager told, while any role works (a
-#                         turn, an agent, a command of a minute or more; `force` goes ahead). With the manager's container not running the image is only made current.
+#                         update/stage-state), then recreate the containers from it. A role
+#                         that works (a turn, an agent, a command of a minute or more) keeps its
+#                         container until it is quiet, the others go ahead; `force` waits for none. With the manager's container not running the image is only made current.
 #   claude-update recreate [force]  recreate the containers on the current image, building
 #                         nothing; an image a sync left staged is taken first. This is what a
 #                         request from inside (container/request-update.sh, exit 75, run by
@@ -326,7 +326,8 @@ def finish [started_at: string, fail: any, note: string = ""] {
 
 # Recreate the containers on the current image; an image a sync left staged is taken first.
 # `gated`: the caller has asked about running work already. `again`: go on with a roll that failed.
-def recreate [forced: bool, --gated, --again] {
+# `wait`: a role that works is left for later (lib/roll.nu).
+def recreate [forced: bool, --gated, --again, --wait] {
     let why = inconsistent
     if $why != null { print -e $why; exit 1 }
     let name = $env.CLAUDE_CONTAINER
@@ -360,7 +361,7 @@ def recreate [forced: bool, --gated, --again] {
     let fail = if $result != null {
         {role: manager, why: $result, outcome: (do $early)}
     } else {
-        try { roll all $again } catch {|err| {role: manager, why: $err.msg, outcome: (do $early)} }
+        try { roll all $again $wait } catch {|err| {role: manager, why: $err.msg, outcome: (do $early)} }
     }
     finish $started_at $fail
     if $fail != null {
@@ -417,21 +418,6 @@ def stale [rev: string]: nothing -> bool {
     (image-id $IMAGE) == "" or $built != $rev
 }
 
-# Whether the staged image is over 6 h old and far behind the dev checkout's main: more than 50
-# commits, or changes in the paths the image is built from. False when it cannot be told.
-def lagging []: nothing -> bool {
-    let dev = $env.NEOMOON_DEV? | default ($env.HOME | path join claude _tools neomoon)
-    let rec = try { open (record-path) } catch { return false }
-    let age = (date now | format date "%s" | into int) - ($rec | get -o built | default 0)
-    let tree = try { ^git -C $ROOT rev-parse $"($rec.rev)^{tree}" | str trim } catch { return false }
-    let base = try { ^git -C $dev log --format='%H %T' -2000 main | lines | where {|l| $l | str ends-with $" ($tree)" } | first | split row " " | first } catch { return false }
-    let n = try { ^git -C $dev rev-list --count $"($base)..main" | into int } catch { return false }
-    let inputs = [Containerfile managed-settings.json seccomp.json core cli container/digest container/tracker container/issues container/neomoon-gateway container/channels/scheduler-go]
-    let changed = try { ^git -C $dev diff --name-only $base main -- ...$inputs | lines | is-not-empty } catch { false }
-    # Only 6 h after a build, so a rebuild cannot repeat at every sync
-    $age > 21600 and ($n > 50 or $changed)
-}
-
 # Bring the image and the containers to this checkout's HEAD (see the head of this file)
 def sync [forced: bool] {
     let rev = rev | if $in == "" { "-" } else { $in }
@@ -439,10 +425,14 @@ def sync [forced: bool] {
         let failed = try { open --raw (failed-file) | split row " " | first } catch { "" }
         if $failed == $rev {
             print "The last roll of this image stopped half-way: going on with it."
-            recreate true --gated --again
+            recreate true --gated --again --wait=(not $forced)
             return
         }
         rm -f (failed-file)
+        if (roll held | is-not-empty) {
+            recreate true --gated --again --wait=(not $forced)
+            return
+        }
         print $"the image is current for launcher ($rev | str substring 0..11)"
         return
     }
@@ -464,28 +454,17 @@ def sync [forced: bool] {
         print (if $idle { $"($name) is not running: nothing is recreated, its next start uses the new image" } else { "the running containers already use this image" })
         return
     }
-    # Held back is not failed: the image stays staged, and the next recreate or sync takes it (the
-    # host service runs one once every role has been quiet for a while). Any role's work holds it:
-    # the roll restarts them all
-    let work = if $forced { [] } else { busy everyone (roll roles | get name) }
-    let held = if ($work | is-empty) { null } else { $"work is running \(($work | first 3 | str join '; '))" }
-    if $held != null {
-        rm -f (failed-file)
-        # A staged image left behind by the dev main (many commits, or hours old with image inputs
-        # changed) is built again from this checkout, so that what waits for the gate is current
-        if (lagging) {
-            print "The staged image lags the dev main: building it again."
-            stage
-        }
-        print $"The new image is staged but not applied: ($held). It is applied once every role is quiet; now, over that work: neom host sync --force."
-        # One alarm per staged image: a held-back sync repeats every few minutes
-        if (alarmed fresh (image-id $STAGED)) {
-            request alarm update-ready $"update-ready: a new image \(launcher ($rev | str substring 0..11)) is staged and waits because ($held); the host applies it once every role has been quiet for 5 minutes, or at once: sh /opt/homun/request-update.sh"
-        }
-        return
-    }
-    recreate true --gated
+    recreate true --gated --wait=(not $forced)
     rm -f (failed-file)
+    let held = roll held
+    if ($held | is-not-empty) {
+        let who = $held | each {|h| $"($h.role) \(($h.work))" } | str join ", "
+        print $"Still on the old image, until they are quiet: ($who). Now, over that work: neom host sync --force."
+        # One alarm per image: the host service comes back for the held roles every few minutes
+        if manager in ($held | get role) and (alarmed fresh (image-id $IMAGE)) {
+            request alarm update-ready $"update-ready: a new image \(launcher ($rev | str substring 0..11)) runs in the other containers and waits for yours because it works; the host recreates it once it has been quiet for 5 minutes, or at once: sh /opt/homun/request-update.sh"
+        }
+    }
 }
 
 def main [mode?: string, role?: string, force?: string] {
@@ -497,7 +476,11 @@ def main [mode?: string, role?: string, force?: string] {
     $env.PATH = $env.PATH | prepend ($ROOT | path join bin)
     match ($mode | default show) {
         "sync" => { sync ($force == "force") }
-        "recreate" => { recreate ($force == "force") }
+        # After a roll that left roles for later, the containers that are new already stay
+        "recreate" => {
+            let forced = $force == "force"
+            if (roll held | is-empty) { recreate $forced } else { recreate $forced --again --wait=(not $forced) }
+        }
         "show" => { show; show-roles }
         "retry" | "rollback" | "failed" | "gaveup" => { one $mode ($role | default "") ($force == "force") }
         "help" => { print "claude-update [show|sync [force]|recreate [force]|retry <role> [force]|rollback <role> [force]|help]\n  (none) same as show\n  sync      build the image when it is missing or not built from this checkout's HEAD, then recreate from it (what a switch and `just update` run)\n  recreate  recreate the containers on the current image, building nothing\n  show      staged and running image, each role's current and previous image\n  retry <role> [force]     recreate one role on the current image and gate it\n  rollback <role> [force]  recreate one role on its previous image and gate it" }

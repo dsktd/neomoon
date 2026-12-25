@@ -20,12 +20,11 @@ def locks []: nothing -> list<string> {
 }
 
 # The work of every container in `names`, each line with the container it is in, a session in the
-# middle of a turn included, and the deploy locks; with `--first` only until some is found. An image
-# from before `claude-busy turns` answers 2 and is asked the old way.
-export def everyone [names: list<string>, --first]: nothing -> list<string> {
-    mut work = locks
+# middle of a turn included; the deploy locks count as the manager's. An image from before
+# `claude-busy turns` answers 2 and is asked the old way.
+export def everyone [names: list<string>]: nothing -> list<string> {
+    mut work = if claude-manager in $names { locks } else { [] }
     for name in $names {
-        if $first and ($work | is-not-empty) { break }
         let up = ^podman inspect --format '{{.State.Running}}' $name | complete
         if ($up.stdout | str trim) != "true" or (^podman exec $name sh -c 'command -v claude-busy' | complete).exit_code != 0 { continue }
         let r = ^timeout 30 podman exec $name claude-busy turns | complete

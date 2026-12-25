@@ -15,11 +15,11 @@ runs `bin/claude-update sync` in the background, which stages the image for that
 (`.github/workflows/publish.yml`, `just ci-image`/`ci-nix`) published from main and signed keyless with cosign, staged only after
 `cosign verify` by digest names that workflow on main as the signer, else a local build (a failed
 check also raises an `update-unverified` alarm); `NEOMOON_IMAGE_REGISTRY=""` always builds (a set one is the only registry tried); progress in `~/claude/.services/update/stage-state` and `stage.log`, shown on
-Neomoon's status line) and then recreates the containers from it. While
-any role works (a turn, an agent, a shell command that has run for a minute: `claude-busy turns` in every
-role's container), the image stays staged, the manager gets an `update-ready` alarm that names the work, and
-the host service applies it by itself once every role has been quiet for 5 minutes. `neom host sync --force`
-applies it at once, over that work; any recreate takes it too. A roll that stops is tried once more by
+Neomoon's status line) and then recreates the containers from it. A
+role that works meanwhile (a turn, an agent, a shell command that has run for a minute: `claude-busy turns` in
+its container) keeps its container and the others go ahead; the host service recreates it by itself once it
+has been quiet for 5 minutes (`~/claude/.services/update/held.json`, shown on the Services page; the manager
+also gets an `update-ready` alarm). `neom host sync --force` recreates all at once, over that work. A roll that stops is tried once more by
 itself after 30 s, leaving alone the roles that are up on the new image. A build that failed, or a
 roll that failed twice, is not tried again by itself for the same commit
 (`~/.config/claude/sync-failed`): `neom host sync` retries by hand, in the foreground, and goes on
