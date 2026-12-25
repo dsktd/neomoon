@@ -123,19 +123,11 @@ def services():
 
 
 def schedules():
-    path = os.path.join(SERVICES, "sched", "schedules.nuon")
+    path = os.path.join(SERVICES, "sched", "schedules.json")
     if not os.path.exists(path):
         return []
-    env = {**os.environ, "STATUS_SCHED": path}
-    out = subprocess.run(
-        ["nu", "-c", "open $env.STATUS_SCHED | to json"],
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=True,
-        env=env,
-    ).stdout
-    return json.loads(out)
+    with open(path) as f:
+        return json.load(f)
 
 
 def issues():

@@ -232,9 +232,8 @@ class Mechanic(unittest.TestCase):
     def schedules(self, enabled, last_fire, cron="0 * * * *", created=None):
         d = self.svc / "sched"
         d.mkdir(exist_ok=True)
-        extra = f", created: '{created}'" if created else ""
-        (d / "schedules.nuon").write_text(
-            f"[{{name: nightly, cron: '{cron}', prompt: p, enabled: {enabled}{extra}}}]"
+        (d / "schedules.json").write_text(
+            json.dumps([{"name": "nightly", "cron": cron, "prompt": "p", "enabled": enabled, "created": created}])
         )
         (self.svc / "scheduler").mkdir(exist_ok=True)
         rows = [{"ts": last_fire, "name": "nightly"}] if last_fire else []
@@ -244,19 +243,19 @@ class Mechanic(unittest.TestCase):
 
     def test_schedules(self):
         # on the hour: "an hour ago" is late in the second half of every hour
-        self.schedules("true", int(time.time()) // 3600 * 3600)
+        self.schedules(True, int(time.time()) // 3600 * 3600)
         self.assertEqual(self.run_m(), [])
-        self.schedules("true", int(time.time()) - 3 * 3600)
+        self.schedules(True, int(time.time()) - 3 * 3600)
         out = self.run_m()
         self.assertEqual(len(out), 1)
         self.assertTrue(out[0].startswith("schedules: nightly has not fired since "))
 
     def test_schedules_disabled_ignored(self):
-        self.schedules("false", int(time.time()) - 3 * 3600)
+        self.schedules(False, int(time.time()) - 3 * 3600)
         self.assertEqual(self.run_m(), [])
 
     def test_schedule_never_fired_counts_from_the_table(self):
-        self.schedules("true", None)
+        self.schedules(True, None)
         self.assertEqual(self.run_m(), [])
 
     def test_schedule_is_late_only_after_the_fire_due_since_its_last(self):
@@ -265,16 +264,16 @@ class Mechanic(unittest.TestCase):
         wd = lambda t: (time.localtime(t).tm_wday + 1) % 7
         hour = time.localtime(last).tm_hour
         cron = f"0 {hour} * * {wd(last)},{wd(last + 3 * 86400)}"
-        self.schedules("true", last, cron=cron)
+        self.schedules(True, last, cron=cron)
         self.assertEqual(self.run_m(), [])
-        self.schedules("true", last - 7 * 86400, cron=cron)
+        self.schedules(True, last - 7 * 86400, cron=cron)
         self.assertEqual(len(self.run_m()), 1)
 
     def test_schedule_never_fired_counts_from_its_creation(self):
         created = time.strftime(
             "%Y-%m-%dT%H:%M:%S.123456789+00:00", time.gmtime(time.time() - 3 * 3600)
         )
-        self.schedules("true", None, created=created)
+        self.schedules(True, None, created=created)
         out = self.run_m()
         self.assertEqual(len(out), 1)
         self.assertTrue(out[0].startswith("schedules: nightly has not fired since "))

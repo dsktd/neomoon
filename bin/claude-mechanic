@@ -260,7 +260,7 @@ def check_schedules():
     """Each enabled schedule fired by half a gap after the fire due since its last one; one never fired counts from its creation (else the table's mtime)."""
     table = os.path.join(
         os.environ.get("CLAUDE_SCHED_DIR") or os.path.join(services_dir(), "sched"),
-        "schedules.nuon",
+        "schedules.json",
     )
     if not os.path.exists(table):
         return []

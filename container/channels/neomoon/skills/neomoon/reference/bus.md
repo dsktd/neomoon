@@ -194,7 +194,7 @@ line leaves. ESC c is the escape: it writes
 `terminal` to the role's session-mode and the container restarts in Claude Code's own interface.
 A bare ^C does nothing. Neomoon's compose buffer routes
 to a headless role, the Manager included, through its stream FIFO. Schedules take a `role` column
-(`claude-sched add <name> cron ... prompt ... role <key>`); a fire is skipped, with a logged
+(`neomoond sched add <name> --cron ... --prompt ... --role <key>`); a fire is skipped, with a logged
 reason, when that role is quiet or over its budget (its share of the 7-day rate-limit window: `share_7d` in `~/claude/.services/budgets/<role>.json`, see `claude-usage db budgets`).
 
 ## Host terminal and session shim

@@ -373,8 +373,8 @@ class Auditor(unittest.TestCase):
 
     def test_registry_schedule(self):
         Path(self.env["CLAUDE_SCHED_DIR"]).mkdir()
-        (Path(self.env["CLAUDE_SCHED_DIR"]) / "schedules.nuon").write_text(
-            "[[name, cron]; [nightly, '0 1 * * *']]"
+        (Path(self.env["CLAUDE_SCHED_DIR"]) / "schedules.json").write_text(
+            '[{"name": "nightly", "cron": "0 1 * * *"}]'
         )
         self.assertEqual(
             self.only("registry"),

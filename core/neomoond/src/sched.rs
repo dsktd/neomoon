@@ -14,6 +14,9 @@ use chrono::TimeZone;
 use chrono::Timelike;
 use serde_json::Value;
 
+use crate::schedules;
+use crate::schedules::Schedule;
+
 const RANGES: [(u32, u32); 5] = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)];
 const LOOK_AHEAD: i64 = 8 * 366 * 86400;
 
@@ -196,6 +199,19 @@ pub enum Cmd {
         #[arg(allow_hyphen_values = true)]
         to: i64,
     },
+    /// Add a schedule
+    Add(Schedule),
+    /// Remove a schedule
+    Del { name: String },
+    /// The schedules, one a line
+    List,
+    /// One schedule as JSON
+    Show { name: String },
+    Enable { name: String },
+    /// Keep a schedule in the table and fire it no more
+    Disable { name: String },
+    /// Fire a schedule now, whatever its cron and budget
+    Fire { name: String },
     /// Serve the fires: the table's and the forecast alarms
     Run {
         /// The old mode word (`live`) a run script of an older image still passes; ignored
@@ -218,6 +234,13 @@ pub fn run(cmd: Cmd) -> ExitCode {
                 .collect::<Vec<_>>()
                 .join("\n"))
         })(),
+        Cmd::Add(row) => schedules::add(row),
+        Cmd::Del { name } => schedules::del(&name),
+        Cmd::List => schedules::list(),
+        Cmd::Show { name } => schedules::show(&name),
+        Cmd::Enable { name } => schedules::enable(&name, true),
+        Cmd::Disable { name } => schedules::enable(&name, false),
+        Cmd::Fire { name } => schedules::fire(&name),
         Cmd::Run { .. } => {
             return match crate::schedd::serve() {
                 Ok(()) => ExitCode::SUCCESS,

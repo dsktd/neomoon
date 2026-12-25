@@ -19,6 +19,7 @@ use crate::alarms;
 use crate::alarms::ResetAlarms;
 use crate::clock::secs as epoch;
 use crate::sched::Cron;
+use crate::schedules::Table;
 use crate::session::write_atomic_mode;
 
 const STALE: i64 = 180; // a listener heartbeat older than this is stale
@@ -445,7 +446,7 @@ impl<W: World> Scheduler<W> {
 
 /// The real world: nu for the table and the budgets, a socket for the forecast, a file's mtime.
 pub struct Host {
-    pub table: PathBuf,
+    pub table: Table,
     pub forecast_url: String,
     pub heartbeat: PathBuf,
     cached: Option<(Value, i64)>,
@@ -481,11 +482,20 @@ fn usage(args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-/// A body fetched with a bare HTTP/1.0 GET from 127.0.0.1, or the file of a file:// URL.
+/// A body fetched from 127.0.0.1, or the file of a file:// URL.
 fn fetch(url: &str) -> Result<String, String> {
     if let Some(path) = url.strip_prefix("file://") {
         return std::fs::read_to_string(path).map_err(|e| e.to_string());
     }
+    http("GET", url, "")
+}
+
+/// The body of a bare HTTP/1.0 request to an address on this machine; `headers` end with CRLF each.
+pub(crate) fn http(
+    method: &str,
+    url: &str,
+    headers: &str,
+) -> Result<String, String> {
     let rest = url
         .strip_prefix("http://")
         .ok_or("only http:// and file:// urls")?;
@@ -497,36 +507,19 @@ fn fetch(url: &str) -> Result<String, String> {
     let mut s =
         TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|e| e.to_string())?;
     s.set_read_timeout(timeout).map_err(|e| e.to_string())?;
-    write!(s, "GET /{path} HTTP/1.0\r\nHost: {host}\r\n\r\n").map_err(|e| e.to_string())?;
+    write!(s, "{method} /{path} HTTP/1.0\r\nHost: {host}\r\n{headers}\r\n").map_err(|e| e.to_string())?;
     let mut reply = String::new();
     s.read_to_string(&mut reply).map_err(|e| e.to_string())?;
     let (head, body) = reply.split_once("\r\n\r\n").ok_or("no http reply")?;
     if !head.starts_with("HTTP/1.0 200") && !head.starts_with("HTTP/1.1 200") {
-        return Err(head.lines().next().unwrap_or("").to_owned());
+        return Err(format!("{} {}", head.lines().next().unwrap_or(""), body.trim()));
     }
     Ok(body.to_owned())
 }
 
 impl World for Host {
     fn table(&mut self) -> Result<Value, String> {
-        if !self.table.exists() {
-            return Ok(json!([]));
-        }
-        let out = Command::new("nu")
-            .args(["-c", "open $env.SCHEDULER_TABLE | to json"])
-            .env("SCHEDULER_TABLE", &self.table)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr)
-                .chars()
-                .take(200)
-                .collect());
-        }
-        let text = String::from_utf8_lossy(&out.stdout);
-        let rows: Value = serde_json::from_str(if text.trim().is_empty() { "[]" } else { &text })
-            .map_err(|e| e.to_string())?;
-        Ok(if rows.is_null() { json!([]) } else { rows })
+        self.table.rows()
     }
 
     fn forecast(
@@ -591,9 +584,8 @@ pub fn serve() -> Result<(), String> {
     let services = env_path("CLAUDE_SERVICES_DIR", || home.join("claude/.services"));
     let dir = env_path("SCHEDULER_DIR", || services.join("scheduler"));
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let sched_dir = env_path("CLAUDE_SCHED_DIR", || services.join("sched"));
     let host = Host {
-        table: env_path("SCHEDULER_TABLE", || sched_dir.join("schedules.nuon")),
+        table: Table::from_env(),
         forecast_url: std::env::var("SCHEDULER_FORECAST_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:8420/forecast.json".into()),
         heartbeat: env_path("SCHEDULER_HEARTBEAT", || {
@@ -609,7 +601,7 @@ pub fn serve() -> Result<(), String> {
     let mut sched = Scheduler::new(host, ledger, dir.join("state.json"));
     log(&format!("state in {}", dir.display()));
     let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-    let table = sched.world.table.clone();
+    let table = sched.world.table.path.clone();
     let mut loaded = None;
     loop {
         let now = epoch();

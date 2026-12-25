@@ -93,25 +93,14 @@ def schedules():
     """{name: {name, cron, created}} of enabled schedules."""
     table = os.path.join(
         os.environ.get("CLAUDE_SCHED_DIR") or os.path.join(services_dir(), "sched"),
-        "schedules.nuon",
+        "schedules.json",
     )
     if not os.path.exists(table):
         return {}
     try:
-        out = subprocess.run(
-            [
-                "nu",
-                "--no-config-file",
-                "-c",
-                "open --raw $env.TABLE | from nuon | where enabled | select name cron created? | to json",
-            ],
-            env={**os.environ, "TABLE": table},
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        return {r["name"]: r for r in json.loads(out)}
-    except (OSError, subprocess.CalledProcessError, ValueError) as err:
+        with open(table) as f:
+            return {r["name"]: r for r in json.load(f) if r.get("enabled") is not False}
+    except (OSError, ValueError, KeyError) as err:
         raise CoachError(f"cannot read schedules {table}: {err}")
 
 

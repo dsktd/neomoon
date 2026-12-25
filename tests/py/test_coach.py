@@ -20,11 +20,10 @@ def schedules(days_old):
     created = time.strftime(
         "%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - days_old * 86400)
     )
-    return (
-        "[[name, cron, enabled, created]; "
-        f'[mechanic, "0 8 * * *", true, "{created}"], '
-        f'[auditor, "0 9 * * 1", false, "{created}"]]'
-    )
+    return json.dumps([
+        {"name": "mechanic", "cron": "0 8 * * *", "enabled": True, "created": created},
+        {"name": "auditor", "cron": "0 9 * * 1", "enabled": False, "created": created},
+    ])
 
 
 class Coach(unittest.TestCase):
@@ -56,7 +55,7 @@ class Coach(unittest.TestCase):
         }
 
     def schedule(self, days_old):
-        (self.root / "sched/schedules.nuon").write_text(schedules(days_old))
+        (self.root / "sched/schedules.json").write_text(schedules(days_old))
 
     def entry(self, kind, name, text):
         d = self.root / "registry" / kind / name
@@ -181,8 +180,8 @@ class Coach(unittest.TestCase):
             self.assertIsNone(coach.expected_runs(cron, 20), cron)
 
     def test_malformed_created_falls_back_to_the_first_run(self):
-        (self.root / "sched/schedules.nuon").write_text(
-            '[[name, cron, enabled, created]; [mechanic, "0 8 * * *", true, "garbage"]]'
+        (self.root / "sched/schedules.json").write_text(
+            '[{"name": "mechanic", "cron": "0 8 * * *", "enabled": true, "created": "garbage"}]'
         )
         self.runs("mechanic", [0, 0])
         self.assertEqual(self.value("mechanic", "runs_30d"), 2)
