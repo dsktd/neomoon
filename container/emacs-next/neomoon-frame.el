@@ -879,8 +879,8 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
   "Keep an emptied `pre-command-hook' of the current buffer empty.
 `add-hook' without LOCAL fills a local value that has no t (each cursor blink
 did), and native scrolling goes off.  What is found runs once, after the next
-command; an open menu keeps its function, which closes the menu's window."
-  (when (and (local-variable-p 'pre-command-hook) (consp pre-command-hook) (not (or (memq t pre-command-hook) (bound-and-true-p transient--prefix))))
+command; an open menu or a mouse drag keeps its function, which ends it."
+  (when (and (local-variable-p 'pre-command-hook) (consp pre-command-hook) (not (or (memq t pre-command-hook) (bound-and-true-p transient--prefix) overriding-terminal-local-map)))
     (setq neomoon-scroll--late (seq-union (remq 'transient--pre-command pre-command-hook) neomoon-scroll--late))
     (setq-local pre-command-hook nil)))
 

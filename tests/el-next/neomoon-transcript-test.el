@@ -992,6 +992,26 @@ window; once the menu is gone the function goes too, and is not run late."
       (should-not pre-command-hook)
       (should-not neomoon-scroll--late))))
 
+(ert-deftest neomoon-transcript-a-drag-ends-with-its-button ()
+  "A redisplay during a drag leaves the function that ends it: the selection
+followed the pointer after the button was up (12-25)."
+  (neomoon-transcript-test--with "edits"
+    (let ((window (selected-window)) (move (lambda () (interactive))) (overriding-terminal-local-map nil) (ended 0))
+      (set-window-buffer window (current-buffer))
+      (set-transient-map (define-keymap "<mouse-movement>" move) t (lambda () (cl-incf ended)))
+      (cl-flet ((command (key cmd)
+                  (run-hook-with-args 'pre-redisplay-functions window)
+                  (cl-letf (((symbol-function 'this-command-keys-vector) (lambda () (vector key))))
+                    (let ((this-command cmd)) (run-hooks 'pre-command-hook) (run-hooks 'post-command-hook)))))
+        (command 'mouse-movement move)
+        (command 'mouse-movement move)
+        (should (= ended 0))
+        (command 'drag-mouse-1 #'mouse-set-region)
+        (should (= ended 1))
+        (should-not overriding-terminal-local-map)
+        (run-hook-with-args 'pre-redisplay-functions window)
+        (should-not pre-command-hook)))))
+
 
 ;;;; Stream
 
