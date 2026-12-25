@@ -1238,6 +1238,14 @@ FILE holds the bytes; the request seen is the car of the result's cdr."
       (should (= nudges 1))
       (should-not neomoon-remote-link--away))))
 
+(defvar neomoon-embed-on)
+
+(ert-deftest neomoon-remote-an-update-in-a-running-client-keeps-the-box-in-the-foot ()
+  "An update loads the bundle's files and does not start the client again."
+  (let ((neomoon-embed-on t))
+    (load (locate-library "neomoon-remote.el") nil t t)
+    (should-not neomoon-embed-on)))
+
 ;;; neomoon-remote-test.el ends here
 
 ;;;; The speed test

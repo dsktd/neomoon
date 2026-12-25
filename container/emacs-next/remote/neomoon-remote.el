@@ -1205,7 +1205,6 @@ A tap while an update runs says what it is doing."
 
 (declare-function neomoon-boot-forwards "nm-boot")
 (declare-function neomoon-boot-tunnel-forwards-sync "nm-boot")
-(defvar neomoon-embed-on)
 (defvar neomoon-boot-tunnel-forwards-hook)
 (defvar neomoon-boot-tunnel-link)
 
@@ -1593,6 +1592,12 @@ push endpoint (neomoon-phone.el) are the phone's shape: Android only."
                     (and (eq system-type 'android) '(neomoon-phone))
                     neomoon-apps)))
 
+;; A phone writes in the foot: its buttons and tabs are on that box.  Set as this file loads, not at
+;; the start: an update loads the files into the running client and starts nothing, and the chat then
+;; had a box too, beside the foot's (the user, 12-25).
+(defvar neomoon-embed-on)
+(setq neomoon-embed-on nil)
+
 (defun neomoon-remote ()
   "Start Neomoon here as a remote client of the gateway.
 It follows the roles the gateway names (`neomoon-roles') through
@@ -1610,8 +1615,6 @@ Safe to run again."
   ;; the roles of the last answer, so an offline start follows them until the gateway names its own
   (neomoon-remote--cache '("ui/roles"))
   (unless neomoon-roles (setq neomoon-roles (seq-filter #'stringp (neomoon-get "ui/roles"))))
-  ;; a phone writes in the foot: its buttons and tabs are on that box
-  (setq neomoon-embed-on nil)
   (neomoon-start 'remote)
   ;; before any answer can come: the links answer later, from their callbacks
   (neomoon-remote--cache (append (mapcar (lambda (r) (concat "session/" r)) neomoon-roles)
