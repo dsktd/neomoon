@@ -858,7 +858,7 @@ a known type under `neomoon-root' counts, and only where the host's files are."
 (defun neomoon-transcript-inline-image (caption target)
   "The picture TARGET over CAPTION, in a reply; nil when it is not drawn."
   (when-let* (((car neomoon-widget-context)) (file (neomoon-transcript--inline-image-file target)))
-    (let* ((windows (get-buffer-window-list nil nil t))
+    (let* ((windows (neomoon-widget-readers))
            (size (lambda (of-window of-frame)
                    (if windows (apply #'min (mapcar (lambda (w) (funcall of-window w t)) windows))
                      (funcall of-frame)))))
@@ -1097,17 +1097,13 @@ None at the first ones held: what a session loads with did not just arrive."
               neomoon-transcript--judged (or (car (last done)) neomoon-transcript--judged))
         new))))
 
-(defun neomoon-transcript--nobodys-p (frame)
-  "Whether FRAME is a daemon's own first terminal, nobody's screen."
-  (and (daemonp) (equal (terminal-name (frame-terminal frame)) "initial_terminal")))
-
 (defun neomoon-transcript--watched (role)
   "The window of this transcript of ROLE the user is at, or nil.
 It is the selected one, or ROLE's compose box is, and its frame is not without
 the focus, nor the daemon's own."
   (let* ((selected (selected-window)) (frame (window-frame selected)))
     (and (frame-focus-state frame)   ; `unknown', a terminal that cannot tell, counts
-         (not (neomoon-transcript--nobodys-p frame))
+         (not (neomoon-widget-nobodys-p frame))
          (cond ((eq (window-buffer selected) (current-buffer)) selected)
                ((and (fboundp 'neomoon-talk-compose-role) (equal (neomoon-talk-compose-role (window-buffer selected)) role))
                 (get-buffer-window (current-buffer) frame))))))
@@ -1400,7 +1396,7 @@ inside a fence or backticks.  HELD is non-nil when SHOWN is cut short."
   "The columns a table in BLOCK may use where this buffer shows, nil without one.
 It is in the node's data, so that another width draws the table again."
   (when (string-match-p "^[ \t]*\\(?:|\\|(table \\)" (or (alist-get 'text block) ""))
-    (let ((windows (get-buffer-window-list nil nil t)))
+    (let ((windows (neomoon-widget-readers)))
       (max 24 (- (if windows (apply #'min (mapcar #'window-max-chars-per-line windows)) 80)
                  (neomoon-transcript-token :cols :speaker) 1)))))
 
@@ -1807,12 +1803,6 @@ on its node, `neomoon-view-render')."
     (when-let* ((start (funcall at (neomoon-view-key-at (window-start window)))) (rule (funcall at "rule")))
       (<= (abs (- start rule)) neomoon-transcript-viewport))))
 
-(defun neomoon-transcript--readers ()
-  "The windows of this buffer on a screen of the user's.
-The daemon's own frame shows it too, far back for ever: it kept 2546 nodes
-(12-24)."
-  (seq-remove (lambda (w) (neomoon-transcript--nobodys-p (window-frame w))) (get-buffer-window-list nil nil t)))
-
 (defconst neomoon-transcript-hidden-keep 600
   "Seconds a transcript no window shows keeps what was drawn for its reader.")
 
@@ -1829,7 +1819,7 @@ flush 8.6 s (12-24).  Two and four, so that the prefetch does not undo it.
 Hidden, by a tab switch say, it keeps her place for
 `neomoon-transcript-hidden-keep'."
   (when (neomoon-transcript--wide-p)
-    (let ((readers (neomoon-transcript--readers)) (now (float-time)))
+    (let ((readers (neomoon-widget-readers)) (now (float-time)))
       (setq neomoon-transcript--hidden-at (if readers nil (or neomoon-transcript--hidden-at now)))
       (when (if readers (seq-every-p #'neomoon-transcript--near-p readers)
               (>= (- now neomoon-transcript--hidden-at) neomoon-transcript-hidden-keep))
@@ -1848,7 +1838,7 @@ Else let go of what was drawn for a reader who has come back."
     (with-current-buffer buf
       ;; text lines, not screen lines: a newline scan, where `vertical-motion' laid out two screens
       (if (seq-some (lambda (w) (save-excursion (goto-char (window-start w)) (forward-line (- (* 2 (window-body-height w)))) (bobp)))
-                    (neomoon-transcript--readers))
+                    (neomoon-widget-readers))
           (cond ((neomoon-view-cell "more") (neomoon-transcript-more))
                 ((not neomoon-transcript--earlier-note) (neomoon-transcript-earlier)))
         (neomoon-transcript--shrink)))))

@@ -33,9 +33,19 @@
     ('svg t) ('text nil)
     (_ (and (display-graphic-p) (image-type-available-p 'svg)))))
 
+(defun neomoon-widget-nobodys-p (frame)
+  "Whether FRAME is a daemon's own first terminal, nobody's screen."
+  (and (daemonp) (equal (terminal-name (frame-terminal frame)) "initial_terminal")))
+
+(defun neomoon-widget-readers ()
+  "The windows of this buffer on a screen of the user's.
+The daemon's own frame shows it too, 80 columns wide and far back for ever:
+it kept 2546 nodes (12-24) and cut Live to its width (12-25)."
+  (seq-remove (lambda (w) (neomoon-widget-nobodys-p (window-frame w))) (get-buffer-window-list nil nil t)))
+
 (defun neomoon-widget-room ()
-  "Columns of the narrowest window of this buffer (80 if none), less one."
-  (let ((windows (get-buffer-window-list nil nil t)))
+  "Columns of the narrowest of `neomoon-widget-readers' (80 if none), less one."
+  (let ((windows (neomoon-widget-readers)))
     (1- (if windows (apply #'min (mapcar #'window-body-width windows)) 81))))
 
 (defun neomoon-widget--svg (cells body)

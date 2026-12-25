@@ -951,6 +951,13 @@ takes the warning face."
       (should (eq (get-text-property (string-search "x" s) 'face s) 'neomoon-pending))
       (should (string-match-p "⏸ +you" (neomoon-test-visible s))))))
 
+(ert-deftest neomoon-board-middle-draw-gives-the-purpose-the-window ()
+  "A wide window shows a long purpose; the meter and the time keep to its end."
+  (let ((neomoon-widget-renderer 'text) (neomoon-region-shape 'wide) (purpose (make-string 90 ?p)))
+    (cl-letf (((symbol-function 'neomoon-widget-room) (lambda () 170)))
+      (should (string-search purpose (neomoon-test-visible
+                                      (neomoon-board-middle-draw `(:kind agent :type "scout" :purpose ,purpose :ago "2m") "r")))))))
+
 (ert-deftest neomoon-board-middle-draw-puts-the-title-above-as-a-heading ()
   "A title that differs from the purpose is the entry's first line, not dim, with the
 row's detail; the same text is shown once, on the pill's line."

@@ -568,7 +568,7 @@ the newest commands at their head; a row stands for the older ones at either end
       (set-window-buffer window (current-buffer))
       (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window)))
                 ((symbol-function 'float-time) (lambda (&optional _) now))
-                ((symbol-function 'neomoon-transcript--nobodys-p) (lambda (_) (not mine))))
+                ((symbol-function 'neomoon-widget-nobodys-p) (lambda (_) (not mine))))
         (set-window-start window (neomoon-view-pos "o30"))
         (set-window-point window (neomoon-view-pos "o30"))
         (neomoon-transcript--shrink)                ; the user reads there

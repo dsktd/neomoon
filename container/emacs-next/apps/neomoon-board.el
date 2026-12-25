@@ -539,7 +539,7 @@ train) or one of its items."
 ;; Then, narrow (a phone), at most three lines: the kind in its colour, the purpose and the elapsed
 ;; time; "└ step" with the meter and estimate; "⏸ wait · then: next".  Wide, at most three: the
 ;; chip, purpose, meter and elapsed time; "└ step" across the window (a column of its own cut it
-;; to a word, 12-19); the wait and next under the meter.  A line without data is left out.
+;; to a word, 12-19); the wait and next.  A line without data is left out.
 (defun neomoon-board--live-line (text &optional detail)
   "TEXT indented to the text column, without the log's timeline: Live is not
 a log (the user, 12-14).  With DETAIL, \"ROLE/ID\", RET or a click opens
@@ -607,12 +607,13 @@ No timeline: the chip or the kind's colour says it."
                           (concat (funcall stepped (- room 3 (string-width (or meter ""))))
                                   (neomoon-transcript-tools-right meter) "\n"))
                      (and then (concat "  " then "\n")) parts))
-         (let ((then (neomoon-board--live-then (plist-get row :wait) (plist-get row :next) (- (neomoon-widget-room) 40))))
-           (concat heading (neomoon-widget-chip type kind) " " (neomoon-board--fit purpose (- 32 cw 1) face)
-                   (neomoon-widget-col 40) (or meter (concat (neomoon-widget-state 'running kind) " running"))
-                   (neomoon-widget-col 58) ago "\n"
+         ;; the purpose takes the width: the meter and the elapsed time end the line
+         (let* ((at (max 40 (- (neomoon-widget-room) 32))) (then (neomoon-board--live-then (plist-get row :wait) (plist-get row :next) (- room 2))))
+           (concat heading (neomoon-widget-chip type kind) " " (neomoon-board--fit purpose (- at (neomoon-transcript-token :cols :text) cw 1) face)
+                   (neomoon-widget-col at) (or meter (concat (neomoon-widget-state 'running kind) " running"))
+                   (neomoon-widget-col (+ at 18)) ago "\n"
                    (and step (concat (funcall stepped (- room 1)) "\n"))
-                   (and then (concat (neomoon-widget-col 40) then "\n")) parts)))
+                   (and then (concat "  " then "\n")) parts)))
        (plist-get row :detail)))))
 
 (neomoon-transcript-register 'live 'live "7 Combined: subagent widget B, running command" #'neomoon-board-middle-draw)
