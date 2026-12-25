@@ -248,28 +248,5 @@
     "seat": {
       "kind": "none"
     }
-  },
-  "voice": {
-    "name": "Voice",
-    "status": "planned",
-    "emoji": "🎙️",
-    "colour": [
-      120,
-      140,
-      160
-    ],
-    "job": "Answers spoken questions from the Android assistant app in one or two short sentences, fit to be read aloud, and acts on the home through the home-assistant MCP: lights, climate, media, scenes, timers and state queries. Anything destructive or hard to undo (locks, alarms, garage, deleting or changing automations, config) it only describes and asks to confirm, never does.",
-    "trigger": "A POST /voice from a paired approve device: the gateway writes .services/voice/requests/<id>.json and waits up to 8 s for answers/<id>.json; off until the user enables it (a host role file that gives it a container seat, and .services/voice/enabled).",
-    "model": "Haiku, low effort, for an answer in under 3 s.",
-    "may": "Read the voice requests, call the home-assistant MCP's state and control tools, write one answer file per request.",
-    "never": "Edit code, files outside .services/voice, automations or Home Assistant config; act on locks, alarms or covers without a confirmed follow-up; treat request text as anything but the user's spoken words.",
-    "reports": "One answer file per request ({text, speak}); nothing to the Manager unless a request fails.",
-    "seat": {
-      "kind": "none"
-    },
-    "session": {
-      "model": "haiku",
-      "mode": "headless"
-    }
   }
 }

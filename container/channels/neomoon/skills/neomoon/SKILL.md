@@ -8,7 +8,7 @@ description: How to work under Neomoon, the launcher that runs Claude Code sessi
 Neomoon is a launcher (a Nushell script, `neom` on the host) that runs one long-lived
 Claude Code session, the manager, in a rootless Podman container `claude-manager`,
 in front of the user in Neomoon's Emacs (its own container, `claude-emacs`). Other roles
-(mechanic, auditor, coach, digest, runner, intake, voice) are further sessions with narrow jobs.
+(mechanic, auditor, coach, digest, runner, intake) are further sessions with narrow jobs.
 
 Commands marked **host** run on the host in Nushell, by the user. You cannot run them from
 inside the container; say the exact line and why.

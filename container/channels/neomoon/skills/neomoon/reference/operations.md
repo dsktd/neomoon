@@ -174,7 +174,7 @@ On the host, with `neom`: `neom doctor`, `neom cpu [full|half|low|<N>|<CPUSET>]`
 ## Roles
 
 Built-in roles are one table each, in `roles/roles.toml` in the launcher checkout (neutral
-role words: manager, mechanic, auditor, digest, coach, runner, intake, voice), described in `manager/ROLES.md`.
+role words: manager, mechanic, auditor, digest, coach, runner, intake), described in `manager/ROLES.md`.
 `container/roles.json`, the copy the containers read, is built from them: after editing a
 manifest run `bin/claude-roles build` and `bin/claude-roles doc > manager/ROLES.md`, and commit
 all three. A manifest also holds what the role's container is built from (`seat`, `session`,
