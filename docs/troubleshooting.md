@@ -39,7 +39,8 @@ retries by itself (`retry 4 of 10`), then the turn gives up and the row stays.
 
 If the host is online and the row still says `offline`, look from inside:
 `podman exec claude-manager getent hosts api.anthropic.com`. No answer there and one on the host
-points to a stale resolver in the container; `neom container restart` renews it.
+means that the containers' network (podman's `pasta`) does not pass lookups on; `journalctl -b | grep pasta`
+on the host has its messages. Restarting the containers does not always help (it did not on 2026-12-24).
 
 **A stale clone.** The launcher runs from the checkout its `neom` symlink points to, and the
 containers mount _that_ checkout's `container/`. Pulling or editing another clone changes
