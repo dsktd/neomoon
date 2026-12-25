@@ -1839,6 +1839,12 @@ another editor wrote with an older marker; a later one in that file moves it on.
     (should-not (string-match-p "not answered" (neomoon-transcript-blocked-test--row)))
     (neomoon-state-load "network" '((text . "DNS is slow: 5 s per lookup") (since . 940)))
     (should (string-match-p "network +not answered yet: DNS is slow: 5 s per lookup +1m00s" (neomoon-transcript-blocked-test--row)))
+    ;; an answer that comes, or came since, is one (#82)
+    (dolist (block '(((id . "k") (type . "text") (text . "Yes, ") (state . "open"))
+                     ((id . "k") (type . "thinking") (text . "") (started . 950.0))))
+      (neomoon-state-load "session/manager" `((session (state . "running")) (turns ((id . "t1") (state . "running") (started . 900.0)))
+                                              (blocks (,@block (turn . "t1")))))
+      (should-not (string-match-p "not answered" (neomoon-transcript-blocked-test--row))))
     ;; a command that runs here is not held up by it
     (neomoon-state-load "session/manager" (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 995.0))))
     (should-not (string-match-p "not answered" (neomoon-transcript-blocked-test--row)))))

@@ -6,8 +6,9 @@
 One look (`look`) asks four things from inside the container, where the sessions run: how long a name takes,
 how many of a few packets to the internet come back, whether the router answers, whether Claude's API does.
 What only the machine knows, the device and the router's address, comes from host/status.json.
-`verdict` turns the looks into (KIND, TEXT). BREAK bad looks in a row make it broken, MEND good ones sound
-again, so one lost packet says nothing.
+`verdict` turns the looks into (KIND, TEXT). BREAK bad looks in a row make it broken, so one lost packet says
+nothing. MEND good ones make it sound again; after an outage one is enough when the API answered: the line stood
+for half a minute after a start while the answers came (#82).
 
 state.json: {"ok", "kind", "text", "since", "at"}, written when one of them but `at` changes.
 log.jsonl:  a line for each change. On a break the user gets one desktop notification and the host is asked
@@ -36,6 +37,7 @@ WINDOW = 3  # looks the packet loss is counted over
 LOSS = 0.25
 SLOW = 2.0  # seconds for a name; a dead first name server costs 5
 BREAK, MEND = 2, 3
+OUTAGE = ("unplugged", "network", "internet", "dns", "api")  # gone, not just bad: over with the first answer
 QUIET = 600
 API_EVERY = 60  # while all is well; at every look otherwise
 
@@ -134,7 +136,9 @@ class Watch:
         self.looks, self.bad, self.good = [], 0, 0
 
     def step(self, seen, now):
-        self.looks = [*self.looks, seen][-WINDOW:]
+        back = self.state["kind"] in OUTAGE and seen["name"] is not None and seen["api"]
+        # the packets of an outage are not packets lost since
+        self.looks = [seen] if back else [*self.looks, seen][-WINDOW:]
         kind, text = verdict(self.looks)
         self.bad, self.good = (self.bad + 1, 0) if kind else (0, self.good + 1)
         if kind and (self.bad >= BREAK or not self.state["ok"]):
@@ -145,7 +149,7 @@ class Watch:
             if broke:
                 self.state["since"] = int(now)
                 return "broke"
-        elif not kind and self.good >= MEND and not self.state["ok"]:
+        elif not kind and not self.state["ok"] and (back or self.good >= MEND):
             self.state = {"ok": True, "kind": None, "text": "", "since": int(now)}
             return "mended"
         return None

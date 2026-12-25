@@ -66,6 +66,16 @@ class Steps(unittest.TestCase):
         self.assertEqual(self.run_looks(w, [seen(), seen(), seen()], 1040), [None, None, "mended"])
         self.assertEqual((w.state["ok"], w.state["text"]), (True, ""))
 
+    def test_an_outage_is_over_with_the_first_answer_of_the_api(self):
+        """2026-12-25, 11:35: a start before the Wi-Fi was up; the line stood on for half a minute (#82)."""
+        gone = seen(None, False, None, 0, {"device": None, "wifi": False, "gateway": None})
+        w = netwatch.Watch()
+        self.assertEqual(self.run_looks(w, [gone, gone, gone, seen()]), [None, "broke", None, "mended"])
+        self.assertTrue(w.state["ok"])
+        # a network that is only bad is not good after one good look
+        w = netwatch.Watch()
+        self.assertEqual(self.run_looks(w, [seen(5.0), seen(5.0), seen()]), [None, "broke", None])
+
     def test_the_line_follows_the_fault_and_keeps_its_start(self):
         w = netwatch.Watch()
         self.run_looks(w, [seen(5.0), seen(5.0), seen(None, False)])
@@ -83,7 +93,7 @@ class Steps(unittest.TestCase):
         w = netwatch.Watch(old)
         self.assertEqual(self.run_looks(w, [seen(None, False)]), [None])
         self.assertEqual(w.state["since"], 5)
-        self.assertEqual(self.run_looks(w, [seen()] * 3)[-1], "mended")
+        self.assertEqual(self.run_looks(w, [seen()] * 3), ["mended", None, None])
 
     def test_sleep_forgets_what_was_seen_before(self):
         w = netwatch.Watch()

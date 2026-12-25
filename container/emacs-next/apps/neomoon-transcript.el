@@ -1657,8 +1657,11 @@ of the user's waits."
       (cond
        ((and trouble (not ended) (not ask))
         (pcase-let ((`(,kind ,what) (neomoon-transcript--trouble trouble))) (info kind what (alist-get 'since trouble))))
-       ;; the network is bad and claude has not given up yet: say so at once, not after its last retry
-       ((and (or wait turn) (not ask) (not calls) (not ended) (neomoon-get "network" 'text))
+       ;; the network is bad and claude has not given up yet: say so at once, not after its last retry; but
+       ;; not while an answer comes, or once one came since: then it does get through (#82)
+       ((and (or wait turn) (not ask) (not calls) (not ended) (neomoon-get "network" 'text)
+             (not (equal (alist-get 'state last) "open"))
+             (not (seq-some (lambda (b) (> (or (alist-get 'started b) 0) (or (neomoon-get "network" 'since) 0))) blocks)))
         (info 'network (concat "not answered yet: " (neomoon-get "network" 'text)) (neomoon-get "network" 'since)))
        ((and (numberp compacting) (> compacting 0)) (info 'compacting "the context" compacting))
        ((not (member state '("running" "waiting")))
