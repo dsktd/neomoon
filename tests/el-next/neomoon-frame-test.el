@@ -712,7 +712,10 @@
                    (top () (line-number-at-pos (window-start)))
                    (run (event &optional command)
                      (let ((last-command-event event) (this-command (or command 'next-line)))
-                       (neomoon-scroll-margin-keep))))
+                       ;; batch Emacs draws nothing: the end of what the window would show
+                       (cl-letf (((symbol-function 'window-end)
+                                  (lambda (&rest _) (save-excursion (goto-char (window-start)) (forward-line (1- h)) (point)))))
+                         (neomoon-scroll-margin-keep)))))
            (ignore #'at #'top #'run h m)
            ,@body)))))
 
@@ -723,6 +726,18 @@
     (should (= (top) m))           ; m lines below line h-1
     (at 100) (set-window-start nil (point)) (run ?k)
     (should (= (top) (- 100 m)))))
+
+(ert-deftest neomoon-scroll-margin-counts-no-rows-for-a-letter-and-few-in-the-middle ()
+  "Each count is a layout: a long transcript stood still for a second a key (12-25)."
+  (neomoon-frame-test--margin 200
+    (set-window-start nil (point-min))
+    (let ((motion (symbol-function 'vertical-motion)) counts)
+      (cl-letf (((symbol-function 'vertical-motion) (lambda (n &rest r) (push (abs n) counts) (apply motion n r))))
+        (at (/ h 2)) (run ?j)
+        (should (equal counts (list m m)))
+        (setq counts nil)
+        (forward-char 1) (run ?a 'self-insert-command)
+        (should-not counts)))))
 
 (ert-deftest neomoon-scroll-margin-leaves-the-wheel-and-scroll-commands-alone ()
   (neomoon-frame-test--margin 200

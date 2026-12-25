@@ -991,14 +991,14 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
                           (= marker (point))))))
     (when (eq (window-buffer win) (current-buffer))
       (setq neomoon-scroll--last (cons win (set-marker (or marker (make-marker)) (point))))
-      ;; a mouse, wheel or touch event is a list
-      (when (and moved (not (consp last-command-event)) (not (neomoon-scroll--command-p this-command)))
+      ;; a mouse, wheel or touch event is a list; a typed letter stays on its line
+      (when (and moved (not (consp last-command-event)) (not (eq this-command 'self-insert-command)) (not (neomoon-scroll--command-p this-command)))
         (let* ((height (floor (window-screen-lines)))
                (margin (min neomoon-scroll-margin (floor (* height maximum-scroll-margin))))
                (top (save-excursion (vertical-motion (- margin) win) (point)))
-               ;; no empty space past the end: only the lines there are
-               (below (save-excursion (vertical-motion margin win)))
-               (low (save-excursion (vertical-motion (- (- height 1 below)) win) (point)))
+               (under (save-excursion (cons (vertical-motion margin win) (point))))
+               ;; no empty space past the end; a window's height of rows is counted only when they do not all show
+               (low (if (< (cdr under) (window-end win)) (point-min) (save-excursion (vertical-motion (- (- height 1 (car under))) win) (point))))
                (to (max low (min (window-start win) top))))
           (unless (or (<= margin 0) (= to (window-start win)))
             (set-window-start win to t)   ; t: redisplay never moves point for it
