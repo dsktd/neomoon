@@ -1,7 +1,7 @@
-# Updates, the host service and live code
+# Updates and the host service
 
 How new launcher code reaches a host, how containers are rolled onto it, the host service that
-does it, and live container code. Upgrade steps for a host's configuration are in
+does it. Upgrade steps for a host's configuration are in
 [`docs/upgrading.md`](upgrading.md).
 
 ## Updates
@@ -54,9 +54,7 @@ service, which at its start runs `claude-update sync` in the background (it does
 image record already has this rev; else it pulls CI's image for a published rev or builds from the
 read-only store source) and rolls the containers as before, health gate included. The dev loop is the
 dotfiles input: the Neomoon input as `git+file:///<home>/claude/.bare/<this repository>.git?ref=main` (locked to a commit,
-so a real rev), then `nix flake update <input>` and a switch. Live code (`neom live`) and `bin/neom-land`
-use the dev checkout and are unchanged. With the option off (the default) the clone, pin and
-auto-follow below apply.
+so a real rev), then `nix flake update <input>` and a switch.
 
 **Auto-follow** (clone mode; on once `autoFollow.dotfiles` is set) saves the switch for a Neomoon-only
 update. The module (`nix/auto-follow.nix`, part of `homeManagerModules.default`) declares
@@ -69,9 +67,7 @@ run of that head has succeeded, it writes `~/.local/state/neomoon/follow.json` (
 is still `base`, and `neomoon-host` applies it through the usual path (held under local work, not
 under a running update, a `pin-follow` alarm when the commit cannot be fetched). A newer switch
 overrides it. Off switch: `programs.neomoon.autoFollow.enable = false;` and a switch (the marker
-goes, the pin is the switch's again). `neom live on` is the other way to run new code, for a host
-that develops Neomoon: it follows the dev checkout's main, never the published one, and is
-independent of auto-follow; a host that only runs Neomoon needs live off.
+goes, the pin is the switch's again).
 
 `neom host pin [<rev>|off]` runs local code on the host without a publish: it writes
 `~/.local/state/neomoon/pin-local.json` (`{rev, url}`, a commit of `~/claude/_tools/neomoon`, default
@@ -141,7 +137,7 @@ gate leaves the others running and sends the mechanic a `repair` alarm.
 
 - answers the containers' requests: one JSON file each in `~/claude/.services/host/requests/`,
   `{"id", "kind", "from", "ts", "args"}`, kinds `restart`, `role`, `recreate`, `report`,
-  `sync`, `service`, `side`, `live`, `unit` (start or stop a unit declared in `hostServices`) and `netlog` (`bin/neom-netlog`: save what the machine's network did). Each kind is answered by its fixed script with the checks and limits it
+  `sync`, `service`, `side`, `unit` (start or stop a unit declared in `hostServices`) and `netlog` (`bin/neom-netlog`: save what the machine's network did). Each kind is answered by its fixed script with the checks and limits it
   always had, one request at a time; the answer is `~/claude/.services/host/results/<id>.json`
   (`state`, `ok`, `text`). `recreate`, `service` (restart one service of the manager's
   container) and `side` (recreate one side role's container, never the manager's) are the user's own and are only taken from
@@ -163,30 +159,7 @@ neom host systemd add    # install and start the unit (also del, show)
 journalctl --user -u neomoon-host
 ```
 
-## Live code
-
-By default the containers' `/opt/homun` is the pinned checkout's `container/`, so container code
-changes with a switch. `neom live on` (off by default, host only) makes it the `container/` of a
-detached worktree of the main of `~/claude/_tools/neomoon` (`~/.local/share/neomoon/live`, written only by
-the host service; state in `~/.local/state/neomoon/live.json` as `{state: on|off|held|broken, rev, prev,
-why, at}`, copied to `~/claude/.services/host/live.json`). `/opt/homun-pin` is always the pinned
-checkout's `container/`. The service (`lib/live.nu`, each tick and at once when `bin/neom-land`
-touches `~/claude/.services/neomoon/live-request`) runs `bin/neom-gate` on a new main, advances the
-worktree by `git checkout --detach` (files are replaced by rename) and runs `claude-services refresh`
-in the manager's and the editor's container. A failing candidate leaves `held` (the last good rev
-stays), no usable rev leaves `broken` (the pin is mounted); a mount source that does not exist is never
-used. The worktree is locked (`git worktree lock`), so a `git worktree prune` in a container, where
-its path does not exist, leaves it registered; one that lost its registration anyway is registered
-again in place by the next advance (never replaced: the containers bind-mount the directory). `neom live show|on|off|to <rev>`; `on` and `off` recreate the containers, `to` does not. The phone's Settings page (Host: Live on / off) toggles it through the `live` request kind (cockpit spool, or the mechanic for `off` and `to-prev` only; args `on`, `off` or `to <40-hex>`, one change a minute; host code, so it works after the next switch). A role
-with `code = "pin"` in its manifest (the mechanic) keeps the pin. The plan carries `NEOMOON_CODE=live|pin`
-(the live rev is not in the arguments, so an advance never recreates) and `neom container plan` prints
-`code live <rev> (pin <rev>)`. Pinned always: `run.nu`, `lib/`, `neomoond`,
-`bin/neom-host`, the units, the Containerfile with `managed-settings.json` (an added or removed hook
-needs an image), `seccomp.json` and the tool profile. The doctor row `host.code` warns when live is
-held, broken or more than 30 commits ahead of the pin.
-
 A recreate ends everything in the container; the sessions
 resume afterwards. Services with a `drain` (the build queue) are asked first to start nothing new and
-to finish what runs, for up to 10 minutes; with `--force` a job that is cut runs again afterwards. Scripts under `container/` are mounted at `/opt/homun` (the pinned checkout's, or the live worktree's
-while live is on), so most changes there need no image build. A session inside
+to finish what runs, for up to 10 minutes; with `--force` a job that is cut runs again afterwards. Scripts under `container/` are mounted at `/opt/homun` (the pinned checkout's), so most changes there need no image build. A session inside
 asks for a recreate on the current image with `sh /opt/homun/request-update.sh`, and a remote client's `M-x neomoon-remote-recreate` does the same; neither brings new code (see the skill's `reference/operations.md`).

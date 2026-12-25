@@ -31,8 +31,6 @@
 #            `neom mount` and `neom port`), update (its exit 75 asks for a recreate; it takes
 #            the request from inside and is told of a failed update), services (its container
 #            runs the service supervisor).
-#   code     "pin": the container runs the pinned checkout's container/ even while live code is on
-#            (lib/live.nu); unset follows live. The mechanic is pinned.
 #   wake     how the session is woken: channel ({plugin: a channel plugin of container/channels,
 #            state: the directory of its token, env: {KEY: value}
 #            exported for it, first_prompt: the first prompt once it is installed}) and watch

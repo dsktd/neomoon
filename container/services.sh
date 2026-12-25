@@ -52,7 +52,7 @@ scan=${CLAUDE_SERVICES_SCAN:-/run/claude-services}
 tasks=${CLAUDE_SERVICES_TASKS-$(cd "$(dirname "$0")" && pwd)/neomoon-task}
 
 usage() {
-	echo "usage: claude-services start|stop|restart|retire|unretire|logs <name> [lines] | drain <seconds>|off | supervise | start-all | idle-stop | list | install-bundled | refresh | proxy-config | proxy-password [user] | proxy-rotate-session | proxy-open on|off | route add <path> <port> | route rm <path> | route list | share <name> [for <duration>] [keep] | share <name>|port <n> on test [for <duration>] [force] | share test stop | share tunnel | publish <path> [for <duration>] | unpublish <token> | published | share <name> ticket|stop | share help | shares | link <service> | send [<path>] [for <duration>] [close grace|confirm|bytes] [force] | send list|help | edge config|acme internal|staging|production|site add <name> <port>|<service> [auth]|site del <name>|site list|help" >&2
+	echo "usage: claude-services start|stop|restart|retire|unretire|logs <name> [lines] | drain <seconds>|off | supervise | start-all | idle-stop | list | install-bundled | proxy-config | proxy-password [user] | proxy-rotate-session | proxy-open on|off | route add <path> <port> | route rm <path> | route list | share <name> [for <duration>] [keep] | share <name>|port <n> on test [for <duration>] [force] | share test stop | share tunnel | publish <path> [for <duration>] | unpublish <token> | published | share <name> ticket|stop | share help | shares | link <service> | send [<path>] [for <duration>] [close grace|confirm|bytes] [force] | send list|help | edge config|acme internal|staging|production|site add <name> <port>|<service> [auth]|site del <name>|site list|help" >&2
 	exit 2
 }
 
@@ -152,17 +152,6 @@ edge_wanted() { [ "$(basename "$1")" = edge ] && python3 -I "$(dirname "$0")/cla
 # A unit of the host (host-service) that still runs there is taken up again
 host_active() { [ -e "$1/.from-host-config" ] && python3 -I "$(dirname "$0")/host-service" active "$(basename "$1")"; }
 
-# What a running service was started from: a hash of its run script alone and one of run, env and its
-# shipped files, written at every start. refresh restarts a service only when these moved.
-run_hash() { cksum <"$1/run" | cut -d' ' -f1,2; }
-files_hash() {
-	{ cat "$1/run" "$1/env" 2>/dev/null
-	for f in "$bundled/$2"/*; do
-		[ -e "$f" ] && find "$1/$(basename "$f")" -type f 2>/dev/null | sort | xargs cat 2>/dev/null
-	done; } | cksum | cut -d' ' -f1,2
-}
-record_hash() { printf '%s %s\n' "$(run_hash "$2")" "$(files_hash "$2" "$1")" >"$2/.start-hash"; }
-
 start() {
 	d=$(dir "$1") || return 1
 	here "$d" || { echo "claude-services: $1: runs in the $(cat "$d/only") container, not this one" >&2; return 1; }
@@ -171,7 +160,6 @@ start() {
 		|| { echo "claude-services: runit (sv, runsvdir, chpst) is not on PATH" >&2; return 1; }
 	ensure_supervisor
 	alive "$d" >/dev/null && return
-	record_hash "$1" "$d"
 	entry "$1" "$d" || { echo "claude-services: $1: could not write its runsv entry" >&2; return 1; }
 	rm -f "${scan:?}/${1:?}/stopping" "$scan/$1/down"
 	i=0
@@ -248,15 +236,6 @@ list() {
 	done
 }
 
-# The live rev the copies come from, written into `.from-wrapper`: empty unless this container runs
-# the live code (the host service keeps host/live.json)
-code_rev() {
-	[ "${NEOMOON_CODE:-}" = live ] && sed -n 's/.*"rev": *"\([0-9a-f]*\)".*/\1/p' "$root/host/live.json" 2>/dev/null | head -n 1
-}
-
-# Names of the services whose files the last install_bundled changed
-changed=
-
 # A shipped service renamed from <old> (its `replaces` file) takes over the old directory, with its
 # state, and leaves <old> as a symlink: the old name still reaches the same files and, through the
 # proxy, the same socket, so URLs and paths of devices paired under it keep working. A directory the
@@ -279,8 +258,6 @@ adopt() {
 install_bundled() {
 	# The host's units the user declared as services (host config key host_services)
 	python3 -I "$(dirname "$0")/host-service" install "$root"
-	rev=$(code_rev)
-	changed=
 	installed=
 	for src in "$bundled"/*/; do
 		[ -x "$src/run" ] || continue
@@ -298,7 +275,6 @@ install_bundled() {
 			[ "$(basename "$f")" = replaces ] && continue
 			# A subdirectory (graphs' provisioning) is replaced whole, so files dropped from the repo go too
 			[ -d "$f" ] && {
-				diff -rq "$f" "$d/$(basename "$f")" >/dev/null 2>&1 || changed="$changed $name"
 				rm -rf "${d:?}/$(basename "$f")"; cp -R "$f" "$d/"; continue
 			}
 			[ -f "$f" ] || continue
@@ -308,10 +284,9 @@ install_bundled() {
 				env) [ -e "$d/env" ] && continue ;;
 				disabled) [ -e "$d/.from-wrapper" ] && continue ;;
 			esac
-			cmp -s "$f" "$d/$(basename "$f")" 2>/dev/null || changed="$changed $name"
 			cp -f "$f" "$d/"
 		done
-		printf '%s\n' "$rev" >"$d/.from-wrapper"
+		: >"$d/.from-wrapper"
 		installed="$installed $name "
 	done
 	# A wrapper service dropped from the repo: its marked copy would crash on a missing
@@ -945,37 +920,6 @@ case ${1:-} in
 	list) list ;;
 	logs) [ $# -eq 2 ] || [ $# -eq 3 ] || usage; d=$(dir "$2") || exit 1; tail -n "${3:-50}" "$d/log" ;;
 	install-bundled) install_bundled ;;
-	# After the live code moved: refresh the shipped copies and restart the running ones whose files changed
-	refresh)
-		install_bundled
-		for d in "$root"/*/; do
-			d=${d%/}; n=$(basename "$d")
-			[ ! -L "$d" ] || continue
-			[ -x "$d/run" ] && alive "$d" >/dev/null && here "$d" || continue
-			runh=$(run_hash "$d"); now="$runh $(files_hash "$d" "$n")"
-			was=$(cat "$d/.start-hash" 2>/dev/null)
-			if [ -z "$was" ]; then
-				echo "claude-services: refresh: $n skipped, no start record" >>"$d/log"
-				printf '%s\n' "$now" >"$d/.start-hash"
-			elif [ "$now" = "$was" ]; then
-				echo "claude-services: refresh: $n skipped, files unchanged since it started" >>"$d/log"
-			else
-				case $n in
-					# The editor reloads its Elisp live: never restarted here, a changed run is the user's call
-					claude-neomacs | claude-neomacs-* | emacs)
-						if [ "$runh" != "$(echo "$was" | cut -d' ' -f1,2)" ]; then
-							echo "claude-services: refresh: $n skipped, editor never restarted; run changed" >>"$d/log"
-							homun-msg send manager editor-restart "editor restart needed: run changed ($n)" >/dev/null 2>&1
-						else
-							echo "claude-services: refresh: $n skipped, editor never restarted; other files changed" >>"$d/log"
-						fi
-						printf '%s\n' "$now" >"$d/.start-hash" ;;
-					*) echo "claude-services: refresh: $n restarted, run, env or shipped files changed" >>"$d/log"
-						stop "$n"; start "$n"; echo "claude-services: $n refreshed" ;;
-				esac
-			fi
-		done
-		proxy_config ;;
 	proxy-config) proxy_config ;;
 	proxy-rotate-session) [ $# -eq 1 ] || usage; proxy_rotate_session ;;
 	proxy-password) [ $# -le 2 ] || usage; proxy_password "${2:-}" ;;

@@ -24,7 +24,7 @@ src=/opt/homun/neomoon-gateway
 f=/nix/var/nix/profiles/emacs/share/fonts
 export NEOMOON_FONTS=$f/truetype/JetBrainsMono-Regular.ttf:$f/truetype/JetBrainsMono-Bold.ttf:$f/truetype/NerdFonts/Symbols/SymbolsNerdFontMono-Regular.ttf:$f/noto/NotoSansSymbols.ttf:${src%/*}/emacs/fonts/NeomoonSymbols.ttf:${src%/*}/emacs/fonts/NotoEmoji.ttf
 bin=$(command -v neomoon-gateway)
-# the image's binary only while no live source is newer: /opt/homun is the live code, or the pin's
+# the image's binary only while the source at /opt/homun is no newer
 if [ -n "$bin" ] && [ -n "$(find "$src" -newer "$bin" -name '*.go' 2>/dev/null)" ]; then
 	bin=
 fi

@@ -35,9 +35,7 @@ flock "$HOME/.local/share/claude/.install.lock" sh -c \
 # the boot: the Debian copies keep working. Move an installed one with
 # `nix profile upgrade --profile /nix/var/nix/profiles/default tools`.
 profile=/nix/var/nix/profiles/default
-# The tool profile is pinned, never live: it needs an image anyway (NEOMOON_CODE only says where /opt/homun comes from)
-tools=/opt/homun-pin/tools
-[ -d "$tools" ] || tools=/opt/homun/tools
+tools=/opt/homun/tools
 if [ ! -x "$profile/bin/gh" ]; then
 	(
 		flock 9 || exit
@@ -212,13 +210,6 @@ if [ "$m_services" = true ]; then
 	else
 		start_all
 	fi
-fi
-
-# start.sh is live; a copy that does not parse falls back to the pinned one, which is always there
-if [ "${NEOMOON_CODE:-}" = live ] && [ "${1:-}" = sh ] && [ "${2:-}" = /opt/homun/start.sh ] \
-	&& ! sh -n /opt/homun/start.sh 2>/dev/null && [ -r /opt/homun-pin/start.sh ]; then
-	echo 'entrypoint: the live start.sh does not parse; starting the pinned one' >&2
-	set -- sh /opt/homun-pin/start.sh
 fi
 
 mark 'entrypoint: exec'

@@ -4,7 +4,7 @@ Commands run on the host to run and inspect Neomoon: the doctor, roles, session 
 configuration, transcript renderers, mounts and ports, `neom-report`. Custom roles are in
 [`docs/custom-roles.md`](custom-roles.md), the host terminal in [`docs/host-term.md`](host-term.md), the host signer of permission
 requests (`neom sign`) in [`docs/ask-sign.md`](ask-sign.md),
-updates, the host service and live code in [`docs/updates.md`](updates.md).
+updates and the host service in [`docs/updates.md`](updates.md).
 
 ## Operating it
 
@@ -21,7 +21,6 @@ without the user's say-so.
 | Attach this terminal to Claude Code (the way in if broken)                | `neom session attach`                         |
 | A shell in the manager's container                                        | `neom session attach --shell`                 |
 | Print one role's container plan as plain lines, to diff                   | `neom container plan [<role>]`                |
-| Live container code: state, on, off, back to a rev                        | `neom live show\|on\|off\|to <rev>`           |
 | Limit the role containers' CPU, now, no restart (or show it)              | `neom cpu [full\|half\|low\|<N>\|<CPUSET>]`   |
 | Check the health of every container, service and component                | `neom doctor [--all] [--json]`                    |
 | Print the launcher's commit and date, and whether it is the published one | `neom version` (`neom --version`, `-V`)       |

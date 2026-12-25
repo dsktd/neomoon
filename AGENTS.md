@@ -39,7 +39,7 @@ The full description: [`docs/neomoon.md`](docs/neomoon.md).
 | Session shim (`shim.sock`), the relay to devices                                                         | [`docs/session-shim.md`](docs/session-shim.md)       |
 | The editor tree (`container/emacs-next/`)                                                                | [`docs/emacs-next.md`](docs/emacs-next.md)           |
 | Code editing in the editor (`neomoon-edit`)                                                              | [`docs/editing.md`](docs/editing.md)                  |
-| Updates, release, auto-follow, rolls, the host service, live code                                        | [`docs/updates.md`](docs/updates.md)                 |
+| Updates, release, auto-follow, rolls, the host service                                                  | [`docs/updates.md`](docs/updates.md)                 |
 | Upgrade steps for a host's configuration                                                                 | [`docs/upgrading.md`](docs/upgrading.md)             |
 | The Emacs eval log, where state lives, budget governor                                                   | [`docs/state.md`](docs/state.md)                     |
 | Troubleshooting                                                                                          | [`docs/troubleshooting.md`](docs/troubleshooting.md) |

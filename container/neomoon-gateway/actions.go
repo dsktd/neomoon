@@ -21,7 +21,7 @@ import (
 type Action struct {
 	ID   string            `json:"id"`   // the client's, unique per action
 	TS   int64             `json:"ts"`   // when the user acted (queued actions keep it)
-	Kind string            `json:"kind"` // compose, alarm, approve, recreate, live, agent, api, signin, haiku, telemetry, push
+	Kind string            `json:"kind"` // compose, alarm, approve, recreate, agent, api, signin, haiku, telemetry, push
 	Args map[string]string `json:"args"`
 	Argv []string          `json:"argv"` // api only: the neomoon-api entry and its key value words
 }
@@ -151,10 +151,8 @@ func (a *Actor) run(dev Device, act Action) (string, error) {
 		return "", a.recreate(act.ID)
 	case "agent":
 		return "", a.agent(dev, act.Args["op"], act.Args["agent"], act.Args["text"])
-	case "live":
-		return "", a.live(act.Args["action"], act.Args["rev"])
 	}
-	return "", fmt.Errorf("unknown action kind %q: compose, alarm, approve, recreate, live, agent, api, telemetry, push", act.Kind)
+	return "", fmt.Errorf("unknown action kind %q: compose, alarm, approve, recreate, agent, api, telemetry, push", act.Kind)
 }
 
 // compose queues the user's words for ROLE in the device's own directory, so the role's reader
@@ -282,34 +280,6 @@ func (a *Actor) recreate(id string) error {
 	rid := fmt.Sprintf("cockpit-%d", a.now().Unix())
 	body, _ := json.Marshal(map[string]any{"id": rid, "kind": "recreate", "from": "cockpit",
 		"ts": a.now().Unix(), "args": map[string]bool{"force": false}})
-	return writeAtomic(filepath.Join(a.spool, rid+".json"), body)
-}
-
-var liveRev = regexp.MustCompile(`^[0-9a-f]{40}$`)
-
-// live files the one request for the live code: on, off or to <40-hex rev>, as the desktop's toggle
-// does. The host service validates it again and rate-limits it; nothing else is written.
-func (a *Actor) live(action, rev string) error {
-	args := map[string]string{"action": action}
-	switch {
-	case action == "on" || action == "off":
-		if rev != "" {
-			return errors.New("live: on and off take no rev")
-		}
-	case action == "to":
-		if !liveRev.MatchString(rev) {
-			return errors.New("live: to takes a full 40-hex rev")
-		}
-		args["rev"] = rev
-	default:
-		return errors.New("live: the action is on, off or to")
-	}
-	if fi, err := os.Stat(a.spool); err != nil || !fi.IsDir() {
-		return errors.New("live: the host service has no Neomoon spool")
-	}
-	rid := fmt.Sprintf("cockpit-live-%d", a.now().UnixNano())
-	body, _ := json.Marshal(map[string]any{"id": rid, "kind": "live", "from": "cockpit",
-		"ts": a.now().Unix(), "args": args})
 	return writeAtomic(filepath.Join(a.spool, rid+".json"), body)
 }
 

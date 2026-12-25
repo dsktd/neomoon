@@ -638,7 +638,7 @@ GEN says which poll this is."
                        ((>= code 500) (neomoon-remote-link--ack conn id nil "disconnected"))
                        (t (neomoon-remote-link--ack conn id nil (neomoon-remote-link--reason code text)))))))))
 
-(defconst neomoon-remote-link--acts '("say" "recreate" "live")
+(defconst neomoon-remote-link--acts '("say" "recreate")
   "The ops that are gateway actions: the gateway answers each, once per id.")
 
 (defun neomoon-remote-link--act (conn op)
@@ -652,7 +652,7 @@ gateway's answer, `done', is the op's ack."
                 ,@(if (equal name "say")
                       `((kind . "compose")
                         (args . ((role . ,(neomoon-shim--conn-role conn)) (text . ,(alist-get 'text op)))))
-                    `((kind . ,name) (args . ,(and (alist-get 'action op) `((action . ,(alist-get 'action op))))))))))
+                    `((kind . ,name) (args . nil))))))
     (if-let* (((gethash conn neomoon-remote-link--muxed)) (chan neomoon-remote-link--chan))
         (progn (puthash id conn (neomoon-remote-link--chan-acks chan))
                (neomoon-remote-link--mux-queue `((k . "act") (body . ,act))))
@@ -1559,29 +1559,19 @@ word (the user, 12-20)."
 
 ;;; The host's actions
 ;;
-;; Recreate and Live are gateway actions the host takes from a device that is
-;; not read-only: ops (`neomoon-op-send') of the first role's link, refused
+;; Recreate is a gateway action the host takes from a device that is not
+;; read-only: an op (`neomoon-op-send') of the first role's link, refused
 ;; with the gateway's message in the op record (ui/ops).
-
-(defun neomoon-remote--host-op (op action)
-  "Send the gateway action OP with ACTION to the first role's link."
-  (neomoon-op-send (or (car neomoon-roles) (user-error "No role followed yet"))
-                   `((op . ,op) ,@(and action `((action . ,action)))
-                     (place . ,(string-trim (format "host %s %s" op (or action ""))))))
-  (message "%s: sent to the host" op))
 
 (defun neomoon-remote-recreate ()
   "Recreate the host's containers on the staged image."
   (interactive)
   (when (yes-or-no-p "Recreate the containers on the staged image? ")
-    (neomoon-remote--host-op "recreate" nil)))
+    (neomoon-op-send (or (car neomoon-roles) (user-error "No role followed yet"))
+                     '((op . "recreate") (place . "host recreate")))
+    (message "recreate: sent to the host")))
 
-(defun neomoon-remote-live (state)
-  "Turn the host's live reload \"on\" or \"off\" (STATE)."
-  (interactive (list (completing-read "Live: " '("on" "off") nil t)))
-  (neomoon-remote--host-op "live" state))
-
-(neomoon-app remote-host :commands ((neomoon-remote-recreate "R" "tools") (neomoon-remote-live "O" "tools")))
+(neomoon-app remote-host :commands ((neomoon-remote-recreate "R" "tools")))
 
 (defun neomoon-remote--apps ()
   "The apps a remote client adds to the desktop's (`neomoon-apps-index').

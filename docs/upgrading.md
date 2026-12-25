@@ -176,7 +176,7 @@ so point it at `ghcr.io/dsktd/neomoon`.
 
 The host's state moves from `homun` to `neomoon`: `~/.config/neomoon` (pin, `homun.toml`, roles,
 report token), `~/.local/share/neomoon` (the module's default launcher clone, `live/`,
-`reports.json`), `~/.local/state/neomoon` (`live.json`, `follow.json`, `host/`), `~/.cache/neomoon` (the `deps` link) and `~/claude/.services/neomoon` (merge queue,
+`reports.json`), `~/.local/state/neomoon` (`follow.json`, `host/`), `~/.cache/neomoon` (the `deps` link) and `~/claude/.services/neomoon` (merge queue,
 live request). The XDG variables are honoured as before. The home-manager module now writes the pin,
 the auto-follow marker and `roleSettings` under `~/.config/neomoon`, and the default
 `programs.neomoon.dir` is `~/.local/share/neomoon`.

@@ -12,7 +12,6 @@ const LIB = $SCRIPT_DIR | path join lib
 use ($LIB | path join busy.nu)
 use ($LIB | path join cpu.nu)
 use ($LIB | path join hostcfg.nu)
-use ($LIB | path join live.nu)
 use ($LIB | path join homuncfg.nu)
 use ($LIB | path join lan.nu)
 use ($LIB | path join mounts.nu)
@@ -603,7 +602,7 @@ def ask-mounts [role: record]: nothing -> list<record> {
 # Its network is internal; with `box.egress` the container <name>-egress, which is the box's only
 # way out, is its `companion` and starts and stops with it.
 # Where a box finds container/box/ (the entry scripts); the pin is the pinned checkout's container/
-const BOX_ENTRY = "/opt/homun-pin/box"
+const BOX_ENTRY = "/opt/homun/box"
 
 def egress-name [name: string]: nothing -> string { $"($name)-egress" }
 
@@ -628,8 +627,7 @@ def box-plan [role: record]: nothing -> record {
     # Not the image's entrypoint: it sets up a Neomoon role (Claude install, Nix profile) and exits here;
     # no tty (overrides ensure-container's --tty): conmon fails to receive the box's console fd
     let hard = [--entrypoint=/usr/bin/env --tty=false --interactive=false --read-only --tmpfs=/tmp --cap-drop=all --security-opt=no-new-privileges --env HOME=/tmp]
-    let code = live code $SCRIPT_DIR (($role.manifest?.code? | default "") == pin)
-    let common = {role: $role.role, live: false, code: $code, companion: null, box: true}
+    let common = {role: $role.role, live: false, companion: null, box: true}
     let prep = {mkdirs: ($mounts | where mode == rw | get src), touches: [], seed: null, networks: [$net]}
     # The proxy's own log goes beside the box's, when the box's log directory is a rw mount
     let logdir = $box.log? | default /tmp/box.log | path dirname
@@ -668,7 +666,6 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
     if ($role.kind? | default container) == box { return (box-plan $role) }
     let state = $role.state
     let shape = shape $role
-    let code = live code $SCRIPT_DIR (($role.manifest?.code? | default "") == pin)
 
     # Claude's state, persisted on the host; `kind` is what prepare creates so podman does not guess
     let state_mounts = [
@@ -689,12 +686,9 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
 
         # Over the image's copy, so edits to the checkout's scripts apply without a rebuild. Only when the
         # source is really there: a missing directory would be mounted as an empty one, hiding the image's copy.
-        # /opt/homun is the live copy when live is on and the role is not pinned (lib/live.nu), else the
-        # pinned checkout's; /opt/homun-pin is always the pinned checkout's, the fallback of every script.
         ...(if ($SCRIPT_DIR | path join container entrypoint.sh | path exists) {
             [
-                {src: $code.src, dst: /opt/homun, mode: ro}
-                {src: ($SCRIPT_DIR | path join container), dst: /opt/homun-pin, mode: ro}
+                {src: ($SCRIPT_DIR | path join container), dst: /opt/homun, mode: ro}
                 # The whole launcher (bin/ needs its sibling container/), for the tools Emacs and the
                 # services call when there is no ~/claude/_tools/neomoon checkout (a fresh install)
                 {src: $SCRIPT_DIR, dst: /opt/homun-launcher, mode: ro}
@@ -752,7 +746,6 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         ...(hostcfg value edge {} | get -o domain | if $in == null { [] } else { [--env $'NEOMOON_EDGE_DOMAIN=($in)'] })
         --env COLORTERM=truecolor
         --env HOME=($env.HOME)
-        --env $'NEOMOON_CODE=(if $code.live { "live" } else { "pin" })'
         ...$shape.env
         ...(host_timezone | if $in == null { [] } else { [--env $'TZ=($in)'] })
         ...(if $notify_socket == null { [] } else { [--env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/homun-bus/bus] })
@@ -779,7 +772,7 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         seed: $shape.seed
     }
 
-    {name: $role.name, role: $role.role, args: $args, prep: $prep, cmd: ($role.cmd? | default []), health: (health $role), live: ($role.manifest?.access?.live_mounts? | default false), code: $code, companion: null, box: false}
+    {name: $role.name, role: $role.role, args: $args, prep: $prep, cmd: ($role.cmd? | default []), health: (health $role), live: ($role.manifest?.access?.live_mounts? | default false), companion: null, box: false}
 }
 
 # Container-level resilience, kept out of `args` so it does not count as a change of plan
@@ -894,7 +887,6 @@ def plan-text [key: string]: nothing -> string {
         $"name ($plan.name)"
         $"role ($plan.role)"
         $"hash (plan-hash $plan)"
-        (code-line $plan.code)
         "[args]" ...$plan.args
         "[cmd]" ...$plan.cmd
         "[health]" ...$plan.health
@@ -904,13 +896,6 @@ def plan-text [key: string]: nothing -> string {
         ...($plan.prep.networks | each {|n| $"network ($n)" })
         ...(if $plan.prep.seed == null { [] } else { [$"seed ($plan.prep.seed.src) -> ($plan.prep.seed.dst)"] })
     ] | str join "\n"
-}
-
-# `code live <rev> (pin <rev>)`, or `code pin <rev>`: where /opt/homun comes from. The revs are not in the
-# podman arguments, so a live advance never changes the plan hash.
-def code-line [code: record]: nothing -> string {
-    let pinned = pin read | get -o rev | default "" | str substring 0..6 | if $in == "" { "-" } else { $in }
-    if $code.live { $"code live ($code.rev | str substring 0..6) \(pin ($pinned)\)" } else { $"code pin ($pinned)" }
 }
 
 def plan-changed [plan: record]: nothing -> bool {
@@ -1289,11 +1274,10 @@ def group-help [group: string, words: list<string>] {
     usage-fail $"unknown command '($group) ($words | str join ' ')'; `neom ($group) --help` lists the commands"
 }
 
-# The compact status a bare `neom` prints: containers, editor, live/pin, doctor counts, update state
+# The compact status a bare `neom` prints: containers, editor, pin, doctor counts, update state
 def home-status []: nothing -> string {
     let doc = try { with-env {NEOM_NESTED: 1} { ^$nu.current-exe $SELF doctor --json } | complete | get stdout | from json } catch { null }
     let check = {|id| $doc | get -o checks | default [] | where {|c| $c.id | str ends-with $id } | last | get -o summary | default "unknown" }
-    let l = try { live read } catch { {state: "off"} }
     let pinned = try { pin read | get -o rev | default "" | str substring 0..6 } catch { "" }
     let counts = $doc | get -o counts
     let health = if $counts == null { "doctor:     unavailable" } else { $"doctor:     ($counts.ok) ok, ($counts.warn) warn, ($counts.fail) fail" }
@@ -1301,7 +1285,7 @@ def home-status []: nothing -> string {
     [
         $"containers: manager (do $running $NAME), (slots load | each {|s| $'(slots role-key $s | str replace '-' ' ') (do $running $s.container)' } | str join ', ')"
         $"editor:     (do $check .editor | str replace -r ' \(.*' '')"
-        $"version:    live ($l.state), pin (if $pinned == '' { '-' } else { $pinned })"
+        $"version:    pin (if $pinned == '' { '-' } else { $pinned })"
         $health
         $"update:     (do $check host.update)"
     ] | str join "\n"
@@ -1572,42 +1556,6 @@ def --env "main internal image" [verb: string, role?: string, --force] {
     }
 }
 
-# the live code: the containers run the container/ of the launcher source's main instead of the pinned checkout (off by default)
-def --env --wrapped "main live" [...words: string] { if ($words | is-empty) { cli { main live show } } else { group-help live $words } }
-
-# show live state and the commits between live and pin
-#
-# state, the live and pinned revs, and every commit between them
-def --env "main live show" [] {
-    cli {
-        host-only
-        let l = live read
-        let pinned = pin read | get -o rev | default ""
-        print $"live ($l.state), rev ($l.rev | str substring 0..7), prev ($l.prev | str substring 0..7), pin ($pinned | str substring 0..7)(if $l.why != "" { $', ($l.why)' } else { '' })"
-        for c in (live ahead) { print $"  ($c)" }
-    }
-}
-
-# turn live on
-#
-# turn live on: syncs once, and recreates the containers on the live copy (they refuse while work runs)
-def --env "main live on" [] {
-    cli {
-        host-only
-        live set true
-        let l = live sync
-        print $"live ($l.state) ($l.rev | str substring 0..7) ($l.why)"
-        if $l.state in [on held] { main container restart } else { print "not live: the containers keep the pinned copy" }
-    }
-}
-
-# turn live off
-#
-# turn live off and recreate the containers on the pinned copy (they refuse while work runs)
-def --env "main live off" [] {
-    cli { host-only; live set false; main container restart }
-}
-
 # publish Neomoon (maintainer only)
 #
 # maintainer only: publish Neomoon, bump and push the dotfiles pin, wait for their CI, close the inbox issues; --dry-run prints the plan and pushes nothing (the flake's `release` app, tools pinned by Nix)
@@ -1666,7 +1614,7 @@ def --env "main host pin" [rev?: string] {
     cli {
         host-only
         if $rev == off { rm -f (pin local-file); print "local pin off: the host follows the switch's pin; neom host sync applies it"; return }
-        let src = live origin
+        let src = $env.HOME | path join claude _tools neomoon
         let r = ^git -C $src rev-parse --verify $"($rev | default main)^{commit}" | complete
         if $r.exit_code != 0 { error make {msg: $"($rev | default main) is no commit of ($src)"} }
         let rev = $r.stdout | str trim

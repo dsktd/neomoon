@@ -981,34 +981,29 @@ APK that does not know its own id, keeps the old offer."
       (neomoon-shim-connect "m")
       (neomoon-remote-link-test--answer 200 neomoon-remote-link-test--snap)
       ;; pending: the gateway action under the op's id
-      (let ((body (neomoon-remote-test--host-press #'neomoon-remote-live "off")))
-        (should (equal (alist-get 'kind body) "live"))
-        (should (equal (alist-get 'args body) '((action . "off"))))
-        (should (equal (alist-get 'id body) (alist-get 'id (neomoon-op-at "host live off"))))
-        (should (eq (alist-get 'state (neomoon-op-at "host live off")) 'pending))
+      (let ((body (neomoon-remote-test--host-press #'neomoon-remote-recreate)))
+        (should (equal (alist-get 'kind body) "recreate"))
+        (should (equal (alist-get 'id body) (alist-get 'id (neomoon-op-at "host recreate"))))
+        (should (eq (alist-get 'state (neomoon-op-at "host recreate")) 'pending))
         ;; settled: its place is free again
         (neomoon-remote-link-test--answer 200 "{\"ok\":true}" "POST")
-        (should-not (neomoon-op-at "host live off")))
+        (should-not (neomoon-op-at "host recreate")))
       ;; refused: the gateway's message stays in the op
-      (should (equal (alist-get 'kind (neomoon-remote-test--host-press #'neomoon-remote-live "on")) "live"))
+      (should (equal (alist-get 'kind (neomoon-remote-test--host-press #'neomoon-remote-recreate)) "recreate"))
       (neomoon-remote-link-test--answer 200 "{\"ok\":false,\"error\":\"not allowed for this device\"}" "POST")
-      (should (equal (alist-get 'error (neomoon-op-at "host live on")) "not allowed for this device")))))
+      (should (equal (alist-get 'error (neomoon-op-at "host recreate")) "not allowed for this device")))))
 
 (ert-deftest neomoon-remote-host-ops-across-a-restart ()
-  ;; A live toggle is sent again with its id; a recreate is refused (the
-  ;; gateway dedupes in memory only and a recreate restarts it).
+  ;; A recreate is refused (the gateway dedupes in memory only and a
+  ;; recreate restarts it).
   (neomoon-remote-link-test--with
     (let ((neomoon-roles '("m")))
       (neomoon-shim-connect "m")
       (neomoon-remote-link-test--answer 200 neomoon-remote-link-test--snap)
-      (let ((live (alist-get 'id (progn (neomoon-remote-test--host-press #'neomoon-remote-live "on")
-                                         (neomoon-op-at "host live on"))))
-            (recreate (progn (neomoon-remote-test--host-press #'neomoon-remote-recreate)
+      (let ((recreate (progn (neomoon-remote-test--host-press #'neomoon-remote-recreate)
                              (alist-get 'id (neomoon-op-at "host recreate")))))
         (neomoon-shim--drop (gethash "m" neomoon-shim--conns))
         (neomoon-op-restore)
-        (should (eq (alist-get 'state (neomoon-op-at "host live on")) 'pending))
-        (should (equal (alist-get 'id (neomoon-op-at "host live on")) live))
         (should (eq (alist-get 'state (neomoon-op-at "host recreate")) 'failed))
         (should (equal (alist-get 'id (neomoon-op-at "host recreate")) recreate))))))
 

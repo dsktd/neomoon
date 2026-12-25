@@ -27,10 +27,6 @@ claude-mechanic-request retry <role> "<reason>" | rollback <role> "<reason>"
                                               <dir>/../host/results/<id>.json and the mechanic's logs.
                                               (A host without the spool gets <dir>/restart-request and
                                               <dir>/role-request, as before.)
-claude-mechanic-request live off|prev "<reason>"
-                                              a `live` request {"action": off | to-prev} in the same spool:
-                                              switch the live code off, or move it back to its previous rev
-                                              (the host refuses anything else from here)
 claude-mechanic-request queue add bugfix|feature|chore "<title>" [<detail>]
                                               add a tracker entry (`tracker`, project homun, priority a|b|c,
                                               OWNER mechanic, state NEXT) and print its id (the manager adds)
@@ -42,7 +38,7 @@ claude-mechanic-request queue import         copy the queued and active items of
                                               into the tracker, once each (the entry's QUEUE property names
                                               the item); the file stays as history
 claude-mechanic-request restart want "<what>" "<why>" "<cuts>"
-                                              the mechanic asks before any restart, live advance or Neomacs restart:
+                                              the mechanic asks before any restart or Neomacs restart:
                                               a `restart-wanted` alarm on the manager's bus; prints the id
 claude-mechanic-request report <path>          announce a report file to the manager: a `mechanic-report: <path>`
                                               alarm on its bus (homun-msg send manager)
@@ -454,18 +450,6 @@ def role_request(action, role, reason):
     host_request("role", args, row, "role-request")
 
 
-def live_request(action, reason):
-    if action not in ("off", "prev"):
-        raise RequestError("live takes off or prev")
-    row = {
-        "ts": int(time.time()),
-        "reason": text(reason, "reason", REASON_MAX),
-        "by": who("mechanic"),
-    }
-    args = {"action": "off" if action == "off" else "to-prev"}
-    host_request("live", args, row, "live-request")
-
-
 def host_request(kind, args, row, old_name):
     """One request for the host service (bin/homun-host), written atomically.
 
@@ -602,7 +586,6 @@ def main(argv):
             "restart",
             "retry",
             "rollback",
-            "live",
             "record",
             "who",
             "cal",
@@ -636,8 +619,6 @@ def main(argv):
             restart(argv[1], len(argv) == 3)
         elif len(argv) == 3 and argv[0] in ("retry", "rollback"):
             role_request(*argv)
-        elif len(argv) == 3 and argv[0] == "live":
-            live_request(argv[1], argv[2])
         elif len(argv) == 2 and argv[0] == "record":
             print(record(argv[1]))
         elif len(argv) == 2 and argv[0] == "report":

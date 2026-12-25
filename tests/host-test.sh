@@ -116,29 +116,6 @@ has c2 'stale request' "an old recreate passed"
 has c2 '"from":"cockpit"' "the cockpit's part does not set the sender"
 ok "recreate: only from the cockpit's part of the spool; age checked"
 
-H40=0123456789abcdef0123456789abcdef01234567
-ask "$host/requests" lv1 "\"kind\":\"live\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"action\":\"off\"}"
-ask "$host/requests/cockpit" lv2 "\"kind\":\"live\",\"from\":\"x\",\"ts\":$(now),\"args\":{\"action\":\"rm -rf\"}"
-ask "$host/requests/cockpit" lv3 "\"kind\":\"live\",\"from\":\"x\",\"ts\":$(now),\"args\":{\"action\":\"to\",\"rev\":\"main\"}"
-ask "$host/requests/cockpit" lv4 "\"kind\":\"live\",\"from\":\"x\",\"ts\":$(now),\"args\":{\"action\":\"on\",\"rev\":\"$H40\"}"
-ask "$host/requests/cockpit" lv5 "\"kind\":\"live\",\"from\":\"x\",\"ts\":$(now),\"args\":{\"action\":\"to\",\"rev\":\"$H40\"}"
-once
-has lv1 'live is only taken from the cockpit' "a live request from the manager in the shared spool was taken"
-has lv2 'the action is on, off or to' "an odd action passed"
-has lv3 'full 40-hex rev' "a branch name passed as the rev"
-has lv4 'on takes no rev' "on with a rev passed"
-has lv5 'live is off' "a valid to did not reach lib/live.nu"
-ask "$host/requests/cockpit" lv6 "\"kind\":\"live\",\"from\":\"x\",\"ts\":$(now),\"args\":{\"action\":\"to\",\"rev\":\"$H40\"}"
-once
-has lv6 'wait a minute' "live changes are not rate limited"
-ask "$host/requests" lv7 "\"kind\":\"live\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"action\":\"on\"}"
-ask "$host/requests" lv8 "\"kind\":\"live\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"action\":\"to-prev\"}"
-once
-has lv7 'live is only taken from the cockpit' "the mechanic's live on was taken"
-has lv8 'full 40-hex rev' "the mechanic's to-prev did not reach lib/live.nu"
-[ "$(nu -c "use $here/lib/live.nu; [{action: on} {action: off} {action: to, rev: '$H40'}] | each {|a| live parse-request \$a | get action } | str join ,")" = on,off,to ] || fail "live parse-request rejects a good request"
-ok "live: cockpit only, arguments validated (on, off, to <40-hex>), one change a minute"
-
 ask "$host/requests" p1 "\"kind\":\"report\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"op\":\"launch\"}"
 ask "$host/requests" p2 "\"kind\":\"report\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"op\":\"file\",\"title\":\"\"}"
 once

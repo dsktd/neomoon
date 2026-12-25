@@ -125,17 +125,6 @@ def host [st: any, age: any]: nothing -> list<record> {
         check Host host.pin pin warn $"(short $h.pin) pinned, (short $h.head) checked out(if ($h.pin_why | default '') == '' { '' } else { ': ' + $h.pin_why })" "on the host: neom host show, then neom host sync"
     }
 
-    let code = if $h == null or ($h.live? | default null) == null { null } else {
-        let l = $h.live
-        let skew = ($l.ahead? | default 0) > 30
-        let facts = $"live (short $l.rev), pin (short ($h.pin | default '')), ($l.ahead? | default 0) ahead"
-        match $l.state {
-            "on" => (check Host host.code code (if $skew { "warn" } else { "ok" }) $facts (if $skew { "container code is far ahead of the host code: publish and switch" } else { "" }))
-            "off" => (check Host host.code code ok $"off, the pin (short ($h.pin | default '')) runs")
-            _ => (check Host host.code code warn $"($l.state): ($l.why), the (if $l.state == held { 'last good rev stays' } else { 'pin' }) runs" "read the host service's log: journalctl --user -u homun-host; fix main, or on the host: neom live off")
-        }
-    }
-
     let staged = read-json ($update | path join staged.json)
     let stage = read-text ($update | path join stage-state) | default "" | split row " "
     let images = read-json ($update | path join images.json) | default {}
@@ -224,7 +213,7 @@ def host [st: any, age: any]: nothing -> list<record> {
         } | flatten | flatten
     }
 
-    [$service $pin $code $image $roll $cpu $livefix ...$units ...$ports ...$mounts ...$engines ...$disks] | compact
+    [$service $pin $image $roll $cpu $livefix ...$units ...$ports ...$mounts ...$engines ...$disks] | compact
 }
 
 # --- Services ---
