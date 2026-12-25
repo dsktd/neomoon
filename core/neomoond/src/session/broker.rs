@@ -1286,7 +1286,8 @@ impl Session {
         }
     }
 
-    /// End claude on its own terms: its input closes, then it is told, then killed.
+    /// End claude on its own terms: its input closes, and it is told when that is not enough (in
+    /// the middle of a turn). Podman kills the container soon after.
     pub fn stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         let pid = match self.child.lock().unwrap().as_mut() {
@@ -1297,7 +1298,7 @@ impl Session {
             None => return,
         };
         *self.stdin.lock().unwrap() = None;
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + STOP_GRACE;
         while Instant::now() < deadline {
             match self.child.lock().unwrap().as_mut().map(Child::try_wait) {
                 Some(Ok(None)) => {}
@@ -1309,6 +1310,10 @@ impl Session {
         unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
     }
 }
+
+/// How long claude may take to end by itself once its input is closed. Well under the containers'
+/// `--stop-timeout` of 5 s (run.nu): the rest is for a clean exit on SIGTERM.
+const STOP_GRACE: Duration = Duration::from_secs(2);
 
 fn exit_code(status: std::process::ExitStatus) -> i32 {
     use std::os::unix::process::ExitStatusExt;
@@ -1830,6 +1835,19 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         what()
+    }
+
+    #[test]
+    fn a_claude_that_goes_on_is_told_before_podman_kills_it() {
+        let dir = scratch("stop");
+        let session = Session::new(&dir, vec![]).unwrap();
+        *session.child.lock().unwrap() = Some(Command::new("sleep").arg("30").spawn().unwrap());
+        let begun = Instant::now();
+        session.stop();
+        let status = session.child.lock().unwrap().as_mut().unwrap().wait().unwrap();
+        assert_eq!(exit_code(status), -libc::SIGTERM);
+        assert!(begun.elapsed() < Duration::from_secs(4)); // --stop-timeout is 5
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
