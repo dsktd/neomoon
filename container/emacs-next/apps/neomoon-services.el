@@ -96,6 +96,7 @@
         (roll (neomoon-services--update-words (expand-file-name "state" dir)))
         (staged (neomoon-services--update-json (expand-file-name "staged.json" dir)))
         (held (alist-get 'roles (neomoon-services--update-json (expand-file-name "held.json" dir))))
+        (restarting (neomoon-services--update-json (expand-file-name "restarting.json" dir)))
         (images (neomoon-services--update-json (expand-file-name "images.json" dir))))
     `(,@(and stage `((stage (word . ,(nth 0 stage)) (at . ,(string-to-number (or (nth 1 stage) "0")))
                             (detail . ,(nth 2 stage)))))
@@ -103,6 +104,7 @@
                           (role . ,(nth 2 roll)) (outcome . ,(nth 3 roll)))))
       ,@(and held `((held . ,(mapcar (lambda (h) (cons (alist-get 'role h) (alist-get 'work h))) held))))
       ,@(and staged `((staged (rev . ,(alist-get 'rev staged)) (built . ,(alist-get 'built staged)))))
+      ,@(and restarting `((restarting (at . ,(alist-get 'at restarting)) (roles . ,(append (alist-get 'roles restarting) nil)))))
       (roles . ,(mapcar (lambda (r) (let ((now (alist-get 'current (cdr r))))
                                       `((role . ,(symbol-name (car r))) (rev . ,(alist-get 'rev now))
                                         (time . ,(alist-get 'time now)))))
@@ -182,8 +184,35 @@
   (neomoon-source-watch "update")
   (when (derived-mode-p 'neomoon-view-mode) (neomoon-view-render)))
 
+(defun neomoon-services--restart-coming (doc)
+  "The container restart DOC says is on its way, (TEXT . NOW), or nil.
+NOW is non-nil when it is seconds away.  What nothing took up for half an
+hour is no news."
+  (let* ((stage (alist-get 'stage doc)) (word (alist-get 'word stage)) (at (alist-get 'at stage 0)) (detail (alist-get 'detail stage))
+         (roll (alist-get 'roll doc)) (rolled (alist-get 'at roll 0)) (held (alist-get 'held doc))
+         (going (alist-get 'restarting doc)) (roles (alist-get 'roles going))
+         (me (concat "editor-" (or (getenv "NEOMOON_SLOT") "a")))
+         (here (seq-find (lambda (r) (equal (alist-get 'role r) me)) (alist-get 'roles doc)))
+         (fresh (lambda (since secs) (< (- (float-time) since) secs))))
+    (cond
+     ((and roles (funcall fresh (alist-get 'at going 0) 120))
+      (cons (concat "Restarting now: " (mapconcat (lambda (r) (if (equal r me) "this editor" r)) roles ", ")) t))
+     ((and (equal (alist-get 'word roll) "running") (funcall fresh rolled 1800))
+      (cons (concat "Containers are restarting" (and (< (or (alist-get 'time here) 0) rolled) ", this editor may be next")) t))
+     ((and (equal word "building") (funcall fresh at 1800))
+      (list (concat "Containers restart once the update is built" (and detail (not (equal detail "0/0")) (format " (step %s)" detail)))))
+     ((and (equal word "ready") (> at rolled) (funcall fresh at 1800)) (cons "Containers restart in a moment" t))
+     (held (list (format "Restart waits until %s %s quiet" (mapconcat #'car held ", ") (if (cdr held) "are" "is")))))))
+
+(defun neomoon-services-restart-strip ()
+  "The strip's piece while a container restart is on its way.
+Filled when it is seconds away; a click opens the Update view."
+  (pcase-let ((`(,text . ,now) (neomoon-services--restart-coming (neomoon-get "update"))))
+    (and text (neomoon-region-tap (format " %s " text) #'neomoon-services-update (if now 'neomoon-button-primary 'neomoon-pending)))))
+
 (defun neomoon-services-update-start ()
-  "Read the update records and follow them."
+  "Read the update records, follow them and say in the strip when a restart comes."
+  (neomoon-region-strip-add #'neomoon-services-restart-strip -40)
   (neomoon-source-watch "update"))
 
 

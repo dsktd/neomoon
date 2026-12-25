@@ -23,6 +23,10 @@ container `claude-manager`.
   the button `Interrupt turn, send now` and the command and time left (or the agent's step). Only what the session document holds is shown; a build's progress is not
   joined to its call (no tool-call id in the record). The time ticks once a second by one
   `neomoon-defer` job that draws this row alone, while a window shows it.
+  Before a container restart the strip says so, whoever asked for it: once the update is built (with the step), in a
+  moment, now (which containers, and whether this one is among them), or once the roles that work are quiet. It is
+  filled when the restart is seconds away; a click opens the view Update. `neom container restart` names what it
+  is about to recreate in `~/claude/.services/update/restarting.json`.
   When the network is bad (the service `netwatch`) the strip says what is wrong and since when, and the row of a turn
   or a waiting message says `not answered yet` with the same words, before claude has given up.
   When claude cannot use the API the row says so before anything but a permission: a chip (`offline`, `API down`,

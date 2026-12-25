@@ -1460,6 +1460,7 @@ def --env "main container restart" [...role: string, --with-editor, --when-chang
                 busy guard false $NAME $line
             }
         }
+        restart-word ($plans | get role)
         if ($first | is-not-empty) and ($agents | is-not-empty) {
             recreate-wave $first
             let why = roll gate $NAME
@@ -1477,6 +1478,7 @@ def --env "main container restart" [...role: string, --with-editor, --when-chang
         } else {
             recreate-wave $plans
         }
+        restart-word []
     }
 }
 
@@ -1690,6 +1692,18 @@ def --env "main host systemd" [verb: string, target?: string] {
             [show allow] => { print (allow-show) }
             _ => { usage-fail "usage: neom host systemd add|del|show [session|allow]" }
         }
+    }
+}
+
+# Says on Neomoon's strip which roles' containers are about to go, [] when it is over
+# (update/restarting.json; one that a restart left behind when it failed counts for 2 minutes)
+def restart-word [roles: list<string>] {
+    let file = $env.HOME | path join claude .services update restarting.json
+    try {
+        if ($roles | is-empty) { rm -f $file; return }
+        mkdir ($file | path dirname)
+        {at: (date now | format date "%s" | into int), roles: $roles} | to json | save -f $"($file).tmp"
+        mv -f $"($file).tmp" $file
     }
 }
 

@@ -17,6 +17,8 @@ messages that wait) says what the session does: a chip (`tool`, `agent`, `thinki
 it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. Its height is
 fixed: one line, blank when idle, and two while a message waits, the second with `Interrupt turn, send now` (none
 while compacting, or when nothing is queued yet) and the command and the time left, or the agent's step.
+Before any container restart the strip says so (`Containers restart once the update is built (step 12/29)`, `Containers
+restart in a moment`, `Restarting now: manager, this editor`, `Restart waits until manager is quiet`).
 While the network itself is bad the strip at the top says so in one line (`DNS is slow: 5 s per lookup (since 09:50)`)
 and the row starts with `network  not answered yet:`; the service `netwatch` decides it, and the machine's side of each
 fault is saved in `~/claude/.services/netwatch/evidence/`: read those before you ask the user to restart anything.

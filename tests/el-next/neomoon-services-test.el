@@ -64,6 +64,42 @@ view's text as a list of lines."
     (put "state" "failed 1796167679 manager unhealthy\n")
     (should (string-suffix-p "manager failed its health gate: see update/failed-manager.log" (nth 1 (lines))))))
 
+(ert-deftest neomoon-services-the-strip-says-when-a-restart-is-coming ()
+  (neomoon-services-test--update-with
+    (cl-letf* ((process-environment (cons "NEOMOON_SLOT=a" process-environment)) (now 10000)
+               ((symbol-function 'float-time) (lambda (&optional _) (float now)))
+               (strip (lambda () (and-let* ((s (neomoon-services-restart-strip))) (string-trim (substring-no-properties s))))))
+      (neomoon-source-read "update")
+      (should-not (funcall strip))
+      (put "state" "done 5000\n")
+      (put "stage-state" "building 9900 0/0\n")
+      (should (equal (funcall strip) "Containers restart once the update is built"))
+      (put "stage-state" "building 9900 12/29\n")
+      (should (equal (funcall strip) "Containers restart once the update is built (step 12/29)"))
+      (put "stage-state" "ready 9990 abc\n")
+      (should (equal (funcall strip) "Containers restart in a moment"))
+      ;; the roll: this slot is still on its old container, then on its new one
+      (put "state" "running 9995\n")
+      (put "images.json" "{\"editor-a\": {\"current\": {\"rev\": \"x\", \"time\": 5000}}}")
+      (should (equal (funcall strip) "Containers are restarting, this editor may be next"))
+      (put "images.json" "{\"editor-a\": {\"current\": {\"rev\": \"y\", \"time\": 9998}}}")
+      (should (equal (funcall strip) "Containers are restarting"))
+      (put "state" "done 9995\n")
+      (should-not (funcall strip))
+      (put "held.json" "{\"roles\": [{\"role\": \"manager\", \"work\": \"a turn\"}, {\"role\": \"mechanic\", \"work\": \"a turn\"}]}")
+      (should (equal (funcall strip) "Restart waits until manager, mechanic are quiet"))
+      ;; any restart, an update's or not, names its containers as it starts
+      (put "restarting.json" "{\"at\": 9999, \"roles\": [\"manager\", \"editor-a\"]}")
+      (should (equal (funcall strip) "Restarting now: manager, this editor"))
+      (setq now 10200) ; it died half-way: the word goes
+      (should (equal (funcall strip) "Restart waits until manager, mechanic are quiet"))
+      (delete-file (neomoon-service-file "update/restarting.json"))
+      ;; a build that died says nothing for ever
+      (put "held.json" "{\"roles\": []}")
+      (put "stage-state" "building 9996 3/29\n")
+      (setq now 20000)
+      (should-not (funcall strip)))))
+
 (ert-deftest neomoon-services-update-is-an-app-with-its-source ()
   (should (assoc "update" neomoon-source--defs))
   (should (memq 'neomoon-services-update-start neomoon-start-hook))
