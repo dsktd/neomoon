@@ -248,7 +248,7 @@ stop op's record, in the data so a change redraws."
                                                            (lambda () (neomoon-board--detail-act 'stop))
                                                            :confirm t :help "s")))
              "\n\n"))
-    (`(fact ,label ,text) (format "%-12s %s\n" (propertize label 'face 'neomoon-time) text))))
+    (`(fact ,label ,text) (format "%-12s %s\n" (propertize label 'face 'neomoon-time) (neomoon-md-plain text)))))
 
 (defun neomoon-board--detail-act (op)
   "Stop the agent of the row shown, or message it (OP: `stop' or `message').

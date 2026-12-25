@@ -124,6 +124,13 @@
      (should (string-match-p "Go now +yes" text)))
    (should (string-match-p "nope is gone" (neomoon-board-detail-test--text "manager/nope")))))
 
+(ert-deftest neomoon-board-detail-web-address-is-a-link ()
+  (let ((text (neomoon-board--detail-draw '(fact "Note" "https://x.test/runs/2 · 40 min") "manager/ci-2")))
+    (should (string-match "https" text))
+    (should (equal (get-text-property (match-beginning 0) 'neomoon-url text) "https://x.test/runs/2"))
+    (should (eq (get-text-property (match-beginning 0) 'keymap text) neomoon-md-link-map))
+    (should-not (get-text-property (string-match "40 min" text) 'neomoon-url text))))
+
 (ert-deftest neomoon-board-detail-stop-and-message-go-to-the-op-layer ()
   (neomoon-board-detail-test--with
    (with-current-buffer (neomoon-board-detail-open "manager/toolu_a")

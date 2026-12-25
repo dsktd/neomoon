@@ -241,7 +241,7 @@ neomoon-transcript sets it: a picture under the root is drawn there.")
   "LABEL as the web link to URL."
   (propertize label 'face 'neomoon-link 'neomoon-url url 'help-echo url 'keymap neomoon-md-link-map))
 
-(defun neomoon-md--plain (text)
+(defun neomoon-md-plain (text)
   "TEXT, which holds no span.
 A bare web address is a link, as one in brackets is; under emphasis the
 paths, hashes and times of the rest are faced."
@@ -286,7 +286,7 @@ For `neomoon-md-link-function'.")
             (code (match-string 3 text)) (strong (match-string 4 text))
             (em (or (match-string 5 text) (match-string 6 text)))
             (label (match-string 7 text)) (url (match-string 8 text)) (at (match-beginning 0)) (end (match-end 0)))
-        (push (neomoon-md--plain (substring text pos at)) out)
+        (push (neomoon-md-plain (substring text pos at)) out)
         (push (cond (caption            ; a picture has a line of its own
                      (let ((img (or (and neomoon-md-image-function
                                          (save-match-data (funcall neomoon-md-image-function caption target)))
@@ -295,13 +295,13 @@ For `neomoon-md-link-function'.")
                                (and (< end (length text))
                                     (not (string-suffix-p "\n" img)) "\n"))))
                     (code (propertize code 'face 'neomoon-code))
-                    ((or strong em) (let ((s (neomoon-md--plain (or strong em)))) ; bare address: still a link
+                    ((or strong em) (let ((s (neomoon-md-plain (or strong em)))) ; bare address: still a link
                                       (add-face-text-property 0 (length s) (if strong 'neomoon-bold 'neomoon-italic) t s) s))
                     ((and neomoon-md-link-function (save-match-data (funcall neomoon-md-link-function label url))))
                     (t (neomoon-md--link label url)))
               out)
         (setq pos end)))
-    (apply #'concat (nreverse (cons (neomoon-md--plain (substring text pos)) out)))))
+    (apply #'concat (nreverse (cons (neomoon-md-plain (substring text pos)) out)))))
 
 (defvar neomoon-md-room 78 "The columns a table may use; a view binds what its window has.")
 
