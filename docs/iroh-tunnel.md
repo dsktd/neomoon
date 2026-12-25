@@ -33,9 +33,11 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   ```
 
   After a switch and a recreate of the Manager's container (`neom container restart`):
-  - the node binds that UDP port (`NEOMOON_IROH_PORT`; a value in the service's `env` wins);
+  - the node binds the port after it inside the container (47615; `NEOMOON_IROH_PORT`, and a value in
+    the service's `env` wins, so leave it out there): pasta sends from the same port number on the
+    host, where the relay holds the configured one, and would drop what the node sends;
   - every new container gets its relay, from every IPv4 interface (0.0.0.0), as `neom port add
-    <port>/udp --lan` would;
+    <port>:<port + 1>/udp --lan` would;
   - the host service writes the host's current addresses to `lan-addrs` in the service directory,
     one `ip:port` a line, within about 30 s of a change of network (and removes the file when the
     option goes). It takes the global IPv4 addresses of interfaces that are up, not loopback,

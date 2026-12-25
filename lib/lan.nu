@@ -12,6 +12,11 @@ export def port []: nothing -> any {
     if $port < 1 or $port > 65535 { null } else { $port }
 }
 
+# The port the node binds inside its container: the one beside `port`. The relay holds `port` itself on
+# the host, and podman's pasta sends a container's datagram from the same port number there: with one
+# number for both it finds the port taken and drops all the node sends.
+export def inside [port: int]: nothing -> int { if $port == 65535 { $port - 1 } else { $port + 1 } }
+
 # Interfaces that lead to containers or VMs on this host, not to a network. `br-<12 hex>` is docker's
 # user network; other bridges may hold the LAN address itself, so they stay.
 const LOCAL_NAMES = '^(docker|podman|cni|veth|virbr|vnet|vmnet|vboxnet|lxc|lxd|incus|waydroid|flannel|cali|kube)|^br-[0-9a-f]{12}$'

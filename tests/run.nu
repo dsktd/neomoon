@@ -369,8 +369,8 @@ def test-detach []: nothing -> list<record> {
         [
             (check "remote.iroh_port relays its udp port from every interface and passes it to the node" {
                 assert-ok $r
-                assert-called-with $sb systemd-run [$"--unit=claude-port-($NAME)-in-udp-47614-47614" "inbound udp 47614 47614 0.0.0.0"]
-                assert-called-with $sb "podman run" ["--env NEOMOON_IROH_PORT=47614"]
+                assert-called-with $sb systemd-run [$"--unit=claude-port-($NAME)-in-udp-47614-47615" "inbound udp 47614 47615 0.0.0.0"]
+                assert-called-with $sb "podman run" ["--env NEOMOON_IROH_PORT=47615"]
             })
         ]
     })

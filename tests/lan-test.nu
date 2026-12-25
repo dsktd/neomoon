@@ -54,6 +54,8 @@ def main [] {
             assert equal (lan port) $c.1 ($c.0 | to json)
         }
         print "ok   the port comes from remote.iroh_port, not when remote.iroh is false"
+        assert equal [(lan inside 47614) (lan inside 65535)] [47615 65534]
+        print "ok   the node's own port is never the one the host's relay holds"
 
         assert equal (lan sync 47614) null
         assert not ($dir | path exists) "made the service's directory"

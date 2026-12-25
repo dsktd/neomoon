@@ -54,10 +54,10 @@ def remote-env [key: string, var: string]: nothing -> list<string> {
 }
 
 # programs.neomoon.remote.iroh.port: the UDP port the iroh node binds, for the direct LAN path
-# (lib/lan.nu). A NEOMOON_IROH_PORT in the service's own env file wins over it.
+# (`lan inside`: the host has the configured one). A NEOMOON_IROH_PORT in the service's own env file wins over it.
 def iroh-port-env []: nothing -> list<string> {
     let port = lan port
-    if $port == null { [] } else { [--env $"NEOMOON_IROH_PORT=($port)"] }
+    if $port == null { [] } else { [--env $"NEOMOON_IROH_PORT=(lan inside $port)"] }
 }
 
 # The directory of the user's own Emacs configuration, or null
@@ -966,8 +966,8 @@ def --env ensure-container [plan: record] {
                 }
             }
             let iroh = lan port
-            if $iroh != null and $"($iroh):($iroh)/udp" not-in $declared {
-                try { ports open-port $name $"($iroh)/udp" container lan } catch {|err| log warning $"port ($iroh)/udp: ($err.msg)" }
+            if $iroh != null and not ($declared | any { ($in | str starts-with $"($iroh):") and ($in | str ends-with "/udp") }) {
+                try { ports open-port $name $"($iroh):(lan inside $iroh)/udp" container lan } catch {|err| log warning $"port ($iroh)/udp: ($err.msg)" }
             }
         }
         # A relay that cannot start is told, never fails the start; the supervisor tries again
