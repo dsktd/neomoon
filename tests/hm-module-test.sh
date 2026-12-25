@@ -43,6 +43,7 @@ out=$(ev 'cpuset = "1-2"; memory = "12g"; roles = [ "mechanic" ]; ports = [ { ho
 	   pin = builtins.fromJSON eval.config.xdg.configFile."neomoon/pin".text;
 	   af = builtins.fromJSON eval.config.xdg.configFile."neomoon/autofollow".text;
 	   host = eval.config.systemd.user.services.neomoon-host.Service.ExecStart;
+	   env = eval.config.systemd.user.services.neomoon-host.Service.Environment;
 	   conflicts = map (u: u.Unit.Conflicts) [ eval.config.systemd.user.services.neomoon-host
 	     eval.config.systemd.user.services.neom-follow eval.config.systemd.user.timers.neom-follow ];
 	   units = builtins.attrNames eval.config.systemd.user.services ++ builtins.attrNames eval.config.systemd.user.timers;
@@ -55,6 +56,9 @@ echo "$out" | grep -q '"dotfiles":"o/d"' || fail "autofollow marker lacks dotfil
 echo "$out" | grep -q '"timer":"1h"' || fail "auto-follow timer missing: $out"
 echo "$out" | grep -q 'neomoon-host-run"' || fail "host service ExecStart: $out"
 ok "default module evaluates with sample options"
+# podman's first call after a boot needs the setuid newuidmap, not the plain one of the system's profile
+echo "$out" | grep -q '"PATH=[^"]*:/run/wrappers/bin:[^"]*/run/current-system/sw/bin:' || fail "host service PATH: the setuid wrappers do not come first: $out"
+ok "the host service finds the setuid wrappers before the system's profile"
 echo "$out" | grep -q '"conflicts":\[\["homun-host.service"\],\["homun-follow.service"\],\["homun-follow.timer"\]\]' \
 	|| fail "the units do not conflict with their old names: $out"
 echo "$out" | grep -q '"units":\["neom-follow","neomoon-host","neom-follow"\]' || fail "units other than neomoon-host and neom-follow: $out"
