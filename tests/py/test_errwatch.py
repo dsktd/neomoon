@@ -521,6 +521,15 @@ class ErrwatchTest(unittest.TestCase):
         self.scan()
         self.assertEqual([e["count"] for e in self.state()["seen"].values()], [1])
 
+    def test_an_error_with_a_nul_byte_is_sent_without_it(self):
+        self.scan()
+        self.append("emacs/errors.jsonl", self.rec("error", "#[257 \x07\x00\x1b", "bad"))
+        out = self.scan()
+        self.assertEqual(len(out), 1)
+        self.assertIn("bad", out[0])
+        self.assertNotRegex(out[0], r"[\x00-\x1f]")
+        self.assertEqual(len(self.scan()), 1)  # taken: the state was saved
+
     def test_rate_limit_holds(self):
         self.scan()
         for i in range(8):

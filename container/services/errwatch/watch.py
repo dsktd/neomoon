@@ -376,7 +376,9 @@ def emacs(offsets):
 
 def alarm(kind, text):
     """Send one alarm to the manager; a missing or failing homun-msg is logged, never fatal
-    (an exception here ends the watch before the state is saved, and a restart re-sends)."""
+    (an exception here ends the watch before the state is saved, and a restart re-sends).
+    Control characters go: byte code in an error's text holds NULs, which no argument can."""
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", " ", text)
     try:
         subprocess.run([os.environ.get("NEOMOON_MSG", "homun-msg"), "send", "manager", kind, text], check=False)
     except OSError as e:
