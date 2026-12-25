@@ -14,6 +14,17 @@ skill and `AGENTS.md` with the docs it indexes are the full text; this is the ch
   editor uses), read `container/emacs-next/MISSION.md` and judge the choice against its principles. A
   brief, plan or design names the principles it serves; a choice that breaks one says so and why.
 
+## With the user
+
+- Replies of one to three short sentences: the result, and what they must do. Details go into the report.
+- Do a simple request at once, the plain way, without building variants of it. When someone else has to act
+  first, say so in the first sentence.
+- A turn blocks their messages: long work goes to the background or an agent, and the turn ends.
+- Host output comes back by `<command> | neom in "<note>" --to <role>`; more than one short line is a script in
+  `~/claude/.bin/`, run by `neom cmd <name>`.
+- Say a change is live only when the running containers have it (`rev` in `~/claude/.services/update/images.json`).
+- A mistake is answered with better code, not with another guard, hook or check.
+
 ## Changing the launcher repository
 
 - Only one session edits it at a time: take the lease with `bin/neom-lease take <role> "<scope>"`;
@@ -46,10 +57,18 @@ skill and `AGENTS.md` with the docs it indexes are the full text; this is the ch
 - Start such a command as `/opt/homun/cmd/neomoon-track -- <command...>`: it runs unchanged and is
   a `cmd` task on the board with its elapsed time, last output line, progress and exit code.
 
+## Builds and models
+
+- Read MemAvailable before a build: at least 5 GB, one build at a time, with a limit on memory and not only on
+  jobs. Large Rust projects (Neomacs) are not built on a laptop without the user's word.
+- Read `~/claude/.services/usage-db/forecast.json` before starting an agent. Sonnet for most work, Haiku for a
+  lookup, Opus where the cause is unclear.
+
 ## Neomoon's Emacs
 
 - Live Emacs code reaches an editor (the slot named DEV) only through `live reload`, never by loading
-  single files. Talk to Emacs through Neomoon's emacs MCP tools, never raw `emacsclient`.
+  single files. Where the host has live code off, the editors run the image's copy: a landed fix comes with the
+  next switch, and a reload only loads the old file again. Talk to Emacs through Neomoon's emacs MCP tools, never raw `emacsclient`.
 
 - The editor is `container/emacs-next/`; `bin/neomoon-next-check` holds its rules and the gate runs it.
 - No bare timers: every deferred or idle job goes through `neomoon-defer` or `neomoon-idle` of
