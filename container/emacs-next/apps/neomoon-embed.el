@@ -78,11 +78,12 @@ Set before `neomoon-start'.")
               (neomoon-view-buffers)))
 
 (defun neomoon-embed--props ()
-  "The text properties of the node's text."
-  (let ((prefix (get-text-property 0 'line-prefix
+  "The text properties of the node's text, its tint too: typed text has no draw."
+  (let* ((neomoon-transcript-tint (neomoon-transcript-tint-of 'compose))
+         (prefix (get-text-property 0 'line-prefix
                                    (neomoon-transcript-logged (copy-sequence "\n") (neomoon-transcript-colour :you) nil nil nil
                                                               (neomoon-transcript-token :cols :speaker)))))
-    (list 'line-prefix prefix 'wrap-prefix prefix 'pointer 'text)))
+    (list 'face neomoon-transcript-tint 'line-prefix prefix 'wrap-prefix prefix 'pointer 'text)))
 
 (defun neomoon-embed--put-props (beg end)
   "Make BEG to END, just typed or put there, text of the node, and nothing else."
@@ -149,8 +150,8 @@ Set before `neomoon-start'.")
     (concat (apply #'propertize (with-current-buffer (neomoon-embed--box role) (buffer-substring-no-properties (point-min) (point-max))) props)
             (apply #'propertize "\n" 'neomoon-embed-end t 'read-only "The end of your message" props))))
 
-(neomoon-transcript-register 'compose-head 'chat "who a message goes to" #'neomoon-embed--draw-head)
-(neomoon-transcript-register 'compose 'chat "the message you write" #'neomoon-embed--draw-text)
+(neomoon-transcript-register 'compose-head 'compose "who a message goes to" #'neomoon-embed--draw-head)
+(neomoon-transcript-register 'compose 'compose "the message you write" #'neomoon-embed--draw-text)
 
 (defun neomoon-embed-nodes (role)
   "The nodes to write to ROLE in, unless that is in the foot."

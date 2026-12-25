@@ -1328,8 +1328,9 @@ taller than its rule."
 
 (defvar neomoon-transcript-kinds nil
   "The registered kinds: each (KIND :section S :draw FN :board REF).
-S is `chat', `live' or `commands', or a function of the node's data that
-returns one; FN draws the data and the role; REF names the design's board.")
+S is `chat', `live', `commands' or `compose' (the message you write), or a
+function of the node's data that returns one; FN draws the data and the role;
+REF names the design's board.")
 
 (defun neomoon-transcript-register (kind section board draw)
   "Register the element KIND in SECTION, drawn by DRAW, on design board BOARD."
@@ -1344,9 +1345,9 @@ A widget is found by its renderer."
       (error "Unregistered transcript element: %S" (car-safe data))))
 
 (defun neomoon-transcript--section (data)
-  "The section a node of DATA is in: `chat', `live' or `commands'."
+  "The section a node of DATA is in, as it is registered."
   (let ((s (plist-get (cdr (neomoon-transcript--kind-of data)) :section)))
-    (if (memq s '(chat live commands)) s (funcall s data))))
+    (if (functionp s) (funcall s data) s)))
 
 (defun neomoon-transcript--said (text colour at lead name &optional span mark)
   "TEXT as a message of NAME in COLOUR, with its time AT (an epoch or nil).

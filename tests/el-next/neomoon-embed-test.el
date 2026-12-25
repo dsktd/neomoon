@@ -73,6 +73,16 @@
     (should-not (neomoon-view-cell "compose:head"))
     (should (eq neomoon-view-draw-function #'funcall))))
 
+(ert-deftest neomoon-embed-the-message-is-tinted-to-the-edge-what-you-type-too ()
+  (neomoon-embed-test--with t
+    (neomoon-talk "r")
+    (insert "typed\nhere")
+    (let ((bg (plist-get (neomoon-transcript-tint-of 'compose) :background))
+          (at (lambda (pos) (let ((f (get-text-property pos 'face))) (list (format "%S" f) (format "%S" (get-text-property pos 'line-prefix)))))))
+      (should-not (string-search bg (car (funcall at (neomoon-view-pos "a1")))))
+      (cl-loop for pos from (neomoon-view-pos "compose:head") to (cdr (neomoon-embed--bounds))
+               do (dolist (s (funcall at pos)) (should (string-search bg s)))))))
+
 (ert-deftest neomoon-embed-typing-sending-and-history ()
   (neomoon-embed-test--with t
     (let (said)
