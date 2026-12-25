@@ -43,7 +43,26 @@ echo '{"roles":["mechanic"]}' >"$tmp/.config/claude/config.json"
 echo hi >"$bus/mechanic/user/neomoon-desktop/$(date +%s%N)"
 echo x | neom in >/dev/null || fail "last role"
 [ -n "$(last mechanic)" ] || fail "the last role did not get it"
-rm "$tmp/.config/claude/config.json" "$(last mechanic)" "$(ls -t "$tmp"/claude/.build/in/* | head -n 1)"
+rm "$(last mechanic)" "$(ls -t "$tmp"/claude/.build/in/* | head -n 1)"
+# --to by name: any case, the start, one letter off; the host's names, not only the keys
+mkdir -p "$tmp/claude/.services/identities"
+echo '{"name":"Foil"}' >"$tmp/claude/.services/identities/agent.json"
+echo 'Your name is **Rivet** (she/her).' >"$tmp/claude/.services/identities/mechanic.md"
+for w in rivet Rivet RIV mech Mechanic rivte:no rivit manager:manager foil:manager Fol:no m:no '':no nobody:no; do
+	to=${w%%:*} want=mechanic
+	[ "$to" = "$w" ] || want=${w#*:}
+	rm -f "$bus"/*/user/host/*
+	out=$(echo x | neom in --to "$to" 2>&1)
+	if [ "$want" = no ]; then
+		[ -z "$(find "$bus" -path '*/user/host/*' -type f)" ] || fail "--to '$to' went somewhere: $out"
+		case $out in *"Rivet / Mechanic"*) ;; *) fail "--to '$to' names no choices: $out" ;; esac
+	else
+		[ -n "$(last "$want")" ] || fail "--to $to: $out"
+		rm "$(ls -t "$tmp"/claude/.build/in/* | head -n 1)"
+	fi
+done
+case $(echo x | neom in --to rivet) in *"for Rivet, Mechanic: "*) ;; *) fail "the receipt does not name her" ;; esac
+rm "$tmp/.config/claude/config.json" "$(ls -t "$tmp"/claude/.build/in/* | head -n 1)"
 
 # a file older than a week goes, a newer one stays
 touch -d '8 days ago' "$f"
