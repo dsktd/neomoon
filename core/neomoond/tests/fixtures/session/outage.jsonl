@@ -1,0 +1,12 @@
+{"type":"system","subtype":"init","session_id":"s1","model":"m","cwd":"/w","at":1}
+{"type":"shim_user","text":"a","device":"host","at":2}
+{"type":"system","subtype":"api_retry","attempt":1,"max_retries":2,"retry_delay_ms":500,"error_status":null,"error":"unknown","at":3}
+{"type":"shim_trouble","kind":"dns","at":3.1}
+{"type":"system","subtype":"api_retry","attempt":2,"max_retries":2,"retry_delay_ms":1000,"error_status":null,"error":"unknown","at":4}
+{"type":"assistant","message":{"id":"s1","model":"<synthetic>","content":[{"type":"text","text":"API Error: Can't reach the API server (EAI_AGAIN)"}]},"is_api_error_message":true,"at":5}
+{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","api_error":"connection_failed","api_error_status":null,"result":"API Error: Can't reach the API server (EAI_AGAIN)","at":5}
+{"type":"shim_user","text":"go on","device":"neomoon","resend":true,"at":20}
+{"type":"stream_event","event":{"type":"message_start","message":{"id":"m2"}},"at":21}
+{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"done"}]},"at":22}
+{"type":"result","subtype":"success","is_error":false,"at":23}
+{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":529,"error":"overloaded","at":30}

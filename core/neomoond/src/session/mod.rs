@@ -20,6 +20,7 @@ pub mod rotate;
 pub mod safe;
 pub mod shim;
 pub mod state;
+pub mod trouble;
 
 use std::fs;
 use std::io::Read;

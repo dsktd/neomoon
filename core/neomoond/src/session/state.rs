@@ -3,9 +3,10 @@
 //! deltas; `apply` makes a delta true. `apply` over `fold_in_place`'s output reproduces the folded state, so a
 //! client holding a snapshot and the deltas after it ends where the owner is.
 //!
-//! Besides Claude Code's own lines, `fold` takes four lines the broker writes itself:
-//! `{"type":"shim_user","text","device","heard"?}` (heard: taken in by a hook, never queued), `{"type":"shim_permission","id","state","by"}`,
-//! `{"type":"shim_restart","epoch"}` and `{"type":"shim_note","text"}`. Any line may carry `"at"`
+//! Besides Claude Code's own lines, `fold` takes five lines the broker writes itself:
+//! `{"type":"shim_user","text","device","heard"?,"resend"?}` (heard: taken in by a hook, never queued; resend: the
+//! broker sent it after a trouble), `{"type":"shim_permission","id","state","by"}`, `{"type":"shim_restart","epoch"}`,
+//! `{"type":"shim_note","text"}` and `{"type":"shim_trouble","kind"}` (why there is no HTTP answer). Any line may carry `"at"`
 //! (epoch seconds), the only clock the fold has.
 
 use std::collections::HashMap;
@@ -19,6 +20,8 @@ use serde_json::json;
 
 use super::broker::{fifo_user, fifo_users};
 use super::broker::tail;
+use super::trouble::Kind as TroubleKind;
+use super::trouble::Trouble;
 
 pub const VERSION: u32 = 1;
 
@@ -55,6 +58,9 @@ pub struct Session {
     /// When the compaction now running began; 0 when none does.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub compacting: f64,
+    /// What keeps the session from the API, until the API answers again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<Trouble>,
 }
 
 fn is_zero(n: &f64) -> bool {
@@ -616,6 +622,7 @@ impl Fold<'_> {
         match str_at(inner, "type") {
             "message_start" => {
                 self.turn();
+                self.clear_trouble();
                 let mid = inner.pointer("/message/id").and_then(Value::as_str).unwrap_or("");
                 let stream = Stream { message: mid.into(), at: self.at, ..Stream::default() };
                 self.set("/stream", json!(stream));
@@ -833,6 +840,7 @@ impl Fold<'_> {
                 // claude repeats `compacting` while it runs and ends it with another status
                 "status" => self.compacting(str_at(event, "status") == "compacting"),
                 "background_tasks_changed" => self.tasks(event),
+                "api_retry" if agent.is_none() => self.trouble(event, false),
                 _ => {}
             },
             "stream_event" if agent.is_none() => {
@@ -871,11 +879,21 @@ impl Fold<'_> {
                 let kind = Kind::User { text: str_at(event, "text").into(), device: str_at(event, "device").into(), queued };
                 let id = format!("u{}", self.state.dropped + self.state.blocks.len());
                 self.put(id, None, kind, BlockState::Closed);
+                if let Some(t) = self.state.session.trouble.as_ref().filter(|_| event.get("resend").is_some()) {
+                    self.set("/session/trouble/sends", t.sends + 1);
+                }
+            }
+            "shim_trouble" => {
+                let kind = event.get("kind").cloned().unwrap_or_default();
+                if self.state.session.trouble.as_ref().is_some_and(|t| t.status.is_none()) {
+                    self.set("/session/trouble/kind", kind);
+                }
             }
             "shim_note" => self.note(str_at(event, "text")),
             "shim_restart" => {
                 self.end_turn("interrupted");
                 self.compacting(false);
+                self.clear_trouble();
                 self.set("/session/epoch", str_at(event, "epoch"));
                 self.note("Session restarted");
             }
@@ -889,6 +907,41 @@ impl Fold<'_> {
     ) {
         if on != (self.state.session.compacting > 0.0) {
             self.set("/session/compacting", if on { self.at } else { 0.0 });
+        }
+    }
+
+    /// A failed attempt to reach the API: claude tries again (`api_retry`), or it gave the turn up.
+    /// The trouble keeps its start until it is cleared, so a turn after it that fails too is the same one.
+    fn trouble(
+        &mut self,
+        event: &Value,
+        ended: bool,
+    ) {
+        let n = |k: &str| event.get(k).and_then(Value::as_u64);
+        let old = self.state.session.trouble.clone();
+        let status = n(if ended { "api_error_status" } else { "error_status" }).and_then(|s| u16::try_from(s).ok());
+        let kind = match (status, &old) {
+            (Some(status), _) => TroubleKind::of_status(status),
+            // what the broker found out holds for the next attempt too
+            (None, Some(t)) if t.status.is_none() => t.kind,
+            _ => TroubleKind::Other,
+        };
+        let old = old.unwrap_or(Trouble { since: self.at, ..Trouble::default() });
+        let trouble = Trouble {
+            kind,
+            status,
+            attempt: n("attempt").unwrap_or(old.attempt),
+            max: n("max_retries").unwrap_or(old.max),
+            next: (!ended).then(|| self.at + n("retry_delay_ms").unwrap_or(0) as f64 / 1000.0),
+            ended: ended.then_some(self.at),
+            ..old
+        };
+        self.set("/session/trouble", json!(trouble));
+    }
+
+    fn clear_trouble(&mut self) {
+        if self.state.session.trouble.is_some() {
+            self.emit(Op::Remove, "/session/trouble".into(), Value::Null);
         }
     }
 
@@ -934,6 +987,11 @@ impl Fold<'_> {
             self.set("/usage/cost_usd", cost);
         }
         self.set("/usage/at", self.at);
+        if str_at(event, "terminal_reason") == "api_error" {
+            self.trouble(event, true);
+        } else {
+            self.clear_trouble(); // an answer, or an interrupt: nothing tries again
+        }
         self.end_turn(end);
     }
 
@@ -1037,7 +1095,10 @@ pub fn schema() -> Value {
             "session": object(json!({"v": {"const": VERSION}, "id": s, "role": s, "backend": s,
                 "mode": {"enum": ["headless", "terminal"]}, "model": s, "cwd": s,
                 "state": {"enum": ["idle", "running", "waiting", "ended"]}, "started": n, "epoch": s,
-                "compacting": n})),
+                "compacting": n,
+                "trouble": object(json!({"kind": {"enum": ["dns", "route", "api", "limit", "auth", "other"]},
+                    "status": {"type": "integer"}, "since": n, "attempt": {"type": "integer"}, "max": {"type": "integer"},
+                    "next": n, "ended": n, "sends": {"type": "integer"}}))})),
             "turn": object(json!({"id": s, "n": {"type": "integer"},
                 "state": {"enum": ["running", "done", "interrupted", "failed"]},
                 "started": n, "ended": {"type": ["number", "null"]}, "usage": {}})),
@@ -1102,6 +1163,86 @@ mod tests {
         assert!(matches!(&state.blocks[0].kind, Kind::Thinking { started, .. } if *started == 11.0));
     }
 
+    /// A new state and a feed that folds one line and gives the trouble after it.
+    fn troubled() -> impl FnMut(Value) -> Option<Trouble> {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        move |line| {
+            fold_in_place(&mut state, &line);
+            state.session.trouble.clone()
+        }
+    }
+
+    fn retry(attempt: u64, status: Value, at: f64) -> Value {
+        json!({"type": "system", "subtype": "api_retry", "attempt": attempt, "max_retries": 10,
+            "retry_delay_ms": 2000, "error_status": status, "error": "unknown", "at": at})
+    }
+
+    fn gave_up(status: Value, at: f64) -> Value {
+        json!({"type": "result", "subtype": "success", "is_error": true, "terminal_reason": "api_error",
+            "api_error": "connection_failed", "api_error_status": status, "result": "API Error", "at": at})
+    }
+
+    #[test]
+    fn a_retry_is_a_trouble_whose_kind_the_probe_names_until_an_answer_starts() {
+        let mut feed = troubled();
+        assert_eq!(feed(json!({"type": "shim_trouble", "kind": "dns", "at": 5.0})), None, "a late probe makes no trouble");
+        let first = feed(retry(1, Value::Null, 10.0)).unwrap();
+        assert_eq!(first, Trouble { kind: TroubleKind::Other, since: 10.0, attempt: 1, max: 10, next: Some(12.0), ..Trouble::default() });
+        assert_eq!(feed(json!({"type": "shim_trouble", "kind": "dns", "at": 11.0})).unwrap().kind, TroubleKind::Dns);
+        let second = feed(retry(2, Value::Null, 20.0)).unwrap();
+        assert_eq!((second.kind, second.since, second.attempt), (TroubleKind::Dns, 10.0, 2));
+        let mut nested = retry(9, Value::Null, 21.0);
+        nested["parent_tool_use_id"] = "toolu_1".into();
+        assert_eq!(feed(nested).unwrap().attempt, 2, "an agent's retry is not the session's");
+        let start = json!({"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m1"}}, "at": 30.0});
+        assert_eq!(feed(start), None);
+    }
+
+    #[test]
+    fn a_trouble_that_ended_the_turn_lasts_until_a_turn_works() {
+        let mut feed = troubled();
+        feed(retry(10, Value::Null, 10.0));
+        feed(json!({"type": "shim_trouble", "kind": "route", "at": 11.0}));
+        let ended = feed(gave_up(Value::Null, 20.0)).unwrap();
+        assert_eq!((ended.kind, ended.since, ended.next, ended.ended), (TroubleKind::Route, 10.0, None, Some(20.0)));
+        let said = json!({"type": "shim_user", "text": "hi", "device": "host", "at": 30.0});
+        assert_eq!(feed(said).unwrap(), ended, "a message alone clears nothing");
+        let again = feed(retry(1, Value::Null, 31.0)).unwrap();
+        assert_eq!((again.since, again.ended, again.attempt, again.sends), (10.0, None, 1, 0));
+        feed(gave_up(Value::Null, 40.0));
+        let sent = json!({"type": "shim_user", "text": "go on", "device": "neomoon", "resend": true, "at": 50.0});
+        assert_eq!(feed(sent).unwrap().sends, 1);
+        assert_eq!(feed(json!({"type": "result", "subtype": "success", "is_error": false, "at": 60.0})), None);
+    }
+
+    #[test]
+    fn a_turn_that_ends_without_an_api_error_leaves_no_trouble() {
+        let mut feed = troubled();
+        feed(retry(3, Value::Null, 10.0));
+        let interrupted = json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "at": 12.0});
+        assert_eq!(feed(interrupted), None, "nothing retries after an interrupt");
+    }
+
+    #[test]
+    fn a_status_names_the_kind_and_a_probe_does_not_change_it() {
+        let mut feed = troubled();
+        let t = feed(retry(4, json!(529), 10.0)).unwrap();
+        assert_eq!((t.kind, t.status), (TroubleKind::Api, Some(529)));
+        assert_eq!(feed(json!({"type": "shim_trouble", "kind": "dns", "at": 11.0})).unwrap().kind, TroubleKind::Api);
+        for (status, kind) in [(500, TroubleKind::Api), (429, TroubleKind::Limit), (401, TroubleKind::Auth), (403, TroubleKind::Auth), (400, TroubleKind::Other)] {
+            assert_eq!(feed(gave_up(json!(status), 20.0)).unwrap().kind, kind, "{status}");
+        }
+        let lost = feed(retry(1, Value::Null, 30.0)).unwrap();
+        assert_eq!((lost.kind, lost.status), (TroubleKind::Other, None), "the status before says nothing of a lost connection");
+    }
+
+    #[test]
+    fn a_restart_clears_the_trouble() {
+        let mut feed = troubled();
+        assert!(feed(retry(4, Value::Null, 10.0)).is_some());
+        assert_eq!(feed(json!({"type": "shim_restart", "epoch": "e2", "at": 60.0})), None);
+    }
+
     #[test]
     fn a_running_compaction_is_in_the_session_until_it_ends() {
         let mut state = State::new("manager", "claude", Mode::Headless, "e1");
@@ -1118,8 +1259,8 @@ mod tests {
         assert_eq!(feed(json!({"type": "shim_restart", "epoch": "e2", "at": 60.0})), 0.0);
     }
 
-    const NAMES: [&str; 8] =
-        ["plain", "tools", "subagent", "permission", "interrupt", "compaction", "restart", "parallel"];
+    const NAMES: [&str; 9] =
+        ["plain", "tools", "subagent", "permission", "interrupt", "compaction", "restart", "parallel", "outage"];
 
     #[test]
     fn folding_equals_the_stored_state() {
@@ -1346,6 +1487,11 @@ mod tests {
         let mut v = serde_json::to_value(State::default()).unwrap();
         v["session"]["v"] = 2.into();
         assert!(State::parse(&v.to_string()).is_err());
-        assert_eq!(schema()["$defs"]["session"]["properties"]["v"]["const"], 1);
+        let session = &schema()["$defs"]["session"]["properties"];
+        assert_eq!(session["v"]["const"], 1);
+        let all = Trouble { status: Some(529), next: Some(1.0), ended: Some(1.0), ..Trouble::default() };
+        for field in json!(all).as_object().unwrap().keys() {
+            assert!(session["trouble"]["properties"].get(field).is_some(), "trouble.{field}");
+        }
     }
 }

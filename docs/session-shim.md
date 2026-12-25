@@ -44,6 +44,16 @@ The filter, the cursor, the ring, the restart, the replica's blocks and a client
 
 A user block made by a `say` while a turn runs carries `"queued": true` until claude replays the message (or the turn ends): the message waits in claude's queue and clients draw it at the end of the chat, not in the timeline. While a compaction runs the session carries `"compacting": <start>` (from claude's `system/status` lines), and a thinking block carries `started`.
 
+While claude cannot use the API the session carries `trouble`, absent when there is none: `kind` (`dns` the
+name does not resolve, `route` no connection comes up, `api` the API is reached and does not serve, 5xx or
+529, `limit` 429, `auth` 401 or 403, `other`), `status` (the HTTP status, absent when there was no answer),
+`since` (the first failure), `attempt` and `max` (claude's own retries), `next` (when it tries again, while it
+does), `ended` (when the turn gave up, absent while claude retries) and `sends` (how often the broker has sent
+the session on again by itself). It is folded from claude's `api_retry` lines and a result with
+`terminal_reason` `api_error`, of the main thread only. The next answer that starts, a turn that ends any
+other way and a restart remove it; a message of the user's alone does not, so a turn that fails again keeps
+`since` and `sends`.
+
 `heard` (`{"op":"heard","id","device"}`) is the one op that works with input off: it only records a user block for a message in the user's bus box (`<bus>/<role>/user/<device>/<id>`, which the daemon reads itself: the caller sends no text, so the socket cannot forge one; a missing file, a bad id or device, empty or over-long text is refused) the queue hook handed claude as `additionalContext` (claude writes that to its session file, never to the stream) and sends nothing to claude. The hook calls it with the bus file name as the id, so a retry makes one block.
 
 Input over the socket (`say`, `interrupt`, `background`, `stop <agent>`, `rewind <block>`, `approve`, `deny`, each with an `id` that acts once; an
