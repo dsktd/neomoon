@@ -25,13 +25,10 @@ class Mechanic(unittest.TestCase):
             **os.environ,
             **stubbus.install(self.tmp.name),
             "CLAUDE_SERVICES_DIR": str(self.svc),
-            # The gauge's own role decides which services run here: the tests are the manager's,
-            # also when run inside the mechanic's container
             "CLAUDE_ROLE": "manager",
             "MECHANIC_LIVENESS": "",
             "MANAGER_HEARTBEAT": "",
-            "MECHANIC_SERVICES_CMD": "",
-            "MECHANIC_STATUS_URL": "",
+            "MECHANIC_DOCTOR": str(self.svc / "doctor"),
             "MECHANIC_ROOT": self.tmp.name,
             "MECHANIC_LOADAVG": str(self.svc / "loadavg"),
             # The temp dir is on the host's real disk: its fill level is not the tests' matter
@@ -41,6 +38,7 @@ class Mechanic(unittest.TestCase):
             "MECHANIC_TRACKER": "",
             "MECHANIC_USAGE_JSONL": str(self.svc / "usage.jsonl"),
         }
+        self.doctor()
         (self.svc / "maint").mkdir()
         (self.svc / "maint/hygiene.jsonl").write_text("")
         (self.svc / "usage-db").mkdir()
@@ -85,36 +83,20 @@ class Mechanic(unittest.TestCase):
         self.service("off", disabled=1)
         self.assertEqual(self.run_m(), [])
 
-    def test_services_red(self):
-        self.service("down")
-        self.service("ondemand", project=1)  # on demand: its route wakes it
-        self.assertEqual(self.run_m(), ["services: not running: down"])
+    def doctor(self, *down):
+        """A doctor that finds the services DOWN failed."""
+        rows = [{"area": "Services", "name": n, "status": "fail", "summary": "stopped"} for n in down]
+        rows += [{"area": "Neomoon", "name": "x", "status": "fail", "summary": "not a service"},
+                 {"area": "Services", "name": "y", "status": "warn", "summary": "ended 2 times"}]
+        f = self.svc / "doctor"
+        f.write_text(f"#!/bin/sh\ncat <<'E'\n{json.dumps({'checks': rows})}\nE\n")
+        f.chmod(0o755)
 
-    def exits(self, name, codes, ago=60):
-        stamp = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - ago))
-        (self.svc / name / "log").write_text(
-            "boom: it broke\n" + "".join(f"claude-services: exit {c} {stamp}\n" for c in codes)
-        )
-
-    def test_crash_loop(self):
-        self.service("loop", pid=1)
-        self.service("quiet", pid=1)
-        self.service("stopped", pid=1)
-        self.service("old", pid=1)
-        self.exits("loop", [127] * 11)
-        self.exits("quiet", [127] * 10)
-        self.exits("stopped", [-1] * 4 + [0] * 20)
-        self.exits("old", [127] * 11, ago=7200)
-        for env in ({}, self.files_mode()):
-            self.assertEqual(
-                self.run_m(**env),
-                ["services: loop exited 11 times in the last hour: boom: it broke"],
-            )
-
-    def test_crash_loop_counts_signals_from_five(self):
-        self.service("sig", pid=1)
-        self.exits("sig", [143] * 11)
-        self.assertEqual(len(self.run_m()), 1)
+    def test_services_are_the_doctors_failed_rows(self):
+        self.doctor("down")
+        self.assertEqual(self.run_m(), ["services: down: stopped"])
+        (self.svc / "doctor").unlink()
+        self.assertEqual(self.run_m(), ["services: the doctor does not run"])
 
     def test_load_needs_two_runs(self):
         (self.svc / "loadavg").write_text("999.0 999.0 999.0 1/100 1\n")
@@ -133,15 +115,7 @@ class Mechanic(unittest.TestCase):
         runs = self.svc / "mechanic/runs.jsonl"
         runs.parent.mkdir(exist_ok=True)
         runs.write_text(json.dumps({"ts": int(time.time() - run_age)}) + "\n")
-        return {"MECHANIC_LIVENESS": "files", "MECHANIC_SERVICES_CMD": "true"}
-
-    def test_files_mode_trusts_the_pid_file(self):
-        self.service("up", pid=1)
-        (self.svc / "up/pid").write_text("999999999\n")  # no such process here
-        self.service("down")
-        self.assertEqual(
-            self.run_m(**self.files_mode()), ["services: not running: down"]
-        )
+        return {"MECHANIC_LIVENESS": "files"}
 
     def test_files_mode_heartbeat_and_runs(self):
         self.service("up", pid=1)
@@ -180,32 +154,9 @@ class Mechanic(unittest.TestCase):
 
     def test_files_mode_skips_the_network_checks(self):
         self.service("up", pid=1)
-        env = {**self.files_mode(), "MECHANIC_STATUS_URL": (self.svc / "none").as_uri()}
-        self.assertEqual(self.run_m(**env), ["status: page unreadable"])
-        del env["MECHANIC_STATUS_URL"]
+        env = self.files_mode()
         env["MECHANIC_TRACKER"] = str(self.svc / "no-ghd")
         self.assertEqual(self.run_m(**env), ["context: unavailable"])
-
-    def status_page(self, **states):
-        page = self.svc / "status.json"
-        page.write_text(
-            json.dumps(
-                {"services": [{"name": n, "state": s} for n, s in states.items()]}
-            )
-        )
-        return {"MECHANIC_STATUS_URL": page.as_uri()}
-
-    def test_status_page(self):
-        self.service("up", pid=1)
-        self.assertEqual(self.run_m(**self.status_page(up="running")), [])
-        self.assertEqual(
-            self.run_m(**self.status_page(up="stopped")),
-            ["status: page disagrees about: up"],
-        )
-        self.assertEqual(
-            self.run_m(MECHANIC_STATUS_URL=(self.svc / "none").as_uri()),
-            ["status: page unreadable"],
-        )
 
     def test_logs(self):
         (self.svc / "up").mkdir()
@@ -347,10 +298,10 @@ class Mechanic(unittest.TestCase):
         self.assertIn(got, ok)
 
     def test_json_and_notify(self):
-        self.service("down")
+        self.doctor("down")
         out = self.run_m("--json", "--notify")
         self.assertEqual(
-            json.loads(out[0]), {"check": "services", "msg": "not running: down"}
+            json.loads(out[0]), {"check": "services", "msg": "down: stopped"}
         )
         self.assertEqual(
             stubbus.sent(self.tmp.name),
@@ -375,7 +326,7 @@ class Mechanic(unittest.TestCase):
         self.assertEqual(self.run_m("--notify", "--source", "cron", **env), [])
         self.assertEqual(stubbus.sent(self.tmp.name), [])
         self.assertEqual(self.run_m(**env), [])
-        self.service("down")
+        self.doctor("down")
         self.run_m("--notify", "--source", "cron", **env)
         self.assertEqual(
             stubbus.sent(self.tmp.name),
@@ -398,7 +349,7 @@ class Mechanic(unittest.TestCase):
     def test_runs_history(self):
         runs = self.svc / "mechanic/runs.jsonl"
         self.run_m("--notify")
-        self.service("down")
+        self.doctor("down")
         self.run_m("--notify")
         rows = [json.loads(x) for x in runs.read_text().splitlines()]
         # every check that ran is logged, with its count (zeros included)

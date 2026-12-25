@@ -263,6 +263,8 @@ def service-check [row: record, tail: list<string>]: nothing -> record {
     let restartable = if (at $row.name only | path exists) { null } else { $row.name }
     let port = if $row.port in ["-" ""] { "" } else { $", port ($row.port)" }
     if $row.state == disabled { return (check Services $"service.($row.name)" $row.name unknown "disabled" --open $log) }
+    # a project's service is on demand: its route wakes it
+    if $row.state == stopped and (at $row.name project | path exists) { return (check Services $"service.($row.name)" $row.name ok "stopped, on demand" --open $log) }
     if $row.state != running {
         return (check Services $"service.($row.name)" $row.name fail $"($row.state)($port)" $"claude-services start ($row.name) in its container; claude-services logs ($row.name)" --open $log --service $restartable)
     }
