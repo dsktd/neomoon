@@ -332,7 +332,8 @@ A slot reads its tree at every start, so a restart of a slot with live code take
 not. The ratchet gives the user a slot that only ever starts on a known-good commit while the others keep taking
 main:
 
-- **live**: reads `container/emacs-next` of the live checkout.
+- **live**: reads `container/emacs-next` of `~/claude/_tools/neomoon`, the checkout that landings move, so a landing is
+  one `live reload` away and needs no image. A host without that checkout has the image's copy.
 - **promoted** (stable, or any slot with a file `stable` in its directory, `touch ~/claude/.services/claude-neomacs-b/stable`,
   which overrides its `live`): `claude-neomacs/run` points it at `~/claude/.services/editor/good`, a detached git
   worktree of the launcher's repository, instead. Without that checkout it says so on stderr and runs the live tree.

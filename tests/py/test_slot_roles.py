@@ -38,21 +38,24 @@ def roles(files):
         return p.stdout.strip()
 
 
-def tree_of(service, marker=False, published="[]"):
-    """"good" or "live": the tree slot a's run takes for the slot directory SERVICE."""
+def tree_of(service, marker=False, published="[]", checkout=True):
+    """"good", "main" (the launcher's checkout) or "image": the tree slot a's run takes for the slot directory SERVICE."""
     text = (SERVICES / "claude-neomacs/run").read_text()
-    snip = text[text.index("# A slot with promoted code"):text.index("export NEOMOON_SITE_LISP")]
-    with tempfile.TemporaryDirectory() as tmp:
-        for d in (service, "editor/good/container/emacs-next", "claude-neomacs"):
+    snip = text[text.index("# A slot with live code runs"):text.index("export NEOMOON_SITE_LISP")]
+    with tempfile.TemporaryDirectory() as home:
+        tmp = Path(home, ".services")
+        for d in (service, "editor/good/container/emacs-next", "claude-neomacs", "../_tools/neomoon/container/emacs-next"):
             Path(tmp, d).mkdir(parents=True, exist_ok=True)
         Path(tmp, "editor/good/container/emacs-next/init.el").write_text("")
+        if checkout:
+            Path(home, "_tools/neomoon/container/emacs-next/init.el").write_text("")
         Path(tmp, "editor/slots.json").write_text(published)
         if marker:
             Path(tmp, service, "stable").write_text("")
         container = SERVICES.parent
         p = subprocess.run(["sh", "-c", f'slot={tmp}/{service}\nhere={tmp}/claude-neomacs\nconf={container}/emacs-next\n{snip}\necho "$conf"'],
                            capture_output=True, text=True)
-        return "good" if "editor/good" in p.stdout else "live"
+        return "good" if "editor/good" in p.stdout else "main" if "_tools/neomoon" in p.stdout.replace(str(container), "") else "image"
 
 
 class SlotRoles(unittest.TestCase):
@@ -64,7 +67,8 @@ class SlotRoles(unittest.TestCase):
 
     def test_a_promoted_slot_runs_the_good_checkout(self):
         self.assertEqual(tree_of("claude-neomacs"), "good")
-        self.assertEqual(tree_of("claude-neomacs-b"), "live")
+        self.assertEqual(tree_of("claude-neomacs-b"), "main")
+        self.assertEqual(tree_of("claude-neomacs-b", checkout=False), "image")
         self.assertEqual(tree_of("claude-neomacs-b", marker=True), "good")
         self.assertEqual(tree_of("claude-neomacs-calm", published='[{"name": "calm", "code": "promoted"}]'), "good")
 

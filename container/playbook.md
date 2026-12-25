@@ -72,8 +72,7 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
 ## Neomoon's Emacs
 
 - Live Emacs code reaches an editor (the slot named DEV) only through `live reload`, never by loading
-  single files. Where the host has live code off, the editors run the image's copy: a landed fix comes with the
-  next switch, and a reload only loads the old file again; the user turns it on with `neom live on`. Talk to Emacs through Neomoon's emacs MCP tools, never raw `emacsclient`.
+  single files. Talk to Emacs through Neomoon's emacs MCP tools, never raw `emacsclient`.
 
 - The editor is `container/emacs-next/`; `bin/neomoon-next-check` holds its rules and the gate runs it.
 - No bare timers: every deferred or idle job goes through `neomoon-defer` or `neomoon-idle` of
