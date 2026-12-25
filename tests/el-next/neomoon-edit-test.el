@@ -418,6 +418,59 @@
           (should (string-match-p (regexp-quote key) (car said))))))))
 
 
+;;;; Magit
+
+(ert-deftest neomoon-edit-magit-shows-a-commit-and-the-working-tree ()
+  (neomoon-edit-test--on
+    (neomoon-edit-test--project nil
+      (process-file "git" nil nil nil "add" "a.py")
+      (process-file "git" nil nil nil "-c" "user.name=t" "-c" "user.email=t@example.invalid" "commit" "-qm" "first words")
+      (write-region "x = 2\n" nil "a.py" nil 'quiet)
+      (save-window-excursion
+        (neomoon-edit-show-changes root "HEAD")
+        (should (derived-mode-p 'magit-revision-mode))
+        (should (string-match-p "first words" (buffer-string)))
+        (neomoon-edit-show-changes root)
+        (should (derived-mode-p 'magit-diff-mode))
+        (should (string-match-p "^\\+x = 2" (buffer-string)))
+        (should-error (neomoon-edit-show-changes root "--output=/tmp/x") :type 'user-error)
+        (should-error (neomoon-edit-show-changes root "no-such") :type 'user-error)))))
+
+(ert-deftest neomoon-edit-magit-runs-nothing-of-an-untrusted-repository ()
+  (require 'magit)
+  (neomoon-edit-test--hostile nil
+    (neomoon-edit-test--on
+      (save-window-excursion
+        (magit-status-setup-buffer root)
+        (should (string-match-p "a.py" (buffer-string)))
+        (neomoon-edit-show-changes root "HEAD")
+        (neomoon-edit-show-changes root))
+      (should-not (file-exists-p mark)))))
+
+(ert-deftest neomoon-edit-magit-does-not-open-where-the-config-names-commands ()
+  (require 'magit)
+  (neomoon-edit-test--hostile '(("diff.external" . t) ("diff.evil.textconv" . t) ("filter.evil.clean" . t))
+    (neomoon-edit-test--on
+      (let ((neomoon-edit--git-told (list root)))
+        (save-window-excursion
+          (should (string-match-p "diff.external" (cadr (should-error (magit-status-setup-buffer root) :type 'user-error))))
+          (should-error (neomoon-edit-show-changes root) :type 'user-error))
+        (should-not (file-exists-p mark))))))
+
+
+(ert-deftest neomoon-edit-every-row-of-the-git-menu-is-a-command ()
+  "The menu does not open with one that is not: magit renames its commands."
+  (require 'magit) (require 'diff-hl) (require 'diff-hl-show-hunk)
+  (neomoon-edit-test--on
+    (let (commands)
+      (cl-labels ((walk (x) (cond ((vectorp x) (mapc #'walk x))
+                                  ((eq (car-safe x) :command) (push (cadr x) commands))
+                                  ((consp x) (walk (car x)) (walk (cdr x))))))
+        (walk (get 'neomoon-edit-git-menu 'transient--layout)))
+      (should (length> commands 10))
+      (dolist (c commands) (should (commandp c))))))
+
+
 ;;;; Keys and windows
 
 (ert-deftest neomoon-edit-the-error-keys-go-before-a-later-minor-mode ()

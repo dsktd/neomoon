@@ -83,6 +83,7 @@
 (defvar eglot-ignored-server-capabilities) (defvar eglot-lsp-context) (defvar eglot-server-programs)
 (defvar eglot-sync-connect)
 (defvar display-line-numbers-type)
+(defvar magit-git-global-arguments)
 (defvar flymake-fringe-indicator-position)
 (defvar treesit-auto-install-grammar)
 (defvar vertico-cycle) (defvar vertico-map) (defvar vertico-preselect) (defvar vertico-sort-function)
@@ -92,6 +93,7 @@
 (declare-function consult-ripgrep "ext:consult")
 (declare-function corfu-mode "ext:corfu")
 (declare-function diff-hl-mode "ext:diff-hl")
+(declare-function diff-hl-magit-post-refresh "ext:diff-hl")
 (declare-function diff-hl-next-hunk "ext:diff-hl")
 (declare-function diff-hl-previous-hunk "ext:diff-hl")
 (declare-function consult-flymake "ext:consult-flymake")
@@ -120,6 +122,10 @@
 (declare-function evil-make-intercept-map "ext:evil-core")
 (declare-function evil-normalize-keymaps "ext:evil-core")
 (declare-function marginalia-mode "ext:marginalia")
+(declare-function magit-diff-working-tree "ext:magit-diff")
+(declare-function magit-display-buffer-same-window-except-diff-v1 "ext:magit-mode")
+(declare-function magit-rev-verify-commit "ext:magit-git")
+(declare-function magit-show-commit "ext:magit-diff")
 (declare-function project-root "project")
 (declare-function vertico-mode "ext:vertico")
 (declare-function vertico-repeat-save "ext:vertico-repeat")
@@ -827,17 +833,57 @@ They are PROGRAM, INFILE, BUFFER, DISPLAY and ARGS."
 
 
 ;;;; Git
-;; Change marks beside the text (diff-hl): git runs in the background, at a save or a revert, never
-;; at a typed character.
+;; Magit, and change marks beside the text (diff-hl): git runs in the background for these, at a save
+;; or a revert, never at a typed character.
 
 (transient-define-prefix neomoon-edit-git-menu ()
-  "Git (SPC g)."
+  "Git (SPC g), on the keys of Doom."
   ["Git"
-   [("p" "Show this change" diff-hl-show-hunk) ("s" "Stage this change" diff-hl-stage-current-hunk)
-    ("r" "Undo this change" diff-hl-revert-hunk)]])
+   [("g" "Status" magit-status) ("G" "Status here" magit-status-here) ("/" "Dispatch: diff, log..." magit-dispatch)
+    ("." "This file" magit-file-dispatch) ("cc" "Commit" magit-commit-create)]
+   [("b" "Switch branch" magit-branch-checkout) ("B" "Who wrote this" magit-blame-addition)
+    ("L" "Log of this file" magit-log-buffer-file) ("S" "Stage this file" magit-file-stage)
+    ("U" "Unstage this file" magit-file-unstage) ("F" "Fetch" magit-fetch)]
+   [("]" "Next change" diff-hl-next-hunk) ("[" "Previous change" diff-hl-previous-hunk) ("p" "Show this change" diff-hl-show-hunk)
+    ("s" "Stage this change" diff-hl-stage-current-hunk) ("r" "Undo this change" diff-hl-revert-hunk)]])
+
+(defun neomoon-edit-show-changes (repository &optional rev)
+  "Show in magit the commit REV of REPOSITORY, or what its working tree changes.
+Without REV that is the difference from HEAD, staged or not."
+  (let ((default-directory (file-name-as-directory (expand-file-name repository))))
+    (unless neomoon-edit--on (user-error "Code editing is off (C-c n E)"))
+    (unless (file-directory-p default-directory) (user-error "No directory %s" repository))
+    (neomoon-edit--git-check default-directory)
+    (require 'magit)
+    (cond ((null rev) (magit-diff-working-tree "HEAD"))
+          ;; a REV out of a transcript is not an option of git
+          ((or (string-prefix-p "-" rev) (not (magit-rev-verify-commit rev))) (user-error "No commit %s here" rev))
+          (t (magit-show-commit rev)))))
+
+(defun neomoon-edit--git-check (dir)
+  "Say why magit does not open in DIR, when its repository may not be run."
+  (when-let* (((not (neomoon-edit--trusted-p dir))) (named (neomoon-edit--git-named (expand-file-name dir))))
+    (user-error "Git is off here, the repository's config runs commands (%s): SPC c T trusts it" (string-join named ", "))))
+
+(cl-defun neomoon-edit--magit-buffer (_mode _locked _bindings &key directory &allow-other-keys)
+  "Refuse a magit view of DIRECTORY whose repository may not be run."
+  (neomoon-edit--git-check (or directory default-directory)))
 
 (defun neomoon-edit--git-start ()
-  "Set the change marks up, for the code buffers open already too."
+  "Set magit and the change marks up, for the code buffers open already too."
+  (unless (locate-library "magit") (error "Cannot open load file, magit"))
+  (neomoon-edit--put 'magit-display-buffer-function #'magit-display-buffer-same-window-except-diff-v1)
+  ;; a question at each look at a status; the buffers follow their files here anyway
+  (neomoon-edit--put 'magit-save-repository-buffers nil)
+  ;; agents run git in the same worktrees: reading the status takes no lock of the index
+  (with-eval-after-load 'magit-git
+    (when neomoon-edit--on
+      (neomoon-edit--put 'magit-git-global-arguments (cons "--no-optional-locks" magit-git-global-arguments))))
+  (with-eval-after-load 'magit-mode
+    (when neomoon-edit--on
+      (advice-add 'magit-setup-buffer-internal :before #'neomoon-edit--magit-buffer)
+      (push (lambda () (advice-remove 'magit-setup-buffer-internal #'neomoon-edit--magit-buffer)) neomoon-edit--undo)))
+  (neomoon-edit--hook 'magit-post-refresh-hook #'diff-hl-magit-post-refresh)
   (neomoon-edit--put 'diff-hl-update-async t)
   ;; the errors' marks move over, else they cover these
   (neomoon-edit--put 'flymake-fringe-indicator-position 'right-fringe)
@@ -864,7 +910,7 @@ They are PROGRAM, INFILE, BUFFER, DISPLAY and ARGS."
     (neomoon-edit--part 'completion '(corfu cape) #'neomoon-edit--complete-start)
     (neomoon-edit--part 'code '(autorevert hideshow) #'neomoon-edit--code-start)
     (neomoon-edit--part 'servers '(eglot flymake consult-xref consult-flymake) #'neomoon-edit--servers-start)
-    (neomoon-edit--part 'marks '(diff-hl diff-hl-show-hunk) #'neomoon-edit--git-start)))
+    (neomoon-edit--part 'git '(diff-hl diff-hl-show-hunk) #'neomoon-edit--git-start)))
 
 (defun neomoon-edit--stop ()
   "Turn every part off and put back what they changed."

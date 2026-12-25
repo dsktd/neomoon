@@ -75,7 +75,7 @@ The app `neomoon-edit` (off by default; `C-c n E` or the setting `neomoon-edit`,
 editing: vertico and consult in the minibuffer (SPC / searches the project, SPC s, SPC ,), corfu completion, line
 numbers, folding and change marks in buffers that visit code, and language servers (gd, gD, K, SPC c) in projects the user trusted with
 SPC c l (their saves are then formatted by that server). Never answer that question or run `direnv allow` for them. Git from Emacs runs no hook and no fsmonitor in an
-untrusted project, and is off where its config names other commands (SPC c T trusts: the user's answer, never yours). It leaves the views alone. For you: a file you change on disk shows at
+untrusted project, and is off where its config names other commands (SPC c T trusts: the user's answer, never yours). SPC g is magit. It leaves the views alone. For you: a file you change on disk shows at
 once in a buffer without edits; in one with the user's edits it does not, and their save asks first. All keys: `docs/editing.md`.
 
 ### Git as MCP tools

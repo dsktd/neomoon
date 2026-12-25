@@ -13,20 +13,20 @@ on and off.
 
 ## Finding and completing
 
-| Key | What it does |
-| --- | --- |
-| `SPC .`, `SPC f f` | find a file |
-| `SPC SPC` | find a file of the project (a view with an action of its own keeps that) |
-| `SPC ,`, `SPC b b`, `C-x b` | switch buffer; recent files are in the list too |
-| `SPC /`, `SPC s p`, `SPC s r` | search the text of the project (ripgrep), with a preview |
-| `SPC s s` | lines of this buffer; `i` its definitions, `o` its outline, `m` its marks |
-| `SPC s d`, `SPC s *` | search under this directory; the symbol at point |
-| `SPC p` | another project |
-| `SPC '` | the last minibuffer again |
-| `C-j`, `C-k`, `RET` | in the minibuffer: next, previous, take. Words match in any order |
-| `C-.` | actions on the thing at point, or on the candidate (embark) |
-| type, `C-SPC` | in a code buffer: completion opens after two letters, or when asked |
-| `C-j`, `C-k`, `TAB`, `RET` | in the completion popup: next, previous, next, take |
+| Key                           | What it does                                                              |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| `SPC .`, `SPC f f`            | find a file                                                               |
+| `SPC SPC`                     | find a file of the project (a view with an action of its own keeps that)  |
+| `SPC ,`, `SPC b b`, `C-x b`   | switch buffer; recent files are in the list too                           |
+| `SPC /`, `SPC s p`, `SPC s r` | search the text of the project (ripgrep), with a preview                  |
+| `SPC s s`                     | lines of this buffer; `i` its definitions, `o` its outline, `m` its marks |
+| `SPC s d`, `SPC s *`          | search under this directory; the symbol at point                          |
+| `SPC p`                       | another project                                                           |
+| `SPC '`                       | the last minibuffer again                                                 |
+| `C-j`, `C-k`, `RET`           | in the minibuffer: next, previous, take. Words match in any order         |
+| `C-.`                         | actions on the thing at point, or on the candidate (embark)               |
+| type, `C-SPC`                 | in a code buffer: completion opens after two letters, or when asked       |
+| `C-j`, `C-k`, `TAB`, `RET`    | in the completion popup: next, previous, next, take                       |
 
 A list of plain choices, such as a question's options, keeps its order, and `RET` with nothing typed or chosen
 answers nothing.
@@ -38,18 +38,18 @@ Rust, Go, Nix, Python and shell files have a language server (eglot). It starts 
 dev shell is loaded. The answer is kept (`neomoon-edit-trusted`, a list of directories; what is below one is trusted
 too), and from then on the server starts with the first file.
 
-| Key | What it does |
-| --- | --- |
-| `gd`, `gD` | definition; references. Without a server both search the project for the symbol |
-| `gI`, `gy` | implementation; type |
-| `K` | documentation of the thing at point |
-| `C-o` | back from a jump |
-| `]e`, `[e`, `C-j`, `C-k` | next and previous error |
-| `SPC c a`, `r`, `f` | code action, rename, format |
-| `SPC c x`, `X` | errors of the file, of the project |
-| `SPC c j`, `h` | a symbol of the project by name; inlay hints while the key is held |
-| `SPC c l`, `q` | start the language server, stop it |
-| `SPC c e` | show this project's `.envrc`, ask, and let direnv run it |
+| Key                      | What it does                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------- |
+| `gd`, `gD`               | definition; references. Without a server both search the project for the symbol |
+| `gI`, `gy`               | implementation; type                                                            |
+| `K`                      | documentation of the thing at point                                             |
+| `C-o`                    | back from a jump                                                                |
+| `]e`, `[e`, `C-j`, `C-k` | next and previous error                                                         |
+| `SPC c a`, `r`, `f`      | code action, rename, format                                                     |
+| `SPC c x`, `X`           | errors of the file, of the project                                              |
+| `SPC c j`, `h`           | a symbol of the project by name; inlay hints while the key is held              |
+| `SPC c l`, `q`           | start the language server, stop it                                              |
+| `SPC c e`                | show this project's `.envrc`, ask, and let direnv run it                        |
 
 **Where the server comes from.** A project's own environment is its `.envrc` (direnv), else the dev shell of its
 `flake.nix`; it is read once per session, in the background, for at most ten minutes. The server is the first of
@@ -62,14 +62,35 @@ too), and from then on the server starts with the first file.
 character, a save or the closing of a buffer. A server that stops reading its pipe is ended when a message to
 it has not been written for 2 seconds, with a warning; `SPC c l` starts it again.
 
+## Git
+
+magit, on the keys of Doom. It takes no lock of the index for a look, so it does not get in the way of an
+agent's git in the same worktree.
+
+| Key            | What it does                                         |
+| -------------- | ---------------------------------------------------- |
+| `SPC g g`, `G` | status of the repository, of the one here            |
+| `SPC g /`, `.` | magit's menu (diff, log, ...); the menu of this file |
+| `SPC g c c`    | commit                                               |
+| `SPC g b`, `B` | switch branch; who wrote each line                   |
+| `SPC g L`      | log of this file                                     |
+| `SPC g S`, `U` | stage, unstage this file                             |
+| `SPC g F`      | fetch                                                |
+
+In a magit buffer `j` and `k` move, `TAB` folds, `s` stages, `u` unstages, `c c` commits (`C-c C-c` finishes
+the message, `C-c C-k` gives up), `q` closes. After a commit the main window shows the transcript again, not
+the status; `SPC g g` brings it back. `M-x` knows no command for showing one repository's commit;
+code calls `(neomoon-edit-show-changes REPOSITORY &optional REV)`.
+
 ## Change marks
 
 A code buffer of a repository marks beside the text what differs from the index (diff-hl): read at
 opening, at a save and when the file changed on disk, never while you type.
 
-| Key | What it does |
-| --- | --- |
-| `]d`, `[d` | next and previous change |
+| Key                 | What it does                          |
+| ------------------- | ------------------------------------- |
+| `]d`, `[d`          | next and previous change              |
+| `SPC g ]`, `[`      | the same, from the menu               |
 | `SPC g p`, `s`, `r` | show, stage, undo the change at point |
 
 ## Format on save

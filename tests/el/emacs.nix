@@ -22,5 +22,6 @@
   e.corfu
   e.cape
   e.diff-hl
+  e.magit
   e.nix-ts-mode
 ])
