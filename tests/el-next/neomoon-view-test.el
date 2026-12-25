@@ -83,6 +83,9 @@
     (should-not (memq 'neomoon-time (funcall faces "12:30")))        ; smaller type would move the columns
     (should (equal (face-attribute 'neomoon-table :foreground) (neomoon-theme-color 'text)))))
 
+(ert-deftest neomoon-md-a-table-of-only-its-rule-is-the-text ()
+  (should (equal (substring-no-properties (neomoon-md-render "a\n|---|---|\nb")) "a\n|---|---|\nb")))
+
 (ert-deftest neomoon-md-a-table-keeps-short-rows-and-bars-in-code ()
   (should (equal (substring-no-properties (neomoon-md-render "| a | b |\n|---|---|\n| `x|y` |\n| p\\|q | z |"))
                  "a   │ b\n────┼──\nx|y │  \np|q │ z")))

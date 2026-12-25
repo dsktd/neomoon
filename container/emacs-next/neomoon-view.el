@@ -350,7 +350,7 @@ column, and then a rule parts all rows."
                         (cl-loop for i below n for c = (neomoon-md--inline (or (nth i r) ""))
                                  do (add-face-text-property 0 (length c) (if head '(neomoon-bold neomoon-table) 'neomoon-table) t c)
                                  collect c)))
-         (wants (cl-loop for i below n collect (cl-loop for r in rows maximize (string-width (nth i r)))))
+         (wants (cl-loop for i below n collect (or (cl-loop for r in rows maximize (string-width (nth i r))) 0)))
          (widths (neomoon-md--widths wants (- neomoon-md-room (* 3 (1- n)))))
          (bar (propertize " │ " 'face '(neomoon-rule neomoon-table)))
          (rule (propertize (mapconcat (lambda (w) (make-string w ?─)) widths "─┼─") 'face '(neomoon-rule neomoon-table)))
@@ -403,7 +403,7 @@ column, and then a rule parts all rows."
                (let (table)
                  (push line table)
                  (while (and lines (string-match-p "\\`[ \t]*|" (car lines))) (push (pop lines) table))
-                 (dolist (row (neomoon-md--table (nreverse table))) (push row out))))
+                 (dolist (row (or (neomoon-md--table (setq table (nreverse table))) table)) (push row out)))) ; no rows, a rule alone: as it is
               (t (push (neomoon-md--line line) out)))))
     (string-join (nreverse out) "\n")))
 
