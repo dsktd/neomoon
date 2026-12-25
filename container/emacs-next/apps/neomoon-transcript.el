@@ -1676,6 +1676,11 @@ of the user's waits."
                 :more (length (cdr calls)))))
        ((and (equal (alist-get 'type last) "thinking") (equal (alist-get 'state last) "open"))
         (info 'thinking "" (alist-get 'started last)))
+       ;; a call being written: its input comes with its end
+       ((and (equal (alist-get 'type last) "tool_use") (equal (alist-get 'state last) "open"))
+        (info 'busy (pcase (alist-get 'tool last)
+                      ("Bash" "writing a command") ((or "Write" "Edit") "writing a file") (tool (format "writing a call of %s" tool)))
+              (alist-get 'started last)))
        (turn (info 'busy "the turn" (alist-get 'started turn)))))))
 
 (defun neomoon-transcript--draw-send-now (_data role)

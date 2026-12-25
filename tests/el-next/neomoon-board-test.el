@@ -812,7 +812,7 @@ its items done of all, dropped ones left out; TODO/WAIT-only and finished ones a
 
 (ert-deftest neomoon-board-middle-shows-the-foreground-call-while-the-turn-runs ()
   "A tool call of the role's own without its result is a Live row while the turn runs;
-an answered one, an agent's, an Agent call or one a restart cut off is not; an
+an answered one, an agent's, an Agent call, one still being written or one a restart cut off is not; an
 idle session has none."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
         (doc (lambda (state)
@@ -822,7 +822,9 @@ idle session has none."
                          ((id . "c2") (type . "tool_use") (use_id . "u2") (tool . "Read") (input))
                          ((id . "r2") (type . "tool_result") (tool_use . "u2"))
                          ((id . "c3") (type . "tool_use") (use_id . "u3") (tool . "Agent") (input (description . "Sub")))
-                         ((id . "c4") (type . "tool_use") (use_id . "u4") (tool . "Bash") (agent . "a1")))))))
+                         ((id . "c4") (type . "tool_use") (use_id . "u4") (tool . "Bash") (agent . "a1"))
+                         ;; still being written: nothing runs, and there is no input to name it by
+                         ((id . "c5") (turn . "t2") (type . "tool_use") (use_id . "u5") (tool . "Bash") (state . "open") (input)))))))
     (neomoon-state-load "session/r" (funcall doc "running"))
     (should (equal (mapcar (lambda (row) (plist-get row :label)) (neomoon-board--foreground "r")) '("Build it")))
     (neomoon-state-load "session/r" (funcall doc "idle"))

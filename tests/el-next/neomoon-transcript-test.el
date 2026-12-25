@@ -1891,6 +1891,10 @@ another editor wrote with an older marker; a later one in that file moves it on.
       (neomoon-transcript-blocked-test--session
        '(((id . "k") (type . "thinking") (text . "") (state . "open") (started . 940.0))))
     (should (string-match-p "thinking.* 1m00s" (neomoon-transcript-blocked-test--row))))
+  ;; a call that is still being written, its input to come
+  (neomoon-transcript-blocked-test--with
+      (neomoon-transcript-blocked-test--session '(((id . "c") (type . "tool_use") (use_id . "u") (tool . "Bash") (state . "open") (started . 970.0))))
+    (should (string-match-p "busy +writing a command +30s" (neomoon-transcript-blocked-test--row))))
   ;; an older daemon gives a thinking block no start: no time shown, never a guess
   (neomoon-transcript-blocked-test--with
       `((session (state . "running")) (turns ((id . "t1") (state . "running") (started . 900.0)))

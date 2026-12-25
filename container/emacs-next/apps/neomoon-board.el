@@ -483,15 +483,18 @@ and, while there are any, the milestones being worked on."
                          (neomoon-board--projects))))))
 
 (defun neomoon-board--foreground (role)
-  "Rows of ROLE's own tool calls waiting for their result while its turn runs:
-Live shows the foreground too (the user, 12-14).  An Agent call has its
-agent's row; a call of a turn a restart cut off never gets its result."
+  "Rows of ROLE's own tool calls waiting for their result while its turn runs.
+Live shows the foreground too (the user, 12-14).  Not an Agent call, which has
+its agent's row, nor one a restart cut off, which never gets its result, nor
+one still being written: it runs nothing and has no input to name it by, a
+row of its tool's name alone (12-25); the busy row says it."
   (when (equal (neomoon-get (concat "session/" role) 'session 'state) "running")
     (let* ((blocks (neomoon-board--blocks role)) (answered (nth 1 (neomoon-board--block-index blocks)))
            (over (cl-loop for x in (neomoon-get (concat "session/" role) 'turns)
                           unless (equal (alist-get 'state x) "running") collect (alist-get 'id x))))
       (cl-loop for b in blocks for input = (alist-get 'input b) for tool = (or (alist-get 'tool b) (alist-get 'name b))
                when (and (equal (alist-get 'type b) "tool_use") (not (alist-get 'agent b)) (not (member tool '("Agent" "Task")))
+                         (not (equal (alist-get 'state b) "open"))
                          (not (gethash (alist-get 'use_id b) answered)) (not (member (alist-get 'turn b) over)))
                collect (list :key (concat "fg/" (alist-get 'id b)) :depth 2 :kind 'cmd :state "running" :since (alist-get 'started b)
                              :label (or (alist-get 'description input) (alist-get 'command input) tool) :latest "")))))
