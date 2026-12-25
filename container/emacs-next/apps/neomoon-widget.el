@@ -34,9 +34,7 @@
     (_ (and (display-graphic-p) (image-type-available-p 'svg)))))
 
 (defun neomoon-widget-nobodys-p (frame)
-  "Whether FRAME is a daemon's own first one, nobody's screen.
-Not by its terminal's name: Neomacs gives that terminal the display's name
-once a graphical frame opens (12-25)."
+  "Whether FRAME is a daemon's own first one, nobody's screen."
   (and (daemonp) (frame-initial-p frame)))
 
 (defun neomoon-widget-readers ()
@@ -45,10 +43,14 @@ The daemon's own frame shows it too, 80 columns wide and far back for ever:
 it kept 2546 nodes (12-24) and cut Live to its width (12-25)."
   (seq-remove (lambda (w) (neomoon-widget-nobodys-p (window-frame w))) (get-buffer-window-list nil nil t)))
 
+(defvar-local neomoon-widget--room 80 "The room this buffer had where the user last saw it.")
+
 (defun neomoon-widget-room ()
-  "Columns of the narrowest of `neomoon-widget-readers' (80 if none), less one."
-  (let ((windows (neomoon-widget-readers)))
-    (1- (if windows (apply #'min (mapcar #'window-body-width windows)) 81))))
+  "Columns of the narrowest of `neomoon-widget-readers', less one.
+On no screen, what it was when it last was on one."
+  (when-let* ((windows (neomoon-widget-readers)))
+    (setq neomoon-widget--room (1- (apply #'min (mapcar #'window-body-width windows)))))
+  neomoon-widget--room)
 
 (defun neomoon-widget--svg (cells body)
   "CELLS spaces showing one image of BODY, cached by its data.

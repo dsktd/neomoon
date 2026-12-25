@@ -63,6 +63,18 @@
       (should (eq (get-text-property 0 'display (neomoon-widget-state 'ok :agent))
                   (get-text-property 0 'display (neomoon-widget-state 'ok :agent)))))))
 
+(ert-deftest neomoon-widget-room-stays-while-nobody-sees-the-buffer ()
+  "The daemon's own frame does not count, and a hidden buffer keeps its width."
+  (with-temp-buffer
+    (should (= (neomoon-widget-room) 80))
+    (let ((window (selected-window)) (mine t))
+      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window)))
+                ((symbol-function 'neomoon-widget-nobodys-p) (lambda (_) (not mine)))
+                ((symbol-function 'window-body-width) (lambda (&rest _) (if mine 170 40))))
+        (should (= (neomoon-widget-room) 169))
+        (setq mine nil)
+        (should (= (neomoon-widget-room) 169))))))
+
 (ert-deftest neomoon-widget-live-rows-never-wrap ()
   "Narrow and wide rows are cut to the window: no line is wider than the room."
   (neomoon-widget-test--with 'text
