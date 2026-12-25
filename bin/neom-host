@@ -14,7 +14,7 @@
 #     itself again from the new code, and builds and rolls the image for it (`claude-update sync`,
 #     in the background, once per start and per `sync` request; a commit whose sync failed is not
 #     tried again until `neom host sync`). A role that worked meanwhile keeps its container and
-#     is recreated by a second sync once it has been quiet for 5 minutes.
+#     is recreated by a second sync once it has been quiet for 5 minutes (the manager: when it says so).
 # Everything it does is a line on stdout, so in the journal: journalctl --user -u neomoon-host.
 #
 #   neom-host run          the loop

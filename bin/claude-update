@@ -464,7 +464,7 @@ def sync [forced: bool] {
         print $"Still on the old image, until they are quiet: ($who). Now, over that work: neom host sync --force."
         # One alarm per image: the host service comes back for the held roles every few minutes
         if manager in ($held | get role) and (alarmed fresh (image-id $IMAGE)) {
-            request alarm update-ready $"update-ready: a new image \(launcher ($rev | str substring 0..11)) runs in the other containers and waits for yours because it works; the host recreates it once it has been quiet for 5 minutes, or at once: sh /opt/homun/request-update.sh"
+            request alarm update-ready $"update-ready: a new image \(launcher ($rev | str substring 0..11)) runs in the other containers and waits for you: when nothing you started would be lost, run sh /opt/homun/request-update.sh"
         }
     }
 }

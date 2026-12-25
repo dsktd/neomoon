@@ -37,8 +37,16 @@ export def everyone [names: list<string>]: nothing -> list<string> {
         let r = ^timeout 30 podman exec $name claude-busy turns | complete
         let r = if $r.exit_code == 2 { ^timeout 30 podman exec $name claude-busy | complete } else { $r }
         $work = $work ++ (work-of $r | each {|l| $"($name | str replace 'claude-' ''): ($l)" })
+        # What the manager started itself (a server, a test of hours) no probe can see: while its session
+        # answers, only it says when it is ready, by `request-update.sh`
+        if $name == claude-manager and ($work | is-empty) and (answers) { $work = ["manager: recreates itself when it is ready"] }
     }
     $work
+}
+
+# The manager's session is alive: its heartbeat (the scheduler's channel) is under 10 minutes old
+def answers []: nothing -> bool {
+    try { (date now) - (ls -D ($env.HOME | path join claude .services manager heartbeat) | get 0.modified) < 10min } catch { false }
 }
 
 # How long a restart that is not forced waits for a service's running job (the build queue's)
