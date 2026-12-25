@@ -1022,10 +1022,14 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
 
 ;;;; Confirm
 
-;; The mouse gestures of a `neomoon-widget-button' with `:confirm' `hold' or `drag'.
+;; The mouse gestures of a `neomoon-widget-button' with `:confirm' `hold' or `drag'.  A hold acts as
+;; soon as it is full (the user, 12-24), a drag on its release.
+
+;; hold: the button fills from the left while it is held
+(neomoon-fx-defkind 'hold "    k = select(0.0, select(0.15, 1.0, q.x < x * size.x), x >= 0.0 && x < 1.0);\n")
 
 (defvar neomoon-confirm--down nil
-  "(KIND TIME X WINDOW POS) of the press being held or dragged, or nil.")
+  "(KIND TIME X WINDOW POS TEXT) of the press being held or dragged, or nil.")
 
 (defvar neomoon-confirm-map
   (define-keymap "<down-mouse-1>" #'neomoon-confirm-down "<mouse-1>" #'neomoon-confirm-up
@@ -1068,7 +1072,7 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
   (unless (and (fboundp 'neomoon-fx-mark) (display-graphic-p)
                (let ((rect (neomoon-confirm--rect win pos)))
                  (and rect (if (eq kind 'hold)
-                               (neomoon-fx-mark 'neomoon-confirm 'glow rect (neomoon-fx-rgb 'warn) :strength 0.5
+                               (neomoon-fx-mark 'neomoon-confirm 'hold rect (neomoon-fx-rgb 'warn) :strength 0.6
                                            :duration neomoon-confirm-hold-time :restart t)
                              (neomoon-fx-mark 'neomoon-confirm 'led rect (neomoon-fx-rgb 'warn))))))
     (message "%s" (neomoon-confirm--hint kind))))
@@ -1078,18 +1082,51 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
   (let ((n (max 0 (min 10 (floor (* 10 share))))))
     (concat (make-string n ?▰) (make-string (- 10 n) ?▱))))
 
+(defun neomoon-confirm--text (win pos)
+  "The text of the widget at POS in WIN."
+  (let ((s (neomoon-confirm--span win pos)))
+    (with-current-buffer (window-buffer win) (buffer-substring-no-properties (car s) (cdr s)))))
+
+(defun neomoon-confirm--act ()
+  "Do what the pressed button says, with a pulse where it was."
+  (pcase-let* ((`(,_ ,_ ,_ ,win ,pos . ,_) neomoon-confirm--down) (rect (neomoon-confirm--rect win pos)))
+    (setq neomoon-confirm--down nil)
+    (neomoon-fx-unmark 'neomoon-confirm)
+    (unless (and rect (display-graphic-p) (neomoon-fx-mark 'neomoon-confirm-done 'pulse rect (neomoon-fx-rgb 'good) :strength 0.8 :duration 0.5 :restart t))
+      (message "%s" (neomoon-confirm--bar 1)))
+    (with-current-buffer (window-buffer win)
+      (neomoon-widget-run (get-text-property pos 'neomoon-widget-act)))))
+
+(defun neomoon-confirm--full ()
+  "The hold is full: act, if the pointer is still on the same button.
+Input that waits goes first: after a stall it may be a short press's release."
+  (pcase neomoon-confirm--down
+    ((guard (input-pending-p)) (neomoon-defer #'neomoon-confirm--full 0.03 'neomoon-confirm))
+    (`(hold ,_ ,_ ,win ,pos ,text)
+     (pcase-let ((`(,frame ,x . ,y) (mouse-pixel-position)))
+       (when (and (window-live-p win) (eq frame (window-frame win)) x y)
+         (let* ((e (window-inside-pixel-edges win)) (at (posn-at-x-y (- x (nth 0 e)) (- y (nth 1 e)) win))
+                (act (lambda (p) (and (integerp p) (get-text-property p 'neomoon-widget-act (window-buffer win))))))
+           (when (and at (funcall act pos) (eq (posn-window at) win) (eq (funcall act (posn-point at)) (funcall act pos))
+                      (equal text (neomoon-confirm--text win pos)))
+             ;; the release still comes: it must not click what is drawn there by then
+             (set-transient-map (define-keymap "<mouse-1>" #'ignore "<drag-mouse-1>" #'ignore "<double-mouse-1>" #'ignore))
+             (neomoon-confirm--act))))))))
+
 (defun neomoon-confirm-down (event)
   "Remember the press EVENT on a hold or drag button and light it."
   (interactive "e")
   (let* ((posn (event-start event)) (win (posn-window posn)) (pos (posn-point posn))
          (kind (and (window-live-p win) (integerp pos)
                     (get-text-property pos 'neomoon-widget-confirm (window-buffer win)))))
-    (setq neomoon-confirm--down (and kind (list kind (posn-timestamp posn) (car (posn-x-y posn)) win pos)))
-    (when kind (neomoon-confirm--show kind win pos))))
+    (setq neomoon-confirm--down (and kind (list kind (posn-timestamp posn) (car (posn-x-y posn)) win pos (neomoon-confirm--text win pos))))
+    (neomoon-sched-cancel 'neomoon-confirm)
+    (when kind (neomoon-confirm--show kind win pos))
+    (when (eq kind 'hold) (neomoon-defer #'neomoon-confirm--full neomoon-confirm-hold-time 'neomoon-confirm))))
 
 (defun neomoon-confirm--share (end)
   "How far the press ending at the posn END got, 1 or more to confirm."
-  (pcase-let ((`(,kind ,t0 ,x0 ,win ,pos) neomoon-confirm--down))
+  (pcase-let ((`(,kind ,t0 ,x0 ,win ,pos . ,_) neomoon-confirm--down))
     (cond ((not (eq (posn-window end) win)) 0)
           ((eq kind 'hold)
            (if (eq (get-text-property (or (posn-point end) 0) 'neomoon-widget-act (window-buffer win))
@@ -1103,14 +1140,12 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
 (defun neomoon-confirm-up (event)
   "End the press of a hold or drag button with EVENT: act, or say how far."
   (interactive "e")
+  (neomoon-sched-cancel 'neomoon-confirm)
   (when neomoon-confirm--down
-    (pcase-let* ((`(,kind ,_ ,_ ,win ,pos) neomoon-confirm--down)
-                 (share (neomoon-confirm--share (event-end event))))
-      (setq neomoon-confirm--down nil)
-      (when (fboundp 'neomoon-fx-unmark) (neomoon-fx-unmark 'neomoon-confirm))
-      (if (>= share 1)
-          (with-current-buffer (window-buffer win)
-            (neomoon-widget-run (get-text-property pos 'neomoon-widget-act)))
+    (let ((kind (car neomoon-confirm--down)) (share (neomoon-confirm--share (event-end event))))
+      (if (>= share 1) (neomoon-confirm--act)
+        (setq neomoon-confirm--down nil)
+        (neomoon-fx-unmark 'neomoon-confirm)
         (message "%s %s" (neomoon-confirm--bar share) (neomoon-confirm--hint kind))))))
 
 (provide 'neomoon-frame)

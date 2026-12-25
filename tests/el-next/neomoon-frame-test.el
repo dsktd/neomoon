@@ -597,6 +597,40 @@
     (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 5 30 2700))   ; 0.7 s
     (should (= n 1))))
 
+;; The user, 12-24: a hold acts as soon as it is full; sliding off or letting go before cancels it.
+(ert-deftest neomoon-confirm-a-hold-acts-when-full-without-a-release ()
+  (neomoon-confirm-test--with 'hold
+    (let* ((neomoon-sched--pending (make-hash-table :test #'equal)) (over 4) (waiting nil) (overriding-terminal-local-map nil)
+           (press (lambda () (neomoon-confirm-down (neomoon-confirm-test--ev 'down-mouse-1 4 30 1000))))
+           (full (lambda () (let ((timer (gethash 'neomoon-confirm neomoon-sched--pending)))
+                              (cancel-timer timer) (funcall (timer--function timer))))))
+      (cl-letf (((symbol-function 'mouse-pixel-position) (lambda () (cons (selected-frame) (cons 30 0))))
+                ((symbol-function 'posn-at-x-y) (lambda (&rest _) (list (selected-window) over '(30 . 0) 0 nil over)))
+                ((symbol-function 'input-pending-p) (lambda (&rest _) waiting)))
+        (funcall press) (funcall full)
+        (should (= n 1))
+        (should (eq (key-binding [mouse-1]) #'ignore))   ; its release clicks nothing
+        (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 4 30 2500))
+        (should (= n 1))
+        ;; let go before
+        (funcall press)
+        (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 4 30 1200))
+        (should-not (gethash 'neomoon-confirm neomoon-sched--pending))
+        ;; slid off
+        (setq over 1) (funcall press) (funcall full)
+        (should (= n 1))
+        ;; a stall: the release of a short press still waits, and goes first
+        (setq over 4 waiting t) (funcall press) (funcall full)
+        (should (= n 1))
+        (should (gethash 'neomoon-confirm neomoon-sched--pending))
+        (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 4 30 1200))
+        (should (= n 1))
+        ;; another button came to its place meanwhile
+        (setq waiting nil) (funcall press)
+        (erase-buffer) (insert "x " (neomoon-widget-button "Else" 'danger (lambda () (cl-incf n)) :confirm 'hold))
+        (funcall full)
+        (should (= n 1))))))
+
 (ert-deftest neomoon-confirm-a-drag-acts-only-when-dragged-far-left ()
   (neomoon-confirm-test--with 'drag
     (let ((s (car (cdr (neomoon-confirm-test--ev 'down-mouse-1 6 100 0)))))

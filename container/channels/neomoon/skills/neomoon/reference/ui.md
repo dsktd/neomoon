@@ -77,6 +77,8 @@ review inbox (a decision runs `bin/neom-review decide` and tells the manager `[d
 - A click on a button, link or Live row in the text presses it only when it is short: one held longer than
   `neomoon-click-max-time` (0.3 s; nil: any click presses) only moves point, so selecting text by hand presses
   nothing. It is on the settings page (C-c n s). Not on a phone; hold and drag buttons keep their gestures.
+- A `hold` button fills from the left and acts as soon as it is full (`neomoon-confirm-hold-time`, 0.6 s), with a
+  green pulse; letting go or sliding off before cancels it. A `drag` button acts on its release.
 - Blocks: ` ```status `, `result`, `choice`, `steps`, `compare` and `progress` fences are drawn as such;
   a ` ```more ` block folds (`za`).
 - Code: every closed fence has Copy, an elisp fence of the manager's reply Eval (pressed twice; it sends
