@@ -227,6 +227,42 @@
    (should (stringp neomoon-presence-test--wisp-shader))
    (should (< (- (float-time) (plist-get (neomoon-presence--wisp-find "b") :born)) 5))))
 
+(ert-deftest neomoon-presence-pace-slow-frames-hide-the-wisps-and-a-rest-brings-them-back ()
+  (neomoon-presence-test--wisp-with
+   (let ((neomoon-fx-fps 30) (neomoon-presence--hidden nil) (neomoon-presence--pace-last nil) (neomoon-presence--pace-slow 0)
+         (neomoon-presence--pace-well 0) (neomoon-presence--pace-rested nil) (now 0) (count 0) (inhibit-message t))
+     (cl-flet ((look (rate) (cl-incf now 5) (cl-incf count (* 5 rate)) (neomoon-presence--pace-take count now)))
+       (neomoon-presence-test--wisp-session "a" "running")
+       (neomoon-presence-wisp-start)
+       (look 30) (look 10) (look 10) (look 29) (look 10) (look 10)
+       (should-not neomoon-presence--hidden)     ; never three in a row
+       (look 0) (look 1) (look 1) (look 1)
+       (should-not neomoon-presence--hidden)     ; nobody sees the frame
+       (look 10) (look 10) (look 10)
+       (should neomoon-presence--hidden)
+       (should (eql 60 neomoon-presence--pace-rested))
+       (should (plist-get (neomoon-presence--wisp-find "a") :fade))
+       (neomoon-presence--pace-return)
+       (should-not (plist-get (neomoon-presence--wisp-find "a") :fade))
+       (look 10) (look 10) (look 10) (look 10)
+       (should (eql 120 neomoon-presence--pace-rested))   ; still slow: twice the rest
+       (neomoon-presence--pace-return)
+       (dotimes (_ 13) (look 30))
+       (should-not neomoon-presence--pace-rested)))))
+
+(ert-deftest neomoon-presence-pace-counts-the-frames-the-server-says ()
+  (let* ((neomoon-sched--pending (make-hash-table :test #'equal)) (got 'none)
+         (server (make-network-process :name "pace-test" :server t :host "127.0.0.1" :service t :noquery t
+                                       :filter (lambda (p _)
+                                                 (process-send-string p "HTTP/1.1 200 OK\r\n\r\n{\"frame\":{\"presents\":1234,\"scene_commits\":9}}")
+                                                 (delete-process p))))
+         (process-environment (cons (format "NEOMACS_DIAGNOSTICS_PORT=%d" (process-contact server :service)) process-environment)))
+    (unwind-protect
+        (progn (neomoon-presence--pace-fetch (lambda (n) (setq got n)))
+               (with-timeout (3) (while (eq got 'none) (accept-process-output nil 0.05)))
+               (should (eql got 1234)))
+      (delete-process server))))
+
 (defun neomoon-presence-test--wisp-drag (w moves)
   "Run `neomoon-presence-wisp-grab' on W as the pointer visits MOVES (X . Y), then lets go."
   (let* ((to (plist-get w :to)) (cur (cons nil to)) (events (append moves '(release))))

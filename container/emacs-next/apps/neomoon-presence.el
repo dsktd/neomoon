@@ -331,13 +331,14 @@ The agent whose block started it, when it has one, else the session."
          (up (alist-get 'agent b)))
     (if (and up (not (equal up (alist-get 'id agent)))) (concat role "/" up) role)))
 
+(defvar neomoon-presence--hidden)
 (defun neomoon-presence--wisp-wanted ()
   "Who should be out, as (ID ROLE MOOD SPOT PARENT).
 Each session first, then each live subagent in the mood of its state,
 with its parent's id (the agent that started it, else the session);
-none with `neomoon-reduced-motion'."
+none with `neomoon-reduced-motion', or while they hide from slow frames."
   (let (roles agents)
-    (dolist (key (and (not neomoon-reduced-motion) (neomoon-state-keys)))
+    (dolist (key (and (not neomoon-reduced-motion) (not neomoon-presence--hidden) (neomoon-state-keys)))
       (when (string-prefix-p "session/" key)
         (let ((role (substring key 8)) (mood (neomoon-presence--wisp-mood key)))
           (when mood
@@ -420,6 +421,93 @@ Re-arm while one is still fading."
     (when (cl-find-if (lambda (w) (plist-get w :fade)) neomoon-presence--wisps) (neomoon-defer #'neomoon-presence--wisp-free 0.5 'neomoon-presence-wisp-free))
     (neomoon-presence--wisp-show)))
 
+;;;; Pace
+;; While the wisps are drawn the renderer owes `neomoon-fx-fps' frames a second.  Its own count of
+;; frames shown (Neomacs's diagnostics server, on the loopback) says whether it keeps up.  Frames
+;; that stay slow send the wisps away, which stops the drawing they ask for; after a rest they
+;; come back, and one that finds it slow again rests twice as long (the user, 12-25).
+
+(defcustom neomoon-presence-pace 0.6
+  "The share of `neomoon-fx-fps' below which frames are slow.
+Nil: the wisps never hide."
+  :type '(choice (const :tag "Never hide" nil) number) :group 'neomoon-presence)
+(defcustom neomoon-presence-pace-every 5 "Seconds between two looks at the frames, while wisps are drawn."
+  :type 'number :group 'neomoon-presence)
+(defcustom neomoon-presence-pace-patience 3 "Slow looks in a row before the wisps hide."
+  :type 'natnum :group 'neomoon-presence)
+(defcustom neomoon-presence-pace-rest '(60 . 960)
+  "Seconds hidden wisps rest, (FIRST . MOST).
+Doubled each time they come back to slow frames."
+  :type '(cons number number) :group 'neomoon-presence)
+
+(defconst neomoon-presence--pace-unseen 3
+  "Frames a second below which nobody sees the frame: a compositor holds back
+what is on another workspace, and that is not lag.")
+(defvar neomoon-presence--pace-last nil "The last count of frames, (TIME . COUNT).")
+(defvar neomoon-presence--pace-slow 0 "Slow looks in a row.")
+(defvar neomoon-presence--pace-well 0 "Looks that were not slow since the wisps came back.")
+(defvar neomoon-presence--pace-rested nil "Seconds of the last rest, nil once the frames kept up.")
+(defvar neomoon-presence--hidden nil "Non-nil while the wisps hide from slow frames.")
+
+(defun neomoon-presence--pace-fetch (callback)
+  "Call CALLBACK with the frames shown since the start, or nil, never waiting."
+  (let* ((parts nil)
+         (done (lambda (proc)
+                 (when callback
+                   (neomoon-sched-cancel 'neomoon-presence-pace-late)
+                   (let ((text (apply #'concat (nreverse parts))))
+                     (funcall (prog1 callback (setq callback nil))
+                              (and (string-match "\"presents\":[ ]*\\([0-9]+\\)" text) (string-to-number (match-string 1 text)))))
+                   (when proc (delete-process proc))))))
+    (condition-case nil
+        (let ((proc (make-network-process
+                     :name "neomoon-pace" :host "127.0.0.1" :service (string-to-number (getenv "NEOMACS_DIAGNOSTICS_PORT"))
+                     :coding 'utf-8 :noquery t :nowait t
+                     :filter (lambda (_ s) (push s parts))
+                     :sentinel (lambda (p _)
+                                 (if (eq (process-status p) 'open)
+                                     (process-send-string p "GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+                                   (funcall done p))))))
+          (neomoon-defer (lambda () (funcall done proc)) 3 'neomoon-presence-pace-late))
+      (error (funcall done nil)))))
+
+(defun neomoon-presence--pace-watch ()
+  "Look at the frames in a while, if they can be counted."
+  (when (and neomoon-presence-pace (getenv "NEOMACS_DIAGNOSTICS_PORT"))
+    (neomoon-defer #'neomoon-presence--pace-look neomoon-presence-pace-every 'neomoon-presence-pace)))
+
+(defun neomoon-presence--pace-look ()
+  "Count the frames and look again later; stop while no wisp is drawn."
+  (if (not (memq 'wisp neomoon-fx--on)) (setq neomoon-presence--pace-last nil neomoon-presence--pace-slow 0)
+    (neomoon-presence--pace-fetch (lambda (count) (neomoon-presence--pace-take count (float-time))))
+    (neomoon-presence--pace-watch)))
+
+(defun neomoon-presence--pace-take (count now)
+  "Judge the frames since the last look: COUNT of them shown by NOW."
+  (let* ((last neomoon-presence--pace-last)
+         (rate (and count last (> now (car last)) (/ (- count (cdr last)) (- now (car last))))))
+    (setq neomoon-presence--pace-last (and count (cons now count)))
+    (when (and rate neomoon-presence-pace (memq 'wisp neomoon-fx--on))
+      (if (and (>= rate neomoon-presence--pace-unseen) (< rate (* neomoon-presence-pace (or neomoon-fx-fps 30))))
+          (when (>= (cl-incf neomoon-presence--pace-slow) neomoon-presence-pace-patience) (neomoon-presence--pace-hide rate))
+        (setq neomoon-presence--pace-slow 0)
+        (when (>= (cl-incf neomoon-presence--pace-well) (* 4 neomoon-presence-pace-patience)) (setq neomoon-presence--pace-rested nil))))))
+
+(defun neomoon-presence--pace-hide (rate)
+  "Send the wisps away from frames shown at RATE a second, and set their return."
+  (let ((rest (if neomoon-presence--pace-rested (min (* 2 neomoon-presence--pace-rested) (cdr neomoon-presence-pace-rest))
+                (car neomoon-presence-pace-rest))))
+    (setq neomoon-presence--hidden t neomoon-presence--pace-rested rest neomoon-presence--pace-slow 0 neomoon-presence--pace-last nil)
+    (message "Wisps hide for %d s: %d frames a second" rest rate)
+    (neomoon-defer #'neomoon-presence--pace-return rest 'neomoon-presence-pace-return)
+    (neomoon-presence--wisp-sync)))
+
+(defun neomoon-presence--pace-return ()
+  "Let the hidden wisps come back."
+  (neomoon-sched-cancel 'neomoon-presence-pace-return)
+  (setq neomoon-presence--hidden nil neomoon-presence--pace-well 0)
+  (neomoon-presence--wisp-sync))
+
 (defvar neomoon-presence--mail-now nil
   "The messages under way: a list of plists :from :to :carrier :partner :at :done.
 :carrier is the wisp whose uniform draws it, :partner the other end, :done
@@ -452,6 +540,7 @@ While drawn, look again once they could doze."
                (dolist (w neomoon-presence--wisps) (plist-put w :born now)))
              (neomoon-fx-on 'wisp)
              (neomoon-fx-update 'wisp)
+             (neomoon-presence--pace-watch)
              (when neomoon-presence-wisp-doze
                (neomoon-defer #'neomoon-presence--wisp-show (1+ neomoon-presence-wisp-doze) 'neomoon-presence-wisp-doze))))))
 
@@ -2493,6 +2582,8 @@ of the tab bar, the borders and the mode lines never open."
     (neomoon-sched-cancel (list 'neomoon-presence-row (plist-get w :id))))
   (setq neomoon-presence--trips nil neomoon-presence--ink-at nil)
   (dolist (h (copy-sequence neomoon-presence--read-held)) (neomoon-presence--read-release (car h)))
+  (mapc #'neomoon-sched-cancel '(neomoon-presence-pace neomoon-presence-pace-late neomoon-presence-pace-return))
+  (setq neomoon-presence--hidden nil neomoon-presence--pace-last nil neomoon-presence--pace-slow 0 neomoon-presence--pace-rested nil)
   (neomoon-sched-cancel 'neomoon-presence-wisp-sync)
   (setq neomoon-presence--wisp-changed nil)
   (neomoon-sched-cancel 'neomoon-presence-wisp-free)
