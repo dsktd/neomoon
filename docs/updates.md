@@ -19,7 +19,9 @@ Neomoon's status line) and then recreates the containers from it. A
 role that works meanwhile (a turn, an agent, a shell command that has run for a minute: `claude-busy turns` in
 its container) keeps its container and the others go ahead; the host service recreates it by itself once it
 has been quiet for 5 minutes (`~/claude/.services/update/held.json`, shown on the Services page; the manager
-also gets an `update-ready` alarm). `neom host sync --force` recreates all at once, over that work. A roll that stops is tried once more by
+also gets an `update-ready` alarm). A running stable editor (a slot with promoted code) is not
+recreated by a switch at all: it is noted in `update/waiting.json`, its strip says "Update waits for your restart", and
+it takes the image with `neom container restart editor-stable` or at the next boot. `neom host sync --force` recreates all at once, over that work. A roll that stops is tried once more by
 itself after 30 s, leaving alone the roles that are up on the new image. A build that failed, or a
 roll that failed twice, is not tried again by itself for the same commit
 (`~/.config/claude/sync-failed`): `neom host sync` retries by hand, in the foreground, and goes on

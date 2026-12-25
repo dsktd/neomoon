@@ -116,5 +116,16 @@ def main [root: path] {
     cp -r ($root | path join container) $tree
     let i = do $switch
     do $want ($i.code == 0 and claude-manager in $i.runs) "a changed plan must recreate the manager" $i
+    # The host's own switch, not forced: a running stable editor waits for the user, and starts anew when asked
+    "\n" | save -a ($tree | path join container emacs-container.sh)
+    let waiting = {|| try { open ($shared | path join waiting.json) | get name } catch { [] } }
+    for n in $names { "old" | save -f ($state | path join $"c-($n)") }
+    "rev1 1\n" | save -f ($cfg | path join sync-failed)
+    "" | save -f $log
+    let s = with-env $env_ { ^timeout 50 nu ($root | path join bin claude-update) sync | complete }
+    let s = {code: $s.exit_code, runs: (open --raw $log | lines), out: $"($s.stdout)($s.stderr)"}
+    do $want ($s.code == 0 and claude-emacs not-in $s.runs and claude-emacs-b in $s.runs and (do $waiting) == [claude-emacs]) "a switch must leave a running stable editor and say that it waits" $s
+    let t = do $go
+    do $want ($t.code == 0 and claude-emacs in $t.runs and (do $waiting | is-empty)) "a recreate someone asked for must end the wait" $t
     rm -rf $dir
 }

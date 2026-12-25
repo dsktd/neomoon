@@ -19,6 +19,9 @@
 # A role that works (lib/busy.nu) is not waited for: the others are recreated, and it is written to
 # ~/.config/claude/roll-held.json ({rev, roles: [{role, name, work}]}; a copy for the sessions is
 # update/held.json) and goes on by itself later (bin/neom-host), unless the roll is forced.
+# A promoted editor slot (STABLE) that runs is never recreated by a switch: it is written to
+# ~/claude/.services/update/waiting.json ([{role, name, since}]), which its strip shows, and takes the
+# image when the user restarts it (`neom container restart editor-stable`), or at the next boot.
 # Nothing here loops: one recreate, one gate, at most one rollback per call.
 
 const ROOT = path self | path expand | path dirname | path dirname
@@ -187,6 +190,18 @@ def tree-root [name: string]: nothing -> path {
     $env.XDG_STATE_HOME? | default ($env.HOME | path join .local state) | path join neomoon roots $name
 }
 
+# Keep the launcher tree the container runs from, when it is a store path
+def keep-tree [name: string, src: string]: nothing -> bool {
+    if not ($src | str starts-with /nix/store/) { return true }
+    mkdir (tree-root $name | path dirname)
+    (^nix-store --add-root (tree-root $name) --realise $src | complete).exit_code == 0
+}
+
+# The launcher tree a container was started from
+def tree-of [name: string]: nothing -> string {
+    ^podman inspect --format '{{range .Mounts}}{{if eq .Destination "/opt/homun-launcher"}}{{.Source}}{{end}}{{end}}' $name | complete | get stdout | str trim
+}
+
 # Whether the container `r` may stay if its plan is the same: the launcher it runs still serves it.
 # In a checkout, which changes in place, that is the editor slot in use alone. From the Nix store it is a role,
 # the slot in use or a promoted one, when no file it uses differs; a promoted slot takes container/emacs-next
@@ -195,17 +210,13 @@ def serves [r: record]: nothing -> bool {
     let slot = slots load | where container == $r.name | get -o 0
     if $slot == null and (is-editor $r) { return false }
     let used = $slot != null and (slots used).id == $slot.id
-    let old = ^podman inspect --format '{{range .Mounts}}{{if eq .Destination "/opt/homun-launcher"}}{{.Source}}{{end}}{{end}}' $r.name | complete | get stdout | str trim
+    let old = tree-of $r.name
     if $old == $ROOT { return $used }
     let promoted = $slot != null and $slot.code == promoted and ($env.HOME | path join claude .services editor good container emacs-next | path exists)
     if not ($slot == null or $used or $promoted) or $old == "" or not ($old | path exists) { return false }
     let skips = if $slot == null { role-skips $r.role } else { $EDITOR_SKIPS | append (if $promoted { [container/emacs-next/] } else { [] }) }
     try {
-        if (used-files $old $skips) != (used-files $ROOT $skips) { return false }
-        if ($old | str starts-with /nix/store/) {
-            mkdir (tree-root $r.name | path dirname)
-            ^nix-store --add-root (tree-root $r.name) --realise $old | complete | get exit_code | $in == 0
-        } else { true }
+        (used-files $old $skips) == (used-files $ROOT $skips) and (keep-tree $r.name $old)
     } catch { false }
 }
 
@@ -364,9 +375,29 @@ def hold [roles: list<record>] {
     }
 }
 
+# Whether the role is an editor slot that runs promoted code
+def is-stable [r: record]: nothing -> bool { slots load | any {|s| $s.container == $r.name and $s.code == promoted } }
+
+def waiting-file []: nothing -> path { shared | path join waiting.json }
+
+def waiting []: nothing -> list<record> { store json load (waiting-file) [] }
+
+# Leave a running stable editor for the user to restart
+def leave-waiting [r: record] {
+    keep-tree $r.name (tree-of $r.name)
+    if (waiting | any {|w| $w.name == $r.name }) { return }
+    waiting | append {role: $r.role, name: $r.name, since: (request now)} | store json (waiting-file)
+}
+
+# A container was made anew, or needs nothing new: it waits for no restart
+export def not-waiting [name: string] {
+    let rest = waiting | where name != $name
+    if ($rest | is-empty) { rm -f (waiting-file) } else { $rest | store json (waiting-file) }
+}
+
 # Recreate the roles in order, stopping at the first that fails: null, or {role, res}. With `again`
 # a role that is up on the current image is left alone (recorded: another restart may have done it);
-# with `wait` one that works is put on hold; with `keep` one that `stays` is left as it is, at work or not.
+# with `wait` one that works is put on hold, and a stable editor waits for the user; with `keep` one that `stays` is left as it is, at work or not.
 def pass [again: bool, wait: bool, keep: bool]: nothing -> any {
     let image = current-image
     mut held = []
@@ -381,6 +412,11 @@ def pass [again: bool, wait: bool, keep: bool]: nothing -> any {
             }
         }
         let stay = $keep and (stays $r)
+        if $stay { not-waiting $r.name } else if $keep and $wait and (is-stable $r) and (state $r.name).status == running {
+            say $"($r.name) stays: the new image waits for its restart \(neom container restart editor-stable)"
+            leave-waiting $r
+            continue
+        }
         let work = if $wait and not $stay { busy settle $r.name } else { [] }
         if ($work | is-not-empty) {
             say $"($r.name) works and is recreated later: ($work | first)"

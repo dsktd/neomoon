@@ -94,8 +94,13 @@ view's text as a list of lines."
       (setq now 10200) ; it died half-way: the word goes
       (should (equal (funcall strip) "Restart waits until manager, mechanic are quiet"))
       (delete-file (neomoon-service-file "update/restarting.json"))
-      ;; a build that died says nothing for ever
       (put "held.json" "{\"roles\": []}")
+      ;; a stable editor is left alone by a switch and says so, another slot's wait is not this one's
+      (put "waiting.json" "[{\"role\": \"editor-a\", \"name\": \"claude-emacs\", \"since\": 1}]")
+      (should (equal (funcall strip) "Update waits for your restart"))
+      (put "waiting.json" "[{\"role\": \"editor-c\", \"name\": \"claude-emacs-c\", \"since\": 1}]")
+      (should-not (funcall strip))
+      ;; a build that died says nothing for ever
       (put "stage-state" "building 9996 3/29\n")
       (setq now 20000)
       (should-not (funcall strip)))))

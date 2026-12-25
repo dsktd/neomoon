@@ -952,6 +952,7 @@ def --env ensure-container [plan: record] {
     if not (is-running $name) {
         error make {msg: $'Failed to start container ($name)'}
     }
+    roll not-waiting $name
 
     # Ad-hoc mounts and relays last as long as the container: a new one forgets them.
     # Only the declared defaults come back, and only for the container they target.
