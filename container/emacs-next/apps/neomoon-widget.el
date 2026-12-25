@@ -34,8 +34,10 @@
     (_ (and (display-graphic-p) (image-type-available-p 'svg)))))
 
 (defun neomoon-widget-nobodys-p (frame)
-  "Whether FRAME is a daemon's own first terminal, nobody's screen."
-  (and (daemonp) (equal (terminal-name (frame-terminal frame)) "initial_terminal")))
+  "Whether FRAME is a daemon's own first one, nobody's screen.
+Not by its terminal's name: Neomacs gives that terminal the display's name
+once a graphical frame opens (12-25)."
+  (and (daemonp) (frame-initial-p frame)))
 
 (defun neomoon-widget-readers ()
   "The windows of this buffer on a screen of the user's.
