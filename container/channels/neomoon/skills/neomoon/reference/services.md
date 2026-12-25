@@ -59,7 +59,7 @@ it grants nothing.
 
 Share hits: the edge logs every request to the page host and the sites (not the test host) as JSON
 in `~/claude/.services/edge/access.log` (10 MiB files, 5 kept, 30 days). Never logged: the query
-string, Cookie, Authorization, Referer, X-Forwarded-For, response headers, TLS details; the
+string, any request header but the browser's name (`user_agent`), response headers, TLS details; the
 address is only Caddy's 4-byte hash, so it is a visitor key and not an address (short enough to
 guess back for a known address, so the log stays private, mode 600). Every 5 minutes the edge
 runs `claude-edge stats collect`: per day, host and page, hits (successful GETs of the page, not

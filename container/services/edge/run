@@ -7,6 +7,7 @@ set -u
 cd "$(dirname "$0")" || exit
 umask 077
 edge=/opt/homun/claude-edge
+python3 -I "$edge" scrub
 # A test mapping never outlives the edge (no keep): a recreate or restart ends it
 rm -f test-route.json
 python3 -I "$edge" config || exit
