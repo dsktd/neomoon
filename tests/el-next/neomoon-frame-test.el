@@ -336,6 +336,22 @@
    (should (eq neomoon-fx-test--shader 'off))
    (should-not neomoon-fx--origin)))
 
+(ert-deftest neomoon-fx-every-shader-is-held-to-the-rate-of-the-setting ()
+  "Uncapped, the wisps redrew the whole frame at the display's rate: 60 to 70 % GPU."
+  (neomoon-fx-test--with
+   (let ((neomoon-fx-fps 30) (rates (lambda () (cl-loop for (n . v) in neomoon-fx-test--written when (eq n :fps) collect v))))
+     (neomoon-fx-mark 'l 'led '(1 2 3 4) [1.0 1.0 1.0])
+     (should (equal (funcall rates) '(30)))
+     (neomoon-fx--refit)   ; a new shader starts uncapped
+     (should (equal (funcall rates) '(30 30)))
+     (funcall (get 'neomoon-fx-fps 'custom-set) 'neomoon-fx-fps nil)
+     (should (equal (funcall rates) '(nil 30 30))))
+   ;; a build that knows no cap keeps its effects
+   (setq neomoon-fx--on nil neomoon-fx--marks nil neomoon-fx--origin nil)
+   (cl-letf (((symbol-function 'neomacs-frame-shader-set-uniform) (lambda (n _) (when (eq n :fps) (error "bad name")))))
+     (should (neomoon-fx-mark 'l 'led '(1 2 3 4) [1.0 1.0 1.0]))
+     (should-not neomoon-fx--refused))))
+
 (ert-deftest neomoon-fx-writes-only-the-uniforms-that-changed ()
   (neomoon-fx-test--with
    (neomoon-fx-mark 'a 'led '(1 2 3 4) (neomoon-fx-rgb 'accent))

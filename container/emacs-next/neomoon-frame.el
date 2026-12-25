@@ -532,6 +532,16 @@ A region window pins it to its region; any other window shows it alone."
 (defvar neomoon-fx--refused nil "Effects the renderer refused; they stay off until `neomoon-fx-retry'.")
 
 
+(defcustom neomoon-fx-fps 30
+  "How often a second the wisps and marks move; nil: at the display's rate.
+Each time the whole frame is drawn again, so this is what they cost the GPU."
+  :type '(choice (const :tag "The display's rate" nil) natnum) :group 'neomoon
+  :set (lambda (s v) (set-default s v) (when neomoon-fx--origin (neomoon-fx--cap))))
+
+(defun neomoon-fx--cap ()
+  "Hold the shader to `neomoon-fx-fps'.  A Neomacs from before 12-24 cannot."
+  (ignore-errors (neomacs-frame-shader-set-uniform :fps neomoon-fx-fps)))
+
 (defun neomoon-fx-available-p ()
   "Non-nil where a frame shader can be drawn."
   (and (fboundp 'neomacs-frame-shader) (seq-some #'display-graphic-p (frame-list)) t))
@@ -590,6 +600,7 @@ The layer is its WGSL, or a function that returns it."
                (epoch (neomacs-frame-shader (car src) nil (cdr src))))
           (neomoon-fx--reset)
           (setq neomoon-fx--origin (if (floatp epoch) epoch (float-time)))
+          (neomoon-fx--cap)   ; a new shader has none
           (mapc #'neomoon-fx-update neomoon-fx--on)))
     (error (neomoon-fx--refuse (format "the shader was refused, effects are off: %s"
                                   (error-message-string err))))))
