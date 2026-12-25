@@ -48,7 +48,6 @@ claude-mechanic-request restart go|wait <id>  the manager's answer, a `restart-g
 claude-mechanic-request record '<json>' | -    append one validated repair record to <dir>/repairs.jsonl
                                               and print its id
 
-
 A message of `-` is read from stdin, one naming an existing file from that file (lines joined by spaces). `help` prints this usage.
 
 <dir> is ${MECHANIC_DIR:-${CLAUDE_SERVICES_DIR:-~/claude/.services}/mechanic}. A message is at most 500
