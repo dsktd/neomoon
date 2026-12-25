@@ -7,7 +7,7 @@ Sources, each read from its last offset or as a whole small file:
 
 It also sends one `agent-stall` alarm per stall episode of a running subagent (an agent
 record in tasks/records whose transcript has not been written for STALL seconds, or, when its last entry is a tool call with no result, for WAIT
-seconds: a permission prompt or a very long tool).  A new write starts a new episode.  The
+seconds; one that waits for its own running subagent is not stalled).  A new write starts a new episode.  The
 open stalls are kept in state.json `stalls` for the Work page.
 
 A signature is the source plus the line with digits and hex blanked.  A new signature is
@@ -392,23 +392,44 @@ def send(entries):
 
 
 def pending_call(path):
-    """The last message's tool call (a dict) when it has no result yet, else None."""
+    """The first tool call (a dict) of the last message that has no result yet, else None.  Calls of
+    one message can wait for the one before them: the first open one is what the agent waits on."""
     try:
         with path.open("rb") as f:
             f.seek(max(0, path.stat().st_size - 65536))
             lines = f.read().decode(errors="replace").splitlines()
     except OSError:
         return None
-    for ln in reversed(lines):
+    message, calls = None, {}
+    for ln in lines:
         try:
             r = json.loads(ln)
         except ValueError:
             continue
-        if r.get("type") in ("assistant", "user"):
-            content = (r.get("message") or {}).get("content")
-            if r["type"] == "assistant" and isinstance(content, list):
-                return next((c for c in reversed(content) if c.get("type") == "tool_use"), None)
-            return None
+        m = r.get("message") or {}
+        content = m.get("content")
+        blocks = [c for c in content if isinstance(c, dict)] if isinstance(content, list) else []
+        if r.get("type") == "assistant":  # one record per block, with the id of their message
+            if m.get("id") is None or m.get("id") != message:
+                message, calls = m.get("id"), {}
+            calls.update((c.get("id"), c) for c in blocks if c.get("type") == "tool_use")
+        elif r.get("type") == "user":
+            results = [c.get("tool_use_id") for c in blocks if c.get("type") == "tool_result"]
+            if not results:  # a new prompt
+                calls = {}
+            for i in results:
+                calls.pop(i, None)
+    return next(iter(calls.values()), None)
+
+
+def child_of(path, call):
+    """The id of the subagent that `call` of the agent with this transcript started, else None."""
+    for p in path.parent.glob("agent-*.meta.json"):
+        try:
+            if json.loads(p.read_text()).get("toolUseId") == call.get("id"):
+                return p.name[len("agent-"):-len(".meta.json")]
+        except (OSError, ValueError, AttributeError):
+            continue
     return None
 
 
@@ -430,11 +451,6 @@ def after_result(path):
             return r["type"] == "user" and isinstance(content, list) and any(
                 isinstance(c, dict) and c.get("type") == "tool_result" for c in content)
     return False
-
-
-def pending_tool(path):
-    """True when the last message of a transcript is a tool call that has no result yet."""
-    return pending_call(path) is not None
 
 
 GEN = int(os.environ.get("NEOMOON_STALL_GEN", 12)) * 60  # the model may write a long reply this long
@@ -542,7 +558,7 @@ def background_calls(path):
 def triage(call, proc=PROC, nap=1.0, now=None, background=()):
     """Classify a stalled agent: ("busy", text, seconds) when a process of its pending Bash call
     is using CPU, ("bg", text, seconds) when one of its background Bash calls is, ("dead", "", 0)
-    for a pending call with no live process (maybe a permission prompt), ("poll", text, seconds) for
+    for a pending call with no live process, ("poll", text, seconds) for
     a live sleep/tail/watch/loop call that uses no CPU, ("idle", "", 0) else."""
     def probe(c):
         cmd = str((c.get("input") or {}).get("command", ""))
@@ -621,7 +637,9 @@ def stalls(state, now):
     open_ = {}
     busy, busy_ = state.get("busy", {}), {}
     old = state.get("stalls", {})
-    for r in running_agents():
+    agents = list(running_agents())
+    running = {r["agent"] for r in agents}
+    for r in agents:
         path = r["transcript"]
         try:
             last = path.stat().st_mtime
@@ -631,6 +649,8 @@ def stalls(state, now):
         if idle > WAIT and waiting_to_land(path):  # waiting to land, not stalled
             continue
         call = pending_call(path) if idle > WAIT else None
+        if call and call.get("name") in ("Agent", "Task") and child_of(path, call) in running:
+            continue  # waiting for its own subagent, which is looked at itself
         waiting = call is not None
         if idle <= STALL and not waiting:
             continue
@@ -670,7 +690,7 @@ def stalls(state, now):
             else:
                 shown = (call or {}).get("input") or {}
                 shown = " ".join(str(shown.get("command") or shown.get("file_path") or "").split())[:120]
-                kind = (f"pending {call.get('name')} call with no live process (permission prompt?): {shown}" if waiting
+                kind = (f"pending {call.get('name')} call with no live process: {shown}" if waiting
                         else "truly idle: no tool call running, no transcript activity")
                 msg = (f"agent {r['agent']} ({r.get('desc')}): {kind}, last activity "
                        f"{time.strftime('%T', time.localtime(last))}, idle {int(idle // 60)} min")
