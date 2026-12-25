@@ -346,6 +346,16 @@
      (should (equal (funcall rates) '(30 30)))
      (funcall (get 'neomoon-fx-fps 'custom-set) 'neomoon-fx-fps nil)
      (should (equal (funcall rates) '(nil 30 30))))
+   ;; a live reload: the setting is new, a shader is on, the function is not there yet
+   (let ((file (locate-library "neomoon-frame.el")) (neomoon-fx--origin 1.0) (cap (symbol-function 'neomoon-fx--cap)))
+     (unwind-protect
+         (with-temp-buffer
+           (insert-file-contents file)
+           (search-forward "(defcustom neomoon-fx-fps") (goto-char (match-beginning 0))
+           (makunbound 'neomoon-fx-fps) (fmakunbound 'neomoon-fx--cap)
+           (eval (read (current-buffer)) t)
+           (should (eql neomoon-fx-fps 30)))
+       (fset 'neomoon-fx--cap cap)))
    ;; a build that knows no cap keeps its effects
    (setq neomoon-fx--on nil neomoon-fx--marks nil neomoon-fx--origin nil)
    (cl-letf (((symbol-function 'neomacs-frame-shader-set-uniform) (lambda (n _) (when (eq n :fps) (error "bad name")))))

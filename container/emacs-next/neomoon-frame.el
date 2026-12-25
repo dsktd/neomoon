@@ -536,6 +536,7 @@ A region window pins it to its region; any other window shows it alone."
   "How often a second the wisps and marks move; nil: at the display's rate.
 Each time the whole frame is drawn again, so this is what they cost the GPU."
   :type '(choice (const :tag "The display's rate" nil) natnum) :group 'neomoon
+  :initialize #'custom-initialize-default   ; a live load, a shader on, comes before the function
   :set (lambda (s v) (set-default s v) (when neomoon-fx--origin (neomoon-fx--cap))))
 
 (defun neomoon-fx--cap ()
