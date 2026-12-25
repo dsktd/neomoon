@@ -50,7 +50,6 @@ fi
 # Shims added after the image was built, until the next `just build` puts them in
 # the image (the container's own /usr/local/bin is writable and gone on a recreate,
 # so this runs on every start).
-[ -x /usr/local/bin/claude-job ] || printf '#!/bin/sh\nexec python3 -I /opt/homun/claude-job "$@"\n' > /usr/local/bin/claude-job && chmod 0755 /usr/local/bin/claude-job
 [ -x /usr/local/bin/build-cores ] || printf '#!/bin/sh\nexec sh %s/build-cores "$@"\n' "$here" >/usr/local/bin/build-cores && chmod 0755 /usr/local/bin/build-cores
 [ -x /usr/local/bin/emacsclient ] || printf '#!/bin/sh\nexec sh /opt/homun/emacsclient-shim "$@"\n' > /usr/local/bin/emacsclient && chmod 0755 /usr/local/bin/emacsclient
 

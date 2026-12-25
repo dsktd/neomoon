@@ -2,6 +2,10 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## The build wrapper is gone
+
+A project flake that sources `container/buildlog/cargo-wrap.sh` in its devShell must drop that line.
+
 ## The manager's guide is loaded at its start, no longer from `~/claude/CLAUDE.md`
 
 `~/claude/CLAUDE.md` was the manager's guide, and every other role read it too. The guide is now

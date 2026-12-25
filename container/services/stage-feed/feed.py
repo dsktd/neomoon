@@ -2,15 +2,13 @@
 """stage-feed: numbers for the scene widgets, published on the bus to `stage` as stage topics.
 
 Every TICK seconds it reads the newest usage sample, the subagent transcripts of the main
-session's project, the build progress records and the budget governor's state, maps them to
+session's project and the budget governor's state, maps them to
 topics and sends only those whose value changed, as bus messages to `stage` (topic, JSON value):
 
     stage.usage.7d, stage.usage.5h      fraction of the limit used (0..1); 5h only while its window is live
     stage.agents.running                how many subagents run
     stage.agents.list                   [{id, title, model, elapsed, step}], newest first, elapsed in
                                         whole minutes (s), cut to the bus's 500 bytes
-    stage.agent.<id>.p                  0..1, the agent's current build (one under its cwd), if any
-    stage.builds.<id>.p                 0..1, done of total of a running build (1 once it is done)
     stage.budget.target, .actual        fraction of the 7d limit the governor aims at / sees used
     stage.budget.slots, .agents, .target_agents   the governor's advice and counts
     stage.usage.7d_days                 the 7d used at each day's peak, the last 8 days, oldest first
@@ -27,7 +25,6 @@ topics and sends only those whose value changed, as bus messages to `stage` (top
 
 import json
 import os
-import re
 import sqlite3
 import subprocess
 import sys
@@ -41,17 +38,14 @@ SERVICES = HOME / "claude/.services"
 USAGE_DB = SERVICES / "usage-db/usage.sqlite"
 BUDGET = SERVICES / "budget-governor/state.json"
 TARGET = SERVICES / "budget-governor/target.json"
-PROGRESS = SERVICES / "buildlog/progress"
 PROJECT = HOME / ".claude/projects" / str(HOME / "claude").replace("/", "-")
 FORECAST = "http://127.0.0.1:8420/forecast.json"
 TICK = 5
 EARLY = 6 * 3600  # hitting the goal this long before the deadline is too fast
 QUIET_AFTER = 600  # a subagent whose transcript is quiet this long is gone (the board's rule)
-BUILD_LINGER = 60  # a finished build still publishes its last value this long
 TAIL = 65536
 MSG_MAX = 500  # the bus keeps the first 500 bytes of a message
 TITLE_MAX = 40
-TOPIC_ID = re.compile(r"[^A-Za-z0-9_-]")
 
 
 def frac(pct):
@@ -75,35 +69,6 @@ def budget_topics(state):
     return {k: v for k, v in out.items() if v is not None}
 
 
-def topic_id(s):
-    """S safe as one dotted topic segment."""
-    return TOPIC_ID.sub("_", s)
-
-
-def build_fraction(rec):
-    if rec.get("state") == "done":
-        return 1.0
-    total, done = rec.get("total"), rec.get("done") or 0
-    if not total:
-        return None
-    return round(min(1.0, done / total), 3)
-
-
-def live_builds(recs, now):
-    """The records of builds running, or finished under BUILD_LINGER seconds ago."""
-    return [r for r in recs if r.get("id") and (
-        r.get("state") == "running" or now - (r.get("updated") or 0) < BUILD_LINGER)]
-
-
-def build_topics(builds):
-    out = {}
-    for r in builds:
-        p = build_fraction(r)
-        if p is not None:
-            out[f"stage.builds.{topic_id(r['id'])}.p"] = p
-    return out
-
-
 def fit(rows, limit=MSG_MAX):
     """The first ROWS whose JSON fits in LIMIT bytes (the bus cuts a message there)."""
     while rows and len(json.dumps(rows)) > limit:
@@ -118,39 +83,20 @@ def agents_topics(agents, now):
     return {"stage.agents.running": len(rows), "stage.agents.list": fit(rows)}
 
 
-def agent_progress(agents, builds):
-    """stage.agent.<id>.p from the running build whose cwd is under the agent's cwd."""
-    out = {}
-    for a in agents:
-        cwd = a.get("cwd")
-        if not cwd:
-            continue
-        for r in builds:
-            p = build_fraction(r)
-            bc = r.get("cwd") or ""
-            if r.get("state") == "running" and p is not None and (bc == cwd or bc.startswith(cwd.rstrip("/") + "/")):
-                out[f"stage.agent.{topic_id(a['id'])}.p"] = p
-                break
-    return out
-
-
 def transcript_tail(lines):
-    """(cwd, step) from the last lines of a transcript: the last cwd and the last tool called."""
-    cwd = step = None
+    """The last tool called in the last lines of a transcript, or None."""
     for line in reversed(lines):
         try:
             rec = json.loads(line)
         except ValueError:
             continue
-        cwd = cwd or rec.get("cwd")
-        if step is None and rec.get("type") == "assistant":
+        if rec.get("type") == "assistant":
             content = (rec.get("message") or {}).get("content")
             if isinstance(content, list):
                 names = [c.get("name") for c in content if isinstance(c, dict) and c.get("type") == "tool_use"]
-                step = names[-1] if names else None
-        if cwd and step:
-            break
-    return cwd, step
+                if names and names[-1]:
+                    return names[-1]
+    return None
 
 
 def changed(prev, new):
@@ -242,23 +188,18 @@ def read_agents(now):
         m = read_json(meta)
         if not isinstance(m, dict) or m.get("finished"):
             continue
-        cwd, step = transcript_tail(read_tail(log))
+        step = transcript_tail(read_tail(log))
         agents.append({"id": log.stem.removeprefix("agent-"), "title": m.get("description") or "",
                        "model": m.get("pickedEffortModel") or m.get("model") or "",
-                       "started": started, "step": step, "cwd": cwd})
+                       "started": started, "step": step})
     return agents
 
 
-def read_builds(now):
-    recs = [read_json(p) for p in PROGRESS.glob("*.json")]
-    return live_builds([r for r in recs if isinstance(r, dict)], now)
-
-
 def collect(now):
-    agents, builds = read_agents(now), read_builds(now)
+    agents = read_agents(now)
     budget = read_json(BUDGET)
     return {**read_usage(), **read_forecast(), **(budget_topics(budget) if isinstance(budget, dict) else {}),
-            **agents_topics(agents, now), **build_topics(builds), **agent_progress(agents, builds)}
+            **agents_topics(agents, now)}
 
 
 def send(topic, value):

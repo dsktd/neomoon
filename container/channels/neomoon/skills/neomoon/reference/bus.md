@@ -42,10 +42,8 @@ such as a daemon without `events` or a locked bus, is written once to
 | `hook`       | `session.end`                                         | pinned session id       | `{role, primary, code}` (start.sh: claude's exit code, 0 for a mode flip; ends the session's wisp) |
 | `hook`       | `turn.stop`                                           | session id              | `{session}`                                                                                        |
 | `hook`       | `tool.start`, `tool.end`                              | agent id (else session) | `{agent, tool, file}`                                                                              |
-| `job`        | `job.start`, `job.end`                                | job name                | `{log, pid}`, `{}`                                                                                 |
 | `worker`     | `worker.start`, `worker.end`                          | run name                | `{agent, cap}`, `{exit, cost_usd, leak}`                                                           |
 | `scheduler`  | `alarm.fire`                                          | `<alarm>@<ts>`          | `{alarm, id, missed, manual}`                                                                      |
-| `build`      | `build.progress`                                      | build id                | `{id, tool, cmd, cwd, total, done, current, eta_s, first_error, state}` (+ pid, pgid, where, log)  |
 | `task`       | `task.start`, `.update`, `.end`, `.claim`, `.lost`    | task id                 | the task record (below)                                                                            |
 
 **The task list.** The daemon's `task` verb keeps one record per piece of running work (an agent,
@@ -63,7 +61,7 @@ prints `{v, seq, tasks}`; the events after that `seq` are the changes since (des
 Writers go through `container/neomoon-task` (run by path on the host too), never the daemon by name:
 each subagent of the primary session is `agent-<id>` (event-hook on SubagentStart/Stop; the
 session's pid; resume `{agent, worktree, branch, brief, transcript}`, the brief kept in
-`tasks/briefs/<id>.md`), each cargo build `build-<id>` (pid, log, progress), each run of a service
+`tasks/briefs/<id>.md`), each run of a service
 `svc-<name>` (pid; a stop ends it), each script run by `neom cmd` on the host `cmd-<name>-<ts>` (pid, argv).
 A cmd script reports its steps, progress and result to its task through the cmd API in
 `container/cmd/` (`/opt/homun/cmd/` in a container) instead of calling the task verb: Nushell
@@ -99,11 +97,10 @@ takes it out) and its curated fields with `neomoon-task set <id> plan '<json>'`;
 state and heartbeat alone. A task points at its tracker item with `item` (`neomoon-task set <id> item <n>`):
 the agent hook reads it from a description that opens with `#<n>` or a `task: <n>` line of the brief
 (and sets that tracker item DOING when it is TODO, NEXT or WAIT; its end is the role's),
-and `NEOMOON_TASK_ITEM=<n>` files a new build or cmd task under it. `sh tests/drill/restart.sh` is the restart drill: the M3 acceptance
+and `NEOMOON_TASK_ITEM=<n>` files a new cmd task under it. `sh tests/drill/restart.sh` is the restart drill: the M3 acceptance
 check in a sandbox (temp HOME, its own records and bus, never the live containers).
 
-`alarm.fire` comes from neomoond's live scheduler and from a fire on request in `serve.py`; a
-measured `claude-job cargo|copy|run` step emits nothing yet.
+`alarm.fire` comes from neomoond's live scheduler and from a fire on request in `serve.py`.
 
 ## The bus: wake events and the user's words
 

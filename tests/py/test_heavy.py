@@ -97,7 +97,7 @@ class Jobs(unittest.TestCase):
                         heavy.tick(known, {}, 2.0, {}, crates)
 
             with mock.patch.object(heavy, "STATE", Path(d)), mock.patch.object(heavy, "RECORDS", Path(d)), \
-                    mock.patch.object(heavy, "explicit_pids", return_value=set()), mock.patch.object(heavy, "build_parents", return_value={}), \
+                    \
                     mock.patch.object(heavy, "tracked_cmds", return_value={}), mock.patch.object(heavy, "stops", return_value=[]), \
                     mock.patch.object(heavy, "attribute", return_value=""), \
                     mock.patch.object(heavy, "door", side_effect=lambda *a: calls.append(a)):
@@ -133,8 +133,8 @@ class Jobs(unittest.TestCase):
     def test_tick_writes_the_phase_to_step_and_who_and_cpu_to_the_note(self):
         procs = {3: proc(3, 1, "cargo", "build", cwd="/h/claude/ws/repo"), 4: proc(4, 3, "rustc", "--crate-name", "exr")}
         calls = []
-        with mock.patch.object(heavy, "scan", return_value=procs), mock.patch.object(heavy, "explicit_pids", return_value=set()), \
-                mock.patch.object(heavy, "build_parents", return_value={}), mock.patch.object(heavy, "stops", return_value=[]), \
+        with mock.patch.object(heavy, "scan", return_value=procs), \
+                mock.patch.object(heavy, "stops", return_value=[]), \
                 mock.patch.object(heavy, "attribute", return_value="a7"), mock.patch.object(heavy, "HOME", Path("/h")), \
                 mock.patch.object(heavy, "door", side_effect=lambda *a: calls.append(a)):
             heavy.tick(set(), {}, 2.0)
@@ -148,14 +148,6 @@ class Jobs(unittest.TestCase):
     def test_who(self):
         self.assertEqual(heavy.who("/h/claude/ws/repo/src", Path("/h/claude")), "ws/repo")
         self.assertEqual(heavy.who("/elsewhere/dir", Path("/h/claude")), "dir")
-
-    def test_build_parents(self):
-        """The filter is cargo's sibling: a running build task names its job by the shared parent."""
-        with tempfile.TemporaryDirectory() as d:
-            for n, state, pid in (("a", "running", 5), ("b", "done", 6), ("c", "running", 99)):
-                (Path(d) / f"build-{n}.json").write_text(json.dumps({"id": f"build-{n}", "state": state, "pid": pid}))
-            procs = {5: proc(5, 7, "python3"), 6: proc(6, 8, "python3")}
-            self.assertEqual(heavy.build_parents(procs, d), {7: "build-a"})
 
     def test_tracked_cmds_and_their_owner(self):
         """A running cmd task with a live process gets the agent of that process as its owner, once."""

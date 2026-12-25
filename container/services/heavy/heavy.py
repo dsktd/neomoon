@@ -6,12 +6,10 @@
 
 A job is the topmost heavy process of a tree (a `cargo build` with its rustc children is one job;
 `bin/neom-compile` with the `nix build` inside it is one). Its record, id `heavy-<pid>-<start>`,
-carries the process id (the board's stop action), its step (what the tree runs now) and a note (who, CPU). A build the cargo
-wrapper reports as a `build` task is that task's: the service only sets its `owner` (the agent) and
-answers its stop request, and reports no job of its own. Jobs reported by `bin/neom-progress start` (ids `heavy-x-...`) and commands
+carries the process id (the board's stop action), its step (what the tree runs now) and a note (who, CPU). Commands
 that run under `neomoon-track` (a `cmd` task) are left to their reporter; of a `cmd` task the service sets only the
 `owner`, the agent that ran it, so Live shows its progress on that agent's row. A stop request is a file stop/<task id> in ~/claude/.services/heavy (written by the
-board): the job gets SIGTERM. Every SWEEP seconds the loop runs the task list's sweep, so a build or
+board): the job gets SIGTERM. Every SWEEP seconds the loop runs the task list's sweep, so a job or
 command whose process died without ending its task drops from the board as lost. A writer never fails
 because of the list: errors are swallowed.
 """
@@ -235,20 +233,6 @@ def attribute(job, procs, proc="/proc", agents=None):
     return ""
 
 
-def build_parents(procs, records=RECORDS):
-    """{parent pid: task id} of the running build tasks (`build-*`, the wrapper's filter). The filter
-    is cargo's sibling under one shell, so the job whose parent is the filter's parent is the build."""
-    out = {}
-    for f in Path(records).glob("build-*.json"):
-        try:
-            r = json.loads(f.read_text())
-        except (OSError, ValueError):
-            continue
-        if r.get("state") == "running" and r.get("pid") in procs:
-            out[procs[r["pid"]]["ppid"]] = r["id"]
-    return out
-
-
 def tracked_cmds(procs, records=RECORDS):
     """{task id: process} of the running `cmd` tasks (`neomoon-track`) whose process is alive."""
     out = {}
@@ -364,19 +348,6 @@ def door(*args):
         print(f"heavy: task start {args[1]} failed: {err}", file=sys.stderr)
 
 
-def explicit_pids(records=RECORDS):
-    """Pids of running jobs that `bin/neom-progress` reports (ids `heavy-x-...`)."""
-    out = set()
-    for f in Path(records).glob("heavy-x-*.json"):
-        try:
-            r = json.loads(f.read_text())
-        except (OSError, ValueError):
-            continue
-        if r.get("state") in ("running", None) and r.get("pid"):
-            out.add(int(r["pid"]))
-    return out
-
-
 def tracked_pids(procs):
     """Pids of the commands that run under `neomoon-track` (container/cmd): its cmd task reports them."""
     kids = {}
@@ -406,17 +377,12 @@ def tick(known, last, dt, owners=None, crates=None):
     """One report. KNOWN holds the task ids reported, LAST their last CPU ticks; returns the number
     of jobs running."""
     procs = scan()
-    skip = explicit_pids() | tracked_pids(procs)
+    skip = tracked_pids(procs)
     owners = {} if owners is None else owners  # task id -> agent id, decided once per job
     crates = {} if crates is None else crates  # task id -> the crates its job compiled so far
-    parents = build_parents(procs)
-    current, builds = {}, {}  # task id -> job
-    for j in jobs(procs):
-        if not j["pids"] & skip:
-            tid = parents.get(j["ppid"])
-            (builds if tid else current)[tid or job_id(j)] = j
+    current = {job_id(j): j for j in jobs(procs) if not j["pids"] & skip}  # task id -> job
     for name in stops():
-        if job := current.get(name) or builds.get(name):
+        if job := current.get(name):
             try:
                 os.kill(job["pid"], signal.SIGTERM)
             except OSError:
@@ -440,11 +406,6 @@ def tick(known, last, dt, owners=None, crates=None):
             _builds[tid] = job
             fields += ["progress", json.dumps(progress(seen, compiling(job, procs), past_totals(job)))]
         door("update", tid, *fields)
-    for tid, job in builds.items():
-        if tid not in owners:
-            owners[tid] = attribute(job, procs)
-            if owners[tid]:
-                door("update", tid, "owner", owners[tid])
     cmds = tracked_cmds(procs)
     for tid, proc in cmds.items():  # a command an agent runs is that agent's: Live folds it into the agent's row
         if tid not in owners:
@@ -457,11 +418,11 @@ def tick(known, last, dt, owners=None, crates=None):
         if (job := _builds.pop(tid, None)) and crates.get(tid):
             remember_total(job, len(crates[tid]))
         door("end", tid, "done", json.dumps({"message": "finished"}))
-    for tid in owners.keys() - current.keys() - builds.keys() - cmds.keys():
+    for tid in owners.keys() - current.keys() - cmds.keys():
         del owners[tid]
     for tid in crates.keys() - current.keys():
         del crates[tid]
-    return len(current) + len(builds) + len(cmds)
+    return len(current) + len(cmds)
 
 
 def loop():

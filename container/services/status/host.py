@@ -115,21 +115,10 @@ def busy():
     return int(n) if n and n.isdigit() else 0
 
 
-def jobs():
-    """Jobs registered with claude-job (one <name>.json each), or None when the directory is missing."""
-    d = os.path.join(SERVICES, "jobs/running")
-    return (
-        len([f for f in os.listdir(d) if f.endswith(".json")])
-        if os.path.isdir(d)
-        else None
-    )
-
-
 def host():
     return {
         "presence": presence(),
         "gpu": gpu(),
         "games": games(),
         "busy": busy(),
-        "jobs": jobs(),
     }

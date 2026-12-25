@@ -1,4 +1,4 @@
-"""The Python producers (claude-job, claude-worker, the scheduler's ledger) put their
+"""The Python producers (claude-worker, the scheduler's ledger) put their
 events on the log through a fake `neomoond`, and an emit failure changes nothing for them."""
 
 # First: the bus goes to a temp dir (tests/py/isolate.py).
@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "container"))
 
 
-job = load("emit_job", ROOT / "container/claude-job")
 worker = load("emit_worker", ROOT / "bin/claude-worker")
 serve = load("emit_serve", ROOT / "container/services/scheduler/serve.py")
 
@@ -32,14 +31,6 @@ class Producers(FakeHomund):
 
     def kinds(self, want):
         return [(e["src"], e["kind"], e["key"]) for e in self.calls(want)]
-
-    def test_job_start_and_end(self):
-        self.enterContext(mock.patch.object(job, "JOBS_DIR", self.tmp / "jobs"))
-        self.assertEqual(job.main(["start", "build", "--log", "/tmp/b.log", "--pid", "1"]), 0)
-        self.assertEqual(job.main(["end", "build"]), 0)
-        self.assertEqual(
-            self.kinds(2), [("job", "job.start", "build"), ("job", "job.end", "build")]
-        )
 
     def test_worker_start_and_end(self):
         tmp = self.tmp
@@ -77,19 +68,15 @@ class Producers(FakeHomund):
 
     def test_failure_changes_nothing(self):
         self.enterContext(mock.patch.dict(os.environ, {"FAKE_HOMUND_FAIL": "1"}))
-        self.enterContext(mock.patch.object(job, "JOBS_DIR", self.tmp / "jobs"))
-        self.assertEqual(job.main(["start", "build", "--log", "/tmp/b.log"]), 0)
-        self.assertTrue((self.tmp / "jobs" / "build.json").exists())
-        self.assertEqual(job.main(["end", "build"]), 0)
-        self.assertFalse((self.tmp / "jobs" / "build.json").exists())
+        ledger = serve.Ledger(str(self.tmp / "h"), str(self.tmp / "none.db"))
+        ledger.record(1000, "burn-5h", "msg", False, None, False)
         self.wait_for(self.fail_log)
         self.settle()
         self.assertEqual(len(self.fail_log.read_text().splitlines()), 1)
 
     def test_no_helper_at_all_changes_nothing(self):
         self.enterContext(mock.patch.dict(os.environ, {"NEOMOON_EMIT_SH": "/nonexistent"}))
-        self.enterContext(mock.patch.object(job, "JOBS_DIR", self.tmp / "jobs"))
-        self.assertEqual(job.main(["start", "build", "--log", "/tmp/b.log"]), 0)
+        serve.Ledger(str(self.tmp / "h"), str(self.tmp / "none.db")).record(1000, "burn-5h", "msg", False, None, False)
 
 
 if __name__ == "__main__":

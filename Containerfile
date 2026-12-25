@@ -141,9 +141,6 @@ RUN printf '#!/bin/sh\nexec python3 "$HOME/claude/_tools/neomoon/bin/claude-work
 	&& chmod 0755 /usr/local/bin/claude-worker /usr/local/bin/claude-registry
 # CAD scripting (container/microcad: nixpkgs binary)
 RUN ln -s /opt/homun/microcad /usr/local/bin/microcad
-# Long-running jobs the status page and the Neomoon board show (container/claude-job)
-RUN printf '#!/bin/sh\nexec python3 -I /opt/homun/claude-job "$@"\n' > /usr/local/bin/claude-job \
-	&& chmod 0755 /usr/local/bin/claude-job
 # The private display's tools (container/claude-shot, container/wayland-run)
 # emacsclient: logs --eval calls to the Emacs socket (container/neom-eval). The copy that wins is
 # /opt/homun/shims/emacsclient, first on PATH; this one is the fallback behind the Nix profile.
