@@ -52,7 +52,7 @@ A task: `git -C ~/claude/.bare/<repo>.git fetch`, then
 `git -C ~/claude/.bare/<repo>.git worktree add ~/claude/<ws>/<repo> -b feature/<ws> origin/main`
 (the default branch's name in place of `main` if different). Commit when the project's rules
 say so; push and open PRs only when the user asks. Remove the worktree and the empty workspace
-once the branch is merged or pushed. Build output belongs under `~/claude/.build/`. Builds use at most `~/claude/.build/cores` cores (default 16); `build-cores N` changes it.
+once the branch is merged or pushed. Build output belongs under `~/claude/.build/`. Builds use at most `~/claude/.build/cores` cores (default: half of the machine's); `build-cores N` changes it.
 
 ## Output the user pipes to you
 
