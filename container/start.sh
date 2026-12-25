@@ -118,16 +118,16 @@ fi
 # Who the role is, in the system prompt of every start (never in a seeded CLAUDE.md, which is not
 # overwritten). `session.identity: agent` is the agent identity: name, pronouns and emoji from
 # agent.json (agent-get), filled into the {{...}} of identity.md, the voice; an identity_file there
-# replaces that text wholesale. The working rules, agent-rules.md, follow it in either case, with
-# the same fields filled in. Any other role: its own identity text, local-only in
+# replaces that text wholesale. The working rules, agent-rules.md and the shared playbook.md, follow
+# it in either case, with the same fields filled in. Any other role: its own identity text, local-only in
 # ~/claude/.services/identities/<role>.md with the repository's <role>/identity.md as the neutral
-# default, then its operating guide <role>/CLAUDE.md and the shared playbook.md. For every role
+# default, then its operating guide <role>/CLAUDE.md and the playbook. For every role
 # the `identity` text of its host-local role file goes first.
 if [ "$m_identity" = agent ]; then
 	ag=/opt/homun/agent-get
 	identity_src=$("$ag" identity_file)
 	[ -r "$identity_src" ] || identity_src=/opt/homun/identity.md
-	identity=$(printf '%s\n\n%s\n' "$(cat "$identity_src" 2>/dev/null)" "$(cat "$here/agent-rules.md")" |
+	identity=$(printf '%s\n\n%s\n' "$(cat "$identity_src" 2>/dev/null)" "$(cat "$here/agent-rules.md" "$here/playbook.md")" |
 		sed -e "s/{{name}}/$("$ag" name)/g" -e "s/{{short}}/$("$ag" short)/g" \
 			-e "s/{{subj}}/$("$ag" subj)/g" -e "s/{{obj}}/$("$ag" obj)/g" -e "s/{{poss}}/$("$ag" poss)/g" \
 			-e "s/{{emoji}}/$("$ag" emoji)/g")

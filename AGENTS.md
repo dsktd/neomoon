@@ -51,7 +51,7 @@ The full description: [`docs/neomoon.md`](docs/neomoon.md).
 
 The skill is the full text; these are the ones that get broken. The standing engineering rules
 shared by the manager, the mechanic and their subagents are one file,
-[`container/playbook.md`](container/playbook.md): the mechanic's start appends it to its guide and
+[`container/playbook.md`](container/playbook.md): every role's start puts it in the session's prompt and
 the plugin's agent types read it, so one edit there reaches every agent.
 
 - Stay in the sandbox. No `mount`, `nsenter` or socat tricks, no editing of launcher config, no

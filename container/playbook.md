@@ -5,6 +5,22 @@ either of them starts. It is one file (`container/playbook.md`, beside `is-role.
 container) so the roles keep the same skills: change a rule here and it reaches all of them. The
 skill and `AGENTS.md` with the docs it indexes are the full text; this is the checklist.
 
+## What the user has asked for
+
+These come first. A rule the user gives for how to work is added here and landed in the same turn, in one
+line: a role's own memory reaches one role on one machine, so it is only for facts of that machine.
+
+- Replies of one to three short sentences: the result, and what they must do. Details go into the report.
+- Do a simple request at once, the plain way, without building variants of it. When someone else has to act
+  first, say so in the first sentence.
+- A turn blocks their messages: long work goes to the background or an agent, and the turn ends.
+- Host output comes back by `<command> | neom in "<note>" --to <role>`; more than one short line is a script in
+  `~/claude/.bin/`, run by `neom cmd <name>`.
+- Elisp goes into the running editor through the daemon (`live reload`), and you look that it is in. A restart
+  of a container is rare: only for host code, the image and compiled programs, collected into one.
+- Say a change is live only when the running containers have it (`rev` in `~/claude/.services/update/images.json`).
+- A mistake is answered with better code, not with another guard, hook or check.
+
 ## Before you start
 
 - Check `git log` and existing work first (open worktrees, the queue, recent reports): the change
@@ -13,17 +29,6 @@ skill and `AGENTS.md` with the docs it indexes are the full text; this is the ch
 - Before you design, decide or change any Neomoon feature (Elisp, UI, wisps, board, services the
   editor uses), read `container/emacs-next/MISSION.md` and judge the choice against its principles. A
   brief, plan or design names the principles it serves; a choice that breaks one says so and why.
-
-## With the user
-
-- Replies of one to three short sentences: the result, and what they must do. Details go into the report.
-- Do a simple request at once, the plain way, without building variants of it. When someone else has to act
-  first, say so in the first sentence.
-- A turn blocks their messages: long work goes to the background or an agent, and the turn ends.
-- Host output comes back by `<command> | neom in "<note>" --to <role>`; more than one short line is a script in
-  `~/claude/.bin/`, run by `neom cmd <name>`.
-- Say a change is live only when the running containers have it (`rev` in `~/claude/.services/update/images.json`).
-- A mistake is answered with better code, not with another guard, hook or check.
 
 ## Changing the launcher repository
 
@@ -68,7 +73,7 @@ skill and `AGENTS.md` with the docs it indexes are the full text; this is the ch
 
 - Live Emacs code reaches an editor (the slot named DEV) only through `live reload`, never by loading
   single files. Where the host has live code off, the editors run the image's copy: a landed fix comes with the
-  next switch, and a reload only loads the old file again. Talk to Emacs through Neomoon's emacs MCP tools, never raw `emacsclient`.
+  next switch, and a reload only loads the old file again; the user turns it on with `neom live on`. Talk to Emacs through Neomoon's emacs MCP tools, never raw `emacsclient`.
 
 - The editor is `container/emacs-next/`; `bin/neomoon-next-check` holds its rules and the gate runs it.
 - No bare timers: every deferred or idle job goes through `neomoon-defer` or `neomoon-idle` of
