@@ -63,7 +63,7 @@ class CiWatchTest(unittest.TestCase):
         self.assertEqual(door[0][:4], ["start", "ci-2", "build", "dots: cachix"])
         self.assertEqual(door[1][:4], ["update", "ci-2", "step", "build: nix build (2 of 3)"])
         self.assertIn("the last good one took 40 min", door[1][5])
-        self.assertEqual(json.loads(door[1][7])["total"], 2400)
+        self.assertNotIn("progress", door[1])   # 427/450 were seconds, and read as steps
         self.assertEqual(door[2][:3], ["end", "ci-2", "done"])
         self.assertTrue(all(t == "sekrit" and "sekrit" not in a for a, t in calls))
         self.assertNotIn("sekrit", json.dumps(door))

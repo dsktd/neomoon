@@ -4,8 +4,8 @@
   neom-ci-watch <owner/repo> [<run id> | <commit>] [--token FILE] [--title T] [--every S]
 
 Without a run it takes the newest one of the repository. The row is a task of kind `build`: its title,
-elapsed time, the step it is in, and a meter against the time the last successful run of that
-workflow took (none when there is none). It ends done or failed as the run does, with its page's
+elapsed time, the step it is in, and in words how long the last successful run of that workflow
+took. No meter: a run that builds more than the last one has no known length. It ends done or failed as the run does, with its page's
 address. The last line printed says the same; the exit code is 0 for a run that succeeded, 1 for one
 that did not, 2 for a bad call or when GitHub cannot be read for ten looks in a row.
 
@@ -126,11 +126,6 @@ def main(argv):
                 print(f"{title}: {text}")
                 return 0 if ok else 1
             fields = ["step", step(view), "note", f"{url}{f' · the last good one took {took // 60} min' if took else ''}"]
-            began = seconds(view.get("startedAt"))
-            if took and began:
-                gone = int(time.time() - began)
-                # past the usual time it stays just under full: nobody knows how much is left
-                fields += ["progress", json.dumps({"done": min(gone, int(took * 0.95)), "total": took, **({"eta_s": took - gone} if gone < took else {})})]
             if fields != last:
                 door("update", task, *fields)
                 last = fields
