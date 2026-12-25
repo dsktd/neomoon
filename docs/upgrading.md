@@ -2,6 +2,11 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## The home, status and issues pages are gone
+
+Nothing to do. `http://127.0.0.1:8080/` is the index of the services; Neomoon's board and Grafana (`/graphs/`) show what
+the pages did. The `status` service still writes `status.json`.
+
 ## The build wrapper is gone
 
 A project flake that sources `container/buildlog/cargo-wrap.sh` in its devShell must drop that line.

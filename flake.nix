@@ -134,14 +134,6 @@
       neomoon-remote-boot = pkgs: pkgs.runCommand "neomoon-remote-boot" { } ''
         install -D ${./container/emacs-next/remote/nm-boot.el} $out/share/emacs/site-lisp/nm-boot.el
       '';
-      claude-issues = pkgs: pkgs.buildGoModule {
-        pname = "claude-issues";
-        version = "0.1.0";
-        src = ./container/issues;
-        vendorHash = null;
-        env.CGO_ENABLED = 0;
-        ldflags = [ "-s" ];
-      };
 
       # What a container needs before (or without) the Nix profile: the entrypoint's shell
       # and tools, nix itself for the first `nix profile install`, and the compiled tools.
@@ -155,7 +147,7 @@
       bootstrapEnv = pkgs: pkgs.buildEnv {
         name = "claude-bootstrap";
         paths = with pkgs; [ bashInteractive coreutils util-linuxMinimal gnugrep gnused gawk findutils diffutils which curl gitMinimal cacert tzdata.out nix nushell jq runit gh python3 ]
-          ++ [ (digest pkgs) (tracker pkgs) (neomoond pkgs) (scheduler-channel pkgs) (claude-issues pkgs) (neomoon-gateway pkgs) ];
+          ++ [ (digest pkgs) (tracker pkgs) (neomoond pkgs) (scheduler-channel pkgs) (neomoon-gateway pkgs) ];
       };
       relocated = path: "/opt/store/${baseNameOf (toString path)}";
       bootstrap = pkgs: pkgs.runCommand "claude-bootstrap-root" {
@@ -181,7 +173,7 @@
         ln -s /opt/bootstrap/bin/false $out/bin/false
         ln -s /opt/bootstrap/bin/env $out/usr/bin/env
         ln -s /opt/bootstrap/bin/nu $out/usr/local/bin/nu
-        for t in claude-digest tracker neomoond homund scheduler-channel claude-issues neomoon-gateway; do ln -s /opt/bootstrap/bin/$t $out/usr/local/bin/$t; done
+        for t in claude-digest tracker neomoond homund scheduler-channel neomoon-gateway; do ln -s /opt/bootstrap/bin/$t $out/usr/local/bin/$t; done
         ln -s /opt/bootstrap/share/zoneinfo $out/usr/share/zoneinfo
         ln -s /opt/bootstrap/etc/ssl/certs/ca-bundle.crt $out/etc/ssl/certs/ca-certificates.crt
         # Claude Code's own binary (curl | bash in entrypoint.sh) is linked against glibc at the usual place
@@ -264,7 +256,6 @@
         tracker = tracker pkgs;
         neomoond = neomoond pkgs;
         scheduler-channel = scheduler-channel pkgs;
-        claude-issues = claude-issues pkgs;
         neomoon-gateway = neomoon-gateway pkgs;
         neomoon-term = neomoon-term pkgs;
         neomoon-wayland = neomoon-wayland pkgs;

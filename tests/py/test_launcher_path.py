@@ -37,16 +37,10 @@ class LauncherPathTest(unittest.TestCase):
             return fresh, str(mod.launcher())
 
     def test_python_services(self):
-        for name, rel in [("errwatch_watch", "errwatch/watch.py"), ("agentstats_collect", "agentstats/collect.py"),
-                          ("scheduler_serve", "scheduler/serve.py"), ("status_serve", "status/serve.py")]:
+        for name, rel in [("errwatch_watch", "errwatch/watch.py"), ("agentstats_collect", "agentstats/collect.py")]:
             with self.subTest(rel):
                 self.assertEqual(self.resolve(name, rel), ("/mnt/l", str(self.checkout)))
                 self.checkout.rmdir()
-
-    def test_scheduler_usage_script(self):
-        with unittest.mock.patch.dict(os.environ, {"HOME": str(self.home), "NEOMOON_LAUNCHER": "/mnt/l"}):
-            os.environ.pop("CLAUDE_USAGE", None)
-            self.assertEqual(load("scheduler_serve", "scheduler/serve.py").usage_script(), "/mnt/l/bin/claude-usage")
 
 
 if __name__ == "__main__":

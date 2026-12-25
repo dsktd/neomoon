@@ -324,7 +324,7 @@ proxy_rotate_session() {
 # One service's proxy route, printed for the Caddyfile: the redir and the handle or handle_path to
 # the directory D's service (its PORT, or its SOCKET for another container's, or the wake service for
 # a stopped project). Prints nothing for a service without a route. Adds the service to $names and
-# its index entry to $index, and sets $dash for the dashboard, which owns / and has no route.
+# its index entry to $index.
 service_route() {
 	d=${1%/}; name=$(basename "$d")
 	[ "$name" != proxy ] && [ -x "$d/run" ] || return 0
@@ -362,12 +362,6 @@ service_route() {
 	[ "$port" -ge 1 ] && [ "$port" -le 65535 ] \
 		|| { echo "claude-services: proxy: skipping $name, PORT $port is out of range" >&2; return 0; }
 	names="$names$name "
-	# The dashboard owns / (Glance links to absolute paths, so no /dashboard/ prefix)
-	if [ "$name" = dashboard ]; then
-		dash=$port
-		index="$index<li><a href=\"/\">$name</a> <small>127.0.0.1:$port</small></li>"
-		return 0
-	fi
 	# A service that serves itself under /<name>/ (a `keep-prefix` marker) gets the path unstripped
 	handle=handle_path; [ -e "$d/keep-prefix" ] && handle=handle
 	printf '\tredir /%s /%s/\n\t%s /%s/* {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n' "$name" "$name" "$handle" "$name" "$port"
@@ -468,7 +462,6 @@ proxy_config() {
 		fi
 		if [ -e "$pd/open" ] || grep -Eq "$account" "$pd/users" 2>/dev/null; then
 			index=''
-			dash=''
 			names=' '
 			for d in "$root"/*/; do service_route "$d"; done
 			# Routes from `proxy/routes` (`<path> <port>`), longest path first. Caddy matches
@@ -492,15 +485,11 @@ proxy_config() {
 			done <<EOR
 $sorted
 EOR
-			# The index page is always at /services/, and at / when no dashboard runs
+			# The index page is at /services/ and at /
 			page=$(printf 'respond `<!doctype html><meta charset="utf-8"><title>Manager services</title><h1>Manager services</h1><ul>%s</ul>` 200' "${index:-<li>no service with a PORT is running</li>}")
 			printf '\tredir /services /services/\n\thandle /services/ {\n\t\theader Content-Type "text/html; charset=utf-8"\n\t\t%s\n\t}\n' "$page"
-			if [ -n "$dash" ]; then
-				printf '\thandle {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n}\n' "$dash"
-			else
-				printf '\thandle / {\n\t\theader Content-Type "text/html; charset=utf-8"\n\t\t%s\n\t}\n' "$page"
-				printf '\thandle {\n\t\trespond 404\n\t}\n}\n'
-			fi
+			printf '\thandle / {\n\t\theader Content-Type "text/html; charset=utf-8"\n\t\t%s\n\t}\n' "$page"
+			printf '\thandle {\n\t\trespond 404\n\t}\n}\n'
 		fi
 		printf '\n%s\n' "$sites"
 		fwd_names=' '
