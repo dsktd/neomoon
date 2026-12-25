@@ -33,6 +33,8 @@
 #   recreate  {force}                bin/claude-update-on-request    recreate the containers
 #   report    {op, ...}              bin/claude-report-spool one     file, reply to or show a report
 #   sync      {}                     follow the pin and sync the image, as at a start
+#   netlog    {}                     bin/neom-netlog                 save what this machine's network did,
+#                                    for the service netwatch; only reads, at most one a minute
 #   service   {action, name}         restart one service of the manager's container
 #   side      {action, role}         restart one side role's container (the mechanic's: nothing of the
 #                                    mechanic is needed), recreated on the current image
@@ -60,7 +62,7 @@ use ($ROOT | path join lib roll.nu)
 use ($ROOT | path join lib slots.nu)
 use ($ROOT | path join lib store.nu)
 
-const KINDS = [restart role recreate report sync service side live]
+const KINDS = [restart role recreate report sync service side live netlog]
 const COCKPIT_ONLY = [recreate service side]
 # What the mechanic may ask of live code outside Neomoon: switch it off, or go back one rev
 const MECHANIC_LIVE = [off to-prev]
@@ -169,6 +171,13 @@ def --env dispatch [req: record, file: path]: nothing -> record {
         service => { restart-service ($a.action? | default "") ($a.name? | default "") }
         side => { restart-side ($a.action? | default "") ($a.role? | default "") }
         live => { change-live ($a | if ($in.action? == "to-prev") { $in | upsert action to | upsert rev (live read | get prev) } else { $in }) }
+        netlog => {
+            let dir = services | path join netwatch evidence
+            let newest = try { ls $dir | get modified | math max } catch { null }
+            if $newest != null and (date now) - $newest < 1min { return {ok: true, text: "saved less than a minute ago"} }
+            let r = ^timeout 60 sh ($ROOT | path join bin neom-netlog) $dir | complete
+            {ok: ($r.exit_code == 0), text: (last-line $"($r.stderr)\n($r.stdout)")}
+        }
         sync => {
             $env.NEOMOON_HOST_SYNCED = ""
             let p = follow
@@ -347,6 +356,17 @@ def disk [dir: path]: nothing -> any {
     try { {path: $dir, avail: ($w.0 | into int), size: ($w.1 | into int)} } catch { null }
 }
 
+# The way out of this machine: {device, wifi, gateway} of the default IPv4 route with the lowest
+# metric, `device` null without one. The service netwatch asks that router whether it is there
+def net-route [file: path = /proc/net/route]: nothing -> record {
+    let rows = try { open --raw $file | lines | skip 1 | each {|l| $l | split row -r '\s+' } | where {|w| ($w | get -o 1) == "00000000" and ($w | get -o 7) == "00000000" } } catch { [] }
+    if ($rows | is-empty) { return {device: null, wifi: false, gateway: null} }
+    let w = $rows | sort-by {|w| $w.6 | into int } | first
+    # the address is little-endian hex: 0102000A is 10.0.2.1
+    let gateway = [6 4 2 0] | each {|i| $w.2 | str substring $i..($i + 1) | into int --radix 16 } | str join "."
+    {device: $w.0, wifi: ($"/sys/class/net/($w.0)/wireless" | path exists), gateway: (if $gateway == "0.0.0.0" { null } else { $gateway })}
+}
+
 # What only the host can see, for `neom doctor` (container/neom-doctor) inside the containers
 # and on the host: one podman call for the containers, one systemctl call for the units, df.
 def --env write-status [started: int] {
@@ -387,6 +407,7 @@ def --env write-status [started: int] {
         ts: $now
         host: {pid: $nu.pid, started: $started, root: $ROOT, head: (rev), pin: (pin read | get -o rev), pin_state: $p.state, pin_why: $p.why, live: (live-record)}
         containers: $containers
+        net: (net-route)
         cpu: (cpu status)
         staged: (store json load ($update | path join staged.json) null)
         update: (try { open --raw ($update | path join state) | str trim } catch { null })
