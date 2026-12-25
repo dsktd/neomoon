@@ -78,6 +78,36 @@ class Jobs(unittest.TestCase):
         lines = heavy.phase(heavy.jobs(many)[0], many, set(), up=0).split("\n")
         self.assertEqual((len(lines), lines[1], lines[-1]), (10, "c10  0s", "+2 more"))
 
+    def test_progress_takes_its_total_from_the_newest_run_that_was_as_large(self):
+        c = {"a", "b", "c"}
+        self.assertEqual(heavy.progress(c, {"c": 1}, [120, 2]), {"done": 2, "total": 120, "about": True})
+        self.assertEqual(heavy.progress({"a"}, {}, [120, 2])["total"], 2)
+        # larger than every run before, or the first: no bar
+        self.assertEqual(heavy.progress(c, {}, [2]), {"done": 0, "total": 0, "about": True})
+
+    def test_a_build_leaves_its_crate_count_for_the_next_run(self):
+        run = {3: proc(3, 1, "cargo", "build", "--release", cwd="/w"), **{n: proc(n, 3, "rustc", "--crate-name", f"c{n}") for n in (4, 5)}}
+        with tempfile.TemporaryDirectory() as d:
+            calls = []
+
+            def go(*tables):
+                known, crates = set(), {}
+                for procs in tables:
+                    with mock.patch.object(heavy, "scan", return_value=procs):
+                        heavy.tick(known, {}, 2.0, {}, crates)
+
+            with mock.patch.object(heavy, "STATE", Path(d)), mock.patch.object(heavy, "RECORDS", Path(d)), \
+                    mock.patch.object(heavy, "explicit_pids", return_value=set()), mock.patch.object(heavy, "build_parents", return_value={}), \
+                    mock.patch.object(heavy, "tracked_cmds", return_value={}), mock.patch.object(heavy, "stops", return_value=[]), \
+                    mock.patch.object(heavy, "attribute", return_value=""), \
+                    mock.patch.object(heavy, "door", side_effect=lambda *a: calls.append(a)):
+                go(run, {})
+                self.assertEqual(json.loads((Path(d) / "crates.json").read_text()), {"build --release @ /w": [2]})
+                calls.clear()
+                go({k: run[k] for k in (3, 4)}, {})
+            update = next(c for c in calls if c[0] == "update")
+            self.assertEqual(json.loads(update[update.index("progress") + 1]), {"done": 0, "total": 2, "about": True})
+
     def test_commands_under_the_tracker_are_its_own(self):
         procs = {
             2: proc(2, 1, "python3", "/opt/x/cmd/neomoon-track", "--", "sh", "-c", "cargo build"),

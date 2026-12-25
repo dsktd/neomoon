@@ -40,6 +40,7 @@ HZ = os.sysconf("SC_CLK_TCK")
 CARGO_SUBS = {"build", "check", "test", "nextest", "clippy", "bench", "run", "doc", "install", "rustc", "rustdoc"}
 SCRIPTS = {"neom-compile", "neom-ert"}
 PARTS = 8  # crates of a build named one by one
+KEEP, BUILDS = 5, 100  # runs of a command whose crate count is kept, and commands
 
 
 def classify(argv):
@@ -276,23 +277,66 @@ def uptime():
         return 0.0
 
 
+def compiling(job, procs):
+    """{crate: start ticks} of the compilers in JOB's tree."""
+    since = {}
+    for n in job["pids"]:
+        if n in procs and (c := classify(procs[n]["argv"])) and c[0] == "rustc":
+            since[c[1]] = min(procs[n]["start"], since.get(c[1], procs[n]["start"]))
+    return since
+
+
+def past_totals(job, path=None):
+    """How many crates the last runs of JOB's command in its directory compiled, the newest last."""
+    try:
+        return json.loads((path or STATE / "crates.json").read_text()).get(build_key(job), [])
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def build_key(job):
+    return " ".join([*job["argv"][1:], "@", job["cwd"]])
+
+
+def remember_total(job, total, path=None):
+    """Keep TOTAL as the newest of JOB's command: KEEP runs of each, the last BUILDS commands."""
+    path = path or STATE / "crates.json"
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        data = {}
+    key = build_key(job)
+    data[key] = [*data.pop(key, []), total][-KEEP:]
+    tmp = path.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps(dict(list(data.items())[-BUILDS:])))
+        tmp.replace(path)
+    except OSError as e:
+        print(f"heavy: {path.name}: {e}", file=sys.stderr)
+
+
+def progress(crates, now, past):
+    """The progress of a build that has compiled CRATES, those in NOW still running. Cargo tells no
+    total: it is that of the newest run in PAST that compiled as many; without one there is no bar."""
+    total = next((t for t in reversed(past) if t >= len(crates)), 0)
+    return {"done": len(crates) - len(now) if total else 0, "total": total, "about": True}
+
+
 def phase(job, procs, crates, up=None):
     """What JOB's tree runs now, from its processes (the user, 12-19: Live showed `test orrient`
     for 20 min of dependency compiles). CRATES holds the crates compiled so far, kept across ticks.
     Several crates at once are a line each below the first, the oldest first, with its seconds
     (UP: the uptime); Live draws those as the build's own rows (the user, 12-25)."""
     argvs = [procs[n]["argv"] for n in job["pids"] if n in procs and procs[n]["argv"]]
-    now = sorted({c[1] for a in argvs if (c := classify(a)) and c[0] == "rustc"})
+    since = compiling(job, procs)
+    now = sorted(since)
     crates.update(now)
     tests = sorted({m[1] for a in argvs if (m := TEST_BIN.search(a[0]))})
     scripts = sorted({m[1] for a in argvs if (m := BUILD_SCRIPT.search(a[0]))})
     if tests:
         return "running tests " + ", ".join(tests[:3])
     if len(now) > 1:
-        up, since = uptime() if up is None else up, {}
-        for n in job["pids"]:
-            if n in procs and (c := classify(procs[n]["argv"])) and c[0] == "rustc":
-                since[c[1]] = min(procs[n]["start"], since.get(c[1], procs[n]["start"]))
+        up = uptime() if up is None else up
         rows = [f"{crate}  {max(0, int(up - start / HZ))}s" for crate, start in sorted(since.items(), key=lambda i: (i[1], i[0]))]
         more = [f"+{len(rows) - PARTS} more"] if len(rows) > PARTS else []
         return "\n".join([f"compiling {len(now)} crates ({len(crates)} so far)", *rows[:PARTS], *more])
@@ -355,6 +399,9 @@ def stops(directory=STATE / "stop"):
         return []
 
 
+_builds = {}  # task id -> the cargo job as last seen, for its crate count when it ends
+
+
 def tick(known, last, dt, owners=None, crates=None):
     """One report. KNOWN holds the task ids reported, LAST their last CPU ticks; returns the number
     of jobs running."""
@@ -387,7 +434,12 @@ def tick(known, last, dt, owners=None, crates=None):
             known.add(tid)
             door("start", tid, "heavy", f"{job['kind']}: {job['what']}", "pid", str(job["pid"]),
                  "owner", owners[tid])
-        door("update", tid, "step", phase(job, procs, crates.setdefault(tid, set())), "note", note(job, cpu, owners[tid]))
+        seen = crates.setdefault(tid, set())
+        fields = ["step", phase(job, procs, seen), "note", note(job, cpu, owners[tid])]
+        if job["kind"] == "cargo" and seen:
+            _builds[tid] = job
+            fields += ["progress", json.dumps(progress(seen, compiling(job, procs), past_totals(job)))]
+        door("update", tid, *fields)
     for tid, job in builds.items():
         if tid not in owners:
             owners[tid] = attribute(job, procs)
@@ -402,6 +454,8 @@ def tick(known, last, dt, owners=None, crates=None):
     for tid in known - current.keys():
         known.discard(tid)
         last.pop(tid, None)
+        if (job := _builds.pop(tid, None)) and crates.get(tid):
+            remember_total(job, len(crates[tid]))
         door("end", tid, "done", json.dumps({"message": "finished"}))
     for tid in owners.keys() - current.keys() - builds.keys() - cmds.keys():
         del owners[tid]

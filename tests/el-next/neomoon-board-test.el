@@ -913,7 +913,7 @@ wait and next from the record; a running build of the agent is its wait; stale a
         (neomoon-widget-renderer 'text)
         (agent '((id . "agent-a1") (kind . "agent") (title . "A") (state . "running") (where . "r")))
         (build '((id . "heavy-1") (kind . "heavy") (title . "cargo: rustc app") (state . "running") (where . "r")
-                 (step . "compiling 2 crates (9 so far)\ntokio  12s\nring  9s"))))
+                 (step . "compiling 2 crates (9 so far)\ntokio  12s\nring  9s") (progress (done . 7) (total . 120) (about . t)))))
     (dolist (tasks (list (list build) (list agent (cons '(owner . "a1") build))))
       (neomoon-board-test--tasks tasks)
       (dolist (neomoon-region-shape '(wide narrow))
@@ -921,6 +921,7 @@ wait and next from the record; a running build of the agent is its wait; stale a
                (lines (split-string (neomoon-test-visible (neomoon-board-middle-draw (nth 3 (car nodes)) "r")) "\n" t)))
           (should (= (length nodes) 1))
           (should (= (cl-count-if (lambda (l) (string-search "compiling 2 crates" l)) lines) 1))
+          (should (= (cl-count-if (lambda (l) (string-search "~7/120" l)) lines) 1))   ; the whole build's bar, once
           (should (equal (mapcar #'string-trim (last lines 2)) '("tokio  12s" "ring  9s"))))))
     (should-not (string-search "\n" (plist-get (neomoon-board--task-row "r" build 1) :latest)))))
 
