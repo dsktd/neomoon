@@ -870,6 +870,13 @@ of the mouse when `neomoon-widget-confirm-maps' has it."
 
 (defvar neomoon-widget--answered (make-hash-table :test #'equal) "PLACE to the time of its last answer.")
 
+(defun neomoon-read-secret (prompt)
+  "Read a text with PROMPT, hidden, that stays nowhere but in the value.
+Neomacs's `read-passwd' alone leaves it in the minibuffer history, which is
+saved to a file, and in the recent keys (12-24)."
+  (let ((history-add-new-input nil))
+    (unwind-protect (read-passwd prompt) (clear-this-command-keys))))
+
 (defun neomoon-widget-answer (role text &optional place)
   "Send TEXT to ROLE's session as the user's answer, a say op: its id.
 A GUARD: PLACE answered within 2 s, with no op left at it, is not sent again."

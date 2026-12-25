@@ -481,7 +481,7 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
 (defvar neomoon-transcript--inline-seen (make-hash-table :test #'equal) "Broken things already signalled.")
 
 (defconst neomoon-transcript--inline-link-re
-  (concat "\\`[a-z]+:\\(click\\|meter\\|slider\\|toggle\\|selector\\|chips\\|checks\\|link\\)"
+  (concat "\\`[a-z]+:\\(click\\|meter\\|slider\\|toggle\\|selector\\|chips\\|checks\\|link\\|secret\\)"
           "\\(?:/\\([^?]*\\)\\)?\\(?:\\?\\(.*\\)\\)?\\'")
   "A widget link: a scheme, the type, an id as the path, arguments.")
 
@@ -532,11 +532,42 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
              :value (let ((v (or (plist-get plist :value) (plist-get plist :choice))))
                       (if (and (memq type '(chips checks)) (not (listp v))) (list v) v))
              :choices choices)))
+    (`(secret ,id ,label) (list :type 'secret :id (format "%s" id) :label (format "%s" label)))
     (`(countdown ,id ,label . ,plist)
      (list :type 'countdown :id (format "%s" id) :label (format "%s" label)
            :until (if (numberp (plist-get plist :until)) (plist-get plist :until)
                     (error "countdown needs :until"))))
     (_ (error "unknown form %S" form))))
+
+;; A secret: its text goes from the minibuffer into a file and nowhere else
+
+(defvar neomoon-transcript-secrets-dir "/run/claude-secrets/"
+  "The inbox of the secrets typed here: the editor writes it, the Manager reads it.
+No other role has it, nor a remote editor; bin/claude-secret takes from it.")
+
+(defun neomoon-transcript--secret-save (id)
+  "Ask for the secret ID, hidden, and put it into the inbox; nil when left empty."
+  (let ((text (neomoon-read-secret (format "%s (hidden, only the Manager can read it): " id))))
+    (unwind-protect
+        (unless (string-empty-p text)
+          (neomoon-file-write (expand-file-name id neomoon-transcript-secrets-dir) text #o600))
+      (clear-string text))))
+
+(defun neomoon-transcript--secret (spec uuid answered)
+  "The button that asks for the secret of SPEC in message UUID.
+With ANSWERED it is there already.  The role hears the name of the
+secret, never its text."
+  (let* ((id (plist-get spec :id)) (role (car neomoon-widget-context)) (place (format "set %s/%s" uuid id)))
+    (unless (string-match-p "\\`[a-z0-9-]\\{1,40\\}\\'" id) (error "bad secret name %S" id))
+    (concat (propertize (concat (plist-get spec :label) " ") 'face 'neomoon-time)
+            (cond (answered (neomoon-widget-button "✓ saved" 'disabled nil))
+                  ((not (file-writable-p neomoon-transcript-secrets-dir)) (neomoon-widget-button "only in the desktop's editor" 'disabled nil))
+                  (t (neomoon-widget-op-button
+                      place "Enter secret…" 'primary
+                      (lambda ()
+                        (when (neomoon-transcript--secret-save id)
+                          (neomoon-widget-answer role (format "[set %s=saved on %s] neomoon:secret?id=%s&value=saved&state=done" id uuid id) place)))
+                      :help (format "Typed hidden, kept as %s, never sent to the chat" id)))))))
 
 ;; Drawing
 
@@ -613,6 +644,7 @@ The answer if there is one, else what the user set, else its start."
           ((eq type 'click) (neomoon-transcript--click (plist-get spec :label) id (neomoon-transcript--inline-group)
                                              (plist-get spec :confirm)))
           ((null uuid) (propertize (plist-get spec :label) 'face 'neomoon-link))
+          ((eq type 'secret) (neomoon-transcript--secret spec uuid answered))
           (t (neomoon-transcript--inline-draw-value spec uuid (and answered t))))))
 
 (defun neomoon-transcript-inline-link (label url)

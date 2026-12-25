@@ -194,6 +194,41 @@
       (should (eq (get-text-property 0 'face (neomoon-transcript-inline-link "Bad" "neomoon:link?url=javascript%3Aalert(1)")) 'neomoon-error)))
     (should-not (neomoon-transcript-inline-link "x" "https://example.org"))))
 
+;; Secrets
+
+(ert-deftest neomoon-transcript-a-secret-goes-into-the-inbox-and-only-its-name-to-the-role ()
+  (let* ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+         (dir (file-name-as-directory (make-temp-file "secrets" t))) (neomoon-transcript-secrets-dir dir)
+         (file (concat dir "cachix-token")) (neomoon-widget--answered (make-hash-table :test #'equal))
+         (neomoon-widget-context '("r" . "m1:0")) typed said kept cleared (kill-ring nil)
+         (press (lambda (s)
+                  (with-temp-buffer (insert s) (goto-char (1+ (string-match "Enter secret" s))) (neomoon-widget-press) (push (buffer-string) kept)))))
+    (unwind-protect
+        (cl-letf (((symbol-function 'read-passwd) (lambda (&rest _) (should-not history-add-new-input) (setq cleared nil) (copy-sequence typed)))
+                  ((symbol-function 'clear-this-command-keys) (lambda (&rest _) (setq cleared t)))
+                  ((symbol-function 'neomoon-op-say) (lambda (role text &rest _) (push (list role text) said))))
+          (dolist (s (list (neomoon-transcript-inline-link "Cachix write token" "neomoon:secret/cachix-token")
+                           (neomoon-transcript--inline-form "(secret cachix-token \"Cachix write token\")")))
+            (should (string-match-p "Cachix write token" s))
+            ;; left empty: nothing is kept or said
+            (setq typed "" said nil) (funcall press s)
+            (should-not (or said (file-exists-p file)))
+            (setq typed "hünter2") (clrhash neomoon-widget--answered) (funcall press s)
+            (should (equal (with-temp-buffer (insert-file-contents file) (buffer-string)) "hünter2"))
+            (should (= (file-modes file) #o600))
+            (should cleared)   ; the recent keys held it in Neomacs, and the history
+            (should (equal said '(("r" "[set cachix-token=saved on m1:0] neomoon:secret?id=cachix-token&value=saved&state=done"))))
+            (should-not (string-match-p "hünter2" (format "%S %S %S" kept kill-ring said)))
+            (delete-file file))
+          ;; answered: the button is spent
+          (neomoon-state-load "session/r" '((blocks ((type . "user") (text . "[set cachix-token=saved on m1:0] x")))))
+          (should (string-match-p "✓ saved" (neomoon-transcript-inline-link "T" "neomoon:secret/cachix-token")))
+          ;; a name that is a path is no name; without the inbox there is nothing to press
+          (should (eq (get-text-property 0 'face (neomoon-transcript-inline-link "T" "neomoon:secret/..")) 'neomoon-error))
+          (let ((neomoon-transcript-secrets-dir (concat dir "none/")))
+            (should (string-match-p "only in the desktop" (neomoon-transcript-inline-link "T" "neomoon:secret/other")))))
+      (delete-directory dir t))))
+
 (ert-deftest neomoon-transcript-inline-only-a-reply-with-widgets-carries-state ()
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
     (should-not (neomoon-transcript-inline-state "r" '((id . "m1") (text . "plain [a](https://x.y) text"))))

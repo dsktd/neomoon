@@ -283,7 +283,7 @@ manager gets one alarm line when a report opens or closes.
 
 ## Secrets the user types
 
-Never ask for a secret in chat. The editor tree draws no secret widget now, so ask the user how to hand it over (never in the chat); the user's typed text must not enter a selection or PRIMARY. Place it with `python3 ~/claude/_tools/neomoon/bin/claude-secret take <slot> to <slot>` (`list` shows names, sizes, ages, never contents). Slots are an allowlist, each with one destination, e.g. `cachix-token` goes to `~/.config/cachix/token`; a slot not in `ALLOW` of `bin/claude-secret` is refused, so add it there first.
+Never ask for a secret in chat. Draw the secret widget: the link `[Cachix write token](neomoon:secret/cachix-token)`, or `(secret cachix-token "Cachix write token")` in a `widgetry` block. Its button asks in the minibuffer, hidden; the text goes only into the inbox `/run/claude-secrets/<slot>` (0600), and the role gets `[set <slot>=saved on <uuid>]`, never the text. Only the desktop's editor can write the inbox and only the Manager can read it: another role asks the Manager to place it, and on a phone the button is off. Then place it with `python3 ~/claude/_tools/neomoon/bin/claude-secret take <slot> to <slot>` (`list` shows names, sizes, ages, never contents). Slots are an allowlist, each with one destination, e.g. `cachix-token` goes to `~/.config/cachix/token`; a slot not in `ALLOW` of `bin/claude-secret` is refused, so add it there first.
 
 ## The mechanic's queue and restart protocol
 

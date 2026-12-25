@@ -68,7 +68,7 @@ review inbox (a decision runs `bin/neom-review decide` and tells the manager `[d
 ## In a reply: fences, widgets, links
 
 - Widgets: links such as `[Yes](neomoon:click/ID)` and fenced `widgetry` blocks (buttons, chips, checks, meter,
-  slider, toggle, selector, form, countdown) are drawn as buttons; an answer comes back as the user's
+  slider, toggle, selector, countdown, secret) are drawn as buttons; an answer comes back as the user's
   `[clicked ID on UUID]` or `[set ID=VALUE on UUID]` (a say op). Syntax: the `transcript-widgets` skill.
 - A click on a button, link or Live row in the text presses it only when it is short: one held longer than
   `neomoon-click-max-time` (0.3 s; nil: any click presses) only moves point, so selecting text by hand presses

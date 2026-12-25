@@ -140,7 +140,7 @@ Ask the user first (or leave it to them):
 - a variable or call the API refuses with `approval`, a permission prompt (allowing works only in
   the terminal); while auto-deny is on (`test -e ~/claude/.services/approve/answers/auto-deny`),
   try no call that would prompt and report `needs permission: <command> — <why>` instead;
-- a secret: never in chat; the editor draws no secret widget now, so ask the user how to hand it over, then place it with `claude-secret`;
+- a secret: never in chat; the Manager shows the secret widget, `[Label](neomoon:secret/<slot>)`, and places what was typed with `claude-secret` (`reference/operations.md`);
 - the user's own configuration (their Doom directory, dotfiles, host-local roles): theirs to edit.
 
 Before asking, read the decision log (`~/claude/context/decisions.org`): the answer may be there.

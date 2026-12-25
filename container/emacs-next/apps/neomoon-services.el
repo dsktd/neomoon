@@ -279,7 +279,7 @@ replaces any running login and keeps its nonce; code and cancel carry it."
 (defun neomoon-services-signin-code ()
   "Type the code the sign-in page gave; it is not shown."
   (interactive)
-  (neomoon-services--signin-send (read-passwd "Code from the sign-in page: ")))
+  (neomoon-services--signin-send (neomoon-read-secret "Code from the sign-in page: ")))
 
 (defun neomoon-services-signin-paste ()
   "Send the code in the clipboard."
