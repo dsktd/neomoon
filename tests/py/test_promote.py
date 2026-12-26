@@ -3,6 +3,7 @@
 import isolate  # noqa: F401, I001
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -63,6 +64,19 @@ class PromoteTests(unittest.TestCase):
         code, msg = self.run_promote(self.shas[0])
         self.assertEqual((code, self.good()), (1, self.shas[2]))
         self.assertIn("forward", msg)
+
+    def test_a_fresh_install_starts_with_its_commit_good(self):
+        self.tree_result = "never asked"
+        self.assertEqual(pr.first(self.repo, self.svc)[0], 0)
+        self.assertEqual(self.good(), self.shas[2])
+        self.assertEqual(git(self.svc / "editor/good", "rev-parse", "HEAD"), self.shas[2])
+        self.assertIn("first start", (self.svc / "editor/good.log").read_text())
+        self.commit("4")
+        self.assertEqual(pr.first(self.repo, self.svc), (0, ""))
+        # a good checkout that was deleted comes back at the good commit, not at main
+        shutil.rmtree(self.svc / "editor/good")
+        self.assertEqual(pr.first(self.repo, self.svc)[0], 0)
+        self.assertEqual(git(self.svc / "editor/good", "rev-parse", "HEAD"), self.shas[2])
 
     def test_a_failed_tree_check_changes_nothing(self):
         self.tree_result = "next-check: size"
@@ -252,6 +266,16 @@ class AutoTests(unittest.TestCase):
         self.assertEqual((code, self.good()), (0, self.sha), msg)
         self.assertEqual(self.alarms, [])
         self.assertEqual(self.again(), (0, ""))
+
+    def test_a_new_publish_replaces_the_good_one(self):
+        """A publish is one parentless commit: the host's main is reset to it."""
+        self.auto()
+        git(self.repo, "checkout", "-q", "--orphan", "publish")
+        sha = self.edit("two")
+        git(self.repo, "branch", "-f", "main", sha)
+        code, msg = self.auto()
+        self.assertEqual((code, self.good()), (0, sha), msg)
+        self.assertIn("a new publish", (self.svc / "editor/good.log").read_text())
 
     def test_silent_while_soaking(self):
         self.assertEqual(self.auto(9), (0, ""))
