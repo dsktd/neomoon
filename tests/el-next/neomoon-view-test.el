@@ -569,6 +569,14 @@ its offset in it; the start was looked up by key, the first one's, nil."
                 (use-local-map own) (neomoon-view-redefine) (should (eq (current-local-map) own)))))
         (when (buffer-live-p buf) (kill-buffer buf))))))
 
+;; the wisps panel could not be loaded again: its one map went into itself without end (12-26)
+(ert-deftest neomoon-view-defined-again-with-the-same-keymap-keeps-it ()
+  (let ((neomoon-view--defs (make-hash-table)) (map (define-keymap "a" #'undo "C-c b" #'undo)))
+    (define-key map [normal-state] map)   ; evil's keys can hold the map they are on
+    (dotimes (_ 3) (neomoon-view-define 'neomoon-view-test-same :nodes #'ignore :keys map))
+    (should (eq (neomoon-view-keymap 'neomoon-view-test-same) map))
+    (should (eq (keymap-lookup map "C-c b") #'undo))))
+
 ;; RET held on a button sent six interrupts (12-26)
 (ert-deftest neomoon-widget-press-of-a-held-key-is-one ()
   (with-temp-buffer

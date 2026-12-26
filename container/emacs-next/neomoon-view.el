@@ -498,12 +498,14 @@ only the role's name."
   (puthash name (apply #'neomoon-view--def-make :name name props) neomoon-view--defs))
 
 (defun neomoon-view--keys-into (map keys)
-  "MAP with the bindings of the keymap KEYS put into it."
-  (map-keymap (lambda (event binding)
-                (let ((was (lookup-key map (vector event))))
-                  (if (and (keymapp binding) (keymapp was)) (neomoon-view--keys-into was binding)
-                    (define-key map (vector event) binding))))
-              keys)
+  "MAP with the bindings of the keymap KEYS put into it.
+Not into itself: a view can give the same map again, and that can be circular."
+  (unless (eq map keys)
+    (map-keymap (lambda (event binding)
+                  (let ((was (lookup-key map (vector event))))
+                    (if (and (keymapp binding) (keymapp was)) (neomoon-view--keys-into was binding)
+                      (define-key map (vector event) binding))))
+                keys))
   map)
 
 (defun neomoon-view-use-keys ()
