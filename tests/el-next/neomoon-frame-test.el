@@ -644,6 +644,29 @@
       (neomoon-confirm-up (neomoon-confirm-test--ev 'drag-mouse-1 1 50 300 s))   ; 50 px left
       (should (= n 1)))))
 
+;; A finger moves no mouse pointer: a hold on the phone filled and did nothing (the user, 12-26, #118).
+(ert-deftest neomoon-confirm-a-finger-holds-too ()
+  (neomoon-confirm-test--with 'hold
+    (let ((neomoon-sched--pending (make-hash-table :test #'equal)) (finger '(30 . 0)) (overriding-terminal-local-map nil))
+      (cl-letf (((symbol-function 'mouse-pixel-position) (lambda () (list (selected-frame) nil)))
+                ((symbol-function 'touch-screen-last-drag-position) (lambda () finger))
+                ((symbol-function 'posn-at-x-y) (lambda (x &rest _) (list (selected-window) nil '(30 . 0) 0 nil (if (= x 30) 4 1))))
+                ((symbol-function 'input-pending-p) #'ignore))
+        (dolist (want '(1 1))           ; on the button, then slid off
+          (neomoon-confirm-down (neomoon-confirm-test--ev 'down-mouse-1 4 30 1000))
+          (let ((timer (gethash 'neomoon-confirm neomoon-sched--pending)))
+            (cancel-timer timer) (funcall (timer--function timer)))
+          (should (= n want))
+          (setq finger '(90 . 0)))))))
+
+(ert-deftest neomoon-confirm-a-drag-has-room-at-the-left-edge ()
+  (neomoon-confirm-test--with 'drag
+    (pcase-dolist (`(,from ,to ,want) '((30 4 1) (30 12 1) (10 0 1)))   ; 26 px; 18 px; under half the way
+      (let ((s (cadr (neomoon-confirm-test--ev 'down-mouse-1 4 from 0))))
+        (neomoon-confirm-down (list 'down-mouse-1 s))
+        (neomoon-confirm-up (neomoon-confirm-test--ev 'drag-mouse-1 3 to 300 s))
+        (should (= n want))))))
+
 (ert-deftest neomoon-confirm-cancel-and-the-keyboard ()
   (neomoon-confirm-test--with 'hold
     ;; a hold released off the button cancels, however long

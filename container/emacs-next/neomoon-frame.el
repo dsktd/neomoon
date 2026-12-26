@@ -1111,7 +1111,8 @@ Input that waits goes first: after a stall it may be a short press's release."
   (pcase neomoon-confirm--down
     ((guard (input-pending-p)) (neomoon-defer #'neomoon-confirm--full 0.03 'neomoon-confirm))
     (`(hold ,_ ,_ ,win ,pos ,text)
-     (pcase-let ((`(,frame ,x . ,y) (mouse-pixel-position)))
+     (pcase-let ((`(,frame ,x . ,y) (if-let* (((window-live-p win)) (finger (touch-screen-last-drag-position))) (cons (window-frame win) finger)
+                                      (mouse-pixel-position))))   ; a finger moves no pointer (12-26)
        (when (and (window-live-p win) (eq frame (window-frame win)) x y)
          (let* ((e (window-inside-pixel-edges win)) (at (posn-at-x-y (- x (nth 0 e)) (- y (nth 1 e)) win))
                 (act (lambda (p) (and (integerp p) (get-text-property p 'neomoon-widget-act (window-buffer win))))))
@@ -1143,7 +1144,9 @@ Input that waits goes first: after a stall it may be a short press's release."
                    (/ (- (posn-timestamp end) t0) 1000.0 neomoon-confirm-hold-time)
                  0)
              0))
-          (t (/ (float (- x0 (car (posn-x-y end)))) (max 1 (neomoon-confirm--width win pos)))))))
+          ;; at the window's left edge there is less room than the button is wide
+          (t (let ((width (neomoon-confirm--width win pos)))
+               (/ (float (- x0 (car (posn-x-y end)))) (max 1 (/ width 2.0) (min width (* 0.8 x0)))))))))
 
 (defun neomoon-confirm-up (event)
   "End the press of a hold or drag button with EVENT: act, or say how far."
