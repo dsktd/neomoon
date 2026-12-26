@@ -172,6 +172,27 @@
     (should (<= (string-width (bar)) (floor 60 (* neomoon-phone-button-height neomoon-phone-tap-height))))))
 
 
+;;;; The app's own speech model
+
+(ert-deftest neomoon-voice-settings-offer-the-model-once ()
+  "An APK without a recognizer of its own shows nothing; a failure says why and can be tried again."
+  (neomoon-voice-test--with
+    (cl-flet ((head () (substring-no-properties (or (neomoon-voice-head) ""))))
+      (neomoon-ui-set "voice" nil)
+      (should (string-empty-p (head)))
+      (neomoon-ui-set "voice" '((model . "missing")))
+      (should (string-match-p "Get the model" (head)))
+      (neomoon-voice-fetch)
+      (should (equal (asked) '(((do . "fetch")))))
+      (neomoon-voice-test--answer "fetching" "37")
+      (should (string-match-p "37 %" (head)))
+      (neomoon-voice-test--answer "unfetched" "no network")
+      (should (string-match-p "Get the model\\(?:.\\|\n\\)*no network" (head)))
+      (neomoon-voice-test--answer "fetched" "")
+      (should (string-match-p "in Neomoon" (head)))
+      (should-not (string-match-p "Get" (head))))))
+
+
 ;;;; The reply
 
 (ert-deftest neomoon-voice-reads-the-reply-to-spoken-words-by-the-sentence ()

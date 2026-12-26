@@ -347,6 +347,15 @@
             rev = "4d338b3cbc6bd4c842c3095addd02873373eac58";
             hash = "sha256-3XtoajK7r8vo7BUkLySKVCeDpHteYjVSyWq4mWbvqwM=";
           };
+          # The speech engine of NeomoonEar.java: its Java classes, and its library for Android
+          SHERPA_JAR = apkPkgs.fetchurl {
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-jvm-2.0.4.jar";
+            sha256 = "fcafcfc2f038d3b6837f6169fb1a1ff58fa67d75dc1461b0045a9f40669df899";
+          };
+          SHERPA_AAR = apkPkgs.fetchurl {
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar";
+            sha256 = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087";
+          };
         };
       });
     };

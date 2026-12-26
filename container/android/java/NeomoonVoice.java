@@ -11,6 +11,7 @@
 		{"do": "cancel"}                  drop what was heard
 		{"do": "say", "text": T}          read T after what is queued
 		{"do": "hush"}                    stop reading, forget the queue
+		{"do": "fetch"}                   get the app's own speech model
      is-N.json  {"is": "listening"}               the microphone is open
 		{"is": "asking"}                  another app's popup listens
 		{"is": "partial", "text": T}      heard so far
@@ -19,12 +20,18 @@
 		{"is": "reading"}                 a reply is being read
 		{"is": "quiet"}                   the queue is empty
 		{"is": "unread", "text": WHY}     a reply cannot be read
+		{"is": "fetching", "text": N}     N percent of the model are here
+		{"is": "fetched"}                 all of it
+		{"is": "unfetched", "text": WHY}  it did not come
 
    The file "ready" says that this APK has the class: the Lisp is updated
-   without the APK, so an older one must not offer the button.
+   without the APK, so an older one must not offer the button.  It holds
+   {"model": "missing" or "here"} where the app's own recognizer knows the
+   phone's language.
 
-   No audio leaves the phone.  Recognition is Android's on-device recognizer;
-   without one, the first recognition service that has the language offline and
+   No audio leaves the phone.  With its model here the app recognizes by
+   itself (NeomoonEar), loaded before the first hold.  Else recognition is
+   Android's on-device recognizer; without one, the first recognition service that has the language offline and
    names no language it would send away; without one, the popup of FUTO Voice
    Input, which is offline.  Else it fails and says what the phone has.
    A reply is read by a voice that needs no network, and only into
@@ -49,7 +56,10 @@ import android.content.pm.ResolveInfo;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
+import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
 import android.os.Bundle;
 import android.os.FileObserver;
 import android.os.Handler;
@@ -72,6 +82,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -102,6 +114,12 @@ public final class NeomoonVoice
 
   /* The activity on screen: only an activity can ask for the microphone.  */
   private Activity activity;
+
+  /* The app's own recognizer, its thread and the message it hears now.  */
+  private final NeomoonEar ear;
+  private final ExecutorService hearer = Executors.newSingleThreadExecutor ();
+  private Hearing hearing;
+  private boolean fetching;
 
   private SpeechRecognizer recognizer;
   private Intent request;
@@ -169,6 +187,7 @@ public final class NeomoonVoice
     this.app = app;
     dir = new File (app.getFilesDir (), "neomoon-voice");
     dir.mkdirs ();
+    ear = new NeomoonEar (new File (app.getFilesDir (), "neomoon-ear"));
     /* What a killed app left is not for this one.  */
     File[] old = dir.listFiles ();
     if (old != null)
@@ -206,7 +225,14 @@ public final class NeomoonVoice
 	}
       };
     observer.startWatching ();
-    write ("ready", "{}");
+    ready ();
+  }
+
+  private void
+  ready () throws Exception
+  {
+    write ("ready", !known () ? "{}"
+	   : ear.ready () ? "{\"model\": \"here\"}" : "{\"model\": \"missing\"}");
   }
 
 
@@ -288,6 +314,196 @@ public final class NeomoonVoice
       say (json.getString ("text"));
     else if (what.equals ("hush"))
       hush ();
+    else if (what.equals ("fetch"))
+      fetch ();
+  }
+
+
+  /* The app's own recognizer.  */
+
+  private static boolean
+  known ()
+  {
+    return Locale.getDefault ().getLanguage ().equals (NeomoonEar.LANGUAGE);
+  }
+
+  /* Load the model now, so that the first hold need not wait for it.  */
+
+  private void
+  warm ()
+  {
+    if (known () && ear.ready ())
+      hearer.execute (new Runnable ()
+	{
+	  @Override
+	  public void
+	  run ()
+	  {
+	    try
+	      {
+		ear.load ();
+	      }
+	    catch (Throwable e)
+	      {
+		/* The next hold tries again and says why.  */
+		Log.w (TAG, "cannot load the speech model", e);
+	      }
+	  }
+	});
+  }
+
+  private void
+  fetch ()
+  {
+    if (fetching)
+      return;
+    fetching = true;
+    new Thread ("neomoon-ear-fetch")
+      {
+	@Override
+	public void
+	run ()
+	{
+	  String failed = null;
+
+	  try
+	    {
+	      ear.fetch (new NeomoonEar.Progress ()
+		{
+		  @Override
+		  public void
+		  at (final int percent)
+		  {
+		    main.post (new Runnable ()
+		      {
+			@Override
+			public void
+			run ()
+			{
+			  tell ("fetching", Integer.toString (percent));
+			}
+		      });
+		  }
+		});
+	    }
+	  catch (Exception e)
+	    {
+	      Log.w (TAG, "no speech model", e);
+	      failed = e.toString ();
+	    }
+
+	  final String why = failed;
+	  main.post (new Runnable ()
+	    {
+	      @Override
+	      public void
+	      run ()
+	      {
+		fetched (why);
+	      }
+	    });
+	}
+      }.start ();
+  }
+
+  private void
+  fetched (String why)
+  {
+    fetching = false;
+    try
+      {
+	ready ();
+      }
+    catch (Exception e)
+      {
+	why = e.toString ();
+      }
+    warm ();
+    tell (why == null ? "fetched" : "unfetched", why);
+  }
+
+  /* One message, from the microphone to its words.  */
+
+  private final class Hearing implements Runnable
+  {
+    /* The finger is up; nobody wants the words.  */
+    volatile boolean finish, drop;
+
+    @Override
+    public void
+    run ()
+    {
+      AudioRecord record = null;
+      float[] piece = new float[NeomoonEar.RATE / 10];
+      String text = "";
+      /* The last word often ends after the finger is up.  */
+      int after = 3;
+
+      if (drop)
+	return;
+      try
+	{
+	  ear.begin ();
+	  record = new AudioRecord (MediaRecorder.AudioSource.VOICE_RECOGNITION, NeomoonEar.RATE,
+				    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT,
+				    /* Two seconds, for while the engine works.  */
+				    NeomoonEar.RATE * 4 * 2);
+	  record.startRecording ();
+	  if (record.getRecordingState () != AudioRecord.RECORDSTATE_RECORDING)
+	    throw new Exception ("the microphone is in use");
+	  say ("listening", null);
+	  while (!drop && (!finish || after-- > 0))
+	    {
+	      int n = record.read (piece, 0, piece.length, AudioRecord.READ_BLOCKING);
+	      if (n < 0)
+		throw new Exception ("microphone error " + n);
+	      String now = ear.hear (Arrays.copyOf (piece, n));
+	      if (!now.equals (text))
+		say ("partial", text = now);
+	    }
+	  record.stop ();
+	  if (!drop)
+	    say ("heard", ear.last ());
+	}
+      catch (Throwable e)
+	{
+	  /* An engine that does not load is an Error, no Exception.  */
+	  Log.w (TAG, "cannot listen", e);
+	  say ("failed", "Neomoon's own speech recognition: " + e);
+	}
+      finally
+	{
+	  if (record != null)
+	    record.release ();
+	  ear.end ();
+	}
+    }
+
+    private void
+    say (final String is, final String text)
+    {
+      main.post (new Runnable ()
+	{
+	  @Override
+	  public void
+	  run ()
+	  {
+	    if (hearing != Hearing.this)
+	      return;
+	    if (is.equals ("failed"))
+	      fail (text);
+	    else
+	      {
+		if (text != null)
+		  partial = text;
+		if (is.equals ("heard"))
+		  hand ();
+		else
+		  tell (is, text);
+	      }
+	  }
+	});
+    }
   }
 
 
@@ -321,7 +537,9 @@ public final class NeomoonVoice
     held = wanted = true;
     heard = partial = "";
     refusals = 0;
-    if (SpeechRecognizer.isOnDeviceRecognitionAvailable (app))
+    if (known () && ear.ready ())
+      hearer.execute (hearing = new Hearing ());
+    else if (SpeechRecognizer.isOnDeviceRecognitionAvailable (app))
       open (SpeechRecognizer.createOnDeviceSpeechRecognizer (app));
     else if (service != null)
       open (SpeechRecognizer.createSpeechRecognizer (app, service));
@@ -540,9 +758,12 @@ public final class NeomoonVoice
     /* The search and the popup end by themselves.  */
     if (looking || popup)
       return;
-    if (active)
+    if (hearing != null || active)
       {
-	recognizer.stopListening ();
+	if (hearing != null)
+	  hearing.finish = true;
+	else
+	  recognizer.stopListening ();
 	main.postDelayed (giveUp, LAST_WORDS_MS);
       }
     else
@@ -576,6 +797,9 @@ public final class NeomoonVoice
     heard = partial = "";
     main.removeCallbacks (giveUp);
     main.removeCallbacks (again);
+    if (hearing != null)
+      hearing.drop = true;
+    hearing = null;
     if (recognizer != null)
       recognizer.destroy ();
     recognizer = null;
@@ -888,6 +1112,8 @@ public final class NeomoonVoice
   onActivityResumed (Activity activity)
   {
     this.activity = activity;
+    /* Here and not at the start: a push starts the app with no screen.  */
+    warm ();
   }
 
   @Override

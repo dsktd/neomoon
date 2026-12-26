@@ -20,6 +20,9 @@
 ;; NeomoonVoice.java, which has the list of messages): numbered JSON files in
 ;; ~/neomoon-voice/, do-N.json from here and is-N.json from there.  An APK
 ;; without the class leaves no file "ready" there, and there is no button.
+;;
+;; The APK recognizes speech by itself once it has its model, a download that
+;; the settings page offers (`neomoon-voice-head'); until then Android does.
 
 ;;; Code:
 
@@ -77,7 +80,31 @@ given to the voice, ANY non-nil once there was one.")
     ("unread" (setq neomoon-voice--reply nil neomoon-voice--sounding nil)
      (unless (member text neomoon-voice--said)      ; once: without headphones it is so every time
        (push text neomoon-voice--said)
-       (message "Not read aloud: %s" text)))))
+       (message "Not read aloud: %s" text)))
+    ("fetching" (neomoon-ui-set "voice" `((model . "fetching") (percent . ,text))))
+    ("fetched" (neomoon-ui-set "voice" '((model . "here"))))
+    ("unfetched" (neomoon-ui-set "voice" `((model . "missing") (text . ,text))))))
+
+
+;;;; The app's own speech model
+
+(defun neomoon-voice-fetch ()
+  "Have the APK get its speech model, which then stays on the phone."
+  (interactive)
+  (neomoon-ui-set "voice" '((model . "fetching") (percent . "0")))
+  (neomoon-voice--do "fetch"))
+
+(defun neomoon-voice-head ()
+  "The settings page's line of the speech model; nil where the APK has none."
+  (when-let* ((doc (neomoon-get "ui/voice")) (model (alist-get 'model doc)))
+    (concat (propertize "Speech" 'face 'neomoon-title) "  "
+            (pcase model
+              ("here" "recognized in Neomoon")
+              ("fetching" (format "getting the model, %s %%" (alist-get 'percent doc)))
+              (_ (concat (neomoon-widget-button "Get the model (57 MB)" 'secondary #'neomoon-voice-fetch)
+                         "\n  English; then Talk needs no other app"
+                         (when-let* ((why (alist-get 'text doc))) (propertize (concat "\n  " why) 'face 'neomoon-pending)))))
+            "\n")))
 
 
 ;;;; Talking
@@ -272,6 +299,8 @@ start of why nothing is."
   "Offer Talk when the APK has a voice; safe to repeat."
   (when (and (not neomoon-voice--watch) (file-exists-p (expand-file-name "ready" neomoon-voice-dir)))
     (setq neomoon-voice--watch (file-notify-add-watch (expand-file-name neomoon-voice-dir) '(change) #'neomoon-voice--take))
+    (neomoon-ui-set "voice" (neomoon-state-decode (neomoon-source-text (expand-file-name "ready" neomoon-voice-dir))))
+    (add-to-list 'neomoon-settings-heads (cons "voice" #'neomoon-voice-head) t)
     (add-hook 'neomoon-talk-sent-functions #'neomoon-voice--sent-to)
     (advice-add 'touch-screen-handle-touch :before #'neomoon-voice--touch)))
 
