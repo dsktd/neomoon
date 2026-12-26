@@ -106,12 +106,16 @@ The text gets its tint from its node."
 
 (defun neomoon-transcript-icons-look (&rest _)
   "Draw the signs again that had no logo, once a screen can draw it.
-What is drawn before the first window connects knows no font."
+What is drawn before the first window connects knows no font.  A screen
+without it is a fault to repair, so it is reported; a phone never has it."
   (when neomoon-transcript--icons-missed
     (neomoon-defer (lambda ()
-                     (when (neomoon-transcript-icons-p)
-                       (setq neomoon-transcript--icons-missed nil)
-                       (neomoon-view-redraw-all)))
+                     (cond ((neomoon-transcript-icons-p)
+                            (setq neomoon-transcript--icons-missed nil)
+                            (neomoon-view-redraw-all))
+                           ((and (not (eq system-type 'android)) (seq-some #'display-graphic-p (frame-list)))
+                            (neomoon-report 'fallback 'neomoon-transcript
+                                            (format "no font %s: commands have no logos" neomoon-transcript-icon-family)))))
                    0 'neomoon-transcript-icons)))
 
 (defun neomoon-transcript-sign-gap (at &optional face)
