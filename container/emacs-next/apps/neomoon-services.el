@@ -647,6 +647,9 @@ Without ROLE one that has no sign-in, else the manager's is renewed."
   (interactive)
   (neomoon-services--signin-choose (or role (car (neomoon-services--signin-missing)) "manager"))
   (neomoon-region-pin 'stage 'signin)
+  (neomoon-region-show 'stage)   ; it may be hidden, and then nothing seemed to happen
+  (message "Signing in the %s%s" neomoon-services--signin-role
+           (if (member neomoon-services--signin-role (neomoon-services--signin-missing)) "" ", which is signed in already"))
   (neomoon-services-signin-start))
 
 (defun neomoon-services-toolbox-report ()
