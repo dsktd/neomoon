@@ -3,6 +3,7 @@
 
 neomoon-promote [<rev>] [--soak <min> | --no-soak <reason>] [--replace <reason>] [--dry-run]
 neomoon-promote --auto
+neomoon-promote --first
 
 <rev> (default: local main) becomes the ref refs/heads/nm-good and the checkout
 ~/claude/.services/editor/good only when every check passes:
@@ -30,6 +31,11 @@ slot last took it, once that has soaked, and prints nothing while there is nothi
 in container/emacs-next, still soaking, another promote running). A failed check, or a stable slot that needs a
 restart, wakes the mechanic with one `repair` alarm (`promote: ...`); a failure is not tried again until the dev
 slot takes code again (editor/promote-failed).
+A publish has no history in common with the one before, so on a host that follows them --auto lets a new one
+replace the good one.
+--first is a promoted slot's start without a good checkout (container/services/claude-neomacs/run): the good
+commit is checked out again or, on a fresh install, what the checkout is at becomes the first good one, with no
+check: there is nothing better to run, and the slot would run that very code anyway.
 Exit 0 promoted (or already good), 1 refused, 2 usage.
 """
 
@@ -160,7 +166,8 @@ def move(sha, old, repo=ROOT, svc=None, reason=None, replaced=None):
         git("checkout", "--detach", "--force", sha, repo=good)
     else:
         good.parent.mkdir(parents=True, exist_ok=True)
-        git("worktree", "add", "--detach", str(good), sha, repo=repo)
+        # forced: a checkout that was deleted is still registered
+        git("worktree", "add", "--force", "--detach", str(good), sha, repo=repo)
     with open(svc / "editor/good.log", "a") as f:
         f.write(f"{time.strftime('%FT%T%z')} {(old or '-')[:12]} -> {sha[:12]}"
                 + (f" no soak: {reason}" if reason else "") + (f" replaces: {replaced}" if replaced else "") + "\n")
@@ -227,6 +234,17 @@ def promote(rev="main", soak=10.0, dry=False, repo=ROOT, svc=None, reason=None, 
     return 0, "\n".join([f"promoted {sha[:12]} (was {(old or 'none')[:12]})", *apply_live(sha, old, repo, svc)])
 
 
+def first(repo=ROOT, svc=None):
+    """(exit code, message): make the good checkout when there is none."""
+    svc = svc or services()
+    if (svc / "editor/good/.git").exists():
+        return 0, ""
+    old = git("rev-parse", "--verify", "-q", REF, repo=repo, check=False)
+    sha = old or git("rev-parse", "HEAD", repo=repo)
+    move(sha, old, repo, svc, "the checkout was gone" if old else "first start")
+    return 0, f"good checkout made at {sha[:12]}"
+
+
 def alarm(msg):
     """Wake the mechanic; False when the bus did not take it."""
     try:
@@ -249,13 +267,14 @@ def auto(soak=10.0, repo=ROOT, svc=None):
     if not sha or not started or time.time() - started < soak * 60:
         return 0, ""
     # older than the good commit, or nothing of the editor changed
-    if old and (git("merge-base", "--is-ancestor", old, sha, repo=repo, check=False) is None
+    publish = old and git("merge-base", old, sha, repo=repo, check=False) is None
+    if old and (not publish and git("merge-base", "--is-ancestor", old, sha, repo=repo, check=False) is None
                 or not git("diff", "--name-only", old, sha, "--", "container/emacs-next", repo=repo)):
         return 0, ""
     failed, key = svc / "editor/promote-failed", f"{sha} {started:.0f}"
     if failed.exists() and failed.read_text() == key:
         return 0, ""
-    code, msg = promote(sha, soak, repo=repo, svc=svc)
+    code, msg = promote(sha, soak, repo=repo, svc=svc, replace="a new publish" if publish else None)
     if code:
         if alarm(f"promote: {sha[:12]}: " + " ".join(msg.split())):
             failed.write_text(key)
@@ -268,8 +287,8 @@ def auto(soak=10.0, repo=ROOT, svc=None):
 
 
 def main(argv):
-    timer = argv == ["--auto"]
-    if timer:
+    timer, start = argv == ["--auto"], argv == ["--first"]
+    if timer or start:
         argv = []
     rev, soak, dry, reason, replace = "main", 10.0, False, None, None
     it = iter(argv)
@@ -302,7 +321,7 @@ def main(argv):
             if timer:
                 return 0
             print("another promote is running"); return 1
-        code, msg = auto() if timer else promote(rev, soak, dry, reason=reason, replace=replace)
+        code, msg = auto() if timer else first() if start else promote(rev, soak, dry, reason=reason, replace=replace)
     if msg:
         print(msg)
     return code

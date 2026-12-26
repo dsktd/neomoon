@@ -69,9 +69,10 @@ conf=${conf%/*}/emacs-next
 # A slot with live code runs the main of the launcher's checkout, so what lands is one live reload away and
 # never waits for an image; a host without the checkout has the image's copy. A slot with promoted code (its
 # entry in the slot table, or a file `stable' in its directory) runs the known-good checkout
-# (bin/neomoon-promote keeps editor/good); without that one it falls back to live, loudly
+# (bin/neomoon-promote keeps editor/good, and makes it here on a fresh install); without that one it falls back to live, loudly
 main=$here/../../_tools/neomoon/container/emacs-next good=$here/../editor/good/container/emacs-next promoted=
 if [ -e "$slot/stable" ] || [ "$(python3 -I "${conf%/*}/editor_slots.py" code "$slot")" = promoted ]; then promoted=1; fi
+[ -z "$promoted" ] || [ -f "$good/init.el" ] || python3 -I "$here/../../_tools/neomoon/bin/neomoon-promote" --first >&2
 if [ "$promoted" ] && [ -f "$good/init.el" ]; then
 	conf=$(cd "$good" && pwd)
 else

@@ -1,7 +1,7 @@
 #!/usr/bin/env nu
-# `frame` is the host side of `neom emacs`: a frame on the display with the host's own emacsclient,
-# starting the `emacs` service in the claude-emacs container through podman first when its socket is
-# missing. Calls into the daemon are `neomoond rpc call`.
+# `frame` is the host side of `neom emacs` when the host's neomacsclient opened none (run.nu): it waits
+# until the slot is up and runs the client in its container. With GNU Emacs chosen it is the host's
+# emacsclient, after starting the `emacs` service in the claude-emacs container when its socket is missing. Calls into the daemon are `neomoond rpc call`.
 
 const ROOT = path self | path expand | path dirname | path dirname
 use ($ROOT | path join lib slots.nu)
@@ -47,16 +47,18 @@ def editor-ready [runs: string, dir: path]: nothing -> bool {
     false
 }
 
-# Host side of `neom emacs`: a frame on the display with the host's emacsclient
-# (`-n -c`), after starting the service in the container when it is not up
+# Host side of `neom emacs`: a frame on the display (`-n -c`), once the editor is up
 def "main frame" [
     file?: path
     line?: int
 ] {
-    if (which emacsclient | is-empty) { fail --hold "no emacsclient on the host's PATH" }
     let socket = $env.NEOMOON_FRAME_SOCKET? | default (socket)  # `neom emacs <slot>` names the slot
     let slot = slots by-service ($socket | path dirname | path basename)
     let neo = $slot != null
+    # A slot's client is run in its container; only GNU Emacs, the backup, takes the host's own
+    if not $neo and (which emacsclient | is-empty) {
+        fail --hold $"GNU Emacs is chosen \(neom editor use gnu) and the host has no emacsclient; back to Neomacs: neom editor use (slots names | first)"
+    }
     if not $neo and not ($socket | path exists) {
         let container = $env.CLAUDE_CONTAINER? | default "claude-emacs"
         print $"No Emacs server yet; starting the emacs service in ($container)"
@@ -128,6 +130,6 @@ def "main frame" [
         ^emacsclient -s $socket -n -c ...$gui ...$named ...$target | complete
     }
     if $r.exit_code != 0 {
-        fail --hold $"emacsclient failed: ($r.stderr | str trim)\nThe editor service was restarted once and still has no display; as a last resort run `neom container restart`"
+        fail --hold $"no frame: the client failed: ($r.stderr | str trim)\nThe editor service was restarted once and still has no display; as a last resort run `neom container restart`"
     }
 }

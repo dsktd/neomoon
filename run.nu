@@ -787,9 +787,11 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
 def health [role: record]: nothing -> list<string> {
     let cmd = if ($role.editor? | default false) {
         # Another slot's container has its own daemon alone (no GNU Emacs). In the first's either
-        # daemon answering is healthy: GNU Emacs, the backup, is off by default
-        let socket = {|service| $"/nix/var/nix/profiles/emacs/bin/emacsclient -s (root)/.services/($service)/socket -e t" }
-        if $role.service != (slots load | first | get service) { do $socket $role.service } else { $"(do $socket $role.service) || (do $socket emacs)" }
+        # daemon answering is healthy: GNU Emacs, the backup, is off by default and its profile then
+        # not there, so a slot is asked with the client beside its own Neomacs (the file `bin`)
+        let dir = $"(root)/.services/($role.service)"
+        let slot = $"\"$\(dirname \"$\(cat ($dir)/bin)\")/neomacsclient\" -s ($dir)/socket -e t"
+        if $role.service != (slots load | first | get service) { $slot } else { $"($slot) || /nix/var/nix/profiles/emacs/bin/emacsclient -s (root)/.services/emacs/socket -e t" }
     } else {
         $role.manifest.health? | default "" | str replace --all '@root' (root)
     }
