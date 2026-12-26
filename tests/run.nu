@@ -95,6 +95,7 @@ def sandbox []: nothing -> record {
             WAYLAND_DISPLAY: wayland-0
             NEOMOON_CONTAINERENV: ($dir | path join not-a-container)
             NEOMOON_FLAKE: "1"
+            NEOMOON_ROLES_DIR: ($dir | path join roles) # not the host-local roles of the container the suite runs in
             CLAUDE_PROXY_ADMIN: "127.0.0.1:2919" # never the real proxy's admin API
             DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus"
             PATH: ($env.PATH | prepend $bin)
@@ -715,14 +716,14 @@ def test-start []: nothing -> list<record> {
             (check "start.sh runs claude --continue and exits 0" {
                 let r = start-container $sb
                 assert equal $r.exit_code 0 ($r.stderr | str trim)
-                assert-called-with $sb claude ["--name Manager --continue"]
+                assert-called-with $sb claude ["--name Manager " " --continue -- "]
             })
             (check "start.sh opens the session pinned in ~/.claude/manager-session" {
                 mkdir ($sb.home | path join .claude)
                 "aaaaaaaa-pinned\n" | save -f ($sb.home | path join .claude manager-session)
                 let r = start-container $sb
                 assert equal $r.exit_code 0 ($r.stderr | str trim)
-                assert-called-with $sb claude ["--name Manager --resume aaaaaaaa-pinned"]
+                assert-called-with $sb claude ["--name Manager " " --resume aaaaaaaa-pinned -- "]
                 rm ($sb.home | path join .claude manager-session)
             })
             (check "start.sh exits 75 once claude stops after USR1" {
@@ -730,7 +731,7 @@ def test-start []: nothing -> list<record> {
                 let r = start-container $sb
                 assert equal $r.exit_code 75 ($r.stderr | str trim)
                 # the signalled claude was the last thing run: no fallback after it
-                assert ((calls-starting-with $sb "claude " | last) | str starts-with "claude --name Manager --continue")
+                assert ((calls-starting-with $sb "claude " | last) | str contains " --continue -- ")
             })
         ]
     }
@@ -754,7 +755,7 @@ def test-container []: nothing -> list<record> {
                 $script | save ($sb.env.FAKE_STATE | path join request-update-script)
                 let r = with-env $sb.env { ^unshare -Urpf --mount-proc sh ($REPO | path join container start.sh) | complete }
                 assert equal $r.exit_code 75 ($r.stderr | str trim)
-                assert ((calls-starting-with $sb "claude " | last) | str starts-with "claude --name Manager --continue")
+                assert ((calls-starting-with $sb "claude " | last) | str contains " --continue -- ")
             })
             (check "request-update.sh refuses while PID 1 is not start.sh" {
                 let r = with-env $sb.env { ^unshare -Urpf --mount-proc sh -c $"sh ($script)" | complete }
@@ -916,12 +917,13 @@ def test-attach []: nothing -> list<record> {
                 assert equal (calls-starting-with $sb "claude-update" | length) 1
                 assert equal (calls-starting-with $sb $attach_call | length) 3
             })
-            (check "claude-attach exits 75 when the container is gone after a failed update" {
+            (check "claude-attach starts the container again after a failed update" {
                 touch ($sb.env.FAKE_STATE | path join update-fails) ($sb.env.FAKE_STATE | path join attach-75)
                 let r = attach $sb
-                assert equal $r.exit_code 75 ($r.stderr | str trim)
+                assert equal $r.exit_code 0 ($r.stderr | str trim)
                 assert equal (calls-starting-with $sb "claude-update" | length) 2
-                assert equal (calls-starting-with $sb $attach_call | length) 4
+                assert-called $sb $"podman start ($NAME)"
+                assert equal (calls-starting-with $sb $attach_call | length) 5
             })
             (check "claude-attach exits 75 without an update marker" {
                 rm ($sb.env.FAKE_STATE | path join update-fails)
@@ -1445,7 +1447,7 @@ def test-emacs-frame []: nothing -> list<record> {
                 assert-ok (launch $sb container start)
                 assert-ok (launch $sb emacs)
                 assert-not-called $sb "neomacsclient"
-                let opened = calls $sb | where {|c| ($c | str trim) starts-with 'exec "$c" "$@"' and $"-s ($socket) -n -c" in $c }
+                let opened = calls $sb | where {|c| 'exec "$c" "$@"' in $c and $"-s ($socket) -n -c" in $c }
                 assert (($opened | length) == 1 and ($opened.0 | str ends-with "-e t")) ($opened | str join "\n")
             })
             (check "neom emacs <file> <line> asks the host's client first, with +line and the absolute path" {
