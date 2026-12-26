@@ -84,6 +84,17 @@
                    ("bash -euo pipefail -c 'ls'" . "bash -euo pipefail -c 'ls'") ("cat > a.py <<'E'\nx\nE" . "cat > a.py <<'E'\nx\nE")))
     (should (equal (cons command (neomoon-command-test--plain command)) (cons command shown)))))
 
+(ert-deftest neomoon-command-nushell-has-a-line-for-each-statement ()
+  (pcase-dolist (`(,code . ,shown)
+                 '(("let f = 1; print $f;ls" . "let f = 1\nprint $f\nls") ("ls;" . "ls;") ("ls; # a; b\npwd" . "ls\n# a; b\npwd")
+                   ("ls | each {|r| a; b }; [1; 2]" . "ls | each {|r| a; b }\n[1; 2]")
+                   ("print \"a; \\\"b\"; print $\"(x \"; \"); y\"; r#'it's; '#; `a; b`" . "print \"a; \\\"b\"\nprint $\"(x \"; \"); y\"\nr#'it's; '#\n`a; b`")
+                   ("print 'open; " . "print 'open; ")))
+    (should (equal (neomoon-command--format-nu code) shown)))
+  (let ((step (concat "where x == " (make-string 40 ?1))))
+    (should (equal (neomoon-command--format-nu (format "ls; a | %s | %s | b" step step)) (format "ls\na\n| %s\n| %s\n| b" step step))))
+  (should (equal (neomoon-command-test--plain "nu -c 'ls; pwd'") "ls\npwd")))
+
 (ert-deftest neomoon-command-code-in-a-string-is-read-as-its-language ()
   (let ((text (neomoon-command-test--plain "cat x | python3 -I -c \"\nimport sys\nprint(\\\"a\\\")\n\" | head")))
     (should (equal text "cat x | python3 -I -c \"\nimport sys\nprint(\"a\")\n\" | head")))

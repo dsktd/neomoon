@@ -81,11 +81,56 @@ The NAMEs are those of its files' ends and of its code blocks.")
   '((sh "shfmt" "-ln" "bash" "-i" "2" "-ci" "-bn") (python "ruff" "format" "--isolated" "--line-length" "100" "-"))
   "Each (LANGUAGE PROGRAM ARGUMENT...), which lays out its standard input.")
 
+(defun neomoon-command--nu-skip ()
+  "Move over the Nushell string, comment or brackets at point, else a character."
+  (cl-flet ((until (end)
+              (while (not (or (eobp) (looking-at end))) (neomoon-command--nu-skip))
+              (unless (eobp) (forward-char))))
+    (cond ((looking-at "r\\(#+\\)'") (goto-char (match-end 0)) (search-forward (concat "'" (match-string 1)) nil 'end))
+          ((looking-at "\\$?\\([\"'`]\\)")
+           (let ((quote (string-to-char (match-string 1))) (filled (eq (char-after) ?$)))
+             (goto-char (match-end 0))
+             (while (not (or (eobp) (eq (char-after) quote)))
+               (cond ((and (eq quote ?\") (eq (char-after) ?\\)) (forward-char (min 2 (- (point-max) (point)))))
+                     ((and filled (eq (char-after) ?\()) (neomoon-command--nu-skip))
+                     (t (forward-char))))
+             (unless (eobp) (forward-char))))
+          ((and (eq (char-after) ?#) (or (bobp) (memq (char-before) '(?\s ?\t ?\n)))) (end-of-line))
+          ((eq (char-after) ?\() (forward-char) (until ")"))
+          ((eq (char-after) ?\[) (forward-char) (until "]"))
+          ((eq (char-after) ?{) (forward-char) (until "}"))
+          ((not (eobp)) (forward-char)))))
+
+(defconst neomoon-command--width 100 "The columns a line of code is laid out for.")
+
+(defun neomoon-command--format-nu (text)
+  "The Nushell TEXT with each statement on its own line.
+One that is too wide has each step of its pipeline on its own."
+  (with-temp-buffer
+    (insert text)
+    (goto-char (point-min))
+    (let ((beg (copy-marker (point))) pipes)
+      (cl-flet ((end-statement ()
+                  (when (> (- (point) beg) neomoon-command--width)
+                    (save-excursion (dolist (p pipes) (goto-char p) (delete-horizontal-space) (insert "\n"))))
+                  (setq pipes nil)))
+        (while (not (eobp))
+          (cond ((and (eq (char-after) ?\;) (not (looking-at ";[ \t\n]*\\'")))
+                 (end-statement)
+                 (delete-char 1) (delete-horizontal-space)
+                 (unless (eq (char-after) ?\n) (insert "\n"))
+                 (set-marker beg (point)))
+                ((eq (char-after) ?\n) (end-statement) (forward-char) (set-marker beg (point)))
+                ((looking-at "| ") (push (copy-marker (point)) pipes) (forward-char))
+                (t (neomoon-command--nu-skip))))
+        (end-statement)))
+    (buffer-string)))
+
 (defun neomoon-command--format (text language)
   "TEXT laid out as LANGUAGE.
 As it is where its formatter is absent or cannot read it."
   (pcase-let ((`(,program . ,args) (alist-get language neomoon-command--formatters)))
-    (if (not (and program (executable-find program))) text
+    (if (not (and program (executable-find program))) (if (eq language 'nu) (neomoon-command--format-nu text) text)
       (with-temp-buffer
         (insert text)
         (let ((default-directory "/"))
