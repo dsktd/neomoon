@@ -272,9 +272,10 @@ hscroll: a scrolled window truncates its lines (a column of $, 12-13)."
 
 (defun neomoon-phone-echo--fold ()
   "Fold the minibuffer's row to a pixel unless it shows or asks something.
+Never while a finger holds Talk, which would move under it.
 Emacs would open it to a line at the next redisplay, so it may not resize
 the row until `neomoon-phone-echo--unfold'."
-  (unless (or (current-message) (active-minibuffer-window))
+  (unless (or neomoon-voice-down (current-message) (active-minibuffer-window))
     (setq resize-mini-windows nil)
     (let* ((mini (minibuffer-window)) (frame (window-frame mini)) (extra (1- (window-pixel-height mini))))
       (when (and (display-graphic-p frame) (> extra 0))
@@ -284,9 +285,15 @@ the row until `neomoon-phone-echo--unfold'."
         (when (resize-mini-window-internal mini) (window--pixel-to-total frame))))))
 
 (defun neomoon-phone-echo--unfold (&rest _)
-  "Let Emacs open the row for what it is about to show; nil, so it shows it."
-  (setq resize-mini-windows 'grow-only)
+  "Let Emacs open the row for what it is about to show; nil, so it shows it.
+While a finger holds Talk the row stays as it is: `neomoon-phone-echo--up'."
+  (setq resize-mini-windows (and (not neomoon-voice-down) 'grow-only))
   nil)
+
+(defun neomoon-phone-echo--up ()
+  "The finger is off Talk: show what came meanwhile, or fold the row."
+  (if-let* ((text (current-message))) (let ((message-log-max nil)) (message "%s" text))
+    (neomoon-phone-echo--refold)))
 
 (defun neomoon-phone-echo--refold (&rest _)
   "Fold the row soon, once for many messages."
@@ -304,6 +311,7 @@ the row until `neomoon-phone-echo--unfold'."
   (add-hook 'minibuffer-setup-hook #'neomoon-phone-echo--unfold)
   (add-hook 'echo-area-clear-hook #'neomoon-phone-echo--refold)
   (add-hook 'minibuffer-exit-hook #'neomoon-phone-echo--refold)
+  (add-hook 'neomoon-voice-up-hook #'neomoon-phone-echo--up)
   (add-hook 'window-size-change-functions #'neomoon-phone-echo--refold)   ; a turn of the phone, a pinch
   (add-to-list 'neomoon-settings-heads (cons "echo" #'neomoon-phone-echo-head) t)
   (neomoon-phone-echo--refold))

@@ -97,7 +97,10 @@ grep -q 'android:name=".NeomoonShare"' java/AndroidManifest.xml.in
 grep -qF "android:name=\".NeomoonShare\" android:exported=\"true\" android:label=\"$APP_NAME\"" java/AndroidManifest.xml.in
 # Voice: NeomoonVoice listens while the user holds Talk and reads replies aloud, for
 # phone/neomoon-voice.el; the source's manifest already asks for the microphone.
-cp "$here/java/NeomoonVoice.java" java/org/gnu/emacs/
+cp "$here/java/NeomoonVoice.java" "$here/java/NeomoonVoiceAsk.java" java/org/gnu/emacs/
+sed -i 's|^\( *\)<activity android:name="org.gnu.emacs.EmacsMultitaskActivity"|\1<activity android:name=".NeomoonVoiceAsk" android:exported="false"\n\1          android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"/>\n\n&|' \
+  java/AndroidManifest.xml.in
+grep -q 'android:name=".NeomoonVoiceAsk"' java/AndroidManifest.xml.in
 sed -i 's|^\( *\)super.onCreate ();|&\n\1NeomoonVoice.start (this);|' \
   java/org/gnu/emacs/EmacsApplication.java
 grep -q 'NeomoonVoice.start' java/org/gnu/emacs/EmacsApplication.java

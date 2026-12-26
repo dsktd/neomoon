@@ -8,7 +8,7 @@
   (declare (indent 0))
   `(let ((neomoon-voice-dir (file-name-as-directory (make-temp-file "voice" t))) (neomoon-voice--watch t)
          (neomoon-voice--talk nil) (neomoon-voice--reply nil) (neomoon-voice--sounding nil) (neomoon-voice--said nil)
-         (neomoon-voice--sub nil) (neomoon-voice--sent 0) (neomoon-roles '("r"))
+         (neomoon-voice--sub nil) (neomoon-voice--sent 0) (neomoon-voice-down nil) (neomoon-voice--none nil) (neomoon-voice-up-hook nil) (neomoon-roles '("r"))
          (neomoon-talk-sent-functions (list #'neomoon-voice--sent-to)))
      (unwind-protect
          (with-temp-buffer
@@ -25,6 +25,7 @@
                ,@body)))
        (when neomoon-voice--sub (neomoon-unsubscribe neomoon-voice--sub))
        (neomoon-sched-cancel 'neomoon-voice)
+       (neomoon-sched-cancel 'neomoon-voice-none)
        (delete-directory neomoon-voice-dir t))))
 
 (defun neomoon-voice-test--answer (is text)
@@ -102,21 +103,63 @@
       (advice-remove 'touch-screen-handle-touch #'neomoon-voice--touch)
       (setq touch-screen-current-tool nil))))
 
-(ert-deftest neomoon-voice-a-failure-is-said-and-the-bar-is-back ()
+(ert-deftest neomoon-voice-a-failure-is-on-the-bar-until-the-finger-is-up ()
+  "A message opened the minibuffer's row and moved the button away (the user, 12-26)."
   (neomoon-voice-test--with
     (neomoon-voice-press)
-    (let (told)
+    (let* (told reported (neomoon-report-functions (list (lambda (_kind _source why &rest _) (setq reported why)))))
       (cl-letf (((symbol-function 'message) (lambda (f &rest a) (setq told (apply #'format f a)))))
-        (neomoon-voice-test--answer "failed" "this phone has no offline speech recognition"))
-      (should (string-match-p "no offline speech" told)))
+        (neomoon-voice-test--answer "failed" "no offline speech recognition for English")
+        (should-not told)
+        (should (string-match-p "✕ no offline" (bar)))
+        (asked)
+        (neomoon-voice--touch '(touchscreen-end (0 . nil)))
+        (should-not (asked)))
+      (should (string-match-p "no offline speech" told))
+      (should (string-match-p "no offline speech" reported)))
     (should (string-match-p "Talk +Send" (bar)))))
+
+(ert-deftest neomoon-voice-nothing-heard-is-said-on-the-button ()
+  (neomoon-voice-test--with
+    (cl-letf (((symbol-function 'message) (lambda (&rest _) (ert-fail "a message"))))
+      (neomoon-voice--talk-for-test ""))
+    (should (string-match-p "Heard nothing +Send" (bar)))
+    (neomoon-voice-press)
+    (should-not neomoon-voice--none)))
+
+(ert-deftest neomoon-voice-another-apps-popup-takes-the-finger ()
+  (neomoon-voice-test--with
+    (neomoon-voice-press)
+    (neomoon-voice-test--answer "asking" "FUTO Voice Input")
+    (should-not neomoon-voice-down)
+    (asked)
+    (neomoon-voice--touch '(touchscreen-end (0 . nil) t))
+    (should-not (asked))
+    (should (string-match-p "popup" (bar)))
+    (neomoon-voice-test--answer "heard" "from there")
+    (should (equal (buffer-string) "from there"))))
+
+(ert-deftest neomoon-voice-the-minibuffers-row-stays-while-held ()
+  (neomoon-voice-test--with
+    (let ((resize-mini-windows nil) refolded)
+      (neomoon-voice-press)
+      (neomoon-phone-echo--unfold "a message")
+      (should-not resize-mini-windows)
+      (add-hook 'neomoon-voice-up-hook #'neomoon-phone-echo--up)
+      (cl-letf (((symbol-function 'neomoon-phone-echo--refold) (lambda (&rest _) (setq refolded t)))
+                ((symbol-function 'current-message) #'ignore))
+        (neomoon-voice--touch '(touchscreen-end (0 . nil))))
+      (should refolded)
+      (neomoon-phone-echo--unfold "a message")
+      (should resize-mini-windows))))
 
 (ert-deftest neomoon-voice-no-answer-is-reported ()
   (neomoon-voice-test--with
     (let (reported (neomoon-report-functions nil))
       (add-hook 'neomoon-report-functions (lambda (_kind source &rest _) (setq reported source)))
       (cl-letf (((symbol-function 'neomoon-defer) (lambda (fn &rest _) (funcall fn))))
-        (neomoon-voice-press))
+        (neomoon-voice-press)
+        (neomoon-voice-release))
       (should (eq reported 'neomoon-voice))
       (should-not neomoon-voice--talk))))
 

@@ -13,6 +13,9 @@
 ;; while its text comes in.  Quiet ends the reading, and so does holding Talk;
 ;; the one word "stop" then puts nothing in the box.
 ;;
+;; Nothing moves under the finger: while it is down the bar says what there is
+;; to say, and a message waits until it is up (`neomoon-voice-down').
+;;
 ;; The microphone and the voice are the APK's (container/android/java/
 ;; NeomoonVoice.java, which has the list of messages): numbered JSON files in
 ;; ~/neomoon-voice/, do-N.json from here and is-N.json from there.  An APK
@@ -35,8 +38,12 @@
 (defvar neomoon-voice--watch nil "The `file-notify' descriptor of `neomoon-voice-dir'; nil: no voice here.")
 (defvar neomoon-voice--talk nil
   "While the user talks: (BOX STATE WORDS READING), else nil.
-STATE is `starting', `listening', or `hearing' once the finger is up;
+STATE is `starting', `listening', `hearing' once the finger is up, `asking'
+while another app's popup listens, or `failed' until the finger is up;
 READING says that a reply was being read when Talk was pressed.")
+(defvar neomoon-voice-down nil "Non-nil while the finger that pressed Talk is down.")
+(defvar neomoon-voice-up-hook nil "Run when that finger is up: what may not move under it can now.")
+(defvar neomoon-voice--none nil "Non-nil for a moment after nothing was heard: Talk says so.")
 (defvar neomoon-voice--sounding nil "Non-nil while the phone reads aloud.")
 (defvar neomoon-voice--said nil "The reasons not to read that were told already.")
 (defvar neomoon-voice--reply nil
@@ -61,6 +68,7 @@ given to the voice, ANY non-nil once there was one.")
   "Act on the message IS of the APK, with its TEXT."
   (pcase is
     ("listening" (neomoon-voice--state 'listening))
+    ("asking" (neomoon-voice--up) (neomoon-voice--state 'asking))
     ("partial" (when neomoon-voice--talk (setf (nth 2 neomoon-voice--talk) text) (force-mode-line-update t)))
     ("heard" (neomoon-voice--put text))
     ("failed" (neomoon-voice--failed text))
@@ -77,11 +85,11 @@ given to the voice, ANY non-nil once there was one.")
 (defvar-local neomoon-voice--spoken nil "Non-nil: words in this message box were spoken.")
 
 (defun neomoon-voice--state (state)
-  "Go on to STATE of the talk, unless the finger is up already."
-  (when (and neomoon-voice--talk (not (eq (nth 1 neomoon-voice--talk) 'hearing)))
+  "Go on to STATE of the talk; it listens no more once the finger is up."
+  (when (and neomoon-voice--talk (or (eq state 'asking) (not (eq (nth 1 neomoon-voice--talk) 'hearing))))
     (setf (nth 1 neomoon-voice--talk) state)
     ;; the APK answers or this says that it did not; a held finger has no limit
-    (if (eq state 'listening) (neomoon-sched-cancel 'neomoon-voice)
+    (if (memq state '(listening asking)) (neomoon-sched-cancel 'neomoon-voice)
       (neomoon-defer (lambda () (neomoon-voice--failed (format "error: no answer while %s" state))) 8 'neomoon-voice))
     (force-mode-line-update t)))
 
@@ -92,10 +100,15 @@ given to the voice, ANY non-nil once there was one.")
   (car (prog1 neomoon-voice--talk (setq neomoon-voice--talk nil))))
 
 (defun neomoon-voice--failed (why)
-  "End the talk and say WHY no words come."
-  (when (neomoon-voice--end)
-    (when (string-search "error" why) (neomoon-report 'fallback 'neomoon-voice why))
-    (message "Talk: %s" why)))
+  "End the talk and say WHY no words come; the bar says it until the finger is up."
+  (cond ((null neomoon-voice--talk))
+        (neomoon-voice-down
+         (neomoon-sched-cancel 'neomoon-voice)
+         (setf (nth 1 neomoon-voice--talk) 'failed (nth 2 neomoon-voice--talk) why)
+         (force-mode-line-update t))
+        (t (neomoon-voice--end)
+           (neomoon-report 'fallback 'neomoon-voice why)
+           (message "Talk: %s" why))))
 
 (defun neomoon-voice-press ()
   "The finger is on Talk: listen for this box, and end any reading."
@@ -103,15 +116,30 @@ given to the voice, ANY non-nil once there was one.")
   (unless neomoon-voice--talk
     (let ((reading (neomoon-voice-reading-p)))
       (neomoon-voice-quiet)
+      (setq neomoon-voice-down t neomoon-voice--none nil)
       (setq neomoon-voice--talk (list (current-buffer) 'starting "" reading))
       (neomoon-voice--state 'starting)
       (neomoon-voice--do "listen" `(words . ,(vconcat '("Neomoon") (mapcar #'neomoon-role-name neomoon-roles)))))))
 
 (defun neomoon-voice-release ()
   "The finger is up: the words heard go in the box when they are complete."
-  (when (memq (nth 1 neomoon-voice--talk) '(starting listening))
-    (neomoon-voice--state 'hearing)
-    (neomoon-voice--do "finish")))
+  (neomoon-voice--up)
+  (pcase (nth 1 neomoon-voice--talk)
+    ((or 'starting 'listening)
+     (neomoon-voice--state 'hearing)
+     (neomoon-voice--do "finish"))
+    ('failed (neomoon-voice--failed (nth 2 neomoon-voice--talk)))))
+
+(defun neomoon-voice--up ()
+  "The finger is up, or another app took it."
+  (when neomoon-voice-down
+    (setq neomoon-voice-down nil)
+    (run-hooks 'neomoon-voice-up-hook)))
+
+(defun neomoon-voice--nothing ()
+  "Nothing was heard: Talk says so for a moment, where the thumb is."
+  (setq neomoon-voice--none t)
+  (neomoon-defer (lambda () (setq neomoon-voice--none nil) (force-mode-line-update t)) 3 'neomoon-voice-none))
 
 (defun neomoon-voice--touch (event &rest _)
   "End the talk when a finger of the touch EVENT goes up, or a new one down.
@@ -129,7 +157,7 @@ it has moved to; Talk itself is pressed after this ran."
   "Put the words TEXT at the end of the box that was talked to."
   (let* ((reading (nth 3 neomoon-voice--talk)) (box (neomoon-voice--end)) (text (string-trim (or text ""))))
     (cond ((not (buffer-live-p box)))
-          ((string-empty-p text) (message "Nothing heard: hold Talk while you speak"))
+          ((string-empty-p text) (neomoon-voice--nothing))
           ((and reading (string-match-p "\\`stop[.!]?\\'" (downcase text))))   ; it has stopped
           (t (with-current-buffer box
                (goto-char (point-max))
@@ -212,11 +240,11 @@ Code and tables are for the eyes."
 
 (defun neomoon-voice-button (label face)
   "LABEL in FACE as the button to hold, for the bar of the current box.
-Nil where the APK has no voice."
+Nil where the APK has no voice.  When nothing was heard it says that."
   (when neomoon-voice--watch
     (let ((map (make-sparse-keymap)) (box (current-buffer)))
       (define-key map [header-line down-mouse-1] (lambda () (interactive) (with-current-buffer box (neomoon-voice-press))))
-      (neomoon-voice--inert label face map))))
+      (neomoon-voice--inert (if neomoon-voice--none " Heard nothing " label) face map))))
 
 (defun neomoon-voice--inert (label face map)
   "LABEL in FACE with MAP, where a finger that goes up does nothing.
@@ -226,12 +254,15 @@ Without this the release selects the window and brings up the keyboard."
 
 (defun neomoon-voice-bar (face cols)
   "The whole bar of the current box while it is talked to, else nil.
-It is in FACE, COLS wide, and shows the end of what was heard so far."
+It is in FACE, COLS wide, and shows the end of what was heard so far, or the
+start of why nothing is."
   (when (eq (current-buffer) (car neomoon-voice--talk))
     (pcase-let* ((`(,_ ,state ,words) neomoon-voice--talk)
-                 (what (pcase state ('starting " … ") ('listening " ● Listening ") (_ " … One moment ")))
+                 (what (pcase state ('starting " … ") ('listening " ● Listening ") ('asking " … In the popup ") ('failed " ✕ ") (_ " … One moment ")))
                  (room (- cols (string-width what) 1))
-                 (words (if (> (length words) room) (concat "…" (substring words (- (max 0 (1- room))))) words)))
+                 (words (cond ((<= (length words) room) words)
+                              ((eq state 'failed) (truncate-string-to-width words (max 1 room) nil nil "…"))
+                              (t (concat "…" (substring words (- (max 0 (1- room)))))))))
       (neomoon-voice--inert (concat what words (propertize " " 'display '(space :align-to right))) face (make-sparse-keymap)))))
 
 

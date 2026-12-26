@@ -12,6 +12,7 @@
 		{"do": "say", "text": T}          read T after what is queued
 		{"do": "hush"}                    stop reading, forget the queue
      is-N.json  {"is": "listening"}               the microphone is open
+		{"is": "asking"}                  another app's popup listens
 		{"is": "partial", "text": T}      heard so far
 		{"is": "heard", "text": T}        all of it, "" for nothing
 		{"is": "failed", "text": WHY}     no text comes
@@ -22,8 +23,10 @@
    The file "ready" says that this APK has the class: the Lisp is updated
    without the APK, so an older one must not offer the button.
 
-   Recognition is Android's on-device recognizer and nothing else: no audio
-   leaves the phone, and without an offline model it fails with words.
+   No audio leaves the phone.  Recognition is Android's on-device recognizer;
+   without one, the first recognition service that has the language offline and
+   names no language it would send away; without one, the popup of FUTO Voice
+   Input, which is offline.  Else it fails and says what the phone has.
    A reply is read by a voice that needs no network, and only into
    headphones: pulling them out ends it.
 
@@ -37,10 +40,12 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.Application;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
@@ -50,6 +55,9 @@ import android.os.FileObserver;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.RecognitionListener;
+import android.speech.RecognitionService;
+import android.speech.RecognitionSupport;
+import android.speech.RecognitionSupportCallback;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
@@ -77,6 +85,12 @@ public final class NeomoonVoice
   /* How long the last words may take after the finger is up.  */
   private static final long LAST_WORDS_MS = 4000;
 
+  /* How long a recognition service may take to say what it can.  */
+  private static final long SUPPORT_MS = 2000;
+
+  /* An offline recognizer that is a popup and no service.  */
+  private static final String FUTO = "org.futo.voiceinput";
+
   /* The one instance; it holds the observer, which stops when collected.  */
   private static NeomoonVoice voice;
 
@@ -98,6 +112,15 @@ public final class NeomoonVoice
   private boolean held, wanted, active;
   private String heard = "", partial = "";
   private int refusals;
+
+  /* The service to use when Android has no on-device recognizer, once found.
+     While looking: those LEFT to ask, what was FOUND so far in words, and the
+     number of the question, so that a late answer to an old one is none.  */
+  private ComponentName service;
+  private List<ComponentName> left = new ArrayList<ComponentName> ();
+  private String found = "";
+  private int question;
+  private boolean looking, popup;
 
   private TextToSpeech tts;
   private boolean ttsReady;
@@ -283,11 +306,6 @@ public final class NeomoonVoice
 	tell ("failed", "allow the microphone, then hold Talk again");
 	return;
       }
-    if (!SpeechRecognizer.isOnDeviceRecognitionAvailable (app))
-      {
-	tell ("failed", "this phone has no offline speech recognition");
-	return;
-      }
 
     ArrayList<String> bias = new ArrayList<String> ();
     for (int i = 0; words != null && i < words.length (); i++)
@@ -300,12 +318,209 @@ public final class NeomoonVoice
       .putExtra (RecognizerIntent.EXTRA_ENABLE_FORMATTING,
 		 RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
       .putStringArrayListExtra (RecognizerIntent.EXTRA_BIASING_STRINGS, bias);
-    recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer (app);
-    recognizer.setRecognitionListener (this);
     held = wanted = true;
     heard = partial = "";
     refusals = 0;
+    if (SpeechRecognizer.isOnDeviceRecognitionAvailable (app))
+      open (SpeechRecognizer.createOnDeviceSpeechRecognizer (app));
+    else if (service != null)
+      open (SpeechRecognizer.createSpeechRecognizer (app, service));
+    else
+      {
+	looking = true;
+	found = "";
+	left.clear ();
+	for (ResolveInfo info : app.getPackageManager ().queryIntentServices
+	       (new Intent (RecognitionService.SERVICE_INTERFACE), 0))
+	  if (info.serviceInfo.exported)
+	    left.add (new ComponentName (info.serviceInfo.packageName, info.serviceInfo.name));
+	look ();
+      }
+  }
+
+  private void
+  open (SpeechRecognizer r)
+  {
+    recognizer = r;
+    recognizer.setRecognitionListener (this);
     recognize ();
+  }
+
+  /* Ask the next service what it can.  */
+
+  private void
+  look ()
+  {
+    if (recognizer != null)
+      recognizer.destroy ();
+    recognizer = null;
+    if (left.isEmpty ())
+      {
+	looking = false;
+	popup ();
+	return;
+      }
+
+    final ComponentName next = left.remove (0);
+    final int asked = ++question;
+
+    main.postDelayed (new Runnable ()
+      {
+	@Override
+	public void
+	run ()
+	{
+	  found (asked, next, null);
+	}
+      }, SUPPORT_MS);
+    try
+      {
+	recognizer = SpeechRecognizer.createSpeechRecognizer (app, next);
+	recognizer.checkRecognitionSupport (request, app.getMainExecutor (),
+					    new RecognitionSupportCallback ()
+	  {
+	    @Override
+	    public void
+	    onSupportResult (RecognitionSupport support)
+	    {
+	      found (asked, next, support);
+	    }
+
+	    @Override
+	    public void
+	    onError (int error)
+	    {
+	      found (asked, next, null);
+	    }
+	  });
+      }
+    catch (Exception e)
+      {
+	Log.w (TAG, "cannot ask " + next, e);
+	found (asked, next, null);
+      }
+  }
+
+  /* NEXT answered question ASKED with SUPPORT, null for no answer.  */
+
+  private void
+  found (int asked, ComponentName next, RecognitionSupport support)
+  {
+    if (!looking || asked != question)
+      return;
+    question++;
+
+    String mine = (support == null ? null
+		   : ours (support.getInstalledOnDeviceLanguages ()));
+    String says;
+
+    if (support == null)
+      says = "does not say if it is offline";
+    else if (!support.getOnlineLanguages ().isEmpty ())
+      says = "may use the network";
+    else if (mine != null)
+      {
+	looking = false;
+	service = next;
+	request.putExtra (RecognizerIntent.EXTRA_LANGUAGE, mine);
+	if (held)
+	  open (recognizer);
+	else
+	  fail ("ready now, hold Talk again");
+	return;
+      }
+    else if (ours (support.getPendingOnDeviceLanguages ()) != null)
+      says = "is still fetching " + language ();
+    else if ((mine = ours (support.getSupportedOnDeviceLanguages ())) != null)
+      {
+	request.putExtra (RecognizerIntent.EXTRA_LANGUAGE, mine);
+	recognizer.triggerModelDownload (request);
+	says = "was asked to fetch " + language () + ", try again later";
+      }
+    else
+      says = "has no offline " + language ();
+    found += (found.isEmpty () ? "" : "; ") + label (next.getPackageName ()) + " " + says;
+    look ();
+  }
+
+  /* The one of TAGS that is the phone's language, its own region first.  */
+
+  private static String
+  ours (List<String> tags)
+  {
+    Locale own = Locale.getDefault ();
+    String near = null;
+
+    for (String tag : tags)
+      if (tag.equalsIgnoreCase (own.toLanguageTag ()))
+	return tag;
+      else if (Locale.forLanguageTag (tag).getLanguage ().equals (own.getLanguage ()))
+	near = tag;
+    return near;
+  }
+
+  private static String
+  language ()
+  {
+    return Locale.getDefault ().getDisplayLanguage ();
+  }
+
+  private String
+  label (String name)
+  {
+    try
+      {
+	PackageManager manager = app.getPackageManager ();
+	return (manager.getApplicationLabel (manager.getApplicationInfo (name, 0))
+		+ " (" + name + ")");
+      }
+    catch (Exception e)
+      {
+	return name;
+      }
+  }
+
+  /* No service will do: the popup of FUTO, or say what there is.  */
+
+  private void
+  popup ()
+  {
+    String apps = "";
+
+    for (ResolveInfo info : app.getPackageManager ().queryIntentActivities
+	   (new Intent (RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0))
+      {
+	String name = info.activityInfo.packageName;
+	if (name.equals (FUTO) && activity != null)
+	  {
+	    popup = true;
+	    tell ("asking", "FUTO Voice Input");
+	    activity.startActivity (new Intent (activity, NeomoonVoiceAsk.class)
+				    .putExtra ("package", name));
+	    return;
+	  }
+	apps += (apps.isEmpty () ? "" : ", ") + label (name);
+      }
+    fail ("no offline speech recognition for " + language () + ". Services: "
+	  + (found.isEmpty () ? "none" : found) + ". Popups: "
+	  + (apps.isEmpty () ? "none" : apps)
+	  + ". FUTO Voice Input would do");
+  }
+
+  /* NeomoonVoiceAsk's answer: the words, or WHY there are none.  */
+
+  static void
+  asked (String words, String why)
+  {
+    if (voice == null || !voice.popup)
+      return;
+    if (why != null)
+      voice.fail (why);
+    else
+      {
+	voice.heard = words;
+	voice.hand ();
+      }
   }
 
   private void
@@ -322,6 +537,9 @@ public final class NeomoonVoice
     if (!wanted)
       return;
     held = false;
+    /* The search and the popup end by themselves.  */
+    if (looking || popup)
+      return;
     if (active)
       {
 	recognizer.stopListening ();
@@ -354,7 +572,7 @@ public final class NeomoonVoice
   private void
   cancel ()
   {
-    held = wanted = active = false;
+    held = wanted = active = looking = popup = false;
     heard = partial = "";
     main.removeCallbacks (giveUp);
     main.removeCallbacks (again);
@@ -453,7 +671,10 @@ public final class NeomoonVoice
       /* What was heard before the error is not lost.  */
       hand ();
     else
-      fail ("speech recognition error " + error);
+      {
+	service = null;   /* Look again the next time.  */
+	fail ("speech recognition error " + error);
+      }
   }
 
   @Override public void onBeginningOfSpeech () { }

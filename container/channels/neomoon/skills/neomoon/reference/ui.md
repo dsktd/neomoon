@@ -114,7 +114,9 @@ read and steer a paired device. The APK needs Android 17 or later.
 Its message box has a Talk button: hold it and speak, and the words land in the box to be edited; Send stays the
 user's tap, and nothing is approved by voice. The reply to a spoken message is read aloud sentence by sentence as
 it comes in, into headphones only; code blocks and tables are not read ("See the screen."), so a reply the user
-listens to says its result in a sentence. Quiet, or holding Talk, ends it. Recognition and voice are Android's
+listens to says its result in a sentence. Quiet, or holding Talk, ends it. Without an on-device recognizer it takes a
+recognition service that is offline only, then the popup of FUTO Voice Input, else it says (and reports) what the phone
+has; nothing on the screen moves while the finger is down. Recognition and voice are always
 offline ones: no audio leaves the phone (`neomoon-voice.el`; an APK from before it has no button).
 
 ## Service forwards on a device
