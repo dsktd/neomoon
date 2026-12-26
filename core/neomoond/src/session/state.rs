@@ -206,6 +206,9 @@ pub struct State {
     /// block, so the next line's items continue the stream index. Not part of the document.
     #[serde(skip)]
     pub delivered: Delivered,
+    /// The JSON of the tool call being written, as far as it came. Not part of the document.
+    #[serde(skip)]
+    pub draft: Draft,
     /// The session file's entry of each user block (`Entries`), for the `rewind` op. Not part of
     /// the document.
     #[serde(skip)]
@@ -220,6 +223,50 @@ impl PartialEq for Delivered {
     fn eq(&self, _: &Self) -> bool {
         true
     }
+}
+
+/// The start of a tool call's input, for `draft_fields`. Like `Delivered`, it never makes two
+/// documents differ.
+#[derive(Clone, Debug, Default)]
+pub struct Draft(String);
+
+impl PartialEq for Draft {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// How much of a call is read while it is written: it says what the call is about, not all of it.
+const DRAFT: usize = 600;
+
+/// The inputs that say what a call is about.
+const DRAFT_KEYS: [&str; 8] = ["file_path", "path", "command", "description", "pattern", "query", "url", "to"];
+
+/// Those of `DRAFT_KEYS` in `text`, an object's JSON cut off anywhere, the last one as far as it
+/// came; None where the cut leaves nothing that reads (inside a key, say).
+fn draft_fields(text: &str) -> Option<Map<String, Value>> {
+    let (mut closers, mut quoted, mut escaped) = (Vec::new(), false, false);
+    for c in text.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            _ if quoted => {}
+            '{' => closers.push('}'),
+            '[' => closers.push(']'),
+            '}' | ']' => {
+                closers.pop();
+            }
+            _ => {}
+        }
+    }
+    let mut whole = if escaped { text[..text.len() - 1].to_owned() } else { text.to_owned() };
+    if quoted {
+        whole.push('"');
+    }
+    whole.extend(closers.iter().rev());
+    let fields: Map<String, Value> = serde_json::from_str(&whole).ok()?;
+    Some(fields.into_iter().filter(|(k, v)| DRAFT_KEYS.contains(&k.as_str()) && v.is_string()).collect())
 }
 
 /// The most user blocks whose session entry is kept.
@@ -613,6 +660,24 @@ impl Fold<'_> {
         })
     }
 
+    /// `more` of the input of the call at `i` came: what it is about shows before all of it is written.
+    fn drafted(
+        &mut self,
+        i: usize,
+        more: &str,
+    ) {
+        if more.is_empty() || self.state.draft.0.len() >= DRAFT {
+            return;
+        }
+        self.state.draft.0.push_str(more);
+        let Some(fields) = draft_fields(&self.state.draft.0) else { return };
+        let Kind::ToolUse { input, .. } = &self.state.blocks[i].kind else { return };
+        let fields = Value::Object(fields);
+        if *input != fields {
+            self.set(&format!("/blocks/{i}/input"), fields);
+        }
+    }
+
     fn stream_event(
         &mut self,
         inner: &Value,
@@ -635,6 +700,7 @@ impl Fold<'_> {
                         _ => String::new(),
                     };
                     self.put(id(inner), None, kind, BlockState::Open);
+                    self.state.draft.0.clear();
                     self.set("/stream/block", id(inner));
                     self.set("/stream/tool", tool);
                 }
@@ -646,6 +712,7 @@ impl Fold<'_> {
                 if let Some(more) = more {
                     self.emit(Op::Append, format!("/blocks/{i}/text"), json!(more));
                 }
+                self.drafted(i, str_at(&delta, "partial_json"));
             }
             "content_block_stop" => {
                 if let Some(i) = self.block_index(&id(inner)) {
@@ -1170,6 +1237,41 @@ mod tests {
         }
         assert_eq!(state.blocks.len(), 1);
         assert!(matches!(&state.blocks[0].kind, Kind::Thinking { started, .. } if *started == 11.0));
+    }
+
+    #[test]
+    fn a_call_says_what_it_is_about_while_it_is_written() {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        let stream = |event: Value| json!({"type": "stream_event", "event": event, "at": 1.0});
+        fold_in_place(&mut state, &stream(json!({"type": "message_start", "message": {"id": "m1"}})));
+        let mut write = |n: u64, tool: &str, parts: &[&str]| {
+            let mut seen = Vec::new();
+            fold_in_place(&mut state, &stream(json!({"type": "content_block_start", "index": n,
+                "content_block": {"type": "tool_use", "id": format!("t{n}"), "name": tool, "input": {}}})));
+            for part in parts {
+                let mut old = state.clone();
+                let out = fold_in_place(&mut state, &stream(json!({"type": "content_block_delta", "index": n,
+                    "delta": {"type": "input_json_delta", "partial_json": part}})));
+                out.iter().for_each(|d| apply(&mut old, d).unwrap());
+                assert_eq!(old, state, "a client that follows has the same");
+                let Kind::ToolUse { input, .. } = &state.blocks[n as usize].kind else { panic!("not a tool") };
+                seen.push((input.clone(), out.len()));
+            }
+            seen
+        };
+        let edit = write(0, "Edit", &["", "{\"file_", "path\": \"/a/b", ".el\"", ", \"old_string\": \"x", "y\\"]);
+        let path = |p: &str| json!({"file_path": p});
+        assert_eq!(edit[1].0, json!({}), "a cut inside a key reads as nothing");
+        assert_eq!(edit[2], (path("/a/b"), 1));
+        assert_eq!(edit[3], (path("/a/b.el"), 1));
+        assert_eq!(edit[4], (path("/a/b.el"), 0), "the text itself is not sent");
+        assert_eq!(edit[5], (path("/a/b.el"), 0));
+        let bash = write(1, "Bash", &["{\"command\": \"echo \\", "\"hi {\\\"\"", ", \"description\": \"Say", "\"}"]);
+        assert_eq!(bash[0].0, json!({"command": "echo "}));
+        assert_eq!(bash[1].0, json!({"command": "echo \"hi {\""}));
+        assert_eq!(bash[3].0, json!({"command": "echo \"hi {\"", "description": "Say"}));
+        let long = write(2, "Bash", &["{\"command\": \"", &"x".repeat(700), "more"]);
+        assert_eq!(long[2].1, 0, "a long one is not followed to its end");
     }
 
     /// A new state and a feed that folds one line and gives the trouble after it.

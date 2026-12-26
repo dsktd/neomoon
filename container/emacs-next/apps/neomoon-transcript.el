@@ -311,7 +311,8 @@ LINES defaults to 20.  A command is laid out only when OPEN: many rows are
 drawn, few are read."
   (let ((input (alist-get 'input tool)) (name (alist-get 'tool tool)) (n (or lines 20)))
     (concat
-     (cond ((run-hook-with-args-until-success 'neomoon-transcript-tools-input-functions tool))
+     (cond ((and (not (equal (alist-get 'state tool) "open"))   ; one never written to its end has no diff
+                 (run-hook-with-args-until-success 'neomoon-transcript-tools-input-functions tool)))
            ((and (equal name "SendMessage") (neomoon-transcript-tools-str input 'message))
             (concat (neomoon-transcript-tools-str input 'message) "\n"))
            ((and (equal name "TodoWrite") (alist-get 'todos input))
@@ -1212,11 +1213,10 @@ chat's end; nil when none does."
     (car (seq-find (lambda (c) (memq (car-safe (nth 1 c)) '(user text))) neomoon-view--cells))))
 
 (defun neomoon-transcript--runs-p (node)
-  "Whether NODE, a (KEY . DATA), is a shell command that runs."
+  "Whether NODE, a (KEY . DATA), is a call that is written or runs.
+Not an agent's: Live has that."
   (pcase (cdr node)
-    (`(tool ,b nil "running" . ,_)
-     (and (equal (alist-get 'tool b) "Bash") (not (equal (alist-get 'state b) "open"))
-          (neomoon-transcript-tools-str (alist-get 'input b) 'command)))))
+    (`(tool ,b nil "running" . ,_) (not (member (alist-get 'tool b) '("Agent" "Task"))))))
 
 (defun neomoon-transcript--running-nodes (nodes)
   "The commands NODES, which run, as the items of one plate, a gap above it."
@@ -1225,7 +1225,7 @@ chat's end; nil when none does."
              (cl-loop for (node . more) on nodes for first = t then nil
                       collect (list (car node) 'widget #'neomoon-transcript--draw-running
                                     (list :kind 'shell :task 'running :first first :last (null more)
-                                          :id (car node) :command (alist-get 'command (alist-get 'input (nth 2 node)))
+                                          :id (car node) :block (nth 2 node)
                                           :whole (alist-get (neomoon-transcript--running-fold (car node)) (neomoon-get "ui/folds"))))))))
 
 (defun neomoon-transcript--running-fold (id)
@@ -1485,14 +1485,22 @@ It is in the node's data, so that another width draws the table again."
 (defconst neomoon-transcript-running-lines 20 "The most lines a running command shows, until TAB on it shows the rest.")
 
 (defun neomoon-transcript--draw-running (item _role)
-  "The command of ITEM, which runs: itself in bold, cut unless :whole.
-The busy row says what it is for and how long it runs."
-  (let* ((lines (split-string (neomoon-transcript-shell (plist-get item :command)) "\n")) (whole (plist-get item :whole))
+  "The call of ITEM, in bold: its row, or a shell command itself.
+That is cut unless :whole.  One still being written shows as far as it came,
+with an ellipsis.  The busy row says what it is for and how long it runs."
+  (let* ((b (plist-get item :block)) (input (alist-get 'input b)) (written (equal (alist-get 'state b) "open"))
+         (command (and (equal (alist-get 'tool b) "Bash") (or (neomoon-transcript-tools-str input 'command) "")))
+         ;; half a command is no work for a formatter
+         (lines (split-string (cond ((not command) (neomoon-transcript-tools-row b nil (list :turn "running")))
+                                    (written (substring-no-properties command))
+                                    (t (neomoon-transcript-shell command)))
+                              "\n"))
+         (whole (plist-get item :whole))
          (more (- (length lines) neomoon-transcript-running-lines)) (rest (neomoon-transcript-live-margin))
          (code (string-join (if whole lines (seq-take lines neomoon-transcript-running-lines)) "\n  ")))
     (add-face-text-property 0 (length code) 'bold t code)
-    (let ((text (concat (propertize (neomoon-transcript-glyph :command) 'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :command))) " "
-                        code "\n"
+    (let ((text (concat (and command (concat (propertize (neomoon-transcript-glyph :command) 'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :command))) " "))
+                        code (and written (concat " " (propertize (neomoon-transcript-glyph :busy) 'face (neomoon-transcript-face 'note)))) "\n"
                         (and (> more 0) (propertize (if whole "  TAB for less\n" (format "  %s %d more lines · TAB for all\n" (neomoon-transcript-glyph :more) more))
                                                     'face (neomoon-transcript-face 'note))))))
       (add-text-properties 0 (length text) (list 'neomoon-fold (neomoon-transcript--running-fold (plist-get item :id)) 'line-prefix rest 'wrap-prefix rest) text)
@@ -1753,10 +1761,13 @@ of the user's waits."
                 :more (length (cdr calls)))))
        ((and (equal (alist-get 'type last) "thinking") (equal (alist-get 'state last) "open"))
         (info 'thinking "" (alist-get 'started last)))
-       ;; a call being written: its input comes with its end
+       ;; a call being written: the start of its input is there, the plate below has it
        ((and (equal (alist-get 'type last) "tool_use") (equal (alist-get 'state last) "open"))
         (info 'busy (pcase (alist-get 'tool last)
-                      ("Bash" "writing a command") ((or "Write" "Edit") "writing a file") (tool (format "writing a call of %s" tool)))
+                      ("Bash" "writing a command")
+                      ((or "Write" "Edit") (concat "writing " (if-let* ((f (neomoon-transcript-tools-str (alist-get 'input last) 'file_path)))
+                                                                  (file-name-nondirectory f) "a file")))
+                      (tool (format "writing a call of %s" tool)))
               (alist-get 'started last)))
        (turn (info 'busy "the turn" (alist-get 'started turn)))))))
 

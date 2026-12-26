@@ -1940,6 +1940,28 @@ another editor wrote with an older marker; a later one in that file moves it on.
         (should (string-match-p "echo 30\n.*TAB for less" (row "c1")))
         (should-not (alist-get 'c1 (neomoon-get "ui/folds")))))))
 
+(ert-deftest neomoon-transcript-a-call-being-written-shows-as-far-as-it-came ()
+  (let ((neomoon-transcript-tools-input-functions (list (lambda (_) (ert-fail "a diff of half an edit")))))
+    (cl-flet ((plate (tool input)
+                (neomoon-transcript-blocked-test--with
+                    (neomoon-transcript-blocked-test--session
+                     `(((id . "c1") (type . "tool_use") (use_id . "u1") (tool . ,tool) (state . "open") (started . 999.0) (input ,@input))))
+                  (neomoon-test-visible (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))))
+              (busy (tool input)
+                (neomoon-transcript-blocked-test--with
+                    (neomoon-transcript-blocked-test--session
+                     `(((id . "c1") (type . "tool_use") (use_id . "u1") (tool . ,tool) (state . "open") (started . 999.0) (input ,@input))))
+                  (neomoon-transcript-blocked-test--row))))
+      (cl-letf (((symbol-function 'neomoon-transcript--shell-format) (lambda (_) (ert-fail "half a command was formatted"))))
+        (should (string-match-p "\\$ git -C /x sta …" (plate "Bash" '((command . "git -C /x sta")))))
+        (should (string-match-p "\\$ +…" (plate "Bash" nil))))   ; an older daemon, or its first moment
+      (should (string-match-p "✎ .*board\\.el.*…" (plate "Edit" '((file_path . "/x/board.el")))))
+      (should (string-match-p "Edit.*…" (plate "Edit" nil)))
+      (should (string-match-p "writing board\\.el" (busy "Edit" '((file_path . "/x/board.el")))))
+      (should (string-match-p "writing a file" (busy "Edit" nil))))
+    ;; one cut off for good is in the history, without a diff
+    (should (stringp (neomoon-transcript-tools-body '((id . "e") (tool . "Edit") (state . "open") (input (file_path . "/x/board.el"))) nil)))))
+
 (ert-deftest neomoon-transcript-busy-row-is-one-line-when-no-message-waits ()
   (neomoon-transcript-blocked-test--with
       (neomoon-transcript-blocked-test--session
