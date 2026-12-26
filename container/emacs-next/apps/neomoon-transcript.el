@@ -1975,13 +1975,15 @@ ui/folds remembers it; the bodies and chevrons change in place, with no redraw."
 
 (defun neomoon-transcript-tab ()
   "TAB: show the whole command of the row at point, or fold it again.
-Elsewhere go to the next button on screen."
+Elsewhere above the commands go to the next button on screen; among them it
+only folds (the user, 12-26)."
   (interactive)
   (pcase (nth 1 (neomoon-view-cell (neomoon-view-key-at)))
-    (`(tool . ,_) (neomoon-transcript-fold))
+    (`(,(or 'tool 'more) . ,_) (neomoon-transcript-fold))
     ((and `(blocked ,info) (guard (plist-get info :command)))
      (neomoon-ui-set "folds" (if (plist-get info :whole) (assq-delete-all 'running (copy-sequence (neomoon-get "ui/folds")))
                                (cons '(running . t) (neomoon-get "ui/folds")))))
+    ((guard (when-let* ((rule (neomoon-view-pos "rule"))) (> (point) rule))) (message "Nothing to open here"))
     (_ (neomoon-transcript-button-next))))
 
 (defun neomoon-transcript-fold ()

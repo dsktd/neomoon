@@ -1523,6 +1523,9 @@ another editor wrote with an older marker; a later one in that file moves it on.
       (neomoon-transcript-modal-test--with
         (should (string-search "command: make test" (buffer-string)))
         (goto-char (neomoon-view-pos "c1"))
+        ;; among the commands it never goes to a button
+        (cl-letf (((symbol-function 'neomoon-transcript-button-next) (lambda (&rest _) (ert-fail "went to a button"))))
+          (save-excursion (goto-char (point-max)) (neomoon-transcript-tab)))
         (neomoon-transcript-tab)   ; drawn again: the command alone, laid out
         (should-not (string-search "command: make test" (buffer-string)))
         (should (string-match-p "^    make test\n    Result:" (buffer-string)))
