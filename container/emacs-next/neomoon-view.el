@@ -465,11 +465,12 @@ column, and then a rule parts all rows."
 (define-derived-mode neomoon-view-mode special-mode "nm"
   "Major mode of a view buffer."
   (setq header-line-format '(:eval (neomoon-view-header)))
-  (setq-local revert-buffer-function (lambda (&rest _) (neomoon-view-clear)))   ; else every file's
+  (setq-local revert-buffer-function (lambda (&rest _) (neomoon-view-clear))   ; else every file's
+              nobreak-char-display nil)   ; those of a button look like its others
   (add-hook 'window-buffer-change-functions #'neomoon-view--shown nil t)
   (add-hook 'kill-buffer-hook #'neomoon-view--kill nil t)
   (buffer-disable-undo))   ; each redraw kept its old text in the undo list: 1.4M intervals in a day
-(dolist (b (buffer-list)) (with-current-buffer b (when (derived-mode-p 'neomoon-view-mode) (buffer-disable-undo)))) ; a reload
+(dolist (b (buffer-list)) (with-current-buffer b (when (derived-mode-p 'neomoon-view-mode) (setq-local nobreak-char-display nil) (buffer-disable-undo)))) ; a reload
 
 (defvar-local neomoon-view-note nil "What the header line says after the view's title, or nil.")
 
@@ -846,6 +847,9 @@ nil: every click presses.  A phone's taps always do."
           (setq armed (float-time))
           (message "Press again to confirm"))))))
 
+(defvar neomoon-widget-space ?\u00a0
+  "The space in a button: no line wraps at it.  A plain one stayed behind alone.")
+
 (cl-defun neomoon-widget-button (label role action &key help confirm)
   "LABEL as a button of ROLE (a key of `neomoon-widget--faces') running ACTION.
 ACTION is a function of no arguments; nil, like the `disabled' role, makes
@@ -854,6 +858,7 @@ the first press only arm it; `hold' or `drag' also asks for that gesture
 of the mouse when `neomoon-widget-confirm-maps' has it."
   (let* ((face (or (cdr (assq role neomoon-widget--faces)) 'neomoon-button))
          (text (concat " " label " "))
+         (text (if (< (string-width text) 40) (subst-char-in-string ?\s neomoon-widget-space text) text))
          (live (and action (not (eq role 'disabled))))
          (string (propertize text 'face face)))
     (when live

@@ -767,6 +767,14 @@ its offset in it; the start was looked up by key, the first one's, nil."
   (should (string-match-p "not drawn" (neomoon-transcript-inline-fence "widgetry" "(countdown t1 \"Cache\")"))))
 
 (provide 'neomoon-view-test)
+(ert-deftest neomoon-widget-a-button-does-not-wrap-inside ()
+  "Its first space stayed on the line before, its text began the next (12-26)."
+  (let ((neomoon-widget-space ?\u00a0))
+    (should-not (string-search " " (neomoon-widget-button "Edit it" 'secondary #'ignore)))
+    ;; one as wide as a phone has to
+    (should (string-search " " (neomoon-widget-button (make-string 50 ?a) 'secondary #'ignore))))
+  (with-temp-buffer (neomoon-view-mode) (should-not nobreak-char-display)))
+
 ;;; neomoon-view-test.el ends here
 
 (ert-deftest neomoon-widget-a-click-taken-stays-inert-until-the-session-shows-it ()
