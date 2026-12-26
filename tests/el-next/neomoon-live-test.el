@@ -223,6 +223,8 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
   (should (neomoon-heal-user-input-p '(error "Non-character input-event") "Error running timer"))
   (should (neomoon-heal-user-input-p '(beginning-of-buffer) ""))
   (should (neomoon-heal-user-input-p '(end-of-buffer) nil))
+  (should (neomoon-heal-user-input-p '(beginning-of-line) ""))
+  (should (neomoon-heal-user-input-p '(end-of-line) nil))
   (should (neomoon-heal-user-input-p '(user-error "Nope") ""))
   (should (neomoon-heal-user-input-p '(mark-inactive) nil))
   (should (neomoon-heal-user-input-p '(error "Kill ring is empty") ""))

@@ -788,6 +788,7 @@ a timer or a process filter are real."
   (or (memq (car-safe data) '(quit minibuffer-quit))
       (and (memq (car-safe data) '(text-read-only buffer-read-only
                                     beginning-of-buffer end-of-buffer
+                                    beginning-of-line end-of-line ; evil's
                                     user-error mark-inactive))
            (member context '(nil "")))
       (and (member context '(nil ""))
