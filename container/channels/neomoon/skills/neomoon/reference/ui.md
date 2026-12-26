@@ -16,8 +16,8 @@ that waits for it, until the session takes it. A chat ends with the busy row, th
 message that waits (what they send meanwhile is added to it, while it can still be taken back) with `Edit`, then the message
 they are writing. The busy row says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
 it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. It is always
-one line, blank when idle. The commands that run are the first of the commands, open, whole, formatted and coloured; each
-folds where it is once it is done. `Hold to interrupt` is on the line above the message box for the whole turn, and while a message is queued (it is sent then); not while claude only waits for the network or the API.
+one line, blank when idle. The commands that run are right below the message box, on a plate, whole, formatted and coloured; each
+goes folded to the commands once it is done. `Hold to interrupt` is on the line above the message box for the whole turn, and while a message is queued (it is sent then); not while claude only waits for the network or the API.
 Before any container restart the strip says so (`Containers restart once the update is built (step 12/29)`, `Containers
 restart in a moment`, `Restarting now: manager, this editor`, `Restart waits until manager is quiet`).
 While the network itself is bad the strip at the top says so in one line (`DNS is slow: 5 s per lookup (since 09:50)`)

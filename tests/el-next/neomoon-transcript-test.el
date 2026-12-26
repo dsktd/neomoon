@@ -1900,7 +1900,7 @@ another editor wrote with an older marker; a later one in that file moves it on.
       (should (string-match-p "tool +Run the tests +5s" row))
       (should-not (string-match-p "limit" row)))
     ;; what goes on, the message behind it, then the command itself
-    (should (equal (mapcar #'car (neomoon-transcript--nodes "manager")) '("blocked" "op:o1" "rule" "c1")))
+    (should (equal (mapcar #'car (neomoon-transcript--nodes "manager")) '("blocked" "op:o1" "rule:running" "c1" "rule")))
     (neomoon-state-load "session/manager"
                         (neomoon-transcript-blocked-test--session
                          (list (neomoon-transcript-blocked-test--call 935.0 '(timeout . 600000)))))
@@ -1912,13 +1912,13 @@ another editor wrote with an older marker; a later one in that file moves it on.
                 `((id . ,(format "c%d" n)) (type . "tool_use") (use_id . ,(format "u%d" n)) (tool . "Bash") (started . 999.0)
                   (input (command . ,command) (description . ,(format "Job %d" n))))))
         (done '((id . "r2") (type . "tool_result") (tool_use . "u2") (ok . t) (text . "ok"))))
-    (cl-flet ((rows () (cdr (member "rule" (mapcar #'car (neomoon-transcript--nodes "manager")))))
+    (cl-flet ((rows () (cdr (member "blocked" (mapcar #'car (neomoon-transcript--nodes "manager")))))
               (row (key) (neomoon-test-visible (neomoon-transcript--draw (cdr (assoc key (neomoon-transcript--nodes "manager"))) "manager"))))
-      ;; the first call still runs, the second is done: what runs is above the newer one
+      ;; the first call still runs, the second is done: what runs is right below the box, above the gap
       (neomoon-transcript-blocked-test--with
           (neomoon-transcript-blocked-test--session (list (funcall call 1 "echo one; echo two") (funcall call 2 "pwd") done))
-        (should (equal (rows) '("c1" "c2")))
-        (should (string-match-p "▾ \\$ echo one" (row "c1")))   ; at once, with no wait
+        (should (equal (rows) '("op:o1" "rule:running" "c1" "rule" "c2")))
+        (should (string-match-p "^ *\\$ echo one" (row "c1")))   ; at once, with no wait
         (should-not (string-search "Job 1" (row "c1")))
         (should (string-match-p "▸ \\$ Job 2 ✓" (row "c2")))
         ;; a turn that ended leaves nothing running
@@ -1930,8 +1930,15 @@ another editor wrote with an older marker; a later one in that file moves it on.
            (list (funcall call 1 (mapconcat (lambda (n) (format "echo %d" n)) (number-sequence 1 30) "\n"))))
         (should (string-match-p "echo 20\n.*10 more lines · TAB for all" (row "c1")))
         (should-not (string-search "echo 21" (row "c1")))
-        (neomoon-ui-set "folds" '((c1 . t)))
-        (should (string-match-p "echo 30\n.*TAB for less" (row "c1")))))))
+        ;; TAB on it shows the rest; that is over with the command, which goes to the history folded
+        (with-temp-buffer
+          (insert (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))
+          (goto-char (point-min)) (search-forward "echo 2")
+          (cl-letf (((symbol-function 'neomoon-view-key-at) (lambda (&rest _) "c1"))
+                    ((symbol-function 'neomoon-view-cell) (lambda (key) (assoc key (mapcar (lambda (n) (list (car n) (cdr n) 1)) (neomoon-transcript--nodes "manager"))))))
+            (neomoon-transcript-tab)))
+        (should (string-match-p "echo 30\n.*TAB for less" (row "c1")))
+        (should-not (alist-get 'c1 (neomoon-get "ui/folds")))))))
 
 (ert-deftest neomoon-transcript-busy-row-is-one-line-when-no-message-waits ()
   (neomoon-transcript-blocked-test--with

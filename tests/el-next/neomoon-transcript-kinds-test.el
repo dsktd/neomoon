@@ -38,6 +38,7 @@
     ("tool, failed" (tool ,neomoon-transcript-kinds-test--tool ((text . "Exit code 2\nno") (ok . :false)) "closed" nil))
     ("tool, running" (tool ,neomoon-transcript-kinds-test--tool nil "running" nil))
     ("tool, open" (tool ,neomoon-transcript-kinds-test--tool ((text . "a\nb") (ok . t)) "closed" nil) ((t1 . t)))
+    ("command, running" (widget ,#'neomoon-transcript--draw-running (:kind shell :task running :first t :last t :id "t1" :command "ls /tmp")))
     ("note" (note ((id . "n1") (type . "note") (text . "Hand-off: x"))))
     ("op, sending" (op ((id . "o1") (op . "say") (text . "typed") (state . pending))))
     ("op, failed" (op ((id . "o2") (op . "say") (text . "typed") (state . failed) (error . "input disabled"))))

@@ -1218,6 +1218,20 @@ chat's end; nil when none does."
      (and (equal (alist-get 'tool b) "Bash") (not (equal (alist-get 'state b) "open"))
           (neomoon-transcript-tools-str (alist-get 'input b) 'command)))))
 
+(defun neomoon-transcript--running-nodes (nodes)
+  "The commands NODES, which run, as the items of one plate, a gap above it."
+  (and nodes
+       (cons (cons "rule:running" '(rule "chat"))
+             (cl-loop for (node . more) on nodes for first = t then nil
+                      collect (list (car node) 'widget #'neomoon-transcript--draw-running
+                                    (list :kind 'shell :task 'running :first first :last (null more)
+                                          :id (car node) :command (alist-get 'command (alist-get 'input (nth 2 node)))
+                                          :whole (alist-get (neomoon-transcript--running-fold (car node)) (neomoon-get "ui/folds"))))))))
+
+(defun neomoon-transcript--running-fold (id)
+  "The fold of the command ID while it runs: done, it is folded again."
+  (intern (concat id "/running")))
+
 (defun neomoon-transcript--nodes (role)
   "The nodes (KEY . DATA) of ROLE's transcript, in three sections: the chat,
 oldest first, queued ops; Live, the widgets of
@@ -1292,11 +1306,12 @@ and a row for the rest; only those get data, so a flush costs the window."
                       (nreverse waiting)
                       (seq-filter behind rows)
                       (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-input-functions)))
-            (if-let* ((live (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)))
+            ;; what runs is right below what you write, on a plate; done, it goes to the commands (the user, 12-26)
+            (neomoon-transcript--running-nodes (seq-filter #'neomoon-transcript--runs-p commands))
+            (if-let* ((live (mapcan(lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)))
                 (append (list (cons "rule:chat" '(rule "chat"))) live (list (cons "rule" '(rule "commands"))))
               (list (cons "rule" '(rule))))
-            ;; what runs is first, open, and folds where it is once it is done (the user, 12-26)
-            (seq-filter #'neomoon-transcript--runs-p commands) (seq-remove #'neomoon-transcript--runs-p commands)
+            (seq-remove #'neomoon-transcript--runs-p commands)
             (and (> (cdr hidden) 0) (list (cons "more:commands" `(more ,(cdr hidden) commands)))))))
 
 ;;;; Log
@@ -1469,15 +1484,20 @@ It is in the node's data, so that another width draws the table again."
 
 (defconst neomoon-transcript-running-lines 20 "The most lines a running command shows, until TAB on it shows the rest.")
 
-(defun neomoon-transcript--running (command whole)
-  "The row of a COMMAND that runs: itself, cut unless WHOLE.
+(defun neomoon-transcript--draw-running (item _role)
+  "The command of ITEM, which runs: itself in bold, cut unless :whole.
 The busy row says what it is for and how long it runs."
-  (let* ((lines (split-string (neomoon-transcript-shell command) "\n")) (more (- (length lines) neomoon-transcript-running-lines)))
-    (concat (neomoon-transcript-glyph :fold-open) " "
-            (propertize (neomoon-transcript-glyph :command) 'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :command))) " "
-            (string-join (if whole lines (seq-take lines neomoon-transcript-running-lines)) "\n    ") "\n"
-            (and (> more 0) (propertize (if whole "    TAB for less\n" (format "    %s %d more lines · TAB for all\n" (neomoon-transcript-glyph :more) more))
-                                        'face (neomoon-transcript-face 'note))))))
+  (let* ((lines (split-string (neomoon-transcript-shell (plist-get item :command)) "\n")) (whole (plist-get item :whole))
+         (more (- (length lines) neomoon-transcript-running-lines)) (rest (neomoon-transcript-live-margin))
+         (code (string-join (if whole lines (seq-take lines neomoon-transcript-running-lines)) "\n  ")))
+    (add-face-text-property 0 (length code) 'bold t code)
+    (let ((text (concat (propertize (neomoon-transcript-glyph :command) 'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :command))) " "
+                        code "\n"
+                        (and (> more 0) (propertize (if whole "  TAB for less\n" (format "  %s %d more lines · TAB for all\n" (neomoon-transcript-glyph :more) more))
+                                                    'face (neomoon-transcript-face 'note))))))
+      (add-text-properties 0 (length text) (list 'neomoon-fold (neomoon-transcript--running-fold (plist-get item :id)) 'line-prefix rest 'wrap-prefix rest) text)
+      (put-text-property 0 (1+ (string-search "\n" text)) 'line-prefix (neomoon-transcript-live-margin nil :command t) text)
+      text)))
 
 (defun neomoon-transcript--draw-tool (data _role)
   "A command row, folded unless ui/folds says it is open: its body is in the
@@ -1485,12 +1505,11 @@ buffer, invisible, so a toggle is a property change and not a redraw."
   (pcase-let* ((`(,_ ,b ,result ,turn ,desc) data)
                (id (intern (alist-get 'id b))) (open (alist-get id (neomoon-get "ui/folds"))))
     (neomoon-transcript-logged
-     (if (neomoon-transcript--runs-p (cons id data)) (neomoon-transcript--running (alist-get 'command (alist-get 'input b)) open)
-       (concat (propertize (neomoon-transcript-glyph :fold-shut) 'neomoon-fold-head id 'display (and open (neomoon-transcript-glyph :fold-open)))
-               " " (neomoon-transcript-tools-row b result (list :turn turn :describe (lambda (_) desc))) "\n"
-               (propertize (mapconcat (lambda (l) (if (equal l "") l (concat "    " l)))   ; by line: a regexp loses the first letter's face
-                                      (split-string (neomoon-transcript-tools-body b result nil open) "\n") "\n")
-                           'neomoon-fold-body id 'invisible (unless open 'neomoon-transcript-fold))))
+     (concat (propertize (neomoon-transcript-glyph :fold-shut) 'neomoon-fold-head id 'display (and open (neomoon-transcript-glyph :fold-open)))
+             " " (neomoon-transcript-tools-row b result (list :turn turn :describe (lambda (_) desc))) "\n"
+             (propertize (mapconcat (lambda (l) (if (equal l "") l (concat "    " l)))   ; by line: a regexp loses the first letter's face
+                                    (split-string (neomoon-transcript-tools-body b result nil open) "\n") "\n")
+                         'neomoon-fold-body id 'invisible (unless open 'neomoon-transcript-fold)))
      (neomoon-transcript-colour (cond ((null result) :agent) ((eq (alist-get 'ok result) :false) :error) (t :ok)))
      nil (neomoon-transcript-glyph :dot))))
 
@@ -1820,6 +1839,7 @@ While one does, queue the next tick."
   (neomoon-transcript-register 'blocked 'chat (concat board ": blocked on") #'neomoon-transcript--draw-blocked)
   (neomoon-transcript-register 'more (lambda (data) (nth 2 data)) (concat board ": earlier nodes") #'neomoon-transcript--draw-more)
   (neomoon-transcript-register 'earlier 'chat (concat board ": earlier turns") #'neomoon-transcript--draw-earlier)
+  (neomoon-transcript-register 'running 'live (concat board ": running command") #'neomoon-transcript--draw-running)
   (neomoon-transcript-register 'tool 'commands (concat board ": command row") #'neomoon-transcript--draw-tool)
   (neomoon-transcript-register 'divider 'chat (concat board ": earlier session divider") #'neomoon-transcript--draw-divider)
   (neomoon-transcript-register 'note 'commands (concat board ": command row, note") #'neomoon-transcript--draw-note))
@@ -1986,7 +2006,7 @@ Elsewhere above the commands go to the next button on screen; among them it
 only folds (the user, 12-26)."
   (interactive)
   (pcase (nth 1 (neomoon-view-cell (neomoon-view-key-at)))
-    (`(,(or 'tool 'more) . ,_) (neomoon-transcript-fold))
+    ((or `(,(or 'tool 'more) . ,_) `(widget neomoon-transcript--draw-running . ,_)) (neomoon-transcript-fold))
     ((guard (when-let* ((rule (neomoon-view-pos "rule"))) (> (point) rule))) (message "Nothing to open here"))
     (_ (neomoon-transcript-button-next))))
 
