@@ -274,9 +274,12 @@ def service-check [row: record, tail: list<string>]: nothing -> record {
     if $row.state != running {
         return (check Services $"service.($row.name)" $row.name fail $"($row.state)($port)" $"claude-services start ($row.name) in its container; claude-services logs ($row.name)" --open $log --service $restartable)
     }
-    # The supervisor's own lines carry a time. An exit by a signal (-1) is also what a stop or a
-    # restart by hand leaves, so only many of them count.
-    let ends = $tail | parse -r '^claude-services: exit (?<code>-?\d+) (?<at>\S+)' | where {|e| try { (now) - ($e.at | into datetime | format date "%s" | into int) < 3600 } catch { false } }
+    # The supervisor's own lines carry a time. An end it was asked for (its line since the run's
+    # start) is no crash, whatever the code; a signal from elsewhere (-1) counts only when many.
+    let unasked = $tail | reduce --fold {asked: false, lines: []} {|l, acc|
+        if ($l | str starts-with "claude-services: starting") { $acc | update asked false } else if $l == "claude-services: stopped by request" { $acc | update asked true } else if $acc.asked { $acc } else { $acc | update lines ($acc.lines | append $l) }
+    } | get lines
+    let ends = $unasked | parse -r '^claude-services: exit (?<code>-?\d+) (?<at>\S+)' | where {|e| try { (now) - ($e.at | into datetime | format date "%s" | into int) < 3600 } catch { false } }
     let killed = $ends | where code in ["-1" "143"] | length
     let crashes = ($ends | where code not-in ["0" "-1" "143"] | length) + (if $killed >= 5 { $killed } else { 0 })
     # Only the current run counts: what an earlier run (or the container before) logged is history.
