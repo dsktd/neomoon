@@ -922,8 +922,8 @@ of a long transcript take seconds and kept the editor busy."
 (ert-deftest neomoon-transcript-nodes-name-a-run-once-and-show-a-time-when-it-changes ()
   "Adjacent messages of one speaker draw the name on the first only, and a
 time whenever it differs from the last one shown; a message of the user mid-turn
-ends the run, so the next text names the reply again (12-13), after a
-blank line where the speaker changes."
+ends the run, so the next text names the reply again (12-13); every message
+but the first is after a blank line."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
         (neomoon-state--subs nil) (neomoon-view--live nil))
     (neomoon-state-load "session/manager"
@@ -936,7 +936,7 @@ blank line where the speaker changes."
                           (agents)))
     (let ((runs (mapcar (lambda (n) (list (car n) (and (nth 2 (cdr n)) t) (nth (if (eq (cadr n) 'user) 3 4) (cdr n))))
                         (seq-filter (lambda (n) (memq (cadr n) '(user text))) (neomoon-transcript--nodes "manager")))))
-      (should (equal runs '(("a1" t name) ("a2" nil nil) ("a3" t nil) ("u" nil gap) ("a4" nil gap)))))))
+      (should (equal runs '(("a1" t name) ("a2" nil more) ("a3" t more) ("u" nil gap) ("a4" nil gap)))))))
 
 (defun neomoon-transcript-test--long (n)
   "The session document of a long session: N turns, each a prompt, an Agent call, a message to its agent and a reply."
@@ -1842,11 +1842,28 @@ another editor wrote with an older marker; a later one in that file moves it on.
         (should-not (string-match-p "…" (cdr idle)))
         (should-not (equal (car running) (car idle)))))   ; so the row is drawn again
     ;; a message the session holds behind its turn, on any of its lines' speaker runs
-    (dolist (lead '(name nil))
+    (dolist (lead '(name more))
       (should (string-match-p "…" (neomoon-transcript-busy-test--mark
-                                   (neomoon-transcript--draw-user `(user ((queued . t) (text . "hi")) nil ,lead nil) "manager")))))
+                                   (string-trim-left (neomoon-transcript--draw-user `(user ((queued . t) (text . "hi")) nil ,lead nil) "manager") "\n")))))
     (should-not (string-match-p "…" (neomoon-transcript-busy-test--mark
                                      (neomoon-transcript--draw-user '(user ((text . "hi")) nil name nil) "manager"))))))
+
+(ert-deftest neomoon-transcript-messages-are-set-apart-and-lists-hang ()
+  "A blank line is before the next message of a speaker, and a list item, a
+number and a quote wrap to below their own text, on a phone too (12-26)."
+  (dolist (neomoon-region-shape '(wide narrow))
+    (let* ((col (neomoon-transcript-token :cols :speaker))
+           (text (neomoon-transcript--draw-text
+                  '(text ((id . "m") (state . "done") (text . "Plain\n\n- item\n  - nested\n10. ten\n> said")) nil nil more nil) "manager"))
+           (at (lambda (word)
+                 (let* ((p (get-text-property (string-search word text) 'wrap-prefix text)))
+                   (car (nth 2 (get-text-property (1- (length p)) 'display p)))))))
+      (should (string-prefix-p "\nPlain" text))
+      (should (= (funcall at "Plain") col))
+      (should (= (funcall at "item") (+ col 2)))
+      (should (= (funcall at "nested") (+ col 4)))
+      (should (= (funcall at "ten") (+ col 4)))
+      (should (= (funcall at "said") (+ col 2))))))
 
 ;;;; What a waiting message is blocked on
 

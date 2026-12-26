@@ -27,12 +27,12 @@
   (string-join (cl-loop for i below 14 collect (format "step %d" i)) "\n"))
 
 (defconst neomoon-transcript-kinds-test--cases
-  `(("user" (user ((id . "u1") (text . "Fix run.nu\nplease")) ,neomoon-transcript-kinds-test--started t))
+  `(("user" (user ((id . "u1") (text . "Fix run.nu\nplease")) ,neomoon-transcript-kinds-test--started name))
     ("user, after a reply" (user ((id . "u2") (text . "And then?")) nil gap))
-    ("text, first of its turn" (text ((id . "m1") (text . "Done.\n\nSecond **para**")) ,neomoon-transcript-kinds-test--started nil t))
-    ("text, continued" (text ((id . "m2") (text . "More.")) nil nil nil))
-    ("text, last read" (text ((id . "m3") (text . "Read.")) nil nil nil read))
-    ("text, new" (text ((id . "m4") (text . "New one.\nTwo lines.")) nil nil nil bar))
+    ("text, first of its turn" (text ((id . "m1") (text . "Done.\n\nSecond **para**")) ,neomoon-transcript-kinds-test--started nil name))
+    ("text, continued" (text ((id . "m2") (text . "More.")) nil nil more))
+    ("text, last read" (text ((id . "m3") (text . "Read.")) nil nil more read))
+    ("text, new" (text ((id . "m4") (text . "New one.\nTwo lines.")) nil nil more bar))
     ("unread marker" (unread 3))
     ("tool, folded" (tool ,neomoon-transcript-kinds-test--tool ((text . "a\nb") (ok . t) (started . 1794975065.0)) "closed" nil))
     ("tool, failed" (tool ,neomoon-transcript-kinds-test--tool ((text . "Exit code 2\nno") (ok . :false)) "closed" nil))

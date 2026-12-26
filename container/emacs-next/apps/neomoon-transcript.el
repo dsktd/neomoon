@@ -1266,7 +1266,7 @@ and a row for the rest; only those get data, so a flush costs the window."
             (shown (if talk (> (cl-incf (car seen)) (car hidden)) (> (cl-incf (cdr seen)) (cdr hidden))))
             (turn (and shown (gethash (alist-get 'turn b) by-turn))) (started (alist-get 'started turn))
             (time (neomoon-transcript--clock started))   ; a run names its speaker once, and a time only when it changes
-            (at (and talk shown time (not (equal time clock)) started)) (lead (and talk (if (eq kind prev) nil (if prev 'gap 'name)))))
+            (at (and talk shown time (not (equal time clock)) started)) (lead (and talk (cond ((eq kind prev) 'more) (prev 'gap) (t 'name)))))
        (when shown
          (when (and (equal id (car unread)) (eq kind 'text)) (setq span t) (push (cons "unread" `(unread ,(length unread) ,unread)) chat))
          (when (equal id (car (last unread))) (setq span nil))   ; your messages in the span are barred too (12-15)
@@ -1340,10 +1340,22 @@ without one), then NAME, and the text from column COL."
                                 'face (neomoon-transcript-face 'speaker colour t)))
           (neomoon-transcript--at col)))
 
+(defun neomoon-transcript--hang (text colour col)
+  "Wrap each line of TEXT, whose text is at column COL, to below its own words.
+Those start after its indentation and its bullet, number or quote bar."
+  (let ((pos 0) end)
+    (while (setq end (string-search "\n" text pos))
+      (string-match "^ *\\(?:[•▎*+-] +\\|[0-9]+[.)] +\\)?" text pos)
+      (let ((hang (min 8 (- (match-end 0) pos))))   ; deep code keeps room on a phone
+        (when (and (> hang 0) (not (get-text-property pos 'display text)))
+          (put-text-property pos end 'wrap-prefix (neomoon-transcript--prefix colour (+ col hang)) text)))
+      (setq pos (1+ end)))))
+
 (defun neomoon-transcript-logged (text colour &optional time mark name col)
   "TEXT, whole lines, as a log entry: TIME, MARK (a dot) in COLOUR and NAME on
 its first line, the gutter and column COL (the text's, or the speaker's after
-a name) on the others, wrapped ones too; a message's blank ends are dropped."
+a name) on the others, wrapped ones too; a message's blank ends are dropped
+and its list items wrap to below their own text."
   (let* ((text (if name (concat (string-trim text "\\(?:[ \t]*\n\\)+" "\\(?:\n[ \t]*\\)+") "\n") text))
          (head (string-join (delq nil (list (and (not (equal name "")) name) time)) " "))   ; no time column on a phone: it follows the name
          (narrow (and name (eq neomoon-region-shape 'narrow)))   ; a phone: the name on a line of its own (12-13)
@@ -1357,6 +1369,7 @@ a name) on the others, wrapped ones too; a message's blank ends are dropped."
                                      'wrap-prefix rest)
                          text)
     (add-text-properties end (length text) (list 'line-prefix rest 'wrap-prefix rest) text)
+    (when name (neomoon-transcript--hang text colour col))
     text))
 
 (defun neomoon-transcript--clock (started)
@@ -1402,14 +1415,15 @@ A widget is found by its renderer."
 
 (defun neomoon-transcript--said (text colour at lead name &optional span mark)
   "TEXT as a message of NAME in COLOUR, with its time AT (an epoch or nil).
-LEAD says it starts a run of one speaker's messages: only that one has the
-name; `gap' puts a blank line before it, where the speaker changes.
+LEAD is `name' for the first message, `gap' where the speaker changes and
+`more' for the next of the same speaker, which has no name; the last two
+have a blank line before them.
 SPAN is `read' (the last read message, a hollow dot) or `bar' (new); MARK,
 when given, is the gutter's instead."
-  (concat (and (eq lead 'gap) (propertize "\n" 'line-prefix (neomoon-transcript--prefix nil (neomoon-transcript-token :cols :text))))
+  (concat (and (memq lead '(gap more)) (propertize "\n" 'line-prefix (neomoon-transcript--prefix nil (neomoon-transcript-token :cols :text))))
           (neomoon-transcript-logged text colour (neomoon-transcript--clock at)
-                                     (cond (mark) ((eq span 'read) (neomoon-transcript-glyph :read)) ((or lead at) (neomoon-transcript-glyph :dot)))
-                                     (if lead name "") (neomoon-transcript-token :cols :speaker))))
+                                     (cond (mark) ((eq span 'read) (neomoon-transcript-glyph :read)) ((or at (memq lead '(name gap))) (neomoon-transcript-glyph :dot)))
+                                     (if (memq lead '(name gap)) name "") (neomoon-transcript-token :cols :speaker))))
 
 (defun neomoon-transcript--draw-user (data _role)
   (pcase-let ((`(,_ ,b ,at ,lead ,span) data))

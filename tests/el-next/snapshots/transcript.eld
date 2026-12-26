@@ -91,6 +91,12 @@
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (19 . width))))))))
  ("text, continued"
+  ("\n"
+   (line-prefix
+    ((" " (face nil display (space :align-to (7 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (9 . width))))
+     (" " (face nil display (space :align-to (9 . width)))))))
   ("More.\n"
    (line-prefix
     ((" " (face nil display (space :align-to (7 . width))))
@@ -103,6 +109,12 @@
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (19 . width))))))))
  ("text, last read"
+  ("\n"
+   (line-prefix
+    ((" " (face nil display (space :align-to (7 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (9 . width))))
+     (" " (face nil display (space :align-to (9 . width)))))))
   ("Read.\n"
    (line-prefix
     ((" " (face nil display (space :align-to (7 . width))))
@@ -115,6 +127,15 @@
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (19 . width))))))))
  ("text, new"
+  ("\n"
+   (neomoon-unread "m4" line-prefix
+		   ((" "
+		     (face nil display (space :align-to (7 . width))))
+		    ("┃" (face ((:foreground "#d9c56a"))))
+		    (" "
+		     (face nil display (space :align-to (9 . width))))
+		    (" "
+		     (face nil display (space :align-to (9 . width)))))))
   ("New one.\n"
    (neomoon-unread "m4" line-prefix
 		   ((" "
