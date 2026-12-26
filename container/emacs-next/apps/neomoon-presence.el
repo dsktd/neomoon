@@ -332,13 +332,19 @@ The agent whose block started it, when it has one, else the session."
     (if (and up (not (equal up (alist-get 'id agent)))) (concat role "/" up) role)))
 
 (defvar neomoon-presence--hidden)
+(defun neomoon-presence--wisp-undrawn-p ()
+  "Non-nil while no wisp can be seen.
+Reduced motion, frames too slow, no graphic frame, or a shader the
+renderer refused."
+  (or neomoon-reduced-motion neomoon-presence--hidden (not (neomoon-fx-available-p))))
+
 (defun neomoon-presence--wisp-wanted ()
   "Who should be out, as (ID ROLE MOOD SPOT PARENT).
 Each session first, then each live subagent in the mood of its state,
 with its parent's id (the agent that started it, else the session);
-none with `neomoon-reduced-motion', or while they hide from slow frames."
+none while `neomoon-presence--wisp-undrawn-p'."
   (let (roles agents)
-    (dolist (key (and (not neomoon-reduced-motion) (not neomoon-presence--hidden) (neomoon-state-keys)))
+    (dolist (key (and (not (neomoon-presence--wisp-undrawn-p)) (neomoon-state-keys)))
       (when (string-prefix-p "session/" key)
         (let ((role (substring key 8)) (mood (neomoon-presence--wisp-mood key)))
           (when mood
@@ -408,8 +414,8 @@ Trips that are over are dropped first: one left would keep the wisps awake."
     (neomoon-presence--wisp-show)))
 
 (defun neomoon-presence-wisp-refresh ()
-  "Sync the wisps now, for a shape that changed."
-  (neomoon-presence--wisp-sync))
+  "Sync the wisps now, for a shape that changed; nothing while they are off."
+  (when neomoon-presence--wisp-sub (neomoon-presence--wisp-sync)))
 
 (defun neomoon-presence--wisp-free ()
   "Free the slots of the wisps that finished fading.
@@ -552,7 +558,32 @@ While drawn, look again once they could doze."
   "Seconds from a change to its sync: the display has caught up by then.")
 (defvar neomoon-presence--wisp-changed nil "The documents changed since the last sync.")
 
+(defvar neomoon-presence--wisp-asleep nil "Non-nil once the wisps were put away because none can be seen.")
+
+(defun neomoon-presence--wisp-learn ()
+  "Learn what the sessions hold, so that only what comes later plays."
+  (dolist (key (neomoon-state-keys))
+    (when (string-prefix-p "session/" key)
+      (neomoon-presence--react-scan key t)
+      (neomoon-presence--mail-session key t))
+    (when (string-prefix-p "mail/" key) (neomoon-presence--mail-bus (substring key 5) t)))
+  (neomoon-presence--mail-follow))
+
 (defun neomoon-presence--wisp-event (paths)
+  "Something changed in PATHS: follow it while wisps can be seen.
+The first change after they cannot puts them away, the first after they can
+again brings them back; between the two nothing is done."
+  (cond ((not (neomoon-presence--wisp-undrawn-p))
+         (when neomoon-presence--wisp-asleep
+           (setq neomoon-presence--wisp-asleep nil)
+           (neomoon-presence--wisp-learn)
+           (neomoon-presence--wisp-sync))
+         (neomoon-presence--wisp-changes paths))
+        ((not neomoon-presence--wisp-asleep)
+         (setq neomoon-presence--wisp-asleep t)
+         (neomoon-presence--wisp-sync))))
+
+(defun neomoon-presence--wisp-changes (paths)
   "A session document, a pin or a setting changed in PATHS: sync soon.
 Every change to a session, its `stream' too, lets the ink follow its reply.
 A changed inbox of the bus sends its new messages.
@@ -2011,7 +2042,7 @@ A `spin' mark in its colour sits on the target's line meanwhile."
 
 (defun neomoon-presence--work-cleared (sig)
   "The warning SIG was cleared: end its wisps' spin and lift them."
-  (when neomoon-presence--wisp-sub (neomoon-presence-wisp-refresh)) ; wisps on
+  (neomoon-presence-wisp-refresh)
   (dolist (w (copy-sequence neomoon-presence--wisps))
     (let ((id (plist-get w :id)))
       (when (equal sig (neomoon-presence--work-sig (neomoon-presence--work-brief id)))
@@ -2554,12 +2585,9 @@ of the tab bar, the borders and the mode lines never open."
   (add-hook 'post-command-hook #'neomoon-presence--play-check)
   (add-hook 'neomoon-scroll-functions #'neomoon-presence--play-check)
   (add-hook 'window-size-change-functions #'neomoon-presence--play-check)
+  (setq neomoon-presence--wisp-asleep nil)
   (neomoon-presence--wisp-sync)
-  (dolist (key (neomoon-state-keys))
-    (when (string-prefix-p "session/" key)
-      (neomoon-presence--react-scan key t)
-      (neomoon-presence--mail-session key t)))
-  (neomoon-presence--mail-follow))
+  (neomoon-presence--wisp-learn))
 
 (defun neomoon-presence-wisp-stop ()
   "Put every wisp away."
@@ -2589,6 +2617,9 @@ of the tab bar, the borders and the mode lines never open."
   (neomoon-sched-cancel 'neomoon-presence-wisp-free)
   (neomoon-sched-cancel 'neomoon-presence-temper-save)
   (neomoon-presence--temper-save)
+  (neomoon-sched-cancel 'neomoon-presence-wisp-doze)
+  (dolist (m neomoon-fx--marks) ; a spin has no end of its own and keeps the shader drawing
+    (when (eq (car-safe (car m)) 'neomoon-presence-work) (neomoon-fx-unmark (car m))))
   (setq neomoon-presence--wisps nil)
   (neomoon-fx-off 'wisp))
 
@@ -2779,7 +2810,7 @@ read.  Settings are kept (`neomoon-settings-set') and apply at once."
                   (neomoon-settings-set sym (/ (round (* 100 (max min (min max new)))) 100.0))))
           ((commandp sym) (call-interactively sym))
           (t (neomoon-settings-set sym (not (symbol-value sym)))))
-    (when neomoon-presence--wisp-sub (neomoon-presence-wisp-refresh)) ; wisps on
+    (neomoon-presence-wisp-refresh)
     (neomoon-presence--panel-redraw)))
 
 (defun neomoon-presence--panel-section-at ()
@@ -2814,7 +2845,7 @@ read.  Settings are kept (`neomoon-settings-set') and apply at once."
 (defun neomoon-presence-panel-refresh ()
   "Sync the wisps and draw the panel again."
   (interactive)
-  (when neomoon-presence--wisp-sub (neomoon-presence-wisp-refresh))
+  (neomoon-presence-wisp-refresh)
   (neomoon-presence--panel-redraw))
 
 (defvar neomoon-presence-panel-map (make-sparse-keymap)

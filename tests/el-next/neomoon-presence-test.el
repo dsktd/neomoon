@@ -39,7 +39,7 @@
          (neomoon-source--defs (copy-sequence neomoon-source--defs)) (neomoon-source--watches nil)
          (neomoon-presence-test--temper-file (make-temp-name (expand-file-name "neomoon-temper" temporary-file-directory)))
          (neomoon-presence-test--wisp-shader nil) (neomoon-presence-test--wisp-uniforms nil))
-     (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () t))
+     (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () (null neomoon-fx--refused)))
                ((symbol-function 'neomoon-presence--temper-file) (lambda () neomoon-presence-test--temper-file))
                ((symbol-function 'neomacs-frame-shader)
                 (lambda (src &rest _) (setq neomoon-presence-test--wisp-shader (or src 'off)) 1.0))
@@ -355,6 +355,60 @@
      (neomoon-state-load "ui/settings" '((neomoon-reduced-motion . t)))
      (neomoon-state-flush)
      (should (cl-every (lambda (w) (plist-get w :fade)) neomoon-presence--wisps)))))
+
+;; Off is off: nothing the wisps keep runs, and nothing else brings them back.
+
+(defmacro neomoon-presence-test--counting-syncs (&rest body)
+  "Run BODY; how often the wisps were synced meanwhile."
+  `(let* ((n 0) (count (lambda (&rest _) (cl-incf n))))
+     (advice-add 'neomoon-presence--wisp-sync :before count)
+     (unwind-protect (progn ,@body n) (advice-remove 'neomoon-presence--wisp-sync count))))
+
+(ert-deftest neomoon-presence-wisp-off-ends-the-spin-at-a-work-target ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--wisp-session "a" "running")
+   (neomoon-presence-wisp-start)
+   (neomoon-fx-mark '(neomoon-presence-work "a/x0") 'spin '(10 10 20 20) [1.0 1.0 1.0])
+   (should (assoc '(neomoon-presence-work "a/x0") neomoon-fx--marks))
+   (neomoon-presence-wisp-stop)
+   (should-not neomoon-fx--marks)))
+
+(ert-deftest neomoon-presence-wisp-off-stays-off-when-a-shape-changes ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--wisp-session "a" "running")
+   (neomoon-presence-wisp-start)
+   (neomoon-presence-wisp-stop)
+   (neomoon-presence-wisp-refresh)
+   (should-not neomoon-presence--wisps)
+   (should-not (memq 'wisp neomoon-fx--on))))
+
+(ert-deftest neomoon-presence-wisp-not-drawn-does-no-work-and-comes-back ()
+  (dolist (off '(motion hidden screen refused))
+    (neomoon-presence-test--wisp-with
+     (let ((neomoon-reduced-motion nil) (neomoon-presence--hidden nil) (screen t))
+       (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () (and screen (null neomoon-fx--refused)))))
+         (cl-flet ((switch (on)
+                     (pcase off
+                       ('motion (setq neomoon-reduced-motion (not on)))
+                       ('hidden (setq neomoon-presence--hidden (not on)))
+                       ('screen (setq screen on))
+                       ('refused (setq neomoon-fx--refused (and (not on) '(wisp)))))))
+           (neomoon-presence-test--wisp-session "a" "running")
+           (neomoon-presence-wisp-start)
+           (should neomoon-presence--wisps)
+           (switch nil)
+           (neomoon-presence-test--wisp-session "a" "waiting")
+           (neomoon-state-flush)            ; the one that puts them away
+           (should (cl-every (lambda (w) (plist-get w :fade)) neomoon-presence--wisps))
+           (should (eql 0 (neomoon-presence-test--counting-syncs
+                           (dolist (state '("running" "waiting" "running"))
+                             (neomoon-presence-test--wisp-session "a" state)
+                             (neomoon-state-flush)))))
+           (switch t)
+           (neomoon-presence-test--wisp-session "a" "waiting")
+           (neomoon-state-flush)
+           (let ((w (neomoon-presence--wisp-find "a")))
+             (should (and w (not (plist-get w :fade)) (eql 2 (plist-get w :mood)))))))))))
 
 ;;;; Messages
 
@@ -982,7 +1036,7 @@ The window is (0 0 800 480); session \"a\" is at rest and its wisp is out."
          (neomoon-presence--wisps nil) (neomoon-presence--wisp-sub nil) (neomoon-presence--behavior-sub nil)
          (neomoon-presence-vibe nil) (neomoon-reduced-motion nil) (neomoon-presence-whimsy t)
          (neomoon-presence-persona-enabled t) (neomoon-presence-persona-per-hour 6) (neomoon-presence--persona-active nil))
-     (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () t))
+     (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () (null neomoon-fx--refused)))
                ((symbol-function 'neomacs-frame-shader) (lambda (&rest _) 1.0))
                ((symbol-function 'neomacs-frame-shader-set-uniform) #'ignore))
        (unwind-protect (progn (neomoon-presence-behavior-start) ,@body)
@@ -1604,12 +1658,12 @@ first line of each ends in the square (300 96 16 16)."
      (let ((neomoon-presence-reading-band nil))
        (neomoon-presence-test--tool "t1" "Grep" 'pattern "x")
        (neomoon-presence-test--run job))
-     (let ((neomoon-reduced-motion t))
-       (neomoon-presence-test--tool "t2" "Edit" 'file_path "/e" 'old_string "a" 'new_string "b")
-       (neomoon-presence-test--run job))
      (let ((neomoon-presence-nibble-spill nil) (neomoon-presence-fishing-line nil))
        (neomoon-presence-test--tool "t3" "Edit" 'file_path "/e" 'old_string "a" 'new_string "b")
        (neomoon-presence-test--run job))
+     (let ((neomoon-reduced-motion t)) ; not even looked at
+       (neomoon-presence-test--tool "t2" "Edit" 'file_path "/e" 'old_string "a" 'new_string "b")
+       (should-not (gethash job neomoon-sched--pending)))
      (should-not neomoon-presence--read-held)
      (should-not neomoon-fx--marks)
      (should-not (gethash '(neomoon-presence-read "a") neomoon-sched--pending)))))
