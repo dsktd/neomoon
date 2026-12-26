@@ -32,7 +32,8 @@ in container/emacs-next, still soaking, another promote running). A failed check
 restart, wakes the mechanic with one `repair` alarm (`promote: ...`); a failure is not tried again until the dev
 slot takes code again (editor/promote-failed).
 A publish has no history in common with the one before, so on a host that follows them --auto lets a new one
-replace the good one.
+replace the good one. A main that does share some but left the good commit out (a publish made on top of an older
+one, a good line of cherry-picks) is a failure like the others: it takes a --replace.
 --first is a promoted slot's start without a good checkout (container/services/claude-neomacs/run): the good
 commit is checked out again or, on a fresh install, what the checkout is at becomes the first good one, with no
 check: there is nothing better to run, and the slot would run that very code anyway.
@@ -277,9 +278,9 @@ def auto(soak=10.0, repo=ROOT, svc=None):
     old = git("rev-parse", "--verify", "-q", REF, repo=repo, check=False)
     if not sha or not started or time.time() - started < soak * 60:
         return 0, ""
-    # older than the good commit, or nothing of the editor changed
+    # older than the good commit, or nothing of the editor changed; a sha beside it is refused aloud by promote()
     publish = old and git("merge-base", old, sha, repo=repo, check=False) is None
-    if old and (not publish and git("merge-base", "--is-ancestor", old, sha, repo=repo, check=False) is None
+    if old and (git("merge-base", "--is-ancestor", sha, old, repo=repo, check=False) is not None
                 or not git("diff", "--name-only", old, sha, "--", "container/emacs-next", repo=repo)):
         return 0, ""
     failed, key = svc / "editor/promote-failed", f"{sha} {started:.0f}"

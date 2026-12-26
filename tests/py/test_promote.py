@@ -294,6 +294,25 @@ class AutoTests(unittest.TestCase):
         self.assertEqual((code, self.good()), (0, sha), msg)
         self.assertIn("a new publish", (self.svc / "editor/good.log").read_text())
 
+    def test_a_main_beside_the_good_commit_alarms_once(self):
+        """A publish on top of an older one: stable must not stay behind without a word."""
+        base = git(self.repo, "rev-parse", self.sha + "^").strip()
+        self.auto()
+        git(self.repo, "checkout", "-q", "-B", "main", base)
+        self.edit("two")
+        code, msg = self.auto()
+        self.assertEqual((code, self.good()), (1, self.sha), msg)
+        self.assertIn("--replace", self.alarms[0])
+        self.assertEqual(self.again(), (0, ""))
+        self.assertEqual(len(self.alarms), 1)
+
+    def test_silent_when_main_is_older_than_the_good_commit(self):
+        self.later("two")
+        self.auto()
+        git(self.repo, "branch", "-f", "nm-good", "main")
+        self.assertEqual(self.auto(), (0, ""))
+        self.assertEqual(self.alarms, [])
+
     def test_silent_while_soaking(self):
         self.assertEqual(self.auto(9), (0, ""))
         self.assertIsNone(self.good())
