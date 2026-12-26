@@ -1299,6 +1299,29 @@ The window is (0 0 800 480); session \"a\" is at rest and its wisp is out."
      (neomoon-presence-wisp-start)
      (should (equal (plist-get (neomoon-presence--wisp-find "a") :to) (plist-get (neomoon-presence--wisp-find "a/x0") :to))))))
 
+(ert-deftest neomoon-presence-work-a-role-works-where-the-fault-it-repairs-is-seen ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--wisp-session "a" "running")
+   (let ((neomoon-presence-work-functions '(neomoon-health--warning-work)) (neomoon-health--repairs nil) (neomoon-heal--seen (make-hash-table :test #'equal))
+         (neomoon-heal-file (make-temp-file "errors")) (neomoon-heal-emit-function #'ignore) (key '(neomoon-presence-work "a")) sig)
+     (unwind-protect
+         (cl-letf (((symbol-function 'neomoon-presence--work-spot) (lambda (target) (and target '(400 . 300))))
+                   ((symbol-function 'neomoon-presence--work-rect) (lambda (_) '(390 290 16 16)))
+                   ((symbol-function 'get-buffer-window) (lambda (&rest _) 'win)))
+           (let ((neomoon-report-where (lambda () (list (current-buffer) "n")))) (setq sig (plist-get (neomoon-heal-report 'fallback 'x "no font") :id)))
+           (neomoon-presence-wisp-start)
+           (should-not (equal '(400 . 300) (plist-get (neomoon-presence--wisp-find "a") :to)))
+           (neomoon-api-call (list "errors" "repair" "sig" sig "role" "a"))
+           (should (equal (list (current-buffer) "n") (neomoon-presence--work-target "a")))
+           (should (equal '(400 . 300) (plist-get (neomoon-presence--wisp-find "a") :to)))
+           (should (alist-get key neomoon-fx--marks nil nil #'equal))
+           ;; resolved: it lifts and the mark is gone
+           (neomoon-state-load "resolved" `((sigs (,(intern sig) (at . ,(+ 5 (float-time)))))))
+           (neomoon-health--repairs-end)
+           (should-not neomoon-health--repairs)
+           (should-not (alist-get key neomoon-fx--marks nil nil #'equal)))
+       (delete-file neomoon-heal-file)))))
+
 (ert-deftest neomoon-presence-work-the-error-line-of-a-brief-is-its-signature ()
   (should (equal "abcd1234" (neomoon-presence--work-sig "fix\nerror: abcd1234\nmore")))
   (should-not (neomoon-presence--work-sig "error: abcd12"))

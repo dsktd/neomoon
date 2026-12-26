@@ -658,6 +658,11 @@ A `user-error' refuses the patch.")
                     (neomoon-heal--stale-files message frames))))
     (when files (neomoon-reload (delete-dups files)))))
 
+(defun neomoon-heal-where (sig)
+  "Where the fault SIG is seen, a target as in `neomoon-report-where', or nil."
+  (let ((where (plist-get (gethash sig neomoon-heal--seen) :where)))
+    (if (functionp where) (funcall where) where)))
+
 (defun neomoon-heal-report (kind source message &optional frames)
   "Count one occurrence of KIND at SOURCE with MESSAGE and FRAMES (symbols).
 The first of a signature is routed; the record is returned."
@@ -670,7 +675,8 @@ The first of a signature is routed; the record is returned."
             (let ((n (1+ (or (plist-get rec :count) 0))))
               (setq rec (list :id sig :kind kind :source source :message message
                               :count n :first (or (plist-get rec :first) (float-time))
-                              :last (float-time) :frames (seq-take frames 8)))
+                              :last (float-time) :frames (seq-take frames 8)
+                              :where (or neomoon-report-where (plist-get rec :where))))
               (puthash sig rec neomoon-heal--seen)
               (when (or (= n 1) (and (> n 1) (= n (expt 10 (floor (log n 10))))))
                 (neomoon-heal--append

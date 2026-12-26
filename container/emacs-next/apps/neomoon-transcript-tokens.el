@@ -114,9 +114,18 @@ without it is a fault to repair, so it is reported; a phone never has it."
                             (setq neomoon-transcript--icons-missed nil)
                             (neomoon-view-redraw-all))
                            ((and (not (eq system-type 'android)) (seq-some #'display-graphic-p (frame-list)))
-                            (neomoon-report 'fallback 'neomoon-transcript
-                                            (format "no font %s: commands have no logos" neomoon-transcript-icon-family)))))
+                            (let ((neomoon-report-where #'neomoon-transcript-command-place))
+                              (neomoon-report 'fallback 'neomoon-transcript
+                                              (format "no font %s: commands have no logos" neomoon-transcript-icon-family))))))
                    0 'neomoon-transcript-icons)))
+
+(defun neomoon-transcript-command-place ()
+  "The newest command of a transcript on screen, as (BUFFER NODE-KEY), or nil."
+  (seq-some (lambda (buf)
+              (and (get-buffer-window buf t)
+                   (when-let* ((cell (seq-find (lambda (c) (eq (car-safe (nth 1 c)) 'tool)) (buffer-local-value 'neomoon-view--cells buf))))
+                     (list buf (car cell)))))
+            (neomoon-view-buffers)))
 
 (defun neomoon-transcript-sign-gap (at &optional face)
   "What follows a sign that starts at column AT, up to its text, in FACE.

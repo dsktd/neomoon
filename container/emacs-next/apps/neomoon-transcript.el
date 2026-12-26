@@ -497,7 +497,8 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
   "Pass DETAIL of a broken KIND to the hook, once."
   (unless (gethash (cons kind detail) neomoon-transcript--inline-seen)
     (puthash (cons kind detail) t neomoon-transcript--inline-seen)
-    (neomoon-report 'unhandled kind detail)))
+    (let ((neomoon-report-where (and (cdr neomoon-widget-context) (list (current-buffer) (cdr neomoon-widget-context)))))
+      (neomoon-report 'unhandled kind detail))))
 
 (defun neomoon-transcript--inline-failed (what source reason)
   "SOURCE shown as code with REASON, for the broken WHAT."

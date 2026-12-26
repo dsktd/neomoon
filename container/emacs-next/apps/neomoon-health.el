@@ -489,13 +489,31 @@ Idempotent."
                                    (lambda (a b) (> (cdr (nth 2 a)) (cdr (nth 2 b))))))))
         (cons buf (car best))))))
 
+(defvar neomoon-health--repairs nil "What is being repaired: each (SIG ROLE . SINCE).")
+(defconst neomoon-health-repair-max 3600 "Seconds a repair nobody ended is believed.")
+
+(defun neomoon-health-repair-of (role)
+  "The signature of the fault ROLE repairs now, or nil."
+  (car (seq-find (pcase-lambda (`(,_ ,who . ,since)) (and (equal who role) (< (- (float-time) since) neomoon-health-repair-max)))
+                 neomoon-health--repairs)))
+
 (defun neomoon-health--warning-work (_id _brief sig)
-  "The work target of a subagent whose brief names SIG: its warning."
-  (and sig (neomoon-health-warning-at sig)))
+  "The work target for the fault SIG: where it is seen, else its warning."
+  (when sig
+    (let ((where (neomoon-heal-where sig)))
+      (if (and where (get-buffer-window (car where) t)) where (neomoon-health-warning-at sig)))))
 (add-hook 'neomoon-presence-work-functions #'neomoon-health--warning-work) ; at load: a reload registers it
 
 (defvar neomoon-health-warning-cleared-functions nil
-  "Functions called with a signature whose *Warnings* entry was just removed.")
+  "Functions called with a signature whose *Warnings* entry was just removed.
+A repair that ended gives the role that made it too.")
+
+(defun neomoon-health--repairs-end ()
+  "End the repairs whose fault is resolved."
+  (pcase-dolist (`(,sig ,role . ,since) (copy-sequence neomoon-health--repairs))
+    (when (neomoon-health--warnings-resolved-p (cons sig (floor since)))
+      (setq neomoon-health--repairs (assoc-delete-all sig neomoon-health--repairs))
+      (run-hook-with-args 'neomoon-health-warning-cleared-functions sig role))))
 
 (defun neomoon-health-warnings-clear ()
   "Remove the entries of *Warnings* whose signature is resolved.
@@ -517,7 +535,7 @@ Each leaves one pulse where it was, and its signature goes to
   "Tag the warnings and follow the document."
   (when neomoon-health--warnings-sub (neomoon-unsubscribe neomoon-health--warnings-sub))
   (advice-add 'display-warning :around #'neomoon-health--warnings-tag)
-  (setq neomoon-health--warnings-sub (neomoon-subscribe '("resolved") (lambda (_) (neomoon-health-warnings-clear)))))
+  (setq neomoon-health--warnings-sub (neomoon-subscribe '("resolved") (lambda (_) (neomoon-health-warnings-clear) (neomoon-health--repairs-end)))))
 
 (defun neomoon-health-warnings-resolve (sigs &optional now)
   "Write SIGS, a list of signatures, as resolved at NOW, and drop the old ones."
@@ -528,6 +546,13 @@ Each leaves one pulse where it was, and its signature goes to
                               old)))
     (dolist (sig sigs) (push (cons (intern sig) `((at . ,now))) table))
     (neomoon-file-write file (json-serialize `((sigs . ,table))))))
+
+(neomoon-api-define "errors repair" "Say that ROLE starts to repair the fault SIG (an id of `errors list'): its wisp works where the fault is seen, until `errors resolve'."
+    ((sig string :required t) (role string :default "mechanic"))
+  (unless (string-match-p "\\`[0-9a-f]\\{8\\}\\'" sig) (neomoon-api-fail 'invalid "sig: an 8-hex signature, as `errors list' gives it"))
+  (setq neomoon-health--repairs (cons (cons sig (cons role (float-time))) (seq-remove (lambda (r) (or (equal (car r) sig) (equal (cadr r) role))) neomoon-health--repairs)))
+  (when (fboundp 'neomoon-presence-wisp-refresh) (neomoon-presence-wisp-refresh))
+  (if (neomoon-health--warning-work nil nil sig) "its place is on screen" "its place is not on screen"))
 
 (neomoon-api-define "errors resolve" "Mark signatures (ids of `errors list' or of a device's log, space or comma separated) resolved: their *Warnings* entries leave the desktop's and every remote client's buffer."
     ((sig string :required t))

@@ -1959,13 +1959,14 @@ Return non-nil when asked."
 
 
 ;;;; Work
-;; A subagent's wisp goes to the thing its brief names: a function of
+;; A subagent's wisp goes to the thing its brief names, a role's to the fault it
+;; repairs (`errors repair'): a function of
 ;; `neomoon-presence-work-functions' turns the brief into a target, one
 ;; resolver into a place.  Edit flights use the same resolver.
 
 (defvar neomoon-health-warning-cleared-functions)
 (defvar neomoon-presence-work-functions nil
-  "Functions called with a subagent wisp's id, brief and `error:' signature.
+  "Functions called with a wisp's id, brief (a subagent's) and fault signature.
 One returns the target of its work, (BUFFER . POS) or (BUFFER NODE-KEY), or nil;
 the first answer wins.")
 
@@ -1994,8 +1995,9 @@ nearest it; a buffer no window shows is nil."
 
 (defun neomoon-presence--work-target (id)
   "The target of the work of wisp ID, or nil."
-  (when-let* ((brief (neomoon-presence--work-brief id)))
-    (run-hook-with-args-until-success 'neomoon-presence-work-functions id brief (neomoon-presence--work-sig brief))))
+  (let* ((brief (neomoon-presence--work-brief id))
+         (sig (if brief (neomoon-presence--work-sig brief) (and (fboundp 'neomoon-health-repair-of) (neomoon-health-repair-of id)))))
+    (when (or brief sig) (run-hook-with-args-until-success 'neomoon-presence-work-functions id brief sig))))
 
 (defun neomoon-presence--work-rect (target)
   "The frame rect of the line of TARGET, as `neomoon-presence--work-spot', or nil."
@@ -2014,12 +2016,13 @@ A `spin' mark in its colour sits on the target's line meanwhile."
                        (neomoon-fx-rgb (neomoon-role-colour (car (split-string id "/")))))
       (cons mood at))))
 
-(defun neomoon-presence--work-cleared (sig)
-  "The warning SIG was cleared: end its wisps' spin and lift them."
+(defun neomoon-presence--work-cleared (sig &optional role)
+  "The warning SIG was cleared: end its wisps' spin and lift them.
+ROLE is the one that repaired it, when it said so."
   (neomoon-presence-wisp-refresh)
   (dolist (w (copy-sequence neomoon-presence--wisps))
     (let ((id (plist-get w :id)))
-      (when (equal sig (neomoon-presence--work-sig (neomoon-presence--work-brief id)))
+      (when (or (equal id role) (equal sig (neomoon-presence--work-sig (neomoon-presence--work-brief id))))
         (neomoon-fx-unmark (list 'neomoon-presence-work id))
         (neomoon-presence--react id 'lift)))))
 

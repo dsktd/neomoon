@@ -71,6 +71,10 @@
   "Functions called with (KIND SOURCE MESSAGE FRAMES) for every failure reported.
 The self-healing loop records it here, once per signature (P3).")
 
+(defvar neomoon-report-where nil
+  "Where what is reported is seen: a target of `neomoon-presence-work-functions'
+or a function that returns one.")
+
 (defun neomoon-report (kind source message &optional frames)
   "Report a failure of KIND (a symbol) from SOURCE.
 MESSAGE says it and FRAMES are those of its stack, when there are any.
