@@ -1899,8 +1899,8 @@ another editor wrote with an older marker; a later one in that file moves it on.
     (let ((row (neomoon-transcript-blocked-test--row)))
       (should (string-match-p "tool +Run the tests +5s" row))
       (should-not (string-match-p "limit" row)))
-    ;; the message behind it, what goes on, then the command itself
-    (should (equal (mapcar #'car (neomoon-transcript--nodes "manager")) '("op:o1" "blocked" "rule" "c1")))
+    ;; what goes on, the message behind it, then the command itself
+    (should (equal (mapcar #'car (neomoon-transcript--nodes "manager")) '("blocked" "op:o1" "rule" "c1")))
     (neomoon-state-load "session/manager"
                         (neomoon-transcript-blocked-test--session
                          (list (neomoon-transcript-blocked-test--call 935.0 '(timeout . 600000)))))

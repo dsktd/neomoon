@@ -1284,14 +1284,14 @@ and a row for the rest; only those get data, so a flush costs the window."
                    ;; what waits behind the turn; a click shows on its widget
                    (rows (mapcar (lambda (r) (cons (concat "op:" (alist-get 'id r)) `(op ,r ,(and (funcall waits r) t)))) ops))
                    (behind (lambda (row) (and busy (not (alist-get 'taken (nth 2 row)))))))
-              ;; from the past to what you write (the user, 12-25): what the session has of yours, your messages
-              ;; behind its turn, the box, and below that what it does now (the user, 12-26)
+              ;; from the past to what you write (the user, 12-25 and 12-26): what the session has of yours, what it
+              ;; does now, your messages behind that, and the box
               (append (seq-remove behind rows)
+                      ;; there when idle too, blank: nothing moves as a turn starts or ends
+                      (and (neomoon-get key 'session) (list (cons "blocked" `(blocked ,info))))
                       (nreverse waiting)
                       (seq-filter behind rows)
-                      (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-input-functions)
-                      ;; there when idle too, blank: what is below stays where it is as a turn starts or ends
-                      (and (neomoon-get key 'session) (list (cons "blocked" `(blocked ,info))))))
+                      (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-input-functions)))
             (if-let* ((live (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)))
                 (append (list (cons "rule:chat" '(rule "chat"))) live (list (cons "rule" '(rule "commands"))))
               (list (cons "rule" '(rule))))

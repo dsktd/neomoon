@@ -12,9 +12,9 @@ the SPC leader and its menus (the preset app; SPC h help, SPC T tools, SPC r pic
 table, `?` a view's menu. Roles are tab-bar tabs (`gt` / `gT`, mouse-8 / mouse-9); a click focuses one, a
 middle click gives it a frame of its own. A busy role wears the activity mark (`…` in the run colour: a turn,
 compaction included) on its tab and on the phone's strip piece, and so does the gutter of a message of the user's
-that waits for it, until the session takes it. A chat ends with the user's
+that waits for it, until the session takes it. A chat ends with the busy row, the user's
 message that waits (what they send meanwhile is added to it, while it can still be taken back) with `Edit`, then the message
-they are writing. The busy row right below says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
+they are writing. The busy row says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
 it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. It is always
 one line, blank when idle. The commands that run are the first of the commands, open, whole, formatted and coloured; each
 folds where it is once it is done. `Hold to interrupt` is on the line above the message box for the whole turn, and while a message is queued (it is sent then); not while claude only waits for the network or the API.

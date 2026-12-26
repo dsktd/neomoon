@@ -16,10 +16,10 @@ container `claude-manager`.
   (Settings). `bin/neomoon-next-check` holds the size caps (one per core module and a total).
   A busy session is a mark, not a sentence: `…` in the run colour on the role's tab (the phone: its
   strip piece) and in the gutter of each message of the user's that waits for it, until it is taken.
-  A chat ends with your message that waits (what you send meanwhile is added to it) with `Edit`, which takes it back, and
-  the message you are writing. The busy row right below that says what the session does: a chip (`tool`, `agent`, `thinking`, `you`,
+  A chat ends with the busy row, your message that waits (what you send meanwhile is added to it) with `Edit`, which takes
+  it back, and the message you are writing. The busy row says what the session does: a chip (`tool`, `agent`, `thinking`, `you`,
   `compacting`, `busy`), the call, its elapsed time and, when the call passed a timeout, the limit and
-  a bar. It is always one line, blank when the session is idle. Below it (and Live, when agents or background jobs run)
+  a bar. It is always one line, blank when the session is idle. Below your message (and Live, when agents or background jobs run)
   are the commands: those that run first, open, whole, formatted and coloured (over 20 lines TAB shows the rest), each
   folding where it is into the history once it is done.
   The line above your message has `Hold to interrupt`, the one way to interrupt, for the
