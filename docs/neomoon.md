@@ -18,8 +18,9 @@ container `claude-manager`.
   strip piece) and in the gutter of each message of the user's that waits for it, until it is taken.
   The busy row at the end of a chat, under the session's last words, says what the session does: a chip (`tool`, `agent`, `thinking`, `you`,
   `compacting`, `busy`), the call, its elapsed time and, when the call passed a timeout, the limit and
-  a bar. It is always one line, blank when
-  the session is idle, so the text above stays still. Below it comes your message that waits (what you send meanwhile is added to it) with `Edit`, which takes it back,
+  a bar. It is one line, blank when
+  the session is idle, so the text above stays still; a command that has run for 2 s adds itself below, whole, formatted
+  and coloured (over 20 lines TAB on it shows the rest). Then comes your message that waits (what you send meanwhile is added to it) with `Edit`, which takes it back,
   then the message you are writing. The line above that has `Hold to interrupt`, the one way to interrupt, for the
   whole turn, and while a message is queued (it is sent then) even if the session looks idle here; not while claude
   only waits for the network or the API. Only what the session document holds is shown; a build's progress is not

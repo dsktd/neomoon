@@ -21,6 +21,21 @@
 (ert-deftest neomoon-transcript-tools-generic-row-and-mcp-label ()
   (should (equal (neomoon-transcript-tools-label "mcp__plugin_x_emacs__buffer_get") "emacs buffer_get")))
 
+(ert-deftest neomoon-transcript-shell-is-laid-out-coloured-and-never-lost ()
+  (clrhash neomoon-transcript--shell-cache)
+  (let ((text (neomoon-transcript-shell "if true; then echo \"a b\"; fi")))
+    (should (string-match-p "echo \"a b\"" text))
+    (should (get-text-property (string-search "\"a b" text) 'face text))
+    (when (executable-find "shfmt") (should (equal (substring-no-properties text) "if true; then echo \"a b\"; fi"))))
+  (when (executable-find "shfmt")
+    (should (equal (substring-no-properties (neomoon-transcript-shell "cd /x; ls   -l; pwd")) "cd /x\nls -l\npwd")))
+  ;; what shfmt cannot read, or no shfmt (the phone), is shown as it is
+  (should (equal (substring-no-properties (neomoon-transcript-shell "echo 'open")) "echo 'open"))
+  (let (exec-path) (should (equal (substring-no-properties (neomoon-transcript-shell "a;   b")) "a;   b")))
+  (clrhash neomoon-transcript--shell-cache)
+  (let ((body (neomoon-transcript-tools-body '((tool . "Bash") (input . ((command . "ls") (description . "List") (timeout . 9000)))) nil nil t)))
+    (should (equal (substring-no-properties body) "ls\ntimeout: 9000\n(no result yet)\n"))))
+
 (ert-deftest neomoon-transcript-tools-body-shows-input-then-a-cut-result ()
   (let ((body (neomoon-test-visible
                (neomoon-transcript-tools-body '((tool . "Bash") (input . ((command . "ls"))))
@@ -476,7 +491,7 @@
       (should (= (point) (neomoon-view-pos "rule")))
       (neomoon-transcript-fold-parent)
       (should (= (point) (neomoon-view-pos "rule"))))
-    (dolist (k '(("TAB" . neomoon-transcript-button-next) ("<backtab>" . neomoon-transcript-button-previous) ("z a" . neomoon-transcript-fold) ("C-<tab>" . neomoon-transcript-fold-all) ("^" . neomoon-transcript-fold-parent)
+    (dolist (k '(("TAB" . neomoon-transcript-tab) ("<backtab>" . neomoon-transcript-button-previous) ("z a" . neomoon-transcript-fold) ("C-<tab>" . neomoon-transcript-fold-all) ("^" . neomoon-transcript-fold-parent)
                  ("M-n" . neomoon-view-node-next) ("M-p" . neomoon-view-node-prev)))
       (should (eq (keymap-lookup (neomoon-view-keymap 'transcript) (car k)) (cdr k))))))
 
@@ -1506,7 +1521,11 @@ another editor wrote with an older marker; a later one in that file moves it on.
   (let ((neomoon-transcript-output-test--doc neomoon-transcript-output-test--doc))
     (let ((neomoon-transcript-modal-test--doc neomoon-transcript-output-test--doc))
       (neomoon-transcript-modal-test--with
-        (neomoon-transcript-fold-set '(c1) t)
+        (should (string-search "command: make test" (buffer-string)))
+        (goto-char (neomoon-view-pos "c1"))
+        (neomoon-transcript-tab)   ; drawn again: the command alone, laid out
+        (should-not (string-search "command: make test" (buffer-string)))
+        (should (string-match-p "^    make test\n    Result:" (buffer-string)))
         (should (string-match-p "⋯ 6 more lines (output cut at 4000 chars) · RET for all" (neomoon-test-visible (buffer-string))))
         (goto-char (neomoon-view-pos "c1"))
         (let ((from (current-buffer)))
@@ -1891,6 +1910,22 @@ another editor wrote with an older marker; a later one in that file moves it on.
     (let ((row (neomoon-transcript-blocked-test--row)))
       (should (string-match-p "1m05s · limit 10m" row)))))
 
+(ert-deftest neomoon-transcript-busy-row-has-the-whole-command-once-it-runs-a-while ()
+  (let ((long (mapconcat (lambda (n) (format "echo %d" n)) (number-sequence 1 30) "\n")))
+    (cl-flet ((row (started command &optional whole)
+                (neomoon-transcript-blocked-test--with
+                    (neomoon-transcript-blocked-test--session
+                     `(((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . ,started)
+                        (input (command . ,command) (description . "Run it")))))
+                  (neomoon-ui-set "folds" (and whole '((running . t))))
+                  (neomoon-transcript-blocked-test--row))))
+      (should-not (string-search "echo" (row 999.0 "echo 1")))
+      (should (string-match-p "tool +Run it +5s\n +echo 1" (row 995.0 "echo 1")))
+      (let ((text (row 995.0 long)))
+        (should (string-match-p "echo 20\n.*10 more lines · TAB for all" text))
+        (should-not (string-search "echo 21" text)))
+      (should (string-match-p "echo 30\n.*TAB for less" (row 995.0 long t))))))
+
 (ert-deftest neomoon-transcript-busy-row-is-one-line-when-no-message-waits ()
   (neomoon-transcript-blocked-test--with
       (neomoon-transcript-blocked-test--session
@@ -1898,8 +1933,8 @@ another editor wrote with an older marker; a later one in that file moves it on.
     (neomoon-state-load "ui/ops" nil)
     (let ((row (neomoon-transcript-blocked-test--row)))
       (should (string-match-p "tool +Run the tests +1m05s" row))
-      (should-not (string-match-p "Interrupt\\|cargo" row))
-      (should-not (string-search "\n" row)))
+      (should-not (string-search "Interrupt" row))
+      (should (string-match-p "\n +cargo test --all\\'" row)))
     (neomoon-state-load "session/manager" (neomoon-transcript-blocked-test--session nil))
     (should (string-match-p "busy +the turn +1m40s" (neomoon-transcript-blocked-test--row)))
     ;; it goes blank with the turn
@@ -2000,10 +2035,13 @@ another editor wrote with an older marker; a later one in that file moves it on.
             (should (<= (string-width row) 38))))))))
 
 (ert-deftest neomoon-transcript-busy-row-keeps-its-height ()
-  "One line, idle or busy, a message waiting or not, whatever runs and for how long."
+  "One line, idle or busy, a message waiting or not; only a command that runs a while adds its own."
   (cl-flet ((lines () (cl-count ?\n (neomoon-transcript--draw (cdr (assoc "blocked" (neomoon-transcript--nodes "manager"))) "manager"))))
+    (neomoon-transcript-blocked-test--with
+        (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 900.0 '(timeout . 600000))))
+      (should (= (lines) 2)))
     (dolist (session (list (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 999.0)))
-                           (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 900.0 '(timeout . 600000))
+                           (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 999.0 '(timeout . 600000))
                                                                            '((id . "c2") (type . "tool_use") (use_id . "u2") (tool . "Read") (started . 990.0))))
                            (neomoon-transcript-blocked-test--session '(((id . "k") (type . "thinking") (text . "") (started . 940.0))))
                            (neomoon-transcript-blocked-test--session nil :session '((compacting . 940.0)))

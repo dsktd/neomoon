@@ -14,8 +14,8 @@ middle click gives it a frame of its own. A busy role wears the activity mark (`
 compaction included) on its tab and on the phone's strip piece, and so does the gutter of a message of the user's
 that waits for it, until the session takes it. The busy row at the end of a chat, under
 the session's last words, says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
-it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. It is always
-one line, blank when idle. Below it, in this order: the user's message that waits (what they send meanwhile is added to it, while it can still be taken back) with `Edit`, then
+it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. It is
+one line, blank when idle; a command that has run for 2 s adds itself below, whole, formatted and coloured. Below that, in this order: the user's message that waits (what they send meanwhile is added to it, while it can still be taken back) with `Edit`, then
 the message they are writing. `Hold to interrupt` is on the line above the message box for the whole turn, and while a message is queued (it is sent then); not while claude only waits for the network or the API.
 Before any container restart the strip says so (`Containers restart once the update is built (step 12/29)`, `Containers
 restart in a moment`, `Restarting now: manager, this editor`, `Restart waits until manager is quiet`).
@@ -45,7 +45,7 @@ timeline gutter, the speaker named once per run), then Live (the role's running 
 what it waits on and what is next, a build folded into the agent that runs it and a wait on you first, a waiting
 permission's card, and, while an agent or a command runs or is queued, a milestone's progress), then
 the commands (tool rows, folded by default). With something in Live it sits between two bars, `chat` above and
-`commands` below; with nothing running or queued and no card they are one plain rule. TAB and S-TAB go round the buttons on screen, RET presses the one at point; `za` folds a row, C-TAB all, `^` goes to the bar above
+`commands` below; with nothing running or queued and no card they are one plain rule. TAB on a command row (or `za`) opens it with the whole command, formatted and coloured; elsewhere TAB, and S-TAB everywhere, go round the buttons on screen, RET presses the one at point; C-TAB all, `^` goes to the bar above
 the commands (the plain rule, or `commands`),
 n and p step by command row, M-n and M-p by node, ]] and [[ by node; RET on a command row opens its whole output
 in a side window (asked of the session daemon when it was cut). Each task in Live, with all that runs under it, is a plate with round corners, every other one slightly lighter; the counts stand above them. A Live entry whose title (the agent's description) differs from its purpose has that title as its first line, a heading. RET or a click (a tap on the phone) on a Live agent row opens that agent's detail (type, state, model, start, goal, current tool, last output). s searches the session's blocks, S lists the
