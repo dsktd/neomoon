@@ -269,6 +269,7 @@
             (if (eq neomoon-region-shape 'narrow) (should-not ends)
               (should (= (length ends) 2))
               (dolist (l ends)
+                (should (equal (mapcar (lambda (i) (car (get-text-property i 'display l))) '(0 1 2)) '(image space image)))
                 (should (equal (get-text-property (1- (length l)) 'face l) low))
                 (should (equal (get-text-property 0 'face (get-text-property 0 'line-prefix l)) low))
                 (should-not (string-search "Rivet" (get-text-property 0 'line-prefix l)))))
