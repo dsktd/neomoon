@@ -216,6 +216,15 @@ done <<WATCH
 $m_watch
 WATCH
 
+# The role's own Claude sign-in for Neomoon's view (services/signin/broker.py); the primary role's is
+# the service `signin`, and a pane's is that of the container it sits in.
+if [ "$m_seat" != pane ] && [ "$role" != "$primary" ]; then
+	mkdir -p "$HOME/claude/.services/signin"
+	SIGNIN_ROLE=$role SIGNIN_DIR="$HOME/claude/.services/signin" SIGNIN_SESSION=$state_dir \
+		python3 -I "$here/services/signin/broker.py" >/dev/null 2>&1 &
+	watch_pids="$watch_pids $!"
+fi
+
 # PID 1 gets no default signal actions, so without a trap podman's SIGTERM on a stop
 # is ignored and the stop ends in SIGKILL after 10 s. Claude runs as a child and we
 # wait on it: a trap then runs at once, forwards the signal, and Claude exits on
@@ -238,9 +247,18 @@ session_mode() {
 	[ -n "$sm" ] || sm=$m_mode
 	case $sm in headless) echo headless ;; *) echo terminal ;; esac
 }
+rm -f "$mode_dir/signed-in"
 (
 	while kill -0 $$ 2>/dev/null; do
 		sleep 2
+		# The first sign-in (services/signin/broker.py): the running claude only said that it has
+		# none, so the same session starts again, with its first prompt.
+		if [ -e "$mode_dir/signed-in" ]; then
+			rm -f "$mode_dir/signed-in"
+			mark "start.sh: signed in"
+			kill -USR2 $$ 2>/dev/null
+			continue
+		fi
 		# A rewind asked by Neomoon (~/claude/.services/<role>/rewind, {"uuid"}): session-fork
 		# pins a copy of the session cut before that message, and the flip path resumes the pin.
 		if [ -e "$mode_dir/rewind" ]; then
