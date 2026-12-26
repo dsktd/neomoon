@@ -17,7 +17,8 @@
   neomoon-task agent                Claude Code SubagentStart / SubagentStop hook (stdin): an
                                     `agent-<id>` task per subagent of a role session (owner: that role), with
                                     the session's pid and a resume field (brief, worktree, branch); the
-                                    tracker item it names goes DOING when it is TODO, NEXT or WAIT
+                                    tracker item it names goes DOING when it is TODO, NEXT or WAIT; one that
+                                    is silent for an hour is lost at the next agent's end
   neomoon-task step                 Claude Code PreToolUse / PostToolUse / PermissionRequest hook (stdin) of
                                     a subagent: its record's step (the Bash description, else the tool and
                                     a short path or pattern), wait (agent, lock or user, cleared at
@@ -215,12 +216,17 @@ def item_of(description, brief):
     return found.group(1) if found else None
 
 
+# An agent stopped with its parent never says so. Its steps are its heartbeat: silent for three of these
+# (an hour) a sweep has it lost, and one that reports after all runs again.
+AGENT_BEAT = "1200"
+
+
 def agent_start(event, wait=60.0):
     tid = f"agent-{event['agent_id']}".lower()
     path = transcript(event)
     resume = {"kind": "agent", "agent": event["agent_id"], "transcript": str(path), "type": event.get("agent_type")}
     task("start", tid, "agent", event.get("agent_type") or "agent", "owner", os.environ.get("CLAUDE_ROLE") or primary(),
-         "pid", str(claude_pid()), "resume", json.dumps(resume))
+         "pid", str(claude_pid()), "beat", AGENT_BEAT, "resume", json.dumps(resume))
     # the transcript holds the brief a moment later: fill it in from a child, so the hook returns now
     if os.fork():
         return
@@ -274,6 +280,7 @@ def agent_hook(stdin):
         agent_start(event)
     else:
         task("end", f"agent-{agent}".lower(), "done", absent_ok=True)
+        task("sweep")
     return 0
 
 
