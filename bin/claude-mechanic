@@ -191,14 +191,17 @@ def check_usage_lag():
     )
     if not os.path.exists(db):
         return ["usage-db: usage.sqlite is missing"]
+    # In files mode ~/.claude is the mechanic's own, which the importer reads as an
+    # extra root and counts under that root's key (import.nu)
+    key = "lines:/mnt/mechanic-claude" if FILES else "lines"
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
-        row = con.execute("select value from meta where key = 'lines'").fetchone()
+        row = con.execute("select value from meta where key = ?", (key,)).fetchone()
     except sqlite3.OperationalError:
         row = None
     finally:
         con.close()
-    # The importer resumes after meta.lines, so the oldest line beyond it is how
+    # The importer resumes after that count, so the oldest line beyond it is how
     # long the import has fallen behind; an idle night writes nothing new
     oldest = oldest_unimported(int(row[0]) if row else 0)
     lag = time.time() - oldest if oldest else 0
