@@ -352,7 +352,10 @@ cpid=
 vpid=
 flip=
 stopping=
-trap 'stopping=1; kill -TERM "$cpid" 2>/dev/null' TERM INT HUP
+trap 'stopping=1; kill -TERM "$cpid" 2>/dev/null' TERM
+# Not a stop: the terminal that looks on was closed (podman attach passes its HUP on), or got a Ctrl-C.
+# Caught and not ignored, or every program Claude starts would ignore them too.
+trap : INT HUP
 trap 'flip=1; kill -TERM "$cpid" 2>/dev/null' USR2
 run_claude() {
 	mode=$(session_mode)
