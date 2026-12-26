@@ -148,6 +148,13 @@ pair of a role and a text is dropped."
   "Non-nil while the role's turn runs."
   (equal (neomoon-get (concat "session/" neomoon-talk--compose-role) 'session 'state) "running"))
 
+(defun neomoon-talk-interruptible-p (role)
+  "Non-nil while ROLE's turn can be interrupted: it runs, or a message waits.
+A message that stays queued says that the role is busy even when the session
+document here does not (12-26: three minutes with no way to break in)."
+  (or (member (neomoon-get (concat "session/" role) 'session 'state) '("running" "waiting"))
+      (seq-some (lambda (r) (and (equal (alist-get 'op r) "say") (eq (alist-get 'state r) 'queued))) (neomoon-op-list role))))
+
 (defun neomoon-talk--compose-working ()
   "The working status of the role's turn, or nil when it is idle.
 The clock is read at redisplay, so an idle box runs nothing (P9)."

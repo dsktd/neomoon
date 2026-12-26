@@ -180,6 +180,26 @@
     ;; the turn and what waits are said once, above the box
     (should-not (string-match-p "working\\|waiting" (buffer-substring (neomoon-view-pos "compose:head") (neomoon-view-pos "compose"))))))
 
+;; #127: while a turn runs, and while a message waits though the session looks idle here
+(ert-deftest neomoon-embed-interrupt-is-there-for-the-whole-turn ()
+  (neomoon-embed-test--with t
+    (let* ((head (lambda () (neomoon-view-render) (buffer-substring (neomoon-view-pos "compose:head") (neomoon-view-pos "compose"))))
+           (there (lambda () (string-match "Hold to interrupt" (funcall head))))
+           (session (lambda (state) (neomoon-state-load "session/r" `((session (state . ,state)) (turns) (blocks)))))
+           sent)
+      (funcall session "idle") (should-not (funcall there))
+      (funcall session "running") (should (funcall there))
+      (funcall session "waiting") (should (funcall there))
+      (funcall session "idle")
+      (neomoon-ui-set "ops" '(((id . "q1") (role . "r") (op . "say") (text . "first") (state . queued))))
+      (should (funcall there))
+      (let* ((text (funcall head)) (at (string-match "Hold" text)))
+        (should (eq (get-text-property at 'neomoon-widget-confirm text) 'hold))
+        (cl-letf (((symbol-function 'neomoon-op-interrupt) (lambda (role) (push role sent))))
+          (funcall (get-text-property at 'neomoon-widget-act text)))
+        (should (equal sent '("r"))))
+      (neomoon-ui-set "ops" nil) (should-not (funcall there)))))
+
 (ert-deftest neomoon-embed-edit-takes-a-waiting-message-back-into-the-one-you-write ()
   (neomoon-embed-test--with t
     (neomoon-state-load "session/r" '((session (state . "running")) (turns ((id . "t1") (state . "running") (started . 900.0))) (blocks)))

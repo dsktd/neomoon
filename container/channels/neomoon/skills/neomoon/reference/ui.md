@@ -16,7 +16,7 @@ that waits for it, until the session takes it. The busy row at the end of a chat
 the session's last words, says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
 it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. It is always
 one line, blank when idle. Below it, in this order: the user's message that waits (what they send meanwhile is added to it, while it can still be taken back) with `Edit`, then
-`Interrupt turn, send now` (none while compacting, or when nothing is queued yet), then the message they are writing.
+`Interrupt turn, send now` (none while compacting, or when nothing is queued yet), then the message they are writing. `Hold to interrupt` is on the line above the message box for the whole turn, and while a message is queued.
 Before any container restart the strip says so (`Containers restart once the update is built (step 12/29)`, `Containers
 restart in a moment`, `Restarting now: manager, this editor`, `Restart waits until manager is quiet`).
 While the network itself is bad the strip at the top says so in one line (`DNS is slow: 5 s per lookup (since 09:50)`)

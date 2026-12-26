@@ -161,7 +161,7 @@ a file or the newest screenshot instead."
                        (concat (tap "Screenshot" 'primary (pick #'neomoon-phone-screenshot)) (tap "File" 'primary (pick #'neomoon-phone-attach))
                                (tap "×" 'secondary (lambda () (neomoon-phone-compose--attach nil))))
                      (concat (tap "+" 'secondary (lambda () (neomoon-phone-compose--attach t)))
-                             (and role (neomoon-talk--compose-running-p) (tap "Stop" 'danger #'neomoon-talk-compose-interrupt))
+                             (and role (neomoon-talk-interruptible-p role) (tap "Stop" 'danger #'neomoon-talk-compose-interrupt))
                              (and (> (buffer-size) 0) (tap "Clear" 'secondary #'neomoon-talk-compose-clear)))))
              (send (tap " Send " 'primary #'neomoon-talk-compose-send))
              (room (- (window-width) (wide left) (wide send) 1)))
