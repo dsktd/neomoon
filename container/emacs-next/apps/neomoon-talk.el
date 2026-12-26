@@ -91,6 +91,8 @@ ZZ sends and ZQ clears.")
   ;; Emacs kill-line there (M-j and M-k belong to the prompt navigation).
   (with-no-warnings
     (evil-define-key* 'insert neomoon-talk-compose-mode-map (kbd "C-k") #'kill-line)
+    ;; SPC SPC writes, from the chat and here (the user, 12-26)
+    (keymap-set neomoon-talk-compose-mode-map "<neomoon-space>" #'evil-insert-state)
     ;; Vim's ZZ writes and quits, ZQ quits without writing: send and clear.
     (evil-define-key* 'normal neomoon-talk-compose-mode-map
       (kbd "ZZ") #'neomoon-talk-compose-send (kbd "ZQ") #'neomoon-talk-compose-clear)))
