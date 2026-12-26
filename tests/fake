@@ -148,6 +148,14 @@ case "$name" in
         # The notify proxy is "up" as soon as its socket exists
         case "$*" in *xdg-dbus-proxy*) mkdir -p "$XDG_RUNTIME_DIR/homun-bus" && touch "$XDG_RUNTIME_DIR/homun-bus/bus" ;; esac
         ;;
+    loginctl)
+        # Lingering is off until it is enabled; a host that refuses has $FAKE_STATE/linger-refused
+        case "$*" in
+            show-user*) cat "$FAKE_STATE/linger" 2>/dev/null || echo no ;;
+            *enable-linger*) [ ! -e "$FAKE_STATE/linger-refused" ] || { echo "Could not enable linger: Access denied" >&2; exit 1; }
+                echo yes > "$FAKE_STATE/linger" ;;
+        esac
+        ;;
     systemctl)
         # systemctl --user <verb> ...: nothing is ever active or described
         case "${2:-}" in

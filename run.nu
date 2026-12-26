@@ -14,6 +14,7 @@ use ($LIB | path join cpu.nu)
 use ($LIB | path join hostcfg.nu)
 use ($LIB | path join homuncfg.nu)
 use ($LIB | path join lan.nu)
+use ($LIB | path join linger.nu)
 use ($LIB | path join mounts.nu)
 use ($LIB | path join need.nu)
 use ($LIB | path join pin.nu)
@@ -167,6 +168,8 @@ def host-unit-add [] {
     systemctl --user daemon-reload
     systemctl --user enable $HOST_UNIT
     systemctl --user restart $HOST_UNIT
+    let told = linger ensure
+    if $told != null { log info $told }
     log info $"($HOST_UNIT) answers the containers' requests, checks the role containers every 30 s and follows the pin; `neom host show` prints its state, `journalctl --user -u neomoon-host` its log"
 }
 
@@ -199,6 +202,8 @@ def service-add [] {
     unit-render $SERVICE_UNIT
     systemctl --user daemon-reload
     systemctl --user enable $SERVICE_UNIT
+    let told = linger ensure
+    if $told != null { log info $told }
     log info $"($SERVICE_UNIT) installed and enabled; `systemctl --user start ($SERVICE_UNIT)` or a bare `neom` starts it"
 }
 
@@ -209,8 +214,7 @@ def service-del [] {
 }
 
 def service-show []: nothing -> record {
-    let linger = loginctl show-user $env.USER --property=Linger --value | complete | get stdout | str trim
-    {installed: (service-installed), enabled: (unit-says is-enabled $SERVICE_UNIT), active: (unit-says is-active $SERVICE_UNIT), linger: ($linger == yes)}
+    {installed: (service-installed), enabled: (unit-says is-enabled $SERVICE_UNIT), active: (unit-says is-active $SERVICE_UNIT), linger: (linger on)}
 }
 
 # The host half of allowing a permission request (docs/ask-sign.md), for a host without the

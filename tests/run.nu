@@ -12,7 +12,7 @@ const RUN = $REPO | path join run.nu
 const SERVICES = $REPO | path join container services.sh
 const IMPORT = $REPO | path join container services usage-db import.nu
 const NAME = "claude-manager"
-const FAKES = [podman pgrep pkill homun-msg neomacsclient systemd-run systemctl git xdg-dbus-proxy claude-ns claude-update claude emacsclient cosign]
+const FAKES = [podman pgrep pkill homun-msg neomacsclient systemd-run systemctl loginctl git xdg-dbus-proxy claude-ns claude-update claude emacsclient cosign]
 # What a bare ./run.nu also wants on PATH before it re-runs itself through the flake
 const BOOTSTRAP_FAKES = [just nix]
 

@@ -1,6 +1,6 @@
 # The one owner of the claude-manager container, outside any graphical session, so logging out
 # of Niri ends only the clients. `neom host systemd add session` fills in @WRAPPER@ (this checkout), @PATH@
-# and @CONFLICTS@ (its name before the rename); `loginctl enable-linger` keeps it past the last logout.
+# and @CONFLICTS@ (its name before the rename); lingering (lib/linger.nu) keeps it past the last logout.
 [Unit]
 Description=the manager: the claude-manager container
 After=dbus.socket
