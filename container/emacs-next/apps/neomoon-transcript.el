@@ -1233,20 +1233,18 @@ and a row for the rest; only those get data, so a flush costs the window."
                    (ops (seq-remove #'neomoon-transcript--click-p (neomoon-op-list role)))
                    (waits (lambda (r) (and busy (equal (alist-get 'op r) "say") (not (eq (alist-get 'state r) 'failed))
                                            (not (or (alist-get 'error r) (alist-get 'taken r))))))
-                   (sendable (or waiting (seq-some (lambda (r) (and (funcall waits r) (eq (alist-get 'state r) 'queued))) ops)))
                    (info (and (or busy trouble)   ; always, a message waiting or not (the user, 12-24)
-                              (neomoon-transcript--blocked role (or sendable (seq-some waits ops)))))
+                              (neomoon-transcript--blocked role (or waiting (seq-some waits ops)))))
                    ;; what waits behind the turn; a click shows on its widget
                    (rows (mapcar (lambda (r) (cons (concat "op:" (alist-get 'id r)) `(op ,r ,(and (funcall waits r) t)))) ops))
                    (behind (lambda (row) (and busy (not (alist-get 'taken (nth 2 row)))))))
               ;; from the past to what you write (the user, 12-25): what the session has of yours, what it does now,
-              ;; your messages behind that, the way to send them now, and the box
+              ;; your messages behind that, and the box
               (append (seq-remove behind rows)
                       ;; there when idle too, blank: the chat above stays where it is as a turn starts or ends
                       (and (neomoon-get key 'session) (list (cons "blocked" `(blocked ,info))))
                       (nreverse waiting)
                       (seq-filter behind rows)
-                      (and info sendable (not (eq (plist-get info :kind) 'compacting)) (list (list "send-now" 'send-now)))
                       (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-input-functions)))
             (if-let* ((live (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)))
                 (append (list (cons "rule:chat" '(rule "chat"))) live (list (cons "rule" '(rule "commands"))))
@@ -1682,12 +1680,6 @@ of the user's waits."
               (alist-get 'started last)))
        (turn (info 'busy "the turn" (alist-get 'started turn)))))))
 
-(defun neomoon-transcript--draw-send-now (_data role)
-  "Under the messages that wait for ROLE: stop its turn, so that it takes them."
-  (neomoon-transcript-logged
-   (concat (neomoon-widget-button "Interrupt turn, send now" 'primary (lambda () (neomoon-op-interrupt role))) "\n")
-   (neomoon-transcript-colour :you) nil nil nil (neomoon-transcript-token :cols :speaker)))
-
 (defun neomoon-transcript--draw-blocked (data role)
   "The row of what ROLE is busy with, under its last words.
 DATA holds the plist of `neomoon-transcript--blocked', nil when ROLE is idle.
@@ -1764,7 +1756,6 @@ While one does, queue the next tick."
   (neomoon-transcript-register 'text 'chat (concat board ": chat entry, role") #'neomoon-transcript--draw-text)
   (neomoon-transcript-register 'op 'chat (concat board ": chat entry, sending") #'neomoon-transcript--draw-op)
   (neomoon-transcript-register 'blocked 'chat (concat board ": blocked on") #'neomoon-transcript--draw-blocked)
-  (neomoon-transcript-register 'send-now 'chat (concat board ": send what waits") #'neomoon-transcript--draw-send-now)
   (neomoon-transcript-register 'more (lambda (data) (nth 2 data)) (concat board ": earlier nodes") #'neomoon-transcript--draw-more)
   (neomoon-transcript-register 'earlier 'chat (concat board ": earlier turns") #'neomoon-transcript--draw-earlier)
   (neomoon-transcript-register 'tool 'commands (concat board ": command row") #'neomoon-transcript--draw-tool)

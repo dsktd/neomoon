@@ -1872,20 +1872,19 @@ another editor wrote with an older marker; a later one in that file moves it on.
     (neomoon-state-load "session/manager" (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 995.0))))
     (should-not (string-match-p "not answered" (neomoon-transcript-blocked-test--row)))))
 
-(ert-deftest neomoon-transcript-blocked-shows-the-call-and-the-way-to-interrupt-it ()
+(ert-deftest neomoon-transcript-blocked-shows-the-call-and-the-message-behind-it ()
   (neomoon-transcript-blocked-test--with
       (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 995.0)))
     (let ((row (neomoon-transcript-blocked-test--row)))
       (should (string-match-p "tool +Run the tests +5s" row))
       (should-not (string-match-p "limit" row)))
-    ;; what runs, the message behind it, then the way to send that now
+    ;; what runs, then the message behind it
     (let ((keys (mapcar #'car (neomoon-transcript--nodes "manager"))))
-      (should (equal (seq-take (member "blocked" keys) 3) '("blocked" "op:o1" "send-now")))
+      (should (equal (seq-take (member "blocked" keys) 2) '("blocked" "op:o1")))
       ;; one the session is taking is no longer behind the turn
       (neomoon-state-load "ui/ops" '(((id . "o1") (role . "manager") (op . "say") (text . "hi") (state . queued) (taken . t))))
       (setq keys (mapcar #'car (neomoon-transcript--nodes "manager")))
-      (should (equal (cadr (member "op:o1" keys)) "blocked"))
-      (should-not (member "send-now" keys)))
+      (should (equal (cadr (member "op:o1" keys)) "blocked")))
     (neomoon-state-load "session/manager"
                         (neomoon-transcript-blocked-test--session
                          (list (neomoon-transcript-blocked-test--call 935.0 '(timeout . 600000)))))
@@ -1906,14 +1905,6 @@ another editor wrote with an older marker; a later one in that file moves it on.
     ;; it goes blank with the turn
     (neomoon-state-load "session/manager" '((session (state . "idle")) (turns ((id . "t1") (state . "done") (started . 900.0)))))
     (should (equal (neomoon-transcript-blocked-test--row) ""))))
-
-(ert-deftest neomoon-transcript-blocked-button-interrupts-the-turn ()
-  (neomoon-transcript-blocked-test--with
-      (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 900.0)))
-    (let (sent (row (neomoon-transcript--draw (cdr (assoc "send-now" (neomoon-transcript--nodes "manager"))) "manager")))
-      (cl-letf (((symbol-function 'neomoon-op-interrupt) (lambda (role) (push role sent))))
-        (with-temp-buffer (insert row) (search-backward "send now") (neomoon-widget-press)))
-      (should (equal sent '("manager"))))))
 
 (ert-deftest neomoon-transcript-blocked-names-thinking-the-agent-the-permission-and-compaction ()
   (neomoon-transcript-blocked-test--with
@@ -1945,8 +1936,7 @@ another editor wrote with an older marker; a later one in that file moves it on.
   (neomoon-transcript-blocked-test--with
       (neomoon-transcript-blocked-test--session nil :session '((compacting . 940.0)))
     (let ((row (neomoon-transcript-blocked-test--row)))
-      (should (string-match-p "compacting.* 1m00s" row))
-      (should-not (assoc "send-now" (neomoon-transcript--nodes "manager")))))
+      (should (string-match-p "compacting.* 1m00s" row))))
   ;; nothing runs: a blank row
   (neomoon-transcript-blocked-test--with '((session (state . "idle")))
     (should (equal (neomoon-transcript-blocked-test--row) ""))))

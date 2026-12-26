@@ -48,7 +48,6 @@
     ("blocked, offline, retrying" (blocked (:kind offline :what "no DNS, retry 4 of 10" :secs 65 :room 80)))
     ("blocked, API down, ended" (blocked (:kind api-down :what "the API answers 529, sends again in a while" :retry t :room 80)))
     ("blocked, signed out, ended" (blocked (:kind signed-out :what "sign in again" :stuck t :room 80)))
-    ("send now" (send-now))
     ("more, chat" (more 3 chat))
     ("more, commands" (more 3 commands))
     ("earlier turns" (earlier "t3" nil))

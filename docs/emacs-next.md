@@ -80,7 +80,7 @@ on an agent is the shim's `stop` op. `c` on the board asks which column to hide 
 
 You write in the last entry of the chat, so all of a talk with an agent is one buffer. A phone writes in the foot
 instead (`neomoon-embed-on` nil, set as `neomoon-remote` loads). The chat ends in a fixed order: the busy row, your message behind the turn (one: `neomoon-talk-say` adds what you send to the one that waits) with
-Edit, which takes it back into the box, `Interrupt turn, send now` then the message you write, on a tint of its own (`:tint :compose` of the tokens). The compose buffer `*nm:compose ROLE*`
+Edit, which takes it back into the box, then the message you write, on a tint of its own (`:tint :compose` of the tokens). The compose buffer `*nm:compose ROLE*`
 is the one truth in both. While point is in the entry the transcript is writable and has the compose keys, its head and end are read-only text, and a
 draw keeps point and the undo (`neomoon-view-draw-function`). An app adds such an entry with `neomoon-transcript-input-functions`, takes over "go to
 the box" with `neomoon-talk-goto-functions` and keeps a region out of every shape with `neomoon-region-away`.

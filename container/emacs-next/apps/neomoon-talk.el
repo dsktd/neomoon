@@ -46,6 +46,9 @@
 (require 'neomoon-frame)
 (require 'neomoon-view)
 
+(declare-function neomoon-transcript--blocked "neomoon-transcript")
+(declare-function neomoon-transcript-middle "neomoon-transcript")
+
 
 ;;;; Customization
 
@@ -151,9 +154,14 @@ pair of a role and a text is dropped."
 (defun neomoon-talk-interruptible-p (role)
   "Non-nil while ROLE's turn can be interrupted: it runs, or a message waits.
 A message that stays queued says that the role is busy even when the session
-document here does not (12-26: three minutes with no way to break in)."
-  (or (member (neomoon-get (concat "session/" role) 'session 'state) '("running" "waiting"))
-      (seq-some (lambda (r) (and (equal (alist-get 'op r) "say") (eq (alist-get 'state r) 'queued))) (neomoon-op-list role))))
+document here does not (12-26: three minutes with no way to break in).  Not
+while claude only waits for the API: there is nothing to stop (the user, 12-26)."
+  (let ((key (concat "session/" role)))
+    (and (or (member (neomoon-get key 'session 'state) '("running" "waiting"))
+             (seq-some (lambda (r) (and (equal (alist-get 'op r) "say") (eq (alist-get 'state r) 'queued))) (neomoon-op-list role)))
+         (not (and (or (neomoon-get "network" 'text) (neomoon-get key 'session 'trouble))
+                   (memq (plist-get (neomoon-transcript--blocked role t) :kind)
+                         '(network offline api-down api-error limit signed-out)))))))
 
 (defun neomoon-talk--compose-working ()
   "The working status of the role's turn, or nil when it is idle.
@@ -464,7 +472,6 @@ Skipped words show as an ellipsis."
   (keymap-set (neomoon-view-keymap 'transcript) "R" #'neomoon-talk-rewind)
   (keymap-set (neomoon-view-keymap 'transcript) "<neomoon-space>" #'neomoon-talk-reply))
 
-(declare-function neomoon-transcript-middle "neomoon-transcript")
 
 (defun neomoon-talk-reply ()
   "From a transcript: show its middle at the window's foot, then go to its

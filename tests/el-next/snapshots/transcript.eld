@@ -1297,34 +1297,6 @@
      ("│" (face ((:foreground "#2c3038"))))
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (19 . width))))))))
- ("send now"
-  (" Interrupt turn, send now "
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (19 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (19 . width)))))
-    face neomoon-button-primary neomoon-widget <fn> neomoon-widget-act
-    <fn> neomoon-widget-confirm nil keymap
-    (keymap (13 . neomoon-widget-press)
-	    (mouse-1 . neomoon-widget-press))
-    mouse-face neomoon-hover pointer hand))
-  ("\n"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (19 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (19 . width))))))))
  ("more, chat"
   ("⋯ 3 earlier nodes\n"
    (wrap-prefix

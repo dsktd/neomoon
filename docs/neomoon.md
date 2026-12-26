@@ -20,8 +20,9 @@ container `claude-manager`.
   `compacting`, `busy`), the call, its elapsed time and, when the call passed a timeout, the limit and
   a bar. It is always one line, blank when
   the session is idle, so the text above stays still. Below it comes your message that waits (what you send meanwhile is added to it) with `Edit`, which takes it back,
-  then `Interrupt turn, send now`, then the message you are writing. The line above that has
-  `Hold to interrupt` for the whole turn, and while a message is queued even if the session looks idle here. Only what the session document holds is shown; a build's progress is not
+  then the message you are writing. The line above that has `Hold to interrupt`, the one way to interrupt, for the
+  whole turn, and while a message is queued (it is sent then) even if the session looks idle here; not while claude
+  only waits for the network or the API. Only what the session document holds is shown; a build's progress is not
   joined to its call (no tool-call id in the record). The time ticks once a second by one
   `neomoon-defer` job that draws this row alone, while a window shows it.
   Before a container restart the strip says so, whoever asked for it: once the update is built (with the step), in a
