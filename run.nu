@@ -1211,14 +1211,28 @@ def task-door [...words: string] {
 
 # Stop the given roles' containers and start them again. One role failing to start must not leave
 # the others down: start every one, then report
-def recreate-wave [plans: list<record>] {
+def recreate-wave [plans: list<record>, gated: bool] {
+    if $gated { for p in $plans { roll adopt $p } }
     $plans | par-each {|p| stop-container $p.name } | ignore
-    mut failed = []
+    mut started = []
     for p in $plans {
         let err = try { ensure-container $p; null } catch {|e| $e.msg }
-        if $err != null { log error $err; $failed ++= [$p.name] }
+        if $err != null { log error $err }
+        $started ++= [{role: $p.role, name: $p.name, why: $err}]
     }
-    if ($failed | is-not-empty) { error make {msg: $"failed to start: ($failed | str join ', ')"} }
+    if not $gated {
+        let failed = $started | where why != null
+        if ($failed | is-not-empty) { error make {msg: $"failed to start: ($failed | get name | str join ', ')"} }
+        return
+    }
+    log info $"Waiting for ($plans | get name | str join ', ') to come up healthy"
+    let done = $started | par-each --keep-order {|r| if $r.why != null { $r } else { $r | upsert why (roll gate $r.name) } }
+    for r in $done { roll settle $r $r.why }
+    # The mechanic first: once it is back it can repair the others
+    let failed = $done | where why != null | sort-by {|r| $r.role != mechanic }
+    if ($failed | is-empty) { return }
+    let ends = $failed | each {|r| $"($r.why) \((roll escalate $r $r.why))" }
+    error make {msg: ($ends | str join "; ")}
 }
 
 # Run a command's body the way every command runs: no stray XOFF, never as root, and a failure
@@ -1406,8 +1420,8 @@ def --env "main container stop" [role?: string, --force] {
 
 # recreate the containers on a rebuilt image
 #
-# recreate the containers so a rebuilt image applies, without attaching: all of them with no role, else one (manager, mechanic, a local role, `editor` for every slot or `editor-<slot>` for one); the editor's only when its planned mounts/env changed or it is down, or with --with-editor, and always when named; --when-changed leaves a running container with an unchanged plan alone; refused while work is ongoing, unless --force (the editor's never is)
-def --env "main container restart" [role?: string, --with-editor, --when-changed, --force] {
+# recreate the containers so a rebuilt image applies, without attaching: all of them with no role, else one (manager, mechanic, a local role, `editor` for every slot or `editor-<slot>` for one); the editor's only when its planned mounts/env changed or it is down, or with --with-editor, and always when named; each must come up healthy, else the mechanic is woken to repair it or it goes back to its previous image (--no-gate: the caller checks that); --when-changed leaves a running container with an unchanged plan alone; refused while work is ongoing, unless --force (the editor's never is)
+def --env "main container restart" [role?: string, --with-editor, --when-changed, --no-gate, --force] {
     cli {
         let only = editor-word ($role | default all)
         let valid = [all manager editor (first-key) ...(enabled-roles | get role)] | uniq
@@ -1435,14 +1449,15 @@ def --env "main container restart" [role?: string, --with-editor, --when-changed
         $plans | each {|p| preflight $p }
         snapshot-before-recreate
         # Staggered, so that an agent always answers: with another agent (the mechanic, the runner)
-        # among them, the manager alone first, gated (lib/roll.nu); only once it is healthy the rest,
-        # and each agent must pass its gate too. A manager that does not come back leaves the others
-        # running. Roles without an agent go in one wave. An agent left out of the restart is waited
-        # for first (await-agents), so a lone recreate never overlaps another agent's.
+        # among them, the manager alone first, and only once it is healthy the rest. A manager that does
+        # not come back leaves the others running. Before the first wave every agent outside it must be
+        # healthy (await-agents): one that is up to repair what does not come back. Every container is
+        # gated after its recreate, and a failure takes the way out of a failed roll (lib/roll.nu).
         let first = $plans | where role == manager
         let rest = $plans | where role != manager
         let agents = $rest | where {|p| agent-role $p.role }
-        await-agents $plans
+        let staged = ($first | is-not-empty) and ($agents | is-not-empty)
+        await-agents (if $staged { $first } else { $plans })
         # The build queue's running job ends first, or is noted to run again (busy drain)
         if ($first | is-not-empty) {
             busy drain $NAME (if $force { 0 } else { $busy.DRAIN_S })
@@ -1452,23 +1467,11 @@ def --env "main container restart" [role?: string, --with-editor, --when-changed
             }
         }
         restart-word ($plans | get role)
-        if ($first | is-not-empty) and ($agents | is-not-empty) {
-            recreate-wave $first
-            let why = roll gate $NAME
-            if $why != null {
-                request alarm-to mechanic repair $"role-failed: manager does not come up healthy after a restart \(($why)); the other roles were left running"
-                error make {msg: $"($why); left running: ($rest | get name | str join ', ')"}
-            }
+        if $staged {
+            try { recreate-wave $first true } catch {|err| error make {msg: $"($err.msg); left running: ($rest | get name | str join ', ')"} }
             log info $"($NAME) is healthy; recreating: ($rest | get name | str join ', ')"
-            recreate-wave $rest
-            let failed = $agents | each {|a| roll gate $a.name } | compact
-            if ($failed | is-not-empty) {
-                request alarm role-failed $"role-failed: ($failed | str join '; ') after a restart"
-                error make {msg: ($failed | str join "; ")}
-            }
-        } else {
-            recreate-wave $plans
         }
+        recreate-wave (if $staged { $rest } else { $plans }) (not $no_gate)
         restart-word []
     }
 }

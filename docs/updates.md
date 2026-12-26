@@ -89,7 +89,7 @@ What is left on the command line acts on the images as they are:
 neom internal image show              # staged and running image, each role's current and previous image
 neom internal image retry <role>      # recreate one role's container on the current image, gated
 neom internal image rollback <role>   # recreate one role's container on its previous image, gated
-neom container restart       # recreate the containers on the current image, no gate
+neom container restart       # recreate the containers on the current image, gated
 ```
 
 There is one session engine, `neomoond session`; no manifest key selects an older one. A session fault is rolled back with the image pin (`neom internal image rollback`).
@@ -126,10 +126,12 @@ The gate is the container's podman health check only. The host service (`neom ho
 must be running for any of the automatic repair to happen.
 
 A restart of several roles (`neom container restart`, the roll) is staggered: preflight and the
-snapshot once, then the manager alone until it passes the health gate (`roll gate`), then the rest;
-a mechanic among them must pass its gate afterwards. Without a mechanic among them,
-the roles go in one wave. A manager that fails the
-gate leaves the others running and sends the mechanic a `repair` alarm.
+snapshot once, the mechanic and any other agent checked, then the manager alone until it passes the
+health gate (`roll gate`), then the rest. Without another agent among them, the containers go in one wave. A
+manager that fails the gate leaves the others running. `neom container restart` gates every container it
+recreates, the editors' too, records the image it runs and escalates a failure as the roll does (the
+mechanic, else the previous image). `--no-gate` is for a caller that checks by itself: the roll and
+`bin/claude-supervise`.
 
 ## The host service
 

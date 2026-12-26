@@ -127,7 +127,7 @@ def put [key: string, entry: record] {
 }
 
 # A role seen for the first time: what runs now is its current image, good when it is healthy
-def adopt [r: record] {
+export def adopt [r: record] {
     if (load | get -o $r.role | get -o current) != null { return }
     let s = state $r.name
     if $s.status != running { return }
@@ -235,7 +235,7 @@ def recreate [r: record, image: any, when_changed: bool]: nothing -> record {
     let when = if $when_changed { [--when-changed] } else { [] }
     say $"recreating ($r.name)(if $image != null { $' on image (short $image)' } else { '' })"
     let out = with-env (if $image != null { {NEOMOON_IMAGE: $image} } else { {} }) {
-        launcher container restart $r.role ...$when --force
+        launcher container restart $r.role ...$when --force --no-gate
     }
     if ($env.CLAUDE_UPDATE_LOG? | is-not-empty) { $"($out.stdout)($out.stderr)" | save -a $env.CLAUDE_UPDATE_LOG }
     let after = state $r.name
@@ -255,6 +255,15 @@ def enter [r: record, good: bool] {
     # The image before this one stays the way back only if it had passed the gate
     let prev = if $cur == null or $cur.image == $new.image { $mine | get -o previous } else if $cur.good { $cur | reject good } else { $mine | get -o previous }
     put $r.role ($mine | upsert current $new | merge (if $prev == null { {} } else { {previous: $prev} }))
+}
+
+# Note how the recreate of a role ended, null or why it failed: its image, good or not, and what a
+# failed one left behind
+export def settle [r: record, why: any] {
+    enter $r ($why == null)
+    if $why == null { say $"($r.name) passed the health gate"; return }
+    say $"($r.name) failed: ($why)"
+    dump $r $why
 }
 
 # The id of the image a recreate uses now, "" when there is none
@@ -279,15 +288,8 @@ export def deploy [r: record, --always, --stay, --image: string]: nothing -> rec
         }
         return {role: $r.role, why: $res.err, untouched: true}
     }
-    enter $r false
     let why = if $res.err != null { $res.err } else { gate $r.name }
-    if $why == null {
-        put $r.role (load | get $r.role | upsert current.good true)
-        say $"($r.name) passed the health gate"
-    } else {
-        say $"($r.name) failed: ($why)"
-        dump $r $why
-    }
+    settle $r $why
     {role: $r.role, why: $why, untouched: false}
 }
 

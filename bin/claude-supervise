@@ -101,9 +101,9 @@ def act [r: record, action: string]: nothing -> record {
             # proxy (<name>-egress, its only way out) is stopped with it and is not a role: start it first
             ^podman start $"($r.name)-egress" | complete | ignore
             let c = ^podman start $r.name | complete
-            if $c.exit_code == 0 { $c } else if $r.role == $roles.PRIMARY { ^nu $run container restart $r.role --force | complete } else { ^nu $run container start $r.role | complete }
+            if $c.exit_code == 0 { $c } else if $r.role == $roles.PRIMARY { ^nu $run container restart $r.role --force --no-gate | complete } else { ^nu $run container start $r.role | complete }
         }
-        recreate => { ^nu $run container restart $r.role --force | complete }
+        recreate => { ^nu $run container restart $r.role --force --no-gate | complete }
         # request-update.sh asked for it: the same recreate claude-attach runs
         update => { ^nu ($ROOT | path join bin claude-update) recreate | complete }
         restart => { ^podman restart --time 20 $r.name | complete }

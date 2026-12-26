@@ -43,7 +43,7 @@
 #     green, one `repair` wake when it finds something).
 #   - every $MECHANIC_PROMOTE_INTERVAL seconds (300) runs `neomoon-promote --auto` in the background: what the dev
 #     editor runs reaches the stable one after its soak; a failure is one `repair` wake (promote(), below).
-#   - answers every <dir>/hello/<id> (the host's hello before it restarts the Manager, lib/hello.nu)
+#   - answers every <dir>/hello/<id> (container/request-update.sh's, before it ends the Manager)
 #     once with <id>.reply {"role","rev","lease","session_age"}: the launcher checkout's commit, the
 #     repair lease's holder (null when free) and the age in seconds of this session's heartbeat
 #     (<dir>/heartbeat; null when missing). Requests older than 5 minutes are removed. The hello has

@@ -73,6 +73,7 @@ case "$name" in
             stop) rm -f "$FAKE_STATE/running"; echo 143 > "$FAKE_STATE/exit-code" ;;
             rm) rm -f "$FAKE_STATE/running" "$FAKE_STATE/exists" "$FAKE_STATE/exit-code" ;;
             container) [ -e "$FAKE_STATE/exists" ] ;;
+            healthcheck) [ ! -e "$FAKE_STATE/sick" ] || exit 1 ;;
             inspect)
                 case "$*" in
                     # the exit code alone, as claude-attach asks
@@ -87,6 +88,11 @@ case "$name" in
                         [ -e "$FAKE_STATE/exists" ] || exit 125
                         if [ -e "$FAKE_STATE/running" ]; then s=true; else s=false; fi
                         case "$*" in *Id*) echo "$s fakeid" ;; *) echo "$s" ;; esac
+                        ;;
+                    # '{{.State.Status}} {{.Id}} {{.Image}}' (lib/roll.nu)
+                    *State.Status*)
+                        [ -e "$FAKE_STATE/exists" ] || exit 125
+                        if [ -e "$FAKE_STATE/running" ]; then echo "running fakeid fakeimage"; else echo "exited fakeid fakeimage"; fi
                         ;;
                     # the PID, for claude-ns
                     *) [ -e "$FAKE_STATE/running" ] && echo "${FAKE_PID:-$PPID}" ;;
