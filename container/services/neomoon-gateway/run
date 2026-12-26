@@ -16,12 +16,12 @@ good=$HOME/claude/.services/editor/good/container/emacs-next
 if [ -z "${NEOMOON_ELISP:-}" ] && [ -f "$good/remote/bundle.order" ]; then
 	export NEOMOON_ELISP=$good
 fi
-# the fonts the desktop Neomoon draws with (fonts.conf's profile), which the phone installs: the mono
+# the fonts the desktop Neomoon draws with (claude-neomacs's build of them), which the phone installs: the mono
 # face and the symbols fallbacks (Neomoon Symbols: Symbols 2 as glyf outlines, which Android Emacs
 # can draw, unlike the CFF .otf), and Noto Emoji (monochrome glyf outlines, 2 MB: the phone cannot
 # draw Android's colour emoji); not the 10 MB colour emoji
 src=/opt/homun/neomoon-gateway
-f=/nix/var/nix/profiles/emacs/share/fonts
+f=$HOME/claude/.services/claude-neomacs/neomoon/share/fonts
 export NEOMOON_FONTS=$f/truetype/JetBrainsMono-Regular.ttf:$f/truetype/JetBrainsMono-Bold.ttf:$f/truetype/NerdFonts/Symbols/SymbolsNerdFontMono-Regular.ttf:$f/noto/NotoSansSymbols.ttf:${src%/*}/emacs/fonts/NeomoonSymbols.ttf:${src%/*}/emacs/fonts/NotoEmoji.ttf
 bin=$(command -v neomoon-gateway)
 # the image's binary only while the source at /opt/homun is no newer
