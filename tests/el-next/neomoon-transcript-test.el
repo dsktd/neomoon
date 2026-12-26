@@ -753,7 +753,7 @@ the chat's end and G the buffer's end (#504)."
       (neomoon-transcript-bottom) (should (= (point) (neomoon-view-pos "rule")))   ; the end of the chat
       (neomoon-transcript-bottom)
       (should (= (point) (point-max)))                   ; G G: the very end
-      (neomoon-transcript-top) (should (= (point) mid))   ; Live empty: the one plain rule
+      (neomoon-transcript-top) (should (= (point) mid))   ; Live empty: the one gap
       (neomoon-transcript-top) (should (bobp)))))
 
 (ert-deftest neomoon-transcript-gg-from-below-the-chat-bar-goes-to-it ()
@@ -789,8 +789,8 @@ bar; from the bar, above it and on the commands' bar it is the start of the chat
       (neomoon-view-render)
       (should-not (string-match-p "a card" (neomoon-transcript-test--text))))))
 
-(ert-deftest neomoon-transcript-an-empty-live-is-one-plain-bar ()
-  "Nothing in Live: one unlabelled rule.  Something in it: a gap, the widgets, a
+(ert-deftest neomoon-transcript-live-has-a-gap-at-each-end-and-empty-is-one ()
+  "Nothing in Live: one gap, no line.  Something in it: a gap, the widgets, a
 gap, and no line or word.  The rule the window rests on is there in both."
   (neomoon-transcript-test--with "toolrows"
     (let* ((draw (lambda (_data _r) "a card\n"))
@@ -807,6 +807,7 @@ gap, and no line or word.  The rule the window rests on is there in both."
         (neomoon-view-render)
         (should (equal (funcall middle) '("rule")))
         (should (equal (funcall line "rule") ""))
+        (should-not (get-text-property (neomoon-view-pos "rule") 'display))
         (should-not (string-match-p "nothing running\\| commands \\| chat " (neomoon-transcript-test--text)))
         (should (= (point) (neomoon-view-pos "rule")))
         (setq neomoon-transcript-middle-functions (list card))

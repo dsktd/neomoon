@@ -1413,14 +1413,7 @@
     face (neomoon-time))))
  ("rule" ("\n" (face neomoon-time)))
  ("rule, chat" ("\n" (face neomoon-time)))
- ("rule, Live empty"
-  (" "
-   (face ((:inherit neomoon-time :strike-through t)) display
-	 (space :align-to (8 . width))))
-  (" "
-   (face ((:inherit neomoon-time :strike-through t)) display
-	 (space :align-to (- right (1)))))
-  ("\n" nil))
+ ("rule, Live empty" ("\n" (face neomoon-time)))
  ("divider"
   (" "
    (face ((:inherit neomoon-time :strike-through t)) display
