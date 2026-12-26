@@ -348,6 +348,18 @@ one unread reply, scout idle; the manager in focus."
    (neomoon-preset-zoom-in 99)
    (should (eql 12 neomoon-preset-zoom))))
 
+(ert-deftest neomoon-preset-zoom-does-not-add-up-when-the-display-rounds ()
+  (neomoon-preset-test--zoom-with
+   ;; the display has whole pixels, 7.5 tenths of a point each, and says so only later
+   (cl-flet ((round-it () (setq height (round (* 7.5 (round height 7.5))))))
+     (dolist (steps '(1 1 1 -1 -5 -1 2 6 4 -8))
+       (neomoon-preset-zoom-in steps) (settle) (round-it)
+       (let ((shown height) (before sets))
+         (dotimes (_ 5) (neomoon-preset--zoom-apply) (round-it))   ; windows opened, code loaded
+         (should (eql before sets)) (should (eql shown height)) (should (eql 98 neomoon-preset--zoom-base))))
+     (neomoon-preset-zoom-reset) (settle) (round-it)
+     (should (eql 98 height)))))
+
 (ert-deftest neomoon-preset-zoom-a-kept-one-waits-for-the-first-window ()
   (neomoon-preset-test--zoom-with
    (setq window nil height 1)

@@ -479,9 +479,19 @@ wheel-down), GNU Emacs on X as mouse-8 and mouse-9 (12-19)."
 (defvar neomoon-preset--zoom-height nil "The height the zoom gave the `default' face.")
 (defvar neomoon-preset--zoom-turned 0 "Pixels of a precise wheel not yet made a step.")
 
+(defconst neomoon-preset--zoom-rounding 5
+  "How far the display may put a height from the one asked for: half a pixel.
+A face's height is in tenths of a point, a pixel at most a point.")
+
+(defun neomoon-preset--zoom-own-p (height)
+  "Whether HEIGHT is the zoom's, as the display rounded it.
+84 came back as 83, was taken for a new font and was zoomed again at each
+new window and reload (12-26)."
+  (and neomoon-preset--zoom-height (<= (abs (- height neomoon-preset--zoom-height)) neomoon-preset--zoom-rounding)))
+
 (defun neomoon-preset-unzoomed (height)
   "HEIGHT of the `default' face as it is without the zoom."
-  (if (eql height neomoon-preset--zoom-height) neomoon-preset--zoom-base height))
+  (if (neomoon-preset--zoom-own-p height) neomoon-preset--zoom-base height))
 
 (defun neomoon-preset--zoom-apply ()
   "Give the `default' face the size of `neomoon-preset-zoom', if a window is open.
@@ -490,9 +500,9 @@ A height that is not the zoom's own (a new font) is the new base."
               (height (face-attribute 'default :height frame)))
     (setq neomoon-preset--zoom-base (neomoon-preset-unzoomed height))
     (let ((new (round (* neomoon-preset--zoom-base (expt 1.1 neomoon-preset-zoom)))) (frame-inhibit-implied-resize t))
-      (unless (eql new height)
+      (unless (eql new (if (neomoon-preset--zoom-own-p height) neomoon-preset--zoom-height height))
         (set-face-attribute 'default nil :height new)
-        (setq neomoon-preset--zoom-height (face-attribute 'default :height frame))
+        (setq neomoon-preset--zoom-height new)
         (neomoon-view-redraw-all)))))
 
 (defun neomoon-preset-zoom-in (&optional steps)
