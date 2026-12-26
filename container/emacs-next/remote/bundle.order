@@ -3,6 +3,7 @@ neomoon-link.el
 neomoon-view.el
 neomoon-transcript-tokens.el
 neomoon-widget.el
+neomoon-command.el
 neomoon-frame.el
 neomoon-live.el
 neomoon.el

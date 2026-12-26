@@ -21,18 +21,7 @@
 (ert-deftest neomoon-transcript-tools-generic-row-and-mcp-label ()
   (should (equal (neomoon-transcript-tools-label "mcp__plugin_x_emacs__buffer_get") "emacs buffer_get")))
 
-(ert-deftest neomoon-transcript-shell-is-laid-out-coloured-and-never-lost ()
-  (clrhash neomoon-transcript--shell-cache)
-  (let ((text (neomoon-transcript-shell "if true; then echo \"a b\"; fi")))
-    (should (string-match-p "echo \"a b\"" text))
-    (should (get-text-property (string-search "\"a b" text) 'face text))
-    (when (executable-find "shfmt") (should (equal (substring-no-properties text) "if true; then echo \"a b\"; fi"))))
-  (when (executable-find "shfmt")
-    (should (equal (substring-no-properties (neomoon-transcript-shell "cd /x; ls   -l; pwd")) "cd /x\nls -l\npwd")))
-  ;; what shfmt cannot read, or no shfmt (the phone), is shown as it is
-  (should (equal (substring-no-properties (neomoon-transcript-shell "echo 'open")) "echo 'open"))
-  (let (exec-path) (should (equal (substring-no-properties (neomoon-transcript-shell "a;   b")) "a;   b")))
-  (clrhash neomoon-transcript--shell-cache)
+(ert-deftest neomoon-transcript-tools-body-of-an-open-command-is-the-command ()
   (let ((body (neomoon-transcript-tools-body '((tool . "Bash") (input . ((command . "ls") (description . "List") (timeout . 9000)))) nil nil t)))
     (should (equal (substring-no-properties body) "ls\ntimeout: 9000\n(no result yet)\n"))))
 
@@ -1990,7 +1979,7 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
                     (neomoon-transcript-blocked-test--session
                      `(((id . "c1") (type . "tool_use") (use_id . "u1") (tool . ,tool) (state . "open") (started . 999.0) (input ,@input))))
                   (neomoon-transcript-blocked-test--row))))
-      (cl-letf (((symbol-function 'neomoon-transcript--shell-format) (lambda (_) (ert-fail "half a command was formatted"))))
+      (cl-letf (((symbol-function 'neomoon-command-text) (lambda (_) (ert-fail "half a command was formatted"))))
         (should (string-match-p "\\$ git -C /x sta …" (plate "Bash" '((command . "git -C /x sta")))))
         (should (string-match-p "\\$ +…" (plate "Bash" nil))))   ; an older daemon, or its first moment
       (should (string-match-p "✎ .*board\\.el.*…" (plate "Edit" '((file_path . "/x/board.el")))))

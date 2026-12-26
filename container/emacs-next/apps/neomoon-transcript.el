@@ -58,6 +58,7 @@
 (require 'neomoon-frame)
 (require 'neomoon-transcript-tokens)
 (require 'neomoon-widget)
+(require 'neomoon-command)
 
 
 ;;;; Customization
@@ -272,39 +273,6 @@ state) and :describe (a function from an agent id to its description)."
   "A point: functions of a tool_use block, tried in order by the fold's body.
 The first string returned is drawn in the fold in place of the input.")
 
-;; A shell command is read whole, laid out by shfmt and in colours (the user, 12-26).
-
-(defvar neomoon-transcript--shell-cache (make-hash-table :test #'equal) "A command to its text as shown.")
-
-(defun neomoon-transcript--shell-format (command)
-  "COMMAND laid out by shfmt, or as it is where that is absent or cannot read it."
-  (with-temp-buffer
-    (insert command)
-    (let ((default-directory "/"))
-      (if (and (executable-find "shfmt")
-               (eql 0 (ignore-errors (call-process-region nil nil "shfmt" t '(t nil) nil "-ln" "bash" "-i" "2" "-ci" "-bn"))))
-          (string-trim-right (buffer-string))
-        command))))
-
-(defun neomoon-transcript-shell (command)
-  "The shell COMMAND formatted and coloured, without a last newline."
-  (or (gethash command neomoon-transcript--shell-cache)
-      (let ((text (neomoon-transcript--shell-format command)))
-        (when (> (hash-table-count neomoon-transcript--shell-cache) 200) (clrhash neomoon-transcript--shell-cache))
-        (puthash command
-                 (with-current-buffer (get-buffer-create " *neomoon-shell*")
-                   (unless (derived-mode-p 'sh-mode) (let ((inhibit-message t)) (delay-mode-hooks (sh-mode))))
-                   (erase-buffer)
-                   (insert text)
-                   (ignore-errors (font-lock-ensure))
-                   (let ((pos (point-min)))
-                     (while (< pos (point-max))
-                       (let ((next (next-property-change pos nil (point-max))) (face (get-text-property pos 'face)))
-                         (set-text-properties pos next (and face (list 'face face)))
-                         (setq pos next))))
-                   (buffer-string))
-                 neomoon-transcript--shell-cache))))
-
 (defun neomoon-transcript-tools-body (tool result &optional lines open)
   "What a row's fold shows: the input of TOOL, then RESULT cut to LINES.
 LINES defaults to 20.  A command is laid out only when OPEN: many rows are
@@ -320,7 +288,7 @@ drawn, few are read."
                                            (alist-get 'content x)))
                        (alist-get 'todos input) ""))
            ((and open (equal name "Bash") (neomoon-transcript-tools-str input 'command))
-            (concat (neomoon-transcript-shell (alist-get 'command input)) "\n"
+            (concat (neomoon-command-text (alist-get 'command input)) "\n"
                     (mapconcat (lambda (p) (if (memq (car p) '(command description)) ""
                                              (propertize (format "%s: %s\n" (car p) (cdr p)) 'face 'neomoon-time)))
                                input "")))
@@ -1538,7 +1506,7 @@ One that just ended is not bold, and how it went is in the place of its $."
          ;; half a command is no work for a formatter
          (lines (split-string (cond ((not command) (neomoon-transcript-tools-row b result (list :turn "running")))
                                     (written (substring-no-properties command))
-                                    (t (neomoon-transcript-shell command)))
+                                    (t (neomoon-command-text command)))
                               "\n"))
          (whole (plist-get item :whole))
          (more (- (length lines) neomoon-transcript-running-lines)) (rest (neomoon-transcript-live-margin))
@@ -2234,7 +2202,7 @@ the cut text stays."
       (neomoon-transcript-output-mode)
       (let ((inhibit-read-only t) (text (or (alist-get 'text result) "")))
         (erase-buffer)
-        (insert (neomoon-transcript-shell command) "\n")
+        (insert (neomoon-command-text command) "\n")
         (setq neomoon-transcript-output--info (list (point) (neomoon-transcript-output--lines text) (and cut neomoon-transcript-output-cut))
               neomoon-transcript-output--from (cons from row)
               display-line-numbers-offset (- (1- (line-number-at-pos)))

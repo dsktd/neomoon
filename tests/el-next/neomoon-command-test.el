@@ -1,0 +1,64 @@
+;;; neomoon-command-test.el --- Tests of neomoon-command.el: a command and the code in it, to read -*- lexical-binding: t -*-
+
+(require 'ert)
+(require 'neomoon-command)
+
+(defun neomoon-command-test--plain (command)
+  "COMMAND as shown, without its colours, by no formatter."
+  (clrhash neomoon-command--cache)
+  (let (exec-path) (substring-no-properties (neomoon-command-text command))))
+
+(defun neomoon-command-test--faced-p (word text)
+  "Whether the first WORD of TEXT has a face."
+  (get-text-property (string-search word text) 'face text))
+
+(ert-deftest neomoon-command-is-laid-out-coloured-and-never-lost ()
+  (clrhash neomoon-command--cache)
+  (let ((text (neomoon-command-text "if true; then echo \"a b\"; fi")))
+    (should (string-match-p "echo \"a b\"" text))
+    (should (neomoon-command-test--faced-p "\"a b" text)))
+  (when (executable-find "shfmt")
+    (should (equal (substring-no-properties (neomoon-command-text "cd /x; ls   -l; pwd")) "cd /x\nls -l\npwd")))
+  ;; what shfmt cannot read, or no shfmt (the phone), is shown as it is
+  (should (equal (substring-no-properties (neomoon-command-text "echo 'open")) "echo 'open"))
+  (should (equal (neomoon-command-test--plain "a;   b") "a;   b")))
+
+(ert-deftest neomoon-command-a-shell-in-a-shell-is-the-command-itself ()
+  (should (equal (neomoon-command-test--plain "bash -c 'ls -l | wc'") "ls -l | wc"))
+  (should (equal (neomoon-command-test--plain "/usr/bin/bash -lc \"echo \\\"a b\\\" \\$HOME\"") "echo \"a b\" $HOME"))
+  (should (equal (neomoon-command-test--plain "bash -c 'echo '\\''hi'\\'''") "echo 'hi'"))
+  (should (equal (neomoon-command-test--plain "bash -c \"bash -c 'ls'\"") "ls"))
+  ;; one that says more than its string stays, and so does what is no shell's
+  (should (equal (neomoon-command-test--plain "timeout 5 bash -c 'ls'") "timeout 5 bash -c 'ls'"))
+  (should (equal (neomoon-command-test--plain "bash -c 'ls' && pwd") "bash -c 'ls' && pwd"))
+  (should (equal (neomoon-command-test--plain "bash -c 'echo $1' _ x") "bash -c 'echo $1' _ x")))
+
+(ert-deftest neomoon-command-code-in-a-string-is-read-as-its-language ()
+  (let ((text (neomoon-command-test--plain "cat x | python3 -I -c \"\nimport sys\nprint(\\\"a\\\")\n\" | head")))
+    (should (equal text "cat x | python3 -I -c \"\nimport sys\nprint(\"a\")\n\" | head")))
+  (let ((text (progn (neomoon-command-test--plain "") (neomoon-command-text "python3 -c 'import os; print(os.sep)'"))))
+    (should (neomoon-command-test--faced-p "import" text))
+    (should-not (equal (neomoon-command-test--faced-p "import" text) (neomoon-command-test--faced-p "'" text)))
+    (when (executable-find "ruff")
+      (should (equal (substring-no-properties text) "python3 -c '\nimport os\n\nprint(os.sep)\n'"))))
+  ;; one line stays on its line, a name in the text of another command is no program
+  (should (equal (neomoon-command-test--plain "nu -c 'ls | get name'") "nu -c 'ls | get name'"))
+  (should (equal (neomoon-command-test--plain "echo \"python3 -c 'x'\"  # it's\nls") "echo \"python3 -c 'x'\"  # it's\nls")))
+
+(ert-deftest neomoon-command-a-here-document-is-read-as-its-language ()
+  (cl-flet ((languages (command) (with-temp-buffer (insert command) (mapcar #'car (neomoon-command--take)))))
+    (should (equal (languages "python3 - <<'EOF'\nimport os\nEOF") '(python)))
+    (should (equal (languages "cd /x && python3 -I <<EOF\nimport os\nEOF\nls") '(python)))
+    (should (equal (languages "cat > /x/a.nu <<'E' && nu /x/a.nu\nls\nE\nbash -c 'pwd'") '(nu sh)))
+    (should (equal (languages "cat > /x/a.py <<'A'; cat > /x/b.sh <<'B'\n1\nA\n2\nB") '(python sh)))
+    ;; what a script reads, plain text, or no document at all
+    (should-not (languages "python3 a.py <<'EOF'\nimport os\nEOF"))
+    (should-not (languages "python3 -m json.tool <<'EOF'\n{}\nEOF"))
+    (should-not (languages "cat <<'EOF'\npython3 -c 'x'\nEOF"))
+    (should-not (languages "python3 <<< 'x'"))
+    (should-not (languages "python3 <<'EOF'\nnever ended")))
+  (dolist (command '("python3 - <<'EOF'\nimport os\nx = {'a': \"it's\"}\nEOF\nls 'a b'" "cat > a.py <<'A'; cat > b.sh <<'B'\n1\nA\n2\nB"
+                     "python3 <<'EOF'\nnever ended" "cat <<EOF\nit's\nEOF\nls" "bash -c $'a\\nb'" "python3 -c \"open" "python3 -c ''"))
+    (should (equal (neomoon-command-test--plain command) command))))
+
+;;; neomoon-command-test.el ends here

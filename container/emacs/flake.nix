@@ -45,8 +45,9 @@
         pkgs.ripgrep
         # harper-ls: spelling and grammar hints in compose, org and text buffers (neomoon-harper.el)
         pkgs.harper
-        # shfmt lays out shell commands opened from claude-transcript (RET)
+        # shfmt and ruff lay out shell commands and the Python in them (neomoon-command.el)
         pkgs.shfmt
+        pkgs.ruff
         # D2 diagrams in Org (ob-d2, neomoon.el)
         pkgs.d2
         # mmdr and mermaid-text draw Mermaid blocks (claude-transcript-diagram.el), no browser
