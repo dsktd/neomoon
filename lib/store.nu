@@ -14,3 +14,11 @@ export def json [file: path]: any -> nothing { ($in | to json --raw) + "\n" | ma
 export def "json load" [file: path, default: any = null]: nothing -> any {
     try { open --raw $file | from json } catch { $default }
 }
+
+# The lock every image build on the host is run under, `flock --close (store build-lock) <command>`:
+# one build at a time. `--close`: nothing the build leaves running keeps the lock.
+export def build-lock []: nothing -> path {
+    let dir = $env.HOME | path join .config claude
+    mkdir $dir
+    $dir | path join build.lock
+}

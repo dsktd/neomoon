@@ -911,12 +911,14 @@ def plan-changed [plan: record]: nothing -> bool {
     $r.exit_code != 0 or ($r.stdout | str trim) != (plan-hash $plan)
 }
 
-# A new machine has no image yet: build it once instead of failing to start
+# A new machine has no image yet: build it once instead of failing to start. A start left over from
+# before the host service restarted may be building it: that one is waited for, and its image used
 def ensure-image [] {
     if (^podman image exists $IMAGE | complete).exit_code == 0 { return }
-    print $"image ($IMAGE) does not exist yet; building it"
+    print $"image ($IMAGE) does not exist yet; building it, or waiting for the build that runs"
     need just
-    just -f ($SCRIPT_DIR | path join justfile) build
+    let build = 'podman image exists "$1" || exec just -f "$2" build'
+    ^flock --close (store build-lock) sh -c $build sh $IMAGE ($SCRIPT_DIR | path join justfile)
 }
 
 def --env ensure-container [plan: record] {

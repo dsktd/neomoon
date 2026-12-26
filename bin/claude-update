@@ -113,7 +113,7 @@ def build [--no-cache] {
         step podman pull $img
     }
     roll say "building (the first STEP line can take a while on a cold cache)"
-    step podman build $ROOT -t $STAGED --pull=never ...(if $no_cache { [--no-cache] } else { [] })
+    step flock --close (store build-lock) podman build $ROOT -t $STAGED --pull=never ...(if $no_cache { [--no-cache] } else { [] })
     record $rev $started
 }
 
