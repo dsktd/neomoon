@@ -1317,7 +1317,7 @@ The window is (0 0 800 480); session \"a\" is at rest and its wisp is out."
            (should (alist-get key neomoon-fx--marks nil nil #'equal))
            ;; resolved: it lifts and the mark is gone
            (neomoon-state-load "resolved" `((sigs (,(intern sig) (at . ,(+ 5 (float-time)))))))
-           (neomoon-health--repairs-end)
+           (neomoon-health-warnings-clear)
            (should-not neomoon-health--repairs)
            (should-not (alist-get key neomoon-fx--marks nil nil #'equal)))
        (delete-file neomoon-heal-file)))))

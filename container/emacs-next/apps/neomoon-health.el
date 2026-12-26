@@ -518,7 +518,8 @@ A repair that ended gives the role that made it too.")
 (defun neomoon-health-warnings-clear ()
   "Remove the entries of *Warnings* whose signature is resolved.
 Each leaves one pulse where it was, and its signature goes to
-`neomoon-health-warning-cleared-functions'."
+`neomoon-health-warning-cleared-functions'.  The repairs of resolved ones end."
+  (neomoon-health--repairs-end)
   (when-let* ((buf (get-buffer "*Warnings*")))
     (with-current-buffer buf
       (let* ((inhibit-read-only t) (win (get-buffer-window buf t))
@@ -535,7 +536,7 @@ Each leaves one pulse where it was, and its signature goes to
   "Tag the warnings and follow the document."
   (when neomoon-health--warnings-sub (neomoon-unsubscribe neomoon-health--warnings-sub))
   (advice-add 'display-warning :around #'neomoon-health--warnings-tag)
-  (setq neomoon-health--warnings-sub (neomoon-subscribe '("resolved") (lambda (_) (neomoon-health-warnings-clear) (neomoon-health--repairs-end)))))
+  (setq neomoon-health--warnings-sub (neomoon-subscribe '("resolved") (lambda (_) (neomoon-health-warnings-clear)))))
 
 (defun neomoon-health-warnings-resolve (sigs &optional now)
   "Write SIGS, a list of signatures, as resolved at NOW, and drop the old ones."
