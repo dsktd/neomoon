@@ -2323,6 +2323,7 @@ it is at the start, as in a new one."
       (dolist (w (get-buffer-window-list buf nil t)) (set-window-margins w 0 0) (set-window-fringes w fringe fringe))
       (when (bobp) (goto-char (neomoon-transcript--middle)))
       (unless neomoon-transcript--judged-texts (neomoon-transcript--arrivals (car (split-string role))))
+      (add-hook 'after-make-frame-functions #'neomoon-transcript-icons-look)
       (add-hook 'neomoon-state-flush-hook #'neomoon-transcript--arrived 50))   ; after the views drew
     buf))
 

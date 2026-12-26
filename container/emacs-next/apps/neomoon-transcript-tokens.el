@@ -101,6 +101,19 @@ The text gets its tint from its node."
       (when-let* ((frame (seq-find #'display-graphic-p (frame-list))))
         (setq neomoon-transcript--icons-p (and (member neomoon-transcript-icon-family (font-family-list frame)) t)))))
 
+(defvar neomoon-transcript--icons-missed nil
+  "Non-nil when a sign was drawn without its logo.")
+
+(defun neomoon-transcript-icons-look (&rest _)
+  "Draw the signs again that had no logo, once a screen can draw it.
+What is drawn before the first window connects knows no font."
+  (when neomoon-transcript--icons-missed
+    (neomoon-defer (lambda ()
+                     (when (neomoon-transcript-icons-p)
+                       (setq neomoon-transcript--icons-missed nil)
+                       (neomoon-view-redraw-all)))
+                   0 'neomoon-transcript-icons)))
+
 (defun neomoon-transcript-sign-gap (at &optional face)
   "What follows a sign that starts at column AT, up to its text, in FACE.
 A sign has :sign columns however wide its glyph is, so the texts of all rows
@@ -114,6 +127,7 @@ Where the logos cannot be drawn a dollar, and `py' for Python: its code is
 shown without the program."
   (let ((icon (and (neomoon-transcript-icons-p) (alist-get language neomoon-transcript-icons)))
         (face (neomoon-transcript-face 'dot (neomoon-transcript-colour :command))))
+    (unless (or icon (eq language 'nu)) (setq neomoon-transcript--icons-missed t))
     (cond ((eq language 'nu) (propertize ">" 'face face))
           ((and (not icon) (eq language 'python)) (propertize "py" 'face face))
           (icon (propertize icon 'face (cons `(:family ,neomoon-transcript-icon-family) face)))

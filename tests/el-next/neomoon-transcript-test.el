@@ -500,6 +500,19 @@
     (cl-letf (((symbol-function 'neomoon-transcript-icons-p) #'ignore))
       (should (equal (mapcar row '("ls" "python3 a.py" "nu a.nu")) '("$" "p" ">"))))))
 
+(ert-deftest neomoon-transcript-logos-come-with-the-first-screen-that-has-them ()
+  "A start draws before a window connects: `py' and dollars stayed (12-26)."
+  (let ((neomoon-transcript--icons-p nil) (neomoon-transcript--icons-missed nil) (screen nil) (fonts nil) (drawn 0))
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) screen)) ((symbol-function 'font-family-list) (lambda (&rest _) fonts))
+              ((symbol-function 'neomoon-defer) (lambda (fn &rest _) (funcall fn)))
+              ((symbol-function 'neomoon-view-redraw-all) (lambda () (cl-incf drawn))))
+      (neomoon-transcript-icons-look) (should (= drawn 0))   ; nothing to mend
+      (should (equal (substring-no-properties (neomoon-transcript-command-sign 'python)) "py"))
+      (setq screen t) (neomoon-transcript-icons-look) (should (= drawn 0))   ; a screen without the font
+      (setq fonts (list neomoon-transcript-icon-family)) (neomoon-transcript-icons-look) (should (= drawn 1))
+      (should (equal (substring-no-properties (neomoon-transcript-command-sign 'python)) "\ue73c"))
+      (neomoon-transcript-icons-look) (should (= drawn 1)))))
+
 (ert-deftest neomoon-transcript-every-rows-text-starts-at-one-column ()
   "However wide its sign is (12-26); in the plate a command's other lines too."
   (dolist (neomoon-region-shape '(wide narrow))
