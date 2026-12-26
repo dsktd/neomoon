@@ -107,7 +107,7 @@
 (defconst neomoon-phone-look
   `((neomoon-theme-oled . t) (neomoon-transcript-catchup . t) (neomoon-remote-update-live . nil)
     (neomoon-region-narrow-cols . ,most-positive-fixnum) (neomoon-region-wide-cols . ,most-positive-fixnum)
-    (neomoon-preset-tab-bar . nil) (neomoon-talk-compose-tuck . nil) (neomoon-region-tab-height . ,neomoon-phone-tap-height) (neomoon-talk-compose-bar-function . neomoon-phone-compose-bar))
+    (neomoon-preset-tab-bar . nil) (neomoon-settings-list . nil) (neomoon-talk-compose-tuck . nil) (neomoon-region-tab-height . ,neomoon-phone-tap-height) (neomoon-talk-compose-bar-function . neomoon-phone-compose-bar))
   "The shared variables the phone sets.
 A value the user's settings keep is left alone.")
 
@@ -115,6 +115,8 @@ A value the user's settings keep is left alone.")
   "What the phone sets in the shared code, each safe to repeat."
   (pcase-dolist (`(,var . ,value) neomoon-phone-look)
     (unless (assq var (neomoon-get "ui/settings")) (set-default var value)))
+  (dolist (head '("apps" "speed" "forwards"))      ; junk on the phone's settings page (the user, 12-26)
+    (setf (alist-get head neomoon-settings-heads nil 'remove #'equal) nil))
   (neomoon-theme-ground)                 ; the black ground, over the theme already enabled
   (add-function :after after-focus-change-function #'neomoon-remote-link--focus) ; no D-Bus here
   (with-eval-after-load 'evil (with-no-warnings (evil-set-initial-state 'neomoon-talk-compose-mode 'insert))) ; the keyboard types past normal (12-13)
@@ -293,7 +295,7 @@ the row until `neomoon-phone-echo--unfold'."
   (add-hook 'echo-area-clear-hook #'neomoon-phone-echo--refold)
   (add-hook 'minibuffer-exit-hook #'neomoon-phone-echo--refold)
   (add-hook 'window-size-change-functions #'neomoon-phone-echo--refold)   ; a turn of the phone, a pinch
-  (setf (alist-get "echo" neomoon-settings-heads nil nil #'equal) #'neomoon-phone-echo-head)
+  (add-to-list 'neomoon-settings-heads (cons "echo" #'neomoon-phone-echo-head) t)
   (neomoon-phone-echo--refold))
 
 (neomoon-app phone-echo :points ((neomoon-setup-hook . neomoon-phone-echo-install)))
