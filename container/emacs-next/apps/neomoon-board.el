@@ -449,11 +449,12 @@ Stale: running and not updated for `neomoon-board-stale-after' seconds."
 
 (defun neomoon-board--live-bands (items)
   "ITEMS with :alt on those of every other task, a second tint (the user, 12-25).
-The last of a task with another below it has :over."
-  (let ((task (lambda (i) (plist-get (nth 3 i) :task))) alt)
-    (cl-loop for (i next) on items for over = (and next (not (equal (funcall task i) (funcall task next))))
-             collect (append (take 3 i) (list (append (nth 3 i) (and alt '(:alt t)) (and over '(:over t)))))
-             when over do (setq alt (not alt)))))
+The ends of a task have :first and :last, and :over with another below."
+  (let ((task (lambda (i) (plist-get (nth 3 i) :task))) (first t) alt)
+    (cl-loop for (i next) on items for last = (not (and next (equal (funcall task i) (funcall task next))))
+             collect (append (take 3 i) (list (append (nth 3 i) (and alt '(:alt t)) (and first '(:first t)) (and last '(:last t))
+                                                      (and last next '(:over t)))))
+             do (setq first last) when last do (setq alt (not alt)))))
 
 (defun neomoon-board-middle (role)
   "Widgets for the middle of ROLE's transcript: its running agents and commands,
@@ -477,20 +478,20 @@ and, while there are any, the milestones being worked on."
                                                (if record (neomoon-board-live-item record index) (list :progress (plist-get row :progress)))))))
          (items (append (seq-filter (lambda (i) (equal (plist-get (nth 3 i) :wait) "user")) items)   ; waits on the user: first
                         (seq-remove (lambda (i) (equal (plist-get (nth 3 i) :wait) "user")) items)))
-         (items (neomoon-board--live-bands items))
          (steps (delq nil (mapcar (lambda (i) (plist-get (nth 3 i) :progress)) items)))
          (sum (lambda (k) (apply #'+ (mapcar (lambda (p) (or (alist-get k p) 0)) steps)))))
-    (append (if (cdr items)
+    (neomoon-board--live-bands
+     (append (if (cdr items)
                 (cons (list "live/summary" 'widget #'neomoon-board-middle-draw
-                            (list :kind 'summary :agents (cl-count 'agent items :key (lambda (i) (plist-get (nth 3 i) :kind)))
+                            (list :kind 'summary :task (plist-get (nth 3 (car items)) :task) :agents (cl-count 'agent items :key (lambda (i) (plist-get (nth 3 i) :kind)))
                                   :cmds (cl-count-if-not (lambda (i) (eq (plist-get (nth 3 i) :kind) 'agent)) items)
                                   :progress (and steps (list (cons 'done (funcall sum 'done)) (cons 'total (funcall sum 'total))))))
                       items)
               items)
             (and items   ; a milestone alone does not keep Live open
                  (mapcar (lambda (p) (list (concat "live/project/" (car p)) 'widget #'neomoon-board-middle-draw
-                                           (list :kind 'project :label (car p) :progress `((done . ,(nth 1 p)) (total . ,(nth 2 p))))))
-                         (neomoon-board--projects))))))
+                                           (list :kind 'project :task 'projects :label (car p) :progress `((done . ,(nth 1 p)) (total . ,(nth 2 p))))))
+                         (neomoon-board--projects)))))))
 
 (defun neomoon-board--foreground (role)
   "Rows of ROLE's own tool calls waiting for their result while its turn runs.

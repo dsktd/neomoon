@@ -807,20 +807,20 @@ full name, and the agent still finds its record by it."
       (should (equal (funcall tint (nth 0 nodes)) (plist-get (neomoon-transcript-tint-of 'live) :background)))
       (should (equal (funcall tint (nth 2 nodes)) (plist-get (neomoon-transcript-tint-of 'live-alt) :background))))))
 
-(ert-deftest neomoon-board-raised-live-adds-no-row-to-a-task-and-steps-every-other-one-in ()
+(ert-deftest neomoon-board-a-raised-task-is-a-plate-with-nothing-left-of-it ()
+  "It adds no row but the edge to the next task, and keeps what a click needs."
   (let* ((neomoon-widget-renderer 'text) (neomoon-region-shape 'wide)
-         (draw (lambda (alt) (neomoon-transcript--draw (list 'widget #'neomoon-board-middle-draw
-                                                             (append '(:kind agent :type "scout" :purpose "P" :ago "2m" :step "S") (and alt '(:alt t))))
-                                                       "r")))
-         (step (lambda (s) (get-text-property 0 'display (get-text-property 0 'line-prefix s))))
-         (flat (funcall draw t)))
-    (should (equal (funcall step flat) '(space :align-to 9)))
+         (draw (lambda (&rest more) (neomoon-transcript--draw (list 'widget #'neomoon-board-middle-draw
+                                                                    (append '(:kind agent :type "scout" :purpose "P" :ago "2m" :step "S" :task "a" :detail "r/a") more))
+                                                              "r")))
+         (left (lambda (s) (let ((p (get-text-property 0 'line-prefix s))) (list (get-text-property 0 'display p) (get-text-property 0 'face p)))))
+         (flat (funcall draw)))
     (let ((neomoon-transcript-raised t))
-      (should (equal (funcall step (funcall draw t)) '(space :align-to 2)))
-      (should (equal (funcall step (funcall draw nil)) '(space :align-to 9)))
-      (should (equal (substring-no-properties (funcall draw t)) (substring-no-properties flat)))
-      (should (equal (substring-no-properties (neomoon-transcript--draw '(widget neomoon-board-middle-draw (:kind cmd :label "x" :ago "1m" :over t)) "r"))
-                     (concat (substring-no-properties (neomoon-transcript--draw '(widget neomoon-board-middle-draw (:kind cmd :label "x" :ago "1m")) "r")) "\n\n")))
+      (should (equal (funcall left (funcall draw)) '((space :align-to 5) nil)))
+      (should (equal (funcall left (funcall draw :alt t)) '((space :align-to 7) nil)))
+      (should (= (cl-count ?\n (funcall draw)) (cl-count ?\n flat)))
+      (should (= (cl-count ?\n (funcall draw :over t)) (+ 2 (cl-count ?\n flat))))
+      (should (equal (get-text-property 0 'neomoon-detail (funcall draw)) "r/a"))
       (let ((neomoon-region-shape 'narrow)) (should-not (neomoon-transcript--raised-p))))))
 
 (ert-deftest neomoon-board-middle-shows-project-progress-only-while-something-runs ()

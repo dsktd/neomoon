@@ -93,6 +93,17 @@ ABOUT: the total is an estimate, \"~d/t\".  Nil without a positive TOTAL."
                  (propertize (format " ~%d%s" (if (< eta 3600) (max 1 (round eta 60)) (round eta 3600)) (if (< eta 3600) "m" "h"))
                              'face 'neomoon-time)))))
 
+(defun neomoon-widget-side (side tint top bottom)
+  "One cell of the face TINT, the SIDE (`left' or `right') of a plate.
+With TOP and BOTTOM its corner there is round, where images are drawn."
+  (if (not (and (or top bottom) (neomoon-widget-svg-p))) (propertize " " 'face tint)
+    (neomoon-widget--svg
+     1 (lambda (w h)
+         (let ((r (* 0.9 w)))
+           (format "<rect x='%f' y='%f' width='%f' height='%f' rx='%f' fill='%s'/>"
+                   (if (eq side 'left) 0 (* -2 r)) (if top 0 (* -2 r)) (+ w (* 2 r)) (+ h (if top 0 (* 2 r)) (if bottom 0 (* 2 r)))
+                   r (plist-get tint :background)))))))
+
 (defun neomoon-widget-wait (what)
   "A warning-colour chip for WHAT a run waits on: build, lock, user or agent."
   (neomoon-widget-chip (if (equal what "user") "you" (format "%s" what)) :pending))

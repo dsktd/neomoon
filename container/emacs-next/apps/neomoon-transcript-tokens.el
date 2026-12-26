@@ -58,9 +58,9 @@ A is black when it is `shadow', which no palette has."
                                          (* (- 1 ratio) (string-to-number (substring hb i (+ i 2)) 16)))))
                    '(1 3 5)))))
 
-(defun neomoon-transcript-edge-face (shade amount base)
-  "The face of a row two pixels high: SHADE mixed into BASE by AMOUNT."
-  `(:background ,(neomoon-transcript-mix shade base amount) :height 8 :extend t))   ; of 1 Neomacs makes a whole row
+(defun neomoon-transcript-edge-face (&optional shade amount base)
+  "The face of a row two pixels high: SHADE mixed into BASE by AMOUNT, or bare."
+  (append (and shade `(:background ,(neomoon-transcript-mix shade base amount))) '(:height 8)))   ; of 1 Neomacs makes a whole row
 
 (defun neomoon-transcript-tint-of (key)
   "The face that tints KEY to the edge, or nil for no tint.

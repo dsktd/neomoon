@@ -1414,8 +1414,8 @@
  ("rule"
   (" "
    (face ((:inherit neomoon-time :overline t)) display
-	 (space :align-to (8 . width))))
-  (" commands " (face ((:inherit neomoon-time :overline t))))
+	 (space :align-to (9 . width))))
+  ("commands " (face ((:inherit neomoon-time :overline t))))
   (" "
    (face ((:inherit neomoon-time :overline t)) display
 	 (space :align-to (- right (1)))))
@@ -1423,8 +1423,8 @@
  ("rule, chat"
   (" "
    (face ((:inherit neomoon-time :underline (:position t))) display
-	 (space :align-to (8 . width))))
-  (" chat " (face ((:inherit neomoon-time :underline (:position t)))))
+	 (space :align-to (9 . width))))
+  ("chat " (face ((:inherit neomoon-time :underline (:position t)))))
   (" "
    (face ((:inherit neomoon-time :underline (:position t))) display
 	 (space :align-to (- right (1)))))
@@ -1437,15 +1437,31 @@
    (face ((:inherit neomoon-time :strike-through t)) display
 	 (space :align-to (- right (1)))))
   ("\n" nil))
- ("edge" ("\n" (face (:background "#101114" :height 8 :extend t)))
-  ("\n" (face (:background "#0a0b0d" :height 8 :extend t)))
-  ("\n" (face (:background "#0e0f12" :height 8 :extend t)))
-  ("\n" (face (:background "#121317" :height 8 :extend t))))
+ ("edge" (" " (display (space :align-to 6) face (:height 8)))
+  (" "
+   (display (space :align-to (- right 1)) face
+	    (:background "#101114" :height 8)))
+  ("\n" (face (:height 8)))
+  (" " (display (space :align-to 6) face (:height 8)))
+  (" "
+   (display (space :align-to (- right 1)) face
+	    (:background "#0a0b0d" :height 8)))
+  ("\n" (face (:height 8)))
+  (" " (display (space :align-to 6) face (:height 8)))
+  (" "
+   (display (space :align-to (- right 1)) face
+	    (:background "#0e0f12" :height 8)))
+  ("\n" (face (:height 8)))
+  (" " (display (space :align-to 6) face (:height 8)))
+  (" "
+   (display (space :align-to (- right 1)) face
+	    (:background "#121317" :height 8)))
+  ("\n" (face (:height 8))))
  ("divider"
   (" "
    (face ((:inherit neomoon-time :strike-through t)) display
-	 (space :align-to (8 . width))))
-  (" earlier session " (face (neomoon-time)))
+	 (space :align-to (9 . width))))
+  ("earlier session " (face (neomoon-time)))
   (" "
    (face ((:inherit neomoon-time :strike-through t)) display
 	 (space :align-to (- right (1)))))
