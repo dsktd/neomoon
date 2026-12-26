@@ -783,6 +783,8 @@ def test-resilience []: nothing -> list<record> {
                 let editor = $runs | where ($it | str contains "--name=claude-emacs") | first
                 assert ("--restart=on-failure" in $editor) $editor
                 assert ("--health-cmd=" in $editor) $editor
+                # a Neomacs-only host has no profile of GNU Emacs
+                assert ("claude-neomacs/bin)\")/neomacsclient\" -s " in $editor) $editor
                 let manager = $runs | where ($it | str contains "--name=claude-manager") | first
                 assert ("--restart" not-in $manager) $manager
                 assert ("--health-cmd=" in $manager) $manager
