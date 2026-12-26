@@ -2005,6 +2005,7 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
           (neomoon-transcript-blocked-test--session (list (funcall call 1 "echo one; echo two") (funcall call 2 "pwd") done))
         (should (equal (rows) '("op:o1" "rule:running" "c1" "rule" "c2")))
         (should (string-match-p "^ *\\$ echo one" (row "c1")))   ; at once, with no wait
+        (should-not (string-search ":background" (format "%S" (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))))
         (should-not (string-search "Job 1" (row "c1")))
         (should (string-match-p "^\\$ Job 2" (row "c2")))
         ;; a turn that ended leaves nothing running

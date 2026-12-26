@@ -1241,14 +1241,14 @@ One that ended stays while point is in it.  Not an agent's: Live has that."
       (neomoon-defer #'neomoon-transcript--done-fold 1 'neomoon-transcript-done))))
 
 (defun neomoon-transcript--running-nodes (nodes asks)
-  "The commands NODES, run or just ended, as one plate, a gap above it.
+  "The commands NODES, run or just ended, a gap above them.
+They are on the ground of the history; bold, open and their dot set them apart.
 ASKS are the session's permissions."
   (and nodes
        (cons (cons "rule:running" '(rule "chat"))
-             (cl-loop for (node . more) on nodes for first = t then nil
+             (cl-loop for node in nodes
                       collect (list (car node) 'widget #'neomoon-transcript--draw-running
-                                    (list :kind 'shell :task 'running :first first :last (null more)
-                                          :id (car node) :block (nth 2 node) :result (nth 3 node)
+                                    (list :kind 'shell :id (car node) :block (nth 2 node) :result (nth 3 node)
                                           :asked (and (seq-some (lambda (p) (and (equal (alist-get 'state p) "asked")
                                                                                  (equal (alist-get 'input p) (alist-get 'input (nth 2 node)))))
                                                                 asks)
@@ -1333,7 +1333,7 @@ and a row for the rest; only those get data, so a flush costs the window."
                       (nreverse waiting)
                       (seq-filter behind rows)
                       (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-input-functions)))
-            ;; what runs is right below what you write, on a plate; done, it goes to the commands (the user, 12-26)
+            ;; what runs is right below what you write; done, it goes to the commands (the user, 12-26)
             (neomoon-transcript--running-nodes (seq-filter #'neomoon-transcript--runs-p commands) (neomoon-get key 'permissions))
             (if-let* ((live (mapcan(lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)))
                 (append (list (cons "rule:chat" '(rule "chat"))) live (list (cons "rule" '(rule "commands"))))
@@ -1810,7 +1810,7 @@ of the user's waits."
                 :more (length (cdr calls)))))
        ((and (equal (alist-get 'type last) "thinking") (equal (alist-get 'state last) "open"))
         (info 'thinking "" (alist-get 'started last)))
-       ;; a call being written: the start of its input is there, the plate below has it
+       ;; a call being written: the start of its input is there, its row below has it
        ((and (equal (alist-get 'type last) "tool_use") (equal (alist-get 'state last) "open"))
         (info 'busy (pcase (alist-get 'tool last)
                       ("Bash" "writing a command")
@@ -1899,7 +1899,7 @@ While one does, queue the next tick."
   (neomoon-transcript-register 'blocked 'chat (concat board ": blocked on") #'neomoon-transcript--draw-blocked)
   (neomoon-transcript-register 'more (lambda (data) (nth 2 data)) (concat board ": earlier nodes") #'neomoon-transcript--draw-more)
   (neomoon-transcript-register 'earlier 'chat (concat board ": earlier turns") #'neomoon-transcript--draw-earlier)
-  (neomoon-transcript-register 'running 'live (concat board ": running command") #'neomoon-transcript--draw-running)
+  (neomoon-transcript-register 'running 'commands (concat board ": running command") #'neomoon-transcript--draw-running)
   (neomoon-transcript-register 'tool 'commands (concat board ": command row") #'neomoon-transcript--draw-tool)
   (neomoon-transcript-register 'divider 'chat (concat board ": earlier session divider") #'neomoon-transcript--draw-divider)
   (neomoon-transcript-register 'note 'commands (concat board ": command row, note") #'neomoon-transcript--draw-note))
