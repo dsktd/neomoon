@@ -298,9 +298,10 @@ much for it to fly home and back each time (the user, 12-19)."
         (neomoon-presence--wisp-corner))))
 
 (defun neomoon-presence--wisp-mood (key)
-  "The mood of the session document KEY, or nil when it has ended."
+  "The mood of the session document KEY, or nil when it has ended.
+A session that went without a word leaves its last state: its link tells."
   (let ((state (neomoon-get key 'session 'state)))
-    (cond ((equal state "ended") nil)
+    (cond ((or (equal state "ended") (memq (neomoon-get (concat "ui/shim/" (substring key 8)) 'state) '(down absent))) nil)
           ((or (equal state "waiting")
                (cl-find "asked" (neomoon-get key 'permissions) :key (lambda (p) (alist-get 'state p)) :test #'equal)) 2)
           ((equal state "running") 1)
@@ -586,7 +587,7 @@ before the changed text is displayed lays out the window anew, 5 ms a row."
   (dolist (key (delete-dups (mapcar #'car paths)))
     (when (string-prefix-p "session/" key) (neomoon-presence--ink-soon (substring key 8))))
   (dolist (p (seq-remove #'neomoon-presence--stream-p paths))
-    (when (or (string-prefix-p "session/" (car p)) (member (car p) '("ui/regions" "ui/settings")))
+    (when (or (string-prefix-p "session/" (car p)) (string-prefix-p "ui/shim/" (car p)) (member (car p) '("ui/regions" "ui/settings")))
       (cl-pushnew (car p) neomoon-presence--wisp-changed :test #'equal)))
   (when neomoon-presence--wisp-changed
     (neomoon-defer #'neomoon-presence--wisp-catch-up neomoon-presence--wisp-lag 'neomoon-presence-wisp-sync)))

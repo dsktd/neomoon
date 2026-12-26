@@ -69,6 +69,19 @@
    (should (eql 2 (plist-get (neomoon-presence--wisp-find "a") :mood)))
    (should (equal "a: asking" (neomoon-presence-wisp-label (neomoon-presence--wisp-find "a"))))))
 
+(ert-deftest neomoon-presence-wisp-a-session-that-is-gone-has-none-until-it-is-back ()
+  "A stopped container leaves its session running in the document (12-26)."
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--wisp-session "a" "running")
+   (neomoon-presence-test--wisp-session "b" "idle")
+   (neomoon-presence-wisp-start)
+   (cl-flet ((out () (sort (cl-loop for w in neomoon-presence--wisps unless (plist-get w :fade) collect (plist-get w :id)) #'string<))
+             (link (state) (neomoon-state-load "ui/shim/a" `((state . ,state))) (neomoon-state-flush)))
+     (link 'live) (should (equal (out) '("a" "b")))
+     (link 'down) (should (equal (out) '("b")))
+     (link 'live) (should (equal (out) '("a" "b")))
+     (link 'absent) (should (equal (out) '("b"))))))
+
 (defun neomoon-presence-test--wisp-agents (&rest states)
   "Load session \"a\" running with one subagent per STATES, ids x0, x1..."
   (neomoon-state-load "session/a" `((session (state . "running")) (blocks) (permissions)
