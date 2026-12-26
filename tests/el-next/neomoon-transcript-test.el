@@ -498,7 +498,7 @@
       (should (equal (mapcar row '("ls" "python3 a.py" "nu a.nu")) '("\ue760" "\ue73c" ">"))))
     ;; no font for them: as before
     (cl-letf (((symbol-function 'neomoon-transcript-icons-p) #'ignore))
-      (should (equal (mapcar row '("ls" "python3 a.py" "nu a.nu")) '("$" "$" ">"))))))
+      (should (equal (mapcar row '("ls" "python3 a.py" "nu a.nu")) '("$" "p" ">"))))))
 
 (ert-deftest neomoon-transcript-tab-on-an-arrow-opens-its-own-row ()
   "The hidden text of the row above ends where the arrow is drawn (12-26)."

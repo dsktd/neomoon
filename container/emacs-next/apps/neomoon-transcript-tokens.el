@@ -103,10 +103,12 @@ The text gets its tint from its node."
 
 (defun neomoon-transcript-command-sign (language)
   "The sign of a command of LANGUAGE: its logo, `>' for Nushell, which has none.
-A dollar where the logos cannot be drawn."
+Where the logos cannot be drawn a dollar, and `py' for Python: its code is
+shown without the program."
   (let ((icon (and (neomoon-transcript-icons-p) (alist-get language neomoon-transcript-icons)))
         (face (neomoon-transcript-face 'dot (neomoon-transcript-colour :command))))
     (cond ((eq language 'nu) (propertize ">" 'face face))
+          ((and (not icon) (eq language 'python)) (propertize "py" 'face face))
           (icon (propertize icon 'face (cons `(:family ,neomoon-transcript-icon-family) face)))
           (t (propertize (neomoon-transcript-glyph :command) 'face face)))))
 

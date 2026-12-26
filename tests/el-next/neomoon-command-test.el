@@ -75,16 +75,25 @@
         (should (eq (face "-b") 'font-lock-string-face))
         (should-not (face "file"))))))
 
+(ert-deftest neomoon-command-code-alone-is-shown-without-its-program ()
+  (pcase-dolist (`(,command . ,shown)
+                 '(("nu -c 'ls | get name'" . "ls | get name") ("/bin/nu --login -c \"ls\" 2>&1" . "ls") ("timeout 9 nu -c 'ls'" . "ls")
+                   ("python3 -I -c '\nimport os\nos.sep\n'" . "import os\nos.sep") ("python3 - <<'EOF'\nimport os\nEOF\n" . "import os")
+                   ("nu -c 'ls' | wc" . "nu -c 'ls' | wc") ("X=1 nu -c 'ls'" . "X=1 nu -c 'ls'") ("nu -c 'ls'; pwd" . "nu -c 'ls'; pwd")
+                   ("python3 -c 'x' a b" . "python3 -c 'x' a b") ("python3 - a <<'E'\nx\nE" . "python3 - a <<'E'\nx\nE")
+                   ("bash -euo pipefail -c 'ls'" . "bash -euo pipefail -c 'ls'") ("cat > a.py <<'E'\nx\nE" . "cat > a.py <<'E'\nx\nE")))
+    (should (equal (cons command (neomoon-command-test--plain command)) (cons command shown)))))
+
 (ert-deftest neomoon-command-code-in-a-string-is-read-as-its-language ()
   (let ((text (neomoon-command-test--plain "cat x | python3 -I -c \"\nimport sys\nprint(\\\"a\\\")\n\" | head")))
     (should (equal text "cat x | python3 -I -c \"\nimport sys\nprint(\"a\")\n\" | head")))
-  (let ((text (progn (neomoon-command-test--plain "") (neomoon-command-text "python3 -c 'import os; print(os.sep)'"))))
+  (let ((text (progn (neomoon-command-test--plain "") (neomoon-command-text "cd / && python3 -c 'import os; print(os.sep)'"))))
     (should (neomoon-command-test--faced-p "import" text))
     (should-not (equal (neomoon-command-test--faced-p "import" text) (neomoon-command-test--faced-p "'" text)))
     (when (executable-find "ruff")
-      (should (equal (substring-no-properties text) "python3 -c '\nimport os\n\nprint(os.sep)\n'"))))
+      (should (equal (substring-no-properties text) "cd / && python3 -c '\nimport os\n\nprint(os.sep)\n'"))))
   ;; one line stays on its line, a name in the text of another command is no program
-  (should (equal (neomoon-command-test--plain "nu -c 'ls | get name'") "nu -c 'ls | get name'"))
+  (should (equal (neomoon-command-test--plain "nu -c 'ls | get name' | wc") "nu -c 'ls | get name' | wc"))
   (should (equal (neomoon-command-test--plain "echo \"python3 -c 'x'\"  # it's\nls") "echo \"python3 -c 'x'\"  # it's\nls")))
 
 (ert-deftest neomoon-command-a-here-document-is-read-as-its-language ()

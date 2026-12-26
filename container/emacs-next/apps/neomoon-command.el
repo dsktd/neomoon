@@ -10,8 +10,8 @@
 ;; `neomoon-command-text' gives a command as it is shown.  The code inside it, a string after `-c' or
 ;; a here-document, is taken out first and stands as one character of `neomoon-command--marks' while
 ;; the shell around it is laid out (shfmt) and coloured; then each piece goes back in, unquoted, laid
-;; out (Python: ruff) and coloured as what it is.  A command that is only `bash -c STRING' is shown
-;; as the STRING.  A `timeout' around the whole command is no part of it but its limit
+;; out (Python: ruff) and coloured as what it is.  A command that only gives code to its program,
+;; `bash -c STRING' or `python3 - <<EOF', is shown as the code: its sign has the language.  A `timeout' around the whole command is no part of it but its limit
 ;; (`neomoon-command-limit'); one inside it is shown as "≤60s", a display over the real text.  What
 ;; cannot be read stays as it was written.
 
@@ -269,12 +269,21 @@ WHOLE says it is all there is: what is only around it is taken off."
         (put-text-property 0 (length text) 'neomoon-command-limit (min limit (or (get-text-property 0 'neomoon-command-limit text) limit)) text))
       text)))
 
+(defun neomoon-command--bare-p (pieces)
+  "Whether the shell in this buffer only gives the one of PIECES to its program.
+A shell with options of its own is not that: they change what the code does."
+  (and (length= pieces 1)
+       (string-match-p
+        (format (if (eq (caar pieces) 'sh) "%s\\(?:ba\\|z\\)?sh +-l?c +['\"]%c['\"]%s"
+                  "%s\\(?:python3?\\|nu\\|node\\)\\(?: +-[A-Za-z-]*\\)*\\(?: +['\"]%2$c['\"]%3$s\\| *<<[^\n]*\n%2$c\n[^\n]*[ \t\n]*\\'\\)")
+                "\\`[ \t\n]*\\(?:/[a-z/]+/\\)?" neomoon-command--marks "\\(?: +2>&1\\)?[ \t\n]*\\'")
+        (buffer-string))))
+
 (defun neomoon-command--shown (pieces whole)
   "This buffer's shell with PIECES back in; WHOLE as `neomoon-command--shell'."
-  (if (and whole (equal (length pieces) 1) (eq (caar pieces) 'sh)
-           (string-match-p (format "\\`[ \t\n]*\\(?:/[a-z/]+/\\)?\\(?:ba\\|z\\)?sh +-l?c +['\"]%c['\"][ \t\n]*\\'" neomoon-command--marks)
-                           (buffer-string)))
-      (neomoon-command--shell (string-trim (nth 1 (car pieces))) t)   ; the wrapper says nothing
+  (if (and whole (neomoon-command--bare-p pieces))
+      (pcase-let ((`(,language ,text . ,_) (car pieces)))
+        (if (eq language 'sh) (neomoon-command--shell (string-trim text) t) (neomoon-command--piece language text)))
     (let ((shell (neomoon-command--colour (neomoon-command--format (buffer-string) 'sh) 'sh)))
       (erase-buffer)
       (insert shell)
