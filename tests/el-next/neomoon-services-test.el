@@ -160,6 +160,29 @@ view's text as a list of lines."
     (should (string-match-p "Waiting" (cadr (assoc "state" (neomoon-services--signin-nodes nil)))))
     (neomoon-ui-set "signin" '((state . "open") (url . "https://claude.ai/x")))
     (should (string-match-p "o opens" (car (cdr (assoc "state" (neomoon-services--signin-nodes nil))))))))
+;; A new machine: no role has a sign-in, and nobody knows the view.
+(ert-deftest neomoon-services-signin-opens-once-for-a-role-without-one ()
+  (let* ((dir (make-temp-file "nmsi" t)) (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
+         (neomoon-state--subs nil) (neomoon-services--signin-role "manager") (neomoon-services--signin-told nil) pinned
+         (say (lambda (name in checked)
+                (write-region (json-serialize `((signed_in . ,in) (expires . :null) (checked . ,checked))) nil (expand-file-name name dir) nil 'quiet)))
+         (now (truncate (float-time))))
+    (unwind-protect
+        (cl-letf (((symbol-function 'neomoon-region-pin) (lambda (&rest a) (push a pinned))))
+          (funcall say "status.json" t now)
+          (funcall say "status-mechanic.json" :false now)
+          (funcall say "status-gone.json" :false (- now 90000))
+          (neomoon-state-load "signin" (neomoon-services--signin-read dir))
+          (should (equal (mapcar (lambda (r) (alist-get 'role r)) (neomoon-get "signin")) '("manager" "mechanic")))
+          (neomoon-services--signin-offer)
+          (neomoon-services--signin-offer)
+          (should (equal pinned '((stage signin))))
+          (should (equal neomoon-services--signin-role "mechanic"))
+          (should (string-suffix-p "signin/sock-mechanic" (neomoon-services--signin-socket)))
+          (let ((text (mapconcat (lambda (n) (neomoon-services--signin-draw (cdr n) nil)) (neomoon-services--signin-nodes nil) "")))
+            (should (string-match-p "mechanic +not signed in\n" text))
+            (should (string-match-p "manager .* Sign in " text))))
+      (delete-directory dir t))))
 
 
 ;;;; Toolbox

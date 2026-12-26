@@ -52,7 +52,7 @@ container `claude-manager`.
   `neom device add|del|show` manages device keys by hand. The proxy
   asks no login on `/neomoon-gateway/` (nor on the old `/cockpit-gateway/`): the gateway checks a key or
   code on every request.
-  Sign in renews the manager's Claude sign-in through the `signin` service in the manager's container
+  Sign in is a role's Claude login, the first (the view opens by itself) and each renewal, through a small service in that role's container
   (`claude auth login` under a pty; the doctor row `signin.expiry` warns a day before it ends); details
   in the skill's `reference/services.md`.
   The phone's settings page has Stable and Dev buttons (the skill's `reference/emacs.md`).

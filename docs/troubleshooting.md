@@ -33,7 +33,7 @@ retries by itself (`retry 4 of 10`), then the turn gives up and the row stays.
 | `API down` the API answers 5xx or 529       | the API has a fault or is overloaded                | nothing: it is asked again after 1, 5 and 15 minutes; `Retry` asks now                  |
 | `API down` the API does not answer          | a connection comes up, claude's requests still fail | the same; if it lasts, look for a proxy between the two                                 |
 | `limit` the usage limit is reached          | HTTP 429                                            | wait for the reset, then `Retry`                                                        |
-| `signed out` sign in again                  | HTTP 401 or 403                                     | the view "Sign in: manager" (`M-x neomoon-services-signin`), then say something         |
+| `signed out` sign in again                  | HTTP 401 or 403                                     | the view "Sign in to Claude" (`M-x neomoon-services-signin`), then say something        |
 | `API error`                                 | any other failure                                   | read claude's own message above the row, then `Retry`                                   |
 | `... not back after 3 tries`                | it was sent on 3 times and failed again             | find the cause as above, then `Retry`                                                   |
 

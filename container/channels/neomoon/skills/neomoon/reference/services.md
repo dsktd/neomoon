@@ -109,13 +109,16 @@ A cargo run is a `heavy` task of the service `heavy`: one row in Live, a line pe
 
 The `ask` service answers one throwaway question outside every session through the `ask` service of the manager's container (`container/services/ask/`, Unix socket `sock`, POST `{question, model}`, at most 3 at once): `claude -p --model sonnet` run in `~/claude` (so with its CLAUDE.md and memory, no session history), one allowed tool (`container/neomoon-ask-search`, a read-only fixed-string search of the Manager's past chat, user and assistant text), no hooks, `NEOMOON_ASK=1` (`is-role.sh`, the usage and follow hooks skip it), `--no-session-persistence`, a timeout (90 s), async. The editor has no client for it; the phone's "Ask a quick question" pill uses it. The phone's question runs in the daemon through the gateway entries `aside start` and `aside get`. Never use it for work that must reach the session.
 
-## Renewing the manager's Claude sign-in
+## The roles' Claude sign-in
 
-Sign in (`M-x neomoon-services-signin`, the app `neomoon-services-signin`) renews the manager's Claude Code
-sign-in with no terminal.
+Sign in (`M-x neomoon-services-signin`, the app `neomoon-services-signin`) signs a role in to Claude Code with no
+terminal, the first time and at each renewal, always with the subscription (`--claudeai`). The view lists every
+role that runs with its state and a Sign in button, and opens by itself, once, for a role that has none.
 Neomoon's container cannot sign in (its `~/.claude` is read-only, the credentials masked), so
-the `signin` service in the manager's container (`container/services/signin/broker.py`) runs
-`claude auth login` under a pty behind the Unix socket `~/claude/.services/signin/sock`. The
+`container/services/signin/broker.py` runs `claude auth login` under a pty in the role's own container: the
+manager's as the service `signin` (socket `~/claude/.services/signin/sock`), another role's from `start.sh`
+(`sock-<role>`, `status-<role>.json`). After a first sign-in it leaves `~/claude/.services/<role>/signed-in`, on
+which `start.sh` starts the role's session again with its first prompt. The phone signs in the manager only. The
 sign-in view shows the sign-in page (o opens it, only a claude.ai or anthropic.com https address); c types the
 code without showing it, p pastes it, k cancels, and it reports Signed in or the CLI's failure line. The desktop's
 daemon talks to the socket itself; a remote client POSTs each step as the
@@ -127,8 +130,9 @@ carry (the daemon and the gateway each keep their own), so another container can
 starting its own but never type into it; the socket cannot tell containers apart (same uid,
 shared `~/claude`). A sign-in left
 open is killed after 15 minutes. The doctor row `signin.expiry` (Roles) reads
-`~/claude/.services/signin/status.json` (`loginExpiresAt` from `claude auth status`, refreshed
-every 30 min and after a sign-in) and warns when under a day is left. Never run a sign-in for the
+`~/claude/.services/signin/status.json` (`loggedIn` and `loginExpiresAt` from `claude auth status`, refreshed
+every 30 min, every minute while signed out, and after a sign-in) and warns when under a day is left; another
+role's row is `signin.<role>`. Never run a sign-in for the
 user: they approve it in their browser.
 
 ## The local model (`neomoon-ask-local`)
