@@ -11,7 +11,9 @@
 ;; a here-document, is taken out first and stands as one character of `neomoon-command--marks' while
 ;; the shell around it is laid out (shfmt) and coloured; then each piece goes back in, unquoted, laid
 ;; out (Python: ruff) and coloured as what it is.  A command that is only `bash -c STRING' is shown
-;; as the STRING.  What cannot be read stays as it was written: nothing is ever left out.
+;; as the STRING.  A `timeout' around the whole command is no part of it but its limit
+;; (`neomoon-command-limit'); one inside it is shown as "≤60s", a display over the real text.  What
+;; cannot be read stays as it was written.
 
 ;;; Code:
 
@@ -173,6 +175,55 @@ here-document."
     (nreverse pieces)))
 
 
+;;;; Limits
+
+(defconst neomoon-command--timeout-re
+  "timeout\\(?: +\\(?:-[ks] *[^ \n]+\\|--?[a-z][a-z-]*\\(?:=[^ \n]+\\)?\\)\\)* +\\(?1:[0-9.]+\\)\\(?2:[smhd]?\\)\\(?: +\\|\\'\\)"
+  "Matches `timeout' with its options; its groups are the time and the unit.")
+
+(defun neomoon-command--simple-p ()
+  "Whether one command alone goes from point to the end of the buffer."
+  (let (tag stop)
+    (while (not (or stop (eobp)))
+      (cond ((memq (char-after) '(?' ?\")) (neomoon-command--string))
+            ((eq (char-after) ?\\) (forward-char (min 2 (- (point-max) (point)))))
+            ((looking-at "\\$(") (neomoon-command--paren))
+            ((looking-at "[<>]&\\|&>\\|<<<") (goto-char (match-end 0)))
+            ((looking-at "<<-? *['\"\\\\]?\\([A-Za-z_][A-Za-z0-9_]*\\)['\"]?") (setq tag (match-string-no-properties 1)) (goto-char (match-end 0)))
+            ((and tag (eq (char-after) ?\n))
+             (unless (re-search-forward (format "^\t*%s$" (regexp-quote tag)) nil t) (setq stop t))
+             (setq tag nil))
+            ((looking-at "[ \t\n]+\\'") (goto-char (point-max)))
+            ((looking-at "[;|&\n]") (setq stop t))
+            (t (forward-char))))
+    (not stop)))
+
+(defun neomoon-command--take-limit ()
+  "Take a `timeout' around the whole command out of this buffer; its seconds."
+  (goto-char (point-min))
+  (skip-chars-forward " \t\n")
+  (let ((beg (point)))
+    (when (looking-at neomoon-command--timeout-re)
+      (let ((end (match-end 0))
+            (secs (* (string-to-number (match-string 1)) (pcase (match-string 2) ("m" 60) ("h" 3600) ("d" 86400) (_ 1)))))
+        (goto-char end)
+        (when (and (not (eobp)) (> secs 0) (neomoon-command--simple-p))
+          (delete-region beg end)
+          secs)))))
+
+(defun neomoon-command--show-limits ()
+  "Show each `timeout' of the coloured shell in this buffer as its time."
+  (goto-char (point-min))
+  (while (re-search-forward (concat "\\(?:^\\|[;|&(!]\\|\\_<\\(?:do\\|then\\|else\\|env\\|sudo\\|setsid\\|nohup\\)\\|[A-Z_]=[^ \n]*\\)[ \t]*\\(?3:"
+                                    neomoon-command--timeout-re "\\)")
+                            nil t)
+    (let ((beg (match-beginning 3)) (end (match-end 3)))
+      (unless (memq (get-text-property beg 'face) '(font-lock-string-face sh-heredoc font-lock-comment-face))
+        (add-text-properties beg end (list 'display (concat "≤" (match-string-no-properties 1)
+                                                                (if (equal (match-string 2) "") "s" (match-string-no-properties 2)) " ")
+                                           'face 'neomoon-time))))))
+
+
 ;;;; Showing it
 
 (defun neomoon-command--piece (language text)
@@ -181,25 +232,34 @@ here-document."
     (if (eq language 'sh) (neomoon-command--shell text)
       (neomoon-command--colour (neomoon-command--format text language) language))))
 
-(defun neomoon-command--shell (command)
-  "The shell COMMAND as it is shown."
+(defun neomoon-command--shell (command &optional whole)
+  "The shell COMMAND as it is shown.
+WHOLE says it is all there is: what is only around it is taken off."
   (with-temp-buffer
     (insert command)
-    (let ((pieces (neomoon-command--take)))
-      (if (and (equal (length pieces) 1) (eq (caar pieces) 'sh)
-               (string-match-p (format "\\`[ \t\n]*\\(?:/[a-z/]+/\\)?\\(?:ba\\|z\\)?sh +-l?c +['\"]%c['\"][ \t\n]*\\'" neomoon-command--marks)
-                               (buffer-string)))
-          (neomoon-command--piece 'sh (nth 1 (car pieces)))   ; the wrapper says nothing
-        (let ((shell (neomoon-command--colour (neomoon-command--format (buffer-string) 'sh) 'sh)))
-          (erase-buffer)
-          (insert shell)
-          (goto-char (point-min))
-          (cl-loop for (language text block) in pieces for mark from neomoon-command--marks
-                   do (let ((shown (neomoon-command--piece language text)))
-                        (search-forward (string mark))
-                        (delete-char -1)
-                        (insert (if (or block (not (string-search "\n" shown))) shown (concat "\n" shown "\n")))))
-          (buffer-string))))))
+    (let* ((pieces (neomoon-command--take)) (limit (and whole (neomoon-command--take-limit)))
+           (text (neomoon-command--shown pieces whole)))
+      (when limit
+        (put-text-property 0 (length text) 'neomoon-command-limit (min limit (or (get-text-property 0 'neomoon-command-limit text) limit)) text))
+      text)))
+
+(defun neomoon-command--shown (pieces whole)
+  "This buffer's shell with PIECES back in; WHOLE as `neomoon-command--shell'."
+  (if (and whole (equal (length pieces) 1) (eq (caar pieces) 'sh)
+           (string-match-p (format "\\`[ \t\n]*\\(?:/[a-z/]+/\\)?\\(?:ba\\|z\\)?sh +-l?c +['\"]%c['\"][ \t\n]*\\'" neomoon-command--marks)
+                           (buffer-string)))
+      (neomoon-command--shell (string-trim (nth 1 (car pieces))) t)   ; the wrapper says nothing
+    (let ((shell (neomoon-command--colour (neomoon-command--format (buffer-string) 'sh) 'sh)))
+      (erase-buffer)
+      (insert shell)
+      (neomoon-command--show-limits)
+      (goto-char (point-min))
+      (cl-loop for (language text block) in pieces for mark from neomoon-command--marks
+               do (let ((shown (neomoon-command--piece language text)))
+                    (search-forward (string mark))
+                    (delete-char -1)
+                    (insert (if (or block (not (string-search "\n" shown))) shown (concat "\n" shown "\n")))))
+      (buffer-string))))
 
 (defvar neomoon-command--cache (make-hash-table :test #'equal) "A command to its text as shown.")
 
@@ -207,9 +267,14 @@ here-document."
   "The shell COMMAND laid out and coloured, the code inside it too.
 There is no last newline."
   (or (gethash command neomoon-command--cache)
-      (let ((text (condition-case nil (neomoon-command--shell command) (error command))))
+      (let ((text (condition-case nil (neomoon-command--shell command t) (error command))))
         (when (> (hash-table-count neomoon-command--cache) 200) (clrhash neomoon-command--cache))
         (puthash command text neomoon-command--cache))))
+
+(defun neomoon-command-limit (command)
+  "The seconds the `timeout' around the whole COMMAND gives it, or nil."
+  (let ((text (neomoon-command-text command)))
+    (and (not (string-empty-p text)) (get-text-property 0 'neomoon-command-limit text))))
 
 (provide 'neomoon-command)
 ;;; neomoon-command.el ends here

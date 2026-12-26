@@ -1911,7 +1911,12 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
                         (neomoon-transcript-blocked-test--session
                          (list (neomoon-transcript-blocked-test--call 935.0 '(timeout . 600000)))))
     (let ((row (neomoon-transcript-blocked-test--row)))
-      (should (string-match-p "1m05s · limit 10m" row)))))
+      (should (string-match-p "1m05s · limit 10m" row)))
+    ;; a timeout around the command is the limit when it is the shorter one
+    (neomoon-state-load "session/manager"
+                        (neomoon-transcript-blocked-test--session
+                         (list (append '((input (command . "timeout 2m make") (timeout . 600000))) (neomoon-transcript-blocked-test--call 935.0)))))
+    (should (string-match-p "1m05s · limit 2m" (neomoon-transcript-blocked-test--row)))))
 
 (ert-deftest neomoon-transcript-a-running-command-is-first-and-open-and-folds-when-done ()
   (let ((call (lambda (n command)

@@ -289,6 +289,8 @@ drawn, few are read."
                        (alist-get 'todos input) ""))
            ((and open (equal name "Bash") (neomoon-transcript-tools-str input 'command))
             (concat (neomoon-command-text (alist-get 'command input)) "\n"
+                    (and-let* ((limit (neomoon-command-limit (alist-get 'command input))))
+                      (propertize (format "limit: %s\n" (neomoon-transcript--span (round limit))) 'face 'neomoon-time))
                     (mapconcat (lambda (p) (if (memq (car p) '(command description)) ""
                                              (propertize (format "%s: %s\n" (car p) (cdr p)) 'face 'neomoon-time)))
                                input "")))
@@ -1782,11 +1784,13 @@ of the user's waits."
        (calls
         (let* ((b (car calls)) (input (alist-get 'input b)) (tool (alist-get 'tool b))
                (agent (member tool '("Agent" "Task"))) (timeout (alist-get 'timeout input))
+               (own (and (equal tool "Bash") (neomoon-transcript-tools-str input 'command) (neomoon-command-limit (alist-get 'command input))))
                (step (and agent (car (last (seq-filter (lambda (x) (and (equal (alist-get 'agent x) (alist-get 'use_id b))
                                                                         (equal (alist-get 'type x) "tool_use")))
                                                        blocks))))))
           (info (if agent 'agent 'tool) (neomoon-transcript--blocked-call input tool) (alist-get 'started b)
-                :limit (and (numberp timeout) (> timeout 0) (round timeout 1000))
+                :limit (let ((all (delq nil (list own (and (numberp timeout) (> timeout 0) (round timeout 1000))))))
+                          (and all (round (apply #'min all))))
                 :step (and step (neomoon-transcript--blocked-call (alist-get 'input step) (alist-get 'tool step)))
                 :more (length (cdr calls)))))
        ((and (equal (alist-get 'type last) "thinking") (equal (alist-get 'state last) "open"))

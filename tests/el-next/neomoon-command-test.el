@@ -29,9 +29,29 @@
   (should (equal (neomoon-command-test--plain "bash -c 'echo '\\''hi'\\'''") "echo 'hi'"))
   (should (equal (neomoon-command-test--plain "bash -c \"bash -c 'ls'\"") "ls"))
   ;; one that says more than its string stays, and so does what is no shell's
-  (should (equal (neomoon-command-test--plain "timeout 5 bash -c 'ls'") "timeout 5 bash -c 'ls'"))
   (should (equal (neomoon-command-test--plain "bash -c 'ls' && pwd") "bash -c 'ls' && pwd"))
   (should (equal (neomoon-command-test--plain "bash -c 'echo $1' _ x") "bash -c 'echo $1' _ x")))
+
+(ert-deftest neomoon-command-a-timeout-around-it-all-is-its-limit ()
+  (pcase-dolist (`(,command ,shown ,limit)
+                 '(("timeout 5 bash -c 'ls | wc'" "ls | wc" 5) ("timeout -k 5 2m cargo test 2>&1" "cargo test 2>&1" 120)
+                   ("timeout --foreground 1.5h make" "make" 5400.0) ("bash -c 'timeout 9 ls'" "ls" 9)
+                   ("timeout 30 bash -c 'timeout 9 ls'" "ls" 9) ("timeout 50 cat <<'E'\na; b\nE\n" "cat <<'E'\na; b\nE\n" 50)
+                   ;; not all of it, or no time limit
+                   ("timeout 5 ls | head" "timeout 5 ls | head" nil) ("timeout 5 ls; pwd" "timeout 5 ls; pwd" nil)
+                   ("timeout 5 cat <<E\nE\nls" "timeout 5 cat <<E\nE\nls" nil) ("timeout 0 ls" "timeout 0 ls" nil)
+                   ("timeout --help" "timeout --help" nil) ("ls" "ls" nil)))
+    (should (equal (neomoon-command-test--plain command) shown))
+    (should (equal (neomoon-command-limit command) limit))))
+
+(ert-deftest neomoon-command-a-timeout-inside-it-shows-its-time-over-the-text ()
+  (cl-flet ((shown (command) (neomoon-command-test--plain command)
+                   (let ((text (neomoon-command-text command)))
+                     (get-text-property (string-search "timeout" text) 'display text))))
+    (should (equal (shown "cd /x && timeout 60 make") "≤60s "))
+    (should (equal (shown "ls; X=1 timeout -k 5 2m make | head") "≤2m "))
+    (should-not (shown "echo timeout 5 x"))
+    (should-not (shown "echo 'a\ntimeout 5 x'"))))
 
 (ert-deftest neomoon-command-code-in-a-string-is-read-as-its-language ()
   (let ((text (neomoon-command-test--plain "cat x | python3 -I -c \"\nimport sys\nprint(\\\"a\\\")\n\" | head")))
