@@ -43,6 +43,32 @@
               (should (= (window-body-height w) (round (* 0.4 (frame-height)))))))
         (kill-buffer buf)))))
 
+;;;; Settings: what the user kept (12-26)
+
+(ert-deftest neomoon-phone-settings-has-no-junk ()
+  (let ((neomoon-settings-heads (copy-alist neomoon-settings-heads))
+        (neomoon-settings-list t) (window-size-change-functions nil))
+    (cl-letf (((symbol-function 'face-spec-set) #'ignore) ((symbol-function 'neomoon-theme-ground) #'ignore)
+              (neomoon-phone-look '((neomoon-settings-list . nil))))
+      (neomoon-phone-look-apply)
+      (neomoon-phone-look-apply))
+    (should-not neomoon-settings-list)
+    (dolist (gone '("apps" "speed" "forwards")) (should-not (assoc gone neomoon-settings-heads)))
+    (dolist (kept '("update" "tree" "path")) (should (assoc kept neomoon-settings-heads)))))
+
+;;;; Echo: the minibuffer's row
+
+(ert-deftest neomoon-phone-the-empty-row-stays-folded ()
+  (let ((resize-mini-windows 'grow-only) (said nil))
+    (cl-letf (((symbol-function 'current-message) (lambda () said)))
+      (neomoon-phone-echo--fold)
+      (should-not resize-mini-windows)
+      ;; a message opens it, and is still shown by Emacs
+      (should-not (neomoon-phone-echo--unfold "hi"))
+      (setq said "hi")
+      (neomoon-phone-echo--fold)
+      (should (eq resize-mini-windows 'grow-only)))))
+
 ;;;; Touch: swipes across the catch-up reader
 
 (defun neomoon-phone-touch-test--posn (x y)

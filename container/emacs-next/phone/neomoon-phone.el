@@ -9,7 +9,7 @@
 
 ;; What a remote client adds on Android (neomoon-remote.el names this feature
 ;; in `neomoon-apps' there).  Every remote device loads the file (the bundle has
-;; it), so loading changes nothing: the eight apps, one `neomoon-app' form each,
+;; it), so loading changes nothing: the nine apps, one `neomoon-app' form each,
 ;; are wired only where `neomoon-remote--apps' lists this feature (Android).  Terms: see neomoon.el.
 
 
@@ -25,6 +25,8 @@
 ;;          on-screen keyboard up only then; a swipe across the catch-up reader
 ;;          steps it.  The one signal is `window-selection-change-functions',
 ;;          so there is no timer (P9)
+;; echo     the minibuffer's row is folded away while it is empty; Settings opens
+;;          the messages and runs a command by name
 ;; intent   the APK's push receiver posts a notification while Emacs is closed;
 ;;          a tap opens the app with the link neomoon://open?QUERY, which names
 ;;          a region (region=main) or a board row (role=manager&id=ID).  A tap
@@ -105,7 +107,7 @@
 (defconst neomoon-phone-look
   `((neomoon-theme-oled . t) (neomoon-transcript-catchup . t) (neomoon-remote-update-live . nil)
     (neomoon-region-narrow-cols . ,most-positive-fixnum) (neomoon-region-wide-cols . ,most-positive-fixnum)
-    (neomoon-preset-tab-bar . nil) (neomoon-talk-compose-tuck . nil) (neomoon-region-tab-height . ,neomoon-phone-tap-height) (neomoon-talk-compose-bar-function . neomoon-phone-compose-bar))
+    (neomoon-preset-tab-bar . nil) (neomoon-settings-list . nil) (neomoon-talk-compose-tuck . nil) (neomoon-region-tab-height . ,neomoon-phone-tap-height) (neomoon-talk-compose-bar-function . neomoon-phone-compose-bar))
   "The shared variables the phone sets.
 A value the user's settings keep is left alone.")
 
@@ -113,6 +115,8 @@ A value the user's settings keep is left alone.")
   "What the phone sets in the shared code, each safe to repeat."
   (pcase-dolist (`(,var . ,value) neomoon-phone-look)
     (unless (assq var (neomoon-get "ui/settings")) (set-default var value)))
+  (dolist (head '("apps" "speed" "forwards"))      ; junk on the phone's settings page (the user, 12-26)
+    (setf (alist-get head neomoon-settings-heads nil 'remove #'equal) nil))
   (neomoon-theme-ground)                 ; the black ground, over the theme already enabled
   (add-function :after after-focus-change-function #'neomoon-remote-link--focus) ; no D-Bus here
   (with-eval-after-load 'evil (with-no-warnings (evil-set-initial-state 'neomoon-talk-compose-mode 'insert))) ; the keyboard types past normal (12-13)
@@ -247,6 +251,54 @@ hscroll: a scrolled window truncates its lines (a column of $, 12-13)."
   (advice-add 'touch-screen-handle-touch :before #'neomoon-phone-touch--watch))
 
 (neomoon-app phone-touch :points ((neomoon-start-hook . neomoon-phone-touch-install)))
+
+
+;;; The minibuffer's row
+;; A thumb at the bottom of the screen kept hitting the empty row, which opens *Messages* (the user,
+;; 12-26).  It is gone while it has nothing to say, back for a message or a question, and a tap on it
+;; does nothing; Settings has the buttons for what it was good for.
+
+(declare-function resize-mini-window-internal "window.c")
+
+(defun neomoon-phone-echo--fold ()
+  "Fold the minibuffer's row to a pixel unless it shows or asks something.
+Emacs would open it to a line at the next redisplay, so it may not resize
+the row until `neomoon-phone-echo--unfold'."
+  (unless (or (current-message) (active-minibuffer-window))
+    (setq resize-mini-windows nil)
+    (let* ((mini (minibuffer-window)) (frame (window-frame mini)) (extra (1- (window-pixel-height mini))))
+      (when (and (display-graphic-p frame) (> extra 0))
+        (window--resize-reset frame)
+        (window--resize-this-window (frame-root-window frame) extra nil nil t)
+        (set-window-new-pixel mini 1)
+        (when (resize-mini-window-internal mini) (window--pixel-to-total frame))))))
+
+(defun neomoon-phone-echo--unfold (&rest _)
+  "Let Emacs open the row for what it is about to show; nil, so it shows it."
+  (setq resize-mini-windows 'grow-only)
+  nil)
+
+(defun neomoon-phone-echo--refold (&rest _)
+  "Fold the row soon, once for many messages."
+  (neomoon-defer #'neomoon-phone-echo--fold 0 'neomoon-phone-echo))
+
+(defun neomoon-phone-echo-head ()
+  "The settings page's buttons for the messages and for a command by name."
+  (concat (neomoon-widget-button "Messages" 'secondary (lambda () (pop-to-buffer (messages-buffer)))) "  "
+          (neomoon-widget-button "Run a command" 'secondary (lambda () (call-interactively #'execute-extended-command)))))
+
+(defun neomoon-phone-echo-install ()
+  "Fold the minibuffer's row while it is empty; safe to repeat."
+  (dolist (key '("<mouse-1>" "<down-mouse-1>")) (keymap-set minibuffer-inactive-mode-map key #'ignore))
+  (add-hook 'set-message-functions #'neomoon-phone-echo--unfold)
+  (add-hook 'minibuffer-setup-hook #'neomoon-phone-echo--unfold)
+  (add-hook 'echo-area-clear-hook #'neomoon-phone-echo--refold)
+  (add-hook 'minibuffer-exit-hook #'neomoon-phone-echo--refold)
+  (add-hook 'window-size-change-functions #'neomoon-phone-echo--refold)   ; a turn of the phone, a pinch
+  (add-to-list 'neomoon-settings-heads (cons "echo" #'neomoon-phone-echo-head) t)
+  (neomoon-phone-echo--refold))
+
+(neomoon-app phone-echo :points ((neomoon-setup-hook . neomoon-phone-echo-install)))
 
 
 ;;;; Attach

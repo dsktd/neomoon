@@ -549,7 +549,10 @@
   (should (= 3 (length (neomoon-fx-rgb 'bad))))
   (should (= 3 (length (neomoon-fx-rgb 'no-such-role))))
   (should (= 3 (length (neomoon-fx-rgb "not a colour"))))
-  (should (equal (neomoon-fx-rgb "#ffffff") [1.0 1.0 1.0])))
+  (should (equal (neomoon-fx-rgb "#ffffff") [1.0 1.0 1.0]))
+  ;; a graphical GNU Emacs has an error for nil where batch has none: a full hold did nothing on the phone (12-26)
+  (cl-letf (((symbol-function 'color-name-to-rgb) (lambda (c &rest _) (should (stringp c)) '(0.5 0.5 0.5))))
+    (should (equal (neomoon-fx-rgb 'no-such-role) [0.5 0.5 0.5]))))
 
 
 ;;;; Confirm
@@ -643,6 +646,31 @@
       (neomoon-confirm-down (list 'down-mouse-1 s))
       (neomoon-confirm-up (neomoon-confirm-test--ev 'drag-mouse-1 1 50 300 s))   ; 50 px left
       (should (= n 1)))))
+
+;; A finger moves no mouse pointer: a hold on the phone filled and did nothing (the user, 12-26, #118).
+;; What is drawn under it does not count: the hint opens the echo area's row and moves the text.
+(ert-deftest neomoon-confirm-a-finger-holds-too ()
+  (neomoon-confirm-test--with 'hold
+    (let ((neomoon-sched--pending (make-hash-table :test #'equal)) finger (overriding-terminal-local-map nil))
+      (cl-letf (((symbol-function 'mouse-pixel-position) (lambda () (list (selected-frame) nil)))
+                ((symbol-function 'touch-screen-last-drag-position) (lambda () finger))
+                ((symbol-function 'posn-at-x-y) #'ignore)
+                ((symbol-function 'input-pending-p) #'ignore))
+        (dolist (to '((32 . 1) (90 . 0) (30 . 9)))           ; on the button, slid off, slid down
+          (setq finger '(30 . 0))
+          (neomoon-confirm-down (neomoon-confirm-test--ev 'down-mouse-1 4 30 1000))
+          (setq finger to)
+          (let ((timer (gethash 'neomoon-confirm neomoon-sched--pending)))
+            (cancel-timer timer) (funcall (timer--function timer)))
+          (should (= n 1)))))))
+
+(ert-deftest neomoon-confirm-a-drag-has-room-at-the-left-edge ()
+  (neomoon-confirm-test--with 'drag
+    (pcase-dolist (`(,from ,to ,want) '((30 4 1) (30 12 1) (10 0 1)))   ; 26 px; 18 px; under half the way
+      (let ((s (cadr (neomoon-confirm-test--ev 'down-mouse-1 4 from 0))))
+        (neomoon-confirm-down (list 'down-mouse-1 s))
+        (neomoon-confirm-up (neomoon-confirm-test--ev 'drag-mouse-1 3 to 300 s))
+        (should (= n want))))))
 
 (ert-deftest neomoon-confirm-cancel-and-the-keyboard ()
   (neomoon-confirm-test--with 'hold

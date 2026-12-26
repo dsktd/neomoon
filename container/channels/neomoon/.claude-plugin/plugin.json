@@ -1,5 +1,5 @@
 {
   "name": "neomoon",
-  "version": "0.1.1765",
+  "version": "0.1.1770",
   "description": "Neomoon's channels: wake events from the role's bus inbox (and the old 127.0.0.1 POST), the user's words per device, and Neomoon's typed calls"
 }

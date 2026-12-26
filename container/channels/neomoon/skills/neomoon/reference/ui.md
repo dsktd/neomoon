@@ -83,7 +83,8 @@ review inbox (a decision runs `bin/neom-review decide` and tells the manager `[d
   `neomoon-click-max-time` (0.3 s; nil: any click presses) only moves point, so selecting text by hand presses
   nothing. It is on the settings page (C-c n s). Not on a phone; hold and drag buttons keep their gestures.
 - A `hold` button fills from the left and acts as soon as it is full (`neomoon-confirm-hold-time`, 0.6 s), with a
-  green pulse; letting go or sliding off before cancels it. A `drag` button acts on its release.
+  green pulse; letting go or sliding off before cancels it. A `drag` button acts on its release, dragged left by
+  its width, or less near the window's left edge (at least half of it). Both work with a finger on the phone.
 - Blocks: ` ```status `, `result`, `choice`, `steps`, `compare` and `progress` fences are drawn as such;
   a ` ```more ` block folds (`za`).
 - Code: every closed fence has Copy, an elisp fence of the manager's reply Eval (pressed twice; it sends
@@ -110,10 +111,12 @@ read and steer a paired device. The APK needs Android 17 or later.
 
 ## Service forwards on a device
 
-A device whose line in `neomoon-iroh/allowed` has `+service` words (the user's `neom device forward add`) reaches those services over iroh: its client asks the gateway `GET /client/forwards` and serves each on a local port after its tunnel's (from 18444; a second app on the same phone moves its tunnel to 18543, its forwards to 18544 and up). Settings has a Forwards group (name, port, Open, Link) and `M-x neomoon-remote-forward-open` opens one in the browser. On the desktop `M-x neomoon-devices-forwards` lists each device's services with a Link button each. A device link `https://<host>/d/<service>` (host: `NEOMOON_DEVICE_LINK_HOST` in the gateway's env) or `neomoon://d/<service>` opens that forward on a device granted it; `M-x neomoon-devices-link` copies one and grants nothing.
+A device whose line in `neomoon-iroh/allowed` has `+service` words (the user's `neom device forward add`) reaches those services over iroh: its client asks the gateway `GET /client/forwards` and serves each on a local port after its tunnel's (from 18444; a second app on the same phone moves its tunnel to 18543, its forwards to 18544 and up). Settings has a Forwards group (name, port, Open, Link), not on a phone; `M-x neomoon-remote-forward-open` opens one in the browser anywhere. On the desktop `M-x neomoon-devices-forwards` lists each device's services with a Link button each. A device link `https://<host>/d/<service>` (host: `NEOMOON_DEVICE_LINK_HOST` in the gateway's env) or `neomoon://d/<service>` opens that forward on a device granted it; `M-x neomoon-devices-link` copies one and grants nothing.
+
+The phone has no minibuffer row while it is empty: it opens for a message or a question, and a tap on it does nothing. The settings page's Messages and Run a command buttons stand in for it. That page has only the version with Update, Stable and Dev, the path and these two: no list of settings.
 
 ## Speed test on the phone
 
 The settings page also shows the phone's connection path with a Refresh button: `Path: direct <addr> · <ms> ms`, `Path: relay <host> · <ms> ms` or `Path: lan` (from `GET /client/path` and neomoon-iroh's `paths.json`; asked at start and on Refresh only).
 
-Settings, Speed test (or M-x `neomoon-remote-speedtest`) asks for a label (lan, iroh-lan, iroh-5g, vpn-5g) and a size in MB, then measures the link the phone uses at that moment: median of five pings, a download and an upload through the gateway's `/speed`. The phone shows Mbps down and up and the latency; each result is also one JSON line (ts, device, label, link host:port, bytes, latency_ms, down_mbps, up_mbps, errors) in `~/claude/.services/neomoon-gateway/speed.jsonl`, which you can read to compare paths.
+M-x `neomoon-remote-speedtest` asks for a label (lan, iroh-lan, iroh-5g, vpn-5g) and a size in MB, then measures the link the phone uses at that moment: median of five pings, a download and an upload through the gateway's `/speed`. The phone shows Mbps down and up and the latency; each result is also one JSON line (ts, device, label, link host:port, bytes, latency_ms, down_mbps, up_mbps, errors) in `~/claude/.services/neomoon-gateway/speed.jsonl`, which you can read to compare paths.

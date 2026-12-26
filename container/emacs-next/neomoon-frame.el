@@ -713,8 +713,8 @@ starts as b.w: the mark's :value, else its :strength."
 (defun neomoon-fx-rgb (color)
   "COLOR, a name or a palette role, as a vector of three floats.
 What is neither a role nor a colour is dim: this runs in process filters."
-  (apply #'vector (or (color-name-to-rgb (or (neomoon-theme-color color) (and (stringp color) color)))
-                      (color-name-to-rgb (neomoon-theme-color 'dim)))))
+  (let ((name (or (neomoon-theme-color color) (and (stringp color) color))))   ; nil is an error on a graphical GNU Emacs
+    (apply #'vector (or (and name (color-name-to-rgb name)) (color-name-to-rgb (neomoon-theme-color 'dim))))))
 
 (defun neomoon-fx--marks-uniforms ()
   "The uniforms of the marks effect, or `:idle'."
@@ -1037,7 +1037,8 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
 (neomoon-fx-defkind 'hold "    k = select(0.0, select(0.15, 1.0, q.x < x * size.x), x >= 0.0 && x < 1.0);\n")
 
 (defvar neomoon-confirm--down nil
-  "(KIND TIME X WINDOW POS TEXT) of the press being held or dragged, or nil.")
+  "(KIND TIME X WINDOW POS TEXT FINGER) of the press being held or dragged, or nil.
+FINGER is where in the frame a finger went down, nil for the mouse.")
 
 (defvar neomoon-confirm-map
   (define-keymap "<down-mouse-1>" #'neomoon-confirm-down "<mouse-1>" #'neomoon-confirm-up
@@ -1100,7 +1101,7 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
   (pcase-let* ((`(,_ ,_ ,_ ,win ,pos . ,_) neomoon-confirm--down) (rect (neomoon-confirm--rect win pos)))
     (setq neomoon-confirm--down nil)
     (neomoon-fx-unmark 'neomoon-confirm)
-    (unless (and rect (display-graphic-p) (neomoon-fx-mark 'neomoon-confirm-done 'pulse rect (neomoon-fx-rgb 'good) :strength 0.8 :duration 0.5 :restart t))
+    (unless (and rect (display-graphic-p) (neomoon-fx-mark 'neomoon-confirm-done 'pulse rect (neomoon-fx-rgb 'done) :strength 0.8 :duration 0.5 :restart t))
       (message "%s" (neomoon-confirm--bar 1)))
     (with-current-buffer (window-buffer win)
       (neomoon-widget-run (get-text-property pos 'neomoon-widget-act)))))
@@ -1110,16 +1111,31 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
 Input that waits goes first: after a stall it may be a short press's release."
   (pcase neomoon-confirm--down
     ((guard (input-pending-p)) (neomoon-defer #'neomoon-confirm--full 0.03 'neomoon-confirm))
-    (`(hold ,_ ,_ ,win ,pos ,text)
-     (pcase-let ((`(,frame ,x . ,y) (mouse-pixel-position)))
-       (when (and (window-live-p win) (eq frame (window-frame win)) x y)
-         (let* ((e (window-inside-pixel-edges win)) (at (posn-at-x-y (- x (nth 0 e)) (- y (nth 1 e)) win))
-                (act (lambda (p) (and (integerp p) (get-text-property p 'neomoon-widget-act (window-buffer win))))))
-           (when (and at (funcall act pos) (eq (posn-window at) win) (eq (funcall act (posn-point at)) (funcall act pos))
-                      (equal text (neomoon-confirm--text win pos)))
-             ;; the release still comes: it must not click what is drawn there by then
-             (set-transient-map (define-keymap "<mouse-1>" #'ignore "<drag-mouse-1>" #'ignore "<double-mouse-1>" #'ignore))
-             (neomoon-confirm--act))))))))
+    (`(hold ,_ ,_ ,win ,pos ,text ,finger)
+     (when (and (window-live-p win) (get-text-property pos 'neomoon-widget-act (window-buffer win))
+                (equal text (neomoon-confirm--text win pos))
+                (if finger (neomoon-confirm--finger-on-p win pos finger) (neomoon-confirm--mouse-on-p win pos)))
+       ;; the release still comes: it must not click what is drawn there by then
+       (set-transient-map (define-keymap "<mouse-1>" #'ignore "<drag-mouse-1>" #'ignore "<double-mouse-1>" #'ignore))
+       (neomoon-confirm--act)))))
+
+(defun neomoon-confirm--finger-on-p (win pos from)
+  "Non-nil when the finger that went down at FROM is still on the button.
+Asked of the finger alone, not of what is drawn under it: on the phone the
+hint opens the echo area's row, which moves the text (12-26)."
+  (when-let* ((now (touch-screen-last-drag-position)))
+    (and (< (abs (- (car now) (car from))) (neomoon-confirm--width win pos))
+         (< (abs (- (cdr now) (cdr from))) (* 2 (frame-char-height (window-frame win)))))))
+
+(defun neomoon-confirm--mouse-on-p (win pos)
+  "Non-nil when the mouse pointer is on the widget at POS in WIN."
+  (pcase-let ((`(,frame ,x . ,y) (mouse-pixel-position)) (e (window-inside-pixel-edges win)))
+    (when-let* (((eq frame (window-frame win))) (x) (y)
+                (at (posn-at-x-y (- x (nth 0 e)) (- y (nth 1 e)) win))
+                (p (posn-point at)))
+      (and (eq (posn-window at) win) (integerp p)
+           (eq (get-text-property p 'neomoon-widget-act (window-buffer win))
+               (get-text-property pos 'neomoon-widget-act (window-buffer win)))))))
 
 (defun neomoon-confirm-down (event)
   "Remember the press EVENT on a hold or drag button and light it."
@@ -1127,7 +1143,8 @@ Input that waits goes first: after a stall it may be a short press's release."
   (let* ((posn (event-start event)) (win (posn-window posn)) (pos (posn-point posn))
          (kind (and (window-live-p win) (integerp pos)
                     (get-text-property pos 'neomoon-widget-confirm (window-buffer win)))))
-    (setq neomoon-confirm--down (and kind (list kind (posn-timestamp posn) (car (posn-x-y posn)) win pos (neomoon-confirm--text win pos))))
+    (setq neomoon-confirm--down (and kind (list kind (posn-timestamp posn) (car (posn-x-y posn)) win pos (neomoon-confirm--text win pos)
+                                                (touch-screen-last-drag-position))))
     (neomoon-sched-cancel 'neomoon-confirm)
     (when kind (neomoon-confirm--show kind win pos))
     (when (eq kind 'hold) (neomoon-defer #'neomoon-confirm--full neomoon-confirm-hold-time 'neomoon-confirm))))
@@ -1143,7 +1160,9 @@ Input that waits goes first: after a stall it may be a short press's release."
                    (/ (- (posn-timestamp end) t0) 1000.0 neomoon-confirm-hold-time)
                  0)
              0))
-          (t (/ (float (- x0 (car (posn-x-y end)))) (max 1 (neomoon-confirm--width win pos)))))))
+          ;; at the window's left edge there is less room than the button is wide
+          (t (let ((width (neomoon-confirm--width win pos)))
+               (/ (float (- x0 (car (posn-x-y end)))) (max 1 (/ width 2.0) (min width (* 0.8 x0)))))))))
 
 (defun neomoon-confirm-up (event)
   "End the press of a hold or drag button with EVENT: act, or say how far."

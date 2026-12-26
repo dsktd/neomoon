@@ -1403,9 +1403,9 @@ def --env "main container stop" [role?: string, --force] {
 # recreate the containers on a rebuilt image
 #
 # recreate the containers so a rebuilt image applies, without attaching: all of them with no role, else one (manager, mechanic, a local role, `editor` for every slot or `editor-<slot>` for one); the editor's only when its planned mounts/env changed or it is down, or with --with-editor, and always when named; --when-changed leaves a running container with an unchanged plan alone; refused while work is ongoing, unless --force (the editor's never is)
-def --env "main container restart" [...role: string, --with-editor, --when-changed, --force] {
+def --env "main container restart" [role?: string, --with-editor, --when-changed, --force] {
     cli {
-        let only = editor-word ($role | get -o 0 | default all)
+        let only = editor-word ($role | default all)
         let valid = [all manager editor (first-key) ...(enabled-roles | get role)] | uniq
         if $only not-in $valid { error make {msg: $"'($only)' is not a container to restart; one of: ($valid | str join ', ')"} }
         let line = $"neom container restart ($only | if $in == all { '' } else { $in })" | str trim
