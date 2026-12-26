@@ -29,7 +29,7 @@ def main [] {
     {seat: {kind: box}, box: {release: /r, program: p}} | to json | save ($home | path join .config neomoon roles bare.json)
 
     let box = plan $home sandbox
-    let entry = $box.lines | where $it =~ ':/opt/.*-pin/box:ro$' | first | str replace -r '^.*:(/\S+):ro$' '$1'
+    let entry = $box.lines | where $it =~ ':/opt/.*/box:ro$' | first | str replace -r '^.*:(/\S+):ro$' '$1'
     assert equal $box.code 0 $box.err
     let has = {|l| $l in $box.lines }
     assert (do $has "name claude-sandbox")
