@@ -248,7 +248,7 @@
     (should (equal (neomoon-transcript-inline-test--said)
                    "[set name=tally ssh=on parts=a ord=x,y on m1] neomoon:form?id=box&state=done\nname: tally"))
     ;; what was answered, in plain text
-    (should (string-match-p "Name tally\n.*SSH on\n.*Parts One\n.*Order X, Y ✓ sent" (neomoon-transcript-inline-test--text)))))
+    (should (string-match-p "Name +tally\n.*SSH +on\n.*Parts +One\n.*Order +X, Y +✓ sent" (neomoon-transcript-inline-test--text)))))
 
 (ert-deftest neomoon-transcript-inline-a-form-is-on-a-plate ()
   "Its ends are low rows with the timeline, whether text is round it or not; on a phone it is a band (12-26)."
@@ -264,9 +264,9 @@
             (let ((end (1+ (string-search "\n" text pos)))) (push (substring text pos end) lines) (setq pos end)))
           (setq lines (nreverse lines))
           (should (string-search "Rivet" (get-text-property 0 'line-prefix (car lines))))
-          (let ((ends (seq-filter (lambda (l) (get-text-property 0 'neomoon-plate l)) lines))
-                (extends (lambda (l) (let ((f (get-text-property (1- (length l)) 'face l))) (or (equal f tint) (member tint (ensure-list f)))))))
-            (if (eq neomoon-region-shape 'narrow) (should-not ends)
+          (let* ((low-p (lambda (l) (get-text-property 0 'neomoon-plate l))) (ends (seq-filter (lambda (l) (and (funcall low-p l) (string-search "\u00a0\u00a0" l))) lines))
+                 (ground (neomoon-transcript-ground tint)) (has (lambda (face at) (or (equal at face) (and (member face (ensure-list at)) t)))) (narrow (eq neomoon-region-shape 'narrow)))
+            (if narrow (should-not (seq-some low-p lines))
               (should (= (length ends) 2))
               (dolist (l ends)
                 (should (equal (mapcar (lambda (i) (car (get-text-property i 'display l))) '(0 1 2)) '(image space image)))
@@ -274,9 +274,14 @@
                 (should (equal (get-text-property 0 'face (get-text-property 0 'line-prefix l)) low))
                 (should-not (string-search "Rivet" (get-text-property 0 'line-prefix l)))))
             (should (seq-find (lambda (l) (string-search "New box" l)) lines))
-            (dolist (l lines) (when (string-match-p "New box\\|SSH\\|size\\|Send" l) (should (funcall extends l))))
+            (dolist (l lines) (when (string-match-p "New box\\|SSH\\|size\\|Send" l)
+                                (should (funcall has (if narrow tint ground) (get-text-property 0 'face l)))
+                                ;; the plate stops before the edge, a band does not
+                                (should (eq (funcall has tint (get-text-property (1- (length l)) 'face l)) narrow))))
+            ;; a low row between every two of its four
+            (unless narrow (should (= (length (seq-filter low-p lines)) (+ 2 3))))
             ;; both controls start at one column
-            (let ((gaps (delq nil (mapcar (lambda (l) (when (string-match "SSH\\|The size" l) (get-text-property (match-end 0) 'display l))) lines))))
+            (let ((gaps (delq nil (mapcar (lambda (l) (when (string-match "SSH\\|The size" l) (get-text-property (1+ (match-end 0)) 'display l))) lines))))
               (should (= (length gaps) 2))
               (should (equal (car gaps) (cadr gaps))))))))))
 

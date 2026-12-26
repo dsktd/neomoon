@@ -758,15 +758,31 @@ A typed text follows the answer in full, on a line of its own."
 
 (defconst neomoon-transcript--cap 6 "Pixels of the row at each end of a plate: how round it is.")
 
+(defconst neomoon-transcript--plate-look '(:cap 10 :gap 7 :pad 2 :inset 2 :label 18)
+  "How a plate in a message is laid out.
+The pixels of its round ends and between its rows, the columns inside its sides
+and right of it, and the most a label's column takes: a longer one has its row.")
+
 (defun neomoon-transcript--inline-plate (text)
   "TEXT, lines of a message, on a round plate; a band on a phone or without images."
-  (let ((tint (neomoon-transcript-tint-of 'live)) (text (concat " " (string-replace "\n" "\n " text) "\n"))
-        (cap (lambda (edge) (propertize (neomoon-widget-cap edge neomoon-transcript--cap (neomoon-transcript-tint-of 'live)) 'neomoon-plate 'cap))))
-    (add-face-text-property 0 (length text) tint t text)
-    (if (and (not (eq (bound-and-true-p neomoon-region-shape) 'narrow)) (neomoon-widget-svg-p))
-        (concat (funcall cap 'top) "\n" text (funcall cap 'bottom))
-      (put-text-property (- (length text) 2) (1- (length text)) 'neomoon-plate 'flat text)
-      (substring text 0 -1))))
+  (let* ((tint (neomoon-transcript-tint-of 'live)) (lines (split-string text "\n")))
+    (if (or (eq (bound-and-true-p neomoon-region-shape) 'narrow) (not (neomoon-widget-svg-p)))
+        (let ((text (concat " " (string-join lines "\n "))))
+          (add-face-text-property 0 (length text) tint t text)
+          (put-text-property (1- (length text)) (length text) 'neomoon-plate 'flat text)
+          text)
+      (pcase-let* ((`(:cap ,cap :gap ,gap :pad ,pad :inset ,inset . ,_) neomoon-transcript--plate-look)
+                   (ground (neomoon-transcript-ground tint)) (end `(space :align-to (- right ,inset)))
+                   (low (lambda (px text) (propertize text 'neomoon-plate px)))
+                   (between (concat "\n" (funcall low gap (propertize "\u00a0" 'display end 'face (neomoon-transcript-cap-face tint))) "\n")))
+        (concat (funcall low cap (neomoon-widget-cap 'top cap tint inset)) "\n"
+                (mapconcat (lambda (line)
+                             (let ((row (concat (make-string pad ?\s) line (propertize " " 'display end))))
+                               (add-face-text-property 0 (length row) neomoon-transcript-flat nil row)
+                               (add-face-text-property 0 (length row) ground t row)
+                               row))
+                           lines between)
+                "\n" (funcall low cap (neomoon-widget-cap 'bottom cap tint inset)))))))
 
 (defun neomoon-transcript--inline-said (spec uuid)
   "The value of SPEC in message UUID, answered, as plain text."
@@ -783,10 +799,12 @@ ANSWERED, it is what was answered, in plain text."
   (let* ((parts (plist-get spec :parts)) (label (lambda (part) (plist-get part :label)))
          (col (neomoon-transcript-token :cols (if (eq (bound-and-true-p neomoon-region-shape) 'narrow) :text :speaker)))
          (named (if answered parts (seq-remove (lambda (p) (plist-get p :items)) parts)))
+         (pad (plist-get neomoon-transcript--plate-look :pad)) (edge (+ pad (plist-get neomoon-transcript--plate-look :inset)))
          ;; a label is three quarters as wide as the text
-         (at (+ col 3 (ceiling (* 0.75 (apply #'max 0 (mapcar (lambda (p) (string-width (funcall label p))) named))))))
-         (gap (propertize " " 'display `(space :align-to (,at . width)))) (neomoon-md-room (- neomoon-md-room 2))
-         (right (lambda (text) (concat (propertize " " 'display `(space :align-to (- right (,(1+ (string-width text)) . width)))) text))))
+         (widths (mapcar (lambda (p) (ceiling (* 0.75 (string-width (funcall label p))))) named))
+         (at (+ col pad 3 (apply #'max 0 (seq-filter (lambda (w) (<= w (plist-get neomoon-transcript--plate-look :label))) widths))))
+         (gap (concat " " (propertize " " 'display `(space :align-to (,at . width))))) (neomoon-md-room (- neomoon-md-room pad edge))
+         (right (lambda (text) (concat (propertize " " 'display `(space :align-to (- right (,(+ edge (string-width text)) . width)))) text))))
     (neomoon-transcript--inline-plate
      (concat (propertize (funcall label spec) 'face (if answered 'shadow 'neomoon-bold)) "\n"
              (mapconcat (lambda (part)
@@ -1420,11 +1438,12 @@ Those start after its indentation and its bullet, number or quote bar."
           (put-text-property pos end 'wrap-prefix (neomoon-transcript--prefix colour (+ col hang)) text)))
       (setq pos (1+ end)))))
 
-(defun neomoon-transcript--low-margin (col)
-  "The margin of a plate's end, up to column COL: the timeline goes through it."
+(defun neomoon-transcript--low-margin (col &optional px)
+  "The margin of a plate's end, up to column COL: the timeline goes through it.
+It is PX pixels high, `neomoon-transcript--cap' by default."
   (let* ((bare (neomoon-transcript-cap-face)) (gap (lambda (col) (propertize " " 'display `(space :align-to ,col) 'face bare))))
     (concat (funcall gap (neomoon-transcript-token :cols :time))
-            (propertize (neomoon-widget-gutter nil nil neomoon-transcript--cap) 'face bare) (funcall gap col))))
+            (propertize (neomoon-widget-gutter nil nil (or px neomoon-transcript--cap)) 'face bare) (funcall gap col))))
 
 (defun neomoon-transcript--plates (text col)
   "Give the ends of the plates in TEXT, at column COL, their margin and newline.
@@ -1434,7 +1453,7 @@ The newline came with the message, and a margin is as high as a line."
       (let ((end (1+ (string-search "\n" text pos))))
         (if (eq (get-text-property pos 'neomoon-plate text) 'flat)
             (put-text-property (1- end) end 'face (neomoon-transcript-tint-of 'live) text)
-          (setq low (or low (neomoon-transcript--low-margin col)))
+          (setq low (neomoon-transcript--low-margin col (get-text-property pos 'neomoon-plate text)))
           (put-text-property (1- end) end 'face (neomoon-transcript-cap-face) text)
           (add-text-properties pos end (list 'line-prefix low 'wrap-prefix low) text))
         (setq pos end)))))

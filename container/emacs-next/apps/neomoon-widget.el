@@ -59,6 +59,12 @@ Neomacs sizes a centred one that starts a row by the row above it."
       (min 100 (round (* 100.0 up) (frame-char-height)))
     'center))
 
+(defun neomoon-widget--low-ascent (px)
+  "The ascent of an image PX pixels high in a row as low as it.
+All but one pixel, the descent of the smallest font.  A centred one gets a
+higher row in Neomacs, and the ground showed between a plate and its ends."
+  (- 100 (/ 100 px)))
+
 (defun neomoon-widget--svg (cells body &optional px ascent)
   "CELLS spaces showing one image of BODY, cached by its data.
 BODY is a function of the pixel width and height that returns SVG elements.
@@ -110,15 +116,16 @@ SIDE is `left' or `right', EDGE `top' or `bottom'."
    1 (lambda (w h)   ; a rectangle that goes on past the cell on the sides that are not round
        (format "<rect x='%d' y='%d' width='%d' height='%d' rx='%d' fill='%s'/>"
                (if (eq side 'left) 0 (- w)) (if (eq edge 'top) 0 (- h)) (* 2 w) (* 2 h) h (plist-get tint :background)))
-   px))
+   px (neomoon-widget--low-ascent px)))
 
-(defun neomoon-widget-cap (edge px tint)
-  "The EDGE (`top' or `bottom') of a plate in the face TINT, to the window's edge.
-It is PX pixels high, with round corners, and has no newline.  Its characters
-are no plain spaces: a message's blank ends are cut."
+(defun neomoon-widget-cap (edge px tint &optional inset)
+  "The EDGE (`top' or `bottom') of a plate in the face TINT.
+It goes to the window's edge, or INSET columns before it.  It is PX pixels
+high, with round corners, and has no newline.  Its characters are no plain
+spaces: a message's blank ends are cut."
   (cl-flet ((piece (display &optional tint) (propertize "\u00a0" 'display display 'face (neomoon-transcript-cap-face tint)))
             (corner (side) (get-text-property 0 'display (neomoon-widget-corner side edge px tint))))
-    (concat (piece (corner 'left)) (piece '(space :align-to (- right 1)) tint) (piece (corner 'right)))))
+    (concat (piece (corner 'left)) (piece `(space :align-to (- right ,(1+ (or inset 0)))) tint) (piece (corner 'right)))))
 
 (defun neomoon-widget-wait (what)
   "A warning-colour chip for WHAT a run waits on: build, lock, user or agent."
@@ -133,7 +140,7 @@ With COLOUR (`:agent', ...) it has the mark of running work: a ring, FULL a dot.
            (let ((x (/ w 2.0)) (y (/ h 2.0)) (r (if colour (* 0.32 (min w h)) 0)) (ink (neomoon-widget--hex (or colour :gutter))))
              (concat (format "<path d='M%f 0V%fM%f %fV%d' stroke='%s'/>" x (- y r) x (+ y r) h (neomoon-widget--hex :gutter))
                      (and colour (format "<circle cx='%f' cy='%f' r='%f' fill='%s' stroke='%s' stroke-width='1.5'/>" x y r (if full ink "none") ink)))))
-       px (and (not px) (neomoon-widget--ascent)))
+       px (if px (neomoon-widget--low-ascent px) (neomoon-widget--ascent)))
     (propertize (neomoon-transcript-glyph (if colour (if full :dot :read) :gutter)) 'face `(:foreground ,(neomoon-widget--hex (or colour :gutter))))))
 
 (defun neomoon-widget-col (col)

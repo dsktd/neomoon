@@ -61,6 +61,13 @@ The palette's hex is read here: `color-name-to-rgb' needs a display."
   "The face of a row as low as its images, in the colour of the face TINT."
   (append (and tint `(:background ,(plist-get tint :background))) '(:height 8)))   ; of 1 Neomacs makes a whole row
 
+(defun neomoon-transcript-ground (tint)
+  "The face TINT under text alone, not on to the window's edge."
+  (list :background (plist-get tint :background)))
+
+(defconst neomoon-transcript-flat '(:box nil)
+  "What is over a button on a plate, which sets it apart without an outline.")
+
 (defun neomoon-transcript-tint-of (key)
   "The face that tints KEY to the edge, or nil for no tint.
 KEY is `live', `live-alt' (every other task there), `card' or
