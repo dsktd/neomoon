@@ -144,7 +144,7 @@ gate leaves the others running and sends the mechanic a `repair` alarm.
   container) and `side` (recreate one side role's container, never the manager's) are the user's own and are only taken from
   `requests/cockpit/`, which only Neomoon's container can write;
 - starts a role container that is missing, stopped or unhealthy (`bin/claude-supervise`, every
-  30 s), writes the status snapshot for `neom doctor` (`host/status.json`) and checks the filed
+  30 s; at the service's start before the image is synced, the editor first), writes the status snapshot for `neom doctor` (`host/status.json`) and checks the filed
   reports (every 120 s);
 - holds the role containers at the CPU limit (`neom cpu`, `lib/cpu.nu`, at the supervise tick): the chosen
   mode, or `low` while a game runs;

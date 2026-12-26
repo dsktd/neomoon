@@ -24,6 +24,7 @@ case "$2" in
     stop) rm -f "$FAKE_STATE/active" ;;
     is-active) [ -e "$FAKE_STATE/active" ] || exit 1 ;;
     is-failed) [ "$mode" = none ] || exit 1 ;;
+    show-environment) cat "$FAKE_STATE/environment" 2>/dev/null ;;
     show) [ "$mode" = none ] && echo 3 || echo 0 ;;
 esac
 exit 0
@@ -62,6 +63,16 @@ def relink [sb: record, --no-helper]: nothing -> string {
     let r = with-env $env_ { ^nu -c $"use ($LIB); wayland relink ($sb.socket) ($sb.dir | path join ctx)" | complete }
     assert equal $r.exit_code 0 $r.stderr
     $r.stderr
+}
+
+# The compositor's socket as a shell with these variables finds it ("" for none)
+def found [sb: record, vars: record]: nothing -> string {
+    let r = with-env ($sb.env | merge {XDG_RUNTIME_DIR: ($sb.dir | path join runtime)} | merge $vars) {
+        hide-env -i WAYLAND_DISPLAY
+        with-env $vars { ^nu -c $"use ($LIB); wayland socket | default ''" | complete }
+    }
+    assert equal $r.exit_code 0 $r.stderr
+    $r.stdout | str trim
 }
 
 def mode [sb: record, mode: string] { $mode | save -f ($sb.env.FAKE_STATE | path join mode) }
@@ -123,6 +134,21 @@ def main [] {
     assert str contains $said "wayland_unfiltered is set"
     assert equal (relink $sb) ""
     print "ok   wayland_unfiltered links the compositor's own socket and retires the unit"
+
+    # A start over SSH has no WAYLAND_DISPLAY
+    let runtime = $sb.dir | path join runtime
+    assert equal (found $sb {}) "" "plain files are no sockets"
+    for n in [7 8] {
+        ^python3 -c "import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])" ($runtime | path join $"wayland-($n)")
+        ^touch -d $"2026-01-0($n)" ($runtime | path join $"wayland-($n)")
+    }
+    touch ($runtime | path join wayland-8.lock)
+    assert equal (found $sb {}) ($runtime | path join wayland-8)
+    assert equal (found $sb {WAYLAND_DISPLAY: wayland-gone}) ($runtime | path join wayland-8)
+    "LANG=C\nWAYLAND_DISPLAY=wayland-7\n" | save ($sb.dir | path join state environment)
+    assert equal (found $sb {}) ($runtime | path join wayland-7)
+    assert equal (found $sb {WAYLAND_DISPLAY: wayland-1}) $sb.socket
+    print "ok   no display in the shell: the systemd user's, else the newest socket"
 
     rm -rf $sb.dir
 }

@@ -150,9 +150,12 @@ let
       --profile "$cache/dev-shell" \
       ${lib.escapeShellArg "path:${apkSrc}#android"} -c bash ${apkSrc}/container/android/build.sh &
     pid=$!
-    trap 'kill $pid 2>/dev/null' TERM INT
+    # A stop ends the loop at once: the build may outlive the signal, and another minute's sleep
+    # would hold up the shutdown
+    stop=
+    trap 'stop=1; kill $pid 2>/dev/null' TERM INT
     # progress for the containers: the log, published once a minute while the build runs
-    while kill -0 "$pid" 2>/dev/null; do
+    while [ -z "$stop" ] && kill -0 "$pid" 2>/dev/null; do
       pub "$out/build.log"
       sleep 60 &
       wait $!

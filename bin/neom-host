@@ -437,6 +437,11 @@ def --env lan-addrs [] {
     }
 }
 
+def supervise [] {
+    let r = script claude-supervise
+    if $r.exit_code != 0 { relay "supervise" $r }
+}
+
 # The ticks that are due: {supervise, report} are the epochs they last ran at
 def --env ticks [last: record, started: int]: nothing -> record {
     mut last = $last
@@ -444,10 +449,14 @@ def --env ticks [last: record, started: int]: nothing -> record {
     if $now - $last.supervise >= $SUPERVISE_S {
         $last.supervise = $now
         follow | ignore
+        # The containers first: a sync that runs, even one with nothing to do, holds the supervisor
+        # until the next tick, and at a boot nothing is up yet. Without an image the sync builds it
+        # in the background, so there it goes first
+        let up = (^podman image exists claude | complete).exit_code == 0
+        if $up { supervise }
         # New code first: the fresh start syncs the image
         if ($env.NEOMOON_HOST_MOVED? | default "") == "" { sync-image; apply-held }
-        let r = script claude-supervise
-        if $r.exit_code != 0 { relay "supervise" $r }
+        if not $up { supervise }
         heal-ports
         heal-mounts
         lan-addrs

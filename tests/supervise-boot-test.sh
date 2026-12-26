@@ -25,5 +25,6 @@ sup $((now - 5000))
 grep -q '^start claude-manager$' "$tmp/log" && fail "three starts in this boot, and it went on"
 sup $((now - 60))
 grep -q '^start claude-manager$' "$tmp/log" || fail "the starts of earlier boots kept it down: $(cat "$tmp/log")"
+grep '^start claude-[a-z]*$' "$tmp/log" | head -1 | grep -q '^start claude-emacs$' || fail "the editor is not started first: $(cat "$tmp/log")"
 grep -q "$((now - 900))" "$tmp/.config/claude/supervise.json" && fail "the starts of earlier boots are still counted"
 echo ok

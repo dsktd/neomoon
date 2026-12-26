@@ -30,6 +30,27 @@ def --env helper []: nothing -> any {
     which neomoon-wayland | get -o 0.path
 }
 
+# The compositor's own socket on the host, or null. A shell that is not in the graphical login (SSH, a
+# unit started before it) has no WAYLAND_DISPLAY, or an old one: then the one the compositor gave the
+# user's systemd, else the newest wayland-* socket in the runtime dir.
+export def socket []: nothing -> any {
+    let runtime = $env.XDG_RUNTIME_DIR? | default ""
+    let given = [
+        {|| $env.WAYLAND_DISPLAY? }
+        {|| ^systemctl --user show-environment | complete | get stdout | parse -r '(?m)^WAYLAND_DISPLAY=(?<name>.+)$' | get -o 0.name }
+    ]
+    for name in $given {
+        let display = try { do $name } catch { null } | default ""
+        let file = if ($display | str starts-with "/") { $display } else { $runtime | path join $display }
+        if $display != "" and ($file | str starts-with "/") and ($file | path exists) { return $file }
+    }
+    let found = if $runtime == "" { [] } else {
+        try { ls ($runtime | path join "wayland-*" | into glob) | where type == socket | sort-by modified | get name } catch { [] }
+    }
+    if ($found | is-empty) { log debug $"No Wayland socket in the environment, the user's systemd or ($runtime)"; return null }
+    $found | last
+}
+
 # The compositor's own socket, hard-linked (same tmpfs, so the link works): a link, not a file
 # mount, so a launch from a later login can point it at that session's socket
 def unfiltered [socket: path, target: path] {

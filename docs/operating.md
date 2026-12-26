@@ -93,6 +93,9 @@ every client that connects as sandboxed and hides those protocols from it; niri 
   from another login rewrites the unit for that session's socket. The socket is replaced inside the
   mounted directory, so running containers see the new one without a recreate; `neom emacs` still
   recreates the editor's container when its mount is stale (the runtime directory was recreated).
+- The compositor's socket is the shell's `WAYLAND_DISPLAY`; where that is unset or gone (a launch over
+  SSH, a unit started before the login) it is the one in the user's systemd environment, else the newest
+  `wayland-*` socket in `$XDG_RUNTIME_DIR`.
 - It fails closed: a compositor without `wp_security_context_manager_v1` (the helper exits 3 and
   the unit stays down), a missing helper or a unit that does not come up leave **no** socket, and
   the launch logs why. The containers then have no display; the phone still
