@@ -211,7 +211,7 @@ the user's permission.  A ring is a call that has not ended."
 
 (defun neomoon-transcript--tools-line (glyph text &optional at)
   "A row: GLYPH, at column AT, and TEXT."
-  (concat (propertize glyph 'face 'neomoon-tool) (neomoon-transcript-sign-gap at) (propertize (neomoon-transcript-tools-first-line text) 'face 'neomoon-tool)))
+  (concat (neomoon-transcript-sign (propertize glyph 'face 'neomoon-tool) at) (propertize (neomoon-transcript-tools-first-line text) 'face 'neomoon-tool)))
 
 (defun neomoon-transcript-tools-right (status)
   "STATUS, a string or nil, aligned to the right edge."
@@ -251,11 +251,11 @@ How the call went is its dot's to say (`neomoon-transcript--tools-dot')."
          (said (and entry (funcall (nth 2 entry) name input text ctx))))
     (cond
      ((and (equal name "Bash") (stringp (alist-get 'command input)))
-      (concat (neomoon-transcript-command-sign (neomoon-command-language (alist-get 'command input))) (neomoon-transcript-sign-gap (plist-get ctx :at))
+      (concat (neomoon-transcript-sign (neomoon-transcript-command-sign (neomoon-command-kind (alist-get 'command input))) (plist-get ctx :at))
               (propertize (neomoon-transcript-tools-first-line (neomoon-transcript--tools-title input)) 'face 'neomoon-tool)
               (neomoon-transcript--tools-elapsed tool result)))
      (said (neomoon-transcript--tools-line (nth 1 entry) said (plist-get ctx :at)))
-     (t (concat (propertize "⚙" 'face 'neomoon-tool) (neomoon-transcript-sign-gap (plist-get ctx :at)) (propertize (neomoon-transcript-tools-label name) 'face 'neomoon-bold)
+     (t (concat (neomoon-transcript-sign (propertize "⚙" 'face 'neomoon-tool) (plist-get ctx :at)) (propertize (neomoon-transcript-tools-label name) 'face 'neomoon-bold)
                 (propertize (concat "  " (neomoon-transcript-tools-first-line
                                           (or (seq-some (lambda (k) (neomoon-transcript-tools-str input k))
                                                         '(description command file_path path pattern query url))
@@ -1544,7 +1544,7 @@ One that just ended is not bold; the dot says how it stands."
          (code (string-join (if whole lines (seq-take lines neomoon-transcript-running-lines)) "\n")))
     (if result (neomoon-defer #'neomoon-transcript--done-fold neomoon-transcript-done-secs 'neomoon-transcript-done)
       (add-face-text-property 0 (length code) 'bold t code))
-    (let ((text (concat (and command (concat (neomoon-transcript-command-sign (neomoon-command-language command)) (neomoon-transcript-sign-gap at)))
+    (let ((text (concat (and command (neomoon-transcript-sign (neomoon-transcript-command-sign (neomoon-command-kind command)) at))
                         code (and written (concat " " (propertize (neomoon-transcript-glyph :busy) 'face (neomoon-transcript-face 'note)))) "\n"
                         (and (> more 0) (propertize (if whole "TAB for less\n" (format "%s %d more lines · TAB for all\n" (neomoon-transcript-glyph :more) more))
                                                     'face (neomoon-transcript-face 'note))))))
@@ -1570,7 +1570,7 @@ buffer, invisible, so a toggle is a property change and not a redraw."
   "The row of the note, thinking or orphan result block B.
 A sign and its text are in the columns of the commands'."
   (let* ((text (alist-get 'text b)) 
-         (signed (lambda (sign) (concat sign (neomoon-transcript-sign-gap (neomoon-transcript-token :cols :text)) (neomoon-transcript-tools-first-line text)))))
+         (signed (lambda (sign) (concat (neomoon-transcript-sign sign (neomoon-transcript-token :cols :text)) (neomoon-transcript-tools-first-line text)))))
     (propertize
      (pcase (alist-get 'type b)
        ("thinking" (funcall signed "💭"))
@@ -2238,7 +2238,7 @@ the cut text stays."
         (setq neomoon-transcript-output--info (list (point) (neomoon-transcript-output--lines text) (and cut neomoon-transcript-output-cut))
               neomoon-transcript-output--from (cons from row)
               display-line-numbers-offset (- (1- (line-number-at-pos)))
-              header-line-format (concat (neomoon-transcript-command-sign (neomoon-command-language command)) " "
+              header-line-format (concat (neomoon-transcript-command-sign (neomoon-command-kind command)) " "
                                          (propertize (neomoon-transcript-tools-first-line (neomoon-transcript--tools-title (alist-get 'input tool))) 'face 'neomoon-tool)
                                          (neomoon-transcript--tools-chip result)
                                          (neomoon-transcript--tools-elapsed tool result)))

@@ -391,6 +391,37 @@ There is no last newline."
                (and (neomoon-command--simple-p t) language)))
         'sh)))
 
+(defconst neomoon-command--kinds
+  '((git "git" "gh" "neom-land") (search "[ef]?grep" "u?grep" "rg" "ag" "find" "bfs" "fd" "locate" "which") (delete "rm" "rmdir")
+    (read "cat" "bat" "head" "tail" "less" "ls" "tree" "wc" "stat" "file" "cut" "sort" "awk" "jq" "diff" "sed" "du" "df")
+    (files "mkdir" "cp" "mv" "ln" "chmod" "touch" "tar" "unzip") (test "neom-ert" "neom-gate" "pytest" "shellcheck")
+    (nix "nix" "nix-[a-z-]+" "nixfmt" "home-manager") (rust "cargo" "rustc" "rustfmt") (web "curl" "wget") (wait "sleep")
+    (container "podman" "docker") (build "make" "just" "ninja" "npm" "go"))
+  "What the first program of a command does: (KIND REGEXP...).")
+
+(defconst neomoon-command--before-re
+  (concat "\\(?:[ \t\n(]\\|" neomoon-command--timeout-re "\\|[A-Za-z_][A-Za-z0-9_]*=\\(?:\"[^\"]*\"\\|'[^']*'\\|[^ \n'\"]*\\)\\(?:[ \n;]\\|\\'\\)"
+          "\\|\\(?:cd\\|set\\|export\\|mkdir -p\\)\\_>[^;&|\n]*\\(?:&&\\|[;\n]\\)"
+          "\\|\\(?:sudo\\|env\\|exec\\|time\\|command\\|nohup\\)\\_> +\\|nice\\(?: +-n *[0-9]+\\| +-[0-9]+\\)? +\\|[^ \n;&|]*neomoon-track\\(?: +--\\)? +\\)")
+  "Matches what comes before the program a command is about.")
+
+(defun neomoon-command-kind (command)
+  "What COMMAND does, for its icon: a kind of `neomoon-command--kinds' by its
+first program of weight, else its language (`neomoon-command-language')."
+  (let ((language (neomoon-command-language command)))
+    (if (not (eq language 'sh)) language
+      (with-temp-buffer
+        (insert command)
+        (goto-char (point-min))
+        (while (and (not (eobp)) (looking-at neomoon-command--before-re)) (goto-char (match-end 0)))
+        (let ((case-fold-search nil) (program (and (looking-at "\\(?:[^ \t\n;|&]*/\\)?\\([^ \t\n;|&/]+\\)") (match-string 1))))
+          (cond ((null program) 'sh)
+                ((and (equal program "sed") (looking-at "[^\n;|&]*? \\(?:-[A-Za-z]*i\\|--in-place\\)")) 'edit)
+                ((and (equal program "cargo") (looking-at "[^\n;|&]* \\(?:test\\|nextest\\)\\_>")) 'test)
+                ((car (seq-find (lambda (k) (seq-some (lambda (re) (string-match-p (concat "\\`\\(?:" re "\\)\\'") program)) (cdr k)))
+                                neomoon-command--kinds)))
+                (t 'sh)))))))
+
 (defun neomoon-command-code (name code)
   "CODE of a block named NAME in the colours of its language, as it is written.
 Nil when the language is not known here."

@@ -60,6 +60,18 @@
                    ("nucleus x" . sh) ("ls" . sh) ("" . sh)))
     (should (equal (cons command (neomoon-command-language command)) (cons command language)))))
 
+(ert-deftest neomoon-command-its-kind-is-what-its-first-program-does ()
+  (pcase-dolist (`(,command . ,kind)
+                 '(("git -C /x log" . git) ("cd /x && git status | head" . git) ("cd \"/a b\"\nX=1 timeout 60 git push" . git)
+                   ("grep -rn x ." . search) ("set -e; find . -name x" . search) ("ls -l | wc" . read) ("/usr/bin/tail -n 3 x" . read)
+                   ("sed -n 1,5p x" . read) ("sed -i s/a/b/ x" . edit) ("sed -E -i.bak s/a/b/ x" . edit) ("rm x" . delete) ("sleep 5" . wait)
+                   ("mkdir -p a && cp x a" . files) ("mkdir -p a" . files) ("nice -n 19 cargo build" . rust) ("cargo -q test" . test)
+                   ("/opt/x/neomoon-track -- nix build .#x" . nix) ("curl -s x" . web)
+                   ;; a language of its own, or nothing known
+                   ("python3 a.py" . python) ("nu -c 'git log'" . nu) ("for i in a; do git log; done" . sh) ("tracker list" . sh)
+                   ("gitk" . sh) ("cd /x" . sh) ("X=1" . sh) ("" . sh)))
+    (should (equal (cons command (neomoon-command-kind command)) (cons command kind)))))
+
 (ert-deftest neomoon-command-its-words-are-told-apart ()
   "The command, its options, its text and what joins them each have a face, by any mode."
   (dolist (neomoon-command--modes (list neomoon-command--modes '((sh (sh-mode)))))

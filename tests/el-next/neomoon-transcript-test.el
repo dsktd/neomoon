@@ -509,8 +509,9 @@
 
 (ert-deftest neomoon-transcript-a-command-has-the-logo-of-its-language ()
   (let ((row (lambda (command) (substring-no-properties (neomoon-transcript-tools-row `((tool . "Bash") (input (command . ,command))) nil) 0 1))))
+    (dolist (kind (cons 'sh (mapcar #'car neomoon-command--kinds))) (should (alist-get kind neomoon-transcript-icons)))
     (cl-letf (((symbol-function 'neomoon-transcript-icons-p) #'always))
-      (should (equal (mapcar row '("ls" "python3 a.py" "nu a.nu")) '("\ue760" "\ue73c" ">"))))
+      (should (equal (mapcar row '("tracker" "git log" "python3 a.py" "nu a.nu")) '("\ue760" "\ue702" "\ue73c" ">"))))
     ;; no font for them: as before
     (cl-letf (((symbol-function 'neomoon-transcript-icons-p) #'ignore))
       (should (equal (mapcar row '("ls" "python3 a.py" "nu a.nu")) '("$" "p" ">"))))))
@@ -533,15 +534,18 @@
       (neomoon-transcript-icons-look) (should (= drawn 1)))))
 
 (ert-deftest neomoon-transcript-every-rows-text-starts-at-one-column ()
-  "However wide its sign is (12-26); in the plate a command's other lines too."
+  "However wide its sign is (12-26), which is in the middle of its column; in the plate a command's other lines too."
+  (cl-flet ((lead (sign) (caadr (memq :align-to (get-text-property 0 'display (neomoon-transcript-sign sign 9))))))
+    (should (equal (lead "$") 10.0))
+    (should (< 9.6 (lead "\ue702") 9.7)))
   (dolist (neomoon-region-shape '(wide narrow))
     (let ((want (lambda (at) `(space :align-to (,(+ at 3) . width)))) (text (neomoon-transcript-token :cols :text)))
       (dolist (b '(((tool . "Bash") (input (command . "ls"))) ((tool . "Bash") (input (command . "nu a.nu"))) ((tool . "Read") (input (file_path . "/a")))
                    ((tool . "mcp__a__b") (input)) ((tool . "Other") (input (query . "x")))))
         (let ((row (neomoon-transcript-tools-row b nil '(:at 11))))
-          (should (equal (get-text-property (string-search " " row) 'display row) (funcall want 11)))))
+          (should (equal (get-text-property (string-search " " row 1) 'display row) (funcall want 11)))))
       (let ((plate (neomoon-transcript--draw-running '(:id "c" :block ((tool . "Bash") (input (command . "ls\npwd")))) "r")))
-        (should (equal (get-text-property (string-search " " plate) 'display plate) (funcall want text)))
+        (should (equal (get-text-property (string-search " " plate 1) 'display plate) (funcall want text)))
         (should (string-search "\npwd\n" plate))
         (dolist (p '(line-prefix wrap-prefix))
           (let ((prefix (get-text-property (string-search "pwd" plate) p plate)))
@@ -2007,11 +2011,11 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
         (should (string-match-p "^ *\\$ echo one" (row "c1")))   ; at once, with no wait
         (should-not (string-search ":background" (format "%S" (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))))
         (should-not (string-search "Job 1" (row "c1")))
-        (should (string-match-p "^\\$ Job 2" (row "c2")))
+        (should (string-match-p "^ *\\$ Job 2" (row "c2")))
         ;; a turn that ended leaves nothing running
         (neomoon-state-load "session/manager" `((session (state . "idle")) (turns ((id . "t1") (state . "interrupted")))
                                                 (blocks (,@(funcall call 1 "echo one") (turn . "t1")))))
-        (should (string-match-p "^\\$ Job 1" (row "c1"))))
+        (should (string-match-p "^ *\\$ Job 1" (row "c1"))))
       (neomoon-transcript-blocked-test--with
           (neomoon-transcript-blocked-test--session
            (list (funcall call 1 (mapconcat (lambda (n) (format "echo %d" n)) (number-sequence 1 30) "\n"))))

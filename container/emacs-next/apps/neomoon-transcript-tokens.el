@@ -89,8 +89,12 @@ The text gets its tint from its node."
             ('heading '(bold)))
           (and margin neomoon-transcript-tint (list neomoon-transcript-tint))))
 
-(defconst neomoon-transcript-icons '((sh . "\ue760") (python . "\ue73c"))
-  "The logo of a command's language, by code point: a typed one is easily lost.")
+(defconst neomoon-transcript-icons
+  '((sh . "\ue760") (python . "\ue73c") (git . "\ue702") (search . "\uf002") (read . "\uf06e") (edit . "\uf040") (files . "\uf07b")
+    (delete . "\uf1f8") (test . "\uf0c3") (nix . "\uf313") (rust . "\ue7a8") (web . "\uf0ac") (wait . "\uf017") (container . "\uf308")
+    (build . "\uf0ad"))
+  "The icon of each `neomoon-command-kind', by code point.
+A typed one is easily lost.")
 (defconst neomoon-transcript-icon-family "Symbols Nerd Font Mono" "The font with the logos.")
 
 (defvar neomoon-transcript--icons-p nil "Non-nil once a screen was seen to have the logos.")
@@ -134,8 +138,18 @@ start at one; without AT it is a plain space."
   (if (not at) " "
     (propertize " " 'face face 'display `(space :align-to (,(+ at (neomoon-transcript-token :cols :sign)) . width)))))
 
+(defun neomoon-transcript-sign (sign at)
+  "SIGN in the middle of its column, which starts at AT, and the gap to the text.
+An icon is one em wide, five thirds of a column.
+Without AT a plain space follows it."
+  (if (not at) (concat sign " ")
+    (let ((width (if (<= #xe000 (aref sign 0) #xf8ff) (/ 5 3.0) (string-width sign))))
+      (concat (propertize " " 'display `(space :align-to (,(+ at (/ (- (neomoon-transcript-token :cols :sign) width) 2.0)) . width)))
+              sign (neomoon-transcript-sign-gap at)))))
+
 (defun neomoon-transcript-command-sign (language)
-  "The sign of a command of LANGUAGE: its logo, `>' for Nushell, which has none.
+  "The sign of a command of LANGUAGE, a `neomoon-command-kind': its icon.
+Nushell, which has none, has `>'.
 Where the logos cannot be drawn a dollar, and `py' for Python: its code is
 shown without the program."
   (let ((icon (and (neomoon-transcript-icons-p) (alist-get language neomoon-transcript-icons)))
