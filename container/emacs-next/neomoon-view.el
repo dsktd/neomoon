@@ -602,9 +602,11 @@ within a minute (a session filled again) gets back a window not moved since."
          (back (lambda (s) (let ((p (and s (neomoon-view-pos (car s))))) (and p (min (point-max) (+ p (cdr s)))))))
          ;; a window follows the anchor while it is wholly on screen, or not yet redisplayed since it followed
          (still (lambda (w) (let ((s (window-parameter w 'neomoon-view-start))) (and (or (null s) (eql s (window-start w))) (zerop (window-vscroll w t))))))
-         ;; (TIME LANDED START POINT) of a window whose node went, while it is still where that left it
+         ;; (TIME LANDED START POINT) of a window whose node went, while it is still where that left it: LANDED
+         ;; is (POINT . START), START nil when redisplay had to move it.  zz moves the start alone (12-26)
          (lost (lambda (w) (let ((l (window-parameter w 'neomoon-view-lost)))
-                             (and l (< (- (float-time) (car l)) 60) (equal (nth 1 l) (funcall spot (window-point w))) l))))
+                             (and l (< (- (float-time) (car l)) 60) (equal (car (nth 1 l)) (funcall spot (window-point w)))
+                                  (or (null (cdr (nth 1 l))) (equal (cdr (nth 1 l)) (funcall spot (window-start w)))) l))))
          (ends (let ((p (funcall at))) (cl-loop for w in windows when (and (not (funcall lost w)) (= (window-point w) p) (or (pos-visible-in-window-p p w) (funcall still w))) collect w)))
          (keep (cl-loop for w in windows unless (memq w ends) collect   ; a cut node or an erase sent a reader to the top (12-13)
                         (cons w (or (cddr (funcall lost w))
@@ -632,7 +634,10 @@ within a minute (a session filled again) gets back a window not moved since."
           (when (and start (/= start (window-start w))) (set-window-start w start t))
           (when-let* ((to (or point (cl-some #'neomoon-view-pos (alist-get w above))))) (neomoon-view--window-point w to))
           (set-window-parameter w 'neomoon-view-lost
-                                (and p (not point) (list (or since (float-time)) (funcall spot (window-point w)) s p))))))))
+                                (and p (not point) (list (or since (float-time))
+                                                      (cons (funcall spot (window-point w))
+                                                            (and (pos-visible-in-window-p (window-point w) w) (funcall spot (window-start w))))
+                                                      s p))))))))
 
 (defun neomoon-view-node-update (key data)
   "Draw node KEY again with DATA, in place and alone.

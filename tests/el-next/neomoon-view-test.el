@@ -451,6 +451,27 @@ the next draw pulled the reader back to the end (12-19, three times)."
            (should (= (window-point window) (funcall at "e"))))
        (kill-buffer buf)))))
 
+(ert-deftest neomoon-view-a-window-scrolled-since-its-node-went-stays-there ()
+  "zz moves the start and not point: the next draw put the old start back (12-26)."
+  (neomoon-view-test--with
+   (let* ((buf (neomoon-view-open (quote neomoon-view-test-anchor))) (window (selected-window))
+          (show (lambda (&rest ids)
+                  (neomoon-state-load "d/x" `((blocks . ,(mapcar (lambda (id) `((id . ,id) (text . ,(concat id " one\ntwo\nthree")))) ids))))
+                  (neomoon-state-flush)))
+          (at (lambda (key) (with-current-buffer buf (+ 2 (neomoon-view-pos key))))))
+     (unwind-protect
+         (cl-letf (((symbol-function (quote get-buffer-window-list)) (lambda (&rest _) (and (eq (window-buffer window) (current-buffer)) (list window))))
+                   ((symbol-function (quote pos-visible-in-window-p)) (lambda (&rest _) t)))
+           (set-window-buffer window buf)
+           (funcall show "a" "b" "c" "d" "e")
+           (set-window-start window (funcall at "b")) (set-window-point window (funcall at "d"))
+           (funcall show "a" "b" "c" "e")
+           (should (= (window-start window) (funcall at "b")))
+           (set-window-start window (funcall at "a"))
+           (funcall show "a" "b" "c" "e" "f")
+           (should (= (window-start window) (funcall at "a"))))
+       (kill-buffer buf)))))
+
 (ert-deftest neomoon-view-point-on-a-node-that-ends-never-lands-on-the-anchor ()
   "A row of Live ends under point: point goes to the row above it.  It fell to the
 next text, the anchor, and every later draw held it there (#51)."
