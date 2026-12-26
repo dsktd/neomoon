@@ -1775,14 +1775,15 @@ While one does, queue the next tick."
 
 (defvar neomoon-transcript--plated nil "Whether the item of Live being drawn is on a plate.")
 
-(defun neomoon-transcript-live-margin (&rest mark)
-  "The margin of a line in Live: the timeline with MARK, up to the text.
+(defun neomoon-transcript-live-margin (&optional time &rest mark)
+  "The margin of a line in Live: TIME, the timeline with MARK, up to the text.
 MARK is of `neomoon-widget-gutter'.  A plate starts right of the timeline."
   (let* ((text (neomoon-transcript-token :cols :text)) (tint neomoon-transcript-tint) (bare (and (not neomoon-transcript--plated) tint))
          (gutter (apply #'neomoon-widget-gutter mark))
          (gap (lambda (col face) (propertize " " 'display `(space :align-to ,col) 'face face))))
     (when bare (add-face-text-property 0 (length gutter) bare t gutter))
-    (concat (funcall gap (neomoon-transcript-token :cols :time) bare) gutter (funcall gap (1- text) bare) (funcall gap text tint))))
+    (concat (and time (propertize (format "%6s" time) 'face (cons 'neomoon-time (and bare (list bare)))))
+            (funcall gap (neomoon-transcript-token :cols :time) bare) gutter (funcall gap (1- text) bare) (funcall gap text tint))))
 
 (defun neomoon-transcript--plate (text data)
   "TEXT, the tinted lines of an item of Live, on its task's plate.

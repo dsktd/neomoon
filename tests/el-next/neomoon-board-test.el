@@ -812,11 +812,11 @@ full name, and the agent still finds its record by it."
   (cl-letf (((symbol-function 'neomoon-widget--svg) (lambda (cells &rest _) (make-string cells ?\s))))
     (let* ((neomoon-region-shape 'wide) (row '(:kind agent :type "scout" :purpose "P" :ago "2m" :step "S" :task "a" :detail "r/a"))
            (draw (lambda (data) (neomoon-transcript--draw (list 'widget #'neomoon-board-middle-draw data) "r")))
-           (left (lambda (s) (let ((p (get-text-property 0 'line-prefix s))) (list (get-text-property 0 'display p) (get-text-property 0 'face p)))))
+           (left (lambda (s) (string-search ":background" (format "%S" (get-text-property 0 'face (get-text-property 0 'line-prefix s))))))
            (rows (lambda (s) (cl-count ?\n s))) (bands (let ((neomoon-widget-renderer 'text)) (funcall draw row)))
            (neomoon-widget-renderer 'svg))
-      (should-not (equal (funcall left bands) '((space :align-to 7) nil)))
-      (should (equal (funcall left (funcall draw row)) '((space :align-to 7) nil)))
+      (should (funcall left bands))
+      (should-not (funcall left (funcall draw row)))
       (should (equal (get-text-property 0 'neomoon-detail (funcall draw row)) "r/a"))
       (should (= (funcall rows (funcall draw row)) (funcall rows bands)))
       (should (= (funcall rows (funcall draw (append row '(:first t :last t)))) (+ 2 (funcall rows bands))))
@@ -824,15 +824,17 @@ full name, and the agent still finds its record by it."
       (let ((neomoon-region-shape 'narrow)) (should (= (funcall rows (funcall draw '(:kind cmd :label "x" :ago "1m" :task "a" :first t))) 1))))))
 
 (ert-deftest neomoon-board-the-timeline-runs-through-live-with-each-tasks-mark ()
-  "Every line has the timeline; the purpose's line has the ring, full when it waits on the user."
+  "Every line has the timeline; the purpose's line has the ring, full when it waits on the user.
+The elapsed time is left of it; a phone has no room there."
   (let ((neomoon-widget-renderer 'text))
     (dolist (neomoon-region-shape '(wide narrow))
-      (let ((marks (lambda (row)
+      (let ((time (if (eq neomoon-region-shape 'wide) "2m " ""))
+            (marks (lambda (row)
                      (mapcar (lambda (l) (string-trim (substring-no-properties (get-text-property 0 'line-prefix l))))
                              (split-string (neomoon-transcript--draw (list 'widget #'neomoon-board-middle-draw row) "r") "\n" t))))
             (row '(:kind agent :type "scout" :label "Title" :purpose "P" :step "S" :ago "2m" :task "a")))
-        (should (equal (funcall marks row) '("│" "○" "│")))
-        (should (equal (funcall marks (append '(:wait "user") row)) '("│" "●" "│" "│")))
+        (should (equal (funcall marks row) (list "│" (concat time "○") "│")))
+        (should (equal (funcall marks (append '(:wait "user") row)) (list "│" (concat time "●") "│" "│")))
         (should (equal (funcall marks '(:kind summary :agents 2)) '("│")))))
     (should (string-search "│" (get-text-property 0 'line-prefix (neomoon-transcript--draw '(rule "chat") "r"))))))
 

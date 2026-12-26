@@ -1623,7 +1623,8 @@
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 9))))
     line-prefix
-    ((" "
+    (("   12m" (face (neomoon-time (:extend t :background "#1e2127"))))
+     (" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 7)))
      ("○"
@@ -1650,7 +1651,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("   12m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -1677,90 +1680,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
+	 (("   12m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
 	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  (" "
-   (face (:extend t :background "#1e2127") display
-	 (space :align-to 48) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  (" "
-   (face (:extend t :background "#1e2127") display
-	 (space :align-to 66) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  ("12m"
-   (face (neomoon-time (:extend t :background "#1e2127")) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -1787,7 +1709,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("   12m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -1954,7 +1878,8 @@
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 9))))
     line-prefix
-    ((" "
+    (("   12m" (face (neomoon-time (:extend t :background "#1e2127"))))
+     (" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 7)))
      ("○"
@@ -1981,7 +1906,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("   12m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -2008,7 +1935,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("   12m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -2022,7 +1951,7 @@
 		 (space :align-to 9))))))
   (" "
    (face (:extend t :background "#1e2127") display
-	 (space :align-to 48) wrap-prefix
+	 (space :align-to 54) wrap-prefix
 	 ((" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
@@ -2036,7 +1965,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("   12m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -2064,7 +1995,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("   12m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -2091,7 +2024,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("   12m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -2118,7 +2053,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("   12m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -2145,62 +2082,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
+	 (("   12m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
 	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  (" "
-   (face (:extend t :background "#1e2127") display
-	 (space :align-to 66) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  ("12m"
-   (face (neomoon-time (:extend t :background "#1e2127")) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -2227,7 +2111,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("   12m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -2452,7 +2338,8 @@
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 9))))
     line-prefix
-    ((" "
+    (("    3m" (face (neomoon-time (:extend t :background "#1e2127"))))
+     (" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 7)))
      ("●"
@@ -2479,7 +2366,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("    3m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("●"
@@ -2507,90 +2396,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("●"
-	   (face
-	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
+	 (("    3m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
 	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  (" "
-   (face (:extend t :background "#1e2127") display
-	 (space :align-to 48) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("●"
-	   (face
-	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  (" "
-   (face (:extend t :background "#1e2127") display
-	 (space :align-to 66) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("●"
-	   (face
-	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  ("3m"
-   (face (neomoon-time (:extend t :background "#1e2127")) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("●"
@@ -2617,7 +2425,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("    3m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("●"
@@ -2788,7 +2598,8 @@
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 9))))
     line-prefix
-    ((" "
+    (("   18m" (face (neomoon-time (:extend t :background "#1e2127"))))
+     (" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 7)))
      ("○"
@@ -2815,7 +2626,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("   18m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -2842,90 +2655,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
+	 (("   18m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
 	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  (" "
-   (face (:extend t :background "#1e2127") display
-	 (space :align-to 48) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  (" "
-   (face (:extend t :background "#1e2127") display
-	 (space :align-to 66) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  ("18m"
-   (face (neomoon-time (:extend t :background "#1e2127")) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -2952,7 +2684,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("   18m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -2984,7 +2718,8 @@
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 9))))
     line-prefix
-    ((" "
+    (("    1m" (face (neomoon-time (:extend t :background "#1e2127"))))
+     (" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 7)))
      ("○"
@@ -3011,7 +2746,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("    1m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -3038,7 +2775,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("    1m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -3052,7 +2791,7 @@
 		 (space :align-to 9))))))
   (" "
    (face (:extend t :background "#1e2127") display
-	 (space :align-to 48) wrap-prefix
+	 (space :align-to 54) wrap-prefix
 	 ((" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
@@ -3066,7 +2805,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("    1m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -3094,7 +2835,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("    1m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -3121,7 +2864,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("    1m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -3148,62 +2893,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#d9c56a") (:extend t :background "#1e2127"))))
+	 (("    1m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
 	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  (" "
-   (face (:extend t :background "#1e2127") display
-	 (space :align-to 66) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#d9c56a") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  ("1m"
-   (face (neomoon-time (:extend t :background "#1e2127")) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -3230,7 +2922,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("    1m"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -3343,7 +3037,8 @@
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 9))))
     line-prefix
-    ((" "
+    (("    8s" (face (neomoon-time (:extend t :background "#1e2127"))))
+     (" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 7)))
      ("○"
@@ -3370,7 +3065,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("    8s"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -3397,90 +3094,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#d9c56a") (:extend t :background "#1e2127"))))
+	 (("    8s"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
 	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  (" "
-   (face (:extend t :background "#1e2127") display
-	 (space :align-to 48) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#d9c56a") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  (" "
-   (face (:extend t :background "#1e2127") display
-	 (space :align-to 66) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("○"
-	   (face
-	    ((:foreground "#d9c56a") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))))
-  ("8s"
-   (face (neomoon-time (:extend t :background "#1e2127")) wrap-prefix
-	 ((" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 7)))
-	  ("│"
-	   (face
-	    ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 8)))
-	  (" "
-	   (face (:extend t :background "#1e2127") display
-		 (space :align-to 9))))
-	 line-prefix
-	 ((" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"
@@ -3507,7 +3123,9 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 line-prefix
-	 ((" "
+	 (("    8s"
+	   (face (neomoon-time (:extend t :background "#1e2127"))))
+	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
 	  ("○"

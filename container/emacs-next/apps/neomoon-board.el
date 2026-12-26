@@ -562,15 +562,16 @@ train) or one of its items."
 ;; A title that differs from the purpose is the entry's heading, a line of its own above it.
 ;; Then, narrow (a phone), at most three lines: the kind in its colour, the purpose and the elapsed
 ;; time; "└ step" with the meter and estimate; "⏸ wait · then: next".  Wide, at most three: the
-;; chip, purpose, meter and elapsed time; "└ step" across the window (a column of its own cut it
-;; to a word, 12-19); the wait and next.  A line without data is left out.
-(defun neomoon-board--live-line (text &optional detail &rest mark)
-  "TEXT on the timeline, its first line with MARK (`neomoon-widget-gutter').
+;; elapsed time left of the timeline (the user, 12-26), the chip, purpose and meter; "└ step" across
+;; the window (a column of its own cut it to a word, 12-19); the wait and next.  A line without data is left out.
+(defun neomoon-board--live-line (text &optional detail time &rest mark)
+  "TEXT on the timeline, its first line with TIME and MARK.
+MARK is of `neomoon-widget-gutter'.
 With DETAIL, \"ROLE/ID\", RET or a click opens that agent's detail."
   (let ((rest (neomoon-transcript-live-margin)))
     (setq text (apply #'propertize text 'line-prefix rest 'wrap-prefix rest
                       (and detail (list 'neomoon-detail detail 'keymap neomoon-board--live-map 'help-echo "Details (RET)"))))
-    (when mark (put-text-property 0 (1+ (string-search "\n" text)) 'line-prefix (apply #'neomoon-transcript-live-margin mark) text))
+    (when mark (put-text-property 0 (1+ (string-search "\n" text)) 'line-prefix (apply #'neomoon-transcript-live-margin time mark) text))
     text))
 
 (defun neomoon-board--live-summary (row)
@@ -636,14 +637,15 @@ waits on them, grey while it is queued or has been quiet."
                            (concat (funcall stepped (- room 3 (string-width (or meter ""))))
                                    (neomoon-transcript-tools-right meter) "\n"))
                       (and then (concat "  " then "\n")) parts))
-          ;; the purpose takes the width: the meter and the elapsed time end the line
-          (let* ((at (max 40 (- (neomoon-widget-room) 32))) (then (neomoon-board--live-then (plist-get row :wait) (plist-get row :next) (- room 2))))
-            (concat (neomoon-widget-chip type kind) " " (neomoon-board--fit purpose (- at (neomoon-transcript-token :cols :text) cw 1) face)
-                    (neomoon-widget-col at) (or meter (if (plist-get row :quiet) (propertize (format "quiet %s" (plist-get row :quiet)) 'face 'neomoon-time) ""))
-                    (neomoon-widget-col (+ at 18)) ago "\n"
+          ;; the purpose takes the width, less the meter's or the silence's column when there is one
+          (let* ((end (or meter (and (plist-get row :quiet) (propertize (format "quiet %s" (plist-get row :quiet)) 'face 'neomoon-time))))
+                 (at (if end (max 40 (- (neomoon-widget-room) 26)) (neomoon-widget-room)))
+                 (then (neomoon-board--live-then (plist-get row :wait) (plist-get row :next) (- room 2))))
+            (concat (neomoon-widget-chip type kind) " " (neomoon-board--fit purpose (- at (neomoon-transcript-token :cols :text) cw 2) face)
+                    (and end (concat (neomoon-widget-col at) end)) "\n"
                     (and step (concat (funcall stepped (- room 1)) "\n"))
                     (and then (concat "  " then "\n")) parts)))
-        (plist-get row :detail)
+        (plist-get row :detail) (and (not narrow) (plist-get row :ago))   ; a phone has no column for it
         (if (or (plist-get row :queued) (plist-get row :quiet)) :muted kind) (and face t))))))
 
 (neomoon-transcript-register 'live 'live "7 Combined: subagent widget B, running command" #'neomoon-board-middle-draw)
