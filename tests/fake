@@ -18,7 +18,7 @@ case "$name" in
             case "$a" in
                 --name=*) cn=${a#--name=} ;;
                 name=*) cn=$(printf '%s' "${a#name=}" | tr -d '^$') ;;
-                claude-manager|claude-emacs|claude-mechanic) cn=$a ;;
+                claude-manager|claude-emacs|claude-emacs-b|claude-mechanic) cn=$a ;;
             esac
         done
         case "${cn:-}" in
@@ -38,7 +38,7 @@ case "$name" in
                             # state lines are "<status> <health> <exit>"; answered in the
                             # order the --format asks for (supervise: status exit health)
                             *ExitCode*'{{if'*) [ -e "$f" ] || { echo "Error: no such container $cn" >&2; exit 125; }
-                                read -r st he ex < "$f"; [ -n "${ex:-}" ] || { ex=$he; he=; }
+                                read -r st he ex < "$f" || :; [ -n "${ex:-}" ] || { ex=$he; he=; }
                                 echo "$st $ex $he" ;;
                             *) [ -e "$f" ] || { echo "Error: no such container $cn" >&2; exit 125; }; cat "$f" ;;
                         esac
@@ -74,7 +74,9 @@ case "$name" in
             container) [ -e "$FAKE_STATE/exists" ] ;;
             inspect)
                 case "$*" in
-                    # '{{.State.Running}} {{.State.ExitCode}}', as claude-attach asks
+                    # the exit code alone, as claude-attach asks
+                    *"--format {{.State.ExitCode}} "*) cat "$FAKE_STATE/exit-code" 2>/dev/null || echo 0 ;;
+                    # '{{.State.Running}} {{.State.ExitCode}}'
                     *ExitCode*)
                         [ -e "$FAKE_STATE/exists" ] || exit 125
                         [ -e "$FAKE_STATE/running" ] && echo "true 0" || echo "false $(cat "$FAKE_STATE/exit-code")"
@@ -140,7 +142,7 @@ case "$name" in
         [ -n "${NEOMOON_UPDATING:-}" ] && echo "$state $now" > "$NEOMOON_UPDATING"
         [ "$state" = done ]
         ;;
-    pgrep) exit 1 ;;
+    pgrep|pkill) exit 1 ;;
     systemd-run)
         # The notify proxy is "up" as soon as its socket exists
         case "$*" in *xdg-dbus-proxy*) mkdir -p "$XDG_RUNTIME_DIR/homun-bus" && touch "$XDG_RUNTIME_DIR/homun-bus/bus" ;; esac

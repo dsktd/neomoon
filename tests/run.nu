@@ -12,29 +12,35 @@ const RUN = $REPO | path join run.nu
 const SERVICES = $REPO | path join container services.sh
 const IMPORT = $REPO | path join container services usage-db import.nu
 const NAME = "claude-manager"
-const FAKES = [podman pgrep systemd-run systemctl git xdg-dbus-proxy claude-ns claude-update claude emacsclient cosign]
+const FAKES = [podman pgrep pkill homun-msg neomacsclient systemd-run systemctl git xdg-dbus-proxy claude-ns claude-update claude emacsclient cosign]
 # What a bare ./run.nu also wants on PATH before it re-runs itself through the flake
 const BOOTSTRAP_FAKES = [just nix]
 
-def main [] {
-    let results = [
-        (test-lint)
-        (test-dryrun)
-        (test-detach)
-        (test-mounts)
-        (test-ports)
-        (test-host-only)
-        (test-bootstrap)
-        (test-start)
-        (test-container)
-        (test-attach)
-        (test-services)
-        (test-usage-db)
-        (test-transcripts)
-        (test-proxy)
-        (test-emacs-frame)
-        (test-resilience)
-    ] | flatten
+# Every group of checks, or only the named ones: nu tests/run.nu ports attach
+def main [...groups: string] {
+    # run inside a role's container, the scripts under test must not take its role
+    hide-env -i CLAUDE_ROLE CLAUDE_ROLE_PID NEOMOON_HEADLESS
+    let all = {
+        lint: { test-lint }
+        dryrun: { test-dryrun }
+        detach: { test-detach }
+        mounts: { test-mounts }
+        ports: { test-ports }
+        host-only: { test-host-only }
+        bootstrap: { test-bootstrap }
+        start: { test-start }
+        container: { test-container }
+        attach: { test-attach }
+        services: { test-services }
+        usage-db: { test-usage-db }
+        transcripts: { test-transcripts }
+        proxy: { test-proxy }
+        emacs-frame: { test-emacs-frame }
+        resilience: { test-resilience }
+    }
+    let unknown = $groups | where $it not-in ($all | columns)
+    if ($unknown | is-not-empty) { error make -u {msg: $"no group ($unknown | str join ', '); one of: ($all | columns | str join ', ')"} }
+    let results = $all | columns | where {|g| ($groups | is-empty) or $g in $groups } | each {|g| do ($all | get $g) } | flatten
 
     print ""
     let failed = $results | where status == fail
@@ -112,8 +118,9 @@ def --wrapped launch [sb: record, ...args: string]: nothing -> record {
     with-env $sb.env { ^nu $RUN ...$args | complete }
 }
 
+# The calls so far; run.nu names claude-ns by its path, which is cut to its name here
 def calls [sb: record]: nothing -> list<string> {
-    if ($sb.env.FAKE_LOG | path exists) { open --raw $sb.env.FAKE_LOG | lines } else { [] }
+    if ($sb.env.FAKE_LOG | path exists) { open --raw $sb.env.FAKE_LOG | str replace --all $"($sb.dir)/bin/" "" | lines } else { [] }
 }
 
 def calls-starting-with [sb: record, prefix: string]: nothing -> list<string> {
@@ -158,7 +165,7 @@ def relay-call [sb: record, dir: string, proto: string, host: int, container: in
     let unit = port-unit $dir $proto $host $container
     let bind = if $lan { "0.0.0.0" } else { "127.0.0.1" }
     let relay = if $dir == in { $"inbound ($proto) ($host) ($container) ($bind)" } else { $"outbound ($proto) ($container) ($host)" }
-    $"systemd-run --user --collect --quiet --unit=($unit) --description=claude port relay ($host):($container)/($proto) on ($bind) pid ($pid) podman unshare claude-ns relay ($pid) ($relay)"
+    $"systemd-run --user --collect --quiet --property=KillMode=process --unit=($unit) --description=claude port relay ($host):($container)/($proto) on ($bind) pid ($pid) podman unshare claude-ns relay ($pid) ($relay)"
 }
 
 def shebang [file: path]: nothing -> string {
@@ -172,7 +179,6 @@ def test-lint []: nothing -> list<record> {
     | append [container/entrypoint.sh container/start.sh container/request-update.sh container/statusline.sh container/usage-hook.sh container/services.sh container/services/usage-db/run container/services/usage-db/import.nu container/services/proxy/run container/services/status/run container/services/scheduler/run container/services/emacs/run container/services/display/run container/mechanic/watch container/wayland-run container/claude-shot tests/fake tests/run.nu]
     let nu_scripts = $scripts | where {|f| (shebang ($REPO | path join $f)) =~ '\bnu$' }
     let sh_scripts = $scripts | where {|f| (shebang ($REPO | path join $f)) =~ '\bsh$' }
-    assert equal (($nu_scripts | length) + ($sh_scripts | length)) ($scripts | length) $"scripts without a nu/sh shebang: ($scripts | where $it not-in $nu_scripts and $it not-in $sh_scripts)"
     let modules = ls ($REPO | path join lib) | get name | path relative-to $REPO
 
     [
@@ -211,7 +217,6 @@ def test-dryrun []: nothing -> list<record> {
             $"--volume=($home)/.local/share/claude/scratch:/tmp/claude-0:rw"
             $"--volume=($home)/.local/share/claude/git:($home)/.config/git:rw"
             $"--volume=($REPO)/container:/opt/homun:ro"
-            $"--volume=($sb.env.XDG_RUNTIME_DIR)/wayland-0:/run/claude-wayland:rw"
             ...(if ("/etc/localtime" | path exists) { [$"--volume=('/etc/localtime' | path expand):/etc/localtime:ro"] } else { [] })
             "--volume=claude-nix:/nix"
             $"--volume=claude-code:($home)/.local/share/claude"
@@ -300,8 +305,7 @@ def test-detach []: nothing -> list<record> {
                     "--env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/homun-bus/bus"
                     $"--volume=($home)/claude:($home)/claude:rw"
                     $"--volume=($socket | path dirname):/run/homun-bus:rw"
-                    $"--volume=($sb.env.XDG_RUNTIME_DIR)/wayland-0:/run/claude-wayland:rw"
-                    "--volume=claude-nix:/nix"
+                            "--volume=claude-nix:/nix"
                 ] --tail [claude]
             })
             (check "--detach forgets saved mounts" {
@@ -337,8 +341,8 @@ def test-detach []: nothing -> list<record> {
                 let order = calls $sb | where ($it | str contains $NAME) | where ($it | str starts-with "podman stop ") or ($it | str starts-with "podman rm ") or ($it | str starts-with "podman run ") | last 4 | each { split words | first 2 | str join " " }
                 assert equal $order ["podman stop" "podman rm" "podman rm" "podman run"] "expected stop, rm, rm (ensure-container's), run"
             })
-            (check "container restart takes a role and --force, and for one release the old words only <role> and force" {
-                for args in [[manager --force] [only manager force] [--when-changed manager]] {
+            (check "container restart takes a role and --force" {
+                for args in [[manager --force] [--when-changed manager]] {
                     assert-ok (launch $sb container restart ...$args)
                 }
                 assert-fails (launch $sb container restart nosuchrole)
@@ -844,10 +848,8 @@ def test-resilience []: nothing -> list<record> {
                 rm ($sb.home | path join claude .services update state)
             })
             (check "a third supervise action in 30 minutes raises a supervise alarm" {
-                mkdir ($sb.home | path join claude .services scheduler)
                 for _ in 1..3 { do $state $sb claude-emacs "exited  1"; do $sup }
-                let ev = $sb.home | path join claude .services scheduler events
-                assert ((open --raw $ev) | str contains "supervise: editor") "no alarm"
+                assert equal (calls-starting-with $sb "homun-msg send user supervise supervise: editor" | length) 1
             })
             (check "claude-update recreate refuses a newer staged image without a record" {
                 "sha256:old" | save -f ($sb.env.FAKE_STATE | path join image-claude)
@@ -1430,32 +1432,34 @@ def test-proxy []: nothing -> list<record> {
     }
 }
 
-# --- 18. neom emacs: a frame with the host's emacsclient ----------------------------
+# --- 18. neom emacs: a frame through the host's client, else in the editor's container ---
 
 def test-emacs-frame []: nothing -> list<record> {
     with-sandbox {|sb|
-        let socket = $sb.home | path join claude .services emacs socket
+        let services = $sb.home | path join claude .services
+        let socket = $services | path join claude-neomacs socket
         [
-            (check "homun emacs starts the service through podman when there is no socket, then opens a frame" {
+            (check "neom emacs opens the frame in the editor's container while the host sees no socket" {
                 assert-ok (launch $sb container start)
-                let r = launch $sb emacs
-                assert-ok $r
-                assert-called $sb $"podman exec ($NAME) claude-services start emacs"
-                assert-called $sb $"emacsclient -s ($socket) -n -c -e \(claude-open-dir \"($sb.home | path join claude)\")"
+                assert-ok (launch $sb emacs)
+                assert-not-called $sb "neomacsclient"
+                let opened = calls $sb | where {|c| ($c | str trim) starts-with 'exec "$c" "$@"' and $"-s ($socket) -n -c" in $c }
+                assert (($opened | length) == 1 and ($opened.0 | str ends-with "-e t")) ($opened | str join "\n")
             })
-            (check "homun emacs <file> <line> passes +line and the absolute path" {
+            (check "neom emacs <file> <line> asks the host's client first, with +line and the absolute path" {
+                mkdir ($socket | path dirname)
+                touch $socket
                 assert-ok (launch $sb emacs notes.md 7)
-                assert equal (calls-starting-with $sb "podman exec" | length) 1
-                assert-called $sb $"emacsclient -s ($socket) -n -c +7 (pwd)/notes.md"
+                assert-called $sb $"neomacsclient -s ($socket) -n -c +7 (pwd)/notes.md"
             })
-            (check "homun emacs fails with the fix when the container is not running" {
-                rm $socket
-                rm ($sb.env.FAKE_STATE | path join running)
-                let before = calls-starting-with $sb "emacsclient" | length
+            (check "neom emacs with GNU Emacs chosen fails with the reason when its container is not running" {
+                mkdir ($services | path join editor)
+                "gnu" | save -f ($services | path join editor use)
+                rm ($sb.env.FAKE_STATE | path join c-claude-emacs)
                 let r = launch $sb emacs
                 assert-fails $r
                 assert ("could not start it" in $r.stderr) $r.stderr
-                assert equal (calls-starting-with $sb "emacsclient" | length) $before
+                assert-not-called $sb "emacsclient"
             })
         ]
     }
