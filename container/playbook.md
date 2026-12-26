@@ -22,6 +22,7 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
 - Elisp goes into the running editor through the daemon (`live reload`), and you look that it is in. A restart
   of a container is rare: only for host code, the image and compiled programs, collected into one.
 - Say a change is live only when the running containers have it (`rev` in `~/claude/.services/update/images.json`).
+- An animation shows a change on the screen, where it happens; nothing moves for something the user cannot see.
 - A mistake is answered with better code, not with another guard, hook or check.
 - A file whose language has a formatter goes through it before the commit (`nixfmt`, `rustfmt`, `black`, `shfmt`);
   formatting that was not there before is a commit of its own.

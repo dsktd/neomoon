@@ -142,10 +142,8 @@ answer wins.  A function that changes its mind calls
 `neomoon-presence-wisp-refresh'.")
 
 (defvar neomoon-presence--read-held nil
-  "Wisps held at a tool call: a list of (ID BUFFER REGION LINES START SECS LINE).
-REGION is the lines read, (BEG . END) of a file's BUFFER, or the node key of
-the call's row in a transcript BUFFER.  LINE is non-nil at an edit's row: the
-frame point its fishing line ends at, once the row is placed.")
+  "Wisps held at a Read: a list of (ID BUFFER REGION LINES START SECS).
+REGION is the lines read, (BEG . END) of the file's BUFFER.")
 
 (defvar neomoon-presence--edit-held nil
   "Wisps held at an edit: a list of (ID BUFFER MARKER TIME SPOT LINE).
@@ -666,9 +664,11 @@ With QUIET only learn what is there."
                  (neomoon-presence--react (owner use) 'flicker))
         (neomoon-presence--temper-nudge role 'energy 0.004))
       (when (and (neomoon-presence--react-fresh ; nil between such calls, so the next one is new
-                  key 'read (and use (neomoon-presence--tool-plays-p use) use))
+                  key 'read (and use (equal (alist-get 'tool use) "Read") (alist-get 'input use)
+                                 (not (equal (alist-get 'state use) "open"))   ; written to its end: its lines come last
+                                 use))
                  (not quiet))
-        (neomoon-presence--tool-arrive (owner use) role use))
+        (neomoon-presence--read-arrive (owner use) (alist-get 'input use)))
       (when (and (neomoon-presence--react-fresh key 'bad bad) (not quiet))
         (let ((id (owner bad)) (now (float-time)) (at (gethash (cons key 'bad-at) neomoon-presence--react-seen 0)))
           (neomoon-presence--temper-nudge role 'steadiness -0.01)
@@ -1217,13 +1217,10 @@ speed and the edge excursion (0 or 1)."
                                               (if (plist-get w :fade) (neomoon-fx-time (plist-get w :fade)) (- -1 (or (plist-get w :react) 0)))
                                               (neomoon-presence--wisp-pack w))
                                   [0 0 0 0]))
-                          ;; the point a wisp held at an edit is tied to (in its file, else at its
-                          ;; row), and the message this slot draws
+                          ;; the point a wisp held at an edit is tied to, and the message this slot draws
                           (cons (intern (format "wc%d" i))
                                 (let* ((id (and w (not (plist-get w :fade)) (plist-get w :id)))
-                                       (to (and id (or (nth 5 (assoc id neomoon-presence--edit-held))
-                                                       (nth 6 (assoc id neomoon-presence--read-held)))))
-                                       (line (and (consp to) to))
+                                       (line (and id (nth 5 (assoc id neomoon-presence--edit-held))))
                                        (mail (if w (neomoon-presence--mail-uniform w) '(0 . 0))))
                                   (vector (if line (car line) 0) (if line (cdr line) 0)
                                           (+ (if line 1 0) (* 2 (car mail))) (cdr mail))))))))
@@ -1954,14 +1951,12 @@ Return non-nil when asked."
 ;; (`neomoon-fx-defkind'): each sets k, the light at a pixel of its rect.
 
 ;; read: a band one line high goes down the rect; its value is lines + strength.
-;; With no lines (a row of a transcript) the light crosses the rect twice instead.
 (neomoon-fx-defkind 'read "    w = fract(b.w);
     let n = floor(b.w);
     let h = size.y / max(n, 1.0);
     let dy = (q.y - mix(h * 0.5, size.y - h * 0.5, clamp(x, 0.0, 1.0))) / h;
     let env = min(1.0, x / 0.08) * min(1.0, (1.0 - x) / 0.15);
-    let dx = q.x / size.x - (fract(x * 2.0) * 1.3 - 0.15);
-    let run = select(1.0 - 0.5 * q.x / size.x, exp(-40.0 * dx * dx), n < 0.5);
+    let run = 1.0 - 0.5 * q.x / size.x;
     k = select(0.0, exp(-1.4 * dy * dy) * env * run, x >= 0.0 && x < 1.0);\n")
 
 ;; ink: light that is strongest at the right end, the newest text, and drains away
@@ -2256,10 +2251,8 @@ It turns on `global-auto-revert-mode', as the old tree's init did."
 ;; band will be a step later.  The call itself ends in milliseconds: the
 ;; reading plays for its own time.
 ;;
-;; A call no file buffer plays (the user mostly watches transcripts) plays over
-;; its row of the transcript instead: a Read, Grep or Glob under the band, the
-;; wisp beside the row; an edit with the wisp hung off the row on its fishing
-;; line, nibbling what the edit deletes and spilling what it writes.
+;; A call no window shows the file of plays nothing: what moves marks text on
+;; the screen, never a row that stands for it (the user, 12-26).
 
 (defconst neomoon-presence--read-pace 6.0 "Lines a second a reading wisp covers.")
 (defconst neomoon-presence--read-secs '(1.5 . 8.0) "The shortest and longest reading, in seconds.")
@@ -2320,66 +2313,11 @@ non-nil when the wisp reads."
 
 (defun neomoon-presence--read-shape (id mood _spot)
   "Hold the wisp ID beside the line its band is on a step from now.
-\(MOOD . SPOT), or nil when it reads nothing or its lines left the window.
-At a row of a transcript it is beside the row; at an edit's row it hangs
-up and to the right of it, where its fishing line starts."
-  (when-let* ((h (assoc id neomoon-presence--read-held)))
-    (if (consp (nth 2 h))
-        (when-let* ((r (neomoon-presence--glow-rect (nth 1 h) (nth 2 h))))
-          (let ((line (/ (float (nth 3 r)) (nth 3 h)))
-                (x (min 1.0 (/ (+ (- (float-time) (nth 4 h)) neomoon-presence--read-step) (nth 5 h)))))
-            (cons mood (cons (+ (nth 0 r) 14) (round (+ (nth 1 r) (* 0.5 line) (* x (- (nth 3 r) line))))))))
-      (let* ((at (and (buffer-live-p (nth 1 h)) (neomoon-presence--node-spot (nth 1 h) (nth 2 h) 'line)))
-             (hung (and at (nth 6 h) neomoon-presence-fishing-line)))
-        (when (nth 6 h) (setf (nth 6 h) (if hung (cons (- (car at) 14) (cdr at)) t)))
-        (and at (cons mood (if hung (cons (+ (car at) 26) (- (cdr at) 22)) at)))))))
-
-(defconst neomoon-presence--read-tools '("Read" "Grep" "Glob")
-  "The tools whose calls read: the band plays over the row of each.")
-(defconst neomoon-presence--row-wait 0.15 "Seconds a call waits for the transcript to draw its row.")
-
-(defun neomoon-presence--tool-plays-p (b)
-  "Non-nil when the tool call B reads or edits and its input has come.
-A call the stream opens has no input until its message line closes it."
-  (and (alist-get 'input b)
-       (member (alist-get 'tool b) (append neomoon-presence--read-tools neomoon-presence--edit-tools)) t))
-
-(defun neomoon-presence--tool-arrive (id role b)
-  "Wisp ID's agent made the tool call B in ROLE's session: play it.
-A file a window shows wins: a Read is read along there, an edit plays when
-its buffer reverts.  Any other plays over its row of the transcript, a
-moment later, when the row is drawn; the newest call of a wisp wins."
-  (let* ((input (alist-get 'input b)) (path (or (alist-get 'file_path input) (alist-get 'notebook_path input)))
-         (name (list 'neomoon-presence-row id)))
-    (neomoon-sched-cancel name)
-    (unless (if (member (alist-get 'tool b) neomoon-presence--edit-tools)
-                (and (stringp path) (get-file-buffer path) (get-buffer-window (get-file-buffer path) t))
-              (and (equal (alist-get 'tool b) "Read") (neomoon-presence--read-arrive id input)))
-      (neomoon-defer (lambda () (neomoon-presence--row-arrive id role b)) neomoon-presence--row-wait name))))
-
-(defun neomoon-presence--row-arrive (id role b)
-  "Play the tool call B of wisp ID over its row of ROLE's transcript.
-A read holds the wisp beside the row while the band crosses it.  An edit
-hangs the wisp off the row on its fishing line; what it deletes streams
-into the wisp, what it writes out of it.  Nothing when the row is off
-screen, with reduced motion or with the effect's switches off."
-  (let* ((key (alist-get 'id b)) (buf (get-buffer (format "*nm:transcript %s*" role))) (input (alist-get 'input b))
-         (edit (and (member (alist-get 'tool b) neomoon-presence--edit-tools) t))
-         (secs (car neomoon-presence--read-secs)))
-    (cl-flet ((text (&rest fields) ; a field of the input, or of one of its edits, that has text
-                (cl-some (lambda (e) (cl-some (lambda (f) (let ((v (alist-get f e))) (and (stringp v) (> (length v) 0)))) fields))
-                         (cons input (seq-filter #'consp (ensure-list (alist-get 'edits input)))))))
-      (when (and buf (not neomoon-reduced-motion) (neomoon-presence--node-spot buf key 'line)
-                 (if edit (or neomoon-presence-nibble-spill neomoon-presence-fishing-line) neomoon-presence-reading-band))
-        (neomoon-presence--read-release id)
-        (when (or edit (neomoon-fx-mark (list 'neomoon-presence-read id) 'read (list buf key 'node)
-                                        (neomoon-fx-rgb (neomoon-role-colour role)) :duration secs :value 0.22 :restart t))
-          (push (list id buf key 1 (float-time) secs edit) neomoon-presence--read-held)
-          (neomoon-presence--read-step id)
-          (when edit
-            (neomoon-presence--motes-at id (cdr (neomoon-presence--read-shape id 1 nil))
-                                        (lambda () (neomoon-fx-node-rect buf key 'node))
-                                        (text 'old_string) (text 'new_string 'content 'new_source))))))))
+\(MOOD . SPOT), or nil when it reads nothing or its lines left the window."
+  (when-let* ((h (assoc id neomoon-presence--read-held)) (r (neomoon-presence--glow-rect (nth 1 h) (nth 2 h))))
+    (let ((line (/ (float (nth 3 r)) (nth 3 h)))
+          (x (min 1.0 (/ (+ (- (float-time) (nth 4 h)) neomoon-presence--read-step) (nth 5 h)))))
+      (cons mood (cons (+ (nth 0 r) 14) (round (+ (nth 1 r) (* 0.5 line) (* x (- (nth 3 r) line)))))))))
 
 ;; at load, as the work shape; before the edit hold, so a newer read wins
 (add-hook 'neomoon-presence-wisp-shape-functions #'neomoon-presence--read-shape -10)
@@ -2606,8 +2544,7 @@ of the tab bar, the borders and the mode lines never open."
   (remove-hook 'neomoon-presence-wisp-shape-functions #'neomoon-presence--trip-shape)
   (dolist (c neomoon-presence--trips) (neomoon-sched-cancel (list 'neomoon-presence-trip (car c))))
   (dolist (w neomoon-presence--wisps)
-    (neomoon-sched-cancel (list 'neomoon-presence-ink (plist-get w :role)))
-    (neomoon-sched-cancel (list 'neomoon-presence-row (plist-get w :id))))
+    (neomoon-sched-cancel (list 'neomoon-presence-ink (plist-get w :role))))
   (setq neomoon-presence--trips nil neomoon-presence--ink-at nil)
   (dolist (h (copy-sequence neomoon-presence--read-held)) (neomoon-presence--read-release (car h)))
   (mapc #'neomoon-sched-cancel '(neomoon-presence-pace neomoon-presence-pace-late neomoon-presence-pace-return))
