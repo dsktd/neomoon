@@ -113,6 +113,8 @@ read and steer a paired device. The APK needs Android 17 or later.
 
 A device whose line in `neomoon-iroh/allowed` has `+service` words (the user's `neom device forward add`) reaches those services over iroh: its client asks the gateway `GET /client/forwards` and serves each on a local port after its tunnel's (from 18444; a second app on the same phone moves its tunnel to 18543, its forwards to 18544 and up). Settings has a Forwards group (name, port, Open, Link) and `M-x neomoon-remote-forward-open` opens one in the browser. On the desktop `M-x neomoon-devices-forwards` lists each device's services with a Link button each. A device link `https://<host>/d/<service>` (host: `NEOMOON_DEVICE_LINK_HOST` in the gateway's env) or `neomoon://d/<service>` opens that forward on a device granted it; `M-x neomoon-devices-link` copies one and grants nothing.
 
+The phone has no minibuffer row while it is empty: it opens for a message or a question, and a tap on it does nothing. The settings page's Messages and Run a command buttons stand in for it.
+
 ## Speed test on the phone
 
 The settings page also shows the phone's connection path with a Refresh button: `Path: direct <addr> · <ms> ms`, `Path: relay <host> · <ms> ms` or `Path: lan` (from `GET /client/path` and neomoon-iroh's `paths.json`; asked at start and on Refresh only).

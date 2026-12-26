@@ -43,6 +43,19 @@
               (should (= (window-body-height w) (round (* 0.4 (frame-height)))))))
         (kill-buffer buf)))))
 
+;;;; Echo: the minibuffer's row
+
+(ert-deftest neomoon-phone-the-empty-row-stays-folded ()
+  (let ((resize-mini-windows 'grow-only) (said nil))
+    (cl-letf (((symbol-function 'current-message) (lambda () said)))
+      (neomoon-phone-echo--fold)
+      (should-not resize-mini-windows)
+      ;; a message opens it, and is still shown by Emacs
+      (should-not (neomoon-phone-echo--unfold "hi"))
+      (setq said "hi")
+      (neomoon-phone-echo--fold)
+      (should (eq resize-mini-windows 'grow-only)))))
+
 ;;;; Touch: swipes across the catch-up reader
 
 (defun neomoon-phone-touch-test--posn (x y)
