@@ -51,6 +51,16 @@ def main [] {
         }
     }
     print "ok   a slot the host config adds has its own roles file and container plan"
+    # a machine before the first login (#108)
+    for role in [editor mechanic] {
+        let plan = (plan $home $role).stdout | lines
+        for hidden in ($plan | parse -r '^--volume=/dev/null:(?<dst>.*)/\.credentials\.json:ro$' | get dst) {
+            let src = $plan | parse -r '^--volume=(?<src>[^:]*):(?<dst>[^:]*):ro$' | where dst == $hidden | get 0.src
+            assert ($"touch ($src)/.credentials.json" in $plan) $"($role): nothing makes ($src)/.credentials.json"
+        }
+    }
+    assert ((plan $home editor).stdout | str contains "/.credentials.json:ro")
+    print "ok   every credentials file that is hidden is made before the start"
     for bad in ["../x" "b" "dev" "Up" "gnu"] {
         {neomoon: {slots: [{name: $bad}]}} | to json | save -f $config
         let out = with-env {NEOMOON_CONFIG: $config} { neom $home }

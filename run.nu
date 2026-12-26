@@ -766,7 +766,10 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         mkdirs: [...$shape.mkdirs ...($state_mounts | where kind == dir | get src) ...(if (term-mirror-role $role) { [(term-mirror)] } else { [] })
             # the verdicts, then the mount point for them inside the socket's directory
             ...(ask-mounts $role | reverse | each {|m| if $m.dst == /run/neomoon { $m.src | path join ask } else { $m.src } })]
-        touches: [...($state_mounts | where kind == file | get src) ($state | path join git config)]
+        touches: [...($state_mounts | where kind == file | get src) ($state | path join git config)
+            # /dev/null is bound over each credentials file, so it must exist: podman makes no mount point in a
+            # read-only mount. Not left out while it is missing: a login after the start would show it
+            ...($shape.extra | where src == /dev/null | each {|m| $shape.extra | where dst == ($m.dst | path dirname) | get 0.src | path join ($m.dst | path basename) })]
         networks: []
         # The Manager's operating guide, or a side role's permissions; a copy that exists is never overwritten
         seed: $shape.seed
@@ -803,7 +806,12 @@ def prepare [prep: record] {
         # The user's secrets: the directory and its parent are for them alone
         if $d == (secrets-host) { ^chmod 700 $d ($d | path dirname) }
     }
-    for f in $prep.touches { touch $f }
+    for f in $prep.touches {
+        if ($f | path exists) { continue }
+        mkdir ($f | path dirname)
+        touch $f
+        if ($f | path basename) == .credentials.json { ^chmod 600 $f }
+    }
     for n in $prep.networks {
         if (^podman network exists $n | complete).exit_code != 0 { ^podman network create --internal $n | ignore }
     }
