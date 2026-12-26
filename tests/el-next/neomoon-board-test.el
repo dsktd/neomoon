@@ -1049,3 +1049,11 @@ row's detail; the same text is shown once, on the pill's line."
     (should (neomoon-board--task-shown-p '((state . "running"))))))
 
 ;;; neomoon-board-test.el ends here
+
+(ert-deftest neomoon-widget-an-image-is-as-wide-as-its-cells-in-a-large-font ()
+  "Emacs scales images up where a character is wider than 10 pixels (12-26)."
+  (let (made (neomoon-widget--images (make-hash-table :test #'equal)))
+    (cl-letf (((symbol-function 'create-image) (lambda (_data &rest props) (setq made props) '(image)))
+              ((symbol-function 'frame-char-width) (lambda (&rest _) 13)))
+      (neomoon-widget--svg 2 (lambda (w _) (format "%d" w)) 6)
+      (should (eql 1 (plist-get (cddr made) :scale))))))

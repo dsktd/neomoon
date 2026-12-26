@@ -62,11 +62,13 @@ Neomacs sizes a centred one that starts a row by the row above it."
 (defun neomoon-widget--svg (cells body &optional px ascent)
   "CELLS spaces showing one image of BODY, cached by its data.
 BODY is a function of the pixel width and height that returns SVG elements.
-The height is PX, or the line's; ASCENT is the image's, `center' by default."
+The height is PX, or the line's; ASCENT is the image's, `center' by default.
+Its scale is 1: Emacs enlarges images by itself where a character is wider than
+10 pixels, and these are measured in characters."
   (let* ((w (* cells (frame-char-width))) (h (or px (frame-char-height)))
          (data (format "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d'>%s</svg>" w h (funcall body w h))))
     (propertize (make-string cells ?\s) 'display (or (gethash data neomoon-widget--images)
-                                 (puthash data (create-image data 'svg t :ascent (or ascent 'center)) neomoon-widget--images)))))
+                                 (puthash data (create-image data 'svg t :scale 1 :ascent (or ascent 'center)) neomoon-widget--images)))))
 
 (defun neomoon-widget--hex (kind) (neomoon-transcript-colour kind))
 
