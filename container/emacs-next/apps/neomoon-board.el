@@ -448,13 +448,12 @@ Stale: running and not updated for `neomoon-board-stale-after' seconds."
                       (> (- (float-time) updated) neomoon-board-stale-after)))))
 
 (defun neomoon-board--live-bands (items)
-  "ITEMS with :alt on those of every other task, a second tint (the user, 12-25)."
-  (let ((last (plist-get (nth 3 (car items)) :task)) alt)
-    (mapcar (lambda (i)
-              (pcase-let* ((`(,key ,widget ,draw ,data) i) (task (plist-get data :task)))
-                (unless (equal task last) (setq last task alt (not alt)))
-                (list key widget draw (if alt (append data '(:alt t)) data))))
-            items)))
+  "ITEMS with :alt on those of every other task, a second tint (the user, 12-25).
+The last of a task with another below it has :over."
+  (let ((task (lambda (i) (plist-get (nth 3 i) :task))) alt)
+    (cl-loop for (i next) on items for over = (and next (not (equal (funcall task i) (funcall task next))))
+             collect (append (take 3 i) (list (append (nth 3 i) (and alt '(:alt t)) (and over '(:over t)))))
+             when over do (setq alt (not alt)))))
 
 (defun neomoon-board-middle (role)
   "Widgets for the middle of ROLE's transcript: its running agents and commands,

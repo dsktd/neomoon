@@ -29,7 +29,7 @@
             :fold-open "▾" :fold-shut "▸" :ok "✓" :fail "✗"
             :new-bar "┃" :new-cap "┏" :read "○" :wait "⏸")
     :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait :busy run)
-    :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :card (err bg 0.14) :compose (you bg 0.12)))
+    :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :live-raised (line bg 1.0) :card (err bg 0.14) :compose (you bg 0.12)))
   "The tokens of option 7: columns, folds, glyphs, palette roles, tints.
 A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.")
 
@@ -64,7 +64,8 @@ A is black when it is `shadow', which no palette has."
 
 (defun neomoon-transcript-tint-of (key)
   "The face that tints KEY to the edge, or nil for no tint.
-KEY is `live', `live-alt' (every other task there), `card' or `compose'."
+KEY is `live', `live-alt' (every other task there), `live-raised' (that one,
+raised), `card' or `compose'."
   (pcase-let ((`(,a ,b ,ratio) (neomoon-transcript-token :tint (intern (format ":%s" key)))))
     (and a `(:extend t :background ,(neomoon-transcript-mix a b ratio)))))
 

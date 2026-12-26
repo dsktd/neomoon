@@ -803,6 +803,7 @@ full name, and the agent still finds its record by it."
     (let* ((neomoon-widget-renderer 'text) (nodes (cdr (neomoon-board-middle "r")))
            (tint (lambda (n) (plist-get (car (last (ensure-list (get-text-property 0 'face (neomoon-transcript--draw (cdr n) "r"))))) :background))))
       (should (equal (mapcar (lambda (n) (plist-get (nth 3 n) :alt)) nodes) '(nil nil t t nil)))
+      (should (equal (mapcar (lambda (n) (plist-get (nth 3 n) :over)) nodes) '(nil t nil t nil)))
       (should (equal (funcall tint (nth 0 nodes)) (plist-get (neomoon-transcript-tint-of 'live) :background)))
       (should (equal (funcall tint (nth 2 nodes)) (plist-get (neomoon-transcript-tint-of 'live-alt) :background))))))
 
@@ -818,6 +819,8 @@ full name, and the agent still finds its record by it."
       (should (equal (funcall step (funcall draw t)) '(space :align-to 2)))
       (should (equal (funcall step (funcall draw nil)) '(space :align-to 9)))
       (should (equal (substring-no-properties (funcall draw t)) (substring-no-properties flat)))
+      (should (equal (substring-no-properties (neomoon-transcript--draw '(widget neomoon-board-middle-draw (:kind cmd :label "x" :ago "1m" :over t)) "r"))
+                     (concat (substring-no-properties (neomoon-transcript--draw '(widget neomoon-board-middle-draw (:kind cmd :label "x" :ago "1m")) "r")) "\n\n")))
       (let ((neomoon-region-shape 'narrow)) (should-not (neomoon-transcript--raised-p))))))
 
 (ert-deftest neomoon-board-middle-shows-project-progress-only-while-something-runs ()
