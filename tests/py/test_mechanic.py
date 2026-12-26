@@ -242,6 +242,20 @@ class Mechanic(unittest.TestCase):
         self.sample(time.time() - 8 * 3600, lines=0)
         self.assertEqual(self.run_m(), [])
 
+    def test_usage_lag_of_the_mechanics_own_file(self):
+        # files mode: the count of the mechanic's root, not the manager's
+        self.written(time.time() - 3600)
+        self.sample(time.time(), lines=0)
+        con = sqlite3.connect(self.svc / "usage-db/usage.sqlite")
+        con.execute("insert into meta values ('lines:/mnt/mechanic-claude', 1)")
+        con.commit()
+        lag = lambda: [x for x in self.run_m(MECHANIC_LIVENESS="files") if "usage-db" in x]
+        self.assertEqual(lag(), [])
+        con.execute("update meta set value = 0 where key like 'lines:%'")
+        con.commit()
+        con.close()
+        self.assertEqual(len(lag()), 1)
+
     def test_maint_missing_and_old(self):
         h = self.svc / "maint/hygiene.jsonl"
         h.unlink()
