@@ -1411,24 +1411,8 @@
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (9 . width)))))
     face (neomoon-time))))
- ("rule"
-  (" "
-   (face ((:inherit neomoon-time :overline t)) display
-	 (space :align-to (9 . width))))
-  ("commands " (face ((:inherit neomoon-time :overline t))))
-  (" "
-   (face ((:inherit neomoon-time :overline t)) display
-	 (space :align-to (- right (1)))))
-  ("\n" (face neomoon-time)))
- ("rule, chat"
-  (" "
-   (face ((:inherit neomoon-time :underline (:position t))) display
-	 (space :align-to (9 . width))))
-  ("chat " (face ((:inherit neomoon-time :underline (:position t)))))
-  (" "
-   (face ((:inherit neomoon-time :underline (:position t))) display
-	 (space :align-to (- right (1)))))
-  ("\n" (face neomoon-time)))
+ ("rule" ("\n" (face neomoon-time)))
+ ("rule, chat" ("\n" (face neomoon-time)))
  ("rule, Live empty"
   (" "
    (face ((:inherit neomoon-time :strike-through t)) display

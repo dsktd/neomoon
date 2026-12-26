@@ -1175,7 +1175,7 @@ chat's end; nil when none does."
 (defun neomoon-transcript--nodes (role)
   "The nodes (KEY . DATA) of ROLE's transcript, in three sections: the chat,
 oldest first, queued ops; Live, the widgets of
-`neomoon-transcript-middle-functions' between the rules `chat' and
+`neomoon-transcript-middle-functions' between the gaps `chat' and
 `commands', or one plain rule when there are none; the commands, newest first.
 The window rests on the rule keyed \"rule\", the last before the commands.
 Each section draws its `neomoon-transcript-viewport' blocks nearest the middle
@@ -1303,18 +1303,15 @@ a name) on the others, wrapped ones too; a message's blank ends are dropped."
   "The clock time of STARTED, an epoch, or nil."
   (and started (format-time-string "%H:%M" started)))
 
-(defun neomoon-transcript-divider (label &optional note edge)
+(defun neomoon-transcript-divider (label &optional note)
   "A row that splits two sections: LABEL, a rule across, and NOTE flush right.
-Without a LABEL the rule runs unbroken.  EDGE, `rule-under' or `rule-over',
-puts the rule on that edge of the row, under the label too, so it touches the
-tint next to it; the newline is then as small as the rest, or the row would be
-taller than its rule."
-  (let ((rule (neomoon-transcript-face (or edge 'rule))) (text (neomoon-transcript-face (or edge 'time))))
+Without a LABEL the rule runs unbroken."
+  (let ((rule (neomoon-transcript-face 'rule)) (text (neomoon-transcript-face 'time)))
     (concat (propertize " " 'display `(space :align-to (,(+ (max 7 (1- (neomoon-transcript-token :cols :text))) (if label 1 0)) . width)) 'face rule)
             (and label (propertize (concat label " ") 'face text))
             (propertize " " 'display `(space :align-to (- right ,(if note `(,(+ 2 (string-width note)) . width) '(1)))) 'face rule)
             (and note (propertize (concat " " note) 'face text))
-            (if edge (propertize "\n" 'face 'neomoon-time) "\n"))))
+            "\n")))
 
 
 ;;;; Elements
@@ -1755,7 +1752,9 @@ While one does, queue the next tick."
    (neomoon-transcript-colour :muted)))
 
 (defun neomoon-transcript--draw-rule (data _role)
-  (neomoon-transcript-divider (nth 1 data) nil (pcase (nth 1 data) ("chat" 'rule-under) ("commands" 'rule-over))))
+  "One plain rule with Live empty; at Live's ends a small gap.
+Its plates part the sections by themselves (the user, 12-25)."
+  (if (nth 1 data) (propertize "\n" 'face 'neomoon-time) (neomoon-transcript-divider nil)))
 
 (let ((board "7 Combined"))
   (neomoon-transcript-register 'rule (lambda (data) (if (equal (nth 1 data) "chat") 'chat 'commands))

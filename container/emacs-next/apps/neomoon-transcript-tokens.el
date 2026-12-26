@@ -74,7 +74,6 @@ KEY is `live', `live-alt' (every other task there), `card' or
 (defun neomoon-transcript-face (kind &optional colour margin)
   "The face of the piece KIND; a MARGIN piece has the section's tint under it.
 KIND is `time', `dot' (in COLOUR), `gutter', `speaker' (in COLOUR), `rule',
-`rule-under' and `rule-over' (a rule on the row's bottom or top edge),
 `note', `pending' (an op not yet accepted), `code', `ask' or `heading' (a Live
 entry's title).
 The text gets its tint from its node."
@@ -85,8 +84,6 @@ The text gets its tint from its node."
             ('speaker `((:inherit neomoon-name :foreground ,colour)))
             ('pending '(neomoon-time (:slant italic)))
             ('rule '((:inherit neomoon-time :strike-through t)))
-            ('rule-under '((:inherit neomoon-time :underline (:position t))))
-            ('rule-over '((:inherit neomoon-time :overline t)))
             ('code '(neomoon-code (:extend t)))
             ('ask '(bold neomoon-error))
             ('heading '(bold)))

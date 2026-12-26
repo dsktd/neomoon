@@ -790,8 +790,8 @@ bar; from the bar, above it and on the commands' bar it is the start of the chat
       (should-not (string-match-p "a card" (neomoon-transcript-test--text))))))
 
 (ert-deftest neomoon-transcript-an-empty-live-is-one-plain-bar ()
-  "Nothing in Live: one unlabelled rule.  Something in it: the chat's bar, the
-widgets, the commands' bar.  The rule the window rests on is there in both."
+  "Nothing in Live: one unlabelled rule.  Something in it: a gap, the widgets, a
+gap, and no line or word.  The rule the window rests on is there in both."
   (neomoon-transcript-test--with "toolrows"
     (let* ((draw (lambda (_data _r) "a card\n"))
            (neomoon-transcript-kinds (cons (cons 'test-card (list :section 'live :board "none" :draw draw)) neomoon-transcript-kinds))
@@ -812,8 +812,9 @@ widgets, the commands' bar.  The rule the window rests on is there in both."
         (setq neomoon-transcript-middle-functions (list card))
         (neomoon-view-render)
         (should (equal (funcall middle) '("rule:chat" "w1" "rule")))
-        (should (equal (funcall line "rule:chat") "chat"))
-        (should (equal (funcall line "rule") "commands"))
+        (dolist (key '("rule:chat" "rule"))
+          (should (equal (funcall line key) ""))
+          (should-not (get-text-property (neomoon-view-pos key) 'display)))
         (neomoon-transcript-top) (neomoon-transcript-bottom)
         (should (= (point) (neomoon-view-pos "rule")))
         (setq neomoon-transcript-middle-functions nil)
@@ -834,7 +835,7 @@ the rule stays on it."
       (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window))))
         (neomoon-view-render)
         (let* ((at (lambda (pos) (list (neomoon-view-key-at pos)
-                                       (buffer-substring-no-properties pos (min (point-max) (+ pos 12))))))
+                                       (buffer-substring-no-properties pos (min (point-max) (+ pos 9))))))   ; within its row
                (above (point-min))
                (below (save-excursion (goto-char (neomoon-view-pos "rule")) (forward-line 2) (point))))
           (dolist (pos (list above below))
