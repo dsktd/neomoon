@@ -846,14 +846,24 @@ of the mouse when `neomoon-widget-confirm-maps' has it."
     (when help (put-text-property 0 (length string) 'help-echo help string))
     string))
 
+(defconst neomoon-widget-repeat-gap 0.25 "Seconds within which the next press by key is the same key, still held.")
+
+(defvar neomoon-widget--key-time 0 "When a key last pressed a widget, or repeated that.")
+
 (defun neomoon-widget-press (&optional event)
-  "Press the widget under the pointer or point; elsewhere only move point."
+  "Press the widget under the pointer or point; elsewhere only move point.
+A key that is held presses once, not at each repeat: RET held on a button sent
+six interrupts (12-26)."
   (interactive (list last-nonmenu-event))
   (let* ((posn (and (mouse-event-p event) (event-start event)))
-         (window (and posn (posn-window posn))))
-    (with-current-buffer (if (window-live-p window) (window-buffer window) (current-buffer))
-      (when posn (goto-char (posn-point posn)))
-      (neomoon-widget-run (neomoon-widget-at)))))
+         (window (and posn (posn-window posn)))
+         (key (and event (not posn))))
+    (unless (and key (eq last-command 'neomoon-widget-press)
+                 (< (- (float-time) neomoon-widget--key-time) neomoon-widget-repeat-gap))
+      (with-current-buffer (if (window-live-p window) (window-buffer window) (current-buffer))
+        (when posn (goto-char (posn-point posn)))
+        (neomoon-widget-run (neomoon-widget-at))))
+    (when key (setq neomoon-widget--key-time (float-time)))))
 
 (defun neomoon-widget-run (action)
   "Run ACTION, a widget's, unless one runs; say why when it does not or fails."

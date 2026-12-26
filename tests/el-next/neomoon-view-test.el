@@ -546,6 +546,22 @@ its offset in it; the start was looked up by key, the first one's, nil."
     (should-not (get-text-property 1 'neomoon-widget b))
     (should-not (get-text-property 1 'keymap b))))
 
+;; RET held on a button sent six interrupts (12-26)
+(ert-deftest neomoon-widget-press-of-a-held-key-is-one ()
+  (with-temp-buffer
+    (let ((n 0) (now 100.0) (neomoon-widget--key-time 0) (last-command 'next-line))
+      (insert (neomoon-widget-button "Go" 'primary (lambda () (cl-incf n))))
+      (goto-char 2)
+      (cl-letf* ((clock (symbol-function 'float-time))
+                 ((symbol-function 'float-time) (lambda (&optional at) (if at (funcall clock at) now))))
+        (neomoon-widget-press ?\r)
+        (setq last-command 'neomoon-widget-press)
+        (dotimes (_ 20) (cl-incf now 0.04) (neomoon-widget-press ?\r))
+        (should (= n 1))
+        ;; let go and pressed again
+        (cl-incf now 0.4) (neomoon-widget-press ?\r)
+        (should (= n 2))))))
+
 (ert-deftest neomoon-widget-press-acts-only-on-a-widget ()
   (with-temp-buffer
     (let (pressed)
