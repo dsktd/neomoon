@@ -1186,9 +1186,16 @@ chat's end; nil when none does."
 (defvar-local neomoon-transcript--ran nil
   "The commands drawn as running here, by id: t, or when each was seen to end.")
 
+(defvar-local neomoon-transcript--kept nil
+  "The finished commands here that only a reader's point in them keeps open.")
+
+(defun neomoon-transcript--read-in-p (key)
+  "Whether the point of someone who reads here is in the node KEY."
+  (seq-some (lambda (w) (equal key (neomoon-view-key-at (window-point w)))) (neomoon-widget-readers)))
+
 (defun neomoon-transcript--runs-p (node)
   "Whether NODE, a (KEY . DATA), is a call that is written, runs or just ended.
-Not an agent's: Live has that."
+One that ended stays while point is in it.  Not an agent's: Live has that."
   (pcase (cdr node)
     (`(tool ,b ,result ,turn . ,_)
      (and (not (member (alist-get 'tool b) '("Agent" "Task")))
@@ -1197,7 +1204,14 @@ Not an agent's: Live has that."
             (cond ((not result) (and (equal turn "running") (puthash key t ran)))
                   ((not at) nil)   ; it ended before it was seen
                   ((< (- (float-time) (if (numberp at) at (puthash key (float-time) ran))) neomoon-transcript-done-secs))
+                  ((neomoon-transcript--read-in-p key) (cl-pushnew key neomoon-transcript--kept :test #'equal) t)
                   (t (remhash key ran) nil)))))))
+
+(defun neomoon-transcript--leave ()
+  "After a command: a finished one that point has left folds."
+  (when (seq-some (lambda (key) (not (neomoon-transcript--read-in-p key))) neomoon-transcript--kept)
+    (setq neomoon-transcript--kept nil)
+    (neomoon-transcript--done-fold)))
 
 (defun neomoon-transcript--done-fold ()
   "Draw the transcripts again whose finished commands had their time."
@@ -1205,7 +1219,8 @@ Not an agent's: Live has that."
     (dolist (buf (neomoon-view-buffers))
       (with-current-buffer buf
         (when (seq-some (lambda (c) (pcase (nth 1 c)
-                                      (`(widget neomoon-transcript--draw-running ,item . ,_) (plist-get item :result))))
+                                      (`(widget neomoon-transcript--draw-running ,item . ,_)
+                                       (and (plist-get item :result) (not (member (car c) neomoon-transcript--kept))))))
                         neomoon-view--cells)
           (if (not (get-buffer-window buf t)) (neomoon-view-mark-dirty)   ; drawn when it is shown
             (setq left t)
@@ -2279,6 +2294,7 @@ it is at the start, as in a new one."
       (add-to-invisibility-spec 'neomoon-transcript-fold)
       (add-hook 'post-command-hook #'neomoon-transcript--read nil t)
       (add-hook 'post-command-hook #'neomoon-transcript--cross nil t)
+      (add-hook 'post-command-hook #'neomoon-transcript--leave nil t)
       (add-hook 'window-buffer-change-functions #'neomoon-transcript--shown nil t)
       (remove-hook 'post-command-hook 'neomoon-transcript--check t)   ; the count of new nodes in the header went (12-15)
       (add-hook 'neomoon-scroll-functions #'neomoon-transcript--scrolled nil t)

@@ -1948,7 +1948,7 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
 
 (ert-deftest neomoon-transcript-a-finished-command-keeps-its-place-marked-for-a-few-seconds ()
   (dolist (ok '(t :false))
-    (let* ((now 1000.0) (neomoon-transcript--ran nil)
+    (let* ((now 1000.0) (neomoon-transcript--ran nil) (neomoon-transcript--kept nil)
            (call '((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . 990.0) (input (command . "echo one"))))
            (done `((id . "r1") (type . "tool_result") (tool_use . "u1") (ok . ,ok) (text . "x")))
            (load (lambda (&rest blocks) (neomoon-state-load "session/manager" (neomoon-transcript-blocked-test--session blocks))))
@@ -1963,7 +1963,14 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
                 (should (string-match-p (if (eq ok t) "✓ echo one" "✗ echo one")
                                         (neomoon-test-visible (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))))
                 (setq now 1003.0) (should (funcall placed))
-                (setq now 1004.5) (should-not (funcall placed))
+                ;; not while point is in it; it folds as point leaves
+                (let ((at '("c1")) folded)
+                  (cl-letf (((symbol-function 'neomoon-transcript--read-in-p) (lambda (key) (member key at)))
+                            ((symbol-function 'neomoon-transcript--done-fold) (lambda () (setq folded t))))
+                    (setq now 1009.0) (should (funcall placed))
+                    (neomoon-transcript--leave) (should-not folded)
+                    (setq at nil) (neomoon-transcript--leave) (should folded)))
+                (should-not (funcall placed))
                 (should-not (funcall placed)))
             (neomoon-sched-cancel 'neomoon-transcript-done)))))))
 
