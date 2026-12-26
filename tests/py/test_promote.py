@@ -267,6 +267,23 @@ class AutoTests(unittest.TestCase):
         self.assertEqual(self.alarms, [])
         self.assertEqual(self.again(), (0, ""))
 
+    def test_a_commit_that_came_after_the_start_has_not_soaked_however_old_it_is(self):
+        """Inbox #32: made elsewhere at 01:32, here at 10:43, and the slot runs since 10:11."""
+        self.auto()
+        git(self.repo, "checkout", "-q", "-b", "elsewhere")
+        two = self.edit("two")   # its date is before the slot's start
+        git(self.repo, "checkout", "-q", "main")
+        with unittest.mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"@{int(self.at) + 3600} +0000"}):
+            git(self.repo, "merge", "-q", "--ff-only", "elsewhere")
+        self.assertEqual(self.again(70), (0, ""))
+        self.assertEqual(self.good(), self.sha)
+        code, msg = pr.promote(two, 0, repo=self.repo, svc=self.svc)
+        self.assertEqual((code, self.good()), (1, self.sha))
+        self.assertIn("before main had the candidate", msg)
+        self.reload()
+        code, msg = self.again(131)
+        self.assertEqual((code, self.good()), (0, two), msg)
+
     def test_a_new_publish_replaces_the_good_one(self):
         """A publish is one parentless commit: the host's main is reset to it."""
         self.auto()

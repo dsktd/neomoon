@@ -339,8 +339,8 @@ main:
 `bin/neomoon-promote [<rev>] [--soak <min> | --no-soak <reason>] [--dry-run]` (default local main, soak 10) moves nm-good to `<rev>`
 only when all of these pass, and otherwise names the failing check and changes nothing:
 
-1. `soak`: a slot with live code (`editor/dev`'s when it is one) took main after the commit, by a start or a whole
-   `live reload`, at least `--soak` minutes ago, and `emacs/errors.jsonl` holds no `stall` or `unhandled` record of
+1. `soak`: a slot with live code (`editor/dev`'s when it is one) took main when it had the commit on this host (main's
+   reflog, not the commit's date), by a start or a whole `live reload`, at least `--soak` minutes ago, and `emacs/errors.jsonl` holds no `stall` or `unhandled` record of
    that slot since then.
 2. `next-check`: `bin/neomoon-next-check` on a clean checkout of `<rev>` (size caps, timers, readers, compile,
    every `tests/el-next` test, among them `neomoon-remote-test.el`).

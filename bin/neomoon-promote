@@ -11,7 +11,7 @@ neomoon-promote --first
                tests/el-next test, among them neomoon-remote-test.el)
   remote-say   the gateway's TestRemoteSay (go test), the contract the remote client's say rests on
   soak         the development slot (a slot with live code, editor/dev's when it is one) took main by a start or
-               a `live reload` after <rev> was committed, has run it for
+               a `live reload` once main had <rev> on this host (its reflog), has run it for
                --soak minutes (default 10; 0 skips the wait), and wrote no `stall` or `unhandled`
                record to emacs/errors.jsonl since then
 --replace <reason> lets a <rev> that is not a descendant of the good one replace it (a good line of
@@ -97,7 +97,18 @@ def took_code(d):
         return at
 
 
-def soak_failure(svc, committed, minutes, now=None):
+def main_at(at, repo=ROOT):
+    """The commit main was at on this host at the time AT, from its reflog; None from before that.
+    A commit's own date says when it was made, maybe on another machine, not when it came here."""
+    log = git("log", "-g", "--format=%H %gd", "--date=unix", "main", "--", repo=repo, check=False) or ""
+    for line in log.splitlines():
+        sha, moved = line.split()
+        if int(moved[len("main@{"):-1]) <= at:
+            return sha
+    return None
+
+
+def soak_failure(svc, sha, minutes, repo=ROOT, now=None):
     """Why the dev slot has not soaked yet, else None."""
     now = time.time() if now is None else now
     letter, d = dev_slot(svc)
@@ -107,8 +118,9 @@ def soak_failure(svc, committed, minutes, now=None):
         start = took_code(d)
     except OSError:
         return f"dev slot {letter} is not running (no socket)"
-    if start < committed:
-        return f"dev slot {letter} took its code before the candidate was committed: `live reload`"
+    ran = main_at(start, repo)
+    if not ran or git("merge-base", "--is-ancestor", sha, ran, repo=repo, check=False) is None:
+        return f"dev slot {letter} took its code before main had the candidate here: `live reload`"
     if now - start < minutes * 60:
         return f"dev slot {letter} has run it {(now - start) / 60:.1f} of {minutes:g} minutes"
     bad = []
@@ -145,7 +157,7 @@ def tree_failure(tree):
 def check(sha, soak, repo=ROOT, svc=None):
     """The first failing check as a line, else None. The tree checks run in a throwaway checkout of SHA."""
     svc = svc or services()
-    why = soak is not None and soak_failure(svc, int(git("show", "-s", "--format=%ct", sha, repo=repo)), soak)
+    why = soak is not None and soak_failure(svc, sha, soak, repo)
     if why:
         return "soak: " + why
     with tempfile.TemporaryDirectory(prefix="nm-promote-") as tmp:
@@ -261,8 +273,7 @@ def auto(soak=10.0, repo=ROOT, svc=None):
         started = took_code(d) if d else None
     except OSError:
         return 0, ""
-    # what main was then
-    sha = started and git("rev-list", "-1", f"--before={int(started)}", "main", repo=repo, check=False)
+    sha = started and main_at(started, repo)
     old = git("rev-parse", "--verify", "-q", REF, repo=repo, check=False)
     if not sha or not started or time.time() - started < soak * 60:
         return 0, ""
