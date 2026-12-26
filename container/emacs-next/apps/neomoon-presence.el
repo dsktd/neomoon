@@ -106,9 +106,6 @@
 (defcustom neomoon-presence-lens t
   "Non-nil: the text under a wisp bulges and ripples as under water."
   :type 'boolean :group 'neomoon-presence)
-(defcustom neomoon-presence-reading-band t
-  "Non-nil: a wisp reads down the lines of a shown file its agent reads."
-  :type 'boolean :group 'neomoon-presence)
 (defcustom neomoon-presence-ink t
   "Non-nil: the newest words of a reply fade in out of its wisp's light."
   :type 'boolean :group 'neomoon-presence)
@@ -140,10 +137,6 @@ role writes to another on the bus; never the text of one."
 One returns (MOOD . SPOT) to replace both, nil to leave them; the first
 answer wins.  A function that changes its mind calls
 `neomoon-presence-wisp-refresh'.")
-
-(defvar neomoon-presence--read-held nil
-  "Wisps held at a Read: a list of (ID BUFFER REGION LINES START SECS).
-REGION is the lines read, (BEG . END) of the file's BUFFER.")
 
 (defvar neomoon-presence--edit-held nil
   "Wisps held at an edit: a list of (ID BUFFER MARKER TIME SPOT LINE).
@@ -520,9 +513,9 @@ non-nil once the receiver flickered.")
 (defun neomoon-presence--wisp-dozing-p (now)
   "Non-nil when at NOW every wisp has rested `neomoon-presence-wisp-doze' seconds.
 Resting is mood 0 or done, untouched since its last hop, none fading,
-ambling, on a trip or held at an edit or a read."
+ambling, on a trip or held at an edit."
   (and neomoon-presence-wisp-doze
-       (not (or neomoon-presence--trips neomoon-presence--edit-held neomoon-presence--read-held
+       (not (or neomoon-presence--trips neomoon-presence--edit-held
                 neomoon-presence--mail-now))
        (cl-every (lambda (w) (and (memql (plist-get w :mood) '(0 3)) (not (plist-get w :fade)) (not (plist-get w :amble))
                                   (> (- now (plist-get w :hop)) neomoon-presence-wisp-doze)))
@@ -663,12 +656,6 @@ With QUIET only learn what is there."
       (when (and (neomoon-presence--react-fresh key 'use use) (not quiet)
                  (neomoon-presence--react (owner use) 'flicker))
         (neomoon-presence--temper-nudge role 'energy 0.004))
-      (when (and (neomoon-presence--react-fresh ; nil between such calls, so the next one is new
-                  key 'read (and use (equal (alist-get 'tool use) "Read") (alist-get 'input use)
-                                 (not (equal (alist-get 'state use) "open"))   ; written to its end: its lines come last
-                                 use))
-                 (not quiet))
-        (neomoon-presence--read-arrive (owner use) (alist-get 'input use)))
       (when (and (neomoon-presence--react-fresh key 'bad bad) (not quiet))
         (let ((id (owner bad)) (now (float-time)) (at (gethash (cons key 'bad-at) neomoon-presence--react-seen 0)))
           (neomoon-presence--temper-nudge role 'steadiness -0.01)
@@ -1950,15 +1937,6 @@ Return non-nil when asked."
 ;; The one-shot marks of the wisps, drawn by the marks layer on the GPU clock
 ;; (`neomoon-fx-defkind'): each sets k, the light at a pixel of its rect.
 
-;; read: a band one line high goes down the rect; its value is lines + strength.
-(neomoon-fx-defkind 'read "    w = fract(b.w);
-    let n = floor(b.w);
-    let h = size.y / max(n, 1.0);
-    let dy = (q.y - mix(h * 0.5, size.y - h * 0.5, clamp(x, 0.0, 1.0))) / h;
-    let env = min(1.0, x / 0.08) * min(1.0, (1.0 - x) / 0.15);
-    let run = 1.0 - 0.5 * q.x / size.x;
-    k = select(0.0, exp(-1.4 * dy * dy) * env * run, x >= 0.0 && x < 1.0);\n")
-
 ;; ink: light that is strongest at the right end, the newest text, and drains away
 (neomoon-fx-defkind 'ink "    let g = q.x / size.x;
     k = select(0.0, (1.0 - x) * (1.0 - x) * g * g, x >= 0.0 && x < 1.0);\n")
@@ -2243,86 +2221,6 @@ It turns on `global-auto-revert-mode', as the old tree's init did."
   (when neomoon-presence-edit-mode (global-auto-revert-mode 1)))
 
 
-;;;; Reading
-;; An agent's Read of a file a window shows: its wisp goes to the lines read
-;; and down them, under a band of light.  The band is one `read' mark, moved
-;; by the shader; the wisp's flight has one fixed length in its uniform, so
-;; its place is stepped once a second by one re-deferred job, to where the
-;; band will be a step later.  The call itself ends in milliseconds: the
-;; reading plays for its own time.
-;;
-;; A call no window shows the file of plays nothing: what moves marks text on
-;; the screen, never a row that stands for it (the user, 12-26).
-
-(defconst neomoon-presence--read-pace 6.0 "Lines a second a reading wisp covers.")
-(defconst neomoon-presence--read-secs '(1.5 . 8.0) "The shortest and longest reading, in seconds.")
-(defconst neomoon-presence--read-step 1.0 "Seconds between two steps of a reading wisp.")
-
-(defun neomoon-presence--read-region (buf input)
-  "The lines a Read with INPUT covers that BUF's window shows: (BEG . END).
-Nil when no window shows BUF or none of them."
-  (when-let* ((win (get-buffer-window buf t)))
-    (with-current-buffer buf
-      (save-excursion
-        (save-restriction
-          (widen)
-          (let* ((offset (alist-get 'offset input)) (limit (alist-get 'limit input))
-                 (from (progn (goto-char (point-min)) (forward-line (1- (max 1 (if (numberp offset) offset 1)))) (point)))
-                 (to (progn (forward-line (if (numberp limit) (max 1 limit) 2000)) (point)))
-                 (beg (max from (window-start win))) (end (min to (window-end win t))))
-            (and (< beg end) (cons beg end))))))))
-
-(defun neomoon-presence--read-release (id)
-  "End the reading of wisp ID; non-nil when it had one."
-  (when-let* ((h (assoc id neomoon-presence--read-held)))
-    (setq neomoon-presence--read-held (delq h neomoon-presence--read-held))
-    (neomoon-sched-cancel (list 'neomoon-presence-read id))
-    (neomoon-fx-unmark (list 'neomoon-presence-read id))
-    t))
-
-(defun neomoon-presence--read-step (id)
-  "Move the reading wisp ID on, or let it go when its time is up."
-  (when-let* ((h (assoc id neomoon-presence--read-held)))
-    (let ((left (- (+ (nth 4 h) (nth 5 h)) (float-time))))
-      (if (< left 0.05) (neomoon-presence--read-release id)
-        (neomoon-defer (lambda () (neomoon-presence--read-step id)) (min left neomoon-presence--read-step)
-                       (list 'neomoon-presence-read id))))
-    (neomoon-presence-wisp-refresh)))
-
-(defun neomoon-presence--read-arrive (id input)
-  "Wisp ID's agent reads a file with INPUT: read along where a window shows it.
-A reading under way ends first.  Nothing with reduced motion, with
-`neomoon-presence-reading-band' off, or when the band cannot be drawn;
-non-nil when the wisp reads."
-  (let ((was (neomoon-presence--read-release id)) (path (alist-get 'file_path input)))
-    (when-let* (((and neomoon-presence-reading-band (not neomoon-reduced-motion) (stringp path)))
-                (buf (get-file-buffer path))
-                (region (neomoon-presence--read-region buf input))
-                (lines (min neomoon-presence--glow-lines (with-current-buffer buf (count-lines (car region) (cdr region)))))
-                (secs (max (car neomoon-presence--read-secs)
-                           (min (cdr neomoon-presence--read-secs) (/ lines neomoon-presence--read-pace))))
-                ((neomoon-fx-mark (list 'neomoon-presence-read id) 'read
-                                  (lambda () (neomoon-presence--glow-rect buf region))
-                                  (neomoon-fx-rgb (neomoon-role-colour (car (split-string id "/"))))
-                                  :duration secs :value (+ lines 0.22) :restart t)))
-      (push (list id buf region lines (float-time) secs) neomoon-presence--read-held)
-      (setq was nil)
-      (neomoon-presence--read-step id))
-    (when was (neomoon-presence-wisp-refresh))
-    (and (assoc id neomoon-presence--read-held) t)))
-
-(defun neomoon-presence--read-shape (id mood _spot)
-  "Hold the wisp ID beside the line its band is on a step from now.
-\(MOOD . SPOT), or nil when it reads nothing or its lines left the window."
-  (when-let* ((h (assoc id neomoon-presence--read-held)) (r (neomoon-presence--glow-rect (nth 1 h) (nth 2 h))))
-    (let ((line (/ (float (nth 3 r)) (nth 3 h)))
-          (x (min 1.0 (/ (+ (- (float-time) (nth 4 h)) neomoon-presence--read-step) (nth 5 h)))))
-      (cons mood (cons (+ (nth 0 r) 14) (round (+ (nth 1 r) (* 0.5 line) (* x (- (nth 3 r) line)))))))))
-
-;; at load, as the work shape; before the edit hold, so a newer read wins
-(add-hook 'neomoon-presence-wisp-shape-functions #'neomoon-presence--read-shape -10)
-
-
 ;;;; Make way
 ;; A wisp near point backs off while the user types and comes back when they
 ;; have stopped for a while.  The two command hooks do nothing with no wisp
@@ -2546,7 +2444,6 @@ of the tab bar, the borders and the mode lines never open."
   (dolist (w neomoon-presence--wisps)
     (neomoon-sched-cancel (list 'neomoon-presence-ink (plist-get w :role))))
   (setq neomoon-presence--trips nil neomoon-presence--ink-at nil)
-  (dolist (h (copy-sequence neomoon-presence--read-held)) (neomoon-presence--read-release (car h)))
   (mapc #'neomoon-sched-cancel '(neomoon-presence-pace neomoon-presence-pace-late neomoon-presence-pace-return))
   (setq neomoon-presence--hidden nil neomoon-presence--pace-last nil neomoon-presence--pace-slow 0 neomoon-presence--pace-rested nil)
   (neomoon-sched-cancel 'neomoon-presence-wisp-sync)
@@ -2637,7 +2534,7 @@ of the tab bar, the borders and the mode lines never open."
 
 (defun neomoon-presence-demo ()
   "Play each effect that waits for an agent once, in the main window.
-A reading band down eight lines, ink along a line, a nibble and a spill at
+Ink along a line, a nibble and a spill at
 the first wisp, then a message from the second wisp to the first (with two
 out): to see and tune them without waiting for work."
   (interactive)
@@ -2648,8 +2545,6 @@ out): to see and tune them without waiting for work."
          (rgb (neomoon-fx-rgb (if w0 (neomoon-role-colour (plist-get w0 :role)) 'accent)))
          (at (if w0 (neomoon-presence--wisp-drawn-at w0) (cons (+ x w) mid)))
          (to (+ (max 0 (min 4095 (round (car at)))) (* 4096 (max 0 (min 4095 (round (cdr at))))))))
-    (neomoon-fx-mark '(neomoon-presence-demo read) 'read (list x (- mid (* 4 h)) w (* 8 h)) rgb
-                     :duration 3.0 :value (+ 8 0.22) :restart t)
     (dotimes (i 5)
       (neomoon-defer (lambda () (neomoon-fx-mark '(neomoon-presence-demo ink) 'ink (list (+ x (* 64 i)) mid (* 7 h) h) rgb
                                                  :duration 0.9 :strength 0.4 :restart t))
@@ -2662,7 +2557,7 @@ out): to see and tune them without waiting for work."
       (neomoon-defer (lambda () (clrhash neomoon-presence--mail-last)
                        (neomoon-presence--mail (plist-get w1 :id) (plist-get w0 :id)))
                      8.0 '(neomoon-presence-demo mail)))
-    (message "Wisps: reading band, ink, nibble, spill, message")))
+    (message "Wisps: ink, nibble, spill, message")))
 
 (defconst neomoon-presence--panel
   '(("Motion"
@@ -2678,7 +2573,6 @@ out): to see and tune them without waiting for work."
      (neomoon-presence-lantern-strength "s" "Lantern strength" 0.05 0.0 1.5)
      (neomoon-presence-lens "n" "Lens"))
     ("Text"
-     (neomoon-presence-reading-band "b" "Reading band")
      (neomoon-presence-ink "i" "Ink"))
     ("Edits"
      (neomoon-presence-nibble-spill "d" "Nibble and spill")

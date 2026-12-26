@@ -4,7 +4,7 @@ All GPU drawing is `neomoon-fx` of `container/emacs-next/neomoon-frame.el`: mark
 LEDs, pulses, spinners) and shader layers on the GPU clock, so an idle frame has no shader and no timer; on GNU
 Emacs it draws nothing. A view's marks belong to its app (`neomoon-fx-bind`). An app adds a one-shot mark kind
 of its own with `neomoon-fx-defkind` (the WGSL statements that light a pixel of the mark's rect, and a `:value`
-the shader reads); the wisps' `read`, `ink`, `nibble` and `spill` are such kinds.
+the shader reads); the wisps' `ink`, `nibble` and `spill` are such kinds.
 
 The presence file (`apps/neomoon-presence.el`) is five apps, each switched off alone in `neomoon-apps-disabled`:
 
@@ -31,7 +31,6 @@ What a wisp does besides showing its mood, each with a switch (a boolean setting
 | Edge excursion   | `neomoon-presence-edge-excursion` | a roaming wisp strays past an edge now and then and comes back; off, its path stays inside                                                         |
 | Lantern          | `neomoon-presence-lantern`        | a wisp lights the text near it, as much as `neomoon-presence-lantern-strength` (0.55, 0 to 1.5)                                                    |
 | Lens             | `neomoon-presence-lens`           | the text under a wisp bulges and ripples as under water                                                                                            |
-| Reading band     | `neomoon-presence-reading-band`   | an agent's Read of a file a window shows: its wisp goes down the lines read that are in the window (about 6 lines a second, 1.5 to 8 s) under a band of light; a new Read replaces the old. |
 | Ink              | `neomoon-presence-ink`            | the newest words of a reply being written fade in out of the wisp's light: the light follows the end of the reply while it streams (four looks a second at most) |
 | Nibble and spill | `neomoon-presence-nibble-spill`   | at an edit of a shown file, motes stream from the changed lines into the wisp when text went, and out of it over the lines when text came (1 s). |
 | Fishing line     | `neomoon-presence-fishing-line`   | a wisp held at its edit hangs a little off the place, tied to it by a fine thread               |

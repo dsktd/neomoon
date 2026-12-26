@@ -464,7 +464,7 @@
        (should (= 0 measured))
        (should-not neomoon-fx--marks)))))
 
-(ert-deftest neomoon-fx-transcript-wants-a-caret-a-spinner-and-an-led-while-running ()
+(ert-deftest neomoon-fx-transcript-wants-a-caret-and-an-led-while-running ()
   (neomoon-fx-test--with
    (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
          (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-transcript--asked (make-hash-table :test #'equal)))
@@ -478,8 +478,8 @@
        (unwind-protect
            (with-current-buffer buf
              (let ((want (neomoon-transcript--fx buf)))
-               (should (equal (mapcar #'car want) '((caret "r") (spin "m2") (led "r"))))
-               (should (equal (mapcar #'cadr want) '(caret spin led)))
+               (should (equal (mapcar #'car want) '((caret "r") (led "r"))))
+               (should (equal (mapcar #'cadr want) '(caret led)))
                (should (assoc '(ask "r") neomoon-fx--marks))
                (neomoon-state-load "session/r" '((session (state . "idle"))))
                (should-not (neomoon-transcript--fx buf))))

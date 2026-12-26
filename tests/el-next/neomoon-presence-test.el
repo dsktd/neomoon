@@ -1495,121 +1495,6 @@ The window is (0 0 800 480); session \"a\" is at rest and its wisp is out."
          (should (< (abs (- (* 0.8 (- (car out) (car rest))) (- (car in) (car rest)))) 1e-6)))))))
 
 
-;;;; Reading
-
-(defmacro neomoon-presence-test--read-with (&rest body)
-  "Run BODY in a buffer of 200 lines visiting /r, lines 11 to 30 in a window.
-Session \"a\" runs and its wisp is out; the text's rect is (0 Y 800 H) of
-16 px lines."
-  `(neomoon-presence-test--wisp-with
-    (with-temp-buffer
-      (insert (mapconcat #'number-to-string (number-sequence 1 200) "\n"))
-      (let* ((buf (current-buffer)) (neomoon-presence--read-held nil) (neomoon-reduced-motion nil)
-             (top (progn (goto-char (point-min)) (forward-line 10) (point)))
-             (bot (progn (forward-line 20) (point))))
-        (cl-letf (((symbol-function 'get-file-buffer) (lambda (f) (and (equal f "/r") buf)))
-                  ((symbol-function 'get-buffer-window) (lambda (b &rest _) (and (eq b buf) 'win)))
-                  ((symbol-function 'window-start) (lambda (&rest _) top))
-                  ((symbol-function 'window-end) (lambda (&rest _) bot))
-                  ((symbol-function 'neomoon-fx--box)
-                   (lambda (_w b e _k) (list 0 (* 16 (- (line-number-at-pos b) 11)) 800 (* 16 (count-lines b e))))))
-          (neomoon-presence-test--react-blocks '((type . "user") (id . "u1")))
-          (neomoon-presence-wisp-start)
-          ,@body)))))
-
-(defun neomoon-presence-test--read (id &rest input)
-  "Session \"a\" calls Read, block ID, with INPUT (a plist of its fields)."
-  (neomoon-presence-test--react-blocks
-   `((type . "tool_use") (id . ,id) (tool . "Read")
-     (input . ,(cl-loop for (k v) on input by #'cddr collect (cons k v))))))
-
-(ert-deftest neomoon-presence-read-a-read-of-a-shown-file-holds-the-wisp-on-its-lines-under-a-band ()
-  (neomoon-presence-test--read-with
-   (neomoon-presence-test--read "t1" 'file_path "/r" 'offset 21 'limit 5)
-   (let ((h (assoc "a" neomoon-presence--read-held))
-         (m (alist-get '(neomoon-presence-read "a") neomoon-fx--marks nil nil #'equal)))
-     (should (= 5 (nth 3 h)))
-     (should (= 1.5 (nth 5 h)))
-     (should (eq 'read (plist-get m :kind)))
-     (should (equal '(0 160 800 80) (plist-get m :rect)))
-     (should (= 5 (floor (plist-get m :strength))))
-     (should (< 0.0 (- (plist-get m :strength) 5) 1.0))
-     ;; the wisp is beside the band, between the first and the last line read
-     (let ((to (plist-get (neomoon-presence--wisp-find "a") :to)))
-       (should (= 14 (car to)))
-       (should (<= 168 (cdr to) 232)))
-     (should (gethash '(neomoon-presence-read "a") neomoon-sched--pending))
-     ;; its time is up: the step lets it go
-     (setf (nth 4 h) (- (float-time) 2))
-     (neomoon-presence--read-step "a")
-     (should-not neomoon-presence--read-held)
-     (should-not (gethash '(neomoon-presence-read "a") neomoon-sched--pending))
-     (should-not (alist-get '(neomoon-presence-read "a") neomoon-fx--marks nil nil #'equal))
-     (should-not (neomoon-presence--read-shape "a" 1 nil)))))
-
-(ert-deftest neomoon-presence-read-the-whole-file-is-the-lines-in-the-window-at-the-reading-pace ()
-  (neomoon-presence-test--read-with
-   (neomoon-presence-test--read "t1" 'file_path "/r")
-   (let ((h (assoc "a" neomoon-presence--read-held)))
-     (should (= 20 (nth 3 h)))
-     (should (= (/ 20 neomoon-presence--read-pace) (nth 5 h))))))
-
-(ert-deftest neomoon-presence-read-a-new-read-replaces-the-old-and-one-out-of-sight-ends-it ()
-  (neomoon-presence-test--read-with
-   (neomoon-presence-test--read "t1" 'file_path "/r" 'offset 12 'limit 3)
-   (neomoon-presence-test--read "t2" 'file_path "/r" 'offset 25 'limit 2)
-   (should (= 1 (length neomoon-presence--read-held)))
-   (should (= 2 (nth 3 (car neomoon-presence--read-held))))
-   (should (= 1 (length neomoon-fx--marks)))
-   ;; lines no window shows, then a file no buffer visits
-   (neomoon-presence-test--read "t3" 'file_path "/r" 'offset 100 'limit 5)
-   (should-not neomoon-presence--read-held)
-   (should-not neomoon-fx--marks)
-   (neomoon-presence-test--read "t4" 'file_path "/r" 'offset 12)
-   (should neomoon-presence--read-held)
-   (neomoon-presence-test--read "t5" 'file_path "/elsewhere")
-   (should-not neomoon-presence--read-held)))
-
-(ert-deftest neomoon-presence-read-nothing-with-reduced-motion-switched-off-or-for-another-tool ()
-  (neomoon-presence-test--read-with
-   (neomoon-presence-test--react-blocks '((type . "tool_use") (id . "t0") (tool . "Grep") (input (file_path . "/r"))))
-   (should-not neomoon-presence--read-held)
-   (let ((neomoon-presence-reading-band nil)) (neomoon-presence-test--read "t1" 'file_path "/r"))
-   (should-not neomoon-presence--read-held)
-   (let ((neomoon-reduced-motion t)) (neomoon-presence-test--read "t2" 'file_path "/r"))
-   (should-not neomoon-presence--read-held)
-   (should-not neomoon-fx--marks)))
-
-;; the user, 12-26: what moves marks text on the screen, never a row that stands for it
-(ert-deftest neomoon-presence-a-call-on-a-file-no-window-shows-moves-nothing ()
-  (neomoon-presence-test--read-with
-   (let ((tr (get-buffer-create "*nm:transcript a*")) (neomoon-presence-nibble-spill t) (neomoon-presence-fishing-line t))
-     (unwind-protect
-         (cl-letf (((symbol-function 'neomoon-fx-node-rect) (lambda (&rest _) '(0 96 800 16))))
-           (dolist (b '(((id . "t1") (tool . "Read") (input (file_path . "/elsewhere")))
-                        ((id . "t2") (tool . "Grep") (input (pattern . "x")))
-                        ((id . "t3") (tool . "Edit") (input (file_path . "/e") (old_string . "a") (new_string . "b")))
-                        ;; still being written: its lines are not known yet
-                        ((id . "t4") (tool . "Read") (state . "open") (input (file_path . "/r")))))
-             (neomoon-presence-test--react-blocks `((type . "tool_use") ,@b))
-             (should-not neomoon-presence--read-held)
-             (should-not neomoon-fx--marks))
-           (neomoon-presence-test--read "t4" 'file_path "/r" 'offset 12 'limit 3)
-           (should (= 3 (nth 3 (assoc "a" neomoon-presence--read-held)))))
-       (kill-buffer tr)))))
-
-(ert-deftest neomoon-presence-read-a-subagents-read-moves-its-own-wisp ()
-  (neomoon-presence-test--read-with
-   (neomoon-state-load "session/a" '((session (state . "running")) (turns) (permissions)
-                                     (blocks ((id . "p1") (type . "tool_use") (tool . "Agent") (input (prompt . "x")))
-                                             ((id . "t1") (type . "tool_use") (tool . "Read") (agent . "x0")
-                                              (input (file_path . "/r") (offset . 11) (limit . 4))))
-                                     (agents ((id . "x0") (state . "running") (parent_block . "p1")))))
-   (neomoon-state-flush)
-   (should (equal '("a/x0") (mapcar #'car neomoon-presence--read-held)))
-   (should (= 14 (car (plist-get (neomoon-presence--wisp-find "a/x0") :to))))
-   (should-not (= 14 (car (plist-get (neomoon-presence--wisp-find "a") :to))))))
-
 ;;;; Panel
 
 (defmacro neomoon-presence-test--panel-with (&rest body)
@@ -1634,7 +1519,7 @@ Session \"a\" runs and its wisp is out; the text's rect is (0 Y 800 H) of
       (should (or (commandp sym) (memq sym (neomoon-settings-vars)))))
     ;; every effect switch of the group is on the panel
     (dolist (sym '(neomoon-presence-roam neomoon-presence-edge-excursion neomoon-presence-lantern neomoon-presence-lens
-                   neomoon-presence-reading-band neomoon-presence-ink neomoon-presence-nibble-spill
+                   neomoon-presence-ink neomoon-presence-nibble-spill
                    neomoon-presence-fishing-line neomoon-presence-make-way))
       (should (assq sym rows))
       (should (eq t (default-value sym))))))

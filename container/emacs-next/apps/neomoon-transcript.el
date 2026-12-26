@@ -2706,27 +2706,23 @@ one lists them all.  The id of the chosen session goes to the kill ring."
 (defvar neomoon-transcript--asked (make-hash-table :test #'equal) "Open permission asks last seen, by role.")
 
 (defun neomoon-transcript--fx (buf)
-  "The marks a transcript wants: a caret on the reply being written, a spinner
-on each tool still running, an LED on its head (accent running, warn asked, bad
-link down).  A delta glows the node it grew; a new ask pulses the head."
+  "The marks a transcript wants: a caret on the reply being written and an LED
+on its head (accent running, warn asked, bad link down).
+A delta glows the node it grew; a new ask pulses the head."
   (let* ((role neomoon-view-arg) (key (concat "session/" role)) (blocks (neomoon-get key 'blocks))
          (state (neomoon-get key 'session 'state)) (link (alist-get 'state (neomoon-get (concat "ui/shim/" role))))
          (asked (cl-count "asked" (neomoon-get key 'permissions) :key (lambda (p) (alist-get 'state p)) :test #'equal))
-         (pairs (and (equal state "running") (neomoon-transcript-pairs blocks (neomoon-get key 'agents))))
-         (open (and pairs (cl-find-if (lambda (b) (and (equal (alist-get 'type b) "text") (equal (alist-get 'state b) "open")
-                                                       (not (alist-get 'agent b))))
-                                      blocks :from-end t)))
-         (led (cond ((and link (not (member (format "%s" link) '("live" "terminal")))) 'bad) ((> asked 0) 'warn) ((equal state "running") 'accent))))
+         (open (and (equal state "running")
+                    (cl-find-if (lambda (b) (and (equal (alist-get 'type b) "text") (equal (alist-get 'state b) "open")
+                                                 (not (alist-get 'agent b))))
+                                blocks :from-end t)))
+         (led(cond ((and link (not (member (format "%s" link) '("live" "terminal")))) 'bad) ((> asked 0) 'warn) ((equal state "running") 'accent))))
     (when (and open (member (alist-get 'id open) neomoon-view-drawn))
       (neomoon-fx-mark (list 'ink role) 'glow (list buf (alist-get 'id open) 'node) (neomoon-fx-rgb 'accent) :strength 0.12 :duration 0.8 :restart t))
     (when (> asked (gethash role neomoon-transcript--asked 0))
       (neomoon-fx-mark (list 'ask role) 'pulse (list buf "rule" 'node) (neomoon-fx-rgb 'warn) :duration 1.2))
     (puthash role asked neomoon-transcript--asked)
     (append (and open (list (list (list 'caret role) 'caret (alist-get 'id open) 'end (neomoon-fx-rgb 'accent))))
-            (cl-loop for b in blocks
-                     when (and pairs (equal (alist-get 'type b) "tool_use") (not (alist-get 'agent b))
-                               (not (gethash (alist-get 'id b) pairs)))
-                     collect (list (list 'spin (alist-get 'id b)) 'spin (alist-get 'id b) 'line (neomoon-fx-rgb 'accent)))
             (and led (list (list (list 'led role) 'led "rule" 'line (neomoon-fx-rgb led)))))))
 
 (neomoon-fx-bind 'transcript #'neomoon-transcript--fx)
