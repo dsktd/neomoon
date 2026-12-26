@@ -66,6 +66,23 @@ class ErrwatchTest(unittest.TestCase):
         state = json.loads((self.root / "errwatch/state.json").read_text())
         self.assertEqual([e["count"] for e in state["seen"].values() if e["source"] == "service"], [2])
 
+    def test_an_editors_error_goes_to_the_mechanic_while_it_is_up(self):
+        self.scan()
+        (self.root / "mechanic").mkdir()
+        beat = self.root / "mechanic/heartbeat"
+        beat.write_text("")
+        self.append("emacs/errors.jsonl", self.rec("fallback", "f", "no font\nhere"))
+        self.append("svc/log", "claude-services: exit 1 now\n")
+        out = self.scan()
+        self.assertEqual(len(out), 1)  # the service's stays the manager's
+        self.assertNotIn("no font", out[0])
+        request = json.loads((self.root / "mechanic/requests").read_text())
+        self.assertEqual((request["alarm"], request["from"]), ("repair", "errwatch"))
+        self.assertRegex(request["msg"], r"^errwatch: \[error: \w+\] fallback f: no font here$")
+        os.utime(beat, (1, 1))  # it is down: the manager hears it
+        self.append("emacs/errors.jsonl", self.rec("timer", "g", "other"))
+        self.assertIn("other", self.scan()[-1])
+
     def test_first_pass_takes_backlog_as_seen(self):
         (self.root / "host/status.json").write_text(json.dumps({"journal": ["old boom"]}))
         self.assertEqual(self.scan(), [])

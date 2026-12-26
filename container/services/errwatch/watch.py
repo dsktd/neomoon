@@ -1,5 +1,8 @@
 """Turn new errors from three sources into one `error` alarm each to the manager.
 
+An error of the editor goes to the mechanic instead, as an `errwatch:` repair request, while its
+heartbeat is fresh.
+
 Sources, each read from its last offset or as a whole small file:
 - journal: host/status.json `journal`, the host units' error lines of the last hour;
 - service: `claude-services: exit N` lines (N > 0) in ~/claude/.services/*/log;
@@ -370,7 +373,7 @@ def emacs(offsets):
                 continue
             warn = kind == "command" and not COCKPIT.search(str(r.get("file")))
             text = f"{kind} {r.get('source')}: {message}"
-            found.append(("emacs", text, [text, " ".join(r.get("frames") or [])[:300]], warn))
+            found.append(("emacs", text, [text, " ".join(r.get("frames") or [])[:300], f"error: {r.get('id')}"], warn))
     return found
 
 
@@ -385,7 +388,24 @@ def alarm(kind, text):
         print(f"errwatch: {kind} alarm not sent: {e}", file=sys.stderr, flush=True)
 
 
+def ask_mechanic(entry):
+    """Ask the mechanic to repair an editor's error; False when it is not up to take it."""
+    mechanic = SERVICES / "mechanic"
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", f"errwatch: [{entry['lines'][-1]}] {entry['line']}")
+    try:
+        if time.time() - (mechanic / "heartbeat").stat().st_mtime > 600:
+            return False
+        with (mechanic / "requests").open("a") as f:
+            f.write(json.dumps({"ts": int(time.time()), "from": "errwatch", "alarm": "repair", "msg": text[:500]}) + "\n")
+    except OSError:
+        return False
+    return True
+
+
 def send(entries):
+    entries = [e for e in entries if not (e["source"] == "emacs" and ask_mechanic(e))]
+    if not entries:
+        return
     one = [f"{e['source']}: {e['line']} | " + " / ".join(e["lines"][-3:])[:400] for e in entries]
     msg = f"{len(entries)} new error{'s' * (len(entries) > 1)}: " + " || ".join(one)
     alarm("error", msg[:3000])
