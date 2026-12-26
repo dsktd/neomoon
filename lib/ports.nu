@@ -10,9 +10,10 @@ use mounts.nu
 # (127.0.0.1) or `lan` (0.0.0.0, every interface).
 #
 # A `from host` relay is made for every live container, each with a unit of its own. A `from
-# container` relay holds a host port, which one container can have: only the primary role's. A box
-# (seat kind box) is no live container: it gets only the `from host` relays of the ports its
-# `box.host_ports` lists, and no others.
+# container` relay holds a host port, which one container can have: only the primary role's. A
+# container that is not live gets only some `from host` relays: a box (seat kind box) those of the
+# ports its `box.host_ports` lists, any other role those of the host services (`host_services` of
+# the host config), so one tool on the host serves every role.
 
 export def --env open-port [container: string, spec: string, from: string, scope: string] {
     if $from == host and $scope == lan {
@@ -53,9 +54,9 @@ export def list [container: string]: nothing -> table {
     | each { |p| {spec: (format-spec $p), from: $p.from, scope: $p.scope, state: (state $p $container $pid), source: (if ($p.nix? | default false) { "(nix)" } else { "" })} }
 }
 
-# The containers that get relays: the roles whose manifest has live mounts, and the boxes with host ports
+# The containers that get relays: the roles whose manifest has live mounts, and those with ports of their own
 export def live []: nothing -> list<string> {
-    mounts live | append (roles seated | where { $in.kind == box and (host-ports $in) != [] } | get name) | uniq
+    mounts live | append (roles seated | where { (host-ports $in) != [] } | get name) | uniq
 }
 
 # A container's start: stop its relays; the primary's also forgets the saved ones
@@ -154,13 +155,16 @@ def upgrade []: record -> record {
 # Only the relays added by hand are saved; the declared ones come from the host config
 def store [] { homuncfg write port ($in | where {|p| not ($p.nix? | default false) }) }
 
-# The ports of a box that reach the host's (`box.host_ports`)
-def host-ports [seat: record]: nothing -> list<int> { $seat.manifest.box?.host_ports? | default [] }
+# The host's ports that a container without live mounts reaches: a box's `box.host_ports`, else the host services'
+def host-ports [seat: record]: nothing -> list<int> {
+    if $seat.kind == box { return ($seat.manifest.box?.host_ports? | default []) }
+    hostcfg value host_services {} | values | each { $in.port? } | compact
+}
 
 # Whether the container gets the relay (see the top of the file)
 def serves [port: record, container: string]: nothing -> bool {
-    let box = roles seated | where name == $container and kind == box | get -o 0
-    if $box != null { return ($port.from == host and $port.container in (host-ports $box)) }
+    let seat = roles seated | where name == $container and name not-in (mounts live) | get -o 0
+    if $seat != null { return ($port.from == host and $port.container in (host-ports $seat)) }
     $port.from == host or $container == (roles primary-name)
 }
 

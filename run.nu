@@ -621,14 +621,14 @@ def box-plan [role: record]: nothing -> record {
     # Not the image's entrypoint: it sets up a Neomoon role (Claude install, Nix profile) and exits here;
     # no tty (overrides ensure-container's --tty): conmon fails to receive the box's console fd
     let hard = [--entrypoint=/usr/bin/env --tty=false --interactive=false --read-only --tmpfs=/tmp --cap-drop=all --security-opt=no-new-privileges --env HOME=/tmp]
-    let common = {role: $role.role, live: false, companion: null, box: true}
+    let common = {role: $role.role, live: false, companion: null}
     let prep = {mkdirs: ($mounts | where mode == rw | get src), touches: [], seed: null, networks: [$net]}
     # The proxy's own log goes beside the box's, when the box's log directory is a rw mount
     let logdir = $box.log? | default /tmp/box.log | path dirname
     let logs = $mounts | where at == $logdir and mode == rw
     let companion = if ($patterns | is-empty) { null } else {
         $common | merge {
-            box: false, name: $ename, cmd: [python3 -I $"($BOX_ENTRY)/egress" ...$patterns], health: (health {manifest: {}}), prep: ($prep | merge {mkdirs: []})
+            name: $ename, cmd: [python3 -I $"($BOX_ENTRY)/egress" ...$patterns], health: (health {manifest: {}}), prep: ($prep | merge {mkdirs: []})
             args: [
                 --name=($ename) --hostname=($ename) $"--network=($net)" --network=podman ...$hard --pids-limit=128 --memory=256m --volume=claude-nix:/nix:ro $entry
                 # Its resolvers, asked by the proxy itself: podman's --dns only feeds aardvark, which
@@ -769,7 +769,7 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         seed: $shape.seed
     }
 
-    {name: $role.name, role: $role.role, args: $args, prep: $prep, cmd: ($role.cmd? | default []), health: (health $role), live: ($role.manifest?.access?.live_mounts? | default false), companion: null, box: false}
+    {name: $role.name, role: $role.role, args: $args, prep: $prep, cmd: ($role.cmd? | default []), health: (health $role), live: ($role.manifest?.access?.live_mounts? | default false), companion: null}
 }
 
 # Container-level resilience, kept out of `args` so it does not count as a change of plan
@@ -948,8 +948,8 @@ def --env ensure-container [plan: record] {
     # Ad-hoc mounts and relays last as long as the container: a new one forgets them.
     # Only the declared defaults come back, and only for the container they target.
     if $plan.live { mounts reset; mounts apply $name }
-    # A box gets only the relays of its `host_ports` (lib/ports.nu)
-    if $plan.live or $plan.box {
+    # Which relays a container gets: lib/ports.nu
+    if $name in (ports live) {
         ports reset $name
         if $plan.role == $roles.PRIMARY {
             # The host config's declared relays come back (apply); a default it declares keeps its scope

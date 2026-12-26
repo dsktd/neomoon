@@ -176,5 +176,12 @@ def main [] {
     assert (($sb.env.FAKE_STATE | path join "claude-port-claude-sandbox-in-tcp-8443-8443.service") | path exists | $in == false)
     print "ok   a box gets the outbound relays of its host_ports and no others"
 
+    # Every role reaches the host services, and only the manager the other declared ports
+    assert equal (ports $sb "ports live" | where $it == claude-mechanic) []
+    {host_services: {tool: {unit: tool.target, port: 5000}, quiet: {unit: quiet.service}}, ports: [{host: 8443, container: 8443, scope: lan} {host: 5000, container: 5000, from: host} {host: 5001, container: 5001, from: host}]} | to json | save -f ($sb.dir | path join config.json)
+    assert equal (ports $sb "ports live" | where $it == claude-mechanic) [claude-mechanic]
+    assert equal (ports $sb "ports heal claude-mechanic") ["5000:5000/tcp: not running"]
+    print "ok   a role without live mounts gets the relays of the host services and no others"
+
     rm -rf $sb.dir
 }
