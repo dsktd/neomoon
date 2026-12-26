@@ -1770,9 +1770,9 @@ Every other task's band starts a little further in.  An experiment (the user,
                                                  ("commands" (if (neomoon-transcript--raised-p) 'note 'rule-over)))))
 
 (defun neomoon-transcript--draw-edge (_data _role)
-  "The lower edge of the raised panel and the shadow it throws, 8 pixels in all."
+  "The lower edge of the raised panel and the shadow it throws, 12 pixels in all."
   (mapconcat (lambda (row) (propertize "\n" 'face (apply #'neomoon-transcript-edge-face row)))
-             '((shadow 0.5 surf) (shadow 0.5 bg) (shadow 0.3 bg) (shadow 0.12 bg)) ""))
+             '((shadow 0.7 surf) (shadow 0.8 bg) (shadow 0.6 bg) (shadow 0.42 bg) (shadow 0.26 bg) (shadow 0.12 bg)) ""))
 
 (let ((board "7 Combined"))
   (neomoon-transcript-register 'rule (lambda (data) (if (equal (nth 1 data) "chat") 'chat 'commands))

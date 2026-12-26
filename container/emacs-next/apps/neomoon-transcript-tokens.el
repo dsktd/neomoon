@@ -87,7 +87,7 @@ The text gets its tint from its node."
             ('pending '(neomoon-time (:slant italic)))
             ('rule '((:inherit neomoon-time :strike-through t)))
             ('rule-under '((:inherit neomoon-time :underline (:position t))))
-            ('rule-lit `((:inherit neomoon-time :underline (:color ,(neomoon-transcript-mix 'text 'surf 0.35) :position t))))
+            ('rule-lit `((:inherit neomoon-time :underline (:color ,(neomoon-transcript-mix 'text 'surf 0.6) :position t))))
             ('rule-over '((:inherit neomoon-time :overline t)))
             ('code '(neomoon-code (:extend t)))
             ('ask '(bold neomoon-error))
