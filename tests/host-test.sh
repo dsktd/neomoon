@@ -34,6 +34,7 @@ git clone -q "$tmp/origin.git" "$clone"
 
 # --- fakes ---
 for n in podman pgrep pkill systemctl journalctl systemd-run xdg-dbus-proxy notify-send; do ln -s "$here/tests/fake" "$tmp/bin/$n"; done
+printf '#!/bin/sh\necho "neomoond $*" >> "$FAKE_LOG"\n' > "$tmp/bin/neomoond"; chmod +x "$tmp/bin/neomoond"
 printf '#!/usr/bin/env nu\ndef main [...a] { $"update ($a | str join " ")\\n" | save -a $env.FAKE_LOG }\n' > "$tmp/update"
 
 home=$tmp/home; s=$home/claude/.services; host=$s/host
@@ -57,6 +58,7 @@ has() { case "$(result "$1")" in *"$2"*) ;; *) fail "$3: $(result "$1") | $(cat 
 once
 [ -d "$host/requests/cockpit" ] && [ -d "$host/results" ] || fail "no spool after the first pass"
 grep -q "podman inspect .*claude-manager" "$tmp/log" || fail "supervise did not look at the manager: $(cat "$tmp/log")"
+grep -q "^neomoond task sweep" "$tmp/log" || fail "the task list was not swept: $(cat "$tmp/log")"
 grep -q '"pin_state":"none"' "$host/state.json" || fail "state: $(cat "$host/state.json")"
 grep -q "^update sync" "$tmp/log" && fail "a host without a pin synced by itself"
 ok "first pass: spool, supervise tick, state; no sync without a pin"

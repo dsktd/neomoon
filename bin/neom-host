@@ -10,6 +10,8 @@
 #   - with remote.iroh_port, writes the host's LAN addresses for the iroh node (lib/lan.nu);
 #   - holds the role containers at the CPU limit of `neom cpu` (lib/cpu.nu, every supervise tick):
 #     the chosen mode, `low` while a game runs;
+#   - sweeps the task list (`neomoond task sweep`, every supervise tick): a command of this host whose
+#     process is gone ends as lost;
 #   - follows the pin (lib/pin.nu): brings the checkout it runs from to the pinned commit, starts
 #     itself again from the new code, and builds and rolls the image for it (`claude-update sync`,
 #     in the background, once per start and per `sync` request; a commit whose sync failed is not
@@ -450,6 +452,8 @@ def --env ticks [last: record, started: int]: nothing -> record {
         heal-mounts
         lan-addrs
         cpu-sync
+        # a `neom cmd` cut off with its terminal never says that it ended
+        try { ^neomoond task sweep | complete | ignore }
         write-state $started
         try { write-status $started } catch {|err| say $"status failed: ($err.msg)" }
     }
