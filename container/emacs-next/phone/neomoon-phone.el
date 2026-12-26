@@ -40,7 +40,8 @@
 ;;          under `user-emacs-directory' goes to the gateway as the /act kind
 ;;          push: at start, when the device gets its key, and when the file
 ;;          changes (watched by `file-notify', no timer)
-;; fonts    the desktop's mono face and the symbol fallbacks in ~/fonts
+;; fonts    the desktop's mono face and the symbol fallbacks in ~/fonts; new ones put
+;;          a button on the strip that restarts the app, which is what draws them
 ;; bottom   a transcript window away from its middle shows a tappable "▼" in the
 ;;          strip that goes back to it
 ;; wrap     with no fringe a continued line's mark is a `\' in the text: every
@@ -62,6 +63,7 @@
 
 ;;; Code:
 
+(require 'face-remap)
 (require 'filenotify)
 (require 'seq)
 (require 'url-util)
@@ -83,7 +85,7 @@
   :prefix "neomoon-phone-")
 
 (defcustom neomoon-phone-touch-sheet-height 0.45
-  "The fraction of the frame the compose sheet takes while it is selected."
+  "The most of the frame the message box takes; it is as tall as its text."
   :type 'number :group 'neomoon-phone)
 
 (defcustom neomoon-phone-screenshot-dirs
@@ -97,10 +99,13 @@
 ;; Loading this file changes nothing: the apps below are wired on Android only, and what the phone
 ;; sets in the shared code is done by `neomoon-phone-look-apply', the setup hook (the start and every
 ;; reload), so an Update that adds a line here takes effect at once.
+(defconst neomoon-phone-button-height 1.2 "Every button on the phone, to the text.")
+(defconst neomoon-phone-tap-height 1.3 "The message box's buttons and the bottom tabs, to the other buttons.")
+
 (defconst neomoon-phone-look
   `((neomoon-theme-oled . t) (neomoon-transcript-catchup . t) (neomoon-remote-update-live . nil)
     (neomoon-region-narrow-cols . ,most-positive-fixnum) (neomoon-region-wide-cols . ,most-positive-fixnum)
-    (neomoon-preset-tab-bar . nil) (neomoon-talk-compose-bar-function . neomoon-phone-compose-bar))
+    (neomoon-preset-tab-bar . nil) (neomoon-talk-compose-tuck . nil) (neomoon-region-tab-height . ,neomoon-phone-tap-height) (neomoon-talk-compose-bar-function . neomoon-phone-compose-bar))
   "The shared variables the phone sets.
 A value the user's settings keep is left alone.")
 
@@ -113,37 +118,77 @@ A value the user's settings keep is left alone.")
   (with-eval-after-load 'evil (with-no-warnings (evil-set-initial-state 'neomoon-talk-compose-mode 'insert))) ; the keyboard types past normal (12-13)
   (advice-remove 'touch-screen-pinch #'neomoon-phone-touch--unscroll)   ; 12-14's first try
   (add-hook 'pre-redisplay-functions #'neomoon-phone-touch--unscroll)
-  (face-spec-set 'neomoon-button '((t :height 1.2)) 'face-override-spec) ; a finger's height, over any theme
+  (add-hook 'neomoon-talk-compose-mode-hook #'neomoon-phone-compose-setup)
+  (dolist (b (buffer-list)) (with-current-buffer b (when (derived-mode-p 'neomoon-talk-compose-mode) (neomoon-phone-compose-setup))))
+  (face-spec-set 'neomoon-button `((t :height ,neomoon-phone-button-height)) 'face-override-spec) ; a finger's height, over any theme
   (setq truncate-partial-width-windows nil))   ; a pinch's zoom took a window under 50 columns: cut lines
 
 (neomoon-app phone-look :points ((neomoon-setup-hook . neomoon-phone-look-apply)))
 
+;; The message box (the user, 12-25): as tall as its text, on the tint of the desktop's, Send alone
+;; at the right under the thumb, what loses something at the left.
+
+(defvar-local neomoon-phone-compose--tint nil "The tint's face remapping, taken off before the next.")
+(defvar-local neomoon-phone-compose--attaching nil "Non-nil while the bar offers what to attach.")
+
+(defun neomoon-phone-compose-setup ()
+  "Tint this message box and have it follow its text; safe to repeat."
+  (when neomoon-phone-compose--tint (face-remap-remove-relative neomoon-phone-compose--tint))
+  (setq neomoon-phone-compose--tint
+        (face-remap-add-relative 'default :background (plist-get (neomoon-transcript-tint-of 'compose) :background)))
+  (add-hook 'after-change-functions #'neomoon-phone-touch--refit nil t))
+
+(defun neomoon-phone-compose--attach (on)
+  "Offer what to attach in the bar when ON, else the box's own buttons."
+  (setq neomoon-phone-compose--attaching on)
+  (force-mode-line-update))
+
 (defun neomoon-phone-compose-bar ()
-  "Send, Stop while the role works and Clear while there is text, as taps."
-  (let ((buf (current-buffer)))
-    (cl-flet ((tap (label role fn)
-                (concat " " (neomoon-region-tap (concat " " label " ") (lambda () (with-current-buffer buf (funcall fn)))
-                                                (alist-get role neomoon-widget--faces)))))
-      (concat (tap "Send" 'primary #'neomoon-talk-compose-send)
-              (and (neomoon-talk--compose-running-p) (tap "Stop" 'danger #'neomoon-talk-compose-interrupt))
-              (and (> (buffer-size) 0) (tap "Clear" 'secondary #'neomoon-talk-compose-clear))))))
+  "The box's header: attach, Stop and Clear at the left, who it is to, Send.
+Stop is there while the role works, Clear while there is text.  The + offers
+a file or the newest screenshot instead."
+  (let ((buf (current-buffer)) (role neomoon-talk--compose-role))
+    (cl-flet* ((tap (label kind fn)
+                 (concat " " (neomoon-region-tap (concat " " label " ") (lambda () (with-current-buffer buf (funcall fn)))
+                                                 `(,(alist-get kind neomoon-widget--faces) (:height ,neomoon-phone-tap-height)))))
+               (pick (fn) (lambda () (neomoon-phone-compose--attach nil) (call-interactively fn)))
+               (wide (s) (ceiling (* neomoon-phone-button-height neomoon-phone-tap-height (string-width s)))))
+      (let* ((left (if neomoon-phone-compose--attaching
+                       (concat (tap "Screenshot" 'primary (pick #'neomoon-phone-screenshot)) (tap "File" 'primary (pick #'neomoon-phone-attach))
+                               (tap "×" 'secondary (lambda () (neomoon-phone-compose--attach nil))))
+                     (concat (tap "+" 'secondary (lambda () (neomoon-phone-compose--attach t)))
+                             (and role (neomoon-talk--compose-running-p) (tap "Stop" 'danger #'neomoon-talk-compose-interrupt))
+                             (and (> (buffer-size) 0) (tap "Clear" 'secondary #'neomoon-talk-compose-clear)))))
+             (send (tap " Send " 'primary #'neomoon-talk-compose-send))
+             (room (- (window-width) (wide left) (wide send) 1)))
+        (concat left (and role (> room 3) (truncate-string-to-width (neomoon-talk-compose-target) room nil nil "…"))
+                (propertize " " 'display `(space :align-to (- right ,(wide send)))) send)))))
 
 
 ;;;; Touch
 
+;; `neomoon-talk-compose-tuck' is off here: this sizes the box, selected or not.
+(defun neomoon-phone-touch--fit (&optional frame)
+  "Make FRAME's message box as tall as its text, at least a line.
+At most it is `neomoon-phone-touch-sheet-height' of the frame."
+  (with-selected-frame (or frame (selected-frame))
+    (when-let* ((sheet (neomoon-region-window 'foot)) ((not (window-minibuffer-p (selected-window)))))
+      (let* ((most (max 1 (round (* neomoon-phone-touch-sheet-height (frame-height)))))
+             (rows (with-current-buffer (window-buffer sheet) (count-screen-lines (point-min) (point-max) nil sheet)))
+             (want (+ (- (window-total-height sheet) (window-body-height sheet)) (max 1 (min most rows)))))
+        (unless (= want (window-total-height sheet))
+          (ignore-errors (window-resize sheet (- want (window-total-height sheet)) nil t)))))))
+
+(defun neomoon-phone-touch--refit (&rest _)
+  "Fit the message box soon, once for many changes."
+  (neomoon-defer #'neomoon-phone-touch--fit 0 'neomoon-phone-fit))
+
 (defun neomoon-phone-touch--selected (frame)
-  "Grow the foot region of FRAME while it is selected, with the keyboard up."
+  "Fit FRAME's message box; the keyboard is up while it is selected."
   (with-selected-frame frame
-    (let* ((sel (frame-selected-window frame)) (sheet (neomoon-region-window 'foot))
-           (rest (and sheet (window-parameter sheet 'neomoon-touch-rest))))
+    (let ((sel (frame-selected-window frame)) (sheet (neomoon-region-window 'foot)))
       (when (and sheet (not (window-minibuffer-p sel)))
-        (unless rest
-          (set-window-parameter sheet 'neomoon-touch-rest (setq rest (window-total-height sheet))))
-        (ignore-errors
-          (window-resize sheet (- (if (eq sel sheet)
-                                      (round (* neomoon-phone-touch-sheet-height (frame-height frame)))
-                                    rest)
-                                  (window-total-height sheet))))
+        (neomoon-phone-touch--fit frame)
         (when (fboundp 'frame-toggle-on-screen-keyboard)
           (frame-toggle-on-screen-keyboard frame (not (eq sel sheet))))))))
 
@@ -198,6 +243,7 @@ Watch the touches for swipes.  A sideways swipe is a swipe, never an
 hscroll: a scrolled window truncates its lines (a column of $, 12-13)."
   (setq touch-screen-enable-hscroll nil)
   (add-hook 'window-selection-change-functions #'neomoon-phone-touch--selected)
+  (add-hook 'window-size-change-functions #'neomoon-phone-touch--refit)   ; the keyboard comes or goes
   (advice-add 'touch-screen-handle-touch :before #'neomoon-phone-touch--watch))
 
 (neomoon-app phone-touch :points ((neomoon-start-hook . neomoon-phone-touch-install)))
@@ -273,22 +319,101 @@ phone's buttons first; the file and its age are named."
   "The directory the APK's Share target spools to, or the spool ID in it."
   (expand-file-name (or id "") (expand-file-name "neomoon-share" "~")))
 
-(defun neomoon-phone-share (id &optional role)
-  "Put what another app shared, spooled as ID, in ROLE's compose box.
-ROLE defaults to the focused one.  The text goes in as written, each
-other file is attached.  Spools older than 10 minutes, whose uploads are
-done, are deleted."
-  (let ((dir (neomoon-phone-share-dir id)) (role (or role (neomoon-focus-role)))
-        (old (time-subtract nil 600)))
+;; What another app shares goes to the session you pick (the user, 12-25): the main region asks who,
+;; the files go up, then one message tells that session where they are.  Or it goes into the message
+;; you are writing.  The document ui/share holds the spool's id and what went wrong.
+
+(defun neomoon-phone-share--files (id) "The files of the spool ID." (ignore-errors (directory-files (neomoon-phone-share-dir id) t "\\`shared-")))
+
+(defun neomoon-phone-share--name (file)
+  "FILE's own name, without the spool's number."
+  (replace-regexp-in-string "\\`shared-\\(?:[0-9]+-\\)?" "" (file-name-nondirectory file)))
+
+(defun neomoon-phone-share--text (id)
+  "The text of the spool ID, or nil."
+  (let ((file (expand-file-name "text" (neomoon-phone-share-dir id))))
+    (and (file-readable-p file) (neomoon-board--text (string-trim (neomoon-source-text file))))))
+
+(defun neomoon-phone-share--message (paths text)
+  "The message for PATHS, each (NAME . PATH), and the TEXT that came along.
+The text is another app's, so it is quoted: not the user's own words."
+  (string-join
+   (delq nil (list (and paths (concat "I'm sharing " (if (cdr paths) "these files" "this file") " with you:\n"
+                                      (mapconcat (lambda (p) (format "- [%s](%s)" (string-replace "]" "\\]" (car p)) (cdr p))) paths "\n")))
+                   (and text (concat (if paths "Shared with it" "I'm sharing this with you") ", from another app:\n"
+                                     (replace-regexp-in-string "^" "> " text)))))
+   "\n\n"))
+
+(defun neomoon-phone-share--done ()
+  "Take the question away."
+  (neomoon-ui-set "share" nil)
+  (neomoon-region-pin 'main nil))
+
+(defun neomoon-phone-share-to (id role)
+  "Upload the files of the spool ID, one after the other, and tell ROLE."
+  (let ((text (neomoon-phone-share--text id)) paths)
+    (cl-labels ((say (state) (neomoon-ui-set "share" `((id . ,id) (say . ,state))))
+                (next (files)
+                  (if (null files)
+                      (progn (neomoon-op-say role (neomoon-phone-share--message (nreverse paths) text))
+                             (neomoon-phone-share--done)
+                             (neomoon-focus-set role)
+                             (message "Shared with %s" (neomoon-role-name role)))
+                    (let ((name (neomoon-phone-share--name (car files))))
+                      (say (format "Uploading %s…" name))
+                      (neomoon-remote-upload
+                       (car files)
+                       (lambda (reply)
+                         (if (not (car reply)) (say (format "%s was not uploaded: %s. Nothing was sent." name (cdr reply)))
+                           (push (cons name (cdr reply)) paths)
+                           (next (cdr files)))))))))
+      (next (neomoon-phone-share--files id)))))
+
+(defun neomoon-phone-share-mine (id &optional role)
+  "Put the spool ID in the message being written to ROLE (the focused one)."
+  (let ((role (or role (neomoon-focus-role))) (text (neomoon-phone-share--text id)))
+    (neomoon-phone-share--done)
+    (when text (neomoon-phone-attach--append role text))
+    (dolist (f (neomoon-phone-share--files id))
+      (condition-case err (neomoon-phone-attach f role)
+        (user-error (message "%s" (cadr err)))))))
+
+(defun neomoon-phone-share--nodes (_arg)
+  "What is shared, a button for each session, and the other ways out."
+  (let* ((doc (neomoon-get "ui/share")) (id (alist-get 'id doc)))
+    (if (not id) '(("none" none))
+      `(("what" what ,(mapcar #'neomoon-phone-share--name (neomoon-phone-share--files id)) ,(neomoon-phone-share--text id) ,(alist-get 'say doc))
+        ,@(mapcar (lambda (r) (list (concat "to:" r) 'to id r)) neomoon-roles)
+        ("mine" mine ,id) ("cancel" cancel)))))
+
+(defun neomoon-phone-share--draw (data _arg)
+  "The row DATA of the share page."
+  (pcase data
+    ('(none) (propertize "Nothing is being shared.\n" 'face 'neomoon-time))
+    (`(what ,files ,text ,say)
+     (concat (propertize "Share with\n" 'face 'neomoon-title)
+             (mapconcat (lambda (f) (concat "  " f "\n")) files "")
+             (and text (concat "  " (truncate-string-to-width (replace-regexp-in-string "[\n\t ]+" " " text) 120 nil nil "…") "\n"))
+             (and say (propertize (concat "  " say "\n") 'face 'neomoon-pending)) "\n"))
+    (`(to ,id ,role) (concat (neomoon-widget-button (neomoon-role-name role) 'primary (lambda () (neomoon-phone-share-to id role))) "\n\n"))
+    (`(mine ,id) (concat (neomoon-widget-button "Put it in my message" 'secondary (lambda () (neomoon-phone-share-mine id))) "\n\n"))
+    ('(cancel) (concat (neomoon-widget-button "Cancel" 'secondary #'neomoon-phone-share--done) "\n"))))
+
+(neomoon-defview share
+  :reads '(("ui/share") ("roles")) :anchor "what"
+  :nodes #'neomoon-phone-share--nodes :draw #'neomoon-phone-share--draw)
+
+(defun neomoon-phone-share (id)
+  "Ask who gets what another app shared, spooled as ID.
+Spools older than a day are deleted."
+  (let ((old (time-subtract nil 86400)))
     (dolist (d (ignore-errors (directory-files (neomoon-phone-share-dir) t "\\`[0-9]+\\'")))
       (when (time-less-p (file-attribute-modification-time (file-attributes d)) old)
-        (delete-directory d t)))
-    (let ((text (expand-file-name "text" dir)))
-      (when (file-readable-p text) (neomoon-phone-attach--append role (neomoon-source-text text))))
-    (dolist (f (ignore-errors (directory-files dir t "\\`shared-")))
-      (condition-case err (neomoon-phone-attach f role)
-        (user-error (message "%s" (cadr err)))))
-    t))
+        (delete-directory d t))))
+  (neomoon-ui-set "share" `((id . ,id)))
+  (neomoon-region-pin 'main 'share)
+  (neomoon-region-show 'main)
+  t)
 
 (neomoon-app phone-attach :commands ((neomoon-phone-attach "A" "talk") (neomoon-phone-screenshot "I" "talk")))
 
@@ -371,6 +496,30 @@ Anything else goes to FN with ARGS: \"Open with\" from another app is a share."
   (let ((file (neomoon-phone-push-file)))
     (if (file-readable-p file) (string-trim (neomoon-source-text file)) "")))
 
+(defvar neomoon-phone-push--said nil "The state last reported, so a repeat is not sent again.")
+
+(defun neomoon-phone-push-state ()
+  "How far the APK got with registering for push, in words.
+It writes nm-remote/push-state; an APK older than that file leaves only the
+token it makes once it found a distributor app."
+  (let ((file (expand-file-name "nm-remote/push-state" user-emacs-directory)))
+    (cond ((file-readable-p file) (string-trim (neomoon-source-text file)))
+          ((file-exists-p (expand-file-name "../shared_prefs/neomoon-push.xml"
+                                            (file-name-directory (directory-file-name user-emacs-directory))))
+           "a distributor app was asked, no answer")
+          (t "no distributor app was found"))))
+
+(defun neomoon-phone-push-report ()
+  "Log at the gateway why no push can show, once per state.
+That is while there is no endpoint, or while Android hides the notifications."
+  (let* ((state (neomoon-phone-push-state))
+         (none (string-empty-p (neomoon-phone-push-endpoint))))
+    (when (and neomoon-remote-link-url neomoon-remote-link-key
+               (not (string-empty-p state)) (not (equal state neomoon-phone-push--said))
+               (or none (string-search "notifications are off" state)))
+      (setq neomoon-phone-push--said state)
+      (neomoon-remote-telemetry-send "warning" (concat "neomoon-phone " (if none "no push endpoint: " "push: ") state)))))
+
 (defun neomoon-phone-push-send (&optional key)
   "Send the endpoint to the gateway, if it changed since the last send.
 KEY is the device key, `neomoon-remote-link-key' when nil."
@@ -396,10 +545,12 @@ KEY is the device key, `neomoon-remote-link-key' when nil."
       (setq neomoon-phone-push--watch
             (file-notify-add-watch dir '(change)
                                    (lambda (ev)
-                                     (when (equal (file-name-nondirectory (nth 2 ev)) "push-endpoint")
-                                       (neomoon-phone-push-send)))))))
+                                     (pcase (file-name-nondirectory (nth 2 ev))
+                                       ("push-endpoint" (neomoon-phone-push-send))
+                                       ("push-state" (neomoon-phone-push-report))))))))
   (add-variable-watcher 'neomoon-remote-link-key #'neomoon-phone-push--key-set)
-  (neomoon-phone-push-send))
+  (neomoon-phone-push-send)
+  (neomoon-phone-push-report))
 
 (neomoon-app phone-push :points ((neomoon-start-hook . neomoon-phone-push-start)))
 
@@ -449,10 +600,20 @@ Each is checked against its hash; a mismatch is an error."
           (neomoon-file-write file body nil 'binary)
           (push name written))))))
 
+(defun neomoon-phone-fonts-restart ()
+  "Restart the app so that it draws the new fonts; a second later, when an
+unsent draft has been stored (`neomoon-sched-idle-delay')."
+  (message "Restarting Neomoon...")
+  (neomoon-defer (lambda () (funcall neomoon-remote-update-restart-function)) 1 'neomoon-phone-fonts-restart))
+
+(defun neomoon-phone-fonts-strip ()
+  "The strip's button while fonts wait for a restart."
+  (neomoon-region-tap " Restart for fonts " #'neomoon-phone-fonts-restart 'neomoon-button-on))
+
 (defun neomoon-phone-fonts ()
   "Fetch the desktop's fonts into ~/fonts when they are missing or changed.
 Emacs on Android scans that directory only at its start, so new fonts
-take effect at the next start; that is said."
+take effect at the next start: a button on the strip offers it."
   (interactive)
   (neomoon-phone-fonts-apply)
   (funcall neomoon-remote-link-request-function "GET" "fonts" nil 120
@@ -462,7 +623,8 @@ take effect at the next start; that is said."
                              (body (encode-coding-string (cadr reply) 'utf-8-unix))
                              (written (neomoon-phone-fonts-install (neomoon-phone-fonts-frames body)
                                                                    (expand-file-name "~/fonts/"))))
-                   (neomoon-phone-fonts-apply)
+                   (neomoon-region-strip-add #'neomoon-phone-fonts-strip)
+                   (force-mode-line-update t)
                    (message "Fonts installed (%s): restart Neomoon to draw them" (string-join written ", ")))
                (error (message "Fonts not installed: %s" (error-message-string err)))))))
 

@@ -75,23 +75,8 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(f.budget_topics({"slots": None}), {})
 
 
-class BuildTest(unittest.TestCase):
-    def test_fraction(self):
-        self.assertEqual(f.build_fraction({"state": "running", "total": 4, "done": 1}), 0.25)
-        self.assertIsNone(f.build_fraction({"state": "running", "total": None, "done": 0}))
-        self.assertEqual(f.build_fraction({"state": "done", "total": None}), 1.0)
-
-    def test_live_and_topics(self):
-        recs = [{"id": "a.b", "state": "running", "total": 2, "done": 1, "updated": 0},
-                {"id": "old", "state": "done", "updated": 0},
-                {"id": "new", "state": "failed", "total": 2, "done": 2, "updated": 990}]
-        live = f.live_builds(recs, 1000)
-        self.assertEqual([r["id"] for r in live], ["a.b", "new"])
-        self.assertEqual(f.build_topics(live), {"stage.builds.a_b.p": 0.5, "stage.builds.new.p": 1.0})
-
-
 class AgentTest(unittest.TestCase):
-    A = {"id": "a1", "title": "t", "model": "m", "started": 100, "step": "Bash", "cwd": "/w/x"}
+    A = {"id": "a1", "title": "t", "model": "m", "started": 100, "step": "Bash"}
 
     def test_list(self):
         out = f.agents_topics([self.A], 230)
@@ -106,20 +91,12 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(rows[0]["id"], "a19")
         self.assertEqual(len(rows[0]["title"]), 40)
 
-    def test_progress_under_cwd(self):
-        builds = [{"cwd": "/w/xy", "state": "running", "total": 2, "done": 2},
-                  {"cwd": "/w/x/sub", "state": "running", "total": 4, "done": 1}]
-        self.assertEqual(f.agent_progress([self.A], builds), {"stage.agent.a1.p": 0.25})
-
-    def test_no_build_no_topic(self):
-        self.assertEqual(f.agent_progress([self.A], [{"cwd": "/w/x", "state": "running", "total": None}]), {})
-
     def test_tail(self):
         lines = [json.dumps({"cwd": "/old", "type": "user"}),
                  json.dumps({"cwd": "/w", "type": "assistant",
                              "message": {"content": [{"type": "tool_use", "name": "Edit"}]}}),
                  "{bad"]
-        self.assertEqual(f.transcript_tail(lines), ("/w", "Edit"))
+        self.assertEqual(f.transcript_tail(lines), "Edit")
 
 
 class ChangedTest(unittest.TestCase):

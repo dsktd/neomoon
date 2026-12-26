@@ -5,26 +5,49 @@ self:
 let
   cfg = config.programs.neomoon;
   units = import ./units.nix;
+  # the shipped editor slots (lib/slots.nu reads the same file)
+  shippedSlots = builtins.fromJSON (builtins.readFile ../container/editor-slots.json);
   home = config.home.homeDirectory;
 
   # The wrapper reads this one file for everything specific to the machine
   # (lib/hostcfg.nu in the wrapper); unset options are left out.
   hostConfig = lib.filterAttrs (_: v: v != null && v != [ ] && v != false) {
-    inherit (cfg) user settop cpuset gpu kvm roles;
+    inherit (cfg) user settop cpuset memory gpu kvm roles;
     wayland_unfiltered = cfg.waylandUnfiltered;
     inherit (cfg) allow;
     report = if cfg.reportRepo == null then null else { repo = cfg.reportRepo; };
     neomoon = lib.mapNullable (c: if c == { } then null else c)
-      (lib.filterAttrs (_: v: v != null) { inherit (cfg) config neomacs; avatar = cfg.userAvatar; });
-    # the local model's port is one more relay from the host (lib/ports.nu), declared like the others
+      (lib.filterAttrs (_: v: v != null) {
+        inherit (cfg) config neomacs;
+        avatar = cfg.userAvatar;
+        slots = let names = map (s: s.name) cfg.slots;
+          taken = lib.concatMap (s: [ s.name s.id s.bus ] ++ (s.aliases or [ ])) shippedSlots ++ [ "gnu" "all" "live" "editor" "emacs" "none" ]; in
+          if cfg.slots == [ ] then null
+          else if lib.unique names == names && lib.intersectLists names taken == [ ] then cfg.slots
+          else throw "programs.neomoon.slots: a slot name is taken or used twice: ${lib.concatStringsSep ", " names}";
+        # Only the path: the host never builds it for this, the editor container fetches it
+        neomacs_store = lib.mapNullable (p: builtins.unsafeDiscardStringContext "${p}") cfg.neomacsPackage;
+        neomacs_cache = lib.mapNullable (c: { inherit (c) url; key = c.publicKey; }) cfg.neomacsCache;
+      });
+    host_services = if cfg.hostServices == { } then null else lib.mapAttrs (_: lib.filterAttrs (_: v: v != null)) cfg.hostServices;
+    # a host service's port and the local model's are relays from the host (lib/ports.nu), declared like the others
     ports = map (p: lib.filterAttrs (_: v: v != null) p)
-      (cfg.ports ++ lib.optional cfg.localModel.enable { host = cfg.localModel.port; container = cfg.localModel.port; from = "host"; });
+      (cfg.ports ++ map (s: { host = s.port; container = s.port; from = "host"; }) (lib.filter (s: s.port != null) (lib.attrValues cfg.hostServices))
+        ++ lib.optional cfg.localModel.enable { host = cfg.localModel.port; container = cfg.localModel.port; from = "host"; });
     local_model = if !cfg.localModel.enable then null else lib.filterAttrs (_: v: v != null) {
       inherit (cfg.localModel) endpoint model port;
       key_file = cfg.localModel.keyFile;
     };
     inherit (cfg) mounts;
     edge = if cfg.edgeDomain == null then null else { domain = cfg.edgeDomain; };
+    # remote.gateway and remote.iroh: the containers' starts enable those services (run.nu, remote-env);
+    # left out while off, so a host that enabled them by hand keeps its markers
+    remote = let r = lib.filterAttrs (_: v: v != null) {
+      gateway = if cfg.remote.gateway.enable then true else null;
+      iroh = if cfg.remote.iroh.enable then true else null;
+      iroh_port = cfg.remote.iroh.port;
+      apk = if apk.enable then { app_id = apk.appId; app_name = apk.appName; } else null;
+    }; in if r == { } then null else r;
   };
 
   mountType = lib.types.submodule {
@@ -34,10 +57,11 @@ let
     };
   };
 
-  # What the host service runs with; podman and systemd come from the host.
+  # What the host service runs with; podman and systemd come from the host. The setuid wrappers go before
+  # the system's profile: it has a plain newuidmap, with which podman's first call after a boot fails.
   toolPath = lib.concatStringsSep ":" (
-    map (p: "${p}/bin") (with pkgs; [ nushell just git chafa imagemagick xdg-dbus-proxy ])
-    ++ [ "${home}/.local/bin" "${home}/.nix-profile/bin" "/run/current-system/sw/bin" "/run/wrappers/bin" "/usr/local/bin" "/usr/bin" "/bin" ]
+    map (p: "${p}/bin") (with pkgs; [ nushell just git chafa imagemagick xdg-dbus-proxy iproute2 ])
+    ++ [ "${home}/.local/bin" "${home}/.nix-profile/bin" "/run/wrappers/bin" "/run/current-system/sw/bin" "/usr/local/bin" "/usr/bin" "/bin" ]
   );
 
   # neomoon-sign and neomoon-askd, the host half of an allow
@@ -61,6 +85,98 @@ let
   launcher = if cfg.dir == defaultDir
     then { source = pkgs.writeShellScript "neom" "${resolveDir}exec \"$d/run.nu\" \"$@\"\n"; }
     else { source = config.lib.file.mkOutOfStoreSymlink "${cfg.dir}/run.nu"; };
+
+  # The phone APK (remote.apk): the user unit neomoon-apk runs container/android/build.sh in the
+  # flake's dev shell `android`, from the flake's own source in the store (fromStore or not: a clone
+  # follows the same pin). It builds into a host-only directory and publishes the result into the
+  # gateway's apk/ directory (apk-publish.py), which serves it to paired phones: every container
+  # can write under ~/claude, so the unit never opens a path there for writing itself.
+  apk = cfg.remote.apk;
+  # with its context: the script keeps the source alive (a GC root through the generation)
+  apkSrc = self.outPath;
+  apkRoot = "${home}/claude";
+  apkPub = ".services/neomoon-gateway/apk";
+  # host-only: the build's output and logs, the stamps and the version codes (no container sees them)
+  apkCache = "${home}/.cache/neomoon-apk";
+  apkState = "${home}/.local/state/neomoon/apk";
+  apkKeystore = if apk.keystoreFile != null then apk.keystoreFile else "${apkState}/${apk.appId}.keystore";
+  # What the APK is made of, the paths build.sh reads (and the version code its git fallback looks
+  # at): a launcher commit that touches none of them starts no build
+  apkFiles = builtins.path {
+    name = "neomoon-apk-inputs";
+    path = self.outPath;
+    filter = path: type: let rel = lib.removePrefix "${toString self.outPath}/" (toString path); in
+      lib.any (p: rel == p || lib.hasPrefix "${p}/" rel || (type == "directory" && lib.hasPrefix "${rel}/" p))
+        [ "flake.nix" "flake.lock" "container/android" "container/emacs-next/remote/nm-boot.el" "container/services/neomoon-iroh" ];
+  };
+  # The stamp a good build leaves in apkState; activation starts the unit only when it differs
+  apkStamp = builtins.hashString "sha256" (builtins.toJSON {
+    files = builtins.unsafeDiscardStringContext "${apkFiles}";
+    inherit (apk) appId appName;
+    keystore = apkKeystore;
+  });
+  # The commit's minute, as build.sh takes it from git in a clone (the store copy has no history)
+  apkCommitMinute = if (self.lastModified or 0) > 0 then toString (self.lastModified / 60) else "0";
+  apkPublish = "${pkgs.python3}/bin/python3 -I ${./apk-publish.py} ${lib.escapeShellArg apkRoot} ${apkPub}";
+  apkBuild = pkgs.writeShellScript "neomoon-apk-build" ''
+    set -u
+    state=${lib.escapeShellArg apkState}
+    cache=${lib.escapeShellArg apkCache}
+    out=$cache/out
+    (umask 077 && mkdir -p "$state" "$out" "$cache/tmp")
+    chmod 700 "$state" "$out"
+    # the whole run in one host-only file, published into apk/ for the containers (pub, below)
+    exec >"$out/build.log" 2>&1
+    # quoted once here: appName may hold $, ` or ' (only " & < > | \ and newlines are refused)
+    export APP_ID=${lib.escapeShellArg apk.appId} APP_NAME=${lib.escapeShellArg apk.appName}
+    # The version code: the commit's minute, but always above this app id's last good build, so a
+    # rebuild at the same commit (a new appName or keystore, a retry) is still offered to phones
+    last=$(cat "$state/$APP_ID.version-code" 2>/dev/null) || last=0
+    case $last in "" | *[!0-9]*) last=0 ;; esac
+    code=${apkCommitMinute}
+    [ "$code" -gt "$last" ] || code=$((last + 1))
+    echo "neomoon-apk: building $APP_ID ($APP_NAME) version $code from ${apkSrc}, $(date -Is)"
+    # the keystore's directory is the user's alone; build.sh makes the key 0600
+    ks=${lib.escapeShellArg apkKeystore}
+    (umask 077 && mkdir -p "$(dirname "$ks")")
+    # the Emacs tree is copied and built under TMPDIR: on disk, not a tmpfs /tmp
+    export TMPDIR=$cache/tmp
+    export NEOMOON_KEYSTORE="$ks" NEOMOON_APK_OUT="$out" VERSION_CODE="$code"
+    rm -f "$state/built-from" "$out/neomoon.apk" "$out/neomoon.apk.version" "$out/neomoon.apk.app-id"
+    echo ${apkStamp} >"$state/building"
+    pub() { ${apkPublish} "$@" || echo "neomoon-apk: could not publish into ~/claude/${apkPub}"; }
+    # --profile: the dev shell (SDK, NDK, Rust) is a GC root, not fetched again after a collection
+    nix --extra-experimental-features 'nix-command flakes' develop --no-write-lock-file \
+      --profile "$cache/dev-shell" \
+      ${lib.escapeShellArg "path:${apkSrc}#android"} -c bash ${apkSrc}/container/android/build.sh &
+    pid=$!
+    trap 'kill $pid 2>/dev/null' TERM INT
+    # progress for the containers: the log, published once a minute while the build runs
+    while kill -0 "$pid" 2>/dev/null; do
+      pub "$out/build.log"
+      sleep 60 &
+      wait $!
+    done
+    wait "$pid"
+    rc=$?
+    if [ "$rc" = 0 ] && [ -s "$out/neomoon.apk" ]; then
+      # the APK first, the version code last: a manifest read in between offers nothing new
+      if ${apkPublish} "$out/neomoon.apk" "$out/neomoon.apk.app-id" "$out/neomoon.apk.version"; then
+        echo "$code" >"$state/$APP_ID.version-code"
+        echo ${apkStamp} >"$state/built-from"
+        rm -f "$state/building"
+        echo "neomoon-apk: done, $(date -Is)"
+      else
+        echo "neomoon-apk: built, but publishing into ~/claude/${apkPub} was refused, $(date -Is)"
+        rc=1
+      fi
+    else
+      [ "$rc" = 0 ] && rc=1
+      echo "neomoon-apk: failed (exit $rc), $(date -Is); the logs beside this one say why"
+    fi
+    pub "$out/build.log" "$out/cargo.log" "$out/configure.log" "$out/make.log"
+    exit "$rc"
+  '';
 
   portType = lib.types.submodule {
     options = {
@@ -142,6 +258,12 @@ in
       example = "12-15,28-31";
       description = "CPUs the Manager's container is pinned to; null keeps the launcher's default.";
     };
+    memory = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "none|[1-9][0-9]*g");
+      default = null;
+      example = "12g";
+      description = "The most memory each role's container may take, the editors' excepted; null is 60 % of the machine's, \"none\" no limit.";
+    };
     gpu = lib.mkEnableOption "/dev/dri inside the Manager's container";
     kvm = lib.mkEnableOption "/dev/kvm inside the Manager's container (accelerated emulators)";
     waylandUnfiltered = lib.mkEnableOption "the compositor's own Wayland socket in the containers, for a compositor without wp_security_context_v1 (a container can then make input and read the screen)";
@@ -161,6 +283,12 @@ in
         }
       '';
       description = "Host-local roles, one per key: the fields of a role file (docs/custom-roles.md), written to the role's file in the config directory. A built-in key overrides the fields it sets; any other key is a new role. A key not set here keeps its hand-written file.";
+    };
+    claudeSettings = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
+      default = { };
+      example = { mechanic.permissions.allow = [ "Bash(just *)" ]; };
+      description = "Claude Code settings per role (the fields of its settings.json), laid over the shipped ones at every container start. Permission lists add up; docs/operating.md, \"A role's Claude settings\".";
     };
     ports = lib.mkOption {
       type = lib.types.listOf portType;
@@ -191,6 +319,17 @@ in
         description = "File holding the server's API key, read at each call (never copied or logged). It must sit under a path mounted into the containers (`mounts`); null sends no key.";
       };
     };
+    hostServices = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          unit = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9_.@-]+\\.(service|target)"; description = "The systemd user unit."; };
+          port = lib.mkOption { type = lib.types.nullOr lib.types.port; default = null; description = "The port it answers on at the host's 127.0.0.1; the containers reach it at the same one."; };
+        };
+      });
+      default = { };
+      example = { penpot = { unit = "penpot.target"; port = 9001; }; };
+      description = "Systemd user units of this host that a session may start and stop, each as the service of that name (`claude-services start <name>`), for tools whose containers run on the host. Declared here only: a session names one, it cannot say what runs. Off until started.";
+    };
     mounts = lib.mkOption {
       type = lib.types.listOf mountType;
       default = [ ];
@@ -208,7 +347,41 @@ in
       default = true;
       description = "Whether Neomoon runs in Neomacs (the claude-neomacs service, which builds Neomacs in the container on its first start). Set false to opt out.";
     };
-    editorNext = lib.genAttrs [ "stable" "dev" ] (slot: lib.mkOption {
+    neomacsPackage = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      default = null;
+      example = lib.literalExpression "inputs.neomacs.packages.x86_64-linux.neomacs";
+      description = "The Neomacs build the editor container runs, by store path: claude-neomacs fetches it (from neomacsCache, then the container's substituters) in place of building its built-in pin, and builds that pin only when the fetch fails. null keeps the built-in pin.";
+    };
+    neomacsCache = lib.mkOption {
+      type = lib.types.nullOr (lib.types.submodule {
+        options = {
+          url = lib.mkOption { type = lib.types.str; example = "https://example.cachix.org"; };
+          publicKey = lib.mkOption { type = lib.types.str; example = "example.cachix.org-1:AAAA..."; };
+        };
+      });
+      default = null;
+      description = "A binary cache that holds neomacsPackage (a Cachix your CI pushes to), trusted for that one fetch.";
+    };
+    slots = lib.mkOption {
+      type = lib.types.listOf (lib.types.submodule {
+        options = {
+          name = lib.mkOption {
+            type = lib.types.strMatching "[a-z]([a-z0-9-]{0,22}[a-z0-9])?";
+            example = "scratch";
+            description = "The slot's name: its service is claude-neomacs-<name>, its container claude-emacs-<name>.";
+          };
+          code = lib.mkOption {
+            type = lib.types.enum [ "live" "promoted" ];
+            default = "live";
+            description = "live: takes every live reload. promoted: runs the known-good checkout and takes promotes.";
+          };
+        };
+      });
+      default = [ ];
+      description = "Editor slots beside stable and dev (the host config key neomoon.slots, docs/emacs-next.md), each with its own container. Names are unique and not a shipped slot's word.";
+    };
+    editorNext = lib.genAttrs (map (s: s.name) shippedSlots) (slot: lib.mkOption {
       type = lib.types.nullOr (lib.types.listOf lib.types.str);
       default = null;
       example = [ "manager" ];
@@ -219,6 +392,39 @@ in
       default = true;
       description = "Enable the host service neomoon-host, which answers the containers' requests, keeps them up and follows the pin (`neom host systemd add` otherwise, which never moves the clone).";
     };
+    remote = {
+      gateway.enable = lib.mkEnableOption "the remote Neomoon's gateway (the neomoon-gateway service in the editor's container): the host config key remote.gateway, which removes its `disabled` marker and starts it at every start of that container. Off writes nothing: the marker stays as `neom device add|del` or the user left it";
+      iroh.enable = lib.mkEnableOption "the iroh node (the neomoon-iroh service in the Manager's container, docs/iroh-tunnel.md) for remote clients on no shared network: the host config key remote.iroh, which removes its `disabled` marker at every start of that container. Off writes nothing. Its `allowed` lines stay the user's";
+      iroh.port = lib.mkOption {
+        type = lib.types.nullOr (lib.types.ints.between 1 65535);
+        default = null;
+        example = 47614;
+        description = "UDP port of the iroh node's direct path on the LAN (docs/iroh-tunnel.md): the host config key remote.iroh_port. The launcher relays it from every IPv4 interface to the port after it in the Manager's container, which the node binds, and the host service writes the host's current LAN addresses for the node to offer, so it follows the network. It listens on every network the machine joins, and the host's firewall must allow it. null opens nothing";
+      };
+      apk = {
+        enable = lib.mkEnableOption "the phone APK of this host: with `units`, the user unit neomoon-apk builds it (container/android/build.sh in the flake's dev shell `android`) into the gateway's apk/ directory, which serves it to paired phones as a runtime update. A switch starts it only when the APK's inputs (its part of the launcher source, appId, appName, the keystore path) changed since its last good build. x86_64 only";
+        appId = lib.mkOption {
+          type = lib.types.strMatching "[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+";
+          default = "net.dsktd.neomoon";
+          example = "net.dsktd.neomoon.laptop";
+          description = "The app's Android id. A second host's app needs its own, or a phone overwrites one app with the other (or refuses it, signed by another key). The phone's updater refuses an APK of another id.";
+        };
+        appName = lib.mkOption {
+          # build.sh puts it into sed commands and XML attributes: no newline either
+          type = lib.types.strMatching "[^\"&<>|\\\\\n]+";
+          default = "Neomoon";
+          example = "Neomoon (laptop)";
+          description = "The app's label: under its icon, on its Share entry and notifications.";
+        };
+        keystoreFile = lib.mkOption {
+          # build.sh single-quotes it for make's recipe: no ', $ or newline
+          type = lib.types.nullOr (lib.types.strMatching "[^'$\n]+");
+          default = null;
+          example = "/run/secrets/neomoon-apk.keystore";
+          description = "The signing keystore (alias \"Emacs keystore\", password `android`), outside the store and the containers. null: ~/.local/state/neomoon/apk/<appId>.keystore, made (mode 600) by the first build. Keep a backup: Android installs an update only over an APK signed with the same key, so a lost key means reinstalling the app and pairing again.";
+        };
+      };
+    };
     allow = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -227,9 +433,20 @@ in
   };
 
   config = lib.mkIf cfg.enable (lib.mkMerge [ {
+    # `<command> | neom in` tells the role the command too: a pipe does not show it, and the plain
+    # history is written only after it ends. Only a line with `neom in` is kept, for that line alone
+    programs.nushell.extraConfig = ''
+      $env.config.hooks.pre_execution = ($env.config.hooks.pre_execution | default [] | append {||
+        let line = commandline
+        if $line =~ '\bneom in\b' { $env.NEOM_IN_COMMAND = $line } else { hide-env --ignore-errors NEOM_IN_COMMAND }
+      })
+    '';
     # The host-local roles (lib/roles.nu), mounted into the containers
     xdg.configFile = lib.mapAttrs' (key: role:
-      lib.nameValuePair "neomoon/roles/${key}.json" { text = builtins.toJSON role; }) cfg.roleSettings;
+      lib.nameValuePair "neomoon/roles/${key}.json" { text = builtins.toJSON role; }) cfg.roleSettings
+      # and the user's Claude settings per role (container/role-settings)
+      // lib.mapAttrs' (key: settings:
+        lib.nameValuePair "neomoon/claude/${key}/settings.json" { text = builtins.toJSON settings; }) cfg.claudeSettings;
   } {
     # the launcher builds its image with just on first start
     # neomoon-term is the host terminal (docs/host-term.md), neomoon-wayland the
@@ -262,7 +479,7 @@ in
     # editorNext: the slots' `roles` files, which `neom editor roles` writes (run.nu, main editor roles)
     home.activation.neomoonEditorNext = lib.hm.dag.entryAfter [ "writeBoundary" ]
       (lib.concatStrings (lib.mapAttrsToList (slot: roles: lib.optionalString (roles != null) (let
-        dir = "${home}/claude/.services/${if slot == "stable" then "claude-neomacs" else "claude-neomacs-b"}";
+        dir = "${home}/claude/.services/${(lib.findFirst (s: s.name == slot) null shippedSlots).service}";
         marker = pkgs.writeText "neomoon-roles-${slot}" "${lib.concatStringsSep "," roles}\n";
       in ''
         run install -D -m 644 ${marker} ${dir}/roles
@@ -291,6 +508,46 @@ in
       } // lib.optionalAttrs (!store) { ExecStartPre = "${hostPre}"; };
       Install.WantedBy = [ "default.target" ];
     };
+
+    # The phone APK (remote.apk): a oneshot, no Install section. Activation starts it after a switch
+    # only when the stamp of its last good build differs from this generation's (its part of the
+    # launcher source, appId, appName, keystore path), so an unchanged switch builds nothing; a
+    # failed build leaves no stamp and the next switch tries again. `systemctl --user start
+    # neomoon-apk` builds again by hand.
+    systemd.user.services.neomoon-apk = lib.mkIf (cfg.units && apk.enable) {
+      Unit.Description = "Neomoon's phone APK: build it for the gateway (container/android/build.sh)";
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${apkBuild}";
+        # a build of Emacs and the iroh client: long, in the background of the desktop
+        TimeoutStartSec = "4h";
+        Nice = 19;
+        IOSchedulingClass = "idle";
+        Environment = [
+          "PATH=${lib.makeBinPath (with pkgs; [ nix bash coreutils git ])}:${toolPath}"
+          "NIX_SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+          "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+        ];
+      };
+    };
+    # A build of these same inputs that is still running is left alone; one of older inputs is
+    # restarted with the new ones.
+    home.activation.neomoonApk = lib.mkIf (cfg.units && apk.enable) (lib.hm.dag.entryAfter [ "reloadSystemd" ] ''
+      apk_state=${lib.escapeShellArg apkState}
+      if [ "$(cat "$apk_state/built-from" 2>/dev/null)" != ${apkStamp} ]; then
+        if [ "$(cat "$apk_state/building" 2>/dev/null)" = ${apkStamp} ] \
+          && [ "$(${config.systemd.user.systemctlPath} --user show -p ActiveState --value neomoon-apk.service 2>/dev/null)" = activating ]; then
+          echo "neomoon-apk: the APK of this generation is being built" >&2
+        else
+          run ${config.systemd.user.systemctlPath} --user restart --no-block neomoon-apk.service \
+            || echo "warning: could not start neomoon-apk.service; see: systemctl --user status neomoon-apk" >&2
+        fi
+      fi
+    '');
+    warnings = lib.optional (apk.enable && pkgs.stdenv.hostPlatform.system != "x86_64-linux")
+      "programs.neomoon.remote.apk: the APK's toolchain (devShells.android) is x86_64-linux only; neomoon-apk will fail here"
+      ++ lib.optional (apk.enable && !cfg.units)
+      "programs.neomoon.remote.apk.enable is set but units = false: the APK unit neomoon-apk is not installed, so nothing builds the APK (build it by hand: container/emacs-next/remote/INSTALL.md)";
 
     # The host half of an allow (docs/ask-sign.md). askd listens in a runtime directory of its own,
     # which the launcher mounts read-only into the container that runs the permission hook

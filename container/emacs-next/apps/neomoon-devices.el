@@ -145,13 +145,21 @@ One scan of its QR code downloads an app that pairs itself at its first start."
           `((link . ,link) (apk . ,(neomoon-devices-pair-apk-url base link))))
       (expires . ,(+ now neomoon-devices-pair-ttl)))))
 
+(defun neomoon-devices--pair-svg (out)
+  "The SVG in OUT, a command's output, or nil.
+A first `nix shell' prints what it fetches before it; with that in
+front `create-image' still makes an image, but an empty one."
+  (when-let* ((start (string-search "<svg" out)))
+    (let ((end (string-search "</svg>" out start)))
+      (substring out start (and end (+ end (length "</svg>")))))))
+
 (defun neomoon-devices--pair-qr (url)
   "Draw URL, the stamped APK's address, as a QR code into ui/pair.
 Only when qrencode answers."
   (neomoon-proc-run (append neomoon-devices-pair-qrencode (list "-t" "SVG" "-s" "4" "-l" "L" "-o" "-" url))
                (lambda (code out)
                  (when (equal url (neomoon-get "ui/pair" 'apk))
-                   (neomoon-ui-set "pair" (cons (cons 'qr (if (eql code 0) out 'none))
+                   (neomoon-ui-set "pair" (cons (cons 'qr (or (and (eql code 0) (neomoon-devices--pair-svg out)) 'none))
                                            (assq-delete-all 'qr (copy-alist (neomoon-get "ui/pair")))))))
                120))
 
@@ -251,10 +259,15 @@ Only when qrencode answers."
         ((stringp v) (not (string-match-p "[/\\]" v)))
         ((proper-list-p v) (cl-every #'neomoon-devices--look-plain-p v))))
 
+(defun neomoon-devices--look-frame ()
+  "The frame whose look travels: a window's, never the daemon's own terminal frame
+while there is another; nil when no window is open."
+  (if (display-graphic-p) (selected-frame) (seq-find #'display-graphic-p (frame-list))))
+
 (defun neomoon-devices--look-spec (face)
   "The own attributes of FACE that travel, as a plist."
   (let (plist)
-    (pcase-dolist (`(,attr . ,value) (face-all-attributes face (selected-frame)))
+    (pcase-dolist (`(,attr . ,value) (face-all-attributes face (or (neomoon-devices--look-frame) (selected-frame))))
       (when (and (memq attr neomoon-devices--look-face-attrs) value (not (eq value 'unspecified))
                  (not (and (eq attr :height) (integerp value)))
                  (neomoon-devices--look-plain-p value))
@@ -285,10 +298,12 @@ Only when qrencode answers."
            collect `(,(symbol-name name) . ((order . ,i) (source . ,(neomoon-devices--look-theme-source name))))))
 
 (defun neomoon-devices--look-font ()
-  "The font section: family and size of default, families of the pitch faces."
-  (let ((family (lambda (f) (let ((x (face-attribute f :family (selected-frame))))
-                              (and (stringp x) (not (string= x "unspecified")) x))))
-        (height (face-attribute 'default :height (selected-frame))))
+  "The font section: family and size of default, families of the pitch faces.
+None with no window open: the terminal frame's font is \"default\", of height 1."
+  (when-let* ((frame (neomoon-devices--look-frame))
+              (family (lambda (f) (let ((x (face-attribute f :family frame)))
+                                    (and (stringp x) (not (string= x "unspecified")) x))))
+              (height (face-attribute 'default :height frame)))
     (delq nil
           (list (when-let* ((x (funcall family 'default)))
                   `("default" . ((family . ,x) ,@(and (integerp height) `((height . ,height))))))
@@ -434,6 +449,7 @@ as the settings page does: through its :set (evil follows
         ((neomoon-can 'files)
          (add-hook 'enable-theme-functions #'neomoon-devices--look-changed)
          (add-hook 'disable-theme-functions #'neomoon-devices--look-changed)
+         (add-hook 'after-make-frame-functions #'neomoon-devices--look-changed)   ; the first window brings the font
          (setq neomoon-devices--look-local-sub (neomoon-subscribe '("ui/settings") #'neomoon-devices--look-changed))
          (neomoon-devices--look-changed))))
 

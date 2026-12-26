@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""start-watch <pid> <socket> <dir>: is the editor's daemon PID up, that is, does it answer on SOCKET?
+
+container/services/claude-neomacs/run starts it beside the daemon. The daemon can hang at its start, before
+its socket exists or just after, and nothing said so (tracker #74, #76). Then this writes what the daemon waits for to
+<dir>/hung-<time>.txt (the last 5 are kept), says so on stderr (the service's log), asks the mechanic for a
+repair and kills the daemon, so that runit starts it again.
+
+The wait is 60 s (NEOMOON_START_WAIT) and doubles after each hang in a row (<dir>/hung-count), up to 8 times
+that: a machine that is only slow gets through in the end. A daemon that ends by itself ends the watch too.
+"""
+
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+PROC = Path("/proc")
+KEEP = 5
+ASK = b"-eval t \n"  # what `emacsclient -e t` sends, the container's health check
+
+
+def read(path):
+    try:
+        return Path(path).read_text(errors="replace").strip("\0\n ")
+    except OSError as e:
+        return f"({e.strerror})"
+
+
+def born(pid):
+    """The start time of PID in clock ticks (so that a reused pid is not taken for it), None when it is gone."""
+    stat = read(PROC / str(pid) / "stat").rpartition(")")[2].split()
+    return stat[19] if len(stat) > 19 and stat[0] != "Z" else None
+
+
+def answers(path, ask=b"", timeout=2.0):
+    """Does the socket PATH take a connection and, when ASK is given, reply to it within TIMEOUT seconds?
+
+    The connection alone proves little: the kernel queues it for a process that hangs."""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(timeout)
+        try:
+            s.connect(path)
+            if not ask:
+                return True
+            s.sendall(ask)
+            return bool(s.recv(1))
+        except OSError:
+            return False
+
+
+def fds(pid):
+    """The open files of PID, "<n> -> <target>", a socket with its path when it or its peer's name is known."""
+    unix = {}
+    for line in read(PROC / str(pid) / "net/unix").splitlines()[1:]:
+        f = line.split()
+        if len(f) > 7:
+            unix[f[6]] = f[7]
+    out = []
+    try:
+        names = sorted(os.listdir(PROC / str(pid) / "fd"), key=int)
+    except OSError as e:
+        return [f"({e.strerror})"]
+    for n in names:
+        try:
+            to = os.readlink(PROC / str(pid) / "fd" / n)
+        except OSError:
+            continue
+        m = re.fullmatch(r"socket:\[(\d+)\]", to)
+        out.append(f"{n} -> {to}{' ' + unix[m[1]] if m and m[1] in unix else ''}")
+    return out
+
+
+def record(pid):
+    """What PID and its children wait for, as text."""
+    out = [time.strftime("%F %T%z"), "uptime " + read(PROC / "uptime"), "load " + read(PROC / "loadavg")]
+    out += [f"pressure {k}: " + read(PROC / "pressure" / k).replace("\n", "; ") for k in ("cpu", "io", "memory")]
+    status = read(PROC / str(pid) / "status")
+    out += [line for line in status.splitlines() if re.match(r"State|Threads|VmRSS|\w*ctxt", line)]
+    out += ["stat " + read(PROC / str(pid) / "stat"), "", "threads: name, state, wchan, syscall"]
+    for t in sorted((PROC / str(pid) / "task").glob("*"), key=lambda p: int(p.name)):
+        state = read(t / "stat").rpartition(")")[2].split()
+        out.append(f"{t.name} {read(t / 'comm')} {state[0] if state else '?'} {read(t / 'wchan')} | {read(t / 'syscall')}")
+    out += ["", "files:"] + fds(pid) + ["", "processes: pid, parent, state, wchan, command"]
+    for p in sorted((p for p in PROC.glob("[0-9]*")), key=lambda p: int(p.name)):
+        stat = read(p / "stat").rpartition(")")[2].split()
+        if len(stat) > 1:
+            out.append(f"{p.name} {stat[1]} {stat[0]} {read(p / 'wchan')} {read(p / 'cmdline').replace(chr(0), ' ')[:160]}")
+    out += ["", "compositor socket:"]
+    wayland = Path(os.environ.get("WAYLAND_DISPLAY", ""))
+    if wayland.is_absolute():
+        out.append(f"{wayland} {'answers' if answers(str(wayland)) else 'does not answer'}")
+    return "\n".join(out) + "\n"
+
+
+def ask_mechanic(text):
+    tool = Path(os.environ.get("NEOMOON_LAUNCHER") or "/opt/neomoon-launcher") / "bin/claude-mechanic-request"
+    try:
+        subprocess.run([sys.executable, str(tool), "-"], input=text, text=True, timeout=20,
+                       stdout=subprocess.DEVNULL, check=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"start-watch: could not ask the mechanic: {e}", file=sys.stderr, flush=True)
+
+
+def main(pid, sock, directory):
+    pid, directory = int(pid), Path(directory)
+    me, count = born(pid), directory / "hung-count"
+    try:
+        hangs = int(count.read_text())
+    except (OSError, ValueError):
+        hangs = 0
+    wait = float(os.environ.get("NEOMOON_START_WAIT", 60)) * 2 ** min(hangs, 3)
+    end = time.monotonic() + wait
+    while (left := end - time.monotonic()) > 0:
+        if me is None or born(pid) != me:
+            return
+        if answers(sock, ASK, left):  # a daemon that is only busy replies later, on the same connection
+            count.unlink(missing_ok=True)
+            return
+        time.sleep(min(1, wait / 10))
+    file = directory / time.strftime("hung-%Y%m%d-%H%M%S.txt")
+    file.write_text(record(pid))
+    for old in sorted(directory.glob("hung-2*.txt"))[:-KEEP]:
+        old.unlink(missing_ok=True)
+    count.write_text(f"{hangs + 1}\n")
+    said = f"the editor {directory.name} did not answer {wait:.0f} s after its start ({hangs + 1} in a row); started again; what it waited for: {file}"
+    print("start-watch: " + said, file=sys.stderr, flush=True)
+    ask_mechanic("editor-hung: " + said)
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        if born(pid) != me:
+            return
+        os.kill(pid, sig)
+        time.sleep(3)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])

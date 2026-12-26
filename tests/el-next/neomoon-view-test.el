@@ -41,6 +41,17 @@
     (should (equal (get-text-property (string-match "https" s) 'neomoon-url s) "https://h.x:8443/f.bin"))
     (should (memq 'neomoon-bold (ensure-list (get-text-property (string-match "https" s) 'face s))))))
 
+;; 2026-12-25: such a line in a transcript never ended, and both editors hung at every start
+(ert-deftest neomoon-md-an-address-before-a-span-ends ()
+  (dolist (span '("`code`" "**strong**" "*em*" "[a](b)" "![a](b)"))
+    (let* ((calls 0) (plain (symbol-function 'neomoon-md-plain))
+           (neomoon-md-emphasis t)
+           (text (format "at http://127.0.0.1:8080/x/ (not %s; /a/b/c 12:30) see http://b.example/ or %s." span span)))
+      (cl-letf (((symbol-function 'neomoon-md-plain)
+                 (lambda (s) (when (> (cl-incf calls) 20) (error "It goes round: %s" span)) (funcall plain s))))
+        (should (string-match-p "at http://127\\.0\\.0\\.1:8080/x/ (not \\(?:.\\|\n\\)*http://b\\.example/ or"
+                                (substring-no-properties (neomoon-md-render text))))))))
+
 (ert-deftest neomoon-md-fences-and-links-can-be-drawn-by-a-function ()
   (let ((neomoon-md-fence-function (lambda (lang body) (and (equal lang "status") (concat "<" body ">"))))
         (neomoon-md-link-function (lambda (label url) (and (string-prefix-p "neomoon:" url) (concat "[" label "]")))))
@@ -63,7 +74,32 @@
 
 (ert-deftest neomoon-md-tables-align-their-columns ()
   (let ((s (neomoon-md-render "| a | bbb |\n|---|---|\n| cc | d |")))
-    (should (equal (substring-no-properties s) "a  │ bbb\ncc │ d  "))))
+    (should (equal (substring-no-properties s) "a  │ bbb\n───┼────\ncc │ d  "))))
+
+(ert-deftest neomoon-md-a-wide-table-wraps-in-its-columns ()
+  (let* ((neomoon-md-room 40)
+         (s (neomoon-md-render "| tool | what it does |\n|---|---|\n| **one** | stops a program long before the memory runs out, builds first |\n| two | `code` |"))
+         (lines (split-string (substring-no-properties s) "\n")))
+    (should (cl-every (lambda (l) (= (string-width l) 40)) lines))
+    ;; the bars stand in one column on every line, and no word is lost
+    (should (= 1 (length (delete-dups (mapcar (lambda (l) (string-match-p "[│┼]" l)) lines)))))
+    (dolist (w '("one" "stops" "memory" "builds" "first" "code")) (should (string-search w s)))
+    (should (= 2 (cl-count-if (lambda (l) (string-prefix-p "─" l)) lines)))))   ; under the header and between the rows
+
+(ert-deftest neomoon-md-a-table-keeps-its-cells-faces-and-reads-in-the-text-colour ()
+  (let* ((s (let ((neomoon-md-emphasis t)) (neomoon-md-render "| a | b |\n|---|---|\n| `x` | at 12:30 |")))
+         (faces (lambda (w) (flatten-tree (get-text-property (string-search w s) 'face s)))))
+    (should (memq 'neomoon-code (funcall faces "x")))
+    (should (memq 'neomoon-bold (funcall faces "a")))
+    (should-not (memq 'neomoon-time (funcall faces "12:30")))        ; smaller type would move the columns
+    (should (equal (face-attribute 'neomoon-table :foreground) (neomoon-theme-color 'text)))))
+
+(ert-deftest neomoon-md-a-table-of-only-its-rule-is-the-text ()
+  (should (equal (substring-no-properties (neomoon-md-render "a\n|---|---|\nb")) "a\n|---|---|\nb")))
+
+(ert-deftest neomoon-md-a-table-keeps-short-rows-and-bars-in-code ()
+  (should (equal (substring-no-properties (neomoon-md-render "| a | b |\n|---|---|\n| `x|y` |\n| p\\|q | z |"))
+                 "a   │ b\n────┼──\nx|y │  \np|q │ z")))
 
 (ert-deftest neomoon-md-leaves-an-open-fence-as-code-to-the-end ()
   (should (equal (substring-no-properties (neomoon-md-render "x\n```\ny\nz"))
@@ -187,6 +223,42 @@
      (let ((inhibit-read-only t)) (erase-buffer))
      (revert-buffer)
      (should (equal (neomoon-view-test--text) "one\ntwo\nthree\n")))))
+
+(ert-deftest neomoon-view-node-update-draws-one-node-and-keeps-point ()
+  (neomoon-view-test--with
+   (with-current-buffer buf
+     (goto-char (neomoon-view-pos "c"))
+     (forward-char 2)
+     (neomoon-view-node-update "b" "two more")
+     (should (equal (buffer-substring-no-properties (point-min) (point-max)) "one\ntwo more\nthree\n"))
+     (should (equal (neomoon-view-key-at) "c"))
+     (should (= (point) (+ 2 (neomoon-view-pos "c")))))))
+
+(ert-deftest neomoon-view-a-window-of-another-frame-does-not-take-point-along ()
+  "In Neomacs `set-window-point' on the selected window of another frame moves the
+buffer's point as well: each tick put the reader where the daemon's hidden first
+frame rests, on the \"commands\" line (#61).  Here a second window stands for it."
+  (neomoon-view-test--with
+   (let* ((mine (selected-window)) (was (window-buffer mine)) (other (split-window)) (real (symbol-function 'set-window-point)))
+     (unwind-protect
+         (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list mine other)))
+                   ((symbol-function 'set-window-point)
+                    (lambda (w pos) (funcall real w pos)
+                      (when (eq w other) (with-current-buffer (window-buffer w) (goto-char pos))))))
+           (set-window-buffer mine buf) (set-window-buffer other buf)
+           (with-current-buffer buf
+             (funcall real other (neomoon-view-pos "c"))
+             (goto-char (1+ (neomoon-view-pos "a")))
+             (neomoon-view-node-update "b" "two more")
+             (should (= (point) (1+ (neomoon-view-pos "a"))))
+             (should (= (window-point other) (neomoon-view-pos "c")))
+             ;; a full draw too: the reader at the end, the other window above
+             (funcall real other (neomoon-view-pos "a"))
+             (goto-char (point-max))
+             (neomoon-view-render)
+             (should (= (point) (point-max)))
+             (should (= (window-point other) (neomoon-view-pos "a")))))
+       (delete-window other) (set-window-buffer mine was)))))
 
 (neomoon-defview neomoon-view-test-gaps
   :reads (lambda (arg) (list (list (concat "d/" arg))))
@@ -355,6 +427,57 @@ the next draw pulled the reader back to the end (12-19, three times)."
              (should (= (window-point window) (+ 2 (neomoon-view-pos "c"))))))
        (kill-buffer buf)))))
 
+(ert-deftest neomoon-view-a-window-gets-its-node-back-when-it-returns ()
+  "A session filled again draws without the reader's node for a moment: the place comes back with it."
+  (neomoon-view-test--with
+   (let* ((buf (neomoon-view-open 'neomoon-view-test-anchor)) (window (selected-window))
+          (block (lambda (id) `((id . ,id) (text . ,(concat id " one\ntwo\nthree")))))
+          (show (lambda (&rest ids) (neomoon-state-load "d/x" `((blocks . ,(mapcar block ids)))) (neomoon-state-flush)))
+          (at (lambda (key) (with-current-buffer buf (+ 2 (neomoon-view-pos key))))))
+     (unwind-protect
+         (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (and (eq (window-buffer window) (current-buffer)) (list window)))))
+           (set-window-buffer window buf)
+           (dolist (between '(("d" "e") ()))
+             (funcall show "a" "b" "c" "d" "e")
+             (set-window-start window (funcall at "c")) (set-window-point window (funcall at "c"))
+             (apply show between)
+             (funcall show "a" "b" "c" "d" "e")
+             (should (= (window-point window) (funcall at "c")))
+             (should (= (window-start window) (funcall at "c"))))
+           ;; moved while it was gone: she stays where she went
+           (funcall show "d" "e")
+           (set-window-point window (funcall at "e"))
+           (funcall show "a" "b" "c" "d" "e")
+           (should (= (window-point window) (funcall at "e"))))
+       (kill-buffer buf)))))
+
+(ert-deftest neomoon-view-point-on-a-node-that-ends-never-lands-on-the-anchor ()
+  "A row of Live ends under point: point goes to the row above it.  It fell to the
+next text, the anchor, and every later draw held it there (#51)."
+  (neomoon-view-test--with
+   (let* ((buf (neomoon-view-open 'neomoon-view-test-anchor)) (window (selected-window))
+          (show (lambda (&rest ids) (neomoon-state-load "d/x" `((blocks . ,(mapcar (lambda (id) `((id . ,id) (text . ,(concat id " row")))) ids))))
+                  (neomoon-state-flush)))
+          (at (lambda (key) (with-current-buffer buf (neomoon-view-pos key))))
+          (on (lambda () (with-current-buffer buf (neomoon-view-key-at (window-point window))))))
+     (unwind-protect
+         (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (and (eq (window-buffer window) (current-buffer)) (list window)))))
+           (set-window-buffer window buf)
+           (funcall show "chat" "live1" "live2" "b" "cmd2" "cmd1")
+           (set-window-point window (+ 2 (funcall at "live2")))
+           (funcall show "chat" "live1" "b" "cmd2" "cmd1")
+           (should (equal (funcall on) "live1"))
+           ;; the last row too, and no draw after it pulls point on
+           (funcall show "chat" "b" "cmd2" "cmd1")
+           (should (equal (funcall on) "chat"))
+           (funcall show "chat" "live3" "b" "cmd3" "cmd2" "cmd1")
+           (should (equal (funcall on) "chat"))
+           ;; under the anchor nothing changes: the next row takes its place
+           (set-window-point window (funcall at "cmd3"))
+           (funcall show "chat" "b" "cmd2" "cmd1")
+           (should (equal (funcall on) "cmd2")))
+       (kill-buffer buf)))))
+
 ;; "a" is the anchor, so a window at the buffer's end is a reader's, kept on its node
 (neomoon-defview neomoon-view-test-gaps-anchor
   :reads (lambda (arg) (list (list (concat "d/" arg))))
@@ -466,6 +589,28 @@ its offset in it; the start was looked up by key, the first one's, nil."
           (should (equal pressed '(go)))
           (should (= (point) 13)))))))
 
+(defvar neomoon-region-shape)
+(ert-deftest neomoon-click-a-slow-click-only-moves-point ()
+  (let* ((neomoon-click--down nil) (neomoon-region-shape 'wide) (neomoon-click-max-time 0.3)
+         (after (lambda (command ms)
+                  (cl-flet ((ev (type at) `(,type (,(selected-window) 1 (0 . 0) ,at nil 1 nil nil nil nil))))
+                    (let ((last-command-event (ev 'down-mouse-1 1000)) (this-command 'mouse-drag-region))
+                      (neomoon-click-keep)
+                      (should (eq this-command 'mouse-drag-region)))
+                    (let ((last-command-event (ev 'mouse-1 (+ 1000 ms))) (this-command command))
+                      (neomoon-click-keep)
+                      this-command)))))
+    (should (memq #'neomoon-click-keep (default-value 'pre-command-hook)))
+    (dolist (c '(neomoon-widget-press neomoon-md-open-link))
+      (should (eq (funcall after c 120) c))
+      (should (eq (funcall after c 500) 'mouse-set-point)))
+    (should (eq (funcall after 'neomoon-confirm-up 700) 'neomoon-confirm-up))   ; a hold button
+    (let ((neomoon-click-max-time nil)) (should (eq (funcall after 'neomoon-widget-press 5000) 'neomoon-widget-press)))
+    (let ((neomoon-region-shape 'narrow)) (should (eq (funcall after 'neomoon-widget-press 500) 'neomoon-widget-press)))
+    ;; a key presses
+    (let ((last-command-event ?\r) (this-command 'neomoon-widget-press))
+      (neomoon-click-keep) (should (eq this-command 'neomoon-widget-press)))))
+
 (ert-deftest neomoon-widget-confirm-arms-on-the-first-press ()
   (with-temp-buffer
     (let (n)
@@ -517,7 +662,7 @@ its offset in it; the start was looked up by key, the first one's, nil."
     (let ((neomoon-widget-context nil))
       (should-not (get-text-property 1 'neomoon-widget (neomoon-transcript--click "Yes" "yes"))))))
 
-(ert-deftest neomoon-widget-a-pending-click-is-dim-and-inert-until-it-settles ()
+(ert-deftest neomoon-widget-a-pending-click-is-dim-and-inert-and-stays-so-once-settled ()
   (neomoon-widget-test--with
     (let ((before (neomoon-transcript--click "Yes" "yes")))
       (should (get-text-property 1 'neomoon-widget before))
@@ -525,8 +670,8 @@ its offset in it; the start was looked up by key, the first one's, nil."
       (let ((b (neomoon-transcript--click "Yes" "yes")))
         (should (string-match-p "… Yes" b))
         (should-not (get-text-property 1 'neomoon-widget b)))
-      (neomoon-widget-test--ack t)             ; settled: the answer's block shows it, not the op
-      (should (equal (neomoon-transcript--click "Yes" "yes") before)))))
+      (neomoon-widget-test--ack t)             ; settled: still inert, the answer's block may be a turn away
+      (should-not (get-text-property 1 'neomoon-widget (neomoon-transcript--click "Yes" "yes"))))))
 
 (ert-deftest neomoon-widget-a-refused-click-is-the-button-as-it-was-and-says-why ()
   (neomoon-widget-test--with
@@ -576,6 +721,30 @@ its offset in it; the start was looked up by key, the first one's, nil."
 
 (provide 'neomoon-view-test)
 ;;; neomoon-view-test.el ends here
+
+(ert-deftest neomoon-widget-a-click-taken-stays-inert-until-the-session-shows-it ()
+  (neomoon-widget-test--with
+    (cl-flet ((yes () (neomoon-transcript--click "Yes" "yes" '("yes" "no")))
+              (no () (neomoon-transcript--click "No" "no" '("yes" "no")))
+              (live (s) (get-text-property 1 'neomoon-widget s)))
+      (with-temp-buffer (insert (yes)) (goto-char 2) (neomoon-widget-press))
+      (neomoon-widget-test--ack t)
+      (puthash "click m1/yes" (- (float-time) 5) neomoon-widget--answered)   ; past the 2 s guard
+      (should-not (live (yes)))
+      (should (string-match-p "… Yes" (yes)))
+      (should-not (live (no)))
+      (neomoon-state-load "session/r" '((blocks ((type . "user") (text . "[clicked yes on m1]")))))
+      (should (string-match-p "✓ Yes" (yes)))
+      ;; an answer that never shows gives the button back
+      (neomoon-state-load "session/r" '((blocks ((type . "text") (text . "x")))))
+      (puthash "click m1/yes" (- (float-time) 601) neomoon-widget--answered)
+      (should (live (yes))))))
+
+(ert-deftest neomoon-widget-a-refused-click-can-be-pressed-again ()
+  (neomoon-widget-test--with
+    (with-temp-buffer (insert (neomoon-transcript--click "Yes" "yes")) (goto-char 2) (neomoon-widget-press))
+    (neomoon-widget-test--ack nil "no")
+    (should (get-text-property 1 'neomoon-widget (neomoon-transcript--click "Yes" "yes")))))
 
 (ert-deftest neomoon-widget-answer-guards-a-place-answered-twice-within-two-seconds ()
   (let (said (neomoon-widget--answered (make-hash-table :test #'equal)))

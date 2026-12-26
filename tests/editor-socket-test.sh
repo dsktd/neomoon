@@ -1,5 +1,5 @@
 #!/bin/sh
-# container/editor-socket: the slots a (written neomacs) and b, gnu, and the default.
+# container/editor-socket: the slots by name and by their older words, a third slot, gnu, the default.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -10,10 +10,10 @@ sock() { python3 -I "$here/container/editor-socket" 2>/dev/null; }
 use() { python3 -I "$here/container/editor-socket" use "$1" >/dev/null 2>&1; }
 [ "$(sock)" = "$HOME/claude/.services/claude-neomacs/socket" ] || fail "default is slot a"
 use b
-[ "$(cat "$HOME/claude/.services/editor/use")" = b ] || fail "use b writes b"
+[ "$(cat "$HOME/claude/.services/editor/use")" = dev ] || fail "use b writes dev"
 [ "$(sock)" = "$HOME/claude/.services/claude-neomacs-b/socket" ] || fail "b socket"
 use a
-[ "$(cat "$HOME/claude/.services/editor/use")" = neomacs ] || fail "use a writes neomacs"
+[ "$(cat "$HOME/claude/.services/editor/use")" = stable ] || fail "use a writes stable"
 [ "$(sock)" = "$HOME/claude/.services/claude-neomacs/socket" ] || fail "a socket"
 use gnu
 [ "$(sock)" = "$HOME/claude/.services/emacs/socket" ] || fail "gnu socket"
@@ -27,4 +27,18 @@ rm "$HOME/claude/.services/editor/dev"
 sock >/dev/null
 [ "$(links)" = "../claude-neomacs ../claude-neomacs-b" ] || fail "a read restores links"
 if use c; then fail "use c accepted"; fi
+# the old words in the file are still read
+echo b > "$HOME/claude/.services/editor/use"
+[ "$(sock)" = "$HOME/claude/.services/claude-neomacs-b/socket" ] || fail "old word b"
+echo neomacs > "$HOME/claude/.services/editor/use"
+[ "$(sock)" = "$HOME/claude/.services/claude-neomacs/socket" ] || fail "old word neomacs"
+# a published third slot: chosen by name, and dev while it has the only other live code
+echo '[{"name":"scratch","code":"live"},{"name":"../x","code":"live"},{"name":"b","code":"live"}]' \
+	> "$HOME/claude/.services/editor/slots.json"
+use scratch
+[ "$(sock)" = "$HOME/claude/.services/claude-neomacs-scratch/socket" ] || fail "scratch socket"
+[ "$(links)" = "../claude-neomacs-scratch ../claude-neomacs-b" ] || fail "scratch links: $(links)"
+use dev
+[ "$(links)" = "../claude-neomacs-b ../claude-neomacs-scratch" ] || fail "dev links with scratch: $(links)"
+if use ../x; then fail "an invalid published name accepted"; fi
 echo ok

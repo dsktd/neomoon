@@ -113,8 +113,11 @@ export def local-work [dir: path, pin: record]: nothing -> string {
     if ($own | is-empty) { "" } else { $"it has ($own | length) commit\(s) that were never published, newest ($own | first | str substring 0..11)" }
 }
 
-# Why the checkout may not act on the host, or null: published means HEAD is the pin, and clean
+# Why the checkout may not act on the host, or null: published means HEAD is the pin, and clean.
+# The Nix package runs from the store: no pin and no checkout, and nothing there can be edited, so
+# the switch itself published it.
 export def unpublished [dir: path]: nothing -> any {
+    if ($dir | path expand | str starts-with "/nix/store/") { return null }
     let pin = read
     if $pin == null { return "no pin: nothing is published" }
     if (head $dir) != $pin.rev { return $"HEAD is not the pinned ($pin.rev | str substring 0..6)" }

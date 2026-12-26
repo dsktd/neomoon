@@ -31,7 +31,11 @@ enum Command {
 
     /// Work an update would kill, one line each; exit 1 when there is any (what claude-busy does)
     #[command(name = "busy")]
-    Busy,
+    Busy {
+        /// `turns`: a session in the middle of a turn counts too
+        #[arg(value_parser = ["turns"])]
+        what: Option<String>,
+    },
 
     /// The PermissionRequest hook: hook input on stdin, decision on stdout (what permission-hook.sh does).
     /// APPROVE_DIR, APPROVE_TIMEOUT, NEOMOON_IS_ROLE and NEOMOON_HEADLESS are read from the environment
@@ -104,7 +108,7 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Msg { cmd } => neomoond::msg::run(cmd),
         Command::Lease { cmd } => neomoond::lease::run(cmd),
-        Command::Busy => neomoond::busy::run(),
+        Command::Busy { what } => neomoond::busy::run(what.is_some()),
         Command::Approve => neomoond::approve::run(),
         Command::Rpc { cmd } => neomoond::rpc::run(cmd),
         Command::Events { cmd } => neomoond::events::run(cmd),

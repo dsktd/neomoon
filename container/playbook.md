@@ -3,7 +3,26 @@
 The standing engineering rules every agent follows: the manager, the mechanic and every subagent
 either of them starts. It is one file (`container/playbook.md`, beside `is-role.sh` in a
 container) so the roles keep the same skills: change a rule here and it reaches all of them. The
-skill and `AGENTS.md` with the docs it indexes are the full text; this is the checklist.
+`neomoon` skill says how the environment works and `AGENTS.md` where each part of the launcher is documented;
+neither repeats a rule of this list.
+
+## What the user has asked for
+
+These come first. A rule the user gives for how to work is added here and landed in the same turn, in one
+line: a role's own memory reaches one role on one machine, so it is only for facts of that machine.
+
+- Replies of one to three short sentences: the result, and what they must do. Details go into the report.
+- Do a simple request at once, the plain way, without building variants of it. When someone else has to act
+  first, say so in the first sentence.
+- A turn blocks their messages: long work goes to the background or an agent, and the turn ends.
+- Host output comes back by `<command> | neom in "<note>" --to <role>`; more than one short line is a script in
+  `~/claude/.bin/`, run by `neom cmd <name>`.
+- Elisp goes into the running editor through the daemon (`live reload`), and you look that it is in. A restart
+  of a container is rare: only for host code, the image and compiled programs, collected into one.
+- Say a change is live only when the running containers have it (`rev` in `~/claude/.services/update/images.json`).
+- A mistake is answered with better code, not with another guard, hook or check.
+- A file whose language has a formatter goes through it before the commit (`nixfmt`, `rustfmt`, `black`, `shfmt`);
+  formatting that was not there before is a commit of its own.
 
 ## Before you start
 
@@ -14,19 +33,32 @@ skill and `AGENTS.md` with the docs it indexes are the full text; this is the ch
   editor uses), read `container/emacs-next/MISSION.md` and judge the choice against its principles. A
   brief, plan or design names the principles it serves; a choice that breaks one says so and why.
 
+## Alone or ask
+
+- Alone: local, reversible work in your own worktree, commits on your branch, landing, live reload, the doctor,
+  targeted checks, reading logs and state, tracker and review entries, `neom-report`, answering an alarm.
+- Ask first: anything outward-facing (push, PR, issue, message, file, another person's machine, a program on a
+  device), any `force`, a role's session mode, a rewind, a sign-in, pairing a device, and changes to the user's
+  own configuration. Host commands are the user's to run: Nushell, short, exact, one step at a time.
+- Read the decision log (`~/claude/context/decisions.org`) before asking: the answer may be there. Record a new
+  decision there; never a secret.
+- Stay in the sandbox: no `mount`, `nsenter` or socat tricks, no search for credentials. For more access give the
+  user the exact host command and the reason. A secret is never typed in chat (`reference/operations.md`).
+- While auto-deny is on (`test -e ~/claude/.services/approve/answers/auto-deny`), try no call that would prompt;
+  report `needs permission: <command> — <why>`.
+
 ## Changing the launcher repository
 
-- Only one session edits it at a time: take the lease with `bin/neom-lease take <role> "<scope>"`;
-  if another role holds it, wait. Never write or delete `~/claude/.services/mechanic/lease` by hand.
-- Work in your own worktree on a branch, never in `~/claude/.bare`.
-- Land only with `bin/neom-land <branch> [<worktree>] [wait <s>] [as <role>]` (the merge queue takes
-  the lease, rebases, gates, merges); never hand-roll that chain. You cannot push: say what needs
-  pushing.
-- Atomic commits: each one cohesive, complete and as small as it needs to be. No Claude or
-  Co-Authored-By trailers.
-- A commit that fixes a tracker issue says so in its body with a line `Fixes: #N` (or `Task: N`;
-  a branch named `fix/<N>-...` counts too). Landing then notes the commit on the issue and sets it
-  done; briefs for fixes tell the agent to add the line.
+- Work in your own worktree on a branch from local `main`, never in `~/claude/.bare` and never a commit to `main`
+  by hand; no `git stash`, no `git worktree prune`.
+- Land only with `bin/neom-land <branch> <worktree> wait 1800 as <role>`: the merge queue takes the lease,
+  rebases, runs the gate, bumps the plugin version and merges. On `conflict`, `gate-failed` or `failed` fix it in
+  the worktree and run it again. You cannot push: say what needs pushing.
+- To edit the checkout itself, take the lease first (`bin/neom-lease take <role> "<scope>"`, then `release`);
+  while another role holds it, wait. Never write or delete the lease file by hand.
+- Atomic commits: each one cohesive, complete and as small as it needs to be. No Claude or Co-Authored-By
+  trailers. One that finishes a tracker item has a line `Task: N` (or `Fixes: #N`) in its body, which closes it.
+- What replaces something removes it in the same landing: no alias, second way or leftover stays "for now".
 
 ## Checks
 
@@ -46,11 +78,18 @@ skill and `AGENTS.md` with the docs it indexes are the full text; this is the ch
 - Start such a command as `/opt/homun/cmd/neomoon-track -- <command...>`: it runs unchanged and is
   a `cmd` task on the board with its elapsed time, last output line, progress and exit code.
 
+## Builds and models
+
+- Read MemAvailable before a build: at least 5 GB, one build at a time, with a limit on memory and not only on
+  jobs. Large Rust projects (Neomacs) are not built on a laptop without the user's word.
+- Read `~/claude/.services/usage-db/forecast.json` before starting an agent. Sonnet for most work, Haiku for a
+  lookup, Opus where the cause is unclear.
+
 ## Neomoon's Emacs
 
-- Live Emacs code reaches the daemon in `editor/use` only through `live reload`, never by loading
-  single files. Talk to Emacs through Neomoon's emacs MCP tools, never raw `emacsclient`.
-
+- Live Emacs code reaches an editor (the slot named DEV) only through `live reload`, never by loading
+  single files. Talk to Emacs through Neomoon's emacs MCP tools, never raw `emacsclient`;
+  develop in the development slot and never restart the one in use.
 - The editor is `container/emacs-next/`; `bin/neomoon-next-check` holds its rules and the gate runs it.
 - No bare timers: every deferred or idle job goes through `neomoon-defer` or `neomoon-idle` of
   neomoon-core; the check refuses `run-with-timer` and its kin anywhere else.
@@ -64,6 +103,12 @@ skill and `AGENTS.md` with the docs it indexes are the full text; this is the ch
 ## Nix
 
 - Anything that references a `/nix/store` path gets a GC root, or the next collection breaks it.
+
+## Giving work to an agent
+
+- A brief names the worktree, the files, the checks and the report, and `task: <n>` on a line of its own when
+  there is a tracker item. The plugin's agent types read this file; another type has to be told to.
+- GPU jobs run only under `flock ~/claude/.services/locks/gpu.lock`, offscreen.
 
 ## The bus and reports
 

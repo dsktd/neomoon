@@ -62,7 +62,11 @@ for d in "$bus"/user/*/; do
 				>>"$bus/user-state/log.jsonl" 2>/dev/null
 			continue
 		fi
-		text=$(cat "$f")
+		# the user took it back between the check above and the claim
+		text=$(cat "$f" 2>/dev/null) || {
+			rm -f "$s/sending/$name"
+			continue
+		}
 		jq -nc --arg first "$(printf '%s' "$text" | sed -n '1{s/^[[:space:]]*//;p;q}' | cut -c1-200)" \
 			--argjson size "$(wc -c <"$f")" --arg sha "$(sha256sum <"$f" | cut -d' ' -f1)" --arg d "$dev" --arg id "$name" \
 			'{first:$first,sha256:$sha,size:$size,device:$d,id:$id,time:(now|strftime("%Y-%m-%dT%H:%M:%SZ"))}' \

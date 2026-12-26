@@ -14,14 +14,36 @@ container `claude-manager`.
   documents and gate are [`docs/emacs-next.md`](emacs-next.md). Core offers hook points instead of
   requiring an app, starts with an app absent, and a user turns one off with `neomoon-apps-disabled`
   (Settings). `bin/neomoon-next-check` holds the size caps (one per core module and a total).
+  A busy session is a mark, not a sentence: `…` in the run colour on the role's tab (the phone: its
+  strip piece) and in the gutter of each message of the user's that waits for it, until it is taken.
+  The busy row at the end of a chat, under the session's last words, says what the session does: a chip (`tool`, `agent`, `thinking`, `you`,
+  `compacting`, `busy`), the call, its elapsed time and, when the call passed a timeout, the limit and
+  a bar. It is always one line, blank when
+  the session is idle, so the text above stays still. Below it comes your message that waits (what you send meanwhile is added to it) with `Edit`, which takes it back,
+  then `Interrupt turn, send now`, then the message you are writing. Only what the session document holds is shown; a build's progress is not
+  joined to its call (no tool-call id in the record). The time ticks once a second by one
+  `neomoon-defer` job that draws this row alone, while a window shows it.
+  Before a container restart the strip says so, whoever asked for it: once the update is built (with the step), in a
+  moment, now (which containers, and whether this one is among them), or once the roles that work are quiet. It is
+  filled when the restart is seconds away; a click opens the view Update. `neom container restart` names what it
+  is about to recreate in `~/claude/.services/update/restarting.json`.
+  When the network is bad (the service `netwatch`) the strip says what is wrong and since when, and the row of a turn
+  or a waiting message says `not answered yet` with the same words, before claude has given up.
+  When claude cannot use the API the row says so before anything but a permission: a chip (`offline`, `API down`,
+  `limit`, `signed out`, `API error`), what fails and which retry runs ("no DNS, retry 4 of 10"), and the time
+  since the first failure. Once the turn gave up, the row stays in the idle session, with what happens next ("sends
+  again when it is back") and the button `Retry`, which says the same message at once (not when signed out, nor
+  while a message is on its way); it shows no time there, so an idle session does not tick. The session goes on by
+  itself, at most 3 times ([`docs/session-shim.md`](session-shim.md), `trouble`); what to do is in
+  [`docs/troubleshooting.md`](troubleshooting.md).
   Every Emacs view follows `docs/emacs-ui.md` (ten rules, each with a check). Read
   `container/emacs-next/MISSION.md` before changing it.
-  The Neomoon daemon is GNU Emacs, or Neomacs, the default, unless the host config key `neomoon.neomacs` is false (the same tree; `neom editor use gnu|stable|dev`),
-  both in the editor container (`only` file `editor`). Neomacs runs as two slots, a (`claude-neomacs`) and b
-  (`claude-neomacs-b`): `neom editor use [stable|dev|gnu]` names the active one, the user's; the other is
-  the development slot agents reach by default, which sends nothing the user relies on, and a
-  `live reload` of the active slot passes through it first (see the skill's `reference/emacs.md`).
-  `neom editor roles [stable|dev [<roles>|none]]` names the roles a slot follows (the manager by default).
+  The Neomoon daemon is GNU Emacs, or Neomacs, the default, unless the host config key `neomoon.neomacs` is false (the same tree; `neom editor use gnu|<slot>`),
+  both in the editor container (`only` file `editor`). Neomacs runs as named slots, `stable` and `dev` as shipped
+  and any more a host adds (`docs/emacs-next.md`, "The slot table"): `neom editor use [<slot>|gnu]` names the
+  active one, the user's; agents reach a development slot by default, which sends nothing the user relies on. A
+  `live reload` goes to every slot with live code (dev), also while the user is in it (see the skill's
+  `reference/emacs.md`). `neom editor roles [<slot> [<roles>|none]]` names the roles a slot follows (the manager by default).
   The user opens it with `neom emacs` (a frame on the host's Wayland display).
   Another Emacs (the Neomoon APK on Android, or a laptop's Emacs) runs the same tree as a remote
   client through the `neomoon-gateway` service: it fetches the tree as one versioned bundle
@@ -30,7 +52,7 @@ container `claude-manager`.
   `neom device add|del|show` manages device keys by hand. The proxy
   asks no login on `/neomoon-gateway/` (nor on the old `/cockpit-gateway/`): the gateway checks a key or
   code on every request.
-  Sign in renews the manager's Claude sign-in through the `signin` service in the manager's container
+  Sign in is a role's Claude login, the first (the view opens by itself) and each renewal, through a small service in that role's container
   (`claude auth login` under a pty; the doctor row `signin.expiry` warns a day before it ends); details
   in the skill's `reference/services.md`.
   The phone's settings page has Stable and Dev buttons (the skill's `reference/emacs.md`).

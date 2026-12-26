@@ -316,16 +316,15 @@ class SchedulerTest(TimezoneCase):
 
 
 class TableTest(TimezoneCase):
-    @unittest.skipUnless(shutil.which("nu"), "needs nu")
     def test_load_skips_malformed_rows(self):
-        path = self.tmp / "schedules.nuon"
+        path = self.tmp / "schedules.json"
         path.write_text(
             "[\n"
-            '{name: "good", cron: "0 9 * * *", prompt: "hi", budget: 20},\n'
-            '{name: "bad-cron", cron: "99 * * * *", prompt: "x"},\n'
-            '{name: "no-prompt", cron: "0 9 * * *"},\n'
-            '{name: "bad-budget", cron: "0 9 * * *", prompt: "x", budget: "lots"},\n'
-            '{name: "off", cron: "5 4 * * *", prompt: "y", enabled: false},\n'
+            '{"name": "good", "cron": "0 9 * * *", "prompt": "hi", "budget": 20},\n'
+            '{"name": "bad-cron", "cron": "99 * * * *", "prompt": "x"},\n'
+            '{"name": "no-prompt", "cron": "0 9 * * *"},\n'
+            '{"name": "bad-budget", "cron": "0 9 * * *", "prompt": "x", "budget": "lots"},\n'
+            '{"name": "off", "cron": "5 4 * * *", "prompt": "y", "enabled": false}\n'
             "]\n"
         )
         entries = serve.Table(str(path)).load()
@@ -334,12 +333,12 @@ class TableTest(TimezoneCase):
         )
 
     def test_created_is_read_when_it_is_a_datetime(self):
-        path = self.tmp / "schedules.nuon"
+        path = self.tmp / "schedules.json"
         path.write_text(
             "[\n"
-            '{name: "a", cron: "0 9 * * *", prompt: "x", created: "2026-10-20T06:05:51.816910041+00:00"},\n'
-            '{name: "b", cron: "0 9 * * *", prompt: "x", created: "garbage"},\n'
-            '{name: "c", cron: "0 9 * * *", prompt: "x"},\n'
+            '{"name": "a", "cron": "0 9 * * *", "prompt": "x", "created": "2026-10-20T06:05:51.816910041+00:00"},\n'
+            '{"name": "b", "cron": "0 9 * * *", "prompt": "x", "created": "garbage"},\n'
+            '{"name": "c", "cron": "0 9 * * *", "prompt": "x"}\n'
             "]\n"
         )
         created = [e.created for e in serve.Table(str(path)).load()]

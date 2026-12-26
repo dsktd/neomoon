@@ -7,14 +7,16 @@
 #   - writes what only the host can see (the containers, its own state, the units, the disks) to
 #     ~/claude/.services/host/status.json at every supervise tick, for `neom doctor` and the
 #     error watch (its `journal`: the units' error lines of the last hour);
-#   - keeps the live container code on main when `neom live on` (lib/live.nu, every tick and at
-#     once when neom-land touches ~/claude/.services/neomoon/live-request);
+#   - with remote.iroh_port, writes the host's LAN addresses for the iroh node (lib/lan.nu);
 #   - holds the role containers at the CPU limit of `neom cpu` (lib/cpu.nu, every supervise tick):
 #     the chosen mode, `low` while a game runs;
+#   - sweeps the task list (`neomoond task sweep`, every supervise tick): a command of this host whose
+#     process is gone ends as lost;
 #   - follows the pin (lib/pin.nu): brings the checkout it runs from to the pinned commit, starts
 #     itself again from the new code, and builds and rolls the image for it (`claude-update sync`,
 #     in the background, once per start and per `sync` request; a commit whose sync failed is not
-#     tried again until `neom host sync`).
+#     tried again until `neom host sync`). A role that worked meanwhile keeps its container and
+#     is recreated by a second sync once it has been quiet for 5 minutes (the manager: when it says so).
 # Everything it does is a line on stdout, so in the journal: journalctl --user -u neomoon-host.
 #
 #   neom-host run          the loop
@@ -31,12 +33,14 @@
 #   recreate  {force}                bin/claude-update-on-request    recreate the containers
 #   report    {op, ...}              bin/claude-report-spool one     file, reply to or show a report
 #   sync      {}                     follow the pin and sync the image, as at a start
+#   netlog    {}                     bin/neom-netlog                 save what this machine's network did,
+#                                    for the service netwatch; only reads, at most one a minute
+#   unit      {action, name}         start or stop a unit of this host that its config declares as a
+#                                    service (host_services, programs.neomoon.hostServices)
 #   service   {action, name}         restart one service of the manager's container
 #   side      {action, role}         restart one side role's container (the mechanic's: nothing of the
 #                                    mechanic is needed), recreated on the current image
-#   live      {action, rev}          `neom live on|off|to <rev>` (lib/live.nu): on and off recreate
-#                                    the containers as the command does; at most one a minute
-# `recreate`, `service`, `side` and `live` are the user's own: they are only taken from requests/cockpit/, which
+# `recreate`, `service` and `side` are the user's own: they are only taken from requests/cockpit/, which
 # run.nu mounts read-only into every container but Neomoon's; `from` is then `cockpit`
 # whatever the file says.
 # A taken request is moved out of the containers' reach before it is judged. Its answer is
@@ -44,26 +48,28 @@
 # done}; the newest 50 are kept. Requests are answered one at a time.
 
 const ROOT = path self | path expand | path dirname | path dirname
+use ($ROOT | path join lib busy.nu)
 use ($ROOT | path join lib cpu.nu)
-use ($ROOT | path join lib live.nu)
+use ($ROOT | path join lib hostcfg.nu)
+use ($ROOT | path join lib lan.nu)
 use ($ROOT | path join lib mounts.nu)
 use ($ROOT | path join lib pin.nu)
 use ($ROOT | path join lib ports.nu)
 use ($ROOT | path join lib request.nu)
 use ($ROOT | path join lib rev.nu)
 use ($ROOT | path join lib roles.nu)
+use ($ROOT | path join lib roll.nu)
+use ($ROOT | path join lib slots.nu)
 use ($ROOT | path join lib store.nu)
 
-const KINDS = [restart role recreate report sync service side live]
+const KINDS = [restart role recreate report sync service side netlog unit]
 const COCKPIT_ONLY = [recreate service side]
-# What the mechanic may ask of live code outside Neomoon: switch it off, or go back one rev
-const MECHANIC_LIVE = [off to-prev]
-const LIVE_GAP_S = 60
 const MAX_BYTES = 262144
 const RESULTS_KEPT = 50
 const TAKEN_KEPT = 20
 const SUPERVISE_S = 30
 const REPORT_S = 120
+const QUIET_S = 300
 const UNIT = "neomoon-host.service"
 # The units this service replaces: stopped at its start, so that a request is answered once
 const RETIRED = [
@@ -107,9 +113,6 @@ def parse-request [file: path, cockpit: bool]: nothing -> record {
     if $kind not-in $KINDS { error make {msg: $"kind is not one of ($KINDS | str join ', ')"} }
     if $kind in $COCKPIT_ONLY and not $cockpit { error make {msg: $"($kind) is only taken from the cockpit"} }
     let from = if $cockpit { "cockpit" } else { $row | get -o from | default "" }
-    if $kind == live and not $cockpit and ($from != mechanic or ($row | get -o args | default {} | get -o action) not-in $MECHANIC_LIVE) {
-        error make {msg: $"live is only taken from the cockpit, or from the mechanic for ($MECHANIC_LIVE | str join ' or ')"}
-    }
     if ($from | describe) != string or not ($from =~ '^[a-z][a-z0-9-]{0,19}$') { error make {msg: "from is not a role name"} }
     let ts = $row | get -o ts
     if ($ts | describe) != int or $ts <= 0 { error make {msg: "ts is not epoch seconds"} }
@@ -159,9 +162,16 @@ def --env dispatch [req: record, file: path]: nothing -> record {
             let r = script claude-report-spool one $file
             {ok: ($r.exit_code == 0), text: ($r.stdout | str trim | if $in == "" { last-line $r.stderr } else { $in })}
         }
+        unit => { change-unit ($a.action? | default "") ($a.name? | default "") }
         service => { restart-service ($a.action? | default "") ($a.name? | default "") }
         side => { restart-side ($a.action? | default "") ($a.role? | default "") }
-        live => { change-live ($a | if ($in.action? == "to-prev") { $in | upsert action to | upsert rev (live read | get prev) } else { $in }) }
+        netlog => {
+            let dir = services | path join netwatch evidence
+            let newest = try { ls $dir | get modified | math max } catch { null }
+            if $newest != null and (date now) - $newest < 1min { return {ok: true, text: "saved less than a minute ago"} }
+            let r = ^timeout 60 sh ($ROOT | path join bin neom-netlog) $dir | complete
+            {ok: ($r.exit_code == 0), text: (last-line $"($r.stderr)\n($r.stdout)")}
+        }
         sync => {
             $env.NEOMOON_HOST_SYNCED = ""
             let p = follow
@@ -170,31 +180,19 @@ def --env dispatch [req: record, file: path]: nothing -> record {
     }
 }
 
-# `neom live on|off|to <rev>` for a request of Neomoon, through the same lib/live.nu functions
-# and `container restart` (which refuses while work runs). One change a minute.
-def change-live [a: any]: nothing -> record {
-    let parsed = try { {want: (live parse-request $a)} } catch {|err| {err: $err.msg} }
-    if $parsed.err? != null { return {ok: false, text: $"refused: ($parsed.err)"} }
-    let want = $parsed.want
-    let stamp = taken-dir | path join live-last
-    if ($stamp | path exists) {
-        let gap = (request age (try { open --raw $stamp | str trim | into int } catch { 0 }))
-        if $gap < $LIVE_GAP_S { return {ok: false, text: $"refused: the last live change was ($gap) s ago, wait a minute"} }
-    }
-    mkdir (taken-dir)
-    (request now) | into string | save -f $stamp
-    try {
-        match $want.action {
-            "to" => { let l = live to $want.rev; {ok: true, text: $"live ($l.state) ($l.rev | str substring 0..7)"} }
-            _ => {
-                live set ($want.action == "on")
-                let l = if $want.action == "on" { live sync } else { live read }
-                if $want.action == "on" and $l.state not-in [on held] { return {ok: false, text: $"not live: ($l.why)"} }
-                let r = ^nu ($ROOT | path join run.nu) ...($env.NEOMOON_ARGS? | default "[]" | from json) container restart | complete
-                {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"live ($want.action)" } else { $"live ($want.action) set, the restart failed: (last-line $"($r.stdout)\n($r.stderr)")" })}
-            }
-        }
-    } catch {|err| {ok: false, text: $"live ($want.action) failed: ($err.msg)"} }
+# Start or stop the unit the host config declares as the service `name`: the request only names it
+def change-unit [action: any, name: any]: nothing -> record {
+    if $action not-in [start stop] { return {ok: false, text: "refused: the actions are start and stop"} }
+    let unit = hostcfg value host_services {} | transpose name service | where name == $name | get -o 0.service.unit
+    if $unit == null { return {ok: false, text: "refused: no such service in the host config"} }
+    # A start is not waited for: it may download images, and requests are answered one at a time
+    let r = if $action == start { ^systemctl --user start --no-block $unit | complete } else { ^timeout 90 systemctl --user stop $unit | complete }
+    {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"($action) ($unit)" } else { $"($action) of ($unit) failed: (last-line $r.stderr)" })}
+}
+
+# {name: state} of those units, systemd's word for each
+def unit-states []: nothing -> record {
+    hostcfg value host_services {} | items {|name, s| {$name: (^systemctl --user is-active $s.unit | complete | get stdout | str trim)} } | into record
 }
 
 # Restart one service of the manager's container (`claude-services restart <name>` in it). A
@@ -298,18 +296,34 @@ def --env sync-image [] {
     ^sh -c 'nu "$1" sync </dev/null &' sh (update-script)
 }
 
-# The live code's record for state.json and status.json: live.json and how many commits live is past the pin
-def live-record []: nothing -> record { live read | merge {ahead: (live ahead | length)} }
+# The roles a roll left on their old image because they worked (lib/roll.nu, `held`): sync again
+# once one of them has been quiet for QUIET_S; the roll then takes those that are. Asked once a minute
+def --env apply-held [] {
+    let now = request now
+    let held = roll held
+    if ($held | is-empty) or (request updating) != null { $env.NEOMOON_HOST_QUIET = null; return }
+    if $now - ($env.NEOMOON_HOST_ASKED? | default 0) < 60 { return }
+    $env.NEOMOON_HOST_ASKED = $now
+    let was = $env.NEOMOON_HOST_QUIET? | default {}
+    let quiet = $held | where {|h| busy everyone [$h.name] | is-empty } | each {|h| {$h.name: ($was | get -o $h.name | default $now)} } | into record
+    $env.NEOMOON_HOST_QUIET = $quiet
+    let ready = $quiet | transpose name since | where {|q| $now - $q.since >= ($env.NEOMOON_QUIET_S? | default $QUIET_S | into int) } | get name
+    if ($ready | is-empty) { return }
+    $env.NEOMOON_HOST_QUIET = null
+    say $"quiet now: ($ready | str join ', '); recreating on the new image"
+    $env.NEOMOON_HOST_SYNCED = ""
+    sync-image
+}
 
 def write-state [started: int] {
     let p = try { $env.NEOMOON_HOST_PIN | from json } catch { {state: none, why: ""} }
-    {ts: (request now), started: $started, pid: $nu.pid, head: (rev), pin: (pin read | get -o rev), pin_state: $p.state, pin_why: $p.why, live: (live-record)} | store json (state-file)
+    {ts: (request now), started: $started, pid: $nu.pid, head: (rev), pin: (pin read | get -o rev), pin_state: $p.state, pin_why: $p.why} | store json (state-file)
 }
 
 # The containers this host keeps up, as bin/claude-supervise lists them: [{role, name}]
 def kept-containers []: nothing -> list<record> {
     let seated = roles seated | where {|r| roles enabled $r.role } | select role name
-    [...($seated | where role == $roles.PRIMARY) {role: editor, name: claude-emacs} ...(if ($env.HOME | path join claude .services claude-neomacs-b disabled | path exists) { [] } else { [{role: editor-b, name: claude-emacs-b}] }) ...($seated | where role != $roles.PRIMARY)]
+    [...($seated | where role == $roles.PRIMARY) ...(slots containers) ...($seated | where role != $roles.PRIMARY)]
 }
 
 
@@ -319,6 +333,17 @@ def disk [dir: path]: nothing -> any {
     let w = $r.stdout | lines | last 1 | str join "" | split row -r '\s+' | where $it != ""
     if $r.exit_code != 0 or ($w | length) != 2 { return null }
     try { {path: $dir, avail: ($w.0 | into int), size: ($w.1 | into int)} } catch { null }
+}
+
+# The way out of this machine: {device, wifi, gateway} of the default IPv4 route with the lowest
+# metric, `device` null without one. The service netwatch asks that router whether it is there
+def net-route [file: path = /proc/net/route]: nothing -> record {
+    let rows = try { open --raw $file | lines | skip 1 | each {|l| $l | split row -r '\s+' } | where {|w| ($w | get -o 1) == "00000000" and ($w | get -o 7) == "00000000" } } catch { [] }
+    if ($rows | is-empty) { return {device: null, wifi: false, gateway: null} }
+    let w = $rows | sort-by {|w| $w.6 | into int } | first
+    # the address is little-endian hex: 0102000A is 10.0.2.1
+    let gateway = [6 4 2 0] | each {|i| $w.2 | str substring $i..($i + 1) | into int --radix 16 } | str join "."
+    {device: $w.0, wifi: ($"/sys/class/net/($w.0)/wireless" | path exists), gateway: (if $gateway == "0.0.0.0" { null } else { $gateway })}
 }
 
 # What only the host can see, for `neom doctor` (container/neom-doctor) inside the containers
@@ -359,13 +384,15 @@ def --env write-status [started: int] {
     let p = try { $env.NEOMOON_HOST_PIN | from json } catch { {state: none, why: ""} }
     {
         ts: $now
-        host: {pid: $nu.pid, started: $started, root: $ROOT, head: (rev), pin: (pin read | get -o rev), pin_state: $p.state, pin_why: $p.why, live: (live-record)}
+        host: {pid: $nu.pid, started: $started, root: $ROOT, head: (rev), pin: (pin read | get -o rev), pin_state: $p.state, pin_why: $p.why}
         containers: $containers
+        net: (net-route)
         cpu: (cpu status)
         staged: (store json load ($update | path join staged.json) null)
         update: (try { open --raw ($update | path join state) | str trim } catch { null })
         sync_failed: (try { open --raw (failed-file) | str trim | split row " " | first } catch { null })
         units: $units
+        services: (unit-states)
         ports: (try { ports list (roles primary-name) } catch { [] })
         mounts: (try { mounts list (roles primary-name) } catch { [] })
         journal: $journal
@@ -397,6 +424,19 @@ def --env heal-mounts [] {
     }
 }
 
+# The host's LAN addresses for the iroh node (lib/lan.nu): written when they changed, so a switch of
+# network reaches the node within a tick. Only a change is said.
+def --env lan-addrs [] {
+    let said = try {
+        let lines = lan sync (lan port)
+        if $lines == null { null } else { $"iroh LAN addresses: (if ($lines | is-empty) { 'none' } else { $lines | str join ' ' })" }
+    } catch {|err| $"iroh LAN addresses failed: ($err.msg)" }
+    if $said != null and $said != ($env.NEOMOON_HOST_LAN? | default "") {
+        say $said
+        $env.NEOMOON_HOST_LAN = $said
+    }
+}
+
 # The ticks that are due: {supervise, report} are the epochs they last ran at
 def --env ticks [last: record, started: int]: nothing -> record {
     mut last = $last
@@ -404,14 +444,16 @@ def --env ticks [last: record, started: int]: nothing -> record {
     if $now - $last.supervise >= $SUPERVISE_S {
         $last.supervise = $now
         follow | ignore
-        live-sync
         # New code first: the fresh start syncs the image
-        if ($env.NEOMOON_HOST_MOVED? | default "") == "" { sync-image }
+        if ($env.NEOMOON_HOST_MOVED? | default "") == "" { sync-image; apply-held }
         let r = script claude-supervise
         if $r.exit_code != 0 { relay "supervise" $r }
         heal-ports
         heal-mounts
+        lan-addrs
         cpu-sync
+        # a `neom cmd` cut off with its terminal never says that it ended
+        try { ^neomoond task sweep | complete | ignore }
         write-state $started
         try { write-status $started } catch {|err| say $"status failed: ($err.msg)" }
     }
@@ -443,17 +485,6 @@ def --env cpu-sync [] {
     if ($failed | is-empty) { $env.NEOMOON_HOST_CPU = $key }
 }
 
-# The live code follows main (lib/live.nu): gated, then advanced; nothing while live is off. Only a change is said.
-def live-sync [] {
-    let was = live read
-    let now = try { live sync } catch {|err| say $"live sync failed: ($err.msg)"; return }
-    if $now.rev != $was.rev or $now.state != $was.state { say $"live ($now.state) ($now.rev | str substring 0..7) ($now.why)" }
-    # New files for the services of the containers that run live code
-    if $now.state == on and $now.rev != $was.rev {
-        for c in [claude-manager claude-emacs] { ^podman exec $c claude-services refresh | complete | ignore }
-    }
-}
-
 # The bridge to the host's session bus (the OpenURI portal Emacs opens links through): run.nu installs
 # its unit, enabled once here; systemd starts and restarts it, nothing polls it
 def bridge [] {
@@ -478,8 +509,6 @@ def "main run" [] {
         # A changed pin is followed at once, not at the next tick
         let pin_now = (pin read | to json --raw)
         if $pin_now != $pin_seen { $pin_seen = $pin_now; $last.supervise = 0 }
-        # neom-land touches this after a landing: sync now, not at the next tick
-        if (live request-file | path exists) { rm -f (live request-file); live-sync }
         let was = $last
         $last = (try { ticks $was $started } catch {|err| say $"tick failed: ($err.msg)"; $was | update supervise (request now) })
         if ($env.NEOMOON_HOST_MOVED? | default "") != "" {
@@ -502,7 +531,7 @@ def "main sync" [force?: string] {
     if $force not-in [null force] { print -e "usage: neom host sync [--force]"; exit 2 }
     let p = follow ($force == force)
     if $p.state in [held failed] { print -e $"The checkout stays at ($p.head | str substring 0..11): ($p.why)"; exit 1 }
-    rm -f (failed-file)
+    # sync-failed stays: it tells the sync that a roll stopped half-way
     cd ($env.HOME | path join claude)
     exec nu (update-script) sync
 }

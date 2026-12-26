@@ -64,6 +64,47 @@ view's text as a list of lines."
     (put "state" "failed 1796167679 manager unhealthy\n")
     (should (string-suffix-p "manager failed its health gate: see update/failed-manager.log" (nth 1 (lines))))))
 
+(ert-deftest neomoon-services-the-strip-says-when-a-restart-is-coming ()
+  (neomoon-services-test--update-with
+    (cl-letf* ((process-environment (cons "NEOMOON_SLOT=a" process-environment)) (now 10000)
+               ((symbol-function 'float-time) (lambda (&optional _) (float now)))
+               (strip (lambda () (and-let* ((s (neomoon-services-restart-strip))) (string-trim (substring-no-properties s))))))
+      (neomoon-source-read "update")
+      (should-not (funcall strip))
+      (put "state" "done 5000\n")
+      (put "stage-state" "building 9900 0/0\n")
+      (should (equal (funcall strip) "Containers restart once the update is built"))
+      (put "stage-state" "building 9900 12/29\n")
+      (should (equal (funcall strip) "Containers restart once the update is built (step 12/29)"))
+      (put "stage-state" "ready 9990 abc\n")
+      (should (equal (funcall strip) "Containers restart in a moment"))
+      ;; the roll: this slot is still on its old container, then on its new one
+      (put "state" "running 9995\n")
+      (put "images.json" "{\"editor-a\": {\"current\": {\"rev\": \"x\", \"time\": 5000}}}")
+      (should (equal (funcall strip) "Containers are restarting, this editor may be next"))
+      (put "images.json" "{\"editor-a\": {\"current\": {\"rev\": \"y\", \"time\": 9998}}}")
+      (should (equal (funcall strip) "Containers are restarting"))
+      (put "state" "done 9995\n")
+      (should-not (funcall strip))
+      (put "held.json" "{\"roles\": [{\"role\": \"manager\", \"work\": \"a turn\"}, {\"role\": \"mechanic\", \"work\": \"a turn\"}]}")
+      (should (equal (funcall strip) "Restart waits until manager, mechanic are quiet"))
+      ;; any restart, an update's or not, names its containers as it starts
+      (put "restarting.json" "{\"at\": 9999, \"roles\": [\"manager\", \"editor-a\"]}")
+      (should (equal (funcall strip) "Restarting now: manager, this editor"))
+      (setq now 10200) ; it died half-way: the word goes
+      (should (equal (funcall strip) "Restart waits until manager, mechanic are quiet"))
+      (delete-file (neomoon-service-file "update/restarting.json"))
+      (put "held.json" "{\"roles\": []}")
+      ;; a stable editor is left alone by a switch and says so, another slot's wait is not this one's
+      (put "waiting.json" "[{\"role\": \"editor-a\", \"name\": \"claude-emacs\", \"since\": 1}]")
+      (should (equal (funcall strip) "Update waits for your restart"))
+      (put "waiting.json" "[{\"role\": \"editor-c\", \"name\": \"claude-emacs-c\", \"since\": 1}]")
+      (should-not (funcall strip))
+      ;; a build that died says nothing for ever
+      (put "stage-state" "building 9996 3/29\n")
+      (setq now 20000)
+      (should-not (funcall strip)))))
+
 (ert-deftest neomoon-services-update-is-an-app-with-its-source ()
   (should (assoc "update" neomoon-source--defs))
   (should (memq 'neomoon-services-update-start neomoon-start-hook))
@@ -119,6 +160,29 @@ view's text as a list of lines."
     (should (string-match-p "Waiting" (cadr (assoc "state" (neomoon-services--signin-nodes nil)))))
     (neomoon-ui-set "signin" '((state . "open") (url . "https://claude.ai/x")))
     (should (string-match-p "o opens" (car (cdr (assoc "state" (neomoon-services--signin-nodes nil))))))))
+;; A new machine: no role has a sign-in, and nobody knows the view.
+(ert-deftest neomoon-services-signin-opens-once-for-a-role-without-one ()
+  (let* ((dir (make-temp-file "nmsi" t)) (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
+         (neomoon-state--subs nil) (neomoon-services--signin-role "manager") (neomoon-services--signin-told nil) pinned
+         (say (lambda (name in checked)
+                (write-region (json-serialize `((signed_in . ,in) (expires . :null) (checked . ,checked))) nil (expand-file-name name dir) nil 'quiet)))
+         (now (truncate (float-time))))
+    (unwind-protect
+        (cl-letf (((symbol-function 'neomoon-region-pin) (lambda (&rest a) (push a pinned))))
+          (funcall say "status.json" t now)
+          (funcall say "status-mechanic.json" :false now)
+          (funcall say "status-gone.json" :false (- now 90000))
+          (neomoon-state-load "signin" (neomoon-services--signin-read dir))
+          (should (equal (mapcar (lambda (r) (alist-get 'role r)) (neomoon-get "signin")) '("manager" "mechanic")))
+          (neomoon-services--signin-offer)
+          (neomoon-services--signin-offer)
+          (should (equal pinned '((stage signin))))
+          (should (equal neomoon-services--signin-role "mechanic"))
+          (should (string-suffix-p "signin/sock-mechanic" (neomoon-services--signin-socket)))
+          (let ((text (mapconcat (lambda (n) (neomoon-services--signin-draw (cdr n) nil)) (neomoon-services--signin-nodes nil) "")))
+            (should (string-match-p "mechanic +not signed in\n" text))
+            (should (string-match-p "manager .* Sign in " text))))
+      (delete-directory dir t))))
 
 
 ;;;; Toolbox
@@ -129,12 +193,6 @@ view's text as a list of lines."
          visited)
      (cl-letf (((symbol-function 'find-file-other-window) (lambda (f) (setq visited f))))
        ,@body)))
-
-(ert-deftest neomoon-services-toolbox-digest-opens-the-newest ()
-  (neomoon-services-test--toolbox-with
-   (neomoon-state-load "digests" '("2026-12-04.md" "2026-12-05.md"))
-   (neomoon-services-toolbox-digest)
-   (should (equal visited (expand-file-name "2026-12-05.md" (neomoon-services--toolbox-digest-dir))))))
 
 (ert-deftest neomoon-services-toolbox-report-opens-the-newest-or-says-none ()
   (neomoon-services-test--toolbox-with
@@ -147,7 +205,6 @@ view's text as a list of lines."
   (let ((dir (make-temp-file "neomoon-services-toolbox" t)))
     (unwind-protect
         (progn (dolist (f '("2026-12-05.md" "notes.txt" "x.md")) (write-region "" nil (expand-file-name f dir)))
-               (should (equal (neomoon-services--toolbox-digests dir) '("2026-12-05.md")))
                (should (equal (neomoon-services--toolbox-reports dir) '("2026-12-05.md" "x.md"))))
       (delete-directory dir t))))
 
@@ -160,7 +217,7 @@ view's text as a list of lines."
 
 (ert-deftest neomoon-services-toolbox-rows-are-in-the-tools-menu ()
   (let ((keys (mapcar (lambda (s) (plist-get (cdr s) :key)) (neomoon-keys--tool-suffixes nil))))
-    (dolist (k '("g" "M" "e")) (should (member k keys)))))
+    (dolist (k '("M" "e")) (should (member k keys)))))
 
 
 ;;;; Host terminal

@@ -3,7 +3,7 @@
 # socket and state here, bus reader "neomacs"). Shipped `disabled`: host config neomoon.neomacs (dotfiles:
 # programs.homun.neomoon.neomacs) turns it on (emacs-container.sh). Runs only in the editor
 # container (`only`). First start builds into links here (GC roots), later starts are instant:
-#   neomacs  $NEOMACS_FLAKE (env; the upstream rev the dotfiles pin)
+#   neomacs  the host's build (NEOMOON_NEOMACS_STORE, fetched), else $NEOMACS_FLAKE (env; a built-in upstream pin)
 #   neomoon  the plain configuration's Emacs packages (container/emacs#default)
 #   mesa, vulkan  the GPU drivers Neomacs renders with (lavapipe without /dev/dri)
 # The neomoon link is rebuilt at start when flake.nix or flake.lock changed. Remove a link to build it again. A host's own Neomacs build: set NEOMACS_BIN in env.
@@ -11,12 +11,31 @@
 set -u
 cd "$(dirname "$0")" || exit
 here=$(pwd)
-# Slot b (claude-neomacs-b/run) runs this script with its own directory for state and socket;
+# Another slot (claude-neomacs-b/run) runs this script with its own directory for state and socket;
 # the builds (links, GC roots) stay here, shared
 slot=${NEOMOON_SLOT_DIR:-$here}
 conf=${CLAUDE_EMACS_CONF:-/opt/homun/emacs}
 build() { [ -e "$1" ] || { echo "claude-neomacs: building $1 ($2)" >&2; nix build --no-update-lock-file -o "$1" "$2"; }; }
+# The host's own Neomacs (programs.neomoon.neomacsPackage, run.nu): fetched by its store path from
+# the host's cache (NEOMOON_NEOMACS_CACHE, "<url> <key>") and the container's substituters, and the
+# link moved to it whenever it changes. A failed fetch keeps the link, or builds the pin below.
+realise_host_neomacs() {
+	p=$NEOMOON_NEOMACS_STORE
+	[ "$(readlink neomacs 2>/dev/null)" = "$p" ] && return 0
+	set --
+	[ -n "${NEOMOON_NEOMACS_CACHE:-}" ] && set -- --option extra-substituters "${NEOMOON_NEOMACS_CACHE%% *}" \
+		--option extra-trusted-public-keys "${NEOMOON_NEOMACS_CACHE#* }"
+	echo "claude-neomacs: fetching the host's Neomacs $p" >&2
+	nix-store "$@" --realise "$p" --add-root neomacs.new >/dev/null || {
+		rm -f neomacs.new
+		echo "claude-neomacs: could not fetch $p; keeping the current Neomacs" >&2
+		return 1
+	}
+	# A root is registered by its link's path: make it again at neomacs instead of moving neomacs.new
+	rm -f neomacs && nix-store --realise "$p" --add-root neomacs >/dev/null && rm -f neomacs.new
+}
 if [ -z "${NEOMACS_BIN:-}" ]; then
+	[ -n "${NEOMOON_NEOMACS_STORE:-}" ] && realise_host_neomacs
 	build neomacs "${NEOMACS_FLAKE:?NEOMACS_FLAKE unset in env}" || exit
 	NEOMACS_BIN=$here/neomacs/bin/neomacs
 fi
@@ -47,13 +66,19 @@ NM_ROLES=$(if [ -e "$slot/roles" ]; then head -n1 "$slot/roles"; else echo manag
 NEOMOON_SLOT=${NEOMOON_SLOT:-a}
 export NM_ROLES NEOMOON_SLOT
 conf=${conf%/*}/emacs-next
-# A slot with a file `stable' runs the known-good checkout (bin/neomoon-promote keeps editor/good)
-# instead of the live tree; without that checkout it falls back to live, loudly
-if [ -e "$slot/stable" ]; then
-	good=$here/../editor/good/container/emacs-next
-	if [ -f "$good/init.el" ]; then conf=$(cd "$good" && pwd); else echo "claude-neomacs: stable slot but no good checkout at $good; running the live tree" >&2; fi
+# A slot with live code runs the main of the launcher's checkout, so what lands is one live reload away and
+# never waits for an image; a host without the checkout has the image's copy. A slot with promoted code (its
+# entry in the slot table, or a file `stable' in its directory) runs the known-good checkout
+# (bin/neomoon-promote keeps editor/good); without that one it falls back to live, loudly
+main=$here/../../_tools/neomoon/container/emacs-next good=$here/../editor/good/container/emacs-next promoted=
+if [ -e "$slot/stable" ] || [ "$(python3 -I "${conf%/*}/editor_slots.py" code "$slot")" = promoted ]; then promoted=1; fi
+if [ "$promoted" ] && [ -f "$good/init.el" ]; then
+	conf=$(cd "$good" && pwd)
+else
+	[ -z "$promoted" ] || echo "claude-neomacs: stable slot but no good checkout at $good; running the live tree" >&2
+	[ ! -f "$main/init.el" ] || conf=$(cd "$main" && pwd)
 fi
-export NEOMOON_SITE_LISP="$site" NEOMOON_CONF="$conf" VK_ICD_FILENAMES="${icd%:}" LIBGL_DRIVERS_PATH="$here/mesa/lib/dri" \
+export NEOMOON_SITE_LISP="$site" NEOMOON_GRAMMARS="$here/neomoon/lib" NEOMOON_CONF="$conf" VK_ICD_FILENAMES="${icd%:}" LIBGL_DRIVERS_PATH="$here/mesa/lib/dri" \
 	LD_LIBRARY_PATH="$here/vulkan/lib:$here/mesa/lib" PATH="$here/neomoon/bin:$PATH" \
 	XDG_STATE_HOME="$slot/state" XDG_CACHE_HOME="$slot/state/cache" XDG_DATA_HOME="$slot/state/data" \
 	XDG_CONFIG_HOME="$slot/state/config" XDG_RUNTIME_DIR="$slot/state/run" WAYLAND_DISPLAY=/run/claude-wayland.d/wayland-0
@@ -77,5 +102,14 @@ if [ -n "$pf_miss" ]; then
 		homun-msg send manager watch "claude-neomacs cannot start: missing$pf_miss (a Nix GC removed them)" >/dev/null 2>&1
 	fi
 	exit 1
+fi
+# The daemon can hang at its start: the watch records it and starts it again
+python3 -I "$(dirname "${CLAUDE_EMACS_CONF:-/opt/homun/emacs}")/start-watch" $$ "$slot/socket" "$slot" &
+# Its own numbers, on a free port of the loopback (kept in the file for a look by hand), into the metrics store
+port=$(python3 -Ic 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+if [ -n "$port" ]; then
+	export NEOMACS_DIAGNOSTICS_PORT="$port"
+	printf '%s\n' "$port" >"$slot/diagnostics-port"
+	python3 -I "$(dirname "${CLAUDE_EMACS_CONF:-/opt/homun/emacs}")/neomacs-metrics" $$ "$port" "$slot" &
 fi
 exec "$NEOMACS_BIN" -q --init-directory="$slot/state/emacs" -l "$conf/init.el" --fg-daemon="$slot/socket"

@@ -244,10 +244,12 @@
 ;;; The APK's iroh tunnel
 
 (defmacro neomoon-boot-test--tunnel (exit &rest body)
-  "Run BODY on a device whose iroh client is a script; its pair exits with EXIT."
+  "Run BODY on a device whose iroh client is a script; its pair exits with EXIT.
+The ports in `taken' are another program's; the machine's own do not count."
   (declare (indent 1))
   `(nm-boot-test--with
-     (let* ((fake (expand-file-name "fake-iroh" dir))
+     (let* ((taken nil)
+            (fake (expand-file-name "fake-iroh" dir))
             (neomoon-boot-tunnel-program (list "no-such-iroh-client" fake))
             (neomoon-boot-tunnel--process nil) (neomoon-boot-tunnel--quick 0)
             (env (expand-file-name "env" dir)))
@@ -260,10 +262,13 @@
                  "  printf '%s\\n' \"$2\" > host-ticket; echo neomoon-phone;;\n"
                  " key) echo 00112233445566778899aabbccddeeff;;\n"
                  ;; connect: say it listens, then stay until Emacs closes its input
-                 (format " connect) echo \"$NEOMOON_TUNNEL_KEY $2\" > %s; echo \"$*\" > %s.args; echo listening; exec cat;;\n" env env)
+                 (format " connect) echo \"$NEOMOON_TUNNEL_KEY $2\" > %s; echo \"$*\" > %s.args; echo \"listening 127.0.0.1:$2 for x\"; exec cat;;\n" env env)
                  "esac\n"))
        (set-file-modes fake #o755)
-       (unwind-protect (progn ,@body)
+       (unwind-protect
+           (cl-letf (((symbol-function 'neomoon-boot-tunnel--free-p)
+                      (lambda (port) (not (memq port taken)))))
+             ,@body)
          (when (process-live-p neomoon-boot-tunnel--process)
            (set-process-sentinel neomoon-boot-tunnel--process #'ignore)
            (delete-process neomoon-boot-tunnel--process))
@@ -287,6 +292,52 @@
     (let ((proc neomoon-boot-tunnel--process))
       (should (neomoon-boot-tunnel-start))
       (should (eq proc neomoon-boot-tunnel--process)))))
+
+(ert-deftest neomoon-boot-tunnel-moves-off-a-port-another-app-holds ()
+  "A second app on the phone has the first port: this one takes the next and keeps it in its block."
+  (neomoon-boot-test--tunnel 0
+    (setq taken '(18443 18543))
+    (neomoon-boot-tunnel-pair "endpointabc" "0123456789abcdef.s3cret")
+    (should (process-live-p neomoon-boot-tunnel--process))
+    (should (equal (plist-get nm-boot-conf :url) "http://127.0.0.1:18643/"))
+    (should (equal (plist-get nm-boot-conf :device) "neomoon-phone"))
+    (should (string-match-p ":url \"http://127.0.0.1:18643/\"" (neomoon-source-text user-init-file)))
+    (should (string-suffix-p " 18643\n" (neomoon-source-text env)))
+    ;; the other app is gone: the port of the block stays
+    (setq taken nil)
+    (neomoon-boot-tunnel--stop)
+    (should (neomoon-boot-tunnel-start))
+    (should (equal (plist-get nm-boot-conf :url) "http://127.0.0.1:18643/"))
+    ;; taken later, while the remote runs: its link follows
+    (setq taken '(18643))
+    (let ((neomoon-remote-link-url "http://127.0.0.1:18643/"))
+      (neomoon-boot-tunnel--stop)
+      (should (neomoon-boot-tunnel-start))
+      (should (equal neomoon-remote-link-url "http://127.0.0.1:18443/")))))
+
+(ert-deftest neomoon-boot-tunnel-paired-again-runs-with-the-new-key ()
+  "A second pairing stops the client that asks for the old key and keeps its port."
+  (neomoon-boot-test--tunnel 0
+    (neomoon-boot-tunnel-pair "endpointabc" "0123456789abcdef.s3cret")
+    (let ((old neomoon-boot-tunnel--process))
+      (neomoon-boot-tunnel-pair "endpointxyz" "0123456789abcdef.s3cret")
+      (should-not (eq old neomoon-boot-tunnel--process))
+      (should-not (process-live-p old))
+      (should (process-live-p neomoon-boot-tunnel--process))
+      (should (equal (plist-get nm-boot-conf :url) "http://127.0.0.1:18443/")))))
+
+(ert-deftest neomoon-boot-tunnel-free-p-sees-listeners-on-the-forwards-ports-too ()
+  (let* ((server (make-network-process :name "taken" :server t :noquery t :family 'ipv4
+                                       :host "127.0.0.1" :service t))
+         (port (process-contact server :service)))
+    (unwind-protect
+        (let ((neomoon-boot-tunnel-forwards nil))
+          (should-not (neomoon-boot-tunnel--free-p port))
+          (setq neomoon-boot-tunnel-forwards '("graphs"))
+          (should-not (neomoon-boot-tunnel--free-p (1- port))))
+      (delete-process server))
+    (let ((neomoon-boot-tunnel-forwards nil))
+      (should (neomoon-boot-tunnel--free-p port)))))
 
 (ert-deftest neomoon-boot-tunnel-forwards-follow-the-gateways-list ()
   "The gateway's list becomes `<port>=<name>' args after the gateway's; the client restarts only on a change."

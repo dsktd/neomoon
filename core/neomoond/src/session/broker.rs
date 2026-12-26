@@ -41,6 +41,7 @@ use super::cut;
 use super::home;
 use super::now;
 use super::safe;
+use super::trouble;
 use super::uuid4;
 use super::write_atomic;
 
@@ -440,6 +441,7 @@ impl super::shim::Actor for Session {
         if self.stdin.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_none() {
             return Err("claude is not running".into());
         }
+        let _saying = self.saying.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         self.shim(json!({"type": "shim_user", "text": text, "device": cut(&clean(device), 64)}));
         self.send(&json!({"type": "user", "message": {"role": "user", "content": text}}));
         Ok(())
@@ -733,6 +735,14 @@ pub struct Session {
     /// `busy/<role>.json` under the services dir: the busy state for the role's channel reader.
     busy_file: Option<PathBuf>,
     meter: Mutex<Meter>,
+    /// Held from a user message's line in the journal until claude has it, so that the recovery's
+    /// own never goes out beside one of the user's.
+    saying: Mutex<()>,
+    /// Finds out why there is no HTTP answer (a test puts its own here: no network).
+    probe: fn() -> trouble::Kind,
+    probing: AtomicBool,
+    /// Whether the recovery's one thread runs.
+    recovering: Mutex<bool>,
 }
 
 impl Session {
@@ -771,6 +781,10 @@ impl Session {
             busy: AtomicBool::new(false),
             busy_file: (!role.is_empty() && !cfg!(test)).then(|| services("BUSY_DIR", "busy").join(format!("{role}.json"))),
             meter: Mutex::new(Meter::default()),
+            saying: Mutex::new(()),
+            probe: if cfg!(test) { || trouble::Kind::Other } else { trouble::probe },
+            probing: AtomicBool::new(false),
+            recovering: Mutex::new(false),
         })
     }
 
@@ -925,6 +939,7 @@ impl Session {
             let cleaned = clean(text.as_str().unwrap_or_default());
             *text = cleaned.into();
         }
+        let _saying = self.saying.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if message["type"] == "user" {
             for (text, device) in fifo_users(&message) {
                 self.shim(json!({"type": "shim_user", "text": text, "device": cut(&clean(&device), 64)}));
@@ -1037,6 +1052,12 @@ impl Session {
         if kind.is_empty() {
             return;
         }
+        if trouble::unanswered(&event) {
+            self.find_out();
+        }
+        if turn_end {
+            self.recover();
+        }
         self.meter.lock().unwrap().see(&event, &self.statusline);
         let typ = event.get("type").and_then(Value::as_str);
         if typ == Some("control_request") {
@@ -1063,6 +1084,86 @@ impl Session {
                 .unwrap_or_default();
             self.keep_tasks(&tasks, event.get("session_id").cloned().unwrap_or_default());
         }
+    }
+
+    /// Ask the network, in a thread, why there is no HTTP answer: one probe at a time.
+    fn find_out(self: &Arc<Self>) {
+        if self.probing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = Arc::clone(self);
+        thread::spawn(move || {
+            let kind = (me.probe)();
+            me.probing.store(false, Ordering::SeqCst);
+            me.found(kind);
+            me.recover(); // the turn may have ended before the answer
+        });
+    }
+
+    /// Put a probe's answer in the document when it says something new. A connection that is back
+    /// after the turn gave up is not a fault of the API: the recovery sends then.
+    fn found(
+        &self,
+        kind: trouble::Kind,
+    ) {
+        use trouble::Kind;
+        let news = self.hub.trouble().is_some_and(|t| {
+            let back = kind == Kind::Api && t.ended.is_some() && t.kind != Kind::Other;
+            t.status.is_none() && t.kind != kind && !back
+        });
+        if news {
+            self.shim(json!({"type": "shim_trouble", "kind": kind}));
+        }
+    }
+
+    fn next_step(&self) -> trouble::Step {
+        let free = !self.busy() && !self.stopping.load(Ordering::SeqCst);
+        trouble::step(self.hub.trouble().as_ref(), free, now())
+    }
+
+    /// Send the session on once the API is back, after a turn that could not reach it. One thread,
+    /// which looks at the document again before every step and ends when there is nothing to do.
+    fn recover(self: &Arc<Self>) {
+        use trouble::Step;
+        let mut on = self.recovering.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *on || self.next_step() == Step::Stop {
+            return;
+        }
+        *on = true;
+        let me = Arc::clone(self);
+        thread::spawn(move || {
+            loop {
+                let step = {
+                    // under the lock: a trouble that comes now either is seen here or starts a new thread
+                    let mut on = me.recovering.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let step = me.next_step();
+                    *on = step != Step::Stop;
+                    step
+                };
+                let mut pause = trouble::PROBE_EVERY;
+                match step {
+                    Step::Stop => return,
+                    Step::Wait(left) => pause = pause.min(left),
+                    Step::Send => me.resend(),
+                    Step::Probe => match (me.probe)() {
+                        trouble::Kind::Api => me.resend(),
+                        kind => me.found(kind),
+                    },
+                }
+                thread::sleep(Duration::from_secs_f64(pause));
+            }
+        });
+    }
+
+    /// Say `RESEND` to claude, unless the user or an answer came first.
+    fn resend(&self) {
+        let _saying = self.saying.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let down = self.stdin.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_none();
+        if down || !matches!(self.next_step(), trouble::Step::Probe | trouble::Step::Send) {
+            return;
+        }
+        self.shim(json!({"type": "shim_user", "text": trouble::RESEND, "device": "neomoon", "resend": true}));
+        self.send(&json!({"type": "user", "message": {"role": "user", "content": trouble::RESEND}}));
     }
 
     /// Write tasks.json: claude's list, each task with the time it was first seen.
@@ -1185,7 +1286,8 @@ impl Session {
         }
     }
 
-    /// End claude on its own terms: its input closes, then it is told, then killed.
+    /// End claude on its own terms: its input closes, and it is told when that is not enough (in
+    /// the middle of a turn). Podman kills the container soon after.
     pub fn stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         let pid = match self.child.lock().unwrap().as_mut() {
@@ -1196,7 +1298,7 @@ impl Session {
             None => return,
         };
         *self.stdin.lock().unwrap() = None;
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + STOP_GRACE;
         while Instant::now() < deadline {
             match self.child.lock().unwrap().as_mut().map(Child::try_wait) {
                 Some(Ok(None)) => {}
@@ -1208,6 +1310,10 @@ impl Session {
         unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
     }
 }
+
+/// How long claude may take to end by itself once its input is closed. Well under the containers'
+/// `--stop-timeout` of 5 s (run.nu): the rest is for a clean exit on SIGTERM.
+const STOP_GRACE: Duration = Duration::from_secs(2);
 
 fn exit_code(status: std::process::ExitStatus) -> i32 {
     use std::os::unix::process::ExitStatusExt;
@@ -1704,6 +1810,89 @@ mod tests {
         let back = super::super::shim::Hub::restore("manager", &dir.join("stream.jsonl"));
         let started = back.document()["turns"][0]["started"].as_f64().unwrap();
         assert_eq!(started, at);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    const RETRY: &[u8] = b"{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":10,\"max_retries\":10,\"retry_delay_ms\":1,\"error_status\":null}\n";
+    const GAVE_UP: &[u8] = b"{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"terminal_reason\":\"api_error\",\"api_error\":\"connection_failed\",\"api_error_status\":null}\n";
+
+    /// A session whose claude is a `cat` into the file `said`, with `probe` for the network.
+    fn unreachable(
+        dir: &Path,
+        probe: fn() -> trouble::Kind,
+    ) -> Arc<Session> {
+        let mut session = Session::new(dir, vec![]).unwrap();
+        session.probe = probe;
+        let mut cat = Command::new("cat").stdin(Stdio::piped()).stdout(File::create(dir.join("said")).unwrap()).spawn().unwrap();
+        *session.stdin.lock().unwrap() = cat.stdin.take();
+        *session.child.lock().unwrap() = Some(cat);
+        Arc::new(session)
+    }
+
+    fn until(what: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !what() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        what()
+    }
+
+    #[test]
+    fn a_claude_that_goes_on_is_told_before_podman_kills_it() {
+        let dir = scratch("stop");
+        let session = Session::new(&dir, vec![]).unwrap();
+        *session.child.lock().unwrap() = Some(Command::new("sleep").arg("30").spawn().unwrap());
+        let begun = Instant::now();
+        session.stop();
+        let status = session.child.lock().unwrap().as_mut().unwrap().wait().unwrap();
+        assert_eq!(exit_code(status), -libc::SIGTERM);
+        assert!(begun.elapsed() < Duration::from_secs(4)); // --stop-timeout is 5
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_probe_names_a_lost_connection_in_the_journal() {
+        let dir = scratch("probe");
+        let session = unreachable(&dir, || trouble::Kind::Dns);
+        session.handle(RETRY);
+        assert!(until(|| session.hub.trouble().is_some_and(|t| t.kind == trouble::Kind::Dns)));
+        assert!(fs::read_to_string(dir.join("stream.jsonl")).unwrap().contains("shim_trouble"));
+        session.stop();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_is_sent_on_once_when_the_connection_is_back() {
+        let dir = scratch("resend");
+        let session = unreachable(&dir, || trouble::Kind::Api);
+        session.probing.store(true, Ordering::SeqCst); // no probe while claude retries: only the recovery's
+        session.handle(RETRY);
+        session.shim(json!({"type": "shim_trouble", "kind": "dns"}));
+        session.handle(GAVE_UP);
+        let said = || fs::read_to_string(dir.join("said")).unwrap().matches(trouble::RESEND).count();
+        assert!(until(|| said() == 1));
+        assert_eq!(session.hub.trouble().unwrap().sends, 1);
+        assert!(session.busy());
+        session.resend(); // a turn runs: nothing goes out twice
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(said(), 1);
+        session.stop();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_the_user_says_first_stops_the_recovery() {
+        let dir = scratch("said-first");
+        let session = unreachable(&dir, || trouble::Kind::Route);
+        session.handle(RETRY);
+        assert!(until(|| session.hub.trouble().is_some_and(|t| t.kind == trouble::Kind::Route)));
+        session.handle(GAVE_UP);
+        assert_eq!(session.next_step(), trouble::Step::Probe);
+        session.say("never mind");
+        assert_eq!(session.next_step(), trouble::Step::Stop);
+        session.resend();
+        assert_eq!(session.hub.trouble().unwrap().sends, 0);
+        session.stop();
         let _ = fs::remove_dir_all(&dir);
     }
 

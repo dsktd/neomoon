@@ -117,7 +117,7 @@ Starts from $NM_ROLES, a comma-separated list."
 ;; are `neomoon-source' sources and its points are handlers on the hooks core offers.
 
 (defconst neomoon-apps-index
-  '(neomoon-presence neomoon-board neomoon-fences neomoon-transcript neomoon-services neomoon-health neomoon-stage neomoon-inbox neomoon-devices neomoon-talk neomoon-preset neomoon-preload)
+  '(neomoon-presence neomoon-board neomoon-fences neomoon-commit neomoon-transcript neomoon-services neomoon-health neomoon-stage neomoon-inbox neomoon-devices neomoon-talk neomoon-embed neomoon-preset neomoon-edit neomoon-preload)
   "The apps shipped in apps/, each the feature of its file.")
 
 (defvar neomoon-start-hook nil "Run at the end of `neomoon-start': the point where an app begins.")
@@ -157,6 +157,8 @@ in `neomoon-apps-unavailable'."
           (why (push (cons name why) neomoon-apps-unavailable))
           (t (pcase-dolist (`(,old . ,new) (plist-get props :aliases)) (defvaralias old new))
              (dolist (point (plist-get props :offers)) (add-to-list 'neomoon-apps-points point))
+             (pcase-dolist (`(,source ,path ,reader) (plist-get props :sources)) ; first: a late start point reads them
+               (neomoon-source-define source path reader))
              (pcase-dolist (`(,hook . ,fn) (plist-get props :points))
                (if (not (memq hook neomoon-apps-points))
                    (display-warning 'neomoon-apps (format "%s: no point %s" name hook) :error)
@@ -166,9 +168,7 @@ in `neomoon-apps-unavailable'."
                    (funcall fn) (unless noninteractive (neomoon-region-update)))
                  (add-hook hook fn)))
              (pcase-dolist (`(,cmd ,key ,group . ,region) (plist-get props :commands))
-               (neomoon-keys-add cmd key group (car region)))
-             (pcase-dolist (`(,source ,path ,reader) (plist-get props :sources))
-               (neomoon-source-define source path reader))))))
+               (neomoon-keys-add cmd key group (car region)))))))
 
 (defun neomoon-apps-register (name props)
   "Record the app NAME with PROPS and the feature of its file; wire nothing.
@@ -340,17 +340,34 @@ when the UI document DOCUMENT changes (a remote client's update).")
 
 (setf (alist-get "apps" neomoon-settings-heads nil nil #'equal) #'neomoon-settings--apps-head)
 
+(defun neomoon-settings--all-button ()
+  "The phone's button that lists the settings, or puts them away again."
+  (let ((all (neomoon-get "ui/settings-all" 'open)))
+    (concat "\n" (neomoon-widget-button (if all "Hide settings" "All settings") 'secondary
+                                        (lambda () (neomoon-ui-set "settings-all" `((open . ,(not all)))))))))
+
+(defun neomoon-settings--short (r)
+  "The setting R as one line of a phone: its name and as much of its value as fits."
+  (let ((print-escape-newlines t))
+    (concat (truncate-string-to-width
+             (format "%s  %S" (string-remove-prefix "neomoon-" (alist-get 'var r)) (alist-get 'value r)) (1- (frame-width)) nil nil "…")
+            "\n")))
+
+;; On a phone a hundred names with their values and texts are a wall: what the page is for there
+;; (the version, the path, the services) stays, the settings wait behind a button.
 (neomoon-defview settings
-  :reads (lambda (_) (cons '("ui/settings")
+  :reads (lambda (_) (append '(("ui/settings") ("ui/settings-all"))
                            (mapcar (lambda (h) (list (concat "ui/" (car h)))) neomoon-settings-heads)))
   :nodes (lambda (_)
            (append (cl-loop for (doc . fn) in neomoon-settings-heads for text = (funcall fn)
                             when text collect (cons (concat "head/" doc) text))
-                   (mapcar (lambda (r) (cons (alist-get 'var r) r)) (neomoon-settings-rows))))
+                   (and (eq neomoon-region-shape 'narrow) (list (cons "all" (neomoon-settings--all-button))))
+                   (and (or (not (eq neomoon-region-shape 'narrow)) (neomoon-get "ui/settings-all" 'open))
+                        (mapcar (lambda (r) (cons (alist-get 'var r) r)) (neomoon-settings-rows)))))
   :draw (lambda (r _)
-          (if (stringp r) (concat r "\n")
-            (format "%-32s %-12S %s\n" (alist-get 'var r) (alist-get 'value r)
-                    (alist-get 'doc r))))
+          (cond ((stringp r) (concat r "\n"))
+                ((eq neomoon-region-shape 'narrow) (neomoon-settings--short r))
+                (t (format "%-32s %-12S %s\n" (alist-get 'var r) (alist-get 'value r) (alist-get 'doc r)))))
   :keys (define-keymap "e" #'neomoon-settings-edit))
 
 (defun neomoon-settings-edit ()
@@ -389,6 +406,7 @@ Each is safe to repeat, so a promoted fix takes effect without a restart."
   ;; a collection costs the live heap, not the threshold: the stock 800 kB ran 28 a second (12-12)
   ;; and the window scrolls a line at a time, never recentres on point (the user, 12-13)
   (setq gc-cons-threshold (* 64 1024 1024) scroll-conservatively 101)
+  (add-hook 'post-command-hook #'neomoon-scroll-margin-keep)   ; `neomoon-scroll-margin'
   ;; the palette is drawn for the dark ground of neomoon-desk: without it the colours land on white
   (unless noninteractive (or (memq 'neomoon-desk custom-enabled-themes) (enable-theme 'neomoon-desk))
     (neomoon-frame-border)

@@ -1,5 +1,6 @@
 #!/usr/bin/env nu
-# `neom editor roles` (nu tests/editor-roles-test.nu): the file that names the roles a slot follows.
+# `neom editor roles` (nu tests/editor-roles-test.nu): the file that names the roles a slot follows,
+# and the slots the host config adds.
 
 use std/assert
 
@@ -8,6 +9,12 @@ const RUN = path self | path expand | path dirname | path dirname | path join ru
 def neom [home: string, ...args: string]: nothing -> record {
     with-env {HOME: $home, NEOMOON_CONTAINERENV: ($home | path join not-a-container), NEOMOON_FLAKE: "1"} {
         ^nu $RUN editor roles ...$args | complete
+    }
+}
+
+def plan [home: string, role: string]: nothing -> record {
+    with-env {HOME: $home, NEOMOON_CONTAINERENV: ($home | path join not-a-container), NEOMOON_FLAKE: "1"} {
+        ^nu $RUN container plan $role | complete
     }
 }
 
@@ -30,4 +37,35 @@ def main [] {
     assert ((neom $home c manager).exit_code != 0)
     assert ((neom $home stable dev c).exit_code != 0)
     print "ok   a bad slot or too many words are refused"
+
+    let config = $home | path join config.json
+    {neomoon: {slots: [{name: scratch}]}} | to json | save $config
+    with-env {NEOMOON_CONFIG: $config} {
+        assert ((neom $home).stdout | str contains "slot scratch: roles manager")
+        assert equal (neom $home scratch mechanic).exit_code 0
+        assert equal (open --raw (file $home claude-neomacs-scratch)) "mechanic\n"
+        let plan = plan $home editor-scratch
+        assert equal $plan.exit_code 0 $plan.stderr
+        for want in ["name claude-emacs-scratch" "role editor-scratch" "NEOMOON_SLOT=scratch" "claude-neomacs-scratch/socket"] {
+            assert ($plan.stdout | str contains $want) $"the plan lacks ($want): ($plan.stdout)"
+        }
+    }
+    print "ok   a slot the host config adds has its own roles file and container plan"
+    # a machine before the first login (#108)
+    for role in [editor mechanic] {
+        let plan = (plan $home $role).stdout | lines
+        for hidden in ($plan | parse -r '^--volume=/dev/null:(?<dst>.*)/\.credentials\.json:ro$' | get dst) {
+            let src = $plan | parse -r '^--volume=(?<src>[^:]*):(?<dst>[^:]*):ro$' | where dst == $hidden | get 0.src
+            assert ($"touch ($src)/.credentials.json" in $plan) $"($role): nothing makes ($src)/.credentials.json"
+        }
+    }
+    assert ((plan $home editor).stdout | str contains "/.credentials.json:ro")
+    print "ok   every credentials file that is hidden is made before the start"
+    for bad in ["../x" "b" "dev" "Up" "gnu"] {
+        {neomoon: {slots: [{name: $bad}]}} | to json | save -f $config
+        let out = with-env {NEOMOON_CONFIG: $config} { neom $home }
+        assert ($out.exit_code != 0) $"($bad) was accepted"
+        assert ($out.stderr | str contains "neomoon.slots") $out.stderr
+    }
+    print "ok   an invalid or taken slot name in the host config is refused"
 }

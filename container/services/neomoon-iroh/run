@@ -3,10 +3,12 @@
 # (docs/iroh-tunnel.md; the source is src/ here). The iroh connection is the login: a client
 # whose node id is a line of `allowed` here is that device, any other node is refused, and what
 # comes in goes to the gateway's tunnel socket only, never to the proxy. Nothing here listens on
-# TCP; iroh's UDP socket stays in the container unless env sets NEOMOON_IROH_PORT (and
-# NEOMOON_IROH_ADDRS, the host's LAN ip:port) and the host relays it (docs/iroh-tunnel.md). Shipped disabled.
+# TCP; iroh's UDP socket stays in the container unless the host sets programs.neomoon.remote.iroh.port
+# (NEOMOON_IROH_PORT, the host relays it and writes its LAN addresses to lan-addrs; NEOMOON_IROH_ADDRS
+# adds fixed ones: docs/iroh-tunnel.md). Shipped disabled.
 #   allowed   <node id> <device> [readonly] [secrets] [approve] [alarms], one client a line
 #   secret    this node's key (0600, made on the first run)
+#   lan-addrs the host's LAN ip:port, written by the host service, when the port is set
 #   ticket    what the client's `dumbpipe connect-tcp` takes; node-id is this node's id
 # A node that is not allowed may still send one pairing code (neomoon-devices-pair); a good one
 # adds its line to `allowed`. The same binary is the client the Neomoon APK ships (src/client.rs).

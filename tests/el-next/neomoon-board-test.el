@@ -124,6 +124,13 @@
      (should (string-match-p "Go now +yes" text)))
    (should (string-match-p "nope is gone" (neomoon-board-detail-test--text "manager/nope")))))
 
+(ert-deftest neomoon-board-detail-web-address-is-a-link ()
+  (let ((text (neomoon-board--detail-draw '(fact "Note" "https://x.test/runs/2 · 40 min") "manager/ci-2")))
+    (should (string-match "https" text))
+    (should (equal (get-text-property (match-beginning 0) 'neomoon-url text) "https://x.test/runs/2"))
+    (should (eq (get-text-property (match-beginning 0) 'keymap text) neomoon-md-link-map))
+    (should-not (get-text-property (string-match "40 min" text) 'neomoon-url text))))
+
 (ert-deftest neomoon-board-detail-stop-and-message-go-to-the-op-layer ()
   (neomoon-board-detail-test--with
    (with-current-buffer (neomoon-board-detail-open "manager/toolu_a")
@@ -747,6 +754,34 @@ session (a restart) has none."
           (cl-letf (((symbol-function 'neomoon-view-key-at) #'ignore)) (neomoon-transcript-modal-enter))
           (should (equal opened "manager/a2")))))))
 
+(ert-deftest neomoon-board-shows-an-agents-type-without-its-plugin ()
+  "Every place that shows a type leaves out the plugin's prefix; the row keeps the
+full name, and the agent still finds its record by it."
+  (should (equal (mapcar #'neomoon-agent-type-name '("neomoon:implementer" "a:b:scout" "general-purpose" "Fix: the run" nil))
+                 '("implementer" "scout" "general-purpose" "Fix: the run" nil)))
+  (let ((neomoon-widget-renderer 'text) (neomoon-region-shape 'wide) (neomoon-state--docs (make-hash-table :test #'equal))
+        (neomoon-state--dirty nil) (neomoon-state--subs nil) (now (float-time)))
+    (neomoon-state-load
+     "session/manager"
+     `((blocks ((id . "c1") (type . "tool_use") (use_id . "u1") (name . "Agent") (started . ,now) (input)))
+       (agents ((id . "a1") (state . "running") (type . "neomoon:implementer") (parent_block . "c1")))))
+    (neomoon-board-test--tasks
+     `(((id . "agent-z") (kind . "agent") (title . "neomoon:implementer") (state . "running") (where . "manager") (started . ,now))
+       ((id . "agent-y") (kind . "agent") (title . "neomoon:scout") (state . "running") (where . "manager") (started . ,now))))
+    (neomoon-board-test--queue '(((id . "7") (title . "First") (agent . "neomoon:reviewer"))))
+    (let* ((rows (neomoon-board-rows))
+           (agent (seq-find (lambda (r) (eq (plist-get r :kind) 'agent)) (seq-filter (lambda (r) (plist-get r :state)) rows)))
+           (shown (concat (neomoon-board-text) "\n"
+                          (mapconcat (lambda (w) (neomoon-test-visible (funcall (nth 2 w) (nth 3 w) "manager")))
+                                     (neomoon-board-middle "manager") "")
+                          (format "%S" (mapcar #'neomoon-board--detail-facts '("manager/a1" "manager/agent-y" "queue/7"))))))
+      (should (equal (plist-get agent :type) "neomoon:implementer"))
+      (should (equal (plist-get agent :record) "agent-z"))
+      (should (string-match-p "implementer" shown))
+      (should (string-match-p "scout" shown))
+      (should (string-match-p "reviewer" shown))
+      (should-not (string-match-p "neomoon:" shown)))))
+
 (ert-deftest neomoon-board-middle-sums-up-several-live-items ()
   "More than one item puts a summary line first, with the steps of all that report them."
   (cl-letf (((symbol-function 'neomoon-board--role-rows)
@@ -758,8 +793,53 @@ session (a restart) has none."
       (should (equal (mapcar #'car nodes) '("live/summary" "live/a" "live/c" "live/d")))
       (should (equal (plist-get first :progress) '((done . 3) (total . 8)))))))
 
-(ert-deftest neomoon-board-middle-shows-quiet-and-project-progress ()
-  "Nothing running is said; a milestone with a DOING, STRT or NEXT item (or a running task) has
+(ert-deftest neomoon-board-middle-bands-every-other-task-with-what-is-under-it ()
+  (cl-letf (((symbol-function 'neomoon-board--role-rows)
+             (lambda (_) '((:key "a" :depth 2 :kind agent :state "running" :label "A" :since 1)
+                           (:key "a/1" :depth 3 :kind agent :state "running" :label "A1" :since 1)
+                           (:key "b" :depth 2 :kind agent :state "running" :label "B" :since 1)
+                           (:key "b/1" :depth 3 :kind cmd :state "running" :label "B1" :since 1)
+                           (:key "c" :depth 2 :kind cmd :state "running" :label "C" :since 1)))))
+    (let* ((neomoon-widget-renderer 'text) (nodes (cdr (neomoon-board-middle "r")))
+           (tint (lambda (n) (plist-get (car (last (ensure-list (get-text-property 0 'face (neomoon-transcript--draw (cdr n) "r"))))) :background))))
+      (should (equal (mapcar (lambda (n) (plist-get (nth 3 n) :alt)) nodes) '(nil nil t t nil)))
+      (should (equal (mapcar (lambda (n) (plist-get (nth 3 n) :last)) nodes) '(nil t nil t t)))
+      (should (equal (funcall tint (nth 0 nodes)) (plist-get (neomoon-transcript-tint-of 'live) :background)))
+      (should (equal (funcall tint (nth 2 nodes)) (plist-get (neomoon-transcript-tint-of 'live-alt) :background))))))
+
+(ert-deftest neomoon-board-a-task-of-live-is-a-round-plate-with-nothing-left-of-it ()
+  "The counts have no tint; a phone, or a frame without images, has bands."
+  (cl-letf (((symbol-function 'neomoon-widget--svg) (lambda (cells &rest _) (make-string cells ?\s))))
+    (let* ((neomoon-region-shape 'wide) (row '(:kind agent :type "scout" :purpose "P" :ago "2m" :step "S" :task "a" :detail "r/a"))
+           (draw (lambda (data) (neomoon-transcript--draw (list 'widget #'neomoon-board-middle-draw data) "r")))
+           (left (lambda (s) (string-search ":background" (format "%S" (get-text-property 0 'face (get-text-property 0 'line-prefix s))))))
+           (rows (lambda (s) (cl-count ?\n s))) (bands (let ((neomoon-widget-renderer 'text)) (funcall draw row)))
+           (neomoon-widget-renderer 'svg))
+      (should (funcall left bands))
+      (should-not (funcall left (funcall draw row)))
+      (should (equal (get-text-property 0 'neomoon-detail (funcall draw row)) "r/a"))
+      (should (= (funcall rows (funcall draw row)) (funcall rows bands)))
+      (should (= (funcall rows (funcall draw (append row '(:first t :last t)))) (+ 2 (funcall rows bands))))
+      (should-not (string-search ":background" (format "%S" (get-text-property 2 'face (funcall draw '(:kind summary :agents 2 :cmds 0))))))
+      (let ((neomoon-region-shape 'narrow)) (should (= (funcall rows (funcall draw '(:kind cmd :label "x" :ago "1m" :task "a" :first t))) 1))))))
+
+(ert-deftest neomoon-board-the-timeline-runs-through-live-with-each-tasks-mark ()
+  "Every line has the timeline; the purpose's line has the ring, full when it waits on the user.
+The elapsed time is left of it; a phone has no room there."
+  (let ((neomoon-widget-renderer 'text))
+    (dolist (neomoon-region-shape '(wide narrow))
+      (let ((time (if (eq neomoon-region-shape 'wide) "2m " ""))
+            (marks (lambda (row)
+                     (mapcar (lambda (l) (string-trim (substring-no-properties (get-text-property 0 'line-prefix l))))
+                             (split-string (neomoon-transcript--draw (list 'widget #'neomoon-board-middle-draw row) "r") "\n" t))))
+            (row '(:kind agent :type "scout" :label "Title" :purpose "P" :step "S" :ago "2m" :task "a")))
+        (should (equal (funcall marks row) (list "│" (concat time "○") "│")))
+        (should (equal (funcall marks (append '(:wait "user") row)) (list "│" (concat time "●") "│" "│")))
+        (should (equal (funcall marks '(:kind summary :agents 2)) '("│")))))
+    (should (string-search "│" (get-text-property 0 'line-prefix (neomoon-transcript--draw '(rule "chat") "r"))))))
+
+(ert-deftest neomoon-board-middle-shows-project-progress-only-while-something-runs ()
+  "Idle, Live is empty; with something running or queued, a milestone with a DOING, STRT or NEXT item (or a running task) has
 its items done of all, dropped ones left out; TODO/WAIT-only and finished ones are hidden."
   (let ((neomoon-widget-renderer 'text) (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
     (neomoon-board-test--tracker '(((state . "DONE") (milestone . "Now")) ((state . "DOING") (milestone . "Now"))
@@ -767,21 +847,29 @@ its items done of all, dropped ones left out; TODO/WAIT-only and finished ones a
                                     ((state . "TODO") (milestone . "Idle")) ((state . "WAIT") (milestone . "Idle"))
                                     ((state . "DONE") (milestone . "Old"))))
     (cl-letf (((symbol-function 'neomoon-board--role-rows) (lambda (_) nil)))
-      (should (equal (mapcar #'car (neomoon-board-middle "r")) '("quiet" "live/project/Now" "live/project/Later"))))
+      (should-not (neomoon-board-middle "r")))
+    (dolist (state '("running" "queued"))
+      (cl-letf (((symbol-function 'neomoon-board--role-rows)
+                 (lambda (_) `((:key "c" :depth 2 :kind cmd :state ,state :label "C" :since 1)))))
+        (should (equal (mapcar #'car (neomoon-board-middle "r")) '("live/c" "live/project/Now" "live/project/Later")))))
     (should (equal (neomoon-board--projects) '(("Now" 1 2) ("Later" 0 1))))
     (should (string-match-p "Now.*1/2" (neomoon-test-visible (neomoon-board-middle-draw '(:kind project :label "Now" :progress ((done . 1) (total . 2))) "r"))))))
 
 (ert-deftest neomoon-board-middle-shows-the-foreground-call-while-the-turn-runs ()
   "A tool call of the role's own without its result is a Live row while the turn runs;
-an answered one, an agent's or an Agent call is not; an idle session has none."
+an answered one, an agent's, an Agent call, one still being written or one a restart cut off is not; an
+idle session has none."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
         (doc (lambda (state)
-               `((session (state . ,state))
-                 (blocks ((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (input (description . "Build it")))
+               `((session (state . ,state)) (turns ((id . "t1") (state . "interrupted")) ((id . "t2") (state . "running")))
+                 (blocks ((id . "c0") (turn . "t1") (type . "tool_use") (use_id . "u0") (tool . "Bash") (input (description . "Cut off")))
+                         ((id . "c1") (turn . "t2") (type . "tool_use") (use_id . "u1") (tool . "Bash") (input (description . "Build it")))
                          ((id . "c2") (type . "tool_use") (use_id . "u2") (tool . "Read") (input))
                          ((id . "r2") (type . "tool_result") (tool_use . "u2"))
                          ((id . "c3") (type . "tool_use") (use_id . "u3") (tool . "Agent") (input (description . "Sub")))
-                         ((id . "c4") (type . "tool_use") (use_id . "u4") (tool . "Bash") (agent . "a1")))))))
+                         ((id . "c4") (type . "tool_use") (use_id . "u4") (tool . "Bash") (agent . "a1"))
+                         ;; still being written: nothing runs, and there is no input to name it by
+                         ((id . "c5") (turn . "t2") (type . "tool_use") (use_id . "u5") (tool . "Bash") (state . "open") (input)))))))
     (neomoon-state-load "session/r" (funcall doc "running"))
     (should (equal (mapcar (lambda (row) (plist-get row :label)) (neomoon-board--foreground "r")) '("Build it")))
     (neomoon-state-load "session/r" (funcall doc "idle"))
@@ -866,6 +954,24 @@ wait and next from the record; a running build of the agent is its wait; stale a
         (should (equal (mapcar #'car nodes) '("live/task/agent-a1")))
         (should (equal (plist-get (nth 3 (car nodes)) :wait) "cmd: Compiling syn v2 12/345"))))))
 
+(ert-deftest neomoon-board-middle-gives-each-crate-of-a-build-one-line-under-it ()
+  "One entry for the build, on its own or as its agent's wait, then a line for each crate."
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+        (neomoon-widget-renderer 'text)
+        (agent '((id . "agent-a1") (kind . "agent") (title . "A") (state . "running") (where . "r")))
+        (build '((id . "heavy-1") (kind . "heavy") (title . "cargo: rustc app") (state . "running") (where . "r")
+                 (step . "compiling 2 crates (9 so far)\ntokio  12s\nring  9s") (progress (done . 7) (total . 120) (about . t)))))
+    (dolist (tasks (list (list build) (list agent (cons '(owner . "a1") build))))
+      (neomoon-board-test--tasks tasks)
+      (dolist (neomoon-region-shape '(wide narrow))
+        (let* ((nodes (neomoon-board-middle "r"))
+               (lines (split-string (neomoon-test-visible (neomoon-board-middle-draw (nth 3 (car nodes)) "r")) "\n" t)))
+          (should (= (length nodes) 1))
+          (should (= (cl-count-if (lambda (l) (string-search "compiling 2 crates" l)) lines) 1))
+          (should (= (cl-count-if (lambda (l) (string-search "~7/120" l)) lines) 1))   ; the whole build's bar, once
+          (should (equal (mapcar #'string-trim (last lines 2)) '("tokio  12s" "ring  9s"))))))
+    (should-not (string-search "\n" (plist-get (neomoon-board--task-row "r" build 1) :latest)))))
+
 (ert-deftest neomoon-board-middle-draw-lays-out-the-five-fields ()
   "Narrow and wide: up to three lines; a line without data is left out; a wait on the user
 takes the warning face."
@@ -874,18 +980,67 @@ takes the warning face."
                 :step "Read the guide" :progress ((done . 3) (total . 7) (eta_s . 240)) :wait "build: exr 16/43" :next "write tests"))
          (draw (lambda (shape row) (let ((neomoon-region-shape shape)) (neomoon-board-middle-draw row "r")))))
     (let ((lines (split-string (neomoon-test-visible (funcall draw 'narrow row)) "\n" t)))
-      (should (= (length lines) 3))
-      (should (string-match-p "implementer Live as a live window.*12m" (nth 0 lines)))
-      (should (string-match-p "└ Read the guide.*3/7 ~4m" (nth 1 lines)))
-      (should (string-match-p "⏸ +build +exr 16/43 · then: write tests" (nth 2 lines))))
+      (should (= (length lines) 4))
+      (should (equal (nth 0 lines) "Draw Live"))
+      (should (string-match-p "implementer Live as a live window.*12m" (nth 1 lines)))
+      (should (string-match-p "└ Read the guide.*3/7 ~4m" (nth 2 lines)))
+      (should (string-match-p "⏸ +build +exr 16/43 · then: write tests" (nth 3 lines))))
     (let ((lines (split-string (neomoon-test-visible (funcall draw 'wide row)) "\n" t)))
-      (should (= (length lines) 3))
-      (should (string-match-p "└ Read the guide$" (nth 1 lines)))
-      (should (string-match-p "Draw Live.*⏸ +build +exr 16/43" (nth 2 lines))))
+      (should (= (length lines) 4))
+      (should (equal (nth 0 lines) "Draw Live"))
+      (should (string-match-p "implementer.*Live as a live wi" (nth 1 lines)))
+      (should (string-match-p "└ Read the guide$" (nth 2 lines)))
+      (should (string-match-p "\\` *⏸ +build +exr 16/43" (nth 3 lines))))
     (should (= 1 (length (split-string (neomoon-test-visible (funcall draw 'narrow '(:kind cmd :label "x" :ago "1m"))) "\n" t))))
     (let ((s (funcall draw 'narrow '(:kind agent :label "x" :ago "1m" :wait "user"))))
       (should (eq (get-text-property (string-search "x" s) 'face s) 'neomoon-pending))
       (should (string-match-p "⏸ +you" (neomoon-test-visible s))))))
+
+(ert-deftest neomoon-board-middle-draw-gives-the-purpose-the-window ()
+  "A wide window shows a long purpose; the meter and the time keep to its end."
+  (let ((neomoon-widget-renderer 'text) (neomoon-region-shape 'wide) (purpose (make-string 90 ?p)))
+    (cl-letf (((symbol-function 'neomoon-widget-room) (lambda () 170)))
+      (should (string-search purpose (neomoon-test-visible
+                                      (neomoon-board-middle-draw `(:kind agent :type "scout" :purpose ,purpose :ago "2m") "r")))))))
+
+(ert-deftest neomoon-board-an-agent-without-a-title-has-its-type-in-the-pill ()
+  "Its record is titled by the type (12-25: an empty pill, the type as the purpose);
+it says its step, and quiet once nothing came for long."
+  (let* ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+         (neomoon-widget-renderer 'text) (neomoon-region-shape 'wide) (now (float-time))
+         (line (lambda (updated)
+                 (neomoon-board-test--tasks `(((id . "agent-a1") (kind . "agent") (title . "neomoon:researcher") (state . "running") (where . "r")
+                                               (step . "WebFetch x.org") (started . ,(- now 20000)) (updated . ,updated) (resume (agent . "a1")))))
+                 (neomoon-test-visible (neomoon-board-middle-draw (nth 3 (car (neomoon-board-middle "r"))) "r")))))
+    (should (string-match-p "\\` *researcher +WebFetch x.org" (funcall line now)))
+    (should-not (string-search "\n" (funcall line now)))   ; the step once, no line of its own
+    (should (string-match-p " quiet 5h" (funcall line (- now 19000))))
+    (should (equal (neomoon-board--task-type '((kind . "agent") (title . "Fix the board"))) ""))
+    (should (equal (neomoon-board--task-type '((kind . "agent") (title . "Fix") (resume (brief . "/b")))) ""))))
+
+(ert-deftest neomoon-board-middle-draw-puts-the-title-above-as-a-heading ()
+  "A title that differs from the purpose is the entry's first line, not dim, with the
+row's detail; the same text is shown once, on the pill's line."
+  (let ((neomoon-widget-renderer 'text) (title "#24 scroll path: why not native"))
+    (dolist (neomoon-region-shape '(wide narrow))
+      (let* ((s (neomoon-board-middle-draw `(:kind agent :type "scout" :label ,title :purpose "Reading xdisp" :ago "2m"
+                                             :kids 2 :detail "r/a1")
+                                           "r"))
+             (lines (split-string (neomoon-test-visible s) "\n" t)))
+        (should (equal (car lines) title))
+        (should (string-match-p "scout.*Reading xdisp · 2 agents" (nth 1 lines)))
+        (should (= (length lines) 2))
+        (should (memq 'bold (ensure-list (get-text-property 0 'face s))))
+        (should (equal (get-text-property 0 'neomoon-detail s) "r/a1")))
+      (dolist (row `((:kind agent :type "scout" :label ,title :purpose ,title :ago "2m" :kids 2)
+                     (:kind cmd :label "cargo test" :ago "8s")))
+        (let ((lines (split-string (neomoon-test-visible (neomoon-board-middle-draw row "r")) "\n" t)))
+          (should (= (length lines) 1))))
+      (let ((long (car (split-string (neomoon-test-visible
+                                      (neomoon-board-middle-draw `(:kind agent :label ,(make-string 200 ?x) :purpose "p" :ago "2m") "r"))
+                                     "\n"))))
+        (should (string-suffix-p "…" long))
+        (should (<= (string-width long) (neomoon-widget-room)))))))
 
 (ert-deftest neomoon-board-a-lost-task-lingers-like-an-ended-one ()
   (let ((now (float-time)))

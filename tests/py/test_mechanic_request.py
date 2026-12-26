@@ -93,19 +93,6 @@ class MechanicRequest(unittest.TestCase):
         self.assertEqual(oct(kept.stat().st_mode)[-3:], "600")
         self.refused("repair", "again", "log", str(log.parent / "missing.log"))
 
-    def test_repair_and_queue_add_warn_like_the_coach(self):
-        proc = self.run_bin("repair", "fix the commit on the branch")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("coach: brief lacks", proc.stderr)
-        self.assertIn("trailers", proc.stderr)
-        proc = self.run_bin("queue", "add", "chore", "tidy", "commit it, no trailers")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("coach: brief lacks", proc.stderr)
-        self.assertNotIn("trailers", proc.stderr)
-        proc = self.run_bin("repair", "look at the proxy")
-        self.assertNotIn("coach:", proc.stderr)
-        self.assertEqual(len(self.lines("requests")), 2)
-
     def entries(self):
         return {e["id"]: e for e in json.loads(self.db.read_text())}
 
@@ -249,14 +236,6 @@ class MechanicRequest(unittest.TestCase):
         self.assertIn("not JSON", self.refused("record", "{"))
         self.assertIn("object", self.refused("record", "[1]"))
         self.assertFalse((self.dir / "repairs.jsonl").exists())
-
-    def test_mark_sets_reverted_once(self):
-        rid = self.ok("record", json.dumps(RECORD))
-        self.ok("mark", rid, "1700001000")
-        self.ok("mark", rid, "1700002000")
-        row = json.loads((self.dir / "repairs.jsonl").read_text())
-        self.assertEqual(row["reverted"], 1700001000)
-        self.refused("mark", "nope", "1700001000")
 
     def test_repair_from_cal_is_refused(self):
         self.refused("repair", "from", "cal", "look at the proxy")

@@ -9,7 +9,7 @@
 
 ;; What the host does for the editor, shown and reached from it, each as one
 ;; view of the stage or one row of the tools group: how far an update is, the
-;; manager's Claude sign-in, the newest digest and report and the service list,
+;; roles' Claude sign-ins, the newest report and the service list,
 ;; and the host terminal's screen with a proposal the user runs.  All four read
 ;; the host's own files or ask its services, so none is available on a remote
 ;; client.  Terms: see neomoon.el.
@@ -24,9 +24,11 @@
 ;;
 ;; update   the records of .services/update as the document "update"; the view
 ;;          draws the times they carry, not ages, so it has no clock (P9)
-;; signin   the signin service's socket (container/services/signin); the code
-;;          goes to the service and nowhere else
-;; toolbox  the sources "digests" and "reports", and `claude-services list'
+;; signin   the roles' status files as the document "signin", and the socket of
+;;          each one's sign-in service (container/services/signin); the code
+;;          goes to the service and nowhere else.  A role with no sign-in, as
+;;          on a new machine, opens the view by itself, once
+;; toolbox  the source "reports", and `claude-services list'
 ;; term     the mirror of the host terminals (docs/host-term.md): read only,
 ;;          binds no RET (P4); a proposal is one request file in the spool
 
@@ -41,9 +43,8 @@
 
 ;; `neomoon-services-update' (u), `neomoon-services-signin' (S) and
 ;; `neomoon-services-term' (h) show their view in the stage region; the keys of
-;; a view are in its docstring.  `neomoon-services-toolbox-digest' (g),
-;; `-toolbox-report' (M) and `-toolbox-services' (e) are rows of the tools
-;; group.  The API entries `term read' and `term propose' are what an agent
+;; a view are in its docstring.  `neomoon-services-toolbox-report' (M) and
+;; `-toolbox-services' (e) are rows of the tools group.  The API entries `term read' and `term propose' are what an agent
 ;; uses; a one-line nu or sh block of a reply gets a Run on host button.
 
 ;;; Code:
@@ -76,7 +77,7 @@
 
 ;; For a host's own init, not settings.
 (defvar neomoon-services-update-zone nil "The time zone the times are shown in; nil is local.")
-(defvar neomoon-services-signin-socket nil "The socket of the signin service, else signin/sock of the services.")
+(defvar neomoon-services-signin-socket nil "The socket of the signin service, else the role's in signin/ of the services.")
 
 
 ;;;; Update
@@ -95,12 +96,18 @@
   (let ((stage (neomoon-services--update-words (expand-file-name "stage-state" dir)))
         (roll (neomoon-services--update-words (expand-file-name "state" dir)))
         (staged (neomoon-services--update-json (expand-file-name "staged.json" dir)))
+        (held (alist-get 'roles (neomoon-services--update-json (expand-file-name "held.json" dir))))
+        (restarting (neomoon-services--update-json (expand-file-name "restarting.json" dir)))
+        (waiting (neomoon-services--update-json (expand-file-name "waiting.json" dir)))
         (images (neomoon-services--update-json (expand-file-name "images.json" dir))))
     `(,@(and stage `((stage (word . ,(nth 0 stage)) (at . ,(string-to-number (or (nth 1 stage) "0")))
                             (detail . ,(nth 2 stage)))))
       ,@(and roll `((roll (word . ,(nth 0 roll)) (at . ,(string-to-number (or (nth 1 roll) "0")))
                           (role . ,(nth 2 roll)) (outcome . ,(nth 3 roll)))))
+      ,@(and held `((held . ,(mapcar (lambda (h) (cons (alist-get 'role h) (alist-get 'work h))) held))))
+      ,@(and waiting `((waiting . ,(mapcar (lambda (w) (alist-get 'role w)) waiting))))
       ,@(and staged `((staged (rev . ,(alist-get 'rev staged)) (built . ,(alist-get 'built staged)))))
+      ,@(and restarting `((restarting (at . ,(alist-get 'at restarting)) (roles . ,(append (alist-get 'roles restarting) nil)))))
       (roles . ,(mapcar (lambda (r) (let ((now (alist-get 'current (cdr r))))
                                       `((role . ,(symbol-name (car r))) (rev . ,(alist-get 'rev now))
                                         (time . ,(alist-get 'time now)))))
@@ -124,6 +131,10 @@
                                 at)
                         'neomoon-pending))
       ("failed" (cons (format "The build failed %s: see update/stage.log" at) 'neomoon-error))
+      ((guard (alist-get 'held doc))
+       (cons (format "New image, once quiet for 5 minutes: %s"
+                     (mapconcat (lambda (h) (format "%s (%s)" (car h) (cdr h))) (alist-get 'held doc) ", "))
+             'neomoon-pending))
       ((guard staged)
        (cons (format "An image is staged · built %s · rev %s · the next recreate takes it"
                      (neomoon-services--update-time (alist-get 'built staged)) (neomoon-services--update-short (alist-get 'rev staged)))
@@ -158,6 +169,8 @@
                                                 (neomoon-services--update-time (alist-get 'time r)))
                                         nil)))
                 (alist-get 'roles doc))
+      ,@(and (alist-get 'waiting doc)
+             '(("waiting" . ("The stable editor keeps running; for its update, on the host: neom container restart editor-stable" . neomoon-pending))))
       ("how" . ("Recreate on the current image: on the host, neom container restart" . neomoon-time)))))
 
 (defun neomoon-services--update-draw (data _arg)
@@ -176,19 +189,95 @@
   (neomoon-source-watch "update")
   (when (derived-mode-p 'neomoon-view-mode) (neomoon-view-render)))
 
+(defun neomoon-services--restart-coming (doc)
+  "The container restart DOC says is on its way, (TEXT . NOW), or nil.
+NOW is non-nil when it is seconds away.  What nothing took up for half an
+hour is no news."
+  (let* ((stage (alist-get 'stage doc)) (word (alist-get 'word stage)) (at (alist-get 'at stage 0)) (detail (alist-get 'detail stage))
+         (roll (alist-get 'roll doc)) (rolled (alist-get 'at roll 0)) (held (alist-get 'held doc))
+         (going (alist-get 'restarting doc)) (roles (alist-get 'roles going))
+         (me (concat "editor-" (or (getenv "NEOMOON_SLOT") "a")))
+         (here (seq-find (lambda (r) (equal (alist-get 'role r) me)) (alist-get 'roles doc)))
+         (waits (member me (alist-get 'waiting doc)))
+         (fresh (lambda (since secs) (< (- (float-time) since) secs))))
+    (cond
+     ((and roles (funcall fresh (alist-get 'at going 0) 120))
+      (cons (concat "Restarting now: " (mapconcat (lambda (r) (if (equal r me) "this editor" r)) roles ", ")) t))
+     ((and (equal (alist-get 'word roll) "running") (funcall fresh rolled 1800))
+      (cons (concat "Containers are restarting" (and (< (or (alist-get 'time here) 0) rolled) (not waits) ", this editor may be next")) t))
+     ((and (equal word "building") (funcall fresh at 1800))
+      (list (concat "Containers restart once the update is built" (and detail (not (equal detail "0/0")) (format " (step %s)" detail)))))
+     ((and (equal word "ready") (> at rolled) (funcall fresh at 1800)) (cons "Containers restart in a moment" t))
+     (held (list (format "Restart waits until %s %s quiet" (mapconcat #'car held ", ") (if (cdr held) "are" "is"))))
+     (waits (list "Update waits for your restart")))))
+
+(defun neomoon-services-restart-strip ()
+  "The strip's piece while a container restart is on its way.
+Filled when it is seconds away; a click opens the Update view."
+  (pcase-let ((`(,text . ,now) (neomoon-services--restart-coming (neomoon-get "update"))))
+    (and text (neomoon-region-tap (format " %s " text) #'neomoon-services-update (if now 'neomoon-button-primary 'neomoon-pending)))))
+
 (defun neomoon-services-update-start ()
-  "Read the update records and follow them."
+  "Read the update records, follow them and say in the strip when a restart comes."
+  (neomoon-region-strip-add #'neomoon-services-restart-strip -40)
   (neomoon-source-watch "update"))
 
 
 ;;;; Sign-in
-;; The manager's `claude auth login', through the signin service's socket.
+;; A role's `claude auth login', through the socket of its sign-in service.
 
 (defconst neomoon-services-signin-url-regexp "\\`https://\\(?:claude\\.ai\\|[a-z.]*anthropic\\.com\\)/[!-~]+\\'"
   "The only addresses the page is opened at.")
 (defvar neomoon-services--signin-nonce nil "The nonce of the login this daemon started.")
 
-(defun neomoon-services--signin-socket () (or neomoon-services-signin-socket (neomoon-service-file "signin/sock")))
+(defvar neomoon-services--signin-role "manager" "The role the view signs in.")
+(defvar neomoon-services--signin-told nil "The roles without a sign-in the view opened for.")
+
+(defconst neomoon-services-signin-old 7200 "Seconds after which a status is of a role that no longer runs.")
+
+(defun neomoon-services--signin-socket ()
+  "The socket of the role's sign-in service."
+  (or neomoon-services-signin-socket
+      (neomoon-service-file (if (equal neomoon-services--signin-role "manager") "signin/sock"
+                              (concat "signin/sock-" neomoon-services--signin-role)))))
+
+(defun neomoon-services--signin-read (dir)
+  "The document \"signin\" of DIR: each role's status, the manager's first."
+  (let (roles)
+    (dolist (name (and (file-directory-p dir) (directory-files dir nil "\\`status\\(?:-[a-z0-9-]+\\)?\\.json\\'")))
+      (let ((doc (neomoon-services--update-json (expand-file-name name dir))))
+        (when (< (- (float-time) (or (alist-get 'checked doc) 0)) neomoon-services-signin-old)
+          (push `((role . ,(if (equal name "status.json") "manager" (substring name 7 -5))) ,@doc) roles))))
+    (sort roles (lambda (a b) (let ((a (alist-get 'role a)) (b (alist-get 'role b)))
+                                (and (not (equal b "manager")) (or (equal a "manager") (string< a b))))))))
+
+(defun neomoon-services--signin-missing ()
+  "The roles that have no sign-in."
+  (mapcar (lambda (r) (alist-get 'role r))
+          (seq-filter (lambda (r) (eq (alist-get 'signed_in r) :false)) (neomoon-get "signin"))))
+
+(defun neomoon-services--signin-offer (&rest _)
+  "Open the view for a role that has no sign-in, once until it has one."
+  (let* ((missing (neomoon-services--signin-missing)) (new (seq-difference missing neomoon-services--signin-told)))
+    (setq neomoon-services--signin-told missing)
+    (when (and new (not (member (alist-get 'state (neomoon-get "ui/signin")) '("starting" "open" "checking"))))
+      (neomoon-services--signin-choose (car new))
+      (neomoon-region-pin 'stage 'signin))))
+
+(defun neomoon-services--signin-choose (role)
+  "Make ROLE the one the view signs in."
+  (unless (equal role neomoon-services--signin-role)
+    (setq neomoon-services--signin-role role neomoon-services--signin-nonce nil)
+    (neomoon-ui-set "signin" nil)))
+
+(defvar neomoon-services--signin-sub nil "The subscription that offers a first sign-in.")
+
+(defun neomoon-services-signin-watch ()
+  "Read and follow the roles' sign-ins."
+  (when neomoon-services--signin-sub (neomoon-unsubscribe neomoon-services--signin-sub))
+  (setq neomoon-services--signin-sub (neomoon-subscribe '("signin") #'neomoon-services--signin-offer))
+  (neomoon-source-watch "signin")
+  (neomoon-services--signin-offer))
 
 (defun neomoon-services--signin-failed (text) `((state . "failed") (message . ,text)))
 
@@ -224,26 +313,45 @@ replaces any running login and keeps its nonce; code and cancel carry it."
                                            (error-message-string err))))))))
 
 (defun neomoon-services--signin-ask (op &optional code)
-  "Ask OP (with CODE), keep the reply as the document \"signin\", poll while it runs."
-  (neomoon-services-signin-request
-   op
-   (lambda (reply)
-     (neomoon-ui-set "signin" reply)
-     (when (member (alist-get 'state reply) '("starting" "open" "checking"))
-       (neomoon-defer (lambda () (when (get-buffer "*nm:signin*") (neomoon-services--signin-ask "get"))) 2 "signin poll")))
-   code))
+  "Ask OP (with CODE), keep the reply in \"ui/signin\", poll while it runs.
+A reply for a role the view has left since is dropped."
+  (let ((role neomoon-services--signin-role))
+    (neomoon-services-signin-request
+     op
+     (lambda (reply)
+       (when (equal role neomoon-services--signin-role)
+         (neomoon-ui-set "signin" reply)
+         (when (member (alist-get 'state reply) '("starting" "open" "checking"))
+           (neomoon-defer (lambda () (when (get-buffer "*nm:signin*") (neomoon-services--signin-ask "get"))) 2 "signin poll"))))
+     code)))
+
+(defun neomoon-services--signin-until (status)
+  "What STATUS, a role's, says of its sign-in, as (TEXT . FACE)."
+  (let ((expires (alist-get 'expires status)))
+    (cond ((eq (alist-get 'signed_in status) :false) '("not signed in" . neomoon-error))
+          ((numberp expires) (cons (format-time-string "signed in until %a %d %b %H:%M" expires) 'neomoon-time))
+          (t '("expiry unknown" . neomoon-time)))))
+
+(defun neomoon-services--signin-rows ()
+  "A line per role: its sign-in, and a button for one the view is not at."
+  (mapcar (lambda (r)
+            (let* ((role (alist-get 'role r)) (until (neomoon-services--signin-until r)) (here (equal role neomoon-services--signin-role)))
+              `(,(concat "role/" role)
+                . (,(concat (propertize (format "%-10s " role) 'face (if here 'bold 'default))
+                            (propertize (car until) 'face (cdr until))
+                            (if here "" (concat "  " (neomoon-widget-button "Sign in" 'secondary (lambda () (neomoon-services-signin role))))))
+                   . nil))))
+          (neomoon-get "signin")))
 
 (defun neomoon-services--signin-nodes (_arg)
-  "The lines of the view: the state, what to do, the keys that fit."
+  "The lines of the view: the roles, the state, what to do, the keys that fit."
   (let* ((r (neomoon-get "ui/signin")) (state (or (alist-get 'state r) "idle"))
-         (expires (alist-get 'expires r)) (msg (alist-get 'message r)) (err (alist-get 'error r))
+         (msg (alist-get 'message r)) (err (alist-get 'error r))
          (url (alist-get 'url r)) (url (and (stringp url) (string-match-p neomoon-services-signin-url-regexp url) url)))
-    `(("title" . ("Sign in: manager" . bold))
-      ("expiry" . (,(if (numberp expires) (format-time-string "Signed in until %a %d %b %H:%M." expires)
-                      "Sign-in expiry unknown.")
-                   . neomoon-time))
+    `(("title" . (,(concat "Sign in to Claude: " neomoon-services--signin-role) . bold))
+      ,@(neomoon-services--signin-rows)
       ("state" . (,(pcase state
-                     ("idle" "s starts a new sign-in of the manager.")
+                     ("idle" (format "s signs the %s in with your Claude subscription." neomoon-services--signin-role))
                      ("starting" "Starting the sign-in…")
                      ("open" (if url "o opens the sign-in page; approve, then c types the code it shows (p pastes it)."
                                "Waiting for the sign-in page…"))
@@ -251,11 +359,19 @@ replaces any running login and keeps its nonce; code and cancel carry it."
                      ("ok" "Signed in.")
                      (_ "The sign-in failed: s starts again."))
                   . nil))
+      ,@(pcase state
+          ((or "idle" "failed") `(("do" . (,(neomoon-widget-button "Sign in" 'primary #'neomoon-services-signin-start) . nil))))
+          ((and "open" (guard url))
+           `(("do" . (,(concat (neomoon-widget-button "Open the page" 'primary #'neomoon-services-signin-open-page) " "
+                               (neomoon-widget-button "Type the code" 'secondary #'neomoon-services-signin-code))
+                      . nil)))))
       ,@(and (stringp msg) (not (string-empty-p msg)) `(("msg" . (,(string-trim msg) . neomoon-time))))
       ,@(and (stringp err) `(("err" . (,err . neomoon-error))))
       ,@(and (member state '("starting" "open" "checking")) '(("cancel" . ("k cancels." . neomoon-time)))))))
 
-(defun neomoon-services--signin-draw (data _arg) (concat (propertize (car data) 'face (cdr data)) "\n"))
+(defun neomoon-services--signin-draw (data _arg)
+  "The line DATA, (TEXT . FACE); a text with no FACE has its own."
+  (concat (if (cdr data) (propertize (car data) 'face (cdr data)) (car data)) "\n"))
 
 (defun neomoon-services--signin-send (code)
   "Send CODE to the service when it is not empty."
@@ -273,7 +389,7 @@ replaces any running login and keeps its nonce; code and cancel carry it."
 (defun neomoon-services-signin-code ()
   "Type the code the sign-in page gave; it is not shown."
   (interactive)
-  (neomoon-services--signin-send (read-passwd "Code from the sign-in page: ")))
+  (neomoon-services--signin-send (neomoon-read-secret "Code from the sign-in page: ")))
 
 (defun neomoon-services-signin-paste ()
   "Send the code in the clipboard."
@@ -285,7 +401,7 @@ replaces any running login and keeps its nonce; code and cancel carry it."
 (defun neomoon-services-signin-cancel () "Cancel the running sign-in." (interactive) (neomoon-services--signin-ask "cancel"))
 
 (neomoon-defview signin
-  :reads '(("ui/signin"))
+  :reads '(("ui/signin") ("signin"))
   :nodes #'neomoon-services--signin-nodes
   :draw #'neomoon-services--signin-draw
   :keys (define-keymap "s" #'neomoon-services-signin-start "k" #'neomoon-services-signin-cancel "o" #'neomoon-services-signin-open-page
@@ -293,14 +409,9 @@ replaces any running login and keeps its nonce; code and cancel carry it."
 
 
 ;;;; Toolbox
-;; The newest digest and report, and the service list.
-
-(defun neomoon-services--toolbox-digest-dir () "The daily digests." (neomoon-service-file "digest/"))
+;; The newest report, and the service list.
 
 (defun neomoon-services--toolbox-report-dir () "The Mechanic's reports." (neomoon-service-file "mechanic/reports/"))
-
-(defun neomoon-services--toolbox-digests (dir) "The digest names in DIR, oldest first."
-  (directory-files dir nil "\\`[0-9-]+\\.md\\'"))
 
 (defun neomoon-services--toolbox-reports (dir) "The report names in DIR, oldest first."
   (directory-files dir nil "\\.md\\'"))
@@ -321,8 +432,7 @@ replaces any running login and keeps its nonce; code and cancel carry it."
     (display-buffer (current-buffer))))
 
 (defun neomoon-services-toolbox-start ()
-  "Read and watch the two directories."
-  (neomoon-source-watch "digests")
+  "Read and watch the reports."
   (neomoon-source-watch "reports"))
 
 
@@ -531,16 +641,13 @@ The button is for one line: the host would join the lines of a longer block."
   (interactive)
   (neomoon-region-pin 'stage 'update))
 
-(defun neomoon-services-signin ()
-  "Renew the manager's Claude sign-in: show the view and start one."
+(defun neomoon-services-signin (&optional role)
+  "Sign ROLE in to Claude: show the view and start one.
+Without ROLE one that has no sign-in, else the manager's is renewed."
   (interactive)
+  (neomoon-services--signin-choose (or role (car (neomoon-services--signin-missing)) "manager"))
   (neomoon-region-pin 'stage 'signin)
   (neomoon-services-signin-start))
-
-(defun neomoon-services-toolbox-digest ()
-  "Open the newest daily digest."
-  (interactive)
-  (neomoon-services--toolbox-visit "digests" #'neomoon-services--toolbox-digest-dir "digest"))
 
 (defun neomoon-services-toolbox-report ()
   "Open the Mechanic's newest report."
@@ -569,14 +676,14 @@ The button is for one line: the host would join the lines of a longer block."
   :points ((neomoon-start-hook . neomoon-services-update-start)))
 (neomoon-app neomoon-services-signin :was nm-signin
   :needs (files "talks to the signin service's socket")
-  :commands ((neomoon-services-signin "S" "tools" stage)))
+  :commands ((neomoon-services-signin "S" "tools" stage))
+  :sources (("signin" (lambda () (neomoon-service-file "signin")) neomoon-services--signin-read))
+  :points ((neomoon-start-hook . neomoon-services-signin-watch)))
 (neomoon-app neomoon-services-toolbox :was nm-toolbox
-  :needs (files "opens the newest digest and report")
-  :commands ((neomoon-services-toolbox-digest "g" "tools")
-             (neomoon-services-toolbox-report "M" "tools")
+  :needs (files "opens the newest report")
+  :commands ((neomoon-services-toolbox-report "M" "tools")
              (neomoon-services-toolbox-services "e" "tools"))
-  :sources (("digests" neomoon-services--toolbox-digest-dir neomoon-services--toolbox-digests)
-            ("reports" neomoon-services--toolbox-report-dir neomoon-services--toolbox-reports))
+  :sources (("reports" neomoon-services--toolbox-report-dir neomoon-services--toolbox-reports))
   :points ((neomoon-start-hook . neomoon-services-toolbox-start)))
 (neomoon-app neomoon-services-term :was nm-term
   :needs (files "reads the host terminal's mirror")

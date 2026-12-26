@@ -1,0 +1,248 @@
+;;; neomoon-commit-test.el --- the ```commit fence, also against hostile bodies -*- lexical-binding: t -*-
+
+(require 'ert)
+(require 'cl-lib)
+(require 'neomoon-test-util)
+(require 'neomoon-commit)
+
+(defun neomoon-commit-test--git (repo &rest args)
+  "Run git ARGS in REPO; fail on an error."
+  (with-temp-buffer
+    (unless (eq 0 (apply #'call-process "git" nil t nil "-C" repo "-c" "user.name=t" "-c" "user.email=t@example.invalid"
+                         "-c" "commit.gpgsign=false" "-c" "init.defaultBranch=main" args))
+      (error "git %S: %s" args (buffer-string)))
+    (string-trim (buffer-string))))
+
+(defun neomoon-commit-test--commit (repo subject &rest files)
+  "Commit FILES, (NAME . TEXT) with nil TEXT removing it, to REPO as SUBJECT."
+  (pcase-dolist (`(,name . ,text) files)
+    (if text (write-region text nil (expand-file-name name repo) nil 'silent)
+      (delete-file (expand-file-name name repo))))
+  (neomoon-commit-test--git repo "add" "-A")
+  (neomoon-commit-test--git repo "commit" "-q" "--no-verify" "-m" subject))
+
+(defmacro neomoon-commit-test--with (&rest body)
+  "Run BODY with `neomoon-root' a new directory holding the repository `repo'."
+  (declare (indent 0))
+  `(let* ((top (make-temp-file "neomoon-commit-test" t))
+          (neomoon-root (expand-file-name "root" top))
+          (repo (expand-file-name "repo" neomoon-root))
+          (neomoon-commit--state (make-hash-table :test #'equal))
+          (neomoon-commit--files (make-hash-table :test #'equal))
+          (neomoon-commit--running 0)
+          (neomoon-difft--marks (make-hash-table :test #'equal))
+          (neomoon-difft--queue nil) (neomoon-difft--running 0)
+          (neomoon-difft-command "false")
+          (neomoon-widget-context '("r" . "u1"))
+          (neomoon-md-fence-function #'neomoon-transcript-inline-fence))
+     (neomoon-commit--hook)
+     (neomoon-ui-set "folds" nil)
+     (make-directory repo t)
+     (neomoon-commit-test--git repo "init" "-q")
+     (cl-letf (((symbol-function 'neomoon-commit--redraw) #'ignore))
+       (unwind-protect (progn ,@body)
+         (neomoon-ui-set "folds" nil)
+         (delete-directory top t)))))
+
+(defun neomoon-commit-test--draw (body)
+  "The fence BODY rendered until no job is under way."
+  (let ((md (format "```commit\n%s\n```" body)) (end (+ (float-time) 20)) out)
+    (while (progn (setq out (neomoon-md-render md))
+                  (and (< (float-time) end) (string-match-p "reading the" out)))
+      (accept-process-output nil 0.02) (sit-for 0.05))
+    out))
+
+(defun neomoon-commit-test--seen (body)
+  "What a reader sees of the fence BODY, trailing blanks of lines cut."
+  (replace-regexp-in-string " +$" "" (neomoon-test-visible (neomoon-commit-test--draw body))))
+
+(defun neomoon-commit-test--open (body path)
+  "Open the file PATH of the fence BODY."
+  (neomoon-ui-set "folds" (cons (cons (neomoon-commit--key body path) t) (neomoon-get "ui/folds"))))
+
+(ert-deftest neomoon-commit-shows-the-subject-and-a-row-per-file ()
+  (neomoon-commit-test--with
+    (neomoon-commit-test--commit repo "first" '("a.py" . "x = 1\ny = 2\n") '("gone" . "g\n") '("old name" . "1\n2\n3\n4\n"))
+    (neomoon-commit-test--commit repo "Change the things" '("a.py" . "x = 1\ny = 3\n") '("gone") '("old name")
+                                 '("new name" . "1\n2\n3\n4\n") '("bin" . "a\0b"))
+    (let ((seen (neomoon-commit-test--seen (concat repo " HEAD"))))
+      (should (string-match-p "\\`[0-9a-f]\\{8\\} Change the things\\(?:  Magit\\)?\n" seen))
+      (should (string-match-p "› a\\.py +\\+1 −1$" seen))
+      (should (string-match-p "› gone +\\+0 −1$" seen))
+      (should (string-match-p "› old name → new name +\\+0 −0$" seen))
+      (should (string-match-p "› bin +binary$" seen))
+      (should-not (string-match-p "y = 3" seen)))
+    ;; the root commit, and a range
+    (should (string-match-p "first\\(?:  Magit\\)?\n.*a\\.py +\\+2 −0" (neomoon-commit-test--seen (concat repo " HEAD~1"))))
+    (should (string-match-p "range, ending in Change the things\\(?:  Magit\\)?\n"
+                            (neomoon-commit-test--seen (concat repo " HEAD~1..HEAD"))))
+    (should (zerop neomoon-commit--running))))
+
+(defun neomoon-commit-test--press (text)
+  "Press the Magit button in TEXT; the arguments the change was asked with."
+  (let ((at (string-search " Magit " text)) asked)
+    (should at)
+    (cl-letf (((symbol-function 'neomoon-edit-show-changes) (lambda (&rest args) (setq asked args))))
+      (funcall (get-text-property at 'neomoon-widget-act text)))
+    asked))
+
+(ert-deftest neomoon-commit-a-button-opens-the-change-in-magit ()
+  (neomoon-commit-test--with
+    (neomoon-commit-test--commit repo "one" '("a" . "1\n"))
+    (neomoon-commit-test--commit repo "two" '("a" . "2\n"))
+    (let ((from (neomoon-commit-test--git repo "rev-parse" "HEAD~1")) (to (neomoon-commit-test--git repo "rev-parse" "HEAD"))
+          (true (file-truename repo)))
+      (cl-letf (((symbol-function 'neomoon-edit-show-changes) nil))
+        (should-not (string-search "Magit" (neomoon-commit-test--draw (concat repo " HEAD")))))
+      (cl-letf (((symbol-function 'neomoon-edit-show-changes) #'ignore))
+        (should (equal (neomoon-commit-test--press (neomoon-commit-test--draw (concat repo " HEAD"))) (list true to nil)))
+        (should (equal (neomoon-commit-test--press (neomoon-commit-test--draw (concat repo " HEAD~1..HEAD")))
+                       (list true (concat from ".." to) nil)))
+        ;; and under an edit's diff
+        (let ((file (expand-file-name "a" repo)))
+          (should (equal (cddr (neomoon-commit-test--press
+                                (neomoon-fences-diff-body `((id . "magit") (tool . "Write") (input (file_path . ,file) (content . "2\n"))))))
+                         (list file))))))))
+
+(ert-deftest neomoon-commit-an-opened-file-shows-its-diff-with-marks ()
+  (neomoon-commit-test--with
+    (neomoon-commit-test--commit repo "one" '("a.py" . "x = 1\ny = 2\n"))
+    (neomoon-commit-test--commit repo "two" '("a.py" . "x = 1\ny = 3\n"))
+    (let ((body (concat repo " HEAD"))
+          (out (expand-file-name "out" top)))
+      (write-region (json-serialize
+                     '((language . "Python") (status . "changed")
+                       (chunks . [[((lhs . ((line_number . 1) (changes . [((start . 4) (end . 5) (content . "2") (highlight . "normal"))])))
+                                    (rhs . ((line_number . 1) (changes . [((start . 4) (end . 5) (content . "3") (highlight . "normal"))]))))]])))
+                    nil out nil 'silent)
+      (setq neomoon-difft-command (expand-file-name "difft" top))
+      (write-region (format "#!/bin/sh\ncat '%s'\n" out) nil neomoon-difft-command nil 'silent)
+      (set-file-modes neomoon-difft-command #o755)
+      (neomoon-commit-test--draw body)
+      (should (zerop (hash-table-count neomoon-commit--files)))
+      (neomoon-commit-test--open body "a.py")
+      (should (string-match-p "⌄ a\\.py +\\+1 −1\n@@ -1,2 \\+1,2 @@\n x = 1\n-y = 2\n\\+y = 3"
+                              (neomoon-commit-test--seen body)))
+      (let ((end (+ (float-time) 10)))
+        (while (and (not (hash-table-p (gethash (list 'neomoon-commit body "a.py") neomoon-difft--marks)))
+                    (< (float-time) end))
+          (accept-process-output nil 0.02) (sit-for 0.02)))
+      (let* ((drawn (neomoon-commit-test--draw body))
+             (at (string-search "+y = 3" drawn)))
+        (should (memq 'neomoon-difft-added (ensure-list (get-text-property (+ at 5) 'face drawn))))
+        (should-not (memq 'neomoon-difft-added (ensure-list (get-text-property (+ at 1) 'face drawn))))
+        (should (equal (get-text-property at 'neomoon-fences-diff-line drawn)
+                       (cons (expand-file-name "a.py" (file-truename repo)) 2)))))))
+
+(ert-deftest neomoon-commit-the-block-state-changes-as-the-jobs-end ()
+  (neomoon-commit-test--with
+    (neomoon-commit-test--commit repo "one" '("a" . "1\n"))
+    (let* ((block `((id . "u1") (text . ,(format "```commit\n%s HEAD\n```" repo))))
+           (before (neomoon-commit--state-of block)))
+      (neomoon-commit-test--draw (concat repo " HEAD"))
+      (should-not (equal before (neomoon-commit--state-of block))))))
+
+(ert-deftest neomoon-commit-a-large-file-and-many-files-are-capped ()
+  (neomoon-commit-test--with
+    (neomoon-commit-test--commit repo "big" (cons "big" (concat (make-string (1+ neomoon-commit-blob-max) ?a) "\n")) '("b" . "1\n"))
+    (let ((body (concat repo " HEAD")))
+      (neomoon-commit-test--draw body)
+      (neomoon-commit-test--open body "big")
+      (should (string-match-p "⚠ too large to show" (neomoon-commit-test--seen body)))
+      (cl-letf (((symbol-value 'neomoon-commit-files) 1))
+        (clrhash neomoon-commit--state)
+        (should (string-match-p "^1 more files" (neomoon-commit-test--seen body)))))))
+
+(ert-deftest neomoon-commit-a-bad-body-is-code-with-the-reason ()
+  (neomoon-commit-test--with
+    (neomoon-commit-test--commit repo "one" '("a" . "1\n"))
+    (let ((outside (expand-file-name "outside" top))
+          (link (expand-file-name "link" neomoon-root))
+          (away (expand-file-name "away" neomoon-root)))
+      (make-directory outside)
+      (neomoon-commit-test--git outside "init" "-q")
+      (neomoon-commit-test--commit outside "secret" '("s" . "1\n"))
+      (make-symbolic-link outside link)
+      ;; a directory under the root whose git directory is outside it
+      (make-directory away)
+      (write-region (format "gitdir: %s/.git\n" outside) nil (expand-file-name ".git" away) nil 'silent)
+      (pcase-dolist (`(,body . ,why)
+                     `((,(concat repo " --output=x") . "not a rev")
+                       (,(concat repo " -p") . "not a rev")
+                       (,(concat repo " HEAD..--output=x") . "not a rev")
+                       (,(concat repo " HEAD...HEAD") . "not a rev")
+                       (,(concat repo " HEAD..HEAD..HEAD") . "not a rev")
+                       (,(concat repo " HEAD;touch") . "not a rev")
+                       (,(concat repo " @{upstream}") . "not a rev")
+                       (,(concat repo " HEAD:a") . "not a rev")
+                       (,(concat outside " HEAD") . "not a directory under")
+                       (,(concat link " HEAD") . "not a directory under")
+                       (,(concat repo "/../../outside HEAD") . "not a directory under")
+                       ("/ssh:nowhere.invalid:/r HEAD" . "not a directory under")
+                       ("repo HEAD" . "want one line")
+                       (,(concat repo " HEAD\nmore") . "want one line")
+                       (,(concat away " HEAD") . "not a repository under")
+                       (,(concat neomoon-root " HEAD") . "not a repository under\\|git")
+                       (,(concat repo " nosuch") . "no such commit")))
+        (let ((seen (neomoon-commit-test--seen body)))
+          (should (string-match-p (concat "⚠ commit not drawn: \\(?:" why "\\)") seen))
+          (should (string-search (car (split-string body "\n")) seen))
+          (should-not (string-match-p "secret" seen))))
+      (should-not (directory-files-recursively top "\\`x\\'")))))
+
+(ert-deftest neomoon-commit-nothing-the-repository-config-names-runs ()
+  (neomoon-commit-test--with
+    (let ((marker (expand-file-name "marker" top))
+          (evil (expand-file-name "evil" top)))
+      (write-region (format "#!/bin/sh\necho \"$0 $*\" >>'%s'\n" marker) nil evil nil 'silent)
+      (set-file-modes evil #o755)
+      (neomoon-commit-test--commit repo "one" '("a.x" . "1\n") '(".gitattributes" . "*.x diff=evil filter=evil\n"))
+      (neomoon-commit-test--commit repo "two" '("a.x" . "2\n"))
+      (make-directory (expand-file-name "hooks" top))
+      (dolist (hook '("post-index-change" "reference-transaction"))
+        (copy-file evil (expand-file-name (concat "hooks/" hook) top) t t))
+      (dolist (kv `(("diff.external" . ,evil) ("diff.evil.textconv" . ,evil) ("diff.evil.command" . ,evil)
+                    ("core.fsmonitor" . ,evil) ("core.pager" . ,evil) ("core.hooksPath" . ,(expand-file-name "hooks" top))
+                    ("log.showSignature" . "true") ("gpg.program" . ,evil) ("filter.evil.clean" . ,evil)
+                    ("filter.evil.smudge" . ,evil) ("filter.evil.process" . ,evil)))
+        (neomoon-commit-test--git repo "config" (car kv) (cdr kv)))
+      (let ((body (concat repo " HEAD")))
+        (neomoon-commit-test--draw body)
+        (neomoon-commit-test--open body "a.x")
+        (should (string-match-p "-1\n\\+2" (neomoon-commit-test--seen body))))
+      (should-not (file-exists-p marker))
+      ;; the config is live: a plain git diff does run it
+      (ignore-errors (neomoon-commit-test--git repo "diff" "HEAD~1" "HEAD"))
+      (should (file-exists-p marker)))))
+
+(ert-deftest neomoon-commit-a-missing-object-is-not-fetched ()
+  (neomoon-commit-test--with
+    (let ((marker (expand-file-name "marker" top))
+          (evil (expand-file-name "evil" top)))
+      (write-region (format "#!/bin/sh\necho ran >>'%s'\nexit 1\n" marker) nil evil nil 'silent)
+      (set-file-modes evil #o755)
+      (neomoon-commit-test--commit repo "one" '("a" . "1\n"))
+      (neomoon-commit-test--commit repo "two" '("a" . "2\n"))
+      (let ((oid (neomoon-commit-test--git repo "rev-parse" "HEAD:a")))
+        ;; a partial clone whose promisor remote is a program
+        (dolist (kv `(("core.repositoryformatversion" . "1") ("extensions.partialClone" . "origin")
+                      ("remote.origin.url" . ,(concat "ext::" evil)) ("remote.origin.promisor" . "true")
+                      ("protocol.ext.allow" . "always")))
+          (neomoon-commit-test--git repo "config" (car kv) (cdr kv)))
+        (delete-file (expand-file-name (format ".git/objects/%s/%s" (substring oid 0 2) (substring oid 2)) repo))
+        (let ((body (concat repo " HEAD")))
+          (neomoon-commit-test--draw body)
+          (neomoon-commit-test--open body "a")
+          (neomoon-commit-test--seen body))
+        (should-not (file-exists-p marker))
+        ;; the trap is live: a plain git cat-file does fetch
+        (ignore-errors (neomoon-commit-test--git repo "cat-file" "blob" oid))
+        (should (file-exists-p marker))))))
+
+(ert-deftest neomoon-commit-other-fences-are-left-alone ()
+  (neomoon-commit-test--with
+    (should (string-match-p "echo" (neomoon-md-render "```sh\necho\n```")))
+    (should (zerop (hash-table-count neomoon-commit--state)))))
+
+(provide 'neomoon-commit-test)
+;;; neomoon-commit-test.el ends here

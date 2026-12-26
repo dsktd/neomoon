@@ -125,17 +125,6 @@ def host [st: any, age: any]: nothing -> list<record> {
         check Host host.pin pin warn $"(short $h.pin) pinned, (short $h.head) checked out(if ($h.pin_why | default '') == '' { '' } else { ': ' + $h.pin_why })" "on the host: neom host show, then neom host sync"
     }
 
-    let code = if $h == null or ($h.live? | default null) == null { null } else {
-        let l = $h.live
-        let skew = ($l.ahead? | default 0) > 30
-        let facts = $"live (short $l.rev), pin (short ($h.pin | default '')), ($l.ahead? | default 0) ahead"
-        match $l.state {
-            "on" => (check Host host.code code (if $skew { "warn" } else { "ok" }) $facts (if $skew { "container code is far ahead of the host code: publish and switch" } else { "" }))
-            "off" => (check Host host.code code ok $"off, the pin (short ($h.pin | default '')) runs")
-            _ => (check Host host.code code warn $"($l.state): ($l.why), the (if $l.state == held { 'last good rev stays' } else { 'pin' }) runs" "read the host service's log: journalctl --user -u homun-host; fix main, or on the host: neom live off")
-        }
-    }
-
     let staged = read-json ($update | path join staged.json)
     let stage = read-text ($update | path join stage-state) | default "" | split row " "
     let images = read-json ($update | path join images.json) | default {}
@@ -183,11 +172,6 @@ def host [st: any, age: any]: nothing -> list<record> {
         check Host host.cpu cpu ok $st.cpu.summary (if $st.cpu.game { "held low while a game runs; on the host: neom cpu <full|half|low|N|CPUSET> sets the mode it returns to" } else { "on the host: neom cpu <full|half|low|N|CPUSET>" })
     }
     let disks = if $st == null { [] } else { $st.disk | each {|d| disk-check Host $d } }
-    let lf = read-json ((services) | path join livefix status.json)
-    let livefix = if $lf == null or ($lf.state? | default ok) == ok { null } else {
-        let errs = $lf.last_errors? | default [] | last 2 | each {|e| $e | to text | str trim } | str join "; "
-        check Host host.livefix livefix warn $"($lf.state), ($lf.skipped? | default 0) skipped(if $errs == '' { '' } else { ': ' + $errs })" "read ~/claude/.services/livefix/log; the editor's live fixes are not applying" --open ((services) | path join livefix log)
-    }
 
     # One row per port relay of the manager's container; a status file from before `ports` has none
     let ports = if $st == null { [] } else {
@@ -224,7 +208,7 @@ def host [st: any, age: any]: nothing -> list<record> {
         } | flatten | flatten
     }
 
-    [$service $pin $code $image $roll $cpu $livefix ...$units ...$ports ...$mounts ...$engines ...$disks] | compact
+    [$service $pin $image $roll $cpu ...$units ...$ports ...$mounts ...$engines ...$disks] | compact
 }
 
 # --- Services ---
@@ -279,6 +263,8 @@ def service-check [row: record, tail: list<string>]: nothing -> record {
     let restartable = if (at $row.name only | path exists) { null } else { $row.name }
     let port = if $row.port in ["-" ""] { "" } else { $", port ($row.port)" }
     if $row.state == disabled { return (check Services $"service.($row.name)" $row.name unknown "disabled" --open $log) }
+    # a project's service is on demand: its route wakes it
+    if $row.state == stopped and (at $row.name project | path exists) { return (check Services $"service.($row.name)" $row.name ok "stopped, on demand" --open $log) }
     if $row.state != running {
         return (check Services $"service.($row.name)" $row.name fail $"($row.state)($port)" $"claude-services start ($row.name) in its container; claude-services logs ($row.name)" --open $log --service $restartable)
     }
@@ -356,7 +342,7 @@ def probe []: nothing -> record {
 }
 
 # The emacsclient fallback rows of bus/editor/rpc/fallback.jsonl, as records. The writers (the MCP
-# server, the gateway, tracker, doctor, lib/emacs-rpc.nu) only append: past 256 KB the file is cut
+# server, the gateway, tracker, doctor) only append: past 256 KB the file is cut
 # here to the last 7 days, which is all the row below reads anyway.
 def rpc-fallbacks []: nothing -> list<record> {
     let file = at bus editor rpc fallback.jsonl
@@ -568,14 +554,14 @@ def neomoon [p: record]: nothing -> list<record> {
     let messages = if $n == null {
         check Neomoon neomoon.messages "*Messages* errors" unknown "the daemon did not say" --open "buffer:*Messages*"
     } else {
-        check Neomoon neomoon.messages "*Messages* errors" (if $n >= 30 { "fail" } else if $n > 0 { "warn" } else { "ok" }) (if $n == 0 { "none in the last hour" } else { $"($n) in the last hour, the last: ($p.last_error? | default '' | str substring 0..<100)" }) "RET opens *Messages*; from a shell: homun-emacs messages tail match rror" --open "buffer:*Messages*"
+        check Neomoon neomoon.messages "*Messages* errors" (if $n >= 30 { "fail" } else if $n > 0 { "warn" } else { "ok" }) (if $n == 0 { "none in the last hour" } else { $"($n) in the last hour, the last: ($p.last_error? | default '' | str substring 0..<100)" }) "RET opens *Messages*; from a shell: neomoond rpc call messages tail match rror" --open "buffer:*Messages*"
     }
     let w = $p.errwatch_1h?
     let f = $p.errwatch_failed? | default 0
     let watched = if $w == null {
         check Neomoon neomoon.errors "Emacs errors (1h)" unknown "the error watch did not say" --open ($dir | path join errors.jsonl)
     } else {
-        check Neomoon neomoon.errors "Emacs errors (1h)" (if $f > 0 or $w >= 50 { "fail" } else if $w > 0 { "warn" } else { "ok" }) (if $w == 0 and $f == 0 { "none caught in the last hour" } else { $"($w) caught in the last hour, ($f) failed auto-repairs" }) "homun-emacs errors list" --open ($dir | path join errors.jsonl)
+        check Neomoon neomoon.errors "Emacs errors (1h)" (if $f > 0 or $w >= 50 { "fail" } else if $w > 0 { "warn" } else { "ok" }) (if $w == 0 and $f == 0 { "none caught in the last hour" } else { $"($w) caught in the last hour, ($f) failed auto-repairs" }) "neomoond rpc call errors list" --open ($dir | path join errors.jsonl)
     }
     let sock = ($env.DBUS_SESSION_BUS_ADDRESS? | default "" | str replace "unix:path=" "")
     let fix = "on the host: systemctl --user restart claude-dbus-proxy (then the next link retries by itself)"
@@ -615,9 +601,9 @@ def neomoon [p: record]: nothing -> list<record> {
     let which = if $editor == null {
         check Neomoon neomoon.editor "editor daemon" unknown "no call has chosen one yet (neom editor use shows the choice)"
     } else if $editor.using != $editor.want or ($editor.reason? | default "") != "" {
-        check Neomoon neomoon.editor "editor daemon" fail $"wanted ($editor.want), it does not answer: ($editor.reason)" "start the service (it runs in claude-emacs), on the host: podman exec claude-emacs claude-services restart claude-neomacs; or choose the backup on purpose: neom editor use gnu" --open (at editor log)
+        check Neomoon neomoon.editor "editor daemon" fail $"wanted ($editor.want), it does not answer: ($editor.reason)" $"start the service in its slot's container \(claude-emacs for the first slot\): claude-services restart ($editor.service? | default claude-neomacs); or choose the backup on purpose: neom editor use gnu" --open (at editor log)
     } else {
-        check Neomoon neomoon.editor "editor daemon" ok $"using ($editor.using) \(neom editor use stable|dev|gnu)" --open (at editor log)
+        check Neomoon neomoon.editor "editor daemon" ok $"using ($editor.using) \(neom editor use <slot>|gnu)" --open (at editor log)
     }
     # a region with no default and no pin shows an empty placeholder (12-13: the board never began)
     let unset = $p.regions_unset?
@@ -626,7 +612,7 @@ def neomoon [p: record]: nothing -> list<record> {
     } else if ($unset | is-empty) {
         check Neomoon neomoon.regions "regions" ok "every region has a view"
     } else {
-        check Neomoon neomoon.regions "regions" fail $"no view for ($unset | str join ', '): an app's start point did not run" "homun-emacs errors list; a restart of the editor runs every start point"
+        check Neomoon neomoon.regions "regions" fail $"no view for ($unset | str join ', '): an app's start point did not run" "neomoond rpc call errors list; a restart of the editor runs every start point"
     }
     let over = $p.wisps_overflow? | default 0
     let wisps = if $over > 0 { check Neomoon neomoon.wisps "wisps" warn $"($over) agents have no wisp: all four slots are taken" "agents beyond four live ones show as +N in a wisp's label" } else { check Neomoon neomoon.wisps "wisps" ok "every live agent has a wisp" }
@@ -678,21 +664,31 @@ def roles [rows: list<record>]: nothing -> list<record> {
         let status = if $row != null and $row.state != running { "unknown" } else if $stream == null { "unknown" } else if $hb != null and $hb > 600 { "warn" } else { "ok" }
         check Roles $"broker.($k)" $"($k) session" $status $facts $"the broker runs but its session's channel is silent: claude-services logs ($k)" --open (if $stream == null { at $k log } else { $stream }) --service (if $row == null { null } else { $k })
     }
-    [$mechanic $report $lease (signin) ...$sessions]
+    [$mechanic $report $lease ...(signins) ...$sessions]
 }
 
-# The manager's Claude sign-in: its expiry as the signin service last read it (claude auth status)
-def signin []: nothing -> record {
-    let file = at signin status.json
-    let expires = read-json $file | get -o expires
-    let hint = "renew it: Sign in (I) in Neomoon's menu, on the desktop or the phone"
-    if $expires == null {
-        check Roles signin.expiry "manager sign-in" unknown "expiry unknown: the signin service has not read it" "claude-services logs signin" --open $file --service signin
+# The Claude sign-in of the manager, and of each other role that runs (its status is not over 2 h
+# old): what its sign-in service last read (claude auth status)
+def signins []: nothing -> list<record> {
+    let others = try { ls (at signin) | get name | path basename | parse --regex '^status-(?<role>[a-z0-9-]+)\.json$' | get role } catch { [] }
+        | where {|r| (now) - (read-json (at signin $"status-($r).json") | get -o checked | default 0) < 7200 }
+    [(signin manager signin.expiry status.json) ...($others | each {|r| signin $r $"signin.($r)" $"status-($r).json" })]
+}
+
+def signin [role: string, id: string, name: string]: nothing -> record {
+    let file = at signin $name
+    let said = read-json $file
+    let expires = $said | get -o expires
+    let hint = if $role == manager { "renew it: Sign in (I) in Neomoon's menu, on the desktop or the phone" } else { "Sign in (I) in Neomoon's menu, on the desktop" }
+    if ($said | get -o signed_in) == false {
+        check Roles $id $"($role) sign-in" fail "not signed in to Claude" $hint --open $file
+    } else if $expires == null {
+        check Roles $id $"($role) sign-in" unknown "expiry unknown: the signin service has not read it" "claude-services logs signin" --open $file --service signin
     } else {
         let left = $expires - (now)
         let status = if $left < 0 { "fail" } else if $left < 86400 { "warn" } else { "ok" }
         let facts = if $left < 0 { $"expired (span (0 - $left)) ago" } else { $"expires in (span $left)" }
-        check Roles signin.expiry "manager sign-in" $status $facts $hint --open $file
+        check Roles $id $"($role) sign-in" $status $facts $hint --open $file
     }
 }
 
@@ -729,7 +725,7 @@ def transcript-fact [c: record, p: record]: nothing -> record {
     let text = if $t.file == null { "no transcript file" } else if not $t.open { $"transcript written (span $t.age_s) ago, not open in Neomoon" } else if $t.behind { $"transcript written (span $t.age_s) ago, Neomoon has not read it all" } else if not $t.following { $"transcript written (span $t.age_s) ago, open but not watched" } else { $"transcript followed, written (span $t.age_s) ago" }
     let bad = $t.file == null or ($t.open and ($t.behind or not $t.following))
     let status = if $bad and $c.status == ok { "warn" } else { $c.status }
-    let hint = if $bad and $c.hint == "" { "Neomoon's transcript of this session is stale: homun-emacs transcript refresh" } else { $c.hint }
+    let hint = if $bad and $c.hint == "" { "Neomoon's transcript of this session is stale: neomoond rpc call transcript refresh" } else { $c.hint }
     $c | merge {summary: $"($c.summary); ($text)", status: $status, hint: $hint}
 }
 
@@ -791,13 +787,13 @@ def table-text [d: record, --all]: nothing -> string {
 def ask [d: record]: nothing -> nothing {
     let bad = $d.checks | where status == fail
     let attempt = if (in-container) { "(not run inside a container)" } else {
-        try { ^nu ($HERE | path dirname | path join bin claude-emacs) ping | complete | $"exit ($in.exit_code)\n($in.stdout)($in.stderr)" } catch {|e| $e.msg }
+        try { ^neomoond rpc call daemon get view ping | complete | $"exit ($in.exit_code)\n($in.stdout)($in.stderr)" } catch {|e| $e.msg }
     }
     let tail = try { open --raw (at claude-neomacs log) | lines | last 60 | str join "\n" } catch { "(no log)" }
     let failed = if ($bad | is-empty) { "(none; asked by hand)" } else { $bad | each {|c| $"($c.name): ($c.summary) [($c.hint)]" } | str join "\n" }
     let file = at doctor $"ask-($d.ts).txt"
     mkdir ($file | path dirname)
-    $"Failed checks:\n($failed)\n\nLast emacs attempt (neom emacs ping):\n($attempt)\n\nTail of claude-neomacs/log:\n($tail)\n" | save -f $file
+    $"Failed checks:\n($failed)\n\nLast emacs attempt (daemon get view ping):\n($attempt)\n\nTail of claude-neomacs/log:\n($tail)\n" | save -f $file
     let names = $bad | get name | str join ", " | str substring 0..<300
     ^sh ($HERE | path join homun-msg) send manager doctor-ask $"neom doctor asks for help: failed ($names). Report: ($file)"
     print $"\nHelp request sent to the manager over the bus; details in ($file)"

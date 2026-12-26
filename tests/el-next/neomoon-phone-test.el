@@ -8,15 +8,40 @@
 
 (ert-deftest neomoon-phone-compose-bar-shows-what-applies ()
   (with-temp-buffer
-    (cl-letf (((symbol-function 'neomoon-talk--compose-running-p) #'ignore))
-      (should (equal (substring-no-properties (string-trim (neomoon-phone-compose-bar))) "Send"))
-      (insert "hi")
-      (should (string-match-p "Clear" (neomoon-phone-compose-bar)))
-      (should-not (string-match-p "Stop" (neomoon-phone-compose-bar))))
-    (cl-letf (((symbol-function 'neomoon-talk--compose-running-p) #'always))
-      (should (string-match-p "Send +Stop +Clear" (substring-no-properties (neomoon-phone-compose-bar)))))
-    (should (keymapp (get-text-property 2 'keymap (neomoon-phone-compose-bar))))))
+    (setq-local neomoon-talk--compose-role "r")
+    (cl-flet ((bar () (substring-no-properties (neomoon-phone-compose-bar))))
+      (cl-letf (((symbol-function 'neomoon-talk--compose-running-p) #'ignore)
+                ((symbol-function 'neomoon-talk-compose-target) (lambda () " To R")))
+        (should (string-match-p "\\` *\\+ +To R +Send *\\'" (bar)))
+        (insert "hi")
+        (should (string-match-p "\\+ +Clear .*Send" (bar)))
+        (should-not (string-match-p "Stop" (bar)))
+        (cl-letf (((symbol-function 'neomoon-talk--compose-running-p) #'always))
+          (should (string-match-p "\\+ +Stop +Clear .*Send" (bar))))
+        ;; the + offers what to attach, and a choice brings the buttons back
+        (let (did)
+          (cl-letf (((symbol-function 'neomoon-phone-screenshot) (lambda () (interactive) (setq did t))))
+            (neomoon-phone-compose--attach t)
+            (should (string-match-p "Screenshot +File +×.*Send" (bar)))
+            (funcall (lookup-key (get-text-property 2 'keymap (neomoon-phone-compose-bar)) [header-line mouse-1]))
+            (should did)
+            (should-not neomoon-phone-compose--attaching)))))))
 
+(ert-deftest neomoon-phone-the-box-is-as-tall-as-its-text ()
+  (save-window-excursion
+    (delete-other-windows)
+    (let ((buf (generate-new-buffer " box")) (neomoon-phone-touch-sheet-height 0.4))
+      (unwind-protect
+          (let ((w (split-window nil -5)))
+            (set-window-buffer w buf)
+            (cl-letf (((symbol-function 'neomoon-region-window) (lambda (r) (and (eq r 'foot) w))))
+              (neomoon-phone-touch--fit) (should (= (window-body-height w) 1))
+              (with-current-buffer buf (insert "a\nb\nc"))
+              (neomoon-phone-touch--fit) (should (= (window-body-height w) 3))
+              (with-current-buffer buf (insert (make-string 200 ?\n)))
+              (neomoon-phone-touch--fit)
+              (should (= (window-body-height w) (round (* 0.4 (frame-height)))))))
+        (kill-buffer buf)))))
 
 ;;;; Touch: swipes across the catch-up reader
 
@@ -155,6 +180,39 @@
     (neomoon-phone-push-send)
     (should (equal (alist-get 'endpoint (alist-get 'args (car sent))) ""))))
 
+(ert-deftest neomoon-phone-push-reports-why-there-is-no-endpoint ()
+  (neomoon-phone-push-test--with nil
+    (let ((neomoon-phone-push--said nil)
+          (text (lambda () (alist-get 'text (alist-get 'args (car sent))))))
+      (neomoon-phone-push-report)
+      (should (string-match-p "no distributor app was found" (funcall text)))
+      (make-directory (expand-file-name "nm-remote" user-emacs-directory))
+      (with-temp-file (expand-file-name "nm-remote/push-state" user-emacs-directory)
+        (insert "the distributor refused: NETWORK"))
+      (neomoon-phone-push-report)
+      (neomoon-phone-push-report)
+      (should (= (length sent) 2))
+      (should (string-match-p "refused: NETWORK" (funcall text))))))
+
+(ert-deftest neomoon-phone-push-reports-nothing-with-an-endpoint ()
+  (neomoon-phone-push-test--with "https://ntfy.example/up"
+    (let ((neomoon-phone-push--said nil))
+      (neomoon-phone-push-report)
+      (should-not sent))))
+
+(ert-deftest neomoon-phone-push-reports-hidden-notifications ()
+  (neomoon-phone-push-test--with "https://ntfy.example/up"
+    (let ((neomoon-phone-push--said nil))
+      (with-temp-file (expand-file-name "nm-remote/push-state" user-emacs-directory)
+        (insert "registered"))
+      (neomoon-phone-push-report)
+      (should-not sent)
+      (with-temp-file (expand-file-name "nm-remote/push-state" user-emacs-directory)
+        (insert "registered; notifications are off"))
+      (neomoon-phone-push-report)
+      (should (equal (alist-get 'text (alist-get 'args (car sent)))
+                     "neomoon-phone push: registered; notifications are off")))))
+
 (ert-deftest neomoon-phone-push-waits-for-a-key ()
   (neomoon-phone-push-test--with "https://ntfy.example/up"
     (let ((neomoon-remote-link-key nil))
@@ -224,23 +282,70 @@
   (should-not (neomoon-phone-intent-parse "neomoon://share?dir=../.ssh"))
   (should-not (neomoon-phone-intent-parse "neomoon://share")))
 
-(ert-deftest neomoon-phone-share-puts-text-in-and-attaches-images ()
-  (let* ((home (make-temp-file "share-home" t)) (process-environment (cons (concat "HOME=" home) process-environment))
-         (dir (neomoon-phone-share-dir "5")) (stale (neomoon-phone-share-dir "1"))
-         (buf (generate-new-buffer " compose")) attached)
-    (make-directory dir t) (make-directory stale t)
-    (set-file-times stale (time-subtract nil 3600))
-    (write-region "a link https://x" nil (expand-file-name "text" dir))
-    (write-region "x" nil (expand-file-name "shared-1-shot.png" dir))
-    (cl-letf (((symbol-function 'neomoon-talk-compose-open) (lambda (_) buf))
-              ((symbol-function 'neomoon-focus-role) (lambda () "manager"))
-              ((symbol-function 'neomoon-phone-attach) (lambda (f r) (push (list (file-name-nondirectory f) r) attached))))
-      (should (neomoon-phone-intent-open '((share . "5"))))
-      (should (equal (with-current-buffer buf (buffer-string)) "a link https://x"))
-      (should (equal attached '(("shared-1-shot.png" "manager"))))
-      (should-not (file-exists-p stale))
-      (should (file-exists-p dir)))
-    (kill-buffer buf)))
+(defmacro neomoon-phone-share-test--with (&rest body)
+  "Run BODY with a spool 5 of a text and two files, a stale one, and stubs.
+`said' holds what was sent, `pinned' what the main region shows."
+  (declare (indent 0))
+  `(let* ((home (make-temp-file "share-home" t)) (process-environment (cons (concat "HOME=" home) process-environment))
+          (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+          (neomoon-roles '("manager" "mechanic")) (dir (neomoon-phone-share-dir "5")) (stale (neomoon-phone-share-dir "1")) said pinned)
+     (make-directory dir t) (make-directory stale t)
+     (set-file-times stale (time-subtract nil 100000))
+     (write-region "a link https://x\nmore" nil (expand-file-name "text" dir))
+     (write-region "x" nil (expand-file-name "shared-1-shot.png" dir))
+     (write-region "y" nil (expand-file-name "shared-2-notes.pdf" dir))
+     (cl-letf (((symbol-function 'neomoon-region-pin) (lambda (_ view &rest _) (setq pinned view)))
+               ((symbol-function 'neomoon-region-show) #'always)
+               ((symbol-function 'neomoon-focus-set) #'ignore)
+               ((symbol-function 'neomoon-op-say) (lambda (role text &rest _) (push (cons role text) said)))
+               ((symbol-function 'neomoon-remote-upload)
+                (lambda (f cb) (funcall cb (cons t (concat "/up/" (file-name-nondirectory f)))))))
+       (unwind-protect (progn ,@body) (delete-directory home t)))))
+
+(ert-deftest neomoon-phone-share-asks-who-then-uploads-and-tells-them ()
+  (neomoon-phone-share-test--with
+    (should (neomoon-phone-intent-open '((share . "5"))))
+    (should (eq pinned 'share))
+    (should-not (or said (file-exists-p stale)))
+    (let ((nodes (neomoon-phone-share--nodes nil)))
+      (should (equal (mapcar #'car nodes) '("what" "to:manager" "to:mechanic" "mine" "cancel")))
+      (let ((page (mapconcat (lambda (n) (neomoon-phone-share--draw (cdr n) nil)) nodes "")))
+        (should (string-match-p "shot\\.png\n +notes\\.pdf\n +a link https://x more" page)))
+      (with-temp-buffer
+        (insert (neomoon-phone-share--draw (cdr (assoc "to:mechanic" nodes)) nil))
+        (goto-char 2) (neomoon-widget-press)))
+    ;; one message; the other app's text is quoted, not said as the user's own
+    (should (equal said '(("mechanic" . "I'm sharing these files with you:
+- [shot.png](/up/shared-1-shot.png)
+- [notes.pdf](/up/shared-2-notes.pdf)
+
+Shared with it, from another app:
+> a link https://x
+> more"))))
+    (should-not (or pinned (neomoon-get "ui/share")))))
+
+(ert-deftest neomoon-phone-share-that-fails-sends-nothing-and-asks-again ()
+  (neomoon-phone-share-test--with
+    (cl-letf (((symbol-function 'neomoon-remote-upload) (lambda (_f cb) (funcall cb '(nil . "too big")))))
+      (neomoon-phone-share "5")
+      (neomoon-phone-share-to "5" "manager"))
+    (should-not said)
+    (should (eq pinned 'share))
+    (should (string-match-p "shot.png was not uploaded: too big" (alist-get 'say (neomoon-get "ui/share"))))))
+
+(ert-deftest neomoon-phone-share-into-my-message-puts-text-in-and-attaches ()
+  (neomoon-phone-share-test--with
+    (let ((buf (generate-new-buffer " compose")) attached)
+      (cl-letf (((symbol-function 'neomoon-talk-compose-open) (lambda (_) buf))
+                ((symbol-function 'neomoon-focus-role) (lambda () "manager"))
+                ((symbol-function 'neomoon-phone-attach) (lambda (f r) (push (list (file-name-nondirectory f) r) attached))))
+        (neomoon-phone-share "5")
+        (neomoon-phone-share-mine "5")
+        (should (equal (with-current-buffer buf (buffer-string)) "a link https://x\nmore"))
+        (should (equal attached '(("shared-2-notes.pdf" "manager") ("shared-1-shot.png" "manager"))))
+        (should-not (or said pinned))
+        (should (file-exists-p dir)))
+      (kill-buffer buf))))
 
 (ert-deftest neomoon-phone-fonts-binary-survives-the-reply-and-installs-once ()
   (let* ((font (unibyte-string 0 1 13 10 255 192 128 13 13 10 239 187 191 65))
@@ -257,6 +362,30 @@
                    font))
     (should-not (neomoon-phone-fonts-install frames dir))
     (should-error (neomoon-phone-fonts-frames (concat (make-string 64 ?0) " b.ttf 1\nx\n")))))
+
+(ert-deftest neomoon-phone-fonts-offer-a-restart-once-new-ones-are-written ()
+  "New fonts put a button on the strip that restarts; fonts already there put none."
+  (let* ((home (make-temp-file "fonts-home" t))
+         (process-environment (cons (concat "HOME=" home) process-environment))
+         (framed (format "%s a.ttf 2\nab\n" (secure-hash 'sha256 "ab")))
+         (neomoon-remote-link-request-function (lambda (_method _path _body _secs then) (funcall then (list 200 framed))))
+         (restarts 0)
+         (neomoon-remote-update-restart-function (lambda () (cl-incf restarts)))
+         (global-mode-string nil) (neomoon-state-flush-hook nil) (neomoon-region-strip-functions nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'neomoon-phone-fonts-apply) #'ignore)
+                  ((symbol-function 'neomoon-defer) (lambda (fn &rest _) (funcall fn))))
+          (neomoon-phone-fonts)
+          (should (file-exists-p (expand-file-name "fonts/a.ttf" home)))
+          (let ((strip (mapconcat #'funcall neomoon-region-strip-functions "")))
+            (should (string-match-p "Restart for fonts" strip))
+            (should (= restarts 0))
+            (funcall (lookup-key (get-text-property 0 'keymap strip) [mode-line mouse-1]))
+            (should (= restarts 1)))
+          (setq neomoon-region-strip-functions nil)
+          (neomoon-phone-fonts)
+          (should-not neomoon-region-strip-functions))
+      (delete-directory home t))))
 
 (ert-deftest neomoon-phone-wrap-wraps-at-words-without-a-backslash ()
   (let ((standard-display-table nil) (dw (default-value 'word-wrap)))
@@ -319,6 +448,7 @@
   (should-not (memq #'neomoon-phone-touch--unscroll pre-redisplay-functions))
   (should-not (memq #'neomoon-phone-look-apply neomoon-setup-hook))
   (let ((neomoon-preset-tab-bar t) (neomoon-talk-compose-bar-function #'ignore) (neomoon-region-narrow-cols 70)
+        (neomoon-region-tab-height 1.0) (neomoon-talk-compose-tuck t)
         (neomoon-theme-oled nil) (truncate-partial-width-windows t) (pre-redisplay-functions nil)
         (after-focus-change-function after-focus-change-function))
     (unwind-protect
@@ -327,7 +457,10 @@
           (should-not neomoon-preset-tab-bar)
           (should neomoon-theme-oled)
           (should (eq neomoon-talk-compose-bar-function 'neomoon-phone-compose-bar))
-          (should (= neomoon-region-narrow-cols most-positive-fixnum)))
+          (should (= neomoon-region-narrow-cols most-positive-fixnum))
+          ;; the bottom tabs are as large as the message box's buttons
+          (let ((tabs (neomoon-region--tabs '(main settings))))
+            (should (member `(:height ,neomoon-phone-tap-height) (get-text-property 1 'face tabs)))))
       (face-spec-set 'neomoon-button nil 'face-override-spec))))
 
 ;;; neomoon-phone-test.el ends here

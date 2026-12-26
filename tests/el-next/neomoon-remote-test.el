@@ -153,7 +153,7 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
     (should (eq (neomoon-get "ui/shim/m" 'state) 'down))
     (should (string-match-p "cannot connect" (neomoon-get "ui/shim/m" 'text)))
     (with-current-buffer (neomoon-talk-compose-open "m")
-      (should (string-match-p "link down: cannot connect" (neomoon-talk--compose-status))))
+      (should (string-match-p "link down: cannot connect" (neomoon-talk-compose-status))))
     (neomoon-op-say "m" "two")
     (let ((rec (car (neomoon-op-list "m"))))
       (should (eq (alist-get 'state rec) 'pending))
@@ -705,6 +705,26 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
             (should (equal (neomoon-get "ui/update" 'state) "updated")))
         (kill-buffer)))))
 
+;; The user, 12-24: a wall of text on the phone, a hundred names, values and texts below the buttons.
+(ert-deftest neomoon-remote-settings-on-a-phone-wait-behind-a-button ()
+  (neomoon-remote-update-test--with
+    (let ((neomoon-region-shape 'narrow) (all (length (neomoon-settings-rows))))
+      (neomoon-remote-update-check)
+      (with-current-buffer (neomoon-view-open 'settings)
+        (unwind-protect
+            (cl-flet ((press (label) (goto-char (point-min)) (search-forward label)
+                        (funcall (neomoon-widget-at (1- (point)))) (neomoon-view-render))
+                      (lines () (count-lines (point-min) (point-max))))
+              (should (string-prefix-p "Neomoon " (buffer-string)))
+              (should (< (lines) 15))
+              (press "All settings")
+              (should (> (lines) all))
+              ;; one line each, whatever the value holds
+              (should-not (seq-some (lambda (l) (> (string-width l) (frame-width))) (split-string (buffer-string) "\n")))
+              (press "Hide settings")
+              (should (< (lines) 15)))
+          (kill-buffer))))))
+
 (defvar nm-boot-test--live-ran nil "What the live hook saw.")
 
 (defmacro neomoon-remote-update-test--live (&rest body)
@@ -786,7 +806,7 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
               (push path nm-boot-test--asked)
               (funcall callback
                        (cons 200 (cons (decode-coding-string
-                                        (if (equal path "client/apk/manifest")
+                                        (if (string-prefix-p "client/apk/manifest?from=" path)
                                             (json-serialize `((version_code . ,code) (sha256 . ,sum)
                                                               (size . ,(length apk))
                                                               (url . "client/apk/neomoon.apk")))
@@ -822,6 +842,36 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
           (neomoon-remote-update)
           (should (string-match-p "failed: .*no activity" (neomoon-remote-update--apk-head))))))))
 
+(ert-deftest neomoon-remote-update-refuses-another-apps-apk ()
+  "Another host's app (the manifest's app_id) is never offered; no app_id, or an
+APK that does not know its own id, keeps the old offer."
+  (neomoon-remote-update-test--with
+    (let* ((code 2634013) (id nil)
+           (neomoon-remote-link-request-function
+            (lambda (_method _path _body _secs callback &optional _progress)
+              (funcall callback
+                       (cons 200 (cons (json-serialize
+                                        `((version_code . ,code) (sha256 . ,(make-string 64 ?a))
+                                          (size . 3) (url . "client/apk/neomoon.apk")
+                                          ,@(when id `((app_id . ,id)))))
+                                       ""))))))
+      (let ((nm-apk-version-code (1- code)) (nm-apk-app-id "net.dsktd.neomoon"))
+        (setq id "net.example.neomoon.laptop")
+        (neomoon-remote-update-apk-check)
+        (should (equal (neomoon-get "ui/apk" 'state) "other-app"))
+        (should (string-match-p "another app's (net.example.neomoon.laptop), not offered"
+                                (neomoon-remote-update--apk-head)))
+        (setq id "net.dsktd.neomoon")
+        (neomoon-remote-update-apk-check)
+        (should (equal (neomoon-get "ui/apk" 'state) "available"))
+        (setq id nil)
+        (neomoon-remote-update-apk-check)
+        (should (equal (neomoon-get "ui/apk" 'state) "available")))
+      (let ((nm-apk-version-code (1- code)) (nm-apk-app-id nil))
+        (setq id "net.example.neomoon.laptop")
+        (neomoon-remote-update-apk-check)
+        (should (equal (neomoon-get "ui/apk" 'state) "available"))))))
+
 
 (ert-deftest neomoon-remote-update-apk-fetch-shows-its-progress ()
   (neomoon-remote-update-test--with
@@ -835,6 +885,52 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
       (should (string-match-p "^  fetching the runtime 5 MB, 2 s$"
                               (neomoon-remote-update--apk-fetching
                                '((received . 5000000) (seconds . 2))))))))
+
+;; A delta copies from the APK the app runs from (its path is in the maps file) and adds the
+;; rest; one that does not give the manifest's hash is reported and the whole APK is fetched.
+(ert-deftest neomoon-remote-update-rebuilds-the-apk-from-a-delta ()
+  (neomoon-remote-update-test--with
+    (let* ((old (string-to-unibyte "PK\0\377 one two")) (apk (string-to-unibyte "PK\0\377 six two"))
+           (base (expand-file-name "app/net.example.app-x1==/base.apk" dir))
+           (user-emacs-directory dir) (nm-apk-version-code 7) (nm-apk-app-id "net.example.app")
+           (neomoon-remote-update--apk-maps (expand-file-name "maps" dir))
+           (delta (concat (string-to-unibyte "{\"ops\":[[0,5],[3],[8,4]]}\n") "six"))
+           (m `((version_code . 8) (sha256 . ,(secure-hash 'sha256 apk)) (size . 12)
+                (url . "client/apk/neomoon.apk")
+                (delta . ((url . "client/apk/delta?from=7") (size . 30)))))
+           asked said opened
+           (neomoon-remote-link-request-function
+            (lambda (_method path _body _secs callback &optional _progress)
+              (push path asked)
+              (funcall callback
+                       (cons 200 (cons (decode-coding-string
+                                        (if (string-search "delta" path) delta apk) 'utf-8)
+                                       ""))))))
+      (make-directory (file-name-directory base) t)
+      (let ((coding-system-for-write 'no-conversion))
+        (write-region old nil base nil 'quiet)
+        (write-region (format "7f00-7f01 r--p 0 fd:00 1  /x/com.other-y/base.apk\n7f02-7f03 r--p 0 fd:00 2  %s\n" base)
+                      nil neomoon-remote-update--apk-maps nil 'quiet))
+      (cl-letf (((symbol-function 'android-browse-url) (lambda (url &rest _) (setq opened url)))
+                ((symbol-function 'neomoon-remote-telemetry-send)
+                 (lambda (_type text &rest _) (push text said))))
+        (neomoon-remote-update-apk-install m)
+        (should (equal asked '("client/apk/delta?from=7")))
+        (should-not said)
+        (should (equal (neomoon-get "ui/apk" 'state) "installing"))
+        (should (equal (with-temp-buffer
+                         (set-buffer-multibyte nil)
+                         (insert-file-contents-literally (substring opened 7))
+                         (buffer-string))
+                       apk))
+        (dolist (bad (list (concat delta "x") "no delta" (string-replace "six" "sax" delta)))
+          (setq delta bad asked nil said nil opened nil)
+          (neomoon-remote-update-apk-install m)
+          (should (equal (neomoon-get "ui/apk" 'state) "installing"))
+          (should opened)
+          (unless (string-suffix-p "sixx" bad) ; bytes past the last op change nothing
+            (should (equal asked '("client/apk/neomoon.apk" "client/apk/delta?from=7")))
+            (should (string-match-p "\\`APK delta: .*whole APK" (car said)))))))))
 
 (defvar neomoon-remote-test--calls nil "What the stubbed `neomoon-start' did.")
 
@@ -885,34 +981,29 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
       (neomoon-shim-connect "m")
       (neomoon-remote-link-test--answer 200 neomoon-remote-link-test--snap)
       ;; pending: the gateway action under the op's id
-      (let ((body (neomoon-remote-test--host-press #'neomoon-remote-live "off")))
-        (should (equal (alist-get 'kind body) "live"))
-        (should (equal (alist-get 'args body) '((action . "off"))))
-        (should (equal (alist-get 'id body) (alist-get 'id (neomoon-op-at "host live off"))))
-        (should (eq (alist-get 'state (neomoon-op-at "host live off")) 'pending))
+      (let ((body (neomoon-remote-test--host-press #'neomoon-remote-recreate)))
+        (should (equal (alist-get 'kind body) "recreate"))
+        (should (equal (alist-get 'id body) (alist-get 'id (neomoon-op-at "host recreate"))))
+        (should (eq (alist-get 'state (neomoon-op-at "host recreate")) 'pending))
         ;; settled: its place is free again
         (neomoon-remote-link-test--answer 200 "{\"ok\":true}" "POST")
-        (should-not (neomoon-op-at "host live off")))
+        (should-not (neomoon-op-at "host recreate")))
       ;; refused: the gateway's message stays in the op
-      (should (equal (alist-get 'kind (neomoon-remote-test--host-press #'neomoon-remote-live "on")) "live"))
+      (should (equal (alist-get 'kind (neomoon-remote-test--host-press #'neomoon-remote-recreate)) "recreate"))
       (neomoon-remote-link-test--answer 200 "{\"ok\":false,\"error\":\"not allowed for this device\"}" "POST")
-      (should (equal (alist-get 'error (neomoon-op-at "host live on")) "not allowed for this device")))))
+      (should (equal (alist-get 'error (neomoon-op-at "host recreate")) "not allowed for this device")))))
 
 (ert-deftest neomoon-remote-host-ops-across-a-restart ()
-  ;; A live toggle is sent again with its id; a recreate is refused (the
-  ;; gateway dedupes in memory only and a recreate restarts it).
+  ;; A recreate is refused (the gateway dedupes in memory only and a
+  ;; recreate restarts it).
   (neomoon-remote-link-test--with
     (let ((neomoon-roles '("m")))
       (neomoon-shim-connect "m")
       (neomoon-remote-link-test--answer 200 neomoon-remote-link-test--snap)
-      (let ((live (alist-get 'id (progn (neomoon-remote-test--host-press #'neomoon-remote-live "on")
-                                         (neomoon-op-at "host live on"))))
-            (recreate (progn (neomoon-remote-test--host-press #'neomoon-remote-recreate)
+      (let ((recreate (progn (neomoon-remote-test--host-press #'neomoon-remote-recreate)
                              (alist-get 'id (neomoon-op-at "host recreate")))))
         (neomoon-shim--drop (gethash "m" neomoon-shim--conns))
         (neomoon-op-restore)
-        (should (eq (alist-get 'state (neomoon-op-at "host live on")) 'pending))
-        (should (equal (alist-get 'id (neomoon-op-at "host live on")) live))
         (should (eq (alist-get 'state (neomoon-op-at "host recreate")) 'failed))
         (should (equal (alist-get 'id (neomoon-op-at "host recreate")) recreate))))))
 
@@ -962,6 +1053,30 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
       (neomoon-remote-read-tell "manager")
       (should (equal (alist-get 'argv (caar sent)) ["unread" "mark" "role" "manager"])))))
 
+
+(ert-deftest neomoon-remote-read-a-new-remote-reads-nothing-by-connecting ()
+  "A remote without a marker takes the desktop's; it made its newest reply one and told
+it, which read every reply on the desktop (task 20)."
+  (require 'neomoon-transcript)
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+        (neomoon-state-flush-hook nil) (neomoon-transcript-first-marker neomoon-transcript-first-marker)
+        (neomoon-remote--read-told nil) (neomoon-roles nil) (window-buffer-change-functions nil)
+        (after-focus-change-function #'ignore) sent)
+    (cl-letf (((symbol-function 'neomoon-remote-link-act) (lambda (a _cb) (push a sent)))
+              ((symbol-function 'neomoon-defer) (lambda (fn &rest _) (funcall fn))))
+      (neomoon-remote-read-start)
+      (neomoon-state-load "session/manager" '((blocks ((type . "text") (id . "r1")) ((type . "text") (id . "r2")))))
+      (neomoon-transcript--nodes "manager")
+      (neomoon-state-flush)
+      (should-not sent)
+      (should (= (neomoon-transcript-catchup-count "manager") 0))
+      (neomoon-remote--read-adopt "manager" "\"ok\\n\"\n")   ; the desktop has none either
+      (should-not (neomoon-transcript--catchup-marker "manager"))
+      ;; the desktop's marker, even one older than what is held here
+      (neomoon-state-load "read" '((manager . "r0")))
+      (neomoon-state-flush)
+      (should-not sent)
+      (should (= (neomoon-transcript-catchup-count "manager") 2)))))
 
 (ert-deftest neomoon-remote-read-follows-the-pushed-document-forward-and-quietly ()
   "The relayed \"read\" document moves the marker forward, and what it moves is not told back (task 645)."
@@ -1117,6 +1232,14 @@ FILE holds the bytes; the request seen is the car of the result's cdr."
       (setq focused t now 1100.0) (neomoon-remote-link--focus)
       (should (= nudges 1))
       (should-not neomoon-remote-link--away))))
+
+(defvar neomoon-embed-on)
+
+(ert-deftest neomoon-remote-an-update-in-a-running-client-keeps-the-box-in-the-foot ()
+  "An update loads the bundle's files and does not start the client again."
+  (let ((neomoon-embed-on t))
+    (load (locate-library "neomoon-remote.el") nil t t)
+    (should-not neomoon-embed-on)))
 
 ;;; neomoon-remote-test.el ends here
 

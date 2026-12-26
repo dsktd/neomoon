@@ -100,6 +100,17 @@ class WatchCase(unittest.TestCase):
         log = self.dir / "ert-nightly.log"
         return log.read_text().count("swept") if log.exists() else 0
 
+    def gauge(self):
+        env = {**self.env, "MECHANIC_GAUGE_CMD": "echo measured"}
+        subprocess.run(["sh", str(WATCH), "gauge"], env=env, timeout=60, check=True)
+        log = self.dir / "gauge.log"
+        return log.read_text().count("measured") if log.exists() else 0
+
+    def promote(self):
+        env = {**self.env, "MECHANIC_PROMOTE_CMD": "echo promoted"}
+        subprocess.run(["sh", str(WATCH), "promote"], env=env, timeout=60, check=True)
+        return (self.dir / "promote.log").read_text().count("promoted")
+
     def request(self, msg, alarm="repair", **more):
         with open(self.dir / "requests", "a") as f:
             f.write(json.dumps({"alarm": alarm, "msg": msg, **more}) + "\n")
@@ -604,6 +615,27 @@ class HygieneTest(WatchCase):
         self.assertEqual(self.ert(), 1)
         self.touch(self.dir / "watch-ert", age=86401)
         self.assertEqual(self.ert(), 2)
+
+    def test_gauge_runs_once_a_day(self):
+        self.assertEqual(self.gauge(), 1)
+        self.assertEqual(self.gauge(), 1)
+        self.touch(self.dir / "watch-gauge", age=86401)
+        self.assertEqual(self.gauge(), 2)
+
+    def test_gauge_waits_after_a_boot_or_a_resume(self):
+        self.touch(self.dir / "resumed", age=60)
+        self.assertEqual(self.gauge(), 0)
+        self.touch(self.dir / "resumed", age=1801)
+        self.touch(self.manager / "boot", age=60)
+        self.assertEqual(self.gauge(), 0)
+        self.touch(self.manager / "boot", age=1801)
+        self.assertEqual(self.gauge(), 1)
+
+    def test_promote_runs_every_five_minutes(self):
+        self.assertEqual(self.promote(), 1)
+        self.assertEqual(self.promote(), 1)
+        self.touch(self.dir / "watch-promote", age=301)
+        self.assertEqual(self.promote(), 2)
 
     def test_once_never_runs_hygiene(self):
         self.once()

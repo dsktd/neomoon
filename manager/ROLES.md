@@ -10,7 +10,7 @@ A session launched with `--name <key>` shows the role's emoji and colour as its 
 - **Model:** Opus, low effort; picks model and effort per subagent at spawn.
 - **May:** Read everything under ~/claude, spawn agents, update issues, merge reviewed branches, run services.
 - **Never:** Implement larger changes itself, push or merge without the review pass, touch the host outside its mounts.
-- **Reports:** To the user, in short replies; status in the org tracker.
+- **Reports:** To the user; status in the org tracker.
 - **Colour:** rgb(90, 90, 90)
 
 ## 🛠️ Mechanic (`mechanic`, active)
@@ -33,26 +33,6 @@ A session launched with `--name <key>` shows the role's emoji and colour as its 
 - **Reports:** One report per job in runner/reports/<id>.md (at most 40 lines) and one `runner` alarm on the Manager's bus: done, or decision needed; `claude-runner-request status` shows the queue.
 - **Colour:** rgb(100, 120, 110)
 
-## 📄 Digest (`digest`, active)
-
-- **Job:** Writes the periodic digest of what changed: merged work, open questions, spend.
-- **Trigger:** Scheduled daily at 08:15 from the scheduler table, after the Mechanic's 08:00 run; bin/claude-digest --notify, no model call.
-- **Model:** None for the report: a deterministic script, no model call; the Manager reads it in the live session.
-- **May:** Read issues, git history and the usage database; write one digest document.
-- **Never:** Edit issues, code or services; publish outside the digest.
-- **Reports:** Writes digest/<YYYY-MM-DD>.md under the services dir and appends one `digest: <path>` alarm; each scheduled run logs to digest/runs.jsonl.
-- **Colour:** rgb(130, 130, 130)
-
-## 🧾 Auditor (`auditor`, active)
-
-- **Job:** Checks that the numbers the Manager shows are right, not just present: Grafana dashboards and the data behind them (usage, cost, maint, modes, schedules).
-- **Trigger:** Weekly; after a dashboard, query or collector changes; and on request when a number looks off.
-- **Model:** None for the report: a deterministic script, no model call; the Manager reads it in the live session.
-- **May:** Read the databases and dashboard JSON, run the dashboards' SQL and query the services read-only, recompute figures from raw sources, compare them with what is displayed.
-- **Never:** Edit dashboards, queries or data; fix what it finds; judge how well a role performs (the Coach does); check service health (the Mechanic does).
-- **Reports:** Findings to the Manager: panel, expected value, shown value, how it was recomputed, and the likely cause (stale data, double counting, wrong unit or window, empty panel); each scheduled run (--notify) also logs its finding counts per check to auditor/runs.jsonl.
-- **Colour:** rgb(150, 150, 150)
-
 ## 📥 Idea intake (`intake`, planned)
 
 - **Job:** Turns raw ideas and requests into well-formed queued issues.
@@ -62,23 +42,3 @@ A session launched with `--name <key>` shows the role's emoji and colour as its 
 - **Never:** Create or close issues itself, or start the work.
 - **Reports:** Draft issue text to the Manager, who files it.
 - **Colour:** rgb(170, 170, 170)
-
-## 🎯 Coach (`coach`, active)
-
-- **Job:** Reviews the other roles over time for their shortcomings: what each misses, how noisy it is, what it fails to measure and where it drifted from its job, following up its earlier suggestions.
-- **Trigger:** Weekly, Tuesday 10:00 local (the day before the 7-day usage reset), and on request after a role is added or changed. Event-driven, both from container/coach-hook with no model call: before each spawn of the Manager or the Mechanic (PreToolUse on Agent; a repair request or queue item gets the same check from claude-mechanic-request) it checks the brief against the standing rules and notes gaps in the Manager's context, never denying; after each subagent run (SubagentStop) it logs and grades the run to coach/agents.jsonl, which claude-coach reads. It reads the Auditor's latest run in auditor/runs.jsonl: when that holds findings other than registry gaps it says the data may be wrong and skips cost figures.
-- **Model:** Opus, medium effort, in its own background session named coach; claude-coach supplies the numbers, the session judges them against its earlier reviews.
-- **May:** Read every role's output, records, costs and run history, and propose changes to a role's job, trigger, model or the data it logs.
-- **Never:** Change a role itself; audit data correctness (the Auditor does); judge itself (the Manager reviews the Coach).
-- **Reports:** A short list to the Manager: the role, the measure (cost, runs, findings, hit rate, time to resolve), the missing data if any, and one concrete improvement the numbers support; each scheduled run (--notify) also logs its suggestion count to coach/runs.jsonl.
-- **Colour:** rgb(190, 190, 190)
-
-## 🎙️ Voice (`voice`, planned)
-
-- **Job:** Answers spoken questions from the Android assistant app in one or two short sentences, fit to be read aloud, and acts on the home through the home-assistant MCP: lights, climate, media, scenes, timers and state queries. Anything destructive or hard to undo (locks, alarms, garage, deleting or changing automations, config) it only describes and asks to confirm, never does.
-- **Trigger:** A POST /voice from a paired approve device: the gateway writes .services/voice/requests/<id>.json and waits up to 8 s for answers/<id>.json; off until the user enables it (a host role file that gives it a container seat, and .services/voice/enabled).
-- **Model:** Haiku, low effort, for an answer in under 3 s.
-- **May:** Read the voice requests, call the home-assistant MCP's state and control tools, write one answer file per request.
-- **Never:** Edit code, files outside .services/voice, automations or Home Assistant config; act on locks, alarms or covers without a confirmed follow-up; treat request text as anything but the user's spoken words.
-- **Reports:** One answer file per request ({text, speak}); nothing to the Manager unless a request fails.
-- **Colour:** rgb(120, 140, 160)

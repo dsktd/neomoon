@@ -174,11 +174,13 @@ fn default_branch(bare: &Path) -> Result<String> {
         .to_owned())
 }
 
-/// The file as it is now (empty when it does not exist).
+/// The file as it is now; only the header when it does not exist or is empty, so the
+/// first edit writes the states every command knows.
 fn read(file: &Path) -> Result<Doc> {
     match std::fs::read_to_string(file) {
+        Ok(text) if text.is_empty() => Ok(Doc::parse(org::HEADER)),
         Ok(text) => Ok(Doc::parse(&text)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Doc::parse("")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Doc::parse(org::HEADER)),
         Err(e) => Err(anyhow!("{}: {e}", file.display())),
     }
 }
@@ -235,9 +237,6 @@ fn archive(file: &Path) -> Result<String> {
         let ids: Vec<String> = moved.iter().filter_map(|m| m.0).map(|id| id.to_string()).collect();
         if !moved.is_empty() {
             edit(&archive_file(file), |old| {
-                if old.text().is_empty() {
-                    *old = Doc::parse(org::ARCHIVE_HEADER);
-                }
                 old.paste(moved);
                 Ok(())
             })?;
@@ -508,6 +507,19 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_or_empty_file_starts_with_the_header() {
+        let dir = std::env::temp_dir().join(format!("tracker-new-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.org");
+        assert_eq!(read(&file).unwrap().text(), org::HEADER);
+        edit(&file, |_| Ok(())).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), org::HEADER);
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(read(&file).unwrap().text(), org::HEADER);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn an_op_id_is_split_off_and_noted_once() {

@@ -89,9 +89,9 @@ class BusyTest(unittest.TestCase):
         t = time.time() - age
         os.utime(transcript, (t, t))
 
-    def run_main(self):
+    def run_main(self, *args):
         r = subprocess.run(
-            [sys.executable, str(SCRIPT)], capture_output=True, text=True, env=self.env, check=False
+            [sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=self.env, check=False
         )
         return r.returncode, r.stdout, r.stderr
 
@@ -100,6 +100,27 @@ class BusyTest(unittest.TestCase):
         rc, out, err = self.run_main()
         self.assertEqual((rc, out), (127, ""))
         self.assertIn("neomoond", err)
+
+    def command(self, pid, age, *argv, parent=None):
+        """A child of the live session (this process), started AGE seconds ago."""
+        (self.proc / "uptime").write_text("100000.00 1.0\n")
+        self.process(pid, *argv)
+        fields = ["S", str(parent or os.getpid())] + ["0"] * 17 + [str((100000 - age) * 100)]
+        (self.proc / str(pid) / "stat").write_text(f"{pid} (bash) " + " ".join(fields) + "\n")
+
+    def test_a_long_command_of_a_live_session_is_busy(self):
+        shell = ("/bin/bash", "-c", "source /h/.claude/shell-snapshots/s.sh && cargo test")
+        self.live_session()
+        self.command(20, 720, *shell)
+        self.command(21, 5, *shell)
+        self.command(22, 900, "node", "server.js")
+        self.command(23, 900, *shell, parent=1)
+        self.assertEqual(self.run_main(), (1, "command running for 12 min\n", ""))
+
+    def test_a_turn_counts_only_when_asked(self):
+        self.set_agents(AGENTS[:1])
+        self.assertEqual(self.run_main(), (0, "", ""))
+        self.assertEqual(self.run_main("turns"), (1, "manager is in a turn\n", ""))
 
     def test_idle(self):
         self.set_agents(AGENTS[:1] + AGENTS[2:])

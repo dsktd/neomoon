@@ -28,8 +28,8 @@
 # sessions apart by that name.
 #
 # Repairs: the mechanic's records (~/claude/.services/mechanic/repairs.jsonl, or
-# USAGE_REPAIRS) are copied into `repairs` on every run, replacing the table's rows so a
-# `reverted` the Coach set later arrives too (the file is small and has one writer).
+# USAGE_REPAIRS) are copied into `repairs` on every run, replacing the table's rows (the file
+# is small and has one writer).
 #
 # Views for the readers (bin/claude-usage), all days in UTC:
 # `samples_left` turns the used percentages into percent left; `cost_deltas`

@@ -35,9 +35,7 @@ flock "$HOME/.local/share/claude/.install.lock" sh -c \
 # the boot: the Debian copies keep working. Move an installed one with
 # `nix profile upgrade --profile /nix/var/nix/profiles/default tools`.
 profile=/nix/var/nix/profiles/default
-# The tool profile is pinned, never live: it needs an image anyway (NEOMOON_CODE only says where /opt/homun comes from)
-tools=/opt/homun-pin/tools
-[ -d "$tools" ] || tools=/opt/homun/tools
+tools=/opt/homun/tools
 if [ ! -x "$profile/bin/gh" ]; then
 	(
 		flock 9 || exit
@@ -52,7 +50,6 @@ fi
 # Shims added after the image was built, until the next `just build` puts them in
 # the image (the container's own /usr/local/bin is writable and gone on a recreate,
 # so this runs on every start).
-[ -x /usr/local/bin/claude-job ] || printf '#!/bin/sh\nexec python3 -I /opt/homun/claude-job "$@"\n' > /usr/local/bin/claude-job && chmod 0755 /usr/local/bin/claude-job
 [ -x /usr/local/bin/build-cores ] || printf '#!/bin/sh\nexec sh %s/build-cores "$@"\n' "$here" >/usr/local/bin/build-cores && chmod 0755 /usr/local/bin/build-cores
 [ -x /usr/local/bin/emacsclient ] || printf '#!/bin/sh\nexec sh /opt/homun/emacsclient-shim "$@"\n' > /usr/local/bin/emacsclient && chmod 0755 /usr/local/bin/emacsclient
 
@@ -195,6 +192,13 @@ if [ "$m_services" = true ]; then
 	mark 'entrypoint: tools ready'
 	claude-services install-bundled
 	mark 'entrypoint: services installed'
+	# The iroh node runs here (no `only` file): host config remote.iroh (NEOMOON_IROH, run.nu) 1
+	# removes its `disabled` marker, so start-all starts it, 0 puts the marker back; unset leaves
+	# the marker as the user left it
+	case ${NEOMOON_IROH:-} in
+	1) rm -f "$HOME/claude/.services/neomoon-iroh/disabled" ;;
+	0) [ ! -d "$HOME/claude/.services/neomoon-iroh" ] || : >"$HOME/claude/.services/neomoon-iroh/disabled" ;;
+	esac
 	start_all() {
 		claude-services start-all || echo 'claude-services: some services failed to start' >&2
 		mark 'entrypoint: services started'
@@ -205,13 +209,6 @@ if [ "$m_services" = true ]; then
 	else
 		start_all
 	fi
-fi
-
-# start.sh is live; a copy that does not parse falls back to the pinned one, which is always there
-if [ "${NEOMOON_CODE:-}" = live ] && [ "${1:-}" = sh ] && [ "${2:-}" = /opt/homun/start.sh ] \
-	&& ! sh -n /opt/homun/start.sh 2>/dev/null && [ -r /opt/homun-pin/start.sh ]; then
-	echo 'entrypoint: the live start.sh does not parse; starting the pinned one' >&2
-	set -- sh /opt/homun-pin/start.sh
 fi
 
 mark 'entrypoint: exec'

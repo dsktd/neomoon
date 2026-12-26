@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
-# signin: renew this container's Claude Code sign-in for Neomoon (broker.py: a Unix socket
-# `sock` here, `claude auth login` under a pty, status.json with the sign-in's expiry for the
-# doctor). Runs in the manager's container, the only one whose ~/.claude is writable.
+# signin: the manager's Claude Code sign-in for Neomoon (broker.py: a Unix socket `sock` here,
+# `claude auth login` under a pty, status.json with the sign-in's state for the view and the
+# doctor). Runs in the manager's container; container/start.sh runs one for each other role in its own.
 set -u
 cd "$(dirname "$0")" || exit
 command -v python3 >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#python3 || exit

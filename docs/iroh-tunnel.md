@@ -21,13 +21,44 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   connections with dumbpipe's protocol, so a laptop needs no program of ours, and pairing
   connections (below). Its directory
   `~/claude/.services/neomoon-iroh/` holds `secret` (the node's key, 0600), `ticket` and `node-id`
-  (written at each start, no secret in them) and `allowed`.
+  (written at each start, no secret in them), `lan-addrs` (the direct path, below) and `allowed`.
 - **A direct path on the LAN.** The service's UDP socket is inside the container (pasta, its
   own 10.0.2.x address), so without help every client, even one on the host's own Wi-Fi, goes
-  through the public relay, which is slow for the APK. `NEOMOON_IROH_PORT=<port>` in the service's
-  `env` binds that UDP port, the host relays it (`neom port add <port>/udp --lan`) and
-  `NEOMOON_IROH_ADDRS=<host LAN ip>:<port>` (comma-separated) offers that address to clients
-  when they hole-punch. The log says each client's path when it changes:
+  through the public relay, which is slow for the APK. One host option opens the path, with no
+  address to write by hand:
+
+  ```nix
+  programs.neomoon.remote.iroh.port = 47614;              # host config key remote.iroh_port
+  networking.firewall.allowedUDPPorts = [ 47614 ];        # NixOS; any other firewall must allow it too
+  ```
+
+  After a switch and a recreate of the Manager's container (`neom container restart`):
+  - the node binds the port after it inside the container (47615; `NEOMOON_IROH_PORT`, and a value in
+    the service's `env` wins, so leave it out there): pasta sends from the same port number on the
+    host, where the relay holds the configured one, and would drop what the node sends;
+  - every new container gets its relay, from every IPv4 interface (0.0.0.0), as `neom port add
+    <port>:<port + 1>/udp --lan` would;
+  - the host service writes the host's current addresses to `lan-addrs` in the service directory,
+    one `ip:port` a line, within about 30 s of a change of network (and removes the file when the
+    option goes). It takes the global IPv4 addresses of interfaces that are up, not loopback,
+    link-local, veth or a container or VM bridge (`docker*`, `podman*`, `virbr*` and the like). A VPN
+    interface counts: a phone on the same VPN gets a direct path by it, and elsewhere the address
+    is one candidate that fails;
+  - the node reads the file every 5 s and offers its addresses to clients when they hole-punch,
+    adding and dropping them without closing a connection. `NEOMOON_IROH_ADDRS=<ip>:<port>`
+    (comma-separated, in the service's `env`) adds fixed ones. A line that is no `ip:port` is
+    logged and skipped.
+
+  The host must allow the UDP port in its firewall, or clients stay on the relay. The port listens
+  on every network the machine joins, not only at home, so it is off unless set; what answers there
+  is the node, which refuses every key not in `allowed` at the handshake. The addresses are told
+  only to connected clients, inside the encrypted connection. IPv4 only.
+
+  The phone needs Android's local network permission (`ACCESS_LOCAL_NETWORK`, in the "Nearby
+  devices" group of the app's settings): Android 17 blocks an app's traffic to LAN addresses
+  without it, and the phone stays on the relay. The app asks at its first start.
+
+  The log says each client's path when it changes:
   `neomoon-iroh: <device>: path direct ip:<addr>, rtt <ms> ms` or `path relay relay:<url>, ...`.
   The connected clients' current paths are also in `paths.json` of the service directory (device to path, address, rtt in ms; an entry goes when the client disconnects); the gateway's `GET /client/path` answers a device its own entry, or `{"path":"lan"}` off the tunnel, and the phone's settings page shows it ("Path: direct 10.0.2.50:47614 · 38 ms", a Refresh button, no polling).
 - **`allowed`**: one client a line, `<node id> <device> [readonly] [secrets] [alarms] [+service ...]`;
@@ -102,7 +133,10 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
    `<node id> <device> [flags]` to `allowed`, the node id being the one the handshake proved and
    the device and flags the pairing's. A line of the same node or the same device name goes, so
    a phone paired again has only its new key. The client keeps the ticket, Emacs writes its
-   block for `http://127.0.0.1:18443/` with the local key, starts the client and boots.
+   block for `http://127.0.0.1:18443/` with the local key, starts the client and boots. When
+   another program holds that port (a second app on the phone, paired with another host), the
+   client takes the first free one of 18543, 18643, ... and the block keeps it; the forwards
+   follow it (18544 and up).
 
 Nobody edits `allowed` for this. The pairing does not touch the device's HTTPS key in the
 gateway's `devices/`; a phone that had one keeps it until it is removed there.

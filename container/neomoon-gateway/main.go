@@ -3,7 +3,6 @@
 // numbered journal, which feeds the phone's pushes (push.go), and serves, to devices holding a key:
 //
 //	POST /act                    one typed action (compose, alarm, approve, api allow-list, signin, haiku, push)
-//	POST /voice                  one spoken question for the voice role, answered in the request (voice.go)
 //	GET  /state/<doc>?since=     long poll of one document (session/<role>, tasks, inbox) from its owner (relay.go)
 //	POST /op                     one input op for a session, the device's right checked per op (relay.go)
 //	GET  /mux?caps=mux           one long stream of NDJSON frames for every followed document; POST /mux/up takes the client's frames (mux.go)
@@ -69,17 +68,15 @@ type Server struct {
 	client      Client
 	pairs       Pairings
 	devlog      *DevLog
-	uploads     string        // where /upload saves: <dir>/<device>/<timestamp>-<name>
-	uploadMax   int64         // the byte cap of one upload; 0 is 25 MB
-	downloads   string        // where /download serves from, read-only
-	fileRoot    string        // the tree /file serves from, read-only (files.go): ~/claude
-	downloadMax int64         // the byte cap of one download; 0 is 200 MB
-	voice       string        // the voice role's directory: enabled, requests/, answers/ (voice.go)
-	voiceWait   time.Duration // how long /voice waits for an answer; 0 is 8 s
-	services    string        // the owners' sockets live under it (relay.go); empty is ~/claude/.services
-	termMirror  string        // the host terminal's mirror (term.go); empty is $NEOMOON_TERM_MIRROR or its default
-	muxes       sync.Map      // the live multiplexed channels by id (mux.go)
-	apk         *APK          // the phone app's APK for runtime updates (apk.go); nil serves none
+	uploads     string   // where /upload saves (uploadsDir): <dir>/<device>/<timestamp>-<name>
+	uploadMax   int64    // the byte cap of one upload; 0 is 25 MB
+	downloads   string   // where /download serves from, read-only
+	fileRoot    string   // the tree /file serves from, read-only (files.go): ~/claude
+	downloadMax int64    // the byte cap of one download; 0 is 200 MB
+	services    string   // the owners' sockets live under it (relay.go); empty is ~/claude/.services
+	termMirror  string   // the host terminal's mirror (term.go); empty is $NEOMOON_TERM_MIRROR or its default
+	muxes       sync.Map // the live multiplexed channels by id (mux.go)
+	apk         *APK     // the phone app's APK for runtime updates (apk.go); nil serves none
 }
 
 // The headers a device's key and a pairing's id come in; the old names stay readable for the
@@ -186,7 +183,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/speed", s.speed)
 	mux.HandleFunc("/speed/log", s.speed)
 	mux.HandleFunc("/file", s.fileRoute)
-	mux.HandleFunc("/voice", s.voiceAsk)
 	mux.HandleFunc("/state/", s.stateRoute)
 	mux.HandleFunc("/roles", s.rolesRoute)
 	mux.HandleFunc("/op", s.opRoute)
@@ -250,13 +246,11 @@ func serve(here, home, bus string) error {
 		devices:     devices,
 		pairs:       Pairings{dir: filepath.Join(here, "pair"), devices: devices, now: time.Now},
 		journal:     j,
-		uploads:     filepath.Join(home, "claude/.services/uploads"),
+		uploads:     uploadsDir(home),
 		uploadMax:   int64(envInt("NEOMOON_UPLOAD_MAX_MB", 25)) << 20,
 		downloads:   filepath.Join(home, "claude/.services/downloads/files"),
 		fileRoot:    filepath.Join(home, "claude"),
 		downloadMax: int64(envInt("NEOMOON_DOWNLOAD_MAX_MB", 200)) << 20,
-		voice:       filepath.Join(home, "claude/.services/voice"),
-		voiceWait:   time.Duration(envInt("NEOMOON_VOICE_WAIT_S", 8)) * time.Second,
 		beat:        25 * time.Second,
 		apk:         &APK{path: envOr("NEOMOON_APK", filepath.Join(here, "apk", apkName))},
 		treeFile:    filepath.Join(here, "tree.json"),

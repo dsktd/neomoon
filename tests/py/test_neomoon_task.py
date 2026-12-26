@@ -116,11 +116,19 @@ class NeomoonTask(unittest.TestCase):
                 break
             time.sleep(0.05)
         self.assertTrue(self.calls()[0].startswith("task start agent-a9 agent implementer owner "))
+        self.assertIn(" beat 1200 ", self.calls()[0])
         resume = json.loads(updates[0].split(" resume ", 1)[1])
         self.assertEqual((resume["worktree"], resume["branch"]), ("~/claude/fix-it/repo", "feature/fix-it"))
         self.assertIn("title Fix it", updates[0])
         self.assertEqual(resume["brief_head"], "Work in ~/claude/fix-it/repo -b feature/fix-it, then land.")
         self.assertIn("land.", Path(resume["brief"]).read_text())
+
+    def test_an_agents_end_sweeps_the_silent_ones(self):
+        event = {"hook_event_name": "SubagentStop", "agent_id": "A9"}
+        code = ("import importlib.machinery as m, io, sys; mod = m.SourceFileLoader('t', sys.argv[1]).load_module(); "
+                "mod.in_role_session = lambda: True; mod.agent_hook(io.StringIO(sys.argv[2]))")
+        subprocess.run([sys.executable, "-c", code, str(SCRIPT), json.dumps(event)], env=self.env, check=True)
+        self.assertEqual(self.calls(), ["task end agent-a9 done", "task sweep"])
 
     def test_item_from_description_or_task_line(self):
         mod = load()

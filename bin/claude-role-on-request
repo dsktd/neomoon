@@ -22,46 +22,22 @@ use ($ROOT | path join lib pin.nu)
 use ($ROOT | path join lib request.nu)
 use ($ROOT | path join lib roles.nu)
 use ($ROOT | path join lib roll.nu)
+use ($ROOT | path join lib slots.nu)
 
 const FRESH_S = 300
-const UPDATE_RUNNING_S = 1200
 const PER_HOUR = {retry: 2, rollback: 1}
 const PER_DAY = 8
-const TAKEN_KEPT = 10
 
 def mechanic-dir []: nothing -> path { $env.MECHANIC_DIR? | default ($env.HOME | path join claude .services mechanic) }
-def config []: nothing -> path { $env.HOME | path join .config claude }
-def grants-file []: nothing -> path { config | path join role-requests.jsonl }
+def grants-file []: nothing -> path { $env.HOME | path join .config claude role-requests.jsonl }
 
 # The request as {ts, action, role, reason, by}, or an error naming what is wrong with it
-def parse-request [text: string]: nothing -> record {
-    let row = try { $text | from json } catch { error make {msg: "not JSON"} }
-    if ($row | describe -d | get type) != record { error make {msg: "not a JSON object"} }
-    let ts = $row | get -o ts
-    if ($ts | describe) != int or $ts <= 0 { error make {msg: "ts is not epoch seconds"} }
-    let words = [action role by] | each {|k| $row | get -o $k | default "" }
-    if ($words | any {|w| ($w | describe) != string }) { error make {msg: "action, role and by must be words"} }
-    if $words.0 not-in ($PER_HOUR | columns) { error make {msg: "action is not retry or rollback"} }
-    if not ($words.1 =~ '^[a-z][a-z0-9-]{0,19}$') or not ($words.2 =~ '^[a-z][a-z0-9-]{0,19}$') { error make {msg: "role or by is not a role name"} }
-    let reason = $row | get -o reason | default ""
-    if ($reason | describe) != string or ($reason | str trim | is-empty) or ($reason | str length) > 200 or ($reason =~ '[\x00-\x1f\x7f]') {
-        error make {msg: "reason is empty, over 200 characters or has a control character"}
-    }
-    {ts: $ts, action: $words.0, role: $words.1, reason: $reason, by: $words.2}
+def parse-request [file: path]: nothing -> record {
+    let row = request checked $file
+    if $row.action? not-in ($PER_HOUR | columns) { error make {msg: "action is not retry or rollback"} }
+    if not (request role-name $row.role?) { error make {msg: "role is not a role name"} }
+    $row | select ts action role reason by
 }
-
-def update-running []: nothing -> any {
-    let state = $env.HOME | path join claude .services update state
-    if ($state | path exists) {
-        let w = open --raw $state | str trim | split row " "
-        if ($w | first) == running and ((request now) - ($w | get -o 1 | default "0" | into int)) < $UPDATE_RUNNING_S { return "an update is running" }
-    }
-    if (ps -l | get command | any {|c| $c | split row " " | first 3 | any {|w| $w =~ '(^|/)claude-update$' } }) { return "a claude-update process is running" }
-    null
-}
-
-# Why this checkout may not act on the host, or null: it must be the pinned commit, clean
-def untrusted-checkout []: nothing -> any { pin unpublished $ROOT }
 
 # Whether the role needs a repair at all
 def failing [r: record]: nothing -> bool {
@@ -71,13 +47,8 @@ def failing [r: record]: nothing -> bool {
     $s.exit_code != 0 or not ($s.stdout | str trim | str starts-with "running") or ($s.stdout | str contains unhealthy)
 }
 
-def granted []: nothing -> list<record> {
-    if not (grants-file | path exists) { return [] }
-    open --raw (grants-file) | lines | where ($it | str trim | is-not-empty) | each { from json }
-}
-
 def over-limit [req: record]: nothing -> any {
-    let all = granted
+    let all = request granted (grants-file)
     let hour = $all | where {|g| $g.role == $req.role and $g.action == $req.action and (request age $g.ts) < 3600 } | length
     if $hour >= ($PER_HOUR | get $req.action) { return $"($hour) ($req.action) of ($req.role) in the last hour" }
     let day = $all | where {|g| (request age $g.ts) < 86400 } | length
@@ -91,27 +62,16 @@ def record [verdict: string, why: string, req: record] {
     print $line
 }
 
-# With a file (the host service's spool, bin/neom-host) that file is the request; without one the
-# request of a container on an older image is taken from the mechanic's directory
-def main [file?: path] {
-    let taken = if $file != null { $file } else {
-        let request = mechanic-dir | path join role-request
-        if not ($request | path exists) { return }
-        let taken = $"($request).(request now).taken"
-        mv $request $taken
-        glob $"($request).*.taken" | sort | drop $TAKEN_KEPT | each { rm $in }
-        $taken
-    }
-
-    let req = try { parse-request (open --raw $taken) } catch {|err|
+def main [file: path] {
+    let req = try { parse-request $file } catch {|err|
         record refused $"malformed request: ($err.msg)" {reason: "", by: "-"}
         return
     }
     # The role must be one the manifests know and one that has a container on this host
-    let r = try { if $req.role not-in (roles load | columns | append [editor-a editor-b]) { error make {msg: "x"} }; roll role $req.role } catch { null }
+    let r = try { if $req.role not-in (roles load | columns | append (slots load | each {|s| $"editor-($s.id)" })) { error make {msg: "x"} }; roll role $req.role } catch { null }
     if $r == null { record refused "not a role container of this host" $req; return }
     if (request age $req.ts) > $FRESH_S or (request age $req.ts) < -60 { record refused $"request is (request age $req.ts)s old" $req; return }
-    for why in [(update-running) (untrusted-checkout) (if (failing $r) { null } else { "the role is not failing" })] {
+    for why in [(request updating) (pin unpublished $ROOT) (if (failing $r) { null } else { "the role is not failing" })] {
         if $why != null { record refused $why $req; return }
     }
     let limit = over-limit $req
@@ -121,8 +81,7 @@ def main [file?: path] {
         return
     }
     # Counted before the action, so one that dies half-way still uses up the limiter
-    mkdir (config)
-    {ts: (request now), action: $req.action, role: $req.role, by: $req.by} | to json --raw | $in + "\n" | save -a (grants-file)
+    request grant (grants-file) ($req | select action role by)
     record granted ok $req
     let run = ^nu ($ROOT | path join bin claude-update) $req.action $r.role force | complete
     if $run.exit_code == 0 { record done "passed the health gate" $req } else { record failed "see ~/claude/.services/update/last-failure" $req }

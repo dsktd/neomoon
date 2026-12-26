@@ -6,7 +6,7 @@
 # 1. publish Neomoon: one parentless squash commit of main's tree (Source-Rev trailer), force-pushed
 #    to origin and tangled, `history` moved to main; under the repair lease, refused when the tree
 #    is dirty; skipped when origin's main already has main's tree;
-# 2. bump the dotfiles pin (`just bump-neomoon`) and commit it on nixnixnix-history; skipped when the
+# 2. bump the dotfiles pin (`just update neomoon`) and commit it on nixnixnix-history; skipped when the
 #    pin already is the Neomoon squash;
 # 3. publish the dotfiles the same way (squash of that tree onto nixnixnix, force-push to desocketed);
 #    skipped when desocketed's nixnixnix already has that tree;
@@ -64,6 +64,11 @@ def creds [dir: string, remote: string]: nothing -> list<string> {
 def push [dir: string, remote: string, ref: string, branch: string] {
     let r = ^git -C $dir ...(creds $dir $remote) push --force $remote $"($ref):refs/heads/($branch)" | complete
     if $r.exit_code != 0 { error make {msg: $"push to ($remote) failed: ($r.stderr | str trim)"} }
+    # its CI run is a row in Live, by a watcher that outlives this script
+    let url = git-in $dir remote get-url $remote | parse -r 'github\.com[:/](?<repo>[^/]+/[^/]+?)(\.git)?/?$'
+    if ($url | is-not-empty) {
+        ^sh -c 'setsid python3 "$@" </dev/null >/dev/null 2>&1 &' sh ($BIN | path join neom-ci-watch) $url.0.repo (git-in $dir rev-parse $ref) --wait 600
+    }
 }
 
 # `remote`'s branch as it is now: {sha, tree}, or null when it cannot be fetched
@@ -173,7 +178,7 @@ def main [mode?: string] {
         let published = if $bumped { dots-published $dots } else { "" }
         let skip = {|done: bool| if $done { "skip, already done: " } else { "" }}
         step 1 $"(do $skip ($sq != ''))publish Neomoon: squash the tree of ($repo) main, push to origin and tangled under the lease, history follows main($token_note)"
-        step 2 $"(do $skip $bumped)bump: just bump-neomoon in ($dots), commit 'neomoon: pin to the latest publish' on nixnixnix-history"
+        step 2 $"(do $skip $bumped)bump: just update neomoon in ($dots), commit 'neomoon: pin to the latest publish' on nixnixnix-history"
         step 3 $"(do $skip ($published != ''))squash the dotfiles onto nixnixnix and force-push to desocketed"
         step 4 $"report the dotfiles CI run of the pushed commit in ($gh_repo), up to 40 minutes \(not fatal)"
         step 5 $"report the conclusion of the publish workflow run of the squash in ($neomoon_gh) \(not fatal)"
@@ -219,7 +224,7 @@ def free-gb []: nothing -> int {
 
 # Step 8: build what the hosts will fetch, so the LAN cache (the `cache` service) serves it.
 # Neomoon's packages as the dotfiles pin names them, and each dotfiles host's home-manager
-# activation package, from path: as switch.sh builds it (the gitignored hosts/local.nix holds the
+# activation package, from path: as `just home` builds it (the gitignored hosts/local.nix holds the
 # values a git ref lacks). Each result is a GC root in <cache>/roots/<name>, replaced per release
 # (a root of the previous release goes when its name is built again). Idempotent; below
 # CACHE_MIN_FREE_GB of free disk it builds nothing and alarms the manager.
@@ -281,8 +286,10 @@ def release-run [repo: string, dots: string, gh_repo: string, neomoon_gh: string
         print "2. skip: the dotfiles pin already is the Neomoon squash"
     } else {
         git-in $dots checkout nixnixnix-history | ignore
-        let r = do { cd $dots; ^nix shell nixpkgs#just -c just bump-neomoon | complete }
-        if $r.exit_code != 0 { error make {msg: $"just bump-neomoon failed: ($r.stderr | str trim)"} }
+        let r = do { cd $dots; ^nix shell nixpkgs#just -c just update neomoon | complete }
+        if $r.exit_code != 0 { error make {msg: $"just update neomoon failed: ($r.stderr | str trim)"} }
+        let r = do { cd $dots; ^nix shell nixpkgs#just -c just check | complete }
+        if $r.exit_code != 0 { error make {msg: $"just check failed: ($r.stderr | str trim)"} }
         git-in $dots commit -a -m "neomoon: pin to the latest publish" | ignore
     }
 

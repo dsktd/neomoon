@@ -10,8 +10,10 @@ Scan it with the phone's camera, install the APK (`net.dsktd.neomoon`; allow ins
 source) and start it: it finds the link stamped into it and pairs itself. Nothing is typed. The
 link also stays as text, for a phone that already has the app.
 
-Over iroh (no VPN, no LAN): start the `neomoon-iroh` service on the host once
-(`claude-services start neomoon-iroh`; its first start builds it). The QR code then carries the
+Over iroh (no VPN, no LAN): declare `programs.neomoon.remote.iroh.enable = true` on the host
+(`docs/operating.md`, "Remote access"), or start the `neomoon-iroh` service by hand once
+(`claude-services start neomoon-iroh` in the Manager's container; its first start builds it). The
+gateway itself is `remote.gateway.enable`, or the first `neom device add`. The QR code then carries the
 service's ticket and the APK pairs over iroh with the same code; the steps and the threat model
 are in `docs/iroh-tunnel.md`. Without the service the APK pairs over HTTPS.
 
@@ -20,14 +22,21 @@ and pin `neomoon-devices-pair` shows, for a phone without a camera app that open
 The gateway serves the plain APK at `client/apk/neomoon.apk` as well. `neom device add <name>`
 makes a device key by hand.
 
-**Building the APK** (on an x86_64 host with Nix, from the repository root):
+**Building the APK.** A host with `programs.neomoon.remote.apk.enable` builds it itself: the user
+unit `neomoon-apk` runs the build below after a switch that changed the APK's inputs, in a host-only
+directory, and publishes the output where the gateway serves it (`docs/operating.md`, "The phone APK of this host"; its log is
+`apk/build.log` in the gateway's directory). The fallback, by hand on an x86_64 host with Nix, from
+the repository root:
 
 ```sh
 NEOMOON_KEYSTORE=/path/on/host/neomoon.keystore nix develop .#android -c container/android/build.sh
 ```
 
-The output is `container/android/out/neomoon.apk` and `neomoon.apk.version` (`NEOMOON_APK_OUT`
-moves it); put both where the gateway's `NEOMOON_APK` points (default `apk/neomoon.apk` in its
+The output is `container/android/out/neomoon.apk`, `neomoon.apk.version` and `neomoon.apk.app-id`
+(`NEOMOON_APK_OUT` moves it); `APP_ID` and `APP_NAME` (default `net.dsktd.neomoon` and `Neomoon`)
+make an app of its own, which a phone keeps beside the default one: the push actions come from the
+package name and the notification channel, Share entry and default titles from the label. Put all
+three where the gateway's `NEOMOON_APK` points (default `apk/neomoon.apk` in its
 directory) to offer them as a runtime update. The Emacs source is a pristine pinned fetch
 (`flake.nix`, `devShells.android`); the build rebrands a throwaway copy, ships the tree's
 `remote/nm-boot.el` as it is at build time and cross-builds the iroh client from
@@ -67,8 +76,8 @@ What is the device's own: the transport, `neomoon-remote` (all in `remote/neomoo
 the apps it names in `neomoon-apps`: `remote-telemetry` (new error signatures of `neomoon-heal` go to the gateway as
 telemetry), `remote-update` (the update, below), `remote-read` (the read marker is the desktop's: a reading here moves it
 there, through the gateway's `api` action `unread mark`, and the desktop's moves this one forward, also pushed as the relayed document `read`) and, on Android, `phone-touch` in `phone/neomoon-phone.el` (the compose
-box grows while it is selected, with the keyboard) and `phone-attach` (`SPC A` attaches a file, `SPC I` the newest
-screenshot of the system's folder, and "Open with" from another app attaches the file to the compose box through
+box is as tall as its text, with the keyboard while it is selected) and `phone-attach` (`SPC A` attaches a file, `SPC I` the newest
+screenshot of the system's folder, as the box's + does; sharing to Neomoon asks which session gets it; "Open with" from another app attaches the file to the compose box through
 `POST /upload`). Nothing goes through the desktop's editor. A
 document whose owner is down is named on the strip; `tasks` and `inbox` need the `docs` service
 (see `docs/session-shim.md`). The doctor's summary and the tracker queue are not relayed
@@ -106,9 +115,15 @@ the device's name) and the two calls that load `~/.emacs.d/nm-remote/nm-boot.el`
 - **A runtime update** (the Neomoon APK only, which ships its version code as `nm-apk`): the
   same check asks `client/apk/manifest` (version code, sha256, URL of the APK the host built;
   `NEOMOON_APK` names the file, default `apk/neomoon.apk` in the gateway's directory, its version
-  code in `<apk>.version` beside it). A higher code shows "runtime update available" beside the
+  code in `<apk>.version` and its app id in `<apk>.app-id` beside it). An APK of another app id
+  than the running one's (`nm-apk-app-id`, which the build writes into `nm-apk`) is never offered:
+  the settings page says "the gateway's runtime is another app's". A higher code shows "runtime update available" beside the
   version; Update then fetches the APK (with its progress), checks its hash and opens Android's installer on it; a tap while an update runs says what it is doing, and an error shows as "runtime update failed: why".
   The installer only takes an APK signed with the same key, which stays on the host.
+  The gateway keeps the last 4 builds it served (hard links in `apk/old/`). When the phone's build
+  is among them, Update fetches only the difference (about 2 of 26 MB) and rebuilds the file from
+  the installed APK; if that fails or its hash is wrong, the device's log says so and the whole APK
+  is fetched.
 - **The link** is HTTPS with the device key and the pinned CA (a phone, a laptop on the VPN), or
   plain HTTP to the local end of the iroh tunnel (`docs/iroh-tunnel.md`): the block's address
   says which. Over the tunnel the gateway asks no key; a phone paired over iroh still has one in
@@ -123,7 +138,7 @@ the code. Its one button copies a line; pasted into the device's `*scratch*` and
 menu, it writes `nm-boot.el`, puts the block with the code into `init.el` and starts: the boot
 trades the code for the device key, once, and writes the key into the block.
 
-**Forwards.** A device whose host lists services for it (`neom device forward add`) gets them on local ports 18444 and up by itself; the Settings page lists them and `M-x neomoon-remote-forward-open` opens one. When the host sets a device link host the gateway tells the device, and a link `https://<host>/d/<service>` or `neomoon://d/<service>` opens that forward (the Settings page says "device links: off" otherwise).
+**Forwards.** A device whose host lists services for it (`neom device forward add`) gets them on the local ports after its tunnel's by itself (18444 and up; a second app on the same phone has its own, 18544 and up); the Settings page lists them and `M-x neomoon-remote-forward-open` opens one. When the host sets a device link host the gateway tells the device, and a link `https://<host>/d/<service>` or `neomoon://d/<service>` opens that forward (the Settings page says "device links: off" otherwise).
 
 **A laptop on the iroh tunnel.** Put the flake's `neomoon-iroh` on `exec-path` and
 `neomoon-remote-boot` (`nm-boot.el`) on `load-path`, then `M-x neomoon-boot-tunnel-setup` with a
@@ -133,4 +148,4 @@ and boots; the first start fetches the bundle.
 
 The session must have a shim socket and take input: see `docs/session-shim.md`. A role
 without one shows "link down: the owner does not answer" on the strip; a role with input off shows
-a refused message (`input disabled`) with Retry and Discard.
+a refused message (`input disabled`) with Retry and Edit.

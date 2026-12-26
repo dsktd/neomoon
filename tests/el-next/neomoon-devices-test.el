@@ -110,6 +110,21 @@
                      (append neomoon-devices-pair-qrencode
                              (list "-t" "SVG" "-s" "4" "-l" "L" "-o" "-" (alist-get 'apk doc))))))))
 
+;; The first `nix shell' in a container prints its fetch before the SVG: the page showed no code
+(ert-deftest neomoon-devices-pair-qr-drops-what-nix-prints-around-the-svg ()
+  (let ((svg "<svg width=\"1cm\"><g/></svg>"))
+    (neomoon-devices-test--pair-with
+      (cl-letf (((symbol-function 'neomoon-proc-run)
+                 (lambda (_argv callback &rest _)
+                   (funcall callback 0 (concat "this path will be fetched (0.01 MiB download)\n"
+                                               "<?xml version=\"1.0\"?>\n" svg "\nwarning: late\n")))))
+        (neomoon-devices-pair)
+        (should (equal (neomoon-get "ui/pair" 'qr) svg)))
+      (cl-letf (((symbol-function 'neomoon-proc-run)
+                 (lambda (_argv callback &rest _) (funcall callback 0 "warning: no output\n"))))
+        (neomoon-devices-pair)
+        (should (eq (neomoon-get "ui/pair" 'qr) 'none))))))
+
 (ert-deftest neomoon-devices-pair-apk-url-carries-the-link-under-the-gateway ()
   (neomoon-devices-test--pair-with
     (neomoon-devices-pair)
@@ -194,6 +209,19 @@
       (should (assoc "neomoon-title" (alist-get "faces" doc nil nil #'equal)))
       (should (equal (alist-get "settings" doc nil nil #'equal) '(("nm-board-width" . "40"))))
       (should-not (string-match-p "/home" (json-encode doc))))))
+
+(ert-deftest neomoon-devices-look-font-is-a-windows-never-the-terminal-frames ()
+  "The daemon published its terminal frame's font at its start: \"default\", of height 1 (#9)."
+  (let ((window nil) asked)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional f) (and f (eq f window))))
+              ((symbol-function 'frame-list) (lambda () (delq nil (list 'terminal window))))
+              ((symbol-function 'face-attribute)
+               (lambda (_face attr frame &rest _) (push frame asked)
+                 (if (eq attr :height) (if (eq frame 'window) 105 1) (if (eq frame 'window) "Iosevka" "default")))))
+      (should-not (neomoon-devices--look-font))
+      (setq window 'window)
+      (should (equal (alist-get "default" (neomoon-devices--look-font) nil nil #'equal) '((family . "Iosevka") (height . 105))))
+      (should (equal (delete-dups asked) '(window))))))
 
 (ert-deftest neomoon-devices-look-publish-writes_once ()
   (neomoon-devices-test--look-with

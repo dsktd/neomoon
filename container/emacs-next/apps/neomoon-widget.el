@@ -33,18 +33,40 @@
     ('svg t) ('text nil)
     (_ (and (display-graphic-p) (image-type-available-p 'svg)))))
 
-(defun neomoon-widget-room ()
-  "Columns of the narrowest window of this buffer (80 if none), less one."
-  (let ((windows (get-buffer-window-list nil nil t)))
-    (1- (if windows (apply #'min (mapcar #'window-body-width windows)) 81))))
+(defun neomoon-widget-nobodys-p (frame)
+  "Whether FRAME is a daemon's own first one, nobody's screen."
+  (and (daemonp) (frame-initial-p frame)))
 
-(defun neomoon-widget--svg (cells body)
+(defun neomoon-widget-readers ()
+  "The windows of this buffer on a screen of the user's.
+The daemon's own frame shows it too, 80 columns wide and far back for ever:
+it kept 2546 nodes (12-24) and cut Live to its width (12-25)."
+  (seq-remove (lambda (w) (neomoon-widget-nobodys-p (window-frame w))) (get-buffer-window-list nil nil t)))
+
+(defvar-local neomoon-widget--room 80 "The room this buffer had where the user last saw it.")
+
+(defun neomoon-widget-room ()
+  "Columns of the narrowest of `neomoon-widget-readers', less one.
+On no screen, what it was when it last was on one."
+  (when-let* ((windows (neomoon-widget-readers)))
+    (setq neomoon-widget--room (1- (apply #'min (mapcar #'window-body-width windows)))))
+  neomoon-widget--room)
+
+(defun neomoon-widget--ascent ()
+  "The percent of a line above its baseline, for an image as high as the line.
+Neomacs sizes a centred one that starts a row by the row above it."
+  (if-let* ((info (ignore-errors (font-info (face-font 'default)))) (up (aref info 8)) ((> up 0)))
+      (min 100 (round (* 100.0 up) (frame-char-height)))
+    'center))
+
+(defun neomoon-widget--svg (cells body &optional px ascent)
   "CELLS spaces showing one image of BODY, cached by its data.
-BODY is a function of the pixel width and height that returns SVG elements."
-  (let* ((w (* cells (frame-char-width))) (h (frame-char-height))
+BODY is a function of the pixel width and height that returns SVG elements.
+The height is PX, or the line's; ASCENT is the image's, `center' by default."
+  (let* ((w (* cells (frame-char-width))) (h (or px (frame-char-height)))
          (data (format "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d'>%s</svg>" w h (funcall body w h))))
     (propertize (make-string cells ?\s) 'display (or (gethash data neomoon-widget--images)
-                                 (puthash data (create-image data 'svg t :ascent 'center) neomoon-widget--images)))))
+                                 (puthash data (create-image data 'svg t :ascent (or ascent 'center)) neomoon-widget--images)))))
 
 (defun neomoon-widget--hex (kind) (neomoon-transcript-colour kind))
 
@@ -59,43 +81,61 @@ BODY is a function of the pixel width and height that returns SVG elements."
                    (* h 0.12) (- w 2) (* h 0.76) (* h 0.38) tint (/ w 2.0) (* h 0.68) (* h 0.6) ink (xml-escape-string label))))
       (propertize (concat " " label " ") 'face `(:foreground ,ink :background ,tint :box (:line-width -1 :color ,tint))))))
 
-(defun neomoon-widget-meter (done total &optional eta)
-  "Ten cells filled DONE of TOTAL, then \"d/t\" and ETA seconds as \"~4m\".
-Nil without a positive TOTAL."
+(defun neomoon-widget-bar (done total)
+  "Ten cells filled DONE of TOTAL, a positive number."
+  (if (neomoon-widget-svg-p)
+      (neomoon-widget--svg
+       10 (lambda (w h)
+            (format "<rect y='%f' width='%d' height='%f' rx='%f' fill='%s'/><rect y='%f' width='%f' height='%f' rx='%f' fill='%s'/>"
+                    (* h 0.4) w (* h 0.2) (* h 0.1) (neomoon-theme-color 'line)
+                    (* h 0.4) (* w (/ (min done total) (float total))) (* h 0.2) (* h 0.1) (neomoon-theme-color 'run))))
+    (neomoon-transcript-bar done total)))
+
+(defun neomoon-widget-meter (done total &optional eta about)
+  "A bar of DONE of TOTAL, then \"d/t\" and ETA seconds as \"~4m\".
+ABOUT: the total is an estimate, \"~d/t\".  Nil without a positive TOTAL."
   (when (and (numberp done) (numberp total) (> total 0))
-    (concat (if (neomoon-widget-svg-p)
-                (neomoon-widget--svg
-                 10 (lambda (w h)
-                      (format "<rect y='%f' width='%d' height='%f' rx='%f' fill='%s'/><rect y='%f' width='%f' height='%f' rx='%f' fill='%s'/>"
-                              (* h 0.4) w (* h 0.2) (* h 0.1) (neomoon-theme-color 'line)
-                              (* h 0.4) (* w (/ (min done total) (float total))) (* h 0.2) (* h 0.1) (neomoon-theme-color 'run))))
-              (neomoon-transcript-bar done total))
-            (propertize (format " %s/%s" done total) 'face 'neomoon-time)
+    (concat (neomoon-widget-bar done total)
+            (propertize (format " %s%s/%s" (if about "~" "") done total) 'face 'neomoon-time)
             (and (numberp eta) (> eta 0)
                  (propertize (format " ~%d%s" (if (< eta 3600) (max 1 (round eta 60)) (round eta 3600)) (if (< eta 3600) "m" "h"))
                              'face 'neomoon-time)))))
+
+(defun neomoon-widget-corner (side edge px tint)
+  "One cell, PX pixels high: a round corner in the colour of the face TINT.
+SIDE is `left' or `right', EDGE `top' or `bottom'."
+  (neomoon-widget--svg
+   1 (lambda (w h)   ; a rectangle that goes on past the cell on the sides that are not round
+       (format "<rect x='%d' y='%d' width='%d' height='%d' rx='%d' fill='%s'/>"
+               (if (eq side 'left) 0 (- w)) (if (eq edge 'top) 0 (- h)) (* 2 w) (* 2 h) h (plist-get tint :background)))
+   px))
 
 (defun neomoon-widget-wait (what)
   "A warning-colour chip for WHAT a run waits on: build, lock, user or agent."
   (neomoon-widget-chip (if (equal what "user") "you" (format "%s" what)) :pending))
 
-(defun neomoon-widget-state (state kind)
-  "One cell: STATE (`running', `ok', `fail') in KIND's colour (ok, error: theirs)."
-  (let* ((key (pcase state ('ok :ok) ('fail :error) (_ kind))) (ink (neomoon-widget--hex key)))
-    (if (neomoon-widget-svg-p)
-        (neomoon-widget--svg
-         1 (lambda (w h)
-             (let ((r (* 0.22 (min w h))) (cx (/ w 2.0)) (cy (/ h 2.0)))
-               (pcase state
-                 ('running (format "<circle cx='%f' cy='%f' r='%f' fill='none' stroke='%s' stroke-width='1.5'/>" cx cy r ink))
-                 ('ok (format "<circle cx='%f' cy='%f' r='%f' fill='%s'/>" cx cy r ink))
-                 (_ (format "<path d='M%f %fL%f %fM%f %fL%f %f' stroke='%s' stroke-width='1.5'/>"
-                            (- cx r) (- cy r) (+ cx r) (+ cy r) (+ cx r) (- cy r) (- cx r) (+ cy r) ink))))))
-      (propertize (neomoon-transcript-glyph (pcase state ('ok :ok) ('fail :fail) (_ :dot))) 'face `(:foreground ,ink)))))
+(defun neomoon-widget-gutter (&optional colour full px)
+  "One cell of the timeline, unbroken, PX pixels or a line high.
+With COLOUR (`:agent', ...) it has the mark of running work: a ring, FULL a dot."
+  (if (neomoon-widget-svg-p)
+      (neomoon-widget--svg
+       1 (lambda (w h)
+           (let ((x (/ w 2.0)) (y (/ h 2.0)) (r (if colour (* 0.32 (min w h)) 0)) (ink (neomoon-widget--hex (or colour :gutter))))
+             (concat (format "<path d='M%f 0V%fM%f %fV%d' stroke='%s'/>" x (- y r) x (+ y r) h (neomoon-widget--hex :gutter))
+                     (and colour (format "<circle cx='%f' cy='%f' r='%f' fill='%s' stroke='%s' stroke-width='1.5'/>" x y r (if full ink "none") ink)))))
+       px (and (not px) (neomoon-widget--ascent)))
+    (propertize (neomoon-transcript-glyph (if colour (if full :dot :read) :gutter)) 'face `(:foreground ,(neomoon-widget--hex (or colour :gutter))))))
 
 (defun neomoon-widget-col (col)
   "A space to column COL."
   (propertize " " 'display `(space :align-to ,col)))
+
+(defun neomoon-agent-type-name (type)
+  "TYPE, an agent's type, as shown: without a plugin's prefix (\"plugin:name\").
+For display only; data and matching keep TYPE.  Text with a space stays."
+  (if (and type (string-match "\\`\\(?:[^: \t\n]+:\\)+\\([^: \t\n]+\\)\\'" type))
+      (match-string 1 type)
+    type))
 
 (provide 'neomoon-widget)
 ;;; neomoon-widget.el ends here

@@ -42,10 +42,11 @@
       neomoond = pkgs: pkgs.pkgsStatic.rustPlatform.buildRustPackage {
         pname = "neomoond";
         version = "0.1.0";
-        # The unit tests read tests/contract/*.json beside the crate (../../tests/contract)
+        # The unit tests read tests/contract/*.json beside the crate (../../tests/contract), and
+        # src/slots.rs compiles the shipped slot table in
         src = pkgs.lib.fileset.toSource {
           root = ./.;
-          fileset = pkgs.lib.fileset.unions [ ./core ./tests/contract ];
+          fileset = pkgs.lib.fileset.unions [ ./core ./tests/contract ./container/editor-slots.json ];
         };
         sourceRoot = "source/core/neomoond";
         cargoLock.lockFile = ./core/neomoond/Cargo.lock;
@@ -110,10 +111,11 @@
       neomoon-sign = pkgs: pkgs.rustPlatform.buildRustPackage {
         pname = "neomoon-sign";
         version = "0.1.0";
-        # It uses the ask store of the session daemon's crate beside it, so the source is core/
+        # It uses the ask store of the session daemon's crate beside it, so the source is core/ (and
+        # the slot table that crate compiles in)
         src = pkgs.lib.fileset.toSource {
           root = ./.;
-          fileset = ./core;
+          fileset = pkgs.lib.fileset.unions [ ./core ./container/editor-slots.json ];
         };
         sourceRoot = "source/core/neomoon-sign";
         cargoLock.lockFile = ./core/neomoon-sign/Cargo.lock;
@@ -132,14 +134,6 @@
       neomoon-remote-boot = pkgs: pkgs.runCommand "neomoon-remote-boot" { } ''
         install -D ${./container/emacs-next/remote/nm-boot.el} $out/share/emacs/site-lisp/nm-boot.el
       '';
-      claude-issues = pkgs: pkgs.buildGoModule {
-        pname = "claude-issues";
-        version = "0.1.0";
-        src = ./container/issues;
-        vendorHash = null;
-        env.CGO_ENABLED = 0;
-        ldflags = [ "-s" ];
-      };
 
       # What a container needs before (or without) the Nix profile: the entrypoint's shell
       # and tools, nix itself for the first `nix profile install`, and the compiled tools.
@@ -153,7 +147,7 @@
       bootstrapEnv = pkgs: pkgs.buildEnv {
         name = "claude-bootstrap";
         paths = with pkgs; [ bashInteractive coreutils util-linuxMinimal gnugrep gnused gawk findutils diffutils which curl gitMinimal cacert tzdata.out nix nushell jq runit gh python3 ]
-          ++ [ (digest pkgs) (tracker pkgs) (neomoond pkgs) (scheduler-channel pkgs) (claude-issues pkgs) (neomoon-gateway pkgs) ];
+          ++ [ (digest pkgs) (tracker pkgs) (neomoond pkgs) (scheduler-channel pkgs) (neomoon-gateway pkgs) ];
       };
       relocated = path: "/opt/store/${baseNameOf (toString path)}";
       bootstrap = pkgs: pkgs.runCommand "claude-bootstrap-root" {
@@ -179,7 +173,7 @@
         ln -s /opt/bootstrap/bin/false $out/bin/false
         ln -s /opt/bootstrap/bin/env $out/usr/bin/env
         ln -s /opt/bootstrap/bin/nu $out/usr/local/bin/nu
-        for t in claude-digest tracker neomoond homund scheduler-channel claude-issues neomoon-gateway; do ln -s /opt/bootstrap/bin/$t $out/usr/local/bin/$t; done
+        for t in claude-digest tracker neomoond homund scheduler-channel neomoon-gateway; do ln -s /opt/bootstrap/bin/$t $out/usr/local/bin/$t; done
         ln -s /opt/bootstrap/share/zoneinfo $out/usr/share/zoneinfo
         ln -s /opt/bootstrap/etc/ssl/certs/ca-bundle.crt $out/etc/ssl/certs/ca-certificates.crt
         # Claude Code's own binary (curl | bash in entrypoint.sh) is linked against glibc at the usual place
@@ -262,7 +256,6 @@
         tracker = tracker pkgs;
         neomoond = neomoond pkgs;
         scheduler-channel = scheduler-channel pkgs;
-        claude-issues = claude-issues pkgs;
         neomoon-gateway = neomoon-gateway pkgs;
         neomoon-term = neomoon-term pkgs;
         neomoon-wayland = neomoon-wayland pkgs;

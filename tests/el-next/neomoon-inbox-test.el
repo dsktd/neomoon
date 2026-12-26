@@ -403,7 +403,7 @@ and `prompts' what it asked."
 
 (ert-deftest neomoon-inbox-card-shows-the-whole-command-and-folds-a-long-one ()
   "The card keeps the command's lines and its description; a long command is
-folded to a few lines by TAB (the fold in ui/folds under perm/ID) and opened again.
+folded to a few lines by za (the fold in ui/folds under perm/ID) and opened again.
 Deny is the one button: the broker refuses an Allow from the editor."
   (let* ((long (string-join (cl-loop for i below 14 collect (format "step %d" i)) "\n"))
          (card `(perm "p1" "Bash" ,long nil nil "Back up the data" nil))
@@ -412,7 +412,7 @@ Deny is the one button: the broker refuses an Allow from the editor."
     (should (string-match-p "step 13\n.*Deny" text))
     (should-not (string-match-p "more lines" text))
     (let ((folded (neomoon-test-visible (neomoon-inbox-approve-draw (append (butlast card) '(t)) "r"))))
-      (should (string-match-p "TAB open" folded))
+      (should (string-match-p "za open" folded))
       (should (string-match-p " step 4\n … 9 more lines\n Deny" folded))
       (should-not (string-match-p "step 5" folded)))
     (should-not (let ((case-fold-search nil)) (string-match-p "Allow" text)))))

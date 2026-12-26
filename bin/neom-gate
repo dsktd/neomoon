@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The gates a launcher tree must pass before its container code may go live.
+"""The gates a launcher tree must pass.
 
 neom-gate [<dir>] fast
     The landing gate: static checks only, no test suite, seconds. A commit of the branch (main..HEAD) that
@@ -33,7 +33,7 @@ neom-gate [<dir>]
     `emacs-next not checked: ...` line when that Emacs cannot be had (no nix, a failed build). On a host without
     nix, NEOMOON_GATE_EMACS=<emacs> names the Emacs to use instead.
     A Nushell check is skipped when nu is missing (shell and Python are always there). Exit: 0 passed,
-    1 failed. Used by neom-land before main moves and by the host's live sync before it advances.
+    1 failed. Used by neom-land before main moves.
 """
 
 import hashlib

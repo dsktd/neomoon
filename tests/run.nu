@@ -13,7 +13,6 @@ const SERVICES = $REPO | path join container services.sh
 const IMPORT = $REPO | path join container services usage-db import.nu
 const NAME = "claude-manager"
 const FAKES = [podman pgrep systemd-run systemctl git xdg-dbus-proxy claude-ns claude-update claude emacsclient cosign]
-const CLAUDE_EMACS = $REPO | path join bin claude-emacs
 # What a bare ./run.nu also wants on PATH before it re-runs itself through the flake
 const BOOTSTRAP_FAKES = [just nix]
 
@@ -33,7 +32,6 @@ def main [] {
         (test-usage-db)
         (test-transcripts)
         (test-proxy)
-        (test-emacs-cli)
         (test-emacs-frame)
         (test-resilience)
     ] | flatten
@@ -314,6 +312,7 @@ def test-detach []: nothing -> list<record> {
                 assert-not-called $sb (relay-call $sb in tcp 8080 3000)
                 assert-not-called $sb (relay-call $sb in tcp 8443 8443 --lan)
                 assert-called-with $sb systemd-run [$"--unit=claude-port-($NAME)-in-tcp-8080-8080" "inbound tcp 8080 8080 127.0.0.1"]
+                assert equal (calls $sb | where ($it | str contains "inbound udp") or ($it | str contains "NEOMOON_IROH_PORT")) [] "a udp relay or iroh port without remote.iroh_port"
                 # the declared 9443 is not saved: it comes from the host config
                 assert equal (saved $sb port | get host) [8080]
             })
@@ -358,6 +357,18 @@ def test-detach []: nothing -> list<record> {
                 assert-not-called $sb (relay-call $sb in tcp 8080 3000)
                 assert-not-called $sb (relay-call $sb out udp 5432 5433)
                 assert-called-with $sb systemd-run [$"--unit=claude-port-($NAME)-in-tcp-8080-8080" "inbound tcp 8080 8080 127.0.0.1"]
+            })
+        ]
+    }) | append (with-sandbox {|sb|
+        let config = $sb.home | path join .config claude
+        mkdir $config
+        {remote: {iroh_port: 47614}} | to json | save ($config | path join config.json)
+        let r = launch $sb container start
+        [
+            (check "remote.iroh_port relays its udp port from every interface and passes it to the node" {
+                assert-ok $r
+                assert-called-with $sb systemd-run [$"--unit=claude-port-($NAME)-in-udp-47614-47615" "inbound udp 47614 47615 0.0.0.0"]
+                assert-called-with $sb "podman run" ["--env NEOMOON_IROH_PORT=47615"]
             })
         ]
     })
@@ -1331,7 +1342,7 @@ def test-proxy []: nothing -> list<record> {
     if $bindir == "" { return [(skipped "proxy config" "runit not on PATH and no nix to fetch it")] }
     with-sandbox {|sb|
         let services = $sb.home | path join claude .services
-        for s in [[name port]; [one 9001] [two 9002] [noport ""] [Upper 9003] [badport 99999] [proxy 8080] [dashboard 8422]] {
+        for s in [[name port]; [one 9001] [two 9002] [noport ""] [Upper 9003] [badport 99999] [proxy 8080]] {
             mkdir ($services | path join $s.name)
             "#!/bin/sh\nexec sleep 300\n" | save ($services | path join $s.name run)
             chmod +x ($services | path join $s.name run)
@@ -1405,49 +1416,15 @@ def test-proxy []: nothing -> list<record> {
                 assert-ok (do $cs stop one)
                 assert equal (do $routes) [{name: two, port: "9002"}]
             })
-            (check "a running dashboard takes / and the index moves to /services/" {
-                assert-ok (do $cs start dashboard)
-                let conf = open --raw $caddyfile
-                assert equal (do $routes) [{name: two, port: "9002"}]
-                assert ($conf =~ 'handle /services/ \{[^}]*respond `') "index not at /services/"
-                assert ($conf =~ 'handle \{\s*reverse_proxy 127.0.0.1:8422\s*\}\s*\}\s*$') "dashboard not at /"
-                assert-ok (do $cs stop dashboard)
-                assert ($"handle / {" in (open --raw $caddyfile)) "index not back at /"
+            (check "the index is at / and at /services/" {
+                assert ($"handle / {" in (open --raw $caddyfile)) "index not at /"
                 assert ("/services/" in (open --raw $caddyfile)) "no /services/"
             })
         ] } finally {
-            for s in [one two noport Upper badport dashboard] { do $cs stop $s | ignore }
+            for s in [one two noport Upper badport] { do $cs stop $s | ignore }
             supervisor-down $supervisor
         }
         $results
-    }
-}
-
-# --- 17. claude-emacs: the forms it sends through emacsclient --------------------
-
-def test-emacs-cli []: nothing -> list<record> {
-    with-sandbox {|sb|
-        let service = $sb.home | path join claude .services emacs
-        let socket = $service | path join socket
-        mkdir ($socket | path dirname)
-        let ce = {|...args| with-env $sb.env { ^nu $CLAUDE_EMACS ...$args | complete } }
-        let sent = {|| calls-starting-with $sb "emacsclient " | last | str replace $"emacsclient -s ($socket) -e " "" }
-
-        [
-            (check "without the socket every command exits 2 naming claude-services" {
-                let r = do $ce ping
-                assert equal $r.exit_code 2
-                assert ("claude-services start emacs" in $r.stderr) $r.stderr
-                assert-not-called $sb "emacsclient"
-            })
-            (check "ping evaluates t against the socket" {
-                touch $socket
-                let r = do $ce ping
-                assert-ok $r
-                assert equal ($r.stdout | str trim) ok
-                assert equal (do $sent) "t"
-            })
-        ]
     }
 }
 

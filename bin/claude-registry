@@ -10,11 +10,7 @@ checked_by is optional and repeatable (none = nothing checks it yet).
 `check` prints the problems, or `registry: ok (<N> entries)`.
 """
 
-import importlib.machinery
-import importlib.util
 import os
-import sqlite3
-import subprocess
 import sys
 
 KINDS = (
@@ -120,25 +116,6 @@ def cmd_show(ident):
             print(f"{key}: {value}")
 
 
-def real_findings():
-    """What the Auditor says about the registry against the real systems (same code, one source of truth)."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "claude-auditor")
-    loader = importlib.machinery.SourceFileLoader("claude_auditor", path)
-    module = importlib.util.module_from_spec(
-        importlib.util.spec_from_loader(loader.name, loader)
-    )
-    loader.exec_module(module)
-    con = module.connect()
-    if con is None:
-        return []  # no usage.sqlite (a bare registry directory): nothing real to compare
-    try:
-        return module.check_registry(con)
-    except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error) as err:
-        return [f"registry: cannot compare with the real systems: {err}"]
-    finally:
-        con.close()
-
-
 def cmd_check():
     found = idents()
     problems = 0
@@ -148,9 +125,6 @@ def cmd_check():
         except RegistryError as err:
             problems += 1
             print(err)
-    for line in real_findings():
-        problems += 1
-        print(line)
     if not problems:
         print(f"registry: ok ({len(found)} entries)")
 

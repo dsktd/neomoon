@@ -2,6 +2,7 @@ use ns.nu
 use homuncfg.nu
 use hostcfg.nu
 use roles.nu
+use request.nu
 
 export const MODES = [ro rw]
 
@@ -58,7 +59,7 @@ export def --env remove [container: string, path: path] {
 export def list [container: string]: nothing -> table {
     let live = ns mounted $container
 
-    let now = date now | format date "%s" | into int
+    let now = request now
     every
     | each {|entry| {path: $entry.path, mode: $entry.mode, live: ($entry.path in $live), left: (if ($entry.nix? | default false) { "(nix)" } else { left $entry $now })} }
 }
@@ -98,7 +99,7 @@ export def keep [entries: list, now: int]: nothing -> list {
 
 # A new container has none of the saved mounts mounted: drop the ones without an expiry and the expired
 export def reset [] {
-    save-entries (keep (load) (date now | format date "%s" | into int))
+    save-entries (keep (load) (request now))
 }
 
 export def --env apply [container: string] {
@@ -121,7 +122,7 @@ export def --env apply [container: string] {
 export def --env heal [container: string]: nothing -> list<string> {
     let pid = try { ns pid $container } catch { return [] }
     let live = ns mounted $container
-    let now = date now | format date "%s" | into int
+    let now = request now
     every
     | where {|e| $e.path not-in $live and (left $e $now) != "expired" }
     | each {|entry|

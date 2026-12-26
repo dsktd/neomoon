@@ -242,6 +242,16 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
       (neomoon-heal--command-error '(void-function foo) "" nil)
       (should (neomoon-heal-test-lines)))))
 
+(ert-deftest neomoon-heal-errors-of-one-closure-are-one-signature ()
+  (neomoon-heal-test-with
+    (let ((neomoon-heal--previous-error-function #'ignore))
+      (dotimes (i 5)
+        ;; as in mouse.el: the same code with other cells, its place in the doc slot
+        (let ((this-command (make-byte-code 0 "\300\207" (vector i) 1 '("mouse.elc" . 27856))))
+          (neomoon-heal--command-error '(error "#<window 22> is not a valid window") "" nil)))
+      (should (= (length (neomoon-heal-test-lines)) 1))
+      (should (string-match-p "mouse\\.elc" (format "%s" (neomoon-heal-test-lines)))))))
+
 (ert-deftest neomoon-heal-tenth-is-written-again ()
   (neomoon-heal-test-with
     (dotimes (_ 10) (neomoon-heal-report 'error "cmd" "same"))
@@ -368,6 +378,20 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
     (should (string-match-p "(1 in the last minute); slowest run: neomoon-state-flush 1.5s; top: none, profiler on for 60 s (profile report); log "
                             (car sent)))))
 
+;; 12-24: the alarm named a small file source, whose run held a 3 s flush of other changes.
+(ert-deftest neomoon-heal-stall-names-the-slow-part-of-a-flush ()
+  (let* ((neomoon-sched-slowest nil) (neomoon-state-flush-hook nil) (now 0.0) (slow (lambda (_) (cl-incf now 3.0)))
+         (sub (neomoon-subscribe '("heal-test") slow)))
+    (unwind-protect
+        (cl-letf (((symbol-function 'float-time) (lambda (&rest _) now)))
+          (neomoon-sched--run "source small"
+                              (lambda () (cl-incf now 0.2) (neomoon-state-load "heal-test" 1) (neomoon-state-flush)))
+          (should (equal neomoon-sched-slowest '("(subscriber heal-test)" 3.0)))
+          (setq neomoon-sched-slowest nil neomoon-state-flush-hook (list (lambda () (cl-incf now 0.1))))
+          (neomoon-sched--run "a slow job" (lambda () (cl-incf now 2.0) (neomoon-state-flush)))
+          (should (equal (car neomoon-sched-slowest) "a slow job")))
+      (neomoon-unsubscribe sub))))
+
 (ert-deftest neomoon-heal-stall-burst-and-idle-slot ()
   (should-not (neomoon-heal-test-stalls t
                 (neomoon-heal--stall 1000.0 0.6) (neomoon-heal--stall 1070.0 0.6)
@@ -401,6 +425,37 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
       (neomoon-heal--tick)
       (should (= 1 (length seen))))))
 
+(ert-deftest neomoon-heal-active-slot-follows-the-last-send ()
+  (let* ((root (make-temp-file "slots" t)) (slot nil)
+         (file (lambda (rel) (expand-file-name rel root)))
+         (ids '("a" "b"))
+         (active (lambda () (seq-filter (lambda (s) (setq slot s) (neomoon-heal--active-p)) ids))))
+    (unwind-protect
+        (cl-letf (((symbol-function 'neomoon-slot) (lambda () slot))
+                  ((symbol-function 'neomoon-service-file) file))
+          (dolist (d '("editor" "claude-neomacs" "claude-neomacs-b")) (make-directory (funcall file d)))
+          (should (equal (funcall active) '("a")))
+          (write-region "b\n" nil (funcall file "editor/use"))
+          (should (equal (funcall active) '("b")))
+          ;; a send outranks the file, and the later one wins
+          (write-region "{}" nil (funcall file "claude-neomacs/ops.jsonl"))
+          (set-file-times (funcall file "claude-neomacs/ops.jsonl") 1000)
+          (should (equal (funcall active) '("a")))
+          (write-region "{}" nil (funcall file "claude-neomacs-b/ops.jsonl"))
+          (set-file-times (funcall file "claude-neomacs-b/ops.jsonl") 2000)
+          (delete-file (funcall file "editor/use"))
+          (should (equal (funcall active) '("b")))
+          ;; a third slot: its sends count like the others'
+          (write-region "[{\"name\":\"scratch\"}]" nil (funcall file "editor/slots.json"))
+          (make-directory (funcall file "claude-neomacs-scratch"))
+          (write-region "{}" nil (funcall file "claude-neomacs-scratch/ops.jsonl"))
+          (set-file-times (funcall file "claude-neomacs-scratch/ops.jsonl") 3000)
+          (setq ids '("a" "b" "scratch"))
+          (should (equal (funcall active) '("scratch")))
+          (setq slot nil)
+          (should (neomoon-heal--active-p)))
+      (delete-directory root t))))
+
 (ert-deftest neomoon-heal-slot-tag-names-the-slot ()
   (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () "dev"))
             ((symbol-function 'neomoon-heal--active-p) (lambda () t)))
@@ -416,6 +471,16 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
                 (cl-letf (((symbol-function 'neomoon-profile-top) (lambda (&rest _) "neomoon-slow < neomoon-state-flush (7 samples)")))
                   (neomoon-heal--stall 1000.0 4.2)))))
     (should (string-match-p "top: neomoon-slow < neomoon-state-flush (7 samples); log " (car sent)))))
+
+
+(ert-deftest neomoon-heal-an-error-that-was-mended-is-neither-reported-nor-shown ()
+  (let ((neomoon-heal-mend-functions (list (lambda (data _) (eq (car data) 'mended)))) reported shown)
+    (cl-letf (((symbol-function 'neomoon-heal-report) (lambda (&rest _) (setq reported t))))
+      (let ((neomoon-heal--previous-error-function (lambda (&rest _) (setq shown t))))
+        (neomoon-heal--command-error '(mended) "" nil)
+        (should-not (or reported shown))
+        (neomoon-heal--command-error '(void-function foo) "" nil)
+        (should (and reported shown))))))
 
 
 ;;;; Profiler

@@ -70,6 +70,16 @@ one already in the hook does not run again."
         (should (= n 1))
         (should (memq #'neomoon-apps-test--start neomoon-start-hook))))))
 
+(ert-deftest neomoon-apps-a-late-start-point-finds-its-sources ()
+  "The sign-in app got its first source and start point in one reload (2026-12-26)."
+  (neomoon-apps-test--with
+    (let ((neomoon--started t) (neomoon-source--defs nil) found)
+      (cl-letf (((symbol-function 'neomoon-apps-test--start) (lambda () (setq found (assoc "apt" neomoon-source--defs))))
+                ((symbol-function 'display-warning) #'ignore))
+        (neomoon-apps-register 'apt-src '(:feature neomoon-apt-one :sources (("apt" ignore ignore))
+                                          :points ((neomoon-start-hook . neomoon-apps-test--start))))
+        (should found)))))
+
 (ert-deftest neomoon-region-unset-names-the-regions-with-no-view ()
   "The doctor's regions row: a region with no default and no pin shows a placeholder (12-13)."
   (let ((neomoon-region--defaults nil) (neomoon-state--docs (make-hash-table :test #'equal)))
@@ -243,7 +253,7 @@ one already in the hook does not run again."
   (dolist (name '("api list" "api schema" "variable get" "variable set" "buffer get" "buffer props"
                   "window get" "face get" "library check" "daemon get" "load file" "mode set"
                   "live reload" "live result" "errors list" "errors triage" "patch apply"
-                  "patch undo" "patch list" "patch approve" "patch alert" "settings get"
+                  "patch undo" "patch list" "settings get"
                   "settings set" "view refresh"
                   "ui click" "compile start" "compile result" "compile check" "ert run"))
     (should (assoc name neomoon-api-entries))))

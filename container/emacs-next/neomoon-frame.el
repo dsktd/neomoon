@@ -164,6 +164,17 @@ fringes, the frame's internal border and the window dividers (pixels)."
 (neomoon-theme-ground)                  ; a reload (the phone's Update) clears the theme's specs
 (add-hook 'enable-theme-functions #'neomoon-theme-ground)
 
+(defun neomoon-theme-background-mode (&rest _)
+  "Tell Emacs whether the ground is dark, for the faces no theme of ours sets.
+It took a daemon's frames for light: code was dark blue on near black."
+  (when-let* ((rgb (color-name-to-rgb (or (face-background 'default nil t) "")))
+              (mode (if (color-dark-p rgb) 'dark 'light))
+              ((not (eq mode frame-background-mode))))
+    (setq frame-background-mode mode)
+    (mapc #'frame-set-background-mode (frame-list))))
+(neomoon-theme-background-mode)
+(add-hook 'enable-theme-functions #'neomoon-theme-background-mode)
+
 
 ;;;; Regions and shapes
 
@@ -183,6 +194,8 @@ fringes, the frame's internal border and the window dividers (pixels)."
 (defvar neomoon-region--hidden (copy-sequence neomoon-region-start-hidden) "The regions hidden until summoned.")
 
 (defvar neomoon-region--target nil "The region `neomoon-region-update' is placing a buffer in.")
+
+(defvar neomoon-region-away nil "The regions an app leaves out of every shape.")
 
 (defvar neomoon-region-shape 'wide "The shape the frame follows.")
 
@@ -256,14 +269,14 @@ the mode line."
 
 (defun neomoon-region--strip-changed () "Draw the strip again." (force-mode-line-update t))
 
+(defvar neomoon-region-tab-height 1.0 "How much larger than a button a tab is; a phone sets it.")
+
 (defun neomoon-region--tabs (regions)
   "The tab line of the window that shows one of REGIONS: the tabs, the strip."
   (let ((on (neomoon-region--tab)))
     (concat (mapconcat (lambda (r)
-                         (neomoon-region-tap (format " %s " (or (alist-get r neomoon-region-labels)
-                                                           (capitalize (symbol-name r))))
-                                        (lambda () (neomoon-region-show r))
-                                        (if (eq r on) 'neomoon-button-on 'neomoon-button)))
+                         (neomoon-region-tap (format " %s " (or (alist-get r neomoon-region-labels) (capitalize (symbol-name r))))
+                                        (lambda () (neomoon-region-show r)) `(,(if (eq r on) 'neomoon-button-on 'neomoon-button) (:height ,neomoon-region-tab-height))))
                        regions " ")
             " " (neomoon-region-strip t))))
 
@@ -327,6 +340,23 @@ They come before a pin or a default: a temporary view (a plan) uses them.")
 
 (add-to-list 'display-buffer-alist '(neomoon-region--match (neomoon-region--display)) t)
 
+;; a menu (transient, SPC) gets its own rows below the main window: its bottom side window is the foot's
+(defun neomoon-region--menu (buffer alist)
+  "Show the menu BUFFER in rows of its own, split off below the main window."
+  (when-let* ((main (neomoon-region--main-window)) (window-combination-limit t)
+              (window (ignore-errors (split-window main nil 'below))))
+    (window--display-buffer buffer window 'window alist)))
+(add-to-list 'display-buffer-alist '("\\` \\*transient\\*\\'" (neomoon-region--menu)))
+
+;; a file opened from a side region goes to the main window: the region is dedicated, and Emacs would split main for it
+(defun neomoon-region--from-side-p (_buffer action)
+  "Whether ACTION asks for the selected window, and that is a side region."
+  (and (eq (car-safe action) 'display-buffer-same-window) (window-parameter nil 'window-side)))
+(defun neomoon-region--in-main (buffer alist)
+  "Show BUFFER in the main window."
+  (when-let* ((main (neomoon-region--main-window))) (window--display-buffer buffer main 'reuse alist)))
+(add-to-list 'display-buffer-alist '(neomoon-region--from-side-p (neomoon-region--in-main)) t)
+
 ;; narrow: every other buffer that pops (messages, warnings, help) takes the main window, a phone has one (12-13)
 (add-to-list 'display-buffer-alist '((lambda (&rest _) (eq neomoon-region-shape 'narrow))
                                      ((lambda (b _) (when-let* ((w (neomoon-region--main-window))) (set-window-buffer w b) w)))) t)
@@ -339,8 +369,11 @@ its tabs, and draw what the change made visible."
   (when (cl-some (lambda (w) (window-parameter w 'neomoon-leaf)) (window-list nil 'no-minibuf))
     (let ((ignore-window-parameters t)) (delete-other-windows (frame-first-window)))
     (set-window-parameter (frame-first-window) 'neomoon-leaf nil))
+  (dolist (w (window-list nil 'no-minibuf))
+    (when (and (memq (window-parameter w 'neomoon-region) neomoon-region-away) (window-parameter w 'window-side))
+      (let ((ignore-window-parameters t)) (delete-window w))))
   (let ((main (neomoon-region--tab)))
-    (dolist (region (cl-remove-if (lambda (r) (memq r neomoon-region--hidden))
+    (dolist (region (cl-remove-if (lambda (r) (or (memq r neomoon-region--hidden) (memq r neomoon-region-away)))
                                   (cons main (mapcar #'car (car (neomoon-region--layout))))))
       (let ((buf (neomoon-region-buffer region)) (neomoon-region--target region))
         (setf (alist-get (neomoon-region--key (buffer-name buf)) neomoon-region--homes nil nil #'equal) region)
@@ -380,7 +413,8 @@ Nil when the shape has no such region."
               (neomoon-region--shape shape))
   (dolist (w (window-list nil 'no-minibuf))
     (when (window-parameter w 'window-side) (let ((ignore-window-parameters t)) (delete-window w))))
-  (neomoon-region-update))
+  (neomoon-region-update)
+  (set-frame-parameter nil 'neomoon-region-laid-out t))
 
 (defun neomoon-region-reset ()
   "Forget every pin and lay the frame out from the frame's size."
@@ -406,15 +440,17 @@ focused is not lost."
 
 (defun neomoon-region-resized (frame)
   "Lay FRAME out again when its size calls for another shape.
-Focus keeps its shape through resizes."
-  (when (and (eq frame (selected-frame)) (not noninteractive) (not (neomoon-region-focused-p)))
+Focus keeps its shape through resizes, and a popup (a child frame) has none."
+  (when (and (eq frame (selected-frame)) (not (frame-parent frame)) (not noninteractive) (not (neomoon-region-focused-p)))
     (let ((shape (neomoon-region-shape-for (frame-width frame) (frame-height frame))))
       (unless (eq shape neomoon-region-shape) (neomoon-region-apply shape)))))
 
 (defun neomoon-region-new-frame ()
-  "Lay a client's new graphic frame out from its size, keeping the pins."
-  (when (display-graphic-p)
-    (neomoon-region-apply (neomoon-region-shape-for (frame-width) (frame-height)))))
+  "Lay a client's new graphic frame out from its size, keeping the pins.
+Run for each file a client opens too: a known frame keeps its windows."
+  (cond ((not (display-graphic-p)))
+        ((frame-parameter nil 'neomoon-region-laid-out) (neomoon-region-resized (selected-frame)))
+        (t (neomoon-region-apply (neomoon-region-shape-for (frame-width) (frame-height))))))
 
 (defun neomoon-region-follow-size ()
   "Choose the shape from the frame's size now, at every resize and for
@@ -504,6 +540,17 @@ A region window pins it to its region; any other window shows it alone."
 (defvar neomoon-fx--refused nil "Effects the renderer refused; they stay off until `neomoon-fx-retry'.")
 
 
+(defcustom neomoon-fx-fps 30
+  "How often a second the wisps and marks move; nil: at the display's rate.
+Each time the whole frame is drawn again, so this is what they cost the GPU."
+  :type '(choice (const :tag "The display's rate" nil) natnum) :group 'neomoon
+  :initialize #'custom-initialize-default   ; a live load, a shader on, comes before the function
+  :set (lambda (s v) (set-default s v) (when neomoon-fx--origin (neomoon-fx--cap))))
+
+(defun neomoon-fx--cap ()
+  "Hold the shader to `neomoon-fx-fps'.  A Neomacs from before 12-24 cannot."
+  (ignore-errors (neomacs-frame-shader-set-uniform :fps neomoon-fx-fps)))
+
 (defun neomoon-fx-available-p ()
   "Non-nil where a frame shader can be drawn."
   (and (fboundp 'neomacs-frame-shader) (seq-some #'display-graphic-p (frame-list)) t))
@@ -528,14 +575,16 @@ The layer is its WGSL, or a function that returns it."
 (defun neomoon-fx--write (alist)
   "Write the uniforms of ALIST that differ from what the shader has."
   (let ((changed (seq-remove (lambda (u) (equal (cdr u) (gethash (car u) neomoon-fx--sent)))
-                             alist)))
+                             alist))
+        (start (float-time)))
     (when changed
       (if (fboundp 'neomacs-frame-shader-set-uniforms)
           (neomacs-frame-shader-set-uniforms changed)
         (pcase-dolist (`(,name . ,value) changed)
           (neomacs-frame-shader-set-uniform name value)))
       (pcase-dolist (`(,name . ,value) changed)
-        (puthash name value neomoon-fx--sent)))))
+        (puthash name value neomoon-fx--sent))
+      (neomoon-sched-note "neomoon-fx--write (the renderer's queue)" start)))) ; its queue is bounded: a full one waits
 
 (defun neomoon-fx--compose ()
   "The shader source and uniform inits of the effects that are on."
@@ -560,6 +609,7 @@ The layer is its WGSL, or a function that returns it."
                (epoch (neomacs-frame-shader (car src) nil (cdr src))))
           (neomoon-fx--reset)
           (setq neomoon-fx--origin (if (floatp epoch) epoch (float-time)))
+          (neomoon-fx--cap)   ; a new shader has none
           (mapc #'neomoon-fx-update neomoon-fx--on)))
     (error (neomoon-fx--refuse (format "the shader was refused, effects are off: %s"
                                   (error-message-string err))))))
@@ -695,11 +745,12 @@ fn layer_marks(p: vec2<f32>, base: vec4<f32>) -> vec4<f32> {
 (defun neomoon-fx--box (win beg end where)
   "The frame rect of the text BEG to END in WIN, as WHERE says.
 `node' is all its lines; `line' or `end' a square after its first or last."
-  (let* ((e (window-inside-pixel-edges win)) (h (frame-char-height (window-frame win)))
+  (let* ((start (float-time)) (e (window-inside-pixel-edges win)) (h (frame-char-height (window-frame win)))
          (stop (save-excursion (goto-char (if (eq where 'line) beg end))
                                (if (eq where 'line) (line-end-position) (progn (skip-chars-backward " \t\n" beg) (point)))))
          (top (pos-visible-in-window-p (if (eq where 'node) beg stop) win t))
          (bot (and top (pos-visible-in-window-p (max beg (1- end)) win t))))
+    (neomoon-sched-note "neomoon-fx--box (measuring a row)" start)
     (when (and top bot)
       (if (eq where 'node)
           (list (nth 0 e) (+ (nth 1 e) (nth 1 top)) (- (nth 2 e) (nth 0 e)) (+ h (- (nth 1 bot) (nth 1 top))))
@@ -720,6 +771,18 @@ SPOT is a rect, a function returning one, or (BUFFER NODE-KEY WHERE)."
         ((numberp (car spot)) spot)
         (t (apply #'neomoon-fx-node-rect spot))))
 
+;; Each shader frame draws the whole frame again, also with every mark scrolled off screen (12-25).
+(defun neomoon-fx--marks-show ()
+  "Have the shader draw the marks; nil when it cannot.
+Its layer goes 5 s after the last left the screen: coming back builds it again."
+  (let ((lit (lambda () (seq-some (lambda (m) (plist-get (cdr m) :rect)) neomoon-fx--marks))))
+    (unless (memq 'marks neomoon-fx--refused)
+      (when (funcall lit) (neomoon-sched-cancel 'neomoon-fx-rest) (neomoon-fx-on 'marks))
+      (neomoon-fx-update 'marks)
+      (when (and (memq 'marks neomoon-fx--on) (not (funcall lit)))
+        (neomoon-defer (lambda () (unless (funcall lit) (neomoon-fx-off 'marks))) 5 'neomoon-fx-rest))
+      (not (memq 'marks neomoon-fx--refused)))))
+
 (defun neomoon-fx-mark (key kind spot rgb &rest props)
   "Start or update the mark KEY of KIND over SPOT in RGB; KEY, or nil.
 Nil means nothing is drawn and the text stands alone.
@@ -736,11 +799,13 @@ unless :restart is non-nil."
     (when (and (or old (< (length neomoon-fx--marks) neomoon-fx-slots)) (neomoon-fx-available-p)
                (not (and once neomoon-reduced-motion)))
       (plist-put m :end (+ (plist-get m :start) (if once (or (plist-get props :duration) 1.0) 1e6)))
-      (plist-put m :rect (neomoon-fx--rect spot))
+      ;; the text of a known node just changed: its old rect until the display caught up, measuring now lays out the window
+      (plist-put m :rect (if (and old (consp spot) (bufferp (car spot)) (equal spot (plist-get old :spot)))
+                             (progn (neomoon-defer #'neomoon-fx--place-now 0.03 'neomoon-fx-place) (plist-get old :rect))
+                           (neomoon-fx--rect spot)))
       (setf (alist-get key neomoon-fx--marks nil nil #'equal) m)
-      (if (not (neomoon-fx-on 'marks))
+      (if (not (neomoon-fx--marks-show))
           (setq neomoon-fx--marks (cl-remove key neomoon-fx--marks :key #'car :test #'equal))
-        (neomoon-fx-update 'marks)
         (when once (neomoon-defer #'neomoon-fx--sweep (+ (- (plist-get m :end) now) neomoon-fx--rest) 'neomoon-fx-sweep))
         key))))
 
@@ -748,7 +813,7 @@ unless :restart is non-nil."
   "End the mark KEY; the shader goes with the last effect."
   (when (assoc key neomoon-fx--marks)
     (setq neomoon-fx--marks (cl-remove key neomoon-fx--marks :key #'car :test #'equal))
-    (neomoon-fx-update 'marks)))
+    (neomoon-fx--marks-show)))
 
 (defun neomoon-fx--sweep ()
   "Free the one-shot marks that ended; re-arm for the next to end."
@@ -760,14 +825,16 @@ unless :restart is non-nil."
               (t (setq next (min (or next 1e9) (+ end neomoon-fx--rest)))))))
     (when next (neomoon-defer #'neomoon-fx--sweep (- next now) 'neomoon-fx-sweep))))
 
+(defun neomoon-fx--place-now ()
+  "Measure the marks again; the mark of a killed buffer ends."
+  (setq neomoon-fx--marks (cl-remove-if (lambda (m) (let ((b (car-safe (plist-get (cdr m) :spot)))) (and (bufferp b) (not (buffer-live-p b)))))
+                                        neomoon-fx--marks))
+  (dolist (m neomoon-fx--marks) (plist-put (cdr m) :rect (neomoon-fx--rect (plist-get (cdr m) :spot))))
+  (neomoon-fx--marks-show))
+
 (defun neomoon-fx--place (&rest _)
   "Place the marks again after a draw, scroll or resize (one 0.1 s job)."
-  (when neomoon-fx--marks
-    (neomoon-defer (lambda () (setq neomoon-fx--marks (cl-remove-if (lambda (m) (let ((b (car-safe (plist-get (cdr m) :spot)))) ; a killed buffer's mark ends
-                                                                          (and (bufferp b) (not (buffer-live-p b))))) neomoon-fx--marks))
-                     (dolist (m neomoon-fx--marks) (plist-put (cdr m) :rect (neomoon-fx--rect (plist-get (cdr m) :spot))))
-                     (neomoon-fx-update 'marks))
-                   0.1 'neomoon-fx-place)))
+  (when neomoon-fx--marks (neomoon-defer #'neomoon-fx--place-now 0.1 'neomoon-fx-place)))
 
 ;;; Bindings
 
@@ -806,9 +873,22 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
 ;; scrolls are noticed before redisplay instead.
 (defvar neomoon-scroll-functions nil "Called with (WINDOW START) when a window's start moved.")
 
+(defvar-local neomoon-scroll--late nil "The functions `neomoon-scroll--quiet' took out of `pre-command-hook'.")
+
+(defun neomoon-scroll--quiet ()
+  "Keep an emptied `pre-command-hook' of the current buffer empty.
+`add-hook' without LOCAL fills a local value that has no t (each cursor blink
+did), and native scrolling goes off.  What is found runs once, after the next
+command; an open menu or a mouse drag keeps its function, which ends it."
+  (when (and (local-variable-p 'pre-command-hook) (consp pre-command-hook) (not (or (memq t pre-command-hook) (bound-and-true-p transient--prefix) overriding-terminal-local-map)))
+    (setq neomoon-scroll--late (seq-union (remq 'transient--pre-command pre-command-hook) neomoon-scroll--late))
+    (setq-local pre-command-hook nil)))
+
 (defun neomoon-scroll--notice (win)
   "Run `neomoon-scroll-functions' in WIN's buffer when its start moved."
   (when (window-live-p win)
+    (when (neomoon-view-name (window-buffer win))
+      (with-current-buffer (window-buffer win) (neomoon-scroll--quiet)))
     (let ((start (window-start win)))
       (unless (eql start (window-parameter win 'neomoon-scroll-start))
         (set-window-parameter win 'neomoon-scroll-start start)
@@ -817,12 +897,117 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
 (add-hook 'pre-redisplay-functions #'neomoon-scroll--notice)
 (add-hook 'neomoon-scroll-functions #'neomoon-fx--place)
 
+;; A touchpad sends more steps a second than are drawn, and each was a command and a redisplay of
+;; its own: the queue grew and the text ran on behind the fingers (12-22).  After a step the frame
+;; is drawn, then all that came in the meantime is one step.  It happens after a command: a hook
+;; before it, a remap or an advice of `pixel-scroll-precision' would each end native scrolling.
+
+(defun neomoon-scroll--pixels (event)
+  "The pixels EVENT scrolls up (below 0: down) when it is a precise wheel event."
+  (and (consp event) (progn (ignore (event-modifiers event)) t)   ; first: it parses the symbol, which `event-basic-type' only reads
+       (memq (event-basic-type event) '(wheel-up wheel-down))
+       (let ((y (cdr-safe (nth 4 event)))) (and (numberp y) y))))
+
+(defun neomoon-scroll--join (a b)
+  "The wheel events A and B as one step, or nil when they are two.
+They are one in the same window with the same modifiers and direction, and
+shorter together than the window: a longer step scrolls by lines."
+  (let ((ya (neomoon-scroll--pixels a)) (yb (neomoon-scroll--pixels b)) (win (posn-window (event-start a)))
+        (mods (lambda (e) (seq-difference (event-modifiers e) '(click double triple)))))
+    (and ya yb (eq (event-basic-type a) (event-basic-type b))
+         (eq win (posn-window (event-start b))) (eq (posn-area (event-start a)) (posn-area (event-start b)))
+         (equal (funcall mods a) (funcall mods b))
+         (< (abs (+ ya yb)) (window-text-height (if (windowp win) win (frame-selected-window win)) t))
+         (let ((sum (copy-sequence b)))
+           (setf (nth 4 sum) (cons (+ (or (car (nth 4 a)) 0) (or (car (nth 4 b)) 0)) (+ ya yb)))
+           sum))))
+
+(defun neomoon-scroll--merge ()
+  "After a scroll step: draw it, then make the steps that wait one.
+Other input keeps its place: the first event that is no part of the step
+ends it and is read after it."
+  (when neomoon-scroll--late
+    (with-demoted-errors "neomoon-scroll: %S" (mapc #'funcall (prog1 neomoon-scroll--late (setq neomoon-scroll--late nil)))))
+  (when (and (eq this-command 'pixel-scroll-precision) (not executing-kbd-macro) (input-pending-p))
+    (redisplay)
+    (let (step other next)
+      (while (and (not other) (input-pending-p) (setq next (read-event nil nil 0)))
+        (cond ((and (not step) (neomoon-scroll--pixels next)) (setq step next))
+              ((and step (neomoon-scroll--join step next)) (setq step (neomoon-scroll--join step next)))
+              (t (setq other next))))
+      (setq unread-command-events (append (and step (list step)) (and other (list other)) unread-command-events)))))
+
+(add-hook 'post-command-hook #'neomoon-scroll--merge 90)
+
+(declare-function pixel-scroll-precision "pixel-scroll" (event))
+
+(defun neomoon-scroll--mend (data _context)
+  "Take the step again that failed with DATA for want of a redisplay.
+With a header line Neomacs finds no text under the top of a window whose
+last step is not drawn yet, and the step down fails."
+  (when (and (eq this-command 'pixel-scroll-precision) (equal data '(wrong-type-argument integer-or-marker-p nil))
+             (neomoon-scroll--pixels last-command-event))
+    (redisplay)
+    (ignore-errors (pixel-scroll-precision last-command-event) t)))
+
+(add-hook 'neomoon-heal-mend-functions #'neomoon-scroll--mend)
+
+(defun neomoon-frame--drag-mend (data _context)
+  "End the drag of a divider whose window is gone, which failed with DATA.
+`mouse-drag-line' holds the window; laid out afresh under the drag, every
+movement failed until the button came up (12-24, a thousand times).  Without
+its map the next command ends the drag, as `set-transient-map' does."
+  (when (and (eq track-mouse 'dragging) (string-suffix-p "is not a valid window" (error-message-string data)))
+    (setq overriding-terminal-local-map nil)
+    t))
+
+(add-hook 'neomoon-heal-mend-functions #'neomoon-frame--drag-mend)
+
 (add-hook 'window-size-change-functions #'neomoon-fx--place)
+
+;;;; Scroll margin
+
+;; Not `scroll-margin': redisplay would enforce it after a wheel event too, and pull the window back
+;; to point, so that no pixel scroll got past it in either direction (12-13).  It stays 0, and only a
+;; key that moved point moves the window, once, after the command.
+
+(defcustom neomoon-scroll-margin 10
+  "Lines kept between point and the window's top or bottom when a key moves point.
+Fewer in a small window (`maximum-scroll-margin').  The wheel, touch and the
+scroll commands move the window as far as they like; `scroll-margin' stays 0."
+  :type 'natnum :group 'neomoon)
+
+(defvar neomoon-scroll--last nil "(WINDOW . MARKER): the selected window and point after the last command.")
+
+(defun neomoon-scroll--command-p (command)
+  "Whether COMMAND scrolls or places the window itself."
+  (and (symbolp command)
+       (or (get command 'scroll-command) (string-match-p "scroll\\|recenter" (symbol-name command)))))
+
+(defun neomoon-scroll-margin-keep ()
+  "After a command: a key that moved point keeps `neomoon-scroll-margin' around it."
+  (let* ((win (selected-window)) (marker (cdr neomoon-scroll--last))
+         (moved (not (and (eq (car neomoon-scroll--last) win) (eq (marker-buffer marker) (current-buffer))
+                          (= marker (point))))))
+    (when (eq (window-buffer win) (current-buffer))
+      (setq neomoon-scroll--last (cons win (set-marker (or marker (make-marker)) (point))))
+      ;; a mouse, wheel or touch event is a list; a typed letter stays on its line
+      (when (and moved (not (consp last-command-event)) (not (eq this-command 'self-insert-command)) (not (neomoon-scroll--command-p this-command)))
+        (let* ((height (floor (window-screen-lines)))
+               (margin (min neomoon-scroll-margin (floor (* height maximum-scroll-margin))))
+               (top (save-excursion (vertical-motion (- margin) win) (point)))
+               (under (save-excursion (cons (vertical-motion margin win) (point))))
+               ;; no empty space past the end; a window's height of rows is counted only when they do not all show
+               (low (if (or (< (cdr under) (window-end win)) (= (cdr under) (window-end win) (point-max))) (point-min) (save-excursion (vertical-motion (- (- height 1 (car under))) win) (point))))
+               (to (max low (min (window-start win) top))))
+          (unless (or (<= margin 0) (= to (window-start win)))
+            (set-window-start win to t)   ; t: redisplay never moves point for it
+            (set-window-vscroll win 0 t)))))))
 
 ;;;; Pointer
 
 ;; A window command's event whose position names the frame (a press outside every window, the tab bar,
-;; a Neomacs position) or no buffer position (12-13): one fix where commands start, not a guard per command.
+;; a Neomacs position), none in the buffer (12-13) or one past a text that shrank since (12-23): fixed once, here.
 
 (defun neomoon-pointer--window-posn (posn)
   "The position in the window under POSN's pixel, or nil."
@@ -834,8 +1019,8 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
   "Point a window command's frame or pointless positions at text, or drop it."
   (let ((keys (append (this-command-keys-vector) nil)))
     (dolist (p (cdr-safe last-command-event))
-      (when (and (consp p) (or (framep (car p)) (and (windowp (car p)) (null (posn-area p)) (null (posn-point p))))
-                 (not (memq (posn-area p) keys)))
+      (when (and (consp p) (or (framep (car p)) (and (windowp (car p)) (null (posn-area p)) (not (<= 1 (or (posn-point p) 0) (1+ (buffer-size (window-buffer (car p))))))))
+                 (not (memq (posn-area p) keys)))   ; last: it fails on a touchpad step's pixels, (0 . 113.0) (12-24)
         (if-let* ((at (neomoon-pointer--window-posn p)))
             (progn (setcar p (car at)) (setcdr p (cdr at)))
           (setq this-command #'ignore))))))
@@ -845,10 +1030,14 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
 
 ;;;; Confirm
 
-;; The mouse gestures of a `neomoon-widget-button' with `:confirm' `hold' or `drag'.
+;; The mouse gestures of a `neomoon-widget-button' with `:confirm' `hold' or `drag'.  A hold acts as
+;; soon as it is full (the user, 12-24), a drag on its release.
+
+;; hold: the button fills from the left while it is held
+(neomoon-fx-defkind 'hold "    k = select(0.0, select(0.15, 1.0, q.x < x * size.x), x >= 0.0 && x < 1.0);\n")
 
 (defvar neomoon-confirm--down nil
-  "(KIND TIME X WINDOW POS) of the press being held or dragged, or nil.")
+  "(KIND TIME X WINDOW POS TEXT) of the press being held or dragged, or nil.")
 
 (defvar neomoon-confirm-map
   (define-keymap "<down-mouse-1>" #'neomoon-confirm-down "<mouse-1>" #'neomoon-confirm-up
@@ -891,7 +1080,7 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
   (unless (and (fboundp 'neomoon-fx-mark) (display-graphic-p)
                (let ((rect (neomoon-confirm--rect win pos)))
                  (and rect (if (eq kind 'hold)
-                               (neomoon-fx-mark 'neomoon-confirm 'glow rect (neomoon-fx-rgb 'warn) :strength 0.5
+                               (neomoon-fx-mark 'neomoon-confirm 'hold rect (neomoon-fx-rgb 'warn) :strength 0.6
                                            :duration neomoon-confirm-hold-time :restart t)
                              (neomoon-fx-mark 'neomoon-confirm 'led rect (neomoon-fx-rgb 'warn))))))
     (message "%s" (neomoon-confirm--hint kind))))
@@ -901,18 +1090,51 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
   (let ((n (max 0 (min 10 (floor (* 10 share))))))
     (concat (make-string n ?▰) (make-string (- 10 n) ?▱))))
 
+(defun neomoon-confirm--text (win pos)
+  "The text of the widget at POS in WIN."
+  (let ((s (neomoon-confirm--span win pos)))
+    (with-current-buffer (window-buffer win) (buffer-substring-no-properties (car s) (cdr s)))))
+
+(defun neomoon-confirm--act ()
+  "Do what the pressed button says, with a pulse where it was."
+  (pcase-let* ((`(,_ ,_ ,_ ,win ,pos . ,_) neomoon-confirm--down) (rect (neomoon-confirm--rect win pos)))
+    (setq neomoon-confirm--down nil)
+    (neomoon-fx-unmark 'neomoon-confirm)
+    (unless (and rect (display-graphic-p) (neomoon-fx-mark 'neomoon-confirm-done 'pulse rect (neomoon-fx-rgb 'good) :strength 0.8 :duration 0.5 :restart t))
+      (message "%s" (neomoon-confirm--bar 1)))
+    (with-current-buffer (window-buffer win)
+      (neomoon-widget-run (get-text-property pos 'neomoon-widget-act)))))
+
+(defun neomoon-confirm--full ()
+  "The hold is full: act, if the pointer is still on the same button.
+Input that waits goes first: after a stall it may be a short press's release."
+  (pcase neomoon-confirm--down
+    ((guard (input-pending-p)) (neomoon-defer #'neomoon-confirm--full 0.03 'neomoon-confirm))
+    (`(hold ,_ ,_ ,win ,pos ,text)
+     (pcase-let ((`(,frame ,x . ,y) (mouse-pixel-position)))
+       (when (and (window-live-p win) (eq frame (window-frame win)) x y)
+         (let* ((e (window-inside-pixel-edges win)) (at (posn-at-x-y (- x (nth 0 e)) (- y (nth 1 e)) win))
+                (act (lambda (p) (and (integerp p) (get-text-property p 'neomoon-widget-act (window-buffer win))))))
+           (when (and at (funcall act pos) (eq (posn-window at) win) (eq (funcall act (posn-point at)) (funcall act pos))
+                      (equal text (neomoon-confirm--text win pos)))
+             ;; the release still comes: it must not click what is drawn there by then
+             (set-transient-map (define-keymap "<mouse-1>" #'ignore "<drag-mouse-1>" #'ignore "<double-mouse-1>" #'ignore))
+             (neomoon-confirm--act))))))))
+
 (defun neomoon-confirm-down (event)
   "Remember the press EVENT on a hold or drag button and light it."
   (interactive "e")
   (let* ((posn (event-start event)) (win (posn-window posn)) (pos (posn-point posn))
          (kind (and (window-live-p win) (integerp pos)
                     (get-text-property pos 'neomoon-widget-confirm (window-buffer win)))))
-    (setq neomoon-confirm--down (and kind (list kind (posn-timestamp posn) (car (posn-x-y posn)) win pos)))
-    (when kind (neomoon-confirm--show kind win pos))))
+    (setq neomoon-confirm--down (and kind (list kind (posn-timestamp posn) (car (posn-x-y posn)) win pos (neomoon-confirm--text win pos))))
+    (neomoon-sched-cancel 'neomoon-confirm)
+    (when kind (neomoon-confirm--show kind win pos))
+    (when (eq kind 'hold) (neomoon-defer #'neomoon-confirm--full neomoon-confirm-hold-time 'neomoon-confirm))))
 
 (defun neomoon-confirm--share (end)
   "How far the press ending at the posn END got, 1 or more to confirm."
-  (pcase-let ((`(,kind ,t0 ,x0 ,win ,pos) neomoon-confirm--down))
+  (pcase-let ((`(,kind ,t0 ,x0 ,win ,pos . ,_) neomoon-confirm--down))
     (cond ((not (eq (posn-window end) win)) 0)
           ((eq kind 'hold)
            (if (eq (get-text-property (or (posn-point end) 0) 'neomoon-widget-act (window-buffer win))
@@ -926,14 +1148,12 @@ also fire one-shots itself.  A mark of an earlier call not returned ends."
 (defun neomoon-confirm-up (event)
   "End the press of a hold or drag button with EVENT: act, or say how far."
   (interactive "e")
+  (neomoon-sched-cancel 'neomoon-confirm)
   (when neomoon-confirm--down
-    (pcase-let* ((`(,kind ,_ ,_ ,win ,pos) neomoon-confirm--down)
-                 (share (neomoon-confirm--share (event-end event))))
-      (setq neomoon-confirm--down nil)
-      (when (fboundp 'neomoon-fx-unmark) (neomoon-fx-unmark 'neomoon-confirm))
-      (if (>= share 1)
-          (with-current-buffer (window-buffer win)
-            (neomoon-widget-run (get-text-property pos 'neomoon-widget-act)))
+    (let ((kind (car neomoon-confirm--down)) (share (neomoon-confirm--share (event-end event))))
+      (if (>= share 1) (neomoon-confirm--act)
+        (setq neomoon-confirm--down nil)
+        (neomoon-fx-unmark 'neomoon-confirm)
         (message "%s %s" (neomoon-confirm--bar share) (neomoon-confirm--hint kind))))))
 
 (provide 'neomoon-frame)

@@ -20,6 +20,16 @@ import (
 
 const uploadMaxDefault = 25 << 20
 
+// uploadsDir is where shared files go, seen by every role: ~/claude/.tmp/shared where the host made that
+// directory (a tmpfs on some, so a reboot empties it), else the services' uploads.
+func uploadsDir(home string) string {
+	tmp := filepath.Join(home, "claude/.tmp")
+	if st, err := os.Stat(tmp); err == nil && st.IsDir() {
+		return filepath.Join(tmp, "shared")
+	}
+	return filepath.Join(home, "claude/.services/uploads")
+}
+
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // safeName reduces NAME to a plain basename: no directories (of either slash), no leading dots,

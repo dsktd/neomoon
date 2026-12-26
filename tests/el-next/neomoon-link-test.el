@@ -3,6 +3,7 @@
 (require 'ert)
 (require 'neomoon)
 (require 'neomoon-remote)
+(require 'neomoon-talk)
 (require 'neomoon)
 (require 'cl-lib)
 (require 'neomoon-link)
@@ -522,6 +523,150 @@ Its scheduled jobs (reopen, retry) must not trip over a changed layout."
     (delete-file fifo)
     (neomoon-shim--local-way "manager" '((op . "background")) (lambda (ok err) (setq answer (list ok err))))
     (should (equal answer '(nil "no broker")))))
+
+(ert-deftest neomoon-shim-two-bus-says-of-one-second-are-two-files ()
+  "Neomacs prints %N as zeros, so the second say of a second took the first one's place."
+  (let ((neomoon-root (file-name-as-directory (make-temp-file "nmroot" t))) (now 1797890834.25)
+        (real (symbol-function 'format-time-string)))
+    (cl-letf (((symbol-function 'float-time) (lambda (&rest _) (cl-incf now 0.001)))
+              ((symbol-function 'format-time-string)
+               (lambda (f &rest a) (apply real (string-replace "%N" "000000000" f) a))))
+      (neomoon-shim--bus-say "manager" '((id . "o1-1") (text . "a") (device . "host")))
+      (neomoon-shim--bus-say "manager" '((id . "o1-2") (text . "b") (device . "host"))))
+    (let ((names (directory-files (neomoon-service-file "bus/manager/user/host/") nil "\\`[0-9]\\{19\\}\\'")))
+      (should (= 2 (length names)))
+      (should (string-prefix-p "1797890834" (car names))))))   ; its first ten digits are the time
+
+(ert-deftest neomoon-op-discard-takes-a-queued-say-back-unless-the-session-has-it ()
+  "Discard dropped the row only: the session still read the message (#8)."
+  (let* ((neomoon-root (file-name-as-directory (make-temp-file "nmroot" t)))
+         (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+         (box (neomoon-service-file "bus/manager/user/host/"))
+         (files (lambda () (directory-files box nil "\\`[0-9]+\\'")))
+         (say (lambda (id) (let ((rec `((id . ,id) (role . "manager") (op . "say") (text . "x") (device . "host") (state . queued))))
+                             (neomoon-shim--bus-say "manager" rec)
+                             (neomoon-ui-set "ops" (list rec))))))
+    (funcall say "o1-1")
+    (should (= 1 (length (funcall files))))
+    (should (eq 'recalled (neomoon-op-discard "o1-1")))
+    (should-not (funcall files))
+    (should-not (neomoon-op-list))
+    ;; a reader is sending it: too late, the row stays, quiet
+    (funcall say "o1-2")
+    (neomoon-file-write (neomoon-service-file (concat "bus/manager/user-state/host/sending/" (car (funcall files)))) "")
+    (should (eq 'late (neomoon-op-discard "o1-2")))
+    (should (= 1 (length (funcall files))))
+    (should (alist-get 'taken (car (neomoon-op-list))))
+    ;; not written here (a remote, a session with its input on)
+    (neomoon-ui-set "ops" '(((id . "o1-3") (role . "manager") (op . "say") (text . "x") (state . queued))))
+    (should-not (neomoon-op-discard "o1-3"))
+    (should-not (neomoon-op-list))))
+
+(defmacro neomoon-op-test--bus (&rest body)
+  "Run BODY with an empty replica and a temporary root, nothing sent."
+  (declare (indent 0))
+  `(let* ((neomoon-root (file-name-as-directory (make-temp-file "nmroot" t)))
+          (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+          (neomoon-source--defs neomoon-source--defs) (neomoon-source--watches nil)
+          (neomoon-op--resumed (make-hash-table :test #'equal)))
+     (unwind-protect
+         (cl-letf (((symbol-function 'neomoon-op--transmit) #'ignore)) ,@body)
+       (mapc (lambda (w) (file-notify-rm-watch (cdr w))) neomoon-source--watches)
+       (delete-directory neomoon-root t))))
+
+(defun neomoon-op-test--holds (text)
+  "Make the manager's session hold one user block of TEXT."
+  (neomoon-state-load "session/manager" `((blocks ((type . "user") (text . ,text))))))
+
+(ert-deftest neomoon-op-what-is-said-while-a-message-waits-is-added-to-it ()
+  (neomoon-op-test--bus
+    (let ((queue (lambda (id text &rest more)
+                   (let ((rec `((id . ,id) (role . "manager") (op . "say") (text . ,text) (device . "host") (state . queued) ,@more)))
+                     (neomoon-shim--bus-say "manager" rec)
+                     (neomoon-ui-set "ops" (append (neomoon-get "ui/ops") (list rec))))))
+          (texts (lambda () (mapcar (lambda (r) (alist-get 'text r)) (neomoon-op-list)))))
+      (funcall queue "o1-1" "first")
+      (funcall queue "o1-2" "[to agent x] go")
+      (funcall queue "o1-3" "a click" '(place . "w"))
+      (funcall queue "o1-4" "second")
+      (neomoon-talk-say "manager" "third")
+      (should (equal (funcall texts) '("[to agent x] go" "a click" "first\n\nsecond\n\nthird")))
+      (should (= 2 (length (directory-files (neomoon-service-file "bus/manager/user/host/") nil "\\`[0-9]+\\'"))))
+      ;; one the session has goes as it is, and so does the new one
+      (neomoon-ui-set "ops" nil)
+      (funcall queue "o1-5" "taken already")
+      (neomoon-op-test--claim "o1-5")
+      (neomoon-talk-say "manager" "alone")
+      (should (equal (car (last (funcall texts))) "alone")))))
+
+(defun neomoon-op-test--claim (id)
+  "Write the reader's claimed marker of the bus file of op ID."
+  (let ((at (neomoon-source-text (neomoon-service-file (concat "bus/manager/user-ids/" id)))))
+    (neomoon-file-write (neomoon-service-file (concat "bus/manager/user-state/host/claimed/" (file-name-nondirectory at))) "")))
+
+;; what the daemon's `clean' makes of the raw text (session/broker.rs)
+(defconst neomoon-op-test--raw
+  "\e[1;32mok\e[0m \e]0;title\aa\r\nb\tc\0\u0085\u009b \e(Bd\ePq\e\\é 漢 🎉\ex\e[3")
+(defconst neomoon-op-test--clean "ok a\nb\tc Bdé 漢 🎉")
+
+(ert-deftest neomoon-op-a-say-with-escape-codes-is-one-text-sent-and-held ()
+  "The session strips escapes and controls, so the row never matched its block."
+  (neomoon-op-test--bus
+    (neomoon-op-say "manager" neomoon-op-test--raw)
+    (let ((rec (car (neomoon-op-list))))
+      (should (equal (alist-get 'text rec) neomoon-op-test--clean))
+      (neomoon-ui-set "ops" (list (neomoon-op--field rec 'state 'queued)))
+      (neomoon-op-test--holds neomoon-op-test--clean)
+      (neomoon-op--sweep "manager")
+      (should-not (neomoon-op-list)))))
+
+(ert-deftest neomoon-op-a-record-made-before-the-cleaning-settles-too ()
+  (neomoon-op-test--bus
+    (neomoon-ui-set "ops" `(((id . "o1-1") (role . "manager") (op . "say") (text . ,neomoon-op-test--raw)
+                             (state . failed) (error . "expired"))))
+    (neomoon-op-test--holds neomoon-op-test--clean)
+    (neomoon-op--sweep "manager")
+    (should-not (neomoon-op-list))))
+
+(ert-deftest neomoon-op-a-claimed-say-is-never-not-sent ()
+  "An expiry and a sweep find the reader's marker: the session has it."
+  (neomoon-op-test--bus
+    (dolist (rec '(((id . "o1-1") (state . queued) (bus . t)) ((id . "o1-2") (state . failed) (error . "expired"))))
+      (setq rec (append rec '((role . "manager") (op . "say") (text . "x") (device . "host"))))
+      (neomoon-shim--bus-say "manager" rec)
+      (neomoon-op-test--claim (alist-get 'id rec))
+      (neomoon-ui-set "ops" (list rec))
+      (neomoon-op--sweep "manager" (alist-get 'id rec))
+      (should-not (neomoon-op-list)))))
+
+(ert-deftest neomoon-op-a-claim-settles-the-row-without-a-session-change ()
+  "The claimed markers are a file source: no poll, and no Discard to press."
+  (neomoon-op-test--bus
+    (make-directory (neomoon-service-file "bus/manager/user-state/host/claimed/") t)
+    (neomoon-op-say "manager" "x")
+    (let ((rec (neomoon-op--field (car (neomoon-op-list)) 'state 'queued)))
+      (neomoon-ui-set "ops" (list rec))
+      (neomoon-shim--bus-say "manager" rec)
+      (neomoon-op-test--claim (alist-get 'id rec))
+      (with-timeout (5 (ert-fail "the claim was not seen"))
+        (while (neomoon-op-list) (read-event nil nil 0.05) (accept-process-output nil 0.05))))))
+
+(ert-deftest neomoon-op-a-late-discard-leaves-no-stuck-row ()
+  (neomoon-op-test--bus
+    (let ((rec '((id . "o1-1") (role . "manager") (op . "say") (text . "x") (device . "host") (state . failed) (error . "expired")))
+          (said nil) (again nil))
+      (neomoon-shim--bus-say "manager" rec)
+      (neomoon-op-test--claim "o1-1")
+      (cl-letf (((symbol-function 'message) (lambda (f &rest a) (push (apply #'format f a) said)))
+                ((symbol-function 'neomoon-op-again) (lambda (r) (push r again))))
+        (neomoon-ui-set "ops" (list rec))
+        (should (eq 'late (neomoon-op-discard "o1-1")))
+        (should-not (neomoon-op-list))
+        (should (member "Already delivered, so it can't be taken back" said))
+        ;; and a Retry does not send it twice
+        (neomoon-ui-set "ops" (list rec))
+        (neomoon-op-retry "o1-1")
+        (should-not again)))))
 
 (ert-deftest neomoon-shim-a-bus-say-is-written-once-per-op-id ()
   "A resent say with the same op id lands in the bus inbox once (#519)."

@@ -32,6 +32,11 @@
 # directory (shared ~/claude), unless it has a `disabled` marker.
 # One with an `own-auth` marker authenticates every request itself, so its route skips the proxy login.
 #
+# A service with work that should end at a safe point has an executable `drain`: `drain <seconds>` starts
+# nothing new and waits that long for what runs (exit 1 when it still does; the service then picks it up
+# after its next start), `drain off` goes on. `claude-services drain` asks them all before this container is
+# recreated; a stop asks with 0. A drain whose restart never comes has to end by itself.
+#
 # Services shipped with the wrapper live in `services/` next to this script.
 # `install-bundled` copies each into ~/claude/.services/<name> and marks it with
 # `.from-wrapper`; a later start refreshes only marked copies (keeping an existing
@@ -47,7 +52,7 @@ scan=${CLAUDE_SERVICES_SCAN:-/run/claude-services}
 tasks=${CLAUDE_SERVICES_TASKS-$(cd "$(dirname "$0")" && pwd)/neomoon-task}
 
 usage() {
-	echo "usage: claude-services start|stop|restart|retire|unretire|logs <name> [lines] | supervise | start-all | idle-stop | list | install-bundled | refresh | proxy-config | proxy-password [user] | proxy-rotate-session | proxy-open on|off | route add <path> <port> | route rm <path> | route list | share <name> [for <duration>] [keep] | share <name>|port <n> on test [for <duration>] [force] | share test stop | share tunnel | publish <path> [for <duration>] | unpublish <token> | published | share <name> ticket|stop | share help | shares | link <service> | send [<path>] [for <duration>] [close grace|confirm|bytes] [force] | send list|help | edge config|acme internal|staging|production|site add <name> <port>|<service> [auth]|site del <name>|site list|help" >&2
+	echo "usage: claude-services start|stop|restart|retire|unretire|logs <name> [lines] | drain <seconds>|off | supervise | start-all | idle-stop | list | install-bundled | proxy-config | proxy-password [user] | proxy-rotate-session | proxy-open on|off | route add <path> <port> | route rm <path> | route list | share <name> [for <duration>] [keep] | share <name>|port <n> on test [for <duration>] [force] | share test stop | share tunnel | publish <path> [for <duration>] | unpublish <token> | published | share <name> ticket|stop | share help | shares | link <service> | send [<path>] [for <duration>] [close grace|confirm|bytes] [force] | send list|help | edge config|acme internal|staging|production|site add <name> <port>|<service> [auth]|site del <name>|site list|help" >&2
 	exit 2
 }
 
@@ -142,16 +147,10 @@ here() {
 	[ "$(cat "$1/only" 2>/dev/null || echo manager)" = "$role" ]
 }
 
-# What a running service was started from: a hash of its run script alone and one of run, env and its
-# shipped files, written at every start. refresh restarts a service only when these moved.
-run_hash() { cksum <"$1/run" | cut -d' ' -f1,2; }
-files_hash() {
-	{ cat "$1/run" "$1/env" 2>/dev/null
-	for f in "$bundled/$2"/*; do
-		[ -e "$f" ] && find "$1/$(basename "$f")" -type f 2>/dev/null | sort | xargs cat 2>/dev/null
-	done; } | cksum | cut -d' ' -f1,2
-}
-record_hash() { printf '%s %s\n' "$(run_hash "$2")" "$(files_hash "$2" "$1")" >"$2/.start-hash"; }
+# The edge ships disabled and starts with the first share; one with something published comes back at a boot
+edge_wanted() { [ "$(basename "$1")" = edge ] && python3 -I "$(dirname "$0")/claude-edge" wanted; }
+# A unit of the host (host-service) that still runs there is taken up again
+host_active() { [ -e "$1/.from-host-config" ] && python3 -I "$(dirname "$0")/host-service" active "$(basename "$1")"; }
 
 start() {
 	d=$(dir "$1") || return 1
@@ -161,7 +160,6 @@ start() {
 		|| { echo "claude-services: runit (sv, runsvdir, chpst) is not on PATH" >&2; return 1; }
 	ensure_supervisor
 	alive "$d" >/dev/null && return
-	record_hash "$1" "$d"
 	entry "$1" "$d" || { echo "claude-services: $1: could not write its runsv entry" >&2; return 1; }
 	rm -f "${scan:?}/${1:?}/stopping" "$scan/$1/down"
 	i=0
@@ -189,6 +187,7 @@ stop() {
 	d=$(dir "$1") || return 1
 	command -v sv >/dev/null || { echo "claude-services: runit (sv) is not on PATH" >&2; return 1; }
 	[ -p "$scan/$1/supervise/ok" ] || return 0
+	[ ! -x "$d/drain" ] || ! alive "$d" >/dev/null || timeout 30 "$d/drain" 0 >>"$d/log" 2>&1
 	p=$(cat "$d/pid" 2>/dev/null)
 	# down: a restarted runsv keeps it down too
 	touch "$scan/$1/stopping" "$scan/$1/down"
@@ -237,15 +236,6 @@ list() {
 	done
 }
 
-# The live rev the copies come from, written into `.from-wrapper`: empty unless this container runs
-# the live code (the host service keeps host/live.json)
-code_rev() {
-	[ "${NEOMOON_CODE:-}" = live ] && sed -n 's/.*"rev": *"\([0-9a-f]*\)".*/\1/p' "$root/host/live.json" 2>/dev/null | head -n 1
-}
-
-# Names of the services whose files the last install_bundled changed
-changed=
-
 # A shipped service renamed from <old> (its `replaces` file) takes over the old directory, with its
 # state, and leaves <old> as a symlink: the old name still reaches the same files and, through the
 # proxy, the same socket, so URLs and paths of devices paired under it keep working. A directory the
@@ -266,8 +256,8 @@ adopt() {
 }
 
 install_bundled() {
-	rev=$(code_rev)
-	changed=
+	# The host's units the user declared as services (host config key host_services)
+	python3 -I "$(dirname "$0")/host-service" install "$root"
 	installed=
 	for src in "$bundled"/*/; do
 		[ -x "$src/run" ] || continue
@@ -285,7 +275,6 @@ install_bundled() {
 			[ "$(basename "$f")" = replaces ] && continue
 			# A subdirectory (graphs' provisioning) is replaced whole, so files dropped from the repo go too
 			[ -d "$f" ] && {
-				diff -rq "$f" "$d/$(basename "$f")" >/dev/null 2>&1 || changed="$changed $name"
 				rm -rf "${d:?}/$(basename "$f")"; cp -R "$f" "$d/"; continue
 			}
 			[ -f "$f" ] || continue
@@ -295,10 +284,9 @@ install_bundled() {
 				env) [ -e "$d/env" ] && continue ;;
 				disabled) [ -e "$d/.from-wrapper" ] && continue ;;
 			esac
-			cmp -s "$f" "$d/$(basename "$f")" 2>/dev/null || changed="$changed $name"
 			cp -f "$f" "$d/"
 		done
-		printf '%s\n' "$rev" >"$d/.from-wrapper"
+		: >"$d/.from-wrapper"
 		installed="$installed $name "
 	done
 	# A wrapper service dropped from the repo: its marked copy would crash on a missing
@@ -336,7 +324,7 @@ proxy_rotate_session() {
 # One service's proxy route, printed for the Caddyfile: the redir and the handle or handle_path to
 # the directory D's service (its PORT, or its SOCKET for another container's, or the wake service for
 # a stopped project). Prints nothing for a service without a route. Adds the service to $names and
-# its index entry to $index, and sets $dash for the dashboard, which owns / and has no route.
+# its index entry to $index.
 service_route() {
 	d=${1%/}; name=$(basename "$d")
 	[ "$name" != proxy ] && [ -x "$d/run" ] || return 0
@@ -374,12 +362,6 @@ service_route() {
 	[ "$port" -ge 1 ] && [ "$port" -le 65535 ] \
 		|| { echo "claude-services: proxy: skipping $name, PORT $port is out of range" >&2; return 0; }
 	names="$names$name "
-	# The dashboard owns / (Glance links to absolute paths, so no /dashboard/ prefix)
-	if [ "$name" = dashboard ]; then
-		dash=$port
-		index="$index<li><a href=\"/\">$name</a> <small>127.0.0.1:$port</small></li>"
-		return 0
-	fi
 	# A service that serves itself under /<name>/ (a `keep-prefix` marker) gets the path unstripped
 	handle=handle_path; [ -e "$d/keep-prefix" ] && handle=handle
 	printf '\tredir /%s /%s/\n\t%s /%s/* {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n' "$name" "$name" "$handle" "$name" "$port"
@@ -480,7 +462,6 @@ proxy_config() {
 		fi
 		if [ -e "$pd/open" ] || grep -Eq "$account" "$pd/users" 2>/dev/null; then
 			index=''
-			dash=''
 			names=' '
 			for d in "$root"/*/; do service_route "$d"; done
 			# Routes from `proxy/routes` (`<path> <port>`), longest path first. Caddy matches
@@ -504,15 +485,11 @@ proxy_config() {
 			done <<EOR
 $sorted
 EOR
-			# The index page is always at /services/, and at / when no dashboard runs
+			# The index page is at /services/ and at /
 			page=$(printf 'respond `<!doctype html><meta charset="utf-8"><title>Manager services</title><h1>Manager services</h1><ul>%s</ul>` 200' "${index:-<li>no service with a PORT is running</li>}")
 			printf '\tredir /services /services/\n\thandle /services/ {\n\t\theader Content-Type "text/html; charset=utf-8"\n\t\t%s\n\t}\n' "$page"
-			if [ -n "$dash" ]; then
-				printf '\thandle {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n}\n' "$dash"
-			else
-				printf '\thandle / {\n\t\theader Content-Type "text/html; charset=utf-8"\n\t\t%s\n\t}\n' "$page"
-				printf '\thandle {\n\t\trespond 404\n\t}\n}\n'
-			fi
+			printf '\thandle / {\n\t\theader Content-Type "text/html; charset=utf-8"\n\t\t%s\n\t}\n' "$page"
+			printf '\thandle {\n\t\trespond 404\n\t}\n}\n'
 		fi
 		printf '\n%s\n' "$sites"
 		fwd_names=' '
@@ -604,7 +581,7 @@ route() {
 retire() {
 	d=$(dir "$1") || return 1
 	if [ ! -d "$d" ]; then
-		# A registry entry whose directory is gone (the auditor's "registered but missing"): just drop the entry
+		# A registry entry whose directory is gone (registered but missing): just drop the entry
 		reg=${REGISTRY_DIR:-$root/registry}/service/$1
 		[ -d "$reg" ] || { echo "claude-services: $1: no such service" >&2; return 1; }
 		rm -rf "${reg:?}" && echo "$1: no directory; registry entry service/$1 removed"
@@ -905,7 +882,7 @@ case ${1:-} in
 		jobs=
 		for d in "$root"/*/; do
 			[ ! -L "${d%/}" ] || continue
-			[ -x "$d/run" ] && [ ! -e "$d/disabled" ] && [ "$(basename "$d")" != proxy ] && [ "$(basename "$d")" != "$first" ] && here "${d%/}" || continue
+			[ -x "$d/run" ] && { [ ! -e "$d/disabled" ] || edge_wanted "$d" || host_active "$d"; } && [ "$(basename "$d")" != proxy ] && [ "$(basename "$d")" != "$first" ] && here "${d%/}" || continue
 			if project_idle "${d%/}"; then echo "$(date +%T) $(basename "$d") skipped: project idle"; continue; fi
 			timed "$(basename "$d")" &
 			jobs="$jobs $!"
@@ -918,41 +895,20 @@ case ${1:-} in
 		shares_resume || rc=1
 		echo "$(date +%T) done in $(( $(date +%s) - t0 ))s"
 		exit $rc ;;
+	drain)
+		[ $# -eq 2 ] || usage
+		case $2 in off) limit=30 ;; '' | *[!0-9]*) usage ;; *) limit=$(($2 + 30)) ;; esac
+		rc=0
+		for d in "$root"/*/; do
+			d=${d%/}
+			[ ! -L "$d" ] && [ -x "$d/drain" ] && here "$d" && alive "$d" >/dev/null || continue
+			timeout "$limit" "$d/drain" "$2" || rc=1
+		done
+		exit $rc ;;
 	supervise) supervise ;;
 	list) list ;;
 	logs) [ $# -eq 2 ] || [ $# -eq 3 ] || usage; d=$(dir "$2") || exit 1; tail -n "${3:-50}" "$d/log" ;;
 	install-bundled) install_bundled ;;
-	# After the live code moved: refresh the shipped copies and restart the running ones whose files changed
-	refresh)
-		install_bundled
-		for d in "$root"/*/; do
-			d=${d%/}; n=$(basename "$d")
-			[ ! -L "$d" ] || continue
-			[ -x "$d/run" ] && alive "$d" >/dev/null && here "$d" || continue
-			runh=$(run_hash "$d"); now="$runh $(files_hash "$d" "$n")"
-			was=$(cat "$d/.start-hash" 2>/dev/null)
-			if [ -z "$was" ]; then
-				echo "claude-services: refresh: $n skipped, no start record" >>"$d/log"
-				printf '%s\n' "$now" >"$d/.start-hash"
-			elif [ "$now" = "$was" ]; then
-				echo "claude-services: refresh: $n skipped, files unchanged since it started" >>"$d/log"
-			else
-				case $n in
-					# The editor reloads its Elisp live: never restarted here, a changed run is the user's call
-					claude-neomacs | claude-neomacs-b | emacs)
-						if [ "$runh" != "$(echo "$was" | cut -d' ' -f1,2)" ]; then
-							echo "claude-services: refresh: $n skipped, editor never restarted; run changed" >>"$d/log"
-							homun-msg send manager editor-restart "editor restart needed: run changed ($n)" >/dev/null 2>&1
-						else
-							echo "claude-services: refresh: $n skipped, editor never restarted; other files changed" >>"$d/log"
-						fi
-						printf '%s\n' "$now" >"$d/.start-hash" ;;
-					*) echo "claude-services: refresh: $n restarted, run, env or shipped files changed" >>"$d/log"
-						stop "$n"; start "$n"; echo "claude-services: $n refreshed" ;;
-				esac
-			fi
-		done
-		proxy_config ;;
 	proxy-config) proxy_config ;;
 	proxy-rotate-session) [ $# -eq 1 ] || usage; proxy_rotate_session ;;
 	proxy-password) [ $# -le 2 ] || usage; proxy_password "${2:-}" ;;

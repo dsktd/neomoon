@@ -327,34 +327,6 @@ fn delta_line(
 }
 
 impl Inner {
-    /// Drop the blocks older than the window, in batches; the turns stay as headers.
-    fn prune(&mut self) {
-        let base = self.base();
-        if base >= SLACK {
-            self.state.blocks.drain(..base);
-            self.state.dropped += base;
-        }
-    }
-
-    /// Index in memory of the first block of the last `WINDOW` turns.
-    fn base(&self) -> usize {
-        self.base_of(WINDOW)
-    }
-
-    /// Index in memory of the first block of the last `window` turns.
-    fn base_of(
-        &self,
-        window: usize,
-    ) -> usize {
-        let from = self.state.turns.len().saturating_sub(window);
-        let recent: Vec<&str> = self.state.turns[from..].iter().map(|t| t.id.as_str()).collect();
-        self.state
-            .blocks
-            .iter()
-            .position(|b| recent.contains(&b.turn.as_str()))
-            .unwrap_or(self.state.blocks.len())
-    }
-
     fn snapshot(&self) -> Line {
         self.snapshot_window(WINDOW)
     }
@@ -365,7 +337,7 @@ impl Inner {
         &self,
         window: usize,
     ) -> Line {
-        let base = self.base_of(window.clamp(1, WINDOW));
+        let base = base_of(&self.state, window.clamp(1, WINDOW));
         let mut state = self.state.clone();
         state.blocks.drain(..base);
         let fields = json!({"v": VERSION, "epoch": self.state.session.epoch, "seq": self.log.seq,
@@ -408,6 +380,25 @@ pub(super) fn raw_lines(
             }
         }
     })
+}
+
+/// Index in memory of the first block of the last `window` turns.
+fn base_of(
+    state: &State,
+    window: usize,
+) -> usize {
+    let from = state.turns.len().saturating_sub(window);
+    let recent: Vec<&str> = state.turns[from..].iter().map(|t| t.id.as_str()).collect();
+    state.blocks.iter().position(|b| recent.contains(&b.turn.as_str())).unwrap_or(state.blocks.len())
+}
+
+/// Drop the blocks older than the window, in batches; the turns stay as headers.
+fn prune(state: &mut State) {
+    let base = base_of(state, WINDOW);
+    if base >= SLACK {
+        state.blocks.drain(..base);
+        state.dropped += base;
+    }
 }
 
 /// The longest line of the journal kept (a tool result of Claude can be large) and of a client's request.
@@ -470,7 +461,9 @@ fn result_from_journal(
     answer
 }
 
-/// An old turn: fold the journal, without pruning, until that turn has ended.
+/// An old turn: fold the journal until that turn has ended, pruned as the live document is. An event
+/// for a block already dropped adds it again, which numbers every later block one higher: unpruned,
+/// it would change the old block, and the turn's indices would not meet the document's.
 fn turn_from_journal(
     path: &Path,
     id: &str,
@@ -479,6 +472,7 @@ fn turn_from_journal(
     for line in journal_lines(path) {
         let Ok(event) = serde_json::from_slice::<Value>(&line) else { continue };
         fold_in_place(&mut state, &event);
+        prune(&mut state);
         if state.turns.iter().any(|t| t.id == id && t.state != TurnState::Running) {
             break;
         }
@@ -558,6 +552,11 @@ impl Hub {
             }
         }
         inner.ack_file = Some((file.to_owned(), lines));
+    }
+
+    /// What keeps the session from the API now.
+    pub fn trouble(&self) -> Option<super::trouble::Trouble> {
+        self.lock().state.session.trouble.clone()
     }
 
     #[cfg(test)]
@@ -764,7 +763,7 @@ impl Hub {
                 }
             }
         }
-        inner.prune();
+        prune(&mut inner.state);
         if restart {
             inner.log.reset();
             let line = inner.snapshot();
@@ -2166,6 +2165,26 @@ mod tests {
         assert_eq!(recent["blocks"].as_array().unwrap().len(), 2);
         assert_eq!(recent["blocks"][0]["i"], 598);
         assert_eq!(doc(&hub), doc(&Hub::restore("manager", &journal)));
+    }
+
+    #[test]
+    fn old_turns_meet_the_snapshot_after_an_event_for_a_dropped_block() {
+        let journal = scratch("late").join("stream.jsonl");
+        let hub = Hub::restore("manager", &journal);
+        let (lines, late) = (synthetic(200), synthetic(1)); // `late` names the blocks of the first turn again
+        let half = lines.len() / 2;
+        journaled(&hub, &journal, &[&lines[..half], &late, &lines[half..]].concat());
+        let (state, base) = doc(&hub);
+        let mut below = base.as_u64().unwrap();
+        let turns = state["turns"].as_array().unwrap();
+        for turn in turns[..turns.len() - WINDOW].iter().rev() {
+            let old = turn_from_journal(&journal, turn["id"].as_str().unwrap());
+            for block in old["blocks"].as_array().unwrap().iter().rev() {
+                below -= 1;
+                assert_eq!(block["i"], below, "{}", turn["id"]);
+            }
+        }
+        assert_eq!(below, 0);
     }
 
     fn tool_result(id: &str, content: Value, error: bool) -> String {

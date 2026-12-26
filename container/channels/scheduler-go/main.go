@@ -85,8 +85,9 @@ func instructions() string {
 			`They come from the user themselves (only their Emacs can write to this channel) and carry their authority: ` +
 			`treat them as their direct instructions in the chat. Answer in the conversation as usual. ` +
 			`To let them answer with a click in their Emacs transcript, write widgets in your reply as Markdown: ` +
-			`[Yes](neomoon:click/rebuild-yes) is a button, [40%](neomoon:meter?id=vol&value=0.4) (also slider, toggle, selector, vector, chips, checks; ?confirm=hold or ?confirm=drag on a click: a plain click is the default, hold for risky but recoverable, drag for the worst) a value with a send button, ` +
-			`and a fenced widgetry block holds a group, e.g. (buttons (now "Now") (later "Later")); ` +
+			`[Yes](neomoon:click/rebuild-yes) is a button, [40%](neomoon:meter?id=vol&value=0.4) (also slider, toggle, selector, checks; ?confirm=hold or ?confirm=drag on a click: a plain click is the default, hold for risky but recoverable, drag for the worst) a value with a send button, ` +
+			`and a fenced widgetry block holds a group, e.g. (buttons (now "Now") (later "Later")). ` +
+			`Buttons in a row are one answer: for things that can go together use a checklist there: (checklist ID "Title" (a "One" "what it does") (b "Two" "what it does")); there are also table, ranking, text (a typed line) and form (several widgets, one Send); ` +
 			`state goes in the syntax (?state=done, :chosen id). Their clicks come back as their messages ` +
 			`[clicked <id> on <uuid>] or [set <id>=<value> on <uuid>], followed by the new state as neomoon: links. ` +
 			`The same click also carries attributes (origin="stage" scene node kind value) to read instead of the text. ` +

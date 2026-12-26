@@ -18,7 +18,9 @@ pub mod risk;
 pub mod rpc;
 pub mod sched;
 pub mod schedd;
+pub mod schedules;
 pub mod session;
+pub mod slots;
 pub mod stage;
 pub mod task;
 

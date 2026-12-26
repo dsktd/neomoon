@@ -1,4 +1,4 @@
-"""Shared by the checker and notifier scripts in bin/: the run record, the alarm, the registry loader, the finding ids
+"""Shared by the gauge and notifier scripts: the run record, the alarm, the registry loader, the finding ids
 and the metrics store.
 
 Stdlib only. Each checker passes its role name; nothing else differs between them.
@@ -63,6 +63,11 @@ def bus_send(to, alarm, msg):
 
 def notify(role, count):
     bus_send("manager", role, f"{role}: {count} findings; run bin/claude-{role}")
+
+
+def notify_mechanic(count):
+    """Findings of the gauge's daily run in the mechanic's own container: a repair wake for the mechanic."""
+    bus_send("mechanic", "repair", f"gauge: {count} findings in the daily run; run the gauge")
 
 
 def load_registry(bin_dir):

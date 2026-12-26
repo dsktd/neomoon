@@ -19,14 +19,24 @@
 (defvar neomoon-presence-test--temper-file nil "Where the traits go in a test.")
 (defvar neomoon-presence-test--wisp-uniforms nil "The last value written to each uniform, an alist.")
 
+(defun neomoon-presence-test--catch-up ()
+  "Run the sync a flush left for 50 ms later now: most tests look at what it does."
+  (when-let* ((timer (gethash 'neomoon-presence-wisp-sync neomoon-sched--pending)))
+    (cancel-timer timer)
+    (funcall (timer--function timer))))
+
 (defmacro neomoon-presence-test--wisp-with (&rest body)
   "Run BODY with the renderer stubbed and fresh state, effects and wisps."
   `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
          (neomoon-view--live nil) (neomoon-fx--on nil) (neomoon-fx--subs nil) (neomoon-fx--origin nil) (neomoon-fx--refused nil)
          (neomoon-fx--sent (make-hash-table :test #'eq)) (neomoon-fx--marks nil) (neomoon-presence--wisps nil) (neomoon-presence--wisp-sub nil)
-         (neomoon-sched--pending (make-hash-table :test #'equal))
+         (neomoon-sched--pending (make-hash-table :test #'equal)) (neomoon-presence--wisp-changed nil)
+         (neomoon-state-flush-hook (cons #'neomoon-presence-test--catch-up neomoon-state-flush-hook))
          (neomoon-presence--temper nil) (neomoon-presence--temper-dirty nil) (neomoon-presence--react-seen (make-hash-table :test #'equal))
-         (neomoon-presence--trips nil) (neomoon-presence--trip-next 0)
+         (neomoon-presence--trips nil) (neomoon-presence--trip-next 0) (neomoon-presence--play nil)
+         (neomoon-presence--mail-now nil) (neomoon-presence--mail-seen (make-hash-table :test #'equal))
+         (neomoon-presence--mail-last (make-hash-table :test #'equal))
+         (neomoon-source--defs (copy-sequence neomoon-source--defs)) (neomoon-source--watches nil)
          (neomoon-presence-test--temper-file (make-temp-name (expand-file-name "neomoon-temper" temporary-file-directory)))
          (neomoon-presence-test--wisp-shader nil) (neomoon-presence-test--wisp-uniforms nil))
      (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () t))
@@ -148,6 +158,37 @@
    (neomoon-state-flush)
    (should (eql 4 (plist-get (neomoon-presence--wisp-find "f") :mood)))))
 
+;; 12-24: a sync in every flush measured each row before the display had caught up, 5 ms a row.
+(ert-deftest neomoon-presence-wisp-changes-in-a-burst-are-one-sync-after-the-flushes ()
+  (neomoon-presence-test--wisp-with
+   (let ((neomoon-state-flush-hook nil) (syncs 0) (job 'neomoon-presence-wisp-sync))
+     (neomoon-presence-test--wisp-session "a" "running")
+     (neomoon-presence-test--wisp-session "b" "running")
+     (neomoon-state-flush)
+     (neomoon-presence-wisp-start)
+     (cl-letf* ((sync (symbol-function 'neomoon-presence--wisp-sync))
+                ((symbol-function 'neomoon-presence--wisp-sync) (lambda (&rest _) (cl-incf syncs) (funcall sync))))
+       (neomoon-state-load "tasks" '((x . 1)))
+       (neomoon-state-flush)
+       (should-not (gethash job neomoon-sched--pending)) ; not a wisp's document
+       (dolist (state '("idle" "running" "waiting"))
+         (neomoon-presence-test--wisp-session "a" state)
+         (neomoon-presence-test--wisp-session "b" "idle")
+         (neomoon-state-flush))
+       (should (= 0 syncs))
+       (should (<= neomoon-presence--wisp-lag 0.1))
+       (should (eql 1 (plist-get (neomoon-presence--wisp-find "a") :mood)))
+       (neomoon-presence-test--catch-up)
+       (should (= 1 syncs))
+       (should (eql 2 (plist-get (neomoon-presence--wisp-find "a") :mood)))
+       (should (eql 3 (plist-get (neomoon-presence--wisp-find "b") :mood)))
+       (should-not (gethash job neomoon-sched--pending)) ; nothing re-arms itself
+       (neomoon-presence-test--wisp-session "a" "idle")
+       (neomoon-state-flush)
+       (neomoon-presence-wisp-stop)
+       (should-not (gethash job neomoon-sched--pending))
+       (should-not neomoon-presence--wisp-changed)))))
+
 (ert-deftest neomoon-presence-wisp-an-ended-session-fades-then-frees-its-slot-and-the-shader ()
   (neomoon-presence-test--wisp-with
    (neomoon-presence-test--wisp-session "a" "running")
@@ -185,6 +226,42 @@
    (neomoon-state-flush)
    (should (stringp neomoon-presence-test--wisp-shader))
    (should (< (- (float-time) (plist-get (neomoon-presence--wisp-find "b") :born)) 5))))
+
+(ert-deftest neomoon-presence-pace-slow-frames-hide-the-wisps-and-a-rest-brings-them-back ()
+  (neomoon-presence-test--wisp-with
+   (let ((neomoon-fx-fps 30) (neomoon-presence--hidden nil) (neomoon-presence--pace-last nil) (neomoon-presence--pace-slow 0)
+         (neomoon-presence--pace-well 0) (neomoon-presence--pace-rested nil) (now 0) (count 0) (inhibit-message t))
+     (cl-flet ((look (rate) (cl-incf now 5) (cl-incf count (* 5 rate)) (neomoon-presence--pace-take count now)))
+       (neomoon-presence-test--wisp-session "a" "running")
+       (neomoon-presence-wisp-start)
+       (look 30) (look 10) (look 10) (look 29) (look 10) (look 10)
+       (should-not neomoon-presence--hidden)     ; never three in a row
+       (look 0) (look 1) (look 1) (look 1)
+       (should-not neomoon-presence--hidden)     ; nobody sees the frame
+       (look 10) (look 10) (look 10)
+       (should neomoon-presence--hidden)
+       (should (eql 60 neomoon-presence--pace-rested))
+       (should (plist-get (neomoon-presence--wisp-find "a") :fade))
+       (neomoon-presence--pace-return)
+       (should-not (plist-get (neomoon-presence--wisp-find "a") :fade))
+       (look 10) (look 10) (look 10) (look 10)
+       (should (eql 120 neomoon-presence--pace-rested))   ; still slow: twice the rest
+       (neomoon-presence--pace-return)
+       (dotimes (_ 13) (look 30))
+       (should-not neomoon-presence--pace-rested)))))
+
+(ert-deftest neomoon-presence-pace-counts-the-frames-the-server-says ()
+  (let* ((neomoon-sched--pending (make-hash-table :test #'equal)) (got 'none)
+         (server (make-network-process :name "pace-test" :server t :host "127.0.0.1" :service t :noquery t
+                                       :filter (lambda (p _)
+                                                 (process-send-string p "HTTP/1.1 200 OK\r\n\r\n{\"frame\":{\"presents\":1234,\"scene_commits\":9}}")
+                                                 (delete-process p))))
+         (process-environment (cons (format "NEOMACS_DIAGNOSTICS_PORT=%d" (process-contact server :service)) process-environment)))
+    (unwind-protect
+        (progn (neomoon-presence--pace-fetch (lambda (n) (setq got n)))
+               (with-timeout (3) (while (eq got 'none) (accept-process-output nil 0.05)))
+               (should (eql got 1234)))
+      (delete-process server))))
 
 (defun neomoon-presence-test--wisp-drag (w moves)
   "Run `neomoon-presence-wisp-grab' on W as the pointer visits MOVES (X . Y), then lets go."
@@ -278,6 +355,199 @@
      (neomoon-state-load "ui/settings" '((neomoon-reduced-motion . t)))
      (neomoon-state-flush)
      (should (cl-every (lambda (w) (plist-get w :fade)) neomoon-presence--wisps)))))
+
+;;;; Messages
+
+(defun neomoon-presence-test--mail-doc (role agents &optional blocks)
+  "Load session ROLE running with AGENTS, each (ID STATE . MORE), and BLOCKS."
+  (neomoon-state-load (concat "session/" role)
+                      `((session (state . "running")) (permissions)
+                        (blocks ((id . "b0") (type . "user")) ,@blocks)
+                        (agents . ,(cl-loop for (id state . more) in agents
+                                            collect `((id . ,id) (state . ,state) ,@more)))))
+  (neomoon-state-flush))
+
+(defun neomoon-presence-test--mail-pairs ()
+  "The messages under way as (FROM . TO), oldest first."
+  (reverse (mapcar (lambda (m) (cons (plist-get m :from) (plist-get m :to))) neomoon-presence--mail-now)))
+
+(defun neomoon-presence-test--mail-code (id)
+  "The message code and start in the uniform of wisp ID."
+  (let ((u (alist-get (intern (format "wc%d" (plist-get (neomoon-presence--wisp-find id) :slot)))
+                      neomoon-presence-test--wisp-uniforms)))
+    (cons (floor (aref u 2) 2) (aref u 3))))
+
+(defun neomoon-presence-test--mail-end ()
+  "Make every message over and run the job of the messages."
+  (neomoon-sched-cancel 'neomoon-presence-mail)
+  (dolist (m neomoon-presence--mail-now) (plist-put m :at (- (plist-get m :at) 10)))
+  (neomoon-presence--mail-step))
+
+(ert-deftest neomoon-presence-mail-a-brief-and-a-report-run-between-parent-and-child ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--mail-doc "a" nil)
+   (neomoon-presence-wisp-start)
+   (neomoon-presence-test--mail-doc "a" '(("x0" "running")))
+   (should (equal '(("a" . "a/x0")) (neomoon-presence-test--mail-pairs)))
+   ;; drawn in the child's slot: the parent's slot, dots towards it, the family thread there
+   (should (= (car (neomoon-presence-test--mail-code "a/x0")) (+ 1 0 4 8)))
+   (should (gethash 'neomoon-presence-mail neomoon-sched--pending))
+   (neomoon-presence-test--mail-end)
+   (should-not neomoon-presence--mail-now)
+   (should (= 0 (car (neomoon-presence-test--mail-code "a/x0"))))
+   (clrhash neomoon-presence--mail-last)
+   (neomoon-presence-test--mail-doc "a" '(("x0" "done")))
+   (should (equal '(("a/x0" . "a")) (neomoon-presence-test--mail-pairs)))
+   ;; the child fades, so its thread does too: a passing one, dots towards the parent
+   (should (= (car (neomoon-presence-test--mail-code "a/x0")) (+ 1 0)))
+   ;; the child stays until the message is over
+   (plist-put (neomoon-presence--wisp-find "a/x0") :fade (- (float-time) 10))
+   (neomoon-presence--wisp-free)
+   (should (neomoon-presence--wisp-find "a/x0"))
+   (neomoon-presence-test--mail-end)
+   (neomoon-presence--wisp-free)
+   (should-not (neomoon-presence--wisp-find "a/x0"))))
+
+(ert-deftest neomoon-presence-mail-the-receiver-flickers-as-the-dots-arrive ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--mail-doc "a" nil)
+   (neomoon-presence-test--mail-doc "b" nil)
+   (neomoon-presence-wisp-start)
+   (should (neomoon-presence--mail "a" "b"))
+   ;; between roles: a passing thread in the sender's slot
+   (should (= (car (neomoon-presence-test--mail-code "a"))
+              (1+ (plist-get (neomoon-presence--wisp-find "b") :slot))))
+   (plist-put (neomoon-presence--wisp-find "b") :hop (- (float-time) 100))
+   (neomoon-presence--mail-step)
+   (should-not (plist-get (neomoon-presence--wisp-find "b") :react))
+   (plist-put (car neomoon-presence--mail-now) :at (- (float-time) 1.3))
+   (neomoon-presence--mail-step)
+   (should (eql 1 (plist-get (neomoon-presence--wisp-find "b") :react)))
+   (should neomoon-presence--mail-now)))
+
+(ert-deftest neomoon-presence-mail-a-send-message-finds-its-agent-and-main ()
+  (neomoon-presence-test--wisp-with
+   (let ((agents '(("x0" "running" (task_id . "t0") (parent_block . "p0"))
+                   ("x1" "running" (task_id . "t1") (parent_block . "p1"))))
+         (start '(((id . "p0") (type . "tool_use") (tool . "Agent"))
+                  ((id . "p1") (type . "tool_use") (tool . "Agent") (input (name . "scout"))))))
+     (neomoon-presence-test--mail-doc "a" agents start)
+     (neomoon-presence-wisp-start)
+     (should-not neomoon-presence--mail-now)
+     (neomoon-presence-test--mail-doc
+      "a" agents (append start '(((id . "s0") (type . "tool_use") (tool . "SendMessage") (input (to . "t0")))
+                                 ((id . "s1") (type . "tool_use") (tool . "SendMessage") (agent . "x1") (input (to . "main")))
+                                 ((id . "s2") (type . "tool_use") (tool . "SendMessage") (input (to . "nobody"))))))
+     (should (equal '(("a" . "a/x0") ("a/x1" . "a")) (neomoon-presence-test--mail-pairs)))
+     (should (equal "a/x1" (neomoon-presence--mail-to "session/a" "scout"))))))
+
+(ert-deftest neomoon-presence-mail-a-burst-is-one-and-a-few-at-most ()
+  (neomoon-presence-test--wisp-with
+   (dolist (r '("a" "b" "c" "d")) (neomoon-presence-test--mail-doc r nil))
+   (neomoon-presence-wisp-start)
+   (should-not (neomoon-presence--mail "a" "nobody"))
+   (should-not (neomoon-presence--mail "a" "a"))
+   (should (neomoon-presence--mail "a" "b"))
+   (should-not (neomoon-presence--mail "a" "b"))
+   (should-not (neomoon-presence--mail "b" "a"))
+   (should (neomoon-presence--mail "c" "d"))
+   ;; both ends draw one already
+   (should-not (neomoon-presence--mail "a" "c"))
+   (should (neomoon-presence--mail "b" "c"))
+   (should-not (neomoon-presence--mail "d" "a"))))
+
+(ert-deftest neomoon-presence-mail-nothing-with-the-switch-off-or-reduced-motion ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--mail-doc "a" nil)
+   (neomoon-presence-test--mail-doc "b" nil)
+   (neomoon-presence-wisp-start)
+   (let ((neomoon-presence-mail nil)) (should-not (neomoon-presence--mail "a" "b")))
+   (let ((neomoon-reduced-motion t)) (should-not (neomoon-presence--mail "a" "b")))
+   (should-not (gethash 'neomoon-presence-mail neomoon-sched--pending))))
+
+(ert-deftest neomoon-presence-mail-wakes-dozing-wisps-and-lets-them-doze-again ()
+  (neomoon-presence-test--wisp-with
+   (let ((neomoon-presence-wisp-doze 60))
+     (neomoon-presence-test--wisp-session "a" "idle")
+     (neomoon-presence-test--wisp-session "b" "idle")
+     (neomoon-state-flush)
+     (neomoon-presence-wisp-start)
+     (dolist (w neomoon-presence--wisps) (plist-put w :hop (- (float-time) 100)))
+     (neomoon-presence--wisp-show)
+     (should neomoon-presence--wisp-dozed)
+     (should (neomoon-presence--mail "a" "b"))
+     (should-not neomoon-presence--wisp-dozed)
+     (neomoon-presence-test--mail-end)
+     ;; long after the flicker's hop
+     (dolist (w neomoon-presence--wisps) (plist-put w :hop (- (float-time) 100)))
+     (neomoon-presence--wisp-show)
+     (should neomoon-presence--wisp-dozed)
+     (should-not (gethash 'neomoon-presence-mail neomoon-sched--pending)))))
+
+(defun neomoon-presence-test--mail-line (root to id from)
+  "Append a bus line ID from FROM to TO under ROOT."
+  (let ((dir (expand-file-name (format ".services/bus/%s/" to) root)))
+    (make-directory dir t)
+    (write-region (format "{\"id\":\"%s\",\"ts\":1,\"from\":\"%s\",\"to\":\"%s\",\"alarm\":\"x\",\"msg\":\"secret words\"}\n" id from to)
+                  nil (concat dir "inbox.jsonl") t 'quiet)))
+
+(ert-deftest neomoon-presence-mail-a-new-bus-line-between-two-roles-is-a-message ()
+  (neomoon-presence-test--wisp-with
+   (let* ((root (make-temp-file "neomoon-mail" t))
+          (neomoon-root root))
+     (unwind-protect
+         (progn
+           (neomoon-presence-test--mail-line root "a" "1" "b")
+           (neomoon-presence-test--wisp-session "a" "idle")
+           (neomoon-presence-test--wisp-session "b" "idle")
+           (neomoon-state-flush)
+           (neomoon-presence-wisp-start)
+           (should-not neomoon-presence--mail-now)
+           (neomoon-presence-test--mail-line root "a" "2" "a")
+           (neomoon-presence-test--mail-line root "a" "3" "host")
+           (neomoon-source-read "mail/a")
+           (should-not neomoon-presence--mail-now)
+           (neomoon-presence-test--mail-line root "a" "4" "b")
+           (neomoon-source-read "mail/a")
+           (should (equal '(("b" . "a")) (neomoon-presence-test--mail-pairs)))
+           (should-not (string-match-p "secret" (format "%S" (neomoon-get "mail/a")))))
+       (neomoon-source-stop)
+       (delete-directory root t)))))
+
+(ert-deftest neomoon-presence-mail-an-inbox-is-followed-once-even-with-nothing-in-it ()
+  (neomoon-presence-test--wisp-with
+   (let* ((root (make-temp-file "neomoon-mail" t))
+          (neomoon-root root) (watched 0))
+     (unwind-protect
+         (cl-letf (((symbol-function 'neomoon-source-watch) (lambda (_) (cl-incf watched))))
+           (neomoon-presence-test--mail-line root "a" "1" "a")
+           (neomoon-presence-test--wisp-session "a" "idle")
+           (neomoon-state-flush)
+           (neomoon-presence-wisp-start)
+           (neomoon-presence--mail-follow)
+           (should (= 1 watched)))
+       (delete-directory root t)))))
+
+(ert-deftest neomoon-presence-mail-without-host-files-reads-no-inbox ()
+  (neomoon-presence-test--wisp-with
+   (let* ((root (make-temp-file "neomoon-mail" t))
+          (neomoon-root root))
+     (unwind-protect
+         (cl-letf (((symbol-function 'neomoon-can) (lambda (c) (not (eq c 'files)))))
+           (neomoon-presence-test--mail-line root "a" "1" "b")
+           (neomoon-presence-test--wisp-session "a" "idle")
+           (neomoon-state-flush)
+           (neomoon-presence-wisp-start)
+           (should-not (assoc "mail/a" neomoon-source--defs)))
+       (delete-directory root t)))))
+
+(ert-deftest neomoon-presence-mail-is-a-switch-of-the-panel-and-dots-mean-only-that ()
+  (should (equal "a" (cadr (neomoon-presence--panel-row 'neomoon-presence-mail))))
+  (let ((keys (cl-loop for (_ . rows) in neomoon-presence--panel append (mapcar #'cadr rows))))
+    (should (= (length keys) (length (delete-dups (copy-sequence keys))))))
+  (let ((wgsl (plist-get (alist-get 'wisp neomoon-fx--defs) :layer)))
+    (should (string-match-p "wmail(p / s - h" wgsl))
+    (should-not (string-match-p "mood - 1\\.0) < 0\\.5 && along" wgsl))))
 
 ;;;; Temperament
 
@@ -416,6 +686,201 @@
        (should-not neomoon-presence--trips)
        (let ((neomoon-presence-whimsy t)) (neomoon-presence--trip-maybe))
        (should neomoon-presence--trips)))))
+
+
+(ert-deftest neomoon-presence-trip-once-over-the-wisps-may-doze-again-without-another-event ()
+  (neomoon-presence-test--wisp-with
+   (let ((neomoon-reduced-motion nil) (neomoon-presence-wisp-doze 60))
+     (neomoon-presence-test--wisp-session "a" "idle")
+     (neomoon-presence-wisp-start)
+     (setq neomoon-presence--trips (list (cons "a" (cons '(5 . 5) (- (float-time) 0.1)))))
+     (neomoon-presence-wisp-refresh)
+     (should-not neomoon-presence--trips)
+     (should (neomoon-presence--wisp-dozing-p (+ (float-time) 100)))
+     ;; one still under way holds them awake
+     (setq neomoon-presence--trips (list (cons "a" (cons '(5 . 5) (+ (float-time) 200)))))
+     (neomoon-presence-wisp-refresh)
+     (should-not (neomoon-presence--wisp-dozing-p (+ (float-time) 100))))))
+
+
+;;;; Play
+
+(defconst neomoon-presence-test--play-page
+  (mapconcat #'identity
+             '("The first paragraph runs well over half of the window's width here"
+               "and its second line is a little shorter than that"
+               "" "A paragraph of one line, with a gap above it and one below it"
+               "" "" "    An indented one that stands a little further in"
+               "    and goes on for a second line of about this length"
+               "" "name      a column      another column"
+               "one       two           three"
+               "" "The last paragraph ends the page, and nothing at all is under it.")
+             "\n")
+  "Text with gaps between its paragraphs and white space beside them.")
+
+(defmacro neomoon-presence-test--play-with (text &rest body)
+  "Run BODY with TEXT in the main window, at 8 by 16 px a character.
+The window is (0 0 800 480); session \"a\" is at rest and its wisp is out."
+  (declare (indent 1))
+  `(neomoon-presence-test--wisp-with
+    (with-temp-buffer
+      (insert ,text)
+      (goto-char (point-min))
+      (let ((neomoon-presence--play nil) (neomoon-reduced-motion nil) (neomoon-presence-whimsy t) (neomoon-presence-play t)
+            (neomoon-presence-flight-speed 1.0) (buf (current-buffer)) (start 1))
+        (cl-letf (((symbol-function 'neomoon-region-window) (lambda (&rest _) (selected-window)))
+                  ((symbol-function 'window-buffer) (lambda (&rest _) buf))
+                  ((symbol-function 'window-start) (lambda (&rest _) start))
+                  ((symbol-function 'window-end) (lambda (&rest _) (point-max)))
+                  ((symbol-function 'window-inside-pixel-edges) (lambda (&rest _) (list 0 0 800 480)))
+                  ((symbol-function 'frame-char-height) (lambda (&rest _) 16))
+                  ((symbol-function 'frame-pixel-width) (lambda (&rest _) 800))
+                  ((symbol-function 'frame-pixel-height) (lambda (&rest _) 480))
+                  ((symbol-function 'vertical-motion) (lambda (&rest _) (if (and (zerop (forward-line 1)) (bolp)) 1 0)))
+                  ((symbol-function 'pos-visible-in-window-p)
+                   (lambda (pos &rest _) (save-excursion (goto-char pos) (list (* 8 (- pos (line-beginning-position)))
+                                                                               (* 16 (1- (line-number-at-pos pos))))))))
+          (neomoon-presence-test--wisp-session "a" "idle")
+          (neomoon-presence-wisp-start)
+          ,@body)))))
+
+(defun neomoon-presence-test--play-wisp () (neomoon-presence--wisp-find "a"))
+
+(ert-deftest neomoon-presence-play-the-text-of-a-window-is-its-runs-of-words ()
+  (neomoon-presence-test--play-with "one two\n\n  in    apart\nend"
+    (let ((rects (neomoon-presence--play-text (selected-window))))
+      (should (member '(0 0 56 16) rects))
+      (should (member '(16 32 32 48) rects))      ; three blanks part two runs
+      (should (member '(64 32 104 48) rects))
+      (should (cl-find-if (lambda (r) (and (= 0 (nth 0 r)) (= 48 (nth 1 r)) (= 800 (nth 2 r)))) rects)) ; not measured: to the edge
+      (should-not (cl-find-if (lambda (r) (= 16 (nth 1 r))) rects)))
+    ;; what is drawn over blanks fills its row
+    (let ((o (make-overlay 9 9))) (overlay-put o 'after-string "shown")
+         (should (equal '((0 . 800)) (neomoon-presence--play-runs (selected-window) 9 10 0 800)))
+         (overlay-put o 'after-string (propertize "x" 'display '((margin left-margin) "x")))
+         (should-not (neomoon-presence--play-runs (selected-window) 9 10 0 800)))))
+
+(ert-deftest neomoon-presence-play-the-grid-is-blocked-under-the-text-and-free-beside-it ()
+  (let ((grid (neomoon-presence--play-grid '(100 50 180 130) '((100 66 124 82)) 8)))
+    (should (equal '(100 50 8 10 10) (seq-take grid 5)))
+    (cl-flet ((at (c r) (aref (nth 5 grid) (+ c (* r 10)))))
+      (should (at 0 2)) (should (at 2 3))
+      (should (at 3 2))                                       ; the pad beside it
+      (should-not (at 4 2)) (should-not (at 0 1)) (should-not (at 0 4)))
+    (should (equal '(104 . 54) (neomoon-presence--play-xy grid 0)))
+    (should-not (neomoon-presence--play-open-p grid 0 50))
+    (should (neomoon-presence--play-open-p grid 5 55))))
+
+(ert-deftest neomoon-presence-play-the-way-never-crosses-the-text ()
+  (neomoon-presence-test--play-with neomoon-presence-test--play-page
+    (let ((rects (neomoon-presence--play-text (selected-window))) (seen 0) (deep 0))
+      (dotimes (i 15)
+        (random (format "play %d" i))
+        (when-let* ((points (neomoon-presence--play-path (selected-window) '(400 . 240)))
+                    (length (neomoon-presence--play-length points)))
+          (cl-incf seen)
+          (should (<= 2 (length points) neomoon-presence--play-points))
+          (should (> length neomoon-presence--play-least))
+          (cl-loop for d from 0 to length by 3
+                   for p = (neomoon-presence--play-at points length d)
+                   do (should-not (cl-find-if (lambda (r) (and (< (nth 0 r) (car p) (nth 2 r)) (< (nth 1 r) (cdr p) (nth 3 r)))) rects)))
+          ;; it goes into a gap: some of the way is between two lines of text, left of where they end
+          (when (cl-some (lambda (p) (< (car p) 300)) points) (cl-incf deep))))
+      (random t)
+      (should (> seen 11))
+      (should (> deep (* 0.8 seen))))
+    ;; a path over the text is told apart
+    (should-not (neomoon-presence--play-clear-p '((4 . 100) (4 . 4) (700 . 4)) '((0 0 500 16))))))
+
+(ert-deftest neomoon-presence-play-a-window-full-of-text-has-no-room ()
+  (neomoon-presence-test--play-with (mapconcat (lambda (_) (make-string 100 ?x)) (number-sequence 1 30) "\n")
+    (should-not (neomoon-presence--play-start (neomoon-presence-test--play-wisp)))
+    (should-not neomoon-presence--play)
+    (should-not neomoon-presence--trips)
+    (should-error (neomoon-presence-play-now) :type 'user-error)))
+
+(ert-deftest neomoon-presence-play-the-shader-gets-the-path-and-the-twin-follows-it-to-its-end ()
+  (neomoon-presence-test--play-with neomoon-presence-test--play-page
+    (random "play")
+    (let ((at (neomoon-presence--wisp-drawn-at (neomoon-presence-test--play-wisp))))
+      (should (neomoon-presence--play-start (neomoon-presence-test--play-wisp)))
+      (random t)
+      (let* ((w (neomoon-presence-test--play-wisp)) (play (plist-get w :play)) (points (plist-get play :points))
+             (wg (alist-get 'wg neomoon-presence-test--wisp-uniforms)) (hop (plist-get w :hop)))
+        (should (= 7 (% (/ (truncate (neomoon-presence--wisp-pack w)) 32768) 8)))
+        (should (= (length points) (aref wg 3)))
+        (should (= (plist-get play :length) (aref wg 2)))
+        (cl-loop for p in points for i from 0
+                 for v = (truncate (aref (alist-get (intern (format "wp%d" (/ i 4))) neomoon-presence-test--wisp-uniforms) (% i 4)))
+                 do (should (equal p (cons (% v 4096) (/ v 4096)))))
+        ;; from where it was drawn, onto the path once it slid over, to the path's end
+        (let ((p (neomoon-presence--play-pos w hop)))
+          (should (< (abs (- (car p) (car at))) 1)) (should (< (abs (- (cdr p) (cdr at))) 1)))
+        (let ((p (neomoon-presence--play-pos w (+ hop neomoon-presence--play-entry))))
+          (should (< (neomoon-presence--wisp-dist2 (car p) (cdr p) (caar points) (cdar points)) 40)))
+        (let ((p (neomoon-presence--play-pos w (+ hop 1000))) (end (car (last points))))
+          (should (< (neomoon-presence--wisp-dist2 (car p) (cdr p) (car end) (cdr end)) 40)))
+        ;; the clock of the shader starts again and a tool call flickers: neither touches the game
+        (neomoon-presence--wisp-rebase 'before) (neomoon-presence--wisp-rebase 'after)
+        (should-not (neomoon-presence--react "a" 'flicker))
+        (should (eq play (plist-get w :play)))
+        (should (= hop (plist-get w :hop)))
+        ;; over: home again, and the uniforms are empty
+        (neomoon-presence-test--run 'neomoon-presence-play)
+        (should-not (plist-get (neomoon-presence-test--play-wisp) :play))
+        (should-not neomoon-presence--trips)
+        (should (equal (neomoon-presence--wisp-corner) (plist-get (neomoon-presence-test--play-wisp) :to)))
+        (should (equal [0 0 0 0] (alist-get 'wg neomoon-presence-test--wisp-uniforms)))))))
+
+(ert-deftest neomoon-presence-play-the-shader-names-nothing-by-a-reserved-word ()
+  ;; naga refuses the whole shader for one, and with it every effect
+  (with-temp-buffer
+    (insert (plist-get (alist-get 'wisp neomoon-fx--defs) :layer))
+    (goto-char (point-min))
+    (let ((n 0))
+      (while (re-search-forward "\\_<\\(?:let\\|var\\|fn\\) \\([a-z_0-9]+\\)" nil t)
+        (cl-incf n)
+        (should-not (member (match-string 1) '("from" "of" "ref" "final" "in" "out" "move" "target" "self" "with" "where"
+                                               "active" "common" "filter" "get" "set" "new" "pass" "resource" "smooth" "type" "yield"))))
+      (should (> n 20)))))
+
+(ert-deftest neomoon-presence-play-ends-when-the-text-moves-or-the-wisp-is-held-or-has-work ()
+  (dolist (what '(type scroll grab work))
+    (neomoon-presence-test--play-with neomoon-presence-test--play-page
+      (random "play")
+      (should (neomoon-presence--play-start (neomoon-presence-test--play-wisp)))
+      (random t)
+      (neomoon-presence--play-check)
+      (should (plist-get (neomoon-presence-test--play-wisp) :play))
+      (pcase what
+        ('type (goto-char (point-max)) (insert "x") (neomoon-presence--play-check))
+        ('scroll (setq start 20) (neomoon-presence--play-check))
+        ('grab (neomoon-presence--wisp-hold (neomoon-presence-test--play-wisp) '(30 . 40)))
+        ('work (neomoon-presence-test--wisp-session "a" "running") (neomoon-state-flush) (neomoon-presence--play-check)))
+      (should-not (plist-get (neomoon-presence-test--play-wisp) :play))
+      (should-not neomoon-presence--play)
+      (should-not neomoon-presence--trips)
+      (should-not (gethash 'neomoon-presence-play neomoon-sched--pending)))))
+
+(ert-deftest neomoon-presence-play-is-a-trip-of-a-rested-wisp-with-a-switch ()
+  (neomoon-presence-test--play-with neomoon-presence-test--play-page
+    (plist-put (neomoon-presence-test--play-wisp) :rest (- (float-time) 400))
+    (let ((asked 0))
+      (cl-letf (((symbol-function 'random) (lambda (&optional _) 0))
+                ((symbol-function 'neomoon-presence--trip-spot) (lambda (&rest _) nil))
+                ((symbol-function 'neomoon-presence--play-start) (lambda (_) (cl-incf asked) t)))
+        (let ((neomoon-presence-play nil)) (neomoon-presence--trip-maybe))
+        (let ((neomoon-presence-whimsy nil)) (neomoon-presence--trip-maybe))
+        (let ((neomoon-reduced-motion t)) (neomoon-presence--trip-maybe))
+        (should (= 0 asked))
+        (neomoon-presence--trip-maybe)
+        (should (= 1 asked))
+        (should (> neomoon-presence--trip-next (float-time)))
+        (neomoon-presence--trip-maybe)                      ; not again so soon
+        (should (= 1 asked))))
+    (let ((neomoon-reduced-motion t))
+      (should-not (neomoon-presence--play-start (neomoon-presence-test--play-wisp)))
+      (should-error (neomoon-presence-play-now) :type 'user-error))))
 
 
 ;;;; The persona
@@ -921,7 +1386,13 @@
          (neomoon-presence-wisp-start)
          (should (memq #'neomoon-presence--way-after post-command-hook))
          (let ((home (plist-get (neomoon-presence--wisp-find "a") :to)))
-           ;; a command that changes no text moves nobody
+           ;; a command that changes no text moves nobody, nor one with no note of its own (a
+           ;; transcript runs no `pre-command-hook'): text that streams in is not typing
+           (insert "s") (neomoon-presence--way-after)
+           (neomoon-presence--way-before)
+           (with-temp-buffer (insert "other") (neomoon-presence--way-after))
+           (insert "t") (neomoon-presence--way-after)
+           (should-not neomoon-presence--way)
            (neomoon-presence--way-before) (neomoon-presence--way-after)
            (should-not neomoon-presence--way)
            (neomoon-presence--way-before) (insert "x") (neomoon-presence--way-after)

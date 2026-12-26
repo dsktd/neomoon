@@ -107,14 +107,6 @@
             "command": "sh /opt/homun/emit-hook.sh"
           }
         ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "! sh /opt/homun/is-role.sh primary || python3 -I /opt/homun/coach-hook run || true"
-          }
-        ]
       }
     ],
     "SessionEnd": [
@@ -175,6 +167,15 @@
         ]
       },
       {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh /opt/homun/ci-hook.sh"
+          }
+        ]
+      },
+      {
         "hooks": [
           {
             "type": "command",
@@ -196,6 +197,15 @@
       }
     ],
     "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh /opt/homun/skill-context.sh"
+          }
+        ]
+      },
       {
         "matcher": "startup|resume|clear|compact",
         "hooks": [
@@ -305,15 +315,6 @@
             "command": "sh /opt/homun/emit-hook.sh"
           }
         ]
-      },
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "! sh /opt/homun/is-role.sh primary || python3 -I /opt/homun/coach-hook brief || true"
-          }
-        ]
       }
     ],
     "PostToolUseFailure": [
@@ -375,9 +376,6 @@
       "Bash(*emacsclient* -e *)"
     ],
     "allow": [
-      "Bash(homun-emacs *)",
-      "Bash(nu *bin/homun-emacs *)",
-      "Bash(nu *bin/homun-emacs)",
       "mcp__plugin_homun_emacs__*",
       "mcp__plugin_homun_cockpit__*",
       "mcp__plugin_homun_git__git_status",

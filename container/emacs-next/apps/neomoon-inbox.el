@@ -139,7 +139,7 @@ of ui/ops for permission ID of ROLE, ASK its askd id."
                          (propertize (format "%s %s wants to %s" (neomoon-transcript-glyph :ask) (or tool "tool") (if (equal tool "Bash") "run" "use"))
                                      'face (neomoon-transcript-face 'ask))
                          (neomoon-transcript-tools-right
-                          (propertize (if long (format "%d lines · TAB %s" n (if folded "open" "fold")) (format "%d line%s" n (if (= n 1) "" "s"))) 'face 'neomoon-time))
+                          (propertize (if long (format "%d lines · za %s" n (if folded "open" "fold")) (format "%d line%s" n (if (= n 1) "" "s"))) 'face 'neomoon-time))
                          "\n" (and why (concat why "\n"))
                          (mapconcat (lambda (l) (propertize (concat " " l "\n") 'face (neomoon-transcript-face 'code))) shown "")
                          (and (< (length shown) n) (propertize (format " … %d more lines\n" (- n (length shown))) 'face 'neomoon-time))

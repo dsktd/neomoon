@@ -11,7 +11,7 @@
 # service (homun-host) builds the image and rolls the containers itself. Only an image such a switch
 # built while work was running here (an `update-ready` alarm) is taken by this recreate.
 #
-# Work in progress (claude-busy: running background agents, claude-worker runs)
+# Work in progress (claude-busy: running background agents, commands, claude-worker runs)
 # stops it unless called with --force, which skips that check.
 #
 # The mechanic must answer a hello first (below), unless --force.
@@ -40,13 +40,15 @@ if [ "$force" != --force ]; then
 		exit 1
 	fi
 fi
-if [ "$force" != --force ] && command -v claude-busy >/dev/null; then
+idle_or_exit() {
+	[ "$force" != --force ] && command -v claude-busy >/dev/null || return 0
 	# exit 1 with no output is a crashed probe (a traceback), not work in progress
-	if work=$(claude-busy) || [ -z "$work" ]; then :; else
-		printf '%s\n' "$work" "Work is in progress; run again with --force to recreate anyway" >&2
-		exit 1
-	fi
-fi
+	if work=$(claude-busy) || [ -z "$work" ]; then return 0; fi
+	claude-services drain off
+	printf '%s\n' "$work" "Work is in progress; run again with --force to recreate anyway" >&2
+	exit 1
+}
+idle_or_exit
 # The repair crew must be there before this container goes down: the mechanic's watch answers a
 # hello file within its 10 s pass with its session heartbeat's age
 #. Skipped where no mechanic has ever run; --force overrides and says so.
@@ -68,4 +70,7 @@ if [ -e "$mech/heartbeat" ]; then
 		fi
 	fi
 fi
+# The build queue's running job ends first (up to 10 minutes; --force: it is only noted, to run again after the
+# restart). An agent may have started meanwhile, so work is asked for again
+if [ "$force" = --force ]; then claude-services drain 0; else claude-services drain 600; idle_or_exit; fi
 kill -USR1 1 && kill -TERM -1

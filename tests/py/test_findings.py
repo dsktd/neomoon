@@ -1,4 +1,4 @@
-"""container/neomoon_findings.py: the run record, ids and alarm shared by the mechanic and the auditor."""
+"""container/neomoon_findings.py: the run record, ids and alarm the mechanic gauge shares."""
 
 # First: the bus goes to a temp dir (tests/py/isolate.py).
 import isolate  # noqa: F401, I001

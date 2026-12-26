@@ -111,12 +111,12 @@
 (ert-deftest neomoon-talk-compose-the-header-says-what-waits-and-what-failed ()
   (neomoon-talk-compose-test--with
     (with-current-buffer (neomoon-talk-compose-open "r")
-      (should (string-match-p "To R · link unknown" (neomoon-talk--compose-status)))
+      (should (string-match-p "To R · link unknown" (neomoon-talk-compose-status)))
       (neomoon-state-load "ui/shim/r" '((state . down) (text . "the socket closed")))
-      (should (string-match-p "link down: the socket closed" (neomoon-talk--compose-status)))
+      (should (string-match-p "link down: the socket closed" (neomoon-talk-compose-status)))
       (neomoon-ui-set "ops" '(((id . "a") (role . "r") (op . "say") (state . pending))
                          ((id . "b") (role . "r") (op . "say") (state . failed) (error . "input disabled"))))
-      (should (string-match-p "1 waiting · 1 not sent" (neomoon-talk--compose-status))))))
+      (should (string-match-p "1 waiting · 1 not sent" (neomoon-talk-compose-status))))))
 
 (ert-deftest neomoon-talk-compose-restores-a-draft-file-of-the-old-string-keyed-shape ()
   (neomoon-talk-compose-test--with
@@ -129,7 +129,7 @@
 (ert-deftest neomoon-talk-compose-shows-the-role-in-its-colour ()
   (neomoon-talk-compose-test--with
     (with-current-buffer (neomoon-talk-compose-open "r")
-      (let ((c (neomoon-role-colour "r")) (h (neomoon-talk--compose-status)))
+      (let ((c (neomoon-role-colour "r")) (h (neomoon-talk-compose-status)))
         (should (equal (plist-get (get-text-property 0 'face line-prefix) :foreground) c))
         (should (equal (plist-get (get-text-property (string-match "R" h) 'face h) :foreground) c))))))
 
@@ -150,10 +150,10 @@
 (ert-deftest neomoon-talk-compose-the-header-shows-a-working-turn ()
   (neomoon-talk-compose-test--with
     (with-current-buffer (neomoon-talk-compose-open "r")
-      (should-not (string-match-p "working" (neomoon-talk--compose-status)))
+      (should-not (string-match-p "working" (neomoon-talk-compose-status)))
       (neomoon-state-load "session/r" `((session (state . "running"))
                                    (turns ((id . "t") (state . "running") (started . ,(- (float-time) 125))))))
-      (should (string-match-p "working 2m" (neomoon-talk--compose-status))))))
+      (should (string-match-p "working 2m" (neomoon-talk-compose-status))))))
 
 (ert-deftest neomoon-talk-compose-box-keeps-its-role-when-the-mode-runs-again ()
   (neomoon-talk-compose-test--with
@@ -266,7 +266,7 @@
       (goto-char (neomoon-view-pos "u0"))
       (neomoon-talk-rewind))
     (should-not (neomoon-get "ui/ops"))
-    (should-not (get-buffer "*nm:compose r*"))))
+    (should (equal "" (with-current-buffer (neomoon-talk-compose-open "r") (buffer-string))))))
 
 (ert-deftest neomoon-talk-rewind-a-refusal-is-a-failed-row-with-its-reason ()
   (neomoon-talk-rewind-test--with
@@ -278,7 +278,7 @@
     (neomoon-view-render)
     (should (string-match-p "rewind\n✗ not sent: input disabled" (buffer-string)))
     ;; a refusal leaves the compose box alone
-    (should-not (get-buffer "*nm:compose r*"))
+    (should (equal "" (with-current-buffer (neomoon-talk-compose-open "r") (buffer-string))))
     ;; Retry sends the block again under a new id
     (setq neomoon-stub-mode 'on)
     (neomoon-op-retry (alist-get 'id (car (neomoon-get "ui/ops"))))

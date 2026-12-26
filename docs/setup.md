@@ -99,7 +99,7 @@ both persist in Podman volumes.
 
 Then, once:
 
-1. Log in to Claude Code in the manager's terminal (`neom session attach`) when it asks. Later renewals: the view "Sign in: manager" in Neomoon.
+1. Log in to Claude: Neomoon opens the view "Sign in to Claude" for each role that has no login (open the page, approve, type the code it shows). Without Neomoon: `/login` in the role's terminal (`neom session attach`).
 2. For GitHub access, run `gh auth login` in a container shell (`neom session attach --shell`) with a
    fine-grained token limited to the repositories the user chooses. Its state persists.
 3. Add repositories: the manager clones them itself (`git clone --bare <url> ~/claude/.bare/<name>.git`, then the fetch refspec `+refs/heads/*:refs/remotes/origin/*` and `git fetch origin`); to do it by hand, run the same in `~/claude/.bare`.

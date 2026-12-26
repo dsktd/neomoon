@@ -32,7 +32,7 @@ class Classify(unittest.TestCase):
         self.assertEqual(c(["emacs", "--batch", "-l", "/a/foo-test.el"]), ("ert", "foo-test.el"))
         self.assertIsNone(c(["emacs", "--batch", "-l", "init.el"]))
         self.assertEqual(c(["flock", "/h/.services/locks/gpu.lock", "bench.sh"]), ("gpu", "GPU: bench.sh"))
-        self.assertEqual(c(["sh", "/r/bin/neom-compile", "x"]), ("build", "neom-compile"))
+        self.assertEqual(c(["sh", "/r/bin/neom-ert", "x"]), ("build", "neom-ert"))
         self.assertIsNone(c(["ls"]))
         self.assertIsNone(c([]))
 
@@ -57,6 +57,56 @@ class Jobs(unittest.TestCase):
         self.assertEqual(set(found), {"cargo", "ert"})
         self.assertEqual(found["cargo"]["pids"], {3, 4})
         self.assertEqual(found["cargo"]["ticks"], 40)
+
+    def test_a_build_by_any_cargo_command_is_one_job(self):
+        self.assertEqual(heavy.classify(["cargo", "rustc", "--release", "-p", "app"]), ("cargo", "rustc app"))
+        procs = {
+            2: proc(2, 1, "bash", "build.sh"),
+            3: proc(3, 2, "/nix/store/x/bin/cargo", "ndk", "--platform", "26"),
+            4: proc(4, 3, "rustc", "--crate-name", "tokio"),
+            5: proc(5, 3, "rustc", "--crate-name", "ring"),
+            6: proc(6, 1, "cargo", "fmt"),
+            7: proc(7, 1, "rustc", "--crate-name", "alone"),
+        }
+        found = {j["pid"]: j for j in heavy.jobs(procs)}
+        self.assertEqual(set(found), {3, 7})
+        self.assertEqual((found[3]["kind"], found[3]["what"], found[3]["pids"]), ("cargo", "ndk 26", {3, 4, 5}))
+        # the crates are the build's own rows: a line each, the oldest first
+        self.assertEqual(heavy.phase(found[3], procs, set(), up=12 + 40 / heavy.HZ),
+                         "compiling 2 crates (2 so far)\ntokio  12s\nring  11s")
+        many = {3: procs[3], **{n: proc(n, 3, "rustc", "--crate-name", f"c{n}") for n in range(10, 20)}}
+        lines = heavy.phase(heavy.jobs(many)[0], many, set(), up=0).split("\n")
+        self.assertEqual((len(lines), lines[1], lines[-1]), (10, "c10  0s", "+2 more"))
+
+    def test_progress_takes_its_total_from_the_newest_run_that_was_as_large(self):
+        c = {"a", "b", "c"}
+        self.assertEqual(heavy.progress(c, {"c": 1}, [120, 2]), {"done": 2, "total": 120, "about": True})
+        self.assertEqual(heavy.progress({"a"}, {}, [120, 2])["total"], 2)
+        # larger than every run before, or the first: no bar
+        self.assertEqual(heavy.progress(c, {}, [2]), {"done": 0, "total": 0, "about": True})
+
+    def test_a_build_leaves_its_crate_count_for_the_next_run(self):
+        run = {3: proc(3, 1, "cargo", "build", "--release", cwd="/w"), **{n: proc(n, 3, "rustc", "--crate-name", f"c{n}") for n in (4, 5)}}
+        with tempfile.TemporaryDirectory() as d:
+            calls = []
+
+            def go(*tables):
+                known, crates = set(), {}
+                for procs in tables:
+                    with mock.patch.object(heavy, "scan", return_value=procs):
+                        heavy.tick(known, {}, 2.0, {}, crates)
+
+            with mock.patch.object(heavy, "STATE", Path(d)), mock.patch.object(heavy, "RECORDS", Path(d)), \
+                    \
+                    mock.patch.object(heavy, "tracked_cmds", return_value={}), mock.patch.object(heavy, "stops", return_value=[]), \
+                    mock.patch.object(heavy, "attribute", return_value=""), \
+                    mock.patch.object(heavy, "door", side_effect=lambda *a: calls.append(a)):
+                go(run, {})
+                self.assertEqual(json.loads((Path(d) / "crates.json").read_text()), {"build --release @ /w": [2]})
+                calls.clear()
+                go({k: run[k] for k in (3, 4)}, {})
+            update = next(c for c in calls if c[0] == "update")
+            self.assertEqual(json.loads(update[update.index("progress") + 1]), {"done": 0, "total": 2, "about": True})
 
     def test_commands_under_the_tracker_are_its_own(self):
         procs = {
@@ -83,8 +133,8 @@ class Jobs(unittest.TestCase):
     def test_tick_writes_the_phase_to_step_and_who_and_cpu_to_the_note(self):
         procs = {3: proc(3, 1, "cargo", "build", cwd="/h/claude/ws/repo"), 4: proc(4, 3, "rustc", "--crate-name", "exr")}
         calls = []
-        with mock.patch.object(heavy, "scan", return_value=procs), mock.patch.object(heavy, "explicit_pids", return_value=set()), \
-                mock.patch.object(heavy, "build_parents", return_value={}), mock.patch.object(heavy, "stops", return_value=[]), \
+        with mock.patch.object(heavy, "scan", return_value=procs), \
+                mock.patch.object(heavy, "stops", return_value=[]), \
                 mock.patch.object(heavy, "attribute", return_value="a7"), mock.patch.object(heavy, "HOME", Path("/h")), \
                 mock.patch.object(heavy, "door", side_effect=lambda *a: calls.append(a)):
             heavy.tick(set(), {}, 2.0)
@@ -98,14 +148,6 @@ class Jobs(unittest.TestCase):
     def test_who(self):
         self.assertEqual(heavy.who("/h/claude/ws/repo/src", Path("/h/claude")), "ws/repo")
         self.assertEqual(heavy.who("/elsewhere/dir", Path("/h/claude")), "dir")
-
-    def test_build_parents(self):
-        """The filter is cargo's sibling: a running build task names its job by the shared parent."""
-        with tempfile.TemporaryDirectory() as d:
-            for n, state, pid in (("a", "running", 5), ("b", "done", 6), ("c", "running", 99)):
-                (Path(d) / f"build-{n}.json").write_text(json.dumps({"id": f"build-{n}", "state": state, "pid": pid}))
-            procs = {5: proc(5, 7, "python3"), 6: proc(6, 8, "python3")}
-            self.assertEqual(heavy.build_parents(procs, d), {7: "build-a"})
 
     def test_tracked_cmds_and_their_owner(self):
         """A running cmd task with a live process gets the agent of that process as its owner, once."""

@@ -2,15 +2,17 @@
 """Move the known-good commit of the new tree (container/emacs-next) forward: the slot ratchet.
 
 neomoon-promote [<rev>] [--soak <min> | --no-soak <reason>] [--replace <reason>] [--dry-run]
+neomoon-promote --auto
 
 <rev> (default: local main) becomes the ref refs/heads/nm-good and the checkout
 ~/claude/.services/editor/good only when every check passes:
   next-check   bin/neomoon-next-check on a clean checkout of <rev> (size, timers, compile, and every
                tests/el-next test, among them neomoon-remote-test.el)
   remote-say   the gateway's TestRemoteSay (go test), the contract the remote client's say rests on
-  soak         the development slot (editor/dev) started after <rev> was committed, has run at least
+  soak         the development slot (a slot with live code, editor/dev's when it is one) took main by a start or
+               a `live reload` after <rev> was committed, has run it for
                --soak minutes (default 10; 0 skips the wait), and wrote no `stall` or `unhandled`
-               record to emacs/errors.jsonl since it started
+               record to emacs/errors.jsonl since then
 --replace <reason> lets a <rev> that is not a descendant of the good one replace it (a good line of
 cherry-picks superseded by main): every check still runs, the reason goes into the log, and from then on
 the ratchet is forward-only from <rev> again.
@@ -20,15 +22,22 @@ The ref only moves forward (<rev> a descendant of the old good); an older or unr
 check prints which one and changes nothing. A pass moves the ref, updates the good checkout (created on the first
 promote) and appends a line to editor/good.log. Then every running stable slot (a file `stable` in its service
 directory) takes it live: its entry `good apply` loads the files the checkout changed and the reload hook repeats
-the setup (neomoon-setup); `live reload` would stage on the dev slot and never touch the active one. Files of the tree or apps/ removed or
+the setup (neomoon-setup); `live reload` would stage on the dev slot and never touch a promoted one. Files of the tree or apps/ removed or
 renamed cannot be taken live (remote/ and phone/ are not loaded there): then the stable slot needs a restart,
 which is said, not done.
+--auto is the timer's form (container/mechanic/watch): it promotes the commit main was at when the dev
+slot last took it, once that has soaked, and prints nothing while there is nothing to do (already good, no change
+in container/emacs-next, still soaking, another promote running). A failed check, or a stable slot that needs a
+restart, wakes the mechanic with one `repair` alarm (`promote: ...`); a failure is not tried again until the dev
+slot takes code again (editor/promote-failed).
 Exit 0 promoted (or already good), 1 refused, 2 usage.
 """
 
 import fcntl
+import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,7 +48,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REF = "refs/heads/nm-good"
 BAD_KINDS = {"stall", "unhandled"}
-SLOT_OF = {"claude-neomacs": "a", "claude-neomacs-b": "b"}
+_spec = importlib.util.spec_from_file_location("editor_slots", ROOT / "container/editor_slots.py")
+editor_slots = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(editor_slots)
 
 
 def services():
@@ -53,14 +64,31 @@ def git(*args, repo=ROOT, check=True):
     return p.stdout.strip() if p.returncode == 0 else None
 
 
-def dev_slot(svc):
-    """(letter, service dir) of the development slot, from the editor/dev link."""
-    link = svc / "editor/dev"
+def linked(svc, link):
+    """The service directory's name editor/LINK points at, or None."""
     try:
-        name = os.path.basename(os.readlink(link))
+        return os.path.basename(os.readlink(svc / "editor" / link))
     except OSError:
-        return None, None
-    return SLOT_OF.get(name), svc / name
+        return None
+
+
+def dev_slot(svc):
+    """(id, service dir) of the slot that soaks a candidate: one with live code that runs (editor/dev's
+    when it is one, else the first), else (None, None). A promoted slot runs the good checkout, so it
+    never soaks, whatever editor/dev says."""
+    live = [s for s in editor_slots.load(svc) if editor_slots.code(s, svc) == "live"]
+    live.sort(key=lambda s: (not os.path.lexists(svc / s["service"] / "socket"), s["service"] != linked(svc, "dev")))
+    return (live[0]["id"], svc / live[0]["service"]) if live else (None, None)
+
+
+def took_code(d):
+    """When the slot in D last took all of main: its start, or a later `live reload` (rpc.rs writes `health`)."""
+    at = (d / "socket").lstat().st_mtime
+    try:
+        whole = (d / "health").read_text().strip() == "ok"
+        return max(at, (d / "health").stat().st_mtime) if whole else at
+    except OSError:
+        return at
 
 
 def soak_failure(svc, committed, minutes, now=None):
@@ -68,15 +96,15 @@ def soak_failure(svc, committed, minutes, now=None):
     now = time.time() if now is None else now
     letter, d = dev_slot(svc)
     if not d:
-        return "no dev slot (editor/dev missing)"
+        return "no dev slot: no slot takes live code"
     try:
-        start = (d / "socket").lstat().st_mtime
+        start = took_code(d)
     except OSError:
         return f"dev slot {letter} is not running (no socket)"
     if start < committed:
-        return f"dev slot {letter} started before the candidate was committed: restart it on this commit"
+        return f"dev slot {letter} took its code before the candidate was committed: `live reload`"
     if now - start < minutes * 60:
-        return f"dev slot {letter} has run {(now - start) / 60:.1f} of {minutes:g} minutes"
+        return f"dev slot {letter} has run it {(now - start) / 60:.1f} of {minutes:g} minutes"
     bad = []
     try:
         lines = (svc / "emacs/errors.jsonl").read_text(errors="replace").splitlines()
@@ -91,7 +119,7 @@ def soak_failure(svc, committed, minutes, now=None):
         if rec.get("kind") in BAD_KINDS and at >= start and rec.get("slot", letter) in (letter, ""):
             bad.append(f"{rec['ts']} {rec['kind']}: {str(rec.get('message', ''))[:80]}")
     if bad:
-        return f"dev slot {letter} logged {len(bad)} stall/unhandled record(s) since it started; last: {bad[-1]}"
+        return f"dev slot {letter} logged {len(bad)} stall/unhandled record(s) since then; last: {bad[-1]}"
     return None
 
 
@@ -100,7 +128,8 @@ def tree_failure(tree):
     p = subprocess.run(["python3", str(tree / "bin/neomoon-next-check"), str(tree)], capture_output=True, text=True)
     if p.returncode:
         return "next-check: " + "\n".join((p.stdout + p.stderr).strip().splitlines()[-8:])
-    p = subprocess.run(["go", "test", "-count=1", "-run", "^TestRemoteSay", "."], cwd=tree / "container/neomoon-gateway",
+    go = ["go"] if shutil.which("go") else ["nix", "shell", "nixpkgs#go", "-c", "go"]
+    p = subprocess.run([*go, "test", "-count=1", "-run", "^TestRemoteSay", "."], cwd=tree / "container/neomoon-gateway",
                        capture_output=True, text=True, env={**os.environ, "CGO_ENABLED": "0"})
     if p.returncode:
         return "remote-say: " + "\n".join((p.stdout + p.stderr).strip().splitlines()[-8:])
@@ -138,9 +167,9 @@ def move(sha, old, repo=ROOT, svc=None, reason=None, replaced=None):
 
 
 def rpc(target, words):
-    """(exit code, output) of an API call on the slot TARGET (live or dev)."""
+    """(exit code, output) of an API call on the slot TARGET (`rpc call` options)."""
     try:
-        p = subprocess.run([str(ROOT / "bin/neom-emacs"), "--target", target, *words],
+        p = subprocess.run(["neomoond", "rpc", "call", *target, *words],
                            capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as e:
         return 1, str(e)
@@ -148,36 +177,33 @@ def rpc(target, words):
 
 
 def stable_targets(svc):
-    """(service dir name, rpc target) of each stable slot that is the active or the dev one."""
+    """(slot, rpc words) of each running slot with promoted code: `--target live|dev` for the active and
+    the development one, else `--target <id>` (never a name: "dev" means editor/dev's slot)."""
     out = []
-    for link, target in (("editor/active", "live"), ("editor/dev", "dev")):
-        try:
-            name = os.path.basename(os.readlink(svc / link))
-        except OSError:
-            continue
-        if name in SLOT_OF and (svc / name / "stable").exists():
-            out.append((name, target))
+    links = {linked(svc, "active"): ["--target", "live"], linked(svc, "dev"): ["--target", "dev"]}
+    for slot in editor_slots.load(svc):
+        if editor_slots.code(slot, svc) == "promoted" and os.path.lexists(svc / slot["service"] / "socket"):
+            out.append((slot, links.get(slot["service"], ["--target", slot["id"]])))
     return out
 
 
 def apply_live(sha, old, repo=ROOT, svc=None):
-    """Lines saying how each stable slot took SHA: loaded live, or why it needs a restart."""
+    """Lines saying how each promoted slot took SHA: loaded live, or why it needs a restart."""
     svc = svc or services()
     # only the files a desktop slot loads (the tree and apps/): remote/ and phone/ are the devices'
     diff = git("diff", "--name-status", old, sha, "--", *(f":(glob)container/emacs-next/{d}*.el" for d in ("", "apps/")),
                repo=repo, check=False) if old else ""
     gone = [f.split("\t")[1] for f in (diff or "").splitlines() if f[:1] in ("D", "R")]
     lines = []
-    for name, target in stable_targets(svc):
-        slot = SLOT_OF[name]
+    for slot, target in stable_targets(svc):
+        label = f"slot {slot['name']}"
         if gone:
-            lines.append(f"stable slot {slot}: files removed or renamed ({', '.join(gone[:3])}): needs a restart")
+            lines.append(f"{label}: files removed or renamed ({', '.join(gone[:3])}): needs a restart")
             continue
         code, out = rpc(target, ["good", "apply"])
         last = (out.splitlines() or [""])[-1][:200]
-        lines.append(f"stable slot {slot}: " + (f"taken live ({last})" if code == 0
-                                                 else f"live reload failed ({last}): needs a restart"))
-    return lines or ["no stable slot is running: it takes the good checkout at its next start"]
+        lines.append(f"{label}: " + (f"taken live ({last})" if code == 0 else f"live reload failed ({last}): needs a restart"))
+    return lines or ["no promoted slot is running: it takes the good checkout at its next start"]
 
 
 def promote(rev="main", soak=10.0, dry=False, repo=ROOT, svc=None, reason=None, replace=None):
@@ -201,7 +227,50 @@ def promote(rev="main", soak=10.0, dry=False, repo=ROOT, svc=None, reason=None, 
     return 0, "\n".join([f"promoted {sha[:12]} (was {(old or 'none')[:12]})", *apply_live(sha, old, repo, svc)])
 
 
+def alarm(msg):
+    """Wake the mechanic; False when the bus did not take it."""
+    try:
+        return subprocess.run(["homun-msg", "send", "mechanic", "repair", msg[:480]], timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def auto(soak=10.0, repo=ROOT, svc=None):
+    """(exit code, message) of the timer's promote; the message is empty when there is nothing to do."""
+    svc = svc or services()
+    letter, d = dev_slot(svc)
+    try:
+        started = took_code(d) if d else None
+    except OSError:
+        return 0, ""
+    # what main was then
+    sha = started and git("rev-list", "-1", f"--before={int(started)}", "main", repo=repo, check=False)
+    old = git("rev-parse", "--verify", "-q", REF, repo=repo, check=False)
+    if not sha or not started or time.time() - started < soak * 60:
+        return 0, ""
+    # older than the good commit, or nothing of the editor changed
+    if old and (git("merge-base", "--is-ancestor", old, sha, repo=repo, check=False) is None
+                or not git("diff", "--name-only", old, sha, "--", "container/emacs-next", repo=repo)):
+        return 0, ""
+    failed, key = svc / "editor/promote-failed", f"{sha} {started:.0f}"
+    if failed.exists() and failed.read_text() == key:
+        return 0, ""
+    code, msg = promote(sha, soak, repo=repo, svc=svc)
+    if code:
+        if alarm(f"promote: {sha[:12]}: " + " ".join(msg.split())):
+            failed.write_text(key)
+        return code, msg
+    failed.unlink(missing_ok=True)
+    restart = [line for line in msg.splitlines() if "needs a restart" in line]
+    if restart:
+        alarm(f"promote: {sha[:12]} promoted; " + "; ".join(restart))
+    return 0, msg
+
+
 def main(argv):
+    timer = argv == ["--auto"]
+    if timer:
+        argv = []
     rev, soak, dry, reason, replace = "main", 10.0, False, None, None
     it = iter(argv)
     for a in it:
@@ -230,9 +299,12 @@ def main(argv):
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
+            if timer:
+                return 0
             print("another promote is running"); return 1
-        code, msg = promote(rev, soak, dry, reason=reason, replace=replace)
-    print(msg)
+        code, msg = auto() if timer else promote(rev, soak, dry, reason=reason, replace=replace)
+    if msg:
+        print(msg)
     return code
 
 

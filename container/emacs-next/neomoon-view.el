@@ -126,7 +126,7 @@ symbol as a colour attribute is its colour."
  (neomoon-quote "A Markdown quote." :inherit (italic shadow))
  (neomoon-link "A link." :foreground link :underline t)
  (neomoon-rule "A horizontal rule." :foreground line)
- (neomoon-table "A table's lines." :inherit fixed-pitch :foreground line)
+ (neomoon-table "A table's text; its lines are `neomoon-rule'." :inherit fixed-pitch :foreground text)
  (neomoon-button "A button: roles differ by colour, never by shape." :background line :foreground text :box (:line-width -1))
  (neomoon-hover "Under the mouse: a button or a tab." :background dim :foreground bg)
  (neomoon-button-primary "The one action a view is for: Send, Allow." :inherit neomoon-button :weight bold :foreground manager)
@@ -241,7 +241,7 @@ neomoon-transcript sets it: a picture under the root is drawn there.")
   "LABEL as the web link to URL."
   (propertize label 'face 'neomoon-link 'neomoon-url url 'help-echo url 'keymap neomoon-md-link-map))
 
-(defun neomoon-md--plain (text)
+(defun neomoon-md-plain (text)
   "TEXT, which holds no span.
 A bare web address is a link, as one in brackets is; under emphasis the
 paths, hashes and times of the rest are faced."
@@ -286,7 +286,7 @@ For `neomoon-md-link-function'.")
             (code (match-string 3 text)) (strong (match-string 4 text))
             (em (or (match-string 5 text) (match-string 6 text)))
             (label (match-string 7 text)) (url (match-string 8 text)) (at (match-beginning 0)) (end (match-end 0)))
-        (push (neomoon-md--plain (substring text pos at)) out)
+        (push (neomoon-md-plain (substring text pos at)) out)
         (push (cond (caption            ; a picture has a line of its own
                      (let ((img (or (and neomoon-md-image-function
                                          (save-match-data (funcall neomoon-md-image-function caption target)))
@@ -295,31 +295,75 @@ For `neomoon-md-link-function'.")
                                (and (< end (length text))
                                     (not (string-suffix-p "\n" img)) "\n"))))
                     (code (propertize code 'face 'neomoon-code))
-                    ((or strong em) (let ((s (neomoon-md--plain (or strong em)))) ; bare address: still a link
+                    ((or strong em) (let ((s (neomoon-md-plain (or strong em)))) ; bare address: still a link
                                       (add-face-text-property 0 (length s) (if strong 'neomoon-bold 'neomoon-italic) t s) s))
                     ((and neomoon-md-link-function (save-match-data (funcall neomoon-md-link-function label url))))
                     (t (neomoon-md--link label url)))
               out)
-        (setq pos (match-end 0))))
-    (apply #'concat (nreverse (cons (neomoon-md--plain (substring text pos)) out)))))
+        (setq pos end)))
+    (apply #'concat (nreverse (cons (neomoon-md-plain (substring text pos)) out)))))
+
+(defvar neomoon-md-room 78 "The columns a table may use; a view binds what its window has.")
 
 (defun neomoon-md--cells (line)
-  "The trimmed cells of the table LINE."
-  (mapcar #'string-trim (split-string (string-trim line "[ \t]*|?" "|?[ \t]*") "|")))
+  "The trimmed cells of the table LINE; a | in backticks or after a \\ is text."
+  (let ((line (string-trim line "[ \t]*|?")) (i 0) (from 0) tick cells)
+    (while (< i (length line))
+      (pcase (aref line i)
+        (?\\ (when (eq (and (< (1+ i) (length line)) (aref line (1+ i))) ?|)
+               (setq line (concat (substring line 0 i) (substring line (1+ i))))))
+        (?` (setq tick (and (not tick) (string-search "`" line (1+ i)))))
+        (?| (unless tick (push (substring line from i) cells) (setq from (1+ i)))))
+      (setq i (1+ i)))
+    (unless (string-blank-p (substring line from)) (push (substring line from) cells))
+    (mapcar #'string-trim (nreverse cells))))
+
+(defun neomoon-md--wrap (text width)
+  "TEXT as lines of at most WIDTH columns, broken at spaces, else anywhere."
+  (let (out)
+    (while (> (string-width text) width)
+      (let* ((cut (max 1 (length (truncate-string-to-width text width))))
+             (at (if (eq (aref text cut) ?\s) cut (cl-position ?\s text :end cut :from-end t)))
+             (at (if (and at (> at 0)) at cut)))
+        (push (string-trim-right (substring text 0 at)) out)
+        (setq text (string-trim-left (substring text at)))))
+    (nreverse (cons text out))))
+
+(defun neomoon-md--widths (wants room)
+  "The widths of columns that want WANTS columns, ROOM in all.
+Narrow ones keep theirs, the wide ones share what is left."
+  (let* ((left room) (n (length wants)) (got (make-vector n nil)))
+    (cl-loop for (w . i) in (sort (cl-loop for w in wants for i from 0 collect (cons w i)) (lambda (a b) (< (car a) (car b))))
+             for more downfrom n
+             do (aset got i (min w (max 4 (/ left more)))) (cl-decf left (aref got i)))
+    (append got nil)))
 
 (defun neomoon-md--table (lines)
-  "The table LINES as aligned rows: the header strong, the dash row a rule."
-  (let* ((rows (cl-remove-if (lambda (c) (cl-every (lambda (x) (string-match-p "\\`:?-+:?\\'" x)) c))
+  "The table LINES as aligned rows within `neomoon-md-room'.
+The header is strong with a rule under it; a cell too wide wraps in its
+column, and then a rule parts all rows."
+  (let* ((neomoon-md-emphasis nil)      ; its small times would move the columns
+         (rows (cl-remove-if (lambda (c) (cl-every (lambda (x) (string-match-p "\\`:?-+:?\\'" x)) c))
                              (mapcar #'neomoon-md--cells lines)))
-         (rows (mapcar (lambda (r) (mapcar #'neomoon-md--inline r)) rows))
-         (widths (apply #'cl-mapcar (lambda (&rest c) (apply #'max (mapcar #'string-width c))) rows)))
+         (n (apply #'max 1 (mapcar #'length rows)))
+         (rows (cl-loop for r in rows for head = t then nil collect
+                        (cl-loop for i below n for c = (neomoon-md--inline (or (nth i r) ""))
+                                 do (add-face-text-property 0 (length c) (if head '(neomoon-bold neomoon-table) 'neomoon-table) t c)
+                                 collect c)))
+         (wants (cl-loop for i below n collect (or (cl-loop for r in rows maximize (string-width (nth i r))) 0)))
+         (widths (neomoon-md--widths wants (- neomoon-md-room (* 3 (1- n)))))
+         (bar (propertize " │ " 'face '(neomoon-rule neomoon-table)))
+         (rule (propertize (mapconcat (lambda (w) (make-string w ?─)) widths "─┼─") 'face '(neomoon-rule neomoon-table)))
+         (wrapped (cl-some #'> wants widths)))
     (cl-loop for r in rows for i from 0
-             collect (propertize
-                      (string-join
-                       (cl-mapcar (lambda (c w) (concat c (make-string (- w (string-width c)) ?\s)))
-                                  r widths)
-                       " │ ")
-                      'face (if (= i 0) 'neomoon-bold 'neomoon-table)))))
+             for cells = (cl-mapcar #'neomoon-md--wrap r widths)
+             when (or (= i 1) (and wrapped (> i 1))) collect rule
+             append (cl-loop for k below (apply #'max (mapcar #'length cells)) collect
+                             (mapconcat #'identity
+                                        (cl-mapcar (lambda (c w) (let ((l (or (nth k c) "")))
+                                                                   (concat l (propertize (make-string (max 0 (- w (string-width l))) ?\s) 'face 'neomoon-table))))
+                                                   cells widths)
+                                        bar)))))
 
 (defun neomoon-md--line (line)
   "The block-level reading of one LINE that is not in a fence or a table."
@@ -359,7 +403,7 @@ For `neomoon-md-link-function'.")
                (let (table)
                  (push line table)
                  (while (and lines (string-match-p "\\`[ \t]*|" (car lines))) (push (pop lines) table))
-                 (dolist (row (neomoon-md--table (nreverse table))) (push row out))))
+                 (dolist (row (or (neomoon-md--table (setq table (nreverse table))) table)) (push row out)))) ; no rows, a rule alone: as it is
               (t (push (neomoon-md--line line) out)))))
     (string-join (nreverse out) "\n")))
 
@@ -420,8 +464,8 @@ For `neomoon-md-link-function'.")
 
 (define-derived-mode neomoon-view-mode special-mode "nm"
   "Major mode of a view buffer."
-  (setq header-line-format '(:eval (neomoon-view-header))
-        revert-buffer-function (lambda (&rest _) (neomoon-view-clear)))
+  (setq header-line-format '(:eval (neomoon-view-header)))
+  (setq-local revert-buffer-function (lambda (&rest _) (neomoon-view-clear)))   ; else every file's
   (add-hook 'window-buffer-change-functions #'neomoon-view--shown nil t)
   (add-hook 'kill-buffer-hook #'neomoon-view--kill nil t)
   (buffer-disable-undo))   ; each redraw kept its old text in the undo list: 1.4M intervals in a day
@@ -510,11 +554,25 @@ of step with its cells (a draw cut short by a quit, 12-13): throw."
     (delete-region (point) (point-max))
     (nreverse cells)))
 
+(defun neomoon-view--window-point (window pos)
+  "`set-window-point' that moves no other window's point.
+Neomacs moves the buffer's point too when WINDOW is the selected one of
+another frame: the daemon's first frame, at the anchor, took the user's
+along (12-24)."
+  (if (eq window (selected-window)) (set-window-point window pos)
+    (with-current-buffer (window-buffer window) (save-excursion (set-window-point window pos)))))
+
+(defvar-local neomoon-view-draw-function #'funcall
+  "Called with each function that changes this buffer's text to draw it.
+A node the user edits in place keeps its undo across a draw by it.")
+
 (defun neomoon-view-render ()
   "Bring this buffer up to date with the replica: draw the nodes that differ.
 A window at the anchor (default: the end) stays there while it is on screen;
 a scroll, even of pixels, leaves it.  Any other keeps start and point on the
-node and offset they were at (or its start)."
+node and offset they were at (or its start), or on the node above when theirs
+is gone; a node that is gone and comes back
+within a minute (a session filled again) gets back a window not moved since."
   (setq neomoon-view--dirty nil neomoon-view-drawn nil neomoon-view--at (float-time))
   (let* ((new (funcall (neomoon-view--def-nodes neomoon-view--def) neomoon-view-arg))
          (anchor (get (neomoon-view--def-name neomoon-view--def) 'neomoon-view-anchor))
@@ -524,24 +582,54 @@ node and offset they were at (or its start)."
          (back (lambda (s) (let ((p (and s (neomoon-view-pos (car s))))) (and p (min (point-max) (+ p (cdr s)))))))
          ;; a window follows the anchor while it is wholly on screen, or not yet redisplayed since it followed
          (still (lambda (w) (let ((s (window-parameter w 'neomoon-view-start))) (and (or (null s) (eql s (window-start w))) (zerop (window-vscroll w t))))))
-         (ends (let ((p (funcall at))) (cl-loop for w in windows when (and (= (window-point w) p) (or (pos-visible-in-window-p p w) (funcall still w))) collect w)))
+         ;; (TIME LANDED START POINT) of a window whose node went, while it is still where that left it
+         (lost (lambda (w) (let ((l (window-parameter w 'neomoon-view-lost)))
+                             (and l (< (- (float-time) (car l)) 60) (equal (nth 1 l) (funcall spot (window-point w))) l))))
+         (ends (let ((p (funcall at))) (cl-loop for w in windows when (and (not (funcall lost w)) (= (window-point w) p) (or (pos-visible-in-window-p p w) (funcall still w))) collect w)))
          (keep (cl-loop for w in windows unless (memq w ends) collect   ; a cut node or an erase sent a reader to the top (12-13)
-                        (list w (funcall spot (window-start w)) (funcall spot (if (= (window-point w) (funcall at)) (window-start w) (window-point w))))))
+                        (cons w (or (cddr (funcall lost w))
+                                    (list (funcall spot (window-start w)) (funcall spot (if (= (window-point w) (funcall at)) (window-start w) (window-point w))))))))
+         ;; the rows above point, nearest first: one takes it when its own ends.  What follows it may be
+         ;; the anchor, and a window there is held there (12-24)
+         (above (cl-loop for w in windows for p = (window-point w) when (< p (funcall at)) collect
+                         (cons w (cl-loop for c in (cdr (cl-member (neomoon-view-key-at p) (reverse neomoon-view--cells) :key #'car :test #'equal))
+                                          when (nth 2 c) collect (car c)))))
          (inhibit-read-only t) (inhibit-modification-hooks t) cells)
-    (save-excursion
-      (setq neomoon-view--cells
-            (if (catch 'neomoon-view-desync (setq cells (neomoon-view--reconcile new)) nil)
-                (progn (erase-buffer) (setq neomoon-view--cells nil neomoon-view-drawn nil)
-                       (neomoon-view--reconcile new))
-              cells)))
+    (funcall neomoon-view-draw-function
+             (lambda ()
+               (save-excursion
+                 (setq neomoon-view--cells
+                       (if (catch 'neomoon-view-desync (setq cells (neomoon-view--reconcile new)) nil)
+                           (progn (erase-buffer) (setq neomoon-view--cells nil neomoon-view-drawn nil)
+                                  (neomoon-view--reconcile new))
+                         cells)))))
     (setq neomoon-view-drawn (nreverse neomoon-view-drawn))
     (dolist (w ends) (when (window-live-p w)   ; a draw can outlast a window
-                       (set-window-point w (funcall at)) (set-window-parameter w 'neomoon-view-start (window-start w))))
+                       (neomoon-view--window-point w (funcall at)) (set-window-parameter w 'neomoon-view-start (window-start w))))
     (pcase-dolist (`(,w ,s ,p) keep)
       (when (window-live-p w)
-        (let ((s (funcall back s)) (p (funcall back p)))
-          (when (and s (/= s (window-start w))) (set-window-start w s t))
-          (when p (set-window-point w p)))))))
+        (let ((start (funcall back s)) (point (funcall back p)) (since (car (funcall lost w))))
+          (when (and start (/= start (window-start w))) (set-window-start w start t))
+          (when-let* ((to (or point (cl-some #'neomoon-view-pos (alist-get w above))))) (neomoon-view--window-point w to))
+          (set-window-parameter w 'neomoon-view-lost
+                                (and p (not point) (list (or since (float-time)) (funcall spot (window-point w)) s p))))))))
+
+(defun neomoon-view-node-update (key data)
+  "Draw node KEY again with DATA, in place and alone.
+Each window keeps its point and start, shifted when they follow the node."
+  (when-let* ((cell (neomoon-view-cell key)) ((not (equal (nth 1 cell) data))) (beg (neomoon-view-pos key)))
+    (let* ((end (next-single-property-change beg 'neomoon-node nil (point-max)))
+           (at (cons (point) (mapcan (lambda (w) (list (window-start w) (window-point w))) (get-buffer-window-list nil nil t))))
+           (inhibit-read-only t) (inhibit-modification-hooks t) neomoon-view-drawn
+           (new (funcall neomoon-view-draw-function
+                         (lambda () (save-excursion (goto-char beg) (delete-region beg end) (neomoon-view--put (cons key data))))))
+           (to (save-excursion (goto-char beg) (neomoon-view--skip new) (point)))
+           (moved (lambda (p) (cond ((< p beg) p) ((< p end) (min p (max beg (1- to)))) (t (+ p (- to end)))))))
+      (setcdr cell (cdr new))
+      (goto-char (funcall moved (pop at)))
+      (dolist (w (get-buffer-window-list nil nil t))
+        (set-window-start w (funcall moved (pop at)) t)
+        (neomoon-view--window-point w (funcall moved (pop at)))))))
 
 (defun neomoon-view-key-at (&optional pos)
   "The key of the node at POS (default point), or nil."
@@ -612,7 +700,8 @@ node and offset they were at (or its start)."
 
 (defun neomoon-view-clear ()
   "Erase this buffer and draw it from nothing."
-  (let ((inhibit-read-only t)) (erase-buffer) (setq neomoon-view--cells nil) (neomoon-view-render)))
+  (let ((inhibit-read-only t) (inhibit-modification-hooks t))
+    (funcall neomoon-view-draw-function (lambda () (erase-buffer) (setq neomoon-view--cells nil) (neomoon-view-render)))))
 
 (defun neomoon-view--render-safe ()
   "Draw this buffer; one that cannot draw is a warning, not a failed flush or open."
@@ -684,6 +773,30 @@ node and offset they were at (or its start)."
 (defvar neomoon-widget-map
   (define-keymap "<mouse-1>" #'neomoon-widget-press "RET" #'neomoon-widget-press)
   "The keymap every widget string carries.")
+
+;; A press that lasted is a selection that went nowhere, not a click (the user, 12-24).  The commands
+;; with the property `neomoon-click' press something in the text; a hold button has its own gesture.
+
+(defcustom neomoon-click-max-time 0.3
+  "Seconds a click on a button or link may last; a longer one only moves point.
+nil: every click presses.  A phone's taps always do."
+  :type '(choice (const nil) number) :group 'neomoon)
+
+(defvar neomoon-click--down nil "When mouse-1 went down, in milliseconds of the event clock, or nil.")
+
+(defun neomoon-click-keep ()
+  "Before a command: make a slow click on a button or link only move point."
+  (when (mouse-event-p last-command-event)
+    (let ((time (posn-timestamp (event-end last-command-event))))
+      (cond ((memq 'down (event-modifiers last-command-event)) (setq neomoon-click--down time))
+            ((and neomoon-click-max-time neomoon-click--down time (symbolp this-command) (get this-command 'neomoon-click)
+                  (not (eq (bound-and-true-p neomoon-region-shape) 'narrow))
+                  (> (- time neomoon-click--down) (* 1000 neomoon-click-max-time)))
+             (setq this-command #'mouse-set-point))))))
+
+(add-hook 'pre-command-hook #'neomoon-click-keep)
+(put 'neomoon-widget-press 'neomoon-click t)
+(put 'neomoon-md-open-link 'neomoon-click t)
 
 (defvar neomoon-widget-confirm-maps nil
   "Alist of a confirm kind (`hold', `drag') and the keymap of its gesture.")
@@ -765,6 +878,13 @@ of the mouse when `neomoon-widget-confirm-maps' has it."
 
 (defvar neomoon-widget--answered (make-hash-table :test #'equal) "PLACE to the time of its last answer.")
 
+(defun neomoon-read-secret (prompt)
+  "Read a text with PROMPT, hidden, that stays nowhere but in the value.
+Neomacs's `read-passwd' alone leaves it in the minibuffer history, which is
+saved to a file, and in the recent keys (12-24)."
+  (let ((history-add-new-input nil))
+    (unwind-protect (read-passwd prompt) (clear-this-command-keys))))
+
 (defun neomoon-widget-answer (role text &optional place)
   "Send TEXT to ROLE's session as the user's answer, a say op: its id.
 A GUARD: PLACE answered within 2 s, with no op left at it, is not sent again."
@@ -833,7 +953,7 @@ as it was, with the reason after it (see `neomoon-op-at')."
                      (spec (get-text-property pos 'neomoon-countdown))
                      (new (neomoon-countdown--string (car spec) (cadr spec) (text-properties-at pos))))
                 (unless (equal new (buffer-substring pos end))
-                  (goto-char pos) (delete-region pos end) (insert new))
+                  (funcall neomoon-view-draw-function (lambda () (goto-char pos) (delete-region pos end) (insert new))))
                 (when (< (funcall neomoon-countdown-time-function) (cadr spec)) (setq live t))
                 (setq pos (+ pos (length new)))))))))
     (when live (neomoon-defer #'neomoon-countdown--tick 1 'neomoon-countdown))))

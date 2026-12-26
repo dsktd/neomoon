@@ -29,7 +29,7 @@ mkdir "$tmp/eng"; touch "$tmp/eng/docker.sock"
 
 status() { # status <tick age> <mechanic status> <workspace avail>
 	cat > "$s/host/status.json" <<EOS
-{"ts":$((now - $1)),"host":{"pid":7,"started":$((now - 7200)),"root":"/x","head":"aaaaaaaaaaaaaaaa","pin":"bbbbbbbbbbbbbbbb","pin_state":"held","pin_why":"uncommitted changes","live":{"state":"held","rev":"cccccccccccccccc","why":"gates failed for 1234567: start.sh: sh -n","ahead":3}},
+{"ts":$((now - $1)),"host":{"pid":7,"started":$((now - 7200)),"root":"/x","head":"aaaaaaaaaaaaaaaa","pin":"bbbbbbbbbbbbbbbb","pin_state":"held","pin_why":"uncommitted changes"},
  "containers":[{"role":"manager","name":"claude-manager","status":"running","health":"healthy","image":"1111111111111111","rev":"aaaaaaaaaaaaaaaa","started":$((now - 3600)),"restarts":0,"supervised":0,"stopped":false},
   {"role":"editor","name":"claude-emacs","status":"running","health":"starting","image":"1111111111111111","rev":null,"started":$((now - 60)),"restarts":2,"supervised":0,"stopped":false},
   {"role":"mechanic","name":"claude-mechanic","status":"$2","health":"","image":null,"rev":null,"started":null,"restarts":null,"supervised":3,"stopped":false}],
@@ -47,6 +47,8 @@ echo "failed $((now - 120)) mechanic failed" > "$s/update/state"
 echo '{"holder":"mechanic","since":'$((now - 9000))',"scope":"a repair"}' > "$s/mechanic/lease"
 touch "$s/mechanic/reports/20270115T080000Z.md"
 mkdir -p "$s/signin"; echo '{"expires":'$((now + 7200))',"checked":'$now'}' > "$s/signin/status.json"
+echo '{"signed_in":false,"expires":null,"checked":'$now'}' > "$s/signin/status-mechanic.json"
+echo '{"signed_in":false,"expires":null,"checked":'$((now - 90000))'}' > "$s/signin/status-gone.json"
 echo '{"seen":'$((now - 5))'}' > "$s/scheduler/state.json"
 printf '* a :sched:\n* b :alarm:\n' > "$s/scheduler/schedule.org"
 echo '{"ts":'$((now - 300))',"name":"digest","missed":true}' > "$s/scheduler/history.jsonl"
@@ -80,7 +82,6 @@ is container.editor warn "starting"
 is roles.primary ok "is the one primary"
 is container.mechanic fail "neom container start mechanic"
 is host.service ok "pid 7, up 2 h, last tick 20 s ago"
-is host.code warn "held: gates failed for 1234567: start.sh: sh -n, the last good rev stays"
 is host.pin warn "bbbbbbbbbbbb pinned, aaaaaaaaaaaa checked out: uncommitted changes"
 is host.staged warn "222222222222 at cccccccccccc, built 10 min ago, not applied"
 is host.update fail "failed 2 min ago: mechanic failed"
@@ -116,6 +117,8 @@ is mechanic.heartbeat fail "40 min ago"
 is mechanic.report ok "20270115T080000Z.md"
 is lease warn "held by mechanic for 2 h: a repair"
 is signin.expiry warn "expires in 2 h"
+is signin.mechanic fail "not signed in to Claude"
+jq -e '[.. | objects | select(.id? == "signin.gone")] == []' "$tmp/out" > /dev/null || fail "the sign-in of a role that no longer runs is shown"
 is usage-db.sample unknown "no usage.sqlite"
 jq -e '.counts.fail >= 4 and .where == "manager" and .snapshot_age == 20' "$tmp/out" > /dev/null || fail "counts: $(jq -c '[.counts, .where, .snapshot_age]' "$tmp/out")"
 ok "neomoon, roles and data: the daemon's own answer, the heartbeat, the lease, the caches"
@@ -124,12 +127,11 @@ status 4000 exited 30000000000
 doctor json > "$tmp/out" 2> "$tmp/err" || true
 is container.manager unknown "as of 66 min ago"
 is host.service fail "last tick 66 min ago"
-rm "$s/host/status.json"; echo '{"ts":'$((now - 10))',"started":'$((now - 100))',"pid":9,"head":"aaaaaaaaaaaaaaaa","pin":"aaaaaaaaaaaaaaaa","pin_state":"current","pin_why":"","live":{"state":"on","rev":"dddddddddddddddd","why":"","ahead":2}}' > "$s/host/state.json"
+rm "$s/host/status.json"; echo '{"ts":'$((now - 10))',"started":'$((now - 100))',"pid":9,"head":"aaaaaaaaaaaaaaaa","pin":"aaaaaaaaaaaaaaaa","pin_state":"current","pin_why":""}' > "$s/host/state.json"
 PROBE='{"down":"no socket"}' doctor json > "$tmp/out" 2> "$tmp/err" || true
 is containers unknown "no host snapshot yet"
 is host.service ok "pid 9"
 is host.pin ok "aaaaaaaaaaaa checked out"
-is host.code ok "live dddddddddddd, pin aaaaaaaaaaaa, 2 ahead"
 is neomoon.daemon fail "does not answer: no socket"
 is neomoon.messages unknown
 [ "$(jq '[.checks[] | select(.id | startswith("disk."))] | length' "$tmp/out")" -ge 1 ] || fail "no disk check without the snapshot"
@@ -138,7 +140,7 @@ ok "an old snapshot reads as unknown and a silent host service as failed; withou
 rc=0; doctor > "$tmp/out" 2> "$tmp/err" || rc=$?
 [ "$rc" = 1 ] || fail "the table's exit is $rc"
 grep -q "^.*Services" "$tmp/out" && grep -q "broken .*fail .*stopped" "$tmp/out" && grep -q "claude-services start broken" "$tmp/out" && grep -q "ok, .* warn, .* fail, .* unknown" "$tmp/out" || fail "table: $(cat "$tmp/out")"
-rm "$s/broken/run" "$s/update/state"; rm -rf "$s/mechanic/heartbeat"
+rm "$s/broken/run" "$s/update/state" "$s/signin/status-mechanic.json"; rm -rf "$s/mechanic/heartbeat"
 rc=0; PROBE='{"pid":1,"version":"31","uptime_s":1,"frames":1,"buffers":1,"errors_1h":0}' doctor > "$tmp/out" 2> "$tmp/err" || rc=$?
 [ "$rc" = 0 ] || fail "exit $rc without a failing check: $(grep fail "$tmp/out")"
 doctor help | grep -q "usage: neom doctor \[--all\] \[--json\]" || fail "no help"

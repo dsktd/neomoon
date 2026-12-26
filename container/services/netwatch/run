@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+# netwatch: every 10 s, is the network fit for the sessions, and if not, what is wrong (watch.py). No port,
+# no model. state.json is rewritten only when the answer changes; the editor shows it.
+set -u
+cd "$(dirname "$0")" || exit
+command -v python3 >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#python3 || exit
+exec python3 -I ./watch.py loop

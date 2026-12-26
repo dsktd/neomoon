@@ -1,14 +1,14 @@
 #!/usr/bin/env sh
-# The command of the claude-emacs and claude-emacs-b containers (CLAUDE_ROLE=editor in both): slot a's
-# starts the emacs service (container/services/emacs, which runs only there), the claude-neomacs one
-# and the gateway under its runit; slot b's (NEOMOON_SLOT=b) only claude-neomacs-b. It stays up as
+# The command of the editor slots' containers (lib/slots.nu; CLAUDE_ROLE=editor in all): the first
+# slot's starts the emacs service (container/services/emacs, which runs only there), the claude-neomacs
+# one and the gateway under its runit; another's (NEOMOON_SLOT=<id>) only claude-neomacs-<id>. It stays up as
 # PID 1, showing its log.
 export PATH=/nix/var/nix/profiles/emacs/bin:$PATH
 slot=${NEOMOON_SLOT:-a}
 neo=$HOME/claude/.services/claude-neomacs
-if [ "$slot" = b ]; then log=$neo-b/log; else log=$HOME/claude/.services/emacs/log; fi
+if [ "$slot" = a ]; then log=$HOME/claude/.services/emacs/log; else log=$neo-$slot/log; fi
 mkdir -p "$(dirname "$log")" && touch "$log"
-# Slot a's container: everything the editor runs besides slot b's daemon
+# The first slot's container: everything the editor runs besides the other slots' daemons
 start_a() {
 	# GNU Emacs is the backup: off while its `disabled` marker is there (`neom editor use gnu` removes it)
 	[ -e "$HOME/claude/.services/emacs/disabled" ] || { claude-services start emacs || echo 'emacs-container: the emacs service did not start' >&2; } &
@@ -30,18 +30,46 @@ start_a() {
 	if [ -e "$neo-b/.from-wrapper" ]; then
 		if [ -e "$neo/disabled" ]; then : >"$neo-b/disabled"; else rm -f "$neo-b/disabled"; fi
 	fi
+	# So does an added slot, from here too: with the marker the host creates no container for it
+	for d in "$neo"-*; do
+		[ "$d" != "$neo-b" ] && [ -f "$d/only" ] || continue
+		if [ -e "$neo/disabled" ]; then : >"$d/disabled"; else rm -f "$d/disabled"; fi
+	done
 	[ -e "$HOME/claude/.services/claude-neomacs/disabled" ] || claude-services start claude-neomacs >/dev/null 2>&1 &
-	# The remote Neomoon's gateway, once a device was added (its `disabled` marker gone)
-	[ -e "$HOME/claude/.services/neomoon-gateway/disabled" ] || claude-services start neomoon-gateway >/dev/null 2>&1 &
+	# The remote Neomoon's gateway, once a device was added (its `disabled` marker gone), or
+	# declared: host config remote.gateway (NEOMOON_GATEWAY, run.nu) 1 enables it, 0 disables it;
+	# unset leaves the marker as `neom device add|del` or the user left it
+	gw=$HOME/claude/.services/neomoon-gateway
+	case ${NEOMOON_GATEWAY:-} in
+	1)
+		# not installed yet: the directory alone may be state (pair/, the host unit's apk/), and the
+		# first install would copy the shipped marker back over the rm below
+		[ -e "$gw/run" ] || claude-services install-bundled
+		rm -f "$gw/disabled"
+		;;
+	0) [ ! -d "$gw" ] || : >"$gw/disabled" ;;
+	esac
+	[ -e "$gw/disabled" ] || claude-services start neomoon-gateway >/dev/null 2>&1 &
 	# The phone notifier runs only here (its `only` file), where approvals can be answered
 	[ -e "$HOME/claude/.services/ntfy/disabled" ] || claude-services start ntfy >/dev/null 2>&1 &
 }
-# Slot b's container: only its own daemon, once slot a's container has built the links (its run does,
-# in a's directory, once)
-start_b() {
-	[ -e "$neo-b/disabled" ] || (until [ -e "$neo/bin" ]; do sleep 5; done; claude-services start claude-neomacs-b) >/dev/null 2>&1 &
+# Another slot's container: only its own daemon, once the first slot's container has built the links
+# (its run does, in the first's directory, once). An added slot's service is slot b's generic `run`,
+# copied into its directory at each start; like b it follows the first's `disabled` marker
+start_other() {
+	dir=$neo-$slot
+	(
+		if [ "$slot" != b ]; then
+			until [ -e "$neo-b/run" ]; do sleep 5; done
+			mkdir -p "$dir" && cp -f "$neo-b/run" "$neo-b/only" "$dir/" || exit
+			if [ -e "$neo/disabled" ]; then : >"$dir/disabled"; else rm -f "$dir/disabled"; fi
+		fi
+		[ -e "$dir/disabled" ] && exit
+		until [ -e "$neo/bin" ]; do sleep 5; done
+		claude-services start "claude-neomacs-$slot"
+	) >/dev/null 2>&1 &
 }
-if [ "$slot" = b ]; then start_b; else start_a; fi
+if [ "$slot" = a ]; then start_a; else start_other; fi
 # PID 1 gets no default signal actions, so a bare `tail` would ignore podman's SIGTERM and wait
 # out its 10 s before SIGKILL. Trap it instead (`wait` returns early on a trapped signal), see bye.
 tail -n 20 -F "$log" &

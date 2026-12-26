@@ -5,13 +5,11 @@
     heavy.py once        print the jobs found now as JSON lines
 
 A job is the topmost heavy process of a tree (a `cargo build` with its rustc children is one job;
-`bin/neom-compile` with the `nix build` inside it is one). Its record, id `heavy-<pid>-<start>`,
-carries the process id (the board's stop action), its step (what the tree runs now) and a note (who, CPU). A build the cargo
-wrapper reports as a `build` task is that task's: the service only sets its `owner` (the agent) and
-answers its stop request, and reports no job of its own. Jobs reported by `bin/neom-progress start` (ids `heavy-x-...`) and commands
+`bin/neom-ert` with the `nix build` inside it is one). Its record, id `heavy-<pid>-<start>`,
+carries the process id (the board's stop action), its step (what the tree runs now) and a note (who, CPU). Commands
 that run under `neomoon-track` (a `cmd` task) are left to their reporter; of a `cmd` task the service sets only the
 `owner`, the agent that ran it, so Live shows its progress on that agent's row. A stop request is a file stop/<task id> in ~/claude/.services/heavy (written by the
-board): the job gets SIGTERM. Every SWEEP seconds the loop runs the task list's sweep, so a build or
+board): the job gets SIGTERM. Every SWEEP seconds the loop runs the task list's sweep, so a job or
 command whose process died without ending its task drops from the board as lost. A writer never fails
 because of the list: errors are swallowed.
 """
@@ -37,8 +35,10 @@ DOOR = DOOR if DOOR.exists() else Path("/opt/homun/neomoon-task")
 TICK, IDLE = 2.0, 10.0
 SWEEP = 60.0  # seconds between two sweeps: running tasks of this place whose process is gone end lost
 HZ = os.sysconf("SC_CLK_TCK")
-CARGO_SUBS = {"build", "check", "test", "nextest", "clippy", "bench", "run", "doc", "install"}
-SCRIPTS = {"neom-compile", "neom-ert"}
+CARGO_SUBS = {"build", "check", "test", "nextest", "clippy", "bench", "run", "doc", "install", "rustc", "rustdoc"}
+SCRIPTS = {"neom-ert"}
+PARTS = 8  # crates of a build named one by one
+KEEP, BUILDS = 5, 100  # runs of a command whose crate count is kept, and commands
 
 
 def classify(argv):
@@ -101,8 +101,14 @@ def scan(proc="/proc"):
 
 def jobs(procs):
     """The jobs of a process table: [{pid, start, kind, what, pids, ticks, cwd, argv}], the topmost
-    heavy process of each tree as the root, its descendants in `pids`."""
+    heavy process of each tree as the root, its descendants in `pids`. A cargo that runs compilers is
+    a build whatever its subcommand (an alias, `cargo ndk`): else each crate would be a job."""
     heavy = {pid: c for pid, p in procs.items() if (c := classify(p["argv"]))}
+    for pid in [pid for pid, (kind, _) in heavy.items() if kind == "rustc"]:
+        for up in ancestors(pid, procs)[1:]:
+            argv = procs[up]["argv"]
+            if up not in heavy and argv and re.match(r"cargo(-|$)", os.path.basename(argv[0])):
+                heavy[up] = "cargo", " ".join([a for a in argv[1:] if not a.startswith(("-", "+"))][:2])
     kids = {}
     for p in procs.values():
         kids.setdefault(p["ppid"], []).append(p["pid"])
@@ -227,20 +233,6 @@ def attribute(job, procs, proc="/proc", agents=None):
     return ""
 
 
-def build_parents(procs, records=RECORDS):
-    """{parent pid: task id} of the running build tasks (`build-*`, the wrapper's filter). The filter
-    is cargo's sibling under one shell, so the job whose parent is the filter's parent is the build."""
-    out = {}
-    for f in Path(records).glob("build-*.json"):
-        try:
-            r = json.loads(f.read_text())
-        except (OSError, ValueError):
-            continue
-        if r.get("state") == "running" and r.get("pid") in procs:
-            out[procs[r["pid"]]["ppid"]] = r["id"]
-    return out
-
-
 def tracked_cmds(procs, records=RECORDS):
     """{task id: process} of the running `cmd` tasks (`neomoon-track`) whose process is alive."""
     out = {}
@@ -262,18 +254,78 @@ TEST_BIN = re.compile(r"/target/.*/deps/(\w+)-[0-9a-f]{16}$")
 BUILD_SCRIPT = re.compile(r"/build/([\w-]+)-[0-9a-f]{16}/build-script-build$")
 
 
-def phase(job, procs, crates):
+def uptime():
+    try:
+        return float(Path("/proc/uptime").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+def compiling(job, procs):
+    """{crate: start ticks} of the compilers in JOB's tree."""
+    since = {}
+    for n in job["pids"]:
+        if n in procs and (c := classify(procs[n]["argv"])) and c[0] == "rustc":
+            since[c[1]] = min(procs[n]["start"], since.get(c[1], procs[n]["start"]))
+    return since
+
+
+def past_totals(job, path=None):
+    """How many crates the last runs of JOB's command in its directory compiled, the newest last."""
+    try:
+        return json.loads((path or STATE / "crates.json").read_text()).get(build_key(job), [])
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def build_key(job):
+    return " ".join([*job["argv"][1:], "@", job["cwd"]])
+
+
+def remember_total(job, total, path=None):
+    """Keep TOTAL as the newest of JOB's command: KEEP runs of each, the last BUILDS commands."""
+    path = path or STATE / "crates.json"
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        data = {}
+    key = build_key(job)
+    data[key] = [*data.pop(key, []), total][-KEEP:]
+    tmp = path.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps(dict(list(data.items())[-BUILDS:])))
+        tmp.replace(path)
+    except OSError as e:
+        print(f"heavy: {path.name}: {e}", file=sys.stderr)
+
+
+def progress(crates, now, past):
+    """The progress of a build that has compiled CRATES, those in NOW still running. Cargo tells no
+    total: it is that of the newest run in PAST that compiled as many; without one there is no bar."""
+    total = next((t for t in reversed(past) if t >= len(crates)), 0)
+    return {"done": len(crates) - len(now) if total else 0, "total": total, "about": True}
+
+
+def phase(job, procs, crates, up=None):
     """What JOB's tree runs now, from its processes (the user, 12-19: Live showed `test orrient`
-    for 20 min of dependency compiles). CRATES holds the crates compiled so far, kept across ticks."""
+    for 20 min of dependency compiles). CRATES holds the crates compiled so far, kept across ticks.
+    Several crates at once are a line each below the first, the oldest first, with its seconds
+    (UP: the uptime); Live draws those as the build's own rows (the user, 12-25)."""
     argvs = [procs[n]["argv"] for n in job["pids"] if n in procs and procs[n]["argv"]]
-    now = sorted({c[1] for a in argvs if (c := classify(a)) and c[0] == "rustc"})
+    since = compiling(job, procs)
+    now = sorted(since)
     crates.update(now)
     tests = sorted({m[1] for a in argvs if (m := TEST_BIN.search(a[0]))})
     scripts = sorted({m[1] for a in argvs if (m := BUILD_SCRIPT.search(a[0]))})
     if tests:
         return "running tests " + ", ".join(tests[:3])
+    if len(now) > 1:
+        up = uptime() if up is None else up
+        rows = [f"{crate}  {max(0, int(up - start / HZ))}s" for crate, start in sorted(since.items(), key=lambda i: (i[1], i[0]))]
+        more = [f"+{len(rows) - PARTS} more"] if len(rows) > PARTS else []
+        return "\n".join([f"compiling {len(now)} crates ({len(crates)} so far)", *rows[:PARTS], *more])
     if now:
-        return f"compiling {', '.join(now[:3])} ({len(crates)} crates so far)"
+        return f"compiling {now[0]} ({len(crates)} crates so far)"
     if scripts:
         return "build script " + ", ".join(scripts[:3])
     return job["what"]
@@ -294,19 +346,6 @@ def door(*args):
         err = str(e)
     if err and args[0] == "start":
         print(f"heavy: task start {args[1]} failed: {err}", file=sys.stderr)
-
-
-def explicit_pids(records=RECORDS):
-    """Pids of running jobs that `bin/neom-progress` reports (ids `heavy-x-...`)."""
-    out = set()
-    for f in Path(records).glob("heavy-x-*.json"):
-        try:
-            r = json.loads(f.read_text())
-        except (OSError, ValueError):
-            continue
-        if r.get("state") in ("running", None) and r.get("pid"):
-            out.add(int(r["pid"]))
-    return out
 
 
 def tracked_pids(procs):
@@ -331,21 +370,19 @@ def stops(directory=STATE / "stop"):
         return []
 
 
+_builds = {}  # task id -> the cargo job as last seen, for its crate count when it ends
+
+
 def tick(known, last, dt, owners=None, crates=None):
     """One report. KNOWN holds the task ids reported, LAST their last CPU ticks; returns the number
     of jobs running."""
     procs = scan()
-    skip = explicit_pids() | tracked_pids(procs)
+    skip = tracked_pids(procs)
     owners = {} if owners is None else owners  # task id -> agent id, decided once per job
     crates = {} if crates is None else crates  # task id -> the crates its job compiled so far
-    parents = build_parents(procs)
-    current, builds = {}, {}  # task id -> job
-    for j in jobs(procs):
-        if not j["pids"] & skip:
-            tid = parents.get(j["ppid"])
-            (builds if tid else current)[tid or job_id(j)] = j
+    current = {job_id(j): j for j in jobs(procs) if not j["pids"] & skip}  # task id -> job
     for name in stops():
-        if job := current.get(name) or builds.get(name):
+        if job := current.get(name):
             try:
                 os.kill(job["pid"], signal.SIGTERM)
             except OSError:
@@ -363,12 +400,12 @@ def tick(known, last, dt, owners=None, crates=None):
             known.add(tid)
             door("start", tid, "heavy", f"{job['kind']}: {job['what']}", "pid", str(job["pid"]),
                  "owner", owners[tid])
-        door("update", tid, "step", phase(job, procs, crates.setdefault(tid, set())), "note", note(job, cpu, owners[tid]))
-    for tid, job in builds.items():
-        if tid not in owners:
-            owners[tid] = attribute(job, procs)
-            if owners[tid]:
-                door("update", tid, "owner", owners[tid])
+        seen = crates.setdefault(tid, set())
+        fields = ["step", phase(job, procs, seen), "note", note(job, cpu, owners[tid])]
+        if job["kind"] == "cargo" and seen:
+            _builds[tid] = job
+            fields += ["progress", json.dumps(progress(seen, compiling(job, procs), past_totals(job)))]
+        door("update", tid, *fields)
     cmds = tracked_cmds(procs)
     for tid, proc in cmds.items():  # a command an agent runs is that agent's: Live folds it into the agent's row
         if tid not in owners:
@@ -378,12 +415,14 @@ def tick(known, last, dt, owners=None, crates=None):
     for tid in known - current.keys():
         known.discard(tid)
         last.pop(tid, None)
+        if (job := _builds.pop(tid, None)) and crates.get(tid):
+            remember_total(job, len(crates[tid]))
         door("end", tid, "done", json.dumps({"message": "finished"}))
-    for tid in owners.keys() - current.keys() - builds.keys() - cmds.keys():
+    for tid in owners.keys() - current.keys() - cmds.keys():
         del owners[tid]
     for tid in crates.keys() - current.keys():
         del crates[tid]
-    return len(current) + len(builds) + len(cmds)
+    return len(current) + len(cmds)
 
 
 def loop():

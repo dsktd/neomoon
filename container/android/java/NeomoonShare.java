@@ -81,8 +81,10 @@ public final class NeomoonShare extends Activity
 	    return;
 	  }
 	Toast.makeText (this, (hasStorage () || !deniedStorage (e)
-			       ? "Neomoon could not take the share: " + e.getMessage ()
-			       : "Neomoon needs storage access to read this file"),
+			       ? (NeomoonPush.label (this)
+				  + " could not take the share: " + e.getMessage ())
+			       : (NeomoonPush.label (this)
+				  + " needs storage access to read this file")),
 			Toast.LENGTH_LONG).show ();
       }
 
@@ -111,7 +113,8 @@ public final class NeomoonShare extends Activity
   private void
   askStorage ()
   {
-    Toast.makeText (this, "Allow Neomoon all files access to share this file",
+    Toast.makeText (this, ("Allow " + NeomoonPush.label (this)
+			   + " all files access to share this file"),
 		    Toast.LENGTH_LONG).show ();
     startActivityForResult (new Intent (Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
 					Uri.parse ("package:" + getPackageName ())),

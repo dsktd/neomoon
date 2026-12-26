@@ -1,7 +1,7 @@
 """neom_events: the Python helper that puts an event on the Neomoon event log.
 
     from neom_events import emit
-    emit("job", "job.start", "build", {"log": "/tmp/build.log"})   # src, kind, key, data
+    emit("worker", "worker.start", "run1", {"cap": 2.0})   # src, kind, key, data
 
 It runs the shell helper (neom-emit.sh, next to this file; NEOMOON_EMIT_SH overrides) in a child that
 hands the event to `neomoond events emit` in the background, so the caller waits for nothing. Any

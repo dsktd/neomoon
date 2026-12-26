@@ -12,16 +12,24 @@ from pathlib import Path
 
 BROKER = Path(__file__).resolve().parents[2] / "container/services/signin/broker.py"
 FAKE = r"""#!/bin/sh
-if [ "$2" = status ]; then echo '{"loginExpiresAt":"2030-01-01T00:00:00.000Z"}'; exit 0; fi
+here=$(dirname "$0")
+if [ "$2" = status ]; then
+	if [ -e "$here/out" ]; then echo '{"loggedIn":false,"loginExpiresAt":null}'; exit 1; fi
+	echo '{"loggedIn":true,"loginExpiresAt":"2030-01-01T00:00:00.000Z"}'; exit 0
+fi
+[ "$3" = --claudeai ] || { echo "Error: not the subscription"; exit 1; }
 printf 'If the browser did not open, visit:\n\033]8;;https://claude.ai/oauth/authorize?x=1\007https://claude.ai/oauth/authorize?x=1\033]8;;\007\nPaste code here if prompted > '
 read code
 printf '%s\n' "$code"
-if [ "$code" = good-code-123 ]; then echo 'Login successful.'; exit 0; fi
+if [ "$code" = good-code-123 ]; then rm -f "$here/out"; echo 'Login successful.'; exit 0; fi
 echo "Couldn't log in: That code wasn't accepted."; exit 1
 """
 
 
 class Signin(unittest.TestCase):
+    role = ""
+    signed_in = True
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -29,17 +37,30 @@ class Signin(unittest.TestCase):
         fake = self.dir / "claude"
         fake.write_text(FAKE)
         fake.chmod(0o755)
-        env = dict(os.environ, SIGNIN_DIR=str(self.dir), SIGNIN_CLAUDE=str(fake))
+        if not self.signed_in:
+            (self.dir / "out").touch()
+        self.session = self.dir / "session"
+        self.session.mkdir()
+        env = dict(
+            os.environ,
+            SIGNIN_DIR=str(self.dir),
+            SIGNIN_CLAUDE=str(fake),
+            SIGNIN_ROLE=self.role,
+            SIGNIN_SESSION=str(self.session),
+        )
+        suffix = f"-{self.role}" if self.role else ""
+        self.sock = self.dir / f"sock{suffix}"
+        self.status = self.dir / f"status{suffix}.json"
         self.proc = subprocess.Popen([sys.executable, "-I", str(BROKER)], env=env)
         self.addCleanup(self.proc.kill)
         for _ in range(100):
-            if (self.dir / "sock").exists() and (self.dir / "status.json").exists():
+            if self.sock.exists() and self.status.exists():
                 break
             time.sleep(0.05)
 
     def ask(self, **req):
         with socket.socket(socket.AF_UNIX) as s:
-            s.connect(str(self.dir / "sock"))
+            s.connect(str(self.sock))
             s.sendall((json.dumps(req) + "\n").encode())
             return json.loads(s.makefile().readline())
 
@@ -59,6 +80,8 @@ class Signin(unittest.TestCase):
         self.assertEqual(r["expires"], 1893456000)
         self.ask(op="code", code="good-code-123", nonce=nonce)
         self.assertEqual(self.wait("ok")["message"], "Login successful")
+        time.sleep(0.3)
+        self.assertFalse((self.session / "signed-in").exists(), "a renewal restarts it")
 
     def test_failure_line_never_carries_the_code(self):
         nonce = self.ask(op="start")["nonce"]
@@ -87,6 +110,33 @@ class Signin(unittest.TestCase):
 
     def test_code_without_login_is_refused(self):
         self.assertIn("error", self.ask(op="code", code="good-code-123"))
+
+
+class FirstSignin(Signin):
+    """Another role's, on a machine where it has never signed in."""
+
+    role = "mechanic"
+    signed_in = False
+    # the renewal's cases are the class above
+    test_url_then_success_and_expiry = None
+    test_failure_line_never_carries_the_code = None
+    test_only_the_starter_types_or_cancels = None
+    test_code_without_login_is_refused = None
+
+    def test_first_sign_in_is_said_and_starts_the_session_again(self):
+        self.assertIs(json.loads(self.status.read_text())["signed_in"], False)
+        nonce = self.ask(op="start")["nonce"]
+        self.wait("open")
+        self.assertFalse((self.session / "signed-in").exists())
+        self.ask(op="code", code="good-code-123", nonce=nonce)
+        self.wait("ok")
+        for _ in range(100):
+            if (self.session / "signed-in").exists():
+                break
+            time.sleep(0.05)
+        self.assertTrue((self.session / "signed-in").exists())
+        said = json.loads(self.status.read_text())
+        self.assertEqual((said["signed_in"], said["expires"]), (True, 1893456000))
 
 
 if __name__ == "__main__":

@@ -18,10 +18,16 @@ import (
 // host built, so a phone can see that its runtime is older and hand the file to the system's
 // installer. The APK and its version code are the build's output: NEOMOON_APK names the file
 // (default apk/neomoon.apk in the service directory) and the build writes the version code beside
-// it, as <apk>.version. The signing key never comes here; Android installs an update only over
-// an APK signed with the same key.
+// it, as <apk>.version, and the app id it was built as, as <apk>.app-id (absent from builds
+// before it). The phone refuses an APK of another id: two hosts' apps live side by side on one
+// phone, each updated by its own gateway. The signing key never comes here; Android installs an
+// update only over an APK signed with the same key.
 //
-//	GET /client/apk/manifest   JSON {"version_code", "sha256", "size", "url"}; 404 when no APK is there
+//	GET /client/apk/manifest   JSON {"version_code", "sha256", "size", "url", "app_id"}, app_id
+//	                           only when <apk>.app-id is there; 404 when no APK is there. With
+//	                           ?from=<version code> also "delta" {"url", "size"} when that build
+//	                           is kept (apkdelta.go)
+//	GET /client/apk/delta?from=<version code>  the difference from that build
 //	GET /client/apk/neomoon.apk  the APK itself
 //	GET /client/pair/neomoon.apk?link=<neomoon://pair link>  the APK stamped with the link, no key,
 //	                             for a live unspent pairing code: installing it pairs the phone
@@ -35,6 +41,7 @@ type APK struct {
 	path string
 	mu   sync.Mutex
 	seen apkSeen
+	last deltaSeen
 }
 
 type apkSeen struct {
@@ -45,14 +52,17 @@ type apkSeen struct {
 
 // APKManifest is what /client/apk/manifest answers.
 type APKManifest struct {
-	VersionCode int64  `json:"version_code"`
-	SHA256      string `json:"sha256"`
-	Size        int64  `json:"size"`
-	URL         string `json:"url"`
+	VersionCode int64     `json:"version_code"`
+	SHA256      string    `json:"sha256"`
+	Size        int64     `json:"size"`
+	URL         string    `json:"url"`
+	AppID       string    `json:"app_id,omitempty"`
+	Delta       *APKDelta `json:"delta,omitempty"`
 }
 
-// manifest reads the version code and hashes the APK, again only when its size or time changed.
-func (a *APK) manifest() (APKManifest, error) {
+// manifest reads the version code and hashes the APK, again only when its size or time changed. It
+// offers a delta from the build from, the version code the phone runs (0: not named).
+func (a *APK) manifest(from int64) (APKManifest, error) {
 	st, err := os.Stat(a.path)
 	if err != nil {
 		return APKManifest{}, err
@@ -75,7 +85,19 @@ func (a *APK) manifest() (APKManifest, error) {
 		sum := sha256.Sum256(body)
 		a.seen = apkSeen{size: st.Size(), mod: st.ModTime(), sum: hex.EncodeToString(sum[:])}
 	}
-	return APKManifest{VersionCode: code, SHA256: a.seen.sum, Size: a.seen.size, URL: "client/apk/" + apkName}, nil
+	a.keep(code)
+	// The app id is optional: an APK built before it was written is offered without one
+	id := ""
+	if text, err := os.ReadFile(a.path + ".app-id"); err == nil {
+		id = strings.TrimSpace(string(text))
+	}
+	m := APKManifest{VersionCode: code, SHA256: a.seen.sum, Size: a.seen.size, URL: "client/apk/" + apkName, AppID: id}
+	if from > 0 && from < code {
+		if body := a.delta(from, a.seen.sum); body != nil {
+			m.Delta = &APKDelta{URL: "client/apk/delta?from=" + strconv.FormatInt(from, 10), Size: int64(len(body))}
+		}
+	}
+	return m, nil
 }
 
 func (s *Server) apkRoute(w http.ResponseWriter, r *http.Request) {
@@ -86,9 +108,10 @@ func (s *Server) apkRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no APK is served", http.StatusNotFound)
 		return
 	}
+	from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
 	switch strings.TrimPrefix(r.URL.Path, "/client/apk/") {
 	case "manifest":
-		m, err := s.apk.manifest()
+		m, err := s.apk.manifest(from)
 		if err != nil {
 			http.Error(w, "no APK is served", http.StatusNotFound)
 			return
@@ -96,6 +119,20 @@ func (s *Server) apkRoute(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(m)
+	case "delta":
+		s.apk.mu.Lock()
+		var body []byte
+		if s.apk.seen.sum != "" {
+			body = s.apk.delta(from, s.apk.seen.sum)
+		}
+		s.apk.mu.Unlock()
+		if body == nil {
+			http.Error(w, "no delta from that build", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Write(body)
 	case apkName:
 		f, err := os.Open(s.apk.path)
 		if err != nil {
@@ -140,6 +177,7 @@ func (s *Server) pairAPKRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.apk.manifest(0) // keeps this build for the installed app's later deltas
 	var out bytes.Buffer
 	if err := StampAPK(f, st.Size(), stampPairID, []byte(link), &out); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

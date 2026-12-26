@@ -36,14 +36,11 @@
       "Bash(date*)"
     ],
     "deny": [
-      "Bash(git push*)",
       "Bash(git remote*)",
-      "Bash(gh *)",
       "Bash(*ghd*)",
       "Bash(claude-worker*)",
       "WebFetch",
       "WebSearch",
-      "Edit(@HOME@/claude/_tools/dotfiles/**)",
       "Edit(@HOME@/claude/*/treebundel/**)",
       "Edit(@HOME@/claude/.bare/**)",
       "Read(@HOME@/claude/.services/proxy/users)",

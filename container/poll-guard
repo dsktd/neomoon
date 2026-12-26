@@ -6,6 +6,10 @@ caller waits for its completion notification. Briefs repeating that did not stop
 polling builds in the foreground, so this hook enforces it: a foreground Bash call that follows a
 file (tail -f, watch), sleeps 10 s or more, or loops around a sleep is denied with the way to do
 it instead. A short sleep (a retry pause under 10 s) and every background call pass.
+
+Only commands count, not text: quoted arguments, heredoc bodies and comments are left out, and a
+word counts only where a command can start. What a shell does run is kept: `sh -c '...'`, eval, a
+heredoc fed to a shell, and substitutions inside double quotes.
 """
 
 import json
@@ -14,10 +18,25 @@ import sys
 
 LIMIT = 10  # seconds a single foreground sleep may take
 
-FOLLOW = re.compile(r"(?:^|[\s;&|(])(?:tail(?:\s[^;&|]*?)?\s(?:-[a-zA-Z]*[fF]|--follow)\b|watch\s)")
-SLEEP = re.compile(r"(?:^|[\s;&|(])sleep\s+(\d+(?:\.\d+)?)([smhd]?)\b")
-LOOP = re.compile(r"(?:^|[\s;&|(])(?:while|until)\s")
+# Where a command starts: after a separator, then any keywords, assignments and wrapper commands
+START = (
+    r"(?:^|[;&|(`{\n])[ \t]*"
+    r"(?:(?:do|then|else|if|elif|while|until|!)\s+"
+    r"|\w+=\S*\s+"
+    r"|(?:timeout|nice|env|exec|time|sudo|nohup|stdbuf|command|setsid)\s+(?:(?:-\S+|\d[\d.]*[smhd]?|\w+=\S*)\s+)*"
+    r"|nix\s[^;&|\n]*?\s(?:-c|--command)\s+"
+    r"|\S*neomoon-track\s+--\s+)*"
+)
+FOLLOW = re.compile(START + r"(?:tail(?:\s[^;&|\n]*?)?\s(?:-[a-zA-Z]*[fF]|--follow)\b|watch\s)")
+SLEEP = re.compile(START + r"sleep\s+(\d+(?:\.\d+)?)([smhd]?)\b")
+LOOP = re.compile(START + r"(?:while|until)\s")
 UNIT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+SHELL = r"(?:^|[\s;&|(`/])(?:ba|da|z)?sh"
+RUNS_STRING = re.compile(SHELL + r"\s+(?:-\S+\s+)*-\w*c\s+$|(?:^|[\s;&|(`])eval\s+$")
+READS_STDIN = re.compile(SHELL + r"(?:\s[^;&|\n]*)?$")
+HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([^\s;&|<>()'\"]+))")
+TAIL = 300  # characters before a string or heredoc that decide whether a shell runs it
 
 INSTEAD = (
     "Foreground waits are refused (playbook, Waiting): start the command with "
@@ -26,8 +45,107 @@ INSTEAD = (
 )
 
 
+def commands(script):
+    """SCRIPT without its text: a quoted string becomes Q, heredoc bodies and comments go.
+    The scripts found inside (see the module's docstring) follow on lines of their own."""
+    inner = []
+    out, _ = scan(script, 0, "", inner)
+    return "\n".join([out, *(commands(x) for x in inner)])
+
+
+def scan(s, i, close, inner):
+    """The commands of S from I up to an unquoted CLOSE (or the end), and the index after it."""
+    out, depth, heredocs = "", 0, []
+    while i < len(s):
+        c = s[i]
+        if c == close and depth == 0:
+            return out, i + 1
+        if c == "\\":
+            out += " " if s[i + 1 : i + 2] == "\n" else "Q"
+            i += 2
+        elif c in "'\"":
+            end = string_end(s, i)
+            text = s[i + 1 : end]
+            if RUNS_STRING.search(out[-TAIL:]):
+                inner.append(re.sub(r'\\(["\\$`])', r"\1", text) if c == '"' else text)
+            elif c == '"':
+                inner.extend(substitutions(text))
+            out += "Q"
+            i = end + 1
+        elif c == "#" and (not out or out[-1] in " \t\n;&|("):
+            end = s.find("\n", i)
+            i = len(s) if end < 0 else end
+        elif s.startswith("<<<", i):
+            out += "<<<"
+            i += 3
+        elif m := HEREDOC.match(s, i):
+            heredocs.append((m[2] or m[3] or m[4], m[1], READS_STDIN.search(out[-TAIL:])))
+            out += " "
+            i = m.end()
+        elif c == "\n" and heredocs:
+            i += 1
+            for word, dash, runs in heredocs:
+                body, i = heredoc_body(s, i, word, dash)
+                if runs:
+                    inner.append(body)
+            heredocs = []
+            out += "\n"
+        else:
+            depth += (c == "(") - (c == ")")
+            out += c
+            i += 1
+    return out, i
+
+
+def string_end(s, i):
+    """The index of the quote that closes the string starting at I (the end when none does)."""
+    quote, i = s[i], i + 1
+    while i < len(s) and s[i] != quote:
+        if quote == '"' and s[i] == "\\":
+            i += 2
+        elif quote == '"' and s.startswith("$(", i):
+            i = scan(s, i + 2, ")", [])[1]
+        else:
+            i += 1
+    return min(i, len(s))
+
+
+def substitutions(text):
+    """The scripts of the $(...) and `...` in TEXT, the inside of a double-quoted string."""
+    found, i = [], 0
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+        elif text.startswith("$(", i):
+            end = scan(text, i + 2, ")", [])[1]
+            found.append(text[i + 2 : end - 1])
+            i = end
+        elif text[i] == "`":
+            end = text.find("`", i + 1)
+            end = len(text) if end < 0 else end
+            found.append(text[i + 1 : end])
+            i = end + 1
+        else:
+            i += 1
+    return found
+
+
+def heredoc_body(s, i, word, dash):
+    """The heredoc body from I to its line WORD, and the index after that line."""
+    lines = []
+    while i < len(s):
+        end = s.find("\n", i)
+        end = len(s) if end < 0 else end
+        line, i = s[i:end], end + 1
+        if (line.lstrip("\t") if dash else line) == word:
+            break
+        lines.append(line)
+    return "\n".join(lines), i
+
+
 def why(command):
     """The reason COMMAND is a foreground wait, or None."""
+    command = commands(command)
     if FOLLOW.search(command):
         return "it follows output (tail -f / watch)"
     sleeps = [float(n) * UNIT[u] for n, u in SLEEP.findall(command)]

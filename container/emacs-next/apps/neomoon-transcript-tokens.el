@@ -21,16 +21,16 @@
 (require 'neomoon-view)
 
 (defconst neomoon-transcript-tokens
-  '(:cols (:time 6 :dot 8 :text 8 :speaker 18 :name 9)
+  '(:cols (:time 7 :dot 9 :text 9 :speaker 19 :name 9)
     :cols-narrow (:time 0 :dot 2 :text 2 :speaker 2 :name 16)
     :fold (:long 12 :folded 5)
     :glyph (:dot "●" :gutter "│" :agent "◆" :workflow "◆◆" :step "└" :command "$" :running "⋮"
-            :ask "?" :pending "◌" :queued "∥" :more "⋯" :bar "▰" :bar-off "▱" :project "⚑"
+            :ask "?" :pending "◌" :queued "∥" :busy "…" :more "⋯" :bar "▰" :bar-off "▱" :project "⚑"
             :fold-open "▾" :fold-shut "▸" :ok "✓" :fail "✗"
             :new-bar "┃" :new-cap "┏" :read "○" :wait "⏸")
-    :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait)
-    :tint (:live (surf bg 0.9) :card (err bg 0.14)) :space (:margin 1))
-  "The tokens of option 7: columns, folds, glyphs, palette roles, tints, space.
+    :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait :busy run)
+    :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :card (err bg 0.14) :compose (you bg 0.12)))
+  "The tokens of option 7: columns, folds, glyphs, palette roles, tints.
 A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.")
 
 (defvar neomoon-region-shape)
@@ -57,8 +57,14 @@ The palette's hex is read here: `color-name-to-rgb' needs a display."
                                          (* (- 1 ratio) (string-to-number (substring hb i (+ i 2)) 16)))))
                    '(1 3 5)))))
 
+(defun neomoon-transcript-cap-face (&optional tint)
+  "The face of a row as low as its images, in the colour of the face TINT."
+  (append (and tint `(:background ,(plist-get tint :background))) '(:height 8)))   ; of 1 Neomacs makes a whole row
+
 (defun neomoon-transcript-tint-of (key)
-  "The face that tints KEY (`live', `card') to the edge, or nil for no tint."
+  "The face that tints KEY to the edge, or nil for no tint.
+KEY is `live', `live-alt' (every other task there), `card' or
+`compose'."
   (pcase-let ((`(,a ,b ,ratio) (neomoon-transcript-token :tint (intern (format ":%s" key)))))
     (and a `(:extend t :background ,(neomoon-transcript-mix a b ratio)))))
 
@@ -68,7 +74,8 @@ The palette's hex is read here: `color-name-to-rgb' needs a display."
 (defun neomoon-transcript-face (kind &optional colour margin)
   "The face of the piece KIND; a MARGIN piece has the section's tint under it.
 KIND is `time', `dot' (in COLOUR), `gutter', `speaker' (in COLOUR), `rule',
-`note', `pending' (an op not yet accepted), `code' or `ask'.
+`note', `pending' (an op not yet accepted), `code', `ask' or `heading' (a Live
+entry's title).
 The text gets its tint from its node."
   (append (pcase kind
             ((or 'time 'note) '(neomoon-time))
@@ -78,8 +85,15 @@ The text gets its tint from its node."
             ('pending '(neomoon-time (:slant italic)))
             ('rule '((:inherit neomoon-time :strike-through t)))
             ('code '(neomoon-code (:extend t)))
-            ('ask '(bold neomoon-error)))
+            ('ask '(bold neomoon-error))
+            ('heading '(bold)))
           (and margin neomoon-transcript-tint (list neomoon-transcript-tint))))
+
+(defun neomoon-transcript-busy-mark ()
+  "The activity mark in its colour: the role is busy (turn, compaction).
+It marks its tab and what waits for it; `neomoon-busy' finds it again."
+  (propertize (neomoon-transcript-glyph :busy) 'neomoon-busy t
+              'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :busy) t)))
 
 (defun neomoon-transcript-bar (done total)
   "A bar of ten, DONE of TOTAL filled, as text."

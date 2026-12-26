@@ -115,37 +115,25 @@ if [ "$m_boot" = true ]; then
 		mv -f "$state_dir/boot.tmp" "$state_dir/boot"
 fi
 
-# Who the role is, in the system prompt of every start (never in a seeded CLAUDE.md, which is not
-# overwritten). `session.identity: agent` is the agent identity: name, pronouns and emoji from
-# agent.json (agent-get), filled into the {{...}} of identity.md; an identity_file there replaces
-# the text wholesale. Any other role: its own identity text, local-only in
-# ~/claude/.services/identities/<role>.md with the repository's <role>/identity.md as the neutral
-# default, then its operating guide <role>/CLAUDE.md and the shared playbook.md; the `identity` text of a host-local role
-# file goes first.
+# Who the role is, in the system prompt of every start: its voice, then its duties, <role>/CLAUDE.md, and the
+# rules of every role, playbook.md. The voice is local-only in ~/claude/.services/identities/<role>.md, with the
+# repository's <role>/identity.md as the neutral default; `session.identity: agent` is the agent identity: name,
+# pronouns and emoji from agent.json (agent-get), filled into the {{...}} of identity.md, or of an identity_file
+# named there. The `identity` text of a role's host-local file goes first.
 if [ "$m_identity" = agent ]; then
 	ag=/opt/homun/agent-get
 	identity_src=$("$ag" identity_file)
 	[ -r "$identity_src" ] || identity_src=/opt/homun/identity.md
 	identity=$(sed -e "s/{{name}}/$("$ag" name)/g" -e "s/{{short}}/$("$ag" short)/g" \
 		-e "s/{{subj}}/$("$ag" subj)/g" -e "s/{{obj}}/$("$ag" obj)/g" -e "s/{{poss}}/$("$ag" poss)/g" \
-		-e "s/{{emoji}}/$("$ag" emoji)/g" "$identity_src" 2>/dev/null)
+		-e "s/{{emoji}}/$("$ag" emoji)/g" "$identity_src")
 else
 	identity_src="$HOME/claude/.services/identities/$role.md"
 	[ -r "$identity_src" ] || identity_src="/opt/homun/$role/identity.md"
-	identity=$(cat "$identity_src" "$here/$role/CLAUDE.md" "$here/playbook.md" 2>/dev/null)
-	# Lines marked {{edge}} describe the public edge: kept, with the host's domain, only when the
-	# host config sets edge.domain; left out otherwise
-	edge_domain="${NEOMOON_EDGE_DOMAIN:-}"
-	[ -n "$edge_domain" ] || edge_domain=$(head -n 1 "$HOME/claude/.services/edge/domain" 2>/dev/null)
-	# a host name only: it is spliced into a sed script and the identity prompt
-	printf '%s' "$edge_domain" | grep -Eqx '[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+' || edge_domain=
-	if [ -n "$edge_domain" ]; then
-		identity=$(printf '%s\n' "$identity" | sed -e 's/{{edge}}//' -e "s/{{edge_domain}}/$edge_domain/g")
-	else
-		identity=$(printf '%s\n' "$identity" | sed -e '/{{edge}}/d')
-	fi
-	[ -z "$m_local_identity" ] || identity=$(printf '%s\n\n%s' "$m_local_identity" "$identity")
+	identity=$(cat "$identity_src" 2>/dev/null)
 fi
+identity=$(printf '%s\n\n' "$identity"; cat "$here/$role/CLAUDE.md" "$here/playbook.md" 2>/dev/null)
+[ -z "$m_local_identity" ] || identity=$(printf '%s\n\n%s' "$m_local_identity" "$identity")
 
 # The first prompt of a start: `session.first_prompt`, else that nothing is asked yet
 prompt=$m_prompt
@@ -174,6 +162,12 @@ settings=""
 if [ -n "$m_settings" ] && mkdir -p "$state_dir" && sed "s|@HOME@|$HOME|g" "/opt/homun/$m_settings" >"$state_dir/settings.json"; then
 	settings="$state_dir/settings.json"
 fi
+
+# The role's own ~/.claude/settings.json, from the file the launcher seeds and the user's
+# (role-settings). Not for a pane: its ~/.claude is the role's whose container it sits in.
+[ "$m_seat" = pane ] ||
+	"$here/role-settings" "$HOME/.claude/settings.json" "${m_seed_settings:+$here/$m_seed_settings}" /run/claude-settings.json ||
+	echo "start.sh: the $role's settings were not refreshed; the last ones stay" >&2
 
 # A role may bring its own start-up, /opt/homun/<role>/start.sh, sourced here: credentials,
 # anything it adds to its identity or first prompt, a wake channel of its own (chan_flag).
@@ -222,6 +216,15 @@ done <<WATCH
 $m_watch
 WATCH
 
+# The role's own Claude sign-in for Neomoon's view (services/signin/broker.py); the primary role's is
+# the service `signin`, and a pane's is that of the container it sits in.
+if [ "$m_seat" != pane ] && [ "$role" != "$primary" ]; then
+	mkdir -p "$HOME/claude/.services/signin"
+	SIGNIN_ROLE=$role SIGNIN_DIR="$HOME/claude/.services/signin" SIGNIN_SESSION=$state_dir \
+		python3 -I "$here/services/signin/broker.py" >/dev/null 2>&1 &
+	watch_pids="$watch_pids $!"
+fi
+
 # PID 1 gets no default signal actions, so without a trap podman's SIGTERM on a stop
 # is ignored and the stop ends in SIGKILL after 10 s. Claude runs as a child and we
 # wait on it: a trap then runs at once, forwards the signal, and Claude exits on
@@ -244,9 +247,18 @@ session_mode() {
 	[ -n "$sm" ] || sm=$m_mode
 	case $sm in headless) echo headless ;; *) echo terminal ;; esac
 }
+rm -f "$mode_dir/signed-in"
 (
 	while kill -0 $$ 2>/dev/null; do
 		sleep 2
+		# The first sign-in (services/signin/broker.py): the running claude only said that it has
+		# none, so the same session starts again, with its first prompt.
+		if [ -e "$mode_dir/signed-in" ]; then
+			rm -f "$mode_dir/signed-in"
+			mark "start.sh: signed in"
+			kill -USR2 $$ 2>/dev/null
+			continue
+		fi
 		# A rewind asked by Neomoon (~/claude/.services/<role>/rewind, {"uuid"}): session-fork
 		# pins a copy of the session cut before that message, and the flip path resumes the pin.
 		if [ -e "$mode_dir/rewind" ]; then
@@ -315,6 +327,13 @@ launch() {
 	l_n=$#
 	set -- "$@" --name "$m_name"
 	[ -z "$m_model" ] || set -- "$@" --model "$m_model"
+	# `session.permission_mode`: a flag, which Claude Code trusts where it ignores a project
+	# settings file raising the mode; headless needs it most, since its broker denies every prompt
+	case $m_permission_mode in
+	'') ;;
+	acceptEdits | auto | manual | dontAsk | plan) set -- "$@" --permission-mode "$m_permission_mode" ;;
+	*) echo "start.sh: session.permission_mode '$m_permission_mode' is not one start.sh passes on; ignored" >&2 ;;
+	esac
 	[ -z "$settings" ] || set -- "$@" --settings "$settings"
 	[ -z "$identity" ] || set -- "$@" --append-system-prompt "$identity"
 	# --channels is variadic: every call puts -- before the prompt, or it is read as a channel

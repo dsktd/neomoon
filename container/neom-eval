@@ -27,7 +27,7 @@ LIMIT = 20 * 1024 * 1024
 KEEP = 3
 RESULT_MAX = 2000
 EVAL_FLAGS = ("-e", "--eval", "--evaluate")
-KNOWN = ("homun-emacs", "claude-emacs", "claude-question")
+KNOWN = ("claude-emacs", "claude-question")
 SECRET = re.compile(r"widgetry-secret|secret-widget", re.I)
 STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 

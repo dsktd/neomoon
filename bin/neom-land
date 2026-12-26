@@ -8,8 +8,7 @@ neom-land <branch> [<worktree>] [wait <seconds>] [as <holder>] [tree <run> <node
     take the repair lease (holder default $NEOMOON_ROLE or "manager"), rebase <branch> in its worktree
     onto main (a conflict in plugin.json's version alone keeps main's), bin/neom-gate fast (static checks of the
     changed files only, no test suites: see the gate's help), bump plugin.json's version once as a commit of
-    its own (branches should not bump it), fast-forward main of the launcher checkout, release the lease, touch
-    ~/claude/.services/neomoon/live-request; with tree, record the landed commits on that work-tree node
+    its own (branches should not bump it), fast-forward main of the launcher checkout, release the lease; with tree, record the landed commits on that work-tree node
     via neom-tree, the only way to land one. A rebase conflict is aborted and a failed gate leaves
     main alone: resolve or fix in the worktree, re-test, run again. <worktree> defaults to the worktree
     that has <branch> checked out. An entry still queued when the wait runs out stays queued, flagged "no waiter":
@@ -85,16 +84,6 @@ def worktree_of(branch):
         elif line == f"branch refs/heads/{branch}":
             return path
     raise Failed(f"no worktree has {branch} checked out; pass one")
-
-
-def request_live():
-    """Ask the host service to sync the live container code now (it ticks anyway)."""
-    try:
-        request = Path(os.environ.get("LIVE_REQUEST") or state("live-request"))
-        request.parent.mkdir(parents=True, exist_ok=True)
-        request.touch()
-    except OSError:
-        pass
 
 
 # The spool: <ns>-<pid>.json files, so name order is submit order.
@@ -207,7 +196,6 @@ def land_one(e):
         bump(wt)
         before = run(["git", "rev-parse", "main"], REPO)
         run(["git", "merge", "--ff-only", branch], REPO)
-        request_live()
     finally:
         subprocess.run(["python3", LEASE, "release", e["holder"]], capture_output=True)
     close_tracker(branch, before)

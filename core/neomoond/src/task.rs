@@ -99,6 +99,9 @@ pub struct Progress {
     pub done: u64,
     #[serde(default)]
     pub total: u64,
+    /// The total is an estimate (a build's, from its last run).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub about: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

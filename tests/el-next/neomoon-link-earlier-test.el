@@ -165,3 +165,21 @@
     (should-not (neomoon-get "session/t" 'older))
     (should (equal (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--held "session/t"))
                    '("b2" "b3" "b4")))))
+
+(ert-deftest neomoon-earlier-a-shorter-journal-numbers-its-turns-anew-and-holds-no-reply-twice ()
+  "The owner's journal lost its oldest file: after its restart the same turns have
+lower ids.  By id t2 looked gone and stayed under `older' too, so the replies
+after it, all read, came as unread again (task 20)."
+  (neomoon-earlier-test--with
+    (cl-flet ((snap (epoch turns blocks)
+                (neomoon-shim-line conn (json-serialize
+                                         `((type . "snapshot") (v . 1) (epoch . ,epoch) (seq . 1) (blocks_base . 0)
+                                           (state . ((session . ((v . 1)))
+                                                     (turns . ,(vconcat (mapcar (lambda (x) `((id . ,(car x)) (started . ,(cdr x)))) turns)))
+                                                     (blocks . ,(vconcat (mapcar (lambda (x) `((id . ,(car x)) (turn . ,(cdr x)) (type . "text"))) blocks)))))))))
+              (held () (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--held "session/t"))))
+      (snap "e2" '(("t0" . 10.5) ("t1" . 20.5) ("t2" . 30.5)) '(("m0" . "t0") ("m1" . "t1") ("m2" . "t2")))
+      (neomoon-state-load "ui/read" '(("t" . "m2")))
+      (snap "e3" '(("t0" . 20.5) ("t1" . 30.5)) '(("m1" . "t0") ("m2" . "t1")))
+      (should (equal (seq-filter (lambda (id) (string-prefix-p "m" id)) (held)) '("m0" "m1" "m2")))
+      (should (= (neomoon-transcript-catchup-count "t") 0)))))

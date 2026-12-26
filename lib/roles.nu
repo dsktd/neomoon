@@ -9,14 +9,18 @@
 #            A `box` seat is a container that runs one program and nothing of Neomoon's (see `box`).
 #   session  how the session is launched (container/start.sh, through container/role-manifest.sh):
 #            workdir (default @root), seed ({src, dst}: a file of the checkout copied to `dst`
-#            once, when nothing is there yet), mode (`terminal`, the default, or `headless`;
+#            once, when nothing is there yet; a role's Claude settings, `@state/claude/settings.json`,
+#            are also brought up to date at every start, container/role-settings), mode (`terminal`, the default, or `headless`;
 #            `neom role mode <key>` flips it live over this value), name (the session's plate,
 #            default the key), model, settings (a settings file under container/, its @HOME@
 #            filled in), identity (`agent`: the agent identity's text; else the role's own),
 #            first_prompt (what a start says first; default: wait for the user), relay (run under
 #            the compact relay), rotate (honour the session-rotate marker), recycle (false: an ended
 #            idle session is not started fresh), boot_record (record each start and its timing
-#            under .services/<key>), shim_input (true: clients of the role's shim socket may say, interrupt,
+#            under .services/<key>), permission_mode (Claude Code's --permission-mode at every start,
+#            terminal or headless: acceptEdits, auto, manual, dontAsk or plan; unset leaves its
+#            default; a headless session denies every prompt, so it runs only what that mode allows
+#            without one), shim_input (true: clients of the role's shim socket may say, interrupt,
 #            approve and deny; false by default, so the socket only shows state).
 #   access   what the container reaches beyond ~/claude and its own state, all off by default:
 #            gh (its own gh state), notify (the desktop notification socket), wayland (the host's
@@ -27,8 +31,6 @@
 #            `neom mount` and `neom port`), update (its exit 75 asks for a recreate; it takes
 #            the request from inside and is told of a failed update), services (its container
 #            runs the service supervisor).
-#   code     "pin": the container runs the pinned checkout's container/ even while live code is on
-#            (lib/live.nu); unset follows live. The mechanic is pinned.
 #   wake     how the session is woken: channel ({plugin: a channel plugin of container/channels,
 #            state: the directory of its token, env: {KEY: value}
 #            exported for it, first_prompt: the first prompt once it is installed}) and watch
@@ -82,7 +84,8 @@ export def load []: nothing -> record {
         if ($f | describe | str starts-with record) and ("primary" in ($f | columns)) {
             let want = $base | get -o $k | get -o primary | default false
             if $f.primary != $want {
-                error make {msg: $"(file $k): refused: only roles/roles.toml names the primary role \(exactly one, now ($base | transpose k v | where {|r| $r.v.primary? == true } | get k | str join ', ')\); remove `primary` from this file"}
+                let file = dir | path join $"($k).json"
+                error make {msg: $"($file): refused: only roles/roles.toml names the primary role \(exactly one, now ($base | transpose k v | where {|r| $r.v.primary? == true } | get k | str join ', ')\); remove `primary` from this file"}
             }
         }
     }
@@ -96,6 +99,9 @@ export def load []: nothing -> record {
 export def dir []: nothing -> path {
     ($env.XDG_CONFIG_HOME? | default ($env.HOME | path join .config)) | path join neomoon roles
 }
+
+# The user's own Claude settings for a role, laid over the shipped ones (container/role-settings)
+export def claude-settings [key: string]: nothing -> path { dir | path dirname | path join claude $key settings.json }
 
 # The local roles: {key: <its file's record>}
 export def local []: nothing -> record {

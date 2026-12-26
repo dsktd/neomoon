@@ -10,7 +10,8 @@
 ;; What a reply's fenced code block and an Edit row's fold are drawn as, each a
 ;; wrapper around `neomoon-md-fence-function' (or the point `neomoon-transcript-tools-input-functions')
 ;; that leaves alone what it does not know: a diff in place of the raw input of
-;; an Edit, MultiEdit or Write call; Copy under every code block and Eval under
+;; an Edit, MultiEdit or Write call, its changed tokens marked once the fold is
+;; open (neomoon-difft); Copy under every code block and Eval under
 ;; elisp (P2, P11); long elisp and JSON formatted to fit, never changing what
 ;; they say; a mermaid block rendered to an image in the background (P9).  Terms:
 ;; see neomoon.el.
@@ -37,7 +38,8 @@
 
 ;;;; Usage:
 
-;; RET on a diff line visits the file at that line.  Copy is `kill-new' of the
+;; RET on a diff line visits the file at that line.  A ```commit fence is
+;; neomoon-commit's, which draws with `neomoon-fences--diff-text'.  Copy is `kill-new' of the
 ;; code as written; Eval is pressed twice and tells the session `[eval HASH =>
 ;; RESULT]'.  `neomoon-fences-format' returns a fence's formatted text, or nil.
 
@@ -52,6 +54,9 @@
 (require 'neomoon-transcript)
 (require 'neomoon-view)
 (require 'neomoon-core)
+(require 'neomoon-difft)
+
+(declare-function neomoon-edit-show-changes "neomoon-edit")
 
 
 ;;;; Customization
@@ -129,55 +134,126 @@ MARK is \" \" for a common line, \"-\" removed, \"+\" added."
            when (equal (take n rest) needle) return i))
 
 (defun neomoon-fences--diff-hunk (file-lines old new)
-  "The hunk turning OLD into NEW, as (START . ROWS) of (MARK TEXT NEW-LINE).
-Context comes from FILE-LINES, the file after the edit, when it holds NEW."
+  "The hunk turning OLD into NEW, as (START . ROWS) of (MARK TEXT NEW-LINE [K]).
+Context comes from FILE-LINES, the file after the edit, when it holds NEW.  K
+is a changed line's place in OLD (removed) or NEW (added), from 0."
   (let* ((ops (neomoon-fences--diff-ops (neomoon-fences--diff-lines old) (neomoon-fences--diff-lines new)))
          (after (mapcar #'cdr (seq-remove (lambda (op) (equal (car op) "-")) ops)))
          (at (and after (neomoon-fences--diff-find file-lines after)))
          (before (and at (seq-subseq file-lines (max 0 (- at neomoon-fences-diff-context)) at)))
          (tail (and at (take neomoon-fences-diff-context (nthcdr (+ at (length after)) file-lines))))
-         (same (lambda (l) (cons " " l)))
-         (start (1+ (- (or at 0) (length before)))) (line start) rows)
-    (pcase-dolist (`(,mark . ,text) (append (mapcar same before) ops (mapcar same tail)))
-      (push (list mark text line) rows)
+         (start (1+ (- (or at 0) (length before)))) (line start) (i 0) (j 0) marked rows)
+    (pcase-dolist (`(,mark . ,text) ops)
+      (push (pcase mark
+              ("-" (prog1 (list mark text i) (cl-incf i)))
+              ("+" (prog1 (list mark text j) (cl-incf j)))
+              (_ (cl-incf i) (cl-incf j) (list mark text nil)))
+            marked))
+    (pcase-dolist (`(,mark ,text ,k) (append (mapcar (lambda (l) (list " " l nil)) before)
+                                             (nreverse marked)
+                                             (mapcar (lambda (l) (list " " l nil)) tail)))
+      (push (list mark text line k) rows)
       (unless (equal mark "-") (cl-incf line)))
     (cons start (nreverse rows))))
 
 (defvar-keymap neomoon-fences-diff-map :doc "Keys on a diff line." "RET" #'neomoon-fences-diff-visit)
 
-(defun neomoon-fences--diff-text (file hunk)
-  "HUNK of FILE as unified diff text; each line carries its new line number."
+(defun neomoon-fences--diff-text (file hunk &optional key pair old-start)
+  "HUNK of FILE as unified diff text; each line carries its new line number.
+With KEY, a changed line also says which row of which PAIR of neomoon-difft it
+is.  OLD-START is the hunk's first old line when it differs from the new."
   (pcase-let* ((`(,start . ,rows) hunk)
                (count (lambda (not) (seq-count (lambda (r) (not (equal (car r) not))) rows)))
                (line (lambda (text face at)
                        (propertize (concat text "\n") 'face face 'keymap neomoon-fences-diff-map
                                    'neomoon-fences-diff-line (cons file at)))))
-    (concat (funcall line (format "@@ -%d,%d +%d,%d @@" start (funcall count "+") start (funcall count "-"))
+    (concat (funcall line (format "@@ -%d,%d +%d,%d @@" (or old-start start) (funcall count "+") start (funcall count "-"))
                      'diff-hunk-header start)
-            (mapconcat (pcase-lambda (`(,mark ,text ,at))
-                         (funcall line (concat mark text)
-                                  (pcase mark ("+" 'diff-added) ("-" 'diff-removed) (_ 'diff-context))
-                                  at))
+            (mapconcat (pcase-lambda (`(,mark ,text ,at ,k))
+                         (let ((out (funcall line (concat mark text)
+                                             (pcase mark ("+" 'diff-added) ("-" 'diff-removed) (_ 'diff-context))
+                                             at)))
+                           (when (and key k)
+                             (put-text-property 0 1 'neomoon-difft-row
+                                                (list key pair (if (equal mark "-") 'old 'new) k) out))
+                           out))
                        rows ""))))
+
+(defun neomoon-fences--diff-pair (file old new old-text new-text at)
+  "The pair neomoon-difft compares for the edit of FILE from OLD to NEW.
+OLD-TEXT and NEW-TEXT are compared; the edit starts at position AT of both."
+  (let ((head (substring new-text 0 at)))
+    (list :name file :old old-text :new new-text
+          :line (seq-count (lambda (c) (= c ?\n)) head)
+          :column (- at (if-let* ((nl (string-match-p "\n[^\n]*\\'" head))) (1+ nl) 0))
+          :old-lines (neomoon-fences--diff-lines old) :new-lines (neomoon-fences--diff-lines new))))
+
+(defun neomoon-fences--diff-undone (file edits all)
+  "The pairs of EDITS, each the whole FILE before and after it, or nil.
+The edits are undone from the last on; ALL is replace_all.  An edit whose new
+text is not in the file exactly once (at least once with ALL) gives nil."
+  (when-let* (((and (file-readable-p file) (file-regular-p file)))
+              ((<= (file-attribute-size (file-attributes file)) neomoon-difft-max))
+              (text (neomoon-source-text file)))
+    (let (pairs (ok t))
+      (pcase-dolist (`(,old ,new) (reverse edits))
+        (let* ((at (and ok (stringp old) (stringp new) (not (string-empty-p new)) (string-search new text)))
+               (once (and at (or all (not (string-search new text (1+ at)))))))
+          (if (not once) (setq ok nil)
+            (let ((before (if all (string-replace new old text)
+                            (concat (substring text 0 at) old (substring text (+ at (length new)))))))
+              (push (neomoon-fences--diff-pair file old new before text at) pairs)
+              (setq text before)))))
+      (and ok pairs))))
+
+(defun neomoon-fences--diff-pairs (file edits all)
+  "What neomoon-difft compares for EDITS of FILE: whole files, else fragments."
+  (or (neomoon-fences--diff-undone file edits all)
+      (mapcar (pcase-lambda (`(,old ,new))
+                (neomoon-fences--diff-pair file old new (or old "") (or new "") 0))
+              edits)))
+
+(defun neomoon-fences-magit-button (repository &optional rev file)
+  "A button that shows a change in magit, or nil without the app neomoon-edit.
+REPOSITORY, REV and FILE are those of `neomoon-edit-show-changes', which says
+so when code editing is off."
+  (when (fboundp 'neomoon-edit-show-changes)
+    (neomoon-widget-button "Magit" 'secondary
+                           (lambda () (neomoon-edit-show-changes repository rev file))
+                           :help (if rev "Open this change in magit"
+                                   "Open in magit what changed in this file since the last commit"))))
+
+(defun neomoon-fences--diff-magit (file)
+  "The row under the diff of FILE that opens it in magit, or an empty string."
+  (let* ((root (and (file-name-absolute-p file) (not (file-remote-p file)) (file-exists-p file)
+                    (locate-dominating-file file ".git")))
+         (button (and root (neomoon-fences-magit-button root nil file))))
+    (if button (concat button "\n") "")))
 
 (defun neomoon-fences-diff-body (tool)
   "The diff of the tool_use block TOOL, or nil when it is no edit of a file."
   (let* ((input (alist-get 'input tool)) (file (alist-get 'file_path input))
          (edits (and (stringp file) (neomoon-fences--diff-edits (alist-get 'tool tool) input))))
     (when edits
-      (with-memoization (gethash (alist-get 'id tool) neomoon-fences--diff-cache)
-        (let ((lines (neomoon-fences--diff-file-lines file)))
-          (concat (and (eq (alist-get 'replace_all input) t)
-                       (propertize "replace_all: every occurrence, first one shown\n" 'face 'neomoon-time))
-                  (mapconcat (pcase-lambda (`(,old ,new))
-                               (neomoon-fences--diff-text file (neomoon-fences--diff-hunk lines old new)))
-                             edits "")))))))
+      (let* ((id (alist-get 'id tool)) (all (eq (alist-get 'replace_all input) t))
+             (body (with-memoization (gethash id neomoon-fences--diff-cache)
+                     (let ((lines (neomoon-fences--diff-file-lines file)) (n -1))
+                       (concat (and all (propertize "replace_all: every occurrence, first one shown\n" 'face 'neomoon-time))
+                               (mapconcat (pcase-lambda (`(,old ,new))
+                                            (neomoon-fences--diff-text
+                                             file (neomoon-fences--diff-hunk lines old new) id (cl-incf n)))
+                                          edits ""))))))
+        ;; a Write is all added lines: nothing to mark
+        (unless (or (equal (alist-get 'tool tool) "Write") (not (stringp id)) (> (length edits) 8))
+          (neomoon-difft-offer id (lambda () (neomoon-fences--diff-pairs file edits all))))
+        (concat (neomoon-difft-painted body) (neomoon-fences--diff-magit file))))))
 
 (defun neomoon-fences-diff-visit ()
   "Visit the file of the diff line at point, at its line."
   (interactive)
   (pcase-let ((`(,file . ,line) (get-text-property (point) 'neomoon-fences-diff-line)))
     (unless file (user-error "Not on a diff line"))
+    (unless (file-exists-p file) (user-error "%s is not there now" file))
     (pop-to-buffer (find-file-noselect file))
     (goto-char (point-min))
     (forward-line (1- line))))
@@ -475,7 +551,8 @@ WIDTH defaults to that of the window showing the current buffer."
 
 (neomoon-app neomoon-fences-diff :was nm-diff
   :needs (files "reads the edited file")
-  :points ((neomoon-transcript-tools-input-functions . neomoon-fences-diff-body)))
+  :points ((neomoon-transcript-tools-input-functions . neomoon-fences-diff-body)
+           (neomoon-setup-hook . neomoon-difft-watch)))
 (neomoon-app neomoon-fences-buttons :was nm-code-buttons
   :points ((neomoon-setup-hook . neomoon-fences--buttons-hook)))
 (neomoon-app neomoon-fences-format :was nm-code-format

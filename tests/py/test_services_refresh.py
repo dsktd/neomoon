@@ -1,5 +1,4 @@
-"""claude-services refresh with fake runit: only a service whose own files changed restarts,
-the editor never does (a changed run raises an alarm instead)."""
+"""claude-services with fake runit: install-bundled copies shipped services, retire drops them."""
 
 import isolate  # noqa: F401, I001
 import stubbus
@@ -24,7 +23,7 @@ exit 0
 NAMES = ("a", "b", "claude-neomacs")
 
 
-class RefreshTest(unittest.TestCase):
+class ServicesTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -56,32 +55,6 @@ class RefreshTest(unittest.TestCase):
     def cs(self, *a):
         return subprocess.run(["sh", str(SH), *a], env=self.env, capture_output=True, text=True, timeout=60)
 
-    def ups(self):
-        return (self.r / "sv.log").read_text().split()
-
-    def test_unchanged_restarts_nothing(self):
-        self.cs("refresh")
-        self.assertEqual(self.ups(), [])
-        self.assertIn("unchanged", (self.r / "svc/a/log").read_text())
-
-    def test_changed_run_restarts_only_that_one(self):
-        (self.r / "svc/a/run").write_text("#!/bin/sh\nexec sleep 2\n")
-        self.cs("refresh")
-        self.assertIn("up", self.ups())
-        self.assertIn("a", self.ups())
-        self.assertNotIn("b", self.ups())
-        self.assertIn("restarted", (self.r / "svc/a/log").read_text())
-
-    def test_editor_never_restarts_and_alarms(self):
-        (self.r / "svc/claude-neomacs/run").write_text("#!/bin/sh\nexec sleep 2\n")
-        self.cs("refresh")
-        self.assertEqual(self.ups(), [])
-        (alarm,) = stubbus.sent(self.r)
-        self.assertEqual(alarm["alarm"], "editor-restart")
-        self.assertIn("editor restart needed: run changed", alarm["msg"])
-        self.cs("refresh")
-        self.assertEqual(len(stubbus.sent(self.r)), 1)
-
     def bundle(self, n, body):
         b = self.r / "bundled" / n
         b.mkdir(exist_ok=True)
@@ -89,30 +62,23 @@ class RefreshTest(unittest.TestCase):
         (b / "run").chmod(0o755)
         (b / "app.py").write_text(body)
 
-    def test_refresh_recopies_wrapper_service_keeps_host_files(self):
+    def test_install_bundled_recopies_wrapper_service_keeps_host_files(self):
         self.bundle("c", "v1\n")
         self.cs("install-bundled")
-        (self.r / "scan/c/supervise").mkdir(parents=True)
-        os.mkfifo(self.r / "scan/c/supervise/ok")
-        self.cs("restart", "c")
         (self.r / "svc/c/state.json").write_text("{}")
         (self.r / "bundled/c/app.py").write_text("v2\n")
-        (self.r / "sv.log").write_text("")
-        self.cs("refresh")
+        self.cs("install-bundled")
         self.assertEqual((self.r / "svc/c/app.py").read_text(), "v2\n")
         self.assertEqual((self.r / "svc/c/state.json").read_text(), "{}")
-        self.assertIn("c", self.ups())
-        self.assertNotIn("a", self.ups())
-        self.assertNotIn("b", self.ups())
 
-    def test_refresh_leaves_host_owned_service_alone(self):
+    def test_install_bundled_leaves_host_owned_service_alone(self):
         self.bundle("b", "new\n")
         (self.r / "svc/b/app.py").write_text("mine\n")
-        self.cs("refresh")
+        self.cs("install-bundled")
         self.assertEqual((self.r / "svc/b/app.py").read_text(), "mine\n")
 
     def test_every_shipped_run_is_executable(self):
-        # install_bundled skips a service whose run is not executable, so it would never refresh
+        # install_bundled skips a service whose run is not executable
         for run in (SH.parent / "services").glob("*/run"):
             self.assertTrue(os.access(run, os.X_OK), run)
 

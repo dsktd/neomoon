@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""host-service: a systemd user unit of the host as a service of this container.
+
+The user declares it in their Nix config (programs.neomoon.hostServices, host config key
+`host_services`: {NAME: {unit, port?}}), so nothing in ~/claude says what runs on the host: a
+request carries the name alone, and bin/neom-host looks the unit up in its own config. The unit's
+port reaches the containers by a relay the module declares.
+
+  host-service install ROOT   make ROOT/NAME/run for each declared one, disabled: started on demand
+  host-service run NAME       what that run does: start the unit, stay while it runs, and stop it
+                              on `claude-services stop`; a container that merely ends leaves it on
+  host-service active NAME    exit 0 while the host says the unit runs (start-all takes it up again)
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+CONFIG = Path(os.environ.get("NEOMOON_CONFIG") or "/run/claude-config.json")
+SERVICES = Path(os.environ.get("CLAUDE_SERVICES_DIR") or Path.home() / "claude/.services")
+SCAN = Path(os.environ.get("CLAUDE_SERVICES_SCAN") or "/run/claude-services")
+MARK = ".from-host-config"
+EVERY = float(os.environ.get("HOST_SERVICE_EVERY") or 3)
+START_S = 1800  # a first start may download container images
+
+
+def load(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def say(text):
+    print(f"host-service: {text}", flush=True)
+
+
+def install(root):
+    if not CONFIG.exists():  # not known here, which is not the same as none
+        return
+    declared = load(CONFIG).get("host_services") or {}
+    for name in declared:
+        home = root / name
+        if (home / "run").exists() and not (home / MARK).exists():
+            say(f"{name}: not installed, {home} is another service")
+            continue
+        if not (home / MARK).exists():
+            home.mkdir(parents=True, exist_ok=True)
+            (home / "disabled").touch()
+            (home / MARK).touch()
+        (home / "run").write_text(f"#!/bin/sh\nexec python3 -I '{Path(__file__).resolve()}' run {name}\n")
+        (home / "run").chmod(0o755)
+    for mark in root.glob(f"*/{MARK}"):
+        if mark.parent.name not in declared:  # no longer a service; its log stays
+            (mark.parent / "run").unlink(missing_ok=True)
+
+
+def ask(name, action):
+    """Hand the host the request; its id."""
+    ident = f"unit-{int(time.time())}-{uuid.uuid4().hex[:6]}"
+    tmp = SERVICES / f"host/requests/.{ident}.tmp"
+    tmp.write_text(json.dumps({"id": ident, "kind": "unit", "from": os.environ.get("CLAUDE_ROLE") or "manager",
+                               "ts": int(time.time()), "args": {"action": action, "name": name}}))
+    tmp.replace(SERVICES / f"host/requests/{ident}.json")
+    return ident
+
+
+def state(name, since=0):
+    """What systemd said of the unit in the host's last status, None when that is older than SINCE."""
+    status = load(SERVICES / "host/status.json")
+    return (status.get("services") or {}).get(name) if status.get("ts", 0) > since else None
+
+
+def run(name):
+    def ended(*_):
+        if (SCAN / name / "stopping").exists():
+            ask(name, "stop")
+            say("asked the host to stop it")
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, ended)
+    asked, was = time.time(), None
+    ident = ask(name, "start")
+    say("asked the host to start it")
+    while True:
+        time.sleep(EVERY)
+        now = state(name, asked)
+        answer = load(SERVICES / f"host/results/{ident}.json") if was is None else {}
+        if answer.get("ok") is False:
+            why = answer.get("text")
+        elif now == "failed":
+            why = "it failed; on the host: journalctl --user -e"
+        elif was and now and now != "active":
+            why = f"it is {now} on the host"
+        elif not was and time.time() - asked > START_S:
+            why = f"it did not start in {START_S // 60} minutes"
+        else:
+            if now == "active" and not was:
+                was = now
+                say("it runs")
+            continue
+        # Stopped here too, by the supervisor: ending by itself would only start it again
+        say(why)
+        subprocess.Popen(["claude-services", "stop", name], start_new_session=True)
+        signal.pause()
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case ["install", root]:
+            install(Path(root))
+        case ["run", name]:
+            run(name)
+        case ["active", name]:
+            sys.exit(state(name, time.time() - 300) != "active")
+        case _:
+            sys.exit(__doc__)

@@ -29,7 +29,10 @@ def main [root: path] {
     let calls = open --raw $log | lines | enumerate
     let up = $calls | where {|c| $c.item =~ '^podman (run|start) .*claude-manager' } | get -o 0.index
     let down = $calls | where {|c| $c.item =~ '^podman stop .*claude-mechanic' } | get -o 0.index
+    # The restart named its containers for Neomoon's strip; it failed here, so the word is still there
+    let word = try { open ($home | path join claude .services update restarting.json) | get roles } catch { [] }
     rm -rf $dir
+    if manager not-in $word or mechanic not-in $word { error make {msg: $"restarting.json does not name what is recreated: ($word)"} }
     if $up == null { error make {msg: "the manager was not started"} }
     # The fake manager never passes the gate, so the fixed code leaves the mechanic running
     if $down != null and $down < $up { error make {msg: "the mechanic was stopped before the manager was back"} }

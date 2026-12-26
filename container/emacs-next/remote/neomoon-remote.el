@@ -638,7 +638,7 @@ GEN says which poll this is."
                        ((>= code 500) (neomoon-remote-link--ack conn id nil "disconnected"))
                        (t (neomoon-remote-link--ack conn id nil (neomoon-remote-link--reason code text)))))))))
 
-(defconst neomoon-remote-link--acts '("say" "recreate" "live")
+(defconst neomoon-remote-link--acts '("say" "recreate")
   "The ops that are gateway actions: the gateway answers each, once per id.")
 
 (defun neomoon-remote-link--act (conn op)
@@ -652,7 +652,7 @@ gateway's answer, `done', is the op's ack."
                 ,@(if (equal name "say")
                       `((kind . "compose")
                         (args . ((role . ,(neomoon-shim--conn-role conn)) (text . ,(alist-get 'text op)))))
-                    `((kind . ,name) (args . ,(and (alist-get 'action op) `((action . ,(alist-get 'action op))))))))))
+                    `((kind . ,name) (args . nil))))))
     (if-let* (((gethash conn neomoon-remote-link--muxed)) (chan neomoon-remote-link--chan))
         (progn (puthash id conn (neomoon-remote-link--chan-acks chan))
                (neomoon-remote-link--mux-queue `((k . "act") (body . ,act))))
@@ -936,10 +936,19 @@ the request function is given it as a sixth argument (bytes so far)."
 ;; higher code is a runtime update, drawn beside the bundle's version.  Its
 ;; Update button fetches the APK, checks the hash and opens it through an
 ;; intent, so the system's installer asks to install it.  The state is ui/apk.
+;; The question names the running code, and a gateway that kept that build adds
+;; a `delta' (url, size): ranges to copy from the installed APK and the bytes
+;; between them (apkdelta.go).  A delta that fails for any reason is reported
+;; and the whole APK is fetched instead.
+;; An APK of another app id (the manifest's app_id, another host's app) is
+;; never offered: each host's app is updated by its own gateway only.
 
 (require 'nm-apk nil t)
 (defvar nm-apk-version-code nil
   "The running APK's version code; nil when Emacs is not the Neomoon APK.")
+(defvar nm-apk-app-id nil
+  "The running APK's app id, as its build wrote it into `nm-apk'.
+nil in an APK built before it, which takes any manifest.")
 (declare-function android-browse-url "androidfns.c" (url &optional send))
 
 (defun neomoon-remote-update--apk-set (state &rest more)
@@ -954,21 +963,32 @@ the request function is given it as a sixth argument (bytes so far)."
       (error "the gateway's APK manifest is incomplete"))
     m))
 
+(defun neomoon-remote-update--apk-other (m)
+  "The app id of manifest M when it names an app other than this one, or nil.
+A manifest without one, or an APK that does not know its own, matches."
+  (let ((id (alist-get 'app_id m)))
+    (and (stringp id) (stringp nm-apk-app-id) (not (equal id nm-apk-app-id)) id)))
+
 (defun neomoon-remote-update-apk-check (&optional then)
   "Ask the gateway for its APK's version code when this Emacs is the APK.
+An APK of another app id is not offered (state other-app).
 Then call THEN with no arguments, whatever the answer."
   (if (not nm-apk-version-code)
       (when then (funcall then))
-    (funcall neomoon-remote-link-request-function "GET" "client/apk/manifest" nil 30
+    (funcall neomoon-remote-link-request-function "GET"
+             (format "client/apk/manifest?from=%d" nm-apk-version-code) nil 30
              (lambda (reply)
                (condition-case nil
                    (let ((m (and (eql (car reply) 200)
                                  (neomoon-remote-update--apk-manifest
                                   (encode-coding-string
                                    (if (consp (cdr reply)) (cadr reply) (cdr reply)) 'utf-8 t)))))
-                     (if (and m (> (alist-get 'version_code m) nm-apk-version-code))
-                         (neomoon-remote-update--apk-set "available" (cons 'manifest m))
-                       (neomoon-remote-update--apk-set "current")))
+                     (cond ((and m (neomoon-remote-update--apk-other m))
+                            (neomoon-remote-update--apk-set
+                             "other-app" (cons 'app_id (neomoon-remote-update--apk-other m))))
+                           ((and m (> (alist-get 'version_code m) nm-apk-version-code))
+                            (neomoon-remote-update--apk-set "available" (cons 'manifest m)))
+                           (t (neomoon-remote-update--apk-set "current"))))
                  ;; no APK served, or an unreadable manifest: nothing to offer
                  (error (neomoon-remote-update--apk-set "current")))
                (when then (funcall then))))))
@@ -986,29 +1006,76 @@ Then call THEN with no arguments, whatever the answer."
   "Make the runtime update of manifest M failed with TEXT."
   (neomoon-remote-update--apk-set "failed" (cons 'manifest m) (cons 'text text)))
 
-(defun neomoon-remote-update-apk-install (m)
-  "Fetch the gateway's APK of manifest M and hand it to the installer."
-  (neomoon-remote-update--set "runtime")
-  (neomoon-remote-update--apk-set "fetching" (cons 'manifest m))
+(defvar neomoon-remote-update--apk-maps "/proc/self/maps"
+  "The file that names what this process has mapped, its own APK among it.")
+
+(defun neomoon-remote-update--apk-self ()
+  "The bytes of the APK this app runs from, else of the last one fetched, or nil."
+  (let ((maps (or (nm-boot--read neomoon-remote-update--apk-maps) "")))
+    (or (and (stringp nm-apk-app-id)
+             (string-match (concat "/[^ \n]*/" (regexp-quote nm-apk-app-id)
+                                   "-[^/ \n]*/base\\.apk")
+                           maps)
+             (nm-boot--read (match-string 0 maps)))
+        (nm-boot--read (locate-user-emacs-file "nm-remote/neomoon.apk")))))
+
+(defun neomoon-remote-update--apk-rebuild (delta old)
+  "The APK that the bytes DELTA make of the bytes OLD."
+  (let* ((at (1+ (string-search "\n" delta)))
+         (ops (alist-get 'ops (json-parse-string (substring delta 0 at)
+                                                 :object-type 'alist :array-type 'list))))
+    (mapconcat (lambda (op)
+                 (pcase-exhaustive op
+                   (`(,n) (setq at (+ at n)) (substring delta (- at n) at))
+                   (`(,from ,n) (substring old from (+ from n)))))
+               ops "")))
+
+(defun neomoon-remote-update--apk-fetch (m url size then fail)
+  "Fetch URL of manifest M, SIZE bytes, with its progress in ui/apk.
+Call THEN with the bytes, or FAIL with the message."
+  (neomoon-remote-update--apk-set "fetching" (cons 'manifest m) (cons 'size size))
   (let ((nm-boot--limit 600)
         (t0 (float-time)) (last 0))     ; tens of MB, maybe over a relay
     (neomoon-remote-update--get
-     (alist-get 'url m)
-     (lambda (bytes)
-       (condition-case err (neomoon-remote-update--apk-open m bytes)
-         (error (neomoon-remote-update--apk-fail m (error-message-string err)))))
-     (lambda (text) (neomoon-remote-update--apk-fail m text))
+     url then fail
      (lambda (got)                      ; at most one redraw a second
        (when (>= (- (float-time) last) 1)
          (setq last (float-time))
          (neomoon-remote-update--apk-set
-          "fetching" (cons 'manifest m) (cons 'received got)
+          "fetching" (cons 'manifest m) (cons 'size size) (cons 'received got)
           (cons 'seconds (round (- last t0)))))))))
+
+(defun neomoon-remote-update-apk-install (m)
+  "Fetch the gateway's APK of manifest M and hand it to the installer.
+With a delta in M and the old APK at hand only the difference is fetched."
+  (neomoon-remote-update--set "runtime")
+  (let* ((delta (alist-get 'delta m)) (old (and delta (neomoon-remote-update--apk-self)))
+         (fail (lambda (text) (neomoon-remote-update--apk-fail m text)))
+         (open (lambda (bytes)
+                 (condition-case err (neomoon-remote-update--apk-open m bytes)
+                   (error (funcall fail (error-message-string err))))))
+         (whole (lambda ()
+                  (neomoon-remote-update--apk-fetch
+                   m (alist-get 'url m) (alist-get 'size m) open fail)))
+         (miss (lambda (text)
+                 (neomoon-remote-telemetry-send
+                  "error" (concat "APK delta: " text "; fetching the whole APK"))
+                 (funcall whole))))
+    (if (not old) (funcall whole)
+      (neomoon-remote-update--apk-fetch
+       m (alist-get 'url delta) (alist-get 'size delta)
+       (lambda (bytes)
+         (let ((apk (condition-case err (neomoon-remote-update--apk-rebuild bytes old)
+                      (error (error-message-string err)))))
+           (cond ((equal (secure-hash 'sha256 apk) (alist-get 'sha256 m)) (funcall open apk))
+                 ((multibyte-string-p apk) (funcall miss apk))
+                 (t (funcall miss "the rebuilt file has another hash")))))
+       miss))))
 
 (defun neomoon-remote-update--apk-fetching (doc)
   "The words of the fetch in DOC: bytes of the size, percent, seconds."
   (let ((got (alist-get 'received doc))
-        (size (alist-get 'size (alist-get 'manifest doc))))
+        (size (alist-get 'size doc)))
     (concat "  fetching the runtime"
             (when got
               (format " %d%s MB%s, %d s" (/ got 1000000)
@@ -1025,6 +1092,8 @@ A head of its own, so each change of ui/apk (the fetch's progress) redraws it."
       ("available" (concat "  " (propertize "runtime update available" 'face 'neomoon-pending)))
       ("fetching" (neomoon-remote-update--apk-fetching doc))
       ("installing" "  the installer has the runtime; tap Update to open it again")
+      ("other-app" (format "  the gateway's runtime is another app's (%s), not offered"
+                           (alist-get 'app_id doc)))
       ("failed" (concat "  runtime update failed: " (alist-get 'text doc))))))
 
 (defun neomoon-remote-update-check (&optional install)
@@ -1355,6 +1424,7 @@ While the link's channel is up the gateway pushes versions, so nothing is asked.
 (declare-function neomoon-transcript--read-shared "neomoon-transcript" (doc))
 (declare-function neomoon-view-name "neomoon-view" (&optional buffer))
 (defvar neomoon-view-arg)
+(defvar neomoon-transcript-first-marker)
 
 (declare-function neomoon-devices-link "neomoon-devices" (service))
 (defvar neomoon-remote--read-told nil "Each role's marker as the desktop last heard or told it: (ROLE . ID).")
@@ -1373,7 +1443,7 @@ While the link's channel is up the gateway pushes versions, so nothing is asked.
 
 (defun neomoon-remote--read-adopt (role reply)
   "Move the marker of ROLE forward to the desktop's, the REPLY of \"unread mark\"."
-  (when-let* ((text (ignore-errors (car (read-from-string reply)))) ((stringp text)) ((string-prefix-p "ok\n" text)))
+  (when-let* ((text (ignore-errors (car (read-from-string reply)))) ((stringp text)) ((string-match-p "\\`ok\n." text)))
     (neomoon-remote--read-note role (substring text 3))   ; first: the move below flushes, and is not told back
     (neomoon-transcript--catchup-mark role (substring text 3))))
 
@@ -1400,7 +1470,9 @@ While the link's channel is up the gateway pushes versions, so nothing is asked.
       (neomoon-remote--read-ask (car (split-string (buffer-local-value 'neomoon-view-arg (window-buffer window))))))))
 
 (defun neomoon-remote-read-start ()
-  "Share the marker at its moves, a shown transcript, the focus and a live link."
+  "Share the marker at its moves, a shown transcript, the focus and a live link.
+A role without one waits for the desktop's: one made here would be told."
+  (setq neomoon-transcript-first-marker nil)
   (neomoon-subscribe '("ui/read") #'neomoon-remote--read-moved)
   (neomoon-subscribe '("read") #'neomoon-remote--read-pushed)
   (add-hook 'window-buffer-change-functions #'neomoon-remote--read-shown)
@@ -1487,29 +1559,19 @@ word (the user, 12-20)."
 
 ;;; The host's actions
 ;;
-;; Recreate and Live are gateway actions the host takes from a device that is
-;; not read-only: ops (`neomoon-op-send') of the first role's link, refused
+;; Recreate is a gateway action the host takes from a device that is not
+;; read-only: an op (`neomoon-op-send') of the first role's link, refused
 ;; with the gateway's message in the op record (ui/ops).
-
-(defun neomoon-remote--host-op (op action)
-  "Send the gateway action OP with ACTION to the first role's link."
-  (neomoon-op-send (or (car neomoon-roles) (user-error "No role followed yet"))
-                   `((op . ,op) ,@(and action `((action . ,action)))
-                     (place . ,(string-trim (format "host %s %s" op (or action ""))))))
-  (message "%s: sent to the host" op))
 
 (defun neomoon-remote-recreate ()
   "Recreate the host's containers on the staged image."
   (interactive)
   (when (yes-or-no-p "Recreate the containers on the staged image? ")
-    (neomoon-remote--host-op "recreate" nil)))
+    (neomoon-op-send (or (car neomoon-roles) (user-error "No role followed yet"))
+                     '((op . "recreate") (place . "host recreate")))
+    (message "recreate: sent to the host")))
 
-(defun neomoon-remote-live (state)
-  "Turn the host's live reload \"on\" or \"off\" (STATE)."
-  (interactive (list (completing-read "Live: " '("on" "off") nil t)))
-  (neomoon-remote--host-op "live" state))
-
-(neomoon-app remote-host :commands ((neomoon-remote-recreate "R" "tools") (neomoon-remote-live "O" "tools")))
+(neomoon-app remote-host :commands ((neomoon-remote-recreate "R" "tools")))
 
 (defun neomoon-remote--apps ()
   "The apps a remote client adds to the desktop's (`neomoon-apps-index').
@@ -1519,6 +1581,12 @@ push endpoint (neomoon-phone.el) are the phone's shape: Android only."
   (seq-uniq (append '(neomoon-remote)
                     (and (eq system-type 'android) '(neomoon-phone))
                     neomoon-apps)))
+
+;; A phone writes in the foot: its buttons and tabs are on that box.  Set as this file loads, not at
+;; the start: an update loads the files into the running client and starts nothing, and the chat then
+;; had a box too, beside the foot's (the user, 12-25).
+(defvar neomoon-embed-on)
+(setq neomoon-embed-on nil)
 
 (defun neomoon-remote ()
   "Start Neomoon here as a remote client of the gateway.

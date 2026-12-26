@@ -123,7 +123,7 @@ FOLDED = {
     "system/permission_check_status", "system/task_updated", "system/task_progress",
     "system/background_tasks_changed", "system/commands_changed",
     "control_request", "control_response", "control_cancel_request", "keep_alive", "tool_progress",
-    "shim_user", "shim_permission", "shim_note", "shim_restart",
+    "shim_user", "shim_permission", "shim_note", "shim_restart", "shim_trouble",
 }  # fmt: skip
 
 
@@ -284,8 +284,10 @@ class Screen:
         self.note("context compacted")
 
     def on_system_api_retry(self, event: dict) -> None:
+        status = event.get("error_status")
+        status = f"HTTP {status} " if status else ""
         self.line(
-            f"API retry {event.get('attempt')}: {event.get('error') or ''}", YELLOW
+            f"API retry {event.get('attempt')}: {status}{event.get('error') or ''}", YELLOW
         )
 
     def on_broker_asked(self, event: dict) -> None:

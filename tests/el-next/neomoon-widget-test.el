@@ -22,7 +22,7 @@
     (dolist (r '(text svg))
       (neomoon-widget-test--with r
         (push (list (string-width (neomoon-widget-chip "agent" :agent)) (string-width (neomoon-widget-meter 3 6))
-                    (string-width (neomoon-widget-state 'running :agent)))
+                    (string-width (neomoon-widget-gutter :agent)))
               widths)))
     (should (equal (car widths) (cadr widths)))))
 
@@ -51,17 +51,31 @@
   (neomoon-widget-test--with 'svg
     (let ((chip (neomoon-widget-test--data (neomoon-widget-chip "a<b" :agent)))
           (meter (neomoon-widget-test--data (neomoon-widget-meter 5 10)))
-          (ring (neomoon-widget-test--data (neomoon-widget-state 'running :command)))
-          (cross (neomoon-widget-test--data (neomoon-widget-state 'fail :command))))
+          (ring (neomoon-widget-test--data (neomoon-widget-gutter :command)))
+          (line (neomoon-widget-test--data (neomoon-widget-gutter))))
       (should (string-match-p "<text [^>]*>a&lt;b</text>" chip))
       (should (string-match-p (regexp-quote (neomoon-transcript-colour :agent)) chip))
       (should (string-match-p (regexp-quote (neomoon-theme-color 'run)) meter))
       (should (string-match-p "width='5\\.0*'" meter))   ; half of ten cells at one pixel each
       (should (string-match-p "<circle[^>]*fill='none'" ring))
-      (should (string-match-p (regexp-quote (neomoon-transcript-colour :error)) cross))
+      (should (string-search (neomoon-transcript-colour :command) ring))
+      (should (string-search (neomoon-transcript-colour :gutter) line))
+      (should-not (string-search "<circle" line))
       ;; one image per data
-      (should (eq (get-text-property 0 'display (neomoon-widget-state 'ok :agent))
-                  (get-text-property 0 'display (neomoon-widget-state 'ok :agent)))))))
+      (should (eq (get-text-property 0 'display (neomoon-widget-gutter :agent))
+                  (get-text-property 0 'display (neomoon-widget-gutter :agent)))))))
+
+(ert-deftest neomoon-widget-room-stays-while-nobody-sees-the-buffer ()
+  "The daemon's own frame does not count, and a hidden buffer keeps its width."
+  (with-temp-buffer
+    (should (= (neomoon-widget-room) 80))
+    (let ((window (selected-window)) (mine t))
+      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window)))
+                ((symbol-function 'neomoon-widget-nobodys-p) (lambda (_) (not mine)))
+                ((symbol-function 'window-body-width) (lambda (&rest _) (if mine 170 40))))
+        (should (= (neomoon-widget-room) 169))
+        (setq mine nil)
+        (should (= (neomoon-widget-room) 169))))))
 
 (ert-deftest neomoon-widget-live-rows-never-wrap ()
   "Narrow and wide rows are cut to the window: no line is wider than the room."

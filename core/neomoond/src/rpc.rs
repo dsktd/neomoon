@@ -7,9 +7,9 @@
 //! body `{reply}`: the text `neomoon-api-call` returns) in `bus/editor/rpc/replies/<id>.json`.
 //!
 //! The request is addressed (`to`) to one daemon: the active one the user chose
-//! (`~/claude/.services/editor/use`: `gnu`, or the Neomacs slot `a` (bus name `neomacs`, also
-//! written `neomacs`, the default) or `b`), never another that happens to run, or the other
-//! Neomacs slot, the development slot (`--target dev`, `Target`). Each
+//! (`~/claude/.services/editor/use`: `gnu`, or a slot of the table in `slots.rs`, the first by
+//! default), never another that happens to run, or a slot that is not active: the development slot
+//! (`--target dev`, `Target`) or one by name. Each
 //! daemon registers its entries in `bus/editor/rpc/registry-<daemon>.json` while it serves, and
 //! logs each call it answers in `emacs/eval-log.jsonl` (the body carries session, caller and
 //! client for it). Without the primary's file nothing is sent: the call goes through emacsclient to
@@ -33,25 +33,29 @@ use serde_json::json;
 use crate::envelope::Envelope;
 use crate::envelope::Kind;
 use crate::journal::Journal;
+use crate::slots;
+use crate::slots::Slot;
 
 const TIMEOUT: Duration = Duration::from_secs(25);
 
-/// How long a promotion waits for one dev-slot reload to finish.
+/// How long a live reload may take to finish.
 const RELOAD_WAIT: Duration = Duration::from_secs(60);
 
-/// Which daemon a call goes to: `live` is the active one the user chose, `dev` the other Neomacs
-/// slot (which never falls back to emacsclient).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Which daemon a call goes to: `live` is the active one the user chose, `dev` the development
+/// slot, `slot` one by name; the last two never fall back to emacsclient.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Target {
     Live,
     Dev,
+    Slot(String),
 }
 
 impl Target {
     /// The target ARG names (`--target`), else ENV (`NEOMOON_EMACS_TARGET`), else `dev` for an
     /// agent a session started (CHILD), else `live`: the manager's own session, Neomoon's frames, the
-    /// gateway and scripts stay on live.
+    /// gateway and scripts stay on live. A word of a slot of TABLE names that slot.
     pub fn pick(
+        table: &[Slot],
         arg: Option<&str>,
         env: Option<&str>,
         child: bool,
@@ -59,7 +63,9 @@ impl Target {
         match arg.or(env.filter(|e| !e.is_empty())) {
             Some("live") => Ok(Target::Live),
             Some("dev") => Ok(Target::Dev),
-            Some(other) => Err(format!("invalid: target {other} (live or dev)")),
+            Some(other) => slots::find(table, other)
+                .map(|s| Target::Slot(s.name.clone()))
+                .ok_or_else(|| format!("invalid: target {other} (live, or a slot: {})", slots::names(table))),
             None if child => Ok(Target::Dev),
             None => Ok(Target::Live),
         }
@@ -68,27 +74,19 @@ impl Target {
     pub fn resolve(arg: Option<&str>) -> Result<Target, String> {
         let env = std::env::var("NEOMOON_EMACS_TARGET").ok();
         let child = std::env::var("CLAUDE_CODE_CHILD_SESSION").is_ok_and(|v| !v.is_empty());
-        Target::pick(arg, env.as_deref(), child)
+        Target::pick(&slots::table(&services()), arg, env.as_deref(), child)
     }
 
     /// The daemon's bus name: live resolves through the `editor/active` link (the word in
     /// `editor/use` only until `editor-socket` first wrote the links), dev only through
-    /// `editor/dev`, behind `dev_guard`: a dev call never reaches the active daemon.
-    fn daemon(self) -> Result<&'static str, String> {
+    /// `editor/dev`, behind `guard`: neither it nor a slot by name reaches the active daemon,
+    /// unless the name is the active slot's.
+    fn daemon(&self) -> Result<String, String> {
+        let services = services();
         match self {
             Target::Live => Ok(live_daemon()),
-            Target::Dev => dev_guard(&services(), &dir()),
-        }
-    }
-
-    /// The bus name of TARGET when `editor/use` holds USE.
-    fn of(target: Target, use_: &str) -> &'static str {
-        match (target, use_) {
-            (Target::Live, "gnu") => "gnu",
-            (Target::Live, "b") => "b",
-            (Target::Live, _) => "neomacs",
-            (Target::Dev, "b") => "neomacs",
-            (Target::Dev, _) => "b",
+            Target::Dev => dev_guard(&services, &dir()),
+            Target::Slot(name) => slot_guard(&services, &dir(), name),
         }
     }
 }
@@ -97,87 +95,137 @@ fn services() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("claude/.services")
 }
 
-/// The word in `editor/use`, `a` for the old `neomacs` and for no file.
-fn use_word() -> String {
-    match std::fs::read_to_string(services().join("editor/use")).unwrap_or_default().trim() {
-        "gnu" => "gnu",
-        "b" => "b",
-        _ => "a",
+/// The daemon `editor/use` names (SERVICES): gnu, else a slot's bus name, the first slot's without
+/// a word for one.
+fn used(services: &std::path::Path) -> String {
+    let word = std::fs::read_to_string(services.join("editor/use")).unwrap_or_default();
+    if word.trim() == "gnu" {
+        return "gnu".into();
     }
-    .into()
+    let table = slots::table(services);
+    slots::find(&table, word.trim()).unwrap_or(&table[0]).bus.clone()
 }
 
 /// The active daemon's bus name, through `editor/active`.
-fn live_daemon() -> &'static str {
-    link(&services(), "active").map_or_else(|_| Target::of(Target::Live, &use_word()), |(_, d)| d)
+fn live_daemon() -> String {
+    let services = services();
+    link(&services, "active").map_or_else(|_| used(&services), |(_, d)| d)
 }
 
 /// The bus name of a daemon's service directory.
-fn bus_name(service: &std::path::Path) -> Option<&'static str> {
-    match service.file_name()?.to_str()? {
-        "claude-neomacs" => Some("neomacs"),
-        "claude-neomacs-b" => Some("b"),
-        "emacs" => Some("gnu"),
-        _ => None,
+fn bus_name(
+    table: &[Slot],
+    service: &std::path::Path,
+) -> Option<String> {
+    let name = service.file_name()?.to_str()?;
+    if name == "emacs" {
+        return Some("gnu".into());
     }
+    table.iter().find(|s| s.service == name).map(|s| s.bus.clone())
 }
 
-/// The slot a bus name is: `a`, `b`, or `` for GNU (what the registry's `slot` says).
-fn slot_of(daemon: &str) -> &'static str {
-    match daemon {
-        "neomacs" => "a",
-        "b" => "b",
-        _ => "",
-    }
+/// The id a daemon's registry reports as its slot: `` for GNU.
+fn slot_id<'a>(
+    table: &'a [Slot],
+    daemon: &str,
+) -> &'a str {
+    table.iter().find(|s| s.bus == daemon).map_or("", |s| s.id.as_str())
 }
 
-/// The target of the Neomacs slot `a` or `b`: `dev` or `live`, by which one `editor/dev` and
-/// `editor/active` name; a slot that is neither is refused.
-pub fn slot_target(slot: &str) -> Result<Target, String> {
-    let services = services();
-    [("dev", Target::Dev), ("active", Target::Live)]
-        .into_iter()
-        .find(|(name, _)| link(&services, name).is_ok_and(|(_, daemon)| slot_of(daemon) == slot))
-        .map(|(_, target)| target)
-        .ok_or_else(|| format!("refused: slot {slot} is neither the active nor the dev slot; nothing sent"))
+/// The target of the slot WORD names: `live` when it is the active one (SERVICES), else that slot.
+fn slot_target(
+    services: &std::path::Path,
+    word: &str,
+) -> Result<Target, String> {
+    let table = slots::table(services);
+    let slot = slots::find(&table, word)
+        .ok_or_else(|| format!("refused: no slot {word}, one of: {}; nothing sent", slots::names(&table)))?;
+    Ok(match link(services, "active") {
+        Ok((_, daemon)) if daemon == slot.bus => Target::Live,
+        _ => Target::Slot(slot.name.clone()),
+    })
 }
 
 /// `editor/NAME` resolved: (the service directory it points at, canonical; its bus name).
-fn link(services: &std::path::Path, name: &str) -> Result<(PathBuf, &'static str), String> {
+fn link(
+    services: &std::path::Path,
+    name: &str,
+) -> Result<(PathBuf, String), String> {
     let path = services.join("editor").join(name);
     std::fs::read_link(&path).map_err(|_| format!("no link {}", path.display()))?;
     let target = path.canonicalize().map_err(|_| format!("{} points nowhere", path.display()))?;
-    let daemon = bus_name(&target).ok_or_else(|| format!("{} points at {}, no daemon", path.display(), target.display()))?;
+    let daemon = bus_name(&slots::table(services), &target)
+        .ok_or_else(|| format!("{} points at {}, no daemon", path.display(), target.display()))?;
     Ok((target, daemon))
 }
 
-/// The dev slot's bus name, only when every check says it is not the active daemon: `editor/dev`
-/// and `editor/active` resolve to different Neomacs service directories and sockets, the dev
-/// daemon serves the bus and its registry reports a slot other than the active one. Anything
+fn refused(why: String) -> String {
+    format!("refused: dev call blocked, {why}; nothing sent")
+}
+
+/// The dev slot's bus name: `editor/dev`, behind `guard`.
+fn dev_guard(
+    services: &std::path::Path,
+    bus: &std::path::Path,
+) -> Result<String, String> {
+    let dev = link(services, "dev").map_err(|e| refused(format!("{e} (neom editor use writes it)")))?;
+    guard(services, bus, dev, "dev")
+}
+
+/// The bus name of the slot NAME: the active daemon's when it is the active slot's, else behind
+/// `guard`.
+fn slot_guard(
+    services: &std::path::Path,
+    bus: &std::path::Path,
+    name: &str,
+) -> Result<String, String> {
+    let table = slots::table(services);
+    let slot = slots::find(&table, name)
+        .ok_or_else(|| format!("refused: no slot {name}, one of: {}; nothing sent", slots::names(&table)))?;
+    if let Ok((_, active)) = link(services, "active") {
+        if active == slot.bus {
+            return Ok(active);
+        }
+    }
+    let dir = services.join(&slot.service);
+    let dir = dir.canonicalize().unwrap_or(dir);
+    guard(services, bus, (dir, slot.bus.clone()), name)
+}
+
+/// THEIRS (a service directory and its bus name, called LABEL), only when every check says it is not
+/// the active daemon: it and `editor/active` are different Neomacs service directories and sockets,
+/// the daemon serves the bus and its registry reports a slot other than the active one. Anything
 /// else is refused (`refused:`) or the slot does not run (`noserver:`); never the active daemon.
-fn dev_guard(services: &std::path::Path, bus: &std::path::Path) -> Result<&'static str, String> {
-    let refuse = |why: String| format!("refused: dev call blocked, {why}; nothing sent");
-    let (dev, daemon) = link(services, "dev").map_err(|e| refuse(format!("{e} (neom editor use writes it)")))?;
-    let (active, active_daemon) = link(services, "active").map_err(|e| refuse(format!("{e} (neom editor use writes it)")))?;
+fn guard(
+    services: &std::path::Path,
+    bus: &std::path::Path,
+    theirs: (PathBuf, String),
+    label: &str,
+) -> Result<String, String> {
+    let (dev, daemon) = theirs;
+    let (active, active_daemon) =
+        link(services, "active").map_err(|e| refused(format!("{e} (neom editor use writes it)")))?;
     if dev == active || daemon == active_daemon {
-        return Err(refuse(format!("editor/dev and editor/active are both {}", dev.display())));
+        return Err(refused(format!("editor/{label} and editor/active are both {}", dev.display())));
     }
     if daemon == "gnu" {
-        return Err(refuse("editor/dev points at GNU Emacs, not a Neomacs slot".into()));
+        return Err(refused(format!("editor/{label} points at GNU Emacs, not a Neomacs slot")));
     }
     let service = dev.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    let not_running = |why: &str| format!("noserver: dev slot not running ({why}); start its service: claude-services start {service} in the editor container");
+    let not_running =
+        |why: &str| format!("noserver: {label} slot not running ({why}); start its service: claude-services start {service} in the editor container");
     let socket = dev.join("socket").canonicalize().map_err(|_| not_running("no socket"))?;
     if active.join("socket").canonicalize().is_ok_and(|s| s == socket) {
-        return Err(refuse(format!("the dev socket {} is the active one's", socket.display())));
+        return Err(refused(format!("the {label} socket {} is the active one's", socket.display())));
     }
     let registry = bus.join(format!("registry-{daemon}.json"));
     let text = std::fs::read_to_string(&registry).map_err(|_| not_running("not serving the bus"))?;
-    let value: Value = serde_json::from_str(&text).map_err(|_| refuse(format!("{} does not read", registry.display())))?;
+    let value: Value = serde_json::from_str(&text).map_err(|_| refused(format!("{} does not read", registry.display())))?;
     let slot = value["slot"].as_str().unwrap_or("?");
-    let active_slot = slot_of(active_daemon);
-    if slot != slot_of(daemon) || slot == active_slot {
-        return Err(refuse(format!("the dev daemon reports slot {slot:?}, the active slot is {active_slot:?}")));
+    let table = slots::table(services);
+    let active_slot = slot_id(&table, &active_daemon);
+    if slot != slot_id(&table, &daemon) || slot == active_slot {
+        return Err(refused(format!("the dev daemon reports slot {slot:?}, the active slot is {active_slot:?}")));
     }
     Ok(daemon)
 }
@@ -191,7 +239,7 @@ pub fn dir() -> PathBuf {
 }
 
 /// The daemon the user chose as primary (the active one).
-pub fn primary() -> &'static str {
+pub fn primary() -> String {
     live_daemon()
 }
 
@@ -273,11 +321,12 @@ fn eval(
 ) -> Result<String, String> {
     let daemon = primary();
     let services = services();
-    let socket = match daemon {
-        "gnu" => services.join("emacs/socket"),
-        "b" => services.join("claude-neomacs-b/socket"),
-        _ => services.join("claude-neomacs/socket"),
+    let table = slots::table(&services);
+    let service = match daemon.as_str() {
+        "gnu" => "emacs",
+        bus => &table.iter().find(|s| s.bus == bus).unwrap_or(&table[0]).service,
     };
+    let socket = services.join(service).join("socket");
     if !socket.exists() {
         return Err(format!(
             "noserver: the primary daemon {daemon} serves neither the bus nor {}",
@@ -354,36 +403,73 @@ pub fn call(
     call_target(Target::resolve(None)?, words, timeout, client)
 }
 
-/// A call to TARGET. A `live reload` to the live daemon is staged on the dev slot instead (see
-/// `promote`): the active slot never takes a reload while the slots run; the user hands over.
+/// A call to TARGET. A `live reload` goes to every slot with live code whatever TARGET is (the
+/// user, 12-23): it follows the slots' code, not which slot is in use. A slot with promoted code
+/// takes only what was promoted (bin/neomoon-promote).
 pub fn call_target(
     target: Target,
     words: &[String],
     timeout: Duration,
     client: &str,
 ) -> Result<String, String> {
-    // Until the development slot was ever started (no `bin` in its service directory: a host
-    // whose editor container predates the slots), a live reload goes to live alone. A dev call
-    // never becomes a live one: it passes `dev_guard` or fails.
-    let slots = services().join("editor/dev/bin").exists();
-    if slots && target == Target::Live && is_reload(words) {
-        let out = promote(&mut |w| send_to(Target::Dev, w, timeout, client), words, RELOAD_WAIT);
+    if is_reload(words) {
+        if let Some(out) = reload_live(&services(), &mut |to, w| send_to(to, w, timeout, client), words, RELOAD_WAIT) {
+            return out;
+        }
+    }
+    send_to(&target, words, timeout, client)
+}
+
+/// The reload WORDS on each slot with live code that was ever started (a `bin` in its service
+/// directory), each one's outcome in its `health` file. None on a host whose editor container
+/// predates the slots (nothing at editor/dev was started either): the call goes to its target. A dev
+/// call never becomes a live one: it passes `guard` or fails. With several live slots one that does
+/// not run is named and passed over while another took the code.
+fn reload_live(
+    services: &std::path::Path,
+    send: &mut dyn FnMut(&Target, &[String]) -> Result<String, String>,
+    words: &[String],
+    wait: Duration,
+) -> Option<Result<String, String>> {
+    let table = slots::table(services);
+    let live: Vec<&Slot> = table
+        .iter()
+        .filter(|s| s.takes_live_code(services) && services.join(&s.service).join("bin").exists())
+        .collect();
+    if live.is_empty() {
+        return services
+            .join("editor/dev/bin")
+            .exists()
+            .then(|| Err("refused: no slot with live code was ever started; nothing sent".into()));
+    }
+    let (mut done, mut failed, mut stopped) = (vec![], vec![], vec![]);
+    for slot in live {
+        let label = slot.name.to_uppercase();
+        let out = slot_target(services, &slot.name).and_then(|to| reload(&mut |w| send(&to, w), words, wait, &label));
         let health = match &out {
             Ok(_) => format!("ok {}\n", words[2..].join(" ")),
             Err(e) => format!("{e}\n"),
         };
-        let _ = std::fs::write(services().join("editor/dev/health"), health);
-        return out;
+        let _ = std::fs::write(services.join(&slot.service).join("health"), health);
+        match out {
+            Ok(text) => done.push(text),
+            Err(e) if e.contains("noserver:") => stopped.push(e),
+            Err(e) => failed.push(e),
+        }
     }
-    send_to(target, words, timeout, client)
+    Some(if !failed.is_empty() || done.is_empty() {
+        Err([failed, stopped, done].concat().join("\n"))
+    } else {
+        Ok([done, stopped].concat().join("\n"))
+    })
 }
 
 fn is_reload(words: &[String]) -> bool {
     words.len() >= 2 && words[0] == "live" && words[1] == "reload"
 }
 
-/// Why the stage's result is not clean, if it is not: a finished run with no errors and verify ok.
-pub fn stage_clean(result: &str) -> Result<(), String> {
+/// Why a reload's result is not clean, if it is not: a finished run with no errors and verify ok.
+pub fn reload_clean(result: &str) -> Result<(), String> {
     let v: Value = serde_json::from_str(result).map_err(|_| format!("no result: {result}"))?;
     if v["state"] != "done" {
         return Err(format!("reload still {}", v["state"]));
@@ -398,61 +484,31 @@ pub fn stage_clean(result: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Why the stage's smoke test answer is not clean, if it is not.
-pub fn smoke_clean(answer: &str) -> Result<(), String> {
-    let v: Value = serde_json::from_str(answer).map_err(|_| format!("no smoke result: {answer}"))?;
-    let bad = v["unexpected"].as_array().map_or(0, Vec::len);
-    if bad > 0 {
-        return Err(format!("smoke tests failed: {}", v["unexpected"]));
-    }
-    Ok(())
-}
-
-/// Reload WORDS in stage twice (a second load shows stacked advice and state) and run the ERT
-/// smoke tests of the files. `stage` sends one call to the dev slot. The active slot is never
-/// sent the reload: the user hands over to the dev slot when it is clean (the user, 12-11).
-/// The failure or the answer says what stage did; `editor/dev/health` keeps it.
-fn promote(
-    stage: &mut dyn FnMut(&[String]) -> Result<String, String>,
+/// Send the reload WORDS by `send` and wait for its result, which is the answer when it is clean.
+fn reload(
+    send: &mut dyn FnMut(&[String]) -> Result<String, String>,
     words: &[String],
     wait: Duration,
+    label: &str,
 ) -> Result<String, String> {
-    let words_of = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
-    let mut files = String::new();
-    for pass in 1..=2 {
-        stage(words).map_err(|e| format!("failed: dev slot reload {pass}: {e}; active slot untouched"))?;
-        let started = Instant::now();
-        let result = loop {
-            let r = stage(&words_of("live result"))
-                .map_err(|e| format!("failed: dev slot result {pass}: {e}; active slot untouched"))?;
-            if !r.contains("\"state\":\"running\"") || started.elapsed() > wait {
-                break r;
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        };
-        stage_clean(&result)
-            .map_err(|e| format!("failed: dev slot not clean after reload {pass}: {e}; active slot untouched"))?;
-        let v: Value = serde_json::from_str(&result).unwrap_or(Value::Null);
-        files = v["files"]
-            .as_array()
-            .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
-            .unwrap_or_default();
-    }
-    let mut smoke = "no files".to_string();
-    if !files.is_empty() {
-        let mut w = words_of("ert smoke files");
-        w.push(files);
-        let answer = stage(&w).map_err(|e| format!("failed: dev slot smoke tests: {e}; active slot untouched"))?;
-        smoke_clean(&answer).map_err(|e| format!("failed: dev slot not clean: {e}; active slot untouched"))?;
-        smoke = answer;
-    }
-    Ok(format!("staged: dev slot clean after 2 reloads (smoke {smoke}); active slot untouched, hand over to switch"))
+    send(words).map_err(|e| format!("failed: {label} reload: {e}"))?;
+    let ask = ["live".to_string(), "result".to_string()];
+    let started = Instant::now();
+    let result = loop {
+        let r = send(&ask).map_err(|e| format!("failed: {label} reload result: {e}"))?;
+        if !r.contains("\"state\":\"running\"") || started.elapsed() > wait {
+            break r;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    reload_clean(&result).map_err(|e| format!("failed: {label} not clean after the reload: {e}"))?;
+    Ok(format!("reloaded in {label}: {result}"))
 }
 
 /// One call to TARGET over the bus; the live target falls back to the active daemon's socket,
-/// the dev slot has no fallback (it may be down: `noserver`).
+/// another slot has no fallback (it may be down: `noserver`).
 fn send_to(
-    target: Target,
+    target: &Target,
     words: &[String],
     timeout: Duration,
     client: &str,
@@ -461,9 +517,13 @@ fn send_to(
     let daemon = target.daemon()?;
     let (cmdline, argv0) = caller();
     let client = if client.is_empty() { argv0.as_str() } else { client };
-    if let Err(why) = registered(daemon) {
-        if target == Target::Dev {
-            return Err(format!("noserver: the dev slot {daemon} is not serving ({why}); start its service claude-neomacs{}", if daemon == "b" { "-b" } else { "" }));
+    if let Err(why) = registered(&daemon) {
+        // a dev call never falls back, even if `editor/active` moved since the guard
+        let by_name = matches!(target, Target::Slot(_)) && daemon != live_daemon();
+        if by_name || *target == Target::Dev {
+            let table = slots::table(&services());
+            let service = table.iter().find(|s| s.bus == daemon).map_or("", |s| s.service.as_str());
+            return Err(format!("noserver: the slot {daemon} is not serving ({why}); start its service {service}"));
         }
         note_fallback(client, &format!("{daemon} not serving: {why}"));
         return eval(words, timeout);
@@ -477,7 +537,7 @@ fn send_to(
         id: id.clone(),
         ts: now.as_secs(),
         from: role(),
-        to: daemon.into(),
+        to: daemon.clone(),
         topic: "rpc".into(),
         kind: Kind::Request,
         body: json!({
@@ -498,7 +558,7 @@ fn send_to(
         let mut text = Vec::new();
         let sent = writeln!(conn, "{line}").is_ok() && conn.read_to_end(&mut text).is_ok();
         return match sent && !text.is_empty() {
-            true => reply_text(&text, daemon),
+            true => reply_text(&text, &daemon),
             false => Err(format!("timeout: no reply from {daemon} in {} s", timeout.as_secs())),
         };
     }
@@ -513,7 +573,7 @@ fn send_to(
     while started.elapsed() < timeout {
         if let Ok(text) = std::fs::read(&reply) {
             let _ = std::fs::remove_file(&reply);
-            return reply_text(&text, daemon);
+            return reply_text(&text, &daemon);
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -543,12 +603,12 @@ fn reply_text(
 
 /// One call into the Emacs API registry, over the bus to the active daemon (else, logged, its
 /// emacsclient socket) or the other Neomacs slot, the dev slot. The default target is dev for an
-/// agent, live otherwise; `live reload` on live goes through the dev slot first. Failures print
+/// agent, live otherwise; `live reload` always goes to the slot named DEV. Failures print
 /// `kind: message`.
 #[derive(clap::Subcommand)]
 pub enum Cmd {
     Call {
-        /// live or dev
+        /// live, dev or a slot's name
         #[arg(long)]
         target: Option<String>,
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
@@ -589,23 +649,80 @@ mod tests {
 
     #[test]
     fn target_routing() {
-        assert_eq!(Target::pick(None, None, false), Ok(Target::Live));
-        assert_eq!(Target::pick(None, None, true), Ok(Target::Dev));
-        assert_eq!(Target::pick(None, Some("live"), true), Ok(Target::Live));
-        assert_eq!(Target::pick(Some("dev"), Some("live"), false), Ok(Target::Dev));
-        assert_eq!(Target::pick(None, Some(""), false), Ok(Target::Live));
-        assert!(Target::pick(Some("gnu"), None, false).is_err());
+        let t = slots::table(std::path::Path::new("/nonexistent"));
+        let pick = |arg, env, child| Target::pick(&t, arg, env, child);
+        assert_eq!(pick(None, None, false), Ok(Target::Live));
+        assert_eq!(pick(None, None, true), Ok(Target::Dev));
+        assert_eq!(pick(None, Some("live"), true), Ok(Target::Live));
+        assert_eq!(pick(Some("dev"), Some("live"), false), Ok(Target::Dev));
+        assert_eq!(pick(None, Some(""), false), Ok(Target::Live));
+        assert_eq!(pick(Some("a"), None, true), Ok(Target::Slot("stable".into())));
+        assert!(pick(Some("gnu"), None, false).is_err());
+        assert!(pick(Some("scratch"), None, false).is_err());
     }
 
     #[test]
-    fn slots_route_to_opposite_daemons() {
-        // The old word `neomacs` is read as slot a before it gets here (`use_word`)
-        for (use_, live, dev) in [("a", "neomacs", "b"), ("b", "b", "neomacs"), ("gnu", "gnu", "b")] {
-            assert_eq!(Target::of(Target::Live, use_), live);
-            assert_eq!(Target::of(Target::Dev, use_), dev);
+    fn the_use_word_names_a_daemon() {
+        let (root, s, _) = tree("use", "claude-neomacs", "claude-neomacs-b", &[]);
+        assert_eq!(used(&s), "neomacs");
+        for (word, daemon) in [("stable", "neomacs"), ("neomacs", "neomacs"), ("dev", "b"), ("b", "b"), ("gnu", "gnu")] {
+            std::fs::write(s.join("editor/use"), format!("{word}\n")).unwrap();
+            assert_eq!(used(&s), daemon, "{word}");
         }
-        // The dev slot is never the GNU backup
-        assert!(["a", "b", "gnu"].iter().all(|u| Target::of(Target::Dev, u) != "gnu"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Publish a third slot, `scratch`, into the tree at SERVICES, with its directory and a `bin`.
+    fn third(services: &std::path::Path) {
+        std::fs::write(services.join("editor/slots.json"), r#"[{"name":"scratch","code":"live"}]"#).unwrap();
+        let dir = services.join("claude-neomacs-scratch");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("socket"), "").unwrap();
+        std::fs::write(dir.join("bin"), "").unwrap();
+    }
+
+    #[test]
+    fn a_third_slot_routes_by_name_and_never_to_the_active_one() {
+        let registered = [("neomacs", "a"), ("b", "b"), ("scratch", "scratch")];
+        let (root, s, b) = tree("third", "claude-neomacs", "claude-neomacs-b", &registered);
+        third(&s);
+        assert_eq!(slot_guard(&s, &b, "scratch"), Ok("scratch".into()));
+        assert_eq!(slot_target(&s, "scratch"), Ok(Target::Slot("scratch".into())));
+        assert_eq!(slot_target(&s, "a"), Ok(Target::Live));
+        assert!(slot_guard(&s, &b, "nope").unwrap_err().starts_with("refused:"));
+        // Its registry claims the active slot: refused
+        std::fs::write(b.join("registry-scratch.json"), r#"{"slot":"a"}"#).unwrap();
+        assert!(slot_guard(&s, &b, "scratch").unwrap_err().starts_with("refused:"));
+        // Its socket is the active one's: refused
+        std::fs::remove_file(s.join("claude-neomacs-scratch/socket")).unwrap();
+        std::os::unix::fs::symlink(s.join("claude-neomacs/socket"), s.join("claude-neomacs-scratch/socket")).unwrap();
+        assert!(slot_guard(&s, &b, "scratch").unwrap_err().starts_with("refused:"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_reload_goes_to_every_started_slot_with_live_code() {
+        let (root, s, _) = tree("live", "claude-neomacs", "claude-neomacs-b", &[]);
+        third(&s);
+        std::fs::write(s.join("claude-neomacs-b/bin"), "").unwrap();
+        std::fs::write(s.join("claude-neomacs/bin"), "").unwrap();
+        let mut sent = vec![];
+        let done = r#"{"state":"done","errors":[],"verify":"ok"}"#;
+        let mut send = |to: &Target, words: &[String]| {
+            sent.push(format!("{to:?} {}", words[1]));
+            Ok(done.to_string())
+        };
+        let out = reload_live(&s, &mut send, &w("live reload files a.el"), Duration::from_millis(10)).unwrap().unwrap();
+        assert!(out.contains("reloaded in DEV") && out.contains("reloaded in SCRATCH"), "{out}");
+        // The promoted stable slot takes none
+        assert_eq!(sent, [r#"Slot("dev") reload"#, r#"Slot("dev") result"#, r#"Slot("scratch") reload"#, r#"Slot("scratch") result"#]);
+        assert!(s.join("claude-neomacs-scratch/health").exists());
+        // A marker makes a slot promoted
+        std::fs::write(s.join("claude-neomacs-b/stable"), "").unwrap();
+        std::fs::write(s.join("claude-neomacs-scratch/stable"), "").unwrap();
+        let out = reload_live(&s, &mut |_, _| Ok(done.into()), &w("live reload"), Duration::from_millis(10));
+        assert!(out.unwrap().unwrap_err().starts_with("refused:"));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// A services tree with both slots' directories (sockets as plain files), links ACTIVE and
@@ -632,10 +749,10 @@ mod tests {
     #[test]
     fn dev_guard_passes_only_the_other_slot() {
         let (root, s, b) = tree("ok", "claude-neomacs", "claude-neomacs-b", &[("neomacs", "a"), ("b", "b")]);
-        assert_eq!(dev_guard(&s, &b), Ok("b"));
+        assert_eq!(dev_guard(&s, &b), Ok("b".into()));
         let _ = std::fs::remove_dir_all(root);
         let (root, s, b) = tree("swap", "claude-neomacs-b", "claude-neomacs", &[("neomacs", "a"), ("b", "b")]);
-        assert_eq!(dev_guard(&s, &b), Ok("neomacs"));
+        assert_eq!(dev_guard(&s, &b), Ok("neomacs".into()));
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -686,50 +803,37 @@ mod tests {
 
     #[test]
     fn cleanliness() {
-        assert!(stage_clean(r#"{"state":"done","errors":[],"verify":"ok"}"#).is_ok());
-        assert!(stage_clean(r#"{"state":"running","errors":[],"verify":null}"#).is_err());
-        assert!(stage_clean(r#"{"state":"done","errors":["x"],"verify":"ok"}"#).is_err());
-        assert!(stage_clean(r#"{"state":"done","errors":[],"verify":["w"]}"#).is_err());
-        assert!(smoke_clean(r#"{"ran":3,"unexpected":[]}"#).is_ok());
-        assert!(smoke_clean(r#"{"ran":3,"unexpected":["t"]}"#).is_err());
+        assert!(reload_clean(r#"{"state":"done","errors":[],"verify":"ok"}"#).is_ok());
+        assert!(reload_clean(r#"{"state":"running","errors":[],"verify":null}"#).is_err());
+        assert!(reload_clean(r#"{"state":"done","errors":["x"],"verify":"ok"}"#).is_err());
+        assert!(reload_clean(r#"{"state":"done","errors":[],"verify":["w"]}"#).is_err());
     }
 
-    /// Run `promote` against fake daemons: the calls each got, and the outcome.
-    fn promoted(stage_result: &'static str, smoke: &'static str) -> (Vec<String>, Result<String, String>) {
-        let stage_calls = std::cell::RefCell::new(vec![]);
-        let out = promote(
+    /// Run `reload` against a fake daemon: the calls it got, and the outcome.
+    fn reloaded(result: &'static str) -> (Vec<String>, Result<String, String>) {
+        let calls = std::cell::RefCell::new(vec![]);
+        let out = reload(
             &mut |words| {
-                stage_calls.borrow_mut().push(words.join(" "));
-                Ok(match words[0].as_str() {
-                    "live" if words[1] == "result" => stage_result.to_string(),
-                    "ert" => smoke.to_string(),
-                    _ => "plan".to_string(),
-                })
+                calls.borrow_mut().push(words.join(" "));
+                Ok(if words[1] == "result" { result } else { "" }.to_string())
             },
             &w("live reload files a.el"),
             Duration::from_millis(10),
+            "DEV",
         );
-        (stage_calls.into_inner(), out)
-    }
-
-    const CLEAN: &str = r#"{"state":"done","files":["a.el"],"errors":[],"verify":"ok"}"#;
-
-    #[test]
-    fn promotion_reloads_stage_twice_and_stops_there() {
-        let (stage, out) = promoted(CLEAN, r#"{"ran":1,"unexpected":[]}"#);
-        assert_eq!(stage.iter().filter(|c| c.starts_with("live reload")).count(), 2);
-        assert!(stage.iter().any(|c| c == "ert smoke files a.el"));
-        assert!(out.unwrap().starts_with("staged: dev slot clean"));
+        (calls.into_inner(), out)
     }
 
     #[test]
-    fn promotion_stops_on_a_dirty_stage() {
-        let (_, out) = promoted(
-            r#"{"state":"done","files":["a.el"],"errors":["boom"],"verify":"ok"}"#,
-            "{}",
-        );
-        assert!(out.unwrap_err().contains("active slot untouched"));
-        let (_, out) = promoted(CLEAN, r#"{"ran":1,"unexpected":["t"]}"#);
-        assert!(out.unwrap_err().starts_with("failed: dev slot not clean"));
+    fn a_reload_loads_once_and_answers_its_result() {
+        let (calls, out) = reloaded(r#"{"state":"done","files":["a.el"],"errors":[],"verify":"ok"}"#);
+        assert_eq!(calls, ["live reload files a.el", "live result"]);
+        assert!(out.unwrap().contains("a.el"));
+    }
+
+    #[test]
+    fn a_reload_with_errors_fails() {
+        let (_, out) = reloaded(r#"{"state":"done","files":["a.el"],"errors":["boom"],"verify":"ok"}"#);
+        assert!(out.unwrap_err().starts_with("failed: DEV not clean"));
     }
 }

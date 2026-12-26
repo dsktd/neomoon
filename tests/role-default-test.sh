@@ -15,6 +15,11 @@ ROLES_FILE="$here/container/roles.json" NEOMOON_ROLES_DIR="$tmp/none" . "$here/c
 [ -z "$m_chan_plugin$m_watch$m_workdir$m_prompt$m_settings" ] \
 	|| fail "extras: chan=$m_chan_plugin watch=$m_watch workdir=$m_workdir prompt=$m_prompt"
 ok "manifest defaults: no services, no update, no channel, watcher, workdir or prompt"
+[ -z "$m_permission_mode" ] || fail "a role without session.permission_mode got: $m_permission_mode"
+mkdir -p "$tmp/loc" && printf '{"session":{"permission_mode":"auto"}}\n' >"$tmp/loc/manager.json"
+(role=manager ROLES_FILE="$here/container/roles.json" NEOMOON_ROLES_DIR="$tmp/loc" . "$here/container/role-manifest.sh"
+	[ "$m_permission_mode" = auto ] && [ "$m_relay" = true ] || fail "host-local permission_mode: '$m_permission_mode' (relay $m_relay)") || exit 1
+ok "session.permission_mode: none by default, a host-local file sets it and keeps the manifest's other fields"
 
 # the block of start.sh from the first prompt to the end of the working directory
 sed -n '/^prompt=\$m_prompt/,/^fi$/p;/^# The working directory/,/^fi$/p' "$here/container/start.sh" >"$tmp/block.sh"

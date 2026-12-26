@@ -21,7 +21,8 @@
 
 ;; Five apps, one `neomoon-app' form each, so each switches off alone; :was names the id
 ;; role tabs, plan and notes had (`nm-role-tabs', `nm-plan', `nm-notes'; the
-;; notes need host files, so a remote client does not start them).  The preset
+;; notes need host files, so a remote client does not start them).  An app puts
+;; rows of its own in the leader menu with `neomoon-preset-leader-functions'.  The preset
 ;; itself, `neomoon-preset', is evil, the leader menus, the winner mode and the
 ;; stage region's default, all put at `neomoon-start-hook'.  The role tabs also take
 ;; gt and gT (`neomoon-preset-step-function') and the mouse's back and forward
@@ -181,10 +182,24 @@ The settings page and a remote's copy of the desktop's look set it so."
 ;;;; Leader
 ;; Doom's menus for the keys the user uses (b, w, t, f, h), as transients.
 
+(defvar neomoon-preset-leader-functions nil
+  "Functions that each return rows of the leader menu, (KEY LABEL COMMAND)...
+They are asked whenever the menu opens: an app that is off returns nil.")
+
+(defun neomoon-preset--leader-suffixes (_)
+  "The leader menu's rows of the apps, from `neomoon-preset-leader-functions'."
+  (transient-parse-suffixes 'neomoon-preset-leader-menu
+                            (mapcan (lambda (f) (copy-sequence (funcall f))) neomoon-preset-leader-functions)))
+
+(defun neomoon-preset-switch-buffer ()
+  "Switch to a buffer, with the command an app put in place of the plain one."
+  (interactive)
+  (call-interactively (or (command-remapping 'switch-to-buffer) #'switch-to-buffer)))
+
 (transient-define-prefix neomoon-preset-buffer-menu ()
   "Buffers (SPC b)."
   ["Buffer"
-   [("b" "Switch" switch-to-buffer) ("l" "Last" mode-line-other-buffer)
+   [("b" "Switch" neomoon-preset-switch-buffer) ("l" "Last" mode-line-other-buffer)
     ("n" "Next" next-buffer) ("p" "Previous" previous-buffer)]
    [("k" "Kill" kill-current-buffer) ("s" "Save" save-buffer)
     ("r" "Revert" revert-buffer) ("i" "List" ibuffer)]])
@@ -225,13 +240,14 @@ The settings page and a remote's copy of the desktop's look set it so."
 
 (transient-define-prefix neomoon-preset-leader-menu ()
   "The leader menu (SPC)."
-  [["Go" ("SPC" "Reply or find file" neomoon-preset-space) ("." "Find file" find-file) ("," "Switch buffer" switch-to-buffer)
+  [["Go" ("SPC" "Reply or find file" neomoon-preset-space) ("." "Find file" find-file) ("," "Switch buffer" neomoon-preset-switch-buffer)
     (":" "M-x" execute-extended-command) (";" "Eval" eval-expression)]
    ["Menus" ("b" "+buffer" neomoon-preset-buffer-menu) ("w" "+window" neomoon-preset-window-menu)
     ("f" "+file" neomoon-preset-file-menu) ("t" "+toggle" neomoon-preset-toggle-menu)
     ("h" "+help" neomoon-preset-help-menu)]
    ["Neomoon" ("n" "Commands" neomoon-keys-menu) ("T" "Tools" neomoon-keys-tools)
-    ("r" "Role" neomoon-preset-role-pick) ("W" "Work" neomoon-region-work) ("z" "Focus" neomoon-region-focus-toggle) ("o" "Next tab" neomoon-region-next)]])
+    ("r" "Role" neomoon-preset-role-pick) ("W" "Work" neomoon-region-work) ("z" "Focus" neomoon-region-focus-toggle) ("o" "Next tab" neomoon-region-next)]
+   [:class transient-column :setup-children neomoon-preset--leader-suffixes]])
 
 
 ;;;; History
@@ -259,13 +275,25 @@ The settings page and a remote's copy of the desktop's look set it so."
 
 (defvar neomoon-preset--role-tabs-sig nil "The tab states last drawn, to redraw only on a change.")
 
+(defun neomoon-preset--role-mark (role)
+  "ROLE's state on its tab and strip piece: asking, busy or nothing."
+  (let ((key (concat "session/" role)))
+    (cond ((or (equal (neomoon-get key 'session 'state) "waiting")
+               (seq-some (lambda (p) (equal (alist-get 'state p) "asked")) (neomoon-get key 'permissions)))
+           " !")
+          ((equal (neomoon-get key 'session 'state) "running") (concat " " (neomoon-transcript-busy-mark)))
+          (t ""))))
+
+(defun neomoon-preset--busy-colour (s)
+  "S with its activity mark in the busy colour, over the face of the whole piece."
+  (when-let* ((i (text-property-any 0 (length s) 'neomoon-busy t s)))
+    (add-face-text-property i (1+ i) (car (get-text-property 0 'face (neomoon-transcript-busy-mark))) nil s))
+  s)
+
 (defun neomoon-preset--role-tabs-state (role)
   "(MARK UNREAD ATTENTION) of ROLE: waiting, working, the unread replies."
-  (let* ((key (concat "session/" role)) (state (neomoon-get key 'session 'state))
-         (waiting (or (equal state "waiting")
-                      (seq-some (lambda (p) (equal (alist-get 'state p) "asked")) (neomoon-get key 'permissions)))))
-    (list (cond (waiting " !") ((equal state "running") " …") (t ""))
-          (neomoon-transcript-catchup-count role) waiting)))
+  (let ((mark (neomoon-preset--role-mark role)))
+    (list mark (neomoon-transcript-catchup-count role) (equal mark " !"))))
 
 (defun neomoon-preset-role-frame (role)
   "The other frame that shows ROLE, if any."
@@ -316,10 +344,11 @@ The settings page and a remote's copy of the desktop's look set it so."
                              (if (> unread 0) (format " %d" unread) "")
                              (if (neomoon-preset-role-frame role) " ⧉") pad)))
     `(,(intern (concat "neomoon-role-" role)) menu-item
-      ,(propertize text 'face (neomoon-preset--tab-face
-                               (append (if attn '(neomoon-preset-role-tab-attention)
-                                         `((:foreground ,(neomoon-role-colour role))))
-                                       (list (if here 'tab-bar-tab 'tab-bar-tab-inactive)))))
+      ,(neomoon-preset--busy-colour
+        (propertize text 'face (neomoon-preset--tab-face
+                                (append (if attn '(neomoon-preset-role-tab-attention)
+                                          `((:foreground ,(neomoon-role-colour role))))
+                                        (list (if here 'tab-bar-tab 'tab-bar-tab-inactive))))))
       ,(lambda () (interactive) (neomoon-preset-role-show role))
       :help ,(format "Show %s" (neomoon-role-name role)))))
 
@@ -332,15 +361,15 @@ The settings page and a remote's copy of the desktop's look set it so."
 (add-hook 'neomoon-reload-functions #'neomoon-preset-slot-tab-install)
 
 (defun neomoon-preset-slot-tab ()
-  "The slot's name at the right end of the tab bar: STABLE green, DEV yellow.
-Both slots look alike otherwise; a glance at the bar tells them apart."
+  "The slot's name, last in the tab bar: yellow with live code, else green.
+The slots look alike otherwise; a glance at the bar tells them apart."
   (when-let* ((name (neomoon-slot-name)))
     `((neomoon-slot menu-item
                     ,(propertize (format "%s%s%s" (make-string neomoon-preset-tab-padding ?\s) (upcase name)
                                          (make-string neomoon-preset-tab-padding ?\s))
                                  'face (neomoon-preset--tab-face
                                         `((:inherit bold :foreground
-                                                    ,(neomoon-theme-color (if (equal name "stable") 'done 'wait))))))
+                                                    ,(neomoon-theme-color (if (neomoon-slot-live-p) 'wait 'done))))))
                     ignore :help "The editor slot this frame belongs to"))))
 
 ;; Redisplay asks for the tab bar on every scroll step: the items are built
@@ -404,7 +433,9 @@ A frame that has ROLE already is raised."
 (defun neomoon-preset--role-strip ()
   "Without the tab bar, the role in focus as a strip piece; a tap steps on."
   (unless (bound-and-true-p tab-bar-mode)
-    (concat " " (neomoon-region-tap (format " %s ▸ " (neomoon-role-name (neomoon-focus-role))) (lambda () (neomoon-preset-role-step 1)) 'neomoon-button))))
+    (concat " " (neomoon-preset--busy-colour
+                 (neomoon-region-tap (concat " " (neomoon-role-name (neomoon-focus-role)) (neomoon-preset--role-mark (neomoon-focus-role)) " ▸ ")
+                                     (lambda () (neomoon-preset-role-step 1)) 'neomoon-button)))))
 
 (defun neomoon-preset-role-pick (role)
   "Show ROLE, chosen from the sessions."
@@ -591,6 +622,7 @@ stage region, start evil."
 
 (neomoon-app neomoon-preset
   :aliases ((neomoon-keys-evil . neomoon-preset-evil))
+  :offers (neomoon-preset-leader-functions)
   :points ((neomoon-start-hook . neomoon-preset--start)))
 (neomoon-app neomoon-preset-history
   :points ((neomoon-start-hook . neomoon-preset-history-start)))

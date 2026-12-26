@@ -7,9 +7,10 @@
 #   claude-update         the same as `show`
 #   claude-update sync [force]      when the image is missing or was built from another launcher
 #                         commit than this checkout's HEAD: build it (`claude:staged`; progress in
-#                         update/stage-state), then recreate the containers from it. Held back,
-#                         with the image left staged and the manager told, while work is running
-#                         (`force` goes ahead). With the manager's container not running the image is only made current.
+#                         update/stage-state), then recreate the containers from it. A role
+#                         that works (a turn, an agent, a command of a minute or more) keeps its
+#                         container until it is quiet, one that uses nothing that changed keeps it
+#                         for good, the others go ahead; `force` waits for none. With the manager's container not running the image is only made current.
 #   claude-update recreate [force]  recreate the containers on the current image, building
 #                         nothing; an image a sync left staged is taken first. This is what a
 #                         request from inside (container/request-update.sh, exit 75, run by
@@ -35,7 +36,7 @@
 # The staged record is ~/.config/claude/staged.json (host-only, what a recreate trusts); a copy in
 # ~/claude/.services/update/staged.json is what the sessions read. A sync that failed leaves its
 # launcher commit in ~/.config/claude/sync-failed, so that a switch does not try the same commit
-# again on its own (`neom host sync` does).
+# again on its own (`neom host sync` does, and goes on with a roll that stopped half-way).
 
 const ROOT = path self | path expand | path dirname | path dirname
 use ($ROOT | path join lib alarmed.nu)
@@ -51,10 +52,13 @@ const STAGED = "claude:staged"
 def record-path [] { $env.HOME | path join .config claude staged.json }
 def shared-path [] { $env.HOME | path join claude .services update staged.json }
 
-def image-id [ref: string] {
-    let r = ^podman image inspect --format '{{.Id}}' $ref | complete
+# One field of an image, "" when it does not exist
+def image-field [ref: string, field: string]: nothing -> string {
+    let r = ^podman image inspect --format $field $ref | complete
     if $r.exit_code == 0 { $r.stdout | str trim } else { "" }
 }
+
+def image-id [ref: string]: nothing -> string { image-field $ref '{{.Id}}' }
 
 def running-id [] {
     let r = ^podman inspect --format '{{.Image}}' ($env.CLAUDE_CONTAINER? | default claude-manager) | complete
@@ -97,7 +101,7 @@ def progress [line: string] {
 # Build `claude:staged` and record it; the host tools (lib/need.nu) are refreshed here and nowhere else
 def build [--no-cache] {
     let rev = rev | if $in == "" { "-" } else { $in }
-    let started = date now | format date "%s" | into int
+    let started = request now
     if (pulled $rev) {
         record $rev $started
         return
@@ -109,7 +113,7 @@ def build [--no-cache] {
         step podman pull $img
     }
     roll say "building (the first STEP line can take a while on a cold cache)"
-    step podman build $ROOT -t $STAGED --pull=never ...(if $no_cache { [--no-cache] } else { [] })
+    step flock --close (store build-lock) podman build $ROOT -t $STAGED --pull=never ...(if $no_cache { [--no-cache] } else { [] })
     record $rev $started
 }
 
@@ -133,7 +137,7 @@ def pull-verified [registry: string, rev: string]: nothing -> bool {
     }
     # Only an image signed (keyless, sigstore) by the publish workflow on main is staged, checked by
     # the digest that was pulled so the tag cannot move in between
-    let digest = image-digest $ref
+    let digest = image-field $ref '{{.Digest}}'
     let cosign = if (which cosign | is-empty) { [nix shell nixpkgs#cosign -c cosign] } else { [cosign] }
     let ok = $digest != "" and (try {
         step ($cosign | first) ...($cosign | skip 1) verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github\.com/dsktd/(neomoon|homun)/\.github/workflows/publish\.yml@refs/heads/main$' $"($registry)@($digest)"
@@ -147,11 +151,6 @@ def pull-verified [registry: string, rev: string]: nothing -> bool {
     }
     step podman tag $"($registry)@($digest)" $STAGED
     true
-}
-
-def image-digest [ref: string] {
-    let r = ^podman image inspect --format '{{.Digest}}' $ref | complete
-    if $r.exit_code == 0 { $r.stdout | str trim } else { "" }
 }
 
 def record [rev: string, started: int] {
@@ -186,14 +185,18 @@ def take [] {
     ^podman tag $STAGED $IMAGE
     # The launcher commit the running image was built from, for the Updates page
     let rev = try { open (shared-path) | get rev } catch { "-" }
-    $"($rev)\n" | save -f (shared-path | path dirname | path join running-rev)
+    $"($rev)\n" | save -f (running-rev-file)
     ^podman rmi $STAGED | complete | ignore
     rm -f (record-path) (shared-path)
 }
 
+# The launcher commit the current image was built from, "" where unknown
+def running-rev []: nothing -> string { try { open --raw (running-rev-file) | str trim } catch { "" } }
+def running-rev-file []: nothing -> path { shared-path | path dirname | path join running-rev }
+
 # [the launcher commit the current image was built from, claude version]; "-" where unknown
 def versions [] {
-    let rev = try { open --raw (shared-path | path dirname | path join running-rev) | str trim } catch { "-" }
+    let rev = running-rev | default --empty "-"
     let v = ^podman exec $env.CLAUDE_CONTAINER claude --version | complete
     [$rev (if $v.exit_code == 0 { $v.stdout | split row " " | first } else { "-" })]
 }
@@ -203,7 +206,7 @@ def log-dir [] { $env.NEOMOON_DIR? | default ($env.HOME | path join claude) | pa
 def --env open-log [] {
     let dir = log-dir
     mkdir $dir
-    let log = $dir | path join $"update-(date now | format date '%s').log"
+    let log = $dir | path join $"update-(request now).log"
     "" | save -f $log
     $env.CLAUDE_UPDATE_LOG = $log
     ls $dir | where name =~ 'update-\d+\.log$' | sort-by name | drop 5 | each { rm $in.name } | ignore
@@ -215,7 +218,7 @@ def stage [] {
     let dir = log-dir
     mkdir $dir
     let state = $dir | path join stage-state
-    let now = date now | format date "%s" | into int
+    let now = request now
     if ($state | path exists) {
         let w = open --raw $state | str trim | split row " "
         if $w.0 == building and ($now - ($w | get -o 1 | default "0" | into int)) < 1800 {
@@ -230,7 +233,7 @@ def stage [] {
     $env.CLAUDE_STAGE_START = $now
     $"building ($now) 0/0\n" | save -f $state
     let err = try { build; null } catch {|e| $e.rendered | ansi strip }
-    let end = date now | format date "%s"
+    let end = request now
     if $err == null {
         $"ready ($end) (image-id $STAGED)\n" | save -f $state
         try { refresh-tools }
@@ -242,15 +245,15 @@ def stage [] {
     }
 }
 
+def when [ts: int]: nothing -> string { $ts * 1_000_000_000 | into datetime | format date '%F %R' }
+
 def show [] {
     print $"running  (running-id | str substring 7..18 | default '-')"
     let p = record-path
     if not ($p | path exists) { print "staged   none"; return }
     let rec = open $p
-    print $"staged   ($rec.image | str substring 7..18)  built (($rec.built * 1_000_000_000 | into datetime | format date '%F %R'))  launcher ($rec.rev | str substring 0..11)(if (staged) == null { '  (stale: not applicable)' } else { '' })"
+    print $"staged   ($rec.image | str substring 7..18)  built (when $rec.built)  launcher ($rec.rev | str substring 0..11)(if (staged) == null { '  (stale: not applicable)' } else { '' })"
 }
-
-def when [ts: int]: nothing -> string { $ts * 1_000_000_000 | into datetime | format date '%F %R' }
 
 # Each role's current and previous image (lib/roll.nu)
 def show-roles [] {
@@ -325,8 +328,9 @@ def finish [started_at: string, fail: any, note: string = ""] {
 }
 
 # Recreate the containers on the current image; an image a sync left staged is taken first.
-# `gated`: the caller has asked about running work already.
-def recreate [forced: bool, --gated] {
+# `gated`: the caller has asked about running work already. `again`: go on with a roll that failed.
+# `wait`: a role that works is left for later; `keep`: one that needs nothing new stays (lib/roll.nu).
+def recreate [forced: bool, --gated, --again, --wait, --keep] {
     let why = inconsistent
     if $why != null { print -e $why; exit 1 }
     let name = $env.CLAUDE_CONTAINER
@@ -360,10 +364,15 @@ def recreate [forced: bool, --gated] {
     let fail = if $result != null {
         {role: manager, why: $result, outcome: (do $early)}
     } else {
-        try { roll all } catch {|err| {role: manager, why: $err.msg, outcome: (do $early)} }
+        try { roll all $again $wait $keep } catch {|err| {role: manager, why: $err.msg, outcome: (do $early)} }
     }
     finish $started_at $fail
-    if $fail != null { exit 1 }
+    if $fail != null {
+        # The image is taken, so only this says that some roles still run the old one
+        mark-failed
+        exit 1
+    }
+    rm -f (failed-file)
     print $"\n(ansi green_bold)Recreated(ansi reset); the claude pane reattaches on its own."
     # What changed, for claude-changelog (`claude-changelog`)
     let after = versions
@@ -401,38 +410,36 @@ def one [mode: string, key: string, forced: bool] {
 
 def failed-file []: nothing -> path { $env.HOME | path join .config claude sync-failed }
 
-# Whether the image is missing or was built from another launcher commit than `rev`
-def stale [rev: string]: nothing -> bool {
-    let built = try { open --raw (shared-path | path dirname | path join running-rev) | str trim } catch { "" }
-    (image-id $IMAGE) == "" or $built != $rev
+def mark-failed [] {
+    mkdir (failed-file | path dirname)
+    $"(rev | if $in == '' { '-' } else { $in }) (request now)\n" | save -f (failed-file)
 }
 
-# Whether the staged image is over 6 h old and far behind the dev checkout's main: more than 50
-# commits, or changes in the paths the image is built from. False when it cannot be told.
-def lagging []: nothing -> bool {
-    let dev = $env.NEOMOON_DEV? | default ($env.HOME | path join claude _tools neomoon)
-    let rec = try { open (record-path) } catch { return false }
-    let age = (date now | format date "%s" | into int) - ($rec | get -o built | default 0)
-    let tree = try { ^git -C $ROOT rev-parse $"($rec.rev)^{tree}" | str trim } catch { return false }
-    let base = try { ^git -C $dev log --format='%H %T' -2000 main | lines | where {|l| $l | str ends-with $" ($tree)" } | first | split row " " | first } catch { return false }
-    let n = try { ^git -C $dev rev-list --count $"($base)..main" | into int } catch { return false }
-    let inputs = [Containerfile managed-settings.json seccomp.json core cli container/digest container/tracker container/issues container/neomoon-gateway container/channels/scheduler-go]
-    let changed = try { ^git -C $dev diff --name-only $base main -- ...$inputs | lines | is-not-empty } catch { false }
-    # Only 6 h after a build, so a rebuild cannot repeat at every sync
-    $age > 21600 and ($n > 50 or $changed)
+# Whether the image is missing or was built from another launcher commit than `rev`
+def stale [rev: string]: nothing -> bool {
+    (image-id $IMAGE) == "" or (running-rev) != $rev
 }
 
 # Bring the image and the containers to this checkout's HEAD (see the head of this file)
 def sync [forced: bool] {
     let rev = rev | if $in == "" { "-" } else { $in }
     if not (stale $rev) {
+        let failed = try { open --raw (failed-file) | split row " " | first } catch { "" }
+        if $failed == $rev {
+            print "The last roll of this image stopped half-way: going on with it."
+            recreate true --gated --again --keep --wait=(not $forced)
+            return
+        }
         rm -f (failed-file)
+        if (roll held | is-not-empty) {
+            recreate true --gated --again --keep --wait=(not $forced)
+            return
+        }
         print $"the image is current for launcher ($rev | str substring 0..11)"
         return
     }
     # Said first and taken back at the end: a run that dies half-way counts as failed
-    mkdir (failed-file | path dirname)
-    $"($rev) (date now | format date '%s')\n" | save -f (failed-file)
+    mark-failed
     # An image a held-back sync built for this commit is not built again
     let built = {|| let rec = (try { open (record-path) } catch { {} }); ($rec | get -o rev) == $rev and ($rec | get -o image) == (image-id $STAGED) }
     if not (do $built) { stage }
@@ -449,25 +456,17 @@ def sync [forced: bool] {
         print (if $idle { $"($name) is not running: nothing is recreated, its next start uses the new image" } else { "the running containers already use this image" })
         return
     }
-    # Held back is not failed: the image stays staged, and the next recreate or sync takes it
-    let held = if $forced { null } else if (busy ongoing $name | is-not-empty) { "work is running" } else { null }
-    if $held != null {
-        rm -f (failed-file)
-        # A staged image left behind by the dev main (many commits, or hours old with image inputs
-        # changed) is built again from this checkout, so that what waits for the gate is current
-        if (lagging) {
-            print "The staged image lags the dev main: building it again."
-            stage
-        }
-        print $"The new image is staged but not applied: ($held). A recreate applies it."
-        # One alarm per staged image: a held-back sync repeats every few minutes
-        if (alarmed fresh (image-id $STAGED)) {
-            request alarm update-ready $"update-ready: a new image \(launcher ($rev | str substring 0..11)) is staged and was not applied because ($held); recreate when the work allows: sh /opt/homun/request-update.sh"
-        }
-        return
-    }
-    recreate true --gated
+    recreate true --gated --keep --wait=(not $forced)
     rm -f (failed-file)
+    let held = roll held
+    if ($held | is-not-empty) {
+        let who = $held | each {|h| $"($h.role) \(($h.work))" } | str join ", "
+        print $"Still on the old image, until they are quiet: ($who). Now, over that work: neom host sync --force."
+        # One alarm per image: the host service comes back for the held roles every few minutes
+        if manager in ($held | get role) and (alarmed fresh (image-id $IMAGE)) {
+            request alarm update-ready $"update-ready: a new image \(launcher ($rev | str substring 0..11)) runs in the other containers and waits for you: when nothing you started would be lost, run sh /opt/homun/request-update.sh"
+        }
+    }
 }
 
 def main [mode?: string, role?: string, force?: string] {
@@ -479,7 +478,11 @@ def main [mode?: string, role?: string, force?: string] {
     $env.PATH = $env.PATH | prepend ($ROOT | path join bin)
     match ($mode | default show) {
         "sync" => { sync ($force == "force") }
-        "recreate" => { recreate ($force == "force") }
+        # After a roll that left roles for later, the containers that are new already stay
+        "recreate" => {
+            let forced = $force == "force"
+            if (roll held | is-empty) { recreate $forced } else { recreate $forced --again --wait=(not $forced) }
+        }
         "show" => { show; show-roles }
         "retry" | "rollback" | "failed" | "gaveup" => { one $mode ($role | default "") ($force == "force") }
         "help" => { print "claude-update [show|sync [force]|recreate [force]|retry <role> [force]|rollback <role> [force]|help]\n  (none) same as show\n  sync      build the image when it is missing or not built from this checkout's HEAD, then recreate from it (what a switch and `just update` run)\n  recreate  recreate the containers on the current image, building nothing\n  show      staged and running image, each role's current and previous image\n  retry <role> [force]     recreate one role on the current image and gate it\n  rollback <role> [force]  recreate one role on its previous image and gate it" }

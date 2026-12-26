@@ -7,15 +7,23 @@ set -u
 cd "$(dirname "$0")" || exit
 umask 077
 edge=/opt/homun/claude-edge
+python3 -I "$edge" scrub
 # A test mapping never outlives the edge (no keep): a recreate or restart ends it
 rm -f test-route.json
 python3 -I "$edge" config || exit
+rev=4fe25e12eb9f4c744966dd3de5a05246cf098601
 dumbpipe=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths \
-	github:NixOS/nixpkgs/4fe25e12eb9f4c744966dd3de5a05246cf098601#dumbpipe)/bin/dumbpipe || exit
+	"github:NixOS/nixpkgs/$rev#dumbpipe")/bin/dumbpipe || exit
+# The fixed one (edge-dumbpipe.nix) is built the first time, in minutes; the plain one serves until then
+fix=/opt/homun/edge-dumbpipe.nix
+[ -e dumbpipe ] && [ "$(cat .dumbpipe-inputs 2>/dev/null)" = "$rev $(cksum <"$fix")" ] || (
+	nice -n 19 nix --extra-experimental-features 'nix-command flakes' build --impure --cores 4 --max-jobs 1 \
+		--argstr rev "$rev" -f "$fix" -o dumbpipe && echo "$rev $(cksum <"$fix")" >.dumbpipe-inputs
+) &
 [ -s tunnel-secret ] || python3 -I "$edge" tunnel >/dev/null || exit
-# The key and the ticket stay out of the log: dumbpipe prints both at startup. It exits
-# when its iroh endpoint drops; the same key brings back the same ticket, so restart it
+# The key and the ticket stay out of the log: dumbpipe prints both at startup. When it exits, the same key brings back the same ticket, so restart it
 (while :; do
+	[ ! -x dumbpipe/bin/dumbpipe ] || dumbpipe=./dumbpipe/bin/dumbpipe
 	IROH_SECRET=$(cat tunnel-secret) "$dumbpipe" listen-tcp --host 127.0.0.1:8444 2>&1
 	echo "edge: dumbpipe exited ($?), restarting in 2 s"; sleep 2
 done) | grep --line-buffered -v -e 'secret' -e 'ticket' -e 'dumbpipe connect' -e '^ *[a-z0-9]\{40,\}$' &

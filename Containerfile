@@ -30,15 +30,11 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /scheduler-channel .
 FROM docker.io/rust:1 AS neomoond
 RUN rustup target add "$(uname -m)-unknown-linux-musl"
 COPY ./core/neomoond /src
+# src/slots.rs compiles the shipped slot table in (../../../container from /src/src)
+COPY ./container/editor-slots.json /container/editor-slots.json
 WORKDIR /src
 RUN cargo build --release --target "$(uname -m)-unknown-linux-musl" \
 	&& install -D "target/$(uname -m)-unknown-linux-musl/release/neomoond" /out/neomoond
-
-# claude-issues (container/issues): the read-only web view of the tracker, a static Go binary
-FROM docker.io/golang:1-bookworm AS issues
-WORKDIR /src
-COPY container/issues/ .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /out/claude-issues .
 
 # neomoon-gateway (container/neomoon-gateway): the remote Neomoon's stream and actions, a static Go binary
 FROM docker.io/golang:1-bookworm AS gateway
@@ -116,7 +112,6 @@ COPY --from=mermaid /out/bin/mmdr /out/bin/mermaid-text /usr/local/bin/
 COPY --from=neomoond /out/neomoond /usr/local/bin/neomoond
 # The old name stays as a link until rename step 13: running containers and older images call homund
 RUN ln -s neomoond /usr/local/bin/homund
-COPY --from=issues /out/claude-issues /usr/local/bin/claude-issues
 COPY --from=gateway /out/neomoon-gateway /usr/local/bin/neomoon-gateway
 COPY ./managed-settings.json /etc/claude-code/managed-settings.json
 # The service supervisor (container/services.sh; runit runs the services) as a command for the Manager
@@ -139,9 +134,6 @@ RUN printf '#!/bin/sh\nexec python3 "$HOME/claude/_tools/neomoon/bin/claude-work
 	&& chmod 0755 /usr/local/bin/claude-worker /usr/local/bin/claude-registry
 # CAD scripting (container/microcad: nixpkgs binary)
 RUN ln -s /opt/homun/microcad /usr/local/bin/microcad
-# Long-running jobs the status page and the Neomoon board show (container/claude-job)
-RUN printf '#!/bin/sh\nexec python3 -I /opt/homun/claude-job "$@"\n' > /usr/local/bin/claude-job \
-	&& chmod 0755 /usr/local/bin/claude-job
 # The private display's tools (container/claude-shot, container/wayland-run)
 # emacsclient: logs --eval calls to the Emacs socket (container/neom-eval). The copy that wins is
 # /opt/homun/shims/emacsclient, first on PATH; this one is the fallback behind the Nix profile.

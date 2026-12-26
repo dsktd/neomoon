@@ -1,8 +1,9 @@
-"""signin broker: renew this container's Claude Code sign-in for Neomoon.
+"""signin broker: this container's Claude Code sign-in, the first and every later one, for Neomoon.
 
 Neomoon's container cannot sign in (its ~/.claude is read-only and the credentials are
-masked), so this runs in the manager's container and Neomoon asks it over the Unix socket
-SIGNIN_DIR/sock, one JSON line each way:
+masked), so this runs in each role's container (the manager's as the service `signin`, another
+role's from container/start.sh with SIGNIN_ROLE set) and Neomoon asks it over the Unix socket
+SIGNIN_DIR/sock (sock-ROLE for another role), one JSON line each way:
 
     {"op": "start", "restart": b} spawn `claude auth login` under a pty (one at a time; restart
                                   kills a running one first); only this reply carries the
@@ -22,9 +23,12 @@ address; message one printable line of the CLI's output, at most 300 characters.
 output is data: only those fields leave, the code is never echoed (the pty's ECHO is off, and
 any copy of it in the output is cut out), stored or logged.
 
-SIGNIN_DIR/status.json holds {expires, checked} from `claude auth status` (loginExpiresAt,
-epoch seconds), refreshed every SIGNIN_STATUS_EVERY seconds and after a sign-in, for the
-doctor. SIGNIN_CLAUDE overrides the claude binary (tests).
+SIGNIN_DIR/status.json (status-ROLE.json) holds {signed_in, expires, checked} from `claude auth
+status` (loggedIn; loginExpiresAt, epoch seconds), refreshed every SIGNIN_STATUS_EVERY seconds
+(every minute while there is no sign-in) and after a sign-in, for the view and the doctor. signed_in is null when claude did not say.
+A sign-in where there was none leaves the file SIGNIN_SESSION/signed-in, on which start.sh starts
+the role's session again: the one that runs has only said that it is not logged in.
+SIGNIN_CLAUDE overrides the claude binary (tests).
 """
 
 import hmac
@@ -43,6 +47,10 @@ from datetime import datetime
 from pathlib import Path
 
 DIR = Path(os.environ.get("SIGNIN_DIR") or Path(__file__).resolve().parent)
+ROLE = os.environ.get("SIGNIN_ROLE", "")
+SUFFIX = f"-{ROLE}" if ROLE else ""
+STATUS = DIR / f"status{SUFFIX}.json"
+SESSION = Path(os.environ.get("SIGNIN_SESSION") or DIR.parent / (ROLE or "manager"))
 CLAUDE = os.environ.get("SIGNIN_CLAUDE", "claude")
 TIMEOUT = int(os.environ.get("SIGNIN_TIMEOUT", "900"))
 STATUS_EVERY = int(os.environ.get("SIGNIN_STATUS_EVERY", "1800"))
@@ -105,7 +113,8 @@ class Login:
             termios.tcsetattr(slave, termios.TCSANOW, attrs)
             env = dict(os.environ, TERM="dumb", BROWSER="true", NO_COLOR="1")
             self.proc = subprocess.Popen(
-                [CLAUDE, "auth", "login"],
+                # the subscription, said: the CLI may offer an API profile first
+                [CLAUDE, "auth", "login", "--claudeai"],
                 stdin=slave,
                 stdout=slave,
                 stderr=slave,
@@ -152,7 +161,10 @@ class Login:
                 os.close(fd)
                 self.fd = None
         if self.state == "ok":
+            first = (read_status() or {}).get("signed_in") is False
             refresh_status()
+            if first and SESSION.is_dir():
+                (SESSION / "signed-in").touch()
 
     def take(self, raw):
         """Read RAW output: the URL, then a success or failure line."""
@@ -202,14 +214,14 @@ class Login:
 
 def read_status():
     try:
-        return json.loads((DIR / "status.json").read_text())
+        return json.loads(STATUS.read_text())
     except (OSError, ValueError):
         return None
 
 
 def refresh_status():
-    """Write status.json from `claude auth status`: the sign-in's expiry, never its account."""
-    expires = None
+    """Write STATUS from `claude auth status`: whether and until when, never the account."""
+    signed_in = expires = None
     try:
         out = subprocess.run(
             [CLAUDE, "auth", "status"],
@@ -218,24 +230,33 @@ def refresh_status():
             timeout=60,
             check=False,
         ).stdout
-        at = json.loads(out).get("loginExpiresAt")
+        said = json.loads(out)
+        if isinstance(said.get("loggedIn"), bool):
+            signed_in = said["loggedIn"]
+        at = said.get("loginExpiresAt")
         if isinstance(at, str):
             expires = int(datetime.fromisoformat(at).timestamp())
     except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
         pass
-    tmp = DIR / "status.json.tmp"
-    tmp.write_text(json.dumps({"expires": expires, "checked": int(time.time())}))
-    tmp.replace(DIR / "status.json")
+    tmp = STATUS.with_suffix(".tmp")
+    tmp.write_text(
+        json.dumps(
+            {"signed_in": signed_in, "expires": expires, "checked": int(time.time())}
+        )
+    )
+    tmp.replace(STATUS)
 
 
 def status_loop():
     while True:
         refresh_status()
-        time.sleep(STATUS_EVERY)
+        # with no sign-in it is looked for sooner: the user may sign in at the terminal
+        missing = (read_status() or {}).get("signed_in") is False
+        time.sleep(min(60, STATUS_EVERY) if missing else STATUS_EVERY)
 
 
 def serve(login):
-    path = DIR / "sock"
+    path = DIR / f"sock{SUFFIX}"
     path.unlink(missing_ok=True)
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     old = os.umask(0o177)

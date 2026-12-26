@@ -185,16 +185,11 @@ def cutoff [since: any]: nothing -> int {
 }
 
 # SQL that names the role of a message_costs row m, joined to its session's agent_runs row r and
-# its subagent's row a: the session name for the Manager and mechanic; a session or
-# subagent whose name starts with the role's own (local-only) name is that role's run.
+# its subagent's row a: the session name for the Manager and mechanic.
 def role-case []: nothing -> string {
     let names = local-role-names
-    let named = ["coach" "auditor" "digest"] | each {|k|
-        let n = $names | get -o $k | default $k
-        "when m.agent_id is not null and a.name like '" + $n + "%' or r.name like '" + $n + "%' then '" + $k + "'"
-    } | str join " "
     let mgr = $names | get -o manager | default manager
-    "case " + $named + " when lower(r.name) in (lower('" + $mgr + "'), 'manager') then 'manager' when r.name = 'mechanic' then r.name else 'other' end"
+    "case when lower(r.name) in (lower('" + $mgr + "'), 'manager') then 'manager' when r.name = 'mechanic' then r.name else 'other' end"
 }
 
 # The roles' local-only names (~/claude/.services/identities/roles.json, not in the repo), role key to name
@@ -263,7 +258,7 @@ def "main db cost" [
 # percent points of the window; a "share_5h" in an old file is ignored). The
 # latest sample says how much of the window is used; it is split by each role's
 # token weight (input, output and cache-creation tokens) since the window began. A role without
-# messages in the window shows 0 for the Manager, workers, mechanic and coach, else n/a.
+# messages in the window shows 0 for the Manager, workers and mechanic, else n/a.
 # State: ok, quiet from 80 percent of a budget, over from 100 percent.
 def budget-rows [
     dir: any
@@ -283,7 +278,7 @@ def budget-rows [
     }
     let points = {|w role|
         let row = $w.rows | where role == (if $role == "workers" { "manager" } else { $role }) | get -o 0
-        let tokens = if $row == null { if $role in ["workers" "manager" "mechanic" "coach"] { 0 } else { null } } else if $role == "workers" { $row.agents } else if $role == "manager" { $row.own } else { $row.own + ($row.agents | default 0) }
+        let tokens = if $row == null { if $role in ["workers" "manager" "mechanic"] { 0 } else { null } } else if $role == "workers" { $row.agents } else if $role == "manager" { $row.own } else { $row.own + ($row.agents | default 0) }
         if $tokens == null { null } else { $tokens * $w.scale }
     }
     glob ($dir | path join "*.json") | each {|f|

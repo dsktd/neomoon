@@ -1,14 +1,16 @@
 #!/usr/bin/env sh
 # scheduler: `neomoond sched run live` fires the persistent schedules and the forecast alarms (bus,
 # ./history.jsonl, usage.sqlite, ./state.json); serve.py beside it keeps the
-# page on 127.0.0.1:PORT, schedule.org, agenda.org and `claude-sched fire`, and fires nothing on time.
+# page on 127.0.0.1:PORT, schedule.org, agenda.org and `neomoond sched fire`, and fires nothing on time.
 set -u
 cd "$(dirname "$0")" || exit
 # Installed once into the persistent profile, like usage-db does
 command -v python3 >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#python3 || exit
+# A table in the format of before 2026-12-25 is converted by the first read, so before the page starts
+neomoond sched list >/dev/null
 python3 ./serve.py "${PORT:-8424}" &
 web=$!
-# claude-sched HUPs the process group after a table change: serve.py reloads on it, neomoond would die
+# `neomoond sched add` and its kin HUP the process group after a table change: serve.py reloads on it, neomoond would die
 # of it (it looks at the table every 5 s instead), so it ignores it
 trap '' HUP
 # `live` stays for the neomoond of an older image, which still needs it (a newer one ignores it).

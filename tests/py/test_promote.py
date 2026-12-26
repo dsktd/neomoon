@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from loadbin import load
@@ -28,9 +29,9 @@ class PromoteTests(unittest.TestCase):
         self.shas = [self.commit(n) for n in "123"]
         (self.svc / "editor").mkdir()
         (self.svc / "emacs").mkdir()
-        (self.svc / "claude-neomacs").mkdir()
-        (self.svc / "editor/dev").symlink_to("../claude-neomacs")
-        self.sock = self.svc / "claude-neomacs/socket"
+        (self.svc / "claude-neomacs-b").mkdir()
+        (self.svc / "editor/dev").symlink_to("../claude-neomacs-b")
+        self.sock = self.svc / "claude-neomacs-b/socket"
         self.sock.write_text("")
         self.errors = self.svc / "emacs/errors.jsonl"
         self.tree_result = None
@@ -72,15 +73,15 @@ class PromoteTests(unittest.TestCase):
 
     def test_a_stall_since_the_dev_slot_started_fails(self):
         ts = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(time.time() + 5))
-        self.errors.write_text(json.dumps({"ts": ts, "kind": "stall", "slot": "a", "message": "stall of 2s"}) + "\n")
+        self.errors.write_text(json.dumps({"ts": ts, "kind": "stall", "slot": "b", "message": "stall of 2s"}) + "\n")
         code, msg = self.run_promote()
         self.assertEqual((code, self.good()), (1, None))
         self.assertIn("stall", msg)
 
     def test_another_slot_or_kind_does_not_count(self):
         ts = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(time.time() + 5))
-        self.errors.write_text(json.dumps({"ts": ts, "kind": "stall", "slot": "b"}) + "\n"
-                               + json.dumps({"ts": ts, "kind": "warning", "slot": "a"}) + "\n")
+        self.errors.write_text(json.dumps({"ts": ts, "kind": "stall", "slot": "a"}) + "\n"
+                               + json.dumps({"ts": ts, "kind": "warning", "slot": "b"}) + "\n")
         self.assertEqual(self.run_promote()[0], 0)
 
     def test_the_dev_slot_must_have_soaked(self):
@@ -110,11 +111,9 @@ class LivePromoteTests(unittest.TestCase):
 
     def setUp(self):
         PromoteTests.setUp(self)
-        (self.svc / "claude-neomacs/stable").write_text("")
+        (self.svc / "claude-neomacs").mkdir()
+        (self.svc / "claude-neomacs/socket").write_text("")
         (self.svc / "editor/active").symlink_to("../claude-neomacs")
-        (self.svc / "editor/dev").unlink()
-        (self.svc / "claude-neomacs-b").mkdir()
-        (self.svc / "editor/dev").symlink_to("../claude-neomacs-b")
         self.calls = []
         pr.rpc = lambda target, words: (self.calls.append((target, words)) or (0, "((state . \"done\"))"))
 
@@ -136,8 +135,8 @@ class LivePromoteTests(unittest.TestCase):
         pr.promote(self.shas[1], 0, repo=self.repo, svc=self.svc, reason="t")
         code, msg = pr.promote(self.shas[2], 0, repo=self.repo, svc=self.svc, reason="t")
         self.assertEqual(code, 0)
-        self.assertEqual(self.calls[-1], ("live", ["good", "apply"]))
-        self.assertIn("stable slot a: taken live", msg)
+        self.assertEqual(self.calls[-1], (["--target", "live"], ["good", "apply"]))
+        self.assertIn("slot stable: taken live", msg)
 
     def test_a_removed_file_asks_for_a_restart_and_does_not_reload(self):
         (self.repo / "container/emacs-next").mkdir(parents=True)
@@ -165,11 +164,127 @@ class LivePromoteTests(unittest.TestCase):
         self.calls.clear()
         code, msg = pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="t")
         self.assertEqual(code, 0)
-        self.assertEqual(self.calls[-1], ("live", ["good", "apply"]))
-        self.assertIn("stable slot a: taken live", msg)
+        self.assertEqual(self.calls[-1], (["--target", "live"], ["good", "apply"]))
+        self.assertIn("slot stable: taken live", msg)
 
-    def test_no_running_stable_slot_says_so(self):
-        (self.svc / "claude-neomacs/stable").unlink()
+    def test_no_running_promoted_slot_says_so(self):
+        (self.svc / "claude-neomacs/socket").unlink()
         _, msg = pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="t")
-        self.assertIn("no stable slot is running", msg)
+        self.assertIn("no promoted slot is running", msg)
         self.assertEqual(self.calls, [])
+
+    def test_a_third_promoted_slot_takes_it_by_name(self):
+        (self.svc / "editor/slots.json").write_text('[{"name": "calm", "code": "promoted"}]')
+        (self.svc / "claude-neomacs-calm").mkdir()
+        (self.svc / "claude-neomacs-calm/socket").write_text("")
+        pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="t")
+        self.assertEqual(self.calls[-1], (["--target", "calm"], ["good", "apply"]))
+
+    def test_a_promoted_slot_never_soaks_the_candidate(self):
+        # the user is in DEV: editor/dev names the stable slot, which runs the good checkout
+        for link, to in (("active", "claude-neomacs-b"), ("dev", "claude-neomacs")):
+            (self.svc / "editor" / link).unlink()
+            (self.svc / "editor" / link).symlink_to("../" + to)
+        self.assertEqual(pr.dev_slot(self.svc), ("b", self.svc / "claude-neomacs-b"))
+
+
+class AutoTests(unittest.TestCase):
+    """--auto: the timer promotes what the dev slot runs, once it has soaked, and alarms once per failure."""
+
+    def setUp(self):
+        PromoteTests.setUp(self)
+        self.alarms = []
+        self.taken = True
+        for name, fake in (("alarm", lambda msg: self.alarms.append(msg) or self.taken),
+                           ("rpc", lambda target, words: (0, "done"))):
+            self.addCleanup(setattr, pr, name, getattr(pr, name))
+            setattr(pr, name, fake)
+        self.sha = self.edit("one")
+
+    commit = PromoteTests.commit
+    good = PromoteTests.good
+
+    def edit(self, text):
+        """Commit a change of the editor tree."""
+        (self.repo / "container/emacs-next").mkdir(parents=True, exist_ok=True)
+        return self.commit(f"container/emacs-next/{text}.el")
+
+    def auto(self, minutes=11):
+        """The timer's run, MINUTES after the dev slot started (whole seconds: a commit has no finer time)."""
+        at = time.time() + 2
+        os.utime(self.sock, (at, at))
+        self.at = at
+        return self.again(minutes)
+
+    def again(self, minutes=11):
+        real = time.time
+        pr.time.time = lambda: self.at + minutes * 60
+        try:
+            return pr.auto(repo=self.repo, svc=self.svc)
+        finally:
+            pr.time.time = real
+
+    def later(self, text):
+        """A commit of the editor tree an hour after the dev slot's start."""
+        with unittest.mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"@{int(time.time()) + 3600} +0000"}):
+            return self.edit(text)
+
+    def reload(self, text="ok "):
+        """The dev slot loaded main, two hours after its start."""
+        health = self.sock.parent / "health"
+        health.write_text(text)
+        os.utime(health, (self.at + 7200,) * 2)
+
+    def test_what_landed_after_the_start_waits_for_a_reload(self):
+        two = self.later("two")
+        self.auto()
+        self.assertEqual(self.good(), self.sha)
+        self.reload("ok files neomoon-x.el")
+        self.assertEqual(self.again(131), (0, ""))
+        self.reload()
+        self.assertEqual(self.again(125), (0, ""))  # still soaking
+        code, msg = self.again(131)
+        self.assertEqual((code, self.good()), (0, two), msg)
+
+    def test_the_dev_slots_commit_not_mains_is_promoted(self):
+        self.later("two")
+        code, msg = self.auto()
+        self.assertEqual((code, self.good()), (0, self.sha), msg)
+        self.assertEqual(self.alarms, [])
+        self.assertEqual(self.again(), (0, ""))
+
+    def test_silent_while_soaking(self):
+        self.assertEqual(self.auto(9), (0, ""))
+        self.assertIsNone(self.good())
+
+    def test_silent_when_the_editor_did_not_change(self):
+        self.auto()
+        was = self.good()
+        self.commit("other")
+        self.assertEqual(self.auto(), (0, ""))
+        self.assertEqual(self.good(), was)
+
+    def test_a_failure_alarms_once_until_the_dev_slot_restarts(self):
+        self.tree_result = "next-check: size"
+        self.assertEqual(self.auto()[0], 1)
+        self.assertEqual(self.again(), (0, ""))
+        self.assertEqual(len(self.alarms), 1)
+        self.assertIn("next-check: size", self.alarms[0])
+        self.tree_result = None
+        self.at += 60
+        os.utime(self.sock, (self.at, self.at))
+        self.assertEqual(self.again()[0], 0)
+        self.assertEqual(self.good(), self.sha)
+
+    def test_an_alarm_that_did_not_go_out_is_sent_again(self):
+        self.tree_result, self.taken = "next-check: size", False
+        self.auto()
+        self.again()
+        self.assertEqual(len(self.alarms), 2)
+
+    def test_a_needed_restart_alarms(self):
+        (self.svc / "claude-neomacs").mkdir()
+        (self.svc / "claude-neomacs/socket").write_text("")
+        pr.rpc = lambda target, words: (1, "refused")
+        self.assertEqual(self.auto()[0], 0)
+        self.assertIn("needs a restart", self.alarms[0])

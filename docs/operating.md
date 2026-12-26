@@ -4,14 +4,14 @@ Commands run on the host to run and inspect Neomoon: the doctor, roles, session 
 configuration, transcript renderers, mounts and ports, `neom-report`. Custom roles are in
 [`docs/custom-roles.md`](custom-roles.md), the host terminal in [`docs/host-term.md`](host-term.md), the host signer of permission
 requests (`neom sign`) in [`docs/ask-sign.md`](ask-sign.md),
-updates, the host service and live code in [`docs/updates.md`](updates.md).
+updates and the host service in [`docs/updates.md`](updates.md).
 
 ## Operating it
 
 Run these on the host. Destructive verbs (`container stop|restart`,
 `mount del`, `port del`) refuse while work is running (`claude-busy` in the Manager's container or a held deploy lock)
 unless `--force` is added. `container stop|restart <role>` for a role other than the manager reads only that
-role's own container (its `claude-busy`, no deploy locks); `container stop|restart editor` (`editor-stable` or `editor-dev`: one container; `editor-a` and `editor-b` still work) never refuse. Do not add `--force`
+role's own container (its `claude-busy`, no deploy locks); `container stop|restart editor` (`editor-<slot>`, such as `editor-stable` or `editor-dev`: one container; `editor-a` and `editor-b` still work) never refuse. Do not add `--force`
 without the user's say-so.
 
 | Task                                                                      | Command                                       |
@@ -21,7 +21,6 @@ without the user's say-so.
 | Attach this terminal to Claude Code (the way in if broken)                | `neom session attach`                         |
 | A shell in the manager's container                                        | `neom session attach --shell`                 |
 | Print one role's container plan as plain lines, to diff                   | `neom container plan [<role>]`                |
-| Live container code: state, on, off, back to a rev                        | `neom live show\|on\|off\|to <rev>`           |
 | Limit the role containers' CPU, now, no restart (or show it)              | `neom cpu [full\|half\|low\|<N>\|<CPUSET>]`   |
 | Check the health of every container, service and component                | `neom doctor [--all] [--json]`                    |
 | Print the launcher's commit and date, and whether it is the published one | `neom version` (`neom --version`, `-V`)       |
@@ -48,6 +47,11 @@ the status service probes it into `status.json` `host.games`) the host service h
 containers at `low` and returns to the chosen mode when the game is over: one check at each supervise tick (30
 s) in `bin/neom-host`, which only runs `podman update` when the mode in force or the set of
 running containers changed. The doctor row `host.cpu` shows the mode in force in one line.
+
+Each role's container (not the editors') may take at most 60 % of the machine's memory, and 2 GB of
+swap: a build that wants more is killed inside it, and the desktop goes on. The module's option
+`memory` (key `memory` of `config.json`) sets another limit, such as `"12g"`, or `"none"`; it holds from the
+container's next start.
 
 ## Version
 
@@ -133,19 +137,20 @@ restart`.
 
 Built-in roles are neutral role words, one table each in `roles/roles.toml` (described in
 `manager/ROLES.md`; `container/roles.json` is built from it with
-`bin/claude-roles build`, never edited by hand): `manager`, `mechanic`, `digest`, `auditor`, `coach`, `runner`, and the planned
-`intake` and `voice`. `neom role show` lists them. A manifest also says what the role's
+`bin/claude-roles build`, never edited by hand): `manager`, `mechanic`, `runner`, and the planned
+`intake`. `neom role show` lists them. A manifest also says what the role's
 container is built from (`seat`, `session`, `access`, `health`, `restart`; the fields are described
 at the top of `lib/roles.nu`): the launcher and the host supervisor read every container from
 there. The mechanic has its own container (`claude-mechanic`,
 `neom container start|stop|restart mechanic`, `neom session attach mechanic`, `neom role enable|disable mechanic`).
 The editor is not a role; its container has `neom container start|stop|restart editor` and `neom session attach editor`.
-Neomacs slot dev (`b`) has a container of its own beside it, `claude-emacs-b` (`neom container plan editor-b`; the
-same mounts, Wayland and notify, `NEOMOON_SLOT=b`, and only the `claude-neomacs-b` service): `neom container
-start|stop|restart editor` covers both, and it is not created while the
-`claude-neomacs-b` service has its `disabled` marker (it follows slot a's, set by slot a's container at its start).
-`neom editor roles [stable|dev [<roles>|none]]` names the roles a slot follows (the file `roles` in its service
-directory; the manager without it), from the slot's next start.
+Every Neomacs slot after the first has a container of its own beside it, `claude-emacs-<id>` (dev:
+`claude-emacs-b`, `neom container plan editor-dev`; an added slot: `claude-emacs-<name>`; the same mounts, Wayland
+and notify, `NEOMOON_SLOT=<id>`, and only its `claude-neomacs-<id>` service): `neom container
+start|stop|restart editor` covers them all, and one is not created while its service or the first slot's has the
+`disabled` marker (it follows the first's, set at its start). `neom editor roles [<slot> [<roles>|none]]` names the
+roles a slot follows (the file `roles` in its service directory; the manager without it), from the slot's next
+start. The slots are one table (`docs/emacs-next.md`, "The slot table").
 After changing a manifest or the plan code, compare `neom container plan <role>` before and
 after: a changed plan recreates that container at the next restart.
 
@@ -165,6 +170,32 @@ its session with the same launcher inside the container of the role it names (no
 role uses one now). Hooks that belong to the session Neomoon opens on ask
 `container/is-role.sh primary`, never a role key. After editing a manifest run
 `bin/claude-roles build`; the change applies at that role's next start.
+
+### A role's Claude settings
+
+Claude Code settings of your own for a role go in one file per role on the host:
+
+    ${XDG_CONFIG_HOME:-~/.config}/neomoon/claude/<role>/settings.json
+
+or in the home-manager module's option `claudeSettings.<role>`, which writes that file. It is
+mounted read-only into that role's container alone (`/run/claude-settings.json`), and every
+container start lays it over the settings the launcher ships for the role (`container/role-settings`),
+so a new file needs one `neom container restart <role>`:
+
+- Permission lists (`allow`, `deny`, `ask`) add up: your file adds rules, it cannot drop a shipped
+  deny. Any other field of your file wins.
+- Permissions are rebuilt from the two files, so a rule added inside the container ("always
+  allow") lasts until the next start. A role with no shipped settings, like the manager, keeps
+  its permissions until your file has some.
+- Everything else Claude Code writes itself (plugins, theme, the model picked inside) stays unless
+  your file sets it. The settings before the last change are in `settings.json.prev`.
+
+```nix
+claudeSettings.mechanic.permissions.allow = [ "Bash(just *)" ];   # in the module's options
+```
+
+The live file is `~/.claude/settings.json` in the container, on the host
+`~/.local/share/claude/<role>/claude/settings.json` (the manager's: `~/.local/share/claude/claude/`).
 
 ## Session mode (experimental)
 
@@ -190,6 +221,13 @@ the running mode instead of `unknown`. If a headless session will not start, fli
 " | save -f ~/claude/.services/<key>/session-mode`. The stream, the turn index, the
 task list and the broker's log are in `~/claude/.services/<key>/stream/`. Details: the skill's `reference/bus.md`.
 
+A headless session cannot answer a permission prompt (its broker denies every one but a question),
+so it runs only what its permission mode allows without asking. Give the role a mode with
+`session.permission_mode` in its host-local file (home-manager:
+`programs.neomoon.roleSettings.<key>.session.permission_mode = "auto";`): `container/start.sh`
+passes it as `--permission-mode` at every start, terminal and headless alike. A project settings
+file's `defaultMode` does not do it: Claude Code does not let a project raise its own mode.
+
 To reach a headless role: `session-view <key>`. RET sends a line as the
 user's words, C-g interrupts the turn, C-d on an empty line leaves, and ESC c
 switches the role back to `terminal` (the container restarts). A bare ^C is ignored. The
@@ -214,7 +252,9 @@ the directory of the user's own Emacs configuration:
 
 The Neomacs slots always run the plain packages with the tree's own init; neither flavour loads the
 directory's `init.el` into the tree. Neomacs is the default: the shipped `claude-neomacs`
-service runs unless the host sets `"neomoon": {"neomacs": false}` (home-manager `neomacs = false`; the host then runs GNU Emacs only): it builds Neomacs and Mesa into its directory on its first start (long), then
+service runs unless the host sets `"neomoon": {"neomacs": false}` (home-manager `neomacs = false`; the host then runs GNU Emacs only): it builds Neomacs and Mesa into its directory on its first start (long; with
+home-manager `neomacsPackage` (and `neomacsCache`, a binary cache that holds it) it fetches that
+build by its store path instead, repoints to it whenever it changes, and builds only when the fetch fails), then
 `neom editor use stable` points the entry points at it. A host's own `claude-neomacs` directory is left alone.
 
 The directory is mounted read-only into `claude-emacs` and `claude-emacs-b` at the same path. After changing the
@@ -249,6 +289,95 @@ The module writes the host config key `local_model` and adds the port to `ports`
 
 `neomoon-ask-local` (the exit codes, the Settings switch `neomoon-board-local-model`, the doctor row and the board row) is described in the skill's `reference/services.md`, "The local model".
 
+## Services on the host
+
+A session can start and stop systemd user units of the host that the user declares, for tools whose containers run there:
+
+```nix
+programs.neomoon.hostServices.penpot = { unit = "penpot.target"; port = 9001; };
+```
+
+Each is a service of the Manager's container under that name (`claude-services start penpot`), disabled until started, and
+its port reaches every live container. The unit itself (a quadlet, a target over several) is the user's own configuration.
+The service's run is `container/host-service`: it sends the host service a `unit` request that carries only the name;
+`bin/neom-host` looks the unit up in the host config, so a session cannot choose what runs. `claude-services stop` stops
+the unit, a recreate of the container does not, and a unit stopped on the host stops the service.
+
+## Remote access
+
+The remote Neomoon (a paired phone or laptop, [`docs/neomoon.md`](neomoon.md)) needs the
+`neomoon-gateway` service in the editor's container, and a client on no shared network the
+`neomoon-iroh` node in the Manager's ([`docs/iroh-tunnel.md`](iroh-tunnel.md)). Both ship
+`disabled`. Declare them in home-manager:
+
+```nix
+programs.neomoon.remote = {
+  gateway.enable = true;
+  iroh.enable = true;
+};
+```
+
+which writes the host config key `remote` (`{"gateway": true, "iroh": true}`); run.nu passes it as
+`NEOMOON_GATEWAY` to the first slot's editor container and `NEOMOON_IROH` to the container that runs the
+services, whose starts remove the service's `disabled` marker and start it (`true`) or put the
+marker back (`false`, for a hand-written host config). Without the key nothing changes: the marker
+stays as `neom device add` (which enables the gateway) and `neom device del` of the last device (which
+disables it) or the user left it, so a host that enabled them by hand keeps working. A changed key
+applies when those containers are recreated (`neom container restart`, whose plan includes the env).
+Pairing, device keys and the iroh `allowed` lines stay the user's.
+
+`remote.iroh.port = <port>` (host config key `remote.iroh_port`, unset by default) gives a phone or
+laptop on the host's LAN a direct path to the node: that UDP port is relayed from every interface,
+and the host service keeps the node told of the host's current addresses. Allow it in the host's
+firewall. Details: [`docs/iroh-tunnel.md`](iroh-tunnel.md), "A direct path on the LAN".
+
+### The phone APK of this host
+
+```nix
+programs.neomoon.remote.apk = {
+  enable = true;
+  appId = "net.dsktd.neomoon.laptop"; # default net.dsktd.neomoon
+  appName = "Neomoon (laptop)";       # default Neomoon
+  # keystoreFile = "/run/secrets/neomoon-apk.keystore";
+};
+```
+
+declares the user unit `neomoon-apk` (with `units`; x86_64 hosts only): a oneshot that runs
+`container/android/build.sh` in the flake's dev shell `android`, from the launcher flake's own source
+in the store (with `fromStore` or a clone alike: a clone follows the same pin). It builds into the
+host-only `~/.cache/neomoon-apk/out/` (mode 700), logs included, and then publishes the APK, its
+`.app-id` and its `.version` (last) into `~/claude/.services/neomoon-gateway/apk/`, where the gateway
+serves it to paired phones as a runtime update and as the stamped pairing APK. Every container can
+write under `~/claude`, so the unit never opens a path there for writing itself: `nix/apk-publish.py`
+opens each directory on the way without following symlinks (a symlink planted in place of `apk/` or a
+parent is refused), writes a fresh temp file through that directory and renames it over the name,
+which replaces a planted symlink instead of writing through it. `build.log` is published the same
+way once a minute while the build runs, and at its end with build.sh's `cargo.log`, `configure.log`
+and `make.log`, so a session in a container can follow it and read why a build failed. The version
+code is the flake commit's minute, but always at least one above the last good build of the same
+app id (kept in `~/.local/state/neomoon/apk/<appId>.version-code`), so a rebuild at the same commit
+(a new `appName` or keystore) is still offered to phones.
+
+A switch starts the unit only when this generation's stamp (a hash of the APK's part of the launcher
+source, the files build.sh reads, and of `appId`, `appName` and the keystore path) differs from
+the one its last good build wrote to `~/.local/state/neomoon/apk/built-from` (host-only, so no
+container can suppress or force a build): a launcher update that does not touch the APK
+builds nothing, a build of the same inputs that still runs is left alone, a failed one leaves no
+stamp and the next switch tries again. `systemctl --user start neomoon-apk` builds again by hand.
+The first build fetches the Android SDK and NDK and builds Emacs and the iroh client: long, at
+nice 19 (the dev shell is kept as a GC root in `~/.cache/neomoon-apk/dev-shell`, the work tree under
+`~/.cache/neomoon-apk/tmp`). With `units = false` the option only warns: nothing builds the APK.
+
+Two hosts that each serve a phone need two app ids, or the phone overwrites one app with the other
+(or refuses it, signed by another key); the label tells them apart under their icons. The gateway's
+APK manifest names the app id and a phone's updater refuses another app's APK. Both apps register
+`neomoon://` links, so a pairing link that is not stamped into an APK asks which app opens it.
+The keystore defaults to `~/.local/state/neomoon/apk/<appId>.keystore`, made with mode 600 by the
+first build; `keystoreFile` names one a secret manager holds (no `'`, `$` or newline in its path:
+build.sh quotes it for make's signing commands). Back it up: Android installs an update
+only over an APK signed with the same key, so a lost key means uninstalling the app and pairing
+again. The hand build (`container/emacs-next/remote/INSTALL.md`) is the fallback.
+
 ## Device forwards
 
 `neom device forward add <device> <service>`, `del <device> <service>` and `show [<device>]` list or
@@ -257,6 +386,21 @@ line of `~/claude/.services/neomoon-iroh/allowed`; how it works and what it expo
 `docs/iroh-tunnel.md`, "Service forwards"). They run `neomoon-iroh forward ...` in the manager and
 need the manager and a `neomoon-iroh` build that has it (`claude-services restart neomoon-iroh`
 rebuilds). Granting is the user's, not an agent's.
+
+## Piping output to a role
+
+```nu
+journalctl -b | neom in                          # to the role you wrote to last
+journalctl -b | neom in "why did wifi drop?" --to manager
+nix build o+e>| neom in                          # stderr too (sh: 2>&1 |)
+```
+
+`neom in` streams stdin into `~/claude/.build/in/<time>-<random>.txt` (yours alone to read, outside the
+snapshots, deleted by a later `neom in` once a week old) and sends the role a message in your name with
+the note, the command as you typed it, the path and the size. `--to` takes a role's own
+name or its role, in any case, the start of either or with one letter off (`--to rivet`, `--to mech`). The command comes from a Nushell hook the
+home module installs (`pre_execution`; it keeps only lines with `neom in`), so from another shell it is
+left out.
 
 ## Mounts and ports
 

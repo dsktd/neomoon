@@ -345,7 +345,28 @@ class ErrwatchTest(unittest.TestCase):
         os.utime(t, (old, old))
         out = [x for x in self.scan() if x.startswith("agent-stall")]
         self.assertEqual(len(out), 1)
-        self.assertIn("permission prompt", out[0])
+        self.assertIn("no live process", out[0])
+
+    def test_calls_behind_a_foreground_subagent_are_not_stalled(self):
+        sub = self.root / "proj/p/S/subagents"
+        sub.mkdir(parents=True)
+        self.record("a1", "d", "running")
+        self.record("a2", "child", "running")
+        t = sub / "agent-a1.jsonl"
+        use = lambda i, name, **args: {"type": "assistant", "message": {"id": "m1", "content": [
+            {"type": "tool_use", "id": i, "name": name, "input": args}]}}
+        rows = [use("u0", "Read"), use("u1", "Agent", prompt="x"), use("u2", "Bash", command="cd x && curl y"),
+                {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "u0"}]}}]
+        t.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        (sub / "agent-a2.jsonl").write_text("{}\n")
+        (sub / "agent-a2.meta.json").write_text(json.dumps({"toolUseId": "u1"}))
+        old = time.time() - 1000
+        os.utime(t, (old, old))
+        self.assertEqual(self.load_watch().pending_call(t)["id"], "u1")
+        stalls = lambda: [x for x in self.scan() if x.startswith("agent-stall")]
+        self.assertEqual(stalls(), [])
+        self.record("a2", "child", "done")  # its subagent is gone and the call still open
+        self.assertIn("pending Agent call", "".join(stalls()))
 
     def fake_proc(self, command, ticks, start=100, snapshot=True):
         """A /proc with a bash -c tree for `command`: root 10 (idle) and its child 11 (rustc)."""
@@ -520,6 +541,15 @@ class ErrwatchTest(unittest.TestCase):
         # the offsets were saved too: the same line is not read a second time
         self.scan()
         self.assertEqual([e["count"] for e in self.state()["seen"].values()], [1])
+
+    def test_an_error_with_a_nul_byte_is_sent_without_it(self):
+        self.scan()
+        self.append("emacs/errors.jsonl", self.rec("error", "#[257 \x07\x00\x1b", "bad"))
+        out = self.scan()
+        self.assertEqual(len(out), 1)
+        self.assertIn("bad", out[0])
+        self.assertNotRegex(out[0], r"[\x00-\x1f]")
+        self.assertEqual(len(self.scan()), 1)  # taken: the state was saved
 
     def test_rate_limit_holds(self):
         self.scan()

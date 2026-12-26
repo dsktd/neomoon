@@ -42,22 +42,39 @@
     (let ((process-environment (cons "NEOMOON_LAUNCHER" process-environment)))
       (should (equal (neomoon-launcher-file "run.nu") "/opt/neomoon-launcher/run.nu")))))
 
-(ert-deftest neomoon-paths-slot-name-is-stable-with-a-stable-marker-else-dev ()
+(ert-deftest neomoon-paths-slot-name-is-the-tables-and-a-marker-promotes ()
   (let* ((root (make-temp-file "neomoon-slot" t))
          (process-environment (cl-remove-if (lambda (e) (string-match-p "\\`NEOMOON_\\(SLOT\\|NEXT\\)=" e))
                                             process-environment)))
     (cl-letf (((symbol-function 'neomoon-service-file) (lambda (rel) (expand-file-name rel root))))
       (make-directory (expand-file-name "claude-neomacs" root))
       (make-directory (expand-file-name "claude-neomacs-b" root))
+      (make-directory (expand-file-name "claude-neomacs-scratch" root))
+      (make-directory (expand-file-name "editor" root))
       (should-not (neomoon-slot-name))
+      (should-not (neomoon-slot-live-p))
       (setenv "NEOMOON_NEXT" "1")
-      (should (equal (neomoon-slot-name) "dev"))
-      (write-region "" nil (expand-file-name "claude-neomacs/stable" root))
       (should (equal (neomoon-slot-name) "stable"))
+      (should-not (neomoon-slot-live-p))
       (setenv "NEOMOON_SLOT" "b")
       (should (equal (neomoon-slot-name) "dev"))
+      (should (neomoon-slot-live-p))
       (write-region "" nil (expand-file-name "claude-neomacs-b/stable" root))
-      (should (equal (neomoon-slot-name) "stable")))))
+      (should-not (neomoon-slot-live-p))
+      ;; an added slot: its name and code count, nothing else; a taken or bad name is left out
+      (write-region "[{\"name\":\"scratch\",\"id\":\"b\"},{\"name\":\"b\"},{\"name\":\"../x\"}]" nil
+                    (expand-file-name "editor/slots.json" root))
+      (should (equal (mapcar (lambda (s) (alist-get 'name s)) (neomoon-slots)) '("stable" "dev" "scratch")))
+      (setenv "NEOMOON_SLOT" "scratch")
+      (should (equal (neomoon-slot-name) "scratch"))
+      (should (neomoon-slot-live-p))
+      (should (equal (neomoon-slot-service "scratch") "claude-neomacs-scratch"))
+      ;; a null code reads as live; a table that is no list of records adds nothing
+      (dolist (case '(("[1,\"x\",{\"name\":\"nil\",\"code\":null}]" ("stable" "dev" "nil"))
+                      ("{\"name\":\"two\"}" ("stable" "dev"))
+                      ("7" ("stable" "dev"))))
+        (write-region (car case) nil (expand-file-name "editor/slots.json" root))
+        (should (equal (mapcar (lambda (s) (alist-get 'name s)) (neomoon-slots)) (cadr case)))))))
 
 ;;; neomoon-paths-test.el ends here
 
@@ -249,6 +266,22 @@
      (should heard)
      (should (string-match-p "bad view" (cadr warned))))))
 
+;; 12-24: a stall alarm said "(subscriber) 3.2s": four functions hear every path.
+(ert-deftest neomoon-state-a-slow-subscriber-to-everything-is-noted-by-its-function ()
+  (neomoon-state-test--with
+   (let ((now 0.0) (neomoon-state-flush-hook nil))
+     (cl-letf (((symbol-function 'float-time) (lambda (&rest _) now))
+               ((symbol-function 'neomoon-state-test--slow) (lambda (_) (cl-incf now 3.0))))
+       (pcase-dolist (`(,prefix ,fn ,name)
+                      `((nil neomoon-state-test--slow "(subscriber neomoon-state-test--slow)")
+                        (nil ,(lambda (_) (cl-incf now 3.0)) "(subscriber anonymous)")
+                        (("d") neomoon-state-test--slow "(subscriber d)")))
+         (let ((neomoon-sched-slowest nil) (neomoon-state--subs nil))
+           (neomoon-subscribe prefix fn)
+           (neomoon-state-apply "d" 'set '("stream" "tool") name)
+           (neomoon-state-flush)
+           (should (equal neomoon-sched-slowest (list name 3.0)))))))))
+
 (ert-deftest neomoon-state-unsubscribe-and-meta ()
   (neomoon-state-test--with
    (let* ((n 0) (sub (neomoon-subscribe '("d") (lambda (_) (cl-incf n)))))
@@ -420,6 +453,12 @@ Entries of other modules sharing the Emacs would overflow the result cap."
       (should (equal (neomoon-focus-role) "tally")))))
 
 ;; the one writer
+(ert-deftest neomoon-init-turns-file-locks-off-first ()
+  "The slots write the same files: a lock the other one holds is a question nobody answers at the start."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "init.el" (file-name-directory (locate-library "neomoon-core.el"))))
+    (should (equal (read (current-buffer)) '(setq create-lockfiles nil)))))
+
 (ert-deftest neomoon-file-write-is-atomic-and-applies-modes ()
   (let* ((dir (make-temp-file "nmw" t)) (file (expand-file-name "a/b/x.txt" dir)))
     (neomoon-file-write file "héllo" #o600)

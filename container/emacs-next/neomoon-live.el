@@ -14,7 +14,7 @@
 ;; routes it as one deduplicated signal, with the guard patches that redefine
 ;; one function and can be undone; the CPU profiler its stall records use; and
 ;; the inspector, a raw view of the replica.  It depends on every other file,
-;; and the livefix fixer protects its names.  Terms: see neomoon.el.
+;; and the patch check protects its names.  Terms: see neomoon.el.
 
 
 ;;;; Structure:
@@ -85,8 +85,8 @@
 ;;; The bus: requests of the rpc call for this slot's daemon
 
 (defun neomoon-api--daemon ()
-  "The name this daemon answers to on the bus: neomacs, b, or gnu for no slot."
-  (pcase (neomoon-slot) ("b" "b") ('nil "gnu") (_ "neomacs")))
+  "The name this daemon answers to on the bus: the slot's, or gnu for no slot."
+  (pcase (neomoon-slot) ('nil "gnu") ("a" "neomacs") (slot slot)))
 
 (defun neomoon-api--bus (&rest parts)
   "The file PARTS under the bus directory of the editor's rpc."
@@ -521,7 +521,7 @@ Nil unless the profiler runs and sampled something."
                    (total (max 1 (apply #'+ (mapcar #'profiler-calltree-count tree))))
                    (floor (max 1 (round (* 0.01 total)))))
               (string-join
-               (append (list (format "cpu profile: asked %d s, ran %.1f s, %d samples of 10 ms, %d gcs taking %.2f s"
+               (append (list (format "cpu profile: asked %d s, ran %.1f s, %d samples of 10 ms; since the start %d gcs taking %.2f s"
                                      seconds (float-time (time-since started)) total gcs-done gc-elapsed)
                              "call tree (share, samples):")
                        (seq-take (neomoon-profile--lines tree total 0 14 floor) 140)
@@ -687,21 +687,35 @@ The first of a signature is routed; the record is returned."
 
 ;;; Stalls
 
+(defun neomoon-heal--last-send (slot)
+  "When the slot with id SLOT last logged an op of the user's, as a float, or nil."
+  (when-let* ((time (neomoon-reload--mtime (neomoon-service-file (concat (neomoon-slot-service slot) "/ops.jsonl")))))
+    (float-time time)))
+
 (defun neomoon-heal--active-p ()
-  "Non-nil when this daemon is the user's: its slot is the one editor/use names.
+  "Non-nil when this daemon is the user's: the slot they sent from last.
+With no send in any slot it is the one editor/use names, else the first.
 A daemon that is no slot (`neomoon-slot' nil) counts as active."
-  (let ((slot (neomoon-slot)))
-    (or (not (member slot '("a" "b")))
-        (equal slot (let ((w (string-trim (or (ignore-errors
-                                                (neomoon-source-text (neomoon-service-file "editor/use")))
-                                              ""))))
-                      (if (equal w "b") "b" "a"))))))
+  (let* ((slot (neomoon-slot))
+         (slots (and slot (neomoon-slots)))
+         (last 0) user)
+    (dolist (s slots)
+      (when-let* ((sent (neomoon-heal--last-send (alist-get 'id s))) ((> sent last)))
+        (setq last sent user s)))
+    (or (not (neomoon-slot-entry slot slots))
+        (equal slot (alist-get
+                     'id (or user
+                             (neomoon-slot-entry (string-trim (or (ignore-errors
+                                                                    (neomoon-source-text (neomoon-service-file "editor/use")))
+                                                                  ""))
+                                                 slots)
+                             (car slots)))))))
 
 (declare-function neomoon-region-strip-add "neomoon-frame")
 
 (defun neomoon-heal--slot-tag ()
-  "The slot's name (STABLE or DEV) for the strip.
-Bold on the user's slot, dim on the idle one."
+  "The slot's name for the strip.
+Bold on the user's slot, dim on an idle one."
   (when-let* ((name (neomoon-slot-name)))
     (propertize (format " %s " (upcase name)) 'face (if (neomoon-heal--active-p) 'neomoon-bold 'neomoon-time)
                 'help-echo (if (neomoon-heal--active-p) "The slot you use" "The idle slot"))))
@@ -780,13 +794,21 @@ a timer or a process filter are real."
            (equal (error-message-string data) "Kill ring is empty"))
       (string-match-p "Non-character input-event" (error-message-string data))))
 
+(defvar neomoon-heal-mend-functions nil
+  "Called with DATA and CONTEXT of a command's error, until one is non-nil.
+That one did what the command could not: the error is not reported or shown.")
+
 (defun neomoon-heal--command-error (data context caller)
   "Report the error DATA of CONTEXT, then let the normal handler show it."
-  (unless (neomoon-heal-user-input-p data context)
-    (neomoon-heal-report 'error (or this-command context "command")
-                    (error-message-string data) (neomoon-heal--frames)))
-  (funcall (or neomoon-heal--previous-error-function #'command-error-default-function)
-           data context caller))
+  (unless (run-hook-with-args-until-success 'neomoon-heal-mend-functions data context)
+    (unless (neomoon-heal-user-input-p data context)
+      ;; a closure's print changes with what it holds: by its place, or each error is a new one (12-24)
+      (neomoon-heal-report 'error (if (and this-command (not (symbolp this-command)))
+                                      (format "command of %s" (or (car-safe (ignore-errors (aref this-command 4))) "no name"))
+                                    (or this-command context "command"))
+                      (error-message-string data) (neomoon-heal--frames)))
+    (funcall (or neomoon-heal--previous-error-function #'command-error-default-function)
+             data context caller)))
 
 (defun neomoon-heal--warning (type message &optional level &rest _)
   "Report a warning of TYPE at :error or worse, except the compiler's."
@@ -799,8 +821,7 @@ a timer or a process filter are real."
   (let ((start (float-time)))
     (prog1 (apply orig args)
       (let ((took (- (float-time) start)))
-        (when (> took (or (cadr neomoon-sched-slowest) 0))
-          (setq neomoon-sched-slowest (list "neomoon-state-flush" took)))
+        (neomoon-sched-note "neomoon-state-flush" start)
         (when (> took neomoon-heal-slow-flush)
           (neomoon-heal-report 'slow-flush "neomoon-state-flush"
                           (format "a flush took %d ms" (round (* 1000 took)))))))))
@@ -934,20 +955,6 @@ a timer or a process filter are real."
 (neomoon-api-define "patch list" "The ids of the live patches, newest first, as JSON."
     ()
   (json-serialize (vconcat (neomoon-heal-patch-ids))))
-
-(neomoon-api-define "patch approve" "Mode ask: let the live fixer work on the error ID."
-    ((id string :required t))
-  (unless (string-match-p "\\`[0-9a-f]\\{6\\}\\'" id) (neomoon-api-fail 'invalid "not an error id: %s" id))
-  (let ((file (neomoon-service-file (concat "livefix/approved/" id))))
-    (neomoon-file-write file ""))
-  (neomoon-heal--emit "patch.approve" (list :id id))
-  id)
-
-(neomoon-api-define "patch alert" "Show TEXT as an alert: the live fixer hit a limit."
-    ((text string :required t))
-  (display-warning 'neomoon-heal text :warning)
-  text)
-
 
 ;;;; Inspector
 

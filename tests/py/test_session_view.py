@@ -62,6 +62,18 @@ class SessionViewTest(unittest.TestCase):
         self.assertEqual(2, self.screen.unhandled.count)
         self.assertIn("unhandled system/brand_new_thing (1 this view", self.text)
 
+    def test_an_api_retry_says_its_status(self) -> None:
+        def shown(**fields) -> str:
+            out = io.StringIO()
+            event = {"type": "system", "subtype": "api_retry", "attempt": 4, **fields}
+            path = self.dir / "retry.jsonl"
+            path.write_text(json.dumps(event) + "\n")
+            view.follow(Lines(path), view.Screen(out, view.Unhandled(self.dir / "r.jsonl")))
+            return out.getvalue()
+
+        self.assertIn("API retry 4: HTTP 529 overloaded", shown(error_status=529, error="overloaded"))
+        self.assertIn("API retry 4: unknown", shown(error_status=None, error="unknown"))
+
     def test_log_is_capped(self) -> None:
         log = view.Unhandled(self.dir / "u.jsonl")
         log.CAP = 100

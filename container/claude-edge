@@ -12,6 +12,8 @@ own users, such as HedgeDoc). Rollback of a site: delete its json, claude-edge c
   claude-edge config            write the Caddyfile, reload a running Caddy
   claude-edge acme internal|staging|production   who issues certificates (default internal)
   claude-edge tick              drop expired test mappings and pages (the service runs it)
+  claude-edge scrub             take request headers out of old access logs (the service runs it before Caddy)
+  claude-edge wanted            exit 0 while a site or page is published (start-all then starts the edge)
   claude-edge tunnel            the ticket for the box (stable key in edge/tunnel-secret)
   claude-edge share <name>|port <n> on test [for <d>] [force] | share test stop
   claude-edge publish <dir|html> [for <d>] | unpublish <token> | published | status
@@ -88,17 +90,17 @@ MAX_TEST = 86400
 
 
 # The access log of the page host and the sites (not the test host). Never kept: the query, the
-# headers that carry secrets, the address (hashed, see docs/neomoon.md "Share hits").
+# address (hashed, see "Share hits" in the skill, reference/services.md) and every request header: an app has secrets in
+# headers of its own, so a list of those to leave out is never whole (a session and a join code were
+# logged, 2026-12-25). LOG_HITS keeps the browser's name, all that the counting needs.
+LOG_HITS = "\tlog hits\n\tlog_append user_agent {http.request.header.User-Agent}\n"
 HITS_LOG = (
     f"\tlog hits {{\n\t\toutput file {EDGE / 'access.log'} {{\n\t\t\troll_size 10MiB\n"
     "\t\t\troll_keep 5\n\t\t\troll_keep_for 720h\n\t\t}\n"
     "\t\tformat filter {\n\t\t\twrap json\n\t\t\tfields {\n"
     '\t\t\t\trequest>uri regexp \\?.* ""\n'
-    + "".join(
-        f"\t\t\t\trequest>headers>{h} delete\n"
-        for h in ("Cookie", "Authorization", "Proxy-Authorization", "X-Forwarded-For", "Referer")
-    )
-    + "\t\t\t\trequest>remote_addr delete\n\t\t\t\trequest>remote_ip hash\n"
+    "\t\t\t\trequest>headers delete\n"
+    "\t\t\t\trequest>remote_addr delete\n\t\t\t\trequest>remote_ip hash\n"
     "\t\t\t\trequest>client_ip hash\n\t\t\t\trequest>tls delete\n\t\t\t\tresp_headers delete\n"
     "\t\t\t}\n\t\t}\n\t\tinclude http.log.access.hits\n\t}\n"
 )
@@ -227,7 +229,7 @@ class Site:
             + "\theader {\n\t\tContent-Security-Policy \"frame-ancestors 'self'\"\n"
             "\t\tX-Frame-Options SAMEORIGIN\n\t\t-Set-Cookie\n\t}\n"
             "\trequest_header -Cookie\n\trequest_header -Authorization\n"
-            "\trequest_body {\n\t\tmax_size 64KB\n\t}\n\tlog hits\n"
+            "\trequest_body {\n\t\tmax_size 64KB\n\t}\n" + LOG_HITS
         )
         for i, (pat, methods, port) in enumerate(self.routes):
             body += (
@@ -262,7 +264,7 @@ class App:
             raise EdgeError(f"{path.name}: bad auth hash")
 
     def text(self, common):
-        body = common + "\trequest_body {\n\t\tmax_size 20MB\n\t}\n\tlog hits\n"
+        body = common + "\trequest_body {\n\t\tmax_size 20MB\n\t}\n" + LOG_HITS
         if self.auth:
             body += f"\tbasic_auth {{\n\t\tshare {self.auth}\n\t}}\n"
         body += f"\treverse_proxy 127.0.0.1:{self.port}\n"
@@ -395,7 +397,8 @@ class Caddyfile:
             "\t# dotfiles are refused here and never copied; file_server hide would match the root's own .services\n\t@hidden path */.*\n"
             "\thandle @hidden {\n\t\trespond 404\n\t}\n"
             + self.file_routes()
-            + "\tlog hits\n\thandle @token {\n"
+            + LOG_HITS
+            + "\thandle @token {\n"
             f"\t\troot * {PAGES}\n"
             "\t\tfile_server\n\t}\n"
             "\thandle {\n\t\trespond 404\n\t}\n}\n"
@@ -515,6 +518,26 @@ def tick():
         config()
 
 
+def scrub():
+    """Take the request headers out of the access logs, all but the browser's name. Only while no
+    Caddy writes them: the service runs it before it starts one."""
+    for log in sorted(EDGE.glob("access*.log")):
+        text = log.read_text(errors="replace")
+        if '"headers":' not in text:
+            continue
+        kept = []
+        for line in text.splitlines():
+            try:
+                e = json.loads(line)
+                headers = e["request"].pop("headers", None)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue  # not a line that can be cleaned
+            if headers and not e.get("user_agent"):
+                e["user_agent"] = (headers.get("User-Agent") or [""])[0]
+            kept.append(json.dumps(e, separators=(",", ":")))
+        write600(log, "".join(k + "\n" for k in kept))
+
+
 def count_hits():
     """{(day, host, page): [hits, {visitor keys}, bots]} from the access logs. A hit is a GET
     that succeeded on a page (/<token> or /<token>/ on the page host) or on a site's /."""
@@ -526,7 +549,7 @@ def count_hits():
                 r = e["request"]
                 host, status = r["host"].split(":")[0], e["status"]
                 segs = [x for x in r["uri"].split("/") if x]
-                ua = (r["headers"].get("User-Agent") or [""])[0]
+                ua = e.get("user_agent") or ""
             except (ValueError, KeyError, TypeError):
                 continue
             if r["method"] != "GET" or not 200 <= status < 400 or len(segs) > 1:
@@ -744,6 +767,16 @@ def published():
         print(f"{meta.stem}\t{left}\t{m.get('source', '?')}")
 
 
+def wanted():
+    """A published site or unexpired page is there: it must be back after a boot."""
+    metas = PAGES_META.glob("*.json") if PAGES_META.exists() else []
+    pages = (read_json(m) for m in metas)
+    now = time.time()
+    return bool(DOMAIN) and (
+        bool(sites()) or any(p and (p.get("expires") or now + 1) > now for p in pages)
+    )
+
+
 def status():
     now = int(time.time())
     for meta in sorted(PAGES_META.glob("*.json")) if PAGES_META.exists() else []:
@@ -763,7 +796,7 @@ def status():
 def main(argv):
     try:
         cmd, rest = (argv[0], argv[1:]) if argv else ("", [])
-        if not DOMAIN and cmd not in ("", "help", "status", "tick"):
+        if not DOMAIN and cmd not in ("", "help", "status", "tick", "wanted", "scrub"):
             raise EdgeError(
                 "the edge is off: set edge.domain in the host config (programs.neomoon.edgeDomain)"
             )
@@ -771,6 +804,10 @@ def main(argv):
             config()
         elif cmd == "tick" and not rest:
             tick()
+        elif cmd == "scrub" and not rest:
+            scrub()
+        elif cmd == "wanted" and not rest:
+            return 0 if wanted() else 1
         elif cmd == "acme":
             acme(rest)
         elif cmd == "tunnel" and not rest:

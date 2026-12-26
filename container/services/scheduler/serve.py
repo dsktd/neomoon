@@ -4,7 +4,7 @@
     serve.py [port]
 
 `neomoond sched run live` does the timed fires and writes state.json (see ./run). This service only shows what it
-plans and fires on request: it reads the schedule table (schedules.nuon, edited by claude-sched, which sends SIGHUP
+plans and fires on request: it reads the schedule table (schedules.json, edited by `neomoond sched`, which sends SIGHUP
 after every change), computes every next fire time and serves the page, the org files and POST /fire/....
 A fire on request is delivered to a Ledger: the bus inbox of the Manager, a record in <state>/history.jsonl
 (missed=true when the channel heartbeat was stale) and an `events` row in usage.sqlite.
@@ -23,7 +23,7 @@ sleep_seconds), Report (read-only: next, health, recent), Agenda (read-only: ren
 of each entry) and the HTTP layer (render_page + Handler), which only renders.
 
 Environment: CLAUDE_SERVICES_DIR (default ~/claude/.services), SCHEDULER_DIR (state; default <services>/scheduler),
-SCHEDULER_TABLE (default <CLAUDE_SCHED_DIR or <services>/sched>/schedules.nuon), SCHEDULER_DB (default
+SCHEDULER_TABLE (default <CLAUDE_SCHED_DIR or <services>/sched>/schedules.json), SCHEDULER_DB (default
 <services>/usage-db/usage.sqlite), SCHEDULER_FORECAST_URL (default http://127.0.0.1:8420/forecast.json; file:// works),
 SCHEDULER_ORG (default <state>/schedule.org), SCHEDULER_NOW (epoch the clock starts at) and SCHEDULER_SPEED (clock speed factor), both for tests.
 """
@@ -213,7 +213,7 @@ def created_at(text):
 
 
 class TableError(RuntimeError):
-    """schedules.nuon cannot be read."""
+    """schedules.json cannot be read."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -243,7 +243,7 @@ class Entry:
 
 
 class Table:
-    """The schedule table file, a Nushell value, read through nu."""
+    """The schedule table file."""
 
     def __init__(self, path):
         self._path = path
@@ -253,16 +253,9 @@ class Table:
         if not os.path.exists(self._path):
             return []
         try:
-            out = subprocess.run(
-                ["nu", "-c", "open $env.SCHEDULER_TABLE | to json"],
-                capture_output=True,
-                text=True,
-                timeout=20,
-                env={**os.environ, "SCHEDULER_TABLE": self._path},
-                check=True,
-            )
-            rows = json.loads(out.stdout or "[]") or []
-        except (OSError, subprocess.SubprocessError, ValueError) as e:
+            with open(self._path) as f:
+                rows = json.load(f) or []
+        except (OSError, ValueError) as e:
             raise TableError(f"{type(e).__name__}: {e}"[:200]) from e
         entries = []
         for row in rows:
@@ -957,7 +950,7 @@ def main():
     state = os.environ.get("SCHEDULER_DIR") or os.path.join(services, "scheduler")
     sched_dir = os.environ.get("CLAUDE_SCHED_DIR") or os.path.join(services, "sched")
     table = os.environ.get("SCHEDULER_TABLE") or os.path.join(
-        sched_dir, "schedules.nuon"
+        sched_dir, "schedules.json"
     )
     db = os.environ.get("SCHEDULER_DB") or os.path.join(
         services, "usage-db", "usage.sqlite"

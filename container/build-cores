@@ -1,6 +1,7 @@
 #!/bin/sh
-# build-cores [N]: how many cores a build may use (the user, 2026-12-06: 16 of the 32).
-# The one knob is ~/claude/.build/cores (default 16); N writes it. Applies it to Cargo
+# build-cores [N]: how many cores a build may use (the user, 2026-12-06: 16 of the 32,
+# so half of the machine's where the knob is not set).
+# The one knob is ~/claude/.build/cores ; N writes it. Applies it to Cargo
 # (`jobs` in the marked ~/.cargo/config.toml), Gradle (workers in its gradle.properties)
 # and Nix (`cores` in a marked ~/.config/nix/nix.conf). Each tool reads its file per build,
 # so a run takes effect at once in this container; the others apply it on their next start
@@ -11,8 +12,9 @@ if [ $# -gt 0 ]; then
 	case $1 in '' | *[!0-9]* | 0) echo "build-cores: N must be a positive number" >&2 && exit 2 ;; esac
 	mkdir -p "${knob%/*}" && echo "$1" >"$knob"
 fi
-n=$(cat "$knob" 2>/dev/null || echo 16)
-case $n in '' | *[!0-9]* | 0) n=16 ;; esac
+half=$((($(nproc) + 1) / 2))
+n=$(cat "$knob" 2>/dev/null || echo "$half")
+case $n in '' | *[!0-9]* | 0) n=$half ;; esac
 marker='^# neomoon build dirs'
 
 # put FILE KEY LINE: replace the line that sets KEY with LINE, or append LINE (FILE must exist).

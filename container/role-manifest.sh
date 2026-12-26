@@ -6,7 +6,9 @@
 # replacing. One jq call sets, as m_<name>:
 #   seat        container | pane
 #   name model settings workdir identity mode prompt   of `session` (name defaults to the key)
+#   seed_settings  the file under container/ that `session.seed` copies to the role's Claude settings, if it does
 #   relay rotate recycle boot                          of `session`, true or false (recycle: true)
+#   permission_mode  of `session`: Claude Code's --permission-mode for every start, terminal or headless
 #   shim_input  of `session`: true lets clients of the shim socket say, interrupt, approve and deny (false)
 #   services update                                    of `access`, true or false
 #   chan_plugin chan_state chan_prompt       of `wake.channel`
@@ -25,10 +27,12 @@ def at: sub("^@root"; $home + "/claude") | sub("^@home"; $home);
 | {
     seat: ($m.seat.kind? // "container"),
     name: ($s.name // $r), model: ($s.model // ""), settings: ($s.settings // ""),
+    seed_settings: (if $s.seed.dst? == "@state/claude/settings.json" then $s.seed.src // "" | ltrimstr("container/") else "" end),
     workdir: ($s.workdir // "" | at), identity: ($s.identity // ""), mode: ($s.mode // ""),
     prompt: ($s.first_prompt // ""),
     relay: ($s.relay // false), rotate: ($s.rotate // false), recycle: ($s.recycle != false),
     boot: ($s.boot_record // false), shim_input: ($s.shim_input // false),
+    permission_mode: ($s.permission_mode // ""),
     services: ($a.services // false), update: ($a.update // false),
     chan_plugin: ($c.plugin // ""), chan_state: ($c.state // "" | at),
     chan_prompt: ($c.first_prompt // ""),
@@ -45,8 +49,8 @@ else
 	echo "role-manifest: $m_reg cannot be read; the $role starts with the defaults" >&2
 	m_out=
 fi
-m_seat=container m_name=$role m_model='' m_settings='' m_workdir='' m_identity='' m_mode='' m_prompt=''
-m_relay=false m_rotate=false m_recycle=true m_boot=false m_shim_input=false m_services=false m_update=false
+m_seat=container m_name=$role m_model='' m_settings='' m_seed_settings='' m_workdir='' m_identity='' m_mode='' m_prompt=''
+m_relay=false m_rotate=false m_recycle=true m_boot=false m_shim_input=false m_permission_mode= m_services=false m_update=false
 m_chan_plugin='' m_chan_state='' m_chan_prompt='' m_chan_env='' m_watch='' m_local_identity=''
 eval "$m_out"
 unset m_jq m_out

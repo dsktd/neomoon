@@ -12,8 +12,6 @@ use store.nu
 use request.nu
 use rev.nu
 
-const ROOT = path self | path dirname | path dirname
-
 def token-file []: nothing -> path {
     ($env.XDG_CONFIG_HOME? | default ($env.HOME | path join .config)) | path join neomoon report-token
 }

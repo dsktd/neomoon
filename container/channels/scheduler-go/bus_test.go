@@ -229,6 +229,22 @@ func TestUserFailedMarksAndPauses(t *testing.T) {
 	}
 }
 
+func TestUserMessageTakenBackIsLetGoWithoutAPause(t *testing.T) {
+	u := newBox(t, "host")
+	name := "1700000000000000000"
+	file := filepath.Join(u.dir, "host", name)
+	os.WriteFile(file, []byte("words"), 0o600)
+	u.events = make(chan params)
+	m := u.waiting()[0]
+	os.Remove(file) // Discard, between the look and the claim
+	if ok, err := u.send(m); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if u.marked("host", name) || u.paused("host") {
+		t.Fatal("a message taken back left a marker or a pause")
+	}
+}
+
 func TestUserRecoverLeftovers(t *testing.T) {
 	u := newBox(t, "host")
 	os.MkdirAll(filepath.Join(u.state, "host", "sending"), 0o700)
@@ -310,6 +326,11 @@ func TestUserStallAlarmsOnce(t *testing.T) {
 		t.Fatal("a busy session holds the words: no stall")
 	}
 	idle = true
+	u.watch(later)
+	if len(alarms) != 0 {
+		t.Fatal("a turn that just ended leaves the reader time to claim: its length is no stall")
+	}
+	later = later.Add(stallAfter)
 	u.watch(later)
 	u.watch(later)
 	if len(alarms) != 1 || !strings.Contains(alarms[0], "reads idle") {

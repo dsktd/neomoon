@@ -11,6 +11,7 @@
 # ~/claude/.services/events/log.jsonl; a failure or a third action on one role within 30 minutes also
 # sends a fixed `supervise` alarm to the user's bus (at most one per role per 30 minutes),
 # and a role acted on 3 times in 30 minutes is then left alone until the oldest action ages out.
+# Only what was done since the machine started counts: every boot has to start every role.
 # Giving up on a role also hands it to `bin/claude-update failed <role>` (lib/roll.nu): what its
 # container left behind is written down and the mechanic is woken to repair it, or, when the
 # mechanic is the role that is down or there is none, the role goes back to its previous image once.
@@ -19,22 +20,26 @@
 const ROOT = path self | path expand | path dirname | path dirname
 use ($ROOT | path join lib busy.nu)
 use ($ROOT | path join lib roles.nu)
+use ($ROOT | path join lib slots.nu)
 use ($ROOT | path join lib request.nu) [now alarm-to]
 use ($ROOT | path join lib store.nu)
 
-# Neomoon's container: not a role, always kept up
-const COCKPIT = {role: editor, name: claude-emacs, cockpit: true}
-# Slot b's own, unless its service is disabled (it follows slot a's)
-def slot-b []: nothing -> list<record> {
-    if (home-path claude .services claude-neomacs-b disabled | path exists) { [] } else { [($COCKPIT | merge {role: editor-b, name: claude-emacs-b})] }
-}
+# Neomoon's containers, one a slot (lib/slots.nu): not roles; the first is always kept up, another
+# unless its service is disabled
+def editors []: nothing -> list<record> { slots containers | each {|c| $c | insert editor true } }
 const WINDOW = 1800
+
+# When this machine started (epoch seconds). Three reboots in half an hour were three starts of each role,
+# and the Manager was left down (2026-12-24)
+def booted []: nothing -> int {
+    $env.NEOMOON_BOOTED? | default (try { open --raw /proc/stat | lines | where $it starts-with "btime " | first | split row " " | get 1 } catch { "0" }) | into int
+}
 
 # The containers to keep up: the primary's, Neomoon's, then every other enabled role's.
 # `update` marks the role whose exit 75 asks for a recreate (its manifest's access.update).
 def all-roles []: nothing -> list<record> {
     let seated = roles seated | where {|r| roles enabled $r.role } | each {|r| {role: $r.role, name: $r.name, update: ($r.manifest.access?.update? | default false)} }
-    [...($seated | where role == $roles.PRIMARY) $COCKPIT ...(slot-b) ...($seated | where role != $roles.PRIMARY)]
+    [...($seated | where role == $roles.PRIMARY) ...(editors) ...($seated | where role != $roles.PRIMARY)]
 }
 
 def home-path [...p: string]: nothing -> path { $env.HOME | path join ...$p }
@@ -129,12 +134,13 @@ def main [mode?: string] {
     }
     if $held != "" { return }
     mut st = $st
+    let since = [((now) - $WINDOW) (booted)] | math max
     for r in (all-roles) {
         let s = inspect $r.name
         let action = decide $r $s
         if $action == none { continue }
         let mine = $st | get -o $r.role | default {actions: [], alarmed: 0}
-        let recent = $mine.actions | where {|t| (now) - $t < $WINDOW }
+        let recent = $mine.actions | where {|t| $t > $since }
         if ($recent | length) >= 3 {
             # Flapping: stop acting and say so once per window
             if (now) - $mine.alarmed >= $WINDOW {

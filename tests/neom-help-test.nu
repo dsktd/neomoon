@@ -26,14 +26,14 @@ def main [] {
     }
 
     for o in $objects {
-        let r = neom $o --help
+        let r = neom ...($o | split row ' ') --help
         assert equal $r.exit_code 0 $"neom ($o) --help: ($r.stderr)"
         let want = if $o == help { "Usage: neom <command> --help" } else { $"Usage: neom ($o) <command> --help" }
         assert ($r.stdout | str contains $want) $"neom ($o) --help: ($r.stdout)"
         assert (not ($r.stdout =~ "run.nu|Subcommands")) $"neom ($o) --help is Nushell's: ($r.stdout)"
         if $o in [container session role editor internal] {
             # the bare object word prints its list (the others run their default command, which needs the host)
-            let bare = neom $o
+            let bare = neom ...($o | split row ' ')
             assert equal $bare.exit_code 0 $"neom ($o): ($bare.stderr)"
             assert (not ($bare.stdout =~ "run.nu|Subcommands")) $"neom ($o) is Nushell's: ($bare.stdout)"
         }

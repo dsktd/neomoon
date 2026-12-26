@@ -27,8 +27,9 @@ class Metrics(unittest.TestCase):
     def tearDown(self):
         del os.environ["NEOMOON_METRICS_DB"]
 
-    def counters(self, daemon, at, cpu, gcs, gc):
-        (self.tmp / daemon / "metrics.json").write_text(json.dumps({"at": at, "cpu": cpu, "gcs": gcs, "gc": gc}))
+    def stall(self, slot, seconds, kind="stall"):
+        with (self.tmp / "emacs/errors.jsonl").open("a") as f:
+            f.write(json.dumps({"kind": kind, "slot": slot, "message": f"stall of {seconds}s, top: x"}) + "\n")
 
     def series(self, name, label):
         """{ts: value} of a series for one label value (daemon or state)."""
@@ -36,30 +37,23 @@ class Metrics(unittest.TestCase):
              " and ? in (json_extract(labels, '$.daemon'), json_extract(labels, '$.state')) order by rowid")
         return dict(sqlite3.connect(self.db).execute(q, (name, label)).fetchall())
 
-    def test_rates_gaps_and_error_states(self):
-        log = self.tmp / "emacs/freeze-gaps.log"
-        log.write_text("(:at \"x\" :gap 9.0)\n")  # before the first sample: not counted
-        self.counters("emacs", 1000, 10.0, 5, 0.5)
+    def test_freezes_by_editor_and_error_states(self):
+        self.stall("a", 9.0)  # before the first sample: not counted
         watch.metrics(self.state, 1000, {})
-        log.write_text(log.read_text() + '(:at "t" :gap 0.7 :gc 0.0)\n(:at "t" :external "beat" :took 3)\n(:at "t" :gap 1.5)\n')
-        self.counters("emacs", 1060, 40.0, 8, 0.8)
+        for slot, seconds in (("a", 0.7), ("a", 1.5), ("b", 0.6)):
+            self.stall(slot, seconds)
+        self.stall("a", 5.0, kind="timer")
         seen = {"a": {"sent": True}, "b": {"warning": True}, "c": {"sent": False}}
         watch.metrics(self.state, 1060, seen)
-        self.assertEqual(self.series("emacs_cpu_pct", "gnu"), {1060: 50.0})  # no rate at the first sample
-        self.assertEqual(self.series("emacs_gcs", "gnu"), {1060: 3.0})
-        self.assertEqual(round(self.series("emacs_gc_s", "gnu")[1060], 2), 0.3)
-        self.assertEqual(self.series("emacs_freezes", "gnu"), {1000: 0.0, 1060: 2.0})
-        self.assertEqual(self.series("emacs_max_freeze_s", "gnu"), {1000: 0.0, 1060: 1.5})
+        self.assertEqual(self.series("emacs_freezes", "stable"), {1000: 0.0, 1060: 2.0})
+        self.assertEqual(self.series("emacs_max_freeze_s", "stable"), {1000: 0.0, 1060: 1.5})
+        self.assertEqual(self.series("emacs_freezes", "dev"), {1000: 0.0, 1060: 1.0})
         self.assertEqual([self.series("errwatch_errors", k)[1060] for k in ("alarmed", "warning", "held")], [1.0, 1.0, 1.0])
 
-    def test_once_a_minute_and_restart_resets(self):
-        self.counters("claude-neomacs", 1000, 50.0, 9, 1.0)
+    def test_once_a_minute(self):
         watch.metrics(self.state, 1000, {})
         watch.metrics(self.state, 1030, {})
-        self.assertEqual(list(self.series("emacs_freezes", "neomacs")), [1000])  # the second call came too soon
-        self.counters("claude-neomacs", 1060, 1.0, 1, 0.1)  # counters went down: a restart
-        watch.metrics(self.state, 1060, {})
-        self.assertEqual(self.series("emacs_cpu_pct", "neomacs"), {})
+        self.assertEqual(list(self.series("emacs_freezes", "stable")), [1000])
 
 
 if __name__ == "__main__":

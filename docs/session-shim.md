@@ -42,7 +42,25 @@ The filter, the cursor, the ring, the restart, the replica's blocks and a client
 
 ## Input
 
-A user block made by a `say` while a turn runs carries `"queued": true` until claude replays the message (or the turn ends): the message waits in claude's queue and clients draw it at the end of the chat, not in the timeline.
+A user block made by a `say` while a turn runs carries `"queued": true` until claude replays the message (or the turn ends): the message waits in claude's queue and clients draw it at the end of the chat, not in the timeline. While a compaction runs the session carries `"compacting": <start>` (from claude's `system/status` lines), and a thinking block carries `started`.
+
+While claude cannot use the API the session carries `trouble`, absent when there is none: `kind` (`dns` the
+name does not resolve, `route` no connection comes up, `api` the API is reached and does not serve, 5xx or
+529, `limit` 429, `auth` 401 or 403, `other`), `status` (the HTTP status, absent when there was no answer),
+`since` (the first failure), `attempt` and `max` (claude's own retries), `next` (when it tries again, while it
+does), `ended` (when the turn gave up, absent while claude retries) and `sends` (how often the broker has sent
+the session on again by itself). It is folded from claude's `api_retry` lines and a result with
+`terminal_reason` `api_error`, of the main thread only. The next answer that starts, a turn that ends any
+other way and a restart remove it; a message of the user's alone does not, so a turn that fails again keeps
+`since` and `sends`.
+
+A missing HTTP answer has no cause in claude's stream, so the broker looks: on such a retry it resolves the
+API's host (the proxy's or `ANTHROPIC_BASE_URL`'s when set) and connects to it, one probe at a time, and
+journals the answer as `{"type":"shim_trouble","kind"}`. `api` without a `status` means that both worked. When a
+turn ended on `dns` or `route` it probes every 10 s and, at the first success, sends claude "The connection to
+the API is back. Go on with what my last message asked." as a user message (device `neomoon`); on `api` it sends
+that 1, 5 and 15 minutes after the turn's end. It does so at most 3 times in one trouble, never for `limit`,
+`auth` or `other`, and not once a turn runs, the trouble is gone or the broker stops.
 
 `heard` (`{"op":"heard","id","device"}`) is the one op that works with input off: it only records a user block for a message in the user's bus box (`<bus>/<role>/user/<device>/<id>`, which the daemon reads itself: the caller sends no text, so the socket cannot forge one; a missing file, a bad id or device, empty or over-long text is refused) the queue hook handed claude as `additionalContext` (claude writes that to its session file, never to the stream) and sends nothing to claude. The hook calls it with the bus file name as the id, so a retry makes one block.
 
@@ -73,7 +91,7 @@ action stands against it (12-13).
 
 | Action (code)                                                                   | Owner, how sent                                                                          | Id                | Ack                                       | While pending                                  | On refusal                                                  | Restart, reconnect                                                  |
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------- |
-| say from compose (`neomoon-talk-compose-send`)                                  | session: shim `say`; local `input disabled` goes to the bus box; remote: gateway compose | `o<boot>-<n>`     | daemon `ACKS`, gateway `done`             | transcript row "… sending", header "N waiting"; once the bus box has it, "… queued" until the session holds its text, "✗ not sent: expired" after 330 s (the reader sends none past 300) | row "✗ not sent" with Retry and Discard                     | kept, sent again with its id; a lost link leaves it pending         |
+| say from compose (`neomoon-talk-compose-send`)                                  | session: shim `say`; local `input disabled` goes to the bus box; remote: gateway compose | `o<boot>-<n>`     | daemon `ACKS`, gateway `done`             | transcript row with its pending mark, header "N waiting"; once the bus box has it, the queued mark until the session holds its text, "✗ not sent: expired" after 330 s (the reader sends none past 300) unless the reader claimed it | row "✗ not sent" with Retry and Discard                     | kept, sent again with its id; a lost link leaves it pending         |
 | widget click, a set's send (`neomoon-transcript--click`, `neomoon-widget-answer`)    | session: a say `[clicked ID on UUID]`, `[set ...]`                                       | the say's         | as say                                    | the button, dim and inert: "… label"           | the button as it was, "✗ reason" after it (a press again replaces it) | as say                                                              |
 | stage click or set (`neomoon-stage-event`)                                      | manager: a say `[stage ...]`                                                             | the say's         | as say                                    | the node's button dim and inert; a row in the transcript | the button as it was, "✗ reason"; a set's value is kept only on accept | as say                                                              |
 | message an agent (`neomoon-board--detail-act`), living edit, decide on a device | session or manager: a say; a device's decide writes `ui/decided` when the op settles     | the say's         | as say                                    | the transcript row, dim; a decide's button dim | the row; a decide's button as it was with the reason; `ui/decided` untouched | as say; `ui/decided` is written on the accept after a restart too   |
@@ -84,7 +102,7 @@ action stands against it (12-13).
 | answer a question (`neomoon-inbox-answer`)                                      | the questions box: CLI `claude-question answer`, local only                              | none              | exit code                                 | nothing (busy key in memory)                   | a warning; a second answer is refused as "already answered" | lost                                                                |
 | review decide, read, done (`neomoon-inbox-decide`, `-review-status`)            | the review inbox: CLI `neom-review`, local only                                          | none              | exit code                                 | nothing                                        | a warning                                                   | lost (the CLI sets a value, so a repeat is harmless)                |
 | queue moves and states (`neomoon-board--queue-tracker`)                         | the tracker: its CLI, local only                                                         | none              | exit code                                 | nothing                                        | a warning                                                   | lost; a move repeated moves twice                                   |
-| `neomoon-remote-recreate` and `neomoon-remote-live` on a device | the host: gateway action `recreate` or `live`, as an op of the first role's link | `o<boot>-<n>` | gateway `done` or its `error` (it answers by id, in memory) | the op record (ui/ops), place "host live on" | the record keeps "✗ reason" (the gateway's message) | Live: kept, sent again with its id; Recreate: refused (`neomoon-op-unreplayed`), as a recreate restarts the gateway and its dedupe |
+| `neomoon-remote-recreate` on a device | the host: gateway action `recreate`, as an op of the first role's link | `o<boot>-<n>` | gateway `done` or its `error` (it answers by id, in memory) | the op record (ui/ops), place "host recreate" | the record keeps "✗ reason" (the gateway's message) | refused (`neomoon-op-unreplayed`), as a recreate restarts the gateway and its dedupe |
 
 Allowing a permission is the host popup's or the terminal's (no op). Not user
 actions: hello, snapshot, `get turn`, `get result` (reads), telemetry and the push endpoint (the
@@ -120,7 +138,14 @@ of the record, applied by a function on `neomoon-op-settled-functions`, so it su
 
 The local say fallback (input off) keeps its bus file named by the time, as the readers take digit
 names only, and writes it once per op id: a marker `<bus>/<role>/user-ids/<op id>`, which no
-reader looks at, keeps a resent say out of the box.
+reader looks at, keeps a resent say out of the box. The marker holds the file's `<device>/<name>`, so
+Discard of a queued say deletes the file while no reader has claimed it (`user-state/<device>/sending`
+or `claimed`); once one has, the echo area says it is already delivered. The `claimed` markers are a
+file source the editor watches: a claimed say is settled, its row gone, and is never shown as expired
+(while the reader is still `sending` it, a late Discard leaves a plain row without buttons until then).
+The text of a say is cleaned when it is made (escape sequences and control characters but newline
+and tab go, as `clean` of the daemon's `broker.rs` does), so what is sent is what the session holds. A
+device without the bus files (a phone) settles a say by the session's block alone.
 
 ## Past sessions
 

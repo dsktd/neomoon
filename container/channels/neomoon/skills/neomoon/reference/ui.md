@@ -10,7 +10,22 @@ or narrow (a phone: one window at a time under a tab line, the compose box below
 its role's colour; the strip names the slot (STABLE or DEV) and, on a phone, the role in focus. Keys: evil with
 the SPC leader and its menus (the preset app; SPC h help, SPC T tools, SPC r picks a role), `C-c n` the command
 table, `?` a view's menu. Roles are tab-bar tabs (`gt` / `gT`, mouse-8 / mouse-9); a click focuses one, a
-middle click gives it a frame of its own.
+middle click gives it a frame of its own. A busy role wears the activity mark (`…` in the run colour: a turn,
+compaction included) on its tab and on the phone's strip piece, and so does the gutter of a message of the user's
+that waits for it, until the session takes it. The busy row at the end of a chat, under
+the session's last words, says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
+it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. It is always
+one line, blank when idle. Below it, in this order: the user's message that waits (what they send meanwhile is added to it, while it can still be taken back) with `Edit`, then
+`Interrupt turn, send now` (none while compacting, or when nothing is queued yet), then the message they are writing.
+Before any container restart the strip says so (`Containers restart once the update is built (step 12/29)`, `Containers
+restart in a moment`, `Restarting now: manager, this editor`, `Restart waits until manager is quiet`).
+While the network itself is bad the strip at the top says so in one line (`DNS is slow: 5 s per lookup (since 09:50)`)
+and the row starts with `network  not answered yet:` until an answer comes; the service `netwatch` decides it, and the machine's side of each
+fault is saved in `~/claude/.services/netwatch/evidence/`: read those before you ask the user to restart anything.
+While claude cannot use the API the row says why (`offline`, `API down`, `limit`, `signed out`, `API error`) and
+which retry runs; when the turn gave up it stays, with `Retry`. After a lost connection or an API that did not
+serve, the session gets "The connection to the API is back. Go on with what my last message asked." by itself (at
+most 3 times): the broker wrote that, not the user, so take up the last request where it stopped.
 
 ## The board
 
@@ -26,26 +41,30 @@ request.
 ## The transcript
 
 A session's transcript is read only, in three sections: the chat above (a dense log: time, a dot on the
-timeline gutter, the speaker named once per run), then Live (the compose box's room, the turn under way and the
-open todos, the role's running agents, commands and builds, each with its purpose, step, progress and estimate,
+timeline gutter, the speaker named once per run), then Live (the role's running agents, commands and builds, each with its purpose, step, progress and estimate,
 what it waits on and what is next, a build folded into the agent that runs it and a wait on you first, a waiting
-permission's card), then
-the commands below a divider (tool rows, folded by default). TAB folds a row, C-TAB all, `^` goes to the divider,
+permission's card, and, while an agent or a command runs or is queued, a milestone's progress), then
+the commands (tool rows, folded by default). With something in Live it sits between two bars, `chat` above and
+`commands` below; with nothing running or queued and no card they are one plain rule. TAB and S-TAB go round the buttons on screen, RET presses the one at point; `za` folds a row, C-TAB all, `^` goes to the bar above
+the commands (the plain rule, or `commands`),
 n and p step by command row, M-n and M-p by node, ]] and [[ by node; RET on a command row opens its whole output
-in a side window (asked of the session daemon when it was cut); RET or a click (a tap on the phone) on a Live agent row opens that agent's detail (type, state, model, start, goal, current tool, last output). s searches the session's blocks, S lists the
-role's past sessions. The row "earlier turns" at the top (also asked by scrolling near the top) fetches one older
-turn at a time. ]u and [u step through what is new since you looked, gU marks it read.
+in a side window (asked of the session daemon when it was cut). Each task in Live, with all that runs under it, is a plate with round corners, every other one slightly lighter; the counts stand above them. A Live entry whose title (the agent's description) differs from its purpose has that title as its first line, a heading. RET or a click (a tap on the phone) on a Live agent row opens that agent's detail (type, state, model, start, goal, current tool, last output). s searches the session's blocks, S lists the
+role's past sessions. An agent's type is shown without its plugin prefix ("implementer" for
+`neomoon:implementer`), here and on the board; data and the tracker keep the full name. The row "earlier turns" at
+the top (also asked by scrolling near the top) fetches one older turn at a time. ]u and [u step through what is new since you looked, gU marks it read.
+A reply is read when point reaches it, and also as it arrives if the chat (or its compose box) is in the selected window of a focused
+frame and the reply's end is on screen: judged once, when the reply is complete, never while it streams. One that arrives
+while the chat is hidden, another window or application is focused, or its end is below the window stays unread.
 R on one of the user's messages rewinds the role to just before it (the shim's `rewind` op; the words go back
 into the compose box). Like every input op it is the user's: never send it for a role yourself.
 
 ## Compose and ops
 
-The compose box is the sticky end of the transcript (on the desktop a child frame over its room, pinned to the
-window's bottom edge while the room is below it; SPC SPC focuses it, ESC goes back). C-c C-c sends: a `say` op
+The compose box is the last entry of the chat (on a phone a box at the foot); SPC SPC goes to it, G leaves it. C-c C-c sends: a `say` op
 with an id, kept in `ui/ops` (`~/claude/.services/emacs/next/ops.eld`) and drawn as pending until the session
 holds the text; a session socket with input off takes it through the role's bus inbox ("queued"), and a refusal
-shows on the row with Retry and Discard. Every transition is a line of `claude-neomacs[-b]/ops.jsonl`. The box's
-status line has Interrupt while a turn runs; C-c d denies the oldest permission.
+shows on the row with Retry and Edit. Edit takes a queued message back from the bus and into the message box; x on it drops it. Once the session took it (its `claimed` marker), the row goes by itself; a press that comes too late says "Already delivered, so it can't be taken back". Escape sequences and control characters are stripped from a message when it is sent. Every transition is a line of `claude-neomacs[-b]/ops.jsonl`. C-c C-i
+interrupts the turn; C-c d denies the oldest permission.
 
 ## What waits on the user
 
@@ -56,16 +75,29 @@ review inbox (a decision runs `bin/neom-review decide` and tells the manager `[d
 
 ## In a reply: fences, widgets, links
 
-- Widgets: links such as `[Yes](neomoon:click/ID)` and fenced `widgetry` blocks (buttons, chips, checks, meter,
-  slider, toggle, selector, form, countdown) are drawn as buttons; an answer comes back as the user's
+- Widgets: links such as `[Yes](neomoon:click/ID)` and fenced `widgetry` blocks (buttons, checklist, table, ranking, text, form,
+  chips, checks, meter, slider, toggle, selector, countdown, secret) are drawn as buttons; an answer comes back as the user's
   `[clicked ID on UUID]` or `[set ID=VALUE on UUID]` (a say op). Syntax: the `transcript-widgets` skill.
+  Buttons in a row are one answer; a `checklist` takes any number of its rows, a `form` sends several widgets at once.
+- A click on a button, link or Live row in the text presses it only when it is short: one held longer than
+  `neomoon-click-max-time` (0.3 s; nil: any click presses) only moves point, so selecting text by hand presses
+  nothing. It is on the settings page (C-c n s). Not on a phone; hold and drag buttons keep their gestures.
+- A `hold` button fills from the left and acts as soon as it is full (`neomoon-confirm-hold-time`, 0.6 s), with a
+  green pulse; letting go or sliding off before cancels it. A `drag` button acts on its release.
 - Blocks: ` ```status `, `result`, `choice`, `steps`, `compare` and `progress` fences are drawn as such;
-  a ` ```more ` block folds (TAB).
+  a ` ```more ` block folds (`za`).
 - Code: every closed fence has Copy, an elisp fence of the manager's reply Eval (pressed twice; it sends
   `[eval HASH => RESULT]`), wide elisp and JSON are shown formatted, a ` ```mermaid ` fence is rendered by `mmdr`
   to an inline image, a one-line `nu` or `sh` fence of the manager's reply gets Run on host (it proposes the line
   to the user's host terminal, `docs/host-term.md`). A word after the language marks intent (` ```sh example `,
   ` ```nu later `): a header line says the block is not to run now, and no Run or Eval is offered.
+- Changes: show a commit with a ` ```commit ` fence, one line: `<absolute repo path> <rev>` or
+  `<absolute repo path> <rev>..<rev>`. It draws the subject and a row per file with +N −M; a click or RET on a file
+  opens its diff, and its Magit button opens the change in magit in the user's editor. Do this in place of pasting a diff or naming a `git show` command. The repository must be under
+  `~/claude`; a refused body stays code with the reason. A dotfiles range covers a configuration change.
+  An Edit, MultiEdit or Write row's fold is a diff by itself. In both, difftastic marks the changed tokens once
+  the diff is open (the line diff stays for a language it does not know, a parse error, no `difft`, or a file
+  over 200 kB).
 - Images: `![caption](FILE)` with FILE under the root is drawn inline.
 
 ## The phone
@@ -78,7 +110,7 @@ read and steer a paired device. The APK needs Android 17 or later.
 
 ## Service forwards on a device
 
-A device whose line in `neomoon-iroh/allowed` has `+service` words (the user's `neom device forward add`) reaches those services over iroh: its client asks the gateway `GET /client/forwards` and serves each on a local port from 18444. Settings has a Forwards group (name, port, Open, Link) and `M-x neomoon-remote-forward-open` opens one in the browser. On the desktop `M-x neomoon-devices-forwards` lists each device's services with a Link button each. A device link `https://<host>/d/<service>` (host: `NEOMOON_DEVICE_LINK_HOST` in the gateway's env) or `neomoon://d/<service>` opens that forward on a device granted it; `M-x neomoon-devices-link` copies one and grants nothing.
+A device whose line in `neomoon-iroh/allowed` has `+service` words (the user's `neom device forward add`) reaches those services over iroh: its client asks the gateway `GET /client/forwards` and serves each on a local port after its tunnel's (from 18444; a second app on the same phone moves its tunnel to 18543, its forwards to 18544 and up). Settings has a Forwards group (name, port, Open, Link) and `M-x neomoon-remote-forward-open` opens one in the browser. On the desktop `M-x neomoon-devices-forwards` lists each device's services with a Link button each. A device link `https://<host>/d/<service>` (host: `NEOMOON_DEVICE_LINK_HOST` in the gateway's env) or `neomoon://d/<service>` opens that forward on a device granted it; `M-x neomoon-devices-link` copies one and grants nothing.
 
 ## Speed test on the phone
 

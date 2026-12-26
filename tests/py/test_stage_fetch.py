@@ -43,6 +43,18 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
         self.assertEqual(self.cache.read_text(), "[]")
 
+    def test_failure_without_a_cache_backs_off(self):
+        with mock.patch("subprocess.run", return_value=BAD) as run:
+            fetch.once(self.root)
+            fetch.once(self.root)
+            self.assertEqual(run.call_count, 1)
+            time.sleep(0.05)
+            (self.root / "request").touch()
+            fetch.once(self.root)
+            self.assertEqual(run.call_count, 2)
+            fetch.once(self.root, time.time() + fetch.PERIOD)
+        self.assertEqual(run.call_count, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

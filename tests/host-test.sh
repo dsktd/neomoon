@@ -34,10 +34,11 @@ git clone -q "$tmp/origin.git" "$clone"
 
 # --- fakes ---
 for n in podman pgrep pkill systemctl journalctl systemd-run xdg-dbus-proxy notify-send; do ln -s "$here/tests/fake" "$tmp/bin/$n"; done
+printf '#!/bin/sh\necho "neomoond $*" >> "$FAKE_LOG"\n' > "$tmp/bin/neomoond"; chmod +x "$tmp/bin/neomoond"
 printf '#!/usr/bin/env nu\ndef main [...a] { $"update ($a | str join " ")\\n" | save -a $env.FAKE_LOG }\n' > "$tmp/update"
 
 home=$tmp/home; s=$home/claude/.services; host=$s/host
-mkdir -p "$s/mechanic" "$s/scheduler" "$home/.config/claude" "$home/.config/homun"
+mkdir -p "$s/mechanic" "$s/scheduler" "$home/.config/claude" "$home/.config/neomoon"
 run() {
 	env HOME="$home" XDG_RUNTIME_DIR="$tmp/runtime" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
 		NEOMOON_CONTAINERENV="$tmp/not-a-container" NEOMOON_FLAKE=1 CLAUDE_SERVICES_DIR="$s" \
@@ -57,19 +58,33 @@ has() { case "$(result "$1")" in *"$2"*) ;; *) fail "$3: $(result "$1") | $(cat 
 once
 [ -d "$host/requests/cockpit" ] && [ -d "$host/results" ] || fail "no spool after the first pass"
 grep -q "podman inspect .*claude-manager" "$tmp/log" || fail "supervise did not look at the manager: $(cat "$tmp/log")"
+grep -q "^neomoond task sweep" "$tmp/log" || fail "the task list was not swept: $(cat "$tmp/log")"
 grep -q '"pin_state":"none"' "$host/state.json" || fail "state: $(cat "$host/state.json")"
 grep -q "^update sync" "$tmp/log" && fail "a host without a pin synced by itself"
 ok "first pass: spool, supervise tick, state; no sync without a pin"
 grep -q "systemctl --user enable --now claude-dbus-proxy" "$tmp/log" || fail "the host service did not enable the bus bridge: $(cat "$tmp/log")"
 grep -q "^Restart=always" "$home/.config/systemd/user/claude-dbus-proxy.service" || fail "the bridge unit does not restart itself"
 ok "first pass: the bus bridge is enabled once, as a unit systemd restarts"
-for k in '"host":{"pid":' '"name":"claude-manager"' '"name":"claude-emacs"' '"units":' '"what":"workspace"' '"staged":'; do
+for k in '"host":{"pid":' '"name":"claude-manager"' '"name":"claude-emacs"' '"units":' '"what":"workspace"' '"staged":' '"net":{"device":'; do
 	grep -q "$k" "$host/status.json" || fail "status.json lacks $k: $(cat "$host/status.json" 2>&1)"
 done
 ok "first pass: the status snapshot names the host service, the containers, the units and the disk"
 
+# --- the iroh node's LAN addresses: written while remote.iroh_port is set, else removed ---
+printf '#!/bin/sh\necho %s\n' "'[{\"ifname\":\"eth0\",\"flags\":[\"UP\",\"LOWER_UP\"],\"addr_info\":[{\"family\":\"inet\",\"local\":\"192.0.2.10\",\"scope\":\"global\"}]}]'" > "$tmp/bin/ip"
+chmod +x "$tmp/bin/ip"
+mkdir -p "$s/neomoon-iroh"
+echo '{"remote":{"iroh_port":47614}}' > "$home/.config/claude/config.json"
+once
+[ "$(cat "$s/neomoon-iroh/lan-addrs" 2>/dev/null)" = 192.0.2.10:47614 ] || fail "lan-addrs: $(cat "$tmp/out")"
+grep -q "iroh LAN addresses: 192.0.2.10:47614" "$tmp/out" || fail "the addresses are not said: $(cat "$tmp/out")"
+rm "$home/.config/claude/config.json"
+once
+[ ! -e "$s/neomoon-iroh/lan-addrs" ] || fail "lan-addrs stayed without a port"
+ok "tick: the iroh node's LAN addresses follow remote.iroh_port"
+
 # --- requests through the spool, one per kind ---
-printf '{"rev":"%s","url":"%s"}' "$(git -C "$clone" rev-parse HEAD)" "$tmp/origin.git" > "$home/.config/homun/pin"
+printf '{"rev":"%s","url":"%s"}' "$(git -C "$clone" rev-parse HEAD)" "$tmp/origin.git" > "$home/.config/neomoon/pin"
 ask "$host/requests" r1 "\"kind\":\"restart\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"reason\":\"heartbeat stale\",\"force\":false}"
 once
 has r1 '"ok":true' "restart was not granted"
@@ -87,7 +102,7 @@ ok "restart: granted, logged, recreated; limiter and validation as before"
 
 ask "$host/requests" o1 "\"kind\":\"role\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"action\":\"retry\",\"role\":\"nosuch\",\"reason\":\"x\"}"
 ask "$host/requests" o2 "\"kind\":\"role\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"action\":\"delete\",\"role\":\"editor\",\"reason\":\"x\"}"
-ask "$host/requests" o3 "\"kind\":\"role\",\"from\":\"mechanic\",\"ts\":$(($(now) - 900)),\"args\":{\"action\":\"retry\",\"role\":\"editor\",\"reason\":\"x\"}"
+ask "$host/requests" o3 "\"kind\":\"role\",\"from\":\"mechanic\",\"ts\":$(($(now) - 900)),\"args\":{\"action\":\"retry\",\"role\":\"editor-a\",\"reason\":\"x\"}"
 once
 has o1 'not a role container of this host' "an unknown role passed"
 has o2 'action is not retry or rollback' "an unknown action passed"
@@ -103,35 +118,39 @@ has c2 'stale request' "an old recreate passed"
 has c2 '"from":"cockpit"' "the cockpit's part does not set the sender"
 ok "recreate: only from the cockpit's part of the spool; age checked"
 
-H40=0123456789abcdef0123456789abcdef01234567
-ask "$host/requests" lv1 "\"kind\":\"live\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"action\":\"off\"}"
-ask "$host/requests/cockpit" lv2 "\"kind\":\"live\",\"from\":\"x\",\"ts\":$(now),\"args\":{\"action\":\"rm -rf\"}"
-ask "$host/requests/cockpit" lv3 "\"kind\":\"live\",\"from\":\"x\",\"ts\":$(now),\"args\":{\"action\":\"to\",\"rev\":\"main\"}"
-ask "$host/requests/cockpit" lv4 "\"kind\":\"live\",\"from\":\"x\",\"ts\":$(now),\"args\":{\"action\":\"on\",\"rev\":\"$H40\"}"
-ask "$host/requests/cockpit" lv5 "\"kind\":\"live\",\"from\":\"x\",\"ts\":$(now),\"args\":{\"action\":\"to\",\"rev\":\"$H40\"}"
-once
-has lv1 'live is only taken from the cockpit' "a live request from the manager in the shared spool was taken"
-has lv2 'the action is on, off or to' "an odd action passed"
-has lv3 'full 40-hex rev' "a branch name passed as the rev"
-has lv4 'on takes no rev' "on with a rev passed"
-has lv5 'live is off' "a valid to did not reach lib/live.nu"
-ask "$host/requests/cockpit" lv6 "\"kind\":\"live\",\"from\":\"x\",\"ts\":$(now),\"args\":{\"action\":\"to\",\"rev\":\"$H40\"}"
-once
-has lv6 'wait a minute' "live changes are not rate limited"
-ask "$host/requests" lv7 "\"kind\":\"live\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"action\":\"on\"}"
-ask "$host/requests" lv8 "\"kind\":\"live\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"action\":\"to-prev\"}"
-once
-has lv7 'live is only taken from the cockpit' "the mechanic's live on was taken"
-has lv8 'full 40-hex rev' "the mechanic's to-prev did not reach lib/live.nu"
-[ "$(nu -c "use $here/lib/live.nu; [{action: on} {action: off} {action: to, rev: '$H40'}] | each {|a| live parse-request \$a | get action } | str join ,")" = on,off,to ] || fail "live parse-request rejects a good request"
-ok "live: cockpit only, arguments validated (on, off, to <40-hex>), one change a minute"
-
 ask "$host/requests" p1 "\"kind\":\"report\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"op\":\"launch\"}"
 ask "$host/requests" p2 "\"kind\":\"report\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"op\":\"file\",\"title\":\"\"}"
 once
 has p1 'unknown request' "an unknown report op passed"
 has p2 'a report needs a title' "a report without a title passed"
 ok "report: reaches its script"
+
+ask "$host/requests" n1 "\"kind\":\"netlog\",\"from\":\"manager\",\"ts\":$(now),\"args\":{}"
+once
+has n1 'saved ' "netlog did not save the network's record"
+grep -q '== resolv.conf' "$s/netwatch/evidence"/*.txt || fail "netlog: no record in netwatch/evidence"
+ask "$host/requests" n2 "\"kind\":\"netlog\",\"from\":\"manager\",\"ts\":$(now),\"args\":{}"
+once
+has n2 'less than a minute ago' "netlog: a second record at once"
+[ "$(ls "$s/netwatch/evidence" | wc -l)" = 1 ] || fail "netlog: more than one record"
+ok "netlog: the network's record is saved, once a minute at most"
+
+printf '{"host_services":{"tool":{"unit":"tool.target","port":9001}}}\n' > "$home/.config/claude/config.json"
+: > "$tmp/log"
+ask "$host/requests" u1 "\"kind\":\"unit\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"action\":\"start\",\"name\":\"tool\"}"
+ask "$host/requests" u2 "\"kind\":\"unit\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"action\":\"stop\",\"name\":\"tool\"}"
+ask "$host/requests" u3 "\"kind\":\"unit\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"action\":\"start\",\"name\":\"sshd.service\"}"
+ask "$host/requests" u4 "\"kind\":\"unit\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"action\":\"mask\",\"name\":\"tool\"}"
+once
+has u1 'start tool.target' "a declared unit was not started"
+has u2 'stop tool.target' "a declared unit was not stopped"
+has u3 'no such service in the host config' "a unit nobody declared passed"
+has u4 'the actions are start and stop' "an unknown action on a unit passed"
+grep -q '^systemctl --user start --no-block tool.target' "$tmp/log" || fail "unit: $(cat "$tmp/log")"
+! grep -q 'sshd' "$tmp/log" || fail "a refused unit reached systemctl"
+grep -q '"services":{"tool":' "$host/status.json" || fail "status.json lacks the host services"
+rm "$home/.config/claude/config.json"
+ok "unit: only what the host config declares, start and stop only"
 
 ask "$host/requests" s1 "\"kind\":\"sync\",\"from\":\"manager\",\"ts\":$(now),\"args\":{}"
 ask "$host/requests" x1 "\"kind\":\"shell\",\"from\":\"manager\",\"ts\":$(now),\"args\":{}"
@@ -180,8 +199,14 @@ once; wait
 [ -s "$tmp/report" ] || fail "neom-report got no answer"
 ok "writers: claude-mechanic-request and homun-report use the spool, else the old files"
 
+# --- a host on the Nix package has no pin: its store path may act, a checkout with no pin may not ---
+unpublished() { run env XDG_CONFIG_HOME="$tmp/nopin" XDG_STATE_HOME="$tmp/nopin" nu -c "use $here/lib/pin.nu; pin unpublished $1 | default ok"; }
+[ "$(unpublished /nix/store/0123-source)" = ok ] || fail "a store host may not act: $(unpublished /nix/store/0123-source)"
+[ "$(unpublished "$clone")" = "no pin: nothing is published" ] || fail "a checkout with no pin may act: $(unpublished "$clone")"
+ok "role and restart requests: allowed from the store without a pin, refused from a checkout without one"
+
 # --- the pin ---
-pin() { printf '{"rev":"%s","url":"%s"}' "$1" "${2:-$tmp/origin.git}" > "$home/.config/homun/pin"; }
+pin() { printf '{"rev":"%s","url":"%s"}' "$1" "${2:-$tmp/origin.git}" > "$home/.config/neomoon/pin"; }
 apply() { run nu -c "use $clone/lib/pin.nu; pin apply $clone ${1:-false} | to json --raw"; }
 state() { case "$(apply "${2:-false}")" in *"\"state\":\"$1\""*) ;; *) fail "$3: $(apply "${2:-false}")" ;; esac; }
 head() { git -C "$clone" rev-parse HEAD; }
@@ -233,13 +258,29 @@ once; sleep 0.5
 grep -q "^update sync" "$tmp/log" && fail "a failed commit was synced again by itself"
 grep -q "failed before" "$tmp/out" || fail "the failed sync is not said: $(cat "$tmp/out")"
 run nu "$clone/run.nu" host sync > "$tmp/out" 2>&1 || fail "host sync: $(cat "$tmp/out")"
-grep -q "^update sync" "$tmp/log" && [ ! -e "$home/.config/claude/sync-failed" ] || fail "host sync did not retry"
+grep -q "^update sync" "$tmp/log" || fail "host sync did not retry"
 echo running "$(now)" > "$s/update/state"; G=$(publish g); pin "$G"
 once
 [ "$(head)" = "$F" ] || fail "the checkout was moved under a running update"
 rm "$s/update/state"; once
 [ "$(head)" = "$G" ] || fail "the pin was not followed once the update ended"
 ok "service: follows the pin, syncs once after starting again, not a failed commit; host sync retries; waits for a running update"
+
+# --- a role left on its old image because it worked goes on once it has been quiet, by a second sync ---
+once; n=0; while ! grep -q "^update sync" "$tmp/log" && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+printf '{"rev":"%s","roles":[{"role":"mechanic","name":"claude-mechanic","work":"a turn"}]}' "$(head)" > "$home/.config/claude/roll-held.json"
+echo "running healthy 0" > "$tmp/state/c-claude-mechanic"
+echo "command running for 12 min" > "$tmp/state/busy-claude-mechanic"
+quiet() { NEOMOON_QUIET_S=$1; export NEOMOON_QUIET_S; once; unset NEOMOON_QUIET_S; }
+quiet 0
+grep -q "quiet now" "$tmp/out" && fail "recreated over the mechanic's work: $(cat "$tmp/out")"
+rm "$tmp/state/busy-claude-mechanic"
+quiet 300
+grep -q "quiet now" "$tmp/out" && fail "recreated at the first quiet look: $(cat "$tmp/out")"
+quiet 0
+grep -q "quiet now: claude-mechanic" "$tmp/out" || fail "not recreated once quiet: $(cat "$tmp/out")"
+rm "$home/.config/claude/roll-held.json"
+ok "a role on hold waits until it is quiet, then for the quiet time, and goes on by itself"
 
 # --- the loop itself: it follows a new pin, starts again from the new code and keeps answering ---
 H=$(publish h); pin "$H"; : > "$tmp/log"

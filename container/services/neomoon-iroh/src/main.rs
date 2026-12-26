@@ -9,11 +9,13 @@
 //!   ticket    what the client's dumbpipe takes: this node's id and relay, no secret
 //!   node-id   this node's id
 //!   allowed   the clients, one a line: `<node id> <device> [flags] [+service ...]` (allow.rs)
+//!   lan-addrs the host's LAN `ip:port`s, written by the host service (addrs.rs); may be absent
 //!
 //! From the environment (the service's `env`): NEOMOON_IROH_PORT binds the UDP socket to that port
 //! (else a random one), so a host relay of it (`neom port add <port>/udp --lan`) is a direct
 //! path; NEOMOON_IROH_ADDRS, comma-separated `ip:port`, are the host's addresses of that relay,
-//! offered to clients, since the container's own addresses mean nothing to them;
+//! offered to clients, since the container's own addresses mean nothing to them, as are those of
+//! `lan-addrs`, read again every few seconds;
 //! NEOMOON_IROH_GATEWAY and NEOMOON_IROH_FORWARDS move the gateway's socket and the services'
 //! directory. Each client's path (direct or relay) is logged when it changes, and the current ones
 //! of the connected clients are in `paths.json` (Paths), which the gateway answers a device with.
@@ -39,7 +41,7 @@
 //!   neomoon-iroh forward list [<device>]              what each device may reach besides the gateway
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     io::Write,
     net::SocketAddr,
@@ -50,10 +52,12 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+mod addrs;
 mod allow;
 mod client;
 mod pair;
 
+use addrs::Offered;
 use allow::{Entry, GATEWAY, Target};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use iroh::{
@@ -328,6 +332,26 @@ fn selected_path(conn: &Connection) -> (&'static str, String, u128) {
     (kind, p.remote_addr().to_string(), p.rtt().as_millis())
 }
 
+/// Follow DIR/lan-addrs: offer what it lists and stop offering what it no longer does. The
+/// connections open now keep running and learn the change.
+async fn follow_lan_addrs(endpoint: &Endpoint, file: &Path, offered: &mut Offered) {
+    let text = fs::read_to_string(file).unwrap_or_default();
+    let change = offered.update(&text, |n, line| {
+        eprintln!(
+            "neomoon-iroh: {}:{n}: {line:?} is not ip:port, line ignored",
+            file.display()
+        )
+    });
+    for addr in change.remove {
+        endpoint.remove_external_addr(&addr).await;
+        eprintln!("neomoon-iroh: no longer offering {addr}");
+    }
+    for addr in change.add {
+        endpoint.add_external_addr(addr).await;
+        eprintln!("neomoon-iroh: offering {addr}");
+    }
+}
+
 /// The node's key from DIR/secret, made (0600) when there is none.
 fn secret(dir: &Path) -> Result<SecretKey> {
     let file = dir.join("secret");
@@ -483,19 +507,31 @@ async fn main() -> Result<()> {
         let port: u16 = port.parse().context("NEOMOON_IROH_PORT is not a port")?;
         builder = builder.bind_addr(SocketAddr::from(([0, 0, 0, 0], port)))?;
     }
+    let mut fixed = BTreeSet::new();
     for addr in env::var("NEOMOON_IROH_ADDRS")
         .unwrap_or_default()
         .split(',')
     {
         if !addr.trim().is_empty() {
-            builder = builder.external_addr(
-                addr.trim()
-                    .parse()
-                    .with_context(|| format!("NEOMOON_IROH_ADDRS: {addr} is not ip:port"))?,
-            );
+            let addr = addr
+                .trim()
+                .parse()
+                .with_context(|| format!("NEOMOON_IROH_ADDRS: {addr} is not ip:port"))?;
+            fixed.insert(addr);
+            builder = builder.external_addr(addr);
         }
     }
     let endpoint = builder.bind().await?;
+    let mut offered = Offered::new(fixed);
+    let lan = dir.join("lan-addrs");
+    follow_lan_addrs(&endpoint, &lan, &mut offered).await;
+    let watched = endpoint.clone();
+    tokio::spawn(async move {
+        loop {
+            sleep(Duration::from_secs(5)).await;
+            follow_lan_addrs(&watched, &lan, &mut offered).await;
+        }
+    });
     if timeout(Duration::from_secs(10), endpoint.online())
         .await
         .is_err()
@@ -503,7 +539,7 @@ async fn main() -> Result<()> {
         eprintln!("neomoon-iroh: no home relay yet: the ticket names no relay");
     }
     // id and relay only: the container's own addresses mean nothing to a client (the
-    // NEOMOON_IROH_ADDRS are offered when a client hole-punches)
+    // NEOMOON_IROH_ADDRS and lan-addrs' are offered when a client hole-punches)
     let mut addr = EndpointAddr::new(endpoint.id());
     for relay in endpoint.addr().relay_urls() {
         addr = addr.with_relay_url(relay.clone());
@@ -564,6 +600,40 @@ mod tests {
         ] {
             assert!(ask(&mut bad.as_bytes()).await.is_err(), "{bad:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_bound_endpoint_offers_what_lan_addrs_lists_now() {
+        let dir = env::temp_dir().join(format!("nm-iroh-lan-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("lan-addrs");
+        let endpoint = Endpoint::builder(presets::N0DisableRelay)
+            .bind()
+            .await
+            .unwrap();
+        let mut offered = Offered::default();
+        let has = async |addr: &str, want: bool| {
+            let addr: SocketAddr = addr.parse().unwrap();
+            timeout(Duration::from_secs(10), async {
+                while endpoint.addr().ip_addrs().any(|a| *a == addr) != want {
+                    sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{addr} offered is not {want}"));
+        };
+        fs::write(&file, "192.0.2.1:47614\n").unwrap();
+        follow_lan_addrs(&endpoint, &file, &mut offered).await;
+        has("192.0.2.1:47614", true).await;
+        fs::write(&file, "198.51.100.1:47614\n").unwrap();
+        follow_lan_addrs(&endpoint, &file, &mut offered).await;
+        has("198.51.100.1:47614", true).await;
+        has("192.0.2.1:47614", false).await;
+        fs::remove_file(&file).unwrap();
+        follow_lan_addrs(&endpoint, &file, &mut offered).await;
+        has("198.51.100.1:47614", false).await;
+        endpoint.close().await;
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

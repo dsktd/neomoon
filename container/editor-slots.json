@@ -1,0 +1,4 @@
+[
+  {"name": "stable", "id": "a", "aliases": ["neo"], "service": "claude-neomacs", "bus": "neomacs", "container": "claude-emacs", "code": "promoted"},
+  {"name": "dev", "id": "b", "service": "claude-neomacs-b", "bus": "b", "container": "claude-emacs-b", "code": "live"}
+]

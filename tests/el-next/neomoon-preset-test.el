@@ -177,6 +177,18 @@ one unread reply, scout idle; the manager in focus."
      (should (equal (neomoon-get "ui/focus" 'role) "scout")))
    (let ((tab-bar-mode t)) (should-not (neomoon-preset--role-strip)))))
 
+(ert-deftest neomoon-preset-role-tabs-a-busy-role-wears-the-activity-mark-on-tab-and-strip ()
+  (neomoon-preset-role-tabs-test--with
+   (let ((tab-bar-mode nil))
+     (should-not (string-match-p "…" (neomoon-preset--role-strip)))
+     (neomoon-state-load "ui/focus" '((role . "mechanic")))
+     (dolist (s (list (neomoon-preset--role-strip) (neomoon-preset-role-tabs-test--tab "mechanic")))
+       (let ((i (string-search "…" s)))
+         (should i)
+         (should (member (car (ensure-list (get-text-property i 'face s)))
+                         (ensure-list (get-text-property 0 'face (neomoon-transcript-busy-mark)))))))
+     (should (keymapp (get-text-property 2 'keymap (neomoon-preset--role-strip)))))))
+
 (ert-deftest neomoon-preset-role-tabs-a-change-redraws-once ()
   (neomoon-preset-role-tabs-test--with
    (let ((n 0))
@@ -290,9 +302,11 @@ one unread reply, scout idle; the manager in focus."
 
 (ert-deftest neomoon-slot-tab-names-the-slot ()
   "The tab bar ends with STABLE or DEV, so the user can tell the slots apart (12-12)."
-  (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () "dev")))
+  (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () "dev"))
+            ((symbol-function 'neomoon-slot-live-p) #'always))
     (should (string-match-p "DEV" (nth 2 (car (neomoon-preset-slot-tab))))))
-  (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () "stable")))
+  (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () "stable"))
+            ((symbol-function 'neomoon-slot-live-p) #'ignore))
     (should (string-match-p "STABLE" (nth 2 (car (neomoon-preset-slot-tab))))))
   (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () nil)))
     (should-not (neomoon-preset-slot-tab))))

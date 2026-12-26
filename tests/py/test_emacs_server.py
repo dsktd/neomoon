@@ -3,9 +3,9 @@
 # First: the bus goes to a temp dir (tests/py/isolate.py).
 import isolate  # noqa: F401, I001
 import loadbin
-import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -47,94 +47,50 @@ class ToolWords(unittest.TestCase):
         )
 
 
-class Fallback(unittest.TestCase):
-    """A neomoond that says "not serving" does not take the tools down: the call goes to the
-    primary daemon's socket and the fallback is logged."""
-
-    def setUp(self):
-        self.server = load()
-        self.tmp = tempfile.mkdtemp(prefix="neom-emacs-fb-")
-        self.addCleanup(shutil.rmtree, self.tmp, True)
-        # An agent session sets these; they send emacs.py to a dev slot instead of the socket.
-        env = {k: v for k, v in os.environ.items() if k not in (
-            "CLAUDE_CODE_CHILD_SESSION", "NEOMOON_EMACS_TARGET", "NEOMOON_EMACS_SLOT")}
-        patch = mock.patch.dict(os.environ, env, clear=True)
-        patch.start()
-        self.addCleanup(patch.stop)
-        home = os.environ["HOME"]
-        socket_dir = os.path.join(home, "claude/.services/claude-neomacs")
-        os.makedirs(socket_dir, exist_ok=True)
-        open(os.path.join(socket_dir, "socket"), "w").close()
-        self.log = os.path.join(os.environ["NEOMOON_BUS_DIR"], "editor/rpc/fallback.jsonl")
-        if os.path.exists(self.log):
-            os.remove(self.log)
-
-    def fake(self, name, body):
-        path = os.path.join(self.tmp, name)
-        with open(path, "w") as f:
-            f.write("#!/bin/sh\n" + body)
-        os.chmod(path, 0o755)
-
-    def run_call(self, neomoond, client):
-        self.fake("neomoond", neomoond)
-        self.fake("emacsclient", client)
-        old = os.environ["PATH"]
-        os.environ["PATH"] = self.tmp + os.pathsep + old
-        os.environ["NEOMOON_EVAL_WRAPPER"] = os.path.join(self.tmp, "none")
-        self.addCleanup(os.environ.__setitem__, "PATH", old)
-        self.addCleanup(os.environ.pop, "NEOMOON_EVAL_WRAPPER", None)
-        return self.server.Daemon().call(["stage", "list"])
-
-    def test_not_serving_falls_back_to_the_socket(self):
-        ok, body = self.run_call(
-            'echo "neomoond rpc: neomacs not serving: no socket" >&2; exit 75\n',
-            'echo "$@" > "$0.args"; printf \'"ok\\\\nhello"\\n\'\n',
-        )
-        self.assertEqual((ok, body), (True, "hello"))
-        args = open(os.path.join(self.tmp, "emacsclient.args")).read().split()
-        self.assertEqual(args[:2], ["-s", os.path.join(
-            os.environ["HOME"], "claude/.services/claude-neomacs/socket")])
-        self.assertIn("(neomoon-rpc)", args)
-        self.assertEqual(args[-2:], ["stage", "list"])
-        with open(self.log) as f:
-            note = json.loads(f.readline())
-        self.assertEqual(note["client"], "emacs-mcp")
-        self.assertIn("not serving", note["why"])
-
-    def test_other_failures_do_not_fall_back(self):
-        ok, body = self.run_call(
-            'echo "err: bad call" >&2; exit 1\n', "exit 99\n"
-        )
-        self.assertEqual((ok, body), (False, "err: bad call"))
-        self.assertFalse(os.path.exists(self.log))
-
-
-class Slots(unittest.TestCase):
-    """A slot, a or b, names the daemon a call goes to, by which one editor/dev and editor/active name."""
+class Call(unittest.TestCase):
+    """A call is one `neomoond rpc call`: a slot travels as its id, a refusal comes back as said."""
 
     def setUp(self):
         self.server = load()
         self.services = tempfile.mkdtemp(prefix="neomoon-emacs-slot-")
         self.addCleanup(shutil.rmtree, self.services, True)
-        for name in ("claude-neomacs", "claude-neomacs-b", "editor"):
-            os.makedirs(os.path.join(self.services, name))
-        os.symlink("../claude-neomacs", os.path.join(self.services, "editor", "active"))
-        os.symlink("../claude-neomacs-b", os.path.join(self.services, "editor", "dev"))
+        env = {k: v for k, v in os.environ.items() if k not in ("NEOMOON_EMACS_TARGET", "NEOMOON_EMACS_SLOT")}
+        for patch in (mock.patch.dict(os.environ, env, clear=True),
+                      mock.patch.object(self.server, "services_dir", lambda: self.services)):
+            patch.start()
+            self.addCleanup(patch.stop)
 
-    def test_slot_b_is_dev_while_a_is_active(self):
-        self.assertEqual(self.server.slot_target("a", self.services), "live")
-        self.assertEqual(self.server.slot_target("b", self.services), "dev")
+    def call(self, slot=None, code=0, err=b""):
+        done = subprocess.CompletedProcess([], code, b"hello\n", err)
+        with mock.patch.object(self.server.subprocess, "run", return_value=done) as run:
+            answer = self.server.Daemon().call(["stage", "list"], slot)
+        return answer, run
 
-    def test_slots_swap_with_the_use_links(self):
-        for link, to in (("active", "claude-neomacs-b"), ("dev", "claude-neomacs")):
-            path = os.path.join(self.services, "editor", link)
-            os.remove(path)
-            os.symlink("../" + to, path)
-        self.assertEqual(self.server.slot_target("b", self.services), "live")
+    def test_no_slot_leaves_the_target_to_rpc_call(self):
+        answer, run = self.call()
+        self.assertEqual(answer, (True, "hello"))
+        self.assertEqual(run.call_args.args[0], ["neomoond", "rpc", "call", "stage", "list"])
+        self.assertNotIn("NEOMOON_EMACS_TARGET", run.call_args.kwargs["env"])
+
+    def test_a_slot_travels_as_its_id(self):
+        for slot, target in (("stable", "a"), ("dev", "b"), ("b", "b")):
+            _, run = self.call(slot)
+            self.assertEqual(run.call_args.kwargs["env"]["NEOMOON_EMACS_TARGET"], target, slot)
+
+    def test_an_unknown_slot_sends_nothing(self):
+        for slot in ("nope", "live"):
+            (ok, body), run = self.call(slot)
+            self.assertFalse(ok)
+            self.assertTrue(body.startswith(f"refused: no slot {slot}"), body)
+            run.assert_not_called()
+
+    def test_a_refusal_is_passed_on(self):
+        answer, _ = self.call("dev", 1, b"refused: dev call blocked; nothing sent\n")
+        self.assertEqual(answer, (False, "refused: dev call blocked; nothing sent"))
 
     def test_every_tool_takes_a_slot(self):
         tool = self.server.Tool({"name": "live reload", "doc": "", "args": []})
-        self.assertEqual(tool.described()["inputSchema"]["properties"]["neomacs_slot"]["enum"], ["a", "b"])
+        self.assertEqual(tool.described()["inputSchema"]["properties"]["neomacs_slot"]["enum"], ["stable", "dev", "a", "b"])
         self.assertNotIn("neomacs_slot", tool.words({"neomacs_slot": "b"}))
 
 

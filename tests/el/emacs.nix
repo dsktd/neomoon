@@ -13,4 +13,15 @@
   e.magit-section
   e.evil
   e.org-super-agenda
+  # code editing (apps/neomoon-edit.el), as in container/emacs/flake.nix
+  e.vertico
+  e.orderless
+  e.marginalia
+  e.embark
+  e.embark-consult
+  e.corfu
+  e.cape
+  e.diff-hl
+  e.magit
+  e.nix-ts-mode
 ])

@@ -17,7 +17,7 @@ the check under each rule; a view that fails one is a bug.
    Check: put point on a row, refresh (`g`), point stays; run a refresh from another window and focus does not move.
 5. **Fast and incremental.** No redraw over 16 ms, updates batched, never blocking on the network; a spinner while busy.
    Example: a transcript draws only its `neomoon-transcript-viewport` nodes nearest the middle, with a row for the older ones.
-   Check: `neom-emacs profile start` / `report` while the view updates: no redraw above 16 ms; `C-g` stays responsive during a fetch.
+   Check: `neomoond rpc call profile start` / `report` while the view updates: no redraw above 16 ms; `C-g` stays responsive during a fetch.
 6. **Honest state.** Show live, stale and failed. No silent drops; errors appear where they happen, not only in `*Messages*`.
    Example: a failed send stays in the compose queue with retry and drop beside it.
    Check: cut the network or the daemon; the view says stale or failed in place within one refresh.
@@ -30,7 +30,7 @@ the check under each rule; a view that fails one is a bug.
    Example: the board checks `display-graphic-p` before drawing graphics.
    Check: `emacsclient -t` in the editor container shows everything readable; resize to 40 columns and to 4K; no unreadable box drawing or missing image.
 10. **One label per window.** Every view names itself and gives its state in one place: its header line, in its role's colour (`neomoon-frame`'s regions). Besides that a header line holds only a row of controls that must stay in view; no key hints. The phone has no room for labels: the strip names the role in focus and its state, and its header lines are rows of pills under the same rule.
-    Check: by hand, `neom-emacs window get` shows each view's header line naming it, and no window shows two labels.
+    Check: by hand, `neomoond rpc call window get` shows each view's header line naming it, and no window shows two labels.
 
 ## Timers and viewport
 
@@ -42,5 +42,5 @@ to show one screen.
 ## Faces inherit standard faces
 
 Every face inherits what themes already style (`shadow`, `success`, `warning`, `error`, `font-lock-*`, `link`, `highlight`, `region`, `secondary-selection`, `header-line`, `fringe`, ...), so it follows any theme. A distinct colour (role accents, fills, SVG) is computed at draw time from those faces and the default colours, and recomputed through `enable-theme-functions`.
-Check: `git grep -nE '"#[0-9a-fA-F]{6}"' container/emacs-next` lists only the palette and bare-frame fallbacks; load `modus-vivendi`, `modus-operandi` and a Doom theme and every face reads; `neom-emacs face get` shows no fixed colour on a `neomoon-*` face.
+Check: `git grep -nE '"#[0-9a-fA-F]{6}"' container/emacs-next` lists only the palette and bare-frame fallbacks; load `modus-vivendi`, `modus-operandi` and a Doom theme and every face reads; `neomoond rpc call face get` shows no fixed colour on a `neomoon-*` face.
 

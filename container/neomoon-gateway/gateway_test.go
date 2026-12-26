@@ -194,49 +194,6 @@ func TestRecreateFilesOnlyTheCockpitRequest(t *testing.T) {
 	}
 }
 
-func TestLiveFilesOnlyTheCockpitRequest(t *testing.T) {
-	s, _, home := setup(t)
-	spool := filepath.Join(home, "claude/.services/host/requests/cockpit")
-	s.actor.spool = spool
-	os.MkdirAll(spool, 0o700)
-	rev := strings.Repeat("ab", 20)
-	if r := s.actor.Do(Device{Name: "phone", ReadOnly: true}, Action{ID: "v1", Kind: "live", Args: map[string]string{"action": "off"}}); r.OK {
-		t.Fatal("a read-only device cannot use live")
-	}
-	dev := Device{Name: "phone"}
-	bad := []map[string]string{{"action": "rm"}, {"action": "on", "rev": rev}, {"action": "to"},
-		{"action": "to", "rev": "main"}, {"action": "to", "rev": rev[:39]}, {}}
-	for i, args := range bad {
-		if r := s.actor.Do(dev, Action{ID: fmt.Sprintf("b%d", i), Kind: "live", Args: args}); r.OK {
-			t.Fatalf("%v must be refused", args)
-		}
-	}
-	if files, _ := os.ReadDir(spool); len(files) != 0 {
-		t.Fatalf("a refused action wrote %d files", len(files))
-	}
-	for i, args := range []map[string]string{{"action": "on"}, {"action": "off"}, {"action": "to", "rev": rev}} {
-		if r := s.actor.Do(dev, Action{ID: fmt.Sprintf("g%d", i), Kind: "live", Args: args}); !r.OK {
-			t.Fatalf("%v: %+v", args, r)
-		}
-	}
-	files, _ := os.ReadDir(spool)
-	if len(files) != 3 {
-		t.Fatalf("three request files, got %d", len(files))
-	}
-	for _, f := range files {
-		b, _ := os.ReadFile(filepath.Join(spool, f.Name()))
-		var req struct {
-			Kind string
-			From string
-			Args map[string]string
-		}
-		json.Unmarshal(b, &req)
-		if req.Kind != "live" || req.From != "cockpit" || len(req.Args) > 2 {
-			t.Fatalf("request: %s", b)
-		}
-	}
-}
-
 func TestApproveAnswersOnceAndJournals(t *testing.T) {
 	s, key, home := setup(t)
 	dev := Device{Name: "phone"}

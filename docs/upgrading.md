@@ -2,6 +2,72 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## The home, status and issues pages are gone
+
+Nothing to do. `http://127.0.0.1:8080/` is the index of the services; Neomoon's board and Grafana (`/graphs/`) show what
+the pages did. The `status` service still writes `status.json`.
+
+## The build wrapper is gone
+
+A project flake that sources `container/buildlog/cargo-wrap.sh` in its devShell must drop that line.
+
+## The manager's guide is loaded at its start, no longer from `~/claude/CLAUDE.md`
+
+`~/claude/CLAUDE.md` was the manager's guide, and every other role read it too. The guide is now
+`container/manager/CLAUDE.md`, put into the manager's prompt at each start, and the shipped `~/claude/CLAUDE.md` is a
+few lines. An existing copy is never overwritten: once the manager runs the new image, replace yours with
+`manager/CLAUDE.md` and keep only lines of your own.
+
+## The editor's slots are a named table
+
+Nothing has to be configured. Service directories, bus names, containers and state stay as they are.
+What changes (`docs/emacs-next.md`, "The slot table"):
+
+- The `stable` slot (`claude-neomacs`) now has promoted code by default. Once a good checkout exists
+  (`bin/neomoon-promote`) it starts on it and takes no live reloads; until then it runs the live tree as before.
+- A file `stable` made by hand in `claude-neomacs-b` still overrides it to promoted code. With it no slot takes
+  live code and `live reload` is refused: remove the file.
+- The image and the host's launcher must both be new (`neom container restart`): `editor/use` now holds `stable`
+  or `dev`, which an older launcher or an older good checkout reads as stable.
+
+## The iroh node's direct LAN path is one option
+
+Only for a host that set it up by hand (`NEOMOON_IROH_PORT` and `NEOMOON_IROH_ADDRS` in
+`~/claude/.services/neomoon-iroh/env`, and `neom port add <port>/udp --lan`); others change nothing.
+Set the same port in home-manager and switch:
+
+```nix
+programs.neomoon.remote.iroh.port = 47614;
+```
+
+Then delete both lines from the service's `env` (a port there still wins, and a hand-written
+address stays offered after the host's address changes) and recreate the Manager's container
+(`neom container restart`). The `neom port add` is no longer needed. The host's firewall must allow
+the UDP port as before (`docs/iroh-tunnel.md`, "A direct path on the LAN").
+
+## Identity files only set the voice
+
+A host's own identity file (`~/claude/.services/identities/<role>.md`, or the manager's
+`identity_file`) replaces the shipped default, which also held working rules: they were lost with
+it. The rules now live in files that every start appends (`container/<role>/CLAUDE.md` and
+`container/playbook.md`), and the shipped defaults hold only the voice.
+
+**Nothing is lost** if you have your own identity file and do nothing; rules in it that now
+appear twice may be deleted. The shipped style words (short replies and the like) are part of the
+default voice, so put them in your file if you want them.
+
+The `identity` text of a host-local role file (option `roleSettings`) now reaches the manager
+too; it was ignored there before. Check that text if you set one for the manager.
+
+## A role's permissions follow the launcher
+
+The mechanic's and the runner's `~/.claude/settings.json` were copied once and never refreshed.
+Now each container start rebuilds their permissions from the shipped file and, when there is one,
+yours. If you edited the live file on the host by hand, put those rules in
+`~/.config/neomoon/claude/<role>/settings.json` or the module's `claudeSettings.<role>` before the
+update (docs/operating.md, "A role's Claude settings"); what was there is kept once as
+`settings.json.prev`. The manager's stay as they are until you write such a file for it.
+
 ## Neomacs is the default editor
 
 A host that never set `neomoon.neomacs` now gets Neomacs: at the next editor start (after
@@ -119,7 +185,7 @@ so point it at `ghcr.io/dsktd/neomoon`.
 
 The host's state moves from `homun` to `neomoon`: `~/.config/neomoon` (pin, `homun.toml`, roles,
 report token), `~/.local/share/neomoon` (the module's default launcher clone, `live/`,
-`reports.json`), `~/.local/state/neomoon` (`live.json`, `follow.json`, `host/`), `~/.cache/neomoon` (the `deps` link) and `~/claude/.services/neomoon` (merge queue,
+`reports.json`), `~/.local/state/neomoon` (`follow.json`, `host/`), `~/.cache/neomoon` (the `deps` link) and `~/claude/.services/neomoon` (merge queue,
 live request). The XDG variables are honoured as before. The home-manager module now writes the pin,
 the auto-follow marker and `roleSettings` under `~/.config/neomoon`, and the default
 `programs.neomoon.dir` is `~/.local/share/neomoon`.

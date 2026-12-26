@@ -6,6 +6,11 @@
 
 ;;; Code:
 
+;; No file locks, before anything is written: the slots write some of the same files, each in a
+;; container of its own, and a file the other one holds makes Emacs ask whether to steal the lock.  At
+;; the start nobody can answer, and one of the two hung after every boot (2026-12-25)
+(setq create-lockfiles nil)
+
 (let ((site (getenv "NEOMOON_SITE_LISP")))
   (when (and site (file-directory-p site))
     (let ((default-directory site))
@@ -14,6 +19,10 @@
       ;; -q and a load-path added this late skip package activation: read each package's autoloads
       (dolist (f (file-expand-wildcards (expand-file-name "elpa/*/*-autoloads.el")))
         (load f t t)))))
+;; the plain configuration's tree-sitter grammars (libtree-sitter-<lang>.so, container/emacs/flake.nix)
+(let ((grammars (getenv "NEOMOON_GRAMMARS")))
+  (when (and grammars (file-directory-p grammars))
+    (add-to-list 'treesit-extra-load-path grammars)))
 (declare-function neomoon-elc-use nil)
 (declare-function neomoon-elc-start nil)
 (let ((tree (file-name-directory (or load-file-name buffer-file-name))))

@@ -25,6 +25,7 @@ ev() {
 	      systemd.user.timers = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
 	      systemd.user.systemctlPath = lib.mkOption { type = lib.types.str; default = \"/bin/systemctl\"; };
 	      lib = lib.mkOption { type = lib.types.attrs; default = { }; };
+	      programs.nushell.extraConfig = lib.mkOption { type = lib.types.lines; default = \"\"; };
 	      warnings = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
 	    };
 	    config.lib.file.mkOutOfStoreSymlink = p: { outOfStore = p; };
@@ -37,22 +38,27 @@ ev() {
 	in $2" 2>&1
 }
 
-out=$(ev 'cpuset = "1-2"; roles = [ "mechanic" ]; ports = [ { host = 80; container = 80; } ]; autoFollow.dotfiles = "o/d";' \
+out=$(ev 'cpuset = "1-2"; memory = "12g"; roles = [ "mechanic" ]; ports = [ { host = 80; container = 80; } ]; autoFollow.dotfiles = "o/d";' \
 	'{ cfg = builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text;
 	   pin = builtins.fromJSON eval.config.xdg.configFile."neomoon/pin".text;
 	   af = builtins.fromJSON eval.config.xdg.configFile."neomoon/autofollow".text;
 	   host = eval.config.systemd.user.services.neomoon-host.Service.ExecStart;
+	   env = eval.config.systemd.user.services.neomoon-host.Service.Environment;
 	   conflicts = map (u: u.Unit.Conflicts) [ eval.config.systemd.user.services.neomoon-host
 	     eval.config.systemd.user.services.neom-follow eval.config.systemd.user.timers.neom-follow ];
 	   units = builtins.attrNames eval.config.systemd.user.services ++ builtins.attrNames eval.config.systemd.user.timers;
 	   timer = eval.config.systemd.user.timers.neom-follow.Timer.OnUnitActiveSec; }') || fail "module does not evaluate: $out"
 echo "$out" | grep -q '"cpuset":"1-2"' || fail "host config lacks cpuset: $out"
+echo "$out" | grep -q '"memory":"12g"' || fail "host config lacks memory: $out"
 echo "$out" | grep -q '"roles":\["mechanic"\]' || fail "host config lacks roles: $out"
 echo "$out" | grep -q '"user":"sample"' || fail "host config lacks the default user: $out"
 echo "$out" | grep -q '"dotfiles":"o/d"' || fail "autofollow marker lacks dotfiles: $out"
 echo "$out" | grep -q '"timer":"1h"' || fail "auto-follow timer missing: $out"
 echo "$out" | grep -q 'neomoon-host-run"' || fail "host service ExecStart: $out"
 ok "default module evaluates with sample options"
+# podman's first call after a boot needs the setuid newuidmap, not the plain one of the system's profile
+echo "$out" | grep -q '"PATH=[^"]*:/run/wrappers/bin:[^"]*/run/current-system/sw/bin:' || fail "host service PATH: the setuid wrappers do not come first: $out"
+ok "the host service finds the setuid wrappers before the system's profile"
 echo "$out" | grep -q '"conflicts":\[\["homun-host.service"\],\["homun-follow.service"\],\["homun-follow.timer"\]\]' \
 	|| fail "the units do not conflict with their old names: $out"
 echo "$out" | grep -q '"units":\["neom-follow","neomoon-host","neom-follow"\]' || fail "units other than neomoon-host and neom-follow: $out"
@@ -85,12 +91,22 @@ echo "$out" | grep -q '"RestartPreventExitStatus":"2 3 4"' || fail "a signer tha
 echo "$out" | grep -q '"on":\["graphical-session.target"\]' || fail "the signer is not part of the graphical session: $out"
 ok "allow = true installs askd and the signer as user units and sets the host config key; the default leaves them out"
 
+out=$(ev 'claudeSettings.mechanic.permissions.allow = [ "Read" ]; roleSettings.mechanic.name = "M";' \
+	'{ s = eval.config.xdg.configFile."neomoon/claude/mechanic/settings.json".text; r = eval.config.xdg.configFile."neomoon/roles/mechanic.json".text; }') || fail "claudeSettings: $out"
+[ "$(echo "$out" | tail -n 1 | jq -r '.s, .r' | tr '\n' ' ')" = '{"permissions":{"allow":["Read"]}} {"name":"M"} ' ] || fail "claudeSettings: $out"
+ok "claudeSettings writes a role's settings file beside its role file"
+
 out=$(ev 'localModel = { enable = true; keyFile = "/k/key"; };' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "localModel: $out"
 echo "$out" | grep -q '"local_model":{"endpoint":"http://127.0.0.1:8081/v1","key_file":"/k/key","port":8081}' || fail "host config lacks local_model: $out"
 echo "$out" | grep -q '"ports":\[{"container":8081,"from":"host","host":8081' || fail "the local model port is not a relay from the host: $out"
 out=$(ev '' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "default config: $out"
 echo "$out" | grep -q local_model && fail "local_model written while off: $out"
 ok "localModel.enable writes the local_model key and a relay from the host; off leaves both out"
+
+out=$(ev 'hostServices.tool = { unit = "tool.target"; port = 9001; }; hostServices.quiet.unit = "quiet.service";' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "hostServices: $out"
+echo "$out" | grep -q '"host_services":{"quiet":{"unit":"quiet.service"},"tool":{"port":9001,"unit":"tool.target"}}' || fail "host config lacks host_services: $out"
+echo "$out" | grep -q '"ports":\[{"container":9001,"from":"host","host":9001[^]{]*}\]' || fail "a host service's port is not a relay from the host: $out"
+ok "hostServices writes the units and a relay from the host for each port"
 
 out=$(ev 'autoFollow.enable = false;' 'builtins.attrNames eval.config.xdg.configFile') || fail "autoFollow off: $out"
 echo "$out" | grep -q autofollow && fail "autoFollow.enable = false still writes the marker: $out"
@@ -103,6 +119,11 @@ ok "config and neomacs become the neomoon key"
 out=$(ev 'neomacs = false;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "neomacs false: $out"
 echo "$out" | grep -q '"neomoon":{"neomacs":false}' || fail "neomacs = false does not reach the host config: $out"
 ok "neomacs = false reaches the host config"
+
+out=$(ev 'neomacsPackage = pkgs.hello; neomacsCache = { url = "https://c.example"; publicKey = "c-1:K"; };' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "neomacsPackage: $out"
+echo "$out" | grep -q '"neomacs_cache":{"key":"c-1:K","url":"https://c.example"}' || fail "neomacsCache does not reach the host config: $out"
+echo "$out" | grep -q '"neomacs_store":"/nix/store/[a-z0-9]*-hello-' || fail "neomacsPackage does not reach the host config as a store path: $out"
+ok "neomacsPackage and neomacsCache reach the host config"
 
 out=$(ev 'cockpit.config = "/y/doom";' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text' homun) || fail "old cockpit option: $out"
 echo "$out" | grep -q '"neomoon":{"config":"/y/doom","neomacs":true}' || fail "the old cockpit.config option no longer reaches the host config: $out"
@@ -132,3 +153,68 @@ out=$(ev 'editorNext.dev = [ "manager" "mechanic" ];' 'eval.config.home.activati
 echo "$out" | grep -q 'neomoon-roles-dev /home/sample/claude/.services/claude-neomacs-b/roles' || fail "editorNext.dev writes no dev marker: $out"
 echo "$out" | grep -q 'claude-neomacs/roles' && fail "editorNext.dev touches the stable slot: $out"
 ok "editorNext.dev writes the dev slot's roles file only"
+
+out=$(ev 'slots = [ { name = "scratch"; } ];' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "slots: $out"
+echo "$out" | grep -q '"neomoon":{"neomacs":true,"slots":\[{"code":"live","name":"scratch"}\]}' || fail "slots do not reach the host config: $out"
+for bad in '"../x"' '"b"' '"Up"'; do
+	out=$(ev "slots = [ { name = $bad; } ];" 'eval.config.xdg.configFile."claude/config.json".text') && fail "the slot name $bad is accepted: $out"
+done
+ok "slots reach the host config, and an invalid or taken slot name is refused"
+
+out=$(ev 'remote.gateway.enable = true; remote.iroh.enable = true;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "remote: $out"
+echo "$out" | grep -q '"remote":{"gateway":true,"iroh":true}' || fail "remote.gateway and remote.iroh do not reach the host config: $out"
+out=$(ev 'remote.iroh.enable = true;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "remote.iroh: $out"
+echo "$out" | grep -q '"remote":{"iroh":true}' || fail "remote.iroh alone: $out"
+out=$(ev 'remote.iroh = { enable = true; port = 47614; };' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "remote.iroh.port: $out"
+echo "$out" | grep -q '"remote":{"iroh":true,"iroh_port":47614}' || fail "remote.iroh.port does not reach the host config: $out"
+out=$(ev 'remote.iroh.port = 70000;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') && fail "a remote.iroh.port out of range is accepted: $out"
+out=$(ev '' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "default remote: $out"
+echo "$out" | grep -q '"remote"' && fail "the default writes a remote key, which would override hand-set markers: $out"
+ok "remote.gateway.enable, remote.iroh.enable and remote.iroh.port become the remote key; the defaults write nothing"
+
+out=$(ev 'remote.apk.enable = true;' '{ cfg = builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text;
+	   svc = eval.config.systemd.user.services.neomoon-apk;
+	   script = builtins.readFile eval.config.systemd.user.services.neomoon-apk.Service.ExecStart;
+	   act = eval.config.home.activation.neomoonApk.data; }') || fail "remote.apk: $out"
+echo "$out" | grep -q '"remote":{"apk":{"app_id":"net.dsktd.neomoon","app_name":"Neomoon"}}' || fail "remote.apk does not reach the host config: $out"
+echo "$out" | grep -q '"Type":"oneshot"' || fail "neomoon-apk is not a oneshot: $out"
+echo "$out" | grep -q '"Install"' && fail "neomoon-apk starts at boot: $out"
+echo "$out" | grep -q "'path:/nix/store/[a-z0-9]*-source#android' -c bash /nix/store/[a-z0-9]*-source/container/android/build.sh" || fail "neomoon-apk does not run build.sh in the store source's dev shell: $out"
+echo "$out" | grep -q "NEOMOON_APK_OUT=\\\\\"\$out\\\\\"" || fail "neomoon-apk sets no NEOMOON_APK_OUT: $out"
+echo "$out" | grep -q "cache=/home/sample/.cache/neomoon-apk" || fail "neomoon-apk does not build into its host-only directory: $out"
+echo "$out" | grep -q "apk-publish.py /home/sample/claude .services/neomoon-gateway/apk" || fail "neomoon-apk does not publish into the gateway's apk/ through apk-publish.py: $out"
+echo "$out" | grep -q 'claude/.services[^ ]*/build.log\|>"/home/sample/claude' && fail "neomoon-apk writes into ~/claude by itself: $out"
+echo "$out" | grep -q 'state=/home/sample/.local/state/neomoon/apk' || fail "the stamps are not in the host's state directory: $out"
+echo "$out" | grep -q "ks=/home/sample/.local/state/neomoon/apk/net.dsktd.neomoon.keystore" || fail "the default keystore is not per app id in the state directory: $out"
+echo "$out" | grep -q 'code=[0-9][0-9]*' || fail "neomoon-apk takes no version code from the flake: $out"
+echo "$out" | grep -q 'code=$((last + 1))' || fail "the version code does not rise above the last build of the app id: $out"
+echo "$out" | grep -q 'PATH=/nix/store/[a-z0-9]*-nix-[^"]*/bin:' || fail "neomoon-apk has no nix on PATH: $out"
+echo "$out" | grep -q 'build.log' || fail "neomoon-apk writes no log: $out"
+echo "$out" | grep -q 'apk_state=/home/sample/.local/state/neomoon/apk' || fail "activation does not read the stamp from the state directory: $out"
+echo "$out" | grep -q 'apk_state/built-from\\" 2>/dev/null)\\" != [0-9a-f]\{64\}' || fail "activation does not compare the stamp: $out"
+echo "$out" | grep -q 'restart --no-block neomoon-apk.service' || fail "activation does not start the unit: $out"
+stamp=$(echo "$out" | grep -o '!= [0-9a-f]\{64\}' | head -1)
+ok "remote.apk.enable: the oneshot neomoon-apk builds the store source into the gateway's apk/, started by a changed stamp"
+
+out=$(ev 'remote.apk = { enable = true; appId = "net.example.neomoon.laptop"; appName = "Neomoon (laptop)"; keystoreFile = "/k/ks"; };' \
+	'{ script = builtins.readFile eval.config.systemd.user.services.neomoon-apk.Service.ExecStart;
+	   act = eval.config.home.activation.neomoonApk.data;
+	   cfg = builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text; }') || fail "remote.apk options: $out"
+echo "$out" | grep -q "APP_ID=net.example.neomoon.laptop APP_NAME='Neomoon (laptop)'" || fail "appId and appName do not reach build.sh: $out"
+echo "$out" | grep -q 'ks=/k/ks' || fail "keystoreFile is not used: $out"
+echo "$out" | grep -q '"app_id":"net.example.neomoon.laptop"' || fail "appId does not reach the host config: $out"
+echo "$out" | grep -q -- "$stamp" && fail "the stamp does not change with appId, appName and keystore: $out"
+ok "appId, appName and keystoreFile reach build.sh and the host config, and change the stamp"
+
+out=$(ev 'remote.apk = { enable = true; appId = "bad id"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "an appId that is no package name is accepted: $out"
+out=$(ev 'remote.apk = { enable = true; appName = "a&b"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "an appName with & is accepted: $out"
+out=$(ev 'remote.apk = { enable = true; appName = "a\nb"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "an appName with a newline is accepted: $out"
+out=$(ev 'remote.apk.enable = true; units = false;' '{ units = builtins.attrNames eval.config.systemd.user.services; act = builtins.attrNames eval.config.home.activation; warnings = eval.config.warnings; }') || fail "apk without units: $out"
+echo "$out" | grep -q 'units = false: the APK unit neomoon-apk is not installed' || fail "apk.enable with units = false gives no warning: $out"
+echo "$out" | grep -q '"units":\[[^]]*neomoon-apk' && fail "units = false still declares neomoon-apk: $out"
+echo "$out" | grep -q '"act":\[[^]]*neomoonApk' && fail "units = false still starts neomoon-apk: $out"
+out=$(ev '' '{ units = builtins.attrNames eval.config.systemd.user.services; act = builtins.attrNames eval.config.home.activation; }') || fail "default apk: $out"
+echo "$out" | grep -q -i 'neomoon-\?apk' && fail "the default declares the APK unit: $out"
+out=$(ev 'remote.apk = { enable = true; keystoreFile = "/k/a'"'"'b"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "a keystoreFile with a quote is accepted: $out"
+out=$(ev 'remote.apk = { enable = true; keystoreFile = "/k/a b"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') || fail "a keystoreFile with a space is refused: $out"
+ok "remote.apk: bad ids and labels refused; no unit without units or by default"

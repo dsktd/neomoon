@@ -39,7 +39,10 @@
 #     $MECHANIC_QUEUE_IDLE seconds (300) or is gone (watch-queue holds the time of the last one).
 #   - once a day runs the build-output clean in the background (hygiene(), below; not in `once`), and likewise
 #     the nightly ERT sweep (bin/neom-ert-nightly: every test file singly, nice, metrics, one alarm per
-#     file that passed the night before; ert_nightly(), below).
+#     file that passed the night before; ert_nightly(), below) and the gauge (gauge(), below: silent when
+#     green, one `repair` wake when it finds something).
+#   - every $MECHANIC_PROMOTE_INTERVAL seconds (300) runs `neomoon-promote --auto` in the background: what the dev
+#     editor runs reaches the stable one after its soak; a failure is one `repair` wake (promote(), below).
 #   - answers every <dir>/hello/<id> (the host's hello before it restarts the Manager, lib/hello.nu)
 #     once with <id>.reply {"role","rev","lease","session_age"}: the launcher checkout's commit, the
 #     repair lease's holder (null when free) and the age in seconds of this session's heartbeat
@@ -59,6 +62,8 @@
 #   watch once   one pass, then exit (tests)
 #   watch hygiene   the daily clean's step alone, waiting for it (tests)
 #   watch ert       the nightly ERT sweep's step alone, waiting for it (tests)
+#   watch gauge     the daily gauge's step alone, waiting for it (tests)
+#   watch promote   the promote's step alone, waiting for it (tests)
 # <dir> is ${MECHANIC_DIR:-~/claude/.services/mechanic}. All times are file mtimes.
 export LC_ALL=C
 dir=${MECHANIC_DIR:-$HOME/claude/.services/mechanic}
@@ -269,6 +274,35 @@ ert_nightly() {
 	) >>"$log" 2>&1 9>&- &
 }
 
+# Once a day (${MECHANIC_GAUGE_INTERVAL:-86400} s, stamp watch-gauge) the gauge, in the background: it logs its
+# run in <dir>/runs.jsonl and wakes the mechanic only when it finds something; output to <dir>/gauge.log (kept
+# under 1 MB like hygiene.log). Not within 30 minutes of the Manager's boot or the host's resume, when heartbeats
+# and usage samples are still old.
+gauge() {
+	last=$(age "$dir/watch-gauge") && [ "$last" -lt "${MECHANIC_GAUGE_INTERVAL:-86400}" ] && return 0
+	up=$(age "$manager/boot") && [ "$up" -lt 1800 ] && return 0
+	up=$(age "$dir/resumed") && [ "$up" -lt 1800 ] && return 0
+	touch "$dir/watch-gauge"
+	log="$dir/gauge.log"
+	[ "$(wc -c <"$log" 2>/dev/null || echo 0)" -lt 1048576 ] || mv -f "$log" "$log.1"
+	(
+		echo "$(date +%s) gauge"
+		export MECHANIC_LIVENESS=files
+		${MECHANIC_GAUGE_CMD:-python3 "$HOME/claude/_tools/neomoon/bin/claude-mechanic" --notify --source cron}
+	) >>"$log" 2>&1 9>&- &
+}
+
+# Every ${MECHANIC_PROMOTE_INTERVAL:-300} s (stamp watch-promote) the promote of the dev editor's commit, in the
+# background: silent while there is nothing to promote, and it wakes the mechanic itself on a failure. Output to
+# <dir>/promote.log (kept under 1 MB like hygiene.log).
+promote() {
+	last=$(age "$dir/watch-promote") && [ "$last" -lt "${MECHANIC_PROMOTE_INTERVAL:-300}" ] && return 0
+	touch "$dir/watch-promote"
+	log="$dir/promote.log"
+	[ "$(wc -c <"$log" 2>/dev/null || echo 0)" -lt 1048576 ] || mv -f "$log" "$log.1"
+	nice -n 19 ${MECHANIC_PROMOTE_CMD:-python3 "$HOME/claude/_tools/neomoon/bin/neomoon-promote" --auto} >>"$log" 2>&1 9>&- &
+}
+
 # The takeover of the manager's duties and its handback (container/mechanic/takeover tick): urgent.
 takeover() {
 	body=$(python3 "$(dirname "$0")/takeover" tick) || return 0
@@ -300,6 +334,16 @@ if [ "${1:-}" = ert ]; then
 	wait
 	exit 0
 fi
+if [ "${1:-}" = gauge ]; then
+	gauge
+	wait
+	exit 0
+fi
+if [ "${1:-}" = promote ]; then
+	promote
+	wait
+	exit 0
+fi
 if [ "${1:-}" = once ]; then
 	hello
 else
@@ -324,6 +368,8 @@ while :; do
 	[ "${1:-}" != once ] || exit 0
 	hygiene
 	ert_nightly
+	gauge
+	promote
 	sh /opt/homun/role-recycle mechanic "${MECHANIC_IDLE:-600}"
 	if new=$(cksum <"$0" 2>/dev/null) && [ "$new" != "$self" ] && sh -n "$0" 2>/dev/null; then
 		echo "$(date +%s) watch: the script changed on disk, starting again"

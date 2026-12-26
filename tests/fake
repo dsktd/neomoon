@@ -34,6 +34,7 @@ case "$name" in
                     inspect)
                         case "$*" in
                             *Labels*) cat "$FAKE_STATE/label-$cn" 2>/dev/null || exit 125 ;;
+                            *"--format {{.State.Running}} "*) if grep -q '^running' "$f" 2>/dev/null; then echo true; else echo false; fi ;;
                             # state lines are "<status> <health> <exit>"; answered in the
                             # order the --format asks for (supervise: status exit health)
                             *ExitCode*'{{if'*) [ -e "$f" ] || { echo "Error: no such container $cn" >&2; exit 125; }
@@ -42,7 +43,9 @@ case "$name" in
                             *) [ -e "$f" ] || { echo "Error: no such container $cn" >&2; exit 125; }; cat "$f" ;;
                         esac
                         ;;
-                    exec) [ -e "$f" ] || exit 125 ;;
+                    exec) [ -e "$f" ] || exit 125
+                        # what claude-busy finds in it: the lines of $FAKE_STATE/busy-<name>
+                        case "$*" in *"claude-busy turns") cat "$FAKE_STATE/busy-$cn" 2>/dev/null && exit 1 ;; esac ;;
                 esac
                 exit 0
                 ;;

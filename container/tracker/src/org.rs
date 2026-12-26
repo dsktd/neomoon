@@ -12,8 +12,8 @@ use anyhow::anyhow;
 const TAGS_COLUMN: usize = 77;
 /// The place of a NEXT entry with no ORDER: after every other.
 const UNORDERED: i64 = 1_000_000;
-/// What `archive` writes first into an archive that does not exist yet.
-pub const ARCHIVE_HEADER: &str = "#+TODO: TODO NEXT DOING WAIT | DONE DROP\n#+STARTUP: overview logdrawer\n";
+/// What a tracker file that does not exist yet, or its archive, starts with.
+pub const HEADER: &str = "#+TODO: TODO NEXT DOING WAIT | DONE DROP\n#+STARTUP: overview logdrawer\n";
 
 pub struct Doc {
     lines: Vec<String>,
@@ -1227,9 +1227,9 @@ mod tests {
         assert_eq!((moved[0].0, moved[0].1.as_str()), (Some(1), "repoa"));
         let cut = SAMPLE.find("** DONE").unwrap()..SAMPLE.find("** TODO Second").unwrap();
         assert_eq!(d.text(), format!("{}{}", &SAMPLE[..cut.start], &SAMPLE[cut.end..]));
-        let mut archive = Doc::parse(ARCHIVE_HEADER);
+        let mut archive = Doc::parse(HEADER);
         archive.paste(moved);
-        assert_eq!(archive.text(), format!("{ARCHIVE_HEADER}* repoa\n{}", &SAMPLE[cut]));
+        assert_eq!(archive.text(), format!("{HEADER}* repoa\n{}", &SAMPLE[cut]));
         assert_eq!(archive.max_id(), 3);
         // Closed less than 14 days ago stays
         assert!(doc().archive("2025-12-27 00:00").is_empty());

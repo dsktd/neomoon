@@ -13,7 +13,7 @@ def main [root: path] {
     ^git -C $main -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
     ^git -C $main worktree add -q --detach $wt
     let rev = ^git -C $wt rev-parse HEAD | str trim
-    mkdir ($env.XDG_CONFIG_HOME | path join homun)
+    mkdir (pin file | path dirname)  # homun/ in old trees, neomoon/ since the rename
     {rev: $rev, url: "https://github.com/acme/homun"} | to json | save (pin file)
     let r = try { pin apply $wt } catch {|e| {state: error, why: $e.msg} }
     let recorded = ^git -C $wt rev-parse --path-format=absolute --git-path homun-pin | str trim

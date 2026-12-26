@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Start with AGENTS.md, the index for every agent (what Neomoon is, the rules inside the containers, the routines, and which doc under `docs/` covers setup, operation, state, troubleshooting and the rest):
+Start with AGENTS.md, the index for every agent (what Neomoon is and which doc covers what):
 
 @AGENTS.md
 
