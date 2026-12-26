@@ -1558,14 +1558,13 @@ One that just ended is not bold; the dot says how it stands."
 buffer, invisible, so a toggle is a property change and not a redraw."
   (pcase-let* ((`(,_ ,b ,result ,turn ,desc) data)
                (id (intern (alist-get 'id b))) (open (alist-get id (neomoon-get "ui/folds")))
-               (`(,colour ,full) (neomoon-transcript--tools-dot b result turn)))
+               (dot (apply #'neomoon-widget-gutter (neomoon-transcript--tools-dot b result turn))))
     (neomoon-transcript-logged
      (concat (neomoon-transcript-tools-row b result (list :describe (lambda (_) desc) :at (neomoon-transcript-token :cols :text))) "\n"
              (propertize (mapconcat (lambda (l) (if (equal l "") l (concat "   " l)))   ; by line: a regexp loses the first letter's face
                                     (split-string (neomoon-transcript-tools-body b result nil open) "\n") "\n")
                          'neomoon-fold-body id 'invisible (unless open 'neomoon-transcript-fold)))
-     (neomoon-transcript-colour colour)
-     nil (neomoon-transcript-glyph (if full :dot :read)))))
+     (neomoon-transcript-colour :muted) nil dot)))   ; the one a running command has: the font's is bigger (the user, 12-26)
 
 (defun neomoon-transcript--note (b)
   "The row of the note, thinking or orphan result block B.
