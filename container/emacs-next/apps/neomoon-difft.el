@@ -49,10 +49,11 @@
   (let ((u (encode-coding-string line 'utf-8)))
     (length (decode-coding-string (substring u 0 (min bytes (length u))) 'utf-8))))
 
-(defun neomoon-difft--trim (lhs rhs)
+(defun neomoon-difft--trim (lhs rhs &optional plain)
   "The changes LHS and RHS of a line pair without the words both sides keep.
-difftastic lists every word of a changed string or comment."
-  (if (not (seq-every-p (lambda (c) (member (alist-get 'highlight c) '("string" "comment")))
+difftastic lists every word of a changed string or comment, and of a line it
+compared as PLAIN text."
+  (if (not (seq-every-p (lambda (c) (or plain (member (alist-get 'highlight c) '("string" "comment"))))
                         (append lhs rhs)))
       (list lhs rhs)
     (let ((same (lambda (a b) (equal (alist-get 'content a) (alist-get 'content b)))))
@@ -75,17 +76,19 @@ difftastic lists every word of a changed string or comment."
                (from (funcall at (alist-get 'start c))) (to (funcall at (alist-get 'end c))))
           (when (< from to) (push (cons from to) (gethash (list index side k) table))))))))
 
-(defun neomoon-difft--read (table index pair output)
-  "Put the marks of difft's JSON OUTPUT for PAIR number INDEX into TABLE."
+(defun neomoon-difft--read (table index pair output &optional plain)
+  "Put the marks of difft's JSON OUTPUT for PAIR number INDEX into TABLE.
+With PLAIN those of a comparison as text too."
   (when-let* ((at (string-match "^{" output))
               (json (ignore-errors (json-parse-string (substring output at) :object-type 'alist :array-type 'list)))
               ;; "Text": a language it does not know, or one that did not parse
-              ((not (string-prefix-p "Text" (or (alist-get 'language json) "Text")))))
+              (text (if (string-prefix-p "Text" (or (alist-get 'language json) "Text")) 'text 'code))
+              ((or plain (eq text 'code))))
     (dolist (chunk (alist-get 'chunks json))
       (dolist (entry chunk)
         (let ((lhs (alist-get 'lhs entry)) (rhs (alist-get 'rhs entry)))
           (pcase-let ((`(,old ,new) (if (and lhs rhs)
-                                        (neomoon-difft--trim (alist-get 'changes lhs) (alist-get 'changes rhs))
+                                        (neomoon-difft--trim (alist-get 'changes lhs) (alist-get 'changes rhs) (eq text 'text))
                                       (list (alist-get 'changes lhs) (alist-get 'changes rhs)))))
             (neomoon-difft--add table index pair 'old lhs old)
             (neomoon-difft--add table index pair 'new rhs new)))))))
@@ -107,6 +110,24 @@ difftastic lists every word of a changed string or comment."
                             (ignore-errors (delete-directory dir t))
                             (funcall callback (and (eq code 0) output)))
                           neomoon-difft-timeout)))))
+
+(defun neomoon-difft-fragment (name old new)
+  "The marks of the short text OLD against NEW, of a file called NAME.
+A table as in `neomoon-difft--marks', for pair 0, or nil without difft.  It
+waits for the answer, some 6 ms."
+  (when (and (executable-find neomoon-difft-command) (< (+ (length old) (length new)) 4000))
+    (let* ((dir (make-temp-file "neomoon-difft" t)) (table (make-hash-table :test #'equal)) (default-directory "/")
+           (process-environment (append '("DFT_UNSTABLE=yes" "DFT_PARSE_ERROR_LIMIT=20") process-environment))   ; a fragment rarely parses whole
+           (files (mapcar (lambda (side) (expand-file-name (concat side "/" (file-name-nondirectory name)) dir)) '("old" "new"))))
+      (unwind-protect
+          (progn
+            (cl-mapc (lambda (file text) (neomoon-file-write file (concat text "\n") #o600)) files (list old new))
+            (pcase (neomoon-proc-sync (append (list neomoon-difft-command "--display" "json") files) 1)
+              (`(0 . ,output)
+               (neomoon-difft--read table 0 (list :old old :new new :line 0 :column 0 :old-lines (split-string old "\n") :new-lines (split-string new "\n"))
+                               output t)
+               table)))
+        (ignore-errors (delete-directory dir t))))))
 
 (defun neomoon-difft--paint (&optional object)
   "Give the changed tokens of OBJECT's diff rows their face.

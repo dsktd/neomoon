@@ -123,4 +123,30 @@
                      "python3 <<'EOF'\nnever ended" "cat <<EOF\nit's\nEOF\nls" "bash -c $'a\\nb'" "python3 -c \"open" "python3 -c ''"))
     (should (equal (neomoon-command-test--plain command) command))))
 
+(ert-deftest neomoon-command-an-edit-by-sed-is-a-diff-below-its-line ()
+  (pcase-dolist (`(,command . ,shown)
+                 '(("sed -i 's/a b/c/' x.el" . "sed -i … x.el\n-a b\n+c")
+                   ("sed -i '505s/(let (/(let* (/' x.el && ls" . "sed -i … x.el && ls\n@@ 505 @@\n-(let (\n+(let* (")
+                   ("cd /x; sed -i -E -e 's|^a\\.b$|&\\n\\tc|g' -e '/x y/d' *.py\nls" . "cd /x; sed -i -E -e … -e … *.py\n@@ ^ $ g @@\n-a.b\n+a.b\n+\tc\n-x y\nls")
+                   ("sed -i.bak \"s/it's/\\$X/; 3,5d\" f" . "sed -i.bak … f\n-it's\n+$X\n@@ 3,5 @@\n-…")
+                   ("sed -i 's/a\\(.*\\)b/\\1 \\/ &/' f" . "sed -i … f\n-a\\(.*\\)b\n+\\1 / &")
+                   ("sed -i 's/x//' f" . "sed -i … f\n-x") ("sed -i 's/$/;/' f" . "sed -i … f\n-$\n+;")
+                   ("sed -i '19a - one; `two`\\n  three' f" . "sed -i … f\n@@ after 19 @@\n+- one; `two`\n+  three")
+                   ("sed -i '/^a/,/^b/s/[/;]/-/' f" . "sed -i … f\n@@ /^a/,/^b/ @@\n-[/;]\n+-") ("sed -i 5d f" . "sed -i … f\n@@ 5 @@\n-…")
+                   ;; what only prints, or cannot be read
+                   ("sed 's/a/b/' f" . "sed 's/a/b/' f") ("sed -n 1,5p f" . "sed -n 1,5p f") ("ls | sed -E 's/a/b/'" . "ls | sed -E 's/a/b/'")
+                   ("sed -i '/a/{s/b/c/}' f" . "sed -i '/a/{s/b/c/}' f") ("sed -i 's/a/b' f" . "sed -i 's/a/b' f") ("echo \"sed -i 's/a/b/'\"" . "echo \"sed -i 's/a/b/'\"")
+                   ("sed -i 's/a/b/e' f" . "sed -i 's/a/b/e' f") ("sed -i -f a.sed f" . "sed -i -f a.sed f")))
+    (should (equal (cons command (neomoon-command-test--plain command)) (cons command shown)))))
+
+(ert-deftest neomoon-command-the-changed-tokens-of-a-sed-are-marked ()
+  (skip-unless (executable-find "difft"))
+  (require 'neomoon-difft)
+  (clrhash neomoon-command--cache)
+  (let* ((text (neomoon-command-text "sed -i 's/(process-live-p proc)/(buffer-live-p proc)/' a.el"))
+         (marked (lambda (word) (let ((f (get-text-property (string-search word text) 'face text))) (and (memq 'neomoon-difft-added (ensure-list f)) t)))))
+    (should (funcall marked "buffer-live-p"))
+    (should-not (get-text-property 0 'neomoon-command-below text))
+    (should-not (memq 'neomoon-difft-removed (ensure-list (get-text-property (string-search "proc)" text) 'face text))))))
+
 ;;; neomoon-command-test.el ends here

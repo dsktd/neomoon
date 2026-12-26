@@ -12,13 +12,14 @@
 ;; the shell around it is laid out (shfmt) and coloured; then each piece goes back in, unquoted, laid
 ;; out (Python: ruff) and coloured as what it is.  A command that only gives code to its program,
 ;; `bash -c STRING' or `python3 - <<EOF', is shown as the code: its sign has the language.  A `timeout' around the whole command is no part of it but its limit
-;; (`neomoon-command-limit'); one inside it is shown as "≤60s", a display over the real text.  What
+;; (`neomoon-command-limit'); the script of a `sed -i' is a diff below its line (neomoon-sed); one inside it is shown as "≤60s", a display over the real text.  What
 ;; cannot be read stays as it was written.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'neomoon-sed)
 (declare-function treesit-language-available-p "treesit.c")
 
 
@@ -199,10 +200,27 @@ The file it is written to says it, or the program that reads it as code."
           ((string-match "\\(?:\\`\\|[ /(]\\)\\([a-z0-9]+\\)\\(?: +-[A-Za-z]+\\)*\\(?: +-\\(?: .*\\)?\\)? *\\'" before)
            (neomoon-command--language-of (match-string 1 before))))))
 
+(defconst neomoon-command--sed-re "sed\\(?1:\\(?: +-\\(?:[A-Za-z][^ \n'\"]*\\|-[a-z][-a-z]*\\(?:=[^ \n'\"]+\\)?\\)\\)+\\) +"
+  "Matches a sed with its options, up to its script.")
+
+(defun neomoon-command--sed (take)
+  "Move over the options of the sed at point; TAKE its scripts if it edits files."
+  (let* ((options (match-string-no-properties 1)) (extended (string-match-p " -[a-z]*[Er]" options)) (more t))
+    (goto-char (match-end 0))
+    (when (and (string-match-p " -\\(?:[nErsz]*i\\|-in-place\\)" options) (not (string-match-p " -\\(?:[A-Za-z]*f\\|-file\\)" options)))
+      (while more
+        (let* ((beg (point)) (script (neomoon-command--word)) (end (point))
+               ;; the file says the language
+               (file (save-excursion (and (re-search-forward "\\.[a-z]+\\_>" (save-excursion (skip-chars-forward "^;|&\n") (point)) t)
+                                          (concat "a" (match-string-no-properties 0)))))
+               (diff (and script (not (string-empty-p script)) (neomoon-sed-diff script file extended))))
+          (when diff (funcall take beg end 'sed diff 'below))
+          (setq more (and (looking-at " +-e +") (goto-char (match-end 0)))))))))
+
 (defun neomoon-command--take ()
   "Take the code out of the command in this buffer, a mark in its place.
 Return the pieces in order, each (LANGUAGE TEXT BLOCK), BLOCK non-nil for a
-here-document."
+here-document and `below' for what is shown under the command's line."
   (let (pieces documents)
     (cl-flet ((take (beg end language text block)
                 (delete-region beg end)
@@ -234,6 +252,7 @@ here-document."
                     (set-marker end nil)))))
             (setq documents nil)
             (unless (or (eobp) (bobp)) (backward-char)))
+           ((and fresh (let ((case-fold-search nil)) (looking-at neomoon-command--sed-re))) (neomoon-command--sed #'take))
            ((and fresh (let ((case-fold-search nil)) (looking-at neomoon-command--run-re)) (memq (char-after (match-end 0)) '(?' ?\")))
             (let ((language (neomoon-command--language-of (match-string-no-properties 1))) (beg (match-end 0)))
               (goto-char beg)
@@ -335,6 +354,15 @@ A shell with options of its own is not that: they change what the code does."
       (neomoon-command--show-limits)
       (goto-char (point-min))
       (cl-loop for (language text block) in pieces for mark from neomoon-command--marks
+               if (eq block 'below)
+               do (progn (search-forward (string mark))
+                         (delete-char -1)
+                         (insert (propertize "…" 'face 'neomoon-time))
+                         (save-excursion
+                           (end-of-line)
+                           (while (get-text-property (min (1+ (point)) (point-max)) 'neomoon-command-below) (forward-line) (end-of-line))
+                           (insert "\n" (propertize (string-remove-suffix "\n" text) 'neomoon-command-below t))))
+               else
                do (let ((shown (neomoon-command--piece language text)))
                     (search-forward (string mark))
                     (delete-char -1)
