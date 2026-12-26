@@ -439,8 +439,23 @@
 (ert-deftest neomoon-transcript-parallel-results-pair-by-tool-use-id ()
   (neomoon-transcript-test--with "parallel"
     (let ((text (neomoon-transcript-test--text)))
-      (should (string-match-p "\\$ sleep 5 ✓" text))
-      (should (string-match-p "a\\.txt.*✓ 3 lines" text)))))
+      (should (string-match-p "\\$ sleep 5" text))
+      (should-not (string-match-p "✓\\|3 lines" text)))))   ; the dot says it
+
+(ert-deftest neomoon-transcript-a-calls-dot-says-how-it-stands ()
+  (let ((call '((tool . "Bash") (input (command . "ls")))) (dot #'neomoon-transcript--tools-dot))
+    (should (equal (funcall dot call nil) '(:agent nil)))
+    (should (equal (funcall dot call nil "running" t) '(:pending t)))
+    (should (equal (funcall dot call nil "interrupted") '(:muted nil)))
+    (should (equal (funcall dot '((state . "open") . ,call) nil) '(:muted nil)))
+    (should (equal (funcall dot call '((ok . t) (text . "x")) "interrupted") '(:ok t)))
+    (should (equal (funcall dot call '((ok . :false) (text . "Exit code 1"))) '(:error t)))
+    (should (equal (funcall dot '((tool . "Agent")) '((ok . t) (text . "Async agent launched successfully."))) '(:agent nil)))
+    (should (equal (funcall dot '((tool . "Agent")) '((ok . t) (text . "Done."))) '(:ok t)))
+    ;; the permission is found by its call's input
+    (let ((asked (lambda (input) (plist-get (nth 3 (cadr (neomoon-transcript--running-nodes (list (list "c1" 'tool call nil)) `(((state . "asked") (input . ,input)))))) :asked))))
+      (should (funcall asked '((command . "ls"))))
+      (should-not (funcall asked '((command . "pwd")))))))
 
 (ert-deftest neomoon-transcript-fold-opens-a-tool-row-and-closes-it ()
   (neomoon-transcript-test--with "edits"
@@ -1991,7 +2006,7 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
         (should (equal (rows) '("op:o1" "rule:running" "c1" "rule" "c2")))
         (should (string-match-p "^ *\\$ echo one" (row "c1")))   ; at once, with no wait
         (should-not (string-search "Job 1" (row "c1")))
-        (should (string-match-p "^\\$ Job 2 ✓" (row "c2")))
+        (should (string-match-p "^\\$ Job 2" (row "c2")))
         ;; a turn that ended leaves nothing running
         (neomoon-state-load "session/manager" `((session (state . "idle")) (turns ((id . "t1") (state . "interrupted")))
                                                 (blocks (,@(funcall call 1 "echo one") (turn . "t1")))))
@@ -2025,8 +2040,11 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
                 (should-not (funcall placed))   ; an old one, never seen to run
                 (funcall load call) (should (funcall placed))
                 (funcall load call done) (should (funcall placed))
-                (should (string-match-p (if (eq ok t) "✓ echo one" "✗ echo one")
-                                        (neomoon-test-visible (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))))
+                (let* ((row (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))
+                       (margin (get-text-property (string-search "echo one" row) 'line-prefix row))
+                       (dot (string-search (neomoon-transcript-glyph :dot) margin)))
+                  (should (string-search "$ echo one" (neomoon-test-visible row)))   ; its sign stays
+                  (should (string-search (neomoon-widget--hex (if (eq ok t) :ok :error)) (format "%S" (get-text-property dot 'face margin)))))
                 (setq now 1003.0) (should (funcall placed))
                 ;; not while point is in it; it folds as point leaves
                 (let ((at '("c1")) folded)

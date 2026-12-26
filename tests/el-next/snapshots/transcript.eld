@@ -218,18 +218,6 @@
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (9 . width)))))
     face neomoon-tool))
-  (" ✓"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("●" (face ((:foreground "#8bd49c"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    face neomoon-status-ok))
   (" "
    (wrap-prefix
     ((" " (face nil display (space :align-to (7 . width))))
@@ -339,18 +327,6 @@
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (9 . width)))))
     face neomoon-tool))
-  (" ✗ 2"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("●" (face ((:foreground "#f4877f"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    face neomoon-error))
   ("\n"
    (wrap-prefix
     ((" " (face nil display (space :align-to (7 . width))))
@@ -408,7 +384,7 @@
      (" " (face nil display (space :align-to (9 . width)))))
     line-prefix
     ((" " (face nil display (space :align-to (7 . width))))
-     ("●" (face ((:foreground "#b9a2f2"))))
+     ("○" (face ((:foreground "#b9a2f2"))))
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (9 . width)))))
     face ((:foreground "#d9c56a"))))
@@ -420,7 +396,7 @@
      (" " (face nil display (space :align-to (9 . width)))))
     line-prefix
     ((" " (face nil display (space :align-to (7 . width))))
-     ("●" (face ((:foreground "#b9a2f2"))))
+     ("○" (face ((:foreground "#b9a2f2"))))
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (9 . width)))))
     face nil display (space :align-to (12 . width))))
@@ -432,7 +408,7 @@
      (" " (face nil display (space :align-to (9 . width)))))
     line-prefix
     ((" " (face nil display (space :align-to (7 . width))))
-     ("●" (face ((:foreground "#b9a2f2"))))
+     ("○" (face ((:foreground "#b9a2f2"))))
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (9 . width)))))
     face neomoon-tool))
@@ -444,7 +420,7 @@
      (" " (face nil display (space :align-to (9 . width)))))
     line-prefix
     ((" " (face nil display (space :align-to (7 . width))))
-     ("●" (face ((:foreground "#b9a2f2"))))
+     ("○" (face ((:foreground "#b9a2f2"))))
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (9 . width)))))))
   ("   command: ls /tmp\n   description: List the temp files\n   "
@@ -521,18 +497,6 @@
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (9 . width)))))
     face neomoon-tool))
-  (" ✓"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("●" (face ((:foreground "#8bd49c"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    face neomoon-status-ok))
   ("\n"
    (wrap-prefix
     ((" " (face nil display (space :align-to (7 . width))))
@@ -627,9 +591,9 @@
     ((" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 7)))
-     ("●"
+     ("○"
       (face
-       ((:foreground "#d9c56a") (:extend t :background "#1e2127"))))
+       ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
      (" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 8)))
@@ -659,9 +623,9 @@
     ((" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 7)))
-     ("●"
+     ("○"
       (face
-       ((:foreground "#d9c56a") (:extend t :background "#1e2127"))))
+       ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
      (" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 8)))
@@ -692,9 +656,9 @@
     ((" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 7)))
-     ("●"
+     ("○"
       (face
-       ((:foreground "#d9c56a") (:extend t :background "#1e2127"))))
+       ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
      (" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 8)))
@@ -725,9 +689,9 @@
     ((" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 7)))
-     ("●"
+     ("○"
       (face
-       ((:foreground "#d9c56a") (:extend t :background "#1e2127"))))
+       ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
      (" "
       (face (:extend t :background "#1e2127") display
 	    (space :align-to 8)))
@@ -757,9 +721,9 @@
 	 ((" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 7)))
-	  ("●"
+	  ("○"
 	   (face
-	    ((:foreground "#d9c56a") (:extend t :background "#1e2127"))))
+	    ((:foreground "#b9a2f2") (:extend t :background "#1e2127"))))
 	  (" "
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 8)))
