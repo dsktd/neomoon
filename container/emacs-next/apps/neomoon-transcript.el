@@ -638,12 +638,13 @@ The answer if there is one, else what the user set, else its start."
   "A function that makes NEW the value of SPEC's widget."
   (lambda () (neomoon-widget-set uuid (plist-get spec :id) new)))
 
-(defun neomoon-transcript--inline-draw-value (spec uuid answered)
-  "The label and value of SPEC, as chips and buttons; inert when ANSWERED."
+(defun neomoon-transcript--inline-draw-value (spec uuid answered &optional gap)
+  "The label and value of SPEC, as chips and buttons; inert when ANSWERED.
+GAP is between the two, a space by default."
   (let* ((type (plist-get spec :type)) (v (neomoon-transcript--inline-current spec uuid)) (label (plist-get spec :label))
          (act (lambda (new) (and (not answered) (neomoon-transcript--inline-pick spec uuid new)))))
     (concat
-     (propertize (concat label " ") 'face 'neomoon-time)
+     (propertize label 'face 'neomoon-time) (or gap (propertize " " 'face 'neomoon-time))
      (pcase type
        ('toggle (neomoon-widget-button (if (equal v "on") "☑ on" "☐ off") (if (equal v "on") 'chip-on 'chip)
                                   (funcall act (if (equal v "on") "off" "on"))))
@@ -721,8 +722,6 @@ The answer if there is one, else what the user set, else its start."
 (defun neomoon-transcript--inline-body (spec uuid answered)
   "The widget of SPEC in message UUID without its Send; inert when ANSWERED."
   (pcase (plist-get spec :type)
-    ('form (concat (propertize (plist-get spec :label) 'face 'neomoon-time) "\n"
-                   (mapconcat (lambda (part) (neomoon-transcript--inline-body part uuid answered)) (plist-get spec :parts) "\n")))
     ('ranking (neomoon-transcript--inline-draw-ranking spec uuid answered))
     ((or 'checklist 'table) (neomoon-transcript--inline-draw-rows spec uuid answered))
     (_ (neomoon-transcript--inline-draw-value spec uuid answered))))
@@ -757,6 +756,47 @@ A typed text follows the answer in full, on a line of its own."
                          (and (not (eq type 'form)) (concat "&value=" (url-hexify-string (cdar values)))) "&state=done" typed)
             place)))))))
 
+(defconst neomoon-transcript--cap 6 "Pixels of the row at each end of a plate: how round it is.")
+
+(defun neomoon-transcript--inline-plate (text)
+  "TEXT, lines of a message, on a round plate; a band on a phone or without images."
+  (let ((tint (neomoon-transcript-tint-of 'live)) (text (concat " " (string-replace "\n" "\n " text) "\n"))
+        (cap (lambda (edge) (propertize (neomoon-widget-cap edge neomoon-transcript--cap (neomoon-transcript-tint-of 'live)) 'neomoon-plate 'cap))))
+    (add-face-text-property 0 (length text) tint t text)
+    (if (and (not (eq (bound-and-true-p neomoon-region-shape) 'narrow)) (neomoon-widget-svg-p))
+        (concat (funcall cap 'top) "\n" text (funcall cap 'bottom))
+      (put-text-property (- (length text) 2) (1- (length text)) 'neomoon-plate 'flat text)
+      (substring text 0 -1))))
+
+(defun neomoon-transcript--inline-said (spec uuid)
+  "The value of SPEC in message UUID, answered, as plain text."
+  (let ((v (neomoon-transcript--inline-current spec uuid)))
+    (cond ((plist-get spec :items)
+           (or (mapconcat (lambda (key) (car (cadr (assoc key (plist-get spec :items))))) (neomoon-transcript--inline-have spec uuid) ", ") ""))
+          ((numberp v) (format "%g" v))
+          ((equal v "") "–")
+          (t (string-replace "," ", " v)))))
+
+(defun neomoon-transcript--inline-draw-form (spec uuid answered)
+  "The form SPEC of message UUID on a plate, its labels in one column.
+ANSWERED, it is what was answered, in plain text."
+  (let* ((parts (plist-get spec :parts)) (label (lambda (part) (plist-get part :label)))
+         (col (neomoon-transcript-token :cols (if (eq (bound-and-true-p neomoon-region-shape) 'narrow) :text :speaker)))
+         (named (if answered parts (seq-remove (lambda (p) (plist-get p :items)) parts)))
+         ;; a label is three quarters as wide as the text
+         (at (+ col 3 (ceiling (* 0.75 (apply #'max 0 (mapcar (lambda (p) (string-width (funcall label p))) named))))))
+         (gap (propertize " " 'display `(space :align-to (,at . width)))) (neomoon-md-room (- neomoon-md-room 2))
+         (right (lambda (text) (concat (propertize " " 'display `(space :align-to (- right (,(1+ (string-width text)) . width)))) text))))
+    (neomoon-transcript--inline-plate
+     (concat (propertize (funcall label spec) 'face (if answered 'shadow 'neomoon-bold)) "\n"
+             (mapconcat (lambda (part)
+                          (cond (answered (concat (propertize (funcall label part) 'face 'neomoon-time) gap (neomoon-transcript--inline-said part uuid)))
+                                ((plist-get part :items) (neomoon-transcript--inline-body part uuid nil))
+                                (t (neomoon-transcript--inline-draw-value part uuid nil gap))))
+                        parts "\n")
+             (if answered (funcall right (propertize "✓ sent" 'face 'neomoon-status-ok))
+               (concat "\n" (funcall right (neomoon-transcript--inline-send spec uuid nil))))))))
+
 (defun neomoon-transcript--inline-text (v)
   "V as the text of an answer: numbers short, no spaces."
   (replace-regexp-in-string " " "_" (if (numberp v) (format "%g" v) (format "%s" v))))
@@ -784,8 +824,9 @@ A typed text follows the answer in full, on a line of its own."
                                              (plist-get spec :confirm)))
           ((null uuid) (propertize (plist-get spec :label) 'face 'neomoon-link))
           ((eq type 'secret) (neomoon-transcript--secret spec uuid answered))
+          ((eq type 'form) (neomoon-transcript--inline-draw-form spec uuid (and answered t)))
           (t (concat (neomoon-transcript--inline-body spec uuid (and answered t))
-                     (cond ((memq type '(form ranking)) "\n")
+                     (cond ((eq type 'ranking) "\n")
                            ((and answered (plist-get spec :items)) "\n") ((plist-get spec :one) "\n") (t " "))
                      (neomoon-transcript--inline-send spec uuid answered))))))
 
@@ -1379,12 +1420,33 @@ Those start after its indentation and its bullet, number or quote bar."
           (put-text-property pos end 'wrap-prefix (neomoon-transcript--prefix colour (+ col hang)) text)))
       (setq pos (1+ end)))))
 
+(defun neomoon-transcript--low-margin (col)
+  "The margin of a plate's end, up to column COL: the timeline goes through it."
+  (let* ((bare (neomoon-transcript-cap-face)) (gap (lambda (col) (propertize " " 'display `(space :align-to ,col) 'face bare))))
+    (concat (funcall gap (neomoon-transcript-token :cols :time))
+            (propertize (neomoon-widget-gutter nil nil neomoon-transcript--cap) 'face bare) (funcall gap col))))
+
+(defun neomoon-transcript--plates (text col)
+  "Give the ends of the plates in TEXT, at column COL, their margin and newline.
+The newline came with the message, and a margin is as high as a line."
+  (let ((pos 0) low)
+    (while (setq pos (text-property-not-all pos (length text) 'neomoon-plate nil text))
+      (let ((end (1+ (string-search "\n" text pos))))
+        (if (eq (get-text-property pos 'neomoon-plate text) 'flat)
+            (put-text-property (1- end) end 'face (neomoon-transcript-tint-of 'live) text)
+          (setq low (or low (neomoon-transcript--low-margin col)))
+          (put-text-property (1- end) end 'face (neomoon-transcript-cap-face) text)
+          (add-text-properties pos end (list 'line-prefix low 'wrap-prefix low) text))
+        (setq pos end)))))
+
 (defun neomoon-transcript-logged (text colour &optional time mark name col)
   "TEXT, whole lines, as a log entry: TIME, MARK (a dot) in COLOUR and NAME on
 its first line, the gutter and column COL (the text's, or the speaker's after
 a name) on the others, wrapped ones too; a message's blank ends are dropped
 and its list items wrap to below their own text."
   (let* ((text (if name (concat (string-trim text "\\(?:[ \t]*\n\\)+" "\\(?:\n[ \t]*\\)+") "\n") text))
+         ;; the name is not on a plate's end, which is a few pixels high
+         (text (if (and name (get-text-property 0 'neomoon-plate text)) (concat "\n" text) text))
          (head (string-join (delq nil (list (and (not (equal name "")) name) time)) " "))   ; no time column on a phone: it follows the name
          (narrow (and name (eq neomoon-region-shape 'narrow)))   ; a phone: the name on a line of its own (12-13)
          (col (if narrow (neomoon-transcript-token :cols :text) (or col (neomoon-transcript-token :cols :text))))
@@ -1397,7 +1459,7 @@ and its list items wrap to below their own text."
                                      'wrap-prefix rest)
                          text)
     (add-text-properties end (length text) (list 'line-prefix rest 'wrap-prefix rest) text)
-    (when name (neomoon-transcript--hang text colour col))
+    (when name (neomoon-transcript--hang text colour col) (neomoon-transcript--plates text col))
     text))
 
 (defun neomoon-transcript--clock (started)
@@ -1904,8 +1966,6 @@ While one does, queue the next tick."
   (neomoon-transcript-register 'divider 'chat (concat board ": earlier session divider") #'neomoon-transcript--draw-divider)
   (neomoon-transcript-register 'note 'commands (concat board ": command row, note") #'neomoon-transcript--draw-note))
 
-(defconst neomoon-transcript--cap 6 "Pixels of the row at each end of a task's plate: how round it is.")
-
 (defvar neomoon-transcript--plated nil "Whether the item of Live being drawn is on a plate.")
 
 (defun neomoon-transcript-live-margin (&optional time &rest mark)
@@ -1923,13 +1983,8 @@ MARK is of `neomoon-widget-gutter'.  A plate starts right of the timeline."
 Its corners are round.  DATA is the item's plist: a task's first item has
 :first, its last one :last."
   (let* ((tint neomoon-transcript-tint) (bare (neomoon-transcript-cap-face)) (col (neomoon-transcript-token :cols :text))
-         (gap (lambda (col) (propertize " " 'display `(space :align-to ,col) 'face bare)))
          (cap (lambda (edge)
-                (cl-flet ((corner (side) (propertize (neomoon-widget-corner side edge neomoon-transcript--cap tint) 'face bare)))
-                  (concat (funcall gap (neomoon-transcript-token :cols :time))
-                          (propertize (neomoon-widget-gutter nil nil neomoon-transcript--cap) 'face bare) (funcall gap (1- col)) (corner 'left)
-                          (propertize " " 'display '(space :align-to (- right 1)) 'face (neomoon-transcript-cap-face tint))
-                          (corner 'right) (propertize "\n" 'face bare))))))
+                (concat (neomoon-transcript--low-margin (1- col)) (neomoon-widget-cap edge neomoon-transcript--cap tint) (propertize "\n" 'face bare)))))
     (concat (and (plist-get data :first) (funcall cap 'top)) text (and (plist-get data :last) (funcall cap 'bottom)))))
 
 (defun neomoon-transcript--draw (data role)

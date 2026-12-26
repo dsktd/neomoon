@@ -247,7 +247,37 @@
     (neomoon-transcript-inline-test--press "Send")
     (should (equal (neomoon-transcript-inline-test--said)
                    "[set name=tally ssh=on parts=a ord=x,y on m1] neomoon:form?id=box&state=done\nname: tally"))
-    (should (string-match-p "✓ sent" (neomoon-transcript-inline-test--text)))))
+    ;; what was answered, in plain text
+    (should (string-match-p "Name tally\n.*SSH on\n.*Parts One\n.*Order X, Y ✓ sent" (neomoon-transcript-inline-test--text)))))
+
+(ert-deftest neomoon-transcript-inline-a-form-is-on-a-plate ()
+  "Its ends are low rows with the timeline, whether text is round it or not; on a phone it is a band (12-26)."
+  (dolist (around '(("Set up:\n" . "\nafter") ("" . "")))
+    (dolist (neomoon-region-shape '(wide narrow))
+      (cl-letf (((symbol-function 'neomoon-widget-svg-p) #'always) ((symbol-function 'frame-char-width) (lambda (&rest _) 8)) ((symbol-function 'frame-char-height) (lambda (&rest _) 16)))
+        (let* ((neomoon-widget-context '("r" . "m1")) (neomoon-state--docs (make-hash-table :test #'equal))
+               (text (neomoon-transcript-logged
+                      (neomoon-md-render (concat (car around) "```widgetry\n(form box \"New box\" (toggle ssh \"SSH\") (selector size \"The size\" \"s\" \"m\"))\n```" (cdr around)))
+                      "#ffffff" "12:00" "●" "Rivet" (neomoon-transcript-token :cols :speaker)))
+               (low (neomoon-transcript-cap-face)) (tint (neomoon-transcript-tint-of 'live)) (pos 0) lines)
+          (while (< pos (length text))
+            (let ((end (1+ (string-search "\n" text pos)))) (push (substring text pos end) lines) (setq pos end)))
+          (setq lines (nreverse lines))
+          (should (string-search "Rivet" (get-text-property 0 'line-prefix (car lines))))
+          (let ((ends (seq-filter (lambda (l) (get-text-property 0 'neomoon-plate l)) lines))
+                (extends (lambda (l) (let ((f (get-text-property (1- (length l)) 'face l))) (or (equal f tint) (member tint (ensure-list f)))))))
+            (if (eq neomoon-region-shape 'narrow) (should-not ends)
+              (should (= (length ends) 2))
+              (dolist (l ends)
+                (should (equal (get-text-property (1- (length l)) 'face l) low))
+                (should (equal (get-text-property 0 'face (get-text-property 0 'line-prefix l)) low))
+                (should-not (string-search "Rivet" (get-text-property 0 'line-prefix l)))))
+            (should (seq-find (lambda (l) (string-search "New box" l)) lines))
+            (dolist (l lines) (when (string-match-p "New box\\|SSH\\|size\\|Send" l) (should (funcall extends l))))
+            ;; both controls start at one column
+            (let ((gaps (delq nil (mapcar (lambda (l) (when (string-match "SSH\\|The size" l) (get-text-property (match-end 0) 'display l))) lines))))
+              (should (= (length gaps) 2))
+              (should (equal (car gaps) (cadr gaps))))))))))
 
 (ert-deftest neomoon-transcript-inline-a-wrong-form-says-why ()
   (let ((neomoon-transcript--inline-seen (make-hash-table :test #'equal)) (neomoon-report-functions nil))

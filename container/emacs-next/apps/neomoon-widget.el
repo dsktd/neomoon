@@ -112,6 +112,18 @@ SIDE is `left' or `right', EDGE `top' or `bottom'."
                (if (eq side 'left) 0 (- w)) (if (eq edge 'top) 0 (- h)) (* 2 w) (* 2 h) h (plist-get tint :background)))
    px))
 
+(defun neomoon-widget-cap (edge px tint)
+  "The EDGE (`top' or `bottom') of a plate in the face TINT, to the window's edge.
+It is PX pixels high, with round corners, and has no newline.  Its characters
+are no plain spaces: a message's blank ends are cut."
+  (let ((bare (neomoon-transcript-cap-face)))
+    (subst-char-in-string
+     ?\s ?\u00a0
+     (string-to-multibyte
+      (concat (propertize (neomoon-widget-corner 'left edge px tint) 'face bare)
+              (propertize " " 'display '(space :align-to (- right 1)) 'face (neomoon-transcript-cap-face tint))
+              (propertize (neomoon-widget-corner 'right edge px tint) 'face bare))))))
+
 (defun neomoon-widget-wait (what)
   "A warning-colour chip for WHAT a run waits on: build, lock, user or agent."
   (neomoon-widget-chip (if (equal what "user") "you" (format "%s" what)) :pending))
