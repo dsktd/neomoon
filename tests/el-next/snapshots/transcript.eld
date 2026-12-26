@@ -423,19 +423,7 @@
      (" " (face nil display (space :align-to (9 . width)))))
     invisible neomoon-transcript-fold neomoon-fold-body t1)))
  ("tool, running"
-  ("▸"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("●" (face ((:foreground "#b9a2f2"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    display nil neomoon-fold-head t1))
-  (" "
+  ("▾ "
    (wrap-prefix
     ((" " (face nil display (space :align-to (7 . width))))
      ("│" (face ((:foreground "#2c3038"))))
@@ -458,7 +446,7 @@
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (9 . width)))))
     face ((:foreground "#d9c56a"))))
-  (" "
+  (" ls /tmp\n"
    (wrap-prefix
     ((" " (face nil display (space :align-to (7 . width))))
      ("│" (face ((:foreground "#2c3038"))))
@@ -468,67 +456,7 @@
     ((" " (face nil display (space :align-to (7 . width))))
      ("●" (face ((:foreground "#b9a2f2"))))
      (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))))
-  ("List the temp files"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("●" (face ((:foreground "#b9a2f2"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    face neomoon-tool))
-  ("\n"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("●" (face ((:foreground "#b9a2f2"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))))
-  ("    command: ls /tmp\n    description: List the temp files\n    "
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    invisible neomoon-transcript-fold neomoon-fold-body t1))
-  ("(no result yet)"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    face neomoon-time invisible neomoon-transcript-fold
-    neomoon-fold-body t1))
-  ("\n"
-   (wrap-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    line-prefix
-    ((" " (face nil display (space :align-to (7 . width))))
-     ("│" (face ((:foreground "#2c3038"))))
-     (" " (face nil display (space :align-to (9 . width))))
-     (" " (face nil display (space :align-to (9 . width)))))
-    invisible neomoon-transcript-fold neomoon-fold-body t1)))
+     (" " (face nil display (space :align-to (9 . width))))))))
  ("tool, open"
   ("▸"
    (wrap-prefix

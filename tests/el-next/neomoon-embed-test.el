@@ -176,7 +176,7 @@
     (neomoon-ui-set "ops" '(((id . "q1") (role . "r") (op . "say") (text . "first") (state . queued))
                             ((id . "q2") (role . "r") (op . "say") (text . "second") (state . queued))))
     (neomoon-view-render)
-    (should (apply #'< (mapcar #'neomoon-view-pos '("a1" "blocked" "op:q1" "op:q2" "compose:head" "compose" "rule"))))
+    (should (apply #'< (mapcar #'neomoon-view-pos '("a1" "op:q1" "op:q2" "compose:head" "compose" "blocked" "rule"))))
     ;; the turn and what waits are said once, above the box
     (should-not (string-match-p "working\\|waiting" (buffer-substring (neomoon-view-pos "compose:head") (neomoon-view-pos "compose"))))))
 
