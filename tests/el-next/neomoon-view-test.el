@@ -770,7 +770,7 @@ its offset in it; the start was looked up by key, the first one's, nil."
 (ert-deftest neomoon-widget-a-button-does-not-wrap-inside ()
   "Its first space stayed on the line before, its text began the next (12-26)."
   (let ((neomoon-widget-space ?\u00a0))
-    (should-not (string-search " " (neomoon-widget-button "Edit it" 'secondary #'ignore)))
+    (should (equal (substring-no-properties (neomoon-widget-button "Edit it" 'secondary #'ignore)) "\u00a0Edit\u00a0it\u00a0"))
     ;; one as wide as a phone has to
     (should (string-search " " (neomoon-widget-button (make-string 50 ?a) 'secondary #'ignore))))
   (with-temp-buffer (neomoon-view-mode) (should-not nobreak-char-display)))

@@ -858,7 +858,7 @@ the first press only arm it; `hold' or `drag' also asks for that gesture
 of the mouse when `neomoon-widget-confirm-maps' has it."
   (let* ((face (or (cdr (assq role neomoon-widget--faces)) 'neomoon-button))
          (text (concat " " label " "))
-         (text (if (< (string-width text) 40) (subst-char-in-string ?\s neomoon-widget-space text) text))
+         (text (if (< (string-width text) 40) (subst-char-in-string ?\s neomoon-widget-space (string-to-multibyte text)) text))
          (live (and action (not (eq role 'disabled))))
          (string (propertize text 'face face)))
     (when live
