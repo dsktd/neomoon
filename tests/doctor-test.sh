@@ -124,6 +124,20 @@ is usage-db.sample unknown "no usage.sqlite"
 jq -e '.counts.fail >= 4 and .where == "manager" and .snapshot_age == 20' "$tmp/out" > /dev/null || fail "counts: $(jq -c '[.counts, .where, .snapshot_age]' "$tmp/out")"
 ok "neomoon, roles and data: the daemon's own answer, the heartbeat, the lease, the caches"
 
+# Four ends in the last hour with a program's own code (15): asked for they are no crash, else they fail
+ends() { # ends <line before each exit>
+	for i in 1 2 3 4; do
+		printf 'claude-services: starting x\n%s\nclaude-services: exit 15 %s\n' "$1" "$(date -u -d "@$((now - 600))" +%Y-%m-%dT%H:%M:%S+00:00)"
+	done > "$s/proxy/log"
+	echo 'claude-services: starting x' >> "$s/proxy/log"; stamp 10 "$s/proxy/log"
+	doctor json > "$tmp/out" 2> "$tmp/err" || true
+}
+ends 'working'
+is service.proxy fail "ended 4 times in the last hour"
+ends 'claude-services: stopped by request'
+is service.proxy ok "running 11, port 8080"
+ok "services: an end that was asked for is no crash"
+
 status 4000 exited 30000000000
 doctor json > "$tmp/out" 2> "$tmp/err" || true
 is container.manager unknown "as of 66 min ago"
