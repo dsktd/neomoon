@@ -268,7 +268,7 @@ def wayland-dir []: nothing -> path {
 }
 
 def --env wayland-relink [] {
-    let socket = wayland-socket
+    let socket = wayland socket
     if $socket == null { return }
     wayland relink $socket (wayland-dir)
 }
@@ -290,7 +290,7 @@ def wayland-stale []: nothing -> list<string> {
 def wayland-await [] {
     for _ in 1..10 {
         wayland-relink
-        if (wayland-socket) != null { return }
+        if (wayland socket) != null { return }
         sleep 1sec
     }
     log warning "no working Wayland seat after 10 s: the editor starts without a display"
@@ -427,16 +427,6 @@ def --env ensure-notify-proxy []: nothing -> any {
         log warning $'($UNIT) failed to create ($socket), desktop notifications disabled'
         null
     }
-}
-
-# The compositor's own Wayland socket on the host, which neomoon-wayland connects to for the
-# containers' filtered one in wayland-dir (the `emacs` service's env points WAYLAND_DISPLAY there)
-def wayland-socket []: nothing -> any {
-    let display = $env.WAYLAND_DISPLAY? | default ""
-    let socket = if ($display | str starts-with "/") { $display } else { ($env.XDG_RUNTIME_DIR? | default "") | path join $display }
-    if $display != "" and ($socket | str starts-with "/") and ($socket | path exists) { return $socket }
-    log debug 'No Wayland socket (WAYLAND_DISPLAY/XDG_RUNTIME_DIR) to link for the emacs service'
-    null
 }
 
 # The host's timezone name (Asia/Tokyo), from where /etc/localtime resolves to, or null. The file
