@@ -49,6 +49,19 @@
   (should (functionp (cdr (alist-get 'remote neomoon-transport--impls))))
   (let ((neomoon-transport 'local)) (should-error (neomoon-transport-use 'carrier-pigeon) :type 'user-error)))
 
+(ert-deftest neomoon-start-leaves-a-mode-off-that-was-kept-off ()
+  "The wisps' start is their mode: called after the kept nil was applied, it switched them on (inbox 38)."
+  (dolist (kept '("((neomoon-presence-wisp-mode))" "nil"))
+    (neomoon-transport-test--with
+      (let ((neomoon-transport 'local) started)
+        (neomoon-apps-load)   ; before the stubs, which else are put back to nothing
+        (make-directory (file-name-directory (neomoon-settings--file)) t)
+        (neomoon-file-write (neomoon-settings--file) kept)
+        (cl-letf (((symbol-function 'neomoon-presence-wisp-start) (lambda () (setq started t)))
+                  ((symbol-function 'neomoon-presence-wisp-stop) #'ignore))
+          (neomoon-transport-test--start 'local))
+        (should (eq started (equal kept "nil")))))))
+
 (ert-deftest neomoon-transport-the-same-app-list-starts-under-both ()
   "Every app of the index is started or named with its reason, on either transport."
   (neomoon-transport-test--with
