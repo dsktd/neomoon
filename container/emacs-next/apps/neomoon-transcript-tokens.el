@@ -58,6 +58,13 @@ A is black when it is `shadow', which no palette has."
                                          (* (- 1 ratio) (string-to-number (substring hb i (+ i 2)) 16)))))
                    '(1 3 5)))))
 
+(defun neomoon-transcript-tint-colour (key) "The colour of the tint KEY."
+  (plist-get (neomoon-transcript-tint-of key) :background))
+
+(defun neomoon-transcript-cap-face (fill edge line)
+  "The face of the cap of a plate in the colour FILL: LINE at its EDGE."
+  (append `(:background ,fill :height 8) (if (eq edge 'top) `(:overline ,line) `(:underline (:color ,line :position t)))))
+
 (defun neomoon-transcript-edge-face (&optional shade amount base)
   "The face of a row two pixels high: SHADE mixed into BASE by AMOUNT, or bare."
   (append (and shade `(:background ,(neomoon-transcript-mix shade base amount))) '(:height 8)))   ; of 1 Neomacs makes a whole row
@@ -76,7 +83,6 @@ raised), `card' or `compose'."
   "The face of the piece KIND; a MARGIN piece has the section's tint under it.
 KIND is `time', `dot' (in COLOUR), `gutter', `speaker' (in COLOUR), `rule',
 `rule-under' and `rule-over' (a rule on the row's bottom or top edge),
-`rule-lit' (the first, as the light edge of what is raised below it),
 `note', `pending' (an op not yet accepted), `code', `ask' or `heading' (a Live
 entry's title).
 The text gets its tint from its node."
@@ -88,7 +94,6 @@ The text gets its tint from its node."
             ('pending '(neomoon-time (:slant italic)))
             ('rule '((:inherit neomoon-time :strike-through t)))
             ('rule-under '((:inherit neomoon-time :underline (:position t))))
-            ('rule-lit `((:inherit neomoon-time :underline (:color ,(neomoon-transcript-mix 'text 'surf 0.6) :position t))))
             ('rule-over '((:inherit neomoon-time :overline t)))
             ('code '(neomoon-code (:extend t)))
             ('ask '(bold neomoon-error))

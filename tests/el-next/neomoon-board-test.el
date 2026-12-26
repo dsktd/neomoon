@@ -820,6 +820,7 @@ full name, and the agent still finds its record by it."
       (should (equal (funcall left (funcall draw :alt t)) '((space :align-to 7) nil)))
       (should (= (cl-count ?\n (funcall draw)) (cl-count ?\n flat)))
       (should (= (cl-count ?\n (funcall draw :over t)) (+ 2 (cl-count ?\n flat))))
+      (should (= (cl-count ?\n (funcall draw :first t :last t)) (+ 2 (cl-count ?\n flat))))
       (should (equal (get-text-property 0 'neomoon-detail (funcall draw)) "r/a"))
       (let ((neomoon-region-shape 'narrow)) (should-not (neomoon-transcript--raised-p))))))
 

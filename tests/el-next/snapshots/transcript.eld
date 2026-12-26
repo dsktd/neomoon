@@ -1440,11 +1440,6 @@
  ("edge" (" " (display (space :align-to 6) face (:height 8)))
   (" "
    (display (space :align-to (- right 1)) face
-	    (:background "#101114" :height 8)))
-  ("\n" (face (:height 8)))
-  (" " (display (space :align-to 6) face (:height 8)))
-  (" "
-   (display (space :align-to (- right 1)) face
 	    (:background "#0a0b0d" :height 8)))
   ("\n" (face (:height 8)))
   (" " (display (space :align-to 6) face (:height 8)))

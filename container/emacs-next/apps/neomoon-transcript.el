@@ -1311,10 +1311,9 @@ puts the rule on that edge of the row, under the label too, so it touches the
 tint next to it; the newline is then as small as the rest, or the row would be
 taller than its rule."
   (let ((rule (neomoon-transcript-face (or edge 'rule))) (text (neomoon-transcript-face (or edge 'time))))
-    (concat (and (eq edge 'rule-lit) (propertize " " 'display `(space :align-to ,(1+ (neomoon-transcript--plate-left nil))) 'face 'neomoon-time))
-            (propertize " " 'display `(space :align-to (,(+ (max 7 (1- (neomoon-transcript-token :cols :text))) (if label 1 0)) . width)) 'face rule)
+    (concat (propertize " " 'display `(space :align-to (,(+ (max 7 (1- (neomoon-transcript-token :cols :text))) (if label 1 0)) . width)) 'face rule)
             (and label (propertize (concat label " ") 'face text))
-            (propertize " " 'display `(space :align-to (- right ,(cond (note `(,(+ 2 (string-width note)) . width)) ((eq edge 'rule-lit) 1) (t '(1))))) 'face rule)
+            (propertize " " 'display `(space :align-to (- right ,(if note `(,(+ 2 (string-width note)) . width) '(1)))) 'face rule)
             (and note (propertize (concat " " note) 'face text))
             (if edge (propertize "\n" 'face 'neomoon-time) "\n"))))
 
@@ -1767,7 +1766,7 @@ experiment (the user, 12-25); nil is Live flat, between two rules."
 
 (defun neomoon-transcript--draw-rule (data _role)
   (neomoon-transcript-divider (nth 1 data) nil (pcase (nth 1 data)
-                                                 ("chat" (if (neomoon-transcript--raised-p) 'rule-lit 'rule-under))
+                                                 ("chat" (if (neomoon-transcript--raised-p) 'note 'rule-under))
                                                  ("commands" (if (neomoon-transcript--raised-p) 'note 'rule-over)))))
 
 (defun neomoon-transcript--thin-row (left shade amount base)
@@ -1779,9 +1778,9 @@ It goes from beside the round corner at column LEFT to the one at the right."
             (propertize "\n" 'face bare))))
 
 (defun neomoon-transcript--draw-edge (_data _role)
-  "The lower edge of the raised panel and the shadow it throws, 8 pixels in all."
+  "The shadow that the raised panel throws, 6 pixels."
   (mapconcat (lambda (row) (apply #'neomoon-transcript--thin-row (neomoon-transcript--plate-left nil) row))
-             '((shadow 0.5 surf) (shadow 0.5 bg) (shadow 0.3 bg) (shadow 0.12 bg)) ""))
+             '((shadow 0.5 bg) (shadow 0.3 bg) (shadow 0.12 bg)) ""))
 
 (let ((board "7 Combined"))
   (neomoon-transcript-register 'rule (lambda (data) (if (equal (nth 1 data) "chat") 'chat 'commands))
@@ -1803,29 +1802,32 @@ It goes from beside the round corner at column LEFT to the one at the right."
   "The column where a task's plate starts, ALT or not: left of it is bare."
   (- (neomoon-transcript-token :cols :text) (if alt 2 4)))
 
+(defconst neomoon-transcript--cap 8 "Pixels of the cap at each end of a plate, the round of its corners.")
+
+(defun neomoon-transcript--plate-cap (alt edge &optional lit)
+  "The cap at EDGE, `top' or `bottom', of the plate of a task, ALT or not.
+Light falls from above: a light line on top, more so when LIT, a dark one below."
+  (let* ((left (neomoon-transcript--plate-left alt)) (base (if alt 'line 'surf)) (bare (neomoon-transcript-edge-face))
+         (fill (neomoon-transcript-tint-colour (if alt 'live-raised 'live)))
+         (line (if (eq edge 'top) (neomoon-transcript-mix 'text base (if lit 0.45 0.2)) (neomoon-transcript-mix 'shadow base 0.45)))
+         (corner (lambda (side) (propertize (neomoon-widget-cap side edge neomoon-transcript--cap fill line) 'face bare))))
+    (concat (propertize " " 'display `(space :align-to ,left) 'face bare)
+            (funcall corner 'left)
+            (propertize " " 'display '(space :align-to (- right 1)) 'face (neomoon-transcript-cap-face fill edge line))
+            (funcall corner 'right)
+            (propertize "\n" 'face bare))))
+
 (defun neomoon-transcript--plate (text data)
   "TEXT, whole tinted lines of a task in the raised Live, on its plate.
-DATA is its plist: :first and :last are the ends of the task, whose corners
-are round; with :over the edge to the next one follows, two pixels dark, this
-one's, and two light, the other's: no gap."
-  (let* ((alt (plist-get data :alt)) (tint neomoon-transcript-tint) (left (neomoon-transcript--plate-left alt))
-         (lines (split-string (string-trim-right text "\n") "\n")) (end (length lines)) (n 0))
-    (concat
-     (mapconcat
-      (lambda (line)
-        (cl-incf n)
-        (let* ((top (and (= n 1) (plist-get data :first))) (bottom (and (= n end) (plist-get data :last)))
-               (prefix (propertize " " 'display `(space :align-to ,left)))
-               ;; not in the prefix: there Neomacs centres an image on the row above, two pixels under an edge
-               (side (concat (neomoon-widget-side 'left tint top bottom)
-                             (propertize " " 'display `(space :align-to ,(neomoon-transcript-token :cols :text)) 'face tint)))
-               (keep (cl-loop for k in '(neomoon-detail keymap help-echo) for v = (get-text-property 0 k text) when v nconc (list k v))))
-          (apply #'propertize (concat side line (propertize " " 'display '(space :align-to (- right 1)) 'face tint) (neomoon-widget-side 'right tint top bottom) "\n")
-                 'line-prefix prefix 'wrap-prefix prefix keep)))
-      lines "")
-     (and (plist-get data :over)
-          (concat (neomoon-transcript--thin-row left 'shadow 0.45 (if alt 'line 'surf))
-                  (neomoon-transcript--thin-row (neomoon-transcript--plate-left (not alt)) 'text 0.18 (if alt 'surf 'line)))))))
+DATA is its plist: :first and :last are the ends of all plates; with :over the
+caps between this one and the next follow."
+  (let* ((alt (plist-get data :alt))
+         (prefix (concat (propertize " " 'display `(space :align-to ,(neomoon-transcript--plate-left alt)))
+                         (propertize " " 'display `(space :align-to ,(neomoon-transcript-token :cols :text)) 'face neomoon-transcript-tint))))
+    (concat (and (plist-get data :first) (neomoon-transcript--plate-cap alt 'top t))
+            (propertize text 'line-prefix prefix 'wrap-prefix prefix)
+            (and (or (plist-get data :over) (plist-get data :last)) (neomoon-transcript--plate-cap alt 'bottom))
+            (and (plist-get data :over) (neomoon-transcript--plate-cap (not alt) 'top)))))
 
 (defun neomoon-transcript--draw (data role)
   "The text of the node DATA of ROLE's transcript, on its section's tint.
@@ -1833,7 +1835,8 @@ A widget with :alt has the other tint of Live; raised, a task has a plate."
   (let* ((entry (neomoon-transcript--kind-of data)) (section (neomoon-transcript--section data))
          (item (and (eq (car data) 'widget) (nth 2 data))) (alt (and item (plist-get item :alt)))
          (raised (neomoon-transcript--raised-p))
-         (neomoon-transcript-tint (neomoon-transcript-tint-of (cond ((not alt) section) (raised 'live-raised) (t 'live-alt))))
+         (neomoon-transcript-tint (neomoon-transcript-tint-of (cond ((and raised item (eq (plist-get item :kind) 'summary)) 'chat)   ; no plate: above them all
+                                                              ((not alt) section) (raised 'live-raised) (t 'live-alt))))
          (text (funcall (plist-get (cdr entry) :draw) (or item data) role)))
     (when (and (eq (car data) 'blocked) (plist-get (nth 1 data) :secs)) (neomoon-transcript--blocked-arm))
     (when neomoon-transcript-tint (add-face-text-property 0 (length text) neomoon-transcript-tint t text))
