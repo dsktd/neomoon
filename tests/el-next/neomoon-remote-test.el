@@ -1175,7 +1175,7 @@ it, which read every reply on the desktop (task 20)."
 
 (ert-deftest neomoon-remote-apps-android-keeps-phone-shape ()
   (let ((system-type 'android) (neomoon-apps nil))
-    (should (equal (neomoon-remote--apps) '(neomoon-remote neomoon-phone)))))
+    (should (equal (neomoon-remote--apps) '(neomoon-remote neomoon-phone neomoon-voice)))))
 
 ;;;; Upload
 

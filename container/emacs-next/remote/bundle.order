@@ -25,6 +25,7 @@ neomoon-preload.el
 neomoon-presence.el
 neomoon-services.el
 neomoon-elc.el
+neomoon-voice.el
 nm-boot.el
 neomoon-remote.el
 neomoon-phone.el

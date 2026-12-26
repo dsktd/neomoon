@@ -95,6 +95,13 @@ sed -i 's|^\( *\)<activity android:name="org.gnu.emacs.EmacsMultitaskActivity"|\
   java/AndroidManifest.xml.in
 grep -q 'android:name=".NeomoonShare"' java/AndroidManifest.xml.in
 grep -qF "android:name=\".NeomoonShare\" android:exported=\"true\" android:label=\"$APP_NAME\"" java/AndroidManifest.xml.in
+# Voice: NeomoonVoice listens while the user holds Talk and reads replies aloud, for
+# phone/neomoon-voice.el; the source's manifest already asks for the microphone.
+cp "$here/java/NeomoonVoice.java" java/org/gnu/emacs/
+sed -i 's|^\( *\)super.onCreate ();|&\n\1NeomoonVoice.start (this);|' \
+  java/org/gnu/emacs/EmacsApplication.java
+grep -q 'NeomoonVoice.start' java/org/gnu/emacs/EmacsApplication.java
+grep -q 'android.permission.RECORD_AUDIO' java/AndroidManifest.xml.in
 # Widget: NeomoonWidget shows the roles' busy state and what waits on the user, from the silent
 # status pushes NeomoonPush hands it; a tap opens Neomoon.
 cp "$here/java/NeomoonWidget.java" java/org/gnu/emacs/

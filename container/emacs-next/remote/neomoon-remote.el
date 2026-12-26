@@ -1578,9 +1578,10 @@ word (the user, 12-20)."
   "The apps a remote client adds to the desktop's (`neomoon-apps-index').
 This file's own apps, the device's telemetry and the update, belong to the
 transport, so every remote has them.  Touch, the notification link and the
-push endpoint (neomoon-phone.el) are the phone's shape: Android only."
+push endpoint (neomoon-phone.el) and the voice (neomoon-voice.el) are the
+phone's shape: Android only."
   (seq-uniq (append '(neomoon-remote)
-                    (and (eq system-type 'android) '(neomoon-phone))
+                    (and (eq system-type 'android) '(neomoon-phone neomoon-voice))
                     neomoon-apps)))
 
 ;; A phone writes in the foot: its buttons and tabs are on that box.  Set as this file loads, not at
