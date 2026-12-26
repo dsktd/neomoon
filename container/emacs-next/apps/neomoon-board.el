@@ -449,13 +449,11 @@ Stale: running and not updated for `neomoon-board-stale-after' seconds."
 
 (defun neomoon-board--live-bands (items)
   "ITEMS with :alt on those of every other task, a second tint (the user, 12-25).
-The first item has :first, the last one :last, and the end of a task with
-another below it :over."
+The first item of a task has :first, its last one :last."
   (let ((task (lambda (i) (plist-get (nth 3 i) :task))) (first t) alt)
-    (cl-loop for (i next) on items for over = (and next (not (equal (funcall task i) (funcall task next))))
-             collect (append (take 3 i) (list (append (nth 3 i) (and alt '(:alt t)) (and first '(:first t)) (and over '(:over t))
-                                                      (and (not next) '(:last t)))))
-             do (setq first nil) when over do (setq alt (not alt)))))
+    (cl-loop for (i next) on items for last = (not (and next (equal (funcall task i) (funcall task next))))
+             collect (append (take 3 i) (list (append (nth 3 i) (and alt '(:alt t)) (and first '(:first t)) (and last '(:last t)))))
+             do (setq first last) when last do (setq alt (not alt)))))
 
 (defun neomoon-board-middle (role)
   "Widgets for the middle of ROLE's transcript: its running agents and commands,

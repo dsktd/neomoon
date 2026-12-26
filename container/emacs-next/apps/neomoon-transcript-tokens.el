@@ -29,7 +29,7 @@
             :fold-open "▾" :fold-shut "▸" :ok "✓" :fail "✗"
             :new-bar "┃" :new-cap "┏" :read "○" :wait "⏸")
     :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait :busy run)
-    :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :live-raised (line bg 1.0) :card (err bg 0.14) :compose (you bg 0.12)))
+    :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :card (err bg 0.14) :compose (you bg 0.12)))
   "The tokens of option 7: columns, folds, glyphs, palette roles, tints.
 A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.")
 
@@ -50,29 +50,21 @@ In the narrow shape (a phone) the columns are :cols-narrow: text to the edge."
 
 (defun neomoon-transcript-mix (a b ratio)
   "The palette colour A mixed with B, RATIO of A, as a hex colour.
-The palette's hex is read here: `color-name-to-rgb' needs a display.
-A is black when it is `shadow', which no palette has."
-  (let ((ha (if (eq a 'shadow) "#000000" (neomoon-theme-color a))) (hb (neomoon-theme-color b)))
+The palette's hex is read here: `color-name-to-rgb' needs a display."
+  (let ((ha (neomoon-theme-color a)) (hb (neomoon-theme-color b)))
     (apply #'format "#%02x%02x%02x"
            (mapcar (lambda (i) (round (+ (* ratio (string-to-number (substring ha i (+ i 2)) 16))
                                          (* (- 1 ratio) (string-to-number (substring hb i (+ i 2)) 16)))))
                    '(1 3 5)))))
 
-(defun neomoon-transcript-tint-colour (key) "The colour of the tint KEY."
-  (plist-get (neomoon-transcript-tint-of key) :background))
-
-(defun neomoon-transcript-cap-face (fill edge line)
-  "The face of the cap of a plate in the colour FILL: LINE at its EDGE."
-  (append `(:background ,fill :height 8) (if (eq edge 'top) `(:overline ,line) `(:underline (:color ,line :position t)))))
-
-(defun neomoon-transcript-edge-face (&optional shade amount base)
-  "The face of a row two pixels high: SHADE mixed into BASE by AMOUNT, or bare."
-  (append (and shade `(:background ,(neomoon-transcript-mix shade base amount))) '(:height 8)))   ; of 1 Neomacs makes a whole row
+(defun neomoon-transcript-cap-face (&optional tint)
+  "The face of a row as low as its images, in the colour of the face TINT."
+  (append (and tint `(:background ,(plist-get tint :background))) '(:height 8)))   ; of 1 Neomacs makes a whole row
 
 (defun neomoon-transcript-tint-of (key)
   "The face that tints KEY to the edge, or nil for no tint.
-KEY is `live', `live-alt' (every other task there), `live-raised' (that one,
-raised), `card' or `compose'."
+KEY is `live', `live-alt' (every other task there), `card' or
+`compose'."
   (pcase-let ((`(,a ,b ,ratio) (neomoon-transcript-token :tint (intern (format ":%s" key)))))
     (and a `(:extend t :background ,(neomoon-transcript-mix a b ratio)))))
 

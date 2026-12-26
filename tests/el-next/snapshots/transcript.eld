@@ -1437,21 +1437,6 @@
    (face ((:inherit neomoon-time :strike-through t)) display
 	 (space :align-to (- right (1)))))
   ("\n" nil))
- ("edge" (" " (display (space :align-to 6) face (:height 8)))
-  (" "
-   (display (space :align-to (- right 1)) face
-	    (:background "#0a0b0d" :height 8)))
-  ("\n" (face (:height 8)))
-  (" " (display (space :align-to 6) face (:height 8)))
-  (" "
-   (display (space :align-to (- right 1)) face
-	    (:background "#0e0f12" :height 8)))
-  ("\n" (face (:height 8)))
-  (" " (display (space :align-to 6) face (:height 8)))
-  (" "
-   (display (space :align-to (- right 1)) face
-	    (:background "#121317" :height 8)))
-  ("\n" (face (:height 8))))
  ("divider"
   (" "
    (face ((:inherit neomoon-time :strike-through t)) display

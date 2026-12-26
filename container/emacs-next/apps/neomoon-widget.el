@@ -94,18 +94,14 @@ ABOUT: the total is an estimate, \"~d/t\".  Nil without a positive TOTAL."
                  (propertize (format " ~%d%s" (if (< eta 3600) (max 1 (round eta 60)) (round eta 3600)) (if (< eta 3600) "m" "h"))
                              'face 'neomoon-time)))))
 
-(defun neomoon-widget-cap (side edge px fill line)
-  "One cell, PX pixels high: the round corner of a plate in the colour FILL.
-SIDE is `left' or `right', EDGE `top' or `bottom'; LINE is the edge's colour."
-  (if (not (neomoon-widget-svg-p)) " "
-    (neomoon-widget--svg
-     1 (lambda (w h)
-         ;; a quarter circle from the side to the edge, then the edge to the cell's end
-         (let* ((left (eq side 'left)) (top (eq edge 'top)) (r (- (min w h) 0.5)) (x (if left 0.5 (- w 0.5))) (bend (if left (+ x r) (- x r)))
-                (y (if top 0.5 (- h 0.5))) (foot (if top h 0)) (in (if left w 0))
-                (curve (format "M%s %sL%s %sA%s %s 0 0 %d %s %sL%s %s" x foot x (if top (+ y r) (- y r)) r r (if (eq left top) 1 0) bend y in y)))
-           (format "<path d='%sL%s %sZ' fill='%s'/><path d='%s' fill='none' stroke='%s'/>" curve in foot fill curve line)))
-     px)))
+(defun neomoon-widget-corner (side edge px tint)
+  "One cell, PX pixels high: a round corner in the colour of the face TINT.
+SIDE is `left' or `right', EDGE `top' or `bottom'."
+  (neomoon-widget--svg
+   1 (lambda (w h)   ; a rectangle that goes on past the cell on the sides that are not round
+       (format "<rect x='%d' y='%d' width='%d' height='%d' rx='%d' fill='%s'/>"
+               (if (eq side 'left) 0 (- w)) (if (eq edge 'top) 0 (- h)) (* 2 w) (* 2 h) h (plist-get tint :background)))
+   px))
 
 (defun neomoon-widget-wait (what)
   "A warning-colour chip for WHAT a run waits on: build, lock, user or agent."
