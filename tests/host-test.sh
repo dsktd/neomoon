@@ -252,6 +252,7 @@ grep -q "^update sync" "$tmp/log" && fail "synced from the old code instead of s
 once
 n=0; while ! grep -q "^update sync" "$tmp/log" && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
 grep -q "^update sync" "$tmp/log" || fail "no sync after the move: $(cat "$tmp/out")"
+sed '/^update sync/q' "$tmp/log" | grep -q "podman inspect .*claude-manager" || fail "the sync went before the containers, which it holds back: $(cat "$tmp/log")"
 grep -q "\"pin_state\":\"current\"" "$host/state.json" || fail "state: $(cat "$host/state.json")"
 printf '%s 1\n' "$F" > "$home/.config/claude/sync-failed"; : > "$tmp/log"
 once; sleep 0.5

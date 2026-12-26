@@ -35,11 +35,12 @@ def booted []: nothing -> int {
     $env.NEOMOON_BOOTED? | default (try { open --raw /proc/stat | lines | where $it starts-with "btime " | first | split row " " | get 1 } catch { "0" }) | into int
 }
 
-# The containers to keep up: the primary's, Neomoon's, then every other enabled role's.
+# The containers to keep up: Neomoon's first (the user waits on the editor), then the primary's and
+# every other enabled role's.
 # `update` marks the role whose exit 75 asks for a recreate (its manifest's access.update).
 def all-roles []: nothing -> list<record> {
     let seated = roles seated | where {|r| roles enabled $r.role } | each {|r| {role: $r.role, name: $r.name, update: ($r.manifest.access?.update? | default false)} }
-    [...($seated | where role == $roles.PRIMARY) ...(editors) ...($seated | where role != $roles.PRIMARY)]
+    [...(editors) ...($seated | where role == $roles.PRIMARY) ...($seated | where role != $roles.PRIMARY)]
 }
 
 def home-path [...p: string]: nothing -> path { $env.HOME | path join ...$p }
