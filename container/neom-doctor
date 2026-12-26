@@ -664,21 +664,31 @@ def roles [rows: list<record>]: nothing -> list<record> {
         let status = if $row != null and $row.state != running { "unknown" } else if $stream == null { "unknown" } else if $hb != null and $hb > 600 { "warn" } else { "ok" }
         check Roles $"broker.($k)" $"($k) session" $status $facts $"the broker runs but its session's channel is silent: claude-services logs ($k)" --open (if $stream == null { at $k log } else { $stream }) --service (if $row == null { null } else { $k })
     }
-    [$mechanic $report $lease (signin) ...$sessions]
+    [$mechanic $report $lease ...(signins) ...$sessions]
 }
 
-# The manager's Claude sign-in: its expiry as the signin service last read it (claude auth status)
-def signin []: nothing -> record {
-    let file = at signin status.json
-    let expires = read-json $file | get -o expires
-    let hint = "renew it: Sign in (I) in Neomoon's menu, on the desktop or the phone"
-    if $expires == null {
-        check Roles signin.expiry "manager sign-in" unknown "expiry unknown: the signin service has not read it" "claude-services logs signin" --open $file --service signin
+# The Claude sign-in of the manager, and of each other role that runs (its status is not over 2 h
+# old): what its sign-in service last read (claude auth status)
+def signins []: nothing -> list<record> {
+    let others = try { ls (at signin) | get name | path basename | parse --regex '^status-(?<role>[a-z0-9-]+)\.json$' | get role } catch { [] }
+        | where {|r| (now) - (read-json (at signin $"status-($r).json") | get -o checked | default 0) < 7200 }
+    [(signin manager signin.expiry status.json) ...($others | each {|r| signin $r $"signin.($r)" $"status-($r).json" })]
+}
+
+def signin [role: string, id: string, name: string]: nothing -> record {
+    let file = at signin $name
+    let said = read-json $file
+    let expires = $said | get -o expires
+    let hint = if $role == manager { "renew it: Sign in (I) in Neomoon's menu, on the desktop or the phone" } else { "Sign in (I) in Neomoon's menu, on the desktop" }
+    if ($said | get -o signed_in) == false {
+        check Roles $id $"($role) sign-in" fail "not signed in to Claude" $hint --open $file
+    } else if $expires == null {
+        check Roles $id $"($role) sign-in" unknown "expiry unknown: the signin service has not read it" "claude-services logs signin" --open $file --service signin
     } else {
         let left = $expires - (now)
         let status = if $left < 0 { "fail" } else if $left < 86400 { "warn" } else { "ok" }
         let facts = if $left < 0 { $"expired (span (0 - $left)) ago" } else { $"expires in (span $left)" }
-        check Roles signin.expiry "manager sign-in" $status $facts $hint --open $file
+        check Roles $id $"($role) sign-in" $status $facts $hint --open $file
     }
 }
 
