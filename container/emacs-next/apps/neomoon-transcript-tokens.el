@@ -21,8 +21,8 @@
 (require 'neomoon-view)
 
 (defconst neomoon-transcript-tokens
-  '(:cols (:time 7 :dot 9 :text 9 :speaker 19 :name 9)
-    :cols-narrow (:time 0 :dot 2 :text 2 :speaker 2 :name 16)
+  '(:cols (:time 7 :dot 9 :text 9 :speaker 19 :name 9 :sign 3)
+    :cols-narrow (:time 0 :dot 2 :text 2 :speaker 2 :name 16 :sign 3)
     :fold (:long 12 :folded 5)
     :glyph (:dot "●" :gutter "│" :agent "◆" :workflow "◆◆" :step "└" :command "$" :running "⋮"
             :ask "?" :pending "◌" :queued "∥" :busy "…" :more "⋯" :bar "▰" :bar-off "▱" :project "⚑"
@@ -100,6 +100,13 @@ The text gets its tint from its node."
   (or neomoon-transcript--icons-p
       (when-let* ((frame (seq-find #'display-graphic-p (frame-list))))
         (setq neomoon-transcript--icons-p (and (member neomoon-transcript-icon-family (font-family-list frame)) t)))))
+
+(defun neomoon-transcript-sign-gap (at &optional face)
+  "What follows a sign that starts at column AT, up to its text, in FACE.
+A sign has :sign columns however wide its glyph is, so the texts of all rows
+start at one; without AT it is a plain space."
+  (if (not at) " "
+    (propertize " " 'face face 'display `(space :align-to (,(+ at (neomoon-transcript-token :cols :sign)) . width)))))
 
 (defun neomoon-transcript-command-sign (language)
   "The sign of a command of LANGUAGE: its logo, `>' for Nushell, which has none.

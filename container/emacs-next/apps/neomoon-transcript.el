@@ -210,9 +210,9 @@
            ((equal name "Agent") "⋯ running"))))
     (and said (propertize said 'face (if failed 'neomoon-error 'neomoon-time)))))
 
-(defun neomoon-transcript--tools-line (glyph text status)
-  "A row: GLYPH, TEXT and STATUS, a string or nil, in the right column."
-  (concat (propertize glyph 'face 'neomoon-tool) " " (propertize (neomoon-transcript-tools-first-line text) 'face 'neomoon-tool)
+(defun neomoon-transcript--tools-line (glyph text status &optional at)
+  "A row: GLYPH, at column AT, TEXT and STATUS or nil, in the right column."
+  (concat (propertize glyph 'face 'neomoon-tool) (neomoon-transcript-sign-gap at) (propertize (neomoon-transcript-tools-first-line text) 'face 'neomoon-tool)
           (neomoon-transcript-tools-right status)))
 
 (defun neomoon-transcript-tools-right (status)
@@ -244,7 +244,8 @@
 (defun neomoon-transcript-tools-row (tool result &optional ctx)
   "The settled row of the tool_use block TOOL.
 RESULT is its tool_result block or nil; CTX a plist with :turn (the turn's
-state) and :describe (a function from an agent id to its description)."
+state), :describe (a function from an agent id to its description) and :at,
+the column the row starts at."
   (let* ((name (or (alist-get 'tool tool) "")) (input (alist-get 'input tool))
          (text (and result (not (eq (alist-get 'ok result) :false)) (alist-get 'text result)))
          (entry (or (assoc name neomoon-transcript--tools-rows)
@@ -253,12 +254,12 @@ state) and :describe (a function from an agent id to its description)."
          (said (and entry (funcall (nth 2 entry) name input text ctx))))
     (cond
      ((and (equal name "Bash") (stringp (alist-get 'command input)))
-      (concat (neomoon-transcript-command-sign (neomoon-command-language (alist-get 'command input))) " "
+      (concat (neomoon-transcript-command-sign (neomoon-command-language (alist-get 'command input))) (neomoon-transcript-sign-gap (plist-get ctx :at))
               (propertize (neomoon-transcript-tools-first-line (neomoon-transcript--tools-title input)) 'face 'neomoon-tool)
               (neomoon-transcript--tools-chip result)
               (neomoon-transcript--tools-elapsed tool result)))
-     (said (neomoon-transcript--tools-line (nth 1 entry) said status))
-     (t (concat (propertize "⚙ " 'face 'neomoon-tool) (propertize (neomoon-transcript-tools-label name) 'face 'neomoon-bold)
+     (said (neomoon-transcript--tools-line (nth 1 entry) said status (plist-get ctx :at)))
+     (t (concat (propertize "⚙" 'face 'neomoon-tool) (neomoon-transcript-sign-gap (plist-get ctx :at)) (propertize (neomoon-transcript-tools-label name) 'face 'neomoon-bold)
                 (propertize (concat "  " (neomoon-transcript-tools-first-line
                                           (or (seq-some (lambda (k) (neomoon-transcript-tools-str input k))
                                                         '(description command file_path path pattern query url))
@@ -1529,24 +1530,26 @@ It is in the node's data, so that another width draws the table again."
 That is cut unless :whole.  One still being written shows as far as it came,
 with an ellipsis.  The busy row says what it is for and how long it runs.
 One that just ended is not bold, and how it went is in the place of its $."
-  (let* ((b (plist-get item :block)) (input (alist-get 'input b)) (result (plist-get item :result)) (written (and (not result) (equal (alist-get 'state b) "open")))
+  (let* ((at (neomoon-transcript-token :cols :text)) (b (plist-get item :block)) (input (alist-get 'input b)) (result (plist-get item :result)) (written (and (not result) (equal (alist-get 'state b) "open")))
          (failed (eq (alist-get 'ok result) :false))
          (command (and (equal (alist-get 'tool b) "Bash") (or (neomoon-transcript-tools-str input 'command) "")))
          ;; half a command is no work for a formatter
-         (lines (split-string (cond ((not command) (neomoon-transcript-tools-row b result (list :turn "running")))
+         (lines (split-string (cond ((not command) (neomoon-transcript-tools-row b result (list :turn "running" :at at)))
                                     (written (substring-no-properties command))
                                     (t (neomoon-command-text command)))
                               "\n"))
          (whole (plist-get item :whole))
-         (more (- (length lines) neomoon-transcript-running-lines)) (rest (neomoon-transcript-live-margin))
-         (code (string-join (if whole lines (seq-take lines neomoon-transcript-running-lines)) "\n  ")))
+         (more (- (length lines) neomoon-transcript-running-lines)) 
+         (rest (concat (neomoon-transcript-live-margin) (neomoon-transcript-sign-gap at neomoon-transcript-tint)))
+         (code (string-join (if whole lines (seq-take lines neomoon-transcript-running-lines)) "\n")))
     (if result (neomoon-defer #'neomoon-transcript--done-fold neomoon-transcript-done-secs 'neomoon-transcript-done)
       (add-face-text-property 0 (length code) 'bold t code))
     (let ((text (concat (and command (concat (if (not result) (neomoon-transcript-command-sign (neomoon-command-language command))
                                                (propertize (neomoon-transcript-glyph (if failed :fail :ok))
-                                                           'face (neomoon-transcript-face 'dot (neomoon-transcript-colour (if failed :error :ok))))) " "))
+                                                           'face (neomoon-transcript-face 'dot (neomoon-transcript-colour (if failed :error :ok)))))
+                                             (neomoon-transcript-sign-gap at)))
                         code (and written (concat " " (propertize (neomoon-transcript-glyph :busy) 'face (neomoon-transcript-face 'note)))) "\n"
-                        (and (> more 0) (propertize (if whole "  TAB for less\n" (format "  %s %d more lines · TAB for all\n" (neomoon-transcript-glyph :more) more))
+                        (and (> more 0) (propertize (if whole "TAB for less\n" (format "%s %d more lines · TAB for all\n" (neomoon-transcript-glyph :more) more))
                                                     'face (neomoon-transcript-face 'note))))))
       (add-text-properties 0 (length text) (list 'neomoon-fold (neomoon-transcript--running-fold (plist-get item :id)) 'line-prefix rest 'wrap-prefix rest) text)
       (put-text-property 0 (1+ (string-search "\n" text)) 'line-prefix (neomoon-transcript-live-margin nil :command t) text)
@@ -1556,23 +1559,27 @@ One that just ended is not bold, and how it went is in the place of its $."
   "A command row, folded unless ui/folds says it is open: its body is in the
 buffer, invisible, so a toggle is a property change and not a redraw."
   (pcase-let* ((`(,_ ,b ,result ,turn ,desc) data)
-               (id (intern (alist-get 'id b))) (open (alist-get id (neomoon-get "ui/folds"))))
+               (id (intern (alist-get 'id b))) (open (alist-get id (neomoon-get "ui/folds"))) (at (+ 2 (neomoon-transcript-token :cols :text))))
     (neomoon-transcript-logged
      (concat (propertize (neomoon-transcript-glyph :fold-shut) 'neomoon-fold-head id 'display (and open (neomoon-transcript-glyph :fold-open)))
-             " " (neomoon-transcript-tools-row b result (list :turn turn :describe (lambda (_) desc))) "\n"
-             (propertize (mapconcat (lambda (l) (if (equal l "") l (concat "    " l)))   ; by line: a regexp loses the first letter's face
+             (propertize " " 'display `(space :align-to (,at . width)))
+             (neomoon-transcript-tools-row b result (list :turn turn :describe (lambda (_) desc) :at at)) "\n"
+             (propertize (mapconcat (lambda (l) (if (equal l "") l (concat "     " l)))   ; by line: a regexp loses the first letter's face
                                     (split-string (neomoon-transcript-tools-body b result nil open) "\n") "\n")
                          'neomoon-fold-body id 'invisible (unless open 'neomoon-transcript-fold)))
      (neomoon-transcript-colour (cond ((null result) :agent) ((eq (alist-get 'ok result) :false) :error) (t :ok)))
      nil (neomoon-transcript-glyph :dot))))
 
 (defun neomoon-transcript--note (b)
-  "The row of the note, thinking or orphan result block B."
-  (let ((text (alist-get 'text b)))
+  "The row of the note, thinking or orphan result block B.
+A sign and its text are in the columns of the commands'."
+  (let* ((text (alist-get 'text b)) (at (+ 2 (neomoon-transcript-token :cols :text)))
+         (signed (lambda (sign) (concat (propertize " " 'display `(space :align-to (,at . width))) sign (neomoon-transcript-sign-gap at)
+                                        (neomoon-transcript-tools-first-line text)))))
     (propertize
      (pcase (alist-get 'type b)
-       ("thinking" (concat "💭 " (neomoon-transcript-tools-first-line text)))
-       ("tool_result" (concat "↳ " (neomoon-transcript-tools-first-line text)))
+       ("thinking" (funcall signed "💭"))
+       ("tool_result" (funcall signed "↳"))
        (_ (cond ((string-match "<agent-message from=\"\\([^\"]*\\)\"" text)
                  (concat "Hand-off: from " (match-string 1 text)))
                 (t (concat "Note: " (neomoon-transcript-tools-first-line

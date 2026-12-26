@@ -447,8 +447,8 @@
     (goto-char (neomoon-view-pos "m1:0"))
     (neomoon-transcript-fold)
     (should (equal (neomoon-get "ui/folds") '((m1:0 . t))))
-    (should (string-match-p "    file_path: /w/run.nu" (neomoon-transcript-test--text)))
-    (should (string-match-p "Result:\n    ok" (neomoon-transcript-test--text)))
+    (should (string-match-p "     file_path: /w/run.nu" (neomoon-transcript-test--text)))
+    (should (string-match-p "Result:\n     ok" (neomoon-transcript-test--text)))
     (goto-char (neomoon-view-pos "m1:0"))
     (neomoon-transcript-fold)
     (should-not (string-match-p "file_path: /w/run.nu" (neomoon-transcript-test--text)))))
@@ -499,6 +499,21 @@
     ;; no font for them: as before
     (cl-letf (((symbol-function 'neomoon-transcript-icons-p) #'ignore))
       (should (equal (mapcar row '("ls" "python3 a.py" "nu a.nu")) '("$" "p" ">"))))))
+
+(ert-deftest neomoon-transcript-every-rows-text-starts-at-one-column ()
+  "However wide its sign is (12-26); in the plate a command's other lines too."
+  (dolist (neomoon-region-shape '(wide narrow))
+    (let ((want (lambda (at) `(space :align-to (,(+ at 3) . width)))) (text (neomoon-transcript-token :cols :text)))
+      (dolist (b '(((tool . "Bash") (input (command . "ls"))) ((tool . "Bash") (input (command . "nu a.nu"))) ((tool . "Read") (input (file_path . "/a")))
+                   ((tool . "mcp__a__b") (input)) ((tool . "Other") (input (query . "x")))))
+        (let ((row (neomoon-transcript-tools-row b nil '(:at 11))))
+          (should (equal (get-text-property (string-search " " row) 'display row) (funcall want 11)))))
+      (let ((plate (neomoon-transcript--draw-running '(:id "c" :block ((tool . "Bash") (input (command . "ls\npwd")))) "r")))
+        (should (equal (get-text-property (string-search " " plate) 'display plate) (funcall want text)))
+        (should (string-search "\npwd\n" plate))
+        (dolist (p '(line-prefix wrap-prefix))
+          (let ((prefix (get-text-property (string-search "pwd" plate) p plate)))
+            (should (equal (get-text-property (1- (length prefix)) 'display prefix) (funcall want text)))))))))
 
 (ert-deftest neomoon-transcript-tab-on-an-arrow-opens-its-own-row ()
   "The hidden text of the row above ends where the arrow is drawn (12-26)."
@@ -1544,7 +1559,7 @@ another editor wrote with an older marker; a later one in that file moves it on.
           (save-excursion (goto-char (point-max)) (neomoon-transcript-tab)))
         (neomoon-transcript-tab)   ; drawn again: the command alone, laid out
         (should-not (string-search "command: make test" (buffer-string)))
-        (should (string-match-p "^    make test\n    Result:" (buffer-string)))
+        (should (string-match-p "^     make test\n     Result:" (buffer-string)))
         (should (string-match-p "⋯ 6 more lines (output cut at 4000 chars) · RET for all" (neomoon-test-visible (buffer-string))))
         (goto-char (neomoon-view-pos "c1"))
         (let ((from (current-buffer)))
