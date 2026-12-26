@@ -632,7 +632,32 @@
      ("●" (face ((:foreground "#8bd49c"))))
      (" " (face nil display (space :align-to (9 . width))))
      (" " (face nil display (space :align-to (9 . width)))))))
-  ("    ls /tmp\n    "
+  ("    "
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (7 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (9 . width))))
+     (" " (face nil display (space :align-to (9 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (7 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (9 . width))))
+     (" " (face nil display (space :align-to (9 . width)))))
+    invisible nil neomoon-fold-body t1))
+  ("ls"
+   (wrap-prefix
+    ((" " (face nil display (space :align-to (7 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (9 . width))))
+     (" " (face nil display (space :align-to (9 . width)))))
+    line-prefix
+    ((" " (face nil display (space :align-to (7 . width))))
+     ("│" (face ((:foreground "#2c3038"))))
+     (" " (face nil display (space :align-to (9 . width))))
+     (" " (face nil display (space :align-to (9 . width)))))
+    face font-lock-function-call-face invisible nil neomoon-fold-body
+    t1))
+  (" /tmp\n    "
    (wrap-prefix
     ((" " (face nil display (space :align-to (7 . width))))
      ("│" (face ((:foreground "#2c3038"))))
@@ -726,7 +751,37 @@
 	   (face (:extend t :background "#1e2127") display
 		 (space :align-to 9))))
 	 neomoon-fold t1/running))
-  ("ls /tmp"
+  ("ls"
+   (wrap-prefix
+    ((" "
+      (face (:extend t :background "#1e2127") display
+	    (space :align-to 7)))
+     ("│"
+      (face
+       ((:foreground "#2c3038") (:extend t :background "#1e2127"))))
+     (" "
+      (face (:extend t :background "#1e2127") display
+	    (space :align-to 8)))
+     (" "
+      (face (:extend t :background "#1e2127") display
+	    (space :align-to 9))))
+    line-prefix
+    ((" "
+      (face (:extend t :background "#1e2127") display
+	    (space :align-to 7)))
+     ("●"
+      (face
+       ((:foreground "#d9c56a") (:extend t :background "#1e2127"))))
+     (" "
+      (face (:extend t :background "#1e2127") display
+	    (space :align-to 8)))
+     (" "
+      (face (:extend t :background "#1e2127") display
+	    (space :align-to 9))))
+    neomoon-fold t1/running face
+    (font-lock-function-call-face bold
+				  (:extend t :background "#1e2127"))))
+  (" /tmp"
    (wrap-prefix
     ((" "
       (face (:extend t :background "#1e2127") display

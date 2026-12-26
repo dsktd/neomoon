@@ -30,18 +30,40 @@
   "Each (PROGRAM LANGUAGE EXTENSION...); PROGRAM runs code given it, a regexp.")
 
 (defconst neomoon-command--modes
-  '((python python-mode) (sh sh-mode) (nu nushell-ts-mode . nu) (js js-mode) (elisp emacs-lisp-mode)
-    (json js-json-mode) (toml conf-toml-mode) (nix nix-mode) (rust rust-ts-mode . rust))
-  "Each (LANGUAGE MODE . GRAMMAR): the mode that colours it, and what that needs.")
+  '((python (python-ts-mode . python) (python-mode)) (sh (bash-ts-mode . bash) (sh-mode)) (nu (nushell-ts-mode . nu))
+    (js (js-mode)) (elisp (emacs-lisp-mode)) (json (json-ts-mode . json) (js-json-mode)) (rust (rust-ts-mode . rust))
+    (toml (toml-ts-mode . toml) (conf-toml-mode)) (nix (nix-ts-mode . nix) (nix-mode)))
+  "Each (LANGUAGE (MODE . GRAMMAR)...): the modes that colour it, best first.")
+
+(defvar treesit-font-lock-level)
+
+(defun neomoon-command--mode (language)
+  "The best mode for LANGUAGE that is here with its grammar, or nil."
+  (car (seq-find (pcase-lambda (`(,mode . ,grammar))
+                   (and (fboundp mode)
+                        (or (not grammar) (and (fboundp 'treesit-language-available-p) (treesit-language-available-p grammar)))))
+                 (alist-get language neomoon-command--modes))))
+
+(defconst neomoon-command--place-re
+  "\\(?:^\\|[;|&(!]\\|\\_<\\(?:do\\|then\\|else\\|env\\|sudo\\|setsid\\|nohup\\)\\|[A-Z_]=[^ \n]*\\)[ \t]*"
+  "Matches what comes before the name of a command.")
+
+(defun neomoon-command--colour-words ()
+  "Colour the commands and options of the shell here that its mode left plain."
+  (pcase-dolist (`(,re . ,face) `((,(concat neomoon-command--place-re "\\(?1:[A-Za-z./~_][^] \t\n;|&()<>=\"'$]*\\)") . font-lock-function-call-face)
+                                  ("[ \t]\\(?1:--?[A-Za-z][-A-Za-z0-9_]*\\)" . font-lock-constant-face)))
+    (goto-char (point-min))
+    (while (re-search-forward re nil t)
+      (unless (get-text-property (match-beginning 1) 'face)
+        (put-text-property (match-beginning 1) (match-end 1) 'face face)))))
 
 (defun neomoon-command--colour (text language)
   "TEXT in the colours of LANGUAGE, or as it is where nothing here knows them."
-  (pcase-let ((`(,mode . ,grammar) (alist-get language neomoon-command--modes)))
-    (if (not (and mode (fboundp mode)
-                  (or (not grammar) (and (fboundp 'treesit-language-available-p) (treesit-language-available-p grammar)))))
-        text
+  (let ((mode (neomoon-command--mode language)))
+    (if (not mode) text
       (with-current-buffer (get-buffer-create (format " *neomoon-command %s*" language))
-        (unless (derived-mode-p mode) (let ((inhibit-message t)) (delay-mode-hooks (funcall mode))))
+        (unless (derived-mode-p mode)
+          (let ((inhibit-message t) (treesit-font-lock-level 4)) (delay-mode-hooks (funcall mode))))
         (erase-buffer)
         (insert text)
         (ignore-errors (font-lock-ensure))
@@ -50,6 +72,7 @@
             (let ((next (next-property-change pos nil (point-max))) (face (get-text-property pos 'face)))
               (set-text-properties pos next (and face (list 'face face)))
               (setq pos next))))
+        (when (eq language 'sh) (neomoon-command--colour-words))
         (buffer-string)))))
 
 (defconst neomoon-command--formatters
@@ -214,7 +237,7 @@ here-document."
 (defun neomoon-command--show-limits ()
   "Show each `timeout' of the coloured shell in this buffer as its time."
   (goto-char (point-min))
-  (while (re-search-forward (concat "\\(?:^\\|[;|&(!]\\|\\_<\\(?:do\\|then\\|else\\|env\\|sudo\\|setsid\\|nohup\\)\\|[A-Z_]=[^ \n]*\\)[ \t]*\\(?3:"
+  (while (re-search-forward (concat neomoon-command--place-re "\\(?3:"
                                     neomoon-command--timeout-re "\\)")
                             nil t)
     (let ((beg (match-beginning 3)) (end (match-end 3)))

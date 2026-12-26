@@ -53,6 +53,21 @@
     (should-not (shown "echo timeout 5 x"))
     (should-not (shown "echo 'a\ntimeout 5 x'"))))
 
+(ert-deftest neomoon-command-its-words-are-told-apart ()
+  "The command, its options, its text and what joins them each have a face, by any mode."
+  (dolist (neomoon-command--modes (list neomoon-command--modes '((sh (sh-mode)))))
+    (let ((kill (get-buffer " *neomoon-command sh*"))) (when kill (kill-buffer kill)))
+    (clrhash neomoon-command--cache)
+    (let ((text (neomoon-command-text "git log --oneline -n 5 \"$X\" file | grep -v 'a -b'")))
+      (cl-flet ((face (word) (let ((f (neomoon-command-test--faced-p word text))) (if (consp f) (car f) f))))
+        (should (eq (face "git") 'font-lock-function-call-face))
+        (should (eq (face "grep") 'font-lock-function-call-face))
+        (should (eq (face "--oneline") 'font-lock-constant-face))
+        (should (eq (face "-v") 'font-lock-constant-face))
+        (should (eq (face "a -b") 'font-lock-string-face))
+        (should (eq (face "-b") 'font-lock-string-face))
+        (should-not (face "file"))))))
+
 (ert-deftest neomoon-command-code-in-a-string-is-read-as-its-language ()
   (let ((text (neomoon-command-test--plain "cat x | python3 -I -c \"\nimport sys\nprint(\\\"a\\\")\n\" | head")))
     (should (equal text "cat x | python3 -I -c \"\nimport sys\nprint(\"a\")\n\" | head")))
