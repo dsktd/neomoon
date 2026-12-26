@@ -514,6 +514,7 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
       (should (equal (alist-get 'type hitch) "hitch"))
       (should (equal (alist-get 'sig hitch) "s1"))
       (should (equal (alist-get 'type err) "error"))
+      (should (equal (neomoon-remote-telemetry--type 'resync) "messages"))
       (should (equal (alist-get 'text err) "neomoon-remote error at neomoon-shim: boom")))
     (should-not (equal (alist-get 'id (car sent)) (alist-get 'id (cadr sent))))
     ;; a failure with frames names them: the device's log is all the fixer has (#652)

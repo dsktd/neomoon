@@ -707,8 +707,9 @@ CALLBACK gets the answer's line, or nil."
 (defvar neomoon-remote-telemetry--n 0 "Entries sent in this run, for their ids.")
 
 (defun neomoon-remote-telemetry--type (kind)
-  "The gateway's entry type for the signal KIND."
-  (pcase kind ('error "error") ('slow-flush "hitch") (_ "warning")))
+  "The gateway's entry type for the signal KIND.
+A resync is the link catching up after a sleep: a note, no warning."
+  (pcase kind ('error "error") ('slow-flush "hitch") ('resync "messages") (_ "warning")))
 
 (defun neomoon-remote-telemetry-send (type text &optional sig)
   "Send one telemetry entry of TYPE with TEXT, and SIG for a signature."
