@@ -988,6 +988,21 @@ takes the warning face."
       (should (string-search purpose (neomoon-test-visible
                                       (neomoon-board-middle-draw `(:kind agent :type "scout" :purpose ,purpose :ago "2m") "r")))))))
 
+(ert-deftest neomoon-board-an-agent-without-a-title-has-its-type-in-the-pill ()
+  "Its record is titled by the type (12-25: an empty pill, the type as the purpose);
+it says its step, and quiet instead of running once nothing came for long."
+  (let* ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+         (neomoon-widget-renderer 'text) (neomoon-region-shape 'wide) (now (float-time))
+         (line (lambda (updated)
+                 (neomoon-board-test--tasks `(((id . "agent-a1") (kind . "agent") (title . "neomoon:researcher") (state . "running") (where . "r")
+                                               (step . "WebFetch x.org") (started . ,(- now 20000)) (updated . ,updated) (resume (agent . "a1")))))
+                 (neomoon-test-visible (neomoon-board-middle-draw (nth 3 (car (neomoon-board-middle "r"))) "r")))))
+    (should (string-match-p "\\` *researcher +WebFetch x.org .* running" (funcall line now)))
+    (should-not (string-search "\n" (funcall line now)))   ; the step once, no line of its own
+    (should (string-match-p " quiet 5h" (funcall line (- now 19000))))
+    (should (equal (neomoon-board--task-type '((kind . "agent") (title . "Fix the board"))) ""))
+    (should (equal (neomoon-board--task-type '((kind . "agent") (title . "Fix") (resume (brief . "/b")))) ""))))
+
 (ert-deftest neomoon-board-middle-draw-puts-the-title-above-as-a-heading ()
   "A title that differs from the purpose is the entry's first line, not dim, with the
 row's detail; the same text is shown once, on the pill's line."

@@ -80,6 +80,10 @@
   "Seconds a running record may go without an update before Live shows its
 step as stale: two of the heavy service's idle ticks."
   :type 'integer :group 'neomoon-board)
+(defcustom neomoon-board-quiet-after 900
+  "Seconds without an update before Live says quiet and not running.
+An agent whose parent was stopped goes without a word, so its record stays."
+  :type 'integer :group 'neomoon-board)
 (defcustom neomoon-board-peek-lines 4
   "Lines of an agent's last output a peek shows."
   :type 'integer :group 'neomoon-board)
@@ -331,10 +335,18 @@ Its record among RECORDS (`neomoon-board--agent-record') gives its id and step."
           :state (alist-get 'state agent) :target (cons role id)
           :record (alist-get 'id record) :latest (car (split-string (or (alist-get 'step record) "") "\n")))))
 
+(defun neomoon-board--task-type (task)
+  "The type of TASK, an agent's record titled by it: one without a description.
+Such a title is one word, and the record has no brief (an agent's agent)."
+  (let ((title (alist-get 'title task)))
+    (if (and (equal (alist-get 'kind task) "agent") title (not (string-match-p "[ \t\n]" title))
+             (not (alist-get 'brief (alist-get 'resume task))))
+        title "")))
+
 (defun neomoon-board--task-row (role task depth)
   "The row of TASK, a record of the task store, under ROLE."
   (list :key (concat "task/" (alist-get 'id task)) :depth depth :kind (intern (or (alist-get 'kind task) "task"))
-        :label (or (neomoon-board--task-title task) (alist-get 'kind task) "task") :type "" :model "" :since (alist-get 'started task)
+        :label (or (neomoon-board--task-title task) (alist-get 'kind task) "task") :type (neomoon-board--task-type task) :model "" :since (alist-get 'started task)
         :state (alist-get 'state task) :target (cons role (alist-get 'id task))
         :progress (alist-get 'progress task) :record (alist-get 'id task)
         :latest (let ((exit (alist-get 'exit (alist-get 'result task))))
@@ -416,7 +428,7 @@ the running agent record owning them, its running build, heavy and cmd records."
 
 (defun neomoon-board-live-item (record index)
   "The five fields of RECORD for Live, and whether it is stale.
-A plist (:purpose :step :parts :build :progress :wait :next :stale).
+A plist (:purpose :step :parts :build :progress :wait :next :stale :quiet).
 INDEX is `neomoon-board--record-index''s.  Purpose: the user's words (`said')
 of the tracker item the record or its owning agent names, else that agent's
 `said', the item's title, the record's title.  Step: `step', else the
@@ -424,7 +436,8 @@ progress's current, else the note.  Wait: user first, then a build or heavy
 job the agent owns, as \"build: STEP N/M\", else the record's.  Parts: the lines
 of a step below its first, the build's or its own: what it runs side by side;
 then the build's progress is :build, a bar above them, and not in the wait.
-Stale: running and not updated for `neomoon-board-stale-after' seconds."
+Stale: running and not updated for `neomoon-board-stale-after' seconds; after
+`neomoon-board-quiet-after' :quiet is how long ago that was."
   (let* ((by-id (car index)) (owner (alist-get 'owner record))
          (agent (or (and (stringp owner) (gethash (concat "agent-" (downcase owner)) by-id)) record))
          (item (or (alist-get 'item record) (alist-get 'item agent)))
@@ -445,7 +458,9 @@ Stale: running and not updated for `neomoon-board-stale-after' seconds."
                                                (if (and p (> (or (alist-get 'total p) 0) 0) (not (cdr (funcall lines build)))) (format "%s%s/%s" (if (eq (alist-get 'about p) t) "~" "") (alist-get 'done p) (alist-get 'total p)) "")))))
           :next (neomoon-board--text (alist-get 'next record))
           :stale (and (equal (alist-get 'state record) "running") (numberp updated)
-                      (> (- (float-time) updated) neomoon-board-stale-after)))))
+                      (> (- (float-time) updated) neomoon-board-stale-after))
+          :quiet (and (equal (alist-get 'state record) "running") (numberp updated)
+                      (> (- (float-time) updated) neomoon-board-quiet-after) (neomoon-board-detail-ago updated)))))
 
 (defun neomoon-board--live-bands (items)
   "ITEMS with :alt on those of every other task, a second tint (the user, 12-25).
@@ -593,17 +608,19 @@ No timeline: the chip or the kind's colour says it."
       (neomoon-board--live-summary row)
     (let* ((agent (eq (plist-get row :kind) 'agent)) (kind (if agent :agent :command)) (progress (plist-get row :progress))
            (kids (or (plist-get row :kids) 0)) (narrow (eq neomoon-region-shape 'narrow))
-           (type (if agent (or (neomoon-agent-type-name (plist-get row :type)) "agent") (format "%s" (plist-get row :kind))))
+           (type (if agent (or (neomoon-board--text (neomoon-agent-type-name (plist-get row :type))) "agent") (format "%s" (plist-get row :kind))))
            (bar (lambda (p) (neomoon-widget-meter (alist-get 'done p) (alist-get 'total p) (alist-get 'eta_s p) (eq (alist-get 'about p) t))))
            (meter (funcall bar progress)) (build (funcall bar (plist-get row :build)))
            (ago (propertize (plist-get row :ago) 'face 'neomoon-time))
            (room (- (neomoon-widget-room) (neomoon-transcript-token :cols :text))) (cw (+ 2 (string-width type)))
            (title (plist-get row :label)) (purpose (or (plist-get row :purpose) title type))
-           (heading (and (neomoon-board--text title) (not (equal title purpose))   ; the same text: once
+           (untitled (and (equal purpose type) (plist-get row :step)))   ; its pill has the type: what it does now, once
+           (purpose (or untitled purpose))
+           (heading (and (neomoon-board--text title) (not (equal title type)) (not (equal title purpose))   ; the same text: once
                          (concat (neomoon-board--fit title (- room 1) (neomoon-transcript-face 'heading)) "\n")))
            (purpose (concat purpose (and (> kids 0) (format " · %d agents" kids))))
            (face (and (equal (plist-get row :wait) "user") 'neomoon-pending))   ; waits on the user: the warning colour
-           (step (plist-get row :step)) (sface (and (plist-get row :stale) 'shadow))
+           (step (and (not untitled) (plist-get row :step))) (sface (and (plist-get row :stale) 'shadow))
            (parts (concat (and build (concat "    " build "\n")) (mapconcat (lambda (p) (concat "    " (neomoon-board--fit p (- room 5) 'neomoon-time) "\n")) (plist-get row :parts))))
            (stepped (lambda (width) (and step (concat "  " (neomoon-transcript-glyph :step) " " (neomoon-board--fit step (- width 4) sface))))))
       (neomoon-board--live-line
@@ -619,7 +636,8 @@ No timeline: the chip or the kind's colour says it."
          ;; the purpose takes the width: the meter and the elapsed time end the line
          (let* ((at (max 40 (- (neomoon-widget-room) 32))) (then (neomoon-board--live-then (plist-get row :wait) (plist-get row :next) (- room 2))))
            (concat heading (neomoon-widget-chip type kind) " " (neomoon-board--fit purpose (- at (neomoon-transcript-token :cols :text) cw 1) face)
-                   (neomoon-widget-col at) (or meter (concat (neomoon-widget-state 'running kind) " running"))
+                   (neomoon-widget-col at) (or meter (concat (neomoon-widget-state 'running kind)
+                                                                (if (plist-get row :quiet) (propertize (format " quiet %s" (plist-get row :quiet)) 'face 'neomoon-time) " running")))
                    (neomoon-widget-col (+ at 18)) ago "\n"
                    (and step (concat (funcall stepped (- room 1)) "\n"))
                    (and then (concat "  " then "\n")) parts)))
