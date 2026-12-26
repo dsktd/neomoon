@@ -10,6 +10,8 @@ How the container, `~/claude`, services, mounts and ports work is in the `neomoo
 
 When you start a dedicated role session (see `manager/ROLES.md`), name it after its role key (`--name mechanic`, or `mechanic-<task>`), so its status line shows that role's nameplate.
 
+On a host installed without the checkout `~/claude/_tools/neomoon`, the tools this guide calls there are in `/opt/neomoon-launcher/bin` (read-only): there is nothing to commit to, so a fault in Neomoon goes to `neom-report`.
+
 ## Lifecycle
 
 The container can be recreated at any time, for example by an update (the user's home-manager switch). Anything outside `~/claude`, your state paths and the Nix store is lost when that happens. Claude resumes with `--continue`, so keep notes on long tasks in the workspace or in memory.

@@ -72,6 +72,7 @@ conf=${conf%/*}/emacs-next
 # (bin/neomoon-promote keeps editor/good, and makes it here on a fresh install); without that one it falls back to live, loudly
 main=$here/../../_tools/neomoon/container/emacs-next good=$here/../editor/good/container/emacs-next promoted=
 if [ -e "$slot/stable" ] || [ "$(python3 -I "${conf%/*}/editor_slots.py" code "$slot")" = promoted ]; then promoted=1; fi
+[ -f "$main/init.el" ] || promoted= # an install without the checkout: the running copy is the release
 [ -z "$promoted" ] || [ -f "$good/init.el" ] || python3 -I "$here/../../_tools/neomoon/bin/neomoon-promote" --first >&2
 if [ "$promoted" ] && [ -f "$good/init.el" ]; then
 	conf=$(cd "$good" && pwd)
