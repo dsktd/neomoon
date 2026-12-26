@@ -954,6 +954,16 @@ an answer whose bullet was not shown.")
 
 (defvar-local neomoon-transcript-limit nil "How many nodes this buffer draws.")
 
+(defun neomoon-transcript--here ()
+  "Point as it looks: in a fold's hidden text it is on what follows that.
+The end of a folded row is drawn on the arrow of the next one."
+  (let ((next (if (invisible-p (point)) (next-single-char-property-change (point) 'invisible) (point))))
+    (if (= next (point-max)) (point) next)))
+
+(defun neomoon-transcript--row ()
+  "The key of the node point is on, as it looks, or nil."
+  (neomoon-view-key-at (neomoon-transcript--here)))
+
 (defun neomoon-transcript--middle ()
   "Where the window rests: the rule above the commands, at the chat's end."
   (or (neomoon-view-pos "rule") (point-max)))
@@ -2052,7 +2062,7 @@ Only an open one is laid out."
 Elsewhere above the commands go to the next button on screen; among them it
 only folds (the user, 12-26)."
   (interactive)
-  (pcase (nth 1 (neomoon-view-cell (neomoon-view-key-at)))
+  (pcase (nth 1 (neomoon-view-cell (neomoon-transcript--row)))
     ((or `(,(or 'tool 'more) . ,_) `(widget neomoon-transcript--draw-running . ,_)) (neomoon-transcript-fold))
     ((guard (when-let* ((rule (neomoon-view-pos "rule"))) (> (point) rule))) (message "Nothing to open here"))
     (_ (neomoon-transcript-button-next))))
@@ -2061,7 +2071,7 @@ only folds (the user, 12-26)."
   "za: open the command row at point or fold it again; the ```more fold likewise.
 RET on the earlier row shows more."
   (interactive)
-  (let ((id (neomoon-view-key-at)) (fold (get-text-property (point) 'neomoon-fold)))
+  (let ((id (neomoon-transcript--row)) (fold (get-text-property (neomoon-transcript--here) 'neomoon-fold)))
     (cond ((neomoon-transcript--more-p id) (neomoon-transcript-more))
           ((equal id "earlier") (neomoon-transcript-earlier))
           (fold (neomoon-transcript-inline-fold-toggle fold))
@@ -2111,13 +2121,13 @@ With COUNT negative go back."
 
 (defun neomoon-transcript--command-p ()
   "Whether the node at point is a command row."
-  (eq (car-safe (nth 1 (neomoon-view-cell (neomoon-view-key-at)))) 'tool))
+  (eq (car-safe (nth 1 (neomoon-view-cell (neomoon-transcript--row)))) 'tool))
 
 (defun neomoon-transcript-command-next (&optional count)
   "n: go to the next command row, COUNT times (back if < 0).
 Above the commands it is the next search match."
   (interactive "p")
-  (let ((data (nth 1 (neomoon-view-cell (neomoon-view-key-at)))) (n (or count 1)))
+  (let ((data (nth 1 (neomoon-view-cell (neomoon-transcript--row)))) (n (or count 1)))
     (if (not (and data (eq (neomoon-transcript--section data) 'commands)))
         (if (> n 0) (neomoon-transcript-modal-search-next) (neomoon-transcript-modal-search-previous))
       (dotimes (_ (abs n))
@@ -2245,7 +2255,7 @@ the cut text stays."
   "RET: press the button or link at point; on a command row show its output.
 On a Live agent row open the agent's detail; else open or fold the row."
   (interactive)
-  (let* ((id (neomoon-view-key-at)) (data (nth 1 (neomoon-view-cell id))))
+  (let* ((id (neomoon-transcript--row)) (data (nth 1 (neomoon-view-cell id))))
     (cond ((neomoon-widget-at) (neomoon-widget-press))   ; evil's RET comes here, over the button's own keymap
           ((get-text-property (point) 'neomoon-url) (neomoon-md-open-link))
           ((button-at (point)) (push-button))
@@ -2482,13 +2492,13 @@ so a slot never writes back, or starts from, a marker older than the other's."
 
 (defun neomoon-transcript--modal-fold-at ()
   "The fold key of the row at point, a symbol, or nil."
-  (let ((id (neomoon-view-key-at)))
-    (or (get-text-property (point) 'neomoon-fold)
+  (let ((id (neomoon-transcript--row)))
+    (or (get-text-property (neomoon-transcript--here) 'neomoon-fold)
         (and id (not (neomoon-transcript--more-p id)) (intern id)))))
 
 (defun neomoon-transcript--modal-node-start ()
   "Where the node at point starts, or nil."
-  (let ((id (neomoon-view-key-at))) (and id (neomoon-view-pos id))))
+  (let ((id (neomoon-transcript--row))) (and id (neomoon-view-pos id))))
 
 (defun neomoon-transcript-modal-leave ()
   "Drop the region, else fold the open row, else go to its node's start.
@@ -2547,7 +2557,7 @@ Already there, or off any node, it does nothing: ESC at rest is not an error."
 
 (defun neomoon-transcript--modal-prompt-p ()
   "Whether the node at point is a message the user wrote."
-  (let ((cell (neomoon-view-cell (neomoon-view-key-at))))
+  (let ((cell (neomoon-view-cell (neomoon-transcript--row))))
     (eq (car-safe (cadr cell)) 'user)))
 
 (defun neomoon-transcript-modal-next-prompt (&optional count)

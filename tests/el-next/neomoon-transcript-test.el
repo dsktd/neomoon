@@ -492,6 +492,18 @@
                  ("M-n" . neomoon-view-node-next) ("M-p" . neomoon-view-node-prev)))
       (should (eq (keymap-lookup (neomoon-view-keymap 'transcript) (car k)) (cdr k))))))
 
+(ert-deftest neomoon-transcript-tab-on-an-arrow-opens-its-own-row ()
+  "The hidden text of the row above ends where the arrow is drawn (12-26)."
+  (neomoon-transcript-test--with "edits"
+    (let* ((rows (cl-loop for c in neomoon-view--cells when (eq (car-safe (nth 1 c)) 'tool) collect (car c)))
+           (above (nth 0 rows)) (row (nth 1 rows)))
+      (goto-char (1- (neomoon-view-pos row)))
+      (should (invisible-p (point)))
+      (should (equal (neomoon-view-key-at) above))
+      (neomoon-transcript-tab)
+      (should (alist-get (intern row) (neomoon-get "ui/folds")))
+      (should-not (alist-get (intern above) (neomoon-get "ui/folds"))))))
+
 (ert-deftest neomoon-transcript-tab-goes-round-the-buttons-on-screen-and-ret-presses ()
   (save-window-excursion
     (with-temp-buffer
