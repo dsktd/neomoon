@@ -54,7 +54,7 @@ ZONE = ZoneInfo("America/New_York")
 WINDOWS = {"7d": (3, 7 * 86400, ("3h", "24h", "profile")), "5h": (1, 5 * 3600, ("3h", "24h"))}
 LOOKBACK = {"3h": 3, "24h": 24}  # hours
 FIXES = re.compile(r"^fixes-error: ([0-9a-f]{6})\s*$", re.M)
-STALL = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) agent (\S+) \(.*\): (waiting|no transcript)")
+STALL = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) agent (\S+) \(.*?\):? (pending|truly idle|has produced nothing|is polling)")
 OPEN, REOPEN = 6 * 3600, 300  # errwatch's: open while seen within 6 h; reopened when seen 5 min after the fix
 
 SCHEMA = """
@@ -178,7 +178,7 @@ def stalls():
         return
     for line in text.splitlines():
         if m := STALL.match(line):
-            yield int(datetime.strptime(m[1], "%Y-%m-%dT%H:%M:%S").timestamp()), m[2], int(m[3] == "waiting")
+            yield int(datetime.strptime(m[1], "%Y-%m-%dT%H:%M:%S").timestamp()), m[2], int(m[3] == "pending")
 
 
 def queue():
