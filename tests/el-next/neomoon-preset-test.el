@@ -318,3 +318,77 @@ one unread reply, scout idle; the manager in focus."
         (progn (neomoon-preset-role-tabs-start)
                (should (memq 'neomoon-preset-slot-tab tab-bar-format)))
       (tab-bar-mode -1))))
+
+;;;; Zoom
+
+(defmacro neomoon-preset-test--zoom-with (&rest body)
+  "Run BODY with a window whose `default' face is HEIGHT high; `sets' counts its changes."
+  `(let ((height 98) (sets 0) (window t) (neomoon-preset-zoom 0) (neomoon-preset--zoom-base nil) (neomoon-preset--zoom-height nil)
+         (neomoon-preset--zoom-turned 0) (neomoon-sched--pending (make-hash-table :test #'equal))
+         (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
+     (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) window))
+               ((symbol-function 'face-attribute) (lambda (&rest _) height))
+               ((symbol-function 'set-face-attribute) (lambda (_face _frame _attr h) (cl-incf sets) (setq height h)))
+               ((symbol-function 'neomoon-ui-set) #'ignore) ((symbol-function 'message) #'ignore))
+       (cl-flet ((settle () (when-let* ((timer (gethash 'neomoon-preset-zoom neomoon-sched--pending)))
+                              (cancel-timer timer) (funcall (timer--function timer)))))
+         (ignore #'settle)
+         (unwind-protect (progn ,@body)
+           (maphash (lambda (_ timer) (cancel-timer timer)) neomoon-sched--pending))))))
+
+(ert-deftest neomoon-preset-zoom-steps-the-default-face-and-comes-back-exactly ()
+  (neomoon-preset-test--zoom-with
+   (neomoon-preset-zoom-in 2) (settle)
+   (should (eql height 119))
+   (should (eql 98 (neomoon-preset-unzoomed height)))
+   (neomoon-preset-zoom-out 5) (settle)
+   (should (eql height 74))
+   (neomoon-preset-zoom-reset) (settle)
+   (should (eql height 98))
+   (neomoon-preset-zoom-in 99)
+   (should (eql 12 neomoon-preset-zoom))))
+
+(ert-deftest neomoon-preset-zoom-a-kept-one-waits-for-the-first-window ()
+  (neomoon-preset-test--zoom-with
+   (setq window nil height 1)
+   (cl-letf (((symbol-function 'frame-list) (lambda () (list (selected-frame)))))
+     (funcall (get 'neomoon-preset-zoom 'custom-set) 'neomoon-preset-zoom 1) (settle)
+     (should (eql 0 sets))
+     (setq window t height 100)
+     (neomoon-preset--zoom-apply)
+     (should (eql height 110))
+     (neomoon-preset--zoom-apply)       ; the next window has it already
+     (should (eql 1 sets))
+     (setq height 200)                  ; another font size: the zoom is on top of it
+     (neomoon-preset--zoom-apply)
+     (should (eql height 220)))))
+
+(ert-deftest neomoon-preset-zoom-a-touchpad-needs-40-pixels-a-step ()
+  (neomoon-preset-test--zoom-with
+   (let ((turn (lambda (type pixels) (neomoon-preset-zoom-wheel (append (list type (list (selected-window) 1 '(0 . 0) 0) 1 1) (and pixels (list (cons 0 pixels))))))))
+     (dotimes (_ 3) (funcall turn 'C-wheel-up 12.0))
+     (should (eql 0 neomoon-preset-zoom))
+     (funcall turn 'C-wheel-up 12.0)
+     (should (eql 1 neomoon-preset-zoom))
+     (funcall turn 'C-wheel-down -50.0)
+     (should (eql 0 neomoon-preset-zoom))
+     (funcall turn 'C-wheel-down nil)
+     (should (eql -1 neomoon-preset-zoom)))))
+
+(ert-deftest neomoon-preset-zoom-draws-every-node-again-in-place ()
+  (neomoon-preset-test--zoom-with
+   (let ((drawn 0) (neomoon-view--live nil))
+     (neomoon-defview zoom-test :nodes (lambda (_) '((a . 1) (b . 2))) :draw (lambda (d &rest _) (cl-incf drawn) (format "row %s\n" d)))
+     (let ((buf (neomoon-view-open 'zoom-test)))
+       (unwind-protect
+           (save-window-excursion
+             (switch-to-buffer buf)
+             (goto-char (neomoon-view-pos 'b)) (forward-char 2)
+             (setq drawn 0)
+             (neomoon-view-render)
+             (should (eql 0 drawn))
+             (neomoon-view-redraw-all)
+             (should (eql 2 drawn))
+             (should (equal "row 1\nrow 2\n" (buffer-substring-no-properties (point-min) (point-max))))
+             (should (eql (point) (+ 2 (neomoon-view-pos 'b)))))
+         (kill-buffer buf))))))

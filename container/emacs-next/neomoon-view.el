@@ -703,6 +703,15 @@ Each window keeps its point and start, shifted when they follow the node."
   (let ((inhibit-read-only t) (inhibit-modification-hooks t))
     (funcall neomoon-view-draw-function (lambda () (erase-buffer) (setq neomoon-view--cells nil) (neomoon-view-render)))))
 
+(defun neomoon-view-redraw-all ()
+  "Draw every node of every view again, in place, though its data is the same.
+A hidden view is drawn when it is shown; windows keep their places."
+  (dolist (buf (neomoon-view-buffers))
+    (with-current-buffer buf
+      (dolist (c neomoon-view--cells) (setf (nth 1 c) 'neomoon-view-stale))
+      (setq neomoon-view--dirty 'now)))
+  (neomoon-view-flush))
+
 (defun neomoon-view--render-safe ()
   "Draw this buffer; one that cannot draw is a warning, not a failed flush or open."
   (neomoon-guard 'neomoon-view (buffer-name) #'neomoon-view-render))

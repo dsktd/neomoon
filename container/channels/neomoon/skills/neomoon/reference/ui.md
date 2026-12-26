@@ -60,6 +60,7 @@ into the compose box). Like every input op it is the user's: never send it for a
 
 ## Compose and ops
 
+`C-+`, `C--`, `C-0` and Ctrl with the wheel zoom the whole editor (setting `neomoon-preset-zoom`, kept; not the phone).
 The compose box is the last entry of the chat (on a phone a box at the foot); SPC SPC goes to it, G leaves it. C-c C-c sends: a `say` op
 with an id, kept in `ui/ops` (`~/claude/.services/emacs/next/ops.eld`) and drawn as pending until the session
 holds the text; a session socket with input off takes it through the role's bus inbox ("queued"), and a refusal
