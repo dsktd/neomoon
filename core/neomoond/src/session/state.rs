@@ -831,7 +831,10 @@ impl Fold<'_> {
                     self.set("/session/model", str_at(event, "model"));
                     self.set("/session/cwd", str_at(event, "cwd"));
                     self.set("/session/started", self.at);
-                    self.set("/session/state", "idle");
+                    // it comes at each start of work, after the message that opened the turn too
+                    if self.running_turn().is_none() {
+                        self.set("/session/state", "idle");
+                    }
                 }
                 "compact_boundary" => {
                     self.compacting(false);
@@ -1284,6 +1287,24 @@ mod tests {
         assert_eq!(feed(status(json!("requesting"), 120.0)), asked, "so is the next request");
         assert_eq!(feed(json!({"type": "result", "subtype": "success", "is_error": false, "at": 130.0})).0, idle.0);
         assert_eq!(feed(status(json!("compacting"), 140.0)).1, 1, "a compaction is no turn");
+    }
+
+    /// claude says `init` after the user's message and amid a turn; the session looked idle for the whole turn,
+    /// with no way to interrupt it (#127).
+    #[test]
+    fn an_init_in_a_turn_leaves_it_running() {
+        let mut state = State::new("mechanic", "claude", Mode::Headless, "e1");
+        let mut feed = |line: Value| {
+            fold_in_place(&mut state, &line);
+            state.session.state.clone()
+        };
+        let init = |at: f64| json!({"type": "system", "subtype": "init", "session_id": "s", "at": at});
+        assert_eq!(feed(init(1.0)), RunState::Idle);
+        assert_eq!(feed(json!({"type": "shim_user", "text": "hi", "device": "phone", "at": 2.0})), RunState::Running);
+        assert_eq!(feed(init(2.1)), RunState::Running);
+        assert_eq!(feed(json!({"type": "system", "subtype": "status", "status": "requesting", "at": 2.2})), RunState::Running);
+        assert_eq!(feed(json!({"type": "result", "subtype": "success", "is_error": false, "at": 9.0})), RunState::Idle);
+        assert_eq!(feed(init(10.0)), RunState::Idle);
     }
 
     const NAMES: [&str; 9] =
