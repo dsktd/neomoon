@@ -157,6 +157,8 @@ in `neomoon-apps-unavailable'."
           (why (push (cons name why) neomoon-apps-unavailable))
           (t (pcase-dolist (`(,old . ,new) (plist-get props :aliases)) (defvaralias old new))
              (dolist (point (plist-get props :offers)) (add-to-list 'neomoon-apps-points point))
+             (pcase-dolist (`(,source ,path ,reader) (plist-get props :sources)) ; first: a late start point reads them
+               (neomoon-source-define source path reader))
              (pcase-dolist (`(,hook . ,fn) (plist-get props :points))
                (if (not (memq hook neomoon-apps-points))
                    (display-warning 'neomoon-apps (format "%s: no point %s" name hook) :error)
@@ -166,9 +168,7 @@ in `neomoon-apps-unavailable'."
                    (funcall fn) (unless noninteractive (neomoon-region-update)))
                  (add-hook hook fn)))
              (pcase-dolist (`(,cmd ,key ,group . ,region) (plist-get props :commands))
-               (neomoon-keys-add cmd key group (car region)))
-             (pcase-dolist (`(,source ,path ,reader) (plist-get props :sources))
-               (neomoon-source-define source path reader))))))
+               (neomoon-keys-add cmd key group (car region)))))))
 
 (defun neomoon-apps-register (name props)
   "Record the app NAME with PROPS and the feature of its file; wire nothing.
