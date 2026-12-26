@@ -16,11 +16,15 @@ container `claude-manager`.
   (Settings). `bin/neomoon-next-check` holds the size caps (one per core module and a total).
   A busy session is a mark, not a sentence: `…` in the run colour on the role's tab (the phone: its
   strip piece) and in the gutter of each message of the user's that waits for it, until it is taken.
-  The busy row at the end of a chat, under the session's last words, says what the session does: a chip (`tool`, `agent`, `thinking`, `you`,
+  A chat ends with the busy row, your message that waits (what you send meanwhile is added to it) with `Edit`, which takes
+  it back, and the message you are writing. The busy row says what the session does: a chip (`tool`, `agent`, `thinking`, `you`,
   `compacting`, `busy`), the call, its elapsed time and, when the call passed a timeout, the limit and
-  a bar. It is always one line, blank when
-  the session is idle, so the text above stays still. Below it comes your message that waits (what you send meanwhile is added to it) with `Edit`, which takes it back,
-  then `Interrupt turn, send now`, then the message you are writing. Only what the session document holds is shown; a build's progress is not
+  a bar. It is always one line, blank when the session is idle. Right below your message are
+  the calls that are written or run, on a plate (one being written shows as far as it came, with a `…`): commands whole, formatted and coloured (over 20 lines TAB shows the rest); each goes folded
+  into the history below, under Live when agents or background jobs run, once it is done.
+  The line above your message has `Hold to interrupt`, the one way to interrupt, for the
+  whole turn, and while a message is queued (it is sent then) even if the session looks idle here; not while claude
+  only waits for the network or the API. Only what the session document holds is shown; a build's progress is not
   joined to its call (no tool-call id in the record). The time ticks once a second by one
   `neomoon-defer` job that draws this row alone, while a window shows it.
   Before a container restart the strip says so, whoever asked for it: once the update is built (with the step), in a

@@ -12,7 +12,7 @@ def main [root: path] {
     for n in [podman pgrep systemd-run systemctl git xdg-dbus-proxy claude-ns claude-update claude emacsclient] {
         ln -s ($root | path join tests fake) ($bin | path join $n)
     }
-    touch ($dir | path join runtime wayland-0) ($state | path join running) ($state | path join exists)
+    touch ($dir | path join runtime wayland-0) ($state | path join running) ($state | path join exists) ($state | path join sick)
     {roles: [mechanic]} | to json | save ($home | path join .config claude config.json)
     "running healthy 0" | save ($state | path join c-claude-mechanic)
     let log = $dir | path join calls.log

@@ -143,6 +143,14 @@ fringes, the frame's internal border and the window dividers (pixels)."
         (tab-bar-tab-inactive ((t :inherit default :background ,.bg :foreground ,.dim :box nil)))
         (mode-line ((t :inherit default :height 1.0 :foreground ,.dim :overline nil :box nil)))
         (mode-line-inactive ((t :inherit default :height 1.0 :foreground ,.dim :overline nil :box nil)))
+        ;; code (12-26): what runs is blue, words of the language violet, text green, values yellow
+        ,@(cl-loop for (colour . names) in `((,.run keyword preprocessor operator) (,.link function-name function-call builtin property-name)
+                                             (,.done string doc regexp) (,.wait constant number type escape) (,.you variable-name variable-use)
+                                             (,.code property-use) (,.dim bracket delimiter punctuation misc-punctuation)
+                                             (,.dim comment comment-delimiter))
+                   append (mapcar (lambda (n) `(,(intern (format "font-lock-%s-face" n)) ((t :foreground ,colour)))) names))
+        (sh-heredoc ((t :foreground ,.done)))
+        (sh-quoted-exec ((t :foreground ,.link)))
         (window-divider ((t :foreground ,.line)))
         (window-divider-first-pixel ((t :foreground ,.line)))
         (window-divider-last-pixel ((t :foreground ,.line)))))))
@@ -537,6 +545,7 @@ A region window pins it to its region; any other window shows it alone."
 
 (defvar neomoon-fx--sent (make-hash-table :test #'eq) "The last value written to each uniform.")
 
+(defvar neomoon-fx--marks nil "The marks, each (KEY . plist of :kind :spot :rgb :strength :start :end :rect).")
 (defvar neomoon-fx--refused nil "Effects the renderer refused; they stay off until `neomoon-fx-retry'.")
 
 
@@ -552,8 +561,8 @@ Each time the whole frame is drawn again, so this is what they cost the GPU."
   (ignore-errors (neomacs-frame-shader-set-uniform :fps neomoon-fx-fps)))
 
 (defun neomoon-fx-available-p ()
-  "Non-nil where a frame shader can be drawn."
-  (and (fboundp 'neomacs-frame-shader) (seq-some #'display-graphic-p (frame-list)) t))
+  "Non-nil where a frame shader can be drawn, and none was refused."
+  (and (null neomoon-fx--refused) (fboundp 'neomacs-frame-shader) (seq-some #'display-graphic-p (frame-list)) t))
 
 (defun neomoon-fx-time (wall)
   "The shader's clock at WALL, a `float-time'; 0 without a shader."
@@ -619,6 +628,7 @@ The layer is its WGSL, or a function that returns it."
   (let ((first (null neomoon-fx--refused)))
     (setq neomoon-fx--refused (cl-union (mapcar #'car neomoon-fx--defs) neomoon-fx--refused))
     (mapc #'neomoon-fx-off (copy-sequence neomoon-fx--on))
+    (setq neomoon-fx--marks nil)   ; else each draw and scroll measures them for nothing
     (neomoon-fx--reset)
     (when first
       (message "neomoon-fx: %s" text)
@@ -627,7 +637,7 @@ The layer is its WGSL, or a function that returns it."
 (defun neomoon-fx-on (name)
   "Switch the effect NAME on (installing the shader); non-nil when drawn."
   (cond ((memq name neomoon-fx--on) t)
-        ((or (memq name neomoon-fx--refused) (not (neomoon-fx-available-p))) nil)
+        ((not (neomoon-fx-available-p)) nil)
         (t (push name neomoon-fx--on)
            (push (cons name (mapcar (lambda (p) (neomoon-subscribe p (lambda (_) (neomoon-fx-update name))))
                                     (neomoon-fx--prop name :reads)))
@@ -664,8 +674,6 @@ The layer is its WGSL, or a function that returns it."
 (defvar neomoon-fx--kinds-more nil "The one-shot kinds apps added, after those: (KIND . WGSL).")
 
 (defconst neomoon-fx--rest 0.6 "Seconds after its end that a one-shot mark stays in its slot.")
-
-(defvar neomoon-fx--marks nil "The marks, each (KEY . plist of :kind :spot :rgb :strength :start :end :rect).")
 
 (defvar neomoon-fx--binds nil "The bindings: (VIEW . FUNCTION).")
 

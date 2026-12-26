@@ -190,6 +190,26 @@ one already in the hook does not run again."
       (neomoon-settings-restore)
       (should (= neomoon-settings-test-knob 9)))))
 
+(ert-deftest neomoon-settings-of-one-slot-do-not-reach-another ()
+  "Both slots start from the file they shared before; from then on each keeps its own."
+  (neomoon-settings-test--with
+    (cl-letf (((symbol-function 'neomoon-region-default) #'ignore))
+      (let ((start (lambda (slot)
+                     (setenv "NEOMOON_SLOT" slot)
+                     (setq neomoon-state--docs (make-hash-table :test #'equal) neomoon-state--subs nil)
+                     (set-default 'neomoon-settings-test-knob 3)
+                     (neomoon-settings-restore)
+                     neomoon-settings-test-knob))
+            (process-environment (copy-sequence process-environment)))
+        (dolist (dir '("emacs/next" "claude-neomacs" "claude-neomacs-b"))
+          (make-directory (neomoon-service-file dir) t))
+        (neomoon-file-write (neomoon-ui-file "settings") "((neomoon-settings-test-knob . 5))")
+        (should (= (funcall start "a") 5))
+        (should (= (funcall start "b") 5))
+        (neomoon-settings-set 'neomoon-settings-test-knob 9)
+        (should (= (funcall start "a") 5))
+        (should (= (funcall start "b") 9))))))
+
 (defvar neomoon-settings-test-knob)
 
 (ert-deftest neomoon-settings-restore-moves-a-kept-old-name-to-its-new-variable-once ()

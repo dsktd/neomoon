@@ -91,9 +91,10 @@ hello first; `--force` overrides. The host side gates on the containers' podman 
 
 Recreating several roles is staggered so an agent always answers: the manager alone first, until it
 passes its health gate (`update.gate_seconds`); only then the other roles, the mechanic and the
-runner among them, each of which must pass its own gate. A manager that does not come back
-healthy leaves the mechanic and the other roles running untouched and wakes the mechanic with a
-repair alarm; an agent that fails its gate raises `role-failed`. Before recreating one agent's
+runner among them. Every recreated container, the editors' too, must pass its gate. A manager that does not come back
+healthy leaves the mechanic and the other roles running untouched. A failure in a
+`neom container restart` takes the same way out as one in a roll: `failed-<role>.log`, the mechanic woken,
+else the previous image. A good restart wakes nobody. Before recreating one agent's
 container alone (`neom container restart <role>`), the host waits for every other running
 agent's container to pass its gate, so the manager and the runner are never down at once. This
 holds for `neom container restart`, the update roll and a retry.

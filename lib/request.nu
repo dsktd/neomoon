@@ -51,13 +51,20 @@ export def alarm-to [to: string, name: string, msg: string] { bus-send $to $name
 # One fixed line for the manager
 export def alarm [name: string, msg: string] { alarm-to manager $name $msg }
 
+# When this machine started (epoch seconds)
+export def booted []: nothing -> int {
+    $env.NEOMOON_BOOTED? | default (try { open --raw /proc/stat | lines | where $it starts-with "btime " | first | split row " " | get 1 } catch { "0" }) | into int
+}
+
 # Why the image or the containers are being changed right now, or null: update/state says
-# `running` (for under 20 minutes), or a claude-update that builds or recreates is in flight
+# `running` (for under 20 minutes, and since this boot: a reboot ends an update without a word), or
+# a claude-update that builds or recreates is in flight
 export def updating []: nothing -> any {
     let state = $env.HOME | path join claude .services update state
     if ($state | path exists) {
         let w = open --raw $state | str trim | split row " "
-        if ($w | first) == running and (age ($w | get -o 1 | default "0" | into int)) < 1200 { return "an update is running" }
+        let began = $w | get -o 1 | default "0" | into int
+        if ($w | first) == running and (age $began) < 1200 and $began >= (booted) { return "an update is running" }
     }
     if (^pgrep -f 'bin/[c]laude-update (sync|recreate|retry|rollback)' | complete).exit_code == 0 { return "a claude-update process is running" }
     null

@@ -303,7 +303,7 @@ so when code editing is off."
   (let ((drawn (and draw (funcall draw lang body))))
     (cond ((string-empty-p (string-trim body)) drawn)
           ((null drawn) (concat (propertize body 'face 'neomoon-code) "\n" (neomoon-fences--buttons-row lang body)))
-          ((not (eq (get-text-property 0 'face drawn) 'neomoon-code)) drawn)
+          ((not (memq 'neomoon-code (ensure-list (get-text-property 0 'face drawn)))) drawn)
           ;; code that already ends in a button: the row goes on
           ((get-text-property (1- (length drawn)) 'neomoon-widget drawn)
            (concat drawn " " (neomoon-fences--buttons-row lang body)))

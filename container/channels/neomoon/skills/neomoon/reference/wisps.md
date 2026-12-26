@@ -4,7 +4,7 @@ All GPU drawing is `neomoon-fx` of `container/emacs-next/neomoon-frame.el`: mark
 LEDs, pulses, spinners) and shader layers on the GPU clock, so an idle frame has no shader and no timer; on GNU
 Emacs it draws nothing. A view's marks belong to its app (`neomoon-fx-bind`). An app adds a one-shot mark kind
 of its own with `neomoon-fx-defkind` (the WGSL statements that light a pixel of the mark's rect, and a `:value`
-the shader reads); the wisps' `read`, `ink`, `nibble` and `spill` are such kinds.
+the shader reads); the wisps' `ink`, `nibble` and `spill` are such kinds.
 
 The presence file (`apps/neomoon-presence.el`) is five apps, each switched off alone in `neomoon-apps-disabled`:
 
@@ -16,7 +16,7 @@ The presence file (`apps/neomoon-presence.el`) is five apps, each switched off a
   `M-x neomoon-presence-behave`); at most `neomoon-presence-persona-per-hour` times, on a session change, Haiku
   picks one through the `wisp-chat` service, which is host-local and not shipped (`neomoon-presence-persona-enabled`).
 - `neomoon-presence-edit`: flashes the lines a revert from disk changed and flies the wisp of whoever wrote the file to the spot.
-- Work (in the same app): a subagent whose brief has a line `error: <sig>` (8 hex digits, as `errors list` gives) holds its wisp beside that entry of `*Warnings*` with a spinning mark in its colour; scrolled out, at the window's nearer edge; not shown, at its own row. `errors resolve sig <sig>` removes the entry with one pulse and lifts the wisp. Other apps add targets through `neomoon-presence-work-functions` (id, brief, signature; returns `(BUFFER . POS)` or `(BUFFER NODE-KEY)`).
+- Work (in the same app): a subagent whose brief has a line `error: <sig>` (8 hex digits, as `errors list` gives) holds its wisp beside that entry of `*Warnings*` with a spinning mark in its colour; scrolled out, at the window's nearer edge; not shown, at its own row. A role that repairs a fault itself says so with `errors repair sig <sig> [role <role>]`: its own wisp works where the fault is seen (what `neomoon-report-where` said, such as the command row without its logo), else at the entry. `errors resolve sig <sig>` removes the entry with one pulse and lifts the wisp. Other apps add targets through `neomoon-presence-work-functions` (id, brief, signature; returns `(BUFFER . POS)` or `(BUFFER NODE-KEY)`).
 - `neomoon-presence-behavior`: SPC t v, the behaviour menu (wisps, the behaviour agent and its rate, calm
   everyone, Vibe, whimsy, resting recipes, reduced motion), each switch a setting kept across a restart.
 
@@ -31,13 +31,14 @@ What a wisp does besides showing its mood, each with a switch (a boolean setting
 | Edge excursion   | `neomoon-presence-edge-excursion` | a roaming wisp strays past an edge now and then and comes back; off, its path stays inside                                                         |
 | Lantern          | `neomoon-presence-lantern`        | a wisp lights the text near it, as much as `neomoon-presence-lantern-strength` (0.55, 0 to 1.5)                                                    |
 | Lens             | `neomoon-presence-lens`           | the text under a wisp bulges and ripples as under water                                                                                            |
-| Reading band     | `neomoon-presence-reading-band`   | an agent's Read of a file a window shows: its wisp goes down the lines read that are in the window (about 6 lines a second, 1.5 to 8 s) under a band of light; a new Read replaces the old. A Read no window shows the file of, a Grep or a Glob plays over its row of the transcript instead: the light crosses the row twice (1.5 s), the wisp beside it |
 | Ink              | `neomoon-presence-ink`            | the newest words of a reply being written fade in out of the wisp's light: the light follows the end of the reply while it streams (four looks a second at most) |
-| Nibble and spill | `neomoon-presence-nibble-spill`   | at an edit of a shown file, motes stream from the changed lines into the wisp when text went, and out of it over the lines when text came (1 s). An Edit, Write, MultiEdit or NotebookEdit of a file no window shows plays at its row of the transcript: in for what it deletes, out for what it writes |
-| Fishing line     | `neomoon-presence-fishing-line`   | a wisp held at its edit hangs a little off the place, tied to it by a fine thread; at an edit's row of the transcript too, for 1.5 s               |
+| Nibble and spill | `neomoon-presence-nibble-spill`   | at an edit of a shown file, motes stream from the changed lines into the wisp when text went, and out of it over the lines when text came (1 s). |
+| Fishing line     | `neomoon-presence-fishing-line`   | a wisp held at its edit hangs a little off the place, tied to it by a fine thread               |
 | Messages         | `neomoon-presence-mail`           | a message between two agents runs as dots along the thread from the sender's wisp to the receiver's, in the sender's colour, and the receiver flickers as they arrive (1.2 s). The dots mean nothing else: a thread at rest or at work is faint and plain. Where no thread joins the two (two roles, or `tether` off in `neomoon-presence-wisp-family`) a passing one fades in and out with the message. Seen: a brief to a subagent, a SendMessage to a subagent or back to the session, a subagent that is done reporting to its parent, and a line one role writes to another on the bus (never its text; not a role's own alarms, nor host, editor or update; not on a remote client). A failed or stopped subagent sends none. At most three at a time, one for the same two within 2 s, none for a wisp that is not out. A message wakes dozing wisps |
 | Make way         | `neomoon-presence-make-way`       | a wisp within 80 px of point backs off while the user types and comes back 2 s after the last keystroke                                            |
 | Play             | `neomoon-presence-play`           | now and then a wisp that has rested five minutes slides through the white space of the main window, into the gaps between paragraphs and out again, never over the text (with whimsy on, at most one trip or game in 6 to 12 minutes, started by a session event). It ends after its path, or at once when that text changes or scrolls, the wisp is grabbed or its agent has work. `M-x neomoon-presence-play-now` (P in the panel) plays one now |
+
+What moves marks text on the screen, never a row that stands for work elsewhere: a call on a file no window shows plays nothing.
 
 `neomoon-presence-flight-speed` (1.0: about 3 s a flight; 2 is twice as fast) is how fast a wisp flies to a new place.
 

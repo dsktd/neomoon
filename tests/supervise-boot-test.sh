@@ -27,4 +27,11 @@ sup $((now - 60))
 grep -q '^start claude-manager$' "$tmp/log" || fail "the starts of earlier boots kept it down: $(cat "$tmp/log")"
 grep '^start claude-[a-z]*$' "$tmp/log" | head -1 | grep -q '^start claude-emacs$' || fail "the editor is not started first: $(cat "$tmp/log")"
 grep -q "$((now - 900))" "$tmp/.config/claude/supervise.json" && fail "the starts of earlier boots are still counted"
+# an update marked as running holds it, but not one that a reboot cut off (2026-12-26: down for 10 minutes)
+mkdir -p "$tmp/claude/.services/update"
+echo "running $((now - 120))" >"$tmp/claude/.services/update/state"
+sup $((now - 5000))
+grep -q '^start ' "$tmp/log" && fail "it started containers during an update"
+sup $((now - 60))
+grep -q '^start claude-manager$' "$tmp/log" || fail "an update from before the boot kept everything down"
 echo ok

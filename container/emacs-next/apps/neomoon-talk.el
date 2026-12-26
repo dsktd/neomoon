@@ -46,6 +46,9 @@
 (require 'neomoon-frame)
 (require 'neomoon-view)
 
+(declare-function neomoon-transcript--blocked "neomoon-transcript")
+(declare-function neomoon-transcript-middle "neomoon-transcript")
+
 
 ;;;; Customization
 
@@ -88,6 +91,8 @@ ZZ sends and ZQ clears.")
   ;; Emacs kill-line there (M-j and M-k belong to the prompt navigation).
   (with-no-warnings
     (evil-define-key* 'insert neomoon-talk-compose-mode-map (kbd "C-k") #'kill-line)
+    ;; SPC SPC writes, from the chat and here (the user, 12-26)
+    (keymap-set neomoon-talk-compose-mode-map "<neomoon-space>" #'evil-insert-state)
     ;; Vim's ZZ writes and quits, ZQ quits without writing: send and clear.
     (evil-define-key* 'normal neomoon-talk-compose-mode-map
       (kbd "ZZ") #'neomoon-talk-compose-send (kbd "ZQ") #'neomoon-talk-compose-clear)))
@@ -147,6 +152,18 @@ pair of a role and a text is dropped."
 (defun neomoon-talk--compose-running-p ()
   "Non-nil while the role's turn runs."
   (equal (neomoon-get (concat "session/" neomoon-talk--compose-role) 'session 'state) "running"))
+
+(defun neomoon-talk-interruptible-p (role)
+  "Non-nil while ROLE's turn can be interrupted: it runs, or a message waits.
+A message that stays queued says that the role is busy even when the session
+document here does not (12-26: three minutes with no way to break in).  Not
+while claude only waits for the API: there is nothing to stop (the user, 12-26)."
+  (let ((key (concat "session/" role)))
+    (and (or (member (neomoon-get key 'session 'state) '("running" "waiting"))
+             (seq-some (lambda (r) (and (equal (alist-get 'op r) "say") (eq (alist-get 'state r) 'queued))) (neomoon-op-list role)))
+         (not (and (or (neomoon-get "network" 'text) (neomoon-get key 'session 'trouble))
+                   (memq (plist-get (neomoon-transcript--blocked role t) :kind)
+                         '(network offline api-down api-error limit signed-out)))))))
 
 (defun neomoon-talk--compose-working ()
   "The working status of the role's turn, or nil when it is idle.
@@ -457,7 +474,6 @@ Skipped words show as an ellipsis."
   (keymap-set (neomoon-view-keymap 'transcript) "R" #'neomoon-talk-rewind)
   (keymap-set (neomoon-view-keymap 'transcript) "<neomoon-space>" #'neomoon-talk-reply))
 
-(declare-function neomoon-transcript-middle "neomoon-transcript")
 
 (defun neomoon-talk-reply ()
   "From a transcript: show its middle at the window's foot, then go to its

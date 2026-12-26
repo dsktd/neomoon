@@ -18,6 +18,7 @@ for f in "$here"/*.sh "$here"/*.nu; do
 	if fixture "$f" "$repo"; then echo "ok   $n"; else fails=$((fails + 1)); echo "FAIL $n: $(tail -n 3 "$tmp/err")"; fi
 	[ "${1:-}" = parents ] || continue
 	sha=$(sed -n 's/^# fixes: \([0-9a-f]*\).*/\1/p' "$f" | head -n 1)
+	[ -n "$sha" ] || continue
 	old=$tmp/parent; rm -rf "$old"; mkdir "$old"
 	git -C "$repo" archive "$sha^" | tar -xf - -C "$old"
 	if fixture "$f" "$old"; then fails=$((fails + 1)); echo "FAIL $n: passes on $sha^ too"; else echo "ok   $n fails on $sha^"; fi

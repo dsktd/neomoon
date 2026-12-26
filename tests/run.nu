@@ -102,6 +102,8 @@ def sandbox []: nothing -> record {
             FAKE_LOG: ($dir | path join calls.log)
             FAKE_STATE: $state
             FAKE_PID: ($nu.pid | into string)
+            NEOMOON_GATE_SECONDS: "5"
+            NEOMOON_GATE_POLL: "0"
         }
     }
 }

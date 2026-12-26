@@ -39,10 +39,10 @@
          (neomoon-source--defs (copy-sequence neomoon-source--defs)) (neomoon-source--watches nil)
          (neomoon-presence-test--temper-file (make-temp-name (expand-file-name "neomoon-temper" temporary-file-directory)))
          (neomoon-presence-test--wisp-shader nil) (neomoon-presence-test--wisp-uniforms nil))
-     (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () t))
+     (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () (null neomoon-fx--refused)))
                ((symbol-function 'neomoon-presence--temper-file) (lambda () neomoon-presence-test--temper-file))
                ((symbol-function 'neomacs-frame-shader)
-                (lambda (src &rest _) (setq neomoon-presence-test--wisp-shader (or src 'off)) 1.0))
+                (lambda (src &rest _) (setq neomoon-presence-test--wisp-shader (or src 'off)) (float-time)))
                ((symbol-function 'neomacs-frame-shader-set-uniform)
                 (lambda (n v) (setf (alist-get n neomoon-presence-test--wisp-uniforms) v))))
        (unwind-protect (progn ,@body)
@@ -68,6 +68,19 @@
    (neomoon-state-flush)
    (should (eql 2 (plist-get (neomoon-presence--wisp-find "a") :mood)))
    (should (equal "a: asking" (neomoon-presence-wisp-label (neomoon-presence--wisp-find "a"))))))
+
+(ert-deftest neomoon-presence-wisp-a-session-that-is-gone-has-none-until-it-is-back ()
+  "A stopped container leaves its session running in the document (12-26)."
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--wisp-session "a" "running")
+   (neomoon-presence-test--wisp-session "b" "idle")
+   (neomoon-presence-wisp-start)
+   (cl-flet ((out () (sort (cl-loop for w in neomoon-presence--wisps unless (plist-get w :fade) collect (plist-get w :id)) #'string<))
+             (link (state) (neomoon-state-load "ui/shim/a" `((state . ,state))) (neomoon-state-flush)))
+     (link 'live) (should (equal (out) '("a" "b")))
+     (link 'down) (should (equal (out) '("b")))
+     (link 'live) (should (equal (out) '("a" "b")))
+     (link 'absent) (should (equal (out) '("b"))))))
 
 (defun neomoon-presence-test--wisp-agents (&rest states)
   "Load session \"a\" running with one subagent per STATES, ids x0, x1..."
@@ -355,6 +368,60 @@
      (neomoon-state-load "ui/settings" '((neomoon-reduced-motion . t)))
      (neomoon-state-flush)
      (should (cl-every (lambda (w) (plist-get w :fade)) neomoon-presence--wisps)))))
+
+;; Off is off: nothing the wisps keep runs, and nothing else brings them back.
+
+(defmacro neomoon-presence-test--counting-syncs (&rest body)
+  "Run BODY; how often the wisps were synced meanwhile."
+  `(let* ((n 0) (count (lambda (&rest _) (cl-incf n))))
+     (advice-add 'neomoon-presence--wisp-sync :before count)
+     (unwind-protect (progn ,@body n) (advice-remove 'neomoon-presence--wisp-sync count))))
+
+(ert-deftest neomoon-presence-wisp-off-ends-the-spin-at-a-work-target ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--wisp-session "a" "running")
+   (neomoon-presence-wisp-start)
+   (neomoon-fx-mark '(neomoon-presence-work "a/x0") 'spin '(10 10 20 20) [1.0 1.0 1.0])
+   (should (assoc '(neomoon-presence-work "a/x0") neomoon-fx--marks))
+   (neomoon-presence-wisp-stop)
+   (should-not neomoon-fx--marks)))
+
+(ert-deftest neomoon-presence-wisp-off-stays-off-when-a-shape-changes ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--wisp-session "a" "running")
+   (neomoon-presence-wisp-start)
+   (neomoon-presence-wisp-stop)
+   (neomoon-presence-wisp-refresh)
+   (should-not neomoon-presence--wisps)
+   (should-not (memq 'wisp neomoon-fx--on))))
+
+(ert-deftest neomoon-presence-wisp-not-drawn-does-no-work-and-comes-back ()
+  (dolist (off '(motion hidden screen refused))
+    (neomoon-presence-test--wisp-with
+     (let ((neomoon-reduced-motion nil) (neomoon-presence--hidden nil) (screen t))
+       (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () (and screen (null neomoon-fx--refused)))))
+         (cl-flet ((switch (on)
+                     (pcase off
+                       ('motion (setq neomoon-reduced-motion (not on)))
+                       ('hidden (setq neomoon-presence--hidden (not on)))
+                       ('screen (setq screen on))
+                       ('refused (setq neomoon-fx--refused (and (not on) '(wisp)))))))
+           (neomoon-presence-test--wisp-session "a" "running")
+           (neomoon-presence-wisp-start)
+           (should neomoon-presence--wisps)
+           (switch nil)
+           (neomoon-presence-test--wisp-session "a" "waiting")
+           (neomoon-state-flush)            ; the one that puts them away
+           (should (cl-every (lambda (w) (plist-get w :fade)) neomoon-presence--wisps))
+           (should (eql 0 (neomoon-presence-test--counting-syncs
+                           (dolist (state '("running" "waiting" "running"))
+                             (neomoon-presence-test--wisp-session "a" state)
+                             (neomoon-state-flush)))))
+           (switch t)
+           (neomoon-presence-test--wisp-session "a" "waiting")
+           (neomoon-state-flush)
+           (let ((w (neomoon-presence--wisp-find "a")))
+             (should (and w (not (plist-get w :fade)) (eql 2 (plist-get w :mood)))))))))))
 
 ;;;; Messages
 
@@ -982,8 +1049,8 @@ The window is (0 0 800 480); session \"a\" is at rest and its wisp is out."
          (neomoon-presence--wisps nil) (neomoon-presence--wisp-sub nil) (neomoon-presence--behavior-sub nil)
          (neomoon-presence-vibe nil) (neomoon-reduced-motion nil) (neomoon-presence-whimsy t)
          (neomoon-presence-persona-enabled t) (neomoon-presence-persona-per-hour 6) (neomoon-presence--persona-active nil))
-     (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () t))
-               ((symbol-function 'neomacs-frame-shader) (lambda (&rest _) 1.0))
+     (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () (null neomoon-fx--refused)))
+               ((symbol-function 'neomacs-frame-shader) (lambda (&rest _) (float-time)))
                ((symbol-function 'neomacs-frame-shader-set-uniform) #'ignore))
        (unwind-protect (progn (neomoon-presence-behavior-start) ,@body)
          (when neomoon-presence--behavior-sub (neomoon-unsubscribe neomoon-presence--behavior-sub))
@@ -1232,6 +1299,29 @@ The window is (0 0 800 480); session \"a\" is at rest and its wisp is out."
      (neomoon-presence-wisp-start)
      (should (equal (plist-get (neomoon-presence--wisp-find "a") :to) (plist-get (neomoon-presence--wisp-find "a/x0") :to))))))
 
+(ert-deftest neomoon-presence-work-a-role-works-where-the-fault-it-repairs-is-seen ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--wisp-session "a" "running")
+   (let ((neomoon-presence-work-functions '(neomoon-health--warning-work)) (neomoon-health--repairs nil) (neomoon-heal--seen (make-hash-table :test #'equal))
+         (neomoon-heal-file (make-temp-file "errors")) (neomoon-heal-emit-function #'ignore) (key '(neomoon-presence-work "a")) sig)
+     (unwind-protect
+         (cl-letf (((symbol-function 'neomoon-presence--work-spot) (lambda (target) (and target '(400 . 300))))
+                   ((symbol-function 'neomoon-presence--work-rect) (lambda (_) '(390 290 16 16)))
+                   ((symbol-function 'get-buffer-window) (lambda (&rest _) 'win)))
+           (let ((neomoon-report-where (lambda () (list (current-buffer) "n")))) (setq sig (plist-get (neomoon-heal-report 'fallback 'x "no font") :id)))
+           (neomoon-presence-wisp-start)
+           (should-not (equal '(400 . 300) (plist-get (neomoon-presence--wisp-find "a") :to)))
+           (neomoon-api-call (list "errors" "repair" "sig" sig "role" "a"))
+           (should (equal (list (current-buffer) "n") (neomoon-presence--work-target "a")))
+           (should (equal '(400 . 300) (plist-get (neomoon-presence--wisp-find "a") :to)))
+           (should (alist-get key neomoon-fx--marks nil nil #'equal))
+           ;; resolved: it lifts and the mark is gone
+           (neomoon-state-load "resolved" `((sigs (,(intern sig) (at . ,(+ 5 (float-time)))))))
+           (neomoon-health-warnings-clear)
+           (should-not neomoon-health--repairs)
+           (should-not (alist-get key neomoon-fx--marks nil nil #'equal)))
+       (delete-file neomoon-heal-file)))))
+
 (ert-deftest neomoon-presence-work-the-error-line-of-a-brief-is-its-signature ()
   (should (equal "abcd1234" (neomoon-presence--work-sig "fix\nerror: abcd1234\nmore")))
   (should-not (neomoon-presence--work-sig "error: abcd12"))
@@ -1441,219 +1531,6 @@ The window is (0 0 800 480); session \"a\" is at rest and its wisp is out."
          (should (< (abs (- (* 0.8 (- (car out) (car rest))) (- (car in) (car rest)))) 1e-6)))))))
 
 
-;;;; Reading
-
-(defmacro neomoon-presence-test--read-with (&rest body)
-  "Run BODY in a buffer of 200 lines visiting /r, lines 11 to 30 in a window.
-Session \"a\" runs and its wisp is out; the text's rect is (0 Y 800 H) of
-16 px lines."
-  `(neomoon-presence-test--wisp-with
-    (with-temp-buffer
-      (insert (mapconcat #'number-to-string (number-sequence 1 200) "\n"))
-      (let* ((buf (current-buffer)) (neomoon-presence--read-held nil) (neomoon-reduced-motion nil)
-             (top (progn (goto-char (point-min)) (forward-line 10) (point)))
-             (bot (progn (forward-line 20) (point))))
-        (cl-letf (((symbol-function 'get-file-buffer) (lambda (f) (and (equal f "/r") buf)))
-                  ((symbol-function 'get-buffer-window) (lambda (b &rest _) (and (eq b buf) 'win)))
-                  ((symbol-function 'window-start) (lambda (&rest _) top))
-                  ((symbol-function 'window-end) (lambda (&rest _) bot))
-                  ((symbol-function 'neomoon-fx--box)
-                   (lambda (_w b e _k) (list 0 (* 16 (- (line-number-at-pos b) 11)) 800 (* 16 (count-lines b e))))))
-          (neomoon-presence-test--react-blocks '((type . "user") (id . "u1")))
-          (neomoon-presence-wisp-start)
-          ,@body)))))
-
-(defun neomoon-presence-test--read (id &rest input)
-  "Session \"a\" calls Read, block ID, with INPUT (a plist of its fields)."
-  (neomoon-presence-test--react-blocks
-   `((type . "tool_use") (id . ,id) (tool . "Read")
-     (input . ,(cl-loop for (k v) on input by #'cddr collect (cons k v))))))
-
-(ert-deftest neomoon-presence-read-a-read-of-a-shown-file-holds-the-wisp-on-its-lines-under-a-band ()
-  (neomoon-presence-test--read-with
-   (neomoon-presence-test--read "t1" 'file_path "/r" 'offset 21 'limit 5)
-   (let ((h (assoc "a" neomoon-presence--read-held))
-         (m (alist-get '(neomoon-presence-read "a") neomoon-fx--marks nil nil #'equal)))
-     (should (= 5 (nth 3 h)))
-     (should (= 1.5 (nth 5 h)))
-     (should (eq 'read (plist-get m :kind)))
-     (should (equal '(0 160 800 80) (plist-get m :rect)))
-     (should (= 5 (floor (plist-get m :strength))))
-     (should (< 0.0 (- (plist-get m :strength) 5) 1.0))
-     ;; the wisp is beside the band, between the first and the last line read
-     (let ((to (plist-get (neomoon-presence--wisp-find "a") :to)))
-       (should (= 14 (car to)))
-       (should (<= 168 (cdr to) 232)))
-     (should (gethash '(neomoon-presence-read "a") neomoon-sched--pending))
-     ;; its time is up: the step lets it go
-     (setf (nth 4 h) (- (float-time) 2))
-     (neomoon-presence--read-step "a")
-     (should-not neomoon-presence--read-held)
-     (should-not (gethash '(neomoon-presence-read "a") neomoon-sched--pending))
-     (should-not (alist-get '(neomoon-presence-read "a") neomoon-fx--marks nil nil #'equal))
-     (should-not (neomoon-presence--read-shape "a" 1 nil)))))
-
-(ert-deftest neomoon-presence-read-the-whole-file-is-the-lines-in-the-window-at-the-reading-pace ()
-  (neomoon-presence-test--read-with
-   (neomoon-presence-test--read "t1" 'file_path "/r")
-   (let ((h (assoc "a" neomoon-presence--read-held)))
-     (should (= 20 (nth 3 h)))
-     (should (= (/ 20 neomoon-presence--read-pace) (nth 5 h))))))
-
-(ert-deftest neomoon-presence-read-a-new-read-replaces-the-old-and-one-out-of-sight-ends-it ()
-  (neomoon-presence-test--read-with
-   (neomoon-presence-test--read "t1" 'file_path "/r" 'offset 12 'limit 3)
-   (neomoon-presence-test--read "t2" 'file_path "/r" 'offset 25 'limit 2)
-   (should (= 1 (length neomoon-presence--read-held)))
-   (should (= 2 (nth 3 (car neomoon-presence--read-held))))
-   (should (= 1 (length neomoon-fx--marks)))
-   ;; lines no window shows, then a file no buffer visits
-   (neomoon-presence-test--read "t3" 'file_path "/r" 'offset 100 'limit 5)
-   (should-not neomoon-presence--read-held)
-   (should-not neomoon-fx--marks)
-   (neomoon-presence-test--read "t4" 'file_path "/r" 'offset 12)
-   (should neomoon-presence--read-held)
-   (neomoon-presence-test--read "t5" 'file_path "/elsewhere")
-   (should-not neomoon-presence--read-held)))
-
-(ert-deftest neomoon-presence-read-nothing-with-reduced-motion-switched-off-or-for-another-tool ()
-  (neomoon-presence-test--read-with
-   (neomoon-presence-test--react-blocks '((type . "tool_use") (id . "t0") (tool . "Grep") (input (file_path . "/r"))))
-   (should-not neomoon-presence--read-held)
-   (let ((neomoon-presence-reading-band nil)) (neomoon-presence-test--read "t1" 'file_path "/r"))
-   (should-not neomoon-presence--read-held)
-   (let ((neomoon-reduced-motion t)) (neomoon-presence-test--read "t2" 'file_path "/r"))
-   (should-not neomoon-presence--read-held)
-   (should-not neomoon-fx--marks)))
-
-(ert-deftest neomoon-presence-read-a-subagents-read-moves-its-own-wisp ()
-  (neomoon-presence-test--read-with
-   (neomoon-state-load "session/a" '((session (state . "running")) (turns) (permissions)
-                                     (blocks ((id . "p1") (type . "tool_use") (tool . "Agent") (input (prompt . "x")))
-                                             ((id . "t1") (type . "tool_use") (tool . "Read") (agent . "x0")
-                                              (input (file_path . "/r") (offset . 11) (limit . 4))))
-                                     (agents ((id . "x0") (state . "running") (parent_block . "p1")))))
-   (neomoon-state-flush)
-   (should (equal '("a/x0") (mapcar #'car neomoon-presence--read-held)))
-   (should (= 14 (car (plist-get (neomoon-presence--wisp-find "a/x0") :to))))
-   (should-not (= 14 (car (plist-get (neomoon-presence--wisp-find "a") :to))))))
-
-;; A call no file buffer plays, over its row of the transcript.
-
-(defmacro neomoon-presence-test--row-with (&rest body)
-  "Run BODY as `neomoon-presence-test--read-with', the transcript of \"a\" open.
-Its rows whose key starts with t are on screen, each (0 96 800 16); the
-first line of each ends in the square (300 96 16 16)."
-  `(neomoon-presence-test--read-with
-    (let ((tr (get-buffer-create "*nm:transcript a*")) (neomoon-presence-reading-band t)
-          (neomoon-presence-nibble-spill t) (neomoon-presence-fishing-line t))
-      (unwind-protect
-          (cl-letf (((symbol-function 'neomoon-fx-node-rect)
-                     (lambda (_buf key where)
-                       (and (string-prefix-p "t" key) (if (eq where 'node) '(0 96 800 16) '(300 96 16 16))))))
-            ,@body)
-        (kill-buffer tr)))))
-
-(defun neomoon-presence-test--tool (id tool &rest input)
-  "Session \"a\" calls TOOL, block ID, with INPUT (a plist of its fields)."
-  (neomoon-presence-test--react-blocks
-   `((type . "tool_use") (id . ,id) (tool . ,tool) (input . ,(cl-loop for (k v) on input by #'cddr collect (cons k v))))))
-
-(defun neomoon-presence-test--mark (&rest key) (alist-get key neomoon-fx--marks nil nil #'equal))
-
-(ert-deftest neomoon-presence-row-a-read-no-file-shows-plays-the-band-over-its-row-of-the-transcript ()
-  (neomoon-presence-test--row-with
-   (let ((job '(neomoon-presence-row "a")))
-     ;; a call the stream opened has no input yet: nothing
-     (neomoon-presence-test--tool "t0" "Grep")
-     (should-not (gethash job neomoon-sched--pending))
-     ;; its input came: the row plays once the transcript drew it
-     (neomoon-presence-test--tool "t0" "Grep" 'pattern "x")
-     (should-not neomoon-presence--read-held)
-     (neomoon-presence-test--run job)
-     (let ((h (assoc "a" neomoon-presence--read-held)) (m (neomoon-presence-test--mark 'neomoon-presence-read "a")))
-       (should (equal "t0" (nth 2 h)))
-       (should (eq 'read (plist-get m :kind)))
-       (should (equal '(0 96 800 16) (plist-get m :rect)))
-       ;; no lines in its value: the shader crosses the row
-       (should (= 0 (floor (plist-get m :strength))))
-       ;; the wisp is held beside the row, and let go when the band is through
-       (should (equal '(1 330 . 104) (neomoon-presence--read-shape "a" 1 nil)))
-       (should (equal [0 0 0 0] (alist-get 'wc0 neomoon-presence-test--wisp-uniforms)))
-       (setf (nth 4 h) (- (float-time) 2))
-       (neomoon-presence--read-step "a")
-       (should-not neomoon-presence--read-held)
-       (should-not neomoon-fx--marks))
-     ;; a Read of a file no window shows and a Glob play over their rows too
-     (neomoon-presence-test--tool "t1" "Read" 'file_path "/elsewhere")
-     (neomoon-presence-test--run job)
-     (should (equal "t1" (nth 2 (assoc "a" neomoon-presence--read-held))))
-     (neomoon-presence-test--tool "t2" "Glob" 'pattern "*.el")
-     (neomoon-presence-test--run job)
-     (should (equal '("t2") (mapcar (lambda (h) (nth 2 h)) neomoon-presence--read-held)))
-     ;; the file is shown: it wins, and no row is asked for
-     (neomoon-presence-test--tool "t3" "Read" 'file_path "/r" 'offset 12 'limit 3)
-     (should (consp (nth 2 (assoc "a" neomoon-presence--read-held))))
-     (should-not (gethash job neomoon-sched--pending)))))
-
-(ert-deftest neomoon-presence-row-nothing-off-screen-switched-off-or-with-reduced-motion ()
-  (neomoon-presence-test--row-with
-   (let ((job '(neomoon-presence-row "a")))
-     (neomoon-presence-test--tool "u9" "Grep" 'pattern "x") ; a row the window does not show
-     (neomoon-presence-test--run job)
-     (let ((neomoon-presence-reading-band nil))
-       (neomoon-presence-test--tool "t1" "Grep" 'pattern "x")
-       (neomoon-presence-test--run job))
-     (let ((neomoon-reduced-motion t))
-       (neomoon-presence-test--tool "t2" "Edit" 'file_path "/e" 'old_string "a" 'new_string "b")
-       (neomoon-presence-test--run job))
-     (let ((neomoon-presence-nibble-spill nil) (neomoon-presence-fishing-line nil))
-       (neomoon-presence-test--tool "t3" "Edit" 'file_path "/e" 'old_string "a" 'new_string "b")
-       (neomoon-presence-test--run job))
-     (should-not neomoon-presence--read-held)
-     (should-not neomoon-fx--marks)
-     (should-not (gethash '(neomoon-presence-read "a") neomoon-sched--pending)))))
-
-(ert-deftest neomoon-presence-row-an-edit-no-file-shows-nibbles-and-spills-at-its-row-on-a-fishing-line ()
-  (neomoon-presence-test--row-with
-   (let ((job '(neomoon-presence-row "a")))
-     (cl-flet ((motes () (sort (cl-loop for (key) in neomoon-fx--marks
-                                        when (eq (car key) 'neomoon-presence-motes) collect (cadr key))
-                               #'string<))
-               (edit (id tool &rest input)
-                 (setq neomoon-fx--marks nil)
-                 (apply #'neomoon-presence-test--tool id tool input)
-                 (when (gethash job neomoon-sched--pending) (neomoon-presence-test--run job))))
-       (edit "t1" "Edit" 'file_path "/e" 'old_string "old" 'new_string "new")
-       (should (equal '(nibble spill) (motes)))
-       ;; the wisp hangs up and to the right of the row, its line down to the row's end
-       (should (equal '(356 . 82) (plist-get (neomoon-presence--wisp-find "a") :to)))
-       (should (equal [316 104 1 0] (alist-get 'wc0 neomoon-presence-test--wisp-uniforms)))
-       (let ((m (neomoon-presence-test--mark 'neomoon-presence-motes 'nibble "a")))
-         ;; the motes go to the wisp, over the row grown to hold it
-         (should (= (+ 356 (* 4096 82)) (plist-get m :strength)))
-         (should (equal '(0 58 800 54) (plist-get m :rect))))
-       (should-not (neomoon-presence-test--mark 'neomoon-presence-read "a"))
-       ;; only what the call holds: a new file spills, a deletion of a MultiEdit is nibbled
-       (edit "t2" "Write" 'file_path "/e" 'content "text")
-       (should (equal '(spill) (motes)))
-       (edit "t3" "MultiEdit" 'file_path "/e" 'edits '(((old_string . "gone") (new_string . ""))))
-       (should (equal '(nibble) (motes)))
-       ;; each switch gates its own effect
-       (let ((neomoon-presence-fishing-line nil))
-         (edit "t4" "Edit" 'file_path "/e" 'old_string "a" 'new_string "")
-         (should (equal '(nibble) (motes)))
-         (should (equal '(330 . 104) (plist-get (neomoon-presence--wisp-find "a") :to)))
-         (should (equal [0 0 0 0] (alist-get 'wc0 neomoon-presence-test--wisp-uniforms))))
-       (let ((neomoon-presence-nibble-spill nil))
-         (edit "t5" "Edit" 'file_path "/e" 'old_string "a" 'new_string "b")
-         (should-not (motes))
-         (should (equal "t5" (nth 2 (assoc "a" neomoon-presence--read-held)))))
-       ;; a window shows the file: its revert plays the edit, the row does not
-       (neomoon-presence-test--tool "t6" "Edit" 'file_path "/r" 'old_string "a" 'new_string "b")
-       (should-not (gethash job neomoon-sched--pending))))))
-
-
 ;;;; Panel
 
 (defmacro neomoon-presence-test--panel-with (&rest body)
@@ -1678,7 +1555,7 @@ first line of each ends in the square (300 96 16 16)."
       (should (or (commandp sym) (memq sym (neomoon-settings-vars)))))
     ;; every effect switch of the group is on the panel
     (dolist (sym '(neomoon-presence-roam neomoon-presence-edge-excursion neomoon-presence-lantern neomoon-presence-lens
-                   neomoon-presence-reading-band neomoon-presence-ink neomoon-presence-nibble-spill
+                   neomoon-presence-ink neomoon-presence-nibble-spill
                    neomoon-presence-fishing-line neomoon-presence-make-way))
       (should (assq sym rows))
       (should (eq t (default-value sym))))))

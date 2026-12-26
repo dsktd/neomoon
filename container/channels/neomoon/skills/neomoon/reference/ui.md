@@ -12,11 +12,12 @@ the SPC leader and its menus (the preset app; SPC h help, SPC T tools, SPC r pic
 table, `?` a view's menu. Roles are tab-bar tabs (`gt` / `gT`, mouse-8 / mouse-9); a click focuses one, a
 middle click gives it a frame of its own. A busy role wears the activity mark (`…` in the run colour: a turn,
 compaction included) on its tab and on the phone's strip piece, and so does the gutter of a message of the user's
-that waits for it, until the session takes it. The busy row at the end of a chat, under
-the session's last words, says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
+that waits for it, until the session takes it. A chat ends with the busy row, the user's
+message that waits (what they send meanwhile is added to it, while it can still be taken back) with `Edit`, then the message
+they are writing. The busy row says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
 it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. It is always
-one line, blank when idle. Below it, in this order: the user's message that waits (what they send meanwhile is added to it, while it can still be taken back) with `Edit`, then
-`Interrupt turn, send now` (none while compacting, or when nothing is queued yet), then the message they are writing.
+one line, blank when idle. The calls that are written or run are right below the message box, on a plate (one being written as far as it came, with a `…`), commands whole, formatted and coloured; each
+goes folded to the commands once it is done. `Hold to interrupt` is on the line above the message box for the whole turn, and while a message is queued (it is sent then); not while claude only waits for the network or the API.
 Before any container restart the strip says so (`Containers restart once the update is built (step 12/29)`, `Containers
 restart in a moment`, `Restarting now: manager, this editor`, `Restart waits until manager is quiet`).
 While the network itself is bad the strip at the top says so in one line (`DNS is slow: 5 s per lookup (since 09:50)`)
@@ -45,7 +46,7 @@ timeline gutter, the speaker named once per run), then Live (the role's running 
 what it waits on and what is next, a build folded into the agent that runs it and a wait on you first, a waiting
 permission's card, and, while an agent or a command runs or is queued, a milestone's progress), then
 the commands (tool rows, folded by default). With something in Live it sits between two bars, `chat` above and
-`commands` below; with nothing running or queued and no card they are one plain rule. TAB and S-TAB go round the buttons on screen, RET presses the one at point; `za` folds a row, C-TAB all, `^` goes to the bar above
+`commands` below; with nothing running or queued and no card they are one plain rule. TAB on a command row (or `za`) opens it with the whole command, formatted and coloured; elsewhere TAB, and S-TAB everywhere, go round the buttons on screen, RET presses the one at point; C-TAB all, `^` goes to the bar above
 the commands (the plain rule, or `commands`),
 n and p step by command row, M-n and M-p by node, ]] and [[ by node; RET on a command row opens its whole output
 in a side window (asked of the session daemon when it was cut). Each task in Live, with all that runs under it, is a plate with round corners, every other one slightly lighter; the counts stand above them. A Live entry whose title (the agent's description) differs from its purpose has that title as its first line, a heading. RET or a click (a tap on the phone) on a Live agent row opens that agent's detail (type, state, model, start, goal, current tool, last output). s searches the session's blocks, S lists the
@@ -60,6 +61,7 @@ into the compose box). Like every input op it is the user's: never send it for a
 
 ## Compose and ops
 
+`C-+`, `C--`, `C-0` and Ctrl with the wheel zoom the whole editor (setting `neomoon-preset-zoom`, kept; not the phone).
 The compose box is the last entry of the chat (on a phone a box at the foot); SPC SPC goes to it, G leaves it. C-c C-c sends: a `say` op
 with an id, kept in `ui/ops` (`~/claude/.services/emacs/next/ops.eld`) and drawn as pending until the session
 holds the text; a session socket with input off takes it through the role's bus inbox ("queued"), and a refusal

@@ -121,9 +121,9 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
          (setq features (seq-difference features '(neomoon-rlt-a neomoon-rlt-b neomoon-rlt-c)))))))
 
 (defun neomoon-elc-test--wait ()
-  "Wait for the batch Emacs of the build to end."
+  "Wait until the build has ended and was taken in: its buffer is killed then."
   (with-timeout (120 (error "the build did not end"))
-    (while (process-live-p neomoon-elc--proc) (accept-process-output nil 0.1))))
+    (while (buffer-live-p (process-buffer neomoon-elc--proc)) (accept-process-output nil 0.1))))
 
 (ert-deftest neomoon-elc-names-the-files-of-the-reload ()
   (should (equal (neomoon-elc-files) (neomoon-reload-files)))

@@ -182,7 +182,7 @@ in the Neomoon menu); "Claude Code cannot be started here" that `claude` is not 
 A tool whose containers must run on the host is a systemd user unit there, declared by the user in their Nix config
 (`programs.neomoon.hostServices.<name> = { unit; port; }`; what exists: `host_services` in `/run/claude-config.json`).
 Here it is a service like any other, off until needed: `claude-services start <name>`, `stop <name>`, `logs <name>`.
-Its port answers at `127.0.0.1:<port>` in every container, with no `neom port add`; a first start may download images, so
+Its port answers at `127.0.0.1:<port>` in every role's container (one tool, shared by all), with no `neom port add`; a first start may download images, so
 wait for the port in the background. Stop it when the work is done. A recreate of this container leaves it running, and
 a stop on the host stops it here too. You cannot add one: tell the user which unit and port to declare.
 

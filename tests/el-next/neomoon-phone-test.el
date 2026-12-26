@@ -10,13 +10,13 @@
   (with-temp-buffer
     (setq-local neomoon-talk--compose-role "r")
     (cl-flet ((bar () (substring-no-properties (neomoon-phone-compose-bar))))
-      (cl-letf (((symbol-function 'neomoon-talk--compose-running-p) #'ignore)
+      (cl-letf (((symbol-function 'neomoon-talk-interruptible-p) #'ignore)
                 ((symbol-function 'neomoon-talk-compose-target) (lambda () " To R")))
         (should (string-match-p "\\` *\\+ +To R +Send *\\'" (bar)))
         (insert "hi")
         (should (string-match-p "\\+ +Clear .*Send" (bar)))
         (should-not (string-match-p "Stop" (bar)))
-        (cl-letf (((symbol-function 'neomoon-talk--compose-running-p) #'always))
+        (cl-letf (((symbol-function 'neomoon-talk-interruptible-p) #'always))
           (should (string-match-p "\\+ +Stop +Clear .*Send" (bar))))
         ;; the + offers what to attach, and a choice brings the buttons back
         (let (did)

@@ -465,11 +465,12 @@ column, and then a rule parts all rows."
 (define-derived-mode neomoon-view-mode special-mode "nm"
   "Major mode of a view buffer."
   (setq header-line-format '(:eval (neomoon-view-header)))
-  (setq-local revert-buffer-function (lambda (&rest _) (neomoon-view-clear)))   ; else every file's
+  (setq-local revert-buffer-function (lambda (&rest _) (neomoon-view-clear))   ; else every file's
+              nobreak-char-display nil)   ; those of a button look like its others
   (add-hook 'window-buffer-change-functions #'neomoon-view--shown nil t)
   (add-hook 'kill-buffer-hook #'neomoon-view--kill nil t)
   (buffer-disable-undo))   ; each redraw kept its old text in the undo list: 1.4M intervals in a day
-(dolist (b (buffer-list)) (with-current-buffer b (when (derived-mode-p 'neomoon-view-mode) (buffer-disable-undo)))) ; a reload
+(dolist (b (buffer-list)) (with-current-buffer b (when (derived-mode-p 'neomoon-view-mode) (setq-local nobreak-char-display nil) (buffer-disable-undo)))) ; a reload
 
 (defvar-local neomoon-view-note nil "What the header line says after the view's title, or nil.")
 
@@ -492,7 +493,26 @@ only the role's name."
   ;; :every and :anchor live on the name, not in the struct: a live reload keeps the old structs (12-12)
   (dolist (k '(:every :anchor))
     (put name (intern (concat "neomoon-view-" (substring (symbol-name k) 1))) (plist-get props k)) (cl-remf props k))
+  ;; the map stays the one the open buffers have, with the keys other apps put on it
+  (when-let* ((keys (plist-get props :keys)) (old (gethash name neomoon-view--defs)) (map (neomoon-view--def-keys old)))
+    (setq props (plist-put (copy-sequence props) :keys (neomoon-view--keys-into map keys))))
   (puthash name (apply #'neomoon-view--def-make :name name props) neomoon-view--defs))
+
+(defun neomoon-view--keys-into (map keys)
+  "MAP with the bindings of the keymap KEYS put into it.
+Not into itself: a view can give the same map again, and that can be circular."
+  (unless (eq map keys)
+    (map-keymap (lambda (event binding)
+                  (let ((was (lookup-key map (vector event))))
+                    (if (and (keymapp binding) (keymapp was)) (neomoon-view--keys-into was binding)
+                      (define-key map (vector event) binding))))
+                keys))
+  map)
+
+(defun neomoon-view-use-keys ()
+  "Give this buffer the keys of its view."
+  (use-local-map (make-composed-keymap (delq nil (list (neomoon-view--def-keys neomoon-view--def))) neomoon-view-mode-map))
+  (neomoon-view--evil-keys))
 
 (defmacro neomoon-defview (name &rest props)
   "Define the view NAME; PROPS are :reads, :nodes, :draw, :keys, :args, :every,
@@ -582,9 +602,11 @@ within a minute (a session filled again) gets back a window not moved since."
          (back (lambda (s) (let ((p (and s (neomoon-view-pos (car s))))) (and p (min (point-max) (+ p (cdr s)))))))
          ;; a window follows the anchor while it is wholly on screen, or not yet redisplayed since it followed
          (still (lambda (w) (let ((s (window-parameter w 'neomoon-view-start))) (and (or (null s) (eql s (window-start w))) (zerop (window-vscroll w t))))))
-         ;; (TIME LANDED START POINT) of a window whose node went, while it is still where that left it
+         ;; (TIME LANDED START POINT) of a window whose node went, while it is still where that left it: LANDED
+         ;; is (POINT . START), START nil when redisplay had to move it.  zz moves the start alone (12-26)
          (lost (lambda (w) (let ((l (window-parameter w 'neomoon-view-lost)))
-                             (and l (< (- (float-time) (car l)) 60) (equal (nth 1 l) (funcall spot (window-point w))) l))))
+                             (and l (< (- (float-time) (car l)) 60) (equal (car (nth 1 l)) (funcall spot (window-point w)))
+                                  (or (null (cdr (nth 1 l))) (equal (cdr (nth 1 l)) (funcall spot (window-start w)))) l))))
          (ends (let ((p (funcall at))) (cl-loop for w in windows when (and (not (funcall lost w)) (= (window-point w) p) (or (pos-visible-in-window-p p w) (funcall still w))) collect w)))
          (keep (cl-loop for w in windows unless (memq w ends) collect   ; a cut node or an erase sent a reader to the top (12-13)
                         (cons w (or (cddr (funcall lost w))
@@ -612,7 +634,10 @@ within a minute (a session filled again) gets back a window not moved since."
           (when (and start (/= start (window-start w))) (set-window-start w start t))
           (when-let* ((to (or point (cl-some #'neomoon-view-pos (alist-get w above))))) (neomoon-view--window-point w to))
           (set-window-parameter w 'neomoon-view-lost
-                                (and p (not point) (list (or since (float-time)) (funcall spot (window-point w)) s p))))))))
+                                (and p (not point) (list (or since (float-time))
+                                                      (cons (funcall spot (window-point w))
+                                                            (and (pos-visible-in-window-p (window-point w) w) (funcall spot (window-start w))))
+                                                      s p))))))))
 
 (defun neomoon-view-node-update (key data)
   "Draw node KEY again with DATA, in place and alone.
@@ -695,13 +720,25 @@ Each window keeps its point and start, shifted when they follow the node."
   "Point every view buffer at the current definition of its view and mark it dirty."
   (dolist (buf (neomoon-view-buffers))
     (with-current-buffer buf
-      (when-let* ((def (gethash (neomoon-view-name) neomoon-view--defs))) (setq neomoon-view--def def))
+      (when-let* ((def (gethash (neomoon-view-name) neomoon-view--defs)))
+        (setq neomoon-view--def def)
+        ;; an app that has its own keys here for now gives the view's back itself
+        (when (eq (keymap-parent (or (current-local-map) (make-sparse-keymap))) neomoon-view-mode-map) (neomoon-view-use-keys)))
       (setq neomoon-view--dirty t))))
 
 (defun neomoon-view-clear ()
   "Erase this buffer and draw it from nothing."
   (let ((inhibit-read-only t) (inhibit-modification-hooks t))
     (funcall neomoon-view-draw-function (lambda () (erase-buffer) (setq neomoon-view--cells nil) (neomoon-view-render)))))
+
+(defun neomoon-view-redraw-all ()
+  "Draw every node of every view again, in place, though its data is the same.
+A hidden view is drawn when it is shown; windows keep their places."
+  (dolist (buf (neomoon-view-buffers))
+    (with-current-buffer buf
+      (dolist (c neomoon-view--cells) (setf (nth 1 c) 'neomoon-view-stale))
+      (setq neomoon-view--dirty 'now)))
+  (neomoon-view-flush))
 
 (defun neomoon-view--render-safe ()
   "Draw this buffer; one that cannot draw is a warning, not a failed flush or open."
@@ -738,9 +775,7 @@ Each window keeps its point and start, shifted when they follow the node."
       (unless (derived-mode-p 'neomoon-view-mode)
         (neomoon-view-mode)
         (setq neomoon-view--def def neomoon-view-arg arg)
-        (use-local-map (make-composed-keymap (delq nil (list (neomoon-view--def-keys def)))
-                                             neomoon-view-mode-map))
-        (neomoon-view--evil-keys)
+        (neomoon-view-use-keys)
         (let ((reads (neomoon-view--def-reads def)))
           (setq neomoon-view--subs
                 (mapcar (lambda (p) (neomoon-subscribe p (lambda (_) (when (buffer-live-p buf)
@@ -817,6 +852,9 @@ nil: every click presses.  A phone's taps always do."
           (setq armed (float-time))
           (message "Press again to confirm"))))))
 
+(defvar neomoon-widget-space ?\u00a0
+  "The space in a button: no line wraps at it.  A plain one stayed behind alone.")
+
 (cl-defun neomoon-widget-button (label role action &key help confirm)
   "LABEL as a button of ROLE (a key of `neomoon-widget--faces') running ACTION.
 ACTION is a function of no arguments; nil, like the `disabled' role, makes
@@ -825,6 +863,7 @@ the first press only arm it; `hold' or `drag' also asks for that gesture
 of the mouse when `neomoon-widget-confirm-maps' has it."
   (let* ((face (or (cdr (assq role neomoon-widget--faces)) 'neomoon-button))
          (text (concat " " label " "))
+         (text (if (< (string-width text) 40) (subst-char-in-string ?\s neomoon-widget-space (string-to-multibyte text)) text))
          (live (and action (not (eq role 'disabled))))
          (string (propertize text 'face face)))
     (when live
@@ -837,14 +876,24 @@ of the mouse when `neomoon-widget-confirm-maps' has it."
     (when help (put-text-property 0 (length string) 'help-echo help string))
     string))
 
+(defconst neomoon-widget-repeat-gap 0.25 "Seconds within which the next press by key is the same key, still held.")
+
+(defvar neomoon-widget--key-time 0 "When a key last pressed a widget, or repeated that.")
+
 (defun neomoon-widget-press (&optional event)
-  "Press the widget under the pointer or point; elsewhere only move point."
+  "Press the widget under the pointer or point; elsewhere only move point.
+A key that is held presses once, not at each repeat: RET held on a button sent
+six interrupts (12-26)."
   (interactive (list last-nonmenu-event))
   (let* ((posn (and (mouse-event-p event) (event-start event)))
-         (window (and posn (posn-window posn))))
-    (with-current-buffer (if (window-live-p window) (window-buffer window) (current-buffer))
-      (when posn (goto-char (posn-point posn)))
-      (neomoon-widget-run (neomoon-widget-at)))))
+         (window (and posn (posn-window posn)))
+         (key (and event (not posn))))
+    (unless (and key (eq last-command 'neomoon-widget-press)
+                 (< (- (float-time) neomoon-widget--key-time) neomoon-widget-repeat-gap))
+      (with-current-buffer (if (window-live-p window) (window-buffer window) (current-buffer))
+        (when posn (goto-char (posn-point posn)))
+        (neomoon-widget-run (neomoon-widget-at))))
+    (when key (setq neomoon-widget--key-time (float-time)))))
 
 (defun neomoon-widget-run (action)
   "Run ACTION, a widget's, unless one runs; say why when it does not or fails."

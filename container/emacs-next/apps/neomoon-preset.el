@@ -19,7 +19,7 @@
 
 ;;;; Structure:
 
-;; Five apps, one `neomoon-app' form each, so each switches off alone; :was names the id
+;; Six apps, one `neomoon-app' form each, so each switches off alone; :was names the id
 ;; role tabs, plan and notes had (`nm-role-tabs', `nm-plan', `nm-notes'; the
 ;; notes need host files, so a remote client does not start them).  An app puts
 ;; rows of its own in the leader menu with `neomoon-preset-leader-functions'.  The preset
@@ -464,6 +464,83 @@ wheel-down), GNU Emacs on X as mouse-8 and mouse-9 (12-19)."
     (keymap-global-set fwd #'neomoon-preset-tab-next)))
 
 
+;;;; Zoom
+;; All text larger or smaller at once: the size of the `default' face, so columns, images and
+;; text grow together.  Stock C-wheel scales one buffer's text alone, and the timeline and
+;; the columns of a view stay the frame's (the user, 12-26); C-x C-= still does that.
+
+(defcustom neomoon-preset-zoom 0
+  "Steps by which all text is larger, a tenth each; below 0 smaller."
+  :type 'integer :group 'neomoon-preset :initialize #'custom-initialize-default
+  :set (lambda (var value) (set-default var (max -6 (min 12 value)))
+         (neomoon-defer #'neomoon-preset--zoom-apply 0.05 'neomoon-preset-zoom)))
+
+(defvar neomoon-preset--zoom-base nil "The height of the `default' face without the zoom.")
+(defvar neomoon-preset--zoom-height nil "The height the zoom gave the `default' face.")
+(defvar neomoon-preset--zoom-turned 0 "Pixels of a precise wheel not yet made a step.")
+
+(defconst neomoon-preset--zoom-rounding 5
+  "How far the display may put a height from the one asked for: half a pixel.
+A face's height is in tenths of a point, a pixel at most a point.")
+
+(defun neomoon-preset--zoom-own-p (height)
+  "Whether HEIGHT is the zoom's, as the display rounded it.
+84 came back as 83, was taken for a new font and was zoomed again at each
+new window and reload (12-26)."
+  (and neomoon-preset--zoom-height (<= (abs (- height neomoon-preset--zoom-height)) neomoon-preset--zoom-rounding)))
+
+(defun neomoon-preset-unzoomed (height)
+  "HEIGHT of the `default' face as it is without the zoom."
+  (if (neomoon-preset--zoom-own-p height) neomoon-preset--zoom-base height))
+
+(defun neomoon-preset--zoom-apply ()
+  "Give the `default' face the size of `neomoon-preset-zoom', if a window is open.
+A height that is not the zoom's own (a new font) is the new base."
+  (when-let* ((frame (if (display-graphic-p) (selected-frame) (seq-find #'display-graphic-p (frame-list))))
+              (height (face-attribute 'default :height frame)))
+    (setq neomoon-preset--zoom-base (neomoon-preset-unzoomed height))
+    (let ((new (round (* neomoon-preset--zoom-base (expt 1.1 neomoon-preset-zoom)))) (frame-inhibit-implied-resize t))
+      (unless (eql new (if (neomoon-preset--zoom-own-p height) neomoon-preset--zoom-height height))
+        (set-face-attribute 'default nil :height new)
+        (setq neomoon-preset--zoom-height new)
+        (neomoon-view-redraw-all)))))
+
+(defun neomoon-preset-zoom-in (&optional steps)
+  "Make all text STEPS steps larger, and keep it so."
+  (interactive "p")
+  (let ((new (max -6 (min 12 (+ neomoon-preset-zoom (or steps 1))))))
+    (unless (eql new neomoon-preset-zoom) (neomoon-settings-set 'neomoon-preset-zoom new))
+    (message "Zoom %d%%" (round (* 100 (expt 1.1 new))))))
+
+(defun neomoon-preset-zoom-out (&optional steps)
+  "Make all text STEPS steps smaller, and keep it so."
+  (interactive "p")
+  (neomoon-preset-zoom-in (- (or steps 1))))
+
+(defun neomoon-preset-zoom-reset ()
+  "Give all text its own size again."
+  (interactive)
+  (neomoon-preset-zoom-in (- neomoon-preset-zoom)))
+
+(defun neomoon-preset-zoom-wheel (event)
+  "Zoom by the wheel EVENT: a notch is a step, on a touchpad 40 pixels are."
+  (interactive "e")
+  (let ((up (memq (event-basic-type event) '(wheel-up mouse-4))) (pixels (neomoon-scroll--pixels event)))
+    (if (not pixels) (neomoon-preset-zoom-in (if up 1 -1))
+      (let ((steps (truncate (cl-incf neomoon-preset--zoom-turned pixels) 40)))
+        (cl-decf neomoon-preset--zoom-turned (* 40 steps))
+        (unless (zerop steps) (neomoon-preset-zoom-in steps))))))
+
+(defun neomoon-preset-zoom-start ()
+  "Bind the zoom keys; a window opened later has the size too."
+  (pcase-dolist (`(,key . ,command) '(("C-+" . neomoon-preset-zoom-in) ("C-=" . neomoon-preset-zoom-in)
+                                      ("C--" . neomoon-preset-zoom-out) ("C-0" . neomoon-preset-zoom-reset)
+                                      ("C-<wheel-up>" . neomoon-preset-zoom-wheel) ("C-<wheel-down>" . neomoon-preset-zoom-wheel)))
+    (keymap-global-set key command))
+  (add-hook 'server-after-make-frame-hook #'neomoon-preset--zoom-apply)
+  (neomoon-preset--zoom-apply))
+
+
 ;;;; Plan
 ;; The plan document beside the transcript.
 
@@ -630,6 +707,8 @@ stage region, start evil."
   :points ((neomoon-start-hook . neomoon-preset-role-tabs-start)
            (neomoon-setup-hook . neomoon-preset--side-buttons)
            (neomoon-state-flush-hook . neomoon-preset--role-tabs-changed)))
+(neomoon-app neomoon-preset-zoom
+  :points ((neomoon-setup-hook . neomoon-preset-zoom-start)))
 (neomoon-app neomoon-preset-plan :was nm-plan
   :commands ((neomoon-preset-plan-toggle "p" "view"))
   :points ((neomoon-start-hook . neomoon-preset--plan-start)))

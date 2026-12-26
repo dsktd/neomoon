@@ -855,26 +855,6 @@ its items done of all, dropped ones left out; TODO/WAIT-only and finished ones a
     (should (equal (neomoon-board--projects) '(("Now" 1 2) ("Later" 0 1))))
     (should (string-match-p "Now.*1/2" (neomoon-test-visible (neomoon-board-middle-draw '(:kind project :label "Now" :progress ((done . 1) (total . 2))) "r"))))))
 
-(ert-deftest neomoon-board-middle-shows-the-foreground-call-while-the-turn-runs ()
-  "A tool call of the role's own without its result is a Live row while the turn runs;
-an answered one, an agent's, an Agent call, one still being written or one a restart cut off is not; an
-idle session has none."
-  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
-        (doc (lambda (state)
-               `((session (state . ,state)) (turns ((id . "t1") (state . "interrupted")) ((id . "t2") (state . "running")))
-                 (blocks ((id . "c0") (turn . "t1") (type . "tool_use") (use_id . "u0") (tool . "Bash") (input (description . "Cut off")))
-                         ((id . "c1") (turn . "t2") (type . "tool_use") (use_id . "u1") (tool . "Bash") (input (description . "Build it")))
-                         ((id . "c2") (type . "tool_use") (use_id . "u2") (tool . "Read") (input))
-                         ((id . "r2") (type . "tool_result") (tool_use . "u2"))
-                         ((id . "c3") (type . "tool_use") (use_id . "u3") (tool . "Agent") (input (description . "Sub")))
-                         ((id . "c4") (type . "tool_use") (use_id . "u4") (tool . "Bash") (agent . "a1"))
-                         ;; still being written: nothing runs, and there is no input to name it by
-                         ((id . "c5") (turn . "t2") (type . "tool_use") (use_id . "u5") (tool . "Bash") (state . "open") (input)))))))
-    (neomoon-state-load "session/r" (funcall doc "running"))
-    (should (equal (mapcar (lambda (row) (plist-get row :label)) (neomoon-board--foreground "r")) '("Build it")))
-    (neomoon-state-load "session/r" (funcall doc "idle"))
-    (should-not (neomoon-board--foreground "r"))))
-
 (ert-deftest neomoon-board-rows-use-one-block-index ()
   "The agent rows and the live check read the index, not the blocks, while one is bound (12-12);
 an agent's step is its record's."
@@ -1049,3 +1029,11 @@ row's detail; the same text is shown once, on the pill's line."
     (should (neomoon-board--task-shown-p '((state . "running"))))))
 
 ;;; neomoon-board-test.el ends here
+
+(ert-deftest neomoon-widget-an-image-is-as-wide-as-its-cells-in-a-large-font ()
+  "Emacs scales images up where a character is wider than 10 pixels (12-26)."
+  (let (made (neomoon-widget--images (make-hash-table :test #'equal)))
+    (cl-letf (((symbol-function 'create-image) (lambda (_data &rest props) (setq made props) '(image)))
+              ((symbol-function 'frame-char-width) (lambda (&rest _) 13)))
+      (neomoon-widget--svg 2 (lambda (w _) (format "%d" w)) 6)
+      (should (eql 1 (plist-get (cddr made) :scale))))))

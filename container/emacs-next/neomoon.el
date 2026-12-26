@@ -315,10 +315,17 @@ What VAR is an alias of, else its neomoon- name if any."
           ((and new (boundp new)) new)
           (t var))))
 
+(defun neomoon-settings--file ()
+  "This slot's own file of choices, begun as a copy of the once shared one."
+  (let* ((shared (neomoon-ui-file "settings")) (slot (neomoon-slot))
+         (own (if slot (neomoon-service-file (concat (neomoon-slot-service slot) "/settings.eld")) shared)))
+    (when (and (file-exists-p shared) (not (file-exists-p own))) (copy-file shared own))
+    own))
+
 (defun neomoon-settings-restore ()
   "Apply the choices kept from an earlier run and keep them from now on.
 A choice kept under an nm- name moves, once, to its neomoon- variable."
-  (neomoon-state-persist "ui/settings" (neomoon-ui-file "settings"))
+  (neomoon-state-persist "ui/settings" (neomoon-settings--file))
   (neomoon-region-default 'settings (lambda () (neomoon-view-open 'settings)))
   (let* ((kept (neomoon-get "ui/settings"))
          (now (mapcar (lambda (c) (cons (neomoon-settings--renamed (car c)) (cdr c))) kept)))
@@ -447,7 +454,7 @@ is drawn where the message was (P4)."
   (neomoon-reload-snapshot)
   (neomoon-heal-start)
   (when (and (neomoon-can 'cli) (not noninteractive)) (neomoon-api-serve))
-  (run-hooks 'neomoon-start-hook)
+  (run-hook-wrapped 'neomoon-start-hook (lambda (fn) (unless (assq fn (neomoon-get "ui/settings")) (funcall fn)) nil))   ; a mode with a kept choice has it already
   (setq neomoon--started t)
   ;; the apps set the defaults of their regions at the hook
   (unless noninteractive (neomoon-region-update)))

@@ -320,7 +320,7 @@
          (neomoon-fx--sent (make-hash-table :test #'eq)) (neomoon-fx--marks nil)
          (neomoon-sched--pending (make-hash-table :test #'equal))
          (neomoon-fx-test--shader nil) (neomoon-fx-test--written nil))
-     (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () t))
+     (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () (null neomoon-fx--refused)))
                ((symbol-function 'neomacs-frame-shader)
                 (lambda (src &rest _) (setq neomoon-fx-test--shader (or src 'off)) 1.0))
                ((symbol-function 'neomacs-frame-shader-set-uniform)
@@ -451,7 +451,20 @@
      (should-not (neomoon-fx-mark 'x 'led '(1 2 3 4) [1.0 1.0 1.0]))
      (should (memq 'marks neomoon-fx--refused)))))
 
-(ert-deftest neomoon-fx-transcript-wants-a-caret-a-spinner-and-an-led-while-running ()
+(ert-deftest neomoon-fx-a-refused-shader-leaves-nothing-to-measure ()
+  (neomoon-fx-test--with
+   (let ((measured 0) (neomoon-reduced-motion nil))
+     (cl-letf (((symbol-function 'neomoon-fx-node-rect) (lambda (&rest _) (cl-incf measured) '(1 2 3 4)))
+               ((symbol-function 'display-warning) #'ignore))
+       (should (neomoon-fx-mark 'x 'led (list (current-buffer) "k" 'node) [1.0 1.0 1.0]))
+       (neomoon-fx--refuse "no uniforms")
+       (setq measured 0)
+       (neomoon-fx--place-now)
+       (should-not (neomoon-fx-mark 'y 'led (list (current-buffer) "k" 'node) [1.0 1.0 1.0]))
+       (should (= 0 measured))
+       (should-not neomoon-fx--marks)))))
+
+(ert-deftest neomoon-fx-transcript-wants-a-caret-and-an-led-while-running ()
   (neomoon-fx-test--with
    (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
          (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-transcript--asked (make-hash-table :test #'equal)))
@@ -465,8 +478,8 @@
        (unwind-protect
            (with-current-buffer buf
              (let ((want (neomoon-transcript--fx buf)))
-               (should (equal (mapcar #'car want) '((caret "r") (spin "m2") (led "r"))))
-               (should (equal (mapcar #'cadr want) '(caret spin led)))
+               (should (equal (mapcar #'car want) '((caret "r") (led "r"))))
+               (should (equal (mapcar #'cadr want) '(caret led)))
                (should (assoc '(ask "r") neomoon-fx--marks))
                (neomoon-state-load "session/r" '((session (state . "idle"))))
                (should-not (neomoon-transcript--fx buf))))
@@ -1015,7 +1028,7 @@ them, and the error took it off `pre-command-hook' (12-24)."
    (neomoon-state-load "r" '((v . "a")))
    (let ((buf (neomoon-view-open 'neomoon-region-test-view "flush")) (neomoon-fx--binds nil) (runs 0))
      (unwind-protect
-         (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () t))
+         (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () (null neomoon-fx--refused)))
                    ((symbol-function 'neomoon-fx--place) #'ignore))
            (set-window-buffer (selected-window) buf)
            (neomoon-fx-bind 'neomoon-region-test-view (lambda (_) (cl-incf runs) nil))

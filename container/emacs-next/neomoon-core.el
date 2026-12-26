@@ -71,6 +71,10 @@
   "Functions called with (KIND SOURCE MESSAGE FRAMES) for every failure reported.
 The self-healing loop records it here, once per signature (P3).")
 
+(defvar neomoon-report-where nil
+  "Where what is reported is seen: a target of `neomoon-presence-work-functions'
+or a function that returns one.")
+
 (defun neomoon-report (kind source message &optional frames)
   "Report a failure of KIND (a symbol) from SOURCE.
 MESSAGE says it and FRAMES are those of its stack, when there are any.
@@ -398,10 +402,10 @@ UI state is state, so views read it like any other document."
 
 (defun neomoon-file-write (file text &optional mode coding)
   "Make TEXT the whole content of FILE; the one writer of files (P1).
-Written to FILE.tmp, then renamed; an error leaves FILE as it was.  The
-parent directory is made.  MODE (say #o600) is the file's, and makes the
-directories new ones 0700.  CODING is utf-8-unix unless given."
-  (let ((tmp (concat file ".tmp")) (coding-system-for-write (or coding 'utf-8-unix)))
+Written to a FILE.*.tmp of its own (both slots write), then renamed; an error
+leaves FILE as it was.  Makes the parent directory.  MODE (say #o600) is the
+file's, and makes new directories 0700.  CODING is utf-8-unix unless given."
+  (let ((tmp (concat (make-temp-name (concat file ".")) ".tmp")) (coding-system-for-write (or coding 'utf-8-unix)))
     (with-file-modes (if mode #o700 (default-file-modes))
       (make-directory (file-name-directory file) t))
     (condition-case e

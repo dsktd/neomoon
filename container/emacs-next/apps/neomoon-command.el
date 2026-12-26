@@ -1,0 +1,439 @@
+;;; neomoon-command.el --- A shell command as text to read: laid out, each language in its colours -*- lexical-binding: t -*-
+
+;; Package-Requires: ((emacs "29.1"))
+;; Version: 0.1.0
+;; Keywords: convenience
+;; SPDX-License-Identifier: Unlicense
+
+;;; Commentary:
+
+;; `neomoon-command-text' gives a command as it is shown.  The code inside it, a string after `-c' or
+;; a here-document, is taken out first and stands as one character of `neomoon-command--marks' while
+;; the shell around it is laid out (shfmt) and coloured; then each piece goes back in, unquoted, laid
+;; out (Python: ruff) and coloured as what it is.  A command that only gives code to its program,
+;; `bash -c STRING' or `python3 - <<EOF', is shown as the code: its sign has the language.  A `timeout' around the whole command is no part of it but its limit
+;; (`neomoon-command-limit'); the script of a `sed -i' is a diff below its line (neomoon-sed); one inside it is shown as "≤60s", a display over the real text.  What
+;; cannot be read stays as it was written.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'subr-x)
+(require 'neomoon-sed)
+(declare-function treesit-language-available-p "treesit.c")
+
+
+;;;; Languages
+
+(defconst neomoon-command--languages
+  '(("python3?" python "py" "python") ("bash\\|sh\\|zsh" sh "sh" "bash" "shell") ("nu" nu "nu" "nushell")
+    ("node" js "js" "mjs" "javascript") (nil elisp "el" "elisp" "emacs-lisp") (nil json "json") (nil toml "toml")
+    (nil nix "nix") (nil rust "rs" "rust"))
+  "Each (PROGRAM LANGUAGE NAME...); PROGRAM runs code given it, a regexp.
+The NAMEs are those of its files' ends and of its code blocks.")
+
+(defconst neomoon-command--modes
+  '((python (python-ts-mode . python) (python-mode)) (sh (bash-ts-mode . bash) (sh-mode)) (nu (nushell-ts-mode . nu))
+    (js (js-mode)) (elisp (emacs-lisp-mode)) (json (json-ts-mode . json) (js-json-mode)) (rust (rust-ts-mode . rust))
+    (toml (toml-ts-mode . toml) (conf-toml-mode)) (nix (nix-ts-mode . nix) (nix-mode)))
+  "Each (LANGUAGE (MODE . GRAMMAR)...): the modes that colour it, best first.")
+
+(defvar treesit-font-lock-level)
+
+(defun neomoon-command--mode (language)
+  "The best mode for LANGUAGE that is here with its grammar, or nil."
+  (car (seq-find (pcase-lambda (`(,mode . ,grammar))
+                   (and (fboundp mode)
+                        (or (not grammar) (and (fboundp 'treesit-language-available-p) (treesit-language-available-p grammar)))))
+                 (alist-get language neomoon-command--modes))))
+
+(defconst neomoon-command--place-re
+  "\\(?:^\\|[;|&(!]\\|\\_<\\(?:do\\|then\\|else\\|env\\|sudo\\|setsid\\|nohup\\)\\|[A-Z_]=[^ \n]*\\)[ \t]*"
+  "Matches what comes before the name of a command.")
+
+(defun neomoon-command--colour-words ()
+  "Colour the commands and options of the shell here that its mode left plain."
+  (pcase-dolist (`(,re . ,face) `((,(concat neomoon-command--place-re "\\(?1:[A-Za-z./~_][^] \t\n;|&()<>=\"'$]*\\)") . font-lock-function-call-face)
+                                  ("[ \t]\\(?1:--?[A-Za-z][-A-Za-z0-9_]*\\)" . font-lock-constant-face)))
+    (goto-char (point-min))
+    (while (re-search-forward re nil t)
+      (unless (get-text-property (match-beginning 1) 'face)
+        (put-text-property (match-beginning 1) (match-end 1) 'face face)))))
+
+(defun neomoon-command--colour (text language)
+  "TEXT in the colours of LANGUAGE, or as it is where nothing here knows them."
+  (let ((mode (neomoon-command--mode language)))
+    (if (not mode) text
+      (with-current-buffer (get-buffer-create (format " *neomoon-command %s*" language))
+        (unless (derived-mode-p mode)
+          (let ((inhibit-message t) (treesit-font-lock-level 4)) (delay-mode-hooks (funcall mode))))
+        (erase-buffer)
+        (insert text)
+        (ignore-errors (font-lock-ensure))
+        (let ((pos (point-min)))
+          (while (< pos (point-max))
+            (let ((next (next-property-change pos nil (point-max))) (face (get-text-property pos 'face)))
+              (set-text-properties pos next (and face (list 'face face)))
+              (setq pos next))))
+        (when (eq language 'sh) (neomoon-command--colour-words))
+        (buffer-string)))))
+
+(defconst neomoon-command--formatters
+  '((sh "shfmt" "-ln" "bash" "-i" "2" "-ci" "-bn") (python "ruff" "format" "--isolated" "--line-length" "100" "-"))
+  "Each (LANGUAGE PROGRAM ARGUMENT...), which lays out its standard input.")
+
+(defun neomoon-command--nu-skip ()
+  "Move over the Nushell string, comment or brackets at point, else a character."
+  (cl-flet ((until (end)
+              (while (not (or (eobp) (looking-at end))) (neomoon-command--nu-skip))
+              (unless (eobp) (forward-char))))
+    (cond ((looking-at "r\\(#+\\)'") (goto-char (match-end 0)) (search-forward (concat "'" (match-string 1)) nil 'end))
+          ((looking-at "\\$?\\([\"'`]\\)")
+           (let ((quote (string-to-char (match-string 1))) (filled (eq (char-after) ?$)))
+             (goto-char (match-end 0))
+             (while (not (or (eobp) (eq (char-after) quote)))
+               (cond ((and (eq quote ?\") (eq (char-after) ?\\)) (forward-char (min 2 (- (point-max) (point)))))
+                     ((and filled (eq (char-after) ?\()) (neomoon-command--nu-skip))
+                     (t (forward-char))))
+             (unless (eobp) (forward-char))))
+          ((and (eq (char-after) ?#) (or (bobp) (memq (char-before) '(?\s ?\t ?\n)))) (end-of-line))
+          ((eq (char-after) ?\() (forward-char) (until ")"))
+          ((eq (char-after) ?\[) (forward-char) (until "]"))
+          ((eq (char-after) ?{) (forward-char) (until "}"))
+          ((not (eobp)) (forward-char)))))
+
+(defconst neomoon-command--width 100 "The columns a line of code is laid out for.")
+
+(defun neomoon-command--format-nu (text)
+  "The Nushell TEXT with each statement on its own line.
+One that is too wide has each step of its pipeline on its own."
+  (with-temp-buffer
+    (insert text)
+    (goto-char (point-min))
+    (let ((beg (copy-marker (point))) pipes)
+      (cl-flet ((end-statement ()
+                  (when (> (- (point) beg) neomoon-command--width)
+                    (save-excursion (dolist (p pipes) (goto-char p) (delete-horizontal-space) (insert "\n"))))
+                  (setq pipes nil)))
+        (while (not (eobp))
+          (cond ((and (eq (char-after) ?\;) (not (looking-at ";[ \t\n]*\\'")))
+                 (end-statement)
+                 (delete-char 1) (delete-horizontal-space)
+                 (unless (eq (char-after) ?\n) (insert "\n"))
+                 (set-marker beg (point)))
+                ((eq (char-after) ?\n) (end-statement) (forward-char) (set-marker beg (point)))
+                ((looking-at "| ") (push (copy-marker (point)) pipes) (forward-char))
+                (t (neomoon-command--nu-skip))))
+        (end-statement)))
+    (buffer-string)))
+
+(defun neomoon-command--format (text language)
+  "TEXT laid out as LANGUAGE.
+As it is where its formatter is absent or cannot read it."
+  (pcase-let ((`(,program . ,args) (alist-get language neomoon-command--formatters)))
+    (if (not (and program (executable-find program))) (if (eq language 'nu) (neomoon-command--format-nu text) text)
+      (with-temp-buffer
+        (insert text)
+        (let ((default-directory "/"))
+          (if (eql 0 (ignore-errors (apply #'call-process-region nil nil program t '(t nil) nil args)))
+              (string-trim-right (buffer-string))
+            text))))))
+
+
+;;;; Reading the shell
+
+(defconst neomoon-command--marks #xE000 "The first character that stands for a piece of code.")
+
+(defun neomoon-command--paren ()
+  "Move over the command substitution at point."
+  (forward-char 2)
+  (let ((depth 1))
+    (while (and (> depth 0) (not (eobp)))
+      (pcase (char-after)
+        ((or ?' ?\") (neomoon-command--string))
+        (?\\ (forward-char (min 2 (- (point-max) (point)))))
+        (c (cond ((eq c ?\() (cl-incf depth)) ((eq c ?\)) (cl-decf depth)))
+           (forward-char))))))
+
+(defun neomoon-command--string ()
+  "Move over the quoted string at point; what it says, nil when it has no end."
+  (let ((quote (char-after)) (beg (1+ (point))) out done)
+    (forward-char)
+    (if (eq quote ?')
+        (if (search-forward "'" nil t) (buffer-substring-no-properties beg (1- (point)))
+          (goto-char (point-max)) nil)
+      (while (not (or done (eobp)))
+        (cond ((eq (char-after) ?\") (forward-char) (setq done t))
+              ((looking-at "\\\\\\([$`\"\\\\]\\)") (push (match-string-no-properties 1) out) (goto-char (match-end 0)))
+              ((looking-at "\\\\\n") (goto-char (match-end 0)))
+              ((looking-at "\\$(")
+               (let ((from (point))) (neomoon-command--paren) (push (buffer-substring-no-properties from (point)) out)))
+              ((looking-at "[^\"\\\\$]+\\|[$\\\\]") (push (match-string-no-properties 0) out) (goto-char (match-end 0)))))
+      (and done (string-join (nreverse out))))))
+
+(defun neomoon-command--word ()
+  "Move over the word at point, strings side by side; what it says, or nil."
+  (let (out bad)
+    (while (cond ((memq (char-after) '(?' ?\")) (let ((s (neomoon-command--string))) (if s (push s out) (setq bad t))) t)
+                 ((looking-at "\\\\\\(.\\)") (push (match-string-no-properties 1) out) (goto-char (match-end 0)) t)
+                 ((looking-at "\\$'") (setq bad t) nil)
+                 ((looking-at "[^] \t\n;|&()<>'\"\\\\]") (push (match-string-no-properties 0) out) (goto-char (match-end 0)) t)))
+    (and (not bad) (string-join (nreverse out)))))
+
+(defconst neomoon-command--run-re
+  (concat "\\(" (mapconcat (lambda (l) (car l)) (seq-filter #'car neomoon-command--languages) "\\|") "\\)"
+          "\\(?: +\\(?:-[A-Za-z-]+\\|pipefail\\)\\)*? +-\\(?:[A-Za-z]*c\\|e\\) +")
+  "Matches a program that runs the string after it as code.")
+
+(defun neomoon-command--language-of (program)
+  "The language of the code PROGRAM runs."
+  (cadr (seq-find (lambda (l) (and (car l) (string-match-p (format "\\`\\(?:%s\\)\\'" (car l)) program))) neomoon-command--languages)))
+
+(defun neomoon-command--document-language ()
+  "The language of the here-document that starts at point, nil when unknown.
+The file it is written to says it, or the program that reads it as code."
+  (let* ((beg (save-excursion (skip-chars-backward "^;|&\n") (point)))
+         (end (save-excursion (skip-chars-forward "^;|&\n") (point)))
+         (before (buffer-substring-no-properties beg (point))) (part (buffer-substring-no-properties beg end)))
+    (cond ((string-match "\\(?:>\\|\\_<tee\\(?: -a\\)?\\) *['\"]?[^ '\"\n]*\\.\\([a-z]+\\)\\_>" part)
+           (let ((ext (match-string 1 part))) (cadr (seq-find (lambda (l) (member ext (cddr l))) neomoon-command--languages))))
+          ((string-match "\\(?:\\`\\|[ /(]\\)\\([a-z0-9]+\\)\\(?: +-[A-Za-z]+\\)*\\(?: +-\\(?: .*\\)?\\)? *\\'" before)
+           (neomoon-command--language-of (match-string 1 before))))))
+
+(defconst neomoon-command--sed-re "sed\\(?1:\\(?: +-\\(?:[A-Za-z][^ \n'\"]*\\|-[a-z][-a-z]*\\(?:=[^ \n'\"]+\\)?\\)\\)+\\) +"
+  "Matches a sed with its options, up to its script.")
+
+(defun neomoon-command--sed (take)
+  "Move over the options of the sed at point; TAKE its scripts if it edits files."
+  (let* ((options (match-string-no-properties 1)) (extended (string-match-p " -[a-z]*[Er]" options)) (more t))
+    (goto-char (match-end 0))
+    (when (and (string-match-p " -\\(?:[nErsz]*i\\|-in-place\\)" options) (not (string-match-p " -\\(?:[A-Za-z]*f\\|-file\\)" options)))
+      (while more
+        (let* ((beg (point)) (script (neomoon-command--word)) (end (point))
+               ;; the file says the language
+               (file (save-excursion (and (re-search-forward "\\.[a-z]+\\_>" (save-excursion (skip-chars-forward "^;|&\n") (point)) t)
+                                          (concat "a" (match-string-no-properties 0)))))
+               (diff (and script (not (string-empty-p script)) (neomoon-sed-diff script file extended))))
+          (when diff (funcall take beg end 'sed diff 'below))
+          (setq more (and (looking-at " +-e +") (goto-char (match-end 0)))))))))
+
+(defun neomoon-command--take ()
+  "Take the code out of the command in this buffer, a mark in its place.
+Return the pieces in order, each (LANGUAGE TEXT BLOCK), BLOCK non-nil for a
+here-document and `below' for what is shown under the command's line."
+  (let (pieces documents)
+    (cl-flet ((take (beg end language text block)
+                (delete-region beg end)
+                (goto-char beg)
+                (insert (+ neomoon-command--marks (length pieces)))
+                (push (list language text block) pieces)))
+      (goto-char (point-min))
+      (while (not (eobp))
+        (let ((fresh (or (bobp) (memq (char-before) '(?\s ?\t ?\n ?\; ?| ?& ?\( ?/ ?`)))))
+          (cond
+           ((memq (char-after) '(?' ?\")) (neomoon-command--string))
+           ((eq (char-after) ?\\) (forward-char (min 2 (- (point-max) (point)))))
+           ((and fresh (eq (char-after) ?#)) (end-of-line))
+           ((looking-at "<<<") (forward-char 3))
+           ((looking-at "<<\\(-?\\) *['\"\\\\]?\\([A-Za-z_][A-Za-z0-9_]*\\)['\"]?")
+            (let ((next (match-end 0)) (tag (match-string-no-properties 2)))
+              (setq documents (append documents (list (cons tag (neomoon-command--document-language)))))
+              (goto-char next)))
+           ((and documents (eq (char-after) ?\n))
+            (forward-char)
+            (pcase-dolist (`(,tag . ,language) documents)
+              (let ((beg (point)))
+                (if (not (re-search-forward (format "^\t*%s$" (regexp-quote tag)) nil t)) (goto-char (point-max))
+                  (let ((end (copy-marker (line-beginning-position))))
+                    (when (and language (< beg (1- end)))
+                      (take beg (1- end) language (buffer-substring-no-properties beg (1- end)) t))
+                    (goto-char end) (end-of-line)
+                    (unless (eobp) (forward-char))
+                    (set-marker end nil)))))
+            (setq documents nil)
+            (unless (or (eobp) (bobp)) (backward-char)))
+           ((and fresh (let ((case-fold-search nil)) (looking-at neomoon-command--sed-re))) (neomoon-command--sed #'take))
+           ((and fresh (let ((case-fold-search nil)) (looking-at neomoon-command--run-re)) (memq (char-after (match-end 0)) '(?' ?\")))
+            (let ((language (neomoon-command--language-of (match-string-no-properties 1))) (beg (match-end 0)))
+              (goto-char beg)
+              (let* ((quote (string (char-after))) (text (neomoon-command--word)))
+                (when (and text (not (string-blank-p text)))
+                  (take beg (point) language text nil)
+                  (goto-char beg) (insert quote) (forward-char) (insert quote)))))
+           (t (forward-char))))))
+    (nreverse pieces)))
+
+
+;;;; Limits
+
+(defconst neomoon-command--timeout-re
+  "timeout\\(?: +\\(?:-[ks] *[^ \n]+\\|--?[a-z][a-z-]*\\(?:=[^ \n]+\\)?\\)\\)* +\\(?1:[0-9.]+\\)\\(?2:[smhd]?\\)\\(?: +\\|\\'\\)"
+  "Matches `timeout' with its options; its groups are the time and the unit.")
+
+(defun neomoon-command--simple-p (&optional pipes)
+  "Whether one command alone goes from point to the end of the buffer.
+With PIPES what it prints may go through others."
+  (let ((ends (if pipes "[;&\n]\\|||" "[;|&\n]")) tag stop)
+    (while (not (or stop (eobp)))
+      (cond ((memq (char-after) '(?' ?\")) (neomoon-command--string))
+            ((eq (char-after) ?\\) (forward-char (min 2 (- (point-max) (point)))))
+            ((looking-at "\\$(") (neomoon-command--paren))
+            ((looking-at "[<>]&\\|&>\\|<<<") (goto-char (match-end 0)))
+            ((looking-at "<<-? *['\"\\\\]?\\([A-Za-z_][A-Za-z0-9_]*\\)['\"]?") (setq tag (match-string-no-properties 1)) (goto-char (match-end 0)))
+            ((and tag (eq (char-after) ?\n))
+             (unless (re-search-forward (format "^\t*%s$" (regexp-quote tag)) nil t) (setq stop t))
+             (setq tag nil))
+            ((looking-at "[ \t\n]+\\'") (goto-char (point-max)))
+            ((looking-at ends) (setq stop t))
+            (t (forward-char))))
+    (not stop)))
+
+(defun neomoon-command--take-limit ()
+  "Take a `timeout' around the whole command out of this buffer; its seconds."
+  (goto-char (point-min))
+  (skip-chars-forward " \t\n")
+  (let ((beg (point)))
+    (when (looking-at neomoon-command--timeout-re)
+      (let ((end (match-end 0))
+            (secs (* (string-to-number (match-string 1)) (pcase (match-string 2) ("m" 60) ("h" 3600) ("d" 86400) (_ 1)))))
+        (goto-char end)
+        (when (and (not (eobp)) (> secs 0) (neomoon-command--simple-p))
+          (delete-region beg end)
+          secs)))))
+
+(defun neomoon-command--show-limits ()
+  "Show each `timeout' of the coloured shell in this buffer as its time."
+  (goto-char (point-min))
+  (while (re-search-forward (concat neomoon-command--place-re "\\(?3:"
+                                    neomoon-command--timeout-re "\\)")
+                            nil t)
+    (let ((beg (match-beginning 3)) (end (match-end 3)))
+      (unless (memq (get-text-property beg 'face) '(font-lock-string-face sh-heredoc font-lock-comment-face))
+        (add-text-properties beg end (list 'display (concat "≤" (match-string-no-properties 1)
+                                                                (if (equal (match-string 2) "") "s" (match-string-no-properties 2)) " ")
+                                           'face 'neomoon-time))))))
+
+
+;;;; Showing it
+
+(defun neomoon-command--piece (language text)
+  "The code TEXT of LANGUAGE as it is shown."
+  (let ((text (string-trim text "\\(?:[ \t]*\n\\)+" "[ \t\n]+")))
+    (if (eq language 'sh) (neomoon-command--shell text)
+      (neomoon-command--colour (neomoon-command--format text language) language))))
+
+(defun neomoon-command--shell (command &optional whole)
+  "The shell COMMAND as it is shown.
+WHOLE says it is all there is: what is only around it is taken off."
+  (with-temp-buffer
+    (insert command)
+    (let* ((pieces (neomoon-command--take)) (limit (and whole (neomoon-command--take-limit)))
+           (text (neomoon-command--shown pieces whole)))
+      (when limit
+        (put-text-property 0 (length text) 'neomoon-command-limit (min limit (or (get-text-property 0 'neomoon-command-limit text) limit)) text))
+      text)))
+
+(defun neomoon-command--bare-p (pieces)
+  "Whether the shell in this buffer only gives the one of PIECES to its program.
+A shell with options of its own is not that: they change what the code does."
+  (and (length= pieces 1)
+       (string-match-p
+        (format (if (eq (caar pieces) 'sh) "%s\\(?:ba\\|z\\)?sh +-l?c +['\"]%c['\"]%s"
+                  "%s\\(?:python3?\\|nu\\|node\\)\\(?: +-[A-Za-z-]*\\)*\\(?: +['\"]%2$c['\"]%3$s\\| *<<[^\n]*\n%2$c\n[^\n]*[ \t\n]*\\'\\)")
+                "\\`[ \t\n]*\\(?:/[a-z/]+/\\)?" neomoon-command--marks "\\(?: +2>&1\\)?[ \t\n]*\\'")
+        (buffer-string))))
+
+(defun neomoon-command--shown (pieces whole)
+  "This buffer's shell with PIECES back in; WHOLE as `neomoon-command--shell'."
+  (if (and whole (neomoon-command--bare-p pieces))
+      (pcase-let ((`(,language ,text . ,_) (car pieces)))
+        (if (eq language 'sh) (neomoon-command--shell (string-trim text) t) (neomoon-command--piece language text)))
+    (let ((shell (neomoon-command--colour (neomoon-command--format (buffer-string) 'sh) 'sh)))
+      (erase-buffer)
+      (insert shell)
+      (neomoon-command--show-limits)
+      (goto-char (point-min))
+      (cl-loop for (language text block) in pieces for mark from neomoon-command--marks
+               if (eq block 'below)
+               do (progn (search-forward (string mark))
+                         (delete-char -1)
+                         (insert (propertize "…" 'face 'neomoon-time))
+                         (save-excursion
+                           (end-of-line)
+                           (while (get-text-property (min (1+ (point)) (point-max)) 'neomoon-command-below) (forward-line) (end-of-line))
+                           (insert "\n" (propertize (string-remove-suffix "\n" text) 'neomoon-command-below t))))
+               else
+               do (let ((shown (neomoon-command--piece language text)))
+                    (search-forward (string mark))
+                    (delete-char -1)
+                    (insert (if (or block (not (string-search "\n" shown))) shown (concat "\n" shown "\n")))))
+      (buffer-string))))
+
+(defvar neomoon-command--cache (make-hash-table :test #'equal) "A command to its text as shown.")
+
+(defun neomoon-command-text (command)
+  "The shell COMMAND laid out and coloured, the code inside it too.
+There is no last newline."
+  (or (gethash command neomoon-command--cache)
+      (let ((text (condition-case nil (neomoon-command--shell command t) (error command))))
+        (when (> (hash-table-count neomoon-command--cache) 200) (clrhash neomoon-command--cache))
+        (puthash command text neomoon-command--cache))))
+
+(defun neomoon-command-language (command)
+  "The language COMMAND is in: `python' or `nu' when it only runs that, else `sh'."
+  (with-temp-buffer
+    (insert command)
+    (goto-char (point-min))
+    (or (and (looking-at (concat "[ \t\n]*\\(?:" neomoon-command--timeout-re "\\|env +\\|[A-Za-z_]+=[^ \n]* +\\)*\\(?:[^ \t\n;|&]*/\\)?"
+                                 "\\(?3:python3?\\|nu\\)\\(?:[ \t\n]\\|\\'\\)"))
+             (let ((language (neomoon-command--language-of (match-string-no-properties 3))))
+               (goto-char (match-end 3))
+               (and (neomoon-command--simple-p t) language)))
+        'sh)))
+
+(defconst neomoon-command--kinds
+  '((git "git" "gh" "neom-land") (search "[ef]?grep" "u?grep" "rg" "ag" "find" "bfs" "fd" "locate" "which") (delete "rm" "rmdir")
+    (read "cat" "bat" "head" "tail" "less" "ls" "tree" "wc" "stat" "file" "cut" "sort" "awk" "jq" "diff" "sed" "du" "df")
+    (files "mkdir" "cp" "mv" "ln" "chmod" "touch" "tar" "unzip") (test "neom-ert" "neom-gate" "pytest" "shellcheck")
+    (nix "nix" "nix-[a-z-]+" "nixfmt" "home-manager") (rust "cargo" "rustc" "rustfmt") (web "curl" "wget") (wait "sleep")
+    (container "podman" "docker") (build "make" "just" "ninja" "npm" "go"))
+  "What the first program of a command does: (KIND REGEXP...).")
+
+(defconst neomoon-command--before-re
+  (concat "\\(?:[ \t\n(]\\|" neomoon-command--timeout-re "\\|[A-Za-z_][A-Za-z0-9_]*=\\(?:\"[^\"]*\"\\|'[^']*'\\|[^ \n'\"]*\\)\\(?:[ \n;]\\|\\'\\)"
+          "\\|\\(?:cd\\|set\\|export\\|mkdir -p\\)\\_>[^;&|\n]*\\(?:&&\\|[;\n]\\)"
+          "\\|\\(?:sudo\\|env\\|exec\\|time\\|command\\|nohup\\)\\_> +\\|nice\\(?: +-n *[0-9]+\\| +-[0-9]+\\)? +\\|[^ \n;&|]*neomoon-track\\(?: +--\\)? +\\)")
+  "Matches what comes before the program a command is about.")
+
+(defun neomoon-command-kind (command)
+  "What COMMAND does, for its icon: a kind of `neomoon-command--kinds' by its
+first program of weight, else its language (`neomoon-command-language')."
+  (let ((language (neomoon-command-language command)))
+    (if (not (eq language 'sh)) language
+      (with-temp-buffer
+        (insert command)
+        (goto-char (point-min))
+        (while (and (not (eobp)) (looking-at neomoon-command--before-re)) (goto-char (match-end 0)))
+        (let ((case-fold-search nil) (program (and (looking-at "\\(?:[^ \t\n;|&]*/\\)?\\([^ \t\n;|&/]+\\)") (match-string 1))))
+          (cond ((null program) 'sh)
+                ((and (equal program "sed") (looking-at "[^\n;|&]*? \\(?:-[A-Za-z]*i\\|--in-place\\)")) 'edit)
+                ((and (equal program "cargo") (looking-at "[^\n;|&]* \\(?:test\\|nextest\\)\\_>")) 'test)
+                ((car (seq-find (lambda (k) (seq-some (lambda (re) (string-match-p (concat "\\`\\(?:" re "\\)\\'") program)) (cdr k)))
+                                neomoon-command--kinds)))
+                (t 'sh)))))))
+
+(defun neomoon-command-code (name code)
+  "CODE of a block named NAME in the colours of its language, as it is written.
+Nil when the language is not known here."
+  (when-let* ((language (cadr (seq-find (lambda (l) (member (car (split-string name)) (cddr l))) neomoon-command--languages)))
+              ((neomoon-command--mode language)) (key (cons language code)))
+    (or (gethash key neomoon-command--cache)
+        (puthash key (neomoon-command--colour code language) neomoon-command--cache))))
+
+(defun neomoon-command-limit (command)
+  "The seconds the `timeout' around the whole COMMAND gives it, or nil."
+  (let ((text (neomoon-command-text command)))
+    (and (not (string-empty-p text)) (get-text-property 0 'neomoon-command-limit text))))
+
+(provide 'neomoon-command)
+;;; neomoon-command.el ends here

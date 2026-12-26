@@ -451,6 +451,27 @@ the next draw pulled the reader back to the end (12-19, three times)."
            (should (= (window-point window) (funcall at "e"))))
        (kill-buffer buf)))))
 
+(ert-deftest neomoon-view-a-window-scrolled-since-its-node-went-stays-there ()
+  "zz moves the start and not point: the next draw put the old start back (12-26)."
+  (neomoon-view-test--with
+   (let* ((buf (neomoon-view-open (quote neomoon-view-test-anchor))) (window (selected-window))
+          (show (lambda (&rest ids)
+                  (neomoon-state-load "d/x" `((blocks . ,(mapcar (lambda (id) `((id . ,id) (text . ,(concat id " one\ntwo\nthree")))) ids))))
+                  (neomoon-state-flush)))
+          (at (lambda (key) (with-current-buffer buf (+ 2 (neomoon-view-pos key))))))
+     (unwind-protect
+         (cl-letf (((symbol-function (quote get-buffer-window-list)) (lambda (&rest _) (and (eq (window-buffer window) (current-buffer)) (list window))))
+                   ((symbol-function (quote pos-visible-in-window-p)) (lambda (&rest _) t)))
+           (set-window-buffer window buf)
+           (funcall show "a" "b" "c" "d" "e")
+           (set-window-start window (funcall at "b")) (set-window-point window (funcall at "d"))
+           (funcall show "a" "b" "c" "e")
+           (should (= (window-start window) (funcall at "b")))
+           (set-window-start window (funcall at "a"))
+           (funcall show "a" "b" "c" "e" "f")
+           (should (= (window-start window) (funcall at "a"))))
+       (kill-buffer buf)))))
+
 (ert-deftest neomoon-view-point-on-a-node-that-ends-never-lands-on-the-anchor ()
   "A row of Live ends under point: point goes to the row above it.  It fell to the
 next text, the anchor, and every later draw held it there (#51)."
@@ -545,6 +566,53 @@ its offset in it; the start was looked up by key, the first one's, nil."
   (dolist (b (list (neomoon-widget-button "Wait" 'disabled #'ignore) (neomoon-widget-button "Show" 'secondary nil)))
     (should-not (get-text-property 1 'neomoon-widget b))
     (should-not (get-text-property 1 'keymap b))))
+
+;; TAB did the old thing in every open transcript after a reload (12-26)
+(ert-deftest neomoon-view-defined-again-gives-the-open-buffers-its-keys ()
+  (let ((neomoon-view--defs (make-hash-table)) buf)
+    (cl-flet ((define (command) (neomoon-view-define 'neomoon-view-test-keys :nodes #'ignore :keys (define-keymap "TAB" command "C-c a" command))))
+      (define #'forward-char)
+      (keymap-set (neomoon-view-keymap 'neomoon-view-test-keys) "C-c b" #'undo)   ; another app's
+      (unwind-protect
+          (progn
+            (setq buf (neomoon-view-open 'neomoon-view-test-keys))
+            (define #'backward-char)
+            (neomoon-view-redefine)
+            (with-current-buffer buf
+              (should (eq (keymap-lookup (current-local-map) "TAB") #'backward-char))
+              (should (eq (keymap-lookup (current-local-map) "C-c a") #'backward-char))
+              (should (eq (keymap-lookup (current-local-map) "C-c b") #'undo))
+              ;; one that still has a map of before, and one with an app's own keys for now
+              (use-local-map (make-composed-keymap (list (define-keymap "TAB" #'forward-char)) neomoon-view-mode-map))
+              (neomoon-view-redefine)
+              (should (eq (keymap-lookup (current-local-map) "TAB") #'backward-char))
+              (let ((own (define-keymap "TAB" #'ignore)))
+                (use-local-map own) (neomoon-view-redefine) (should (eq (current-local-map) own)))))
+        (when (buffer-live-p buf) (kill-buffer buf))))))
+
+;; the wisps panel could not be loaded again: its one map went into itself without end (12-26)
+(ert-deftest neomoon-view-defined-again-with-the-same-keymap-keeps-it ()
+  (let ((neomoon-view--defs (make-hash-table)) (map (define-keymap "a" #'undo "C-c b" #'undo)))
+    (define-key map [normal-state] map)   ; evil's keys can hold the map they are on
+    (dotimes (_ 3) (neomoon-view-define 'neomoon-view-test-same :nodes #'ignore :keys map))
+    (should (eq (neomoon-view-keymap 'neomoon-view-test-same) map))
+    (should (eq (keymap-lookup map "C-c b") #'undo))))
+
+;; RET held on a button sent six interrupts (12-26)
+(ert-deftest neomoon-widget-press-of-a-held-key-is-one ()
+  (with-temp-buffer
+    (let ((n 0) (now 100.0) (neomoon-widget--key-time 0) (last-command 'next-line))
+      (insert (neomoon-widget-button "Go" 'primary (lambda () (cl-incf n))))
+      (goto-char 2)
+      (cl-letf* ((clock (symbol-function 'float-time))
+                 ((symbol-function 'float-time) (lambda (&optional at) (if at (funcall clock at) now))))
+        (neomoon-widget-press ?\r)
+        (setq last-command 'neomoon-widget-press)
+        (dotimes (_ 20) (cl-incf now 0.04) (neomoon-widget-press ?\r))
+        (should (= n 1))
+        ;; let go and pressed again
+        (cl-incf now 0.4) (neomoon-widget-press ?\r)
+        (should (= n 2))))))
 
 (ert-deftest neomoon-widget-press-acts-only-on-a-widget ()
   (with-temp-buffer
@@ -720,6 +788,14 @@ its offset in it; the start was looked up by key, the first one's, nil."
   (should (string-match-p "not drawn" (neomoon-transcript-inline-fence "widgetry" "(countdown t1 \"Cache\")"))))
 
 (provide 'neomoon-view-test)
+(ert-deftest neomoon-widget-a-button-does-not-wrap-inside ()
+  "Its first space stayed on the line before, its text began the next (12-26)."
+  (let ((neomoon-widget-space ?\u00a0))
+    (should (equal (substring-no-properties (neomoon-widget-button "Edit it" 'secondary #'ignore)) "\u00a0Edit\u00a0it\u00a0"))
+    ;; one as wide as a phone has to
+    (should (string-search " " (neomoon-widget-button (make-string 50 ?a) 'secondary #'ignore))))
+  (with-temp-buffer (neomoon-view-mode) (should-not nobreak-char-display)))
+
 ;;; neomoon-view-test.el ends here
 
 (ert-deftest neomoon-widget-a-click-taken-stays-inert-until-the-session-shows-it ()

@@ -150,6 +150,11 @@
     (insert "one\ntwo")
     (neomoon-embed-test--keys "<escape>")
     (should (eq evil-state 'normal))
+    ;; SPC SPC in the text writes on, right there
+    (let ((at (point)))
+      (call-interactively (key-binding [neomoon-space]))
+      (should (eq evil-state 'insert)) (should (= (point) at)))
+    (neomoon-embed-test--keys "<escape>")
     (neomoon-embed-test--keys "d d") (neomoon-embed-test--same "one")
     (neomoon-embed-test--keys "p") (neomoon-embed-test--same "one\ntwo")
     (neomoon-embed-test--keys "u") (neomoon-embed-test--same "one")
@@ -176,9 +181,48 @@
     (neomoon-ui-set "ops" '(((id . "q1") (role . "r") (op . "say") (text . "first") (state . queued))
                             ((id . "q2") (role . "r") (op . "say") (text . "second") (state . queued))))
     (neomoon-view-render)
-    (should (apply #'< (mapcar #'neomoon-view-pos '("a1" "blocked" "op:q1" "op:q2" "send-now" "compose:head" "compose" "rule"))))
+    (should (apply #'< (mapcar #'neomoon-view-pos '("a1" "blocked" "op:q1" "op:q2" "compose:head" "compose" "rule"))))
     ;; the turn and what waits are said once, above the box
     (should-not (string-match-p "working\\|waiting" (buffer-substring (neomoon-view-pos "compose:head") (neomoon-view-pos "compose"))))))
+
+;; #127: while a turn runs, and while a message waits though the session looks idle here
+(ert-deftest neomoon-embed-interrupt-is-there-for-the-whole-turn ()
+  (neomoon-embed-test--with t
+    (let* ((head (lambda () (neomoon-view-render) (buffer-substring (neomoon-view-pos "compose:head") (neomoon-view-pos "compose"))))
+           (there (lambda () (string-match "Hold to interrupt" (funcall head))))
+           (session (lambda (state) (neomoon-state-load "session/r" `((session (state . ,state)) (turns) (blocks)))))
+           sent)
+      (funcall session "idle") (should-not (funcall there))
+      (funcall session "running") (should (funcall there))
+      (funcall session "waiting") (should (funcall there))
+      (funcall session "idle")
+      (neomoon-ui-set "ops" '(((id . "q1") (role . "r") (op . "say") (text . "first") (state . queued))))
+      (should (funcall there))
+      (let* ((text (funcall head)) (at (string-match "Hold" text)))
+        (should (eq (get-text-property at 'neomoon-widget-confirm text) 'hold))
+        (cl-letf (((symbol-function 'neomoon-op-interrupt) (lambda (role) (push role sent))))
+          (funcall (get-text-property at 'neomoon-widget-act text)))
+        (should (equal sent '("r"))))
+      (neomoon-ui-set "ops" nil) (should-not (funcall there)))))
+
+(ert-deftest neomoon-embed-no-interrupt-while-only-the-api-is-waited-for ()
+  (neomoon-embed-test--with t
+    (let ((there (lambda () (neomoon-talk-interruptible-p "r")))
+          (session (lambda (trouble &rest blocks)
+                     (neomoon-state-load "session/r" `((session (state . "running") (trouble . ,trouble))
+                                                       (turns ((id . "t1") (state . "running") (started . 900.0))) (blocks ,@blocks))))))
+      (unwind-protect
+          (progn
+            (funcall session nil) (should (funcall there))
+            (neomoon-state-load "network" '((text . "no route") (since . 940)))
+            (should-not (funcall there))
+            ;; a command that runs here can be stopped
+            (funcall session nil '((id . "c1") (turn . "t1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . 950.0) (input (command . "make"))))
+            (should (funcall there))
+            (neomoon-state-load "network" nil)
+            (funcall session '((kind . "dns") (attempt . 4) (max . 10) (since . 935.0)))
+            (should-not (funcall there)))
+        (neomoon-state-load "network" nil)))))
 
 (ert-deftest neomoon-embed-edit-takes-a-waiting-message-back-into-the-one-you-write ()
   (neomoon-embed-test--with t

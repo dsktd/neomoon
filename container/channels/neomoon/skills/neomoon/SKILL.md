@@ -94,7 +94,7 @@ time left), so ask for a longer one when you need a path over several days. Decl
 host's Nix config, the module's options `mounts` and `ports`) are permanent: `show` marks
 them `(nix)`, and `del` refuses them. The host service checks every relay each 30 s and starts
 again one that died, lost its listener or was left behind by a restart of your container;
-A relay from the host runs for every live container (each with its own unit `claude-port-<container>-...`); one from the container holds a host port and serves the manager's container only. `port show` has a `state` column (`listening`, `active` for a relay from the host, `down: <why>`)
+A relay from the host runs for every live container (each with its own unit `claude-port-<container>-...`), one of a declared host service for every role's; one from the container holds a host port and serves the manager's container only. `port show` has a `state` column (`listening`, `active` for a relay from the host, `down: <why>`)
 and the doctor a row `ports.<spec>` per relay. A port that does not answer needs no `port del`:
 read that row first. A mount that is not live (its host path was missing at the start, or a
 restart lost it) is mounted again on the same 30 s check; the doctor has a row `mounts.<path>`

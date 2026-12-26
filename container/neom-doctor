@@ -685,11 +685,14 @@ def signin [role: string, id: string, name: string]: nothing -> record {
     let file = at signin $name
     let said = read-json $file
     let expires = $said | get -o expires
-    let hint = if $role == manager { "renew it: Sign in (I) in Neomoon's menu, on the desktop or the phone" } else { "Sign in (I) in Neomoon's menu, on the desktop" }
+    let hint = if $role == manager { "renew it: Sign in (S) in Neomoon's menu, on the desktop or the phone" } else { "Sign in (S) in Neomoon's menu, on the desktop" }
     if ($said | get -o signed_in) == false {
         check Roles $id $"($role) sign-in" fail "not signed in to Claude" $hint --open $file
     } else if $expires == null {
         check Roles $id $"($role) sign-in" unknown "expiry unknown: the signin service has not read it" "claude-services logs signin" --open $file --service signin
+    } else if ($said | get -o signed_in) == true and $expires < (now) {
+        # Claude renews it in use, and the time it tells stays the old one
+        check Roles $id $"($role) sign-in" ok $"signed in; the expiry it names passed (span ((now) - $expires)) ago" --open $file
     } else {
         let left = $expires - (now)
         let status = if $left < 0 { "fail" } else if $left < 86400 { "warn" } else { "ok" }

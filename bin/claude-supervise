@@ -3,7 +3,7 @@
 # missing, stopped or unhealthy, it starts or restarts it, so a restart that went wrong or a crash is
 # not left down for hours. It leaves alone:
 #   - a role stopped on purpose (`homun ... stop` leaves ~/.config/claude/stopped-<container>)
-#   - everything while an update or restart runs (update/state `running` under 20 min, or such a process)
+#   - everything while an update or restart runs (update/state `running` under 20 min and since the boot, or such a process)
 #   - the Manager's exit 75 while a terminal attach (claude-attach) is there to run its recreate;
 #     a headless session has none, so the recreate is run here
 #   - an unhealthy, still running container while claude-busy reports work (a dead one is started anyway)
@@ -21,19 +21,13 @@ const ROOT = path self | path expand | path dirname | path dirname
 use ($ROOT | path join lib busy.nu)
 use ($ROOT | path join lib roles.nu)
 use ($ROOT | path join lib slots.nu)
-use ($ROOT | path join lib request.nu) [now alarm-to]
+use ($ROOT | path join lib request.nu) [now alarm-to booted updating]
 use ($ROOT | path join lib store.nu)
 
 # Neomoon's containers, one a slot (lib/slots.nu): not roles; the first is always kept up, another
 # unless its service is disabled
 def editors []: nothing -> list<record> { slots containers | each {|c| $c | insert editor true } }
 const WINDOW = 1800
-
-# When this machine started (epoch seconds). Three reboots in half an hour were three starts of each role,
-# and the Manager was left down (2026-12-24)
-def booted []: nothing -> int {
-    $env.NEOMOON_BOOTED? | default (try { open --raw /proc/stat | lines | where $it starts-with "btime " | first | split row " " | get 1 } catch { "0" }) | into int
-}
 
 # The containers to keep up: Neomoon's first (the user waits on the editor), then the primary's and
 # every other enabled role's.
@@ -63,12 +57,9 @@ def inspect [name: string]: nothing -> record {
 
 # Why nothing may be touched now, or ""
 def hold []: nothing -> string {
-    let state = home-path claude .services update state
-    if ($state | path exists) {
-        let w = open --raw $state | str trim | split row " "
-        if $w.0 == running and ((now) - ($w | get -o 1 | default "0" | into int)) < 1200 { return "update running" }
-    }
-    if (^pgrep -f 'bin/[c]laude-update (sync|recreate|retry|rollback)|run.nu container restart' | complete).exit_code == 0 { return "update or restart process running" }
+    let why = updating
+    if $why != null { return $why }
+    if (^pgrep -f 'run.nu container restart' | complete).exit_code == 0 { return "a restart is running" }
     ""
 }
 
@@ -110,9 +101,9 @@ def act [r: record, action: string]: nothing -> record {
             # proxy (<name>-egress, its only way out) is stopped with it and is not a role: start it first
             ^podman start $"($r.name)-egress" | complete | ignore
             let c = ^podman start $r.name | complete
-            if $c.exit_code == 0 { $c } else if $r.role == $roles.PRIMARY { ^nu $run container restart $r.role --force | complete } else { ^nu $run container start $r.role | complete }
+            if $c.exit_code == 0 { $c } else if $r.role == $roles.PRIMARY { ^nu $run container restart $r.role --force --no-gate | complete } else { ^nu $run container start $r.role | complete }
         }
-        recreate => { ^nu $run container restart $r.role --force | complete }
+        recreate => { ^nu $run container restart $r.role --force --no-gate | complete }
         # request-update.sh asked for it: the same recreate claude-attach runs
         update => { ^nu ($ROOT | path join bin claude-update) recreate | complete }
         restart => { ^podman restart --time 20 $r.name | complete }
@@ -135,6 +126,7 @@ def main [mode?: string] {
     }
     if $held != "" { return }
     mut st = $st
+    # three reboots in half an hour were three starts of each role, and the Manager was left down (2026-12-24)
     let since = [((now) - $WINDOW) (booted)] | math max
     for r in (all-roles) {
         let s = inspect $r.name

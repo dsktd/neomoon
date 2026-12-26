@@ -232,8 +232,8 @@ Only when qrencode answers."
   (concat "\\(path\\|dir\\|file\\|url\\|key\\|token\\|secret\\|password\\|socket\\|host\\|root\\|"
           "command\\|link\\|device\\|user\\|mail\\|address\\|credential\\)")
   "A setting whose name matches is host-specific or secret.")
-(defconst neomoon-devices--look-own-settings '(neomoon-apps neomoon-apps-disabled neomoon-roles)
-  "Settings that describe the host's wiring, not its look.")
+(defconst neomoon-devices--look-own-settings '(neomoon-apps neomoon-apps-disabled neomoon-roles neomoon-preset-zoom)
+  "Settings that describe the host's wiring or its screen, not its look.")
 (defconst neomoon-devices--look-theme-heads
   '(deftheme custom-theme-set-faces custom-theme-set-variables provide-theme provide)
   "The only top-level forms a theme source may have.")
@@ -306,7 +306,7 @@ None with no window open: the terminal frame's font is \"default\", of height 1.
               (height (face-attribute 'default :height frame)))
     (delq nil
           (list (when-let* ((x (funcall family 'default)))
-                  `("default" . ((family . ,x) ,@(and (integerp height) `((height . ,height))))))
+                  `("default" . ((family . ,x) ,@(and (integerp height) `((height . ,(if (fboundp 'neomoon-preset-unzoomed) (neomoon-preset-unzoomed height) height)))))))
                 (when-let* ((x (funcall family 'fixed-pitch))) `("fixed-pitch" . ((family . ,x))))
                 (when-let* ((x (funcall family 'variable-pitch))) `("variable-pitch" . ((family . ,x))))))))
 

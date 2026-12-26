@@ -1,5 +1,8 @@
 ;;; neomoon-test-util.el --- helpers the tests of the new tree share -*- lexical-binding: t -*-
 
+(defvar neomoon-widget-space)
+(setq neomoon-widget-space ?\s)   ; the tests name a button by its text as one types it
+
 (defun neomoon-test-visible (text)
   "TEXT as a reader sees it, as plain text a diff can show.
 A `display' string replaces its text, a space spec is one space, invisible

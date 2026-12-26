@@ -465,13 +465,25 @@ Entries of other modules sharing the Emacs would overflow the result cap."
     (should (equal (neomoon-source-text file) "héllo"))
     (should (= (file-modes file) #o600))
     (should (= (file-modes (file-name-directory file)) #o700))
-    (should-not (file-exists-p (concat file ".tmp")))
+    (should (equal (directory-files (file-name-directory file) nil "\\`[^.]") '("x.txt")))
     ;; an error leaves the old content and no temporary file
     (should-error (neomoon-file-write file 42))
     (should (equal (neomoon-source-text file) "héllo"))
-    (should-not (file-exists-p (concat file ".tmp")))
+    (should (equal (directory-files (file-name-directory file) nil "\\`[^.]") '("x.txt")))
     (neomoon-file-write file "\300\301" nil 'no-conversion)
     (should (= (file-attribute-size (file-attributes file)) 2))))
+
+;; both slots save the same document at once: neither takes the other's temporary file (12-26)
+(ert-deftest neomoon-file-write-bears-a-second-writer ()
+  (let* ((dir (make-temp-file "nmw" t)) (file (expand-file-name "x.txt" dir))
+         (rename (symbol-function 'rename-file)) other)
+    (cl-letf (((symbol-function 'rename-file)
+               (lambda (&rest args)
+                 (unless other (setq other t) (neomoon-file-write file "theirs"))
+                 (apply rename args))))
+      (neomoon-file-write file "ours"))
+    (should (equal (neomoon-source-text file) "ours"))
+    (should (equal (directory-files dir nil "\\`[^.]") '("x.txt")))))
 
 (provide 'neomoon-core-test)
 ;;; neomoon-core-test.el ends here
