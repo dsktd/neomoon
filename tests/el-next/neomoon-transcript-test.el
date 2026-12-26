@@ -1958,22 +1958,25 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
         (should-not (alist-get 'c1 (neomoon-get "ui/folds")))))))
 
 (ert-deftest neomoon-transcript-a-finished-command-keeps-its-place-marked-for-a-few-seconds ()
-  (let ((call '((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . 990.0) (input (command . "echo one")))))
-    (cl-flet ((plate (at ok)
-                (neomoon-transcript-blocked-test--with
-                    (neomoon-transcript-blocked-test--session
-                     (list call `((id . "r1") (type . "tool_result") (tool_use . "u1") (ok . ,ok) (text . "x") (started . ,at))))
-                  (unwind-protect
-                      (let ((nodes (neomoon-transcript--nodes "manager")))
-                        (list (and (assoc "rule:running" nodes) t)
-                              (neomoon-test-visible (neomoon-transcript--draw (cdr (assoc "c1" nodes)) "manager"))))
-                    (neomoon-sched-cancel 'neomoon-transcript-done)))))
-      (pcase-let ((`(,placed ,text) (funcall #'plate 998.0 t)))
-        (should placed) (should (string-match-p "✓ echo one" text)))
-      (pcase-let ((`(,placed ,text) (funcall #'plate 998.0 :false)))
-        (should placed) (should (string-match-p "✗ echo one" text)))
-      (dolist (at '(995.0 1030.0))   ; its time is over; a clock that is off holds nothing back
-        (should-not (car (plate at t)))))))
+  (dolist (ok '(t :false))
+    (let* ((now 1000.0) (neomoon-transcript--ran nil)
+           (call '((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . 990.0) (input (command . "echo one"))))
+           (done `((id . "r1") (type . "tool_result") (tool_use . "u1") (ok . ,ok) (text . "x")))
+           (load (lambda (&rest blocks) (neomoon-state-load "session/manager" (neomoon-transcript-blocked-test--session blocks))))
+           (placed (lambda () (and (assoc "rule:running" (neomoon-transcript--nodes "manager")) t))))
+      (neomoon-transcript-blocked-test--with (neomoon-transcript-blocked-test--session (list call done))
+        (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now)))
+          (unwind-protect
+              (progn
+                (should-not (funcall placed))   ; an old one, never seen to run
+                (funcall load call) (should (funcall placed))
+                (funcall load call done) (should (funcall placed))
+                (should (string-match-p (if (eq ok t) "✓ echo one" "✗ echo one")
+                                        (neomoon-test-visible (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))))
+                (setq now 1003.0) (should (funcall placed))
+                (setq now 1004.5) (should-not (funcall placed))
+                (should-not (funcall placed)))
+            (neomoon-sched-cancel 'neomoon-transcript-done)))))))
 
 (ert-deftest neomoon-transcript-a-call-being-written-shows-as-far-as-it-came ()
   (let ((neomoon-transcript-tools-input-functions (list (lambda (_) (ert-fail "a diff of half an edit")))))

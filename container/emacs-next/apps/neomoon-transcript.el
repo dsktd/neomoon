@@ -1215,15 +1215,21 @@ chat's end; nil when none does."
 (defconst neomoon-transcript-done-secs 4
   "Seconds a finished command keeps its place, marked, before it folds.")
 
+(defvar-local neomoon-transcript--ran nil
+  "The commands drawn as running here, by id: t, or when each was seen to end.")
+
 (defun neomoon-transcript--runs-p (node)
   "Whether NODE, a (KEY . DATA), is a call that is written, runs or just ended.
 Not an agent's: Live has that."
   (pcase (cdr node)
     (`(tool ,b ,result ,turn . ,_)
      (and (not (member (alist-get 'tool b) '("Agent" "Task")))
-          (if (not result) (equal turn "running")
-            (let ((at (alist-get 'started result)))   ; when it came; either way, for a clock that is off
-              (and (numberp at) (< (abs (- (float-time) at)) neomoon-transcript-done-secs))))))))
+          (let* ((ran (or neomoon-transcript--ran (setq neomoon-transcript--ran (make-hash-table :test #'equal))))
+                 (key (car node)) (at (gethash key ran)))
+            (cond ((not result) (and (equal turn "running") (puthash key t ran)))
+                  ((not at) nil)   ; it ended before it was seen
+                  ((< (- (float-time) (if (numberp at) at (puthash key (float-time) ran))) neomoon-transcript-done-secs))
+                  (t (remhash key ran) nil)))))))
 
 (defun neomoon-transcript--done-fold ()
   "Draw the transcripts again whose finished commands had their time."
