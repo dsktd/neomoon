@@ -447,8 +447,8 @@
     (goto-char (neomoon-view-pos "m1:0"))
     (neomoon-transcript-fold)
     (should (equal (neomoon-get "ui/folds") '((m1:0 . t))))
-    (should (string-match-p "     file_path: /w/run.nu" (neomoon-transcript-test--text)))
-    (should (string-match-p "Result:\n     ok" (neomoon-transcript-test--text)))
+    (should (string-match-p "^   file_path: /w/run.nu" (neomoon-transcript-test--text)))
+    (should (string-match-p "Result:\n   ok" (neomoon-transcript-test--text)))
     (goto-char (neomoon-view-pos "m1:0"))
     (neomoon-transcript-fold)
     (should-not (string-match-p "file_path: /w/run.nu" (neomoon-transcript-test--text)))))
@@ -1559,7 +1559,7 @@ another editor wrote with an older marker; a later one in that file moves it on.
           (save-excursion (goto-char (point-max)) (neomoon-transcript-tab)))
         (neomoon-transcript-tab)   ; drawn again: the command alone, laid out
         (should-not (string-search "command: make test" (buffer-string)))
-        (should (string-match-p "^     make test\n     Result:" (buffer-string)))
+        (should (string-match-p "^   make test\n   Result:" (buffer-string)))
         (should (string-match-p "⋯ 6 more lines (output cut at 4000 chars) · RET for all" (neomoon-test-visible (buffer-string))))
         (goto-char (neomoon-view-pos "c1"))
         (let ((from (current-buffer)))
@@ -1974,11 +1974,11 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
         (should (equal (rows) '("op:o1" "rule:running" "c1" "rule" "c2")))
         (should (string-match-p "^ *\\$ echo one" (row "c1")))   ; at once, with no wait
         (should-not (string-search "Job 1" (row "c1")))
-        (should (string-match-p "▸ \\$ Job 2 ✓" (row "c2")))
+        (should (string-match-p "^\\$ Job 2 ✓" (row "c2")))
         ;; a turn that ended leaves nothing running
         (neomoon-state-load "session/manager" `((session (state . "idle")) (turns ((id . "t1") (state . "interrupted")))
                                                 (blocks (,@(funcall call 1 "echo one") (turn . "t1")))))
-        (should (string-match-p "▸ \\$ Job 1" (row "c1"))))
+        (should (string-match-p "^\\$ Job 1" (row "c1"))))
       (neomoon-transcript-blocked-test--with
           (neomoon-transcript-blocked-test--session
            (list (funcall call 1 (mapconcat (lambda (n) (format "echo %d" n)) (number-sequence 1 30) "\n"))))

@@ -26,7 +26,7 @@
     :fold (:long 12 :folded 5)
     :glyph (:dot "●" :gutter "│" :agent "◆" :workflow "◆◆" :step "└" :command "$" :running "⋮"
             :ask "?" :pending "◌" :queued "∥" :busy "…" :more "⋯" :bar "▰" :bar-off "▱" :project "⚑"
-            :fold-open "▾" :fold-shut "▸" :ok "✓" :fail "✗"
+            :ok "✓" :fail "✗"
             :new-bar "┃" :new-cap "┏" :read "○" :wait "⏸")
     :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait :busy run)
     :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :card (err bg 0.14) :compose (you bg 0.12)))

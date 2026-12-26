@@ -1559,12 +1559,10 @@ One that just ended is not bold, and how it went is in the place of its $."
   "A command row, folded unless ui/folds says it is open: its body is in the
 buffer, invisible, so a toggle is a property change and not a redraw."
   (pcase-let* ((`(,_ ,b ,result ,turn ,desc) data)
-               (id (intern (alist-get 'id b))) (open (alist-get id (neomoon-get "ui/folds"))) (at (+ 2 (neomoon-transcript-token :cols :text))))
+               (id (intern (alist-get 'id b))) (open (alist-get id (neomoon-get "ui/folds"))) )
     (neomoon-transcript-logged
-     (concat (propertize (neomoon-transcript-glyph :fold-shut) 'neomoon-fold-head id 'display (and open (neomoon-transcript-glyph :fold-open)))
-             (propertize " " 'display `(space :align-to (,at . width)))
-             (neomoon-transcript-tools-row b result (list :turn turn :describe (lambda (_) desc) :at at)) "\n"
-             (propertize (mapconcat (lambda (l) (if (equal l "") l (concat "     " l)))   ; by line: a regexp loses the first letter's face
+     (concat (neomoon-transcript-tools-row b result (list :turn turn :describe (lambda (_) desc) :at (neomoon-transcript-token :cols :text))) "\n"
+             (propertize (mapconcat (lambda (l) (if (equal l "") l (concat "   " l)))   ; by line: a regexp loses the first letter's face
                                     (split-string (neomoon-transcript-tools-body b result nil open) "\n") "\n")
                          'neomoon-fold-body id 'invisible (unless open 'neomoon-transcript-fold)))
      (neomoon-transcript-colour (cond ((null result) :agent) ((eq (alist-get 'ok result) :false) :error) (t :ok)))
@@ -1573,9 +1571,8 @@ buffer, invisible, so a toggle is a property change and not a redraw."
 (defun neomoon-transcript--note (b)
   "The row of the note, thinking or orphan result block B.
 A sign and its text are in the columns of the commands'."
-  (let* ((text (alist-get 'text b)) (at (+ 2 (neomoon-transcript-token :cols :text)))
-         (signed (lambda (sign) (concat (propertize " " 'display `(space :align-to (,at . width))) sign (neomoon-transcript-sign-gap at)
-                                        (neomoon-transcript-tools-first-line text)))))
+  (let* ((text (alist-get 'text b)) 
+         (signed (lambda (sign) (concat sign (neomoon-transcript-sign-gap (neomoon-transcript-token :cols :text)) (neomoon-transcript-tools-first-line text)))))
     (propertize
      (pcase (alist-get 'type b)
        ("thinking" (funcall signed "💭"))
@@ -2045,15 +2042,13 @@ Else let go of what was drawn for a reader who has come back."
 
 (defun neomoon-transcript-fold-set (ids open)
   "Open (OPEN) or fold the command rows IDS, symbols, or every drawn one (t).
-ui/folds remembers it; the bodies and chevrons change in place, with no redraw."
+ui/folds remembers it; the bodies change in place, with no redraw."
   (let ((ids (if (eq ids t) (mapcar #'car (neomoon-transcript--spans 'neomoon-fold-body)) ids)))
     (neomoon-ui-set "folds" (append (and open (mapcar (lambda (i) (cons i t)) ids))
                                     (seq-remove (lambda (c) (memq (car c) ids)) (neomoon-get "ui/folds"))))
     (with-silent-modifications
       (dolist (r (neomoon-transcript--spans 'neomoon-fold-body))
-        (when (memq (car r) ids) (put-text-property (nth 1 r) (nth 2 r) 'invisible (unless open 'neomoon-transcript-fold))))
-      (dolist (r (neomoon-transcript--spans 'neomoon-fold-head))
-        (when (memq (car r) ids) (put-text-property (nth 1 r) (nth 2 r) 'display (and open (neomoon-transcript-glyph :fold-open))))))
+        (when (memq (car r) ids) (put-text-property (nth 1 r) (nth 2 r) 'invisible (unless open 'neomoon-transcript-fold)))))
     (mapc #'neomoon-transcript--shell-redraw ids)))
 
 (defun neomoon-transcript--shell-redraw (id)
