@@ -214,6 +214,21 @@
     (dolist (line (split-string (neomoon-transcript-inline-fence "widgetry" (format "(table t \"T\" (\"A\" \"B\") (a \"abc\" \"%s\"))" (make-string 90 ?x))) "\n"))
       (should (<= (string-width line) 40)))))
 
+(ert-deftest neomoon-transcript-inline-lists-are-on-the-forms-card ()
+  "A checklist, table and ranking have the plate, and no row is longer than it (the user, 12-26)."
+  (let ((neomoon-widget-context '("r" . "m1")) (neomoon-md-room 50) (neomoon-state--docs (make-hash-table :test #'equal)) (long (mapconcat #'identity (make-list 30 "word") " ")))
+    (cl-letf (((symbol-function 'neomoon-widget-svg-p) #'always) ((symbol-function 'frame-char-width) (lambda (&rest _) 8)) ((symbol-function 'frame-char-height) (lambda (&rest _) 16)))
+      (dolist (form (list (format "(checklist c \"%s\" (a \"One\" \"%s\") (b \"Two\" \"short\"))" long long) "(table t \"T\" (\"A\" \"B\") (a \"x\" \"y\"))"
+                          (format "(ranking r \"R\" (a \"One\" \"%s\") (b \"Two\"))" long)))
+        (let* ((text (neomoon-transcript-inline-fence "widgetry" form)) (lines (split-string text "\n")))
+          (should (equal (get-text-property 0 'neomoon-plate (car lines)) (plist-get neomoon-transcript--plate-look :cap)))
+          (should (seq-find (lambda (l) (string-match-p "Send" l)) lines))
+          (dolist (l lines) (should (<= (string-width l) 50)))))
+      ;; Send is beside Tick all, and what fits stays beside its title
+      (let ((text (substring-no-properties (neomoon-transcript-inline-fence "widgetry" "(checklist c \"C\" (a \"One\" \"more\"))"))))
+        (should (string-match-p "Tick all.*Send none" text))
+        (should (string-match-p "One +more" text))))))
+
 (ert-deftest neomoon-transcript-inline-a-ranking-sends-its-order ()
   (neomoon-transcript-inline-test--with "Order:\n```widgetry\n(ranking ord \"First?\" (a \"One\" \"the first\") (b \"Two\") (c \"Three\"))\n```"
     (neomoon-transcript-inline-test--press "▲" 1)   ; the first cannot go up
