@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""on: run one reading command on another host of the user's (docs/remote-run.md).
+
+  on <host> <program> [<argument> ...]     on desktop journalctl --user -u neomoon-host -n 50
+  on                                       the hosts
+
+The host decides what may run: a fixed list that only reads, no shell, no files. The output and
+exit code are the command's. Exit 125: it did not run there, with the reason on stderr.
+"""
+
+import json
+import os
+import socket
+import sys
+from pathlib import Path
+
+SOCKET = Path(os.environ.get("CLAUDE_SERVICES_DIR", Path.home() / "claude/.services")) / "remote-run/sock"
+
+
+def refuse(why):
+    print(f"on: {why}", file=sys.stderr)
+    return 125
+
+
+def main(argv):
+    if argv[:1] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    host, command = (argv[0], argv[1:]) if argv else ("", ["hosts"])
+    if not command:
+        return refuse(f"what should run on {host}? on {host} <program> [<argument> ...]")
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(str(SOCKET))
+            s.sendall(json.dumps({"host": host, "argv": command}).encode() + b"\n")
+            for line in s.makefile(encoding="utf-8"):
+                said = json.loads(line)
+                if "refused" in said:
+                    return refuse(said["refused"])
+                if "exit" in said:
+                    return said["exit"] if said["exit"] >= 0 else 1
+                for name, stream in (("out", sys.stdout), ("err", sys.stderr)):
+                    stream.write(said.get(name, ""))
+                    stream.flush()
+    except (FileNotFoundError, ConnectionRefusedError):
+        return refuse("no other host can be asked here: the user sets it up (docs/remote-run.md)")
+    except BrokenPipeError:
+        return 141
+    return refuse("the connection ended before the command did")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

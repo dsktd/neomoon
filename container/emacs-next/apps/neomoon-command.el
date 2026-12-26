@@ -13,7 +13,8 @@
 ;; out (Python: ruff) and coloured as what it is.  A command that only gives code to its program,
 ;; `bash -c STRING' or `python3 - <<EOF', is shown as the code: its sign has the language.  A `timeout' around the whole command is no part of it but its limit
 ;; (`neomoon-command-limit'); the script of a `sed -i' is a diff below its line (neomoon-sed); one inside it is shown as "≤60s", a display over the real text.  What
-;; cannot be read stays as it was written.
+;; cannot be read stays as it was written.  `on HOST COMMAND' runs on another of the user's hosts:
+;; the name of the host stands before the command.
 
 ;;; Code:
 
@@ -322,6 +323,19 @@ With PIPES what it prints may go through others."
     (if (eq language 'sh) (neomoon-command--shell text)
       (neomoon-command--colour (neomoon-command--format text language) language))))
 
+(defconst neomoon-command--host-re "on +\\(?4:[a-z0-9][a-z0-9-]*\\) +"
+  "Matches the start of a command that runs on another host, in group 4.")
+
+(defun neomoon-command--show-hosts ()
+  "Show each `on HOST' of the coloured shell in this buffer as the host's name."
+  (goto-char (point-min))
+  (while (re-search-forward (concat neomoon-command--place-re "\\(?3:" neomoon-command--host-re "\\)") nil t)
+    (let ((beg (match-beginning 3)) (end (match-end 3)))
+      (unless (memq (get-text-property beg 'face) '(font-lock-string-face sh-heredoc font-lock-comment-face))
+        (add-text-properties beg end (list 'display (concat (match-string-no-properties 4) " ▸ ")
+                                           'face '(:inherit font-lock-type-face :weight bold)
+                                           'help-echo (format "Ran on the host %s" (match-string-no-properties 4))))))))
+
 (defun neomoon-command--shell (command &optional whole)
   "The shell COMMAND as it is shown.
 WHOLE says it is all there is: what is only around it is taken off."
@@ -352,6 +366,7 @@ A shell with options of its own is not that: they change what the code does."
       (erase-buffer)
       (insert shell)
       (neomoon-command--show-limits)
+      (neomoon-command--show-hosts)
       (goto-char (point-min))
       (cl-loop for (language text block) in pieces for mark from neomoon-command--marks
                if (eq block 'below)
@@ -402,6 +417,7 @@ There is no last newline."
 (defconst neomoon-command--before-re
   (concat "\\(?:[ \t\n(]\\|" neomoon-command--timeout-re "\\|[A-Za-z_][A-Za-z0-9_]*=\\(?:\"[^\"]*\"\\|'[^']*'\\|[^ \n'\"]*\\)\\(?:[ \n;]\\|\\'\\)"
           "\\|\\(?:cd\\|set\\|export\\|mkdir -p\\)\\_>[^;&|\n]*\\(?:&&\\|[;\n]\\)"
+          "\\|" neomoon-command--host-re
           "\\|\\(?:sudo\\|env\\|exec\\|time\\|command\\|nohup\\)\\_> +\\|nice\\(?: +-n *[0-9]+\\| +-[0-9]+\\)? +\\|[^ \n;&|]*neomoon-track\\(?: +--\\)? +\\)")
   "Matches what comes before the program a command is about.")
 

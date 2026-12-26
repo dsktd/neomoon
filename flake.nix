@@ -122,6 +122,13 @@
         # The popup's font: a store path in the binary, so the package keeps the font alive
         env.NEOMOON_SIGN_FONT_DEFAULT = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSansMono.ttf";
       };
+      # Reading commands between the user's hosts (docs/remote-run.md): a user unit on the host
+      neomoon-run = pkgs: pkgs.rustPlatform.buildRustPackage {
+        pname = "neomoon-run";
+        version = "0.1.0";
+        src = ./core/neomoon-run;
+        cargoLock.lockFile = ./core/neomoon-run/Cargo.lock;
+      };
       # The iroh tunnel's client (docs/iroh-tunnel.md) for a laptop's Emacs, as the APK ships it;
       # nm-boot.el of the editor tree finds it on exec-path
       neomoon-iroh = pkgs: pkgs.rustPlatform.buildRustPackage {
@@ -260,6 +267,7 @@
         neomoon-term = neomoon-term pkgs;
         neomoon-wayland = neomoon-wayland pkgs;
         neomoon-sign = neomoon-sign pkgs;
+        neomoon-run = neomoon-run pkgs;
         neomoon-iroh = neomoon-iroh pkgs;
         neomoon-remote-boot = neomoon-remote-boot pkgs;
         image = image pkgs;

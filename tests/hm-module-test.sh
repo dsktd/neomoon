@@ -56,6 +56,15 @@ echo "$out" | grep -q '"dotfiles":"o/d"' || fail "autofollow marker lacks dotfil
 echo "$out" | grep -q '"timer":"1h"' || fail "auto-follow timer missing: $out"
 echo "$out" | grep -q 'neomoon-host-run"' || fail "host service ExecStart: $out"
 ok "default module evaluates with sample options"
+# Reading commands between hosts (docs/remote-run.md): the unit and its config only with a host named
+run=$(ev 'hosts.desktop = { id = lib.concatStrings (lib.genList (_: "ab") 32); read = true; };' \
+	'{ hosts = builtins.fromJSON eval.config.xdg.configFile."neomoon/hosts.json".text;
+	   run = eval.config.systemd.user.services.neomoon-run.Service.ExecStart; }') || fail "hosts do not evaluate: $run"
+echo "$run" | grep -q '"desktop":{"id":"abab[ab]*","read":true}' || fail "hosts.json: $run"
+echo "$run" | grep -q 'bin/neomoon-run"' || fail "neomoon-run unit: $run"
+run=$(ev '' '{ run = eval.config.systemd.user.services ? neomoon-run; file = eval.config.xdg.configFile ? "neomoon/hosts.json"; }') || fail "$run"
+echo "$run" | grep -q '"run":true' && fail "neomoon-run without a host: $run"
+ok "neomoon-run is there only with a host named"
 # podman's first call after a boot needs the setuid newuidmap, not the plain one of the system's profile
 echo "$out" | grep -q '"PATH=[^"]*:/run/wrappers/bin:[^"]*/run/current-system/sw/bin:' || fail "host service PATH: the setuid wrappers do not come first: $out"
 ok "the host service finds the setuid wrappers before the system's profile"

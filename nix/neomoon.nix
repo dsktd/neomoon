@@ -428,6 +428,24 @@ in
         };
       };
     };
+    hosts = lib.mkOption {
+      default = { };
+      example = { desktop = { id = "<neomoon-run id>"; read = true; }; };
+      description = "The user's other hosts, by name, for reading commands between them (docs/remote-run.md): with `units`, the user unit neomoon-run, through which a session here runs `on <name> <command>` there. Nothing can be changed that way. Empty: no unit.";
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          id = lib.mkOption {
+            type = lib.types.strMatching "[0-9a-f]{64}";
+            description = "What `nix run ~/claude/_tools/neomoon#neomoon-run -- id` prints on that host: its public key.";
+          };
+          read = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = "Whether that host's sessions may run the reading commands of the list here.";
+          };
+        };
+      });
+    };
     allow = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -455,7 +473,7 @@ in
     # neomoon-term is the host terminal (docs/host-term.md), neomoon-wayland the
     # containers' filtered Wayland socket (the user unit run.nu writes) and neomoon-sign the
     # host signer (`neom sign`, docs/ask-sign.md)
-    home.packages = [ pkgs.just ] ++ lib.optional store cfg.package ++ (with self.packages.${pkgs.stdenv.hostPlatform.system}; [ neomoon-term neomoon-wayland neomoon-sign ]);
+    home.packages = [ pkgs.just ] ++ lib.optional store cfg.package ++ (with self.packages.${pkgs.stdenv.hostPlatform.system}; [ neomoon-term neomoon-wayland neomoon-sign ] ++ lib.optional (cfg.hosts != { }) neomoon-run);
 
     # Same as `just install`: a link to the launcher
     home.file = lib.mkIf (!store) {
@@ -551,6 +569,22 @@ in
       "programs.neomoon.remote.apk: the APK's toolchain (devShells.android) is x86_64-linux only; neomoon-apk will fail here"
       ++ lib.optional (apk.enable && !cfg.units)
       "programs.neomoon.remote.apk.enable is set but units = false: the APK unit neomoon-apk is not installed, so nothing builds the APK (build it by hand: container/emacs-next/remote/INSTALL.md)";
+
+    # Reading commands between the user's hosts (docs/remote-run.md). The file is in no container.
+    xdg.configFile."neomoon/hosts.json" = lib.mkIf (cfg.hosts != { }) { text = builtins.toJSON cfg.hosts; };
+    systemd.user.services.neomoon-run = lib.mkIf (cfg.units && cfg.hosts != { }) {
+      Unit = {
+        Description = "Neomoon: reading commands on and from the user's other hosts";
+        # a changed config is a changed unit, which the switch restarts
+        X-Restart-Triggers = [ (builtins.hashString "sha256" (builtins.toJSON cfg.hosts)) ];
+      };
+      Service = {
+        ExecStart = "${self.packages.${pkgs.stdenv.hostPlatform.system}.neomoon-run}/bin/neomoon-run";
+        Restart = "always";
+        RestartSec = 5;
+      };
+      Install.WantedBy = [ "default.target" ];
+    };
 
     # The host half of an allow (docs/ask-sign.md). askd listens in a runtime directory of its own,
     # which the launcher mounts read-only into the container that runs the permission hook

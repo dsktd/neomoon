@@ -36,6 +36,7 @@ The full description: [`docs/neomoon.md`](docs/neomoon.md).
 | Custom (host-local) roles                                                                                | [`docs/custom-roles.md`](docs/custom-roles.md)       |
 | Host terminal (`neomoon-term`)                                                                             | [`docs/host-term.md`](docs/host-term.md)             |
 | Host signer (`neom sign`), the threat model of an allow                                                  | [`docs/ask-sign.md`](docs/ask-sign.md)               |
+| Reading commands on another host (`on`)                                                                  | [`docs/remote-run.md`](docs/remote-run.md)           |
 | Session shim (`shim.sock`), the relay to devices                                                         | [`docs/session-shim.md`](docs/session-shim.md)       |
 | The editor tree (`container/emacs-next/`)                                                                | [`docs/emacs-next.md`](docs/emacs-next.md)           |
 | Code editing in the editor (`neomoon-edit`)                                                              | [`docs/editing.md`](docs/editing.md)                  |
