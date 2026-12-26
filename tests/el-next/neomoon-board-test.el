@@ -823,6 +823,19 @@ full name, and the agent still finds its record by it."
       (should-not (string-search ":background" (format "%S" (get-text-property 2 'face (funcall draw '(:kind summary :agents 2 :cmds 0))))))
       (let ((neomoon-region-shape 'narrow)) (should (= (funcall rows (funcall draw '(:kind cmd :label "x" :ago "1m" :task "a" :first t))) 1))))))
 
+(ert-deftest neomoon-board-the-timeline-runs-through-live-with-each-tasks-mark ()
+  "Every line has the timeline; the purpose's line has the ring, full when it waits on the user."
+  (let ((neomoon-widget-renderer 'text))
+    (dolist (neomoon-region-shape '(wide narrow))
+      (let ((marks (lambda (row)
+                     (mapcar (lambda (l) (string-trim (substring-no-properties (get-text-property 0 'line-prefix l))))
+                             (split-string (neomoon-transcript--draw (list 'widget #'neomoon-board-middle-draw row) "r") "\n" t))))
+            (row '(:kind agent :type "scout" :label "Title" :purpose "P" :step "S" :ago "2m" :task "a")))
+        (should (equal (funcall marks row) '("│" "○" "│")))
+        (should (equal (funcall marks (append '(:wait "user") row)) '("│" "●" "│" "│")))
+        (should (equal (funcall marks '(:kind summary :agents 2)) '("│")))))
+    (should (string-search "│" (get-text-property 0 'line-prefix (neomoon-transcript--draw '(rule "chat") "r"))))))
+
 (ert-deftest neomoon-board-middle-shows-project-progress-only-while-something-runs ()
   "Idle, Live is empty; with something running or queued, a milestone with a DOING, STRT or NEXT item (or a running task) has
 its items done of all, dropped ones left out; TODO/WAIT-only and finished ones are hidden."
@@ -990,14 +1003,14 @@ takes the warning face."
 
 (ert-deftest neomoon-board-an-agent-without-a-title-has-its-type-in-the-pill ()
   "Its record is titled by the type (12-25: an empty pill, the type as the purpose);
-it says its step, and quiet instead of running once nothing came for long."
+it says its step, and quiet once nothing came for long."
   (let* ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
          (neomoon-widget-renderer 'text) (neomoon-region-shape 'wide) (now (float-time))
          (line (lambda (updated)
                  (neomoon-board-test--tasks `(((id . "agent-a1") (kind . "agent") (title . "neomoon:researcher") (state . "running") (where . "r")
                                                (step . "WebFetch x.org") (started . ,(- now 20000)) (updated . ,updated) (resume (agent . "a1")))))
                  (neomoon-test-visible (neomoon-board-middle-draw (nth 3 (car (neomoon-board-middle "r"))) "r")))))
-    (should (string-match-p "\\` *researcher +WebFetch x.org .* running" (funcall line now)))
+    (should (string-match-p "\\` *researcher +WebFetch x.org" (funcall line now)))
     (should-not (string-search "\n" (funcall line now)))   ; the step once, no line of its own
     (should (string-match-p " quiet 5h" (funcall line (- now 19000))))
     (should (equal (neomoon-board--task-type '((kind . "agent") (title . "Fix the board"))) ""))

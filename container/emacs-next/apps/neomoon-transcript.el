@@ -10,9 +10,9 @@
 ;; The view `transcript' (argument: a role) turns the blocks of the document
 ;; session/ROLE into keyed nodes (P1: it reads the replica and nothing else) in
 ;; three sections: the chat; Live, the widgets of a point (running work, a
-;; waiting permission); the commands, newest first.  A rule, where the window
-;; rests, ends the chat; with something in Live it is two, `chat' above it and
-;; `commands' below, and with nothing one plain rule.
+;; waiting permission); the commands, newest first.  A small gap, where the
+;; window rests, ends the chat; with something in Live it is two, `chat' above
+;; it and `commands' below.  The timeline runs through them all.
 ;; Each block is its own node, so a delta redraws one node, with no timer and no
 ;; polling (P9); a section draws its `neomoon-transcript-viewport' nodes nearest
 ;; the middle.  What an agent writes in a reply is drawn here too: tool rows and
@@ -1750,8 +1750,11 @@ While one does, queue the next tick."
    (neomoon-transcript-colour :muted)))
 
 (defun neomoon-transcript--draw-rule (_data _role)
-  "A small gap, no line: the sections part by themselves (the user, 12-25)."
-  (propertize "\n" 'face 'neomoon-time))
+  "A small gap that only the timeline crosses (the user, 12-25 and 12-26)."
+  (let ((gutter (neomoon-widget-gutter nil nil 12)) (small (if (neomoon-widget-svg-p) (neomoon-transcript-cap-face) 'neomoon-time)))
+    (when (neomoon-widget-svg-p) (setq gutter (propertize gutter 'face small)))
+    (propertize "\n" 'face small
+                'line-prefix (concat (propertize " " 'display `(space :align-to ,(neomoon-transcript-token :cols :time)) 'face small) gutter))))
 
 (let ((board "7 Combined"))
   (neomoon-transcript-register 'rule (lambda (data) (if (equal (nth 1 data) "chat") 'chat 'commands))
@@ -1770,21 +1773,30 @@ While one does, queue the next tick."
 
 (defconst neomoon-transcript--cap 6 "Pixels of the row at each end of a task's plate: how round it is.")
 
+(defvar neomoon-transcript--plated nil "Whether the item of Live being drawn is on a plate.")
+
+(defun neomoon-transcript-live-margin (&rest mark)
+  "The margin of a line in Live: the timeline with MARK, up to the text.
+MARK is of `neomoon-widget-gutter'.  A plate starts right of the timeline."
+  (let* ((text (neomoon-transcript-token :cols :text)) (tint neomoon-transcript-tint) (bare (and (not neomoon-transcript--plated) tint))
+         (gutter (apply #'neomoon-widget-gutter mark))
+         (gap (lambda (col face) (propertize " " 'display `(space :align-to ,col) 'face face))))
+    (when bare (add-face-text-property 0 (length gutter) bare t gutter))
+    (concat (funcall gap (neomoon-transcript-token :cols :time) bare) gutter (funcall gap (1- text) bare) (funcall gap text tint))))
+
 (defun neomoon-transcript--plate (text data)
   "TEXT, the tinted lines of an item of Live, on its task's plate.
-Nothing is left of a plate and its corners are round.  DATA is the item's
-plist: a task's first item has :first, its last one :last."
+Its corners are round.  DATA is the item's plist: a task's first item has
+:first, its last one :last."
   (let* ((tint neomoon-transcript-tint) (bare (neomoon-transcript-cap-face)) (col (neomoon-transcript-token :cols :text))
-         (left (propertize " " 'display `(space :align-to ,(- col 2))))
-         (prefix (concat left (propertize " " 'display `(space :align-to ,col) 'face tint)))
+         (gap (lambda (col) (propertize " " 'display `(space :align-to ,col) 'face bare)))
          (cap (lambda (edge)
                 (cl-flet ((corner (side) (propertize (neomoon-widget-corner side edge neomoon-transcript--cap tint) 'face bare)))
-                  (concat (propertize left 'face bare) (corner 'left)
+                  (concat (funcall gap (neomoon-transcript-token :cols :time))
+                          (propertize (neomoon-widget-gutter nil nil neomoon-transcript--cap) 'face bare) (funcall gap (1- col)) (corner 'left)
                           (propertize " " 'display '(space :align-to (- right 1)) 'face (neomoon-transcript-cap-face tint))
                           (corner 'right) (propertize "\n" 'face bare))))))
-    (concat (and (plist-get data :first) (funcall cap 'top))
-            (propertize text 'line-prefix prefix 'wrap-prefix prefix)
-            (and (plist-get data :last) (funcall cap 'bottom)))))
+    (concat (and (plist-get data :first) (funcall cap 'top)) text (and (plist-get data :last) (funcall cap 'bottom)))))
 
 (defun neomoon-transcript--draw (data role)
   "The text of the node DATA of ROLE's transcript, on its section's tint.
@@ -1794,10 +1806,11 @@ above them have none; on a phone, or without images, they are bands."
          (plates (and item (not (eq neomoon-region-shape 'narrow)) (neomoon-widget-svg-p)))
          (neomoon-transcript-tint (unless (and plates (eq (plist-get item :kind) 'summary))
                                     (neomoon-transcript-tint-of (if (plist-get item :alt) 'live-alt (neomoon-transcript--section data)))))
+         (neomoon-transcript--plated (and plates (plist-get item :task)))
          (text (funcall (plist-get (cdr entry) :draw) (or item data) role)))
     (when (and (eq (car data) 'blocked) (plist-get (nth 1 data) :secs)) (neomoon-transcript--blocked-arm))
     (when neomoon-transcript-tint (add-face-text-property 0 (length text) neomoon-transcript-tint t text))
-    (if (and plates (plist-get item :task)) (neomoon-transcript--plate text item) text)))
+    (if neomoon-transcript--plated (neomoon-transcript--plate text item) text)))
 
 (defun neomoon-transcript-more ()
   "Show more of the earlier nodes."

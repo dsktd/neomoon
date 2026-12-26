@@ -484,7 +484,7 @@ and, while there are any, the milestones being worked on."
                          when (and (not (memq kind '(container main service))) (member (plist-get row :state) '("running" "queued"))
                                    (not (memq record folded)))
                          collect (list (concat "live/" (plist-get row :key)) 'widget #'neomoon-board-middle-draw
-                                       (append (list :kind kind :type (plist-get row :type) :label (plist-get row :label) :task task
+                                       (append (list :kind kind :type (plist-get row :type) :label (plist-get row :label) :task task :queued (equal (plist-get row :state) "queued")
                                                      :detail (and (eq kind 'agent) (plist-get row :key))   ; RET or a click opens it
                                                      :ago (neomoon-board-detail-ago (plist-get row :since)) :room (neomoon-widget-room)   ; a resize redraws
                                                      :kids (cl-loop for r in (cdr tail) while (> (plist-get r :depth) (plist-get row :depth))
@@ -564,14 +564,14 @@ train) or one of its items."
 ;; time; "└ step" with the meter and estimate; "⏸ wait · then: next".  Wide, at most three: the
 ;; chip, purpose, meter and elapsed time; "└ step" across the window (a column of its own cut it
 ;; to a word, 12-19); the wait and next.  A line without data is left out.
-(defun neomoon-board--live-line (text &optional detail)
-  "TEXT indented to the text column, without the log's timeline: Live is not
-a log (the user, 12-14).  With DETAIL, \"ROLE/ID\", RET or a click opens
-that agent's detail."
-  (let ((indent (propertize " " 'display `(space :align-to ,(neomoon-transcript-token :cols :text))
-                            'face (neomoon-transcript-face 'time nil t))))   ; on the tint: no black gap (12-14)
-    (apply #'propertize text 'line-prefix indent 'wrap-prefix indent
-           (and detail (list 'neomoon-detail detail 'keymap neomoon-board--live-map 'help-echo "Details (RET)")))))
+(defun neomoon-board--live-line (text &optional detail &rest mark)
+  "TEXT on the timeline, its first line with MARK (`neomoon-widget-gutter').
+With DETAIL, \"ROLE/ID\", RET or a click opens that agent's detail."
+  (let ((rest (neomoon-transcript-live-margin)))
+    (setq text (apply #'propertize text 'line-prefix rest 'wrap-prefix rest
+                      (and detail (list 'neomoon-detail detail 'keymap neomoon-board--live-map 'help-echo "Details (RET)"))))
+    (when mark (put-text-property 0 (1+ (string-search "\n" text)) 'line-prefix (apply #'neomoon-transcript-live-margin mark) text))
+    text))
 
 (defun neomoon-board--live-summary (row)
   "The line above several live items: how many of each, and their steps together;
@@ -603,7 +603,8 @@ wait chip; nil with neither."
 (defun neomoon-board-middle-draw (row _role)
   "The entry of ROW in a transcript's middle: title, kind, purpose, step,
 a meter where the record reports steps, the elapsed time, the wait and next.
-No timeline: the chip or the kind's colour says it."
+That it runs is the ring on the timeline (the user, 12-26): a full dot when it
+waits on them, grey while it is queued or has been quiet."
   (if (memq (plist-get row :kind) '(summary project))
       (neomoon-board--live-summary row)
     (let* ((agent (eq (plist-get row :kind) 'agent)) (kind (if agent :agent :command)) (progress (plist-get row :progress))
@@ -623,25 +624,27 @@ No timeline: the chip or the kind's colour says it."
            (step (and (not untitled) (plist-get row :step))) (sface (and (plist-get row :stale) 'shadow))
            (parts (concat (and build (concat "    " build "\n")) (mapconcat (lambda (p) (concat "    " (neomoon-board--fit p (- room 5) 'neomoon-time) "\n")) (plist-get row :parts))))
            (stepped (lambda (width) (and step (concat "  " (neomoon-transcript-glyph :step) " " (neomoon-board--fit step (- width 4) sface))))))
-      (neomoon-board--live-line
-       (if narrow
-           (let ((lead (propertize (concat type " ") 'face `(:foreground ,(neomoon-transcript-colour kind))))
-                 (then (neomoon-board--live-then (plist-get row :wait) (plist-get row :next) (- room 2))))
-             (concat heading lead (neomoon-board--fit purpose (- room (string-width lead) 3 (string-width ago)) face)
-                     (neomoon-transcript-tools-right ago) "\n"
-                     (and (or step meter)
-                          (concat (funcall stepped (- room 3 (string-width (or meter ""))))
-                                  (neomoon-transcript-tools-right meter) "\n"))
-                     (and then (concat "  " then "\n")) parts))
-         ;; the purpose takes the width: the meter and the elapsed time end the line
-         (let* ((at (max 40 (- (neomoon-widget-room) 32))) (then (neomoon-board--live-then (plist-get row :wait) (plist-get row :next) (- room 2))))
-           (concat heading (neomoon-widget-chip type kind) " " (neomoon-board--fit purpose (- at (neomoon-transcript-token :cols :text) cw 1) face)
-                   (neomoon-widget-col at) (or meter (concat (neomoon-widget-state 'running kind)
-                                                                (if (plist-get row :quiet) (propertize (format " quiet %s" (plist-get row :quiet)) 'face 'neomoon-time) " running")))
-                   (neomoon-widget-col (+ at 18)) ago "\n"
-                   (and step (concat (funcall stepped (- room 1)) "\n"))
-                   (and then (concat "  " then "\n")) parts)))
-       (plist-get row :detail)))))
+      (concat
+       (and heading (neomoon-board--live-line heading (plist-get row :detail)))
+       (neomoon-board--live-line
+        (if narrow
+            (let ((lead (propertize (concat type " ") 'face `(:foreground ,(neomoon-transcript-colour kind))))
+                  (then (neomoon-board--live-then (plist-get row :wait) (plist-get row :next) (- room 2))))
+              (concat lead (neomoon-board--fit purpose (- room (string-width lead) 3 (string-width ago)) face)
+                      (neomoon-transcript-tools-right ago) "\n"
+                      (and (or step meter)
+                           (concat (funcall stepped (- room 3 (string-width (or meter ""))))
+                                   (neomoon-transcript-tools-right meter) "\n"))
+                      (and then (concat "  " then "\n")) parts))
+          ;; the purpose takes the width: the meter and the elapsed time end the line
+          (let* ((at (max 40 (- (neomoon-widget-room) 32))) (then (neomoon-board--live-then (plist-get row :wait) (plist-get row :next) (- room 2))))
+            (concat (neomoon-widget-chip type kind) " " (neomoon-board--fit purpose (- at (neomoon-transcript-token :cols :text) cw 1) face)
+                    (neomoon-widget-col at) (or meter (if (plist-get row :quiet) (propertize (format "quiet %s" (plist-get row :quiet)) 'face 'neomoon-time) ""))
+                    (neomoon-widget-col (+ at 18)) ago "\n"
+                    (and step (concat (funcall stepped (- room 1)) "\n"))
+                    (and then (concat "  " then "\n")) parts)))
+        (plist-get row :detail)
+        (if (or (plist-get row :queued) (plist-get row :quiet)) :muted kind) (and face t))))))
 
 (neomoon-transcript-register 'live 'live "7 Combined: subagent widget B, running command" #'neomoon-board-middle-draw)
 
