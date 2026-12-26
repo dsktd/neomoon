@@ -253,7 +253,7 @@ state) and :describe (a function from an agent id to its description)."
          (said (and entry (funcall (nth 2 entry) name input text ctx))))
     (cond
      ((and (equal name "Bash") (stringp (alist-get 'command input)))
-      (concat (propertize (neomoon-transcript-glyph :command) 'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :command))) " "
+      (concat (neomoon-transcript-command-sign (neomoon-command-language (alist-get 'command input))) " "
               (propertize (neomoon-transcript-tools-first-line (neomoon-transcript--tools-title input)) 'face 'neomoon-tool)
               (neomoon-transcript--tools-chip result)
               (neomoon-transcript--tools-elapsed tool result)))
@@ -1542,8 +1542,9 @@ One that just ended is not bold, and how it went is in the place of its $."
          (code (string-join (if whole lines (seq-take lines neomoon-transcript-running-lines)) "\n  ")))
     (if result (neomoon-defer #'neomoon-transcript--done-fold neomoon-transcript-done-secs 'neomoon-transcript-done)
       (add-face-text-property 0 (length code) 'bold t code))
-    (let ((text (concat (and command (concat (propertize (neomoon-transcript-glyph (cond (failed :fail) (result :ok) (t :command)))
-                                                         'face (neomoon-transcript-face 'dot (neomoon-transcript-colour (cond (failed :error) (result :ok) (t :command))))) " "))
+    (let ((text (concat (and command (concat (if (not result) (neomoon-transcript-command-sign (neomoon-command-language command))
+                                               (propertize (neomoon-transcript-glyph (if failed :fail :ok))
+                                                           'face (neomoon-transcript-face 'dot (neomoon-transcript-colour (if failed :error :ok))))) " "))
                         code (and written (concat " " (propertize (neomoon-transcript-glyph :busy) 'face (neomoon-transcript-face 'note)))) "\n"
                         (and (> more 0) (propertize (if whole "  TAB for less\n" (format "  %s %d more lines · TAB for all\n" (neomoon-transcript-glyph :more) more))
                                                     'face (neomoon-transcript-face 'note))))))
@@ -2237,7 +2238,7 @@ the cut text stays."
         (setq neomoon-transcript-output--info (list (point) (neomoon-transcript-output--lines text) (and cut neomoon-transcript-output-cut))
               neomoon-transcript-output--from (cons from row)
               display-line-numbers-offset (- (1- (line-number-at-pos)))
-              header-line-format (concat (propertize (concat (neomoon-transcript-glyph :command) " ") 'face 'neomoon-tool)
+              header-line-format (concat (neomoon-transcript-command-sign (neomoon-command-language command)) " "
                                          (propertize (neomoon-transcript-tools-first-line (neomoon-transcript--tools-title (alist-get 'input tool))) 'face 'neomoon-tool)
                                          (neomoon-transcript--tools-chip result)
                                          (neomoon-transcript--tools-elapsed tool result)))

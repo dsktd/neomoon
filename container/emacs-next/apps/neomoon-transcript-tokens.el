@@ -89,6 +89,27 @@ The text gets its tint from its node."
             ('heading '(bold)))
           (and margin neomoon-transcript-tint (list neomoon-transcript-tint))))
 
+(defconst neomoon-transcript-icons '((sh . "\ue760") (python . "\ue73c"))
+  "The logo of a command's language, by code point: a typed one is easily lost.")
+(defconst neomoon-transcript-icon-family "Symbols Nerd Font Mono" "The font with the logos.")
+
+(defvar neomoon-transcript--icons-p nil "Non-nil once a screen was seen to have the logos.")
+
+(defun neomoon-transcript-icons-p ()
+  "Whether a screen of this Emacs can draw the logos."
+  (or neomoon-transcript--icons-p
+      (when-let* ((frame (seq-find #'display-graphic-p (frame-list))))
+        (setq neomoon-transcript--icons-p (and (member neomoon-transcript-icon-family (font-family-list frame)) t)))))
+
+(defun neomoon-transcript-command-sign (language)
+  "The sign of a command of LANGUAGE: its logo, `>' for Nushell, which has none.
+A dollar where the logos cannot be drawn."
+  (let ((icon (and (neomoon-transcript-icons-p) (alist-get language neomoon-transcript-icons)))
+        (face (neomoon-transcript-face 'dot (neomoon-transcript-colour :command))))
+    (cond ((eq language 'nu) (propertize ">" 'face face))
+          (icon (propertize icon 'face (cons `(:family ,neomoon-transcript-icon-family) face)))
+          (t (propertize (neomoon-transcript-glyph :command) 'face face)))))
+
 (defun neomoon-transcript-busy-mark ()
   "The activity mark in its colour: the role is busy (turn, compaction).
 It marks its tab and what waits for it; `neomoon-busy' finds it again."

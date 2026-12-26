@@ -206,9 +206,10 @@ here-document."
   "timeout\\(?: +\\(?:-[ks] *[^ \n]+\\|--?[a-z][a-z-]*\\(?:=[^ \n]+\\)?\\)\\)* +\\(?1:[0-9.]+\\)\\(?2:[smhd]?\\)\\(?: +\\|\\'\\)"
   "Matches `timeout' with its options; its groups are the time and the unit.")
 
-(defun neomoon-command--simple-p ()
-  "Whether one command alone goes from point to the end of the buffer."
-  (let (tag stop)
+(defun neomoon-command--simple-p (&optional pipes)
+  "Whether one command alone goes from point to the end of the buffer.
+With PIPES what it prints may go through others."
+  (let ((ends (if pipes "[;&\n]\\|||" "[;|&\n]")) tag stop)
     (while (not (or stop (eobp)))
       (cond ((memq (char-after) '(?' ?\")) (neomoon-command--string))
             ((eq (char-after) ?\\) (forward-char (min 2 (- (point-max) (point)))))
@@ -219,7 +220,7 @@ here-document."
              (unless (re-search-forward (format "^\t*%s$" (regexp-quote tag)) nil t) (setq stop t))
              (setq tag nil))
             ((looking-at "[ \t\n]+\\'") (goto-char (point-max)))
-            ((looking-at "[;|&\n]") (setq stop t))
+            ((looking-at ends) (setq stop t))
             (t (forward-char))))
     (not stop)))
 
@@ -295,6 +296,18 @@ There is no last newline."
       (let ((text (condition-case nil (neomoon-command--shell command t) (error command))))
         (when (> (hash-table-count neomoon-command--cache) 200) (clrhash neomoon-command--cache))
         (puthash command text neomoon-command--cache))))
+
+(defun neomoon-command-language (command)
+  "The language COMMAND is in: `python' or `nu' when it only runs that, else `sh'."
+  (with-temp-buffer
+    (insert command)
+    (goto-char (point-min))
+    (or (and (looking-at (concat "[ \t\n]*\\(?:" neomoon-command--timeout-re "\\|env +\\|[A-Za-z_]+=[^ \n]* +\\)*\\(?:[^ \t\n;|&]*/\\)?"
+                                 "\\(?3:python3?\\|nu\\)\\(?:[ \t\n]\\|\\'\\)"))
+             (let ((language (neomoon-command--language-of (match-string-no-properties 3))))
+               (goto-char (match-end 3))
+               (and (neomoon-command--simple-p t) language)))
+        'sh)))
 
 (defun neomoon-command-code (name code)
   "CODE of a block named NAME in the colours of its language, as it is written.

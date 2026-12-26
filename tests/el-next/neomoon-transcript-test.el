@@ -492,6 +492,14 @@
                  ("M-n" . neomoon-view-node-next) ("M-p" . neomoon-view-node-prev)))
       (should (eq (keymap-lookup (neomoon-view-keymap 'transcript) (car k)) (cdr k))))))
 
+(ert-deftest neomoon-transcript-a-command-has-the-logo-of-its-language ()
+  (let ((row (lambda (command) (substring-no-properties (neomoon-transcript-tools-row `((tool . "Bash") (input (command . ,command))) nil) 0 1))))
+    (cl-letf (((symbol-function 'neomoon-transcript-icons-p) #'always))
+      (should (equal (mapcar row '("ls" "python3 a.py" "nu a.nu")) '("\ue760" "\ue73c" ">"))))
+    ;; no font for them: as before
+    (cl-letf (((symbol-function 'neomoon-transcript-icons-p) #'ignore))
+      (should (equal (mapcar row '("ls" "python3 a.py" "nu a.nu")) '("$" "$" ">"))))))
+
 (ert-deftest neomoon-transcript-tab-on-an-arrow-opens-its-own-row ()
   "The hidden text of the row above ends where the arrow is drawn (12-26)."
   (neomoon-transcript-test--with "edits"

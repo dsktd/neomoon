@@ -53,6 +53,13 @@
     (should-not (shown "echo timeout 5 x"))
     (should-not (shown "echo 'a\ntimeout 5 x'"))))
 
+(ert-deftest neomoon-command-its-language-is-what-it-only-runs ()
+  (pcase-dolist (`(,command . ,language)
+                 '(("python3 - <<'E'\na; b\nE" . python) ("X=1 timeout 5 /usr/bin/python3 a.py | head" . python) ("env A=b nu -c 'ls; pwd'" . nu)
+                   ("nu check.nu 2>&1" . nu) ("cd x && python3 a.py" . sh) ("python3 a.py; ls" . sh) ("python3 a.py || ls" . sh)
+                   ("nucleus x" . sh) ("ls" . sh) ("" . sh)))
+    (should (equal (cons command (neomoon-command-language command)) (cons command language)))))
+
 (ert-deftest neomoon-command-its-words-are-told-apart ()
   "The command, its options, its text and what joins them each have a face, by any mode."
   (dolist (neomoon-command--modes (list neomoon-command--modes '((sh (sh-mode)))))
