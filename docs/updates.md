@@ -148,6 +148,8 @@ gate leaves the others running and sends the mechanic a `repair` alarm.
   reports (every 120 s);
 - holds the role containers at the CPU limit (`neom cpu`, `lib/cpu.nu`, at the supervise tick): the chosen
   mode, or `low` while a game runs;
+- turns on lingering for its user at its start (`lib/linger.nu`), without which systemd ends the containers at the
+  last logout; when the system refuses, its log and `neom doctor` say the command to run;
 - sweeps the task list at the supervise tick, so a `neom cmd` cut off with its terminal ends as lost;
 - follows the pin: `~/.config/neomoon/pin` names the commit and the clone URL. The checkout is moved
   only while it has no uncommitted change to a tracked file and no commit that was never

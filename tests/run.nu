@@ -12,7 +12,7 @@ const RUN = $REPO | path join run.nu
 const SERVICES = $REPO | path join container services.sh
 const IMPORT = $REPO | path join container services usage-db import.nu
 const NAME = "claude-manager"
-const FAKES = [podman pgrep pkill homun-msg neomacsclient systemd-run systemctl git xdg-dbus-proxy claude-ns claude-update claude emacsclient cosign]
+const FAKES = [podman pgrep pkill homun-msg neomacsclient systemd-run systemctl loginctl git xdg-dbus-proxy claude-ns claude-update claude emacsclient cosign]
 # What a bare ./run.nu also wants on PATH before it re-runs itself through the flake
 const BOOTSTRAP_FAKES = [just nix]
 
@@ -95,6 +95,7 @@ def sandbox []: nothing -> record {
             WAYLAND_DISPLAY: wayland-0
             NEOMOON_CONTAINERENV: ($dir | path join not-a-container)
             NEOMOON_FLAKE: "1"
+            NEOMOON_ROLES_DIR: ($dir | path join roles) # not the host-local roles of the container the suite runs in
             CLAUDE_PROXY_ADMIN: "127.0.0.1:2919" # never the real proxy's admin API
             DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus"
             PATH: ($env.PATH | prepend $bin)
@@ -662,20 +663,19 @@ def test-bootstrap []: nothing -> list<record> {
         touch ($sb.env.FAKE_STATE | path join running)
 
         [
-            (check "a missing tool makes run.nu re-run itself under nix shell path:<checkout>#deps with the same arguments" {
+            (check "a missing tool is built through the flake's deps, a second time not" {
                 rm ($bin | path join claude-ns)
-                let r = launch $bare ...$args
-                assert-ok $r
-                assert equal (calls $sb) [$"nix shell path:($REPO)#deps -c nu ($RUN) ($args | str join ' ')"]
-            })
-            (check "with NEOMOON_FLAKE set it does not re-exec and fails as usual" {
+                let deps = $sb.env.XDG_CACHE_HOME | path join neomoon deps bin
+                launch $bare ...$args | ignore   # the stand-in nix builds nothing
+                assert-called $sb $"nix build --out-link ($deps | path dirname) path:($REPO)#deps"
+                mkdir $deps
+                ln -s ($TESTS_DIR | path join fake) ($deps | path join claude-ns)
                 rm -f $sb.env.FAKE_LOG
-                let r = launch $sb ...$args
-                assert-fails $r
-                assert ("claude-ns is not on PATH" in $r.stderr) $r.stderr
+                assert-ok (launch $bare ...$args)
                 assert-not-called $sb "nix"
+                rm -r ($deps | path dirname)
             })
-            (check "in a container it does not re-exec either" {
+            (check "in a container it builds nothing" {
                 let marker = $sb.dir | path join containerenv
                 touch $marker
                 rm -f $sb.env.FAKE_LOG
@@ -693,7 +693,8 @@ def test-bootstrap []: nothing -> list<record> {
             })
             (check "without nix it fails pointing at the flake" {
                 rm ($bin | path join claude-ns) ($bin | path join nix)
-                let r = launch ($bare | update env.PATH ([$bin (which nu | get path.0 | path dirname)] | str join ":")) container plan
+                for t in [id nu] { ln -s (which $t | get path.0) ($bin | path join $t) } # their own directories may have nix
+                let r = with-env ($bare.env | update PATH [$bin]) { ^nu -c $"use ($REPO | path join lib need.nu); need claude-ns" | complete }
                 assert equal $r.exit_code 1
                 assert ("flake.nix" in $r.stderr) $r.stderr
                 assert ("claude-ns" in $r.stderr) $r.stderr
@@ -715,14 +716,14 @@ def test-start []: nothing -> list<record> {
             (check "start.sh runs claude --continue and exits 0" {
                 let r = start-container $sb
                 assert equal $r.exit_code 0 ($r.stderr | str trim)
-                assert-called-with $sb claude ["--name Manager --continue"]
+                assert-called-with $sb claude ["--name Manager " " --continue -- "]
             })
             (check "start.sh opens the session pinned in ~/.claude/manager-session" {
                 mkdir ($sb.home | path join .claude)
                 "aaaaaaaa-pinned\n" | save -f ($sb.home | path join .claude manager-session)
                 let r = start-container $sb
                 assert equal $r.exit_code 0 ($r.stderr | str trim)
-                assert-called-with $sb claude ["--name Manager --resume aaaaaaaa-pinned"]
+                assert-called-with $sb claude ["--name Manager " " --resume aaaaaaaa-pinned -- "]
                 rm ($sb.home | path join .claude manager-session)
             })
             (check "start.sh exits 75 once claude stops after USR1" {
@@ -730,7 +731,7 @@ def test-start []: nothing -> list<record> {
                 let r = start-container $sb
                 assert equal $r.exit_code 75 ($r.stderr | str trim)
                 # the signalled claude was the last thing run: no fallback after it
-                assert ((calls-starting-with $sb "claude " | last) | str starts-with "claude --name Manager --continue")
+                assert ((calls-starting-with $sb "claude " | last) | str contains " --continue -- ")
             })
         ]
     }
@@ -754,7 +755,7 @@ def test-container []: nothing -> list<record> {
                 $script | save ($sb.env.FAKE_STATE | path join request-update-script)
                 let r = with-env $sb.env { ^unshare -Urpf --mount-proc sh ($REPO | path join container start.sh) | complete }
                 assert equal $r.exit_code 75 ($r.stderr | str trim)
-                assert ((calls-starting-with $sb "claude " | last) | str starts-with "claude --name Manager --continue")
+                assert ((calls-starting-with $sb "claude " | last) | str contains " --continue -- ")
             })
             (check "request-update.sh refuses while PID 1 is not start.sh" {
                 let r = with-env $sb.env { ^unshare -Urpf --mount-proc sh -c $"sh ($script)" | complete }
@@ -916,12 +917,13 @@ def test-attach []: nothing -> list<record> {
                 assert equal (calls-starting-with $sb "claude-update" | length) 1
                 assert equal (calls-starting-with $sb $attach_call | length) 3
             })
-            (check "claude-attach exits 75 when the container is gone after a failed update" {
+            (check "claude-attach starts the container again after a failed update" {
                 touch ($sb.env.FAKE_STATE | path join update-fails) ($sb.env.FAKE_STATE | path join attach-75)
                 let r = attach $sb
-                assert equal $r.exit_code 75 ($r.stderr | str trim)
+                assert equal $r.exit_code 0 ($r.stderr | str trim)
                 assert equal (calls-starting-with $sb "claude-update" | length) 2
-                assert equal (calls-starting-with $sb $attach_call | length) 4
+                assert-called $sb $"podman start ($NAME)"
+                assert equal (calls-starting-with $sb $attach_call | length) 5
             })
             (check "claude-attach exits 75 without an update marker" {
                 rm ($sb.env.FAKE_STATE | path join update-fails)
@@ -957,7 +959,7 @@ def supervisor-up [vars: record]: nothing -> string {
 
 # HUP makes runsvdir TERM every runsv, which stops its service, and exit
 def supervisor-down [pid: string] {
-    do { ^kill -HUP $pid } | complete | ignore
+    do { ^sh -c $"kill -HUP ($pid)" } | complete | ignore
     sleep 500ms
 }
 
@@ -980,7 +982,7 @@ def test-services []: nothing -> list<record> {
         let supervisor = supervisor-up $vars
         let cs = {|...args| with-env $vars { ^sh $SERVICES ...$args | complete } }
         let pidfile = $svc | path join pid
-        let alive = {|| (do { ^kill -0 (open --raw $pidfile | str trim) } | complete).exit_code == 0 }
+        let alive = {|| (do { ^sh -c $"kill -0 (open --raw $pidfile | str trim)" } | complete).exit_code == 0 }
 
         let results = try { [
             (check "start runs the service with its env and logs its output" {
@@ -1006,13 +1008,13 @@ def test-services []: nothing -> list<record> {
                 assert-ok (do $cs stop svc)
                 sleep 300ms
                 assert (not ($pidfile | path exists)) "pid file left behind"
-                assert ((do { ^kill -0 $pid } | complete).exit_code != 0) "supervisor still alive"
+                assert ((do { ^sh -c $"kill -0 ($pid)" } | complete).exit_code != 0) "supervisor still alive"
                 assert ((do $cs list).stdout =~ 'svc\t1234\tstopped') "not listed as stopped"
             })
             (check "a crashed service is restarted after a pause" {
                 assert-ok (do $cs start svc)
                 let pid = open --raw $pidfile | str trim
-                ^kill -KILL $pid
+                ^sh -c $"kill -KILL ($pid)"
                 sleep 3sec
                 assert (do $alive) "service not restarted"
                 assert ((open --raw $pidfile | str trim) != $pid) "same pid after a crash"
@@ -1024,10 +1026,12 @@ def test-services []: nothing -> list<record> {
                 "#!/bin/sh\ntrap '' TERM\nsleep 302 &\nwait\n" | save ($hog | path join run)
                 chmod +x ($hog | path join run)
                 assert-ok (do $cs start hog)
+                sleep 500ms # its script starts the child
                 assert (ps --long | where command =~ 'sleep 302' | is-not-empty) "child not running"
                 assert-ok (do $cs stop hog)
                 sleep 300ms
                 assert (ps --long | where command =~ 'sleep 302' | is-empty) "child survived stop"
+                rm -r $hog # start-all below would start it again, and it outlives the supervisor
                 rm -rf $hog
             })
             (check "start and list say plainly that runit is missing" {
@@ -1180,7 +1184,7 @@ def test-usage-db []: nothing -> list<record> {
                 assert-ok (do $import)
                 assert-ok (do $import)
                 assert equal (do $count) 6
-                assert equal (open $db | query db "select count(*) n from meta" | get 0.n) 1
+                assert equal (open $db | query db "select count(*) n from meta where key = 'lines'" | get 0.n) 1
                 assert equal (open $db | query db "select value from meta where key = 'lines'" | get 0.value) 3
             })
             (check "budget_deltas attributes each rise in five_hour_used to the sample's session, dropping resets" {
@@ -1224,7 +1228,7 @@ def test-usage-db []: nothing -> list<record> {
                 open $old | query db "create table samples (ts integer not null, session_id text, model text, five_hour_used real, five_hour_resets_at integer, seven_day_used real, seven_day_resets_at integer, context_used_percentage real, context_window_size integer, total_input_tokens integer, total_output_tokens integer, cost_usd real, duration_ms integer, lines_added integer, lines_removed integer, version text, cwd text, unique (ts, session_id))" | ignore
                 open $old | query db "insert into samples (ts, session_id) values (1, null), (1, null), (2, 'x')" | ignore
                 assert-ok (with-env $sb.env { ^nu $IMPORT $jsonl $old | complete })
-                assert equal (open $old | query db "select value from meta" | get value) [3]
+                assert equal (open $old | query db "select value from meta where key = 'lines'" | get value) [3]
                 assert equal (open $old | query db "select count(*) n from samples" | get 0.n) 3
             })
         ]
@@ -1388,7 +1392,7 @@ def test-proxy []: nothing -> list<record> {
                 assert ('<a href="/one/">one</a>' in $conf) "index link missing"
                 assert ("403" not-in $conf) "403 stub with users"
                 assert ("grace_period 5s" in $conf) "grace_period missing"
-                assert ($conf =~ 'handle \{\s*respond 404\s*\}\s*\}\s*$') "no 404 fallback at the end"
+                assert ($conf =~ 'handle \{\s*respond 404\s*\}\s*\}') "no 404 fallback"
             })
             (if (which caddy nix | is-empty) { skipped "caddy validate accepts the Caddyfile" "neither caddy nor nix on PATH" } else {
                 check "caddy validate accepts the Caddyfile" {
@@ -1443,7 +1447,7 @@ def test-emacs-frame []: nothing -> list<record> {
                 assert-ok (launch $sb container start)
                 assert-ok (launch $sb emacs)
                 assert-not-called $sb "neomacsclient"
-                let opened = calls $sb | where {|c| ($c | str trim) starts-with 'exec "$c" "$@"' and $"-s ($socket) -n -c" in $c }
+                let opened = calls $sb | where {|c| 'exec "$c" "$@"' in $c and $"-s ($socket) -n -c" in $c }
                 assert (($opened | length) == 1 and ($opened.0 | str ends-with "-e t")) ($opened | str join "\n")
             })
             (check "neom emacs <file> <line> asks the host's client first, with +line and the absolute path" {

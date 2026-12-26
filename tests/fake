@@ -4,11 +4,11 @@
 # and nix for the bootstrap tests), for what start.sh runs in the container
 # (claude) and for the emacsclient claude-emacs talks through. tests/run.nu symlinks it onto
 # PATH under each of those names. Every call is appended to $FAKE_LOG as
-# "<name> <args>", and a few subcommands keep just enough state in $FAKE_STATE
+# "<name> <args>" on one line, and a few subcommands keep just enough state in $FAKE_STATE
 # for the scripts to proceed.
 set -eu
 name=$(basename "$0")
-printf '%s %s\n' "$name" "$*" >> "$FAKE_LOG"
+printf '%s %s\n' "$name" "$(printf '%s' "$*" | tr '\n' ' ')" >> "$FAKE_LOG"
 
 case "$name" in
     podman)
@@ -69,6 +69,7 @@ case "$name" in
             # stopped one ended with
             ps) [ -e "$FAKE_STATE/running" ] && echo claude-manager ;;
             run) touch "$FAKE_STATE/running" "$FAKE_STATE/exists"; rm -f "$FAKE_STATE/exit-code" ;;
+            start) [ -e "$FAKE_STATE/exists" ] || exit 125; touch "$FAKE_STATE/running" ;;
             stop) rm -f "$FAKE_STATE/running"; echo 143 > "$FAKE_STATE/exit-code" ;;
             rm) rm -f "$FAKE_STATE/running" "$FAKE_STATE/exists" "$FAKE_STATE/exit-code" ;;
             container) [ -e "$FAKE_STATE/exists" ] ;;
@@ -118,7 +119,7 @@ case "$name" in
         [ -e "$FAKE_STATE/request-update" ] && kill -USR1 "$PPID"
         # Or run the real one from a grandchild, as the Manager does (its Bash
         # tool), when "request-update-script" names it; it kills us too
-        [ -e "$FAKE_STATE/request-update-script" ] && sh -c 'sh "$1"; :' sh "$(cat "$FAKE_STATE/request-update-script")"
+        [ -e "$FAKE_STATE/request-update-script" ] && sh -c 'sh "$1" --force; :' sh "$(cat "$FAKE_STATE/request-update-script")"
         ;;
     # `verify` passes only while $FAKE_STATE/signed exists
     cosign) [ "${1:-}" != verify ] || [ -e "$FAKE_STATE/signed" ] || exit 1 ;;
@@ -126,12 +127,12 @@ case "$name" in
     git) case "$*" in *"rev-parse HEAD") cat "$FAKE_STATE/head" 2>/dev/null || true ;; esac ;;
     claude-update)
         # Ctrl+Space U: recreate the container like run.nu --restart-container
-        # (or lose it, with "update-fails") and record the update in the marker
+        # (or leave it stopped, with "update-fails") and record the update in the marker
         # as the real one does; the second it takes keeps a reattach later than
         # the update's start, which is how claude-attach tells them apart
         now=$(date +%s)
         [ -n "${NEOMOON_UPDATING:-}" ] && echo "running $now" > "$NEOMOON_UPDATING"
-        rm -f "$FAKE_STATE/running" "$FAKE_STATE/exists" "$FAKE_STATE/exit-code"
+        rm -f "$FAKE_STATE/running"
         if [ -e "$FAKE_STATE/update-fails" ]; then
             state=failed
         else
@@ -146,6 +147,14 @@ case "$name" in
     systemd-run)
         # The notify proxy is "up" as soon as its socket exists
         case "$*" in *xdg-dbus-proxy*) mkdir -p "$XDG_RUNTIME_DIR/homun-bus" && touch "$XDG_RUNTIME_DIR/homun-bus/bus" ;; esac
+        ;;
+    loginctl)
+        # Lingering is off until it is enabled; a host that refuses has $FAKE_STATE/linger-refused
+        case "$*" in
+            show-user*) cat "$FAKE_STATE/linger" 2>/dev/null || echo no ;;
+            *enable-linger*) [ ! -e "$FAKE_STATE/linger-refused" ] || { echo "Could not enable linger: Access denied" >&2; exit 1; }
+                echo yes > "$FAKE_STATE/linger" ;;
+        esac
         ;;
     systemctl)
         # systemctl --user <verb> ...: nothing is ever active or described

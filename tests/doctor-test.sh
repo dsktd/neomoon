@@ -33,7 +33,7 @@ status() { # status <tick age> <mechanic status> <workspace avail>
  "containers":[{"role":"manager","name":"claude-manager","status":"running","health":"healthy","image":"1111111111111111","rev":"aaaaaaaaaaaaaaaa","started":$((now - 3600)),"restarts":0,"supervised":0,"stopped":false},
   {"role":"editor","name":"claude-emacs","status":"running","health":"starting","image":"1111111111111111","rev":null,"started":$((now - 60)),"restarts":2,"supervised":0,"stopped":false},
   {"role":"mechanic","name":"claude-mechanic","status":"$2","health":"","image":null,"rev":null,"started":null,"restarts":null,"supervised":3,"stopped":false}],
- "staged":null,"update":"done 1","sync_failed":null,
+ "linger":false,"staged":null,"update":"done 1","sync_failed":null,
  "units":[{"unit":"homun-host.service","active":"active"},{"unit":"claude-supervise.timer","active":"active"},{"unit":"homun.service","active":"inactive"}],
  "ports":[{"spec":"8080:8080/tcp","from":"container","scope":"host","state":"listening","source":""},{"spec":"8443:8443/tcp","from":"container","scope":"lan","state":"down: not listening","source":"(nix)"}],
  "mounts":[{"path":"/home/u/labs","mode":"rw","live":false,"left":"forever"},{"path":"/home/u/src","mode":"ro","live":true,"left":"(nix)"},{"path":"/home/u/old","mode":"ro","live":false,"left":"expired"},{"path":"$tmp/eng","mode":"rw","live":true,"left":"(nix)"}],
@@ -93,6 +93,7 @@ is mounts./home/u/src ok "live, ro, declared"
 is "engine.$tmp/eng/docker.sock" fail "does not answer"
 jq -e '.checks[] | select(.id == "mounts./home/u/old")' "$tmp/out" > /dev/null && fail "an expired mount has a doctor row"
 is disk.workspace fail "(3%)"
+is host.linger fail "stop at the last logout"
 is disk.store ok "(50%)"
 ok "containers and host: read from the snapshot, with a hint on every check that is not ok"
 

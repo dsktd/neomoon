@@ -52,6 +52,7 @@ use ($ROOT | path join lib busy.nu)
 use ($ROOT | path join lib cpu.nu)
 use ($ROOT | path join lib hostcfg.nu)
 use ($ROOT | path join lib lan.nu)
+use ($ROOT | path join lib linger.nu)
 use ($ROOT | path join lib mounts.nu)
 use ($ROOT | path join lib pin.nu)
 use ($ROOT | path join lib ports.nu)
@@ -387,6 +388,7 @@ def --env write-status [started: int] {
         host: {pid: $nu.pid, started: $started, root: $ROOT, head: (rev), pin: (pin read | get -o rev), pin_state: $p.state, pin_why: $p.why}
         containers: $containers
         net: (net-route)
+        linger: (linger on)
         cpu: (cpu status)
         staged: (store json load ($update | path join staged.json) null)
         update: (try { open --raw ($update | path join state) | str trim } catch { null })
@@ -503,6 +505,8 @@ def bridge [] {
 
 def setup [] {
     mkdir (spool | path join cockpit) (results) (taken-dir)
+    let told = linger ensure
+    if $told != null { say $told }
 }
 
 def "main run" [] {

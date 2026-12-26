@@ -168,6 +168,12 @@ def host [st: any, age: any]: nothing -> list<record> {
             check Host host.units units ok ($active | str join ", ")
         })]
     }
+    # a status file from before `linger` has none
+    let linger = if $st == null or $st.linger? == null { null } else if $st.linger {
+        check Host host.linger lingering ok "on: the containers outlive the last logout"
+    } else {
+        check Host host.linger lingering fail "off: the containers stop at the last logout" "on the host: sudo loginctl enable-linger $USER"
+    }
     let cpu = if $st == null or ($st.cpu? | default null) == null { null } else {
         check Host host.cpu cpu ok $st.cpu.summary (if $st.cpu.game { "held low while a game runs; on the host: neom cpu <full|half|low|N|CPUSET> sets the mode it returns to" } else { "on the host: neom cpu <full|half|low|N|CPUSET>" })
     }
@@ -208,7 +214,7 @@ def host [st: any, age: any]: nothing -> list<record> {
         } | flatten | flatten
     }
 
-    [$service $pin $image $roll $cpu ...$units ...$ports ...$mounts ...$engines ...$disks] | compact
+    [$service $pin $image $roll $linger $cpu ...$units ...$ports ...$mounts ...$engines ...$disks] | compact
 }
 
 # --- Services ---

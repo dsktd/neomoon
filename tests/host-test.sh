@@ -33,7 +33,7 @@ clone=$tmp/clone
 git clone -q "$tmp/origin.git" "$clone"
 
 # --- fakes ---
-for n in podman pgrep pkill systemctl journalctl systemd-run xdg-dbus-proxy notify-send; do ln -s "$here/tests/fake" "$tmp/bin/$n"; done
+for n in podman pgrep pkill systemctl loginctl journalctl systemd-run xdg-dbus-proxy notify-send; do ln -s "$here/tests/fake" "$tmp/bin/$n"; done
 printf '#!/bin/sh\necho "neomoond $*" >> "$FAKE_LOG"\n' > "$tmp/bin/neomoond"; chmod +x "$tmp/bin/neomoond"
 printf '#!/usr/bin/env nu\ndef main [...a] { $"update ($a | str join " ")\\n" | save -a $env.FAKE_LOG }\n' > "$tmp/update"
 
@@ -62,6 +62,14 @@ grep -q "^neomoond task sweep" "$tmp/log" || fail "the task list was not swept: 
 grep -q '"pin_state":"none"' "$host/state.json" || fail "state: $(cat "$host/state.json")"
 grep -q "^update sync" "$tmp/log" && fail "a host without a pin synced by itself"
 ok "first pass: spool, supervise tick, state; no sync without a pin"
+grep -q "enable-linger" "$tmp/log" && grep -q '"linger":true' "$host/status.json" || fail "lingering was not turned on: $(cat "$tmp/log")"
+: > "$tmp/log"; once
+grep -q "enable-linger" "$tmp/log" && fail "lingering that is on was turned on again"
+echo no > "$tmp/state/linger"; touch "$tmp/state/linger-refused"; once
+grep -q "Access denied.*Run: sudo loginctl enable-linger" "$tmp/out" || fail "a refusal does not say the command: $(cat "$tmp/out")"
+grep -q '"linger":false' "$host/status.json" || fail "status.json does not say that lingering is off"
+rm "$tmp/state/linger-refused"; echo yes > "$tmp/state/linger"
+ok "lingering is turned on once; a refusal names the command"
 grep -q "systemctl --user enable --now claude-dbus-proxy" "$tmp/log" || fail "the host service did not enable the bus bridge: $(cat "$tmp/log")"
 grep -q "^Restart=always" "$home/.config/systemd/user/claude-dbus-proxy.service" || fail "the bridge unit does not restart itself"
 ok "first pass: the bus bridge is enabled once, as a unit systemd restarts"

@@ -70,7 +70,7 @@ same list is `neomoon-doctor` inside a container and Neomoon tool `doctor_get`. 
 view `neomoon-health-doctor` runs `neomoon-doctor json` and shows the checks that are not ok as the stage scene `doctor`.
 A
 section of the script that throws is one failing `doctor.<section>` row, never an empty answer. What only the host can see (the
-containers' state, image and restarts, the service itself, the units, the disks) is written by the
+containers' state, image and restarts, the service itself, the units, lingering, the disks) is written by the
 host service to `~/claude/.services/host/status.json` at every supervise tick; without that file
 those rows read `unknown`. Start troubleshooting here.
 

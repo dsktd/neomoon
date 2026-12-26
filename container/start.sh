@@ -58,7 +58,7 @@ if [ "$m_boot" = true ]; then
 			[ "$(stat -c %Y "$state_dir/heartbeat" 2>/dev/null || echo 0)" -ge "$t0" ] && { mark 'start.sh: mcp ready (first scheduler heartbeat)'; break; }
 			i=$((i + 1)); sleep 0.5
 		done
-	) >/dev/null 2>&1 &
+	) >/dev/null 2>&1 9>&- &
 fi
 
 # channel_plugin <name>: make sure the plugin <name>@homun of the launcher's own marketplace
@@ -281,7 +281,7 @@ rm -f "$mode_dir/signed-in"
 			n=$((n - 1))
 		done
 	done
-) &
+) 9>&- &
 
 # run_headless <claude arguments as for the terminal>: the broker and the view. The session to
 # resume and the first prompt are taken out of the arguments: the broker resumes the role's pinned
