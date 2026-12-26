@@ -21,6 +21,14 @@
 (ert-deftest neomoon-transcript-tools-generic-row-and-mcp-label ()
   (should (equal (neomoon-transcript-tools-label "mcp__plugin_x_emacs__buffer_get") "emacs buffer_get")))
 
+(ert-deftest neomoon-transcript-inline-a-code-block-has-its-languages-colours ()
+  (let ((text (neomoon-transcript-inline-fence "sh later" "git log -1\n\nls  'a'")))
+    (should (equal (substring-no-properties text) "git log -1\n\nls  'a'"))   ; as it was written
+    (should (equal (get-text-property 0 'face text) '(font-lock-function-call-face neomoon-code)))
+    (should (equal (ensure-list (get-text-property 4 'face text)) '(neomoon-code))))
+  (should (neomoon-transcript-inline-fence "python" "import os"))
+  (dolist (lang '("" "text" "mermaid")) (should-not (neomoon-transcript-inline-fence lang "a"))))
+
 (ert-deftest neomoon-transcript-tools-body-of-an-open-command-is-the-command ()
   (let ((body (neomoon-transcript-tools-body '((tool . "Bash") (input . ((command . "ls") (description . "List") (timeout . 9000)))) nil nil t)))
     (should (equal (substring-no-properties body) "ls\ntimeout: 9000\n(no result yet)\n"))))

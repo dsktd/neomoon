@@ -889,8 +889,10 @@ The image itself takes no click: so large a target is hit by accident."
 
 (defun neomoon-transcript-inline-fence (lang body)
   "The drawn fence LANG with BODY, or nil.
-It draws a message component, a widget block or a fold."
-  (when (or (member lang neomoon-transcript-blocks-languages) (member lang '("widgetry" "more")))
+It draws a message component, a widget block, a fold, or code in its colours."
+  (if (not (or (member lang neomoon-transcript-blocks-languages) (member lang '("widgetry" "more"))))
+      (when-let* (((not (string-blank-p lang))) (code (neomoon-command-code lang body)))
+        (mapconcat (lambda (l) (add-face-text-property 0 (length l) 'neomoon-code t l) l) (split-string code "\n") "\n"))
     (condition-case err
         (pcase lang ("widgetry" (neomoon-transcript--inline-form body)) ("more" (neomoon-transcript--inline-more body))
                (_ (neomoon-transcript-blocks-render lang body)))

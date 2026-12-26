@@ -25,9 +25,11 @@
 ;;;; Languages
 
 (defconst neomoon-command--languages
-  '(("python3?" python "py") ("bash\\|sh\\|zsh" sh "sh" "bash") ("nu" nu "nu") ("node" js "js" "mjs")
-    (nil elisp "el") (nil json "json") (nil toml "toml") (nil nix "nix") (nil rust "rs"))
-  "Each (PROGRAM LANGUAGE EXTENSION...); PROGRAM runs code given it, a regexp.")
+  '(("python3?" python "py" "python") ("bash\\|sh\\|zsh" sh "sh" "bash" "shell") ("nu" nu "nu" "nushell")
+    ("node" js "js" "mjs" "javascript") (nil elisp "el" "elisp" "emacs-lisp") (nil json "json") (nil toml "toml")
+    (nil nix "nix") (nil rust "rs" "rust"))
+  "Each (PROGRAM LANGUAGE NAME...); PROGRAM runs code given it, a regexp.
+The NAMEs are those of its files' ends and of its code blocks.")
 
 (defconst neomoon-command--modes
   '((python (python-ts-mode . python) (python-mode)) (sh (bash-ts-mode . bash) (sh-mode)) (nu (nushell-ts-mode . nu))
@@ -293,6 +295,14 @@ There is no last newline."
       (let ((text (condition-case nil (neomoon-command--shell command t) (error command))))
         (when (> (hash-table-count neomoon-command--cache) 200) (clrhash neomoon-command--cache))
         (puthash command text neomoon-command--cache))))
+
+(defun neomoon-command-code (name code)
+  "CODE of a block named NAME in the colours of its language, as it is written.
+Nil when the language is not known here."
+  (when-let* ((language (cadr (seq-find (lambda (l) (member (car (split-string name)) (cddr l))) neomoon-command--languages)))
+              ((neomoon-command--mode language)) (key (cons language code)))
+    (or (gethash key neomoon-command--cache)
+        (puthash key (neomoon-command--colour code language) neomoon-command--cache))))
 
 (defun neomoon-command-limit (command)
   "The seconds the `timeout' around the whole COMMAND gives it, or nil."
