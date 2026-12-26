@@ -48,7 +48,6 @@ Set before `neomoon-start'.")
 (defvar-local neomoon-embed--active nil "Non-nil while point is in the text of this transcript's node.")
 (defvar-local neomoon-embed--before nil "The bounds of the text before the change under way.")
 (defvar-local neomoon-embed--undo nil "(TEXT BEG . LIST): the undo of a text point has left.")
-(defvar-local neomoon-embed--keymap nil "The transcript's own keymap while the node has its own.")
 
 (defun neomoon-embed--role () "The role of this transcript." (car (split-string neomoon-view-arg)))
 
@@ -234,7 +233,7 @@ In place: an undo under way holds the same conses."
 
 (defun neomoon-embed--enter (bounds)
   "Make the text in BOUNDS a compose box: writable, with its keys and its undo."
-  (setq neomoon-embed--active t neomoon-embed--keymap (current-local-map) buffer-read-only nil
+  (setq neomoon-embed--active t buffer-read-only nil
         buffer-undo-list (pcase neomoon-embed--undo
                            (`(,text ,beg . ,list) (when (equal text (neomoon-embed--text)) (neomoon-embed--shift list (- (car bounds) beg)) list)))
         neomoon-embed--undo nil)
@@ -249,7 +248,7 @@ In place: an undo under way holds the same conses."
         neomoon-embed--undo (and-let* ((bounds (neomoon-embed--bounds)) ((listp buffer-undo-list)))
                               (cons (neomoon-embed--text) (cons (car bounds) buffer-undo-list)))
         buffer-undo-list t)
-  (use-local-map neomoon-embed--keymap)
+  (neomoon-view-use-keys)   ; as they are now: a reload may have changed them
   (remove-hook 'before-change-functions #'neomoon-embed--change t)
   (remove-hook 'after-change-functions #'neomoon-embed--push t)
   (when (bound-and-true-p evil-local-mode)

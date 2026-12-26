@@ -492,7 +492,24 @@ only the role's name."
   ;; :every and :anchor live on the name, not in the struct: a live reload keeps the old structs (12-12)
   (dolist (k '(:every :anchor))
     (put name (intern (concat "neomoon-view-" (substring (symbol-name k) 1))) (plist-get props k)) (cl-remf props k))
+  ;; the map stays the one the open buffers have, with the keys other apps put on it
+  (when-let* ((keys (plist-get props :keys)) (old (gethash name neomoon-view--defs)) (map (neomoon-view--def-keys old)))
+    (setq props (plist-put (copy-sequence props) :keys (neomoon-view--keys-into map keys))))
   (puthash name (apply #'neomoon-view--def-make :name name props) neomoon-view--defs))
+
+(defun neomoon-view--keys-into (map keys)
+  "MAP with the bindings of the keymap KEYS put into it."
+  (map-keymap (lambda (event binding)
+                (let ((was (lookup-key map (vector event))))
+                  (if (and (keymapp binding) (keymapp was)) (neomoon-view--keys-into was binding)
+                    (define-key map (vector event) binding))))
+              keys)
+  map)
+
+(defun neomoon-view-use-keys ()
+  "Give this buffer the keys of its view."
+  (use-local-map (make-composed-keymap (delq nil (list (neomoon-view--def-keys neomoon-view--def))) neomoon-view-mode-map))
+  (neomoon-view--evil-keys))
 
 (defmacro neomoon-defview (name &rest props)
   "Define the view NAME; PROPS are :reads, :nodes, :draw, :keys, :args, :every,
@@ -695,7 +712,10 @@ Each window keeps its point and start, shifted when they follow the node."
   "Point every view buffer at the current definition of its view and mark it dirty."
   (dolist (buf (neomoon-view-buffers))
     (with-current-buffer buf
-      (when-let* ((def (gethash (neomoon-view-name) neomoon-view--defs))) (setq neomoon-view--def def))
+      (when-let* ((def (gethash (neomoon-view-name) neomoon-view--defs)))
+        (setq neomoon-view--def def)
+        ;; an app that has its own keys here for now gives the view's back itself
+        (when (eq (keymap-parent (or (current-local-map) (make-sparse-keymap))) neomoon-view-mode-map) (neomoon-view-use-keys)))
       (setq neomoon-view--dirty t))))
 
 (defun neomoon-view-clear ()
@@ -747,9 +767,7 @@ A hidden view is drawn when it is shown; windows keep their places."
       (unless (derived-mode-p 'neomoon-view-mode)
         (neomoon-view-mode)
         (setq neomoon-view--def def neomoon-view-arg arg)
-        (use-local-map (make-composed-keymap (delq nil (list (neomoon-view--def-keys def)))
-                                             neomoon-view-mode-map))
-        (neomoon-view--evil-keys)
+        (neomoon-view-use-keys)
         (let ((reads (neomoon-view--def-reads def)))
           (setq neomoon-view--subs
                 (mapcar (lambda (p) (neomoon-subscribe p (lambda (_) (when (buffer-live-p buf)

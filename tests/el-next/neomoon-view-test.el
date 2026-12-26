@@ -546,6 +546,29 @@ its offset in it; the start was looked up by key, the first one's, nil."
     (should-not (get-text-property 1 'neomoon-widget b))
     (should-not (get-text-property 1 'keymap b))))
 
+;; TAB did the old thing in every open transcript after a reload (12-26)
+(ert-deftest neomoon-view-defined-again-gives-the-open-buffers-its-keys ()
+  (let ((neomoon-view--defs (make-hash-table)) buf)
+    (cl-flet ((define (command) (neomoon-view-define 'neomoon-view-test-keys :nodes #'ignore :keys (define-keymap "TAB" command "C-c a" command))))
+      (define #'forward-char)
+      (keymap-set (neomoon-view-keymap 'neomoon-view-test-keys) "C-c b" #'undo)   ; another app's
+      (unwind-protect
+          (progn
+            (setq buf (neomoon-view-open 'neomoon-view-test-keys))
+            (define #'backward-char)
+            (neomoon-view-redefine)
+            (with-current-buffer buf
+              (should (eq (keymap-lookup (current-local-map) "TAB") #'backward-char))
+              (should (eq (keymap-lookup (current-local-map) "C-c a") #'backward-char))
+              (should (eq (keymap-lookup (current-local-map) "C-c b") #'undo))
+              ;; one that still has a map of before, and one with an app's own keys for now
+              (use-local-map (make-composed-keymap (list (define-keymap "TAB" #'forward-char)) neomoon-view-mode-map))
+              (neomoon-view-redefine)
+              (should (eq (keymap-lookup (current-local-map) "TAB") #'backward-char))
+              (let ((own (define-keymap "TAB" #'ignore)))
+                (use-local-map own) (neomoon-view-redefine) (should (eq (current-local-map) own)))))
+        (when (buffer-live-p buf) (kill-buffer buf))))))
+
 ;; RET held on a button sent six interrupts (12-26)
 (ert-deftest neomoon-widget-press-of-a-held-key-is-one ()
   (with-temp-buffer
