@@ -16,7 +16,8 @@
 //! asked, with `read` one that may ask here, with `commits` one the launcher's commits travel to and
 //! from, with `messages` one notes travel to and from, and with `sessions` one whose sessions can be
 //! followed here and that can follow the ones here, and with `words` one whose user may speak to the
-//! roles here as theirs, and the other way round. With `packages`, a port, it may read the Nix store
+//! roles here as theirs, and the other way round, and with `devices` one whose paired devices may do
+//! both here as well. With `packages`, a port, it may read the Nix store
 //! here, and its own is a binary cache at that port of 127.0.0.1. The key is
 //! ~/.local/state/neomoon/run/secret. No container sees either file, so none can name a host or let
 //! one in, and none can ask its own host anything.
@@ -59,6 +60,14 @@
 //!   {"host": H, "words": {"to": ROLE, "id": ID, "text": TEXT}}
 //!                                      answered the same way
 //!
+//! With `devices` a host may do the same for the devices paired with it, which its gateway names. That
+//! is its word: the key proves the host, not the device. The requests have a form of their own, which a
+//! unit from before `devices` refuses instead of taking it for the host's own; `"devices": false` in a
+//! refusal says that the host shows them nothing:
+//!
+//!   {"session": {"of": ROLE, "device": NAME}, "host": H}
+//!   {"host": H, "words": {"device": NAME, "say": {"to": ROLE, "id": ID, "text": TEXT}}}
+//!
 //! The Nix packages (docs/host-packages.md) are plain HTTP between Nix here and harmonia there, which
 //! the unit neomoon-store runs on a socket of the host's. It signs with this unit's key in Nix's form
 //! (`store-key` beside it), so the id a host is named by is also the key Nix trusts:
@@ -94,7 +103,7 @@ use tokio::{
     },
     process::Command,
     sync::{Semaphore, mpsc},
-    time::timeout,
+    time::{sleep, timeout},
 };
 
 const ALPN: &[u8] = b"neomoon-run/1";
@@ -109,6 +118,8 @@ const FETCH: Duration = Duration::from_secs(600);
 /// The containers that may wait to serve commits, to take notes or to serve a session, each; one more
 /// takes the place of the oldest.
 const WAITING: usize = 4;
+/// How long a host that asks waits for one of them when all are taken.
+const BACK: Duration = Duration::from_secs(3);
 /// The longest note: with the sending role before it, it fits the bus's 500 bytes.
 const TEXT: usize = 400;
 /// The longest message of the user's to a role on another host: with its escapes it fits REQUEST.
@@ -138,6 +149,8 @@ struct Host {
     sessions: bool,
     /// Whether the user's words travel to and from it.
     words: bool,
+    /// Whether the devices paired with it may do here what `sessions` and `words` let it do.
+    devices: bool,
     /// Whether it may read the Nix store here, and the port its own is at here.
     packages: Option<u16>,
 }
@@ -255,6 +268,19 @@ fn role(name: &str) -> bool {
     (1..=32).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
+/// Whether NAME is one the gateway gives a paired device.
+fn device(name: &str) -> bool {
+    role(name) && !name.starts_with('-') && !name.contains('_')
+}
+
+/// The role whose session V asks for and, when it is a paired device that asks, its name.
+fn session(v: &Value) -> Option<(&str, Option<&str>)> {
+    match v {
+        Value::Object(_) => Some((v["of"].as_str()?, Some(v["device"].as_str()?))),
+        _ => Some((v.as_str()?, None)),
+    }
+}
+
 /// The role a note is for and the line its bus shows, or why the note is refused. The line is printable
 /// ASCII, which is all the bus carries.
 fn note(v: &Value) -> Result<(&str, String), String> {
@@ -283,7 +309,16 @@ fn hosts(text: &str) -> Result<Hosts> {
             let id = EndpointId::from_str(id).ok().with_context(|| format!("{name}: bad id"))?;
             let on = |flag: &str| h[flag] == json!(true);
             let packages = h["packages"].as_u64().and_then(|p| p.try_into().ok());
-            let host = Host { id, read: on("read"), commits: on("commits"), messages: on("messages"), sessions: on("sessions"), words: on("words"), packages };
+            let host = Host {
+                id,
+                read: on("read"),
+                commits: on("commits"),
+                messages: on("messages"),
+                sessions: on("sessions"),
+                words: on("words"),
+                devices: on("devices"),
+                packages,
+            };
             Ok((name.clone(), host))
         })
         .collect()
@@ -430,11 +465,17 @@ async fn run(argv: &[String], w: &mut (impl AsyncWrite + Unpin)) -> Result<Strin
     Ok(format!("exit {code}"))
 }
 
-/// Join PEER, a stream of another host, to a container of WAITING, which is told TOLD first.
+/// Join PEER, a stream of another host, to a container of WAITING, which is told TOLD first. An editor and
+/// the devices ask for all their sessions at once, more than wait: the next container is back in a moment.
 async fn hand(told: Value, peer: &mut (impl AsyncRead + AsyncWrite + Unpin), waiting: &Mutex<Vec<Local>>, limit: Duration) -> Result<String> {
+    let asked = Instant::now();
     loop {
         let next = waiting.lock().unwrap().pop();
         let Some(mut container) = next else {
+            if asked.elapsed() < BACK {
+                sleep(Duration::from_millis(50)).await;
+                continue;
+            }
             say(peer, json!({"refused": "no container there serves that now"})).await?;
             return Ok("nobody serves it".into());
         };
@@ -472,18 +513,25 @@ async fn serve(conn: Connection, unit: Arc<Unit>) -> Result<()> {
                     let _ = send.stopped().await;
                     return Ok(());
                 }
-                if let Some(of) = request["session"].as_str() {
-                    let how = if !host.sessions {
-                        say(&mut send, json!({"refused": "that host does not show its sessions to this one"})).await?;
-                        "refused".into()
-                    } else if !of.is_empty() && !role(of) {
-                        say(&mut send, json!({"refused": "that is no role's name"})).await?;
+                if let Some((of, by)) = session(&request["session"]) {
+                    let no = match by {
+                        None if !host.sessions => Some(refused("that host does not show its sessions to this one")),
+                        Some(by) if !device(by) => Some(refused("that is no device's name")),
+                        Some(_) if !host.sessions || !host.devices => {
+                            Some(json!({"refused": "that host does not show its sessions to the devices paired with this one", "devices": false}))
+                        }
+                        _ if !of.is_empty() && !role(of) => Some(refused("that is no role's name")),
+                        _ => None,
+                    };
+                    let who = by.map_or(name.clone(), |by| format!("{name}, its device {by:?}"));
+                    let how = if let Some(no) = no {
+                        say(&mut send, no).await?;
                         "refused".into()
                     } else {
-                        eprintln!("neomoon-run: {name}: session {of:?}: asked for");
+                        eprintln!("neomoon-run: {who}: session {of:?}: asked for");
                         hand(json!({"from": name, "session": of}), &mut join(recv, &mut send), &unit.sitters, Duration::MAX).await?
                     };
-                    eprintln!("neomoon-run: {name}: session {of:?}: {how}");
+                    eprintln!("neomoon-run: {who}: session {of:?}: {how}");
                     let _ = send.finish();
                     let _ = send.stopped().await;
                     return Ok(());
@@ -512,8 +560,16 @@ async fn serve(conn: Connection, unit: Arc<Unit>) -> Result<()> {
                     return Ok(());
                 }
                 if let Some(words) = request.get("words") {
-                    let answer = if host.words { unit.words(&name, words).await } else { refused("that host takes no words of the user from this one") };
-                    eprintln!("neomoon-run: {name}: words: {answer}");
+                    let by = words.get("device").map(|by| by.as_str().unwrap_or(""));
+                    let answer = match by {
+                        _ if !host.words => refused("that host takes no words of the user from this one"),
+                        None => unit.words(&name, words).await,
+                        Some(by) if !device(by) => refused("that is no device's name"),
+                        Some(_) if !host.devices => refused("that host takes no words from the devices paired with this one"),
+                        Some(_) => unit.words(&name, &words["say"]).await,
+                    };
+                    let who = by.map_or(name.clone(), |by| format!("{name}, its device {by:?}"));
+                    eprintln!("neomoon-run: {who}: words: {answer}");
                     say(&mut send, answer).await?;
                     send.finish()?;
                     let _ = send.stopped().await;
@@ -809,7 +865,7 @@ mod tests {
     }
 
     fn one(id: EndpointId, read: bool) -> Hosts {
-        BTreeMap::from([("laptop".to_owned(), Host { id, read, commits: false, messages: false, sessions: false, words: false, packages: None })])
+        BTreeMap::from([("laptop".to_owned(), Host { id, read, commits: false, messages: false, sessions: false, words: false, devices: false, packages: None })])
     }
 
     /// What Nix gets that asks a host for its packages; SHARES says whether that host gives them, and RUNS
@@ -885,7 +941,7 @@ mod tests {
     async fn fetched(commits: bool, waiting: Vec<Local>, says: &[u8]) -> String {
         let (client, server) = (endpoint().await, endpoint().await);
         let addr = server.addr();
-        let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), Host { id: client.id(), read: true, commits, messages: false, sessions: false, words: false, packages: None })]));
+        let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), Host { id: client.id(), read: true, commits, messages: false, sessions: false, words: false, devices: false, packages: None })]));
         *unit.waiting.lock().unwrap() = waiting;
         tokio::spawn(async move {
             let conn = server.accept().await.unwrap().await.unwrap();
@@ -925,9 +981,14 @@ mod tests {
     /// A container on a host whose config names it `laptop`, with SESSIONS, that asks for the session OF;
     /// WAITING serve them there.
     async fn followed(sessions: bool, waiting: Vec<Local>, of: &str) -> UnixStream {
+        joined(sessions, false, waiting, json!(of)).await
+    }
+
+    /// The same for the request SESSION, on a host whose config has SESSIONS and DEVICES.
+    async fn joined(sessions: bool, devices: bool, waiting: Vec<Local>, session: Value) -> UnixStream {
         let (client, server) = (endpoint().await, endpoint().await);
         let addr = server.addr();
-        let host = Host { id: client.id(), read: false, commits: true, messages: true, sessions, words: true, packages: None };
+        let host = Host { id: client.id(), read: false, commits: true, messages: true, sessions, words: true, devices, packages: None };
         let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), host)]));
         *unit.sitters.lock().unwrap() = waiting;
         tokio::spawn(async move {
@@ -935,7 +996,7 @@ mod tests {
             let _ = serve(conn, unit).await;
         });
         let (mut joined, own) = container();
-        let request = json!({"session": of});
+        let request = json!({"session": session});
         tokio::spawn(async move { fetch(&client, addr, request, &mut joined, Duration::MAX).await });
         own
     }
@@ -971,11 +1032,50 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_device_follows_a_session_only_where_the_host_lets_devices() {
+        let asks = |of: &str, device: &str| json!({"of": of, "device": device});
+        let (ours, mut serves) = container();
+        let own = joined(true, true, vec![ours], asks("mechanic", "phone")).await;
+        assert_eq!(line(&mut serves).await.unwrap().0, json!({"from": "laptop", "session": "mechanic"}));
+        assert_eq!(line(own).await.unwrap().0, json!({"ok": true}));
+        // `devices` is false in the answer that the gateway forgets the host for
+        for (sessions, devices, session, why, shut) in [
+            (true, false, asks("mechanic", "phone"), "to the devices", true),
+            (true, false, asks("", "phone"), "to the devices", true),
+            (false, true, asks("mechanic", "phone"), "to the devices", true),
+            (true, true, asks("mechanic", "../x"), "no device's name", false),
+            (true, true, asks("../user", "phone"), "no role's name", false),
+        ] {
+            let (ours, _serves) = container();
+            let said = line(joined(sessions, devices, vec![ours], session).await).await.unwrap().0;
+            assert!(said["refused"].as_str().is_some_and(|w| w.contains(why)), "{said}");
+            assert_eq!(said["devices"] == json!(false), shut, "{said}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_session_asked_for_while_every_container_is_busy_waits_for_the_next() {
+        let (client, server) = (endpoint().await, endpoint().await);
+        let addr = server.addr();
+        let mut hosts = one(client.id(), false);
+        hosts.get_mut("laptop").unwrap().sessions = true;
+        let unit = Unit::new(hosts);
+        let served = unit.clone();
+        tokio::spawn(async move { serve(server.accept().await.unwrap().await.unwrap(), served).await });
+        let (mut joined, own) = container();
+        tokio::spawn(async move { fetch(&client, addr, json!({"session": "mechanic"}), &mut joined, Duration::MAX).await });
+        sleep(Duration::from_millis(500)).await;
+        let (ours, _serves) = container();
+        unit.sitters.lock().unwrap().push(ours);
+        assert_eq!(line(own).await.unwrap().0, json!({"ok": true}));
+    }
+
     /// A unit whose config names CLIENT `laptop`, with MESSAGES, and where it listens.
     async fn noting(client: &Endpoint, messages: bool) -> (Arc<Unit>, EndpointAddr) {
         let server = endpoint().await;
         let addr = server.addr();
-        let host = Host { id: client.id(), read: true, commits: false, messages, sessions: false, words: false, packages: None };
+        let host = Host { id: client.id(), read: true, commits: false, messages, sessions: false, words: false, devices: false, packages: None };
         let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), host)]));
         let served = unit.clone();
         tokio::spawn(async move {
@@ -1102,10 +1202,10 @@ mod tests {
     #[tokio::test]
     async fn the_users_words_reach_an_editor_with_the_host_its_key_proves() {
         let client = endpoint().await;
-        let send = async |unit_words: bool, hearer: bool, words: Value| {
+        let send = async |unit_words: bool, devices: bool, hearer: bool, words: Value| {
             let server = endpoint().await;
             let addr = server.addr();
-            let host = Host { id: client.id(), read: true, commits: true, messages: true, sessions: true, words: unit_words, packages: None };
+            let host = Host { id: client.id(), read: true, commits: true, messages: true, sessions: true, words: unit_words, devices, packages: None };
             let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), host)]));
             let (ours, mut theirs) = container();
             if hearer {
@@ -1126,15 +1226,27 @@ mod tests {
             (serde_json::from_slice::<Value>(&out).unwrap(), took)
         };
         let words = json!({"to": "mechanic", "id": "o1-1", "text": "zwei\nZeilen: \u{fc}"});
-        let (said, took) = send(true, true, words.clone()).await;
+        let told = json!({"from": "laptop", "to": "mechanic", "id": "o1-1", "text": "zwei\nZeilen: \u{fc}"});
+        let (said, took) = send(true, false, true, words.clone()).await;
         assert_eq!(said, json!({"ok": "delivered"}));
-        assert_eq!(took.await.unwrap(), json!({"from": "laptop", "to": "mechanic", "id": "o1-1", "text": "zwei\nZeilen: \u{fc}"}));
-        assert!(send(false, true, words.clone()).await.0["refused"].as_str().unwrap().contains("takes no words"));
-        assert!(send(true, false, words).await.0["refused"].as_str().unwrap().contains("no editor"));
+        assert_eq!(took.await.unwrap(), told);
+        assert!(send(false, false, true, words.clone()).await.0["refused"].as_str().unwrap().contains("takes no words"));
+        assert!(send(true, false, false, words.clone()).await.0["refused"].as_str().unwrap().contains("no editor"));
+        // a device's come in a form of their own, and only with `devices` as well
+        let device = |name: &str| json!({"device": name, "say": words});
+        let (said, took) = send(true, true, true, device("phone")).await;
+        assert_eq!(said, json!({"ok": "delivered"}));
+        assert_eq!(took.await.unwrap(), told);
+        for (unit_words, devices, name, why) in
+            [(true, false, "phone", "from the devices"), (false, true, "phone", "takes no words"), (true, true, "../x", "no device's name")]
+        {
+            let said = send(unit_words, devices, true, device(name)).await.0;
+            assert!(said["refused"].as_str().is_some_and(|w| w.contains(why)), "{said}");
+        }
         for (to, id, text, why) in
             [("../x", "1", "hi", "no role"), ("mechanic", "../1", "hi", "id"), ("mechanic", "1", "", "bytes"), ("mechanic", "1", &*"x".repeat(WORDS + 1), "bytes")]
         {
-            let said = send(true, true, json!({"to": to, "id": id, "text": text})).await.0;
+            let said = send(true, false, true, json!({"to": to, "id": id, "text": text})).await.0;
             assert!(said["refused"].as_str().unwrap().contains(why), "{said}");
         }
     }
@@ -1148,7 +1260,9 @@ mod tests {
         let h = hosts(&json!({"work": {"id": b.to_string(), "messages": true}}).to_string()).unwrap();
         assert!(guest(&h, &b).is_some_and(|(_, h)| h.messages && !h.read && !h.sessions));
         let h = hosts(&json!({"work": {"id": b.to_string(), "sessions": true}}).to_string()).unwrap();
-        assert!(guest(&h, &b).is_some_and(|(_, h)| h.sessions && !h.messages));
+        assert!(guest(&h, &b).is_some_and(|(_, h)| h.sessions && !h.messages && !h.devices));
+        let h = hosts(&json!({"work": {"id": b.to_string(), "devices": true}}).to_string()).unwrap();
+        assert!(h["work"].devices && guest(&h, &b).is_none(), "`devices` alone lets nobody in");
         assert!(hosts(r#"{"x": {"id": "nope"}}"#).is_err());
         assert!(hosts("[]").is_err());
         assert!(hosts("{}").unwrap().is_empty());

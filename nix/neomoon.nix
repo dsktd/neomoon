@@ -447,6 +447,11 @@ in
             default = false;
             description = "Whether you can write to that host's roles from the editor here, and to the roles here from the editor there (docs/session-shim.md): such a message has your authority, so whoever sits at that host's editor can give the roles here orders. Set it on both, with `sessions`.";
           };
+          devices = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = "Whether the devices paired with that host (its phone) may follow the sessions here, with `sessions`, and write to the roles here, with `words`, through that host's gateway (docs/remote-run.md). Set it on the host that is seen. Which device asks is that host's word, not proven: whatever can open its gateway's socket there can write here with your authority.";
+          };
           packages = lib.mkOption {
             type = lib.types.bool;
             default = false;
