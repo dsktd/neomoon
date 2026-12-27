@@ -335,7 +335,7 @@
 
 ;;;; Transcript
 
-;; The fixtures (edits, mixed, toolrows) are session documents the owner would
+;; The fixtures (edits, toolrows) are session documents the owner would
 ;; publish (fixtures/NAME.state.json).
 
 (defconst neomoon-transcript-test--dir
