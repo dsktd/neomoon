@@ -206,6 +206,8 @@ lease_stale() {
 	beat=$dir/heartbeat-$holder
 	[ "$holder" != manager ] || beat=$manager/heartbeat
 	b=$(beat_age "$beat") && [ "$b" -le 600 ] && return 0
+	# without its session only its services take the lease (host-commits), and nothing beats for them: the lease's own age counts
+	[ -z "${NEOMOON_SPEAKER:-}" ] || [ "$holder" != manager ] || [ $(($(date +%s) - since)) -gt 600 ] || return 0
 	[ "$(cat "$dir/watch-lease" 2>/dev/null)" != "$holder $since" ] || return 0
 	body=$(jq -cn --arg msg "lease-stale: held by $holder since $since, heartbeat ${b:+${b}s old}${b:-missing}; see neom-lease show" --argjson ts "$(date +%s)" '{alarm: "lease-stale", msg: $msg, ts: $ts}')
 	send "$body" && setfile "$dir/watch-lease" "$holder $since"

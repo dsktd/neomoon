@@ -462,8 +462,9 @@ class RecycleTest(unittest.TestCase):
 
 
 class LeaseStaleTest(WatchCase):
-    def lease(self, holder):
-        text = json.dumps({"holder": holder, "since": int(time.time()), "scope": "x"})
+    def lease(self, holder, age=0):
+        since = int(time.time()) - age
+        text = json.dumps({"holder": holder, "since": since, "scope": "x"})
         self.touch(self.dir / "lease", text=text)
 
     def alarms(self):
@@ -477,6 +478,16 @@ class LeaseStaleTest(WatchCase):
     def test_tally_with_stale_manager_heartbeat_posts(self):
         self.lease("manager")
         self.touch(self.manager / "heartbeat", age=3600)
+        self.once()
+        self.assertEqual(len(self.alarms()), 1)
+
+    def test_without_the_managers_session_the_lease_itself_must_be_old(self):
+        self.env["NEOMOON_SPEAKER"] = "mechanic"
+        (self.manager / "heartbeat").unlink()
+        self.lease("manager")
+        self.once()
+        self.assertEqual(self.alarms(), [])
+        self.lease("manager", age=700)
         self.once()
         self.assertEqual(len(self.alarms()), 1)
 
