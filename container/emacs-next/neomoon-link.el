@@ -519,10 +519,10 @@ without acting); without one it is numbered here.  Returns the id."
       id))))
 
 (defun neomoon-shim-read (role block)
-  "Move ROLE's read mark to the reply BLOCK: its owner keeps the one mark, `session.read'.
-It is here at once, so what reads it next in this command sees it; the owner's
-delta or next snapshot says what it kept.  Unconnected, nothing moves.  An owner
-that does not know the op or refuses it is no error: its mark stays."
+  "Move ROLE's read mark to the reply BLOCK.
+The owner keeps the mark (`session.read'); it is here at once, for what reads it
+next, and the owner's delta or snapshot says what it kept.  Unconnected, nothing
+moves.  An owner that refuses or does not know the op is no error."
   (when (neomoon-shim-send role `((op . "read") (block . ,block)) #'ignore)
     (neomoon-state-apply (concat "session/" role) 'set '("session" "read") block)
     (neomoon-state-flush)))

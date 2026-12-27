@@ -1206,10 +1206,10 @@ All of them when ID is not in TEXTS."
     (nthcdr (if at (1+ at) 0) texts)))
 
 (defun neomoon-transcript--new (role texts marker)
-  "The unread blocks of TEXTS, ROLE's: after MARKER, from the first that is no status.
-Every one counts (the user, 12-18): a read one never follows an unread one.
-None when MARKER is ahead of TEXTS.  A status reply starts no unread span, but
-one inside a span stays in it."
+  "The unread blocks of TEXTS, ROLE's replies after MARKER.
+From the first that is no status.  Every one counts (the user, 12-18): a read
+one never follows an unread one.  None when MARKER is ahead of TEXTS.  A status
+reply starts no unread span, but one inside a span stays in it."
   (when-let* ((at (neomoon-transcript--read-at role texts marker)))
     (seq-drop-while #'neomoon-transcript--status-p (nthcdr (1+ at) texts))))
 
