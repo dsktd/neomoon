@@ -492,11 +492,14 @@ Skipped words show as an ellipsis."
 
 (defun neomoon-talk-reply ()
   "From a transcript: show its middle at the window's foot, then go to its
-role's compose box (SPC SPC).  It starts no insert state (the user, 12-27)."
+role's compose box (SPC SPC).  A box in the chat comes to the window's
+centre.  It starts no insert state (the user, 12-27)."
   (interactive)
-  (neomoon-transcript-middle)
-  (recenter -1)
-  (neomoon-talk neomoon-view-arg))
+  (let ((chat (current-buffer)))
+    (neomoon-transcript-middle)
+    (recenter -1)
+    (neomoon-talk neomoon-view-arg)
+    (when (eq (window-buffer) chat) (recenter))))
 
 (add-hook 'neomoon-talk-compose-mode-hook #'neomoon-frame-roomy)
 
