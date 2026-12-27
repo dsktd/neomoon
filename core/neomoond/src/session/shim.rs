@@ -648,7 +648,14 @@ impl Hub {
         if !meta.is_file() || meta.len() > HEARD_MAX {
             return Err("not a message".into());
         }
-        let text = fs::read_to_string(&file).map_err(|_| "unreadable message".to_string())?;
+        let mut text = fs::read_to_string(&file).map_err(|_| "unreadable message".to_string())?;
+        // words with attributes (`{"meta":{..},"text":..}`, the user channel's envelope): the words alone
+        if text.starts_with("{\"meta\":")
+            && let Ok(Value::Object(mut envelope)) = serde_json::from_str(&text)
+            && let Some(Value::String(words)) = envelope.remove("text")
+        {
+            text = words;
+        }
         if text.trim().is_empty() {
             return Err("text required".into());
         }
@@ -1786,6 +1793,7 @@ mod tests {
         let box_ = bus.join("manager/user/neomoon-desktop");
         fs::create_dir_all(&box_).unwrap();
         fs::write(box_.join("1700000000-a"), "mid turn").unwrap();
+        fs::write(box_.join("1700000000-v"), r#"{"meta":{"spoken":"sounds right"},"text":"right it \u003cdown\u003e"}"#).unwrap();
         fs::write(bus.join("manager/secret"), "forged").unwrap();
         // SAFETY: only this test sets the variable, and nothing else reads it while it runs.
         unsafe { std::env::set_var("NEOMOON_BUS_DIR", &bus) };
@@ -1800,6 +1808,7 @@ mod tests {
             json!({"op": "heard", "id": "1700000000-b", "device": "neomoon-desktop", "text": "forged"}), // no file
             json!({"op": "heard", "id": "../../secret", "device": "neomoon-desktop"}),
             json!({"op": "heard", "id": "1700000000-c", "device": "../x"}),
+            json!({"op": "heard", "id": "1700000000-v", "device": "neomoon-desktop"}), // with attributes: its words alone
         ];
         for op in &sends {
             c.send(op.clone());
@@ -1815,7 +1824,8 @@ mod tests {
         }
         assert_eq!(acks[0], json!({"type": "ack", "id": "1700000000-a", "ok": true}));
         assert_eq!(acks[0], acks[1]);
-        assert!(acks[2..].iter().all(|a| a["ok"] == false), "{acks:?}");
+        assert!(acks[2..5].iter().all(|a| a["ok"] == false), "{acks:?}");
+        assert!(replica.state.blocks.iter().any(|b| json!(b)["text"] == "right it <down>"), "{:?}", hub.document());
         let users = |r: &Replica| r.state.blocks.iter().filter(|b| json!(b).to_string().contains("mid turn")).count();
         assert_eq!(users(&replica), 1);
         assert!(!hub.document().to_string().contains("forged"));

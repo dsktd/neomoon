@@ -117,9 +117,13 @@ document other than a session asks for no window."
         (should (equal (alist-get 'id body) id))
         (should (equal (alist-get 'kind body) "compose"))
         (should (equal (alist-get 'role (alist-get 'args body)) "m"))
-        (should (equal (alist-get 'text (alist-get 'args body)) "héllo")))
+        (should (equal (alist-get 'text (alist-get 'args body)) "héllo"))
+        (should-not (assq 'spoken (alist-get 'args body))))
       (neomoon-remote-link-test--answer 200 "{\"ok\":true}" "POST")
-      (should (equal (mapcar (lambda (r) (alist-get 'state r)) (neomoon-op-list "m")) '(queued))))))
+      (should (equal (mapcar (lambda (r) (alist-get 'state r)) (neomoon-op-list "m")) '(queued)))
+      (neomoon-op-say "m" "right it down" nil '(spoken . t))
+      (let ((body (json-parse-string (nth 2 (nth 0 (last neomoon-remote-link-test--queue 2))) :object-type 'alist)))
+        (should (equal (alist-get 'spoken (alist-get 'args body)) "true"))))))
 
 (defconst neomoon-remote-link-test--say-contract
   (expand-file-name "../contract/remote-say.json" (file-name-directory (or load-file-name buffer-file-name))))

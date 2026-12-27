@@ -110,7 +110,9 @@ app puts the text and images into the focused role's compose box (`neomoon-phone
 read and steer a paired device. The APK needs Android 17 or later.
 
 Its message box has a Talk button: hold it and speak, and the words land in the box to be edited; Send stays the
-user's tap, and nothing is approved by voice. The reply to a spoken message is read aloud sentence by sentence as
+user's tap, and nothing is approved by voice. A message with dictated words reaches the role with the attribute
+`spoken="..."` on its `<channel>` tag: it was transcribed, so read a word that makes no sense by its sound, and ask
+before acting on a doubtful name, number or command. The reply to a spoken message is read aloud sentence by sentence as
 it comes in, into headphones only; code blocks and tables are not read ("See the screen."), so a reply the user
 listens to says its result in a sentence. Quiet, or holding Talk, ends it. The app recognizes English by itself once Settings > Get the model
 (57 MB) was tapped; before that it takes Android's on-device recognizer, without one a

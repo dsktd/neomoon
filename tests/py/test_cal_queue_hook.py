@@ -19,12 +19,12 @@ class CalQueueHook(unittest.TestCase):
         self.sess = self.dir / "session"
         self.sess.write_text("main-id\n")
 
-    def run_bus(self, *names, sid="main-id", **extra):
+    def run_bus(self, *names, sid="main-id", words=None, **extra):
         """Write each name of NAMES into the desktop's box and run the hook with a fake neomoond."""
         bus = self.dir / "bus" / "manager"
         (bus / "user" / "neomoon-desktop").mkdir(parents=True)
         for name in names:
-            (bus / "user" / "neomoon-desktop" / name).write_text(f"words {name}")
+            (bus / "user" / "neomoon-desktop" / name).write_text(words or f"words {name}")
         fake = self.dir / "fakebin"
         fake.mkdir()
         (fake / "neomoond").write_text('#!/bin/sh\nprintf "%s|" "$@" >"$FAKE_OUT"\n')
@@ -56,6 +56,12 @@ class CalQueueHook(unittest.TestCase):
         out, _ = self.run_bus(name)
         self.assertIn(f"words {name}</channel>", out)
         self.assertEqual((self.dir / "neomoond-args").read_text(), f"session|op|manager|heard|{name}|neomoon-desktop|")
+
+    def test_spoken_words_come_with_their_attribute(self):
+        said = {"meta": {"spoken": 'may "sound" right', "device": "forged", "BAD": "x"}, "text": "right it <down>\nplease"}
+        out, _ = self.run_bus(str(time.time_ns()), words=json.dumps(said, separators=(",", ":")))
+        context = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        self.assertRegex(context, r'^<channel source="user" device="neomoon-desktop" ts="\d+" spoken="may sound right">right it <down>\nplease</channel>\n$')
 
     def test_user_message_over_five_minutes_old_expires_without_a_pause(self):
         old, fresh = str(time.time_ns() - 301 * 10**9), str(time.time_ns())

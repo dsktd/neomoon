@@ -685,7 +685,7 @@ to ask, the owner does not know the op (it is older) or it is not there."
   (neomoon-report (intern (format "op-%s" kind)) (alist-get 'op rec)
                   (format "op %s %s" (alist-get 'op rec) (or (alist-get 'error rec) kind))))
 
-(defconst neomoon-op--wire '(op id text permission message device agent block action)
+(defconst neomoon-op--wire '(op id text spoken permission message device agent block action)
   "The fields of a record that go to the owner.")
 
 (defvar neomoon-op--inflight (make-hash-table :test #'equal) "Ids sent, awaiting their ack.")
@@ -860,9 +860,9 @@ outside `neomoon-op--wire' stay here, `place' among them (see `neomoon-op-at')."
     (neomoon-op--transmit rec)
     id))
 
-(defun neomoon-op-say (role text &optional place)
-  "Say TEXT to ROLE's session as the user; PLACE is where the UI shows it."
-  (neomoon-op-send role `((op . "say") (text . ,text) ,@(and place `((place . ,place))))))
+(defun neomoon-op-say (role text &optional place &rest fields)
+  "Say TEXT to ROLE as the user; the UI shows it at PLACE; FIELDS go in the op."
+  (neomoon-op-send role `((op . "say") (text . ,text) ,@(and place `((place . ,place))) ,@fields)))
 
 (defun neomoon-op-interrupt (role) "Interrupt ROLE's turn." (neomoon-op-send role '((op . "interrupt"))))
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -39,5 +40,24 @@ func TestRemoteSayReachesTheRole(t *testing.T) {
 	got, _ := os.ReadFile(filepath.Join(home, c.Inbox, files[0].Name()))
 	if want := c.Act["args"].(map[string]any)["text"]; string(got) != want {
 		t.Fatalf("the role got %q, want %q", got, want)
+	}
+}
+
+// Dictated words are marked for the role, in the envelope the user channel, the queue hook and the
+// session daemon take apart (each has a test with this text).
+func TestRemoteSaySpoken(t *testing.T) {
+	s, key, home := setup(t)
+	do(t, s, key, "POST", "/act", `{"id":"v1","kind":"compose","args":{"role":"manager","text":"right it <down>","spoken":"true"}}`)
+	files, _ := filepath.Glob(filepath.Join(home, "claude/.services/bus/manager/user/*/*"))
+	if len(files) != 1 {
+		t.Fatalf("messages: %v", files)
+	}
+	got, _ := os.ReadFile(files[0])
+	var m struct {
+		Meta map[string]string
+		Text string
+	}
+	if !strings.HasPrefix(string(got), `{"meta":`) || json.Unmarshal(got, &m) != nil || m.Text != "right it <down>" || m.Meta["spoken"] != spokenNote || len(spokenNote) > 200 || strings.ContainsAny(spokenNote, "<>\"\n") {
+		t.Fatalf("the role got %s", got)
 	}
 }

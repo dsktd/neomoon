@@ -207,8 +207,9 @@ The clock is read at redisplay, so an idle box runs nothing (P9)."
             (and (> failed 0) (format " · %d not sent" failed)))))
 
 ;; One waiting message, not several (the user, 12-25): what is typed while one waits is added to it.
-(defun neomoon-talk-say (role text)
+(defun neomoon-talk-say (role text &rest fields)
   "Say TEXT to ROLE, in one message with those of the user that still wait.
+FIELDS are more of its op.
 Only what comes back from the bus is joined: one a reader has, or that was not
 written here, is on its way as it is.  An answer from a place of the UI and a
 message for a subagent are never part of another."
@@ -220,7 +221,10 @@ message for a subagent are never part of another."
         (neomoon-op--log 'joined r)
         (neomoon-op--edit (alist-get 'id r) #'ignore)
         (push (alist-get 'text r) before)))
-    (neomoon-op-say role (string-join (nreverse (cons text before)) "\n\n"))))
+    (apply #'neomoon-op-say role (string-join (nreverse (cons text before)) "\n\n") nil fields)))
+
+(defvar-local neomoon-talk-compose-fields nil
+  "More fields of this box's message as an op: (spoken . t) if dictated.")
 
 (defvar neomoon-talk-sent-functions nil
   "Called in a compose box with its role once its draft is sent.
@@ -233,7 +237,7 @@ The box still has its text.")
     (when (string-empty-p text) (user-error "Nothing to send"))
     (when-let* ((host (neomoon-role-host neomoon-talk--compose-role)) ((not (neomoon-shim-words-p host))))
       (user-error "%s is only read from here: write on %s" (neomoon-role-name neomoon-talk--compose-role) host))
-    (neomoon-talk-say neomoon-talk--compose-role text)
+    (apply #'neomoon-talk-say neomoon-talk--compose-role text neomoon-talk-compose-fields)
     (run-hook-with-args 'neomoon-talk-sent-functions neomoon-talk--compose-role)
     (neomoon-talk--compose-remember text)
     (setq neomoon-talk--compose-browse nil)
