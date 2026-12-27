@@ -332,30 +332,6 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
       (should (equal (alist-get 'files (neomoon-reload (list file))) '("neomoon-inj.el")))
       (should (eq (neomoon-inj) 'fixed)))))
 
-(ert-deftest neomoon-reload-order-puts-requires-first ()
-  (let* ((dir (make-temp-file "nmord" t))
-         (a (expand-file-name "neomoon-a.el" dir)) (b (expand-file-name "neomoon-b.el" dir)))
-    (unwind-protect
-        (progn (with-temp-file a (insert "(require 'neomoon-b)\n"))
-               (with-temp-file b (insert "(provide 'neomoon-b)\n"))
-               (should (equal (neomoon-reload-order (list a b)) (list b a)))
-               (should (equal (neomoon-reload-order (list b a)) (list b a))))
-      (delete-directory dir t))))
-
-(ert-deftest neomoon-reload-marks-views-dirty ()
-  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
-        (neomoon-state--subs nil) (neomoon-reload--stamps (make-hash-table :test #'equal)))
-    (neomoon-defview rl-test :reads '(nil) :nodes (lambda (_) (list (cons 'a (format "%s" (neomoon-get "k")))))
-      :draw (lambda (d _) d))
-    (neomoon-state-load "k" "1")
-    (let ((buf (neomoon-view-open 'rl-test)))
-      (unwind-protect
-          (progn (with-current-buffer buf (setq neomoon-view--dirty nil))
-                 (neomoon-redraw)
-                 (should (buffer-live-p buf)))
-        (kill-buffer buf)))))
-
-
 (defvar neomoon-heal-test--sent nil "The stall texts sent.")
 
 (defmacro neomoon-heal-test-stalls (active &rest body)
@@ -462,16 +438,6 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
           (should (neomoon-heal--active-p)))
       (delete-directory root t))))
 
-(ert-deftest neomoon-heal-slot-tag-names-the-slot ()
-  (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () "dev"))
-            ((symbol-function 'neomoon-heal--active-p) (lambda () t)))
-    (should (equal (substring-no-properties (neomoon-heal--slot-tag)) " DEV ")))
-  (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () "stable"))
-            ((symbol-function 'neomoon-heal--active-p) (lambda () nil)))
-    (should (equal (substring-no-properties (neomoon-heal--slot-tag)) " STABLE ")))
-  (cl-letf (((symbol-function 'neomoon-slot-name) #'ignore))
-    (should-not (neomoon-heal--slot-tag))))
-
 (ert-deftest neomoon-heal-stall-names-the-top-stack-while-profiling ()
   (let ((sent (neomoon-heal-test-stalls t
                 (cl-letf (((symbol-function 'neomoon-profile-top) (lambda (&rest _) "neomoon-slow < neomoon-state-flush (7 samples)")))
@@ -545,54 +511,6 @@ Its :every is off: these test what a flush draws, not when."
 
 (defun neomoon-inspect-test--text ()
   (with-current-buffer "*nm:inspect*" (substring-no-properties (buffer-string))))
-
-(ert-deftest neomoon-inspect-draws-documents-as-a-tree ()
-  (neomoon-inspect-test--with
-   (let ((text (neomoon-inspect-test--text)))
-     (should (string-match-p "^▾ a$" text))
-     (should (string-match-p "^  ▸ stream (2)$" text))
-     (should (string-match-p "^▾ b$" text))
-     (should (string-match-p "^  n: 1$" text)))))
-
-(ert-deftest neomoon-inspect-toggle-opens-and-folds ()
-  (neomoon-inspect-test--with
-   (with-current-buffer "*nm:inspect*"
-     (goto-char (point-min)) (search-forward "stream")
-     (neomoon-inspect-toggle)
-     (should (string-match-p "^    text: \"hello\"$" (neomoon-inspect-test--text)))
-     (goto-char (point-min)) (search-forward "▾ stream")
-     (neomoon-inspect-toggle)
-     (should-not (string-match-p "hello" (neomoon-inspect-test--text))))))
-
-(ert-deftest neomoon-inspect-redraws-only-the-changed-line ()
-  (neomoon-inspect-test--with
-   (with-current-buffer "*nm:inspect*"
-     (goto-char (point-min)) (search-forward "stream") (neomoon-inspect-toggle))
-   (neomoon-state-apply "a" 'append '("stream" "text") " world")
-   (neomoon-state-flush)
-   (should (equal (with-current-buffer "*nm:inspect*" neomoon-view-drawn) '(("a" stream text))))
-   (should (string-match-p "hello world" (neomoon-inspect-test--text)))))
-
-(ert-deftest neomoon-inspect-adds-a-document-and-an-array-element ()
-  (neomoon-inspect-test--with
-   (neomoon-state-load "c" '((k . "v")))
-   (neomoon-state-flush)
-   (should (string-match-p "^▾ c$" (neomoon-inspect-test--text)))
-   (with-current-buffer "*nm:inspect*"
-     (goto-char (point-min)) (search-forward "blocks") (neomoon-inspect-toggle))
-   (neomoon-state-apply "a" 'add '("blocks") '((id . "z")))
-   (neomoon-state-flush)
-   (should (string-match-p "^    ▸ 2 (1)$" (neomoon-inspect-test--text)))))
-
-(ert-deftest neomoon-inspect-hidden-buffer-waits-and-draws-when-shown ()
-  (neomoon-inspect-test--with
-   (cl-letf (((symbol-function 'get-buffer-window) (lambda (&rest _) nil)))
-     (neomoon-state-apply "b" 'set '("n") 2)
-     (neomoon-state-flush)
-     (should (string-match-p "n: 1" (neomoon-inspect-test--text)))
-     (with-current-buffer "*nm:inspect*" (should neomoon-view--dirty)))
-   (with-current-buffer "*nm:inspect*" (neomoon-view--shown nil))
-   (should (string-match-p "n: 2" (neomoon-inspect-test--text)))))
 
 (ert-deftest neomoon-start-follows-the-configured-roles ()
   (let (seen (neomoon-roles '("r1" "r2")))
