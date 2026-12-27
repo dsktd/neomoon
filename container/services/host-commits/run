@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
-# host-commits: the launcher's commits travel between the user's hosts (link.py, docs/host-commits.md).
-# Idle until the host names another one with `commits`. No port, no model.
+# host-commits: the launcher's commits and the roles' notes travel between the user's hosts (link.py,
+# docs/host-commits.md, docs/remote-run.md). Idle until the host names another one. No port, no model.
 set -u
 cd "$(dirname "$0")" || exit
 exec python3 -I ./link.py loop

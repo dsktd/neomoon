@@ -1,10 +1,16 @@
-"""host-commits: each of the user's hosts has the others' launcher commits within minutes (docs/host-commits.md).
+"""host-commits: the container end of the link between the user's hosts. Each host has the others' launcher
+commits within minutes (docs/host-commits.md), and a role can send a role of another host a short note
+(docs/remote-run.md).
 
   link.py loop          serve this host's main to the others, and every 2 minutes fetch theirs into
-                        refs/remotes/hosts/<host> and take it in (bin/neom-land take)
+                        refs/remotes/hosts/<host> and take it in (bin/neom-land take); put the notes
+                        that other hosts send on the bus of the role they are for
   link.py pipe <host>   the transport of that fetch: stdin and stdout are joined to <host>'s git
+  link.py note <role>@<host> <message>
+                        send a note (what `neom-msg send <role>@<host> <message>` runs): exit 0
+                        delivered, 1 refused or unreachable, with the reason
 
-Both go through the socket of the host's unit neomoon-run, which alone reaches the other hosts and lets
+All go through the socket of the host's unit neomoon-run, which alone reaches the other hosts and lets
 them in. It passes bytes on; git runs only here. A host sees main and no other branch.
 
 The mechanic hears of commits that came in (`join: took in ...`, a routine wake) and of a join that is
@@ -29,16 +35,21 @@ EVERY = 120
 MAIN_ONLY = ["-c", "transfer.hideRefs=refs/", "-c", "transfer.hideRefs=!refs/heads/main"]
 
 
-def ask(**request):
+def unit(request):
     """A connection to the host's unit that has been sent REQUEST."""
     s = socket.socket(socket.AF_UNIX)
     try:
         s.connect(str(SOCKET))
-        s.sendall(json.dumps({"commits": True, **request}).encode() + b"\n")
+        s.sendall(json.dumps(request).encode() + b"\n")
     except OSError:
         s.close()
         raise
     return s
+
+
+def ask(**request):
+    """A connection to the unit that asks for commits."""
+    return unit({"commits": True, **request})
 
 
 def answer(s):
@@ -88,12 +99,67 @@ def serve_one():
     threading.Thread(target=p.wait, daemon=True).start()
 
 
-def serve():
+def serve(one):
     while True:
         try:
-            serve_one()
+            one()
         except (OSError, ValueError):  # no unit, or it was restarted
             time.sleep(15)
+
+
+def put(note):
+    """Put NOTE, `{"from": HOST, "to": ROLE, "msg": TEXT}` of the unit, on the role's bus. The answer
+    for the sender. The unit has checked the note; only here are the roles known."""
+    bus = Path(os.environ.get("NEOMOON_BUS") or SERVICES / "bus")
+    roles = sorted(p.parent.name for p in bus.glob("*/reader-ok"))
+    to = note["to"]
+    if to not in roles:
+        return {"refused": f"no role {to} has a bus there; there are: {', '.join(roles) or 'none'}"}
+    env = {k: v for k, v in os.environ.items() if k != "NEOMOON_VIA"}
+    env.update(NEOMOON_BUS=str(bus), NEOMOON_ROLE=f"host:{note['from']}")
+    p = subprocess.run(["neom-msg", "send", to, "host-message", note["msg"]], env=env, capture_output=True, text=True, timeout=10)
+    # the bus door exits 0 when it could not deliver, and says so
+    if p.returncode or p.stderr.strip():
+        return {"refused": f"the bus there did not take it: {p.stderr.strip()[-200:]}"}
+    # its session's reader touches reader-ok every minute
+    reads = time.time() - (bus / to / "reader-ok").stat().st_mtime < 180
+    return {"ok": f"delivered to {to}" + ("" if reads else ", whose session is not reading now: it gets it when it next runs")}
+
+
+def answer_note(s, note):
+    with s:
+        try:
+            said = put(note)
+        except (OSError, subprocess.SubprocessError) as err:
+            said = {"refused": f"the bus there did not take it: {err}"[:300]}
+        s.sendall(json.dumps(said).encode() + b"\n")
+
+
+def take_note():
+    """Wait until another host sends a note, and answer it while the next one is waited for."""
+    s = unit({"note": True, "serve": True})
+    note = answer(s)
+    if not note or "msg" not in note:  # the unit went away, or is one that knows no notes
+        s.close()
+        raise ConnectionError("no notes from this unit")
+    threading.Thread(target=answer_note, args=(s, note), daemon=True).start()
+
+
+def send(address, text):
+    """Send TEXT to ADDRESS, `<role>@<host>`."""
+    role, _, host = address.partition("@")
+    mine = os.environ.get("NEOMOON_ROLE") or os.environ.get("CLAUDE_ROLE") or "host"
+    try:
+        with unit({"host": host, "note": {"to": role, "role": mine, "text": text}}) as s:
+            said = answer(s) or {"refused": "the connection ended: it may or may not have arrived"}
+    except (OSError, ValueError):
+        said = {"refused": "no other host can be reached from here: the user sets it up (docs/remote-run.md)"}
+    told = "".join(c if c.isprintable() else " " for c in str(said.get("ok") or said.get("refused")))
+    if "ok" in said:
+        print(f"{host}: {told}")
+        return 0
+    print(f"neom-msg: not delivered: {told}", file=sys.stderr)
+    return 1
 
 
 def hosts():
@@ -139,7 +205,8 @@ def take(host, last):
 
 
 def loop():
-    threading.Thread(target=serve, daemon=True).start()
+    for one in (serve_one, take_note):
+        threading.Thread(target=serve, args=(one,), daemon=True).start()
     path = HERE / "state.json"
     try:
         state = json.loads(path.read_text())
@@ -167,6 +234,11 @@ def loop():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["pipe"] and len(sys.argv) == 3:
         sys.exit(pipe(sys.argv[2]))
+    if sys.argv[1:2] == ["note"]:
+        if len(sys.argv) != 4 or "@" not in sys.argv[2]:
+            print("usage: neom-msg send <role>@<host> <message>", file=sys.stderr)
+            sys.exit(2)
+        sys.exit(send(sys.argv[2], sys.argv[3]))
     if sys.argv[1:] != ["loop"]:
         sys.exit(__doc__)
     loop()
