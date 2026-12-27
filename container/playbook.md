@@ -35,6 +35,8 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
 - Before you design, decide or change any Neomoon feature (Elisp, UI, wisps, board, services the
   editor uses), read `container/emacs-next/MISSION.md` and judge the choice against its principles. A
   brief, plan or design names the principles it serves; a choice that breaks one says so and why.
+- A design that moves data between hosts, devices or roles names the iroh protocol it uses, or why none
+  (`docs/iroh-toolbox.md`).
 
 ## Alone or ask
 
