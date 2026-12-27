@@ -430,8 +430,8 @@ in
     };
     hosts = lib.mkOption {
       default = { };
-      example = { desktop = { id = "<neomoon-run id>"; read = true; }; };
-      description = "The user's other hosts, by name, for reading commands between them (docs/remote-run.md): with `units`, the user unit neomoon-run, through which a session here runs `on <name> <command>` there. Nothing can be changed that way. Empty: no unit.";
+      example = { desktop = { id = "<neomoon-run id>"; read = true; commits = true; }; };
+      description = "The user's other hosts, by name: with `units`, the user unit neomoon-run, through which a session here runs a reading command there (`on <name> <command>`, docs/remote-run.md) and the launcher's commits travel (docs/host-commits.md). Empty: no unit.";
       type = lib.types.attrsOf (lib.types.submodule {
         options = {
           id = lib.mkOption {
@@ -442,6 +442,11 @@ in
             type = lib.types.bool;
             default = false;
             description = "Whether that host's sessions may run the reading commands of the list here.";
+          };
+          commits = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = "Whether the launcher's commits travel between that host and this one: it may fetch this checkout's main, and its main is taken in here, code that then runs here. Set it on both.";
           };
         };
       });
@@ -570,11 +575,11 @@ in
       ++ lib.optional (apk.enable && !cfg.units)
       "programs.neomoon.remote.apk.enable is set but units = false: the APK unit neomoon-apk is not installed, so nothing builds the APK (build it by hand: container/emacs-next/remote/INSTALL.md)";
 
-    # Reading commands between the user's hosts (docs/remote-run.md). The file is in no container.
+    # The link between the user's hosts (docs/remote-run.md, docs/host-commits.md). The file is in no container.
     xdg.configFile."neomoon/hosts.json" = lib.mkIf (cfg.hosts != { }) { text = builtins.toJSON cfg.hosts; };
     systemd.user.services.neomoon-run = lib.mkIf (cfg.units && cfg.hosts != { }) {
       Unit = {
-        Description = "Neomoon: reading commands on and from the user's other hosts";
+        Description = "Neomoon: the link to the user's other hosts";
         # a changed config is a changed unit, which the switch restarts
         X-Restart-Triggers = [ (builtins.hashString "sha256" (builtins.toJSON cfg.hosts)) ];
       };
