@@ -155,11 +155,10 @@
     (insert "one\ntwo")
     (neomoon-embed-test--keys "<escape>")
     (should (eq evil-state 'normal))
-    ;; SPC SPC in the text writes on, right there
+    ;; SPC SPC in the text only centres it
     (let ((at (point)))
       (call-interactively (key-binding [neomoon-space]))
-      (should (eq evil-state 'insert)) (should (= (point) at)))
-    (neomoon-embed-test--keys "<escape>")
+      (should (eq evil-state 'normal)) (should (= (point) at)))
     (neomoon-embed-test--keys "d d") (neomoon-embed-test--same "one")
     (neomoon-embed-test--keys "p") (neomoon-embed-test--same "one\ntwo")
     (neomoon-embed-test--keys "u") (neomoon-embed-test--same "one")

@@ -89,8 +89,8 @@ ZZ sends and ZQ clears.")
   ;; Emacs kill-line there (M-j and M-k belong to the prompt navigation).
   (with-no-warnings
     (evil-define-key* 'insert neomoon-talk-compose-mode-map (kbd "C-k") #'kill-line)
-    ;; in the box SPC SPC writes (the user, 12-26); from the chat it only goes there
-    (keymap-set neomoon-talk-compose-mode-map "<neomoon-space>" #'evil-insert-state)
+    ;; SPC SPC does in the box what it does from the chat (the user, 12-27)
+    (keymap-set neomoon-talk-compose-mode-map "<neomoon-space>" #'neomoon-talk-reply)
     ;; Vim's ZZ writes and quits, ZQ quits without writing: send and clear.
     (evil-define-key* 'normal neomoon-talk-compose-mode-map
       (kbd "ZZ") #'neomoon-talk-compose-send (kbd "ZQ") #'neomoon-talk-compose-clear)))
@@ -493,11 +493,12 @@ Skipped words show as an ellipsis."
 (defun neomoon-talk-reply ()
   "From a transcript: show its middle at the window's foot, then go to its
 role's compose box (SPC SPC).  A box in the chat comes to the window's
-centre.  It starts no insert state (the user, 12-27)."
+centre, from inside it too.  It starts no insert state (the user, 12-27)."
   (interactive)
   (let ((chat (current-buffer)))
-    (neomoon-transcript-middle)
-    (recenter -1)
+    (unless (derived-mode-p 'neomoon-talk-compose-mode)
+      (neomoon-transcript-middle)
+      (recenter -1))
     (neomoon-talk neomoon-view-arg)
     (when (eq (window-buffer) chat) (recenter))))
 
