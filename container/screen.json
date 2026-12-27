@@ -6,7 +6,7 @@
   "apps_disabled": [],
   "settings": {},
   "overridable": [
-    "reduced-motion", "theme-oled", "md-emphasis", "board-hidden-columns", "edit", "edit-line-numbers",
+    "reduced-motion", "theme-oled", "md-emphasis", "board-hidden-columns", "board-local-model", "edit", "edit-line-numbers",
     "preset-evil", "preset-zoom", "transcript-catchup", "transcript-effect", "transcript-colour-written",
     "talk-compose-tuck", "play", "presence-roam", "presence-edge-excursion", "presence-flight-speed",
     "presence-make-way", "presence-whimsy", "presence-mail", "presence-lantern", "presence-lantern-strength",
