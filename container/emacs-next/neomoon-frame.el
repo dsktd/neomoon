@@ -62,31 +62,24 @@
 
 ;;; Room: line spacing, margins, fringes, the frame's border, the header line
 
-(defcustom neomoon-frame-room '((spacing . 0) (margin . 0) (fringe . 0) (border . 0) (divider . 2))
+(defconst neomoon-frame-room '((spacing . 0) (margin . 0) (fringe . 0) (border . 0) (divider . 2))
   "The room around text on a phone or a narrow frame, none, so text reaches the
 edges (12-13): line spacing (a fraction of a line), window margins (columns),
-fringes, the frame's internal border and the window dividers (pixels)."
-  :type '(alist :key-type symbol :value-type number) :group 'neomoon)
+fringes, the frame's internal border and the window dividers (pixels).")
 
-(defcustom neomoon-frame-room-desk '((spacing . 0) (margin . 0) (fringe) (border . 0) (divider . 8))
-  "The room on a wide graphic frame: the desktop's, none but the dividers."
-  :type '(alist :key-type symbol :value-type (choice number (const nil))) :group 'neomoon)
+(defconst neomoon-frame-room-desk '((spacing . 0) (margin . 0) (fringe) (border . 0) (divider . 8))
+  "The room on a wide graphic frame: the desktop's, none but the dividers.")
 
-(defcustom neomoon-region-narrow-cols 70 "Frames narrower than this many columns are narrow."
-  :type 'integer :group 'neomoon)
+(defvar neomoon-region-narrow-cols 70 "Frames narrower than this many columns are narrow.")
 
-(defcustom neomoon-region-wide-cols 110 "Frames at least this wide, and not taller than square, are wide."
-  :type 'integer :group 'neomoon)
+(defvar neomoon-region-wide-cols 110 "Frames at least this wide, and not taller than square, are wide.")
 
-(defcustom neomoon-region-tabs-bottom '(narrow) "Shapes whose tabs are at the frame's bottom, under the foot."
-  :type '(repeat symbol) :group 'neomoon)
+(defconst neomoon-region-tabs-bottom '(narrow) "Shapes whose tabs are at the frame's bottom, under the foot.")
 
-(defcustom neomoon-confirm-hold-time 0.6 "Seconds to hold a `hold' button."
-  :type 'number :group 'neomoon)
+(defconst neomoon-confirm-hold-time 0.6 "Seconds to hold a `hold' button.")
 
-(defcustom neomoon-confirm-drag-distance nil
-  "Pixels to drag a `drag' button left; nil for its own width."
-  :type '(choice (const nil) natnum) :group 'neomoon)
+(defconst neomoon-confirm-drag-distance nil
+  "Pixels to drag a `drag' button left; nil for its own width.")
 
 
 ;;;; Room
@@ -197,8 +190,7 @@ It took a daemon's frames for light: code was dark blue on near black."
 
 (defvar neomoon-region--homes nil "The region each view was last shown in: (VIEW . REGION).")
 
-(defcustom neomoon-region-start-hidden '(work stage) "The regions hidden at start and in a new shape (12-13)."
-  :type '(repeat symbol) :group 'neomoon)
+(defconst neomoon-region-start-hidden '(work stage) "The regions hidden at start and in a new shape (12-13).")
 (defvar neomoon-region--hidden (copy-sequence neomoon-region-start-hidden) "The regions hidden until summoned.")
 
 (defvar neomoon-region--target nil "The region `neomoon-region-update' is placing a buffer in.")
@@ -373,10 +365,6 @@ They come before a pin or a default: a temporary view (a plan) uses them.")
   "The one function for every placement the shape decides.
 Show each region's buffer where the rules put it, give the main window
 its tabs, and draw what the change made visible."
-  ;; windows of the old split tree (a live reload): one window, then the side windows come round it
-  (when (cl-some (lambda (w) (window-parameter w 'neomoon-leaf)) (window-list nil 'no-minibuf))
-    (let ((ignore-window-parameters t)) (delete-other-windows (frame-first-window)))
-    (set-window-parameter (frame-first-window) 'neomoon-leaf nil))
   (dolist (w (window-list nil 'no-minibuf))
     (when (and (memq (window-parameter w 'neomoon-region) neomoon-region-away) (window-parameter w 'window-side))
       (let ((ignore-window-parameters t)) (delete-window w))))
@@ -549,12 +537,9 @@ A region window pins it to its region; any other window shows it alone."
 (defvar neomoon-fx--refused nil "Effects the renderer refused; they stay off until `neomoon-fx-retry'.")
 
 
-(defcustom neomoon-fx-fps 30
+(defconst neomoon-fx-fps 30
   "How often a second the wisps and marks move; nil: at the display's rate.
-Each time the whole frame is drawn again, so this is what they cost the GPU."
-  :type '(choice (const :tag "The display's rate" nil) natnum) :group 'neomoon
-  :initialize #'custom-initialize-default   ; a live load, a shader on, comes before the function
-  :set (lambda (s v) (set-default s v) (when neomoon-fx--origin (neomoon-fx--cap))))
+Each time the whole frame is drawn again, so this is what they cost the GPU.")
 
 (defun neomoon-fx--cap ()
   "Hold the shader to `neomoon-fx-fps'.  A Neomacs from before 12-24 cannot."
@@ -990,11 +975,10 @@ its map the next command ends the drag, as `set-transient-map' does."
 ;; moved point moves the window, once, after the command.  Text drawn since pushes point to the edge
 ;; again; for that one redisplay `scroll-margin' is on, which costs no measuring (the user, 12-27).
 
-(defcustom neomoon-scroll-margin 15
+(defconst neomoon-scroll-margin 15
   "Lines kept between point and the window's top or bottom when a key moves point.
 Fewer in a small window (`maximum-scroll-margin').  The wheel, touch and the
-scroll commands move the window as far as they like; `scroll-margin' stays 0."
-  :type 'natnum :group 'neomoon)
+scroll commands move the window as far as they like; `scroll-margin' stays 0.")
 
 (defvar neomoon-scroll--last nil "(WINDOW . MARKER): the selected window and point after the last command.")
 

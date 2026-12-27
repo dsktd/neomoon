@@ -151,9 +151,9 @@ Every Neomacs slot after the first has a container of its own beside it, `claude
 `claude-emacs-b`, `neom container plan editor-dev`; an added slot: `claude-emacs-<name>`; the same mounts, Wayland
 and notify, `NEOMOON_SLOT=<id>`, and only its `claude-neomacs-<id>` service): `neom container
 start|stop|restart editor` covers them all, and one is not created while its service or the first slot's has the
-`disabled` marker (it follows the first's, set at its start). `neom editor roles [<slot> [<roles>|none]]` names the
-roles a slot follows (the file `roles` in its service directory; the manager without it), from the slot's next
-start. The slots are one table (`docs/emacs-next.md`, "The slot table").
+`disabled` marker (it follows the first's, set at its start). The roles a slot follows are
+`programs.neomoon.screen.slots.<name>.roles` (the manager by default), from the slot's next start. The slots are
+declared in one place (`docs/emacs-next.md`, "The slot table").
 After changing a manifest or the plan code, compare `neom container plan <role>` before and
 after: a changed plan recreates that container at the next restart.
 

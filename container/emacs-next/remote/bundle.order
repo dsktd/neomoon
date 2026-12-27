@@ -6,6 +6,7 @@ neomoon-widget.el
 neomoon-sed.el
 neomoon-command.el
 neomoon-frame.el
+neomoon-settings.el
 neomoon-live.el
 neomoon.el
 neomoon-transcript.el
@@ -22,8 +23,9 @@ neomoon-stage.el
 neomoon-health.el
 neomoon-hosts.el
 neomoon-inbox.el
-neomoon-preload.el
 neomoon-presence.el
+neomoon-play.el
+neomoon-preload.el
 neomoon-services.el
 neomoon-elc.el
 neomoon-voice.el

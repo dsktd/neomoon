@@ -52,8 +52,7 @@
 
 ;; Customization, Modules (`neomoon-app', the points core offers, what an app
 ;; needs of the transport, the load of the apps/ directory), Commands (the
-;; table, the leader map, the `?' menu), Settings (the page generated from the
-;; defcustom groups), then the User functions: `neomoon-start' and
+;; table, the leader map, the `?' menu), then the User functions: `neomoon-start' and
 ;; `neomoon-stop'.  The points core offers are `neomoon-start-hook',
 ;; `neomoon-stop-hook', `neomoon-setup-hook' (start and every reload),
 ;; `neomoon-state-flush-hook', `neomoon-report-functions',
@@ -91,24 +90,21 @@
 (require 'neomoon-view)
 (require 'neomoon-frame)
 (require 'neomoon-live)
+(require 'neomoon-settings)
 
 
 ;;;; Customization
 
 
-(defcustom neomoon-apps nil "Apps loaded at start besides those of apps/apps.el."
-  :type '(repeat symbol) :group 'neomoon)
+(defvar neomoon-apps nil "Apps loaded at start besides those of apps/apps.el.")
 
-(defcustom neomoon-apps-disabled nil "Apps that are not loaded."
-  :type '(repeat symbol) :group 'neomoon)
+(defconst neomoon-apps-disabled nil "Apps that are not loaded.")
 
-(defcustom neomoon-roles (split-string (or (getenv "NM_ROLES") "") "," t)
+(defvar neomoon-roles (split-string (or (getenv "NM_ROLES") "") "," t)
   "The roles whose session this editor follows through their shim sockets.
-Starts from $NM_ROLES, a comma-separated list."
-  :type '(repeat string) :group 'neomoon)
+Starts from $NM_ROLES, a comma-separated list.")
 
-(defcustom neomoon-keys-leader "C-c n" "The key under which the commands live."
-  :type 'string :group 'neomoon)
+(defconst neomoon-keys-leader "C-c n" "The key under which the commands live.")
 
 
 ;;;; Modules
@@ -117,7 +113,7 @@ Starts from $NM_ROLES, a comma-separated list."
 ;; are `neomoon-source' sources and its points are handlers on the hooks core offers.
 
 (defconst neomoon-apps-index
-  '(neomoon-presence neomoon-board neomoon-fences neomoon-commit neomoon-transcript neomoon-services neomoon-health neomoon-stage neomoon-inbox neomoon-devices neomoon-hosts neomoon-talk neomoon-embed neomoon-preset neomoon-edit neomoon-preload)
+  '(neomoon-presence neomoon-play neomoon-board neomoon-fences neomoon-commit neomoon-transcript neomoon-services neomoon-health neomoon-stage neomoon-inbox neomoon-devices neomoon-hosts neomoon-talk neomoon-embed neomoon-preset neomoon-edit neomoon-preload)
   "The apps shipped in apps/, each the feature of its file.")
 
 (defvar neomoon-start-hook nil "Run at the end of `neomoon-start': the point where an app begins.")
@@ -141,9 +137,13 @@ adds core's hooks again (a name that changed is there at once).")
 
 (defvar neomoon-apps-unavailable nil "The apps left out for want of a capability, each (APP . REASON).")
 
+(defun neomoon-apps--disabled ()
+  "The apps not loaded: `neomoon-apps-disabled' and screen.json's."
+  (append neomoon-apps-disabled (mapcar #'intern (alist-get 'apps_disabled (neomoon-screen)))))
+
 (defun neomoon-apps--wanted (feature)
   "Non-nil when the app file FEATURE is listed and not disabled."
-  (and feature (not (memq feature neomoon-apps-disabled)) (or (memq feature neomoon-apps-index) (memq feature neomoon-apps))))
+  (and feature (not (memq feature (neomoon-apps--disabled))) (or (memq feature neomoon-apps-index) (memq feature neomoon-apps))))
 
 (defun neomoon-apps--wire (name props)
   "Wire the app NAME of PROPS: its commands, sources and points.
@@ -153,7 +153,7 @@ in `neomoon-apps-unavailable'."
   (let* ((need (plist-get props :needs))
          (lack (and need (neomoon-transport-lacks (list (car need)))))
          (why (and lack (format "not available %s: %s (%s)" (neomoon-transport-where) lack (cadr need)))))
-    (cond ((or (memq name neomoon-apps-disabled) (memq (plist-get props :was) neomoon-apps-disabled)))
+    (cond ((seq-intersection (list name (plist-get props :was)) (neomoon-apps--disabled)))
           (why (push (cons name why) neomoon-apps-unavailable))
           (t (pcase-dolist (`(,old . ,new) (plist-get props :aliases)) (defvaralias old new))
              (dolist (point (plist-get props :offers)) (add-to-list 'neomoon-apps-points point))
@@ -271,129 +271,6 @@ loaded after the start (a reload) wires its wanted apps at once."
     (apply #'neomoon-keys-add row)))
 
 
-;;;; Settings
-
-;; Every `defcustom' of the group `neomoon' and of the groups under it is a row; choices are kept in the document
-;; ui/settings and applied again at start, so nothing is lost by a restart.  Both go through the option's `:set'.
-
-(defun neomoon-settings--members (group)
-  "The customizable variables of GROUP and of the groups under it."
-  (cl-loop for (sym type) in (custom-group-members group nil)
-           if (eq type 'custom-variable) collect sym
-           else if (eq type 'custom-group) append (neomoon-settings--members sym)))
-
-(defun neomoon-settings-vars ()
-  "The customizable variables of the group neomoon and its groups, sorted."
-  (sort (delete-dups (neomoon-settings--members 'neomoon))
-        (lambda (a b) (string< (symbol-name a) (symbol-name b)))))
-
-(defun neomoon-settings-rows ()
-  "The settings as alists: var, value, default, type, doc."
-  (mapcar (lambda (v)
-            `((var . ,(symbol-name v)) (value . ,(symbol-value v))
-              (default . ,(eval (car (get v 'standard-value)) t))
-              (type . ,(format "%S" (get v 'custom-type)))
-              (doc . ,(car (split-string (or (documentation-property v 'variable-documentation) "")
-                                         "\n")))))
-          (neomoon-settings-vars)))
-
-(defun neomoon-settings-set (var value &optional reset)
-  "Set VAR, a setting, to VALUE, or to its default with RESET; keep the choice."
-  (unless (memq var (neomoon-settings-vars)) (user-error "%s is not a setting" var))
-  (let ((new (if reset (eval (car (get var 'standard-value)) t) value)))
-    (funcall (or (get var 'custom-set) #'set-default) var new)
-    (neomoon-ui-set "settings" (if reset (assq-delete-all var (copy-sequence (neomoon-get "ui/settings")))
-                            (cons (cons var new) (assq-delete-all var (copy-sequence (neomoon-get "ui/settings"))))))
-    new))
-
-(defun neomoon-settings--renamed (var)
-  "The variable now holding the choice kept as VAR.
-What VAR is an alias of, else its neomoon- name if any."
-  (let ((new (and (string-prefix-p "nm-" (symbol-name var))
-                  (intern (concat "neomoon-" (substring (symbol-name var) 3))))))
-    (cond ((not (eq (indirect-variable var) var)) (indirect-variable var))
-          ((and new (boundp new)) new)
-          (t var))))
-
-(defun neomoon-settings--file ()
-  "This slot's own file of choices, begun as a copy of the once shared one."
-  (let* ((shared (neomoon-ui-file "settings")) (slot (neomoon-slot))
-         (own (if slot (neomoon-service-file (concat (neomoon-slot-service slot) "/settings.eld")) shared)))
-    (when (and (file-exists-p shared) (not (file-exists-p own))) (copy-file shared own))
-    own))
-
-(defun neomoon-settings-restore ()
-  "Apply the choices kept from an earlier run and keep them from now on.
-A choice kept under an nm- name moves, once, to its neomoon- variable."
-  (neomoon-state-persist "ui/settings" (neomoon-settings--file))
-  (neomoon-region-default 'settings (lambda () (neomoon-view-open 'settings)))
-  (let* ((kept (neomoon-get "ui/settings"))
-         (now (mapcar (lambda (c) (cons (neomoon-settings--renamed (car c)) (cdr c))) kept)))
-    (unless (equal now kept) (neomoon-ui-set "settings" now))
-    (pcase-dolist (`(,var . ,value) now)
-      (when (memq var (neomoon-settings-vars))
-        (funcall (or (get var 'custom-set) #'set-default) var value)))))
-
-(defvar neomoon-settings-heads nil
-  "What stands above the rows of the settings page: (DOCUMENT . FUNCTION)...
-FUNCTION returns the text, buttons included, or nil; it is called again
-when the UI document DOCUMENT changes (a remote client's update).")
-
-(defun neomoon-settings--apps-head ()
-  "The apps this transport cannot run, each with its reason; nil when none."
-  (when-let* ((off (neomoon-get "ui/apps")))
-    (concat (propertize "Not started" 'face 'neomoon-title) "\n"
-            (mapconcat (lambda (c) (format "  %s: %s" (car c) (cdr c))) off "\n") "\n")))
-
-(setf (alist-get "apps" neomoon-settings-heads nil nil #'equal) #'neomoon-settings--apps-head)
-
-(defvar neomoon-settings-list t
-  "Non-nil shows a row for every setting under the heads; not on a phone.")
-
-(defun neomoon-settings--short (r)
-  "The setting R as one line: its name and as much of its value as fits."
-  (let ((print-escape-newlines t))
-    (concat (truncate-string-to-width
-             (format "%s  %S" (string-remove-prefix "neomoon-" (alist-get 'var r)) (alist-get 'value r)) (1- (frame-width)) nil nil "…")
-            "\n")))
-
-(neomoon-defview settings
-  :reads (lambda (_) (cons '("ui/settings") (mapcar (lambda (h) (list (concat "ui/" (car h)))) neomoon-settings-heads)))
-  :nodes (lambda (_)
-           (append (cl-loop for (doc . fn) in neomoon-settings-heads for text = (funcall fn)
-                            when text collect (cons (concat "head/" doc) text))
-                   (and neomoon-settings-list
-                        (mapcar (lambda (r) (cons (alist-get 'var r) r)) (neomoon-settings-rows)))))
-  :draw (lambda (r _)
-          (cond ((stringp r) (concat r "\n"))
-                ((eq neomoon-region-shape 'narrow) (neomoon-settings--short r))
-                (t (format "%-32s %-12S %s\n" (alist-get 'var r) (alist-get 'value r) (alist-get 'doc r)))))
-  :keys (define-keymap "e" #'neomoon-settings-edit))
-
-(defun neomoon-settings-edit ()
-  "Read a new value for the setting on this line."
-  (interactive)
-  (let* ((var (intern (or (neomoon-view-key-at) (user-error "No setting here"))))
-         (new (read-from-minibuffer (format "%s: " var) (format "%S" (symbol-value var)) nil t)))
-    (neomoon-settings-set var new)))
-
-;;;###autoload
-(defun neomoon-settings ()
-  "Show the settings page: its tab where the shape has one, else a window."
-  (interactive)
-  (or (neomoon-region-show 'settings) (pop-to-buffer (neomoon-view-open 'settings))))
-
-(neomoon-api-define "settings get" "The rows of the settings page: var, value, default, type, doc."
-    ()
-  (json-serialize (vconcat (mapcar (lambda (r) (mapcar (lambda (c) (cons (car c) (format "%S" (cdr c)))) r))
-                                   (neomoon-settings-rows)))))
-
-(neomoon-api-define "settings set" "Set one setting to VALUE (Lisp data) and keep it, or RESET it."
-    ((var symbol :required t) (value data) (reset bool))
-  (condition-case err (neomoon-settings-set var value reset)
-    (user-error (neomoon-api-fail 'refused "%s" (cadr err)))))
-
-
 ;;;; User functions
 
 ;; The stable user interface: start following, and stop.
@@ -454,7 +331,7 @@ is drawn where the message was (P4)."
   (neomoon-reload-snapshot)
   (neomoon-heal-start)
   (when (and (neomoon-can 'cli) (not noninteractive)) (neomoon-api-serve))
-  (run-hook-wrapped 'neomoon-start-hook (lambda (fn) (unless (assq fn (neomoon-get "ui/settings")) (funcall fn)) nil))   ; a mode with a kept choice has it already
+  (run-hook-wrapped 'neomoon-start-hook (lambda (fn) (unless (neomoon-settings-decided-p fn) (funcall fn)) nil))   ; a mode that is declared or chosen is set already
   (setq neomoon--started t)
   ;; the apps set the defaults of their regions at the hook
   (unless noninteractive (neomoon-region-update)))

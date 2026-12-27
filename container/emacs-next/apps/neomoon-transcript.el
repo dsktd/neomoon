@@ -69,12 +69,10 @@
 (defcustom neomoon-transcript-catchup nil
   "Non-nil: a pill counts the unread replies, to read one a screen."
   :type 'boolean :group 'neomoon-transcript)
-(defcustom neomoon-transcript-viewport 40
-  "How many nodes of a transcript are drawn; the rest are one row."
-  :type 'integer :group 'neomoon-transcript)
-(defcustom neomoon-transcript-inline-image-max-height 0.6
-  "The share of the window's height an inline image may take."
-  :type 'number :group 'neomoon-transcript)
+(defconst neomoon-transcript-viewport 40
+  "How many nodes of a transcript are drawn; the rest are one row.")
+(defconst neomoon-transcript-inline-image-max-height 0.6
+  "The share of the window's height an inline image may take.")
 (defcustom neomoon-transcript-effect t
   "Non-nil: a command's text settles into its layout when it is complete."
   :type 'boolean :group 'neomoon-transcript)
@@ -2499,7 +2497,6 @@ it is at the start, as in a new one."
       (add-hook 'post-command-hook #'neomoon-transcript--cross nil t)
       (add-hook 'post-command-hook #'neomoon-transcript--leave nil t)
       (add-hook 'window-buffer-change-functions #'neomoon-transcript--shown nil t)
-      (remove-hook 'post-command-hook 'neomoon-transcript--check t)   ; the count of new nodes in the header went (12-15)
       (add-hook 'neomoon-scroll-functions #'neomoon-transcript--scrolled nil t)
       ;; Neomacs scrolls natively only with this hook empty; evil's jump list and the pointer fix
       ;; are not needed to read (12-17)
@@ -2652,6 +2649,10 @@ Left past the last reply is Done."
          (neomoon-region-tap (format " %d new " (neomoon-transcript-catchup-count role))
                         (lambda () (neomoon-transcript-catchup-open role)) 'neomoon-button-on))))
 
+(defun neomoon-transcript--read-file ()
+  "The file of read markers, one for all slots."
+  (neomoon-service-file "emacs/next/read.eld"))
+
 (defun neomoon-transcript--read-shared (doc)
   "Take each marker of DOC, the read file the other slot wrote, only forward."
   (pcase-dolist (`(,role . ,id) doc)
@@ -2665,10 +2666,11 @@ Left past the last reply is Done."
 (defun neomoon-transcript--catchup-start ()
   "Keep the read marker of every role and the pill, where catch-up is on.
 The marker is loaded from its file; the first reply that comes sets one.
-Both editor slots keep the one file: each follows the other's writes forward,
-so a slot never writes back, or starts from, a marker older than the other's."
-  (neomoon-state-persist "ui/read" (neomoon-ui-file "read"))   ; the unread span of the transcript keeps it too
-  (neomoon-source-define "read/shared" (lambda () (neomoon-ui-file "read")) (lambda (f) (car (neomoon-source-forms f))))
+Both editor slots keep the one file, not one of their own: each follows the
+other's writes forward, so a slot never writes back, or starts from, a marker
+older than the other's."
+  (neomoon-state-persist "ui/read" (neomoon-transcript--read-file))   ; the unread span of the transcript keeps it too
+  (neomoon-source-define "read/shared" #'neomoon-transcript--read-file (lambda (f) (car (neomoon-source-forms f))))
   (neomoon-subscribe (list "read/shared") (lambda (_) (neomoon-transcript--read-shared (neomoon-get "read/shared"))))
   (neomoon-source-watch "read/shared")
   (when neomoon-transcript-catchup

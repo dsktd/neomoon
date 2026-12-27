@@ -144,26 +144,24 @@
   :type 'boolean :group 'neomoon-edit
   :initialize #'custom-initialize-default :set #'neomoon-edit--set-on)
 
-(defcustom neomoon-edit-modes '(prog-mode conf-mode yaml-ts-mode toml-ts-mode json-ts-mode markdown-mode markdown-ts-mode)
-  "The major modes, or their parents, whose file buffers are code buffers."
-  :type '(repeat symbol) :group 'neomoon-edit)
+(defconst neomoon-edit-modes '(prog-mode conf-mode yaml-ts-mode toml-ts-mode json-ts-mode markdown-mode markdown-ts-mode)
+  "The major modes, or their parents, whose file buffers are code buffers.")
 
 (defcustom neomoon-edit-line-numbers 'relative
   "The line numbers of a code buffer, as `display-line-numbers-type'; nil for none."
   :type '(choice (const relative) (const visual) (const :tag "Absolute" t) (const :tag "None" nil))
   :group 'neomoon-edit)
 
-(defcustom neomoon-edit-format-on-save t
+(defconst neomoon-edit-format-on-save t
   "Whether a save has the project's language server format the file.
-Only a buffer you edited is saved, so a file others change is left alone."
-  :type 'boolean :group 'neomoon-edit)
+Only a buffer you edited is saved, so a file others change is left alone.")
 
-(defcustom neomoon-edit-trusted nil
+(defvar neomoon-edit-trusted nil
   "Directories whose projects may run code: their build, their dev shell.
-A language server starts only in these and below them."
-  :type '(repeat directory) :group 'neomoon-edit)
+A language server starts only in these and below them.  The user's answers,
+kept in this slot's ui directory, not a setting.")
 
-(defcustom neomoon-edit-servers
+(defconst neomoon-edit-servers
   '((rust (rust-ts-mode rust-mode) "Cargo.toml" ("rust-analyzer"))
     (go (go-ts-mode go-mode go-mod-ts-mode) "go.mod" ("gopls"))
     (nix (nix-ts-mode nix-mode) nil ("nixd") ("nil"))
@@ -173,8 +171,7 @@ A language server starts only in these and below them."
   "The language servers: (NAME MODES MARKER COMMAND...).
 The first COMMAND whose program the project's environment has is run, else
 the first one of all from the flake's output server-NAME.  MARKER is the
-file at the root of a package, for a repository that holds several."
-  :type '(repeat sexp) :group 'neomoon-edit)
+file at the root of a package, for a repository that holds several.")
 
 
 ;;;; Parts
@@ -596,7 +593,7 @@ not answer it."
 (defun neomoon-edit--trust-and-serve (root)
   "Trust the project at ROOT, for good, and give its buffers their server."
   (unless (neomoon-edit--trusted-p root)
-    (neomoon-settings-set 'neomoon-edit-trusted (cons root neomoon-edit-trusted)))
+    (neomoon-edit--trust root))
   (neomoon-edit--offer-end root)
   (neomoon-edit--serve-project root))
 
@@ -857,7 +854,7 @@ They are PROGRAM, INFILE, BUFFER, DISPLAY and ARGS."
     (unless (neomoon-edit--trusted-p root)
       (unless (yes-or-no-p (format "Trust %s?  Its git config, its build code and its dev shell may run. " (abbreviate-file-name root)))
         (user-error "Not trusted"))
-      (neomoon-settings-set 'neomoon-edit-trusted (cons root neomoon-edit-trusted)))
+      (neomoon-edit--trust root))
     (message "Trusted %s" (abbreviate-file-name root))))
 
 (defun neomoon-edit--guard-start ()
@@ -947,10 +944,23 @@ commit that changed it."
 
 ;;;; On and off
 
+(defun neomoon-edit--trust (root)
+  "Add ROOT to `neomoon-edit-trusted' and keep the list."
+  (neomoon-edit--trust-restore)         ; editing may be off: the kept list is not read over
+  (push root neomoon-edit-trusted)
+  (neomoon-file-write (neomoon-ui-file "trust") (prin1-to-string neomoon-edit-trusted)))
+
+(defun neomoon-edit--trust-restore ()
+  "Take the trusted directories kept from an earlier run."
+  (let ((file (neomoon-ui-file "trust")))
+    (when (file-readable-p file)
+      (setq neomoon-edit-trusted (neomoon-source-cached file 'trust (lambda (text) (car (read-from-string text))))))))
+
 (defun neomoon-edit--start ()
   "Turn every part on when `neomoon-edit' says so; one that fails stays off."
   (when (and neomoon-edit (not neomoon-edit--on))
     (setq neomoon-edit--on t)
+    (neomoon-edit--trust-restore)
     (neomoon-edit--part 'git-guard nil #'neomoon-edit--guard-start)
     (neomoon-edit--part 'minibuffer '(vertico vertico-directory vertico-repeat vertico-sort orderless marginalia)
                         #'neomoon-edit--minibuffer-start)

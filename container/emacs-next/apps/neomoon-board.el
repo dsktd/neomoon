@@ -70,30 +70,23 @@
 (defgroup neomoon-board nil "The work tree and its rows."
   :group 'neomoon :prefix "neomoon-board-")      ; `neomoon' once neomoon.el has it (step 20)
 
-(defcustom neomoon-board-context-window 1000000
-  "Tokens that make a session's context 100 percent."
-  :type 'integer :group 'neomoon-board)
-(defcustom neomoon-board-linger 600
-  "Seconds an ended task keeps its row, as on the old board."
-  :type 'integer :group 'neomoon-board)
-(defcustom neomoon-board-stale-after 20
+(defconst neomoon-board-context-window 1000000
+  "Tokens that make a session's context 100 percent.")
+(defconst neomoon-board-linger 600
+  "Seconds an ended task keeps its row, as on the old board.")
+(defconst neomoon-board-stale-after 20
   "Seconds a running record may go without an update before Live shows its
-step as stale: two of the heavy service's idle ticks."
-  :type 'integer :group 'neomoon-board)
-(defcustom neomoon-board-quiet-after 900
+step as stale: two of the heavy service's idle ticks.")
+(defconst neomoon-board-quiet-after 900
   "Seconds without an update before Live says quiet and not running.
-An agent whose parent was stopped goes without a word, so its record stays."
-  :type 'integer :group 'neomoon-board)
-(defcustom neomoon-board-peek-lines 4
-  "Lines of an agent's last output a peek shows."
-  :type 'integer :group 'neomoon-board)
+An agent whose parent was stopped goes without a word, so its record stays.")
+(defconst neomoon-board-peek-lines 4
+  "Lines of an agent's last output a peek shows.")
 (defcustom neomoon-board-hidden-columns nil
   "Columns of `neomoon-board-optional-columns' a board row leaves out."
   :type '(repeat symbol) :group 'neomoon-board)
-(defcustom neomoon-board-queue-tracker "tracker" "The tracker's command."
-  :type 'string :group 'neomoon-board)
-(defcustom neomoon-board-queue-agent "implementer" "The agent type a new brief sets."
-  :type 'string :group 'neomoon-board)
+(defconst neomoon-board-queue-tracker "tracker" "The tracker's command.")
+(defconst neomoon-board-queue-agent "implementer" "The agent type a new brief sets.")
 (defcustom neomoon-board-local-model t
   "Non-nil: roles and jobs may use the local model.
 Nil writes local-model/off under the services."

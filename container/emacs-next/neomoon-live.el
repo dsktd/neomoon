@@ -60,12 +60,10 @@
 
 ;;;; Customization
 
-(defcustom neomoon-heal-slow-flush 0.1 "Seconds a flush may take before it is a signal."
-  :type 'number :group 'neomoon)
+(defconst neomoon-heal-slow-flush 0.1 "Seconds a flush may take before it is a signal.")
 
-(defcustom neomoon-heal-stale-window 600
-  "Seconds after a load in which an undefined function is a stale definition."
-  :type 'number :group 'neomoon)
+(defconst neomoon-heal-stale-window 600
+  "Seconds after a load in which an undefined function is a stale definition.")
 
 
 ;;;; API door

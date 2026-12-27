@@ -57,10 +57,8 @@
   :group 'neomoon
   :prefix "neomoon-health-")
 
-(defcustom neomoon-health-doctor-command '("neomoon-doctor" "json") "The command that runs the checks."
-  :type '(repeat string) :group 'neomoon-health)
-(defcustom neomoon-health-doctor-timeout 60 "Seconds the checks may take."
-  :type 'number :group 'neomoon-health)
+(defconst neomoon-health-doctor-command '("neomoon-doctor" "json") "The command that runs the checks.")
+(defconst neomoon-health-doctor-timeout 60 "Seconds the checks may take.")
 (defvar neomoon-health-doctor-runner #'neomoon-proc-run
   "Runs a command line: called with ARGV, a callback of (CODE OUTPUT), a limit.")
 

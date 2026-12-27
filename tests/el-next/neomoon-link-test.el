@@ -8,6 +8,7 @@
 (require 'cl-lib)
 (require 'neomoon-link)
 (require 'neomoon-test-stub)
+(require 'neomoon-test-util)
 
 
 ;;;; Transports
@@ -23,7 +24,7 @@
          (neomoon-root (make-temp-file "nmtr" t)) (neomoon-transport neomoon-transport)
          (neomoon-apps nil) (neomoon-apps-disabled nil) (neomoon-roles '("r"))
          (neomoon-remote-link-request-function #'ignore)) ; the remote start asks the gateway for an update
-     (unwind-protect (progn ,@body) (delete-directory neomoon-root t))))
+     (unwind-protect (neomoon-test-apps-put-back ,@body) (delete-directory neomoon-root t))))
 
 (defun neomoon-transport-test--start (transport)
   "Start the editor on TRANSPORT with every link stubbed; the links made, in order."
@@ -55,8 +56,7 @@
     (neomoon-transport-test--with
       (let ((neomoon-transport 'local) started)
         (neomoon-apps-load)   ; before the stubs, which else are put back to nothing
-        (make-directory (file-name-directory (neomoon-settings--file)) t)
-        (neomoon-file-write (neomoon-settings--file) kept)
+        (neomoon-file-write (neomoon-ui-file "settings") kept)
         (cl-letf (((symbol-function 'neomoon-presence-wisp-start) (lambda () (setq started t)))
                   ((symbol-function 'neomoon-presence-wisp-stop) #'ignore))
           (neomoon-transport-test--start 'local))

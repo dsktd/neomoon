@@ -32,13 +32,18 @@ echo b > "$HOME/claude/.services/editor/use"
 [ "$(sock)" = "$HOME/claude/.services/claude-neomacs-b/socket" ] || fail "old word b"
 echo neomacs > "$HOME/claude/.services/editor/use"
 [ "$(sock)" = "$HOME/claude/.services/claude-neomacs/socket" ] || fail "old word neomacs"
-# a published third slot: chosen by name, and dev while it has the only other live code
-echo '[{"name":"scratch","code":"live"},{"name":"../x","code":"live"},{"name":"b","code":"live"}]' \
-	> "$HOME/claude/.services/editor/slots.json"
+# a declared third slot: chosen by name, and dev while it has the only other live code
+export NEOMOON_SCREEN_JSON=$tmp/screen.json
+python3 -I - "$here/container/screen.json" "$NEOMOON_SCREEN_JSON" <<'END'
+import json, sys
+screen = json.load(open(sys.argv[1]))
+screen["slots"].append({"name": "scratch", "id": "scratch", "service": "claude-neomacs-scratch", "bus": "scratch",
+                        "container": "claude-emacs-scratch", "code": "live", "roles": ["manager"]})
+json.dump(screen, open(sys.argv[2], "w"))
+END
 use scratch
 [ "$(sock)" = "$HOME/claude/.services/claude-neomacs-scratch/socket" ] || fail "scratch socket"
 [ "$(links)" = "../claude-neomacs-scratch ../claude-neomacs-b" ] || fail "scratch links: $(links)"
 use dev
 [ "$(links)" = "../claude-neomacs-b ../claude-neomacs-scratch" ] || fail "dev links with scratch: $(links)"
-if use ../x; then fail "an invalid published name accepted"; fi
 echo ok

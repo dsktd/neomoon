@@ -83,7 +83,7 @@ def dev_slot(svc):
     """(id, service dir) of the slot that soaks a candidate: one with live code that runs (editor/dev's
     when it is one, else the first), else (None, None). A promoted slot runs the good checkout, so it
     never soaks, whatever editor/dev says."""
-    live = [s for s in editor_slots.load(svc) if editor_slots.code(s, svc) == "live"]
+    live = [s for s in editor_slots.load() if s["code"] == "live"]
     live.sort(key=lambda s: (not os.path.lexists(svc / s["service"] / "socket"), s["service"] != linked(svc, "dev")))
     return (live[0]["id"], svc / live[0]["service"]) if live else (None, None)
 
@@ -201,8 +201,8 @@ def stable_targets(svc):
     the development one, else `--target <id>` (never a name: "dev" means editor/dev's slot)."""
     out = []
     links = {linked(svc, "active"): ["--target", "live"], linked(svc, "dev"): ["--target", "dev"]}
-    for slot in editor_slots.load(svc):
-        if editor_slots.code(slot, svc) == "promoted" and os.path.lexists(svc / slot["service"] / "socket"):
+    for slot in editor_slots.load():
+        if slot["code"] == "good" and os.path.lexists(svc / slot["service"] / "socket"):
             out.append((slot, links.get(slot["service"], ["--target", slot["id"]])))
     return out
 

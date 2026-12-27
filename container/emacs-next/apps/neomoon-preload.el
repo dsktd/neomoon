@@ -28,9 +28,8 @@
 
 (defgroup neomoon-preload nil "Idle loading of autoloaded libraries." :group 'neomoon)
 
-(defcustom neomoon-preload t
-  "Whether the editor loads its autoloaded libraries while idle after the start."
-  :type 'boolean :group 'neomoon-preload)
+(defconst neomoon-preload t
+  "Whether the editor loads its autoloaded libraries while idle after the start.")
 
 (defvar neomoon-preload--queue nil "The (LIBRARY . SYMBOL) pairs not loaded yet; SYMBOL autoloads LIBRARY.")
 (defvar neomoon-preload--started nil "Non-nil once the queue was filled: a reload starts no second loader.")

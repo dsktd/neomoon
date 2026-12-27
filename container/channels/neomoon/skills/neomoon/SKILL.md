@@ -110,14 +110,14 @@ there instead of a `forever` mount. The host config keys `gpu` and `kvm` pass /d
 A service is `~/claude/.services/<name>/` with an executable `run` (`claude-services
 start|stop|restart|list|logs|retire <name>`). Bind `127.0.0.1` only, work under a path prefix,
 name it by function, never touch another role's state there, and retire a service with
-`claude-services retire`, never by moving its directory. The proxy, the edge, the cache and the
-helper services: [`reference/services.md`](reference/services.md).
+`claude-services retire`, never by moving its directory. The proxy, the edge and the helper
+services: [`reference/services.md`](reference/services.md).
 
 ## Where to find each topic
 
 | Topic                                                                                                                                                                                                                   | File                                                 |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Services and the proxy, the edge, build logs and progress, the model check, `neomoon-ask`, the sign-in broker, the `haiku` service, the local model, the LAN cache                                                      | [`reference/services.md`](reference/services.md)     |
+| Services and the proxy, the edge, build logs and progress, the model check, `neomoon-ask`, the sign-in broker, the `haiku` service, the local model                                                                     | [`reference/services.md`](reference/services.md)     |
 | The bus (`homun-msg`), the event log, the task list and `neomoon-task`, cmd API, wake events and the user's words, remote Neomoons and pairing, session mode, host terminal (`term_propose`), session shim              | [`reference/bus.md`](reference/bus.md)               |
 | Doctor, updating and rolls, the runner, the landing gate, the repair lease, routines for any session, what the user runs, roles, `neom-report`, secrets, host CLI changes, the mechanic's queue and takeover | [`reference/operations.md`](reference/operations.md) |
 | Neomoon's Emacs (`container/emacs-next`): stable and dev slots, the roles a slot follows, apps, git and emacs MCP tools, Emacs flavours, the Stage (scenes, patches), the eval log                                      | [`reference/emacs.md`](reference/emacs.md)           |

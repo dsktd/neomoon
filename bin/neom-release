@@ -14,10 +14,7 @@
 #    follow only a passed run, `neom-follow` checks that);
 # 5. report the conclusion of Neomoon's publish workflow run for the commit (never fatal);
 # 6. close the inbox issues the publish contains (`claude-report-inbox <inbox> publish-close <commit> <main>`);
-# 7. print one summary line;
-# 8. warm the LAN cache (the `cache` service): build Neomoon's packages and each dotfiles host's
-#    home-manager activation package, GC roots under ~/claude/.services/cache/roots/<name>
-#    replaced per release; never fatal, skipped with an alarm under 100 GB free disk.
+# 7. print one summary line.
 # What is published is never rewritten: no squash and no forced push (the user, 2026-12-26). The history
 # from before the last squash stays private, also when a join with another host brings it in (docs/host-commits.md):
 # only commits after the published tree go out.
@@ -35,7 +32,6 @@
 
 const BIN = path self | path dirname
 use ($BIN | path dirname | path join lib pin.nu)
-use ($BIN | path dirname | path join lib roles.nu)
 
 
 def step [n: int, text: string] { print $"($n). ($text)" }
@@ -224,7 +220,6 @@ def main [mode?: string] {
         step 5 $"report the conclusion of the publish workflow run of the commit in ($neomoon_gh) \(not fatal)"
         step 6 $"claude-report-inbox ($inbox) publish-close <published commit> <main>"
         step 7 "print: released Neomoon <commit> / dotfiles <sha>, the CI result"
-        step 8 $"warm cache \(not fatal, after the CI wait): nix build Neomoon's neom-follow and deps plus each dotfiles host's activationPackage, GC roots in (cache-dir | path join roots); skipped with a cache-skipped alarm under 100 GB free"
         for v in (guards $repo $dots) { print $"guard: ($v.text)" }
         print "dry-run: nothing was pushed"
         return
@@ -250,51 +245,7 @@ def restore-branch [dir: string, branch: string] {
     if $branch != "" and (git-in $dir branch --show-current) != $branch { git-in $dir checkout -q $branch | ignore }
 }
 
-const CACHE_MIN_FREE_GB = 100
-
-# The cache service's directory (NEOMOON_RELEASE_CACHE overrides it)
-def cache-dir []: nothing -> string {
-    $env.NEOMOON_RELEASE_CACHE? | default ($env.HOME | path join claude .services cache)
-}
-
-# Free disk space of the Nix store's filesystem, in GB
-def free-gb []: nothing -> int {
-    ^python3 -c 'import shutil; print(shutil.disk_usage("/nix/store").free >> 30)' | into int
-}
-
-# Step 8: build what the hosts will fetch, so the LAN cache (the `cache` service) serves it.
-# Neomoon's packages as the dotfiles pin names them, and each dotfiles host's home-manager
-# activation package, from path: as `just home` builds it (the gitignored hosts/local.nix holds the
-# values a git ref lacks). Each result is a GC root in <cache>/roots/<name>, replaced per release
-# (a root of the previous release goes when its name is built again). Idempotent; below
-# CACHE_MIN_FREE_GB of free disk it builds nothing and alarms the manager.
-def warm-cache [dots: string, src_gh: string, published: string] {
-    let roots = cache-dir | path join roots
-    let free = free-gb
-    if $free < $CACHE_MIN_FREE_GB {
-        ^($BIN | path join neom-msg) send (roles speaker) cache-skipped $"warm cache skipped: ($free) GB free, under ($CACHE_MIN_FREE_GB) GB" | complete | ignore
-        print $"8. warm cache skipped: ($free) GB free"
-        return
-    }
-    mkdir $roots
-    let sys = "x86_64-linux"
-    let targets = ["neom-follow" "deps"] | each {|p| {name: $"neomoon-($p)", ref: $"github:($src_gh)/($published)#packages.($sys).($p)"} }
-    let hosts = ^nix eval --json $"path:($dots)#homeConfigurations" --apply builtins.attrNames | from json
-        | each {|h| {name: $"host-($h)", ref: $"path:($dots)#homeConfigurations.($h).activationPackage"} }
-    mut failed = []
-    for t in ($targets | append $hosts) {
-        let r = ^nix build --out-link ($roots | path join $t.name) $t.ref | complete
-        if $r.exit_code != 0 { $failed = ($failed | append $t.name) }
-    }
-    if ($failed | is-not-empty) {
-        ^($BIN | path join neom-msg) send (roles speaker) cache-warm-failed $"warm cache: could not build ($failed | str join ', ')" | complete | ignore
-        print $"8. warm cache: failed for ($failed | str join ', ')"
-    } else {
-        print $"8. warm cache: (($targets | length) + ($hosts | length)) roots in ($roots)"
-    }
-}
-
-# Steps 0 to 8 of a real release
+# Steps 0 to 7 of a real release
 def release-run [repo: string, dots: string, gh_repo: string, neomoon_gh: string, inbox: string] {
     let lease = ($BIN | path join neom-lease)
 
@@ -353,9 +304,6 @@ def release-run [repo: string, dots: string, gh_repo: string, neomoon_gh: string
 
     # 5. Neomoon's own publish workflow: reported, never fatal
     print $"5. Neomoon publish workflow: (ci-run $neomoon_gh $published)"
-
-    # 8. warm the LAN cache: never fatal
-    try { warm-cache $dots $neomoon_gh $published } catch {|e| print $"8. warm cache failed \(not fatal): ($e.msg)" }
 
     # 6. inbox, 7. summary
     ^python3 ($BIN | path join claude-report-inbox) $inbox publish-close $published (git-in $repo rev-parse main) | complete | ignore
