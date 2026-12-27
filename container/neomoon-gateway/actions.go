@@ -70,6 +70,7 @@ var apiAllowed = map[string]bool{
 
 type Actor struct {
 	bus      string // ~/claude/.services/bus
+	words    string // the unit's socket for the user's words to another host (hosts.go)
 	approve  string // ~/claude/.services/approve
 	spool    string // ~/claude/.services/host/requests/cockpit: the host service's requests only the user's own Neomoon may file
 	records  string // ~/claude/.services/tasks/records: the agents a request may name (agent-<id>.json)
@@ -105,8 +106,11 @@ func (a *Actor) Do(dev Device, act Action) Result {
 		r.Error = err.Error()
 	}
 	a.mu.Lock()
-	a.done[key] = r
-	a.order = append(a.order, key)
+	// another host that could not be reached may be when the same words come again; it takes an id once
+	if err == nil || !hostRoleRe.MatchString(act.Args["role"]) {
+		a.done[key] = r
+		a.order = append(a.order, key)
+	}
 	if len(a.order) > actionsMax {
 		delete(a.done, a.order[0])
 		a.order = a.order[1:]
@@ -130,7 +134,7 @@ func (a *Actor) run(dev Device, act Action) (string, error) {
 	}
 	switch act.Kind {
 	case "compose":
-		return a.compose(dev, standIn(act.Args["role"]), act.Args["text"], act.Args["secret"] == "true", act.Args["spoken"] == "true")
+		return a.compose(dev, act.ID, standIn(act.Args["role"]), act.Args["text"], act.Args["secret"] == "true", act.Args["spoken"] == "true")
 	case "alarm":
 		return "", a.alarm(dev, act.Args["to"], act.Args["alarm"], act.Args["msg"])
 	case "approve":
@@ -158,8 +162,10 @@ func (a *Actor) run(dev Device, act Action) (string, error) {
 // compose queues the user's words for ROLE in the device's own directory, so the role's reader
 // delivers them as source user with device=<name>. A secret-widget value needs the device's
 // secrets permission. SPOKEN words get the attribute `spoken`, which says to the role what that means.
-func (a *Actor) compose(dev Device, role, text string, secret, spoken bool) (string, error) {
-	if !roleName.MatchString(role) || role == "user" {
+// Those for a role of another host, HOST:ROLE, go there once per ID (hosts.go).
+func (a *Actor) compose(dev Device, id, role, text string, secret, spoken bool) (string, error) {
+	other := hostRoleRe.FindStringSubmatch(role)
+	if other == nil && !roleName.MatchString(role) || role == "user" {
 		return "", errors.New("compose: role must name a role")
 	}
 	if strings.TrimSpace(text) == "" || len(text) > 64<<10 {
@@ -167,6 +173,13 @@ func (a *Actor) compose(dev Device, role, text string, secret, spoken bool) (str
 	}
 	if secret && !dev.Secrets {
 		return "", errDenied
+	}
+	body := []byte(text)
+	if spoken { // the user channel's envelope of words with attributes
+		body, _ = json.Marshal(map[string]any{"meta": map[string]string{"spoken": spokenNote}, "text": text})
+	}
+	if other != nil {
+		return a.hostWords(dev, id, other[1], other[2], body)
 	}
 	if err := widgetClaim(a.widgets, text); errors.Is(err, errAnswered) {
 		return "already answered", nil // another device answered this widget first: send nothing
@@ -184,10 +197,6 @@ func (a *Actor) compose(dev Device, role, text string, secret, spoken bool) (str
 	dir := filepath.Join(a.bus, role, "user", dev.Name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
-	}
-	body := []byte(text)
-	if spoken { // the user channel's envelope of words with attributes
-		body, _ = json.Marshal(map[string]any{"meta": map[string]string{"spoken": spokenNote}, "text": text})
 	}
 	return name, writeAtomic(filepath.Join(dir, name), body)
 }

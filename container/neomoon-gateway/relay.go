@@ -21,7 +21,7 @@ import (
 // owner's own socket, and the gateway keeps no parser, ring or state of its own.
 //
 //	GET  /state/<doc>?since=<epoch>-<seq>[&wait=<s>]
-//	     doc is session/<role>, tasks, inbox, queue, doctor, look, read, resolved, stage (stage.go) or host/term/<name> (term.go). A long poll: the lines the owner sends for a hello
+//	     doc is session/<role> (session/<host>:<role> for another host's, hosts.go), tasks, inbox, queue, doctor, look, read, resolved, stage (stage.go) or host/term/<name> (term.go). A long poll: the lines the owner sends for a hello
 //	     with that cursor (a snapshot, or the deltas after it), one JSON object a line, with the
 //	     cursor to ask from next in X-Neomoon-Cursor. 204 and the same cursor when nothing came
 //	     within the wait (25 s, 55 at most). &kinds=a,b,c and &schema=<n> are the client's own
@@ -58,7 +58,7 @@ const (
 
 var (
 	cursorRe = regexp.MustCompile(`\A([A-Za-z0-9_-]{1,64})-([0-9]{1,18})\z`)
-	docRe    = regexp.MustCompile(`\A(tasks|inbox|queue|tracker|questions|doctor|look|read|resolved|stage|roles|role-colours|session/[a-z][a-z0-9_-]{0,31})\z`)
+	docRe    = regexp.MustCompile(`\A(tasks|inbox|queue|tracker|questions|doctor|look|read|resolved|stage|roles|role-colours|session/(?:[a-z0-9][a-z0-9-]{0,31}:)?[a-z][a-z0-9_-]{0,31})\z`)
 	roleRe   = regexp.MustCompile(`\A[a-z][a-z0-9_-]{0,31}\z`)
 	kindsRe  = regexp.MustCompile(`\A[a-z][a-z0-9_.]{0,31}(,[a-z][a-z0-9_.]{0,31})*\z`) // 64 names at most
 	schemaRe = regexp.MustCompile(`\A[0-9]{1,6}\z`)
@@ -123,25 +123,24 @@ func hello(since, kinds, schema, window string) []byte {
 }
 
 func unreachable(w http.ResponseWriter, err error) {
-	if errors.Is(err, os.ErrNotExist) {
-		http.Error(w, "no such document", http.StatusNotFound)
-		return
-	}
-	http.Error(w, "the owner does not answer", http.StatusServiceUnavailable)
+	res := unreachableResult(err)
+	http.Error(w, res.err, res.code)
 }
 
 // rolesRoute answers the roles whose session owner socket accepts a connection, as {"roles":[...]}
-// sorted: the remote client follows exactly these, so a role that is down costs it no polling.
+// sorted: the remote client follows exactly these, so a role that is down costs it no polling. Beside
+// them, as `hosts`, the other hosts' (hosts.go), as last heard.
 func (s *Server) rolesRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "GET only", http.StatusMethodNotAllowed)
 		return
 	}
-	if _, ok := s.auth(w, r); !ok {
+	dev, ok := s.auth(w, r)
+	if !ok {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"roles": s.liveRoles()})
+	json.NewEncoder(w).Encode(s.rolesFrame(dev.Name))
 }
 
 // liveRoles lists the roles whose session owner socket accepts a connection, sorted.
@@ -168,7 +167,8 @@ func (s *Server) stateRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GET only", http.StatusMethodNotAllowed)
 		return
 	}
-	if _, ok := s.auth(w, r); !ok {
+	dev, ok := s.auth(w, r)
+	if !ok {
 		return
 	}
 	doc := strings.TrimPrefix(r.URL.Path, "/state/")
@@ -202,7 +202,7 @@ func (s *Server) stateRoute(w http.ResponseWriter, r *http.Request) {
 		pollSnapshot(r.Context(), w, build, since, wait)
 		return
 	}
-	conn, closeConn, err := dialShim(r.Context(), s.shimSock(doc), time.Now().Add(wait))
+	conn, closeConn, err := s.dialDoc(r.Context(), dev, doc, time.Now().Add(wait))
 	if err != nil {
 		unreachable(w, err)
 		return
@@ -270,15 +270,16 @@ func (s *Server) getRoute(w http.ResponseWriter, r *http.Request, what string, i
 		http.Error(w, "GET only", http.StatusMethodNotAllowed)
 		return
 	}
-	if _, ok := s.auth(w, r); !ok {
+	dev, ok := s.auth(w, r)
+	if !ok {
 		return
 	}
 	role, id := r.URL.Query().Get("role"), r.URL.Query().Get("id")
-	if !roleRe.MatchString(role) || !idRe.MatchString(id) {
+	if !roleRe.MatchString(role) && !hostRoleRe.MatchString(role) || !idRe.MatchString(id) {
 		http.Error(w, "bad role or id", http.StatusBadRequest)
 		return
 	}
-	conn, closeConn, err := dialShim(r.Context(), s.shimSock("session/"+role), time.Now().Add(resultWait))
+	conn, closeConn, err := s.dialDoc(r.Context(), dev, "session/"+role, time.Now().Add(resultWait))
 	if err != nil {
 		unreachable(w, err)
 		return
@@ -359,6 +360,10 @@ type opResult struct {
 }
 
 func unreachableResult(err error) opResult {
+	var no hostRefusal
+	if errors.As(err, &no) {
+		return opResult{code: http.StatusNotFound, err: no.Why}
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return opResult{code: http.StatusNotFound, err: "no such document"}
 	}
@@ -372,13 +377,16 @@ func (s *Server) doOp(ctx context.Context, dev Device, in map[string]any) opResu
 	role, _ := in["role"].(string)
 	role = standIn(role)
 	id := in["id"]
+	other := hostRoleRe.MatchString(role)
 	switch {
 	case !ops[name]:
 		return opResult{code: http.StatusBadRequest, ack: refusal(id, "unknown op")}
-	case !roleRe.MatchString(role):
+	case !other && !roleRe.MatchString(role):
 		return opResult{code: http.StatusBadRequest, ack: refusal(id, "role required")}
 	case dev.ReadOnly:
 		return opResult{code: http.StatusForbidden, ack: refusal(id, errDenied.Error())}
+	case other && name != "read": // the user's words are the action compose
+		return opResult{code: http.StatusForbidden, ack: refusal(id, "from another host a session is only read")}
 	}
 	line := map[string]any{"op": name, "device": dev.Name}
 	for _, k := range opFields {
@@ -387,7 +395,7 @@ func (s *Server) doOp(ctx context.Context, dev Device, in map[string]any) opResu
 		}
 	}
 	body, _ := json.Marshal(line)
-	conn, closeConn, err := dialShim(ctx, s.shimSock("session/"+role), time.Now().Add(opWait))
+	conn, closeConn, err := s.dialDoc(ctx, dev, "session/"+role, time.Now().Add(opWait))
 	if err != nil {
 		return unreachableResult(err)
 	}
