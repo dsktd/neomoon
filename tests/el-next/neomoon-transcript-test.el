@@ -1380,15 +1380,6 @@ replies IDS, read up to MARKER; (hold IDS) makes IDS what its session holds."
       (goto-char (1- (neomoon-view-pos "rule:chat"))) (neomoon-transcript--read)
       (should (equal (neomoon-transcript--catchup-marker "manager") "r2")))))
 
-(ert-deftest neomoon-transcript-a-mark-ahead-of-what-is-held-is-never-moved-back ()
-  "The mark is of a reply this replica does not hold: nothing counts as unread, and point
-on an older reply, or marking the newest held, does not move it."
-  (neomoon-transcript-unread-test--with "r9" '("r1" "r2" "r3")
-    (should (= (neomoon-transcript-catchup-count "manager") 0))
-    (goto-char (neomoon-view-pos "r1")) (neomoon-transcript--read)
-    (neomoon-transcript--catchup-mark "manager")
-    (should (equal (neomoon-transcript--catchup-marker "manager") "r9"))))
-
 (ert-deftest neomoon-transcript-a-mark-from-the-owner-updates-the-unread-count ()
   "Another screen read the replies: its mark comes as a delta, and the count and the row follow."
   (neomoon-transcript-unread-test--with "r1" '("r1" "r2" "r3")
@@ -1596,9 +1587,8 @@ last line, so what is within a window's height above it will be seen."
     (should (= (neomoon-transcript-catchup-count "manager") 0))))
 
 (ert-deftest neomoon-transcript-catchup-a-mark-older-than-the-held-blocks-makes-all-unread ()
-  "Older blocks not held (a windowed snapshot, the owner's pruning): the mark is one of them."
+  "Its reply left the owner's journal: the mark was stuck there and nothing counted (12-27)."
   (neomoon-transcript-catchup-test--with "gone"
-    (neomoon-state-set-meta "session/manager" '(:epoch "e" :seq 1 :base 5))
     (should (= (neomoon-transcript-catchup-count "manager") 3))
     (neomoon-transcript--catchup-mark "manager")
     (should (equal (neomoon-transcript--catchup-marker "manager") "r3"))))
