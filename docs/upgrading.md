@@ -2,6 +2,16 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## The LAN binary cache is gone
+
+The `cache` service (harmonia behind the proxy at `/cache/`, its own signing key `neomoon-lan-1`) is removed.
+Hosts get packages from each other through `programs.neomoon.hosts.<name>.packages` (`docs/host-packages.md`).
+
+1. If a Nix config of yours names it (a substituter ending in `:8080/cache`, a `neomoon-lan-1` public key, a
+   `netrc` entry for it), remove those lines and switch.
+2. In the manager's container: `claude-services stop cache`, then delete `~/claude/.services/cache`, which
+   holds the old secret key.
+
 ## The manager's session can be off
 
 Nothing to do for a host that keeps it: its containers are planned as before. To let the mechanic run a host alone

@@ -34,9 +34,7 @@ of what is published, to origin and tangled, under the lease; never squashed, ne
 `just update neomoon` and the same for the dotfiles, the dotfiles CI run of
 the pushed commit (up to 40 minutes, reported, never fatal: a text-only push starts none, and hosts
 follow only a passed run), the conclusion of Neomoon's own publish workflow run (reported, never fatal),
-`claude-report-inbox <inbox> publish-close`, one summary line; after the CI wait a non-fatal "warm
-cache" step builds the host closures for the `cache` service (harmonia, `/cache/` behind the proxy;
-the skill's `reference/services.md` has the host settings). A release that was killed is run
+`claude-report-inbox <inbox> publish-close`, one summary line. A release that was killed is run
 again: each step that is already done (origin has main's tree, the pin is the published commit, desocketed
 has the dotfiles tree) is skipped. `--dry-run` prints the steps, marks the ones it would skip, and
 pushes nothing. Before any push a guard fetches origin's main and desocketed's nixnixnix and refuses
