@@ -76,6 +76,7 @@ type Server struct {
 	services    string   // the owners' sockets live under it (relay.go); empty is ~/claude/.services
 	termMirror  string   // the host terminal's mirror (term.go); empty is $NEOMOON_TERM_MIRROR or its default
 	muxes       sync.Map // the live multiplexed channels by id (mux.go)
+	hosts       Hosts    // the other hosts' roles as last heard (hosts.go)
 	apk         *APK     // the phone app's APK for runtime updates (apk.go); nil serves none
 }
 
@@ -254,13 +255,14 @@ func serve(here, home, bus string) error {
 		beat:        25 * time.Second,
 		apk:         &APK{path: envOr("NEOMOON_APK", filepath.Join(here, "apk", apkName))},
 		treeFile:    filepath.Join(here, "tree.json"),
+		hosts:       Hosts{file: filepath.Join(here, "hosts.json")},
 		irohPaths:   envOr("NEOMOON_IROH_PATHS", filepath.Join(filepath.Dir(here), "neomoon-iroh/paths.json")),
 		irohAllowed: envOr("NEOMOON_IROH_ALLOWED", filepath.Join(filepath.Dir(here), "neomoon-iroh/allowed")),
 		devSrc:      envOr("NEOMOON_ELISP_DEV", filepath.Join(home, "claude/_tools/neomoon/container/emacs-next")),
 		client: Client{libs: bundleLibs, src: envOr("NEOMOON_ELISP", "/opt/homun/emacs-next"), ca: filepath.Join(home, "claude/.services/proxy/root.crt"),
 			fonts: filepath.SplitList(envOr("NEOMOON_FONTS", ""))},
 		actor: &Actor{
-			bus: bus, approve: filepath.Join(home, "claude/.services/approve"), widgets: widgets,
+			bus: bus, approve: filepath.Join(home, "claude/.services/approve"), widgets: widgets, words: wordsSock,
 			records: filepath.Join(home, "claude/.services/tasks/records"),
 			spool:   filepath.Join(home, "claude/.services/host/requests/cockpit"),
 			emacs:   emacs, logFile: filepath.Join(here, "actions.jsonl"), now: time.Now,

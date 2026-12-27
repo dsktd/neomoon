@@ -28,7 +28,7 @@ import (
 // {"doc","epoch","seq","line":<the owner's line as it is>}, in that key order (a client may cut
 // "line" out of the text without parsing it). Other frames: {"type":"ack","id","ok","error"?}
 // (an op's or an action's), {"type":"lost","doc","why"} (the owner's socket closed: subscribe again
-// with the cursor), {"type":"roles","roles":[..]}, {"type":"bundle","version":V},
+// with the cursor), {"type":"roles","roles":[..],"hosts"?} (hosts.go), {"type":"bundle","version":V},
 // {"type":"upgrade"}, {"type":"check"} and {"type":"ping"}.
 //
 // Up, frames with "k": sub {doc, since?, kinds?, schema?, window?} (again for the same doc restarts it: no
@@ -152,10 +152,11 @@ func (s *Server) muxRoute(w http.ResponseWriter, r *http.Request) {
 func (m *muxSession) watch() {
 	var roles, version string
 	pushRoles := func() {
-		list := m.s.liveRoles()
-		if r := strings.Join(list, ","); r != roles || roles == "" && version == "" {
-			roles = r
-			m.send(map[string]any{"type": "roles", "roles": list})
+		f := m.s.rolesFrame(m.dev.Name)
+		f["type"] = "roles"
+		if b, _ := json.Marshal(f); string(b) != roles {
+			roles = string(b)
+			m.sendRaw(b)
 		}
 	}
 	pushVersion := func() {
@@ -316,14 +317,19 @@ func (m *muxSession) subscribe(f map[string]any) {
 	}
 	go func() {
 		defer cancel()
-		conn, closeConn, err := dialShim(ctx, m.s.shimSock(doc), time.Time{})
+		conn, closeConn, err := m.s.dialDoc(ctx, m.dev, doc, time.Time{})
 		if err != nil {
 			if ctx.Err() == nil {
-				lost("the owner does not answer", errors.Is(err, os.ErrNotExist))
+				var no hostRefusal // a host that is off is that document's state too
+				lost(unreachableResult(err).err, errors.As(err, &no) || errors.Is(err, os.ErrNotExist))
 			}
 			return
 		}
 		defer closeConn()
+		if hostRoleRe.MatchString(strings.TrimPrefix(doc, "session/")) {
+			// the unit's own line, by which a client knows that a session it resumes is live
+			m.send(muxDocFrame{Doc: doc, Line: json.RawMessage(`{"ok":true}`)})
+		}
 		if _, err := conn.Write(hello(since, kinds, schema, window)); err != nil {
 			if ctx.Err() == nil {
 				lost("the owner does not answer", false)
