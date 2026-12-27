@@ -247,7 +247,7 @@ grown to; nil when nothing is written or drawn."
   "Have the ink follow the reply ROLE streams: one job, four looks a second.
 A change to its running session arms it, so it measures after the transcript
 drew the new words, and nothing runs once the changes stop (P9)."
-  (when (and neomoon-presence-ink (not neomoon-reduced-motion)
+  (when (and neomoon-presence-ink (not neomoon-reduced-motion) (not (neomoon-role-host role))
              (equal (neomoon-get (concat "session/" role) 'session 'state) "running"))
     (neomoon-defer (lambda () (neomoon-presence--ink role)) neomoon-presence--ink-every
                    (list 'neomoon-presence-ink role))))
@@ -335,21 +335,25 @@ renderer refused."
   "Who should be out, as (ID ROLE MOOD SPOT PARENT).
 Each session first, then each live subagent in the mood of its state,
 with its parent's id (the agent that started it, else the session);
-none while `neomoon-presence--wisp-undrawn-p'."
+none while `neomoon-presence--wisp-undrawn-p'.  An agent has one body, on
+its own host: a role of another host is out here only on a travel."
   (let (roles agents)
     (dolist (key (and (not (neomoon-presence--wisp-undrawn-p)) (neomoon-state-keys)))
-      (when (string-prefix-p "session/" key)
+      (when (and (string-prefix-p "session/" key) (not (neomoon-role-host (substring key 8))))
         (let ((role (substring key 8)) (mood (neomoon-presence--wisp-mood key)))
           (when mood
-            (let ((s (neomoon-presence--wisp-shape role mood (neomoon-presence--wisp-spot role mood))))
-              (push (list role role (car s) (cdr s) nil) roles))
+            (pcase (and (not (eql mood 2)) (neomoon-presence--travel-phase role)) ; one that asks the user is here
+              ('away)
+              ('gate (push (list role role mood (neomoon-presence--travel-gate role) nil) roles))
+              (_ (let ((s (neomoon-presence--wisp-shape role mood (neomoon-presence--wisp-spot role mood))))
+                   (push (list role role (car s) (cdr s) nil) roles))))
             (dolist (a (neomoon-get key 'agents))
               (when-let* ((m (cdr (assoc (alist-get 'state a) '(("running" . 1) ("paused" . 5) ("queued" . 0) ("lost" . 4))))))
                 (let* ((id (concat role "/" (alist-get 'id a)))
                        (s (neomoon-presence--wisp-shape id m (or (neomoon-presence--wisp-row role (alist-get 'parent_block a))
                                                    (neomoon-presence--wisp-corner)))))
                   (push (list id role (car s) (cdr s) (neomoon-presence--wisp-parent key a)) agents))))))))
-    (append (nreverse roles) (nreverse agents))))
+    (append (nreverse roles) (and (not (neomoon-presence--wisp-undrawn-p)) (neomoon-presence--travel-guests)) (nreverse agents))))
 
 (defvar neomoon-presence--overflow nil "How many wanted wisps had no free slot at the last sync.")
 (defun neomoon-presence--wisp-find (id) (cl-find id neomoon-presence--wisps :key (lambda (w) (plist-get w :id)) :test #'equal))
@@ -392,7 +396,8 @@ Trips that are over are dropped first: one left would keep the wisps awake."
                                      :mood (if (and (eql mood 0) (memq old '(1 2))) 3 mood))
                                (delq w neomoon-presence--wisps))))))
         (when-let* (((not (neomoon-presence--wisp-find id))) (slot (neomoon-presence--wisp-slot)))
-          (push (list :id id :role role :parent parent :slot slot :from spot :to spot :hop now :born now :mood mood
+          (push (list :id id :role role :parent parent :slot slot :from (or (neomoon-presence--travel-gate id) spot) :to spot
+                      :hop now :born now :mood mood
                       :roam (neomoon-presence--wisp-roam-p spot)
                       :rest (and (eql mood 0) now))
                 neomoon-presence--wisps))))
@@ -767,8 +772,9 @@ and \"team-lead\" are the session.  Nil for any other."
 A new live subagent was briefed by its parent; one that is done now reports
 back to it.  With QUIET, and at the first look, only learn what is there."
   (let* ((role (substring key 8)) (agents (neomoon-get key 'agents)) (blocks (neomoon-get key 'blocks))
-         (sends (cl-remove-if-not (lambda (b) (and (equal (alist-get 'tool b) "SendMessage")
-                                                   (alist-get 'to (alist-get 'input b))))
+         (sends (cl-remove-if-not (lambda (b) (or (and (equal (alist-get 'tool b) "SendMessage")
+                                                       (alist-get 'to (alist-get 'input b)))
+                                                  (neomoon-presence--travel-note b)))
                                   (last blocks 40)))
          (old (gethash (cons 'session key) neomoon-presence--mail-seen)))
     (when (or blocks agents) ; a document not read yet teaches nothing
@@ -786,16 +792,22 @@ back to it.  With QUIET, and at the first look, only learn what is there."
                    (neomoon-presence--mail id (neomoon-presence--wisp-parent key a))))))
         (dolist (b sends)
           (unless (member (alist-get 'id b) (cdr old))
-            (when-let* ((to (neomoon-presence--mail-to key (alist-get 'to (alist-get 'input b)))))
-              (neomoon-presence--mail (concat role (and (alist-get 'agent b) (concat "/" (alist-get 'agent b)))) to))))))))
+            (if-let* ((host (neomoon-presence--travel-note b)))
+                (neomoon-presence--travel role host)
+              (when-let* ((to (neomoon-presence--mail-to key (alist-get 'to (alist-get 'input b)))))
+                (neomoon-presence--mail (concat role (and (alist-get 'agent b) (concat "/" (alist-get 'agent b)))) to)))))))))
 
 (defun neomoon-presence--mail-read (file)
   "Who wrote to another in the newest lines of the inbox FILE: ((id from to)...).
-Nothing else of a line is kept, its text least of all."
+Nothing else of a line is kept, its text least of all.  A note of another
+host is from HOST:ROLE, the role its fixed beginning names."
   (let (rows)
     (dolist (line (last (split-string (neomoon-source-text file) "\n" t) neomoon-presence--mail-lines))
       (let* ((r (ignore-errors (neomoon-state-decode line)))
-             (id (alist-get 'id r)) (from (alist-get 'from r)) (to (alist-get 'to r)))
+             (id (alist-get 'id r)) (from (alist-get 'from r)) (to (alist-get 'to r)) (msg (alist-get 'msg r)))
+        (when (and (stringp from) (string-prefix-p "host:" from))
+          (setq from (and (stringp msg) (string-match "\\`from a role that calls itself \\([a-z0-9_-]+\\) " msg)
+                          (concat (substring from 5) ":" (match-string 1 msg)))))
         (when (and id (stringp from) (stringp to) (not (equal from to))
                    (not (member from neomoon-presence--mail-nobody)))
           (push `((id . ,id) (from . ,from) (to . ,to)) rows))))
@@ -809,7 +821,8 @@ Nothing else of a line is kept, its text least of all."
     (unless (or quiet (eq old 'none))
       (dolist (r rows)
         (unless (member (alist-get 'id r) old)
-          (neomoon-presence--mail (alist-get 'from r) role))))))
+          (let ((from (alist-get 'from r)))
+            (if (neomoon-role-host from) (neomoon-presence--travel from role) (neomoon-presence--mail from role))))))))
 
 (defun neomoon-presence--mail-follow ()
   "Watch the inbox of every role with a wisp, once, where there are host files.
@@ -823,12 +836,103 @@ What is in it then fires nothing."
           (neomoon-source-watch (concat "mail/" role))
           (neomoon-presence--mail-bus role t))))))
 
+(defvar neomoon-presence--travels)
 (defun neomoon-presence--mail-forget ()
   "Drop the messages under way and what was learnt."
   (neomoon-sched-cancel 'neomoon-presence-mail)
-  (setq neomoon-presence--mail-now nil)
+  (neomoon-sched-cancel 'neomoon-presence-travel)
+  (setq neomoon-presence--mail-now nil neomoon-presence--travels nil)
   (clrhash neomoon-presence--mail-seen)
   (clrhash neomoon-presence--mail-last))
+
+;;;; Travels
+;; An agent has one body, and its home is its own host.  A note to a role of
+;; another host (neom-msg) takes it there: here it leaves past the edge that
+;; host is at and is gone for a while; there it comes in from the edge this
+;; host is at, tells its message and leaves again.  Both ends see the same note
+;; and go by the same times, so nothing more passes between the hosts.
+
+(defconst neomoon-presence--travel-flight 3 "Seconds a flight to or from the edge takes.")
+(defconst neomoon-presence--travel-stay 6 "Seconds a wisp stays with who it visits.")
+(defconst neomoon-presence--travel-back 14 "Seconds from the note until a wisp is home again.")
+(defvar neomoon-presence--travels nil
+  "Travels under way: plists :id :host :to :at :told.
+:to is the role a wisp of another host visits, nil for one of ours that is
+away; :host is the other host, :at when the note was seen.")
+
+(defun neomoon-presence--travel-of (id)
+  "The travel of the wisp ID, or nil."
+  (cl-find id neomoon-presence--travels :key (lambda (v) (plist-get v :id)) :test #'equal))
+
+(defun neomoon-presence--travel-note (b)
+  "The host that the tool call B sends a note to, one we know; else nil."
+  (let ((command (and (equal (alist-get 'tool b) "Bash") (alist-get 'command (alist-get 'input b)))))
+    (when (and (stringp command) (string-match "\\`\\(?:[^ ]*/\\)?neom-msg send [a-z0-9_-]+@\\([a-z0-9-]+\\) " command))
+      (let ((host (match-string 1 command)))
+        (and (assq (intern host) (neomoon-get "ui/hosts" 'hosts)) host)))))
+
+(defun neomoon-presence--travel-gate (id)
+  "The place past the edge where the wisp ID on a travel comes and goes, else nil.
+The hosts are in the order of their tabs, so one is left by the edge that
+the other is entered from the far side of."
+  (when-let* ((v (neomoon-presence--travel-of id)))
+    (let ((f (neomoon-presence--wisp-frame)))
+      (cons (if (string< (plist-get v :host) (or (neomoon-get "ui/hosts" 'self) "")) -60 (+ (frame-pixel-width f) 60))
+            (/ (frame-pixel-height f) 2)))))
+
+(defun neomoon-presence--travel-ends (v)
+  "The times at which the travel V changes: a guest's three, our own's two."
+  (let ((at (plist-get v :at)) (flight neomoon-presence--travel-flight))
+    (if (plist-get v :to)
+        (list (+ at flight) (+ at (* 2 flight)) (+ at flight neomoon-presence--travel-stay) (+ at (* 2 flight) neomoon-presence--travel-stay))
+      (list (+ at flight) (+ at neomoon-presence--travel-back)))))
+
+(defun neomoon-presence--travel-phase (id)
+  "Where the wisp ID is on its travel: `gate', `away' or `visit'; nil at home."
+  (when-let* ((v (neomoon-presence--travel-of id)))
+    (let ((ends (neomoon-presence--travel-ends v)) (now (float-time)))
+      (if (plist-get v :to)
+          (cond ((< now (nth 0 ends)) 'away) ((< now (nth 2 ends)) 'visit) ((< now (nth 3 ends)) 'gate) (t 'away))
+        (cond ((< now (nth 0 ends)) 'gate) ((< now (nth 1 ends)) 'away))))))
+
+(defun neomoon-presence--travel-guests ()
+  "The wisps of other hosts out here, as `neomoon-presence--wisp-wanted' has it."
+  (cl-loop for v in neomoon-presence--travels for id = (plist-get v :id)
+           for phase = (and (plist-get v :to) (neomoon-presence--travel-phase id))
+           when (memq phase '(visit gate))
+           collect (list id id 1 (or (and (eq phase 'visit) (neomoon-presence--travel-beside (plist-get v :to)))
+                                     (neomoon-presence--travel-gate id))
+                         nil)))
+
+(defun neomoon-presence--travel-beside (role)
+  "A place beside where the wisp of ROLE is or goes, or nil without one."
+  (and-let* ((w (neomoon-presence--wisp-find role)) (to (plist-get w :to))) (cons (+ (car to) 55) (- (cdr to) 25))))
+
+(defun neomoon-presence--travel (id to)
+  "Let the wisp ID travel on account of a note.
+TO is the role here that a wisp of another host visits, or the host that one
+of ours goes to.  Nothing with the messages off, under reduced motion, or
+while it travels already."
+  (when (and neomoon-presence-mail (not neomoon-reduced-motion) (not (neomoon-presence--travel-of id))
+             (or (neomoon-role-host id) (neomoon-presence--wisp-find id)))
+    (let ((host (neomoon-role-host id)))
+      (push (list :id id :host (or host to) :to (and host to) :at (float-time)) neomoon-presence--travels))
+    (neomoon-presence--travel-step)))
+
+(defun neomoon-presence--travel-step ()
+  "Move the travelling wisps on, and have the one job run at the next change."
+  (neomoon-presence-wisp-refresh)
+  (let ((now (float-time)))
+    (dolist (v neomoon-presence--travels)
+      (when (and (plist-get v :to) (not (plist-get v :told)) (>= now (nth 1 (neomoon-presence--travel-ends v))))
+        (plist-put v :told t)
+        (neomoon-presence--mail (plist-get v :id) (plist-get v :to))))
+    ;; dropped after the sync: one that comes home starts at the edge
+    (setq neomoon-presence--travels
+          (cl-remove-if (lambda (v) (>= now (car (last (neomoon-presence--travel-ends v))))) neomoon-presence--travels))
+    (when-let* ((next (cl-loop for v in neomoon-presence--travels
+                               append (cl-remove-if (lambda (at) (<= at now)) (neomoon-presence--travel-ends v)))))
+      (neomoon-defer #'neomoon-presence--travel-step (+ 0.05 (- (apply #'min next) now)) 'neomoon-presence-travel))))
 
 ;;;; Idle trips
 ;; A wisp that has rested long may stroll off for a while.  No timer decides:
@@ -1749,7 +1853,7 @@ The newest call of an editing tool on FILE in any session, by when its turn
 began; a subagent's call is its own wisp's."
   (let (best)
     (dolist (key (neomoon-state-keys) (cdr best))
-      (when-let* (((string-prefix-p "session/" key))
+      (when-let* (((and (string-prefix-p "session/" key) (not (neomoon-role-host (substring key 8))))) ; its files are not ours
                   (b (cl-find-if (lambda (b)
                                    (and (equal (alist-get 'type b) "tool_use")
                                         (member (alist-get 'tool b) neomoon-presence--edit-tools)
