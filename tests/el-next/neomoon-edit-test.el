@@ -216,6 +216,18 @@
           (neomoon-edit--trust-restore)
           (should (equal neomoon-edit-trusted (list root))))))))
 
+(ert-deftest neomoon-edit-trusting-before-editing-starts-keeps-the-earlier-ones ()
+  (let ((neomoon-root (make-temp-file "nmtrust" t))
+        (neomoon-edit-trusted nil))
+    (unwind-protect
+        (progn (neomoon-edit--trust "/tmp/one/")
+               (setq neomoon-edit-trusted nil)        ; a new daemon with editing off
+               (neomoon-edit--trust "/tmp/two/")
+               (setq neomoon-edit-trusted nil)
+               (neomoon-edit--trust-restore)
+               (should (equal neomoon-edit-trusted '("/tmp/two/" "/tmp/one/"))))
+      (delete-directory neomoon-root t))))
+
 (ert-deftest neomoon-edit-trust-is-for-a-directory-and-below ()
   (let ((neomoon-edit-trusted '("/tmp/one/")))
     (should (neomoon-edit--trusted-p "/tmp/one"))

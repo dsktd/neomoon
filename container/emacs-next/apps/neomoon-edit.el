@@ -946,6 +946,7 @@ commit that changed it."
 
 (defun neomoon-edit--trust (root)
   "Add ROOT to `neomoon-edit-trusted' and keep the list."
+  (neomoon-edit--trust-restore)         ; editing may be off: the kept list is not read over
   (push root neomoon-edit-trusted)
   (neomoon-file-write (neomoon-ui-file "trust") (prin1-to-string neomoon-edit-trusted)))
 
