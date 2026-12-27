@@ -502,8 +502,10 @@ without acting); without one it is numbered here.  Returns the id."
   (let* ((conn (gethash role neomoon-shim--conns))
          (id (and conn (or (alist-get 'id op)
                            (format "nm-%d" (cl-incf (neomoon-shim--conn-n conn)))))))
-    (if (not (and conn (neomoon-shim--conn-closer conn)))
-        (funcall callback nil "not connected")
+    (cond
+     ((not (and conn (neomoon-shim--conn-closer conn))) (funcall callback nil "not connected"))
+     ((and (neomoon-role-host role) (equal (alist-get 'op op) "say")) (neomoon-shim--words role id op callback) id)
+     (t
       (when (and neomoon-shim-say-via-bus (assoc (alist-get 'op op) neomoon-shim--local-ways)
                  (eq (cdr (neomoon-shim--conn-transport conn)) #'neomoon-shim--socket-send))
         (let ((cb callback))
@@ -515,7 +517,40 @@ without acting); without one it is numbered here.  Returns the id."
       (neomoon-shim--write conn (cons (cons 'id id) (assq-delete-all 'id (copy-sequence op))))
       (neomoon-op--log (if (eq (cdr (neomoon-shim--conn-transport conn)) #'neomoon-shim--socket-send) 'sent-socket 'sent)
                        `((id . ,id) (role . ,role) ,@op))
-      id)))
+      id))))
+
+;; What the user says to a role of another host goes to this host's unit through a socket that only the editor's
+;; containers have (docs/session-shim.md); there an editor puts it in the role's box.
+(defvar neomoon-shim-words-socket "/run/neomoon-words/sock" "The unit's socket for the user's words.")
+
+(defun neomoon-shim-words-p ()
+  "Whether the user can write to the roles of other hosts from here."
+  (file-exists-p neomoon-shim-words-socket))
+
+(defun neomoon-shim--words (role id op callback)
+  "Send the say OP with ID to ROLE, one of another host; CALLBACK gets (OK ERROR).
+No answer within 40 seconds is a lost link: the op stays pending and goes again
+with its ID, which the other end takes once."
+  (let* ((name (list 'neomoon-shim-words id)) parts
+         (done (lambda (proc ok err)
+                 (when callback
+                   (neomoon-sched-cancel name)
+                   (funcall (prog1 callback (setq callback nil)) ok err)
+                   (when proc (delete-process proc))))))
+    (condition-case err
+        (let ((proc (make-network-process
+                     :name "neomoon-shim-words" :family 'local :service neomoon-shim-words-socket :coding 'utf-8 :noquery t
+                     :filter (lambda (p s) (push s parts)
+                               (when (string-search "\n" s)
+                                 (let ((said (ignore-errors (neomoon-state-decode (apply #'concat (reverse parts))))))
+                                   (funcall done p (stringp (alist-get 'ok said)) (or (alist-get 'refused said) "disconnected")))))
+                     :sentinel (lambda (p _) (unless (process-live-p p) (funcall done p nil "disconnected"))))))
+          (neomoon-defer (lambda () (funcall done proc nil "disconnected")) 40 name)
+          (process-send-string proc (concat (json-serialize `((host . ,(neomoon-role-host role))
+                                                              (words . ((to . ,(neomoon-role-key role)) (id . ,id) (text . ,(alist-get 'text op))))))
+                                            "\n"))
+          (neomoon-op--log 'sent-words `((id . ,id) (role . ,role) ,@op)))
+      (error (funcall done nil nil (format "no way to write there: %s" (error-message-string err)))))))
 
 (defun neomoon-shim--local-way (role op done)
   "Do OP for ROLE its local way (input off); DONE gets (OK ERROR).
@@ -686,7 +721,8 @@ Says (and so clicks) and denials are replayed.  Empty it when the daemon can.")
 A say that expires does not just fail: it goes once to the role's bus inbox and
 waits queued again; only when that fails too (or it already went) does the user
 see ERR.  One the owner refused shows at once, with its Retry."
-  (let* ((bus (and (equal err "expired") (equal (alist-get 'op rec) "say") (not (alist-get 'bus rec))))
+  (let* ((bus (and (equal err "expired") (equal (alist-get 'op rec) "say") (not (alist-get 'bus rec))
+                   (not (neomoon-role-host (alist-get 'role rec)))))   ; its box is on the other host
          (werr (and bus (neomoon-shim--bus-say (alist-get 'role rec) rec))))
     (when (equal err "expired") (neomoon-op--log 'expired rec))
     (if (and bus (not werr))

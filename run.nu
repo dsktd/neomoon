@@ -460,6 +460,9 @@ def approve-answers []: nothing -> path { root | path join .services approve ans
 # Mounted at a fixed path only in the editor (rw) and the Manager (ro); the mechanic and others get nothing.
 def secrets-host []: nothing -> path { $env.HOME | path join .local share claude-secrets inbox }
 const SECRETS_DST = "/run/claude-secrets"
+# Where the host's unit neomoon-run takes the user's words to a role on another host, and hands over those that come
+# (docs/session-shim.md): OUTSIDE ~/claude and mounted only in the editor, so that no role can speak as the user
+def words-host []: nothing -> path { $env.HOME | path join .local state neomoon words }
 # The user's request for /compact in the Manager's TUI (`neomoond session relay` reads it): rw only in the editor
 def compact-inbox []: nothing -> path { root | path join .services compact emacs-request }
 
@@ -517,7 +520,7 @@ def shape [role: record]: nothing -> record {
         let config = neomoon-config
         let first = $role.slot == (slots load | first | get id)
         return {
-            workdir: (root), paths: $all, gh: false, mkdirs: [...$shared ...(bus-dirs) (secrets-host)], own_claude: false
+            workdir: (root), paths: $all, gh: false, mkdirs: [...$shared ...(bus-dirs) (secrets-host) (words-host)], own_claude: false
             env: [--env CLAUDE_ROLE=editor ...(if $first { [] } else { [--env $'NEOMOON_SLOT=($role.slot)'] }) ...(if $config == null { [] } else { [--env $'NEOMOON_USER_CONFIG=($config)'] })
                 ...[--env $"NEOMOON_NEOMACS=(if (neomoon-key neomacs | default true) == false { 0 } else { 1 })"]
                 # programs.neomoon.neomacsPackage and neomacsCache (container/services/claude-neomacs/run)
@@ -529,6 +532,8 @@ def shape [role: record]: nothing -> record {
                 ...(if $config == null or not ($config | path exists) or ($config | str starts-with $'(root)/') { [] } else { [{src: $config, dst: $config, mode: ro}] })
                 # The user's inboxes and secrets stay writable here and nowhere else
                 {src: (secrets-host), dst: $SECRETS_DST, mode: rw}
+                # read-only is enough for a socket, and the unit alone makes it
+                {src: (words-host), dst: "/run/neomoon-words", mode: ro}
                 # Every role's Claude state, for their transcripts: the primary's as Neomoon's own
                 # ~/.claude (always), the others' at /mnt/<key>-claude
                 {src: ($others | get $roles.PRIMARY | get state | path join claude), dst: ($home | path join .claude), mode: ro}
