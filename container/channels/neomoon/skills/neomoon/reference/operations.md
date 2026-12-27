@@ -155,6 +155,10 @@ queues the branch in the merge queue and waits for the result (exit 0 landed, 1 
 `conflict`, `gate-failed`, `failed`; `neom-land queue` lists the entries), so parallel landers never
 race on a rebase. Entries land one at a time, oldest first: each takes the lease, rebases the branch onto `main`, runs `bin/neom-gate fast` on it (static checks only; it refuses a failure main's own gate does not have; a failure main has is pre-existing, one gone on a single retry is flaky, and both are recorded as `gate_excused` metrics), bumps the plugin version as a commit of its own (do not bump it on your branch), fast-forwards `main`, asks for a live sync and always releases; on a
 conflict it aborts the rebase and stops, so resolve in the worktree, re-test and run it again.
+Where the user set `programs.neomoon.hosts.<name>.commits`, main also takes in what the other hosts landed, by
+itself and within minutes (`neom-land take <host>`, run by the service `host-commits`), and they take in yours: a
+commit `join <a> and <b>` on main is that. `git log main..hosts/<name>` is what has not come in yet. The mechanic of
+the host that landed last resolves a conflict (`docs/host-commits.md`).
 You cannot push, so say what needs pushing (the user pushes from the host).
 
 ## Routines for any session

@@ -51,8 +51,8 @@
 #     or slow to answer the POSTs above never delays it.
 #   - urgency: every wake is urgent (sent at once) except the routine ones, which are queued in
 #     <dir>/batch and leave as ONE `digest` alarm listing them, at most every $MECHANIC_BATCH_INTERVAL
-#     seconds (900). Routine = `errwatch:` repair requests (Neomoon's error watch) and
-#     `lease-stale`. Urgent = everything else: the user's words (cal), heartbeat-stale,
+#     seconds (900). Routine = `errwatch:` repair requests (Neomoon's error watch),
+#     `join: took in` (another host's commits, the service host-commits) and `lease-stale`. Urgent = everything else: the user's words (cal), heartbeat-stale,
 #     boot-failed, and any other repair request (a red doctor, a crash loop, a role that failed).
 #     Nothing queued is dropped: a failed POST keeps the queue.
 # A watch whose script changed on disk (the launcher's checkout is mounted live) starts itself
@@ -107,7 +107,7 @@ post() {
 # Routine wakes wait in <dir>/batch (one line each) for flush_batch; urgent ones go out at once.
 routine() {
 	case "$(printf '%s' "$1" | jq -r '.alarm + " " + .msg')" in
-	"repair errwatch:"* | "lease-stale "*) return 0 ;;
+	"repair errwatch:"* | "repair join: took in "* | "lease-stale "*) return 0 ;;
 	esac
 	return 1
 }

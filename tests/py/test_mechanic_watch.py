@@ -357,6 +357,12 @@ class BatchTest(WatchCase):
         self.assertIn("errwatch: b 2", d["msg"])
         self.assertIn("2 routine", d["msg"])
 
+    def test_another_hosts_commits_wait_and_a_conflict_with_them_does_not(self):
+        self.request("join: took in 2 commit(s) from desktop: a | b")
+        self.request("join: conflict with desktop: conflict in x")
+        self.once()
+        self.assertEqual([m["alarm"] for m in self.posted()], ["repair", "digest"])
+
     def test_next_digest_waits_fifteen_minutes_and_keeps_the_queue(self):
         self.request("errwatch: a")
         self.once()
