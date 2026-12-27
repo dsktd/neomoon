@@ -27,6 +27,10 @@ claude-mechanic-request retry <role> "<reason>" | rollback <role> "<reason>"
                                               <dir>/../host/results/<id>.json and the mechanic's logs.
                                               (A host without the spool gets <dir>/restart-request and
                                               <dir>/role-request, as before.)
+claude-mechanic-request link restart <service>
+                                              restart a service that carries a link between machines
+                                              (neomoon-iroh, neomoon-gateway or host-commits): a `link` request
+                                              in the same spool; the host refuses any other name
 claude-mechanic-request queue add bugfix|feature|chore "<title>" [<detail>]
                                               add a tracker entry (`tracker`, project homun, priority a|b|c,
                                               OWNER mechanic, state NEXT) and print its id (the manager adds)
@@ -421,6 +425,13 @@ def role_request(action, role, reason):
     host_request("role", args, row, "role-request")
 
 
+def link_restart(name):
+    if not os.path.isdir(os.path.join(os.path.dirname(mechanic_dir()), "host", "requests")):
+        raise RequestError("this host's service has no spool")
+    row = {"ts": int(time.time()), "by": who("mechanic")}
+    host_request("link", {"name": text(name, "service", 40)}, row, "")
+
+
 def host_request(kind, args, row, old_name):
     """One request for the host service (bin/homun-host), written atomically.
 
@@ -568,6 +579,8 @@ def main(argv):
             restart(argv[1], len(argv) == 3)
         elif len(argv) == 3 and argv[0] in ("retry", "rollback"):
             role_request(*argv)
+        elif argv[:2] == ["link", "restart"] and len(argv) == 3:
+            link_restart(argv[2])
         elif len(argv) == 2 and argv[0] == "record":
             print(record(argv[1]))
         elif len(argv) == 2 and argv[0] == "report":

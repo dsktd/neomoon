@@ -183,6 +183,19 @@ has s5 'only taken from the cockpit' "a service restart from the shared spool wa
 [ "$(grep -c "claude-services restart" "$tmp/log")" = 1 ] || fail "more than one restart ran"
 ok "service: one restart in the manager's container, only from the cockpit, names and action checked"
 
+mkdir -p "$s/neomoon-iroh" "$s/neomoon-gateway"; touch "$s/neomoon-iroh/run" "$s/neomoon-gateway/run"; echo editor > "$s/neomoon-gateway/only"
+run env MECHANIC_DIR="$s/mechanic" CLAUDE_ROLE=mechanic python3 "$here/bin/claude-mechanic-request" link restart neomoon-iroh
+ask "$host/requests" k1 "\"kind\":\"link\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"name\":\"neomoon-gateway\"}"
+ask "$host/requests" k2 "\"kind\":\"link\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"name\":\"proxy\"}"
+ask "$host/requests" k3 "\"kind\":\"link\",\"from\":\"runner\",\"ts\":$(now),\"args\":{\"name\":\"neomoon-iroh\"}"
+once
+grep -q "podman exec claude-manager claude-services restart neomoon-iroh" "$tmp/log" || fail "link: the iroh node was not restarted: $(grep 'podman exec' "$tmp/log")"
+has k1 'restarted neomoon-gateway' "link: the gateway was not restarted"
+grep -q "podman exec claude-emacs claude-services restart neomoon-gateway" "$tmp/log" || fail "link: not in the editor's container: $(grep 'podman exec' "$tmp/log")"
+has k2 'the links are' "link: a service that is no link was restarted"
+has k3 'only the mechanic' "link: another role restarted one"
+ok "link: the mechanic restarts the services between machines, each in its container, and no other"
+
 # --- the writers: the spool when the host service has made it, the old files otherwise ---
 req() { run env MECHANIC_DIR="$1/mechanic" CLAUDE_ROLE=mechanic python3 "$here/bin/claude-mechanic-request" restart "why"; }
 req "$s"
