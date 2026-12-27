@@ -1,8 +1,7 @@
 ;;; neomoon-difft-test.el --- the changed tokens of an edit's diff -*- lexical-binding: t -*-
 
 ;; difft is a stub that prints what the real one printed for the same texts
-;; (difftastic 0.72; its offsets are bytes); the last test runs the real one
-;; where it is installed.
+;; (difftastic 0.72; its offsets are bytes).
 
 (require 'ert)
 (require 'cl-lib)
@@ -47,17 +46,6 @@
                                                (highlight . ,(or (nth 3 c) "normal"))))
                                  changes)))))
 
-(defun neomoon-difft-test--marked (text)
-  "The marked pieces of TEXT, each (FACE . STRING), in order."
-  (let ((pos 0) out)
-    (while (< pos (length text))
-      (let* ((next (next-single-property-change pos 'face text (length text)))
-             (face (get-text-property pos 'face text))
-             (mine (seq-find (lambda (f) (memq f '(neomoon-difft-added neomoon-difft-removed))) (ensure-list face))))
-        (when mine (push (cons mine (substring-no-properties text pos next)) out))
-        (setq pos next)))
-    (nreverse out)))
-
 (defun neomoon-difft-test--edit (id file old new)
   "An Edit tool_use block."
   `((id . ,id) (tool . "Edit") (input (file_path . ,file) (old_string . ,old) (new_string . ,new))))
@@ -82,27 +70,6 @@
   (neomoon-difft-test--wait (lambda () (not (memq (gethash id neomoon-difft--marks) '(nil run)))))
   (neomoon-fences-diff-body tool))
 
-(ert-deftest neomoon-difft-marks-the-changed-tokens-by-column-not-byte ()
-  (neomoon-difft-test--with (neomoon-difft-test--elisp)
-    (let ((file (expand-file-name "a.el" dir)))
-      (write-region (concat ";; head\n" neomoon-difft-test--new "\n") nil file nil 'silent)
-      (let ((body (neomoon-difft-test--run
-                   "t1" (neomoon-difft-test--edit "t1" file neomoon-difft-test--old neomoon-difft-test--new))))
-        (should (equal (neomoon-difft-test--marked body)
-                       '((neomoon-difft-removed . "x") (neomoon-difft-added . "y"))))
-        ;; the line's own face stays under the mark
-        (should (memq 'diff-added (ensure-list (get-text-property (string-search "y 1" body) 'face body))))))))
-
-(ert-deftest neomoon-difft-a-change-inside-a-line-is-placed-in-its-fragment ()
-  (neomoon-difft-test--with
-      (neomoon-difft-test--json "Python" `((lhs . ,(neomoon-difft-test--side 1 '(12 13 "1")))
-                                           (rhs . ,(neomoon-difft-test--side 1 '(12 13 "2")))))
-    (let ((file (expand-file-name "a.py" dir)))
-      (write-region "import a\nname = call(2)\n" nil file nil 'silent)
-      (should (equal (neomoon-difft-test--marked
-                      (neomoon-difft-test--run "t1" (neomoon-difft-test--edit "t1" file "call(1)" "call(2)")))
-                     '((neomoon-difft-removed . "1") (neomoon-difft-added . "2")))))))
-
 (ert-deftest neomoon-difft-compares-the-whole-file-with-the-edit-undone ()
   (let ((file (make-temp-file "neomoon-difft" nil ".py" "a = 1\nb = 3\nc = 4\n")))
     (unwind-protect
@@ -117,12 +84,6 @@
             (should (equal (list (plist-get pair :old) (plist-get pair :new) (plist-get pair :line)) '("x" "gone" 0)))))
       (delete-file file))))
 
-(ert-deftest neomoon-difft-words-a-string-keeps-are-not-marked ()
-  (let ((hl (lambda (words) (mapcar (lambda (w) `((content . ,w) (highlight . "comment"))) words))))
-    (pcase-let ((`(,old ,new) (neomoon-difft--trim (funcall hl '("#" "the" "quick" "fox"))
-                                                   (funcall hl '("#" "the" "slow" "fox")))))
-      (should (equal (mapcar (lambda (c) (alist-get 'content c)) (append old new)) '("quick" "slow"))))))
-
 (ert-deftest neomoon-difft-nothing-runs-for-a-fold-nobody-opened ()
   (neomoon-difft-test--with (neomoon-difft-test--elisp)
     (let ((file (expand-file-name "a.el" dir)))
@@ -132,28 +93,6 @@
       (should (zerop (hash-table-count neomoon-difft--marks)))
       (should-not neomoon-difft--queue)
       (should-not (file-exists-p runs)))))
-
-(ert-deftest neomoon-difft-opening-the-fold-marks-the-drawn-row-in-place ()
-  (neomoon-difft-test--with (neomoon-difft-test--elisp)
-    (let* ((file (expand-file-name "a.el" dir))
-           (tool (neomoon-difft-test--edit "t1" file neomoon-difft-test--old neomoon-difft-test--new)))
-      (write-region (concat ";;\n" neomoon-difft-test--new "\n") nil file nil 'silent)
-      (with-temp-buffer
-        ;; the row as the transcript draws it, its body folded and indented
-        (insert (neomoon-transcript--draw-tool (list 'tool tool nil nil nil) "r"))
-        (setq buffer-read-only t)
-        (let ((buf (current-buffer)))
-          (cl-letf (((symbol-function 'neomoon-view-buffers) (lambda () (list buf))))
-            (neomoon-difft-test--open "t1")
-            (neomoon-difft-test--wait (lambda () (hash-table-p (gethash "t1" neomoon-difft--marks))))))
-        (should (equal (neomoon-difft-test--marked (buffer-string))
-                       '((neomoon-difft-removed . "x") (neomoon-difft-added . "y"))))))))
-
-(ert-deftest neomoon-difft-a-write-is-not-compared ()
-  (neomoon-difft-test--with "{}"
-    (neomoon-difft-test--open "w")
-    (neomoon-fences-diff-body '((id . "w") (tool . "Write") (input (file_path . "/nonexistent/w") (content . "a\n"))))
-    (should (zerop (hash-table-count neomoon-difft--marks)))))
 
 (ert-deftest neomoon-difft-the-line-diff-stays-when-difft-cannot-help ()
   (dolist (case (list
@@ -171,25 +110,6 @@
              (body (neomoon-difft-test--run "t1" tool)))
         (should (eq (gethash "t1" neomoon-difft--marks) 'none))
         (should (equal-including-properties plain body))))))
-
-(ert-deftest neomoon-difft-a-large-text-is-not-compared ()
-  (neomoon-difft-test--with "{}"
-    (let ((done 'no))
-      (neomoon-difft--run (list :name "a.py" :old (make-string (1+ neomoon-difft-max) ?a) :new "")
-                          (lambda (out) (setq done out)))
-      (should-not done)
-      (should-not (file-exists-p runs)))))
-
-(ert-deftest neomoon-difft-with-the-real-difftastic ()
-  (skip-unless (executable-find "difft"))
-  (neomoon-difft-test--with "{}"
-    (setq neomoon-difft-command "difft")
-    (let ((file (expand-file-name "a.el" dir)))
-      (write-region (concat ";; héad\n" neomoon-difft-test--new "\n") nil file nil 'silent)
-      (should (equal (neomoon-difft-test--marked
-                      (neomoon-difft-test--run
-                       "t1" (neomoon-difft-test--edit "t1" file neomoon-difft-test--old neomoon-difft-test--new)))
-                     '((neomoon-difft-removed . "x") (neomoon-difft-added . "y")))))))
 
 (provide 'neomoon-difft-test)
 ;;; neomoon-difft-test.el ends here

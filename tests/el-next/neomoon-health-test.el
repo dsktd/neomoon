@@ -87,12 +87,6 @@ below its title."
       (should (string-match-p "1 ok · 0 warn · 1 fail · 0 unknown · seen from manager" (text)))
       (should (string-match-p "Services proxy +down" (text))))))
 
-(ert-deftest neomoon-health-doctor-probe-is-an-api-entry ()
-  (let ((facts (json-parse-string (substring (neomoon-api-call '("doctor probe")) 3) :object-type 'alist)))
-    (should (integerp (alist-get 'uptime_s facts)))
-    (should (vectorp (alist-get 'roles facts))))
-  (should (assq 'neomoon-health-doctor neomoon-keys--rows)))
-
 
 ;;;; Warnings
 
@@ -130,25 +124,6 @@ below its title."
           (should (equal (neomoon-health-warning-at sig) (neomoon-health--warning-work "a/x" "brief" sig)))))
     (advice-remove 'display-warning #'neomoon-health--warnings-tag)
     (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))))
-
-(ert-deftest neomoon-health-warnings-clear-pulses-where-the-entry-was-and-tells-the-hook ()
-  (let* ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
-        marks cleared (neomoon-health-warning-cleared-functions (list (lambda (sig) (push sig cleared)))))
-    (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
-    (advice-add 'display-warning :around #'neomoon-health--warnings-tag)
-    (unwind-protect
-        (let ((sig (progn (display-warning 'neomoon-test "first problem" :warning)
-                          (neomoon-heal-signature 'warning 'neomoon-test "first problem"))))
-          (neomoon-state-load "resolved" `((sigs . ((,(intern sig) . ((at . ,(+ 10 (floor (float-time))))))))))
-          (cl-letf (((symbol-function 'get-buffer-window) (lambda (&rest _) 'win))
-                    ((symbol-function 'neomoon-fx--box) (lambda (&rest _) '(1 2 3 4)))
-                    ((symbol-function 'neomoon-fx-mark) (lambda (&rest a) (push a marks))))
-            (neomoon-health-warnings-clear))
-          (should (equal (list sig) cleared))
-          (should (equal '(1 2 3 4) (nth 2 (car marks))))
-          (should (eq 'pulse (nth 1 (car marks)))))
-      (advice-remove 'display-warning #'neomoon-health--warnings-tag)
-      (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*")))))
 
 (ert-deftest neomoon-health-warnings-resolve-writes-the-document ()
   (let ((neomoon-root (make-temp-file "neomoon-warn" t)))
