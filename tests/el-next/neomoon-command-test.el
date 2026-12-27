@@ -53,6 +53,17 @@
     (should-not (shown "echo timeout 5 x"))
     (should-not (shown "echo 'a\ntimeout 5 x'"))))
 
+(ert-deftest neomoon-command-on-another-host-starts-with-its-name ()
+  "`on desktop CMD' has the host's name before the command, over the real text."
+  (let* ((command "on desktop journalctl --user -n 5 | grep err") (text (neomoon-command-text command)))
+    (should (equal (substring-no-properties text) command))
+    (should (equal (substring-no-properties (get-text-property 0 'display text)) "desktop ▸ "))
+    (should-not (get-text-property (string-search "journalctl" text) 'display text)))
+  (should (eq (neomoon-command-kind "on desktop podman ps") 'container))
+  (dolist (not-one '("echo 'on desktop ls'" "turn on desktop ls" "on"))
+    (let ((text (neomoon-command-text not-one)))
+      (should-not (text-property-not-all 0 (length text) 'display nil text)))))
+
 (ert-deftest neomoon-command-its-language-is-what-it-only-runs ()
   (pcase-dolist (`(,command . ,language)
                  '(("python3 - <<'E'\na; b\nE" . python) ("X=1 timeout 5 /usr/bin/python3 a.py | head" . python) ("env A=b nu -c 'ls; pwd'" . nu)

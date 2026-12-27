@@ -122,6 +122,13 @@
         # The popup's font: a store path in the binary, so the package keeps the font alive
         env.NEOMOON_SIGN_FONT_DEFAULT = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSansMono.ttf";
       };
+      # Reading commands between the user's hosts (docs/remote-run.md): a user unit on the host
+      neomoon-run = pkgs: pkgs.rustPlatform.buildRustPackage {
+        pname = "neomoon-run";
+        version = "0.1.0";
+        src = ./core/neomoon-run;
+        cargoLock.lockFile = ./core/neomoon-run/Cargo.lock;
+      };
       # The iroh tunnel's client (docs/iroh-tunnel.md) for a laptop's Emacs, as the APK ships it;
       # nm-boot.el of the editor tree finds it on exec-path
       neomoon-iroh = pkgs: pkgs.rustPlatform.buildRustPackage {
@@ -260,6 +267,7 @@
         neomoon-term = neomoon-term pkgs;
         neomoon-wayland = neomoon-wayland pkgs;
         neomoon-sign = neomoon-sign pkgs;
+        neomoon-run = neomoon-run pkgs;
         neomoon-iroh = neomoon-iroh pkgs;
         neomoon-remote-boot = neomoon-remote-boot pkgs;
         image = image pkgs;
@@ -338,6 +346,15 @@
             repo = "emacs";
             rev = "4d338b3cbc6bd4c842c3095addd02873373eac58";
             hash = "sha256-3XtoajK7r8vo7BUkLySKVCeDpHteYjVSyWq4mWbvqwM=";
+          };
+          # The speech engine of NeomoonEar.java: its Java classes, and its library for Android
+          SHERPA_JAR = apkPkgs.fetchurl {
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-jvm-2.0.4.jar";
+            sha256 = "fcafcfc2f038d3b6837f6169fb1a1ff58fa67d75dc1461b0045a9f40669df899";
+          };
+          SHERPA_AAR = apkPkgs.fetchurl {
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar";
+            sha256 = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087";
           };
         };
       });

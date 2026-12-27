@@ -56,6 +56,7 @@
 (require 'url-util)
 (require 'subr-x)
 (require 'browse-url)
+(require 'filenotify)
 (require 'neomoon)
 (require 'neomoon-core)
 (require 'neomoon-link)
@@ -935,8 +936,9 @@ the request function is given it as a sixth argument (bytes so far)."
 ;; build wrote.  The gateway serves the newest APK the host built with a
 ;; manifest (`client/apk/manifest': version_code, sha256, size, url); a
 ;; higher code is a runtime update, drawn beside the bundle's version.  Its
-;; Update button fetches the APK, checks the hash and opens it through an
-;; intent, so the system's installer asks to install it.  The state is ui/apk.
+;; Update button fetches the APK, checks the hash and has the app replace itself
+;; with it (NeomoonInstall.java, which has the messages in ~/neomoon-install/);
+;; an APK without that class opens it in Android's installer.  The state is ui/apk.
 ;; The question names the running code, and a gateway that kept that build adds
 ;; a `delta' (url, size): ranges to copy from the installed APK and the bytes
 ;; between them (apkdelta.go).  A delta that fails for any reason is reported
@@ -994,14 +996,41 @@ Then call THEN with no arguments, whatever the answer."
                  (error (neomoon-remote-update--apk-set "current")))
                (when then (funcall then))))))
 
+(defvar neomoon-remote-update-install-dir "~/neomoon-install/"
+  "Where Emacs and an APK that installs its own update leave messages.")
+(defvar neomoon-remote-update--install-watch nil
+  "The `file-notify' descriptor of `neomoon-remote-update-install-dir'.")
+
+(defun neomoon-remote-update--apk-said (m)
+  "Show what the APK says of installing manifest M."
+  (let ((file (expand-file-name "is" neomoon-remote-update-install-dir)))
+    (when (file-exists-p file)
+      (let ((msg (neomoon-state-decode (neomoon-source-text file))))
+        (delete-file file)
+        (if (equal (alist-get 'is msg) "failed")
+            (neomoon-remote-update--apk-fail m (alist-get 'text msg))
+          (neomoon-remote-update--apk-set "asking" (cons 'manifest m)))))))
+
+(defun neomoon-remote-update--apk-self-install (m)
+  "Have the app replace itself with the saved APK of manifest M."
+  (when neomoon-remote-update--install-watch
+    (file-notify-rm-watch neomoon-remote-update--install-watch))
+  (setq neomoon-remote-update--install-watch
+        (file-notify-add-watch (expand-file-name neomoon-remote-update-install-dir) '(change)
+                               (lambda (_) (neomoon-remote-update--apk-said m))))
+  (neomoon-remote-update--apk-set "replacing" (cons 'manifest m))
+  (neomoon-file-write (expand-file-name "do" neomoon-remote-update-install-dir) ""))
+
 (defun neomoon-remote-update--apk-open (m bytes)
-  "Check BYTES against the manifest M, save them and open the installer."
+  "Check BYTES against the manifest M, save them and install them."
   (unless (equal (secure-hash 'sha256 bytes) (alist-get 'sha256 m))
     (error "the APK does not match the gateway's manifest"))
   (let ((file (locate-user-emacs-file "nm-remote/neomoon.apk")))
     (neomoon-file-write file bytes nil 'no-conversion)
-    (android-browse-url (concat "file://" (expand-file-name file)))
-    (neomoon-remote-update--apk-set "installing" (cons 'manifest m))))
+    (if (file-exists-p (expand-file-name "ready" neomoon-remote-update-install-dir))
+        (neomoon-remote-update--apk-self-install m)
+      (android-browse-url (concat "file://" (expand-file-name file)))
+      (neomoon-remote-update--apk-set "installing" (cons 'manifest m)))))
 
 (defun neomoon-remote-update--apk-fail (m text)
   "Make the runtime update of manifest M failed with TEXT."
@@ -1047,7 +1076,7 @@ Call THEN with the bytes, or FAIL with the message."
           (cons 'seconds (round (- last t0)))))))))
 
 (defun neomoon-remote-update-apk-install (m)
-  "Fetch the gateway's APK of manifest M and hand it to the installer.
+  "Fetch the gateway's APK of manifest M and install it.
 With a delta in M and the old APK at hand only the difference is fetched."
   (neomoon-remote-update--set "runtime")
   (let* ((delta (alist-get 'delta m)) (old (and delta (neomoon-remote-update--apk-self)))
@@ -1092,6 +1121,8 @@ A head of its own, so each change of ui/apk (the fetch's progress) redraws it."
     (pcase state
       ("available" (concat "  " (propertize "runtime update available" 'face 'neomoon-pending)))
       ("fetching" (neomoon-remote-update--apk-fetching doc))
+      ("replacing" "  installing; Neomoon closes, then tap its notification")
+      ("asking" "  Android asks whether to install it")
       ("installing" "  the installer has the runtime; tap Update to open it again")
       ("other-app" (format "  the gateway's runtime is another app's (%s), not offered"
                            (alist-get 'app_id doc)))
@@ -1578,9 +1609,10 @@ word (the user, 12-20)."
   "The apps a remote client adds to the desktop's (`neomoon-apps-index').
 This file's own apps, the device's telemetry and the update, belong to the
 transport, so every remote has them.  Touch, the notification link and the
-push endpoint (neomoon-phone.el) are the phone's shape: Android only."
+push endpoint (neomoon-phone.el) and the voice (neomoon-voice.el) are the
+phone's shape: Android only."
   (seq-uniq (append '(neomoon-remote)
-                    (and (eq system-type 'android) '(neomoon-phone))
+                    (and (eq system-type 'android) '(neomoon-phone neomoon-voice))
                     neomoon-apps)))
 
 ;; A phone writes in the foot: its buttons and tabs are on that box.  Set as this file loads, not at

@@ -220,12 +220,17 @@ message for a subagent are never part of another."
         (push (alist-get 'text r) before)))
     (neomoon-op-say role (string-join (nreverse (cons text before)) "\n\n"))))
 
+(defvar neomoon-talk-sent-functions nil
+  "Called in a compose box with its role once its draft is sent.
+The box still has its text.")
+
 (defun neomoon-talk-compose-send ()
   "Send the draft as a say op, then empty the box."
   (interactive)
   (let ((text (string-trim (neomoon-talk--compose-text))))
     (when (string-empty-p text) (user-error "Nothing to send"))
     (neomoon-talk-say neomoon-talk--compose-role text)
+    (run-hook-with-args 'neomoon-talk-sent-functions neomoon-talk--compose-role)
     (neomoon-talk--compose-remember text)
     (setq neomoon-talk--compose-browse nil)
     (erase-buffer)

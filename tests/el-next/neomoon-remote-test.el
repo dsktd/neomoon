@@ -834,6 +834,30 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
           (neomoon-remote-update)
           (should (string-match-p "failed: .*no activity" (neomoon-remote-update--apk-head))))))))
 
+(ert-deftest neomoon-remote-update-the-app-replaces-itself ()
+  "An APK that says it can is told so, and Android's installer stays closed."
+  (neomoon-remote-update-test--with
+    (let* ((user-emacs-directory dir) (apk (string-to-unibyte "PK\0\377 apk"))
+           (neomoon-remote-update-install-dir (file-name-as-directory (expand-file-name "install" dir)))
+           (neomoon-remote-update--install-watch nil)
+           (m `((version_code . 8) (sha256 . ,(secure-hash 'sha256 apk)))))
+      (cl-flet ((says (json) (neomoon-file-write (expand-file-name "is" neomoon-remote-update-install-dir) json)
+                  (neomoon-remote-update--apk-said m)))
+        (make-directory neomoon-remote-update-install-dir)
+        (neomoon-file-write (expand-file-name "ready" neomoon-remote-update-install-dir) "{}")
+        (cl-letf (((symbol-function 'android-browse-url) (lambda (&rest _) (ert-fail "opened the installer"))))
+          (unwind-protect
+              (progn
+                (neomoon-remote-update--apk-open m apk)
+                (should (file-exists-p (expand-file-name "do" neomoon-remote-update-install-dir)))
+                (should (file-exists-p (expand-file-name "nm-remote/neomoon.apk" dir)))
+                (should (string-match-p "tap its notification" (neomoon-remote-update--apk-head)))
+                (says "{\"is\":\"asking\"}")
+                (should (string-match-p "Android asks" (neomoon-remote-update--apk-head)))
+                (says "{\"is\":\"failed\",\"text\":\"no space\"}")
+                (should (string-match-p "update failed: no space" (neomoon-remote-update--apk-head))))
+            (file-notify-rm-watch neomoon-remote-update--install-watch)))))))
+
 (ert-deftest neomoon-remote-update-refuses-another-apps-apk ()
   "Another host's app (the manifest's app_id) is never offered; no app_id, or an
 APK that does not know its own id, keeps the old offer."
@@ -1175,7 +1199,7 @@ it, which read every reply on the desktop (task 20)."
 
 (ert-deftest neomoon-remote-apps-android-keeps-phone-shape ()
   (let ((system-type 'android) (neomoon-apps nil))
-    (should (equal (neomoon-remote--apps) '(neomoon-remote neomoon-phone)))))
+    (should (equal (neomoon-remote--apps) '(neomoon-remote neomoon-phone neomoon-voice)))))
 
 ;;;; Upload
 

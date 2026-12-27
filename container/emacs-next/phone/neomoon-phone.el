@@ -77,6 +77,7 @@
 (require 'neomoon-talk)
 (require 'neomoon-preset)
 (require 'neomoon-remote)
+(require 'neomoon-voice)
 
 
 ;;;; Customization
@@ -148,25 +149,34 @@ A value the user's settings keep is left alone.")
   (force-mode-line-update))
 
 (defun neomoon-phone-compose-bar ()
-  "The box's header: attach, Stop and Clear at the left, who it is to, Send.
+  "The box's header: attach, Stop and Clear at the left, who it is to, Talk, Send.
 Stop is there while the role works, Clear while there is text.  The + offers
-a file or the newest screenshot instead."
-  (let ((buf (current-buffer)) (role neomoon-talk--compose-role))
-    (cl-flet* ((tap (label kind fn)
-                 (concat " " (neomoon-region-tap (concat " " label " ") (lambda () (with-current-buffer buf (funcall fn)))
-                                                 `(,(alist-get kind neomoon-widget--faces) (:height ,neomoon-phone-tap-height)))))
+a file or the newest screenshot instead, and is Quiet while a reply is read.
+Where Talk and Send do not both fit, an empty box has Talk.  While the user
+talks the bar is `neomoon-voice-bar'."
+  (let ((buf (current-buffer)) (role neomoon-talk--compose-role) (scale (* neomoon-phone-button-height neomoon-phone-tap-height)))
+    (cl-flet* ((look (kind) `(,(alist-get kind neomoon-widget--faces) (:height ,neomoon-phone-tap-height)))
+               (tap (label kind fn)
+                 (concat " " (neomoon-region-tap (concat " " label " ") (lambda () (with-current-buffer buf (funcall fn))) (look kind))))
                (pick (fn) (lambda () (neomoon-phone-compose--attach nil) (call-interactively fn)))
-               (wide (s) (ceiling (* neomoon-phone-button-height neomoon-phone-tap-height (string-width s)))))
-      (let* ((left (if neomoon-phone-compose--attaching
-                       (concat (tap "Screenshot" 'primary (pick #'neomoon-phone-screenshot)) (tap "File" 'primary (pick #'neomoon-phone-attach))
-                               (tap "×" 'secondary (lambda () (neomoon-phone-compose--attach nil))))
-                     (concat (tap "+" 'secondary (lambda () (neomoon-phone-compose--attach t)))
-                             (and role (neomoon-talk-interruptible-p role) (tap "Stop" 'danger #'neomoon-talk-compose-interrupt))
-                             (and (> (buffer-size) 0) (tap "Clear" 'secondary #'neomoon-talk-compose-clear)))))
-             (send (tap " Send " 'primary #'neomoon-talk-compose-send))
-             (room (- (window-width) (wide left) (wide send) 1)))
-        (concat left (and role (> room 3) (truncate-string-to-width (neomoon-talk-compose-target) room nil nil "…"))
-                (propertize " " 'display `(space :align-to (- right ,(wide send)))) send)))))
+               (wide (s) (ceiling (* scale (string-width s)))))
+      (or (neomoon-voice-bar (look 'primary) (floor (window-width) scale))
+          (let* ((left (if neomoon-phone-compose--attaching
+                           (concat (tap "Screenshot" 'primary (pick #'neomoon-phone-screenshot)) (tap "File" 'primary (pick #'neomoon-phone-attach))
+                                   (tap "×" 'secondary (lambda () (neomoon-phone-compose--attach nil))))
+                         (concat (if (neomoon-voice-reading-p) (tap "Quiet" 'danger #'neomoon-voice-quiet)
+                                   (tap "+" 'secondary (lambda () (neomoon-phone-compose--attach t))))
+                                 (and role (neomoon-talk-interruptible-p role) (tap "Stop" 'danger #'neomoon-talk-compose-interrupt))
+                                 (and (> (buffer-size) 0) (tap "Clear" 'secondary #'neomoon-talk-compose-clear)))))
+                 (send (tap " Send " 'primary #'neomoon-talk-compose-send))
+                 (talk (and-let* ((button (neomoon-voice-button " Talk " (look 'secondary)))) (concat " " button)))
+                 (right (cond ((null talk) send)
+                              ((<= (+ (wide left) (wide talk) (wide send)) (window-width)) (concat talk send))
+                              ((zerop (buffer-size)) talk)
+                              (t send)))
+                 (room (- (window-width) (wide left) (wide right) 1)))
+            (concat left (and role (> room 3) (truncate-string-to-width (neomoon-talk-compose-target) room nil nil "…"))
+                    (propertize " " 'display `(space :align-to (- right ,(wide right)))) right))))))
 
 
 ;;;; Touch
@@ -262,9 +272,10 @@ hscroll: a scrolled window truncates its lines (a column of $, 12-13)."
 
 (defun neomoon-phone-echo--fold ()
   "Fold the minibuffer's row to a pixel unless it shows or asks something.
+Never while a finger holds Talk, which would move under it.
 Emacs would open it to a line at the next redisplay, so it may not resize
 the row until `neomoon-phone-echo--unfold'."
-  (unless (or (current-message) (active-minibuffer-window))
+  (unless (or neomoon-voice-down (current-message) (active-minibuffer-window))
     (setq resize-mini-windows nil)
     (let* ((mini (minibuffer-window)) (frame (window-frame mini)) (extra (1- (window-pixel-height mini))))
       (when (and (display-graphic-p frame) (> extra 0))
@@ -274,9 +285,15 @@ the row until `neomoon-phone-echo--unfold'."
         (when (resize-mini-window-internal mini) (window--pixel-to-total frame))))))
 
 (defun neomoon-phone-echo--unfold (&rest _)
-  "Let Emacs open the row for what it is about to show; nil, so it shows it."
-  (setq resize-mini-windows 'grow-only)
+  "Let Emacs open the row for what it is about to show; nil, so it shows it.
+While a finger holds Talk the row stays as it is: `neomoon-phone-echo--up'."
+  (setq resize-mini-windows (and (not neomoon-voice-down) 'grow-only))
   nil)
+
+(defun neomoon-phone-echo--up ()
+  "The finger is off Talk: show what came meanwhile, or fold the row."
+  (if-let* ((text (current-message))) (let ((message-log-max nil)) (message "%s" text))
+    (neomoon-phone-echo--refold)))
 
 (defun neomoon-phone-echo--refold (&rest _)
   "Fold the row soon, once for many messages."
@@ -294,6 +311,7 @@ the row until `neomoon-phone-echo--unfold'."
   (add-hook 'minibuffer-setup-hook #'neomoon-phone-echo--unfold)
   (add-hook 'echo-area-clear-hook #'neomoon-phone-echo--refold)
   (add-hook 'minibuffer-exit-hook #'neomoon-phone-echo--refold)
+  (add-hook 'neomoon-voice-up-hook #'neomoon-phone-echo--up)
   (add-hook 'window-size-change-functions #'neomoon-phone-echo--refold)   ; a turn of the phone, a pinch
   (add-to-list 'neomoon-settings-heads (cons "echo" #'neomoon-phone-echo-head) t)
   (neomoon-phone-echo--refold))

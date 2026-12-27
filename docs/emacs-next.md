@@ -12,31 +12,31 @@ The editor has the prefix `neomoon-` (`nm-` for the device boot). Both Neomacs s
 backup daemon run it (`container/emacs/` keeps only the flake, `fonts.conf`, the fonts and the Doom
 glue). The core files are held to the caps of `caps.json` by `bin/neomoon-next-check`.
 
-| File (under `container/emacs-next/`) | What it holds |
-| --- | --- |
-| `init.el` | the daemon's init, loaded by each Neomacs slot's run |
-| `neomoon.el` | the package entry: apps, commands, settings |
-| `neomoon-core.el` | the replica, sources, paths, timers (`neomoon-defer`, `neomoon-idle`), the API registry |
-| `neomoon-link.el` | transports, the session shim's client, ops |
-| `neomoon-view.el` | palette, faces, Markdown text, the render core, `neomoon-defview` |
-| `neomoon-frame.el` | the room, regions and shapes, the strip, GPU effects, confirm gestures |
-| `neomoon-live.el` | the API door, live reload, `neomoon-heal`, the profiler, the inspector |
-| `neomoon-elc.el` | the tree byte-compiled into a directory beside the slot (see "The compiled copy") |
-| `apps/neomoon-board.el` | the work tree: sessions, agents, tasks, the queue |
+| File (under `container/emacs-next/`)                                                                         | What it holds                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `init.el`                                                                                                    | the daemon's init, loaded by each Neomacs slot's run                                                                         |
+| `neomoon.el`                                                                                                 | the package entry: apps, commands, settings                                                                                  |
+| `neomoon-core.el`                                                                                            | the replica, sources, paths, timers (`neomoon-defer`, `neomoon-idle`), the API registry                                      |
+| `neomoon-link.el`                                                                                            | transports, the session shim's client, ops                                                                                   |
+| `neomoon-view.el`                                                                                            | palette, faces, Markdown text, the render core, `neomoon-defview`                                                            |
+| `neomoon-frame.el`                                                                                           | the room, regions and shapes, the strip, GPU effects, confirm gestures                                                       |
+| `neomoon-live.el`                                                                                            | the API door, live reload, `neomoon-heal`, the profiler, the inspector                                                       |
+| `neomoon-elc.el`                                                                                             | the tree byte-compiled into a directory beside the slot (see "The compiled copy")                                            |
+| `apps/neomoon-board.el`                                                                                      | the work tree: sessions, agents, tasks, the queue                                                                            |
 | `apps/neomoon-transcript.el`, `-transcript-tokens.el`, `-widget.el`, `-fences.el`, `-difft.el`, `-commit.el` | reading a session: rows, folds, search, the look tokens, Live widgets, fence renderers, the diff tokens and the commit fence |
-| `apps/neomoon-talk.el` | the compose box, rewind, drafts |
-| `apps/neomoon-embed.el` | the compose box as the last entry of the transcript |
-| `apps/neomoon-command.el` | a shell command, and the code in it, laid out and coloured |
-| `apps/neomoon-inbox.el` | permission cards, reviews, questions |
-| `apps/neomoon-presence.el` | wisps: bodies, moods, moments, motion |
-| `apps/neomoon-health.el` | doctor, patch check, warnings |
-| `apps/neomoon-services.el` | update, sign-in, tools and terminal views of the host's services |
-| `apps/neomoon-devices.el` | pairing, the device's status entries, the look mirrored to a device |
-| `apps/neomoon-stage.el` | scenes agents show |
-| `apps/neomoon-preset.el` | the default workspace: evil, the SPC leader, role tabs, plan, notes, history |
-| `apps/neomoon-edit.el` | code editing: completion, search, code buffers ([`editing.md`](editing.md)) |
-| `remote/` | the remote client (`neomoon-remote.el`, `nm-boot.el`), `bundle.order`, `INSTALL.md` |
-| `phone/neomoon-phone.el` | touch, notification links, the push endpoint |
+| `apps/neomoon-talk.el`                                                                                       | the compose box, rewind, drafts                                                                                              |
+| `apps/neomoon-embed.el`                                                                                      | the compose box as the last entry of the transcript                                                                          |
+| `apps/neomoon-command.el`                                                                                    | a shell command, and the code in it, laid out and coloured                                                                   |
+| `apps/neomoon-inbox.el`                                                                                      | permission cards, reviews, questions                                                                                         |
+| `apps/neomoon-presence.el`                                                                                   | wisps: bodies, moods, moments, motion                                                                                        |
+| `apps/neomoon-health.el`                                                                                     | doctor, patch check, warnings                                                                                                |
+| `apps/neomoon-services.el`                                                                                   | update, sign-in, tools and terminal views of the host's services                                                             |
+| `apps/neomoon-devices.el`                                                                                    | pairing, the device's status entries, the look mirrored to a device                                                          |
+| `apps/neomoon-stage.el`                                                                                      | scenes agents show                                                                                                           |
+| `apps/neomoon-preset.el`                                                                                     | the default workspace: evil, the SPC leader, role tabs, plan, notes, history                                                 |
+| `apps/neomoon-edit.el`                                                                                       | code editing: completion, search, code buffers ([`editing.md`](editing.md))                                                  |
+| `remote/`                                                                                                    | the remote client (`neomoon-remote.el`, `nm-boot.el`), `bundle.order`, `INSTALL.md`                                          |
+| `phone/neomoon-phone.el`                                                                                     | touch, notification links, the push endpoint                                                                                 |
 
 The sections below describe each part in detail.
 
@@ -175,22 +175,22 @@ desktop through the link as on a remote client, from `~/claude/.services/docs/<n
 gap check and one snapshot to resync; with the service down `ui/shim/<name>` says `down`, the strip, the
 board (tasks) and the inbox show it, and the link retries after 1, 2, 4 ... 30 s.
 
-| Document                                                                                               | Writer                                                 | `session docs`                        | Desktop                         | Remote client |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------- | ------------------------------- | ------------- |
-| `session/<role>`                                                                                       | the role's session daemon                              | no (its own `shim.sock`)              | link                            | link, gateway |
-| `tasks`                                                                                                | the task store (`neomoond task`)                         | yes                                   | link                            | link, gateway |
-| `inbox`                                                                                                | `bin/neom-review` (reviews.jsonl), askd (approve/requests) | yes                                   | link                            | link, gateway |
-| `resolved`                                                                                             | the desktop's `errors resolve`                         | yes                                   | link                            | link, gateway |
-| `role-colours`                                                                                         | the role registry (`ROLES_FILE`)                       | yes                                   | link                            | link, gateway |
-| `queue`                                                                                                | the tracker file                                       | yes                                   | link                            | link, gateway |
-| `doctor`                                                                                               | `neomoon-doctor json`                                  | yes, every 30 s, no editor probe      | runs the doctor on demand       | link, gateway |
-| `look`                                                                                                 | the desktop (`neomoon-devices-look`)                   | yes                                   | writes it                       | link, gateway |
-| `stage`                                                                                                | the editor (`neomoon-stage`)                           | no                                    | its own                         | link, gateway |
-| `roles`                                                                                                | the role registry, `identities/agent.json`             | no (the gateway)                      | file                            | link, gateway |
-| `tracker`                                                                                              | the tracker file                                       | yes        | link, else file                 | link, gateway |
-| `questions`                                                                                            | `claude-question` (ask/pending)                        | yes        | link, else file                 | link, gateway |
-| `usage`, `trains`, `queue-done`, `local-model`, `update`, `host/term`                                  | their services                                         | no                                    | file                            | link, gateway |
-| `ui/*`                                                                                                 | the editor itself                                      | no                                    | its own                         | its own       |
+| Document                                                              | Writer                                                     | `session docs`                   | Desktop                   | Remote client |
+| --------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------- | ------------------------- | ------------- |
+| `session/<role>`                                                      | the role's session daemon                                  | no (its own `shim.sock`)         | link                      | link, gateway |
+| `tasks`                                                               | the task store (`neomoond task`)                           | yes                              | link                      | link, gateway |
+| `inbox`                                                               | `bin/neom-review` (reviews.jsonl), askd (approve/requests) | yes                              | link                      | link, gateway |
+| `resolved`                                                            | the desktop's `errors resolve`                             | yes                              | link                      | link, gateway |
+| `role-colours`                                                        | the role registry (`ROLES_FILE`)                           | yes                              | link                      | link, gateway |
+| `queue`                                                               | the tracker file                                           | yes                              | link                      | link, gateway |
+| `doctor`                                                              | `neomoon-doctor json`                                      | yes, every 30 s, no editor probe | runs the doctor on demand | link, gateway |
+| `look`                                                                | the desktop (`neomoon-devices-look`)                       | yes                              | writes it                 | link, gateway |
+| `stage`                                                               | the editor (`neomoon-stage`)                               | no                               | its own                   | link, gateway |
+| `roles`                                                               | the role registry, `identities/agent.json`                 | no (the gateway)                 | file                      | link, gateway |
+| `tracker`                                                             | the tracker file                                           | yes                              | link, else file           | link, gateway |
+| `questions`                                                           | `claude-question` (ask/pending)                            | yes                              | link, else file           | link, gateway |
+| `usage`, `trains`, `queue-done`, `local-model`, `update`, `host/term` | their services                                             | no                               | file                      | link, gateway |
+| `ui/*`                                                                | the editor itself                                          | no                               | its own                   | its own       |
 
 `doctor` stays a run of the desktop because the run is fresh and carries the editor's own probe, `look` because the desktop writes it.
 
@@ -234,7 +234,13 @@ A marker only ever moves forward, on every path. The desktop's two editor slots 
 follows the other's writes forward, so neither starts from nor writes back an older marker.
 The remote client is one file, `remote/neomoon-remote.el` (the link, the client and the apps `remote-telemetry`, new error
 signatures to the gateway as telemetry, `remote-update` and `remote-read`, the shared read marker); `phone/neomoon-phone.el` is loaded by every remote device and changes nothing by loading: its apps are only recorded at load; the remote's app list wires them on Android only. There it adds `phone-look` (what the phone sets in the shared code, at the setup hook: OLED ground, narrow cols, no tab bar, the compose bar's Send, Stop and Clear, button height), `phone-touch`
-(the compose sheet and the keyboard), `phone-intent` (a notification tap opens its target) and `phone-push`. The last sends the
+(the compose sheet and the keyboard), `phone-intent` (a notification tap opens its target) and `phone-push`. Beside it
+`phone/neomoon-voice.el` (the app `voice`, Android only too) has the Talk button and reads the replies to spoken messages aloud; the
+microphone and the voice are the APK's `NeomoonVoice.java`, and the two exchange numbered JSON files in `~/neomoon-voice/` (the list
+is at the head of the Java file). Speech is recognized in the app by `NeomoonEar.java`, sherpa-onnx (pinned in
+`flake.nix`, `devShells.android`) with a streaming English model that is no part of the APK: the settings page's
+`neomoon-voice-head` offers it, the APK fetches it from sherpa-onnx's releases, checks its digest and keeps it in
+`~/neomoon-ear/`. Without the model Android's recognizers are used. `neomoon-talk-sent-functions` tells it that a message went out. `phone-push` sends the
 UnifiedPush endpoint the APK writes to `nm-remote/push-endpoint` as the `/act` kind `push` (args `endpoint`, an
 https URL; empty unregisters), and while there is none it logs why (`nm-remote/push-state`, from the APK) as a telemetry warning, `neomoon-phone no push endpoint: ...`; the gateway keeps it as `devices/<name>/push-endpoint` and POSTs
 `{title, message, target}` there for each bus message to the user and each new pending approval (its tool
@@ -300,10 +306,10 @@ the editor puts `editor.start` on the event log at start, so a reader knows the 
 
 The editor's slots are one ordered table of named slots. The shipped one is `container/editor-slots.json`:
 
-| name | service (`~/claude/.services/`) | bus name | container | code | older words |
-| --- | --- | --- | --- | --- | --- |
-| `stable` | `claude-neomacs` | `neomacs` | `claude-emacs` | `promoted` | `a`, `neomacs`, `neo` |
-| `dev` | `claude-neomacs-b` | `b` | `claude-emacs-b` | `live` | `b` |
+| name     | service (`~/claude/.services/`) | bus name  | container        | code       | older words           |
+| -------- | ------------------------------- | --------- | ---------------- | ---------- | --------------------- |
+| `stable` | `claude-neomacs`                | `neomacs` | `claude-emacs`   | `promoted` | `a`, `neomacs`, `neo` |
+| `dev`    | `claude-neomacs-b`              | `b`       | `claude-emacs-b` | `live`     | `b`                   |
 
 The first slot is the default of `editor/use`; its container also runs GNU Emacs, the gateway and the notifier,
 and owns the builds the others share. A host adds slots with the host config key `neomoon.slots`

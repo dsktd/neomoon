@@ -26,6 +26,7 @@ case $APP_NAME in '' | *[\"\&\<\>\|\\]*)
 esac
 : "${ANDROID_HOME:?run inside nix develop .#android}"
 : "${EMACS_SRC:?run inside nix develop .#android}"
+: "${SHERPA_JAR:?run inside nix develop .#android}" "${SHERPA_AAR:?run inside nix develop .#android}"
 NDK=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 | head -1)
 LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
 BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | head -1)
@@ -95,6 +96,31 @@ sed -i 's|^\( *\)<activity android:name="org.gnu.emacs.EmacsMultitaskActivity"|\
   java/AndroidManifest.xml.in
 grep -q 'android:name=".NeomoonShare"' java/AndroidManifest.xml.in
 grep -qF "android:name=\".NeomoonShare\" android:exported=\"true\" android:label=\"$APP_NAME\"" java/AndroidManifest.xml.in
+# Voice: NeomoonVoice listens while the user holds Talk and reads replies aloud, for
+# phone/neomoon-voice.el; the source's manifest already asks for the microphone.
+cp "$here/java/NeomoonVoice.java" "$here/java/NeomoonVoiceAsk.java" "$here/java/NeomoonEar.java" java/org/gnu/emacs/
+# NeomoonEar's engine, sherpa-onnx as released: its classes, which make finds beside Emacs' own,
+# and its library with the ONNX runtime inside (NEOMOON_LIBS, below)
+unzip -q "$SHERPA_JAR" 'com/*' -d java
+unzip -q -j "$SHERPA_AAR" jni/arm64-v8a/libsherpa-onnx-jni.so -d "$W"
+sed -i 's|^\( *\)<activity android:name="org.gnu.emacs.EmacsMultitaskActivity"|\1<activity android:name=".NeomoonVoiceAsk" android:exported="false"\n\1          android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"/>\n\n&|' \
+  java/AndroidManifest.xml.in
+grep -q 'android:name=".NeomoonVoiceAsk"' java/AndroidManifest.xml.in
+sed -i 's|^\( *\)super.onCreate ();|&\n\1NeomoonVoice.start (this);|' \
+  java/org/gnu/emacs/EmacsApplication.java
+grep -q 'NeomoonVoice.start' java/org/gnu/emacs/EmacsApplication.java
+grep -q 'android.permission.RECORD_AUDIO' java/AndroidManifest.xml.in
+# Install: NeomoonInstall replaces this app with the update Lisp fetched; the source's manifest
+# already asks for both permissions it takes.
+cp "$here/java/NeomoonInstall.java" java/org/gnu/emacs/
+sed -i 's|^\( *\)<receiver android:name=".EmacsDesktopNotification.CancellationReceiver"|\1<receiver android:name=".NeomoonInstall" android:exported="false">\n\1  <intent-filter>\n\1    <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n\1  </intent-filter>\n\1</receiver>\n\n&|' \
+  java/AndroidManifest.xml.in
+grep -q 'android:name=".NeomoonInstall"' java/AndroidManifest.xml.in
+grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' java/AndroidManifest.xml.in
+grep -q 'android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION' java/AndroidManifest.xml.in
+sed -i 's|^\( *\)super.onCreate ();|&\n\1NeomoonInstall.start (this);|' \
+  java/org/gnu/emacs/EmacsApplication.java
+grep -q 'NeomoonInstall.start' java/org/gnu/emacs/EmacsApplication.java
 # Widget: NeomoonWidget shows the roles' busy state and what waits on the user, from the silent
 # status pushes NeomoonPush hands it; a tap opens Neomoon.
 cp "$here/java/NeomoonWidget.java" java/org/gnu/emacs/
@@ -197,7 +223,7 @@ cp "${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk/target/aarch64-linux-android/rel
   SDK_BUILD_TOOLS="$BT" \
   --without-x --with-gnutls=ifavailable --without-native-compilation >"$OUT/configure.log" 2>&1
 # configure resets AAPT, so the wrapper goes in on the make line.
-make -j"$(nproc)" all AAPT="$W/bin/aapt" NEOMOON_LIBS="$W/libneomoon-iroh.so" NEOMOON_STRIP="$LLVM/llvm-strip" \
+make -j"$(nproc)" all AAPT="$W/bin/aapt" NEOMOON_LIBS="$W/libneomoon-iroh.so $W/libsherpa-onnx-jni.so" NEOMOON_STRIP="$LLVM/llvm-strip" \
   SIGN_EMACS="-keystore '$KS' -storepass '$KS_PASS'" \
   SIGN_EMACS_V2="sign --v2-signing-enabled --ks '$KS' --ks-pass 'pass:$KS_PASS' -debuggable-apk-permitted" \
   >"$OUT/make.log" 2>&1

@@ -111,6 +111,15 @@ app puts the text and images into the focused role's compose box (`neomoon-phone
 `M-x neomoon-devices-pair` on the desktop; the API entries `remote status`, `remote frame` and `remote check`
 read and steer a paired device. The APK needs Android 17 or later.
 
+Its message box has a Talk button: hold it and speak, and the words land in the box to be edited; Send stays the
+user's tap, and nothing is approved by voice. The reply to a spoken message is read aloud sentence by sentence as
+it comes in, into headphones only; code blocks and tables are not read ("See the screen."), so a reply the user
+listens to says its result in a sentence. Quiet, or holding Talk, ends it. The app recognizes English by itself once Settings > Get the model
+(57 MB) was tapped; before that it takes Android's on-device recognizer, without one a
+recognition service that is offline only, then the popup of FUTO Voice Input, else it says (and reports) what the phone
+has; nothing on the screen moves while the finger is down. Recognition and voice are always
+offline ones: no audio leaves the phone (`neomoon-voice.el`; an APK from before it has no button).
+
 ## Service forwards on a device
 
 A device whose line in `neomoon-iroh/allowed` has `+service` words (the user's `neom device forward add`) reaches those services over iroh: its client asks the gateway `GET /client/forwards` and serves each on a local port after its tunnel's (from 18444; a second app on the same phone moves its tunnel to 18543, its forwards to 18544 and up). Settings has a Forwards group (name, port, Open, Link), not on a phone; `M-x neomoon-remote-forward-open` opens one in the browser anywhere. On the desktop `M-x neomoon-devices-forwards` lists each device's services with a Link button each. A device link `https://<host>/d/<service>` (host: `NEOMOON_DEVICE_LINK_HOST` in the gateway's env) or `neomoon://d/<service>` opens that forward on a device granted it; `M-x neomoon-devices-link` copies one and grants nothing.

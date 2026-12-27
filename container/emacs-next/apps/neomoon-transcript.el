@@ -678,8 +678,19 @@ GAP is between the two, a space by default."
         (seq-uniq (append (seq-filter (lambda (k) (member k keys)) have) keys))
       (seq-filter (lambda (k) (member k have)) keys))))
 
+(defun neomoon-transcript--inline-row (head detail indent)
+  "HEAD with DETAIL beside it, or below it at INDENT where both do not fit.
+A plate's rows end at its side, so a long one is broken here."
+  (cond ((null detail) head)
+        ((or (eq (bound-and-true-p neomoon-region-shape) 'narrow) (<= (+ (string-width head) 2 (string-width detail)) neomoon-md-room))
+         (concat head (propertize (concat "  " detail) 'face 'neomoon-time)))
+        (t (mapconcat #'identity
+                      (cons head (mapcar (lambda (l) (propertize (concat (make-string indent ?\s) l) 'face 'neomoon-time))
+                                         (neomoon-md--wrap detail (max 8 (- neomoon-md-room indent)))))
+                      "\n"))))
+
 (defun neomoon-transcript--inline-draw-rows (spec uuid answered)
-  "The title and rows of SPEC, a checklist or table; inert when ANSWERED."
+  "The rows of SPEC, a checklist or table; inert when ANSWERED."
   (let* ((items (plist-get spec :items)) (keys (mapcar #'car items)) (have (neomoon-transcript--inline-have spec uuid))
          (one (plist-get spec :one)) (head (plist-get spec :head))
          (widths (and head (neomoon-md--widths
@@ -689,42 +700,48 @@ GAP is between the two, a space by default."
          (fit (lambda (cells) (cl-loop for w in widths for i from 0
                                        collect (truncate-string-to-width (or (nth i cells) "") w nil ?\s "…"))))
          (pick (lambda (new) (and (not answered) (neomoon-transcript--inline-pick spec uuid (string-join new ","))))))
-    (concat
-     (propertize (plist-get spec :label) 'face 'neomoon-time)
-     (and head (propertize (concat "\n   " (string-join (funcall fit head) "  ")) 'face 'neomoon-time))
-     (mapconcat (pcase-lambda (`(,key ,cells ,_))
-                  (let ((on (member key have)) (cells (if head (funcall fit cells) cells)))
-                    (concat "\n" (neomoon-widget-button
-                                  (concat (if one (if on "● " "○ ") (if on "☑ " "☐ ")) (car cells)) (if on 'chip-on 'chip)
-                                  (funcall pick (if one (and (not on) (list key))
-                                                  (seq-filter (lambda (k) (if (equal k key) (not on) (member k have))) keys))))
-                            (and (cdr cells) (propertize (concat (if head " " "  ") (string-join (cdr cells) "  ")) 'face 'neomoon-time)))))
-                items "")
-     (and (not answered) (not one)
-          (let ((all (equal have keys)))
-            (concat "\n" (neomoon-widget-button (if all "Untick all" "Tick all") 'chip (funcall pick (if all nil keys)))))))))
+    (string-join
+     (append
+      ;; the first column has the text's font, as its buttons do, and the others the small one
+      (and head (let ((names (funcall fit head)))
+                  (list (concat (propertize (concat "   " (car names) " ") 'face 'shadow)
+                                (propertize (concat " " (string-join (cdr names) "  ")) 'face 'neomoon-time)))))
+      (mapcar (pcase-lambda (`(,key ,cells ,_))
+                (let* ((on (member key have)) (cells (if head (funcall fit cells) cells))
+                       (button (neomoon-widget-button
+                                (concat (if one (if on "● " "○ ") (if on "☑ " "☐ ")) (car cells)) (if on 'chip-on 'chip)
+                                (funcall pick (if one (and (not on) (list key))
+                                                (seq-filter (lambda (k) (if (equal k key) (not on) (member k have))) keys)))))
+                       (more (and (cdr cells) (string-join (cdr cells) "  "))))
+                  (if head (concat button (and more (propertize (concat " " more) 'face 'neomoon-time)))
+                    (neomoon-transcript--inline-row button more 3))))
+              items)
+      (and (not answered) (not one)
+           (let ((all (equal have keys)))
+             (list (neomoon-widget-button (if all "Untick all" "Tick all") 'chip (funcall pick (if all nil keys)))))))
+     "\n")))
 
 (defun neomoon-transcript--inline-draw-ranking (spec uuid answered)
-  "The title and rows of SPEC in order, with ▲ and ▼; inert when ANSWERED."
+  "The rows of SPEC in order, with ▲ and ▼; inert when ANSWERED."
   (let* ((have (neomoon-transcript--inline-have spec uuid)) (last (1- (length have)))
          (swap (lambda (i j) (and (not answered) (<= 0 (min i j)) (<= (max i j) last)
                                   (let ((new (copy-sequence have)))
                                     (cl-rotatef (nth i new) (nth j new))
                                     (neomoon-transcript--inline-pick spec uuid (string-join new ",")))))))
-    (concat
-     (propertize (plist-get spec :label) 'face 'neomoon-time)
-     (cl-loop for key in have for i from 0
-              for (title detail) = (cadr (assoc key (plist-get spec :items)))
-              for up = (funcall swap i (1- i)) for down = (funcall swap i (1+ i))
-              concat (concat "\n" (neomoon-widget-button "▲" (if up 'chip 'disabled) up) (neomoon-widget-button "▼" (if down 'chip 'disabled) down)
-                             (format " %d. %s" (1+ i) title) (and detail (propertize (concat "  " detail) 'face 'neomoon-time)))))))
+    (cl-loop for key in have for i from 0
+             for (title detail) = (cadr (assoc key (plist-get spec :items)))
+             for up = (funcall swap i (1- i)) for down = (funcall swap i (1+ i))
+             collect (neomoon-transcript--inline-row
+                      (concat (neomoon-widget-button "▲" (if up 'chip 'disabled) up) (neomoon-widget-button "▼" (if down 'chip 'disabled) down)
+                              (format " %d. %s" (1+ i) title))
+                      detail 7)
+             into rows finally return (string-join rows "\n"))))
 
-(defun neomoon-transcript--inline-body (spec uuid answered)
-  "The widget of SPEC in message UUID without its Send; inert when ANSWERED."
-  (pcase (plist-get spec :type)
-    ('ranking (neomoon-transcript--inline-draw-ranking spec uuid answered))
-    ((or 'checklist 'table) (neomoon-transcript--inline-draw-rows spec uuid answered))
-    (_ (neomoon-transcript--inline-draw-value spec uuid answered))))
+(defun neomoon-transcript--inline-items (spec uuid answered)
+  "The rows of SPEC, a checklist, table or ranking, without its title.
+Inert when ANSWERED."
+  (if (eq (plist-get spec :type) 'ranking) (neomoon-transcript--inline-draw-ranking spec uuid answered)
+    (neomoon-transcript--inline-draw-rows spec uuid answered)))
 
 (defun neomoon-transcript--inline-result (spec uuid)
   "The value of SPEC in message UUID as an answer has it: no spaces."
@@ -793,27 +810,40 @@ and right of it, and the most a label's column takes: a longer one has its row."
           ((equal v "") "–")
           (t (string-replace "," ", " v)))))
 
+(defun neomoon-transcript--inline-card (spec uuid answered draw)
+  "The widget SPEC of message UUID on a plate: its title, what DRAW gives, Send.
+DRAW is called with the room there is inside.  Send is at the right, beside a
+last row of Tick all; ANSWERED, the last row says that it was sent."
+  (let* ((pad (plist-get neomoon-transcript--plate-look :pad)) (edge (+ pad (plist-get neomoon-transcript--plate-look :inset)))
+         (neomoon-md-room (- neomoon-md-room pad edge)) (title (plist-get spec :label)) (body (funcall draw))
+         (send (if answered (propertize "✓ sent" 'face 'neomoon-status-ok) (neomoon-transcript--inline-send spec uuid nil)))
+         (last (car (last (split-string body "\n")))))
+    (neomoon-transcript--inline-plate
+     (concat (propertize (if (eq (bound-and-true-p neomoon-region-shape) 'narrow) title (string-join (neomoon-md--wrap title neomoon-md-room) "\n"))
+                         'face (if answered 'shadow 'neomoon-bold))
+             "\n" body
+             (if (and (or answered (and (memq (plist-get spec :type) '(checklist table)) (not (plist-get spec :one))))
+                      (<=(+ (string-width last) 2 (string-width send)) neomoon-md-room))
+                 "" "\n")
+             (propertize " " 'display `(space :align-to (- right (,(+ edge (string-width send)) . width)))) send))))
+
 (defun neomoon-transcript--inline-draw-form (spec uuid answered)
-  "The form SPEC of message UUID on a plate, its labels in one column.
+  "The parts of the form SPEC of message UUID, their labels in one column.
 ANSWERED, it is what was answered, in plain text."
   (let* ((parts (plist-get spec :parts)) (label (lambda (part) (plist-get part :label)))
          (col (neomoon-transcript-token :cols (if (eq (bound-and-true-p neomoon-region-shape) 'narrow) :text :speaker)))
          (named (if answered parts (seq-remove (lambda (p) (plist-get p :items)) parts)))
-         (pad (plist-get neomoon-transcript--plate-look :pad)) (edge (+ pad (plist-get neomoon-transcript--plate-look :inset)))
+         (pad (plist-get neomoon-transcript--plate-look :pad))
          ;; a label is three quarters as wide as the text
          (widths (mapcar (lambda (p) (ceiling (* 0.75 (string-width (funcall label p))))) named))
          (at (+ col pad 3 (apply #'max 0 (seq-filter (lambda (w) (<= w (plist-get neomoon-transcript--plate-look :label))) widths))))
-         (gap (concat " " (propertize " " 'display `(space :align-to (,at . width))))) (neomoon-md-room (- neomoon-md-room pad edge))
-         (right (lambda (text) (concat (propertize " " 'display `(space :align-to (- right (,(+ edge (string-width text)) . width)))) text))))
-    (neomoon-transcript--inline-plate
-     (concat (propertize (funcall label spec) 'face (if answered 'shadow 'neomoon-bold)) "\n"
-             (mapconcat (lambda (part)
-                          (cond (answered (concat (propertize (funcall label part) 'face 'neomoon-time) gap (neomoon-transcript--inline-said part uuid)))
-                                ((plist-get part :items) (neomoon-transcript--inline-body part uuid nil))
-                                (t (neomoon-transcript--inline-draw-value part uuid nil gap))))
-                        parts "\n")
-             (if answered (funcall right (propertize "✓ sent" 'face 'neomoon-status-ok))
-               (concat "\n" (funcall right (neomoon-transcript--inline-send spec uuid nil))))))))
+         (gap (concat " " (propertize " " 'display `(space :align-to (,at . width))))))
+    (mapconcat (lambda (part)
+                 (let ((name (propertize (funcall label part) 'face 'neomoon-time)))
+                   (cond (answered (concat name gap (neomoon-transcript--inline-said part uuid)))
+                         ((plist-get part :items) (concat name "\n" (neomoon-transcript--inline-items part uuid nil)))
+                         (t (neomoon-transcript--inline-draw-value part uuid nil gap)))))
+               parts "\n")))
 
 (defun neomoon-transcript--inline-text (v)
   "V as the text of an answer: numbers short, no spaces."
@@ -842,11 +872,11 @@ ANSWERED, it is what was answered, in plain text."
                                              (plist-get spec :confirm)))
           ((null uuid) (propertize (plist-get spec :label) 'face 'neomoon-link))
           ((eq type 'secret) (neomoon-transcript--secret spec uuid answered))
-          ((eq type 'form) (neomoon-transcript--inline-draw-form spec uuid (and answered t)))
-          (t (concat (neomoon-transcript--inline-body spec uuid (and answered t))
-                     (cond ((eq type 'ranking) "\n")
-                           ((and answered (plist-get spec :items)) "\n") ((plist-get spec :one) "\n") (t " "))
-                     (neomoon-transcript--inline-send spec uuid answered))))))
+          ((or (eq type 'form) (plist-get spec :items))
+           (neomoon-transcript--inline-card
+            spec uuid (and answered t)
+            (lambda () (funcall (if (eq type 'form) #'neomoon-transcript--inline-draw-form #'neomoon-transcript--inline-items) spec uuid (and answered t)))))
+          (t (concat (neomoon-transcript--inline-draw-value spec uuid (and answered t)) " " (neomoon-transcript--inline-send spec uuid answered))))))
 
 (defun neomoon-transcript-inline-link (label url)
   "The widget string of the link LABEL to URL, or nil when it is not a widget link."
@@ -1573,7 +1603,7 @@ inside a fence or backticks.  HELD is non-nil when SHOWN is cut short."
 (defun neomoon-transcript--table-room (block)
   "The columns a table in BLOCK may use where this buffer shows, nil without one.
 It is in the node's data, so that another width draws the table again."
-  (when (string-match-p "^[ \t]*\\(?:|\\|(table \\)" (or (alist-get 'text block) ""))
+  (when (string-match-p "^[ \t]*\\(?:|\\|(\\(?:table\\|checklist\\|ranking\\|form\\) \\)" (or (alist-get 'text block) ""))
     (let ((windows (neomoon-widget-readers)))
       (max 24 (- (if windows (apply #'min (mapcar #'window-max-chars-per-line windows)) 80)
                  (neomoon-transcript-token :cols :speaker) 1)))))
