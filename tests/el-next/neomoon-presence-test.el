@@ -618,6 +618,68 @@
   "Non-nil when the wisp ID is out and not fading."
   (and-let* ((w (neomoon-presence--wisp-find id))) (not (plist-get w :fade))))
 
+(defun neomoon-presence-test--visit-load (self role turn &optional blocks)
+  "Load the session of ROLE (HOST:ROLE) with TURN, as the editor of SELF has it."
+  (let ((role (if (equal self (neomoon-role-host role)) (neomoon-role-key role) role)))
+    (neomoon-state-load (concat "session/" role)
+                        `((session (state . ,(if (equal (alist-get 'state turn) "running") "running" "idle")))
+                          (turns ,turn) (blocks . ,blocks)))
+    (neomoon-state-load (concat "ui/shim/" role) '((state . live)))
+    (neomoon-state-flush)))
+
+(defun neomoon-presence-test--visit-turn (id state started &optional ended)
+  "A turn ID in STATE, STARTED and ENDED that many seconds ago."
+  `((id . ,id) (state . ,state) (started . ,(- (float-time) started)) (ended . ,(and ended (- (float-time) ended)))))
+
+(defun neomoon-presence-test--visit-both (before after)
+  "What travels in each host's editor when AFTER follows BEFORE.
+Both take the name of the editor's host.  The desktop's first."
+  (cl-loop for (self . other) in '(("desktop" . "laptop") ("laptop" . "desktop"))
+           collect (neomoon-presence-test--wisp-with
+                    (neomoon-state-load "ui/hosts" `((self . ,self) (hosts (,(intern other) ((key . ,(if (equal other "laptop") "a" "b")))))))
+                    (funcall before self)
+                    (neomoon-presence-wisp-start)
+                    (funcall after self)
+                    (mapcar (lambda (v) (list (plist-get v :id) (plist-get v :host) (plist-get v :to) (plist-get v :why)))
+                            neomoon-presence--travels))))
+
+(ert-deftest neomoon-presence-visit-a-long-turn-that-is-done-is-shown-off-on-the-other-host ()
+  (cl-flet ((both (secs)
+              (neomoon-presence-test--visit-both
+               (lambda (self)
+                 (neomoon-presence-test--visit-load self "desktop:b" (neomoon-presence-test--visit-turn "t0" "done" 20 10))
+                 (neomoon-presence-test--visit-load self "laptop:a" (neomoon-presence-test--visit-turn "t1" "running" secs)))
+               (lambda (self)
+                 (neomoon-presence-test--visit-load self "laptop:a" (neomoon-presence-test--visit-turn "t1" "done" secs 0))))))
+    (should (equal '((("laptop:a" "laptop" "b" show)) (("a" "desktop" nil show))) (both 400)))
+    (should (equal '(nil nil) (both 100)))))
+
+(ert-deftest neomoon-presence-visit-the-same-file-on-two-hosts-brings-the-two-together ()
+  (let ((edit (lambda (id path) `(((id . ,id) (turn . "t1") (type . "tool_use") (tool . "Edit") (input (file_path . ,path)))))))
+    (should (equal '((("laptop:a" "laptop" "b" join)) (("a" "desktop" nil join)))
+                   (neomoon-presence-test--visit-both
+                    (lambda (self)
+                      (neomoon-presence-test--visit-load self "desktop:b" (neomoon-presence-test--visit-turn "t1" "running" 90)
+                                                         (funcall edit "e0" "/home/x/claude/one/neomoon/run.nu"))
+                      (neomoon-presence-test--visit-load self "laptop:a" (neomoon-presence-test--visit-turn "t1" "running" 90)))
+                    (lambda (self)
+                      (neomoon-presence-test--visit-load self "laptop:a" (neomoon-presence-test--visit-turn "t1" "running" 90)
+                                                         (funcall edit "e1" "/home/y/claude/two/neomoon/run.nu"))))))))
+
+(ert-deftest neomoon-presence-visit-a-rested-wisp-drops-by-at-one-that-starts-a-turn ()
+  (let ((id (cl-loop for i from 0 for id = (format "u%d" i)
+                     when (= 0 (% (neomoon-presence--visit-hash id) neomoon-presence--visit-odds)) return id)))
+    (cl-flet ((both (rest)
+                (neomoon-presence-test--visit-both
+                 (lambda (self)
+                   (neomoon-presence-test--visit-load self "desktop:b" (neomoon-presence-test--visit-turn "t0" "done" 20 10))
+                   (neomoon-presence-test--visit-load self "laptop:a" (neomoon-presence-test--visit-turn "t1" "done" (1+ rest) rest)))
+                 (lambda (self)
+                   (neomoon-presence-test--visit-load self "desktop:b" (neomoon-presence-test--visit-turn id "running" 0))))))
+      (should (equal '((("laptop:a" "laptop" "b" idle)) (("a" "desktop" nil idle))) (both 400)))
+      (should (equal '(nil nil) (both 100)))
+      (let ((neomoon-presence-whimsy nil)) (should (equal '(nil nil) (both 400)))))))
+
 (ert-deftest neomoon-presence-travel-a-role-of-another-host-has-its-wisp-there ()
   (neomoon-presence-test--wisp-with
    (neomoon-state-load "ui/hosts" '((self . "laptop") (hosts (desktop ((key . "b"))))))
