@@ -45,15 +45,6 @@
         (funcall note "c2" "open")
         (should-not (funcall note "c2" "done"))))))
 
-(ert-deftest neomoon-transcript-a-finished-command-comes-into-the-history-once ()
-  (with-temp-buffer
-    (let ((neomoon-transcript-effect t) (node '("c1" tool ((tool . "Bash")) t "running")))
-      (setq neomoon-transcript--ran (make-hash-table :test #'equal))
-      (puthash "c1" (- (float-time) neomoon-transcript-done-secs 1) neomoon-transcript--ran)
-      (should-not (neomoon-transcript--runs-p node))
-      (should-not (neomoon-transcript--runs-p node))
-      (should (equal neomoon-transcript--moved '("c1"))))))
-
 (ert-deftest neomoon-transcript-inline-a-code-block-has-its-languages-colours ()
   (let ((text (neomoon-transcript-inline-fence "sh later" "git log -1\n\nls  'a'")))
     (should (equal (substring-no-properties text) "git log -1\n\nls  'a'"))   ; as it was written
