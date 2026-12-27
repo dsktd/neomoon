@@ -34,15 +34,16 @@ no store, no extra crate.
 
 Today:
 
-- `neomoon-run/1` (`core/neomoon-run/`): reading commands on another host (`docs/remote-run.md`) and
-  the launcher's commits, as git's own bytes (`docs/host-commits.md`).
+- `neomoon-run/1` (`core/neomoon-run/`): reading commands on another host and short notes from a role
+  to a role there (`docs/remote-run.md`), and the launcher's commits, as git's own bytes
+  (`docs/host-commits.md`).
 - `neomoon/1` and `neomoon-pair/1` (`container/services/neomoon-iroh/`): the phone's and a laptop's
   way to the gateway and to forwarded services, and pairing (`docs/iroh-tunnel.md`).
 - `DUMBPIPEV0`, dumbpipe's protocol: one TCP connection through iroh. The same service speaks it for
   older clients, and the `edge` service runs dumbpipe itself for its tunnel.
 
-It would suit: a role asking a role on another host. That is a new request in `neomoon-run`, not a new
-program: it already has the hosts' keys, outside every container.
+Anything more between roles of two hosts is a new request in `neomoon-run`, not a new program: it
+already has the hosts' keys, outside every container.
 
 ## Gossip
 
