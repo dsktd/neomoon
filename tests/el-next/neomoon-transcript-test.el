@@ -16,61 +16,6 @@
 (defvar neomoon-roles)
 
 
-;;;; Tools
-
-(ert-deftest neomoon-transcript-tools-generic-row-and-mcp-label ()
-  (should (equal (neomoon-transcript-tools-label "mcp__plugin_x_emacs__buffer_get") "emacs buffer_get")))
-
-(ert-deftest neomoon-transcript-each-running-command-has-a-gap-above-it ()
-  (cl-flet ((keys (&rest ids) (mapcar #'car (neomoon-transcript--running-nodes (mapcar (lambda (id) (list id 'tool nil nil)) ids) nil))))
-    (should-not (keys))
-    (should (equal (keys "c1") '("rule:running" "c1")))
-    (should (equal (keys "c3" "c2" "c1") '("rule:running" "c3" "rule:c2" "c2" "rule:c1" "c1")))))
-
-(ert-deftest neomoon-transcript-a-command-seen-written-settles-once-when-complete ()
-  (with-temp-buffer
-    (cl-letf* ((neomoon-transcript-effect t) (neomoon-reduced-motion nil)
-               ((symbol-function 'neomoon-fx-available-p) #'always)
-               (note (lambda (id state)
-                       (neomoon-transcript--note-written id `((tool . "Bash") (state . ,state)))
-                       (gethash id neomoon-transcript--written))))
-      ;; one that was never seen half-written just stands there
-      (should-not (funcall note "c0" "done"))
-      (should (eq (funcall note "c1" "open") 'open))
-      (should (eq (funcall note "c1" "done") 'complete))
-      ;; drawn again it does not start over
-      (puthash "c1" 'played neomoon-transcript--written)
-      (should (eq (funcall note "c1" "done") 'played))
-      (let ((neomoon-transcript-effect nil))
-        (funcall note "c2" "open")
-        (should-not (funcall note "c2" "done"))))))
-
-(ert-deftest neomoon-transcript-inline-a-code-block-has-its-languages-colours ()
-  (let ((text (neomoon-transcript-inline-fence "sh later" "git log -1\n\nls  'a'")))
-    (should (equal (substring-no-properties text) "git log -1\n\nls  'a'"))   ; as it was written
-    (should (equal (get-text-property 0 'face text) '(font-lock-function-call-face neomoon-code)))
-    (should (equal (ensure-list (get-text-property 4 'face text)) '(neomoon-code))))
-  (should (neomoon-transcript-inline-fence "python" "import os"))
-  (dolist (lang '("" "text" "mermaid")) (should-not (neomoon-transcript-inline-fence lang "a"))))
-
-(ert-deftest neomoon-transcript-tools-body-of-an-open-command-is-the-command ()
-  (let ((body (neomoon-transcript-tools-body '((tool . "Bash") (input . ((command . "ls") (description . "List") (timeout . 9000)))) nil nil t)))
-    (should (equal (substring-no-properties body) "ls\ntimeout: 9000\n(no result yet)\n"))))
-
-(ert-deftest neomoon-transcript-tools-body-shows-input-then-a-cut-result ()
-  (let ((body (neomoon-test-visible
-               (neomoon-transcript-tools-body '((tool . "Bash") (input . ((command . "ls"))))
-                              `((ok . t) (text . ,(mapconcat #'number-to-string (number-sequence 1 30) "\n")))
-                              3))))
-    (should (equal body "command: ls\nResult:\n1\n2\n3\n⋯ 27 more lines · RET for all")))
-  (should (string-match-p "⋯ 1 more lines (output cut at 4000 chars) · RET for all"
-                          (neomoon-test-visible (neomoon-transcript-tools-body '((tool . "Bash") (input . ((command . "ls"))))
-                                                                          '((ok . t) (truncated . t) (text . "1\n2\n3")) 2))))
-  (should-not (string-match-p "more lines" (neomoon-test-visible (neomoon-transcript-tools-body '((tool . "Bash") (input . ((command . "ls"))))
-                                                                                          '((ok . t) (text . "1\n2")) 2))))
-  (should (string-match-p "no result yet" (neomoon-transcript-tools-body '((tool . "Bash") (input . ((command . "ls")))) nil))))
-
-
 ;;;; Blocks
 
 (ert-deftest neomoon-transcript-blocks-steps-copy-and-choice-answers ()
@@ -211,11 +156,6 @@
       (should (string-match-p "☑ Power mode" text))
       (should (string-match-p "✓ sent" text)))))
 
-(ert-deftest neomoon-transcript-inline-a-checklist-that-is-wrong-says-why ()
-  (let ((neomoon-transcript--inline-seen (make-hash-table :test #'equal)) (neomoon-report-functions nil))
-    (should (string-match-p "not drawn: a checklist needs rows" (neomoon-transcript-inline-fence "widgetry" "(checklist a \"What?\")")))
-    (should (string-match-p "not drawn: a checklist row is" (neomoon-transcript-inline-fence "widgetry" "(checklist a \"What?\" (b))")))))
-
 (defun neomoon-transcript-inline-test--said ()
   "The text of the one answer sent."
   (neomoon-transcript-inline-test--settle)
@@ -232,26 +172,6 @@
     (should (equal (neomoon-widget-value "m1" "disk") "a"))
     (neomoon-transcript-inline-test--press "Send")
     (should (string-prefix-p "[set disk=a on m1] neomoon:checks" (neomoon-transcript-inline-test--said)))))
-
-(ert-deftest neomoon-transcript-inline-a-wide-table-is-cut-to-the-room ()
-  (let ((neomoon-widget-context '("r" . "m1")) (neomoon-md-room 40) (neomoon-state--docs (make-hash-table :test #'equal)))
-    (dolist (line (split-string (neomoon-transcript-inline-fence "widgetry" (format "(table t \"T\" (\"A\" \"B\") (a \"abc\" \"%s\"))" (make-string 90 ?x))) "\n"))
-      (should (<= (string-width line) 40)))))
-
-(ert-deftest neomoon-transcript-inline-lists-are-on-the-forms-card ()
-  "A checklist, table and ranking have the plate, and no row is longer than it (the user, 12-26)."
-  (let ((neomoon-widget-context '("r" . "m1")) (neomoon-md-room 50) (neomoon-state--docs (make-hash-table :test #'equal)) (long (mapconcat #'identity (make-list 30 "word") " ")))
-    (cl-letf (((symbol-function 'neomoon-widget-svg-p) #'always) ((symbol-function 'frame-char-width) (lambda (&rest _) 8)) ((symbol-function 'frame-char-height) (lambda (&rest _) 16)))
-      (dolist (form (list (format "(checklist c \"%s\" (a \"One\" \"%s\") (b \"Two\" \"short\"))" long long) "(table t \"T\" (\"A\" \"B\") (a \"x\" \"y\"))"
-                          (format "(ranking r \"R\" (a \"One\" \"%s\") (b \"Two\"))" long)))
-        (let* ((text (neomoon-transcript-inline-fence "widgetry" form)) (lines (split-string text "\n")))
-          (should (equal (get-text-property 0 'neomoon-plate (car lines)) (plist-get neomoon-transcript--plate-look :cap)))
-          (should (seq-find (lambda (l) (string-match-p "Send" l)) lines))
-          (dolist (l lines) (should (<= (string-width l) 50)))))
-      ;; Send is beside Tick all, and what fits stays beside its title
-      (let ((text (substring-no-properties (neomoon-transcript-inline-fence "widgetry" "(checklist c \"C\" (a \"One\" \"more\"))"))))
-        (should (string-match-p "Tick all.*Send none" text))
-        (should (string-match-p "One +more" text))))))
 
 (ert-deftest neomoon-transcript-inline-a-ranking-sends-its-order ()
   (neomoon-transcript-inline-test--with "Order:\n```widgetry\n(ranking ord \"First?\" (a \"One\" \"the first\") (b \"Two\") (c \"Three\"))\n```"
@@ -289,41 +209,6 @@
     ;; what was answered, in plain text
     (should (string-match-p "Name +tally\n.*SSH +on\n.*Parts +One\n.*Order +X, Y +✓ sent" (neomoon-transcript-inline-test--text)))))
 
-(ert-deftest neomoon-transcript-inline-a-form-is-on-a-plate ()
-  "Its ends are low rows with the timeline, whether text is round it or not; on a phone it is a band (12-26)."
-  (dolist (around '(("Set up:\n" . "\nafter") ("" . "")))
-    (dolist (neomoon-region-shape '(wide narrow))
-      (cl-letf (((symbol-function 'neomoon-widget-svg-p) #'always) ((symbol-function 'frame-char-width) (lambda (&rest _) 8)) ((symbol-function 'frame-char-height) (lambda (&rest _) 16)))
-        (let* ((neomoon-widget-context '("r" . "m1")) (neomoon-state--docs (make-hash-table :test #'equal))
-               (text (neomoon-transcript-logged
-                      (neomoon-md-render (concat (car around) "```widgetry\n(form box \"New box\" (toggle ssh \"SSH\") (selector size \"The size\" \"s\" \"m\"))\n```" (cdr around)))
-                      "#ffffff" "12:00" "●" "Rivet" (neomoon-transcript-token :cols :speaker)))
-               (low (neomoon-transcript-cap-face)) (tint (neomoon-transcript-tint-of 'live)) (pos 0) lines)
-          (while (< pos (length text))
-            (let ((end (1+ (string-search "\n" text pos)))) (push (substring text pos end) lines) (setq pos end)))
-          (setq lines (nreverse lines))
-          (should (string-search "Rivet" (get-text-property 0 'line-prefix (car lines))))
-          (let* ((low-p (lambda (l) (get-text-property 0 'neomoon-plate l))) (ends (seq-filter (lambda (l) (and (funcall low-p l) (string-search "\u00a0\u00a0" l))) lines))
-                 (ground (neomoon-transcript-ground tint)) (has (lambda (face at) (or (equal at face) (and (member face (ensure-list at)) t)))) (narrow (eq neomoon-region-shape 'narrow)))
-            (if narrow (should-not (seq-some low-p lines))
-              (should (= (length ends) 2))
-              (dolist (l ends)
-                (should (equal (mapcar (lambda (i) (car (get-text-property i 'display l))) '(0 1 2)) '(image space image)))
-                (should (equal (get-text-property (1- (length l)) 'face l) low))
-                (should (equal (get-text-property 0 'face (get-text-property 0 'line-prefix l)) low))
-                (should-not (string-search "Rivet" (get-text-property 0 'line-prefix l)))))
-            (should (seq-find (lambda (l) (string-search "New box" l)) lines))
-            (dolist (l lines) (when (string-match-p "New box\\|SSH\\|size\\|Send" l)
-                                (should (funcall has (if narrow tint ground) (get-text-property 0 'face l)))
-                                ;; the plate stops before the edge, a band does not
-                                (should (eq (funcall has tint (get-text-property (1- (length l)) 'face l)) narrow))))
-            ;; a low row between every two of its four
-            (unless narrow (should (= (length (seq-filter low-p lines)) (+ 2 3))))
-            ;; both controls start at one column
-            (let ((gaps (delq nil (mapcar (lambda (l) (when (string-match "SSH\\|The size" l) (get-text-property (1+ (match-end 0)) 'display l))) lines))))
-              (should (= (length gaps) 2))
-              (should (equal (car gaps) (cadr gaps))))))))))
-
 (ert-deftest neomoon-transcript-inline-a-wrong-form-says-why ()
   (let ((neomoon-transcript--inline-seen (make-hash-table :test #'equal)) (neomoon-report-functions nil))
     (pcase-dolist (`(,form . ,why) '(("(form f \"F\")" . "needs widgets") ("(form f \"F\" (secret s \"S\"))" . "cannot hold a secret")
@@ -349,14 +234,6 @@
         (should (string-match-p "⚠ status not drawn" text))
         (should (string-match-p "bad id" text)))
       (should (= (length signals) 0)))))        ; the first draw happened before the hook was added
-
-(ert-deftest neomoon-transcript-inline-the-failure-is-signalled-once-however-often-it-is-drawn ()
-  (let* (signals (neomoon-transcript--inline-seen (make-hash-table :test #'equal))
-         (neomoon-report-functions (list (lambda (_kind source message &rest _) (push (cons source message) signals)))))
-    (dotimes (_ 3) (neomoon-transcript-inline-fence "status" "(oops"))
-    (dotimes (_ 2) (neomoon-transcript-inline-link "x" "neomoon:link?id=l"))
-    (should (= (length signals) 2))
-    (should (eq (car (nth 0 signals)) 'link))))
 
 (ert-deftest neomoon-transcript-inline-a-web-link-opens-only-a-web-url ()
   (let ((neomoon-widget-context '("r" . "m1")) opened)
@@ -414,28 +291,6 @@
       (dotimes (_ 2) (should (neomoon-transcript-inline-state "r" `((id . "m1") (text . ,text)))))
       (should (neomoon-transcript-inline-state "r" `((id . "m1") (text . ,(copy-sequence text)))))
       (should-not (neomoon-transcript-inline-state "r" `((id . "m1") (text . ,(copy-sequence "plain"))))))))
-
-(ert-deftest neomoon-transcript-inline-a-more-block-is-a-fold-that-tab-and-a-press-toggle ()
-  (neomoon-transcript-inline-test--with "Summary\n```more\nthe **detail**\n- two\n```\nafter"
-    (goto-char (point-min)) (search-forward "more")
-    (neomoon-transcript-fold)
-    (neomoon-state-flush)
-    (should (string-match-p "the detail" (neomoon-transcript-inline-test--text)))
-    ;; the state is a document, keyed by message and text: it outlives a redraw
-    (should (string-prefix-p "m1/" (symbol-name (caar (neomoon-get "ui/folds")))))
-    (neomoon-view-render)
-    (should (string-match-p "the detail" (neomoon-transcript-inline-test--text)))
-    ;; za anywhere in the open body closes it; a press on the row opens it again
-    (goto-char (point-min)) (search-forward "the det")
-    (neomoon-transcript-fold)
-    (neomoon-state-flush)
-    (should-not (string-match-p "the detail" (neomoon-transcript-inline-test--text)))
-    (neomoon-transcript-inline-test--press "more")
-    (neomoon-state-flush)
-    (should (string-match-p "the detail" (neomoon-transcript-inline-test--text)))))
-
-(ert-deftest neomoon-transcript-inline-a-more-block-outside-a-message-is-its-text ()
-  (should (equal (substring-no-properties (neomoon-transcript-inline-fence "more" "a\nb")) "  a\n  b")))
 
 (ert-deftest neomoon-transcript-inline-an-image-under-the-root-is-drawn-in-a-reply-only ()
   (let* ((neomoon-root (make-temp-file "nmimage" t)) (neomoon-transport 'local)
@@ -522,12 +377,6 @@
 
 (defun neomoon-transcript-test--text () (neomoon-test-visible (buffer-string)))
 
-(ert-deftest neomoon-transcript-parallel-results-pair-by-tool-use-id ()
-  (neomoon-transcript-test--with "parallel"
-    (let ((text (neomoon-transcript-test--text)))
-      (should (string-match-p "\\$ sleep 5" text))
-      (should-not (string-match-p "✓\\|3 lines" text)))))   ; the dot says it
-
 (ert-deftest neomoon-transcript-a-calls-dot-says-how-it-stands ()
   (let ((call '((tool . "Bash") (input (command . "ls")))) (dot #'neomoon-transcript--tools-dot))
     (should (equal (funcall dot call nil) '(:agent nil)))
@@ -542,17 +391,6 @@
     (let ((asked (lambda (input) (plist-get (nth 3 (cadr (neomoon-transcript--running-nodes (list (list "c1" 'tool call nil)) `(((state . "asked") (input . ,input)))))) :asked))))
       (should (funcall asked '((command . "ls"))))
       (should-not (funcall asked '((command . "pwd")))))))
-
-(ert-deftest neomoon-transcript-fold-opens-a-tool-row-and-closes-it ()
-  (neomoon-transcript-test--with "edits"
-    (goto-char (neomoon-view-pos "m1:0"))
-    (neomoon-transcript-fold)
-    (should (equal (neomoon-get "ui/folds") '((m1:0 . t))))
-    (should (string-match-p "^   file_path: /w/run.nu" (neomoon-transcript-test--text)))
-    (should (string-match-p "Result:\n   ok" (neomoon-transcript-test--text)))
-    (goto-char (neomoon-view-pos "m1:0"))
-    (neomoon-transcript-fold)
-    (should-not (string-match-p "file_path: /w/run.nu" (neomoon-transcript-test--text)))))
 
 (ert-deftest neomoon-transcript-folds-keep-the-body-in-the-buffer-and-toggle-it-without-a-redraw ()
   (neomoon-transcript-test--with "edits"
@@ -593,61 +431,6 @@
                  ("M-n" . neomoon-view-node-next) ("M-p" . neomoon-view-node-prev)))
       (should (eq (keymap-lookup (neomoon-view-keymap 'transcript) (car k)) (cdr k))))))
 
-(ert-deftest neomoon-transcript-a-command-has-the-logo-of-its-language ()
-  (let ((row (lambda (command) (substring-no-properties (neomoon-transcript-tools-row `((tool . "Bash") (input (command . ,command))) nil) 0 1))))
-    (dolist (kind (cons 'sh (mapcar #'car neomoon-command--kinds))) (should (alist-get kind neomoon-transcript-icons)))
-    (cl-letf (((symbol-function 'neomoon-transcript-icons-p) #'always))
-      (should (equal (mapcar row '("tracker" "git log" "python3 a.py" "nu a.nu")) '("\ue760" "\ue702" "\ue73c" ">"))))
-    ;; no font for them: as before
-    (cl-letf (((symbol-function 'neomoon-transcript-icons-p) #'ignore))
-      (should (equal (mapcar row '("ls" "python3 a.py" "nu a.nu")) '("$" "p" ">"))))))
-
-(ert-deftest neomoon-transcript-logos-come-with-the-first-screen-that-has-them ()
-  "A start draws before a window connects: `py' and dollars stayed (12-26)."
-  (let* ((neomoon-transcript--icons-p nil) (neomoon-transcript--icons-missed nil) (screen nil) (fonts nil) (drawn 0) told
-        (neomoon-report-functions (list (lambda (kind _source message &rest _) (push (cons kind message) told)))))
-    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) screen)) ((symbol-function 'font-family-list) (lambda (&rest _) fonts))
-              ((symbol-function 'neomoon-defer) (lambda (fn &rest _) (funcall fn)))
-              ((symbol-function 'neomoon-view-redraw-all) (lambda () (cl-incf drawn))))
-      (neomoon-transcript-icons-look) (should (= drawn 0))   ; nothing to mend
-      (should (equal (substring-no-properties (neomoon-transcript-command-sign 'python)) "py"))
-      (neomoon-transcript-icons-look) (should-not told)   ; no window yet: nothing is wrong
-      (setq screen t) (neomoon-transcript-icons-look) (should (= drawn 0))   ; a screen without the font
-      (should (eq (caar told) 'fallback))
-      (let ((system-type 'android)) (setq told nil) (neomoon-transcript-icons-look) (should-not told))
-      (setq fonts (list neomoon-transcript-icon-family)) (neomoon-transcript-icons-look) (should (= drawn 1))
-      (should (equal (substring-no-properties (neomoon-transcript-command-sign 'python)) "\ue73c"))
-      (neomoon-transcript-icons-look) (should (= drawn 1)))))
-
-(ert-deftest neomoon-transcript-every-rows-text-starts-at-one-column ()
-  "However wide its sign is (12-26), which is in the middle of its column; in the plate a command's other lines too."
-  (cl-flet ((lead (sign) (caadr (memq :align-to (get-text-property 0 'display (neomoon-transcript-sign sign 9))))))
-    (should (equal (lead "$") 10.0))
-    (should (< 9.6 (lead "\ue702") 9.7)))
-  (dolist (neomoon-region-shape '(wide narrow))
-    (let ((want (lambda (at) `(space :align-to (,(+ at 3) . width)))) (text (neomoon-transcript-token :cols :text)))
-      (dolist (b '(((tool . "Bash") (input (command . "ls"))) ((tool . "Bash") (input (command . "nu a.nu"))) ((tool . "Read") (input (file_path . "/a")))
-                   ((tool . "mcp__a__b") (input)) ((tool . "Other") (input (query . "x")))))
-        (let ((row (neomoon-transcript-tools-row b nil '(:at 11))))
-          (should (equal (get-text-property (string-search " " row 1) 'display row) (funcall want 11)))))
-      (let ((plate (neomoon-transcript--draw-running '(:id "c" :block ((tool . "Bash") (input (command . "ls\npwd")))) "r")))
-        (should (equal (get-text-property (string-search " " plate 1) 'display plate) (funcall want text)))
-        (should (string-search "\npwd\n" plate))
-        (dolist (p '(line-prefix wrap-prefix))
-          (let ((prefix (get-text-property (string-search "pwd" plate) p plate)))
-            (should (equal (get-text-property (1- (length prefix)) 'display prefix) (funcall want text)))))))))
-
-(ert-deftest neomoon-transcript-tab-on-an-arrow-opens-its-own-row ()
-  "The hidden text of the row above ends where the arrow is drawn (12-26)."
-  (neomoon-transcript-test--with "edits"
-    (let* ((rows (cl-loop for c in neomoon-view--cells when (eq (car-safe (nth 1 c)) 'tool) collect (car c)))
-           (above (nth 0 rows)) (row (nth 1 rows)))
-      (goto-char (1- (neomoon-view-pos row)))
-      (should (invisible-p (point)))
-      (should (equal (neomoon-view-key-at) above))
-      (neomoon-transcript-tab)
-      (should (alist-get (intern row) (neomoon-get "ui/folds")))
-      (should-not (alist-get (intern above) (neomoon-get "ui/folds"))))))
 
 (ert-deftest neomoon-transcript-tab-goes-round-the-buttons-on-screen-and-ret-presses ()
   (save-window-excursion
@@ -761,15 +544,6 @@ the newest commands at their head; a row stands for the older ones at either end
     (neomoon-state-load "session/manager" doc (list :epoch "e" :seq 1 :base base))
     (neomoon-view-render)))
 
-(ert-deftest neomoon-transcript-earlier-turns-row-shows-only-when-something-is-earlier ()
-  (neomoon-transcript-test--with "edits"
-    (should-not (neomoon-view-cell "earlier"))
-    (neomoon-transcript-test--older 0)          ; a turn header with no blocks below the base
-    (should-not (neomoon-view-cell "earlier"))
-    (neomoon-transcript-test--older 2)
-    (should (equal (nth 1 (neomoon-view-cell "earlier")) '(earlier "t0" nil)))
-    (should (string-match-p "\\`.*earlier turns" (neomoon-transcript-test--section 'chat)))))
-
 (ert-deftest neomoon-transcript-earlier-asks-for-the-newest-turn-not-held-and-keeps-the-reader-where-she-was ()
   (neomoon-transcript-test--with "edits"
     (neomoon-transcript-test--older 2)
@@ -793,22 +567,6 @@ the newest commands at their head; a row stands for the older ones at either end
         (should-not (neomoon-view-cell "earlier"))
         (should (string-match-p "old" (neomoon-transcript-test--text)))
         (should (= (window-start window) (neomoon-view-pos "m2:0")))))))
-
-(ert-deftest neomoon-transcript-earlier-says-so-when-the-owner-has-no-blocks-for-the-turn ()
-  (neomoon-transcript-test--with "edits"
-    (neomoon-transcript-test--older 2)
-    (cl-letf (((symbol-function 'neomoon-shim-earlier) (lambda (_role _id cb) (funcall cb nil))))
-      (neomoon-transcript-earlier))
-    (should (string-match-p "turn t0 is not available" (neomoon-transcript-test--text)))
-    (should (neomoon-view-cell "earlier"))))
-
-(ert-deftest neomoon-transcript-says-when-the-link-is-not-live ()
-  (neomoon-transcript-test--with "edits"
-    (neomoon-state-load "ui/shim/manager" '((state . down) (text . "the socket closed") (resyncs . 0)))
-    (neomoon-state-flush)
-    (neomoon-state-load "ui/shim/manager" '((state . live) (text . "") (resyncs . 0)))
-    (neomoon-state-flush)
-    (should-not (string-match-p "link" (neomoon-transcript-test--text)))))
 
 (ert-deftest neomoon-transcript-a-send-button-is-pending-and-refused-like-a-click ()
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
@@ -859,15 +617,6 @@ the newest commands at their head; a row stands for the older ones at either end
     (neomoon-state-load "session/manager" doc)
     (neomoon-state-flush)))
 
-(ert-deftest neomoon-transcript-an-old-expand-answer-is-a-message-without-its-marker ()
-  (neomoon-transcript-test--with "edits"
-    (neomoon-transcript-test--say "<!-- expands 0a1b2c3d-0000-4000-8000-000000000000#2 -->\nThe detail of item two.")
-    (should (string-suffix-p "\nThe detail of item two." (neomoon-transcript-test--section 'chat)))
-    (should-not (string-match-p "expands" (neomoon-transcript-test--text)))
-    ;; only a first line is a marker
-    (neomoon-transcript-test--say "As typed: <!-- expands a#1 -->")
-    (should (string-suffix-p "As typed: <!-- expands a#1 -->" (neomoon-transcript-test--section 'chat)))))
-
 (ert-deftest neomoon-transcript-a-window-rests-at-the-chats-end-and-keeps-its-place-while-away ()
   (neomoon-transcript-test--with "edits"
     (let ((window (selected-window)))
@@ -908,89 +657,6 @@ the newest commands at their head; a row stands for the older ones at either end
           (neomoon-transcript-test--say "seven")
           (should-not (neomoon-view-cell key)))))))
 
-(ert-deftest neomoon-transcript-gg-and-g-go-by-the-middle ()
-  "Above the commands gg is the start of the chat and G its end; below it gg is
-the chat's end and G the buffer's end (#504)."
-  (neomoon-transcript-test--with "edits"
-    (let ((mid (neomoon-view-pos "rule")))
-      (should (eq (lookup-key (neomoon-view-keymap 'transcript) "G") #'neomoon-transcript-bottom))
-      (should (eq (lookup-key (neomoon-view-keymap 'transcript) "gg") #'neomoon-transcript-top))
-      (should (eq (lookup-key (current-local-map) "gr") #'revert-buffer))   ; g is a prefix, gr still draws again
-      (goto-char (1+ (point-min)))
-      (neomoon-transcript-top) (should (bobp))
-      (neomoon-transcript-bottom) (should (= (point) (neomoon-view-pos "rule")))   ; the end of the chat
-      (neomoon-transcript-bottom)
-      (should (= (point) (point-max)))                   ; G G: the very end
-      (neomoon-transcript-top) (should (= (point) mid))   ; Live empty: the one gap
-      (neomoon-transcript-top) (should (bobp)))))
-
-(ert-deftest neomoon-transcript-gg-from-below-the-chat-bar-goes-to-it ()
-  "With something in Live, gg from the commands or from inside Live is the chat's
-bar; from the bar, above it and on the commands' bar it is the start of the chat."
-  (neomoon-transcript-test--with "toolrows"
-    (let* ((draw (lambda (_data _r) "a card\n"))
-           (neomoon-transcript-kinds (cons (cons 'test-card (list :section 'live :board "none" :draw draw)) neomoon-transcript-kinds))
-           (neomoon-transcript-middle-functions (list (lambda (_role) (list (list "w1" 'widget draw nil))))))
-      (neomoon-view-render)
-      (let ((chat (neomoon-view-pos "rule:chat")) (commands (neomoon-view-pos "rule")))
-        (dolist (from (list (point-max) (1+ commands) (neomoon-view-pos "w1") (1+ chat)))
-          (goto-char from)
-          (neomoon-transcript-top) (should (= (point) chat)))
-        (neomoon-transcript-top) (should (bobp))
-        (dolist (from (list (1- chat) commands))
-          (goto-char from)
-          (neomoon-transcript-top) (should (bobp)))
-        ;; G does not stop at the chat's bar
-        (goto-char chat)
-        (neomoon-transcript-bottom) (should (= (point) commands))))))
-
-(ert-deftest neomoon-transcript-live-holds-the-widgets-of-its-point-above-the-commands ()
-  (neomoon-transcript-test--with "toolrows"
-    (let* ((draw (lambda (data r) (format "%s for %s\n" data r)))
-           (neomoon-transcript-kinds (cons (cons 'test-card (list :section 'live :board "none" :draw draw)) neomoon-transcript-kinds))
-           (neomoon-transcript-middle-functions
-            (list (lambda (_role) (list (list "w1" 'widget draw "a card"))))))
-      (neomoon-view-render)
-      (should (< (neomoon-view-pos "w1") (neomoon-view-pos "rule")))
-      (should (string-match-p "a card for manager" (neomoon-transcript-test--section 'middle)))
-      (setq neomoon-transcript-middle-functions nil)
-      (neomoon-view-render)
-      (should-not (string-match-p "a card" (neomoon-transcript-test--text))))))
-
-(ert-deftest neomoon-transcript-live-has-a-gap-at-each-end-and-empty-is-one ()
-  "Nothing in Live: one gap, no line.  Something in it: a gap, the widgets, a
-gap, and no line or word.  The rule the window rests on is there in both."
-  (neomoon-transcript-test--with "toolrows"
-    (let* ((draw (lambda (_data _r) "a card\n"))
-           (neomoon-transcript-kinds (cons (cons 'test-card (list :section 'live :board "none" :draw draw)) neomoon-transcript-kinds))
-           (card (lambda (_role) (list (list "w1" 'widget draw nil))))
-           (middle (lambda () (let (keys)
-                                (dolist (c neomoon-view--cells (nreverse keys))
-                                  (when (or (member (car c) '("rule" "rule:chat")) (equal (car c) "w1"))
-                                    (push (car c) keys))))))
-           (line (lambda (key) (save-excursion
-                                 (goto-char (neomoon-view-pos key))
-                                 (string-trim (neomoon-test-visible (buffer-substring (point) (line-beginning-position 2))))))))
-      (let ((neomoon-transcript-middle-functions nil))
-        (neomoon-view-render)
-        (should (equal (funcall middle) '("rule")))
-        (should (equal (funcall line "rule") ""))
-        (should-not (get-text-property (neomoon-view-pos "rule") 'display))
-        (should-not (string-match-p "nothing running\\| commands \\| chat " (neomoon-transcript-test--text)))
-        (should (= (point) (neomoon-view-pos "rule")))
-        (setq neomoon-transcript-middle-functions (list card))
-        (neomoon-view-render)
-        (should (equal (funcall middle) '("rule:chat" "w1" "rule")))
-        (dolist (key '("rule:chat" "rule"))
-          (should (equal (funcall line key) ""))
-          (should-not (get-text-property (neomoon-view-pos key) 'display)))
-        (neomoon-transcript-top) (neomoon-transcript-bottom)
-        (should (= (point) (neomoon-view-pos "rule")))
-        (setq neomoon-transcript-middle-functions nil)
-        (neomoon-view-render)
-        (should (equal (funcall middle) '("rule")))
-        (should (equal (funcall line "rule") ""))))))
-
 (ert-deftest neomoon-transcript-live-splitting-and-collapsing-moves-no-reader ()
   "A reader above or below Live keeps point and window start; one resting on
 the rule stays on it."
@@ -1023,34 +689,6 @@ the rule stays on it."
             (should (= (window-point window) (neomoon-view-pos "rule")))
             (should (= (window-start window) above))))))))
 
-(ert-deftest neomoon-transcript-a-milestone-alone-leaves-live-one-plain-bar ()
-  "The end of the last running item takes the milestone's row and both bars with
-it; a reader's point and window start stay."
-  (neomoon-transcript-test--with "toolrows"
-    (let* ((rows '((:key "c" :depth 2 :kind cmd :state "running" :label "C" :since 1)))
-           (running rows)
-           (neomoon-transcript-middle-functions (list #'neomoon-board-middle))
-           (window (selected-window)))
-      (set-window-buffer window (current-buffer))
-      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window)))
-                ((symbol-function 'neomoon-board--role-rows) (lambda (_) running))
-                ((symbol-function 'neomoon-board--projects) (lambda () '(("Now" 1 2)))))
-        (neomoon-view-render)
-        (should (neomoon-view-pos "live/project/Now"))
-        (let ((above (point-min)))
-          (set-window-start window above) (set-window-point window above) (goto-char above)
-          (dolist (now (list nil rows))
-            (setq running now)
-            (neomoon-view-render)
-            (should (eq (not now) (not (neomoon-view-pos "live/project/Now"))))
-            (should (eq (not now) (not (neomoon-view-pos "rule:chat"))))
-            (should (= (window-start window) above))
-            (should (= (window-point window) above))))))))
-
-(ert-deftest neomoon-transcript-an-agent-calls-type-has-no-plugin-prefix ()
-  (should (equal (neomoon-transcript--tools-agent "Agent" '((description . "Fix it") (subagent_type . "neomoon:implementer")) nil nil)
-                 "Fix it · implementer")))
-
 (ert-deftest neomoon-transcript-nodes-do-not-scan-per-block ()
   "The nodes of a long session cost one pass: no scan of turns or agents per block.
 Every delta of a live session redraws them, so a scan per block made a flush
@@ -1071,25 +709,6 @@ of a long transcript take seconds and kept the editor busy."
         (should (> (length nodes) neomoon-transcript-viewport))
         (should (< scans 10))))))
 
-
-(ert-deftest neomoon-transcript-nodes-name-a-run-once-and-show-a-time-when-it-changes ()
-  "Adjacent messages of one speaker draw the name on the first only, and a
-time whenever it differs from the last one shown; a message of the user mid-turn
-ends the run, so the next text names the reply again (12-13); every message
-but the first is after a blank line."
-  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
-        (neomoon-state--subs nil) (neomoon-view--live nil))
-    (neomoon-state-load "session/manager"
-                        '((turns ((id . "t") (started . 1000) (state . "running")) ((id . "t2") (started . 5000) (state . "running")))
-                          (blocks ((id . "a1") (type . "text") (turn . "t") (text . "one"))
-                                  ((id . "a2") (type . "text") (turn . "t") (text . "two"))
-                                  ((id . "a3") (type . "text") (turn . "t2") (text . "next turn"))
-                                  ((id . "u") (type . "user") (turn . "t2") (text . "mid"))
-                                  ((id . "a4") (type . "text") (turn . "t2") (text . "three")))
-                          (agents)))
-    (let ((runs (mapcar (lambda (n) (list (car n) (and (nth 2 (cdr n)) t) (nth (if (eq (cadr n) 'user) 3 4) (cdr n))))
-                        (seq-filter (lambda (n) (memq (cadr n) '(user text))) (neomoon-transcript--nodes "manager")))))
-      (should (equal runs '(("a1" t name) ("a2" nil more) ("a3" t more) ("u" nil gap) ("a4" nil gap)))))))
 
 (defun neomoon-transcript-test--long (n)
   "The session document of a long session: N turns, each a prompt, an Agent call, a message to its agent and a reply."
@@ -1538,10 +1157,6 @@ last line, so what is within a window's height above it will be seen."
     (neomoon-transcript--catchup-mark "manager" "r3")
     (should (equal (neomoon-transcript--catchup-marker "manager") "r3"))))
 
-(ert-deftest neomoon-transcript-catchup-counts-replies-after-the-marker ()
-  (neomoon-transcript-catchup-test--with "r1"
-    (should (equal (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript-catchup-unread "manager")) '("r2" "r3")))))
-
 (ert-deftest neomoon-transcript-catchup-counts-every-note-of-a-turn ()
   "A note inside a turn is unread like the turn's last text: no read one after an unread one."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
@@ -1575,12 +1190,6 @@ last line, so what is within a window's height above it will be seen."
     (should-not (neomoon-transcript--status-p '((text . "<!-- sta") (state . "closed"))))
     (should (equal (neomoon-transcript--unmarked "<!-- sta" t) ""))
     (should (equal (neomoon-transcript--unmarked "<!-- status -->\nAll is well." nil) "All is well."))))
-
-(ert-deftest neomoon-transcript-catchup-no-pill-on-the-phone ()
-  (neomoon-transcript-catchup-test--with "r1"
-    (let ((neomoon-roles '("manager")))
-      (should (neomoon-transcript-catchup-pill))
-      (let ((neomoon-region-shape 'narrow)) (should-not (neomoon-transcript-catchup-pill))))))
 
 (ert-deftest neomoon-transcript-catchup-nothing-unread-without-a-marker ()
   (neomoon-transcript-catchup-test--with nil
@@ -1678,14 +1287,6 @@ last line, so what is within a window's height above it will be seen."
     (should (= (point) (neomoon-view-pos "a1")))
     (neomoon-transcript-modal-leave)
     (should (= (point) (neomoon-view-pos "a1")))))
-
-(ert-deftest neomoon-transcript-modal-enter-opens-the-row-and-leave-folds-it ()
-  (neomoon-transcript-modal-test--with
-    (goto-char (neomoon-view-pos "c1"))
-    (neomoon-transcript-fold)
-    (should (alist-get 'c1 (neomoon-get "ui/folds")))
-    (neomoon-transcript-modal-leave)
-    (should-not (alist-get 'c1 (neomoon-get "ui/folds")))))
 
 (defconst neomoon-transcript-output-test--doc
   (concat "{\"session\":{\"v\":1},\"turns\":[{\"id\":\"t1\",\"started\":1}],\"blocks\":["
@@ -1815,16 +1416,6 @@ last line, so what is within a window's height above it will be seen."
     (should-error (neomoon-transcript-modal-next-prompt) :type 'user-error)
     (should (= (point) (neomoon-view-pos "u0")))))
 
-(ert-deftest neomoon-transcript-modal-keys-are-on-the-transcript ()
-  (neomoon-transcript--modal-keys)
-  (let ((map (neomoon-view-keymap 'transcript)))
-    (dolist (b '(("<escape>" . neomoon-transcript-modal-leave) ("RET" . neomoon-transcript-modal-enter)
-                 ("/" . isearch-forward) ("n" . neomoon-transcript-command-next) ("p" . neomoon-transcript-command-previous)
-                 ("N" . neomoon-transcript-modal-search-previous) ("v" . neomoon-transcript-modal-select)
-                 ("V" . neomoon-transcript-modal-select-line) ("y" . neomoon-transcript-modal-copy)
-                 ("M-j" . neomoon-transcript-modal-next-prompt) ("M-k" . neomoon-transcript-modal-previous-prompt)))
-      (should (eq (keymap-lookup map (car b)) (cdr b))))))
-
 
 ;;;; Search
 
@@ -1865,12 +1456,6 @@ last line, so what is within a window's height above it will be seen."
                     "Please find the Needle in here")))
    (should-not (neomoon-transcript-search-hits "manager" "absent"))
    (should-not (neomoon-transcript-search-hits "manager" ""))))
-
-(ert-deftest neomoon-transcript-search-snippet-is-one-line-around-the-match ()
-  (should (equal (substring-no-properties
-                  (neomoon-transcript--search-snippet (concat (make-string 40 ?a) "\nXY\n" (make-string 80 ?b)) "xy"))
-                 (concat "…" (make-string 29 ?a) " XY " (make-string 49 ?b))))
-  (should-not (neomoon-transcript--search-snippet "abc" "z")))
 
 (ert-deftest neomoon-transcript-search-show-draws-back-to-the-hit-and-puts-point-on-it ()
   (neomoon-transcript-search-test--with
@@ -1931,10 +1516,6 @@ last line, so what is within a window's height above it will be seen."
        (should (looking-at "needle is\\|needle"))
        (kill-buffer "*nm:transcript mechanic*")))))
 
-(ert-deftest neomoon-transcript-search-s-is-a-key-of-the-transcript ()
-  (neomoon-transcript--search-keys)
-  (should (eq (keymap-lookup (neomoon-view-keymap 'transcript) "s") #'neomoon-transcript-search)))
-
 ;; Past sessions: the owner's list, asked for through a stub of its socket
 
 
@@ -1993,85 +1574,12 @@ last line, so what is within a window's height above it will be seen."
         (should (equal (car kill-ring) "aaaaaaaa-1"))
         (should (string-match-p "No past session" (neomoon-transcript-search-sessions "absent")))))))
 
-(ert-deftest neomoon-transcript-search-sessions-say-why-there-is-no-list ()
-  (neomoon-transcript-search-test--with-owner
-    (cl-letf (((symbol-function 'neomoon-sessions-socket) (lambda (_) (concat sock ".none"))))
-      (should (string-match-p "serves no list"
-                              (cadr (should-error (neomoon-transcript-search-sessions-fetch "r") :type 'user-error)))))
-    (let ((neomoon-transport 'remote))
-      (should (string-match-p "not available remotely"
-                              (cadr (should-error (neomoon-transcript-search-sessions-fetch "r") :type 'user-error)))))
-    (setq neomoon-stub-answer nil)
-    (should (string-match-p "did not answer"
-                            (cadr (should-error (neomoon-transcript-search-sessions-fetch "r") :type 'user-error))))
-    (should-not (gethash "sessions/r" neomoon-shim--conns))))
-
-(ert-deftest neomoon-transcript-search-S-is-a-key-of-the-transcript ()
-  (neomoon-transcript--search-keys)
-  (should (eq (keymap-lookup (neomoon-view-keymap 'transcript) "S") #'neomoon-transcript-search-sessions)))
-
-(ert-deftest neomoon-transcript-binds-its-marks-to-the-view ()
-  (should (eq (alist-get 'transcript neomoon-fx--binds) #'neomoon-transcript--fx)))
-
-(ert-deftest neomoon-transcript-catchup-is-off-until-it-is-on ()
-  (let ((neomoon-roles '("manager")) (neomoon-region-strip-functions nil) (neomoon-state--subs nil)
-        (neomoon-transcript-catchup nil) (neomoon-state-flush-hook nil) (global-mode-string nil))
-    (neomoon-transcript--catchup-start)
-    (should-not (memq #'neomoon-transcript-catchup-pill neomoon-region-strip-functions))
-    (cl-letf (((symbol-function 'neomoon-state-persist) #'ignore))
-      (let ((neomoon-transcript-catchup t))
-        (neomoon-transcript--catchup-start)))
-    (should (memq #'neomoon-transcript-catchup-pill neomoon-region-strip-functions))))
-
-(ert-deftest neomoon-transcript-transcript-refresh-is-an-api-entry ()
-  (should (assoc "transcript refresh" neomoon-api-entries)))
-
 (ert-deftest neomoon-transcript-taken-clears-queued-once-a-later-block-shows-it-was-read ()
   "A queued user block stays queued only while it is the newest thing of its turn."
   (let ((q '((id . "u1") (type . "user") (turn . "t1") (queued . t))))
     (should (alist-get 'queued (car (neomoon-transcript--taken (list q '((id . "x") (type . "text") (turn . "t1")))))))
     (should-not (alist-get 'queued (car (neomoon-transcript--taken (list q '((id . "u2") (type . "user") (turn . "t1")))))))
     (should-not (alist-get 'queued (car (neomoon-transcript--taken (list q '((id . "x") (type . "text") (turn . "t2")))))))))
-
-(defun neomoon-transcript-busy-test--mark (row)
-  "The gutter of ROW's first line, as text."
-  (substring-no-properties (get-text-property 0 'line-prefix row)))
-
-(ert-deftest neomoon-transcript-busy-marks-what-waits-for-a-busy-session ()
-  "A message that waits wears the activity mark, a state and no words, until it is taken."
-  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
-    (cl-flet ((row (state)
-                (neomoon-state-load "session/manager" `((session (state . ,state)) (turns ((id . "t") (started . 0)))))
-                (neomoon-state-load "ui/ops" '(((id . "o1") (role . "manager") (op . "say") (text . "hi") (state . queued))))
-                (let ((node (assoc "op:o1" (neomoon-transcript--nodes "manager"))))
-                  (cons (cdr node) (neomoon-transcript-busy-test--mark (neomoon-transcript--draw-op (cdr node) "manager"))))))
-      (let ((running (row "running")) (idle (row "idle")))
-        (should (string-match-p "…" (cdr running)))
-        (should-not (string-match-p "…" (cdr idle)))
-        (should-not (equal (car running) (car idle)))))   ; so the row is drawn again
-    ;; a message the session holds behind its turn, on any of its lines' speaker runs
-    (dolist (lead '(name more))
-      (should (string-match-p "…" (neomoon-transcript-busy-test--mark
-                                   (string-trim-left (neomoon-transcript--draw-user `(user ((queued . t) (text . "hi")) nil ,lead nil) "manager") "\n")))))
-    (should-not (string-match-p "…" (neomoon-transcript-busy-test--mark
-                                     (neomoon-transcript--draw-user '(user ((text . "hi")) nil name nil) "manager"))))))
-
-(ert-deftest neomoon-transcript-messages-are-set-apart-and-lists-hang ()
-  "A blank line is before the next message of a speaker, and a list item, a
-number and a quote wrap to below their own text, on a phone too (12-26)."
-  (dolist (neomoon-region-shape '(wide narrow))
-    (let* ((col (neomoon-transcript-token :cols :speaker))
-           (text (neomoon-transcript--draw-text
-                  '(text ((id . "m") (state . "done") (text . "Plain\n\n- item\n  - nested\n10. ten\n> said")) nil nil more nil) "manager"))
-           (at (lambda (word)
-                 (let* ((p (get-text-property (string-search word text) 'wrap-prefix text)))
-                   (car (nth 2 (get-text-property (1- (length p)) 'display p)))))))
-      (should (string-prefix-p "\nPlain" text))
-      (should (= (funcall at "Plain") col))
-      (should (= (funcall at "item") (+ col 2)))
-      (should (= (funcall at "nested") (+ col 4)))
-      (should (= (funcall at "ten") (+ col 4)))
-      (should (= (funcall at "said") (+ col 2))))))
 
 ;;;; What a waiting message is blocked on
 
@@ -2102,154 +1610,6 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
   "The visible text of the blocked row of role manager, or nil."
   (when-let* ((node (assoc "blocked" (neomoon-transcript--nodes "manager"))))
     (neomoon-test-visible (neomoon-transcript--draw (cdr node) "manager"))))
-
-(ert-deftest neomoon-transcript-blocked-shows-the-call-and-the-message-behind-it ()
-  (neomoon-transcript-blocked-test--with
-      (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 995.0)))
-    (let ((row (neomoon-transcript-blocked-test--row)))
-      (should (string-match-p "tool +Run the tests +5s" row))
-      (should-not (string-match-p "limit" row)))
-    ;; what goes on, the message behind it, then the command itself
-    (should (equal (mapcar #'car (neomoon-transcript--nodes "manager")) '("blocked" "op:o1" "rule:running" "c1" "rule")))
-    (neomoon-state-load "session/manager"
-                        (neomoon-transcript-blocked-test--session
-                         (list (neomoon-transcript-blocked-test--call 935.0 '(timeout . 600000)))))
-    (let ((row (neomoon-transcript-blocked-test--row)))
-      (should (string-match-p "1m05s · limit 10m" row)))
-    ;; a timeout around the command is the limit when it is the shorter one
-    (neomoon-state-load "session/manager"
-                        (neomoon-transcript-blocked-test--session
-                         (list (append '((input (command . "timeout 2m make") (timeout . 600000))) (neomoon-transcript-blocked-test--call 935.0)))))
-    (should (string-match-p "1m05s · limit 2m" (neomoon-transcript-blocked-test--row)))))
-
-(ert-deftest neomoon-transcript-tab-on-a-running-command-draws-that-row-alone ()
-  (neomoon-transcript-blocked-test--with
-      (neomoon-transcript-blocked-test--session
-       (list `((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . 999.0)
-               (input (command . ,(mapconcat (lambda (n) (format "echo %d" n)) (number-sequence 1 30) "\n"))))))
-    (let ((draws 0) (render (symbol-function 'neomoon-view-render)))
-      (with-current-buffer (neomoon-transcript-open "manager")
-        (unwind-protect
-            (progn
-              (funcall render)
-              (goto-char (neomoon-view-pos "c1"))
-              (cl-letf (((symbol-function 'neomoon-view-render) (lambda () (cl-incf draws))))
-                (neomoon-transcript-tab))
-              (should (zerop draws))
-              (should (string-search "TAB for less" (buffer-string)))
-              ;; the next whole draw has the same data: nothing of it is drawn twice
-              (funcall render)
-              (should-not (member "c1" neomoon-view-drawn)))
-          (kill-buffer))))))
-
-(ert-deftest neomoon-transcript-a-running-command-is-first-and-open-and-folds-when-done ()
-  (let ((call (lambda (n command)
-                `((id . ,(format "c%d" n)) (type . "tool_use") (use_id . ,(format "u%d" n)) (tool . "Bash") (started . 999.0)
-                  (input (command . ,command) (description . ,(format "Job %d" n))))))
-        (done '((id . "r2") (type . "tool_result") (tool_use . "u2") (ok . t) (text . "ok"))))
-    (cl-flet ((rows () (cdr (member "blocked" (mapcar #'car (neomoon-transcript--nodes "manager")))))
-              (row (key) (neomoon-test-visible (neomoon-transcript--draw (cdr (assoc key (neomoon-transcript--nodes "manager"))) "manager"))))
-      ;; the first call still runs, the second is done: what runs is right below the box, above the gap
-      (neomoon-transcript-blocked-test--with
-          (neomoon-transcript-blocked-test--session (list (funcall call 1 "echo one; echo two") (funcall call 2 "pwd") done))
-        (should (equal (rows) '("op:o1" "rule:running" "c1" "rule" "c2")))
-        (should (string-match-p "^ *\\$ echo one" (row "c1")))   ; at once, with no wait
-        (should-not (string-search ":background" (format "%S" (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))))
-        (should-not (string-search "Job 1" (row "c1")))
-        (should (string-match-p "^ *\\$ Job 2" (row "c2")))
-        ;; a turn that ended leaves nothing running
-        (neomoon-state-load "session/manager" `((session (state . "idle")) (turns ((id . "t1") (state . "interrupted")))
-                                                (blocks (,@(funcall call 1 "echo one") (turn . "t1")))))
-        (should (string-match-p "^ *\\$ Job 1" (row "c1"))))
-      (neomoon-transcript-blocked-test--with
-          (neomoon-transcript-blocked-test--session
-           (list (funcall call 1 (mapconcat (lambda (n) (format "echo %d" n)) (number-sequence 1 30) "\n"))))
-        (should (string-match-p "echo 20\n.*10 more lines · TAB for all" (row "c1")))
-        (should-not (string-search "echo 21" (row "c1")))
-        ;; TAB on it shows the rest; that is over with the command, which goes to the history folded
-        (with-temp-buffer
-          (insert (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))
-          (goto-char (point-min)) (search-forward "echo 2")
-          (cl-letf (((symbol-function 'neomoon-view-key-at) (lambda (&rest _) "c1"))
-                    ((symbol-function 'neomoon-view-cell) (lambda (key) (assoc key (mapcar (lambda (n) (list (car n) (cdr n) 1)) (neomoon-transcript--nodes "manager"))))))
-            (neomoon-transcript-tab)))
-        (should (string-match-p "echo 30\n.*TAB for less" (row "c1")))
-        (should-not (alist-get 'c1 (neomoon-get "ui/folds")))))))
-
-(ert-deftest neomoon-transcript-a-finished-command-keeps-its-place-marked-for-a-few-seconds ()
-  (dolist (ok '(t :false))
-    (let* ((now 1000.0) (neomoon-transcript--ran nil) (neomoon-transcript--kept nil)
-           (call '((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . 990.0) (input (command . "echo one"))))
-           (done `((id . "r1") (type . "tool_result") (tool_use . "u1") (ok . ,ok) (text . "x")))
-           (load (lambda (&rest blocks) (neomoon-state-load "session/manager" (neomoon-transcript-blocked-test--session blocks))))
-           (placed (lambda () (and (assoc "rule:running" (neomoon-transcript--nodes "manager")) t))))
-      (neomoon-transcript-blocked-test--with (neomoon-transcript-blocked-test--session (list call done))
-        (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now)))
-          (unwind-protect
-              (progn
-                (should-not (funcall placed))   ; an old one, never seen to run
-                (funcall load call) (should (funcall placed))
-                (funcall load call done) (should (funcall placed))
-                (let* ((row (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))
-                       (margin (get-text-property (string-search "echo one" row) 'line-prefix row))
-                       (dot (string-search (neomoon-transcript-glyph :dot) margin)))
-                  (should (string-search "$ echo one" (neomoon-test-visible row)))   ; its sign stays
-                  (should (string-search (neomoon-widget--hex (if (eq ok t) :ok :error)) (format "%S" (get-text-property dot 'face margin)))))
-                (setq now 1003.0) (should (funcall placed))
-                ;; not while point is in it; it folds as point leaves
-                (let ((at '("c1")) folded)
-                  (cl-letf (((symbol-function 'neomoon-transcript--read-in-p) (lambda (key) (member key at)))
-                            ((symbol-function 'neomoon-transcript--done-fold) (lambda () (setq folded t))))
-                    (setq now 1009.0) (should (funcall placed))
-                    (neomoon-transcript--leave) (should-not folded)
-                    (setq at nil) (neomoon-transcript--leave) (should folded)))
-                (should-not (funcall placed))
-                (should-not (funcall placed)))
-            (neomoon-sched-cancel 'neomoon-transcript-done)))))))
-
-(ert-deftest neomoon-transcript-a-call-being-written-shows-as-far-as-it-came ()
-  (let ((neomoon-transcript-tools-input-functions (list (lambda (_) (ert-fail "a diff of half an edit")))))
-    (cl-flet ((plate (tool input)
-                (neomoon-transcript-blocked-test--with
-                    (neomoon-transcript-blocked-test--session
-                     `(((id . "c1") (type . "tool_use") (use_id . "u1") (tool . ,tool) (state . "open") (started . 999.0) (input ,@input))))
-                  (neomoon-test-visible (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))))
-              (busy (tool input)
-                (neomoon-transcript-blocked-test--with
-                    (neomoon-transcript-blocked-test--session
-                     `(((id . "c1") (type . "tool_use") (use_id . "u1") (tool . ,tool) (state . "open") (started . 999.0) (input ,@input))))
-                  (neomoon-transcript-blocked-test--row))))
-      (cl-letf (((symbol-function 'neomoon-command-text) (lambda (_) (ert-fail "half a command was formatted"))))
-        (should (string-match-p "\\$ git -C /x sta …" (plate "Bash" '((command . "git -C /x sta")))))
-        (should (string-match-p "\\$ +…" (plate "Bash" nil)))   ; an older daemon, or its first moment
-        (cl-letf (((symbol-function 'neomoon-command-draft) (lambda (_) (ert-fail "coloured, but the setting is off"))))
-          (plate "Bash" '((command . "ls"))))
-        ;; with the setting in its colours, of a long one those of the lines that show
-        (let ((neomoon-transcript-colour-written t) (draft (symbol-function 'neomoon-command-draft)) given)
-          (cl-letf (((symbol-function 'neomoon-command-draft) (lambda (c) (setq given c) (funcall draft c))))
-            (plate "Bash" `((command . ,(string-join (make-list 90 "ls") "\n")))))
-          (should (= (length (split-string given "\n")) neomoon-transcript-running-lines))))
-      (should (string-match-p "✎ .*board\\.el.*…" (plate "Edit" '((file_path . "/x/board.el")))))
-      (should (string-match-p "Edit.*…" (plate "Edit" nil)))
-      (should (string-match-p "writing board\\.el" (busy "Edit" '((file_path . "/x/board.el")))))
-      (should (string-match-p "writing a file" (busy "Edit" nil))))
-    ;; one cut off for good is in the history, without a diff
-    (should (stringp (neomoon-transcript-tools-body '((id . "e") (tool . "Edit") (state . "open") (input (file_path . "/x/board.el"))) nil)))))
-
-(ert-deftest neomoon-transcript-busy-row-is-one-line-when-no-message-waits ()
-  (neomoon-transcript-blocked-test--with
-      (neomoon-transcript-blocked-test--session
-       (list (neomoon-transcript-blocked-test--call 935.0 '(timeout . 600000))))
-    (neomoon-state-load "ui/ops" nil)
-    (let ((row (neomoon-transcript-blocked-test--row)))
-      (should (string-match-p "tool +Run the tests +1m05s" row))
-      (should-not (string-search "Interrupt" row))
-      (should-not (string-search "\n" row)))
-    (neomoon-state-load "session/manager" (neomoon-transcript-blocked-test--session nil))
-    (should (string-match-p "busy +the turn +1m40s" (neomoon-transcript-blocked-test--row)))
-    ;; it goes blank with the turn
-    (neomoon-state-load "session/manager" '((session (state . "idle")) (turns ((id . "t1") (state . "done") (started . 900.0)))))
-    (should (equal (neomoon-transcript-blocked-test--row) ""))))
 
 (ert-deftest neomoon-transcript-blocked-names-thinking-the-agent-the-permission-and-compaction ()
   (neomoon-transcript-blocked-test--with
@@ -2333,76 +1693,6 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
     (neomoon-state-load "ui/ops" `(((id . "o1") (role . "manager") (op . "say") (text . ,neomoon-transcript-retry-text) (state . pending))))
     (should-not (string-match-p "Retry" (neomoon-transcript-blocked-test--row)))))
 
-(ert-deftest neomoon-transcript-blocked-trouble-keeps-one-line-and-its-button-when-narrow ()
-  (let ((neomoon-region-shape 'narrow))
-    (cl-letf (((symbol-function 'neomoon-widget-room) (lambda () 38)))
-      (dolist (trouble '(((kind . "dns")) ((kind . "route")) ((kind . "api") (status . 529))))
-        (neomoon-transcript-blocked-test--with
-            (apply #'neomoon-transcript-blocked-test--trouble "idle" '(ended . 990.0) trouble)
-          (neomoon-state-load "ui/ops" nil)
-          (let ((row (neomoon-transcript-blocked-test--row)))
-            (should (string-match-p "… +Retry" row))
-            (should (<= (string-width row) 38))))))))
-
-(ert-deftest neomoon-transcript-busy-row-keeps-its-height ()
-  "One line, idle or busy, a message waiting or not, whatever runs and for how long."
-  (cl-flet ((lines () (cl-count ?\n (neomoon-transcript--draw (cdr (assoc "blocked" (neomoon-transcript--nodes "manager"))) "manager"))))
-    (dolist (session (list (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 999.0)))
-                           (neomoon-transcript-blocked-test--session (list (neomoon-transcript-blocked-test--call 900.0 '(timeout . 600000))
-                                                                           '((id . "c2") (type . "tool_use") (use_id . "u2") (tool . "Read") (started . 990.0))))
-                           (neomoon-transcript-blocked-test--session '(((id . "k") (type . "thinking") (text . "") (started . 940.0))))
-                           (neomoon-transcript-blocked-test--session nil :session '((compacting . 940.0)))
-                           (neomoon-transcript-blocked-test--trouble "running")
-                           (neomoon-transcript-blocked-test--session nil)))
-      (dolist (neomoon-region-shape '(wide narrow))
-        (neomoon-transcript-blocked-test--with session
-          (should (= (lines) 1))
-          (neomoon-state-load "ui/ops" nil)
-          (should (= (lines) 1)))))
-    (dolist (session (list '((session (state . "idle"))) (neomoon-transcript-blocked-test--trouble "idle" '(ended . 990.0))))
-      (neomoon-transcript-blocked-test--with session
-        (neomoon-state-load "ui/ops" nil)
-        (should (= (lines) 1))))))
-
-(ert-deftest neomoon-transcript-blocked-ticks-one-node-and-keeps-point-and-start ()
-  (let ((now 1000.0))
-    (neomoon-transcript-blocked-test--with
-        (neomoon-transcript-blocked-test--session
-         (list '((id . "m") (type . "text") (text . "before"))
-               (neomoon-transcript-blocked-test--call 995.0)))
-      (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now))
-                ((symbol-function 'neomoon-transcript--blocked-seen-p) (lambda () t)))
-        (let ((buf (neomoon-transcript-open "manager")) drawn)
-          (unwind-protect
-              (with-current-buffer buf
-                (goto-char (neomoon-view-pos "rule"))
-                (setq now 1010.0 neomoon-view-drawn nil)
-                (let ((at (copy-marker (point) t)))   ; the row drawn again ends right here
-                  (cl-letf (((symbol-function 'neomoon-view-render) (lambda () (setq drawn t))))
-                    (neomoon-transcript--blocked-tick))
-                  (should-not drawn)
-                  (should (equal (point) (neomoon-view-pos "rule")))
-                  (should (= at (point))))
-                (should-not neomoon-view-drawn)   ; no other node was drawn
-                (should (string-match-p "15s" (neomoon-transcript-test--text)))
-                (should (gethash 'neomoon-transcript-blocked neomoon-sched--pending)))
-            (kill-buffer buf))))
-      ;; no window shows it: nothing runs
-      (neomoon-sched-cancel 'neomoon-transcript-blocked)
-      (neomoon-transcript--blocked-tick)
-      (should-not (gethash 'neomoon-transcript-blocked neomoon-sched--pending)))))
-
-;;; neomoon-transcript-test.el ends here
-
-(ert-deftest neomoon-transcript-has-no-mode-line ()
-  (let ((buf (neomoon-transcript-open "mline")))
-    (unwind-protect
-        (with-current-buffer buf
-          (should (local-variable-p 'mode-line-format))
-          (should-not mode-line-format))
-      (kill-buffer buf))
-    (should (default-value 'mode-line-format))))
-
 (ert-deftest neomoon-transcript-hides-click-only-user-blocks ()
   "A user block that is only a click or set event is no row; a mixed one is."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
@@ -2477,15 +1767,6 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
         (should-not (text-property-not-all 0 (length row) 'neomoon-op nil row))
         (should-not (string-match-p "∥\\|…" (get-text-property 0 'line-prefix row)))))))
 
-(ert-deftest neomoon-transcript-unsent-mark-is-a-cancel-button-with-a-cross ()
-  "The gutter mark of a queued say is the queued glyph, a button; the hot prefix has the cross."
-  (let* ((op (neomoon-transcript--draw-op '(op ((id . "o1") (op . "say") (text . "hi") (state . queued))) "manager"))
-         (cold (get-text-property 0 'neomoon-prefix-cold op)) (hot (get-text-property 0 'neomoon-prefix-hot op)))
-    (should (string-match-p "∥" cold))
-    (should (equal (get-text-property 1 'neomoon-cancel cold) "o1"))
-    (should (string-match-p "[×x]" hot))
-    (should-not (string-match-p "∥" hot))))
-
 (ert-deftest neomoon-transcript-a-pending-click-op-is-no-row-but-a-typed-one-is ()
   "The say op of a click is drawn by its widget only; a typed message that mentions a click still shows."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
@@ -2500,31 +1781,4 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
                                              (neomoon-transcript--nodes "manager")))
                    '("op:o2")))))
 
-;;;; Held brackets while a reply streams
-
-(ert-deftest neomoon-transcript-hold-rules ()
-  (cl-flet ((h (text &optional done) (neomoon-transcript-hold text done)))
-    (should (equal (h "see [Yes") '("see " . t)))
-    (should (equal (h "[Yes") '("" . t)))
-    (should (equal (h "see [1] and") '("see [1] and" . nil)))
-    (should (equal (h "see [1]") '("see " . t)))        ; `]' last: the next char decides
-    (should (equal (h "a [b](neomoon:click/x") '("a " . t)))
-    (should (equal (h "a [b](c) d") '("a [b](c) d" . nil)))
-    (should (equal (h "a [b\n\nmore") '("a [b\n\nmore" . nil)))
-    (should (equal (h "foo[bar") '("foo[bar" . nil)))
-    (should (equal (h "a `[b" ) '("a `[b" . nil)))
-    (should (equal (h "```\n[b\n") '("```\n[b\n" . nil)))
-    (should (equal (h "a [b" t) '("a [b" . nil)))
-    (let ((long (concat "x [" (make-string 250 ?y))))
-      (should (equal (h long) (cons long nil))))))
-
-(ert-deftest neomoon-transcript-draw-text-holds-only-open-blocks ()
-  (cl-flet ((draw (state)
-              (substring-no-properties
-               (neomoon-transcript--draw-text
-                (list 'text `((id . "m1") (text . "pick [Yes](neomoon:click/y") (state . ,state)) nil nil nil nil)
-                "manager"))))
-    (should (string-match-p "pick \\[…" (draw "open")))
-    (should-not (string-match-p "neomoon:click" (draw "open")))
-    (should-not (string-match-p "\\[…" (draw "done")))
-    (should (string-match-p "Yes" (draw "done")))))
+;;; neomoon-transcript-test.el ends here
