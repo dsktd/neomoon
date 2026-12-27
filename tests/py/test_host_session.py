@@ -86,7 +86,7 @@ class Sessions(unittest.TestCase):
         (self.top / "identities").mkdir()
         (self.top / "identities/agent.json").write_text('{"name": "Tally"}')
         _, lines = self.follower("")
-        self.assertEqual(json.loads(lines.readline()), {"roles": [
+        self.assertEqual(json.loads(lines.readline()), {"you": "laptop", "roles": [
             {"key": "manager", "name": "Tally", "colour": [1, 2, 3]}, {"key": "mechanic", "name": "Bolt", "colour": None}]})
         self.assertEqual(lines.readline(), b"")
 

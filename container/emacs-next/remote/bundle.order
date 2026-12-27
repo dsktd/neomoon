@@ -20,6 +20,7 @@ neomoon-talk.el
 neomoon-embed.el
 neomoon-stage.el
 neomoon-health.el
+neomoon-hosts.el
 neomoon-inbox.el
 neomoon-preload.el
 neomoon-presence.el

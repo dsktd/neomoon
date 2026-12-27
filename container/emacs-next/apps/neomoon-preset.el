@@ -290,9 +290,12 @@ They are asked whenever the menu opens: an app that is off returns nil.")
   s)
 
 (defun neomoon-preset--role-tabs-state (role)
-  "(MARK UNREAD ATTENTION) of ROLE: waiting, working, the unread replies."
+  "(MARK UNREAD ATTENTION OFF) of ROLE: waiting, working, the unread replies.
+OFF: it is on another host, which does not answer; its last state says nothing."
   (let ((mark (neomoon-preset--role-mark role)))
-    (list mark (neomoon-transcript-catchup-count role) (equal mark " !"))))
+    (if (and (neomoon-role-host role) (not (eq (neomoon-get (concat "ui/shim/" role) 'state) 'live)))
+        (list "" (neomoon-transcript-catchup-count role) nil t)
+      (list mark (neomoon-transcript-catchup-count role) (equal mark " !") nil))))
 
 (defun neomoon-preset-role-frame (role)
   "The other frame that shows ROLE, if any."
@@ -316,7 +319,7 @@ They are asked whenever the menu opens: an app that is off returns nil.")
 
 (defun neomoon-preset-tab-icon (role &optional colour)
   "ROLE's tab icon per `neomoon-preset-tab-icons' (SVG in COLOUR), or nil."
-  (when-let* ((row (or (assoc role neomoon-preset-tab-icon-table) (assq t neomoon-preset-tab-icon-table)))
+  (when-let* ((row (or (assoc (neomoon-role-key role) neomoon-preset-tab-icon-table) (assq t neomoon-preset-tab-icon-table)))
               (set neomoon-preset-tab-icons))
     (or (and (memq set '(auto nerd)) (display-graphic-p) (require 'nerd-icons nil t)
              (ignore-errors (let ((icon (nerd-icons-mdicon (nth 1 row))))
@@ -333,12 +336,13 @@ They are asked whenever the menu opens: an app that is off returns nil.")
 
 (defun neomoon-preset--role-tabs-item (role current)
   "The tab bar item of ROLE; CURRENT is the role in focus."
-  (pcase-let* ((`(,mark ,unread ,waiting) (neomoon-preset--role-tabs-state role))
+  (pcase-let* ((`(,mark ,unread ,waiting ,off) (neomoon-preset--role-tabs-state role))
+               (colour (if off (neomoon-theme-color 'dim) (neomoon-role-colour role)))
                (here (equal role current))
                (pad (make-string neomoon-preset-tab-padding ?\s))
-               (attn (or waiting (and (> unread 0) (not here))))
+               (attn (and (not off) (or waiting (and (> unread 0) (not here)))))
                (icon (neomoon-preset-tab-icon role (if attn (face-foreground 'neomoon-preset-role-tab-attention nil t)
-                                                     (neomoon-role-colour role))))
+                                                     colour)))
                (text (concat pad (and icon (concat icon " ")) (neomoon-role-name role) mark
                              (if (> unread 0) (format " %d" unread) "")
                              (if (neomoon-preset-role-frame role) " ⧉") pad)))
@@ -346,10 +350,11 @@ They are asked whenever the menu opens: an app that is off returns nil.")
       ,(neomoon-preset--busy-colour
         (propertize text 'face (neomoon-preset--tab-face
                                 (append (if attn '(neomoon-preset-role-tab-attention)
-                                          `((:foreground ,(neomoon-role-colour role))))
+                                          `((:foreground ,colour)))
                                         (list (if here 'tab-bar-tab 'tab-bar-tab-inactive))))))
       ,(lambda () (interactive) (neomoon-preset-role-show role))
-      :help ,(format "Show %s" (neomoon-role-name role)))))
+      :help ,(concat "Show " (neomoon-role-name role) (and-let* ((host (neomoon-role-host role))) (concat " on " host))
+                     (and off (format ": %s" (or (neomoon-get (concat "ui/shim/" role) 'text) "not connected")))))))
 
 (defun neomoon-preset-tab-bar-install (&rest _)
   "Fill the tab bar: a tab per role, the slot's name at the right end.
@@ -384,10 +389,13 @@ The slots look alike otherwise; a glance at the bar tells them apart."
   (add-hook hook #'neomoon-preset--role-tabs-forget))
 
 (defun neomoon-preset-role-tabs-format ()
-  "The tab bar entry: one tab per role."
+  "The tab bar entry: one tab per role, a gap between those of two hosts."
   (with-memoization (alist-get (selected-frame) neomoon-preset--role-tabs-items)
-    (let ((current (neomoon-get "ui/focus" 'role)))
-      (mapcar (lambda (role) (neomoon-preset--role-tabs-item role current)) (neomoon-board-session-roles)))))
+    (let ((current (neomoon-get "ui/focus" 'role)) (roles (neomoon-board-session-roles)))
+      (cl-loop for role in roles for host = (neomoon-role-host role) for last = host then before
+               unless (equal host last) collect '(neomoon-hosts-gap menu-item "    " ignore)
+               collect (neomoon-preset--role-tabs-item role current)
+               for before = host))))
 
 (defun neomoon-preset-role-show (role)
   "Show ROLE: raise the frame that has it, else focus its session here."

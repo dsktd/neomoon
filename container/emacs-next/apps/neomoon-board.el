@@ -648,11 +648,16 @@ waits on them, grey while it is queued or has been quiet."
                     queue)))))
 
 (defun neomoon-board-session-roles ()
-  "The roles with a session document: `neomoon-roles' first, then the rest."
-  (append neomoon-roles
-          (cl-loop for k in (neomoon-state-keys)
-                   for r = (and (string-prefix-p "session/" k) (substring k 8))
-                   when (and r (not (member r neomoon-roles))) collect r)))
+  "The roles with a session document, and those of the other hosts, on or off.
+In the order of `neomoon-role-order'; this host's are `neomoon-roles', then
+the rest."
+  (let ((known (append neomoon-roles
+                       (cl-loop for (host . roles) in (neomoon-get "ui/hosts" 'hosts)
+                                append (mapcar (lambda (r) (format "%s:%s" host (alist-get 'key r))) roles)))))
+    (neomoon-role-order
+     (append known (cl-loop for k in (neomoon-state-keys)
+                            for r = (and (string-prefix-p "session/" k) (substring k 8))
+                            when (and r (not (member r known))) collect r)))))
 
 (defvar neomoon-board-rows-functions nil
   "A point: functions of no argument that return rows to list after the queue.")
