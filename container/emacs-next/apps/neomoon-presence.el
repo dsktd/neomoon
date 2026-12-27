@@ -35,8 +35,7 @@
 
 ;; `neomoon-presence-persona-enabled' and `-persona-per-hour': whether Haiku may
 ;; pick a recipe for a resting wisp, how many an hour; `-whimsy'; `-vibe' and
-;; `-vibe-dim' dim every region but main and foot.  `neomoon-presence-play': the
-;; game a rested wisp plays around the text.  `neomoon-presence-recipes':
+;; `-vibe-dim' dim every region but main and foot.  `neomoon-presence-recipes':
 ;; a host's own, data never code, (:name N :doc D :mood M :spot S).
 ;; `neomoon-presence-wisp-family' (`tether': the thread to a parent).  The points
 ;; `-wisp-shape-functions' (ID MOOD SPOT: return (MOOD . SPOT)) and
@@ -118,10 +117,6 @@
 (defcustom neomoon-presence-make-way t
   "Non-nil: a wisp near point backs off while the user types."
   :type 'boolean :group 'neomoon-presence)
-(defcustom neomoon-presence-play t
-  "Non-nil: a long-rested wisp now and then slides through the white space.
-It threads the gaps between paragraphs of the main window, around the text."
-  :type 'boolean :group 'neomoon-presence)
 (defcustom neomoon-presence-mail t
   "Non-nil: a message between two agents runs as dots from wisp to wisp.
 A brief to a subagent, a SendMessage, a subagent's report and a line one
@@ -145,6 +140,13 @@ LINE is the frame point of the edit the wisp's fishing line ends at, or nil.")
 (defvar neomoon-presence-wisp-talk-functions nil
   "Functions called with a role when its wisp is right-clicked.
 They run until one returns non-nil.")
+(defvar neomoon-presence-trip-functions nil
+  "Functions called with a wisp that has rested long and may leave its place.
+The first to return non-nil has it; else it looks about or visits.")
+(defvar neomoon-presence-game nil
+  "How a wisp with a :play is moved, a plist, or nil without the app neomoon-play.
+:wgsl defines `wplay', its place at a time, and :uniforms returns what that
+reads; :place says where the wisp W is drawn now, :drop forgets the game.")
 (defvar neomoon-presence-recipes nil
   "A host's own recipes, in the form of `neomoon-presence-recipe-presets'.")
 
@@ -155,7 +157,7 @@ They run until one returns non-nil.")
 
 (defconst neomoon-presence-wisp-slots 4
   "Wisps at a time.  Each takes three of the renderer's 40 vec4 uniforms.
-The layer has one more for its switches, `wk', and five for a game's path.")
+The layer has one more for its switches, `wk', and a game's own.")
 (defconst neomoon-presence--wisp-fade 1.3 "Seconds a wisp takes to fade out, as the shader has it.")
 (defconst neomoon-presence--wisp-reach 56.0 "Pixels from a wisp's place within which a right-click is its.")
 (defconst neomoon-presence--wisp-moods '(calm accent warn done bad)
@@ -581,7 +583,6 @@ Every change to a session, its `stream' too, lets the ink follow its reply.
 A changed inbox of the bus sends its new messages.
 The sync is one deferred job for all changes until it runs: a place measured
 before the changed text is displayed lays out the window anew, 5 ms a row."
-  (neomoon-presence--play-check)
   (dolist (key (delete-dups (mapcar #'car paths)))
     (when (string-prefix-p "mail/" key) (neomoon-presence--mail-bus (substring key 5))))
   (dolist (key (delete-dups (mapcar #'car paths)))
@@ -860,8 +861,9 @@ selected window's middle); visit, beside another wisp."
         (cons (+ (car (plist-get o :to)) 55) (- (cdr (plist-get o :to)) 25))))))
 
 (defun neomoon-presence--trip-maybe ()
-  "Maybe send a wisp that has rested five minutes on a trip: play, look or visit.
-Energy, curiosity and sociability weigh them; none under reduced motion,
+  "Maybe send a wisp that has rested five minutes on a trip: look or visit,
+or what one of `neomoon-presence-trip-functions' has for it.
+Curiosity and sociability weigh them; none under reduced motion,
 without whimsy, for a wisp the user put or one with a recipe."
   (let ((now (float-time)))
     (when-let* (((and neomoon-presence-whimsy (not neomoon-reduced-motion) (> now neomoon-presence--trip-next)))
@@ -874,8 +876,7 @@ without whimsy, for a wisp the user put or one with a recipe."
                         neomoon-presence--wisps))
                 ((< (random 100) 60))
                 (w (nth (random (length cands)) cands)) (id (plist-get w :id))
-                ((not (and neomoon-presence-play (< (random 100) (* 60 (neomoon-presence-temper id 'energy)))
-                           (neomoon-presence--play-start w)
+                ((not (and (run-hook-with-args-until-success 'neomoon-presence-trip-functions w)
                            (setq neomoon-presence--trip-next (+ now (* 60 (+ 6 (random 7))))))))
                 (c (neomoon-presence-temper id 'curiosity))
                 (s (if (cdr neomoon-presence--wisps) (neomoon-presence-temper id 'sociability) 0.0))
@@ -948,38 +949,6 @@ without whimsy, for a wisp the user put or one with a recipe."
 ;; The WGSL layer of the wisps and its uniforms; reach, hold, drag and fling.
 
 (defconst neomoon-presence--wisp-wgsl "
-// point j of the path of the wisp that plays: four to a uniform, each x + 4096 y
-fn wplay_pt(j: i32) -> vec2<f32> {
-  var v = u_wp0();
-  if (j > 11) { v = u_wp3(); } else if (j > 7) { v = u_wp2(); } else if (j > 3) { v = u_wp1(); }
-  let k = j % 4;
-  let c = select(select(select(v.x, v.y, k == 1), v.z, k == 2), v.w, k == 3);
-  return vec2<f32>(c % 4096.0, floor(c / 4096.0));
-}
-
-// where along its path the playing wisp is: wg = (start, seconds, length, points).  It eases off and
-// in, and the middle of the places 6 px behind and ahead rounds the corners
-fn wplay(t: f32) -> vec2<f32> {
-  let g = u_wg();
-  let d = g.z * smoothstep(0.0, 1.0, (t - g.x) / max(g.y, 0.1));
-  let lo = max(d - 6.0, 0.0);
-  let hi = min(d + 6.0, g.z);
-  var last = wplay_pt(0);
-  var back = last;
-  var fore = last;
-  var gone = 0.0;
-  for (var j = 1; j < 16; j = j + 1) {
-    if (f32(j) > g.w - 0.5 || gone > hi) { break; }
-    let next = wplay_pt(j);
-    let len = distance(last, next);
-    if (lo >= gone) { back = mix(last, next, clamp((lo - gone) / max(len, 0.001), 0.0, 1.0)); }
-    fore = mix(last, next, clamp((hi - gone) / max(len, 0.001), 0.0, 1.0));
-    gone = gone + len;
-    last = next;
-  }
-  return (back + fore) * 0.5;
-}
-
 fn at(a: vec4<f32>, b: vec4<f32>, t: f32, seed: f32, mood: f32) -> vec2<f32> {
   // playing (6): it slides over to its path in 2.4 s, then the path alone says where it is
   if (mood > 5.5) { return mix(a.xy, wplay(t), smoothstep(0.0, 1.0, (t - b.x) / 2.4)); }
@@ -1194,7 +1163,8 @@ speed and the edge excursion (0 or 1)."
   (if (null neomoon-presence--wisps) :idle
     (cl-loop for i below neomoon-presence-wisp-slots
              for w = (cl-find i neomoon-presence--wisps :key (lambda (w) (plist-get w :slot)))
-             append (and (= i 0) (cons (cons 'wk (neomoon-presence--wisp-switches)) (neomoon-presence--play-uniforms)))
+             append (and (= i 0) (cons (cons 'wk (neomoon-presence--wisp-switches))
+                                         (and neomoon-presence-game (funcall (plist-get neomoon-presence-game :uniforms)))))
              append (list (cons (intern (format "wa%d" i))
                                 (if w (let ((ph (neomoon-presence--wisp-phase (plist-get w :id))))
                                         (vector (+ ph (floor (car (plist-get w :from)))) (cdr (plist-get w :from))
@@ -1225,16 +1195,22 @@ speed and the edge excursion (0 or 1)."
           "  return r;\n}\n")
   "WGSL: slot K's place at T and whether it is lit (z), and its colour.")
 
+(defconst neomoon-presence--wisp-layer
+  (concat neomoon-presence--wisp-pos-wgsl neomoon-presence--wisp-wgsl
+          (mapconcat (lambda (i) (format "  { let l = wisp_lamp(p, u_wa%1$d(), u_wb%1$d(), s); off = off + l.xy; lit = lit + wcol(u_wb%1$d()) * l.z; }\n" i))
+                     (number-sequence 0 (1- neomoon-presence-wisp-slots)) "")
+          ;; the text under the lenses, sampled again, then lit
+          "  if (dot(off, off) > 0.01) { rgb = textureSampleLevel(iChannel0, iChannel0Sampler, (p + off) / u.iResolution.xy, 0.0).rgb; }\n"
+          "  rgb = rgb + rgb * lit;\n"
+          (mapconcat (lambda (i) (format "  rgb = rgb + wisp(p, u_wa%1$d(), u_wb%1$d(), u_wc%1$d(), s);\n" i))
+                     (number-sequence 0 (1- neomoon-presence-wisp-slots)) "")
+          "  return vec4<f32>(rgb, base.a);\n}\n")
+  "WGSL: the layer of the wisps.")
+
 (neomoon-deffx wisp
-  :layer (concat neomoon-presence--wisp-pos-wgsl neomoon-presence--wisp-wgsl
-                 (mapconcat (lambda (i) (format "  { let l = wisp_lamp(p, u_wa%1$d(), u_wb%1$d(), s); off = off + l.xy; lit = lit + wcol(u_wb%1$d()) * l.z; }\n" i))
-                            (number-sequence 0 (1- neomoon-presence-wisp-slots)) "")
-                 ;; the text under the lenses, sampled again, then lit
-                 "  if (dot(off, off) > 0.01) { rgb = textureSampleLevel(iChannel0, iChannel0Sampler, (p + off) / u.iResolution.xy, 0.0).rgb; }\n"
-                 "  rgb = rgb + rgb * lit;\n"
-                 (mapconcat (lambda (i) (format "  rgb = rgb + wisp(p, u_wa%1$d(), u_wb%1$d(), u_wc%1$d(), s);\n" i))
-                            (number-sequence 0 (1- neomoon-presence-wisp-slots)) "")
-                 "  return vec4<f32>(rgb, base.a);\n}\n")
+  :layer (lambda ()
+           (concat (or (plist-get neomoon-presence-game :wgsl) "fn wplay(t: f32) -> vec2<f32> { return vec2<f32>(0.0); }\n")
+                   neomoon-presence--wisp-layer))
   :uniforms #'neomoon-presence--wisp-uniforms)
 
 (defun neomoon-presence--wisp-at (x y)
@@ -1309,7 +1285,7 @@ With ROAM also the slow wander over the frame of a wisp at home."
 
 (defun neomoon-presence--wisp-drawn-at (w)
   "The place wisp W is drawn at now."
-  (if (plist-get w :play) (neomoon-presence--play-pos w (float-time))
+  (if (plist-get w :play) (funcall (plist-get neomoon-presence-game :place) w)
     (neomoon-presence--wisp-pos (plist-get w :id) (plist-get w :from) (plist-get w :to) (plist-get w :mood)
                                 (plist-get w :amble) (neomoon-fx-time (plist-get w :hop)) (neomoon-fx-time (float-time))
                                 (plist-get w :roam))))
@@ -1351,7 +1327,7 @@ Keep each wisp where it is drawn across REFIT."
 
 (defun neomoon-presence--wisp-hold (w pos &optional to)
   "Put wisp W at POS at once, or send it from POS to TO on the shader's clock."
-  (when (plist-get w :play) (neomoon-presence--play-forget) (plist-put w :play nil))
+  (when (plist-get w :play) (plist-put w :play nil) (funcall (plist-get neomoon-presence-game :drop)))
   (plist-put w :from pos)
   (plist-put w :to (or to pos))
   (plist-put w :hop (float-time))
@@ -1389,294 +1365,6 @@ motion brings it straight in."
       (neomoon-defer (lambda () (neomoon-presence--wisp-mosey id at 3))
                      (+ 0.8 (/ (+ 1000 (random 2000)) 1000.0))
                      (list 'neomoon-presence-mosey id)))))
-
-
-;;;; Play
-;; A game for a rested wisp: it slides through the white space of the main
-;; window, into the gaps between paragraphs and out again, around the text.
-;; Lisp looks once: it lays a grid over the window, blocks the cells the text
-;; covers and searches a way from gap to gap.  The shader then moves the wisp
-;; along that way's points on its own clock; Lisp ends the game when it is
-;; over, or as soon as the text under it changed or scrolled.
-
-(defconst neomoon-presence--play-points 16 "Points of a path at most: four of the layer's uniforms.")
-(defconst neomoon-presence--play-gaps 3 "Gaps a game visits at most.")
-(defconst neomoon-presence--play-entry 2.4 "Seconds a wisp takes to slide over to its path, as the shader has it.")
-(defconst neomoon-presence--play-speed 220.0 "Pixels a second along the path, at flight speed 1.")
-(defconst neomoon-presence--play-round 6.0 "Pixels before and after a corner that round it, as the shader has it.")
-(defconst neomoon-presence--play-pad 8 "Pixels kept free beside the text.")
-(defconst neomoon-presence--play-least 300 "Pixels a path has at least to be worth a game.")
-(defvar neomoon-presence--play nil
-  "The game under way: (ID WINDOW BUFFER TICK START EDGES), or nil.
-The rest is what its path was measured on; the wisp's own :play is
-\(:start :secs :length :points).")
-
-(defun neomoon-presence--play-drawn-p (string)
-  "Non-nil when the overlay STRING draws something in the text area."
-  (and (stringp string) (not (string-blank-p string))
-       (not (eq 'margin (car-safe (car-safe (get-text-property 0 'display string)))))))
-
-(defun neomoon-presence--play-opaque-p (beg end)
-  "Non-nil when BEG to END shows more than its characters tell.
-That is an overlay's string, or an image or a string in place of blanks."
-  (or (cl-some (lambda (o) (or (neomoon-presence--play-drawn-p (overlay-get o 'before-string))
-                               (neomoon-presence--play-drawn-p (overlay-get o 'after-string))))
-               (overlays-in beg end))
-      (cl-loop with p = beg while (< p end)
-               for d = (get-char-property p 'display) for q = (next-single-char-property-change p 'display nil end)
-               thereis (and (or (stringp d) (memq (car-safe d) '(image slice)))
-                            (string-blank-p (buffer-substring-no-properties p q)))
-               do (setq p q))))
-
-(defun neomoon-presence--play-runs (win beg end left right)
-  "The stretches of text (X0 . X1) in the row BEG to END of WIN, in pixels.
-LEFT and RIGHT are WIN's edges.  Three blanks part two stretches; what
-cannot be measured reaches to the edge."
-  (if (neomoon-presence--play-opaque-p beg end) (list (cons left right))
-    (goto-char beg)
-    (cl-loop while (re-search-forward "[^ \t\n]+\\(?:[ \t]\\{1,2\\}[^ \t\n]+\\)*" end t)
-             collect (let* ((b (match-beginning 0)) (e (match-end 0))
-                            (x0 (pos-visible-in-window-p b win t)) (x1 (and (< e end) (pos-visible-in-window-p e win t))))
-                       (goto-char e)
-                       (cons (if (consp x0) (+ left (car x0)) left) (if (consp x1) (+ left (car x1)) right))))))
-
-(defun neomoon-presence--play-text (win)
-  "The rects (X0 Y0 X1 Y1) of the frame that the text in WIN covers.
-A child frame over WIN, as the compose box, counts too."
-  (pcase-let ((`(,left ,top ,right ,bottom) (window-inside-pixel-edges win)) (rows nil) (rects nil))
-    (with-current-buffer (window-buffer win)
-      (save-excursion
-        (let ((end (window-end win t)) (more t))
-          (goto-char (window-start win))
-          (while (and more (< (point) end))
-            (let ((beg (point)) (v (pos-visible-in-window-p (point) win t)))
-              (setq more (and (= 1 (vertical-motion 1 win)) (> (point) beg)))
-              (push (list beg (if more (point) end) (if (consp v) (+ (neomoon-fx-top win) (cadr v)) top)) rows)))
-          (setq rows (nreverse rows))
-          (while rows
-            (pcase-let* ((`(,beg ,end ,y) (pop rows)) (h (frame-char-height (window-frame win)))
-                         (y1 (cond (rows (nth 2 (car rows))) ((neomoon-presence--play-opaque-p beg end) bottom) (t (min bottom (+ y (* 2 h)))))))
-              (pcase-dolist (`(,x0 . ,x1) (neomoon-presence--play-runs win beg end left right))
-                (push (list x0 y x1 y1) rects)))))))
-    (dolist (f (frame-list))
-      (when (and (eq (frame-parameter f 'parent-frame) (window-frame win)) (eq t (frame-visible-p f)))
-        (let ((at (frame-position f)))
-          (push (list (car at) (cdr at) (+ (car at) (frame-pixel-width f)) (+ (cdr at) (frame-pixel-height f))) rects))))
-    rects))
-
-(defun neomoon-presence--play-grid (edges rects cell)
-  "A grid of CELL pixel squares over EDGES, blocked where RECTS are.
-\(LEFT TOP CELL COLUMNS ROWS BLOCKED), BLOCKED a bool-vector by row."
-  (pcase-let* ((`(,left ,top ,right ,bottom) edges)
-               (cols (max 0 (/ (- right left) cell))) (rows (max 0 (/ (- bottom top) cell))) (blocked (make-bool-vector (* cols rows) nil)))
-    (pcase-dolist (`(,x0 ,y0 ,x1 ,y1) rects)
-      (cl-loop for r from (max 0 (floor (- y0 top) cell)) to (min (1- rows) (floor (- y1 top 1) cell)) do
-               (cl-loop for c from (max 0 (floor (- x0 left neomoon-presence--play-pad) cell))
-                        to (min (1- cols) (floor (+ (- x1 left 1) neomoon-presence--play-pad) cell))
-                        do (aset blocked (+ c (* r cols)) t))))
-    (list left top cell cols rows blocked)))
-
-(defun neomoon-presence--play-xy (grid i)
-  "The middle (X . Y) of cell I of GRID on the frame."
-  (pcase-let ((`(,left ,top ,cell ,cols) grid))
-    (cons (+ left (* cell (% i cols)) (/ cell 2)) (+ top (* cell (/ i cols)) (/ cell 2)))))
-
-(defun neomoon-presence--play-flood (grid from &optional to)
-  "For each cell of GRID the cell before it on the shortest way from FROM.
-A vector; nil where no way leads.  With TO it stops once it is there."
-  (let* ((cols (nth 3 grid)) (blocked (nth 5 grid)) (n (* cols (nth 4 grid)))
-         (prev (make-vector n nil)) (queue (make-vector n 0)) (head 0) (end 1))
-    (aset prev from from)
-    (aset queue 0 from)
-    (while (and (< head end) (not (and to (aref prev to))))
-      (let* ((i (aref queue head)) (c (% i cols)) (k 0))
-        (setq head (1+ head))
-        (while (< k 4)
-          (let ((j (cond ((= k 0) (if (> c 0) (1- i) -1)) ((= k 1) (if (< c (1- cols)) (1+ i) -1)) ((= k 2) (- i cols)) (t (+ i cols)))))
-            (when (and (>= j 0) (< j n) (not (aref prev j)) (not (aref blocked j)))
-              (aset prev j i)
-              (aset queue end j)
-              (setq end (1+ end))))
-          (setq k (1+ k)))))
-    prev))
-
-(defun neomoon-presence--play-open-p (grid a b)
-  "Non-nil when the straight line from cell A to cell B of GRID is free."
-  (pcase-let* ((`(,_ ,_ ,_ ,cols ,_ ,blocked) grid) (ca (% a cols)) (ra (/ a cols)) (dc (- (% b cols) ca)) (dr (- (/ b cols) ra))
-               (n (* 4 (max 1 (abs dc) (abs dr)))))
-    (cl-loop for i from 0 to n
-             never (aref blocked (+ (floor (+ ca 0.5 (/ (* dc i 1.0) n))) (* cols (floor (+ ra 0.5 (/ (* dr i 1.0) n)))))))))
-
-(defun neomoon-presence--play-way (grid prev to)
-  "The corners of the way to cell TO of GRID that the flood PREV found.
-Its cells pulled straight wherever a line between two of them is free;
-without the first."
-  (let ((cells (list to)) corners)
-    (while (/= (car cells) (aref prev (car cells))) (push (aref prev (car cells)) cells))
-    (let* ((way (vconcat cells)) (last (1- (length way))) (i 0))
-      (while (< i last)
-        ;; the next corner: strides that double while the line is free and halve when it is not
-        (let ((far (1+ i)) (stride 1))
-          (while (> stride 0)
-            (if (and (<= (+ far stride) last) (neomoon-presence--play-open-p grid (aref way i) (aref way (+ far stride))))
-                (setq far (+ far stride) stride (* 2 stride))
-              (setq stride (/ stride 2))))
-          (push (aref way far) corners)
-          (setq i far))))
-    (nreverse corners)))
-
-(defun neomoon-presence--play-gap-cells (grid prev)
-  "The inner ends of the gaps in the text of GRID that the flood PREV reached.
-A free cell with text a line above and below, and text or the edge at its
-left."
-  (pcase-let ((`(,_ ,_ ,_ ,cols ,rows ,blocked) grid))
-    (cl-flet ((text (i) (and (>= i 0) (< i (* cols rows)) (aref blocked i))))
-      (cl-loop for i below (* cols rows)
-               when (and (aref prev i) (or (zerop (% i cols)) (text (1- i)))
-                         (cl-loop for k from 1 to 3 thereis (text (- i (* k cols))))
-                         (cl-loop for k from 1 to 3 thereis (text (+ i (* k cols)))))
-               collect i))))
-
-(defun neomoon-presence--play-goals (grid prev)
-  "Some gaps to visit, down the window or up; without a gap any free cells.
-Each is the one furthest left of five picked at random, so it is seldom a
-mere notch between two line ends."
-  (let* ((cols (nth 3 grid)) goals
-         (from (or (neomoon-presence--play-gap-cells grid prev) (cl-loop for p across prev for i from 0 when p collect i))))
-    (while (and from (< (length goals) neomoon-presence--play-gaps))
-      (let ((g (car (sort (cl-loop repeat 5 collect (nth (random (length from)) from)) (lambda (a b) (< (% a cols) (% b cols)))))))
-        (push g goals)
-        (setq from (cl-remove-if (lambda (i) (< (abs (- (/ i cols) (/ g cols))) 3)) from))))
-    (sort goals (if (zerop (random 2)) #'< #'>))))
-
-(defun neomoon-presence--play-route (grid at)
-  "The points (X . Y) of a way through GRID from near AT, gap to gap, or nil."
-  (when-let* ((near (cl-loop with best = nil with least = nil for b across (nth 5 grid) for i from 0
-                             unless b do (let* ((p (neomoon-presence--play-xy grid i))
-                                                (d (neomoon-presence--wisp-dist2 (car p) (cdr p) (car at) (cdr at))))
-                                           (when (or (null least) (< d least)) (setq least d best i)))
-                             finally return best)))
-    (let* ((prev (neomoon-presence--play-flood grid near)) (cells (list near)))
-      (cl-loop for (g next) on (neomoon-presence--play-goals grid prev) while (< (length cells) neomoon-presence--play-points)
-               do (setq cells (append cells (neomoon-presence--play-way grid prev g)))
-               when next do (setq prev (neomoon-presence--play-flood grid g next)))
-      (mapcar (lambda (i) (neomoon-presence--play-xy grid i)) (seq-take cells neomoon-presence--play-points)))))
-
-(defun neomoon-presence--play-length (points)
-  "The length of the way along POINTS, in pixels."
-  (cl-loop for (a b) on points while b sum (sqrt (neomoon-presence--wisp-dist2 (car a) (cdr a) (car b) (cdr b)))))
-
-(defun neomoon-presence--play-along (points d)
-  "The place D pixels along POINTS."
-  (cl-loop for (a b) on points while b
-           for len = (sqrt (neomoon-presence--wisp-dist2 (car a) (cdr a) (car b) (cdr b)))
-           when (<= d len) return (let ((f (if (> len 0) (/ d len) 0.0)))
-                                    (cons (+ (car a) (* f (- (car b) (car a)))) (+ (cdr a) (* f (- (cdr b) (cdr a))))))
-           do (setq d (- d len))
-           finally return (let ((end (car (last points)))) (cons (float (car end)) (float (cdr end))))))
-
-(defun neomoon-presence--play-at (points length d)
-  "Where the shader draws a wisp D pixels along POINTS of LENGTH in all.
-The Lisp twin of `wplay': the middle of the places a little behind and
-ahead, which rounds the corners."
-  (let ((a (neomoon-presence--play-along points (max 0.0 (- d neomoon-presence--play-round))))
-        (b (neomoon-presence--play-along points (min length (+ d neomoon-presence--play-round)))))
-    (cons (/ (+ (car a) (car b)) 2.0) (/ (+ (cdr a) (cdr b)) 2.0))))
-
-(defun neomoon-presence--play-clear-p (points rects)
-  "Non-nil when a wisp drawn along POINTS stays off every one of RECTS."
-  (let ((length (neomoon-presence--play-length points)))
-    (cl-loop for d from 0 to length by 4
-             never (let ((p (neomoon-presence--play-at points length d)))
-                     (cl-some (lambda (r) (and (< (nth 0 r) (car p) (nth 2 r)) (< (nth 1 r) (cdr p) (nth 3 r)))) rects)))))
-
-(defun neomoon-presence--play-pos (w now)
-  "Where the shader draws the playing wisp W at the wall time NOW."
-  (cl-flet ((ease (x) (let ((x (max 0.0 (min 1.0 x)))) (* x x (- 3 (* 2 x))))))
-    (let* ((play (plist-get w :play)) (length (plist-get play :length)) (from (plist-get w :from))
-           (at (neomoon-presence--play-at (plist-get play :points) length
-                                          (* length (ease (/ (- now (plist-get play :start)) (plist-get play :secs))))))
-           (y (ease (/ (- now (plist-get w :hop)) neomoon-presence--play-entry))))
-      (cons (+ (car from) (* y (- (car at) (car from)))) (+ (cdr from) (* y (- (cdr at) (cdr from))))))))
-
-(defun neomoon-presence--play-uniforms ()
-  "The path of the wisp that plays, or zeros.
-wg is (start, seconds, length, points); wp0 to wp3 hold the points."
-  (let* ((play (cl-some (lambda (w) (plist-get w :play)) neomoon-presence--wisps)) (points (plist-get play :points)))
-    (cons (cons 'wg (if play (vector (neomoon-fx-time (plist-get play :start)) (plist-get play :secs) (plist-get play :length) (length points))
-                      [0 0 0 0]))
-          (cl-loop for i below (/ neomoon-presence--play-points 4)
-                   collect (cons (intern (format "wp%d" i))
-                                 (cl-loop with v = (make-vector 4 0) for k below 4 for p = (nth (+ k (* 4 i)) points)
-                                          when p do (aset v k (float (+ (car p) (* 4096 (cdr p)))))
-                                          finally return v))))))
-
-(defun neomoon-presence--play-path (win at)
-  "The points of a game in WIN for a wisp at AT, or nil when there is no room."
-  (let* ((edges (window-inside-pixel-edges win)) (rects (neomoon-presence--play-text win))
-         (points (neomoon-presence--play-route
-                  (neomoon-presence--play-grid edges rects (max 6 (/ (frame-char-height (window-frame win)) 2))) at)))
-    (and (cdr points) (cl-every (lambda (p) (and (< -1 (car p) 4096) (< -1 (cdr p) 4096))) points)
-         (> (neomoon-presence--play-length points) neomoon-presence--play-least)
-         (neomoon-presence--play-clear-p points rects)
-         points)))
-
-(defun neomoon-presence--play-start (w)
-  "Let the resting wisp W play in the main window; non-nil when it does.
-Nil too when the window has no room, or something else holds the wisp."
-  (when-let* (((not neomoon-reduced-motion)) ((not neomoon-presence--play))
-              (win (or (neomoon-region-window 'main) (selected-window)))
-              ((eq (window-frame win) (neomoon-presence--wisp-frame)))
-              (id (plist-get w :id)) (at (neomoon-presence--wisp-drawn-at w))
-              (points (neomoon-presence--play-path win at)))
-    (let* ((now (float-time)) (length (neomoon-presence--play-length points)) (end (car (last points)))
-           (secs (max 5.0 (/ length (* neomoon-presence--play-speed (max 0.1 neomoon-presence-flight-speed)))))
-           (whole (+ neomoon-presence--play-entry secs)))
-      ;; the trip holds the wisp at the path's end, so whatever else claims it ends the game
-      (setf (alist-get id neomoon-presence--trips nil nil #'equal) (cons end (+ now whole 1)))
-      (setq neomoon-presence--play (list id win (window-buffer win) (buffer-chars-modified-tick (window-buffer win))
-                                         (window-start win) (window-inside-pixel-edges win)))
-      (neomoon-presence-wisp-refresh)
-      (let ((w (neomoon-presence--wisp-find id)))
-        (if (not (and w (equal end (plist-get w :to)) (eql 0 (plist-get w :mood)) (not (plist-get w :fade))))
-            (progn (neomoon-presence--play-end) nil)
-          (plist-put w :from (cons (round (car at)) (round (cdr at))))
-          (plist-put w :hop now)
-          (plist-put w :play (list :start (+ now neomoon-presence--play-entry) :secs secs :length length :points points))
-          (neomoon-presence--wisp-show)
-          (neomoon-defer #'neomoon-presence--play-end whole 'neomoon-presence-play)
-          t)))))
-
-(defun neomoon-presence--play-forget ()
-  "Drop the game under way and the trip that holds its wisp."
-  (neomoon-sched-cancel 'neomoon-presence-play)
-  (setq neomoon-presence--trips (cl-remove (car neomoon-presence--play) neomoon-presence--trips :key #'car :test #'equal)
-        neomoon-presence--play nil))
-
-(defun neomoon-presence--play-end ()
-  "End the game under way: its wisp goes home from where it is."
-  (when neomoon-presence--play
-    (neomoon-presence--play-forget)
-    (neomoon-presence-wisp-refresh)))
-
-(defun neomoon-presence--play-check (&rest _)
-  "End the game when the text it was measured on moved, or its wisp left it."
-  (pcase neomoon-presence--play
-    (`(,id ,win ,buf ,tick ,start ,edges)
-     (unless (and (window-live-p win) (eq buf (window-buffer win)) (= tick (buffer-chars-modified-tick buf))
-                  (= start (window-start win)) (equal edges (window-inside-pixel-edges win))
-                  (plist-get (neomoon-presence--wisp-find id) :play))
-       (neomoon-presence--play-end)))))
-
-(defun neomoon-presence-play-now ()
-  "Let a resting wisp play in the white space of the main window now."
-  (interactive)
-  (when neomoon-reduced-motion (user-error "Reduced motion is on"))
-  (neomoon-presence--play-end)
-  (let ((w (or (cl-find-if (lambda (w) (and (memql (plist-get w :mood) '(0 3)) (not (plist-get w :fade)))) neomoon-presence--wisps)
-               (user-error "No wisp is at rest"))))
-    (unless (neomoon-presence--play-start w)
-      (user-error "No room to play here, or the wisp is held"))))
 
 
 ;;;; Recipes and the persona
@@ -2422,9 +2110,6 @@ of the tab bar, the borders and the mode lines never open."
   (add-hook 'window-size-change-functions #'neomoon-presence--wisp-sync)
   (add-hook 'pre-command-hook #'neomoon-presence--way-before)
   (add-hook 'post-command-hook #'neomoon-presence--way-after)
-  (add-hook 'post-command-hook #'neomoon-presence--play-check)
-  (add-hook 'neomoon-scroll-functions #'neomoon-presence--play-check)
-  (add-hook 'window-size-change-functions #'neomoon-presence--play-check)
   (setq neomoon-presence--wisp-asleep nil)
   (neomoon-presence--wisp-sync)
   (neomoon-presence--wisp-learn))
@@ -2436,10 +2121,7 @@ of the tab bar, the borders and the mode lines never open."
   (remove-hook 'window-size-change-functions #'neomoon-presence--wisp-sync)
   (remove-hook 'pre-command-hook #'neomoon-presence--way-before)
   (remove-hook 'post-command-hook #'neomoon-presence--way-after)
-  (remove-hook 'post-command-hook #'neomoon-presence--play-check)
-  (remove-hook 'neomoon-scroll-functions #'neomoon-presence--play-check)
-  (remove-hook 'window-size-change-functions #'neomoon-presence--play-check)
-  (neomoon-presence--play-forget)
+  (when neomoon-presence-game (funcall (plist-get neomoon-presence-game :drop)))
   (neomoon-presence--mail-forget)
   (neomoon-sched-cancel 'neomoon-presence-way)
   (setq neomoon-presence--way nil)
@@ -2570,7 +2252,7 @@ out): to see and tune them without waiting for work."
      (neomoon-presence-flight-speed "f" "Flight speed" 0.25 0.25 4.0)
      (neomoon-presence-make-way "m" "Make way while I type")
      (neomoon-presence-whimsy "y" "Whimsy")
-     (neomoon-presence-play "G" "Games in the white space")
+     (neomoon-play "G" "Games in the white space")
      (neomoon-presence-mail "a" "Messages between agents"))
     ("Light"
      (neomoon-presence-lantern "L" "Lantern")
@@ -2586,10 +2268,11 @@ out): to see and tune them without waiting for work."
      (neomoon-reduced-motion "M" "Reduced motion")
      (neomoon-presence-behavior-calm "c" "Calm everyone")
      (neomoon-presence-demo "p" "Play every effect once")
-     (neomoon-presence-play-now "P" "Play a game now")))
+     (neomoon-play-now "P" "Play a game now")))
   "The panel: sections, each (NAME (SYMBOL KEY LABEL [STEP MIN MAX])...).
 SYMBOL is a boolean setting, a number setting with its STEP and range, or
-a command (a mode's state is shown).")
+a command (a mode's state is shown).
+A row of an app that is not loaded is left out.")
 
 (defvar neomoon-presence--panel-folded nil "The names of the panel's folded sections.")
 (defvar neomoon-presence--panel-before nil
@@ -2597,7 +2280,7 @@ a command (a mode's state is shown).")
 
 (defun neomoon-presence--panel-row (sym)
   "The row of SYM in `neomoon-presence--panel', or nil."
-  (cl-some (lambda (section) (assq sym (cdr section))) neomoon-presence--panel))
+  (and (or (boundp sym) (commandp sym)) (cl-some (lambda (section) (assq sym (cdr section))) neomoon-presence--panel)))
 
 (defun neomoon-presence--panel-nodes (_)
   "The panel's nodes: a header a section, then its rows with their values."
@@ -2605,7 +2288,8 @@ a command (a mode's state is shown).")
            for folded = (and (member name neomoon-presence--panel-folded) t)
            collect (cons name (list name folded))
            unless folded
-           append (mapcar (lambda (r) (cons (car r) (list r (and (boundp (car r)) (symbol-value (car r)))))) rows)))
+           append (mapcar (lambda (r) (cons (car r) (list r (and (boundp (car r)) (symbol-value (car r))))))
+                          (seq-filter (lambda (r) (neomoon-presence--panel-row (car r))) rows))))
 
 (defun neomoon-presence--panel-draw (node _)
   "The text of NODE: a section's header, or a row with its key and state."
@@ -2740,6 +2424,7 @@ stage region it is a window."
 ;; One form per switchable feature; :was is its id before the rename.
 
 (neomoon-app neomoon-presence-wisp :was nm-wisp :fx (wisp)
+  :offers (neomoon-presence-trip-functions)
   :points ((neomoon-start-hook . neomoon-presence-wisp-mode)))
 (neomoon-app neomoon-presence-persona :was nm-wisp-persona
   :needs (files "talks to the wisp-chat service's socket")
