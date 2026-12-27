@@ -54,6 +54,14 @@ An `alarm="queue-next"` (`queue-next: <id> (<prio>), <n> queued; ...`, the watch
 
 Then decide: nothing wrong, a fix, or an escalation. Trust only reproducible readings: reproduce a reading before acting on it.
 
+## When the manager's session is off
+
+`NEOMOON_SPEAKER` is set when this host runs the manager's container without its session (`docs/operating.md`, "A host without
+the manager's session"). The services go on there, but no manager is there to repair for, report to or hand back to: no heartbeat
+to watch, no takeover, and "tell the manager" in this guide means the user. What is addressed to the manager comes to you: the
+services' alarms, other hosts' notes, `watch` notices of what the user did on the host. Handle an alarm as
+`container/manager/CLAUDE.md` says; one that needs nothing gets no reply.
+
 ## Takeover and handback
 
 Your watch runs `container/mechanic/takeover tick`. When the manager has been confirmed down for 20 minutes (its heartbeat is stale or missing, no update is running and there was no fresh boot), you get one `alarm="takeover"`. Then:

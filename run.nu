@@ -69,13 +69,19 @@ def neomoon-config []: nothing -> any {
 # root of that role's own Claude state, `notify` and `wayland` say which host sockets it gets;
 # what else its container sees is in `shape`.
 def role-containers []: nothing -> record {
-    roles seated | reduce -f {} {|r, acc|
+    roles seated | each {|r| if $r.role == $roles.PRIMARY and not (roles has-manager) { without-session $r } else { $r } } | reduce -f {} {|r, acc|
         let access = $r.manifest.access? | default {}
         $acc | insert $r.role {
             name: $r.name, role: $r.role, kind: $r.kind, state: (if $r.state == "" { state } else { state | path join $r.state })
-            notify: ($access.notify? | default false), wayland: ($access.wayland? | default false), manifest: $r.manifest
+            notify: ($access.notify? | default false), wayland: ($access.wayland? | default false), cmd: ($r.cmd? | default []), manifest: $r.manifest
         }
     }
+}
+
+# The manager's container on a host that runs it without its session: the same one, with a command that only
+# keeps the services, whose supervisor is then its health
+def without-session [seat: record]: nothing -> record {
+    $seat | insert cmd [sh /opt/homun/services-container.sh] | upsert manifest.health "grep -qa '[r]unsvdir' /proc/[0-9]*/cmdline"
 }
 
 # The primary role's container: the one a bare `homun` attaches to
@@ -476,6 +482,8 @@ def bus-root []: nothing -> path { root | path join .services bus }
 def bus-roles []: nothing -> list<string> {
     [$roles.PRIMARY ...(side-roles | reject --optional ...(editor-keys | skip 1) | values | where {|r| (role-enabled $r.role) and ($r.kind? | default container) != box } | get role)] | uniq
 }
+# Those with a session the user can write to
+def talk-roles []: nothing -> list<string> { bus-roles | where {|r| $r != editor and ($r != $roles.PRIMARY or (roles has-manager)) } }
 def bus-dirs []: nothing -> list<path> {
     [(bus-root | path join user) ...(bus-roles | each {|r| [(bus-root | path join $r) (bus-root | path join $r user host) (bus-root | path join $r user neomoon-desktop) (bus-root | path join $r user-state)] } | flatten)]
 }
@@ -745,6 +753,8 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         ...(hostcfg value edge {} | get -o domain | if $in == null { [] } else { [--env $'NEOMOON_EDGE_DOMAIN=($in)'] })
         --env COLORTERM=truecolor
         --env HOME=($env.HOME)
+        # Only without the manager's session: who takes what is addressed to it (core/neomoond/src/msg.rs)
+        ...(if (roles has-manager) { [] } else { [--env $"NEOMOON_SPEAKER=(roles speaker)"] })
         ...$shape.env
         ...(host_timezone | if $in == null { [] } else { [--env $'TZ=($in)'] })
         ...(if $notify_socket == null { [] } else { [--env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/homun-bus/bus] })
@@ -1175,7 +1185,7 @@ def role-names [role: string]: nothing -> list<string> {
 # The role the user means by WORD: any of its names in any case, the start of one, or one letter off
 def role-called [word: string]: nothing -> string {
     let want = $word | str trim | str lowercase
-    let known = bus-roles | where $it != editor | each {|r| {role: $r, names: (role-names $r | str lowercase)} }
+    let known = talk-roles | each {|r| {role: $r, names: (role-names $r | str lowercase)} }
     let tests = [
         {|n| $n == $want }
         {|n| $want != "" and ($n | str starts-with $want) }
@@ -1191,10 +1201,10 @@ def role-called [word: string]: nothing -> string {
 
 # The role the user wrote to last, by the names (nanoseconds) of their messages; the primary one without any
 def last-spoken-to []: nothing -> string {
-    bus-roles | each {|r|
+    talk-roles | each {|r|
         let newest = glob ($"(bus-root)/($r)/user/*/*" | into glob) | path basename | where $it =~ '^\d{19}$' | sort | last 1 | get -o 0
         {role: $r, at: ($newest | default "")}
-    } | where at != "" | sort-by at | last 1 | get -o 0.role | default $roles.PRIMARY
+    } | where at != "" | sort-by at | last 1 | get -o 0.role | default (roles speaker)
 }
 
 # One message of the user to a role, as the editor writes it (neomoon-shim--bus-say): a file named by
@@ -1496,7 +1506,10 @@ def --env --wrapped "main session" [...words: string] { group-help session $word
 # attach this terminal to a role's Claude (the manager's by default; starts the containers first), or with --shell to a plain shell in its container; a role whose seat is a pane has its session started in the container it lives in; detach with C-p C-q
 def --env "main session attach" [role?: string, --shell] {
     cli {
-        let key = $role | default manager
+        let key = $role | default (roles speaker)
+        if $key == manager and not $shell and not (roles has-manager) {
+            error make {msg: "the manager has no session on this host (`manager = false` in its config); a shell in its container: neom session attach manager --shell"}
+        }
         if $key != manager and (pane-role $key) != null {
             # A role whose seat is a pane: its session is the launcher every role starts with, run
             # in the container of the role its manifest names
@@ -1668,9 +1681,9 @@ def restart-word [roles: list<string>] {
     }
 }
 
-# Tell the Manager over the bus (the host's door, `neom-msg send`) that a mount or port changed; a failed send stays silent.
+# Tell the Manager (or the role in its place) over the bus (the host's door, `neom-msg send`) that a mount or port changed; a failed send stays silent.
 def bus-notice [text: string] {
-    try { ^sh ($SCRIPT_DIR | path join bin neom-msg) send manager watch $text out+err> /dev/null }
+    try { ^sh ($SCRIPT_DIR | path join bin neom-msg) send (roles speaker) watch $text out+err> /dev/null }
 }
 
 # host paths bound into the container
@@ -1962,7 +1975,7 @@ def --env "main editor use" [which?: string] {
 
 # show or set the roles a Neomacs slot follows
 #
-# the roles a Neomacs slot follows: comma-separated, none for no role; without a `roles` file a slot follows the manager; no word shows every slot. Takes effect at the slot's next start (`neom container restart editor`)
+# the roles a Neomacs slot follows: comma-separated, none for no role; without a `roles` file a slot follows the manager (without its session the mechanic); no word shows every slot. Takes effect at the slot's next start (`neom container restart editor`)
 def --env "main editor roles" [slot?: string, roles?: string] {
     cli {
         host-only
@@ -1972,7 +1985,7 @@ def --env "main editor roles" [slot?: string, roles?: string] {
         if $roles == null {
             for s in (if $named == null { slots load } else { [$named] }) {
                 let f = do $file $s
-                let names = if ($f | path exists) { open --raw $f | lines | get -o 0 | default "" } else { "manager" }
+                let names = if ($f | path exists) { open --raw $f | lines | get -o 0 | default "" } else { roles speaker }
                 print $"slot ($s.name): roles ($names | if $in == '' { 'none' } else { $in })"
             }
             return

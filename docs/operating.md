@@ -200,6 +200,27 @@ claudeSettings.mechanic.permissions.allow = [ "Bash(just *)" ];   # in the modul
 The live file is `~/.claude/settings.json` in the container, on the host
 `~/.local/share/claude/<role>/claude/settings.json` (the manager's: `~/.local/share/claude/claude/`).
 
+## A host without the manager's session
+
+Where the mechanic does everything, the manager's Claude session can be off (home-manager; the host config key is
+`manager`):
+
+```nix
+programs.neomoon.manager = false;
+```
+
+- `claude-manager` starts as always, with its services, mounts, ports and state, but runs no Claude
+  (`container/services-container.sh`). Its health check then asks for the service supervisor.
+- The mechanic always runs. It gets what is sent to the manager (alarms, notes from other hosts, a
+  device's messages): every container has `NEOMOON_SPEAKER=mechanic`, which the bus door reads. The editor's slots show it
+  in the manager's place, `neom session attach` and `neom in` go to it, and its watch looks for no manager's heartbeat.
+- The manager's sign-in stays in use: the services `ask` and `haiku` need it.
+- The secrets inbox and the popup that allows permission requests (`allow`) belong to the manager's container:
+  no session uses them while the manager's is off.
+- The session's transcripts and state are not touched. Without the setting it goes on where it ended.
+
+How to switch, there and back: `docs/upgrading.md`.
+
 ## Session mode (experimental)
 
 A role's session runs as `terminal` (the default: Claude Code's own interface) or

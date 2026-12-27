@@ -130,6 +130,10 @@ ok "config and neomacs become the neomoon key"
 out=$(ev 'neomacs = false;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "neomacs false: $out"
 echo "$out" | grep -q '"neomoon":{"neomacs":false}' || fail "neomacs = false does not reach the host config: $out"
 ok "neomacs = false reaches the host config"
+cfgjson='eval.config.xdg.configFile."claude/config.json".text'
+ev 'manager = false;' "$cfgjson" | grep -qF '\"manager\":false' || fail "manager = false is not in the host config: $(ev 'manager = false;' "$cfgjson")"
+! ev '' "$cfgjson" | grep -qF '\"manager\"' || fail "the host config names the manager by default"
+ok "manager = false reaches the host config; by default nothing is written"
 
 out=$(ev 'neomacsPackage = pkgs.hello; neomacsCache = { url = "https://c.example"; publicKey = "c-1:K"; };' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "neomacsPackage: $out"
 echo "$out" | grep -q '"neomacs_cache":{"key":"c-1:K","url":"https://c.example"}' || fail "neomacsCache does not reach the host config: $out"

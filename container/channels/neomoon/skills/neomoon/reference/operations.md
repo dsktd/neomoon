@@ -209,6 +209,9 @@ host prints the plan to compare.
   A key with none of them is a **safe worker**: no services, no update rights, no wake channel,
   no `access` beyond `~/claude` and its own state, its own workspace `~/claude/<key>`, and a first
   prompt that says to wait. If you start as one, stay in that workspace until the user asks.
+- **The manager's session can be off** (host config `manager = false`; `NEOMOON_SPEAKER` is then set in every
+  container): `claude-manager` runs only its services, and the mechanic gets what is sent to `manager`
+  (`docs/operating.md`). Go on writing `homun-msg send manager`: the bus door knows.
 - **Exactly one primary**: `roles/roles.toml` marks it `primary = true` and `bin/claude-roles
 build` refuses none or two; a host-local file that sets `primary` otherwise is refused (by
   `neom role`, `bin/claude-roles` and the container's merge, which drops it).

@@ -1,6 +1,8 @@
 # What the host service (bin/neom-host) and the scripts that answer its requests share: the clock,
 # a request's age, the manager's alarm line and whether an update is running.
 
+use roles.nu
+
 const REASON_MAX = 200
 
 # Epoch seconds now
@@ -45,11 +47,11 @@ export def bus-send [to: string, name: string, msg: string] {
     if $r.exit_code != 0 { print -e $"homun-msg send ($to) ($name) failed: ($r.stderr | str trim)" }
 }
 
-# One fixed line for `to` (the manager by default) on the bus
+# One fixed line for `to` on the bus
 export def alarm-to [to: string, name: string, msg: string] { bus-send $to $name $msg }
 
-# One fixed line for the manager
-export def alarm [name: string, msg: string] { alarm-to manager $name $msg }
+# One fixed line for the manager, without its session for the mechanic
+export def alarm [name: string, msg: string] { alarm-to (roles speaker) $name $msg }
 
 # When this machine started (epoch seconds)
 export def booted []: nothing -> int {

@@ -858,7 +858,8 @@ case ${1:-} in
 		t0=$(date +%s)
 		# Per-service start time to stdout (entrypoint.sh sends it to start-all.log). The scheduler
 		# (Claude's channel MCP server) starts first; the rest wait for Claude's first
-		# `role-pin: session` line in start.log or CLAUDE_SERVICES_DELAY seconds (20), so they do not
+		# `role-pin: session` line in start.log (none comes with NEOMOON_SPEAKER, a host without
+		# the manager's session) or CLAUDE_SERVICES_DELAY seconds (20), so they do not
 		# compete with Claude for the CPU while it opens the conversation.
 		failed=$(mktemp)
 		timed() {
@@ -871,7 +872,7 @@ case ${1:-} in
 		[ -x "$root/proxy/run" ] && [ ! -e "$root/proxy/disabled" ] && here "$root/proxy" && timed proxy
 		[ -x "$root/scheduler/run" ] && [ ! -e "$root/scheduler/disabled" ] && here "$root/scheduler" && { timed scheduler; first=scheduler; }
 		n=0
-		while [ "$n" -lt "${CLAUDE_SERVICES_DELAY:-20}" ] && [ -e "$root/$role/start.log" ] \
+		while [ -z "${NEOMOON_SPEAKER:-}" ] && [ "$n" -lt "${CLAUDE_SERVICES_DELAY:-20}" ] && [ -e "$root/$role/start.log" ] \
 			&& ! awk -v t="$t0" '/role-pin: session/ && $1 >= t { f = 1 } END { exit !f }' "$root/$role/start.log"; do
 			n=$((n + 1)); sleep 1
 		done
