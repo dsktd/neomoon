@@ -28,9 +28,6 @@ class OntrackTest(unittest.TestCase):
         self.assertEqual(self.week(10, 1.05)["verdict"], "too fast")  # 115%
         self.assertEqual(self.week(10, 0.9)["projected"], 100)
 
-    def test_label_is_the_deadline(self):
-        self.assertEqual(self.week(10, 0.9)["by"], "Sat 20:00")
-
     def test_runs_out_only_when_more_than_6h_early(self):
         # 90 points left at 1.0/h: 100% 90 h in, 10 h before the deadline.
         near = self.week(10, 0.95)

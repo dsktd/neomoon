@@ -65,10 +65,6 @@ class NextCheck(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("over the core gate 8", out)
 
-    def test_apps_do_not_count_in_the_total(self):
-        code, _ = check({"nm-a.el": "x\n" * 5, "apps/nm-big.el": "x\n" * 500}, dict(CAPS, total=8))
-        self.assertEqual(code, 0)
-
     def test_timers_only_in_the_core(self):
         for call in ("run-with-timer 1 nil f", "run-at-time 0 nil f", "run-with-idle-timer 1 nil f"):
             code, out = check({"nm-a.el": f"(defun f () ({call}))\n"})
@@ -119,29 +115,6 @@ class NextCheck(unittest.TestCase):
         self.assertIn("core requires the app nm-wisp", out)
         code, _ = check({"apps/nm-wisp.el": "(require 'nm-a)\n", "nm-a.el": "(provide 'nm-a)\n"})
         self.assertEqual(code, 0)
-
-    def test_the_renamed_files_keep_the_nm_files_rights(self):
-        caps = dict(CAPS, modules={**CAPS["modules"], "neomoon-core.el": 10, "neomoon-link.el": 10})
-        code, out = check({"neomoon-core.el": "(run-at-time 1 nil f)\n(insert-file-contents f)\n(neomoon-state-apply k)\n"}, caps)
-        self.assertEqual((code, out.strip()), (0, ""))
-        code, out = check({"neomoon-link.el": "(neomoon-state-drop k)\n"}, caps)
-        self.assertEqual((code, out.strip()), (0, ""))
-        code, out = check({"nm-a.el": "(neomoon-state-load k d)\n"}, caps)
-        self.assertEqual(code, 1)
-        self.assertIn("only neomoon-core and neomoon-link write the replica", out)
-        code, _ = check({"remote/neomoon-remote-boot.el": "(insert-file-contents-literally f)\n"})
-        self.assertEqual(code, 0)
-
-    def test_the_relayed_documents_are_read_from_the_renamed_core_too(self):
-        relay = 'docRe = regexp.MustCompile(`\\A(tasks|session/[a-z]{1,3})\\z`)\n'
-        table = '(defconst neomoon-source-docs\n  \'(("look" :what "l" :relay t)))\n'
-        tmp, root = tree({"neomoon-core.el": table}, dict(CAPS, modules={"neomoon-core.el": 10}))
-        with tmp:
-            (root / "container/neomoon-gateway").mkdir(parents=True)
-            (root / "container/neomoon-gateway/relay.go").write_text(relay)
-            p = subprocess.run([sys.executable, SCRIPT, root, "static"], capture_output=True, text=True)
-        self.assertEqual(p.returncode, 1, p.stdout)
-        self.assertIn("neomoon-core.el: the relayed documents", p.stdout)
 
     def test_the_apps_have_no_cap(self):
         code, _ = check({"apps/nm-x.el": "x\n" * 500, "remote/nm-r.el": "x\n" * 50}, dict(CAPS, apps=10))

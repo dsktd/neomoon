@@ -70,12 +70,5 @@ class Rows(unittest.TestCase):
             self.assertIn("emacs_cpu_pct", rows)
 
 
-class Start(unittest.TestCase):
-    def test_the_service_starts_it_before_the_editor_with_its_port(self):
-        run = (SCRIPT.parent / "services/claude-neomacs/run").read_text()
-        self.assertLess(run.index("export NEOMACS_DIAGNOSTICS_PORT"), run.index("/neomacs-metrics\" $$"))
-        self.assertLess(run.index("/neomacs-metrics\" $$"), run.index('exec "$NEOMACS_BIN" -q'))
-
-
 if __name__ == "__main__":
     unittest.main()

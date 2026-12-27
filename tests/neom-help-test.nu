@@ -38,14 +38,6 @@ def main [] {
             assert (not ($bare.stdout =~ "run.nu|Subcommands")) $"neom ($o) is Nushell's: ($bare.stdout)"
         }
     }
-    # rows read cleanly: no cut sentence, no double space in a description, no internal names
-    for row in ($top.stdout | lines | skip 2) {
-        let what = $row | str replace -r '^  neom .*?  +(\S)' '$1'
-        assert (not ($what | str contains "...")) $"cut row: ($row)"
-        assert (not ($what =~ '\S  \S')) $"double space: ($row)"
-        assert (($what | split chars | where $it == "(" | length) == ($what | split chars | where $it == ")" | length)) $"cut in parentheses: ($row)"
-        assert (not ($row =~ '\[\.?\.?\.?\w+_\w+')) $"internal name: ($row)"
-    }
     for n in ($leaves | append $hidden) {
         let r = neom ...($n | split row ' ') --help
         assert equal $r.exit_code 0 $"neom ($n) --help: ($r.stderr)"

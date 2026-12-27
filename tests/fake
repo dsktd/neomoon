@@ -110,16 +110,6 @@ case "$name" in
                 ;;
         esac
         ;;
-    emacsclient)
-        # The user answers an ask at once ("answer" holds the text) or declines ("decline")
-        case "$*" in *"(claude-ask "*)
-            id=$(printf '%s' "$*" | sed -n 's/.*"\([^"]*\)")$/\1/p')
-            answers=$HOME/claude/.services/emacs/answers
-            [ -e "$FAKE_STATE/answer" ] && cp "$FAKE_STATE/answer" "$answers/$id"
-            [ -e "$FAKE_STATE/decline" ] && touch "$answers/$id.declined"
-            ;;
-        esac
-        ;;
     claude)
         # Like request-update.sh: signal the start.sh running us, then stop
         [ -e "$FAKE_STATE/request-update" ] && kill -USR1 "$PPID"

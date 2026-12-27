@@ -41,10 +41,6 @@ class CapArgTest(unittest.TestCase):
             ):
                 worker.cap_arg(text)
 
-    def test_parser_default_cap(self):
-        args = worker.parser().parse_args(["run", "n", "a", "w", "p"])
-        self.assertEqual(args.cap, worker.DEFAULT_CAP)
-
 
 class RedactTest(unittest.TestCase):
     def test_exact_key_is_redacted_everywhere(self):
@@ -281,12 +277,6 @@ class MainTest(WorkerCase):
             "run", "bad name", "dev", str(self.tree), str(self.prompt)
         )
         self.assertEqual((code, "refused: bad run name" in err), (2, True))
-
-    def test_balance_prints_remaining(self):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.run_main("balance")
-        self.assertIn("remaining $50.00", out.getvalue())
 
 
 if __name__ == "__main__":

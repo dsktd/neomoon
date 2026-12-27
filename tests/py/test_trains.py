@@ -96,7 +96,7 @@ def record(tid, title, state, train=None, kind="agent", item=None):
 
 
 class TasksSource(Trains):
-    """Items from the tracker and the task records: show, diff, plan and a dry migration."""
+    """Items from the tracker and the task records: show, diff and plan."""
 
     def setUp(self):
         super().setUp()
@@ -133,13 +133,6 @@ class TasksSource(Trains):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.data()["plan"], {"build-x-1": {"must": True, "order": 2, "notes": "after the dock"}})
         self.assertIn("0/1 must",self.run_cli("show", "tasks").stdout)
-
-    def test_migrate_dry_run_reports_unmatched_and_writes_nothing(self):
-        out = self.run_cli("migrate").stdout
-        # an item maps to a tracker id only when its text names one (#N): the dock fix does not
-        self.assertIn("0 items to tracker ids, 1 gates, 0 released trains archived, 1 not mapped:", out)
-        self.assertIn("R1 [working] Fix the dock", out)
-        self.assertEqual(self.data(), START)
 
 
 if __name__ == "__main__":

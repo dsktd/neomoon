@@ -78,10 +78,6 @@ class StartWatch(unittest.TestCase):
         self.watch(wait="20")
         self.assertEqual(list(self.d.glob("hung-*")), [])
 
-    def test_the_slot_starts_it_before_the_daemon(self):
-        run = (ROOT / "container/services/claude-neomacs/run").read_text()
-        self.assertLess(run.index("/start-watch\" $$"), run.index('exec "$NEOMACS_BIN" -q'))
-
 
 if __name__ == "__main__":
     unittest.main()

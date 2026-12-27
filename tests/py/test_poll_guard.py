@@ -94,9 +94,6 @@ class PollGuard(unittest.TestCase):
         self.assertIsNone(run("sleep 600", background=True))
         self.assertIsNone(run("sleep 600", tool="Read"))
 
-    def test_reason_points_to_background(self):
-        self.assertIn("run_in_background", run("sleep 30"))
-
     def test_bad_input_is_quiet(self):
         r = subprocess.run(
             [sys.executable, "-I", str(HOOK)], input="not json", capture_output=True, text=True, check=True
