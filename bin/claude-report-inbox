@@ -6,9 +6,9 @@
   claude-report-inbox <owner/repo> reply <n> <text>     comment on an issue
   claude-report-inbox <owner/repo> fixed <n> <commit> [note]
                                                         comment the cause and the commit, label it fixed-unpublished, leave it open
-  claude-report-inbox <owner/repo> publish-close <squash-sha>
-                                                        close each fixed-unpublished issue whose commit is in the published squash's
-                                                        Source-Rev history (this checkout), and drop the label
+  claude-report-inbox <owner/repo> publish-close <published-sha> [<rev>]
+                                                        close each fixed-unpublished issue whose commit is in the history of <rev>, the
+                                                        commit of this checkout that was published (default: the same), and drop the label
   claude-report-inbox <owner/repo> close <n> <reason...>
                                                         close as won't-fix or duplicate, the reason is required
 
@@ -85,14 +85,10 @@ def fixed(repo: str, n: str, commit: str, note: str) -> int:
     return code or gh("issue", "edit", n, "-R", repo, "--add-label", LABEL).returncode
 
 
-def publish_close(repo: str, squash: str) -> int:
-    """Close every fixed-unpublished issue whose commit is in the squash's Source-Rev history."""
-    trailers = git(
-        "show", "-s", "--format=%(trailers:key=Source-Rev,valueonly)", squash
-    )
-    rev = trailers.stdout.strip()
-    if trailers.returncode != 0 or not rev:
-        sys.exit(f"claude-report-inbox: {squash} has no Source-Rev trailer here")
+def publish_close(repo: str, published: str, rev: str) -> int:
+    """Close every fixed-unpublished issue whose commit is in the history of rev, published as published."""
+    if git("rev-parse", "-q", "--verify", f"{rev}^{{commit}}").returncode:
+        sys.exit(f"claude-report-inbox: {rev} is no commit here")
     r = gh(
         "issue",
         "list",
@@ -115,7 +111,7 @@ def publish_close(repo: str, squash: str) -> int:
         if not found or git("merge-base", "--is-ancestor", found[-1], rev).returncode:
             continue
         n = str(issue["number"])
-        text = f"Published in {squash}; it reaches a host on its next switch.\n\n{MARK}"
+        text = f"Published in {published}; it reaches a host on its next switch.\n\n{MARK}"
         code |= gh("issue", "edit", n, "-R", repo, "--remove-label", LABEL).returncode
         code |= gh("issue", "close", n, "-R", repo, "-c", text).returncode
         print(f"closed #{n}")
@@ -138,8 +134,8 @@ def main(argv: list[str]) -> None:
     elif rest[0] == "fixed" and n and len(rest) > 2:
         note = f" {' '.join(rest[3:])}" if len(rest) > 3 else ""
         code = fixed(repo, n, rest[2], note)
-    elif rest[0] == "publish-close" and len(rest) == 2:
-        code = publish_close(repo, rest[1])
+    elif rest[0] == "publish-close" and len(rest) in (2, 3):
+        code = publish_close(repo, rest[1], rest[-1])
     elif rest[0] == "close" and n and len(rest) > 2:
         body = f"Closed: {' '.join(rest[2:])}\n\n{MARK}"
         code = gh("issue", "close", n, "-R", repo, "-c", body).returncode
@@ -148,7 +144,7 @@ def main(argv: list[str]) -> None:
         code = gh("issue", "reopen", n, "-R", repo, "-c", body).returncode
     else:
         sys.exit(
-            "usage: claude-report-inbox <owner/repo> [show <n> | reply <n> <text> | fixed <n> <commit> [note] | publish-close <squash-sha> | close <n> <reason> | reopen <n> <reason>]"
+            "usage: claude-report-inbox <owner/repo> [show <n> | reply <n> <text> | fixed <n> <commit> [note] | publish-close <published-sha> [<rev>] | close <n> <reason> | reopen <n> <reason>]"
         )
     sys.exit(code)
 

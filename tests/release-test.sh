@@ -66,6 +66,35 @@ out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$g/homun" NEOMOON_RELEASE_DOTFILES="$g/d
 echo "$out" | grep -q 'guard' || fail "dry-run shows no guard verdict: $out"
 echo "ok   neom-release dry-run: shows the guard verdict"
 
+# Publishing adds commits and never rewrites. Here the remote starts as a squash: other ids, the same tree
+p=$tmp/p; mkdir -p "$p"; git init -q -b main --bare "$p/remote.git"; git clone -q "$p/remote.git" "$p/repo" 2>/dev/null
+pc() { echo "$1" > "$p/repo/f"; git -C "$p/repo" add -A; git -C "$p/repo" commit -q -m "$1" -m "body of $1"; }
+pc private; pc one
+squash=$(git -C "$p/repo" commit-tree 'HEAD^{tree}' -m squash); git -C "$p/repo" push -q origin "$squash:refs/heads/main"
+pc two; git -C "$p/repo" commit -q --amend --no-edit --author 'other <o@example.invalid>' --date '2026-01-02T03:04:05+02:00'; pc three
+publish() { HOME="$tmp" nu -c "source '$here/bin/neom-release'; push '$p/repo' origin (next-publish '$p/repo' (remote-head '$p/repo' origin main) main) main" 2>&1; }
+subjects() { git -C "$p/remote.git" log --format=%s main | tr '\n' ' '; }
+out=$(publish) || fail "publish onto a squash: $out"
+[ "$(subjects)" = "three two squash " ] || fail "published history: $(subjects)"
+said() { git -C "$1" log -1 --format='%an %ae %aI %cn %ce %cI %B' main~1; }
+said "$p/repo" | grep -q '^other o@example.invalid 2026-01-02T03:04:05+02:00 ' || fail "the test's own commit: $(said "$p/repo")"
+[ "$(said "$p/remote.git")" = "$(said "$p/repo")" ] || fail "a commit lost its author, date or body"
+[ "$(git -C "$p/remote.git" rev-parse 'main^{tree}')" = "$(git -C "$p/repo" rev-parse 'main^{tree}')" ] || fail "the published tree is not main's"
+was=$(git -C "$p/remote.git" rev-parse main); pc four
+out=$(publish) || fail "the next publish: $out"
+[ "$(git -C "$p/remote.git" rev-parse main~1)" = "$was" ] || fail "the next publish rewrote what was published"
+# a main that contains the published commit goes out as it is
+git -C "$p/repo" fetch -q origin main; git -C "$p/repo" reset -q --hard FETCH_HEAD; pc five
+out=$(publish) || fail "publish a main on top: $out"
+[ "$(git -C "$p/remote.git" rev-parse main)" = "$(git -C "$p/repo" rev-parse main)" ] || fail "main was copied for nothing"
+echo "ok   neom-release: new commits go on top, the private history stays private"
+# an ignored file that a later commit removes would still be in the published history
+echo local.nix > "$p/repo/.gitignore"; echo secret > "$p/repo/local.nix"; git -C "$p/repo" add -f local.nix; pc leak
+git -C "$p/repo" rm -q --cached local.nix; pc removed
+out=$(HOME="$tmp" nu -c "source '$here/bin/neom-release'; leaks '$p/repo' origin main main Neomoon | get text" 2>&1) || fail "leaks: $out"
+echo "$out" | grep -q 'REFUSED.*local.nix' || fail "a leak in between is not seen: $out"
+echo "ok   neom-release guard: an ignored file in a commit that goes out refuses"
+
 # Leak: a tracked file that .gitignore lists refuses the release (guard exits nonzero), nothing pushed
 echo local.nix > "$tmp/dotfiles/.gitignore"; echo secret > "$tmp/dotfiles/local.nix"
 git -C "$tmp/dotfiles" add .gitignore; git -C "$tmp/dotfiles" add -f local.nix; git -C "$tmp/dotfiles" commit -q -m leak

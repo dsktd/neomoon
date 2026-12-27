@@ -4,8 +4,8 @@
 # file has no pin and its checkout is never moved.
 #
 # The checkout is only moved while nothing in it is the user's own work: no uncommitted change to a
-# tracked file, and no commit that was never published. The published main is one parentless
-# commit that is replaced at every publish, so ancestry cannot say what was published: a commit
+# tracked file, and no commit that was never published. Until 2026-12-26 the published main was one
+# parentless commit, replaced at every publish, so ancestry cannot say what was published: a commit
 # counts as published when it is reachable from the pinned commit, from the commit this code last
 # moved the checkout to (homun-pin in its git directory), from a remote-tracking ref of origin or from anything such
 # a ref pointed to before (its reflog). Comparing HEAD with origin/main alone called every older

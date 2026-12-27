@@ -29,19 +29,21 @@ roll that failed twice, is not tried again by itself for the same commit
 where a roll stopped.
 
 **`neom release [--dry-run]`** (maintainer, the manager's container; `bin/neom-release` through the flake
-app `release`, its tools pinned by Nix) does the whole chain: publish Neomoon (squash, origin and
-tangled, under the lease), `just update neomoon` and the dotfiles squash-push, the dotfiles CI run of
+app `release`, its tools pinned by Nix) does the whole chain: publish Neomoon (main's new commits on top
+of what is published, to origin and tangled, under the lease; never squashed, never forced),
+`just update neomoon` and the same for the dotfiles, the dotfiles CI run of
 the pushed commit (up to 40 minutes, reported, never fatal: a text-only push starts none, and hosts
 follow only a passed run), the conclusion of Neomoon's own publish workflow run (reported, never fatal),
 `claude-report-inbox <inbox> publish-close`, one summary line; after the CI wait a non-fatal "warm
 cache" step builds the host closures for the `cache` service (harmonia, `/cache/` behind the proxy;
 the skill's `reference/services.md` has the host settings). A release that was killed is run
-again: each step that is already done (origin has main's tree, the pin is the squash, desocketed
+again: each step that is already done (origin has main's tree, the pin is the published commit, desocketed
 has the dotfiles tree) is skipped. `--dry-run` prints the steps, marks the ones it would skip, and
 pushes nothing. Before any push a guard fetches origin's main and desocketed's nixnixnix and refuses
-(naming the differing paths) unless the remote's tree is one this history has (a tree of a commit
-on local main or nixnixnix-history, or the commit of a Source-Rev trailer); `neom-release guard`
-and `dry-run` print the verdicts. The same guard refuses when the tree to publish (Neomoon main, dotfiles nixnixnix-history) holds a path the checkout's `.gitignore` lists, the rule of the dotfiles `.githooks/pre-commit`.
+(naming the differing paths) unless local main or nixnixnix-history has the remote's commit, or one
+with its tree: the commits after that one go out, copied onto the remote's when the ids differ, so an
+older private history stays private. `neom-release guard`
+and `dry-run` print the verdicts. The same guard refuses when what goes out (the tree of Neomoon main and dotfiles nixnixnix-history, and every new commit) holds a path the checkout's `.gitignore` lists, the rule of the dotfiles `.githooks/pre-commit`.
 
 **From the store** (`programs.neomoon.fromStore = true;`, the way forward): `neom` and `neomoon`
 are `programs.neomoon.package` (the flake's `packages.default`) on PATH, and
