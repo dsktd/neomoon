@@ -459,6 +459,11 @@ that state key (tasks, inbox) is what is followed and ROLE names the link."
       (neomoon-sched-cancel (list 'neomoon-shim-fill role))
       (neomoon-shim--close conn))))
 
+(defun neomoon-shim-forget (role)
+  "Stop following ROLE and drop its session document."
+  (neomoon-shim-disconnect role)
+  (neomoon-state-drop (concat "session/" role)))
+
 (defun neomoon-shim-retry (role)
   "Open ROLE's connection again now, instead of at the end of its backoff."
   (let ((conn (gethash role neomoon-shim--conns)))
