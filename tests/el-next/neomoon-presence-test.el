@@ -688,27 +688,25 @@ Both take the name of the editor's host.  The desktop's first."
    (neomoon-presence-wisp-start)
    (should (equal '("a") (mapcar (lambda (w) (plist-get w :id)) neomoon-presence--wisps)))))
 
-(ert-deftest neomoon-presence-gate-a-clicked-look-plays-as-the-wisp-goes-and-comes ()
-  (neomoon-presence-test--wisp-with
-   (neomoon-state-load "ui/hosts" '((self . "laptop") (hosts (desktop ((key . "b"))))))
-   (let ((say (lambda (id text)
-                (neomoon-state-load "session/a" `((session (state . "idle")) (turns) (blocks ((id . ,id) (type . "user") (text . ,text)))))
-                (neomoon-state-flush)))
-         (armed (lambda () (gethash '(neomoon-presence-gate "a" ripple) neomoon-sched--pending))) fired)
-     (funcall say "m0" "[clicked gate-ripple on x:0]")
-     (neomoon-presence-wisp-start)
-     (should-not neomoon-presence--travels)
-     (funcall say "m1" "[clicked gate-ripple on x:0] neomoon:click/gate-ripple?state=done")
-     (should (equal '((ripple)) (mapcar (lambda (v) (plist-get v :looks)) neomoon-presence--travels)))
-     (cl-letf (((symbol-function 'neomoon-fx-mark) (lambda (_ kind rect &rest _) (push (cons kind (car rect)) fired))))
-       (should (funcall armed))
-       (funcall (timer--function (funcall armed)))
-       (should (equal '((gate-ripple . 0)) fired))
-       (neomoon-sched-cancel '(neomoon-presence-gate "a" ripple))
-       (neomoon-presence-test--travel-at 4)
-       (setq neomoon-presence--wisps nil) ; faded
-       (neomoon-presence-test--travel-at 15)
-       (should (funcall armed))))))
+(ert-deftest neomoon-presence-gate-each-look-plays-where-and-when-it-means-something ()
+  (cl-flet ((looks (id to why age)
+              (neomoon-presence-test--wisp-with
+               (neomoon-state-load "ui/hosts" '((self . "laptop") (hosts (desktop ((key . "b"))))))
+               (neomoon-presence-test--wisp-session "a" "idle")
+               (neomoon-presence-wisp-start)
+               (neomoon-presence--travel id to why)
+               ;; a batch frame is too small for a place beside a wisp
+               (cl-letf (((symbol-function 'neomoon-presence--travel-beside) (lambda (_) '(10 . 5))))
+                 (when age (neomoon-presence-test--travel-at age)))
+               (sort (cl-loop for key being the hash-keys of neomoon-sched--pending
+                              when (eq (car-safe key) 'neomoon-presence-gate) collect (nth 2 key))
+                     #'string<))))
+    ;; ours leaves: its trace stays; with nothing to do it goes as dust too
+    (should (equal '(ripple trace) (looks "a" "desktop" nil nil)))
+    (should (equal '(dust ripple trace) (looks "a" "desktop" 'idle nil)))
+    ;; a guest comes
+    (should (equal '(ripple) (looks "desktop:b" "a" nil 4)))
+    (should (equal '(dust ripple) (looks "desktop:b" "a" 'idle 4)))))
 
 (ert-deftest neomoon-presence-travel-a-note-to-another-host-takes-the-wisp-away-and-back ()
   (neomoon-presence-test--wisp-with
