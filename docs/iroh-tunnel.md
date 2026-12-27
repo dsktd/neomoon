@@ -37,7 +37,7 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
     the service's `env` wins, so leave it out there): pasta sends from the same port number on the
     host, where the relay holds the configured one, and would drop what the node sends;
   - every new container gets its relay, from every IPv4 interface (0.0.0.0), as `neom port add
-    <port>:<port + 1>/udp --lan` would;
+<port>:<port + 1>/udp --lan` would;
   - the host service writes the host's current addresses to `lan-addrs` in the service directory,
     one `ip:port` a line, within about 30 s of a change of network (and removes the file when the
     option goes). It takes the global IPv4 addresses of interfaces that are up, not loopback,
@@ -61,6 +61,7 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   The log says each client's path when it changes:
   `neomoon-iroh: <device>: path direct ip:<addr>, rtt <ms> ms` or `path relay relay:<url>, ...`.
   The connected clients' current paths are also in `paths.json` of the service directory (device to path, address, rtt in ms; an entry goes when the client disconnects); the gateway's `GET /client/path` answers a device its own entry, or `{"path":"lan"}` off the tunnel, and the phone's settings page shows it ("Path: direct 10.0.2.50:47614 · 38 ms", a Refresh button, no polling).
+
 - **`allowed`**: one client a line, `<node id> <device> [readonly] [secrets] [alarms] [+service ...]`;
   `#` starts a comment. The device name is the gateway's (`[a-z0-9][a-z0-9-]{0,31}`), the words
   after it are the device's rights as `neom device add` gives them (none: it reads and
@@ -77,15 +78,14 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   new client needs nothing but the tunnel; its first start fetches `GET /client/boot.el`, then the
   versioned bundle.
 - **The client** on a laptop: the same `neomoon-iroh` as the phone's, run by Emacs (`nm-boot`)
-  and nothing else: the flake's `packages.<system>.neomoon-iroh` on `exec-path` and
-  `packages.<system>.neomoon-remote-boot` (`nm-boot.el`) on `load-path`. It runs in
-  `<init dir>/nm-remote/iroh/` with the phone's files (`secret`, `host-ticket`) and Emacs on
-  `http://127.0.0.1:18443/`; the block is the phone's (`:url`, a local `:key`, `:device`).
-  `M-x neomoon-boot-tunnel-setup` makes that directory: given a `neomoon://pair?...` link
-  (with `ticket=`) it pairs as the phone does; given the file of a 64-hex secret from an earlier
-  `dumbpipe` setup (`IROH_SECRET`) and the file of the host's ticket, it keeps both, so the node
-  id stays and `allowed` needs no new line (`neomoon-boot-tunnel-adopt` takes the files and the
-  device name). It then writes the block and starts the client; the first boot fetches the rest.
+  and nothing else. `neom remote open` (`container/emacs-next/remote/INSTALL.md`) starts a Neomacs
+  with an init directory of its own and the flake's `packages.<system>.neomoon-iroh` on its `PATH`.
+  It runs in `<init dir>/nm-remote/iroh/` with the phone's files (`secret`, `host-ticket`) and
+  Emacs on `http://127.0.0.1:18443/`; the block is the phone's (`:url`, a local `:key`, `:device`).
+  Given a `neomoon://pair?...` link (with `ticket=`), `neomoon-boot-tunnel-setup` pairs as the
+  phone does; the first boot fetches the rest. In that Emacs, `M-x neomoon-boot-tunnel-setup` also
+  takes the file of a 64-hex secret from an earlier `dumbpipe` setup (`IROH_SECRET`) and the file
+  of the host's ticket and keeps both (`neomoon-boot-tunnel-adopt`).
   A missing client, a laptop that is not paired, a host that refuses the node and a client that
   keeps ending are said as errors (`nm-boot--fail`: the report and the `failed` file), never
   answered with another tunnel. TLS is iroh's: both ends prove their key in the handshake.
@@ -101,7 +101,7 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   keeps as the `:key` of its init.el block. Any app on a phone can open a local port; that key
   is what keeps the others out. It travels on to the gateway, which ignores it on the tunnel.
   `connect <port>=<service> ...` also serves each listed service on its own port (`connect 18443
-  18444=graphs`): one iroh connection over ALPN `neomoon/1` for all of them, a stream per TCP
+18444=graphs`): one iroh connection over ALPN `neomoon/1` for all of them, a stream per TCP
   connection that opens with `neomoon 1 <service>` and is answered `ok` or `no <reason>`. A service
   port has its own random key; a browser opens `http://<service>.localhost:<port>/.neomoon/open?k=<key>`,
   which the client answers with a redirect to `/<service>/` and a cookie `neomoon_fwd`, and later
@@ -113,7 +113,7 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   `act deny <id>` is the Deny button of a push notification (`NeomoonPush.java`), which runs with
   Emacs closed: one connection with the same key and ticket, one `POST /act` of kind `approve`
   (answer deny, request id `push-deny-<id>`, so it acts once), the outcome (`denied`, `already
-  answered`, or an error) on stdout, within 15 s. The gateway treats it as any request of that
+answered`, or an error) on stdout, within 15 s. The gateway treats it as any request of that
   device: a read-only device is refused (and is not sent the button). There is no Approve button:
   an allow from a phone is the terminal's (`docs/ask-sign.md`; the session shim also refuses it).
   `nm-boot` starts the client before it fetches and starts it again when it ends (at once after

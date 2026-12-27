@@ -129,19 +129,14 @@
         src = ./core/neomoon-run;
         cargoLock.lockFile = ./core/neomoon-run/Cargo.lock;
       };
-      # The iroh tunnel's client (docs/iroh-tunnel.md) for a laptop's Emacs, as the APK ships it;
-      # nm-boot.el of the editor tree finds it on exec-path
+      # The iroh tunnel's client (docs/iroh-tunnel.md) for a laptop's Neomacs, as the APK ships it;
+      # `neom remote open` builds it and puts it on PATH, where nm-boot.el finds it
       neomoon-iroh = pkgs: pkgs.rustPlatform.buildRustPackage {
         pname = "neomoon-iroh";
         version = "0.1.0";
         src = ./container/services/neomoon-iroh;
         cargoLock.lockFile = ./container/services/neomoon-iroh/Cargo.lock;
       };
-      # nm-boot.el alone, on a laptop's load-path: a first start with no tunnel up fetches the rest
-      neomoon-remote-boot = pkgs: pkgs.runCommand "neomoon-remote-boot" { } ''
-        install -D ${./container/emacs-next/remote/nm-boot.el} $out/share/emacs/site-lisp/nm-boot.el
-      '';
-
       # What a container needs before (or without) the Nix profile: the entrypoint's shell
       # and tools, nix itself for the first `nix profile install`, and the compiled tools.
       # At runtime the claude-nix volume covers /nix, so none of this may live there: the
@@ -269,7 +264,6 @@
         neomoon-sign = neomoon-sign pkgs;
         neomoon-run = neomoon-run pkgs;
         neomoon-iroh = neomoon-iroh pkgs;
-        neomoon-remote-boot = neomoon-remote-boot pkgs;
         image = image pkgs;
 
         # Everything run.nu needs on PATH; run.nu itself runs through this when something is missing

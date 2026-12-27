@@ -1820,6 +1820,52 @@ def --env "main device show" [] {
     }
 }
 
+# this machine as a remote client of another host's Neomoon, over iroh (docs/iroh-tunnel.md)
+def --env --wrapped "main remote" [...words: string] { group-help remote $words }
+
+# open the client of another host's Neomoon
+#
+# open the remote client of another host's Neomoon (a laptop reaching the desktop) in a Neomacs of its own, over iroh. The first time takes that host's one-time pairing link, quoted (there: set neomoon-devices-pair-device to a name for this machine, then M-x neomoon-devices-pair; the link holds for 10 minutes); later starts take none
+def --env "main remote open" [link?: string] {
+    cli {
+        host-only
+        if $link != null and $link !~ '^neomoon:/+pair\?' { error make {msg: "a pairing link starts with neomoon://pair? (quote it: it holds `&`)"} }
+        # an Emacs directory of the client's own: it writes into its init.el, never into this host's Neomoon
+        let dir = $env.XDG_DATA_HOME? | default ($env.HOME | path join .local share) | path join neomoon-remote
+        let boot = $dir | path join nm-remote nm-boot.el
+        if $link == null and not ($dir | path join nm-remote iroh host-ticket | path exists) {
+            error make {msg: "this machine is not paired yet. On the host, in its Neomoon: M-: (setq neomoon-devices-pair-device \"neomoon-laptop\"), then M-x neomoon-devices-pair. Within 10 minutes, here: neom remote open '<the neomoon://pair?... link>'"}
+        }
+        let emacs = which neomacs | get -o 0.path | default (
+            neomoon-key neomacs_store | if $in == null { null } else { $in | path join bin neomacs })
+        if $emacs == null or not ($emacs | path exists) { error make {msg: "no Neomacs on this host: put `neomacs` on PATH"} }
+        # Emacs runs the tunnel itself, so the iroh client is on PATH at every start; the link is its GC root
+        need nix
+        let iroh = $env.XDG_CACHE_HOME? | default ($env.HOME | path join .cache) | path join neomoon iroh
+        mkdir ($iroh | path dirname)
+        let built = ^nix --extra-experimental-features "nix-command flakes" build --out-link $iroh $"path:($SCRIPT_DIR)#neomoon-iroh" | complete
+        if $built.exit_code != 0 {
+            if not ($iroh | path exists) { error make {msg: $"could not build neomoon-iroh:\n($built.stderr | str trim)"} }
+            log warning "could not build neomoon-iroh; using the one built before"
+        }
+        # the file init.el loads; a version the host serves replaces it once it started cleanly
+        if not ($boot | path exists) {
+            mkdir ($boot | path dirname)
+            open --raw ($SCRIPT_DIR | path join container emacs-next remote nm-boot.el) | save $boot
+        }
+        # without the file Emacs names it `init`, and nm-boot would write its block there
+        let init = $dir | path join init.el
+        if not ($init | path exists) { "" | save $init }
+        # the link goes to Emacs in its environment, off the long-lived command line
+        let pair = if $link == null { [] } else {
+            ["-L" ($boot | path dirname) "--eval" '(let ((link (getenv "NEOMOON_PAIR_LINK"))) (setenv "NEOMOON_PAIR_LINK") (require (quote nm-boot)) (neomoon-boot-tunnel-setup link) (nm-boot))']
+        }
+        with-env ({PATH: ($env.PATH | prepend ($iroh | path join bin))} | merge (if $link == null { {} } else { {NEOMOON_PAIR_LINK: $link} })) {
+            ^$emacs $"--init-directory=($dir)" ...$pair
+        }
+    }
+}
+
 # the roles: built-in (roles/roles.toml) and host-local (~/.config/neomoon/roles/<key>.json, docs/custom-roles.md)
 def --env --wrapped "main role" [...words: string] { group-help role $words }
 

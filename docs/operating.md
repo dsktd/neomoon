@@ -14,16 +14,16 @@ unless `--force` is added. `container stop|restart <role>` for a role other than
 role's own container (its `claude-busy`, no deploy locks); `container stop|restart editor` (`editor-<slot>`, such as `editor-stable` or `editor-dev`: one container; `editor-a` and `editor-b` still work) never refuse. Do not add `--force`
 without the user's say-so.
 
-| Task                                                                      | Command                                       |
-| ------------------------------------------------------------------------- | --------------------------------------------- |
-| Start the manager's container                                             | `neom container start`                        |
-| Recreate containers after a change of image or plan                       | `neom container restart`                      |
-| Attach this terminal to Claude Code (the way in if broken)                | `neom session attach`                         |
-| A shell in the manager's container                                        | `neom session attach --shell`                 |
-| Print one role's container plan as plain lines, to diff                   | `neom container plan [<role>]`                |
-| Limit the role containers' CPU, now, no restart (or show it)              | `neom cpu [full\|half\|low\|<N>\|<CPUSET>]`   |
-| Check the health of every container, service and component                | `neom doctor [--all] [--json]`                    |
-| Print the launcher's commit and date, and whether it is the published one | `neom version` (`neom --version`, `-V`)       |
+| Task                                                                      | Command                                     |
+| ------------------------------------------------------------------------- | ------------------------------------------- |
+| Start the manager's container                                             | `neom container start`                      |
+| Recreate containers after a change of image or plan                       | `neom container restart`                    |
+| Attach this terminal to Claude Code (the way in if broken)                | `neom session attach`                       |
+| A shell in the manager's container                                        | `neom session attach --shell`               |
+| Print one role's container plan as plain lines, to diff                   | `neom container plan [<role>]`              |
+| Limit the role containers' CPU, now, no restart (or show it)              | `neom cpu [full\|half\|low\|<N>\|<CPUSET>]` |
+| Check the health of every container, service and component                | `neom doctor [--all] [--json]`              |
+| Print the launcher's commit and date, and whether it is the published one | `neom version` (`neom --version`, `-V`)     |
 
 ## CPU limit
 
@@ -32,13 +32,13 @@ other seated roles; never the editor's container, whose slowness is what the lim
 the cgroup, at once and without a restart: `podman update` on each running container. A build
 that starts at a bad time is answered with `neom cpu half` or `low`, and `neom cpu full` after it.
 
-| Mode             | Effect                                                                                   |
-| ---------------- | ---------------------------------------------------------------------------------------- |
+| Mode             | Effect                                                                                             |
+| ---------------- | -------------------------------------------------------------------------------------------------- |
 | `full`           | no quota, the boot cpuset (config key `cpuset`; all CPUs for a role that has none), default weight |
-| `half`           | a quota of half the host's CPUs (rounded up)                                             |
-| `low`            | a quota of 2 CPUs and a low weight (`--cpu-shares=256`), so anything else wins a busy CPU |
-| `N`              | a quota of N CPUs (at most the host's)                                                   |
-| `0-7`, `0,2,4-5` | pinned to those CPUs, no quota                                                           |
+| `half`           | a quota of half the host's CPUs (rounded up)                                                       |
+| `low`            | a quota of 2 CPUs and a low weight (`--cpu-shares=256`), so anything else wins a busy CPU          |
+| `N`              | a quota of N CPUs (at most the host's)                                                             |
+| `0-7`, `0,2,4-5` | pinned to those CPUs, no quota                                                                     |
 
 `neom cpu` without a mode prints the mode and each running container's limit as podman reports it.
 The mode is kept in `~/.config/claude/cpu` (absent: `full`), so a container created later starts
@@ -328,6 +328,11 @@ stays as `neom device add` (which enables the gateway) and `neom device del` of 
 disables it) or the user left it, so a host that enabled them by hand keeps working. A changed key
 applies when those containers are recreated (`neom container restart`, whose plan includes the env).
 Pairing, device keys and the iroh `allowed` lines stay the user's.
+
+On the other machine (a laptop), `neom remote open '<pairing link>'` opens the client over iroh,
+and `neom remote open` does from then on
+([`container/emacs-next/remote/INSTALL.md`](../container/emacs-next/remote/INSTALL.md), "A laptop on
+the iroh tunnel").
 
 `remote.iroh.port = <port>` (host config key `remote.iroh_port`, unset by default) gives a phone or
 laptop on the host's LAN a direct path to the node: that UDP port is relayed from every interface,
