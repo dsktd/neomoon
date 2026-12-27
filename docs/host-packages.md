@@ -6,7 +6,7 @@ uploaded anywhere: a host is asked while it is on, and what it does not have is 
 ## What happens
 
 - Nix on this host has one more binary cache for each other host, at a port of `127.0.0.1` (from 5180
-  on, by name). It comes after `cache.nixos.org`.
+  on, by name). It is asked before `cache.nixos.org`, also when the two hosts are not on the same network.
 - Behind the port is the unit `neomoon-run` (`docs/remote-run.md`), which passes the HTTP through a
   stream of its own iroh protocol to the same unit on the other host.
 - There harmonia answers from the Nix store (the user unit `neomoon-store`, started by the first
