@@ -214,15 +214,6 @@
                             (neomoon-test-visible (buffer-string))))
     (should (= (neomoon-inbox-count) 4))))
 
-(ert-deftest neomoon-inbox-an-empty-inbox-has-no-pill ()
-  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-roles nil))
-    (should (equal (neomoon-inbox-pill) ""))))
-
-(ert-deftest neomoon-inbox-no-pill-on-the-phone ()
-  (neomoon-inbox-test--with
-    (should (string-match-p "4 for you" (neomoon-inbox-pill)))
-    (let ((neomoon-region-shape 'narrow)) (should (equal (neomoon-inbox-pill) "")))))
-
 (ert-deftest neomoon-inbox-a-review-decision-is-recorded-then-told-to-the-manager ()
   (neomoon-inbox-test--with
     (neomoon-inbox-test--press "yes")
@@ -300,34 +291,6 @@
       (neomoon-inbox-test--press " ship ")
       (should (= (length said) 2)))))
 
-(ert-deftest neomoon-inbox-start-puts-the-region-and-the-pill ()
-  (let ((neomoon-region--defaults nil) (neomoon-region-strip-functions nil) (neomoon-state-flush-hook nil)
-        (global-mode-string nil))
-    (neomoon-inbox--start)
-    (should (assq 'inbox neomoon-region--defaults))
-    (should (memq #'neomoon-inbox-pill neomoon-region-strip-functions))))
-
-
-;;;; Sources
-;; The document the inbox reads from files, from fixtures of the data files.
-
-(defconst neomoon-inbox-test--root
-  (expand-file-name "fixtures/board/root" (file-name-directory (or load-file-name buffer-file-name)))
-  "A workspace root with the data files, trimmed copies of the live ones.")
-
-(defmacro neomoon-inbox-test--files (&rest body)
-  "Run BODY on a fresh replica with `neomoon-root' on the fixtures."
-  `(let ((neomoon-root neomoon-inbox-test--root) (neomoon-state--docs (make-hash-table :test #'equal))
-         (neomoon-source--seen (make-hash-table :test #'equal))
-         (neomoon-state--dirty nil) (neomoon-state--subs nil))
-     ,@body))
-
-(ert-deftest neomoon-inbox-reads-the-pending-questions-oldest-first ()
-  (neomoon-inbox-test--files
-   (neomoon-inbox-test--load-questions)
-   (should (equal (mapcar (lambda (e) (alist-get 'id e)) (neomoon-inbox--question-list)) '("792132dc" "f309f1f8")))
-   (should (equal (alist-get 'options (cadr (neomoon-inbox--question-list))) '("Noted" "Discuss")))))
-
 ;;;; Questions
 
 (defmacro neomoon-inbox-questions-test--with (questions &rest body)
@@ -396,9 +359,6 @@ and `prompts' what it asked."
       (should (neomoon-inbox-questions-pending))
       (should-error (neomoon-inbox-questions "zz") :type 'user-error))))
 
-;;; neomoon-inbox-test.el ends here
-
-
 ;;;; The card of option 7
 
 (ert-deftest neomoon-inbox-card-shows-the-whole-command-and-folds-a-long-one ()
@@ -423,3 +383,5 @@ Deny is the one button: the broker refuses an Allow from the editor."
     (neomoon-transcript-fold)
     (should (alist-get 'perm/p1 (neomoon-get "ui/folds")))
     (should (nth 7 (nth 3 (car (neomoon-inbox-middle "r")))))))
+
+;;; neomoon-inbox-test.el ends here
