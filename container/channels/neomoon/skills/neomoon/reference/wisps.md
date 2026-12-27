@@ -15,6 +15,10 @@ The presence file (`apps/neomoon-presence.el`) is five apps, each switched off a
   edge that host is at (in the order of the tabs), comes in on the other host's screen, tells its message beside
   the receiver's wisp and is home again after 14 s. Both hosts see the same note, so nothing else passes between
   them. One that asks the user something stays. The switch for messages (below) also turns this off.
+  It also visits without a note (off with whimsy, on both hosts): to show off when a turn of five minutes or more
+  is done, to join a role there whose running turn changes the same file (once for the two and the file), and,
+  after five minutes of rest, to drop by at a role there that starts a turn (one turn in five). The editors of
+  both hosts follow the sessions of both, so each works the same visit out by itself.
 - `neomoon-presence-moments`: one short one-shot mark for a send, a subagent done, a landing, a green gate and a
   new error signature.
 - `neomoon-presence-persona`: a resting wisp gets a recipe (data: a motion 0 to 2 and a place;

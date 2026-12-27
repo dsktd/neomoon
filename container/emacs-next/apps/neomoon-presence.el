@@ -559,7 +559,8 @@ While drawn, look again once they could doze."
   (dolist (key (neomoon-state-keys))
     (when (string-prefix-p "session/" key)
       (neomoon-presence--react-scan key t)
-      (neomoon-presence--mail-session key t))
+      (neomoon-presence--mail-session key t)
+      (neomoon-presence--visit-scan key t))
     (when (string-prefix-p "mail/" key) (neomoon-presence--mail-bus (substring key 5) t)))
   (neomoon-presence--mail-follow))
 
@@ -600,7 +601,8 @@ before the changed text is displayed lays out the window anew, 5 ms a row."
     (dolist (key keys)
       (when (string-prefix-p "session/" key)
         (neomoon-presence--react-scan key)
-        (neomoon-presence--mail-session key)))
+        (neomoon-presence--mail-session key)
+        (neomoon-presence--visit-scan key)))
     (neomoon-presence--mail-follow)
     (neomoon-presence--trip-maybe)))
 
@@ -908,15 +910,15 @@ the other is entered from the far side of."
   "A place beside where the wisp of ROLE is or goes, or nil without one."
   (and-let* ((w (neomoon-presence--wisp-find role)) (to (plist-get w :to))) (cons (+ (car to) 55) (- (cdr to) 25))))
 
-(defun neomoon-presence--travel (id to)
-  "Let the wisp ID travel on account of a note.
+(defun neomoon-presence--travel (id to &optional why)
+  "Let the wisp ID travel on account of a note, or of a visit (WHY).
 TO is the role here that a wisp of another host visits, or the host that one
-of ours goes to.  Nothing with the messages off, under reduced motion, or
-while it travels already."
-  (when (and neomoon-presence-mail (not neomoon-reduced-motion) (not (neomoon-presence--travel-of id))
-             (or (neomoon-role-host id) (neomoon-presence--wisp-find id)))
+of ours goes to.  Nothing with the messages (for a visit, whimsy) off, under
+reduced motion, or while it travels already."
+  (when (and (if why neomoon-presence-whimsy neomoon-presence-mail) (not neomoon-reduced-motion)
+             (not (neomoon-presence--travel-of id)) (or (neomoon-role-host id) (neomoon-presence--wisp-find id)))
     (let ((host (neomoon-role-host id)))
-      (push (list :id id :host (or host to) :to (and host to) :at (float-time)) neomoon-presence--travels))
+      (push (list :id id :host (or host to) :to (and host to) :at (float-time) :why why) neomoon-presence--travels))
     (neomoon-presence--travel-step)))
 
 (defun neomoon-presence--travel-step ()
@@ -926,13 +928,98 @@ while it travels already."
     (dolist (v neomoon-presence--travels)
       (when (and (plist-get v :to) (not (plist-get v :told)) (>= now (nth 1 (neomoon-presence--travel-ends v))))
         (plist-put v :told t)
-        (neomoon-presence--mail (plist-get v :id) (plist-get v :to))))
+        (pcase (plist-get v :why) ; dots are a message's alone
+          ('nil (neomoon-presence--mail (plist-get v :id) (plist-get v :to)))
+          ('show (neomoon-presence--react (plist-get v :id) 'lift)))))
     ;; dropped after the sync: one that comes home starts at the edge
     (setq neomoon-presence--travels
           (cl-remove-if (lambda (v) (>= now (car (last (neomoon-presence--travel-ends v))))) neomoon-presence--travels))
     (when-let* ((next (cl-loop for v in neomoon-presence--travels
                                append (cl-remove-if (lambda (at) (<= at now)) (neomoon-presence--travel-ends v)))))
       (neomoon-defer #'neomoon-presence--travel-step (+ 0.05 (- (apply #'min next) now)) 'neomoon-presence-travel))))
+
+;;;; Visits
+;; A wisp goes to another host for more than a note: to show off when a long
+;; turn of its own is done, to join a role there that changes the same file,
+;; and, rested, to drop by at one that starts a turn.  The editors of both
+;; hosts follow the sessions of both, so each works the same visit out by
+;; itself: who and where hang on the documents alone, chance on a turn's id.
+
+(defconst neomoon-presence--visit-long 300 "Seconds of a turn that is shown off, and of rest before a wisp drops by.")
+(defconst neomoon-presence--visit-odds 5 "One turn in so many is dropped by at.")
+(defconst neomoon-presence--visit-fresh 60 "Seconds after which news is old, as after a link that was lost.")
+
+(defun neomoon-presence--visit-full (role)
+  "ROLE as every host names it, HOST:ROLE; nil while this host has no name."
+  (if (neomoon-role-host role) role
+    (and-let* ((self (neomoon-get "ui/hosts" 'self))) (concat self ":" role))))
+
+(defun neomoon-presence--visit-hash (id)
+  "A number from ID that is the same on every host."
+  (string-to-number (substring (secure-hash 'md5 id) 0 6) 16))
+
+(defun neomoon-presence--visit-go (full host to why)
+  "Have the wisp FULL (HOST:ROLE) visit the wisp TO on HOST for WHY.
+Only the two hosts of the visit show it; TO nil is any wisp there."
+  (let ((self (neomoon-get "ui/hosts" 'self)))
+    (cond ((equal self (neomoon-role-host full))
+           (when (cl-some (lambda (r) (and (equal host (neomoon-role-host r)) (eq (neomoon-get (concat "ui/shim/" r) 'state) 'live)))
+                          (neomoon-role-others))
+             (neomoon-presence--travel (neomoon-role-key full) host why)))
+          ((equal self host)
+           (when-let* ((to (or to (cl-some (lambda (w) (and (equal (plist-get w :id) (plist-get w :role)) (not (neomoon-role-host (plist-get w :id)))
+                                                            (plist-get w :id)))
+                                           neomoon-presence--wisps))))
+             (neomoon-presence--travel full to why))))))
+
+(defun neomoon-presence--visit-roles (host test)
+  "The roles not on HOST whose session document TEST holds for, each in full."
+  (sort (cl-loop for key in (neomoon-state-keys)
+                 for full = (and (string-prefix-p "session/" key) (neomoon-presence--visit-full (substring key 8)))
+                 when (and full (not (equal host (neomoon-role-host full))) (funcall test key)) collect full)
+        #'string<))
+
+(defun neomoon-presence--visit-edit (key)
+  "The newest edit of the turn that runs in the document KEY, as (ID . FILE).
+FILE is what every checkout calls it: its path below the workspace."
+  (when-let* ((turn (car (last (neomoon-get key 'turns)))) ((equal (alist-get 'state turn) "running"))
+              (b (cl-find-if (lambda (b) (and (equal (alist-get 'turn b) (alist-get 'id turn))
+                                              (member (alist-get 'tool b) '("Edit" "Write" "MultiEdit" "NotebookEdit"))))
+                             (last (neomoon-get key 'blocks) 40) :from-end t))
+              (path (alist-get 'file_path (alist-get 'input b)))
+              ((and (stringp path) (string-match "/claude/[^/]+/\\(.+\\)" path))))
+    (cons (alist-get 'id b) (match-string 1 path))))
+
+(defun neomoon-presence--visit-scan (key &optional quiet)
+  "Start the visits that what is new in the session document KEY calls for.
+With QUIET, and at the first look, only learn what is there."
+  (when-let* ((full (neomoon-presence--visit-full (substring key 8))) (home (neomoon-role-host full))
+              (turn (car (last (neomoon-get key 'turns)))) (id (alist-get 'id turn)))
+    (let* ((state (alist-get 'state turn)) (now (float-time)) (edit (neomoon-presence--visit-edit key))
+           (old (gethash (cons 'visit key) neomoon-presence--mail-seen)) (n (neomoon-presence--visit-hash id)))
+      (puthash (cons 'visit key) (list id state (or (car edit) (nth 2 old))) neomoon-presence--mail-seen)
+      (when (and old (not quiet))
+        (cond
+         ((and (equal state "done") (equal (nth 0 old) id) (equal (nth 1 old) "running") (numberp (alist-get 'ended turn))
+               (< (- now (alist-get 'ended turn)) neomoon-presence--visit-fresh)
+               (>= (- (alist-get 'ended turn) (alist-get 'started turn)) neomoon-presence--visit-long))
+          (when-let* ((hosts (delete home (sort (cons (neomoon-get "ui/hosts" 'self) (mapcar (lambda (h) (symbol-name (car h))) (neomoon-get "ui/hosts" 'hosts)))
+                                                #'string<))))
+            (neomoon-presence--visit-go full (nth (% n (length hosts)) hosts) nil 'show)))
+         ((and (equal state "running") (not (equal (nth 0 old) id)) (= 0 (% n neomoon-presence--visit-odds))
+               (< (- now (alist-get 'started turn)) neomoon-presence--visit-fresh))
+          (when-let* ((rested (neomoon-presence--visit-roles
+                               home (lambda (k) (let ((last (car (last (neomoon-get k 'turns)))))
+                                                  (and (eql 0 (neomoon-presence--wisp-mood k)) (numberp (alist-get 'ended last))
+                                                       (> (- now (alist-get 'ended last)) neomoon-presence--visit-long)))))))
+            (neomoon-presence--visit-go (nth (% (/ n neomoon-presence--visit-odds) (length rested)) rested)
+                                        home (neomoon-role-key full) 'idle))))
+        (when (and edit (not (equal (car edit) (nth 2 old))))
+          (when-let* ((there (car (neomoon-presence--visit-roles home (lambda (k) (equal (cdr edit) (cdr (neomoon-presence--visit-edit k)))))))
+                      (pair (list 'joined (sort (list full there) #'string<) (cdr edit)))
+                      ((not (gethash pair neomoon-presence--mail-seen)))) ; once for the two and the file
+            (puthash pair t neomoon-presence--mail-seen)
+            (neomoon-presence--visit-go full (neomoon-role-host there) (neomoon-role-key there) 'join)))))))
 
 ;;;; Idle trips
 ;; A wisp that has rested long may stroll off for a while.  No timer decides:
