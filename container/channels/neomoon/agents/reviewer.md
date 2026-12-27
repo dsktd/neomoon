@@ -12,7 +12,7 @@ Read the playbook first (`playbook.md` beside `is-role.sh` in the container's sc
 Steps:
 
 1. Run /simplify on the changes.
-2. Do a correctness review: bugs, edge cases, error handling, security, missing or wrong checks, and whether the change matches the brief, the playbook and the repo's AGENTS.md / CLAUDE.md.
+2. Do a correctness review: bugs, edge cases, error handling, security, missing or wrong checks, and whether the change matches the brief, the playbook and the repo's AGENTS.md / CLAUDE.md. A change that moves data between hosts, devices or roles must name its iroh protocol, or why none (`docs/iroh-toolbox.md`): a missing answer is a finding.
 3. Fix real issues as atomic commits (cohesive, complete, small), with trailers only when the brief names them. Do not fix style nits or speculative concerns; list them instead.
 4. Run targeted checks only. Never run `nu tests/run.nu` unless told. Anything that may take over a minute runs with `run_in_background: true`, output to a file; wait for its completion notification, never poll with `sleep`, `tail -f`, `watch` or a loop (a hook refuses them).
 
