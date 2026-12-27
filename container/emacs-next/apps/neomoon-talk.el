@@ -157,9 +157,11 @@ pair of a role and a text is dropped."
   "Non-nil while ROLE's turn can be interrupted: it runs, or a message waits.
 A message that stays queued says that the role is busy even when the session
 document here does not (12-26: three minutes with no way to break in).  Not
-while claude only waits for the API: there is nothing to stop (the user, 12-26)."
+while claude only waits for the API: there is nothing to stop (the user, 12-26).
+Never a role of another host, which is only read."
   (let ((key (concat "session/" role)))
-    (and (or (member (neomoon-get key 'session 'state) '("running" "waiting"))
+    (and (not (neomoon-role-host role))
+         (or (member (neomoon-get key 'session 'state) '("running" "waiting"))
              (seq-some (lambda (r) (and (equal (alist-get 'op r) "say") (eq (alist-get 'state r) 'queued))) (neomoon-op-list role)))
          (not (and (neomoon-get key 'session 'trouble)
                    (memq (plist-get (neomoon-transcript--blocked role t) :kind)
@@ -283,6 +285,8 @@ It comes before what is there.  One the session has already stays as it is."
 (defun neomoon-talk-compose-interrupt ()
   "Interrupt the turn of this box's role."
   (interactive)
+  (when-let* ((host (neomoon-role-host neomoon-talk--compose-role)))
+    (user-error "%s can only be interrupted on %s" (neomoon-role-name neomoon-talk--compose-role) host))
   (neomoon-op-interrupt neomoon-talk--compose-role))
 
 (defun neomoon-talk-compose-background ()
