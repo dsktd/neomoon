@@ -986,8 +986,9 @@ its map the next command ends the drag, as `set-transient-map' does."
 ;;;; Scroll margin
 
 ;; Not `scroll-margin': redisplay would enforce it after a wheel event too, and pull the window back
-;; to point, so that no pixel scroll got past it in either direction (12-13).  It stays 0, and only a
-;; key that moved point moves the window, once, after the command.
+;; to point, so that no pixel scroll got past it in either direction (12-13).  It stays 0: a key that
+;; moved point moves the window, once, after the command.  Text drawn since pushes point to the edge
+;; again; for that one redisplay `scroll-margin' is on, which costs no measuring (the user, 12-27).
 
 (defcustom neomoon-scroll-margin 15
   "Lines kept between point and the window's top or bottom when a key moves point.
@@ -996,6 +997,25 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
   :type 'natnum :group 'neomoon)
 
 (defvar neomoon-scroll--last nil "(WINDOW . MARKER): the selected window and point after the last command.")
+
+(defvar neomoon-scroll--held nil "The window where a key placed point last, nil since it was scrolled by hand.")
+(defvar-local neomoon-scroll--drawn nil "The `neomoon-view-drawn-at' the margin was last kept at.")
+
+(defun neomoon-scroll--follow ()
+  "After the views drew: the next redisplay keeps the margin round a placed point."
+  (when-let* ((win neomoon-scroll--held) ((eq win (selected-window))) (buf (window-buffer win)) (at (neomoon-view-drawn-at buf)))
+    (with-current-buffer buf
+      (unless (equal at neomoon-scroll--drawn)
+        (setq neomoon-scroll--drawn at)
+        (setq-local scroll-margin neomoon-scroll-margin)
+        (neomoon-defer (lambda () (neomoon-scroll--let-go buf)) 0.05 (list 'neomoon-scroll-follow buf))))))
+
+(defun neomoon-scroll--let-go (buf)
+  "Let the windows of BUF scroll past point again."
+  (when (and (buffer-live-p buf) (buffer-local-value 'neomoon-scroll--drawn buf))   ; not one the user set in a file
+    (with-current-buffer buf (kill-local-variable 'scroll-margin))))
+
+(add-hook 'neomoon-state-flush-hook #'neomoon-scroll--follow 80)
 
 (defun neomoon-scroll--command-p (command)
   "Whether COMMAND scrolls or places the window itself."
@@ -1006,11 +1026,14 @@ scroll commands move the window as far as they like; `scroll-margin' stays 0."
   "After a command: a key that moved point keeps `neomoon-scroll-margin' around it."
   (let* ((win (selected-window)) (marker (cdr neomoon-scroll--last))
          (moved (not (and (eq (car neomoon-scroll--last) win) (eq (marker-buffer marker) (current-buffer))
-                          (= marker (point))))))
+                          (= marker (point)))))
+         ;; a mouse, wheel or touch event is a list
+         (by-hand (or (consp last-command-event) (neomoon-scroll--command-p this-command))))
     (when (eq (window-buffer win) (current-buffer))
       (setq neomoon-scroll--last (cons win (set-marker (or marker (make-marker)) (point))))
-      ;; a mouse, wheel or touch event is a list; a typed letter stays on its line
-      (when (and moved (not (consp last-command-event)) (not (eq this-command 'self-insert-command)) (not (neomoon-scroll--command-p this-command)))
+      (cond (by-hand (setq neomoon-scroll--held nil) (neomoon-scroll--let-go (current-buffer)))
+            (moved (setq neomoon-scroll--held win)))
+      (when (and moved (not by-hand) (not (eq this-command 'self-insert-command)))   ; a typed letter stays on its line
         (let* ((height (floor (window-screen-lines)))
                (margin (min neomoon-scroll-margin (floor (* height maximum-scroll-margin))))
                (top (save-excursion (vertical-motion (- margin) win) (point)))
