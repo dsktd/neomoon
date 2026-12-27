@@ -227,7 +227,7 @@ the user's permission.  A ring is a call that has not ended."
 
 (defun neomoon-transcript--tools-title (input)
   "The title of a command: its description, else the command line of INPUT."
-  (or (neomoon-transcript-tools-str input 'description) (alist-get 'command input)))
+  (or (neomoon-transcript-tools-str input 'description) (neomoon-command-title (alist-get 'command input))))
 
 (defun neomoon-transcript--tools-chip (result)
   "The exit chip of the command's RESULT (✓, or ✗ and the exit code), or nil."
@@ -1921,7 +1921,7 @@ waits for is the busy row above (`neomoon-transcript--draw-blocked')."
 (defun neomoon-transcript--blocked-call (input tool)
   "What the call of TOOL with INPUT is, in one line."
   (neomoon-transcript-tools-first-line
-   (or (alist-get 'description input) (alist-get 'command input)
+   (or (alist-get 'description input) (and-let* ((c (neomoon-transcript-tools-str input 'command))) (neomoon-command-title c))
        (and-let* ((f (alist-get 'file_path input))) (concat tool " " (file-name-nondirectory f)))
        tool)))
 
