@@ -114,6 +114,8 @@ def put(note):
     bus = Path(os.environ.get("NEOMOON_BUS") or SERVICES / "bus")
     roles = sorted(p.parent.name for p in bus.glob("*/reader-ok"))
     to = note["to"]
+    if to == "manager":  # without its session the role in its place reads it
+        to = os.environ.get("NEOMOON_SPEAKER") or to
     if to not in roles:
         return {"refused": f"no role {to} has a bus there; there are: {', '.join(roles) or 'none'}"}
     env = {k: v for k, v in os.environ.items() if k != "NEOMOON_VIA"}

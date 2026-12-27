@@ -25,14 +25,14 @@ def start_b(stub=None, slot="b"):
         return p.stdout.strip() if stub is None else p.stdout.strip() + "|" + p.stderr.strip()
 
 
-def roles(files):
+def roles(files, **more):
     """The NM_ROLES and NEOMOON_SLOT slot a's run exports for a slot directory holding FILES (name: text)."""
     text = (SERVICES / "claude-neomacs/run").read_text()
     snip = text[text.index("[ -e \"$slot/roles\" ]"):text.index("conf=${conf%/*}/emacs-next")]
     with tempfile.TemporaryDirectory() as tmp:
         for name, body in files.items():
             Path(tmp, name).write_text(body)
-        env = {k: v for k, v in os.environ.items() if k != "NEOMOON_SLOT"}
+        env = {k: v for k, v in os.environ.items() if k not in ("NEOMOON_SLOT", "NEOMOON_SPEAKER")} | more
         p = subprocess.run(["sh", "-c", f'slot={tmp}\n{snip}\necho "$NM_ROLES|$NEOMOON_SLOT|$(ls {tmp} | tr "\\n" " ")"'],
                            capture_output=True, text=True, env=env)
         return p.stdout.strip()
@@ -61,6 +61,12 @@ def tree_of(service, marker=False, published="[]", checkout=True):
 class SlotRoles(unittest.TestCase):
     def test_slot_b_runs_slot_a_run_as_b(self):
         self.assertEqual(start_b(), "slot=b dir=claude-neomacs-b")
+
+    def test_a_host_without_a_manager_shows_the_role_in_its_place(self):
+        for files in ({}, {"roles": "manager\n"}, {"roles": "manager,mechanic\n"}, {"roles": "mechanic\n"}):
+            self.assertEqual(roles(files, NEOMOON_SPEAKER="mechanic").split("|")[0], "mechanic")
+        self.assertEqual(roles({"roles": "manager,mechanic\n"}).split("|")[0], "manager,mechanic")
+        self.assertEqual(roles({"roles": "\n"}, NEOMOON_SPEAKER="mechanic").split("|")[0], "")
 
     def test_an_added_slot_runs_it_under_its_own_name(self):
         self.assertEqual(start_b(slot="scratch"), "slot=scratch dir=claude-neomacs-scratch")

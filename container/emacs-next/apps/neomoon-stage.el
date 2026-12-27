@@ -105,7 +105,7 @@
 (defgroup neomoon-stage nil "The scenes agents show."
   :group 'neomoon :prefix "neomoon-stage-")      ; `neomoon' once neomoon.el has it (step 20)
 
-(defcustom neomoon-stage-event-role "manager"
+(defcustom neomoon-stage-event-role (or (getenv "NEOMOON_SPEAKER") "manager")
   "The role a press of a scene's widget is told to."
   :type 'string :group 'neomoon-stage)
 (defcustom neomoon-stage-user-roles '("user")
