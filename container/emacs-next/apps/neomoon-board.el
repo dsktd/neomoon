@@ -87,9 +87,10 @@ An agent whose parent was stopped goes without a word, so its record stays.")
   :type '(repeat symbol) :group 'neomoon-board)
 (defconst neomoon-board-queue-tracker "tracker" "The tracker's command.")
 (defconst neomoon-board-queue-agent "implementer" "The agent type a new brief sets.")
-(defconst neomoon-board-local-model t
+(defcustom neomoon-board-local-model t
   "Non-nil: roles and jobs may use the local model.
-Nil writes local-model/off under the services.")
+Nil writes local-model/off under the services."
+  :type 'boolean :group 'neomoon-board)
 
 ;;;; Sources
 ;; The files the board reads: the trains and the plan's use, and the tracker
