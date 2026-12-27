@@ -73,8 +73,7 @@ The old tree's `neomoon-facelift-oled'."
   "Non-nil gives Markdown the emphasis hierarchy: faces only, the same text."
   :type 'boolean :group 'neomoon)
 
-(defcustom neomoon-widget-confirm-time 3 "Seconds a confirm button stays armed."
-  :type 'number :group 'neomoon)
+(defconst neomoon-widget-confirm-time 3 "Seconds a confirm button stays armed.")
 
 
 ;;;; Palette and faces
@@ -820,10 +819,9 @@ A hidden view is drawn when it is shown; windows keep their places."
 ;; A press that lasted is a selection that went nowhere, not a click (the user, 12-24).  The commands
 ;; with the property `neomoon-click' press something in the text; a hold button has its own gesture.
 
-(defcustom neomoon-click-max-time 0.3
+(defconst neomoon-click-max-time 0.3
   "Seconds a click on a button or link may last; a longer one only moves point.
-nil: every click presses.  A phone's taps always do."
-  :type '(choice (const nil) number) :group 'neomoon)
+nil: every click presses.  A phone's taps always do.")
 
 (defvar neomoon-click--down nil "When mouse-1 went down, in milliseconds of the event clock, or nil.")
 

@@ -69,12 +69,10 @@
 (defcustom neomoon-transcript-catchup nil
   "Non-nil: a pill counts the unread replies, to read one a screen."
   :type 'boolean :group 'neomoon-transcript)
-(defcustom neomoon-transcript-viewport 40
-  "How many nodes of a transcript are drawn; the rest are one row."
-  :type 'integer :group 'neomoon-transcript)
-(defcustom neomoon-transcript-inline-image-max-height 0.6
-  "The share of the window's height an inline image may take."
-  :type 'number :group 'neomoon-transcript)
+(defconst neomoon-transcript-viewport 40
+  "How many nodes of a transcript are drawn; the rest are one row.")
+(defconst neomoon-transcript-inline-image-max-height 0.6
+  "The share of the window's height an inline image may take.")
 (defcustom neomoon-transcript-effect t
   "Non-nil: a command's text settles into its layout when it is complete."
   :type 'boolean :group 'neomoon-transcript)

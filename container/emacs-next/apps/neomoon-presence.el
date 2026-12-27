@@ -80,10 +80,9 @@
 (defcustom neomoon-presence-whimsy t
   "Whether a resting wisp plays out its recipe.  Nil keeps its usual ways."
   :type 'boolean :group 'neomoon-presence)
-(defcustom neomoon-presence-wisp-family '(tether)
+(defconst neomoon-presence-wisp-family '(tether)
   "How a subagent's wisp is tied to its parent's.
-`tether': a faint thread.  A message runs along it as dots."
-  :type '(set (const tether)) :group 'neomoon-presence)
+`tether': a faint thread.  A message runs along it as dots.")
 (defcustom neomoon-presence-vibe nil
   "Non-nil: Vibe, every region but main and foot dimmed."
   :type 'boolean :group 'neomoon-presence)
@@ -427,18 +426,14 @@ Re-arm while one is still fading."
 ;; that stay slow send the wisps away, which stops the drawing they ask for; after a rest they
 ;; come back, and one that finds it slow again rests twice as long (the user, 12-25).
 
-(defcustom neomoon-presence-pace 0.6
+(defconst neomoon-presence-pace 0.6
   "The share of `neomoon-fx-fps' below which frames are slow.
-Nil: the wisps never hide."
-  :type '(choice (const :tag "Never hide" nil) number) :group 'neomoon-presence)
-(defcustom neomoon-presence-pace-every 5 "Seconds between two looks at the frames, while wisps are drawn."
-  :type 'number :group 'neomoon-presence)
-(defcustom neomoon-presence-pace-patience 3 "Slow looks in a row before the wisps hide."
-  :type 'natnum :group 'neomoon-presence)
-(defcustom neomoon-presence-pace-rest '(60 . 960)
+Nil: the wisps never hide.")
+(defconst neomoon-presence-pace-every 5 "Seconds between two looks at the frames, while wisps are drawn.")
+(defconst neomoon-presence-pace-patience 3 "Slow looks in a row before the wisps hide.")
+(defconst neomoon-presence-pace-rest '(60 . 960)
   "Seconds hidden wisps rest, (FIRST . MOST).
-Doubled each time they come back to slow frames."
-  :type '(cons number number) :group 'neomoon-presence)
+Doubled each time they come back to slow frames.")
 
 (defconst neomoon-presence--pace-unseen 3
   "Frames a second below which nobody sees the frame: a compositor holds back

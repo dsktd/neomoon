@@ -55,10 +55,8 @@
 (defgroup neomoon-talk nil "What you say to a session."
   :group 'neomoon :prefix "neomoon-talk-")       ; `neomoon' once neomoon.el has it (step 20)
 
-(defcustom neomoon-talk-compose-emoji "🗂️" "The emoji in the working status."
-  :type 'string :group 'neomoon-talk)
-(defcustom neomoon-talk-compose-history-size 100 "How many sent messages M-p reaches."
-  :type 'natnum :group 'neomoon-talk)
+(defconst neomoon-talk-compose-emoji "🗂️" "The emoji in the working status.")
+(defconst neomoon-talk-compose-history-size 100 "How many sent messages M-p reaches.")
 (defcustom neomoon-talk-compose-tuck t "Non-nil: the foot's box folds to its bar and one line
 while another window is selected, and opens to its shape's size when selected."
   :type 'boolean :group 'neomoon-talk)

@@ -309,3 +309,23 @@ line that still names the `help` flag no longer parses and is logged and ignored
 Every environment variable with the old `HOMUN` prefix is gone: Neomoon reads and sets the `NEOMOON_*` name only
 (`NEOMOON_IMAGE_REGISTRY`, `NEOMOON_DIR`, `NEOMOON_UPDATING` and the rest). A host or script that
 still sets an old name must rename it to the `NEOMOON` prefix; nothing reads the old one.
+
+## Editor slots and settings are in Nix (option `screen`)
+
+`programs.neomoon.slots` and `programs.neomoon.editorNext` are gone, and so are `neom editor roles`, the files
+`roles` and `stable` in a slot's service directory and the published `.services/editor/slots.json`.
+
+**Before the switch**, change the options:
+
+```nix
+programs.neomoon.screen.slots = {
+  stable.roles = [ "manager" "mechanic" ];   # was editorNext.stable
+  dev.roles = [ "manager" "mechanic" ];      # was editorNext.dev
+  scratch = { };                             # was slots = [ { name = "scratch"; } ]
+};
+```
+
+Then switch and run `neom container restart`. A `roles` file written by hand is not read any more: declare those
+roles, or the slot follows the manager alone. Only look-and-feel settings can be changed in the editor; give their
+defaults in `screen.settings` and switch apps off with `screen.apps.disabled`. Other values a slot had saved are
+ignored, and each project you had trusted asks once more.

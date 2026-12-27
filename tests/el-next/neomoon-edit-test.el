@@ -200,8 +200,7 @@
 (ert-deftest neomoon-edit-the-offer-starts-the-server-or-goes-away ()
   (neomoon-edit-test--on
     (let (served)
-      (cl-letf (((symbol-function 'neomoon-edit--serve) (lambda (b) (push b served)))
-                ((symbol-function 'neomoon-settings-set) #'set))
+      (cl-letf (((symbol-function 'neomoon-edit--serve) (lambda (b) (push b served))))
         (neomoon-edit-test--project nil
           (neomoon-edit--decline root)
           (should-not (or header-line-format served neomoon-edit-trusted))
@@ -211,7 +210,11 @@
           (neomoon-edit--trust-and-serve root)
           (should-not header-line-format)
           (should (equal neomoon-edit-trusted (list root)))
-          (should (equal served (list buffer))))))))
+          (should (equal served (list buffer)))
+          ;; kept for the next start, outside the settings
+          (setq neomoon-edit-trusted nil)
+          (neomoon-edit--trust-restore)
+          (should (equal neomoon-edit-trusted (list root))))))))
 
 (ert-deftest neomoon-edit-trust-is-for-a-directory-and-below ()
   (let ((neomoon-edit-trusted '("/tmp/one/")))

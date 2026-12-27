@@ -62,12 +62,10 @@
 (defgroup neomoon-inbox nil "What waits on the user."
   :group 'neomoon :prefix "neomoon-inbox-")       ; `neomoon' once neomoon.el has it (step 20)
 
-(defcustom neomoon-inbox-manager (or (getenv "NEOMOON_SPEAKER") "manager")
-  "The role a review decision is told to."
-  :type 'string :group 'neomoon-inbox)
-(defcustom neomoon-inbox-questions-chain t
-  "Non-nil: after an answer, ask the next pending question."
-  :type 'boolean :group 'neomoon-inbox)
+(defconst neomoon-inbox-manager (or (getenv "NEOMOON_SPEAKER") "manager")
+  "The role a review decision is told to.")
+(defconst neomoon-inbox-questions-chain t
+  "Non-nil: after an answer, ask the next pending question.")
 
 ;;;; Approve
 ;; One card per permission that waits; Deny is an op.

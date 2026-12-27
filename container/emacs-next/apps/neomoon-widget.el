@@ -21,9 +21,8 @@
 (require 'neomoon-view)
 (require 'neomoon-transcript-tokens)
 
-(defcustom neomoon-widget-renderer 'auto
-  "The Live widgets' renderer: `svg', `text', or `auto' (SVG where drawable)."
-  :type '(choice (const auto) (const svg) (const text)) :group 'neomoon)
+(defconst neomoon-widget-renderer 'auto
+  "The Live widgets' renderer: `svg', `text', or `auto' (SVG where drawable).")
 
 (defvar neomoon-widget--images (make-hash-table :test #'equal) "Images by SVG data.")
 
