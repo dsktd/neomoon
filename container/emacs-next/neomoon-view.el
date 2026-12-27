@@ -716,12 +716,24 @@ Each window keeps its point and start, shifted when they follow the node."
   "Say that BUFFER (default current) must be drawn again."
   (with-current-buffer (or buffer (current-buffer)) (setq neomoon-view--dirty t)))
 
+(defun neomoon-view--subscribe ()
+  "Have this buffer drawn again when what its view reads changes, and only then."
+  (mapc #'neomoon-unsubscribe neomoon-view--subs)
+  (let ((buf (current-buffer)) (reads (neomoon-view--def-reads neomoon-view--def)))
+    (setq neomoon-view--subs
+          (mapcar (lambda (p) (neomoon-subscribe p (lambda (_) (when (buffer-live-p buf)
+                                                            (with-current-buffer buf
+                                                              (setq neomoon-view--dirty (if (string-prefix-p "ui/" (or (car p) "")) 'now
+                                                                                      (or neomoon-view--dirty t))))))))
+                  (if (functionp reads) (funcall reads neomoon-view-arg) reads)))))
+
 (defun neomoon-view-redefine ()
   "Point every view buffer at the current definition of its view and mark it dirty."
   (dolist (buf (neomoon-view-buffers))
     (with-current-buffer buf
       (when-let* ((def (gethash (neomoon-view-name) neomoon-view--defs)))
         (setq neomoon-view--def def)
+        (neomoon-view--subscribe)
         ;; an app that has its own keys here for now gives the view's back itself
         (when (eq (keymap-parent (or (current-local-map) (make-sparse-keymap))) neomoon-view-mode-map) (neomoon-view-use-keys)))
       (setq neomoon-view--dirty t))))
@@ -776,13 +788,7 @@ A hidden view is drawn when it is shown; windows keep their places."
         (neomoon-view-mode)
         (setq neomoon-view--def def neomoon-view-arg arg)
         (neomoon-view-use-keys)
-        (let ((reads (neomoon-view--def-reads def)))
-          (setq neomoon-view--subs
-                (mapcar (lambda (p) (neomoon-subscribe p (lambda (_) (when (buffer-live-p buf)
-                                                                  (with-current-buffer buf
-                                                                    (setq neomoon-view--dirty (if (string-prefix-p "ui/" (or (car p) "")) 'now
-                                                                                            (or neomoon-view--dirty t))))))))
-                        (if (functionp reads) (funcall reads arg) reads))))
+        (neomoon-view--subscribe)
         (push buf neomoon-view--live)
         (add-hook 'neomoon-state-flush-hook #'neomoon-view-flush)
         (neomoon-view--render-safe)))
