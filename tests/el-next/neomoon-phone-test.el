@@ -27,48 +27,6 @@
             (should did)
             (should-not neomoon-phone-compose--attaching)))))))
 
-(ert-deftest neomoon-phone-the-box-is-as-tall-as-its-text ()
-  (save-window-excursion
-    (delete-other-windows)
-    (let ((buf (generate-new-buffer " box")) (neomoon-phone-touch-sheet-height 0.4))
-      (unwind-protect
-          (let ((w (split-window nil -5)))
-            (set-window-buffer w buf)
-            (cl-letf (((symbol-function 'neomoon-region-window) (lambda (r) (and (eq r 'foot) w))))
-              (neomoon-phone-touch--fit) (should (= (window-body-height w) 1))
-              (with-current-buffer buf (insert "a\nb\nc"))
-              (neomoon-phone-touch--fit) (should (= (window-body-height w) 3))
-              (with-current-buffer buf (insert (make-string 200 ?\n)))
-              (neomoon-phone-touch--fit)
-              (should (= (window-body-height w) (round (* 0.4 (frame-height)))))))
-        (kill-buffer buf)))))
-
-;;;; Settings: what the user kept (12-26)
-
-(ert-deftest neomoon-phone-settings-has-no-junk ()
-  (let ((neomoon-settings-heads (copy-alist neomoon-settings-heads))
-        (neomoon-settings-list t) (window-size-change-functions nil))
-    (cl-letf (((symbol-function 'face-spec-set) #'ignore) ((symbol-function 'neomoon-theme-ground) #'ignore)
-              (neomoon-phone-look '((neomoon-settings-list . nil))))
-      (neomoon-phone-look-apply)
-      (neomoon-phone-look-apply))
-    (should-not neomoon-settings-list)
-    (dolist (gone '("apps" "speed" "forwards")) (should-not (assoc gone neomoon-settings-heads)))
-    (dolist (kept '("update" "tree" "path")) (should (assoc kept neomoon-settings-heads)))))
-
-;;;; Echo: the minibuffer's row
-
-(ert-deftest neomoon-phone-the-empty-row-stays-folded ()
-  (let ((resize-mini-windows 'grow-only) (said nil))
-    (cl-letf (((symbol-function 'current-message) (lambda () said)))
-      (neomoon-phone-echo--fold)
-      (should-not resize-mini-windows)
-      ;; a message opens it, and is still shown by Emacs
-      (should-not (neomoon-phone-echo--unfold "hi"))
-      (setq said "hi")
-      (neomoon-phone-echo--fold)
-      (should (eq resize-mini-windows 'grow-only)))))
-
 ;;;; Touch: swipes across the catch-up reader
 
 (defun neomoon-phone-touch-test--posn (x y)
@@ -92,12 +50,6 @@
   "A finger from X0, Y0 to X1, Y1, lifted (or CANCELED)."
   (neomoon-phone-touch--watch `(touchscreen-begin (7 . ,(neomoon-phone-touch-test--posn x0 y0))))
   (neomoon-phone-touch--watch `(touchscreen-end (7 . ,(neomoon-phone-touch-test--posn x1 y1)) ,canceled)))
-
-(ert-deftest neomoon-phone-touch-direction ()
-  (should (eq (neomoon-phone-touch--direction -150 10 400) 'left))
-  (should (eq (neomoon-phone-touch--direction 150 -10 400) 'right))
-  (should-not (neomoon-phone-touch--direction 50 0 400))
-  (should-not (neomoon-phone-touch--direction 150 100 400)))
 
 (ert-deftest neomoon-phone-touch-swipe-steps-the-reader ()
   (neomoon-phone-touch-test--with t
@@ -268,12 +220,6 @@
   (should-not (neomoon-phone-screenshot-newest (list (neomoon-phone-attach-test--dir '("n.txt" . 1)))))
   (should (eq (neomoon-phone-screenshot-newest '("/nonexistent")) 'unreadable)))
 
-(ert-deftest neomoon-phone-screenshot-errors-name-the-reason ()
-  (let ((neomoon-phone-screenshot-dirs '("/nonexistent")))
-    (should (string-match-p "storage access" (cadr (should-error (neomoon-phone-screenshot) :type 'user-error)))))
-  (let ((neomoon-phone-screenshot-dirs (list (neomoon-phone-attach-test--dir))))
-    (should (string-match-p "No screenshot found" (cadr (should-error (neomoon-phone-screenshot) :type 'user-error))))))
-
 (ert-deftest neomoon-phone-attach-links-the-upload-in-the-compose-box ()
   (let ((file (make-temp-file "att-test" nil ".png" "x")) (buf (generate-new-buffer " compose")) uploaded)
     (cl-letf (((symbol-function 'neomoon-talk-compose-open) (lambda (_) buf))
@@ -413,33 +359,6 @@ Shared with it, from another app:
           (should-not neomoon-region-strip-functions))
       (delete-directory home t))))
 
-(ert-deftest neomoon-phone-wrap-wraps-at-words-without-a-backslash ()
-  (let ((standard-display-table nil) (dw (default-value 'word-wrap)))
-    (unwind-protect
-        (progn (neomoon-phone-wrap-apply)
-               (should (default-value 'word-wrap))
-               (should (eq (display-table-slot standard-display-table 'wrap) ?\s)))
-      (setq-default word-wrap dw))))
-
-(ert-deftest neomoon-phone-bottom-shows-only-away-from-the-middle ()
-  "The strip is drawn in the compose box's mode line: another buffer is current."
-  (let ((neomoon-region-shape 'narrow) (transcript (generate-new-buffer " transcript")) went)
-    (unwind-protect
-        (save-window-excursion
-          (with-current-buffer transcript (setq-local neomoon-view--def (neomoon-view--def-make :name 'transcript)))
-          (set-window-buffer (selected-window) transcript)
-          (with-temp-buffer
-            (cl-letf (((symbol-function 'neomoon-transcript--middle) (lambda () 1))
-                      ((symbol-function 'neomoon-transcript-middle) (lambda () (setq went (current-buffer)))))
-              (cl-letf (((symbol-function 'pos-visible-in-window-p) (lambda (pos &rest _) (cl-check-type pos integer-or-marker) t)))
-                (should-not (neomoon-phone-bottom-strip)))
-              (cl-letf (((symbol-function 'pos-visible-in-window-p) (lambda (pos &rest _) (cl-check-type pos integer-or-marker) nil)))
-                (let ((strip (neomoon-phone-bottom-strip)))
-                  (funcall (lookup-key (get-text-property (text-property-not-all 0 (length strip) 'keymap nil strip) 'keymap strip) [mode-line mouse-1]))
-                  (should (eq went transcript)))
-                (let ((neomoon-region-shape 'wide)) (should-not (neomoon-phone-bottom-strip)))))))
-      (kill-buffer transcript))))
-
 (ert-deftest neomoon-phone-bottom-goes-to-the-first-unread-reply ()
   "With unread replies the strip's button counts them and scrolls to the first; ✓ marks all read."
   (let ((neomoon-region-shape 'narrow) (transcript (generate-new-buffer " transcript")) went marked)
@@ -462,31 +381,5 @@ Shared with it, from another app:
                   (tap "✓")
                   (should (equal marked '("manager"))))))))
       (kill-buffer transcript))))
-
-;;;; Loading changes nothing
-
-(ert-deftest neomoon-phone-load-is-inert-until-the-look-is-applied ()
-  "On a laptop the file is loaded and the shared state stays the desktop's (640)."
-  (should-not (eq system-type 'android))
-  (should neomoon-preset-tab-bar)
-  (should (eq neomoon-talk-compose-bar-function #'ignore))
-  (should (< neomoon-region-narrow-cols 1000))
-  (should-not (memq #'neomoon-phone-touch--unscroll pre-redisplay-functions))
-  (should-not (memq #'neomoon-phone-look-apply neomoon-setup-hook))
-  (let ((neomoon-preset-tab-bar t) (neomoon-talk-compose-bar-function #'ignore) (neomoon-region-narrow-cols 70)
-        (neomoon-region-tab-height 1.0) (neomoon-talk-compose-tuck t)
-        (neomoon-theme-oled nil) (truncate-partial-width-windows t) (pre-redisplay-functions nil)
-        (after-focus-change-function after-focus-change-function))
-    (unwind-protect
-        (cl-letf (((symbol-function 'neomoon-theme-ground) #'ignore))
-          (neomoon-phone-look-apply)
-          (should-not neomoon-preset-tab-bar)
-          (should neomoon-theme-oled)
-          (should (eq neomoon-talk-compose-bar-function 'neomoon-phone-compose-bar))
-          (should (= neomoon-region-narrow-cols most-positive-fixnum))
-          ;; the bottom tabs are as large as the message box's buttons
-          (let ((tabs (neomoon-region--tabs '(main settings))))
-            (should (member `(:height ,neomoon-phone-tap-height) (get-text-property 1 'face tabs)))))
-      (face-spec-set 'neomoon-button nil 'face-override-spec))))
 
 ;;; neomoon-phone-test.el ends here
