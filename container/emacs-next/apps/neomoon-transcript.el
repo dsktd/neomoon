@@ -2652,6 +2652,10 @@ Left past the last reply is Done."
          (neomoon-region-tap (format " %d new " (neomoon-transcript-catchup-count role))
                         (lambda () (neomoon-transcript-catchup-open role)) 'neomoon-button-on))))
 
+(defun neomoon-transcript--read-file ()
+  "The file of read markers, one for all slots."
+  (neomoon-service-file "emacs/next/read.eld"))
+
 (defun neomoon-transcript--read-shared (doc)
   "Take each marker of DOC, the read file the other slot wrote, only forward."
   (pcase-dolist (`(,role . ,id) doc)
@@ -2665,10 +2669,11 @@ Left past the last reply is Done."
 (defun neomoon-transcript--catchup-start ()
   "Keep the read marker of every role and the pill, where catch-up is on.
 The marker is loaded from its file; the first reply that comes sets one.
-Both editor slots keep the one file: each follows the other's writes forward,
-so a slot never writes back, or starts from, a marker older than the other's."
-  (neomoon-state-persist "ui/read" (neomoon-ui-file "read"))   ; the unread span of the transcript keeps it too
-  (neomoon-source-define "read/shared" (lambda () (neomoon-ui-file "read")) (lambda (f) (car (neomoon-source-forms f))))
+Both editor slots keep the one file, not one of their own: each follows the
+other's writes forward, so a slot never writes back, or starts from, a marker
+older than the other's."
+  (neomoon-state-persist "ui/read" (neomoon-transcript--read-file))   ; the unread span of the transcript keeps it too
+  (neomoon-source-define "read/shared" #'neomoon-transcript--read-file (lambda (f) (car (neomoon-source-forms f))))
   (neomoon-subscribe (list "read/shared") (lambda (_) (neomoon-transcript--read-shared (neomoon-get "read/shared"))))
   (neomoon-source-watch "read/shared")
   (when neomoon-transcript-catchup

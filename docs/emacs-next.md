@@ -74,7 +74,7 @@ time it took and its exit code once it ended. An ended task keeps its row for 10
 with `exit N` in place of the progress; the board draws on a change, so the row goes with the first one after
 that. Input is ops with ids (`neomoon-op`): the compose box
 (`M-x neomoon-talk`; C-c C-c sends), `M-x neomoon-inbox-approvals` shows a card per permission with Deny (an allow is given outside the editor: the card says where), and widget links and `widgetry` blocks in a reply answer as `say` ops. A message is a
-record in `ui/ops`, written to `~/claude/.services/emacs/next/ops.eld` before it is sent and drawn as pending
+record in `ui/ops`, written to the slot's `~/claude/.services/editor/<slot>/ui/ops.eld` before it is sent and drawn as pending
 until the owner's user block arrives; a refusal such as `input disabled` (the default, see [`docs/session-shim.md`](session-shim.md))
 shows on the row with Retry and Edit, and a say with no ack is sent again with its id, which acts once. Stop
 on an agent is the shim's `stop` op. `c` on the board asks which column to hide or show (`neomoon-board-hidden-columns`, kept).
@@ -160,7 +160,7 @@ core (`neomoon-defview`), the widgets and the countdown: what goes into a buffer
 room around text and the `neomoon-desk` theme, the regions and shapes with the strip (`neomoon-region-*`), the effects
 (`neomoon-fx-*`) and the hold and drag gestures that confirm a widget (`neomoon-confirm-*`). The fifth, `neomoon-live.el`, holds the API door (`neomoon-rpc`, `neomoon-api-serve`), the live reload
 (`neomoon-reload`, `neomoon-redraw`), the heal (`neomoon-heal-*`), the profiler and the inspector. The sixth, `neomoon.el`, is the package file: its Commentary has the Terminology, and it holds `neomoon-app`
-and the points (`neomoon-start-hook` and `neomoon-stop-hook` at the ends of `neomoon-start` and `neomoon-stop`; `neomoon-setup-hook`, which runs at start and after every reload, for what is safe to repeat: an app puts one function there, not on both the start and the reload hook), the command table (`neomoon-keys-*`), the settings page (`neomoon-settings`; every slot keeps its own choices, in `settings.eld` of its service directory) and `neomoon-start` and `neomoon-stop`;
+and the points (`neomoon-start-hook` and `neomoon-stop-hook` at the ends of `neomoon-start` and `neomoon-stop`; `neomoon-setup-hook`, which runs at start and after every reload, for what is safe to repeat: an app puts one function there, not on both the start and the reload hook), the command table (`neomoon-keys-*`), the settings page (`neomoon-settings`; every slot keeps its own UI files, drafts, pending ops, stage and choices, in `~/claude/.services/editor/<slot>/ui/`, begun once from the formerly shared `emacs/next/`) and `neomoon-start` and `neomoon-stop`;
 the settings group is `neomoon`, and a choice kept under an `nm-` name moves to its `neomoon-` variable once.
 Its gate is `bin/neomoon-next-check`
 (also run by `bin/neom-gate`): a line cap per module and 15,000 in all (`container/emacs-next/caps.json`, which holds the cap of each core module and the total), a ratchet on the count of distinct `nm-` names in the tree and its tests (`container/emacs-next/nm-names.json`: it only falls, new names are `neomoon-`), no timer

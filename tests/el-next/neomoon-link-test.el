@@ -56,8 +56,7 @@
     (neomoon-transport-test--with
       (let ((neomoon-transport 'local) started)
         (neomoon-apps-load)   ; before the stubs, which else are put back to nothing
-        (make-directory (file-name-directory (neomoon-settings--file)) t)
-        (neomoon-file-write (neomoon-settings--file) kept)
+        (neomoon-file-write (neomoon-ui-file "settings") kept)
         (cl-letf (((symbol-function 'neomoon-presence-wisp-start) (lambda () (setq started t)))
                   ((symbol-function 'neomoon-presence-wisp-stop) #'ignore))
           (neomoon-transport-test--start 'local))
