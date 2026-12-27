@@ -8,7 +8,7 @@ QUIC: directly when it can, else through a relay that cannot read the traffic. A
 named by its ALPN, and one endpoint can serve several. The parts below are such protocols, or crates
 that help endpoints find each other.
 
-Checked on 2026-12-26 against the source of iroh 1.6.0, the version Neomoon builds with, and of the main
+Checked on 2026-12-26 against the source of iroh 1.6.0 (Neomoon builds with 1.7.0 since), and of the main
 branch of `iroh-gossip` (0.103.0), `iroh-blobs` (0.105.0) and `iroh-docs` (0.101.0). What is marked
 _unchecked_ was not read. Before building on a crate look again at its version: they move fast.
 
@@ -52,7 +52,7 @@ message goes to all that are in it, passed on from one to the next.
 - A message is at most 4096 bytes unless every member sets another limit.
 - Nothing is kept: a broadcast reaches those that are connected when it is sent. One that a slow member
   missed can be fetched again for about 30 s. A host that was asleep has missed it.
-- 0.103.0 needs iroh 1.7, so ours has to go up first, or an older release be taken.
+- 0.103.0 needs iroh 1.7, which is what Neomoon builds with.
 
 It would suit: which roles and wisps are alive on every host, alarms and notices across hosts, one live
 board. With two or three hosts, a stream to each does the same with one crate less, so gossip has to
