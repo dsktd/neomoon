@@ -311,12 +311,12 @@ one unread reply, scout idle; the manager in focus."
   (cl-letf (((symbol-function 'neomoon-slot-name) (lambda () nil)))
     (should-not (neomoon-preset-slot-tab))))
 
-(ert-deftest neomoon-slot-tab-is-there-after-the-start ()
-  "The start puts the slot's name in the tab bar, not only a later reload (12-12)."
+(ert-deftest neomoon-tab-bar-has-only-the-roles-and-the-slot-after-the-start ()
+  "The start fills the tab bar, not only a later reload (12-12); no tab names the buffer (12-26)."
   (let ((tab-bar-format (copy-sequence tab-bar-format)))
     (unwind-protect
         (progn (neomoon-preset-role-tabs-start)
-               (should (memq 'neomoon-preset-slot-tab tab-bar-format)))
+               (should (equal tab-bar-format '(neomoon-preset-role-tabs-format tab-bar-format-align-right neomoon-preset-slot-tab))))
       (tab-bar-mode -1))))
 
 ;;;; Zoom
