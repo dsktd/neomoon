@@ -1722,15 +1722,16 @@ with an ellipsis.  The busy row says what it is for and how long it runs.
 One that just ended is not bold; the dot says how it stands."
   (let* ((at (neomoon-transcript-token :cols :text)) (b (plist-get item :block)) (input (alist-get 'input b)) (result (plist-get item :result)) (written (and (not result) (equal (alist-get 'state b) "open")))
          (command (and (equal (alist-get 'tool b) "Bash") (or (neomoon-transcript-tools-str input 'command) "")))
-         ;; half a command is no work for a formatter
+         ;; half a command is no work for a formatter: it gets its colours, below
          (lines (split-string (cond ((not command) (neomoon-transcript-tools-row b result (list :at at)))
-                                    (written (substring-no-properties command))
+                                    (written command)
                                     (t (neomoon-command-text command)))
                               "\n"))
          (whole (plist-get item :whole))
          (more (- (length lines) neomoon-transcript-running-lines)) 
          (rest (concat (neomoon-transcript-live-margin) (neomoon-transcript-sign-gap at neomoon-transcript-tint)))
-         (code (string-join (if whole lines (seq-take lines neomoon-transcript-running-lines)) "\n")))
+         (code (string-join (if whole lines (seq-take lines neomoon-transcript-running-lines)) "\n"))
+         (code (if (and command written) (neomoon-command-draft code) code)))   ; only what shows: it is drawn at each word
     (if result (neomoon-defer #'neomoon-transcript--done-fold neomoon-transcript-done-secs 'neomoon-transcript-done)
       (add-face-text-property 0 (length code) 'bold t code))
     (let ((text (concat (and command (neomoon-transcript-sign (neomoon-transcript-command-sign (neomoon-command-kind command)) at))

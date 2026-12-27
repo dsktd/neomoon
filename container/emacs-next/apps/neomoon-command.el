@@ -474,6 +474,12 @@ The last 500 to 1000 looked at are kept; the others are unlikely to be opened."
 There is no last newline."
   (neomoon-command--keep command (lambda () (condition-case nil (neomoon-command--shell command t) (error command)))))
 
+(defun neomoon-command-draft (command)
+  "The shell COMMAND, still being written, in its colours only.
+Half a command cannot be laid out, and its lines stay where they are.
+It is not kept: the next moment it is another."
+  (condition-case nil (neomoon-command--colour (substring-no-properties command) 'sh) (error command)))
+
 (defun neomoon-command-language (command)
   "The language COMMAND is in: `python' or `nu' when it only runs that, else `sh'."
   (with-temp-buffer
