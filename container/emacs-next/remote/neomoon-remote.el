@@ -318,7 +318,7 @@ A chunk without a newline is only kept: a long line is joined once."
 (defvar neomoon-remote-link--muxed (make-hash-table :test #'eq)
   "The connections that are subscriptions of the channel.")
 (defvar neomoon-remote-link--mux-off nil "When the gateway turned out to have no channel, or nil.")
-(defvar neomoon-remote-link--roles :none "The roles the gateway last pushed.")
+(defvar neomoon-remote-link--roles nil "The line of the roles the gateway last pushed, as GET roles answers.")
 (defvar neomoon-remote-link-push-functions nil
   "Called with (TYPE VALUE) for what the gateway pushes beside documents.
 TYPE is \"roles\" (a list of names), \"bundle\" (the version), \"upgrade\" or
@@ -387,8 +387,8 @@ TYPE is \"roles\" (a list of names), \"bundle\" (the version), \"upgrade\" or
                       (if (eq (alist-get 'absent msg) t)
                           (neomoon-shim-absent conn why)
                         (neomoon-shim-lost conn why))))))
-        ("roles" (setq neomoon-remote-link--roles (alist-get 'roles msg))
-         (run-hook-with-args 'neomoon-remote-link-push-functions "roles" neomoon-remote-link--roles))
+        ("roles" (setq neomoon-remote-link--roles line)
+         (run-hook-with-args 'neomoon-remote-link-push-functions "roles" (alist-get 'roles msg)))
         ((or "bundle" "upgrade" "check")
          (run-hook-with-args 'neomoon-remote-link-push-functions type (alist-get 'version msg)))))))
 
@@ -570,11 +570,10 @@ Nothing is polled: the system bus calls `neomoon-remote-link-nudge'
   "Call the request function; a request that cannot even start fails CALLBACK.
 Without this a network that is down when a poll is renewed would signal
 inside the previous poll's callback and end the loop for good."
-  (if (and (equal method "GET") (equal path "roles") (listp neomoon-remote-link--roles)
+  (if (and (equal method "GET") (equal path "roles") (stringp neomoon-remote-link--roles)
            (neomoon-remote-link-mux-p))
       ;; the channel already pushes the roles: no request of their own
-      (funcall callback (cons 200 (cons (json-serialize `((roles . ,(vconcat neomoon-remote-link--roles))))
-                                        "")))
+      (funcall callback (cons 200 (cons neomoon-remote-link--roles "")))
     (condition-case err
         (funcall neomoon-remote-link-request-function method path body seconds callback)
       (error (funcall callback (cons nil (error-message-string err)))))))
@@ -1513,7 +1512,9 @@ A role without one waits for the desktop's: one made here would be told."
 ;; The desktop is told its roles (`NM_ROLES').  A remote client asks the
 ;; gateway (`GET /roles': the roles whose session owner answers) at start and
 ;; every `neomoon-remote-roles-every' seconds, and follows session/<role> for those
-;; only, the manager always: no polling of dead roles.
+;; only, the manager always: no polling of dead roles.  The roles of the user's
+;; other hosts come with them, as the document ui/hosts of the desktop's app
+;; neomoon-hosts, and are followed as HOST:ROLE through the same gateway.
 
 ;;; Starting offline
 ;;
@@ -1546,8 +1547,8 @@ A role without one waits for the desktop's: one made here would be told."
 
 (defun neomoon-remote--stale-strip ()
   "The strip's piece while any document is drawn from the kept state: one
-word (the user, 12-20)."
-  (when (seq-some #'neomoon-remote-stale-p neomoon-remote--cached)
+word (the user, 12-20).  A session of another host says it on its own tab."
+  (when (seq-some #'neomoon-remote-stale-p (seq-remove #'neomoon-role-host neomoon-remote--cached))
     (propertize " disconnected " 'face 'neomoon-pending)))
 
 (defun neomoon-remote--roles-sync (found)
@@ -1562,20 +1563,39 @@ word (the user, 12-20)."
                            (seq-difference want neomoon-roles #'equal)))
     (neomoon-ui-set "roles" neomoon-roles)))
 
+(declare-function neomoon-hosts-follow "neomoon-hosts" ())
+
+(defun neomoon-remote--hosts-sync (doc)
+  "Make DOC, what the gateway says of the other hosts, ui/hosts; follow their roles.
+nil when there are none, or the gateway knows of none.  A role that is gone
+takes its transcript with it, the kept one too."
+  (neomoon-ui-set "hosts" doc)
+  (let ((roles (neomoon-role-others)))
+    (dolist (role (seq-difference (seq-filter #'neomoon-role-host (neomoon-shim-roles)) roles))
+      (neomoon-shim-disconnect role)
+      (neomoon-state-drop (concat "session/" role)))
+    (neomoon-state-flush)
+    (when roles
+      (neomoon-remote--cache (mapcar (lambda (r) (concat "session/" r)) roles))
+      (neomoon-hosts-follow))))
+
 (defun neomoon-remote--roles-ask ()
-  "Ask the gateway for the roles that run, follow them and ask again later."
+  "Ask the gateway for the roles that run, follow them and ask again later.
+Those of the other hosts come beside them, as `hosts'."
   (neomoon-remote-link--request
    "GET" "roles" nil 15
    (lambda (reply)
      (when-let* (((eq (car reply) 200))
                  (text (if (consp (cdr reply)) (cadr reply) (cdr reply)))
-                 (doc (ignore-errors (json-parse-string text :object-type 'alist))))
-       (neomoon-remote--roles-sync (append (alist-get 'roles doc) nil)))
+                 (doc (ignore-errors (neomoon-state-decode text))))
+       (neomoon-remote--roles-sync (alist-get 'roles doc))
+       (neomoon-remote--hosts-sync (alist-get 'hosts doc)))
      (neomoon-defer #'neomoon-remote--roles-ask neomoon-remote-roles-every 'neomoon-remote-roles))))
 
 (defun neomoon-remote--roles-stop (&rest _)
   "Stop asking for roles; runs at `neomoon-stop-hook'."
   (neomoon-sched-cancel 'neomoon-remote-roles)
+  (mapc #'neomoon-shim-disconnect (neomoon-role-others))
   (remove-hook 'neomoon-stop-hook #'neomoon-remote--roles-stop))
 
 ;;; The host's actions
@@ -1625,12 +1645,13 @@ Safe to run again."
         neomoon-heal-emit-function #'ignore
         neomoon-apps (neomoon-remote--apps))
   ;; the roles of the last answer, so an offline start follows them until the gateway names its own
-  (neomoon-remote--cache '("ui/roles"))
+  (neomoon-remote--cache '("ui/roles" "ui/hosts"))
   (unless neomoon-roles (setq neomoon-roles (seq-filter #'stringp (neomoon-get "ui/roles"))))
   (neomoon-start 'remote)
   ;; before any answer can come: the links answer later, from their callbacks
   (neomoon-remote--cache (append (mapcar (lambda (r) (concat "session/" r)) neomoon-roles)
                             (neomoon-source-relayed-docs)))
+  (neomoon-remote--hosts-sync (neomoon-get "ui/hosts"))
   (neomoon-region-strip-add #'neomoon-remote--stale-strip)
   (add-hook 'neomoon-stop-hook #'neomoon-remote--roles-stop)
   (neomoon-remote--roles-ask))

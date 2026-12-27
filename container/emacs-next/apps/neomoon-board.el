@@ -645,9 +645,7 @@ waits on them, grey while it is queued or has been quiet."
   "The roles with a session document, and those of the other hosts, on or off.
 In the order of `neomoon-role-order'; this host's are `neomoon-roles', then
 the rest."
-  (let ((known (append neomoon-roles
-                       (cl-loop for (host . roles) in (neomoon-get "ui/hosts" 'hosts)
-                                append (mapcar (lambda (r) (format "%s:%s" host (alist-get 'key r))) roles)))))
+  (let ((known (append neomoon-roles (neomoon-role-others))))
     (neomoon-role-order
      (append known (cl-loop for k in (neomoon-state-keys)
                             for r = (and (string-prefix-p "session/" k) (substring k 8))
