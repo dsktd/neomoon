@@ -179,7 +179,7 @@
   (" "
    (neomoon-unread marker face nil display
 		   (space :align-to (9 . width))))
-  ("seen to here · ]u jumps · gU clears\n"
+  ("seen to here · gu jumps · gU clears\n"
    (neomoon-unread marker face (neomoon-time))))
  ("tool, folded"
   (" "

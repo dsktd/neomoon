@@ -293,8 +293,14 @@ A range that starts in the text ends in it."
     (if (neomoon-embed--in-p bounds beg) (apply #'neomoon-embed--within command beg (min end (cdr bounds)) args)
       (apply command beg end args))))
 
+(declare-function evil-define-key* "evil-core")
+(declare-function evil-upcase "evil-commands")
+(declare-function evil-downcase "evil-commands")
 (with-eval-after-load 'evil
-  (dolist (command '(evil-delete evil-change)) (advice-add command :around #'neomoon-embed--within-range))
+  ;; the unread replies are reached from here too (the user, 12-27); a selection keeps evil's change of case
+  (evil-define-key* 'normal neomoon-embed-map "gu" #'neomoon-transcript-unread-next "gU" #'neomoon-transcript-unread-clear)
+  (evil-define-key* 'visual neomoon-embed-map "gu" #'evil-downcase "gU" #'evil-upcase)   ; visual has normal's keys too
+  (dolist (command '(evil-delete evil-change evil-upcase evil-downcase)) (advice-add command :around #'neomoon-embed--within-range))
   (dolist (command '(evil-paste-after evil-paste-before)) (advice-add command :around #'neomoon-embed--within)))
 
 ;;;; Start

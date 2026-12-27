@@ -174,6 +174,38 @@
     (should-not neomoon-embed--active)
     (should (eq (key-binding "u") #'neomoon-transcript-uncancel))))
 
+(ert-deftest neomoon-embed-the-unread-replies-are-reached-from-the-message ()
+  (neomoon-embed-test--with t
+    (evil-local-mode 1)
+    (neomoon-state-load "ui/read" '(("r" . "a1")))
+    (neomoon-embed-test--load "Done." "Two." "Three.")
+    (neomoon-talk-reply)
+    (insert "Half")
+    (neomoon-embed-test--keys "<escape>")
+    ;; from the message to the first one, which that reads, and on
+    (neomoon-embed-test--keys "g u")
+    (should (= (point) (neomoon-view-pos "a2")))
+    (should-not neomoon-embed--active)
+    (should (equal (neomoon-transcript--catchup-marker "r") "a2"))
+    (neomoon-view-render)
+    (neomoon-embed-test--keys "g u")
+    (should (= (point) (neomoon-view-pos "a3")))
+    ;; g U there reads all, and the message is as it was
+    (neomoon-embed-test--load "Done." "Two." "Three." "Four." "Five." "Six.")
+    (goto-char (neomoon-view-pos "a4"))
+    (neomoon-transcript-unread-clear)
+    (should (equal (neomoon-transcript--catchup-marker "r") "a4"))
+    (neomoon-view-render)
+    (neomoon-talk-reply)
+    (neomoon-embed-test--keys "<escape>")
+    (should (equal (neomoon-transcript--catchup-marker "r") "a4"))   ; two are left: the box reads neither
+    (neomoon-embed-test--keys "g U")
+    (should (equal (neomoon-transcript--catchup-marker "r") "a6"))
+    (neomoon-embed-test--same "Half")
+    ;; the box's other keys are still there, and a selection changes case
+    (should (eq (key-binding "ZQ") #'neomoon-embed-run))
+    (neomoon-embed-test--keys "V g U") (neomoon-embed-test--same "HALF")))
+
 (ert-deftest neomoon-embed-the-chat-ends-with-what-runs-what-waits-and-the-message ()
   (neomoon-embed-test--with t
     (neomoon-state-load "session/r" '((session (state . "running")) (turns ((id . "t1") (state . "running") (started . 900.0)))
