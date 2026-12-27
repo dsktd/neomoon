@@ -64,8 +64,6 @@ var apiAllowed = map[string]bool{
 	// The phone's Run on host button: pre-types one line at the host terminal's prompt. It runs
 	// nothing: the host sanitizes it and the user presses RET there (docs/host-term.md)
 	"term propose": true,
-	// The phone's reading: the reply the user has read up to, which clears the unread count on the desktop
-	"unread mark": true,
 }
 
 type Actor struct {

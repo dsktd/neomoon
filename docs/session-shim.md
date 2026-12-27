@@ -110,9 +110,11 @@ Allowing a permission is the host popup's or the terminal's (no op). Not user
 actions: hello, snapshot, `get turn`, `get result` (reads), telemetry and the push endpoint (the
 device's own gateway actions, fire and forget, deduped by id). Not ops: the documents the editor
 is the one writer of, `ui/folds`, `ui/focus`, `ui/shape`, `ui/regions`, `ui/tab`, `ui/widgets` (a
-value before it is sent), `ui/draft`, `ui/decided`, `ui/read`, `ui/peeks`, `ui/catchup`,
+value before it is sent), `ui/draft`, `ui/decided`, `ui/peeks`, `ui/catchup`,
 `ui/history`, `ui/settings`, `ui/apps` and the desktop's own `ui/stage` and `ui/topics` (it writes
-the stage that the gateway relays).
+the stage that the gateway relays). Nor the read mark (`neomoon-shim-read`): `read` goes to the
+session's owner once, with no record and no Retry, and shows at once in this editor's replica; an owner
+that refuses it or does not know it is no error, and an editor that is not connected sends none.
 
 The lifecycle follows the model (step P1 of tracker 513): a pending op stays pending across a lost
 link, a retry (`neomoon-shim-retry`, the remote link's wake nudge), an absent document
@@ -217,12 +219,12 @@ their text, and the gateway does not relay it.
 
 The `tasks` and `inbox` documents (task records; unfinished reviews and open permission requests)
 are served in the same socket form, read only, by the session daemon's `session docs` verb (service `docs`, sockets
-`~/claude/.services/docs/<name>.sock`; the desktop follows `tasks`, `inbox`, `resolved`, `role-colours`, `queue`, `tracker`, `questions` and `look` there, a remote also `read`, docs/emacs-next.md). The gateway relays them to a paired device (thirteen document names, `docRe` in `container/neomoon-gateway/relay.go`): `GET /state/<doc>?since=<epoch>-<seq>[&wait=<s>][&kinds=a,b&schema=<n>][&window=<n>]` (`window`, 1 to 20,
+`~/claude/.services/docs/<name>.sock`; the desktop follows `tasks`, `inbox`, `resolved`, `role-colours`, `queue`, `tracker`, `questions` and `look` there, docs/emacs-next.md). The gateway relays them to a paired device (twelve document names, `docRe` in `container/neomoon-gateway/relay.go`): `GET /state/<doc>?since=<epoch>-<seq>[&wait=<s>][&kinds=a,b&schema=<n>][&window=<n>]` (`window`, 1 to 20,
 is the number of turns whose blocks a first snapshot carries, so a remote client draws at once on a slow link and then
 asks for the plain snapshot; without it the snapshot holds all 20, as for an older client;
 a long poll answering the owner's own lines, the next cursor in `X-Neomoon-Cursor`, 204 when nothing
 came; `kinds` and `schema` are the client's hello, passed to the owner as they are) and `POST /op` (`{role, op, id, ...}`; every op needs a device that is not read-only: `say`, `approve`,
-`deny`, `interrupt`, `background` and `stop`). The device key is checked on every request,
+`deny`, `interrupt`, `background`, `stop` and `read`). The device key is checked on every request,
 the gateway names the device itself, and a role with input off answers `input disabled` as above.
 `GET /result?role=<role>&id=<tool_use id>` (read access is enough) is the owner's one answer to `get result`, as it is; `GET /turn?role=<role>&id=<tN>` the same for `get turn` (an older turn's blocks, which the snapshot holds only for the last 20).
 Recorded in `tests/contract/relay*.json`. The `look` document is the desktop's look for a remote client: the

@@ -200,8 +200,7 @@ func TestTasksAndInboxAreServedFromTheDocsSockets(t *testing.T) {
 	startOwner(t, s.sock("tasks"), false)
 	startOwner(t, s.sock("inbox"), false)
 	startOwner(t, s.sock("look"), false) // the desktop's look rides the same relay
-	startOwner(t, s.sock("read"), false) // and its read marker
-	for _, doc := range []string{"tasks", "inbox", "look", "read"} {
+	for _, doc := range []string{"tasks", "inbox", "look"} {
 		if rec := do(t, s, key, "GET", "/state/"+doc, ""); rec.Code != 200 {
 			t.Errorf("%s: %d", doc, rec.Code)
 		}
