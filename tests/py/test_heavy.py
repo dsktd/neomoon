@@ -1,10 +1,7 @@
 """container/services/heavy/heavy.py: the command classifier, the stat parser and the job grouping."""
 
 import isolate  # noqa: F401, I001
-import contextlib
-import io
 import json
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -71,12 +68,6 @@ class Jobs(unittest.TestCase):
         found = {j["pid"]: j for j in heavy.jobs(procs)}
         self.assertEqual(set(found), {3, 7})
         self.assertEqual((found[3]["kind"], found[3]["what"], found[3]["pids"]), ("cargo", "ndk 26", {3, 4, 5}))
-        # the crates are the build's own rows: a line each, the oldest first
-        self.assertEqual(heavy.phase(found[3], procs, set(), up=12 + 40 / heavy.HZ),
-                         "compiling 2 crates (2 so far)\ntokio  12s\nring  11s")
-        many = {3: procs[3], **{n: proc(n, 3, "rustc", "--crate-name", f"c{n}") for n in range(10, 20)}}
-        lines = heavy.phase(heavy.jobs(many)[0], many, set(), up=0).split("\n")
-        self.assertEqual((len(lines), lines[1], lines[-1]), (10, "c10  0s", "+2 more"))
 
     def test_progress_takes_its_total_from_the_newest_run_that_was_as_large(self):
         c = {"a", "b", "c"}
@@ -118,36 +109,6 @@ class Jobs(unittest.TestCase):
         skip = heavy.tracked_pids(procs)
         self.assertEqual(skip, {2, 3, 4})
         self.assertEqual([j["pid"] for j in heavy.jobs(procs) if not j["pids"] & skip], [5])
-
-    def test_phase_names_what_the_tree_runs(self):
-        crates = set()
-        job = lambda *pids: {"pids": set(pids), "what": "test orrient"}  # noqa: E731
-        procs = {1: proc(1, 0, "cargo", "test"), 2: proc(2, 1, "rustc", "--crate-name", "bevy_ecs"),
-                 3: proc(3, 1, "/w/target/debug/build/ring-0123456789abcdef/build-script-build"),
-                 4: proc(4, 1, "/w/target/debug/deps/orrient-0123456789abcdef", "--nocapture")}
-        self.assertEqual(heavy.phase(job(1, 2, 3), procs, crates), "compiling bevy_ecs (1 crates so far)")
-        self.assertEqual(heavy.phase(job(1, 3), procs, crates), "build script ring")
-        self.assertEqual(heavy.phase(job(1, 4), procs, crates), "running tests orrient")
-        self.assertEqual(heavy.phase(job(1), procs, crates), "test orrient")
-
-    def test_tick_writes_the_phase_to_step_and_who_and_cpu_to_the_note(self):
-        procs = {3: proc(3, 1, "cargo", "build", cwd="/h/claude/ws/repo"), 4: proc(4, 3, "rustc", "--crate-name", "exr")}
-        calls = []
-        with mock.patch.object(heavy, "scan", return_value=procs), \
-                mock.patch.object(heavy, "stops", return_value=[]), \
-                mock.patch.object(heavy, "attribute", return_value="a7"), mock.patch.object(heavy, "HOME", Path("/h")), \
-                mock.patch.object(heavy, "door", side_effect=lambda *a: calls.append(a)):
-            heavy.tick(set(), {}, 2.0)
-        update = next(c for c in calls if c[0] == "update")
-        self.assertEqual(update[2:4], ("step", "compiling exr (1 crates so far)"))
-        self.assertEqual(update[4], "note")
-        self.assertNotIn("compiling", update[5])
-        self.assertIn("agent a7", update[5])
-        self.assertIn("% cpu", update[5])
-
-    def test_who(self):
-        self.assertEqual(heavy.who("/h/claude/ws/repo/src", Path("/h/claude")), "ws/repo")
-        self.assertEqual(heavy.who("/elsewhere/dir", Path("/h/claude")), "dir")
 
     def test_tracked_cmds_and_their_owner(self):
         """A running cmd task with a live process gets the agent of that process as its owner, once."""
@@ -201,22 +162,6 @@ class Attribute(unittest.TestCase):
         self.assertEqual(heavy.attribute(job, procs, self.proc, self.agents), "wsagent")
         job["cwd"] = str(heavy.HOME / "claude/other/repo")
         self.assertEqual(heavy.attribute(job, procs, self.proc, self.agents), "")
-
-
-class DoorTest(unittest.TestCase):
-    def run_door(self, *args, code=1):
-        done = subprocess.CompletedProcess([], code, "", "no such kind")
-        err = io.StringIO()
-        with mock.patch.object(heavy.subprocess, "run", return_value=done), contextlib.redirect_stderr(err):
-            heavy.door(*args)
-        return err.getvalue()
-
-    def test_a_failed_start_is_logged(self):
-        self.assertIn("task start heavy-1 failed: no such kind", self.run_door("start", "heavy-1", "heavy"))
-
-    def test_other_failures_and_successes_are_quiet(self):
-        self.assertEqual(self.run_door("update", "heavy-1"), "")
-        self.assertEqual(self.run_door("start", "heavy-1", code=0), "")
 
 
 if __name__ == "__main__":

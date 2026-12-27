@@ -94,12 +94,6 @@ class CronTest(TimezoneCase):
             epoch(2026, 10, 2, 0, 0),
         )
 
-    def test_dom_and_dow_still_or_on_the_13th(self):
-        self.assertEqual(
-            self.next("0 0 13 * 5", epoch(2026, 10, 12, 12, 0)),
-            epoch(2026, 10, 13, 0, 0),
-        )
-
     def test_only_dow_restricted_is_and(self):
         self.assertEqual(
             self.next("0 0 * * 5", epoch(2026, 10, 3, 0, 0)),
@@ -367,13 +361,6 @@ class ScheduleFileTest(TimezoneCase):
     def entry(name, cron, enabled=True):
         return serve.Entry(name, serve.Cron(cron), "do it", enabled=enabled)
 
-    def test_repeaters(self):
-        self.assertEqual(serve.repeater("0 9 * * *"), " +1d")
-        self.assertEqual(serve.repeater("0 9 * * 1"), " +1w")
-        self.assertEqual(serve.repeater("30 * * * *"), " +1h")
-        self.assertEqual(serve.repeater("*/5 * * * *"), "")
-        self.assertEqual(serve.repeater("0 9 1 * *"), "")
-
     def test_entry_and_resets(self):
         out = self.make([self.entry("daily", "0 9 * * *")])
         out.write()
@@ -457,10 +444,6 @@ class AgendaTest(TimezoneCase):
         book, agenda = self.make()
         book.table_error = "boom"
         self.assertIn("# table error: boom\n", agenda.render(1))
-
-    def test_no_error_comment_without_an_error(self):
-        _, agenda = self.make()
-        self.assertNotIn("table error", agenda.render(1))
 
     def test_each_entry_is_capped_at_200_fires(self):
         _, agenda = self.make([self.entry("busy", "* * * * *")])

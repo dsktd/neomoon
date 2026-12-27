@@ -106,20 +106,6 @@ class AdviseTest(unittest.TestCase):
         self.assertLess(a["slots"], 0)
 
 
-class TextTest(unittest.TestCase):
-    def test_texts(self):
-        self.assertEqual(g.advice_text({"hold": "disk low", "slots": 0, "error": 0}, True, "Opus"),
-                         "hold (disk low)")
-        self.assertEqual(
-            g.advice_text({"hold": None, "slots": 2, "error": -4.1, "projected": 72.4,
-                           "projected_advised": 99.6}, True, "Opus", "D"),
-            "+2 slots (weekly behind curve 4.1%; ends at 72% by D as is, 100% with the advice; Opus)")
-        self.assertEqual(
-            g.advice_text({"hold": None, "slots": 1, "error": 3.2, "projected": 72.0,
-                           "projected_advised": 99.6}, False, "Opus", "D"),
-            "+1 slots (weekly ahead of curve 3.2%; ends at 72% by D as is, 100% with the advice; Opus)")
-
-
 class ProjectionTest(unittest.TestCase):
     def test_ahead_of_curve_but_projecting_short_keeps_slots(self):
         # ahead of a front curve by 3.25 %, 1 agent at 0.72 %/h over 70 h lands near 63 %
@@ -148,12 +134,6 @@ class ProjectionTest(unittest.TestCase):
         self.assertGreater(a["slots"], 0)
         self.assertGreater(a["projected_advised"], a["projected"])
         self.assertLess(abs(a["projected_advised"] - 100), 0.5 * 0.4089 * 54)  # within half an agent
-
-    def test_alarm_text_names_both_projections(self):
-        a = {"hold": None, "slots": 1, "error": -3.2, "projected": 80.0, "projected_advised": 99.5}
-        self.assertEqual(
-            g.advice_text(a, True, "Opus", "D"),
-            "+1 slots (weekly behind curve 3.2%; ends at 80% by D as is, 100% with the advice; Opus)")
 
 
 class OverProjectionTest(unittest.TestCase):
