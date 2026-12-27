@@ -6,8 +6,9 @@
 # notification message, a reason: never tool output, never more than 60 characters of a prompt.
 # Rotates above 5 MB to log.jsonl.1. No output, always exits 0.
 in=$(cat)
-# a subagent of any role session is a task too (neomoon-task agent: its record, brief and worktree)
-case $in in *'"SubagentSt'*) printf '%s' "$in" | python3 "$(dirname "$0")/neomoon-task" agent >/dev/null 2>&1 ;; esac
+# a subagent of any role session is a task too (neomoon-task agent: its record, brief and worktree);
+# one stopped by TaskStop sends no SubagentStop, so that call ends it
+case $in in *'"SubagentSt'* | *'"TaskStop"'*) printf '%s' "$in" | python3 "$(dirname "$0")/neomoon-task" agent >/dev/null 2>&1 ;; esac
 # a subagent's tool calls (agent_id set) fill its record's step, wait, progress and next
 case $in in *'"agent_id"'*) printf '%s' "$in" | python3 "$(dirname "$0")/neomoon-task" step >/dev/null 2>&1 ;; esac
 sh /opt/homun/is-role.sh primary || exit 0
