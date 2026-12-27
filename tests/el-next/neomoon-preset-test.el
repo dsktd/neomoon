@@ -127,6 +127,14 @@ one unread reply, scout idle; the manager in focus."
    (should (string-match-p "Mechanic" (neomoon-preset-role-tabs-test--tab "mechanic")))
    (should (string-match-p "Scout" (neomoon-preset-role-tabs-test--tab "scout")))))
 
+(ert-deftest neomoon-preset-role-tabs-a-start-shows-the-first-role-as-current ()
+  "Before any tab was picked the transcript is the first role's, and so is the tab."
+  (neomoon-preset-role-tabs-test--with
+   (neomoon-state-load "ui/focus" nil)
+   (let ((here (lambda (n) (memq 'tab-bar-tab (get-text-property 0 'face (nth 2 (nth n (neomoon-preset-role-tabs-format))))))))
+     (should (funcall here 0))
+     (should-not (funcall here 1)))))
+
 (ert-deftest neomoon-preset-role-tabs-nerd-icons-when-installed-and-graphic ()
   (neomoon-preset-role-tabs-test--with
    (let ((neomoon-preset-tab-icons 'auto) seen made)

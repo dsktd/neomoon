@@ -389,7 +389,7 @@ The slots look alike otherwise; a glance at the bar tells them apart."
 (defun neomoon-preset-role-tabs-format ()
   "The tab bar entry: one tab per role, a gap between those of two hosts."
   (with-memoization (alist-get (selected-frame) neomoon-preset--role-tabs-items)
-    (let ((current (neomoon-get "ui/focus" 'role)) (roles (neomoon-board-session-roles)))
+    (let ((current (neomoon-focus-role)) (roles (neomoon-board-session-roles)))
       (cl-loop for role in roles for host = (neomoon-role-host role) for last = host then before
                unless (equal host last) collect '(neomoon-hosts-gap menu-item "    " ignore)
                collect (neomoon-preset--role-tabs-item role current)
@@ -403,14 +403,14 @@ The slots look alike otherwise; a glance at the bar tells them apart."
 
 (defun neomoon-preset-role-step (n)
   "Show the role N places on in the tab bar, wrapping."
-  (let* ((roles (neomoon-board-session-roles)) (i (seq-position roles (neomoon-get "ui/focus" 'role))))
+  (let* ((roles (neomoon-board-session-roles)) (i (seq-position roles (neomoon-focus-role))))
     (when roles (neomoon-preset-role-show (nth (mod (+ (or i 0) n) (length roles)) roles)))))
 
 (defun neomoon-preset-role-tab-detach (&optional role)
   "Give ROLE (default: the one in focus) a frame of its own, laid out as usual.
 A frame that has ROLE already is raised."
   (interactive)
-  (let ((role (or role (neomoon-get "ui/focus" 'role))))
+  (let ((role (or role (neomoon-focus-role))))
     (cond
      ((or noninteractive (not (display-graphic-p))))
      ((neomoon-preset-role-frame role) (neomoon-preset-role-show role))
@@ -428,7 +428,7 @@ A frame that has ROLE already is raised."
 
 (defun neomoon-preset--role-tabs-changed ()
   "Draw the tab bar again when a tab's state is not the one drawn."
-  (let ((sig (list (neomoon-get "ui/focus" 'role) (mapcar (lambda (r) (cons r (neomoon-preset--role-tabs-state r)))
+  (let ((sig (list (neomoon-focus-role) (mapcar (lambda (r) (cons r (neomoon-preset--role-tabs-state r)))
                                                       (neomoon-board-session-roles)))))
     (unless (equal sig neomoon-preset--role-tabs-sig)
       (setq neomoon-preset--role-tabs-sig sig)
