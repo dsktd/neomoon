@@ -67,6 +67,17 @@
     (let ((text (neomoon-command-text not-one)))
       (should-not (text-property-not-all 0 (length text) 'display nil text)))))
 
+(ert-deftest neomoon-command-a-cd-before-it-is-its-folder ()
+  "`cd DIR && CMD' has the folder before the command, over the real text."
+  (pcase-dolist (`(,command ,shown)
+                 '(("cd /x/y && ls -l" "/x/y ▸ ") ("cd \"/a b\" && ls" "/a b ▸ ")
+                   ;; no plain folder, or not for what comes after it
+                   ("cd $D && ls" nil) ("cd - && ls" nil) ("cd /x" nil) ("cd /x || ls" nil) ("echo 'cd /x && ls'" nil)))
+    (dolist (text (list (neomoon-command-text command) (neomoon-command-title command)))
+      (should (equal (substring-no-properties text) command))
+      (should (equal (get-text-property 0 'display text) shown))
+      (when shown (should-not (get-text-property (string-search "ls" text) 'display text))))))
+
 (ert-deftest neomoon-command-its-language-is-what-it-only-runs ()
   (pcase-dolist (`(,command . ,language)
                  '(("python3 - <<'E'\na; b\nE" . python) ("X=1 timeout 5 /usr/bin/python3 a.py | head" . python) ("env A=b nu -c 'ls; pwd'" . nu)

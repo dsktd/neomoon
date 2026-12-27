@@ -384,13 +384,22 @@ With PIPES what it prints may go through others."
 (defconst neomoon-command--host-re "on +\\(?4:[a-z0-9][a-z0-9-]*\\) +"
   "Matches the start of a command that runs on another host, in group 4.")
 
-(defconst neomoon-command--store-re "\\`/nix/store/[a-z0-9]\\{32\\}-\\(?:.*/\\)?\\([^/]+\\)\\'"
+(defconst neomoon-command--dir-re "cd +\\(?5:\"[^\"$`\\\n]+\"\\|'[^'\n]+'\\|[^- \t\n;|&()<>'\"\\$`*?{[][^ \t\n;|&()<>'\"\\$`*?{[]*\\) *&& *"
+  "Matches a `cd' to a plain directory, in group 5, for the command after it.")
+
+(defun neomoon-command--dir-label (dir)
+  "The properties that show a `cd' to DIR, a word of the shell, as its folder."
+  (let ((dir (string-trim dir "['\"]" "['\"]")))
+    (list 'display (concat (abbreviate-file-name dir) " ▸ ") 'face 'neomoon-time 'help-echo (format "Runs in %s" dir))))
+
+(defconst neomoon-command--store-re"\\`/nix/store/[a-z0-9]\\{32\\}-\\(?:.*/\\)?\\([^/]+\\)\\'"
   "Matches a program by its path in the Nix store, its name in group 1.")
 
 (defun neomoon-command--show-runners ()
   "Show in the coloured shell of this buffer what stands around a command.
-Each `timeout' is shown as its time, each `on HOST' as the host's name, and a
-program of the Nix store as its name alone."
+Each `timeout' is shown as its time, each `on HOST' as the host's name, a
+`cd DIR &&' that starts a line as the folder, and a program of the Nix store
+as its name alone."
   (dolist (words (neomoon-command--commands))
     (goto-char (treesit-node-start (car words)))
     (pcase (treesit-node-text (car words) t)
@@ -401,6 +410,8 @@ program of the Nix store as its name alone."
                                         (list 'display (concat "≤" (match-string-no-properties 1)
                                                                (if (equal (match-string 2) "") "s" (match-string-no-properties 2)) " ")
                                               'face 'neomoon-time))))
+      ("cd" (when (and (save-excursion (skip-chars-backward " \t") (bolp)) (looking-at neomoon-command--dir-re))
+              (add-text-properties (point) (match-end 0) (neomoon-command--dir-label (match-string-no-properties 5)))))
       ("on" (when (looking-at neomoon-command--host-re)
               (add-text-properties (point) (match-end 0)
                                    (list 'display (concat (match-string-no-properties 4) " ▸ ")
@@ -473,6 +484,13 @@ The last 500 to 1000 looked at are kept; the others are unlikely to be opened."
   "The shell COMMAND laid out and coloured, the code inside it too.
 There is no last newline."
   (neomoon-command--keep command (lambda () (condition-case nil (neomoon-command--shell command t) (error command)))))
+
+(defun neomoon-command-title (command)
+  "COMMAND as it is written, a `cd' it starts with shown as its folder."
+  (let ((text (copy-sequence command)))
+    (when (string-match (concat "\\`" neomoon-command--dir-re) text)
+      (add-text-properties 0 (match-end 0) (neomoon-command--dir-label (match-string 5 text)) text))
+    text))
 
 (defun neomoon-command-draft (command)
   "The shell COMMAND, still being written, in its colours only.
