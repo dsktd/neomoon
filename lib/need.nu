@@ -4,7 +4,7 @@ use hostcfg.nu
 const ROOT = path self | path dirname | path dirname
 
 # Make sure each named tool is on PATH, before the first use of it. A bare
-# ./run.nu (or the `homun` symlink) seldom has them all: take them from the flake's
+# ./run.nu (or the `neom` symlink) seldom has them all: take them from the flake's
 # `deps` package, built into a GC-rooted link under $XDG_CACHE_HOME/neomoon
 # and built only when it does not exist yet: an existing one is used as it is, never
 # rebuilt as a side effect of running a command (`refresh` does that, from

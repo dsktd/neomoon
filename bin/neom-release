@@ -117,7 +117,7 @@ def next-publish [dir: string, head: record, branch: string]: nothing -> string 
 }
 
 # The sha of origin's main when it already has main's tree, else ""
-def homun-published [repo: string]: nothing -> string {
+def neomoon-published [repo: string]: nothing -> string {
     let head = remote-head $repo origin main
     if $head != null and $head.tree == (git-in $repo rev-parse "main^{tree}") { $head.sha } else { "" }
 }
@@ -184,12 +184,12 @@ def leaks [dir: string, remote: string, rbranch: string, branch: string, label: 
 }
 
 def guards [repo: string, dots: string]: nothing -> list<record> {
-    [(guard $repo origin main main Homun) (guard $dots origin nixnixnix nixnixnix dotfiles)
+    [(guard $repo origin main main Neomoon) (guard $dots origin nixnixnix nixnixnix dotfiles)
      (leaks $repo origin main main Neomoon) (leaks $dots origin nixnixnix nixnixnix dotfiles)]
 }
 
 def main [mode?: string] {
-    if $mode not-in [null dry-run guard] { print -e "usage: homun release [dry-run|guard]"; exit 2 }
+    if $mode not-in [null dry-run guard] { print -e "usage: neom release [dry-run|guard]"; exit 2 }
     if $mode == guard {
         let repo = $env.NEOMOON_RELEASE_REPO? | default ($env.HOME | path join claude _tools neomoon)
         let dots = $env.NEOMOON_RELEASE_DOTFILES? | default ($env.HOME | path join claude _tools dotfiles)
@@ -209,7 +209,7 @@ def main [mode?: string] {
     let token_note = if ($token | length) == 2 { $"; token file for ($token.0): ($token.1)" } else { "" }
 
     if $dry {
-        let sq = homun-published $repo
+        let sq = neomoon-published $repo
         let bumped = pin-is $dots $sq
         let published = if $bumped { dots-published $dots } else { "" }
         let skip = {|done: bool| if $done { "skip, already done: " } else { "" }}
@@ -243,7 +243,7 @@ def release-run [repo: string, dots: string, gh_repo: string, neomoon_gh: string
     if ($bad | is-not-empty) { error make {msg: $"release refused, nothing pushed:\n($bad | get text | str join (char nl))"} }
 
     # 1. Neomoon
-    let done = homun-published $repo
+    let done = neomoon-published $repo
     let published = if $done != "" {
         print $"1. skip: origin main ($done | str substring 0..11) already has main's tree"
         $done

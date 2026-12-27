@@ -2,7 +2,7 @@
 # Host supervisor, run every 30 s by the host service (bin/neom-host, `neom host systemd add`). For each container this host keeps up (the primary role's, Neomoon's, every other enabled role's: lib/roles.nu) that is
 # missing, stopped or unhealthy, it starts or restarts it, so a restart that went wrong or a crash is
 # not left down for hours. It leaves alone:
-#   - a role stopped on purpose (`homun ... stop` leaves ~/.config/claude/stopped-<container>)
+#   - a role stopped on purpose (`neom ... stop` leaves ~/.config/claude/stopped-<container>)
 #   - everything while an update or restart runs (update/state `running` under 20 min and since the boot, or such a process)
 #   - the Manager's exit 75 while a terminal attach (claude-attach) is there to run its recreate;
 #     a headless session has none, so the recreate is run here

@@ -1,5 +1,5 @@
 # Auto-follow of the published Neomoon main, declared in Nix. Part of
-# `inputs.homun.homeManagerModules.default` (nix/neomoon.nix imports it); it is on once
+# `inputs.neomoon.homeManagerModules.default` (nix/neomoon.nix imports it); it is on once
 # programs.neomoon is enabled and autoFollow.dotfiles is set. Switch it off with
 #   programs.neomoon.autoFollow.enable = false;
 # and the next switch removes the marker and the timer, so the pin is the switch's again.

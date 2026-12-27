@@ -45,7 +45,7 @@ claude-mechanic-request restart want "<what>" "<why>" "<cuts>"
                                               the mechanic asks before any restart or Neomacs restart:
                                               a `restart-wanted` alarm on the manager's bus; prints the id
 claude-mechanic-request report <path>          announce a report file to the manager: a `mechanic-report: <path>`
-                                              alarm on its bus (homun-msg send manager)
+                                              alarm on its bus (neom-msg send manager)
 claude-mechanic-request restart go|wait <id>  the manager's answer, a `restart-go` or `restart-wait` line in
                                               <dir>/requests (wait: the mechanic asks again later); id `any` is
                                               a standing go for the next restart wanted
@@ -433,7 +433,7 @@ def link_restart(name):
 
 
 def host_request(kind, args, row, old_name):
-    """One request for the host service (bin/homun-host), written atomically.
+    """One request for the host service (bin/neom-host), written atomically.
 
     It goes into the service's spool, <services>/host/requests/<id>.json. A host
     whose service has never run has no spool: there the request is the file

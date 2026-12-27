@@ -55,7 +55,7 @@ def request(row: dict) -> dict:
         time.sleep(0.5)
     return {
         "ok": False,
-        "text": "no answer from the host (is neom-host running? `homun host show` there)",
+        "text": "no answer from the host (is neom-host running? `neom host show` there)",
     }
 
 

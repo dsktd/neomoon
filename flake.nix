@@ -267,7 +267,7 @@
         image = image pkgs;
 
         # Everything run.nu needs on PATH; run.nu itself runs through this when something is missing
-        deps = pkgs.buildEnv { name = "homun-deps"; paths = deps pkgs; };
+        deps = pkgs.buildEnv { name = "neomoon-deps"; paths = deps pkgs; };
 
         # Auto-follow's check (bin/neom-follow), tools pinned by Nix; run by neom-follow.service of homeManagerModules.default
         neom-follow = pkgs.writeShellApplication {
@@ -279,7 +279,7 @@
           '';
         };
 
-        # `homun release` (bin/homun-release): the maintainer's publish, bump, CI wait and inbox close
+        # `neom release` (bin/neom-release): the maintainer's publish, bump, CI wait and inbox close
         release = pkgs.writeShellApplication {
           name = "homun-release";
           runtimeInputs = with pkgs; [ nushell git gh just python3 nix (neomoond pkgs) ];

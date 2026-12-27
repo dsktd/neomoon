@@ -42,7 +42,7 @@ def logs-section []: nothing -> string {
 def footer []: nothing -> string {
     let host = (^hostname | str trim) | hash sha256 | str substring 0..11
     let rev = rev | str substring 0..6
-    $"---\nhost ($host), homun ($rev), (date now | format date '%Y-%m-%d')"
+    $"---\nhost ($host), neomoon ($rev), (date now | format date '%Y-%m-%d')"
 }
 
 const MARK = "<!-- homun-reporter -->"  # on every comment written here; the inbox side has its own mark

@@ -51,7 +51,7 @@
 #   primary  true on exactly one shipped role, the one PRIMARY names (`claude-roles build` checks
 #            it); a host-local file cannot set it otherwise (`load` refuses it).
 # Paths in them start with @root (~/claude), @home or @state (the role's own state directory).
-# Host-local roles: one <key>.json per role in ${XDG_CONFIG_HOME:-~/.config}/homun/roles/, never in
+# Host-local roles: one <key>.json per role in ${XDG_CONFIG_HOME:-~/.config}/neomoon/roles/, never in
 # the repo. A file whose key is a shipped role overrides that role's fields (name,
 # pronouns, emoji, colour, identity, model, ...); any other key is a new role with the same fields.
 # `"container": true` gives a new role its own container (short for `seat: {kind: container}`),
@@ -112,7 +112,7 @@ export def local []: nothing -> record {
     }
 }
 
-# The role the session and Neomoon open on. Its container is the one a bare `homun` attaches
+# The role the session and Neomoon open on. Its container is the one a bare `neom` attaches
 # to, it is always enabled, and it is what CLAUDE_ROLE means inside a container that is not told.
 export const PRIMARY = "manager"
 

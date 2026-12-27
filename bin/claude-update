@@ -178,7 +178,7 @@ def inconsistent [] {
     if $sid == "" or $sid == (image-id $IMAGE) { return null }
     let p = record-path
     if ($p | path exists) and (open $p | get -o image) == $sid { return null }
-    $"A newer build (($sid | str substring 7..18)) exists but its staged record is missing or does not match it. Not recreating from the old image; build it again: homun host sync \(or `just update` in the checkout)."
+    $"A newer build (($sid | str substring 7..18)) exists but its staged record is missing or does not match it. Not recreating from the old image; build it again: neom host sync \(or `just update` in the checkout)."
 }
 
 # Make the staged image `claude` (records removed)
@@ -280,7 +280,7 @@ def confirm-busy [name: string, forced: bool] {
 
 def marker-file []: nothing -> string {
     $env.NEOMOON_UPDATING? | default (
-        $env.XDG_RUNTIME_DIR? | default $"/tmp/homun-(^id -u | str trim)" | path join homun-claude-manager.updating
+        $env.XDG_RUNTIME_DIR? | default $"/tmp/neomoon-(^id -u | str trim)" | path join neomoon-claude-manager.updating
     )
 }
 

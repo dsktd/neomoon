@@ -1141,7 +1141,7 @@
    ],
    "action": "SCMP_ACT_ALLOW",
    "args": [],
-   "comment": "homun gpu mode: game runtimes watch GPU-visible memory (UFFD_USER_MODE_ONLY)",
+   "comment": "neomoon gpu mode: game runtimes watch GPU-visible memory (UFFD_USER_MODE_ONLY)",
    "includes": {},
    "excludes": {}
   }
