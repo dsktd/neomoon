@@ -8,7 +8,7 @@
 #
 # It writes no request file: the signal and the exit code are the request. It brings no new code
 # and builds nothing: the launcher is updated by a home-manager switch on the host, whose host
-# service (homun-host) builds the image and rolls the containers itself. Only an image such a switch
+# service (neom-host) builds the image and rolls the containers itself. Only an image such a switch
 # built while work was running here (an `update-ready` alarm) is taken by this recreate.
 #
 # Work in progress (claude-busy: running background agents, commands, claude-worker runs)

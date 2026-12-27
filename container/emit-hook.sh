@@ -8,7 +8,7 @@
 # agent, and for turn.stop). Only names and paths, never tool input or output. A dual run beside
 # the older hooks: no output, always exits 0, an emit failure is logged once and ignored.
 set -u
-[ -z "${NEOMOON_ASK:-}" ] || exit 0 # homun-ask: a quick question leaves no trace
+[ -z "${NEOMOON_ASK:-}" ] || exit 0 # neomoon-ask: a quick question leaves no trace
 here=$(dirname "$0")
 in=$(cat) || exit 0
 obj=$(printf '%s' "$in" | jq -c '

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Device telemetry (remote management): homun-remote sends what goes wrong on the device as
+// Device telemetry (remote management): the phone client sends what goes wrong on the device as
 // telemetry actions, and the gateway keeps it per device in devices/<name>/:
 //
 //	log.jsonl    errors, warnings, the tail of *Messages*, the startup log; capped at logMax

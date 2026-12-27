@@ -1,5 +1,5 @@
 //! `neomoond lease take <holder> <scope> [wait <s>] | release <holder> | show`: the repair lease
-//! (`~/claude/.services/mechanic/lease`), what `bin/homun-lease` did, with the same output and
+//! (`~/claude/.services/mechanic/lease`), what `bin/neom-lease` did, with the same output and
 //! exit codes. Every change is made under a lock file beside it (`.lease.lock`), so of any number
 //! of racing takers exactly one wins, and it is removed only by its holder (or once void).
 

@@ -15,14 +15,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// The bus door (what homun-msg does)
+    /// The bus door (what neom-msg runs)
     #[command(name = "msg")]
     Msg {
         #[command(subcommand)]
         cmd: neomoond::msg::Cmd,
     },
 
-    /// The repair lease (what homun-lease does)
+    /// The repair lease (what bin/neom-lease runs)
     #[command(name = "lease")]
     Lease {
         #[command(subcommand)]

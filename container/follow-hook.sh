@@ -10,7 +10,7 @@
 # archived) and deletes archived logs not written for more than 7 days. No model call, and it never fails or
 # blocks: every error ends in exit 0.
 set -u
-[ -z "${NEOMOON_ASK:-}" ] || exit 0 # homun-ask: a quick question leaves no trace
+[ -z "${NEOMOON_ASK:-}" ] || exit 0 # neomoon-ask: a quick question leaves no trace
 dir=${CLAUDE_FOLLOW_DIR:-$HOME/claude/.services/follow}
 
 input=$(cat) || exit 0

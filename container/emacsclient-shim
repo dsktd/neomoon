@@ -1,6 +1,6 @@
 #!/bin/sh
 # emacsclient on PATH: the real one, except that an --eval/-e call (not -t/-c/-nw) goes through
-# homun-eval, which logs it to ~/claude/.services/emacs/eval-log.jsonl.
+# neom-eval, which logs it to ~/claude/.services/emacs/eval-log.jsonl.
 real=/nix/var/nix/profiles/emacs/bin/emacsclient
 for a in "$@"; do
 	case $a in

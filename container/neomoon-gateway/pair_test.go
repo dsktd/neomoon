@@ -66,8 +66,8 @@ func TestPairingPageOnlyWhileLive(t *testing.T) {
 	os.MkdirAll(s.pairs.dir, 0o700)
 	exp := time.Now().Add(time.Minute).Unix()
 	os.WriteFile(s.pairs.path("abcdef0123456789"), []byte(fmt.Sprintf(`{"name":"phone","sha256":"%s","expires":%d}`, hashKey("sec"), exp)), 0o600)
-	os.WriteFile(filepath.Join(s.pairs.dir, "abcdef0123456789.line"), []byte("(homun-remote-start \"x\")"), 0o600)
-	if rec := do(t, s, "", "GET", "/p/abcdef0123456789", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "homun-remote-start &#34;x&#34;") {
+	os.WriteFile(filepath.Join(s.pairs.dir, "abcdef0123456789.line"), []byte("(neomoon-remote-start \"x\")"), 0o600)
+	if rec := do(t, s, "", "GET", "/p/abcdef0123456789", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "neomoon-remote-start &#34;x&#34;") {
 		t.Fatalf("live page: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := do(t, s, "", "POST", "/pair", `{"code":"abcdef0123456789.sec"}`); rec.Code != 200 {

@@ -24,7 +24,7 @@ Patch nothing and record the cause ("triaged") when:
 - the data is wrong (bad input from a service, a malformed line, a file the code needs is
   missing), the fix is logic or ordering, or a guard would only hide state corruption;
 - the error is not Elisp (service, journal, byte-compile warning, D-Bus or portal failure);
-- the function to patch is not the one shown, or is not a `claude-`, `homun-`, `neomoon-` or
+- the function to patch is not the one shown, or is not a `claude-`, `neomoon-` or
   `widgetry-` function.
 
 ## 2. Patch rules (the check refuses anything else)
