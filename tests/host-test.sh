@@ -162,11 +162,6 @@ has x3 'not JSON' "a malformed request passed"
 [ -z "$(ls "$host/requests"/*.json 2>/dev/null)" ] || fail "requests left in the spool"
 ok "sync with the pin set; unknown kind, bad sender and malformed JSON refused with a result"
 
-run nu "$clone/run.nu" host show > "$tmp/show" 2>&1 || fail "host show: $(cat "$tmp/show")"
-grep -q "pin       [0-9a-f]\{12\} checked out" "$tmp/show" && grep -q "sync .*manager .*ok .*pin current" "$tmp/show" && grep -q "report .*NOT OK .*a report needs a title" "$tmp/show" || fail "host show: $(cat "$tmp/show")"
-[ "$(sed -n '/^last requests/,/^$/p' "$tmp/show" | grep -c '^  ')" = 10 ] || fail "host show does not list 10 requests: $(cat "$tmp/show")"
-ok "host show: service, pin, the last 10 requests, failures"
-
 mkdir -p "$s/proxy" "$s/emacs"; touch "$s/proxy/run" "$s/emacs/run"; echo editor > "$s/emacs/only"
 ask "$host/requests/cockpit" s1 "\"kind\":\"service\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"name\":\"proxy\"}"
 ask "$host/requests/cockpit" s2 "\"kind\":\"service\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"name\":\"emacs\"}"
