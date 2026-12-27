@@ -96,7 +96,7 @@
 ;;;; Customization
 
 
-(defconst neomoon-apps nil "Apps loaded at start besides those of apps/apps.el.")
+(defvar neomoon-apps nil "Apps loaded at start besides those of apps/apps.el.")
 
 (defconst neomoon-apps-disabled nil "Apps that are not loaded.")
 

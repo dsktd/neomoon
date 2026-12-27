@@ -79,7 +79,7 @@
 (defvar neomoon-remote-link-url nil
   "The gateway's base URL, ending in /neomoon-gateway/.")
 
-(defconst neomoon-remote-link-ca-file nil
+(defvar neomoon-remote-link-ca-file nil
   "The proxy's root certificate, the only one trusted.")
 
 (defconst neomoon-remote-link-wait 25 "Seconds the gateway holds a poll.")
