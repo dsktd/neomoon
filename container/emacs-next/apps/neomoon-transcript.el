@@ -1051,12 +1051,27 @@ The transcript keeps it in the node's data, so an answer redraws the node (P9)."
 ;;;; Transcript
 ;; The view: a session's blocks as nodes.
 
-(defconst neomoon-transcript--expand-re
-  "\\`[ \t\n]*<!--[ \t]*expands[ \t]+[-[:alnum:]]+#[0-9]+[ \t]*-->[ \t]*\n?"
-  "The first line of an old expand answer, `<!-- expands UUID#N -->'.
-Nothing asks for one any more and a block is not named by that UUID, so
-the reply is drawn as a message without its marker, as the old tree drew
-an answer whose bullet was not shown.")
+(defconst neomoon-transcript--mark-re
+  "\\`[ \t\n]*<!--[ \t]*\\(?:\\(status\\)\\|expands[ \t]+[-[:alnum:]]+#[0-9]+\\)[ \t]*-->[ \t]*\n?"
+  "A reply's first line that is not drawn: `<!-- status -->', group 1, or
+`<!-- expands UUID#N -->' of an old expand answer, which nothing asks for
+any more.")
+
+(defconst neomoon-transcript--mark-half-re "\\`[ \t\n]*<\\(?:!\\(?:-\\(?:-[^>]*\\)?\\)?\\)?\\'"
+  "The start of a reply that streams, its first line not yet whole.")
+
+(defun neomoon-transcript--unmarked (text open)
+  "TEXT without its mark line, nor the half of one while the reply is OPEN."
+  (replace-regexp-in-string (if (and open (string-match-p neomoon-transcript--mark-half-re text))
+                                neomoon-transcript--mark-half-re neomoon-transcript--mark-re)
+                            "" text))
+
+(defun neomoon-transcript--status-p (b)
+  "Whether the reply B only tells a status: its first line is `<!-- status -->'.
+One that streams may still become one while that line is not whole."
+  (let ((text (or (alist-get 'text b) "")))
+    (or (and (string-match neomoon-transcript--mark-re text) (match-beginning 1) t)
+        (and (equal (alist-get 'state b) "open") (string-match-p neomoon-transcript--mark-half-re text)))))
 
 (defvar-local neomoon-transcript-limit nil "How many nodes this buffer draws.")
 
@@ -1174,6 +1189,11 @@ A MARKER not in TEXTS leaves every one unread."
   (let ((at (cl-position marker texts :key (lambda (b) (alist-get 'id b)) :test #'equal)))
     (nthcdr (if at (1+ at) 0) texts)))
 
+(defun neomoon-transcript--new (texts marker)
+  "The unread blocks in TEXTS, those after MARKER from the first that is no status.
+A status reply starts no unread span, but one inside a span stays in it."
+  (seq-drop-while #'neomoon-transcript--status-p (neomoon-transcript--after texts marker)))
+
 (defvar neomoon-transcript-first-marker t
   "Non-nil: a role with no marker yet has read all; nil on a remote.")
 
@@ -1187,7 +1207,7 @@ A MARKER not in TEXTS leaves every one unread."
 With no marker none is unread."
   (neomoon-transcript--first-mark role)
   (let ((marker (neomoon-transcript--catchup-marker role)))
-    (cons marker (and marker (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--after texts marker))))))
+    (cons marker (and marker (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--new texts marker))))))
 
 (defun neomoon-transcript--shown (window)
   "Unread replies in a buffer switched to in the selected WINDOW: point goes to
@@ -1265,7 +1285,7 @@ stays unread.  As with point, none is read before the one before it."
                       (window (neomoon-transcript--watched role))
                       (marker (neomoon-transcript--catchup-marker role)))
             (let (read)
-              (cl-loop for b in (neomoon-transcript--after (neomoon-transcript--catchup-texts role) marker)
+              (cl-loop for b in (neomoon-transcript--new (neomoon-transcript--catchup-texts role) marker)
                        for id = (alist-get 'id b)
                        while (and (member id new) (neomoon-transcript--end-visible-p id window))
                        do (setq read id))
@@ -1653,7 +1673,7 @@ It is in the node's data, so that another width draws the table again."
                        (neomoon-transcript--said
                         (concat (let ((neomoon-widget-context (cons role (alist-get 'id b)))
                                       (neomoon-md-room (or (neomoon-transcript--table-room b) neomoon-md-room)))
-                                  (neomoon-md-render (replace-regexp-in-string neomoon-transcript--expand-re "" (car h))))
+                                  (neomoon-md-render (neomoon-transcript--unmarked (car h) (equal (alist-get 'state b) "open"))))
                                 (and (cdr h) (propertize "[…" 'face (neomoon-transcript-face 'note)))
                                 "\n")
                         (neomoon-role-colour role) at lead (neomoon-role-name role) span))))   ; the bar just stops: a wrapped last line had no right closer (12-15)
@@ -2528,7 +2548,7 @@ held, another editor's marker, waits for its reply, or is the first."
 (defun neomoon-transcript-catchup-unread (role)
   "The unread replies of ROLE, oldest first; none unmarked."
   (when-let* ((marker (neomoon-transcript--catchup-marker role)))
-    (neomoon-transcript--after (neomoon-transcript--catchup-texts role) marker)))
+    (neomoon-transcript--new (neomoon-transcript--catchup-texts role) marker)))
 
 (defun neomoon-transcript-catchup-count (role)
   "How many replies of ROLE are unread."

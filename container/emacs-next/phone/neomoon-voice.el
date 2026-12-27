@@ -253,7 +253,8 @@ Never inside a code block, which has no end yet."
 (defun neomoon-voice--plain (text)
   "The words of the Markdown TEXT as they are read.
 Code and tables are for the eyes."
-  (pcase-dolist (`(,re . ,to) '(("^```\\(?:.\\|\n\\)*?\n```.*$" . "See the screen.")
+  (pcase-dolist (`(,re . ,to) '(("\\`[ \t\n]*<!--[^>]*-->" . "")
+                                ("^```\\(?:.\\|\n\\)*?\n```.*$" . "See the screen.")
                                 ("\\(?:^|.*\n?\\)+" . "See the screen.\n")
                                 ("!?\\[\\([^]\n]*\\)\\]([^)\n]*)" . "\\1")
                                 ("https?://[^ \t\n)>]+" . "a link")
