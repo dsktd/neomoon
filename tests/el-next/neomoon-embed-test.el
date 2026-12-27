@@ -179,6 +179,14 @@
     (should-not neomoon-embed--active)
     (should (eq (key-binding "u") #'neomoon-transcript-uncancel))))
 
+(ert-deftest neomoon-embed-spc-spc-centres-the-message ()
+  (neomoon-embed-test--with t
+    (neomoon-embed-test--load (mapconcat (lambda (n) (format "Line %d.\n" n)) (number-sequence 1 60) "\n"))
+    (goto-char (point-min))
+    (neomoon-talk-reply)
+    (should neomoon-embed--active)
+    (should (<= (abs (- (count-screen-lines (window-start) (point)) (/ (window-body-height) 2))) 1))))
+
 (ert-deftest neomoon-embed-gg-and-g-stop-at-the-closest-line-of-the-message ()
   (neomoon-embed-test--with t
     (evil-local-mode 1)
