@@ -48,7 +48,7 @@ let
       iroh_port = cfg.remote.iroh.port;
       apk = if apk.enable then { app_id = apk.appId; app_name = apk.appName; } else null;
     }; in if r == { } then null else r;
-  };
+  } // lib.optionalAttrs (!cfg.manager) { manager = false; };
 
   # The hosts whose Nix store is read here, each at a port of 127.0.0.1 (docs/host-packages.md)
   shops = lib.listToAttrs (lib.imap0 (i: name: lib.nameValuePair name (5180 + i))
@@ -274,6 +274,11 @@ in
     gpu = lib.mkEnableOption "/dev/dri inside the Manager's container";
     kvm = lib.mkEnableOption "/dev/kvm inside the Manager's container (accelerated emulators)";
     waylandUnfiltered = lib.mkEnableOption "the compositor's own Wayland socket in the containers, for a compositor without wp_security_context_v1 (a container can then make input and read the screen)";
+    manager = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Whether the manager's container runs its Claude session. false: it runs only its services, and the mechanic, which then always runs, gets what is sent to the manager; the session goes on where it ended when this is true again (docs/operating.md, \"A host without the manager's session\").";
+    };
     roles = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];

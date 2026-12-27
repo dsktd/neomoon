@@ -43,6 +43,7 @@ use ($ROOT | path join lib alarmed.nu)
 use ($ROOT | path join lib busy.nu)
 use ($ROOT | path join lib request.nu)
 use ($ROOT | path join lib rev.nu)
+use ($ROOT | path join lib roles.nu)
 use ($ROOT | path join lib roll.nu)
 use ($ROOT | path join lib store.nu)
 
@@ -463,7 +464,7 @@ def sync [forced: bool] {
         let who = $held | each {|h| $"($h.role) \(($h.work))" } | str join ", "
         print $"Still on the old image, until they are quiet: ($who). Now, over that work: neom host sync --force."
         # One alarm per image: the host service comes back for the held roles every few minutes
-        if manager in ($held | get role) and (alarmed fresh (image-id $IMAGE)) {
+        if manager in ($held | get role) and (roles has-manager) and (alarmed fresh (image-id $IMAGE)) {
             request alarm update-ready $"update-ready: a new image \(launcher ($rev | str substring 0..11)) runs in the other containers and waits for you: when nothing you started would be lost, run sh /opt/homun/request-update.sh"
         }
     }

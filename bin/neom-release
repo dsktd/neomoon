@@ -35,6 +35,7 @@
 
 const BIN = path self | path dirname
 use ($BIN | path dirname | path join lib pin.nu)
+use ($BIN | path dirname | path join lib roles.nu)
 
 
 def step [n: int, text: string] { print $"($n). ($text)" }
@@ -271,7 +272,7 @@ def warm-cache [dots: string, src_gh: string, published: string] {
     let roots = cache-dir | path join roots
     let free = free-gb
     if $free < $CACHE_MIN_FREE_GB {
-        ^($BIN | path join neom-msg) send manager cache-skipped $"warm cache skipped: ($free) GB free, under ($CACHE_MIN_FREE_GB) GB" | complete | ignore
+        ^($BIN | path join neom-msg) send (roles speaker) cache-skipped $"warm cache skipped: ($free) GB free, under ($CACHE_MIN_FREE_GB) GB" | complete | ignore
         print $"8. warm cache skipped: ($free) GB free"
         return
     }
@@ -286,7 +287,7 @@ def warm-cache [dots: string, src_gh: string, published: string] {
         if $r.exit_code != 0 { $failed = ($failed | append $t.name) }
     }
     if ($failed | is-not-empty) {
-        ^($BIN | path join neom-msg) send manager cache-warm-failed $"warm cache: could not build ($failed | str join ', ')" | complete | ignore
+        ^($BIN | path join neom-msg) send (roles speaker) cache-warm-failed $"warm cache: could not build ($failed | str join ', ')" | complete | ignore
         print $"8. warm cache: failed for ($failed | str join ', ')"
     } else {
         print $"8. warm cache: (($targets | length) + ($hosts | length)) roots in ($roots)"

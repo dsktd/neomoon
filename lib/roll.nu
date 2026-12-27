@@ -13,7 +13,8 @@
 #                 at most 3 times a day per role: wakes the mechanic with a repair request when its
 #                 container runs, else (the mechanic itself failed, or there is none) puts the role
 #                 back on its previous image once. When that is not possible either it stops and
-#                 tells the manager, or the user by a desktop notification when the manager is down.
+#                 tells the manager (without its session the mechanic), or the user by a desktop
+#                 notification when that one is down.
 # A roll that fails goes over the roles once more after a pause (what stopped it is often gone by
 # then), leaving alone those that are up on the new image; only a second failure counts.
 # A role that works (lib/busy.nu) is not waited for: the others are recreated, and it is written to
@@ -29,6 +30,7 @@ use busy.nu
 use hostcfg.nu
 use request.nu
 use rev.nu
+use roles.nu
 use slots.nu
 use store.nu
 
@@ -316,13 +318,14 @@ export def rollback [r: record]: nothing -> any {
     null
 }
 
-# The last word when nothing more will be tried: the manager, or the user when the manager is down
+# The last word when nothing more will be tried: the manager (without its session the mechanic), or the user when that one is down
 export def give-up [key: string, text: string] {
     say $text
-    if (state claude-manager).status == running {
+    let ear = roles speaker
+    if (roles seated | where role == $ear | any {|r| (state $r.name).status == running }) {
         request alarm update-failed $"update-failed: ($key) is down and the automatic repair is out of attempts; read ~/claude/.services/update/failed-($key).log"
     } else if (which notify-send | is-not-empty) {
-        ^notify-send -a Neomoon-u critical $"($key) is down" "The automatic repair is out of attempts and the manager is not running." | complete | ignore
+        ^notify-send -a Neomoon-u critical $"($key) is down" $"The automatic repair is out of attempts and the ($ear) is not running." | complete | ignore
     }
 }
 

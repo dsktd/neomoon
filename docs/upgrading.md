@@ -2,6 +2,18 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## The manager's session can be off
+
+Nothing to do for a host that keeps it: its containers are planned as before. To let the mechanic run a host alone
+(`docs/operating.md`, "A host without the manager's session"):
+
+1. Let what the manager does come to an end, then set `programs.neomoon.manager = false;` and switch.
+2. `neom container restart`: every container gets the new setting. It refuses while the manager works. The
+   editors restart too, so open frames close.
+3. `neom doctor`.
+
+Back: remove the line, switch, `neom container restart`. The manager's session goes on where it ended.
+
 ## The home, status and issues pages are gone
 
 Nothing to do. `http://127.0.0.1:8080/` is the index of the services; Neomoon's board and Grafana (`/graphs/`) show what

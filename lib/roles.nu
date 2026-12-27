@@ -116,6 +116,14 @@ export def local []: nothing -> record {
 # to, it is always enabled, and it is what CLAUDE_ROLE means inside a container that is not told.
 export const PRIMARY = "manager"
 
+# Whether the manager's container has its Claude session: the host config's `manager`, true without it.
+# With `false` it runs only the services (container/services-container.sh; docs/operating.md, "A host
+# without the manager's session")
+export def has-manager []: nothing -> bool { (hostcfg value manager true) != false }
+
+# The role a message or a terminal goes to when none is named: the manager, without its session the mechanic
+export def speaker []: nothing -> string { if (has-manager) { $PRIMARY } else { "mechanic" } }
+
 # The roles with a container of their own (kind container or box), in the manifests' order:
 # [{role, kind, name, state (under the state root), manifest}]
 export def seated []: nothing -> list<record> {
@@ -134,8 +142,8 @@ export def primary-name []: nothing -> string {
 # Left by `neom role enable <role>` (host-only config, never mounted)
 export def marker [key: string]: nothing -> path { $env.HOME | path join .config claude $key }
 
-# Does this host run the role? The primary always; a host-local role by its file; a shipped one
-# by its marker or the `roles` list of the host config
+# Does this host run the role? The primary always, and the one the user talks to; a host-local role by
+# its file; a shipped one by its marker or the `roles` list of the host config
 export def enabled [key: string]: nothing -> bool {
-    $key == $PRIMARY or $key not-in (shipped | columns) or (marker $key | path exists) or ($key in (hostcfg value roles []))
+    $key in [$PRIMARY (speaker)] or $key not-in (shipped | columns) or (marker $key | path exists) or ($key in (hostcfg value roles []))
 }
