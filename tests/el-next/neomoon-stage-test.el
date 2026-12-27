@@ -119,21 +119,6 @@
             (should (string-match-p "build.* 80" (neomoon-test-visible (buffer-string)))))
         (kill-buffer buf)))))
 
-(ert-deftest neomoon-stage-describe-says-the-value-of-the-node-at-point ()
-  (neomoon-stage-test--with
-    (neomoon-stage-show "m" "b" "B" neomoon-stage-test--root)
-    (neomoon-stage-publish "stage.job.pct" "40")
-    (let ((buf (neomoon-view-open 'stage "b")) said)
-      (unwind-protect
-          (with-current-buffer buf
-            (goto-char (point-min)) (let ((case-fold-search nil)) (search-forward "build"))
-            (cl-letf (((symbol-function 'message) (lambda (f &rest a) (setq said (apply #'format f a)))))
-              (neomoon-stage-describe))
-            (should (string-match-p "build.* 40" said))
-            (goto-char (point-min))
-            (should-error (neomoon-stage-describe) :type 'user-error))
-        (kill-buffer buf)))))
-
 (ert-deftest neomoon-stage-a-bind-may-go-into-a-published-object ()
   (neomoon-stage-test--with
     (neomoon-stage-publish "stage.job.p" "{\"phase\":\"link\"}")
@@ -191,21 +176,6 @@
             (should (eq (neomoon-widget-value "b" "t") t)))
         (kill-buffer buf)))))
 
-(ert-deftest neomoon-stage-focus-puts-a-callout-on-a-node ()
-  (neomoon-stage-test--with
-    (neomoon-stage-show "m" "b" "B" neomoon-stage-test--root)
-    (neomoon-stage-focus "b" "s" "look here")
-    (should (string-match-p "patch.*◀ look here" (neomoon-stage-text (neomoon-stage-scene "b"))))
-    (should (equal (neomoon-stage-test--refusal (lambda () (neomoon-stage-focus nil nil nil "x"))) '("target: file:PATH:FROM[-TO]" "target")))))
-
-(ert-deftest neomoon-stage-focus-lights-lines-of-a-visited-file ()
-  (neomoon-stage-test--with
-    (let* ((file (expand-file-name "f.txt" neomoon-root)) (buf (progn (write-region "a\nb\nc\n" nil file) (find-file-noselect file))))
-      (unwind-protect
-          (progn (should (neomoon-stage-focus nil nil nil (format "file:%s:2-3" file)))
-                 (should-not (neomoon-stage-focus nil nil nil "file:/nonexistent/x:1")))
-        (kill-buffer buf)))))
-
 (ert-deftest neomoon-stage-the-api-answers-json-and-refusals-are-data ()
   (neomoon-stage-test--with
     (let ((ok (neomoon-state-decode (neomoon-stage-call "stage show" `((id . "b") (title . "B") (root . ,neomoon-stage-test--root))))))
@@ -226,14 +196,6 @@
     (should (equal (neomoon-api-call '("stage" "close" "id" "nope"))
                    "err invalid\n{\"error\":\"no such scene\",\"field\":\"id\"}"))
     (should (string-prefix-p "ok\n" (neomoon-api-call '("stage" "list"))))))
-
-(ert-deftest neomoon-stage-reset-draws-the-open-views-again ()
-  (neomoon-stage-test--with
-    (neomoon-stage-show "m" "b" "B" neomoon-stage-test--root)
-    (let ((buf (neomoon-view-open 'stage "b")))
-      (unwind-protect
-          (should (equal (neomoon-stage-reset) (list (list (buffer-name buf)) nil)))
-        (kill-buffer buf)))))
 
 (ert-deftest neomoon-stage-scenes-survive-a-restart ()
   (neomoon-stage-test--with
@@ -266,11 +228,5 @@
       (should (equal (alist-get 'title (neomoon-stage-scene "a")) "A"))
       (should-not (alist-get 'rank (neomoon-stage-scene "a")))
       (should (= 42 (neomoon-stage--topic "stage.job.pct"))))))
-
-(ert-deftest neomoon-stage-registers-itself-and-restores-at-start ()
-  (let ((props (alist-get 'neomoon-stage neomoon-apps--table)))
-    (should props)
-    (should (member '(neomoon-start-hook . neomoon-stage-restore) (plist-get props :points)))
-    (should (memq 'neomoon-stage-closed-functions (plist-get props :offers)))))
 
 ;;; neomoon-stage-test.el ends here

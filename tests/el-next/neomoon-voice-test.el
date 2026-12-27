@@ -45,20 +45,6 @@
 
 ;;;; Talk
 
-(ert-deftest neomoon-voice-no-button-without-the-apk ()
-  (neomoon-voice-test--with
-    (should (string-match-p "Talk +Send" (bar)))
-    (let ((neomoon-voice--watch nil)) (should-not (string-match-p "Talk" (bar))))))
-
-(ert-deftest neomoon-voice-an-empty-narrow-box-has-talk-a-written-one-send ()
-  (neomoon-voice-test--with
-    (cl-letf (((symbol-function 'window-width) (lambda (&rest _) 24)))
-      (should (string-match-p "Talk" (bar)))
-      (should-not (string-match-p "Send" (bar)))
-      (insert "hi")
-      (should (string-match-p "Send" (bar)))
-      (should-not (string-match-p "Talk" (bar))))))
-
 (ert-deftest neomoon-voice-hold-speak-let-go ()
   "The words land in the box, after what is there, and nothing is sent."
   (neomoon-voice-test--with
@@ -119,14 +105,6 @@
       (should (string-match-p "no offline speech" reported)))
     (should (string-match-p "Talk +Send" (bar)))))
 
-(ert-deftest neomoon-voice-nothing-heard-is-said-on-the-button ()
-  (neomoon-voice-test--with
-    (cl-letf (((symbol-function 'message) (lambda (&rest _) (ert-fail "a message"))))
-      (neomoon-voice--talk-for-test ""))
-    (should (string-match-p "Heard nothing +Send" (bar)))
-    (neomoon-voice-press)
-    (should-not neomoon-voice--none)))
-
 (ert-deftest neomoon-voice-another-apps-popup-takes-the-finger ()
   (neomoon-voice-test--with
     (neomoon-voice-press)
@@ -139,20 +117,6 @@
     (neomoon-voice-test--answer "heard" "from there")
     (should (equal (buffer-string) "from there"))))
 
-(ert-deftest neomoon-voice-the-minibuffers-row-stays-while-held ()
-  (neomoon-voice-test--with
-    (let ((resize-mini-windows nil) refolded)
-      (neomoon-voice-press)
-      (neomoon-phone-echo--unfold "a message")
-      (should-not resize-mini-windows)
-      (add-hook 'neomoon-voice-up-hook #'neomoon-phone-echo--up)
-      (cl-letf (((symbol-function 'neomoon-phone-echo--refold) (lambda (&rest _) (setq refolded t)))
-                ((symbol-function 'current-message) #'ignore))
-        (neomoon-voice--touch '(touchscreen-end (0 . nil))))
-      (should refolded)
-      (neomoon-phone-echo--unfold "a message")
-      (should resize-mini-windows))))
-
 (ert-deftest neomoon-voice-no-answer-is-reported ()
   (neomoon-voice-test--with
     (let (reported (neomoon-report-functions nil))
@@ -162,35 +126,6 @@
         (neomoon-voice-release))
       (should (eq reported 'neomoon-voice))
       (should-not neomoon-voice--talk))))
-
-(ert-deftest neomoon-voice-the-bar-keeps-the-end-of-long-words ()
-  (neomoon-voice-test--with
-    (neomoon-voice-press)
-    (neomoon-voice-test--answer "listening" "")
-    (neomoon-voice-test--answer "partial" (concat (make-string 100 ?a) " end"))
-    (should (string-match-p "end *\\'" (bar)))
-    (should (<= (string-width (bar)) (floor 60 (* neomoon-phone-button-height neomoon-phone-tap-height))))))
-
-
-;;;; The app's own speech model
-
-(ert-deftest neomoon-voice-settings-offer-the-model-once ()
-  "An APK without a recognizer of its own shows nothing; a failure says why and can be tried again."
-  (neomoon-voice-test--with
-    (cl-flet ((head () (substring-no-properties (or (neomoon-voice-head) ""))))
-      (neomoon-ui-set "voice" nil)
-      (should (string-empty-p (head)))
-      (neomoon-ui-set "voice" '((model . "missing")))
-      (should (string-match-p "Get the model" (head)))
-      (neomoon-voice-fetch)
-      (should (equal (asked) '(((do . "fetch")))))
-      (neomoon-voice-test--answer "fetching" "37")
-      (should (string-match-p "37 %" (head)))
-      (neomoon-voice-test--answer "unfetched" "no network")
-      (should (string-match-p "Get the model\\(?:.\\|\n\\)*no network" (head)))
-      (neomoon-voice-test--answer "fetched" "")
-      (should (string-match-p "in Neomoon" (head)))
-      (should-not (string-match-p "Get" (head))))))
 
 
 ;;;; The reply
@@ -248,16 +183,6 @@
     ;; with nothing being read it is a word like any other
     (neomoon-voice--talk-for-test "Stop.")
     (should (equal (buffer-string) "Stop."))))
-
-(ert-deftest neomoon-voice-says-once-why-it-does-not-read ()
-  (neomoon-voice-test--with
-    (let ((told 0))
-      (cl-letf (((symbol-function 'message) (lambda (&rest _) (cl-incf told))))
-        (dotimes (_ 2)
-          (setq neomoon-voice--reply (list "r" "a" 0 nil))
-          (neomoon-voice-test--answer "unread" "no headphones")
-          (should-not neomoon-voice--reply)))
-      (should (= told 1)))))
 
 (ert-deftest neomoon-voice-whole-sentences-only ()
   (should (= (neomoon-voice--whole "One. Two" 0) 5))

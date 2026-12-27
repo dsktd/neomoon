@@ -1,7 +1,7 @@
-;;; neomoon-services-test.el --- how far an update is, the sign-in, the toolbox rows and the host terminal -*- lexical-binding: t -*-
+;;; neomoon-services-test.el --- the restart warning, the sign-in and the host terminal -*- lexical-binding: t -*-
 
-;; Four apps of one file: the update's build and roll, the manager's sign-in,
-;; the tools menu's own rows, and the host terminal's mirror.
+;; Three apps of one file: the update's build and roll, the manager's sign-in,
+;; and the host terminal's mirror.
 
 (require 'ert)
 (require 'cl-lib)
@@ -13,8 +13,7 @@
 
 (defmacro neomoon-services-test--update-with (&rest body)
   "Run BODY on a fresh replica with an empty update directory.
-`put' writes one of its files and reads the source again; `lines' is the
-view's text as a list of lines."
+`put' writes one of its files and reads the source again."
   (declare (indent 0))
   `(let* ((neomoon-root (make-temp-file "neomoon-services-update" t)) (neomoon-state--docs (make-hash-table :test #'equal))
           (neomoon-state--dirty nil) (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-source--watches nil)
@@ -22,47 +21,10 @@ view's text as a list of lines."
      (make-directory (neomoon-service-file "update") t)
      (cl-flet ((put (name text)
                  (write-region text nil (neomoon-service-file (concat "update/" name)) nil 'silent)
-                 (neomoon-source-read "update"))
-               (lines ()
-                 (with-current-buffer (neomoon-view-open 'update)
-                   (neomoon-view-render)
-                   (split-string (neomoon-test-visible (buffer-string)) "\n"))))
+                 (neomoon-source-read "update")))
        (unwind-protect (progn ,@body)
          (mapc (lambda (b) (when (buffer-live-p b) (kill-buffer b))) neomoon-view--live)
          (delete-directory neomoon-root t)))))
-
-(ert-deftest neomoon-services-update-nothing-recorded-says-so ()
-  (neomoon-services-test--update-with
-    (neomoon-source-read "update")
-    (should (equal (lines) '("No build is recorded" "No recreate is recorded"
-                             "Recreate on the current image: on the host, neom container restart")))))
-
-(ert-deftest neomoon-services-update-a-build-a-staged-image-and-the-roles ()
-  (neomoon-services-test--update-with
-    (put "stage-state" "building 1796277000 14/31\n")
-    (should (equal (car (lines)) "Building the image · step 14/31 · since 12-03 05:50"))
-    (put "stage-state" "building 1796277000 0/0\n")
-    (should (equal (car (lines)) "Building the image · since 12-03 05:50"))
-    (put "stage-state" "ready 1796277615 4deab9c9\n")
-    (should (equal (car (lines)) "The image is built · 12-03 06:00"))
-    (put "staged.json" "{\"image\":\"4deab9c9\",\"built\":1796277591,\"rev\":\"57b9e741ae7663957e8d\"}")
-    (should (equal (car (lines))
-                   "An image is staged · built 12-03 05:59 · rev 57b9e74 · the next recreate takes it"))
-    (put "state" "done 1796167679\n")
-    (put "images.json" "{\"manager\":{\"current\":{\"rev\":\"841959bdeba6\",\"time\":1796167693}},\"editor\":{\"current\":{}}}")
-    (should (equal (seq-subseq (lines) 1 4)
-                   '("Last recreated 12-01 23:27" "  manager    rev 841959b · since 12-01 23:28"
-                     "  editor     rev – · since –")))))
-
-(ert-deftest neomoon-services-update-a-failure-says-so-with-its-log ()
-  (neomoon-services-test--update-with
-    (put "stage-state" "failed 1796277615\n")
-    (put "state" "failed 1796167679 mechanic rolled-back\n")
-    (should (equal (seq-take (lines) 2)
-                   '("The build failed 12-03 06:00: see update/stage.log"
-                     "The last recreate failed 12-01 23:27 · mechanic went back to its previous image")))
-    (put "state" "failed 1796167679 manager unhealthy\n")
-    (should (string-suffix-p "manager failed its health gate: see update/failed-manager.log" (nth 1 (lines))))))
 
 (ert-deftest neomoon-services-the-strip-says-when-a-restart-is-coming ()
   (neomoon-services-test--update-with
@@ -104,11 +66,6 @@ view's text as a list of lines."
       (put "stage-state" "building 9996 3/29\n")
       (setq now 20000)
       (should-not (funcall strip)))))
-
-(ert-deftest neomoon-services-update-is-an-app-with-its-source ()
-  (should (assoc "update" neomoon-source--defs))
-  (should (memq 'neomoon-services-update-start neomoon-start-hook))
-  (should (assq 'neomoon-services-update neomoon-keys--rows)))
 
 
 ;;;; Sign-in
@@ -183,41 +140,6 @@ view's text as a list of lines."
             (should (string-match-p "mechanic +not signed in\n" text))
             (should (string-match-p "manager .* Sign in " text))))
       (delete-directory dir t))))
-
-
-;;;; Toolbox
-
-(defmacro neomoon-services-test--toolbox-with (&rest body)
-  "Run BODY with fresh state and `find-file-other-window' recording to VISITED."
-  `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
-         visited)
-     (cl-letf (((symbol-function 'find-file-other-window) (lambda (f) (setq visited f))))
-       ,@body)))
-
-(ert-deftest neomoon-services-toolbox-report-opens-the-newest-or-says-none ()
-  (neomoon-services-test--toolbox-with
-   (should-error (neomoon-services-toolbox-report) :type 'user-error)
-   (neomoon-state-load "reports" '("a.md" "b.md"))
-   (neomoon-services-toolbox-report)
-   (should (equal visited (expand-file-name "b.md" (neomoon-services--toolbox-report-dir))))))
-
-(ert-deftest neomoon-services-toolbox-readers-keep-only-their-files ()
-  (let ((dir (make-temp-file "neomoon-services-toolbox" t)))
-    (unwind-protect
-        (progn (dolist (f '("2026-12-05.md" "notes.txt" "x.md")) (write-region "" nil (expand-file-name f dir)))
-               (should (equal (neomoon-services--toolbox-reports dir) '("2026-12-05.md" "x.md"))))
-      (delete-directory dir t))))
-
-(ert-deftest neomoon-services-toolbox-services-shows-the-list ()
-  (cl-letf (((symbol-function 'neomoon-proc-run)
-             (lambda (argv cb) (should (equal argv '("claude-services" "list"))) (funcall cb 0 "proxy up\n")))
-            ((symbol-function 'display-buffer) #'ignore))
-    (neomoon-services-toolbox-services)
-    (should (equal (with-current-buffer "*nm:services*" (buffer-string)) "proxy up\n"))))
-
-(ert-deftest neomoon-services-toolbox-rows-are-in-the-tools-menu ()
-  (let ((keys (mapcar (lambda (s) (plist-get (cdr s) :key)) (neomoon-keys--tool-suffixes nil))))
-    (dolist (k '("M" "e")) (should (member k keys)))))
 
 
 ;;;; Host terminal

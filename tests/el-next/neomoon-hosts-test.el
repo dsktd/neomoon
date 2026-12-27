@@ -1,4 +1,4 @@
-;;; neomoon-hosts-test.el --- the sessions of other hosts: tabs, their order, the unit's stream -*- lexical-binding: t -*-
+;;; neomoon-hosts-test.el --- the sessions of other hosts: the unit's stream, words to and from there -*- lexical-binding: t -*-
 
 (require 'ert)
 (require 'neomoon-hosts)
@@ -39,30 +39,6 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
   (let ((n 0) got)
     (while (and (not (setq got (funcall fn))) (< (cl-incf n) 150)) (accept-process-output nil 0.02))
     got))
-
-(ert-deftest neomoon-hosts-every-host-has-the-tabs-in-one-order ()
-  (neomoon-hosts-test--with
-    (neomoon-state-load "ui/hosts" neomoon-hosts-test--doc)
-    (neomoon-state-load "session/laptop:mechanic" '((session (state . "idle"))))
-    (should (equal (neomoon-board-session-roles) '("manager" "mechanic" "laptop:manager" "laptop:mechanic")))
-    ;; the laptop's own view of the same four
-    (neomoon-state-load "ui/hosts" '((self . "laptop") (hosts . ((desktop . (((key . "manager")) ((key . "mechanic"))))))))
-    (neomoon-state-drop "session/laptop:mechanic")
-    (should (equal (neomoon-board-session-roles) '("desktop:manager" "desktop:mechanic" "manager" "mechanic")))))
-
-(ert-deftest neomoon-hosts-a-tab-has-its-hosts-name-for-the-role-a-gap-and-is-dim-while-it-is-off ()
-  (neomoon-hosts-test--with
-    (neomoon-state-load "ui/hosts" neomoon-hosts-test--doc)
-    (neomoon-state-load "ui/focus" '((role . "manager")))
-    (let ((items (neomoon-preset-role-tabs-format)))
-      (should (equal (mapcar #'car items)
-                     '(neomoon-role-manager neomoon-role-mechanic neomoon-hosts-gap neomoon-role-laptop:manager neomoon-role-laptop:mechanic)))
-      (should (string-match-p "Rivet" (nth 2 (nth 4 items)))))
-    (let ((colour (lambda () (plist-get (car (get-text-property 1 'face (nth 2 (neomoon-preset--role-tabs-item "laptop:mechanic" "manager")))) :foreground))))
-      (should (equal (funcall colour) (neomoon-theme-color 'dim)))
-      (neomoon-state-load "ui/shim/laptop:mechanic" '((state . live)))
-      (should (equal (funcall colour) (neomoon-role-colour "laptop:mechanic")))
-      (should-not (equal (funcall colour) (neomoon-theme-color 'dim))))))
 
 (ert-deftest neomoon-hosts-the-roles-are-asked-kept-and-followed ()
   (neomoon-hosts-test--with

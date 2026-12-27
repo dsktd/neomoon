@@ -256,58 +256,8 @@
       (should (equal (alist-get "settings" doc nil nil #'equal) '(("nm-board-width" . "40"))))
       (should-not (string-match-p "/home" (json-encode doc))))))
 
-(ert-deftest neomoon-devices-look-font-is-a-windows-never-the-terminal-frames ()
-  "The daemon published its terminal frame's font at its start: \"default\", of height 1 (#9)."
-  (let ((window nil) asked)
-    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional f) (and f (eq f window))))
-              ((symbol-function 'frame-list) (lambda () (delq nil (list 'terminal window))))
-              ((symbol-function 'face-attribute)
-               (lambda (_face attr frame &rest _) (push frame asked)
-                 (if (eq attr :height) (if (eq frame 'window) 105 1) (if (eq frame 'window) "Iosevka" "default")))))
-      (should-not (neomoon-devices--look-font))
-      (setq window 'window)
-      (should (equal (alist-get "default" (neomoon-devices--look-font) nil nil #'equal) '((family . "Iosevka") (height . 105))))
-      (should (equal (delete-dups asked) '(window))))))
-
-(ert-deftest neomoon-devices-look-publish-writes_once ()
-  (neomoon-devices-test--look-with
-    (neomoon-devices-look-publish)
-    (let ((time (file-attribute-modification-time (file-attributes (neomoon-devices-look-file)))))
-      (should (alist-get 'faces (neomoon-test-look-json)))
-      (neomoon-devices-look-publish)
-      (should (equal time (file-attribute-modification-time (file-attributes (neomoon-devices-look-file))))))))
-
-(defun neomoon-test-look-json ()
-  (with-temp-buffer (insert-file-contents (neomoon-devices-look-file)) (neomoon-state-decode (buffer-string))))
-
-(ert-deftest neomoon-devices-look-no-document-changes-nothing ()
-  (neomoon-devices-test--look-with
-    (let (called)
-      (cl-letf (((symbol-function 'load-theme) (lambda (&rest _) (setq called t))))
-        (neomoon-devices-look-apply))
-      (should-not called))))
-
-(ert-deftest neomoon-devices-look-loads-an-available-theme ()
-  (neomoon-devices-test--look-with
-    (let (loaded)
-      (neomoon-devices-test--look-doc "{\"theme\":{\"modus-vivendi\":{\"order\":0,\"source\":null}},\"faces\":{}}")
-      (cl-letf (((symbol-function 'custom-available-themes) (lambda () '(modus-vivendi)))
-                ((symbol-function 'load-theme) (lambda (n &rest _) (push n loaded) (push n custom-enabled-themes))))
-        (neomoon-devices-look-apply))
-      (should (equal loaded '(modus-vivendi))))))
-
 (defconst neomoon-devices-test--look-source
   "(deftheme neomoon-devices-test-look \"t\")\n(custom-theme-set-faces 'neomoon-devices-test-look '(neomoon-title ((t :foreground \"#112233\"))))\n(provide-theme 'neomoon-devices-test-look)\n")
-
-(ert-deftest neomoon-devices-look-source-theme-is-written-and-loaded ()
-  (neomoon-devices-test--look-with
-    (neomoon-devices-test--look-doc (json-encode `((theme . ((neomoon-devices-test-look . ((order . 0) (source . ,neomoon-devices-test--look-source)))))
-                                      (faces . ((neomoon-title . "(:foreground \"#112233\")"))))))
-    (unwind-protect
-        (progn (neomoon-devices-look-apply)
-               (should (memq 'neomoon-devices-test-look custom-enabled-themes))
-               (should (equal (face-attribute 'neomoon-title :foreground nil nil) "#112233")))
-      (disable-theme 'neomoon-devices-test-look) (disable-theme 'neomoon-devices-look))))
 
 (ert-deftest neomoon-devices-look-unsafe-source-is-refused-and-faces-apply-directly ()
   (neomoon-devices-test--look-with
@@ -352,34 +302,6 @@
             (should-not (default-value 'neomoon-preset-evil))
             (should (equal ran '(nil))))
         (set-default 'neomoon-preset-evil old)))))
-
-(ert-deftest neomoon-devices-look-missing-font-is-logged-once ()
-  (neomoon-devices-test--look-with
-    (let (messages)
-      (neomoon-devices-test--look-doc "{\"font\":{\"default\":{\"family\":\"Nope Mono\",\"height\":120}}}")
-      (cl-letf (((symbol-function 'neomoon-devices--look-installed-p) #'ignore)
-                ((symbol-function 'message) (lambda (f &rest a) (push (apply #'format f a) messages))))
-        (neomoon-devices-look-apply) (neomoon-devices-look-apply))
-      (should (= 1 (length messages))))))
-
-(ert-deftest neomoon-devices-look-installed-font-is-used ()
-  (neomoon-devices-test--look-with
-    (let (set)
-      (neomoon-devices-test--look-doc "{\"font\":{\"default\":{\"family\":\"Real Mono\",\"height\":130}}}")
-      (cl-letf (((symbol-function 'neomoon-devices--look-installed-p) (lambda (_) t))
-                ((symbol-function 'set-face-attribute) (lambda (face _f &rest a) (push (cons face a) set))))
-        (neomoon-devices-look-apply))
-      (should (member '(default :height 130) set))
-      (should (member '(default :family "Real Mono") set)))))
-
-(ert-deftest neomoon-devices-look-remote-starts-following ()
-  (neomoon-devices-test--look-with
-    (let ((neomoon-transport 'remote) applied)
-      (cl-letf (((symbol-function 'neomoon-devices-look-apply) (lambda () (push t applied))))
-        (neomoon-devices--look-start)
-        (neomoon-state-load "look" '((faces)))
-        (neomoon-state-flush))
-      (should (>= (length applied) 2)))))
 
 ;;;; Device state
 

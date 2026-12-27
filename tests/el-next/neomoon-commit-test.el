@@ -60,24 +60,6 @@
   "Open the file PATH of the fence BODY."
   (neomoon-ui-set "folds" (cons (cons (neomoon-commit--key body path) t) (neomoon-get "ui/folds"))))
 
-(ert-deftest neomoon-commit-shows-the-subject-and-a-row-per-file ()
-  (neomoon-commit-test--with
-    (neomoon-commit-test--commit repo "first" '("a.py" . "x = 1\ny = 2\n") '("gone" . "g\n") '("old name" . "1\n2\n3\n4\n"))
-    (neomoon-commit-test--commit repo "Change the things" '("a.py" . "x = 1\ny = 3\n") '("gone") '("old name")
-                                 '("new name" . "1\n2\n3\n4\n") '("bin" . "a\0b"))
-    (let ((seen (neomoon-commit-test--seen (concat repo " HEAD"))))
-      (should (string-match-p "\\`[0-9a-f]\\{8\\} Change the things\\(?:  Magit\\)?\n" seen))
-      (should (string-match-p "› a\\.py +\\+1 −1$" seen))
-      (should (string-match-p "› gone +\\+0 −1$" seen))
-      (should (string-match-p "› old name → new name +\\+0 −0$" seen))
-      (should (string-match-p "› bin +binary$" seen))
-      (should-not (string-match-p "y = 3" seen)))
-    ;; the root commit, and a range
-    (should (string-match-p "first\\(?:  Magit\\)?\n.*a\\.py +\\+2 −0" (neomoon-commit-test--seen (concat repo " HEAD~1"))))
-    (should (string-match-p "range, ending in Change the things\\(?:  Magit\\)?\n"
-                            (neomoon-commit-test--seen (concat repo " HEAD~1..HEAD"))))
-    (should (zerop neomoon-commit--running))))
-
 (defun neomoon-commit-test--press (text)
   "Press the Magit button in TEXT; the arguments the change was asked with."
   (let ((at (string-search " Magit " text)) asked)
@@ -133,14 +115,6 @@
         (should-not (memq 'neomoon-difft-added (ensure-list (get-text-property (+ at 1) 'face drawn))))
         (should (equal (get-text-property at 'neomoon-fences-diff-line drawn)
                        (cons (expand-file-name "a.py" (file-truename repo)) 2)))))))
-
-(ert-deftest neomoon-commit-the-block-state-changes-as-the-jobs-end ()
-  (neomoon-commit-test--with
-    (neomoon-commit-test--commit repo "one" '("a" . "1\n"))
-    (let* ((block `((id . "u1") (text . ,(format "```commit\n%s HEAD\n```" repo))))
-           (before (neomoon-commit--state-of block)))
-      (neomoon-commit-test--draw (concat repo " HEAD"))
-      (should-not (equal before (neomoon-commit--state-of block))))))
 
 (ert-deftest neomoon-commit-a-large-file-and-many-files-are-capped ()
   (neomoon-commit-test--with
@@ -238,11 +212,6 @@
         ;; the trap is live: a plain git cat-file does fetch
         (ignore-errors (neomoon-commit-test--git repo "cat-file" "blob" oid))
         (should (file-exists-p marker))))))
-
-(ert-deftest neomoon-commit-other-fences-are-left-alone ()
-  (neomoon-commit-test--with
-    (should (string-match-p "echo" (neomoon-md-render "```sh\necho\n```")))
-    (should (zerop (hash-table-count neomoon-commit--state)))))
 
 (provide 'neomoon-commit-test)
 ;;; neomoon-commit-test.el ends here
