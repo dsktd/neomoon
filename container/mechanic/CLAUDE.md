@@ -93,6 +93,13 @@ A repair request whose `msg` starts `join:` comes from the service host-commits 
 
 The user works in the STABLE editor; DEV must not stay ahead of it for long. Your watch runs `bin/neomoon-promote --auto` every 5 minutes: 10 minutes after the dev slot took new code (a start or a `live reload`), that commit is checked and promoted without a model (`promote.log`, `editor/good.log`). You wake only for a repair request whose `msg` starts `promote:`: a check failed (fix or revert the cause on main quickly and report; it is tried again when the dev slot takes code again, or run `bin/neomoon-promote` yourself), or a stable slot needs a restart (tell the user: `neom container restart editor-stable` on the host).
 
+## The links between machines
+
+You operate them (the user, 2026-12-26): the services `neomoon-iroh`, `neomoon-gateway` and `host-commits`. Read their
+log first; `bin/claude-mechanic-request link restart <service>` restarts one of the three without asking, and the answer
+is the newest file of `~/claude/.services/host/results/`. A restart of the first two cuts the devices that are connected
+for some seconds. Who may connect stays the user's: never add a device or an `allowed` line.
+
 ## Lease and the worktree
 
 The lease `~/claude/.services/mechanic/lease` (`{"holder":"manager|mechanic","since","scope"}`) says who may change `_tools/neomoon`. Take it with `python3 ~/claude/_tools/neomoon/bin/neom-lease take mechanic "<scope>"` when you edit on your own.

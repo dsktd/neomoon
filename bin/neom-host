@@ -36,6 +36,8 @@
 #   unit      {action, name}         start or stop a unit of this host that its config declares as a
 #                                    service (host_services, programs.neomoon.hostServices)
 #   service   {action, name}         restart one service of the manager's container
+#   link      {name}                 restart one of the services that carry the links between machines
+#                                    (LINKS below), in the container it runs in: the mechanic's, its operator
 #   side      {action, role}         restart one side role's container (the mechanic's: nothing of the
 #                                    mechanic is needed), recreated on the current image
 # `recreate`, `service` and `side` are the user's own: they are only taken from requests/cockpit/, which
@@ -61,8 +63,9 @@ use ($ROOT | path join lib roll.nu)
 use ($ROOT | path join lib slots.nu)
 use ($ROOT | path join lib store.nu)
 
-const KINDS = [restart role recreate report sync service side unit]
+const KINDS = [restart role recreate report sync service side unit link]
 const COCKPIT_ONLY = [recreate service side]
+const LINKS = [neomoon-iroh neomoon-gateway host-commits]
 const MAX_BYTES = 262144
 const RESULTS_KEPT = 50
 const TAKEN_KEPT = 20
@@ -164,6 +167,14 @@ def --env dispatch [req: record, file: path]: nothing -> record {
         unit => { change-unit ($a.action? | default "") ($a.name? | default "") }
         service => { restart-service ($a.action? | default "") ($a.name? | default "") }
         side => { restart-side ($a.action? | default "") ($a.role? | default "") }
+        link => {
+            let name = $a.name? | default ""
+            # `from` is only what the file says: the list, not the sender, is what bounds this
+            if $req.from != mechanic { return {ok: false, text: "refused: only the mechanic restarts a link"} }
+            if $name not-in $LINKS { return {ok: false, text: $"refused: the links are ($LINKS | str join ', ')"} }
+            let only = services | path join $name only
+            restart-in (if ($only | path exists) { open --raw $only | str trim } else { $roles.PRIMARY }) $name
+        }
         sync => {
             $env.NEOMOON_HOST_SYNCED = ""
             let p = follow
@@ -195,7 +206,14 @@ def restart-service [action: any, name: any]: nothing -> record {
     let dir = services | path join $name
     if not ($dir | path join run | path exists) { return {ok: false, text: $"refused: no service ($name)"} }
     if ($dir | path join only | path exists) { return {ok: false, text: $"refused: ($name) does not run in the manager's container"} }
-    let container = roles seated | where role == $roles.PRIMARY | get -o 0.name | default claude-manager
+    restart-in $roles.PRIMARY $name
+}
+
+# Restart the service `name` in the container of `role`
+def restart-in [role: string, name: string]: nothing -> record {
+    if not (services | path join $name run | path exists) { return {ok: false, text: $"refused: no service ($name)"} }
+    let container = kept-containers | where role == $role | get -o 0.name
+    if $container == null { return {ok: false, text: $"refused: ($role) has no container"} }
     let r = ^podman exec $container claude-services restart $name | complete
     let said = last-line $"($r.stdout)\n($r.stderr)"
     {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"restarted ($name)" } else { $"restart of ($name) failed: ($said)" })}
