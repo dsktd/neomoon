@@ -43,7 +43,16 @@
       (should (eq (funcall note "c1" "done") 'played))
       (let ((neomoon-transcript-effect nil))
         (funcall note "c2" "open")
-        (should-not (funcall note "c2" "done"))))))
+        (should-not (funcall note "c2" "done")))
+      ;; done and its time over: it settles once more, in the history
+      (let ((node '("c1" tool ((tool . "Bash")) t "running")))
+        (setq neomoon-transcript--ran (make-hash-table :test #'equal))
+        (puthash "c1" (- (float-time) neomoon-transcript-done-secs 1) neomoon-transcript--ran)
+        (should-not (neomoon-transcript--runs-p node))
+        (should (eq (gethash "c1" neomoon-transcript--written) 'complete))
+        (puthash "c1" 'played neomoon-transcript--written)
+        (should-not (neomoon-transcript--runs-p node))
+        (should (eq (gethash "c1" neomoon-transcript--written) 'played))))))
 
 (ert-deftest neomoon-transcript-inline-a-code-block-has-its-languages-colours ()
   (let ((text (neomoon-transcript-inline-fence "sh later" "git log -1\n\nls  'a'")))

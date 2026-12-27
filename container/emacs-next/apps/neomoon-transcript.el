@@ -76,7 +76,8 @@
   "The share of the window's height an inline image may take."
   :type 'number :group 'neomoon-transcript)
 (defcustom neomoon-transcript-effect t
-  "Non-nil: a command's text settles into its layout when it is complete."
+  "Non-nil: a command settles into its layout when it is written, and into the
+history when it is done."
   :type 'boolean :group 'neomoon-transcript)
 
 
@@ -1292,6 +1293,15 @@ chat's end; nil when none does."
 (defvar-local neomoon-transcript--kept nil
   "The finished commands here that only a reader's point in them keeps open.")
 
+(defvar-local neomoon-transcript--written nil
+  "The commands here that settle, by id: `open' while written, `complete' (to
+be played) or `played'.")
+
+(defun neomoon-transcript--settles (id)
+  "Have the row of the command ID settle where it is drawn next."
+  (when (and neomoon-transcript-effect (neomoon-fx-available-p) (not neomoon-reduced-motion))
+    (puthash id 'complete (or neomoon-transcript--written (setq neomoon-transcript--written (make-hash-table :test #'equal))))))
+
 (defun neomoon-transcript--read-in-p (key)
   "Whether the point of someone who reads here is in the node KEY."
   (seq-some (lambda (w) (equal key (neomoon-view-key-at (window-point w)))) (neomoon-widget-readers)))
@@ -1308,7 +1318,7 @@ One that ended stays while point is in it.  Not an agent's: Live has that."
                   ((not at) nil)   ; it ended before it was seen
                   ((< (- (float-time) (if (numberp at) at (puthash key (float-time) ran))) neomoon-transcript-done-secs))
                   ((neomoon-transcript--read-in-p key) (cl-pushnew key neomoon-transcript--kept :test #'equal) t)
-                  (t (remhash key ran) nil)))))))
+                  (t (remhash key ran) (neomoon-transcript--settles key) nil)))))))   ; into the history
 
 (defun neomoon-transcript--leave ()
   "After a command: a finished one that point has left folds."
@@ -1333,19 +1343,12 @@ One that ended stays while point is in it.  Not an agent's: Live has that."
       ;; one that ended later has time left
       (neomoon-defer #'neomoon-transcript--done-fold 1 'neomoon-transcript-done))))
 
-(defvar-local neomoon-transcript--written nil
-  "The shell commands seen while they were written here, by id: `open',
-`complete' (to be played) or `played'.")
-
 (defun neomoon-transcript--note-written (id b)
   "Note whether the command ID, the block B, is still written or now complete."
   (when (equal (alist-get 'tool b) "Bash")
     (let ((written (or neomoon-transcript--written (setq neomoon-transcript--written (make-hash-table :test #'equal)))))
       (cond ((equal (alist-get 'state b) "open") (puthash id 'open written))
-            ((eq (gethash id written) 'open)
-             (if (and neomoon-transcript-effect (neomoon-fx-available-p) (not neomoon-reduced-motion))
-                 (puthash id 'complete written)
-               (remhash id written)))))))
+            ((eq (gethash id written) 'open) (or (neomoon-transcript--settles id) (remhash id written)))))))
 
 (defun neomoon-transcript--running-nodes (nodes asks)
   "The commands NODES, run or just ended, a gap above each.
