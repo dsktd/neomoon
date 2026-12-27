@@ -45,8 +45,8 @@ directory is kept in `~/.cache/neomoon-apk/`). The keystore stays on the host an
 later APK must be signed with the same key, or Android refuses it as an update. A missing file
 is created (password `android` unless `NEOMOON_KS_PASS`).
 
-The rest of this file is how the client works, and the fallback paths for a device that runs
-stock Emacs (a laptop).
+The rest of this file is how the client works, a laptop (`neom remote open`, under "Fallback")
+and the fallback path for another device that runs stock Emacs.
 
 The remote client is the desktop's editor, not a second one: `neomoon-remote` (`remote/neomoon-remote.el`)
 sets the transport of `neomoon-shim` to the gateway (`neomoon-remote-link`: `GET /state/<doc>` long polls and
@@ -140,11 +140,19 @@ trades the code for the device key, once, and writes the key into the block.
 
 **Forwards.** A device whose host lists services for it (`neom device forward add`) gets them on the local ports after its tunnel's by itself (18444 and up; a second app on the same phone has its own, 18544 and up); the Settings page lists them and `M-x neomoon-remote-forward-open` opens one. When the host sets a device link host the gateway tells the device, and a link `https://<host>/d/<service>` or `neomoon://d/<service>` opens that forward (the Settings page says "device links: off" otherwise).
 
-**A laptop on the iroh tunnel.** Put the flake's `neomoon-iroh` on `exec-path` and
-`neomoon-remote-boot` (`nm-boot.el`) on `load-path`, then `M-x neomoon-boot-tunnel-setup` with a
-`neomoon://pair?...` link, or with the secret and ticket files of an earlier `dumbpipe` setup to
-keep the node id (`docs/iroh-tunnel.md`). It writes the block into `init.el`, starts the client
-and boots; the first start fetches the bundle.
+**A laptop on the iroh tunnel.** On the desktop, `M-:` `(setq neomoon-devices-pair-device
+"neomoon-laptop")` (else the pairing takes the phone's name and replaces it) and then `M-x
+neomoon-devices-pair`. Within ten minutes, on the laptop:
+
+```nu
+neom remote open 'neomoon://pair?gw=..&code=..&pin=..&ticket=..'
+```
+
+Later starts are `neom remote open`. It needs `neomacs` on the laptop (on `PATH`, or the host
+config's `neomoon.neomacs_store`) and Nix, and opens a Neomacs of its own whose init directory is
+`~/.local/share/neomoon-remote` (`$XDG_DATA_HOME`), apart from the laptop's own Neomoon. It builds
+the flake's `neomoon-iroh` and puts it on that Emacs's `PATH`, and puts `nm-boot.el` under
+`nm-remote/` there; the first start fetches the bundle.
 
 The session must have a shim socket and take input: see `docs/session-shim.md`. A role
 without one shows "link down: the owner does not answer" on the strip; a role with input off shows
