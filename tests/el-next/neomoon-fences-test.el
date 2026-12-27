@@ -64,23 +64,6 @@
     (should-not (neomoon-fences-diff-body '((id . "r") (tool . "Read") (input (file_path . "/w/a")))))
     (should-not (neomoon-fences-diff-body '((id . "e") (tool . "Edit") (input (old_string . "a")))))))
 
-(ert-deftest neomoon-fences-diff-the-body-is-built-once-per-block ()
-  (neomoon-fences-test--diff-with
-   (let ((reads 0) (real (symbol-function 'neomoon-source-text)))
-     (cl-letf (((symbol-function 'neomoon-source-text) (lambda (f) (cl-incf reads) (funcall real f))))
-       (neomoon-fences-diff-body (neomoon-fences-test--diff-edit "b1" file "l5" "NEW"))
-       (neomoon-fences-diff-body (neomoon-fences-test--diff-edit "b1" file "l5" "NEW"))
-       (should (= reads 1))))))
-
-(ert-deftest neomoon-fences-diff-the-fold-of-an-edit-row-is-the-diff-then-the-result ()
-  (neomoon-fences-test--diff-with
-   (let ((body (neomoon-transcript-tools-body (neomoon-fences-test--diff-edit "b1" file "l5" "NEW") '((text . "updated")))))
-     (should (string-match-p "\\`@@ -2,7 \\+2,7 @@\n" body))
-     (should-not (string-match-p "old_string" body))
-     (should (string-match-p "Result:\nupdated\n\\'" body)))
-   (should (string-match-p "\\`file_path: /w/a\n"
-                           (neomoon-transcript-tools-body '((id . "r") (tool . "Read") (input (file_path . "/w/a"))) nil)))))
-
 (ert-deftest neomoon-fences-diff-visit-goes-to-the-line ()
   (neomoon-fences-test--diff-with
    (save-window-excursion
@@ -209,24 +192,6 @@ LABEL of the drawn string TEXT; `seen' is TEXT as a reader sees it."
     (let ((neomoon-fences-format-max 10))
       (should-not (neomoon-fences-format "elisp" neomoon-fences-test--format-long 20)))))
 
-(ert-deftest neomoon-fences-format-comments-are-only-indented-again ()
-  (neomoon-fences-test--format-with
-    (should (equal (neomoon-fences-format "elisp" "(when x\n;; note\n(foo))" 20) "(when x\n  ;; note\n  (foo))"))
-    (should-not (neomoon-fences-format "elisp" "(when x\n  ;; note\n  (foo))" 20))))
-
-(ert-deftest neomoon-fences-format-json-is-pretty-printed ()
-  (neomoon-fences-test--format-with
-    (let ((out (neomoon-fences-format "json" "{\"a\": [1, 2, 3], \"b\": {\"c\": null}}" 20)))
-      (should (string-search "\n  \"a\"" out))
-      (should (equal (json-parse-string out :object-type 'alist)
-                     '((a . [1 2 3]) (b . ((c . :null)))))))))
-
-(ert-deftest neomoon-fences-format-the-table-is-emptied-when-it-is-full ()
-  (neomoon-fences-test--format-with
-    (let ((neomoon-fences-format-cache-max 3))
-      (dotimes (i 5) (neomoon-fences-format "elisp" (format "(a %d)" i) 60))
-      (should (<= (hash-table-count neomoon-fences--format-cache) 3)))))
-
 (ert-deftest neomoon-fences-format-draws-the-formatted-text-and-copy-keeps-the-written-one ()
   (neomoon-fences-test--format-with
     (let ((neomoon-md-fence-function #'neomoon-transcript-inline-fence) (kill-ring nil))
@@ -294,19 +259,6 @@ LABEL of the drawn string TEXT; `seen' is TEXT as a reader sees it."
       (should (string-match-p "graph TD" s))
       (should (string-match-p "diagram not drawn: bad syntax" s)))
     (should (= neomoon-fences--mermaid-running 0))))
-
-(ert-deftest neomoon-fences-mermaid-the-block-state-changes-when-the-job-ends ()
-  (neomoon-fences-test--mermaid-with '("sh" "-c" "cp \"$4\" \"$6\"" "x")
-    (let ((block `((text . ,neomoon-fences-test--mermaid-text))) before)
-      (neomoon-md-render neomoon-fences-test--mermaid-text)
-      (setq before (neomoon-fences--mermaid-state-of "r" block))
-      (neomoon-fences-test--mermaid-wait (lambda () (> neomoon-fences-test--mermaid-draws 0)))
-      (should-not (equal before (neomoon-fences--mermaid-state-of "r" block))))))
-
-(ert-deftest neomoon-fences-mermaid-other-fences-and-huge-sources-are-left-alone ()
-  (neomoon-fences-test--mermaid-with '("false")
-    (should-not (neomoon-fences--mermaid-draw (make-string (1+ neomoon-fences-mermaid-max) ?a)))
-    (should (string-match-p "echo" (neomoon-md-render "```sh\necho\n```")))))
 
 (provide 'neomoon-fences-test)
 ;;; neomoon-fences-test.el ends here

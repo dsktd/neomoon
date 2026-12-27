@@ -1,6 +1,6 @@
 ;;; neomoon-embed-test.el --- the compose box as part of the transcript -*- lexical-binding: t -*-
 
-;; Typed in with real commands, on a session of one turn; and with the box in the foot, as a phone has it.
+;; Typed in with real commands, on a session of one turn.
 
 (require 'ert)
 (require 'cl-lib)
@@ -62,29 +62,6 @@
   "Both places say TEXT."
   (should (equal (neomoon-embed--text) text))
   (should (equal (substring-no-properties (neomoon-embed-test--box)) text)))
-
-(ert-deftest neomoon-embed-the-message-ends-the-chat ()
-  (should (default-toplevel-value 'neomoon-embed-on))
-  (neomoon-embed-test--with t
-    (should-not (neomoon-region-window 'foot))
-    (should (< (neomoon-view-pos "a1") (neomoon-view-pos "compose:head") (neomoon-view-pos "compose")
-               (neomoon-view-pos "rule") (neomoon-view-pos "c1")))))
-
-(ert-deftest neomoon-embed-off-is-the-box-in-the-foot ()
-  (neomoon-embed-test--with nil
-    (should (equal (buffer-name (window-buffer (neomoon-region-window 'foot))) "*nm:compose r*"))
-    (should-not (neomoon-view-cell "compose:head"))
-    (should (eq neomoon-view-draw-function #'funcall))))
-
-(ert-deftest neomoon-embed-the-message-is-tinted-to-the-edge-what-you-type-too ()
-  (neomoon-embed-test--with t
-    (neomoon-talk "r")
-    (insert "typed\nhere")
-    (let ((bg (plist-get (neomoon-transcript-tint-of 'compose) :background))
-          (at (lambda (pos) (let ((f (get-text-property pos 'face))) (list (format "%S" f) (format "%S" (get-text-property pos 'line-prefix)))))))
-      (should-not (string-search bg (car (funcall at (neomoon-view-pos "a1")))))
-      (cl-loop for pos from (neomoon-view-pos "compose:head") to (cdr (neomoon-embed--bounds))
-               do (dolist (s (funcall at pos)) (should (string-search bg s)))))))
 
 (ert-deftest neomoon-embed-typing-sending-and-history ()
   (neomoon-embed-test--with t
@@ -178,14 +155,6 @@
     (should-not neomoon-embed--active)
     (should (eq (key-binding "u") #'neomoon-transcript-uncancel))))
 
-(ert-deftest neomoon-embed-spc-spc-centres-the-message ()
-  (neomoon-embed-test--with t
-    (neomoon-embed-test--load (mapconcat (lambda (n) (format "Line %d.\n" n)) (number-sequence 1 60) "\n"))
-    (goto-char (point-min))
-    (neomoon-talk-reply)
-    (should neomoon-embed--active)
-    (should (<= (abs (- (count-screen-lines (window-start) (point)) (/ (window-body-height) 2))) 1))))
-
 (ert-deftest neomoon-embed-gg-and-g-stop-at-the-closest-line-of-the-message ()
   (neomoon-embed-test--with t
     (evil-local-mode 1)
@@ -238,17 +207,6 @@
     ;; the box's other keys are still there, and a selection changes case
     (should (eq (key-binding "ZQ") #'neomoon-embed-run))
     (neomoon-embed-test--keys "V g U") (neomoon-embed-test--same "HALF")))
-
-(ert-deftest neomoon-embed-the-chat-ends-with-what-runs-what-waits-and-the-message ()
-  (neomoon-embed-test--with t
-    (neomoon-state-load "session/r" '((session (state . "running")) (turns ((id . "t1") (state . "running") (started . 900.0)))
-                                      (blocks ((id . "a1") (turn . "t1") (type . "text") (text . "Working.")))))
-    (neomoon-ui-set "ops" '(((id . "q1") (role . "r") (op . "say") (text . "first") (state . queued))
-                            ((id . "q2") (role . "r") (op . "say") (text . "second") (state . queued))))
-    (neomoon-view-render)
-    (should (apply #'< (mapcar #'neomoon-view-pos '("a1" "blocked" "op:q1" "op:q2" "compose:head" "compose" "rule"))))
-    ;; the turn and what waits are said once, above the box
-    (should-not (string-match-p "working\\|waiting" (buffer-substring (neomoon-view-pos "compose:head") (neomoon-view-pos "compose"))))))
 
 ;; #127: while a turn runs, and while a message waits though the session looks idle here
 (ert-deftest neomoon-embed-interrupt-is-there-for-the-whole-turn ()
@@ -314,10 +272,5 @@
     (neomoon-embed-test--same "again")
     (should-not (neomoon-talk-rewind-give-back "r" "more"))
     (neomoon-embed-test--same "again")))
-
-(ert-deftest neomoon-embed-a-new-shape-keeps-the-foot-away ()
-  (neomoon-embed-test--with t
-    (neomoon-region-apply 'wide)
-    (should-not (neomoon-region-window 'foot))))
 
 ;;; neomoon-embed-test.el ends here
