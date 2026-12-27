@@ -216,4 +216,16 @@
       (show 1)
       (should (= made 1051)))))
 
+(ert-deftest neomoon-command-a-program-of-the-nix-store-is-its-name ()
+  (skip-unless (treesit-language-available-p 'bash))
+  (clrhash neomoon-command--shown)
+  (let* ((path "/nix/store/6ip1chaifya7i5r3v8jb66hhy83hv9vn-emacs-pgtk-with-packages-31.1/bin/emacs")
+         (command (concat path " -Q --batch; timeout 5 " path " " path))
+         (text (neomoon-command-text command)) (at (lambda (pos) (get-text-property pos 'display text))) (from 0) shown)
+    (should (string-search path text))   ; what is copied is the path
+    (while (setq from (string-search path text from)) (push (funcall at from) shown) (cl-incf from))
+    ;; the program each time, also behind a runner; a path given to it stays
+    (should (equal shown '(nil "emacs" "emacs")))
+    (should (equal (get-text-property 0 'help-echo text) path))))
+
 ;;; neomoon-command-test.el ends here
