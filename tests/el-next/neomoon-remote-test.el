@@ -5,6 +5,8 @@
 (require 'neomoon)
 (require 'neomoon-link)
 (require 'neomoon-talk)
+(require 'neomoon-board)
+(require 'neomoon-hosts)
 (require 'neomoon-remote)
 (require 'nm-boot-test-util)
 
@@ -439,8 +441,7 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
       (let (got)
         (neomoon-remote-link--request "GET" "roles" nil 15 (lambda (r) (setq got r)))
         (should (equal (car got) 200))
-        (should (equal (json-parse-string (cadr got) :object-type 'alist :array-type 'list)
-                       '((roles "manager" "scout")))))
+        (should (equal (alist-get 'roles (neomoon-state-decode (cadr got))) '("manager" "scout"))))
       (should-not (seq-filter (lambda (r) (equal (cadr r) "roles")) neomoon-remote-link-test--queue)))))
 
 (ert-deftest neomoon-remote-link-timeout-is-re-armed ()
@@ -988,6 +989,62 @@ APK that does not know its own id, keeps the old offer."
       (should (equal neomoon-roles '("scout")))
       (should (equal deferred (list (cons neomoon-remote-roles-every 'neomoon-remote-roles)))))))
 
+
+(ert-deftest neomoon-remote-the-roles-of-other-hosts-are-followed-and-written-to ()
+  "They are tabs as on the desktop; what is written there is the gateway's to send on."
+  (neomoon-remote-link-test--mux
+    (let ((neomoon-remote-dir (file-name-as-directory neomoon-root)) (neomoon-remote--cached nil)
+          (neomoon-shim-words-socket "/nonexistent") (neomoon-roles '("m"))
+          (roles (lambda (more) (format "{\"type\":\"roles\",\"roles\":[\"m\"]%s}" more))))
+      (unwind-protect
+          (progn
+            (neomoon-shim-connect "m")
+            (neomoon-remote-link-test--down
+             "{\"type\":\"hello\",\"mux\":1,\"sid\":\"s1\"}"
+             (funcall roles ",\"hosts\":{\"self\":\"desktop\",\"hosts\":{\"laptop\":[{\"key\":\"mechanic\",\"name\":\"Rivet\",\"colour\":[255,0,0]}]},\"words\":[\"laptop\"]}"))
+            (neomoon-remote-link-test--posted)
+            (neomoon-remote--roles-ask)
+            (should (equal neomoon-roles '("m")))
+            (should (equal (neomoon-board-session-roles) '("m" "laptop:mechanic")))
+            (should (equal (neomoon-role-name "laptop:mechanic") "Rivet"))
+            (neomoon-remote-link--mux-flush)
+            (should (member "session/laptop:mechanic" (mapcar (lambda (f) (alist-get 'doc f)) (neomoon-remote-link-test--posted))))
+            ;; off: its own state, not the link's
+            (neomoon-remote-link-test--down "{\"type\":\"lost\",\"doc\":\"session/laptop:mechanic\",\"why\":\"laptop does not answer\",\"absent\":true}")
+            (should (eq (neomoon-get "ui/shim/laptop:mechanic" 'state) 'absent))
+            (should-not (string-match-p "link" (neomoon-link-strip)))
+            (neomoon-shim-retry "laptop:mechanic")
+            (neomoon-remote-link-test--down
+             (neomoon-remote-link-test--frame "session/laptop:mechanic" "" 0 "{\"ok\":true}")
+             (neomoon-remote-link-test--frame "session/laptop:mechanic" "e1" 3 neomoon-remote-link-test--snap))
+            (should (eq (neomoon-get "ui/shim/laptop:mechanic" 'state) 'live))
+            ;; a resumed session is live by the unit's line alone
+            (neomoon-shim-retry "laptop:mechanic")
+            (should (eq (neomoon-get "ui/shim/laptop:mechanic" 'state) 'syncing))
+            (neomoon-remote-link-test--down (neomoon-remote-link-test--frame "session/laptop:mechanic" "" 0 "{\"ok\":true}"))
+            (should (eq (neomoon-get "ui/shim/laptop:mechanic" 'state) 'live))
+            (neomoon-remote-link--mux-flush)
+            (setq neomoon-remote-link-test--queue nil)
+            (with-temp-buffer
+              (setq-local neomoon-talk--compose-role "laptop:mechanic")
+              (should (string-suffix-p " on laptop" (neomoon-talk-compose-target))))
+            (let ((id (neomoon-op-say "laptop:mechanic" "hi")))
+              (neomoon-remote-link--mux-flush)
+              (let ((body (alist-get 'body (car (neomoon-remote-link-test--posted)))))
+                (should (equal (alist-get 'kind body) "compose"))
+                (should (equal (alist-get 'id body) id))
+                (should (equal (alist-get 'role (alist-get 'args body)) "laptop:mechanic"))))
+            ;; a kept state of a host that is off does not say that the phone is disconnected
+            (neomoon-state-set-meta "session/laptop:mechanic" '(:stale t))
+            (should-not (neomoon-remote--stale-strip))
+            ;; the host no longer shows them, or the gateway is an older one
+            (neomoon-remote-link-test--down (funcall roles ""))
+            (neomoon-remote--roles-ask)
+            (should (equal (neomoon-board-session-roles) '("m")))
+            (should-not (neomoon-get "session/laptop:mechanic"))
+            (should-not (member "laptop:mechanic" (neomoon-shim-roles))))
+        (neomoon-sched-cancel 'neomoon-remote-roles)
+        (neomoon-shim-disconnect "laptop:mechanic")))))
 
 (defun neomoon-remote-test--host-press (command &rest args)
   "Run the host COMMAND with ARGS; the request it queued."

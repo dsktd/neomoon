@@ -500,7 +500,10 @@ without acting); without one it is numbered here.  Returns the id."
                            (format "nm-%d" (cl-incf (neomoon-shim--conn-n conn)))))))
     (cond
      ((not (and conn (neomoon-shim--conn-closer conn))) (funcall callback nil "not connected"))
-     ((and (neomoon-role-host role) (equal (alist-get 'op op) "say")) (neomoon-shim--words role id op callback) id)
+     ;; a remote's goes to its gateway like any other, which has the socket for it
+     ((and (neomoon-role-host role) (equal (alist-get 'op op) "say")
+           (eq (cdr (neomoon-shim--conn-transport conn)) #'neomoon-shim--socket-send))
+      (neomoon-shim--words role id op callback) id)
      (t
       (when (and neomoon-shim-say-via-bus (assoc (alist-get 'op op) neomoon-shim--local-ways)
                  (eq (cdr (neomoon-shim--conn-transport conn)) #'neomoon-shim--socket-send))
@@ -521,7 +524,8 @@ without acting); without one it is numbered here.  Returns the id."
 
 (defun neomoon-shim-words-p (host)
   "Whether the user can write to the roles of HOST from here."
-  (and (member host (neomoon-get "ui/hosts" 'words)) (file-exists-p neomoon-shim-words-socket)))
+  (and (member host (neomoon-get "ui/hosts" 'words))
+       (or (not (neomoon-can 'files)) (file-exists-p neomoon-shim-words-socket))))
 
 (defun neomoon-shim--words (role id op callback)
   "Send the say OP with ID to ROLE, one of another host; CALLBACK gets (OK ERROR).

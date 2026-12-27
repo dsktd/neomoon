@@ -715,6 +715,11 @@ The manager's name is the host's agent.json when it has one."
   (and-let* ((host (neomoon-role-host role)) (key (neomoon-role-key role)))
     (seq-find (lambda (r) (equal (alist-get 'key r) key)) (neomoon-get "ui/hosts" 'hosts (intern host)))))
 
+(defun neomoon-role-others ()
+  "The roles of the other hosts, on or off, each as HOST:ROLE."
+  (cl-loop for (host . roles) in (neomoon-get "ui/hosts" 'hosts)
+           append (mapcar (lambda (r) (format "%s:%s" host (alist-get 'key r))) roles)))
+
 (defun neomoon-role-order (roles)
   "ROLES in the order every host has: by the host's name, a host's as given.
 Until another host has said what this one is called, its own come first."

@@ -6,6 +6,7 @@
 ;; the file.  Everything goes through the socket of this host's unit neomoon-run; without one there is nothing.
 ;; What the user writes there comes to this host's editor the same way (`neomoon-hosts-listen') and goes into the
 ;; role's box as what they write here does, from a device named after the host.
+;; A phone has no such socket: its gateway asks the hosts and `neomoon-remote' takes the answer.
 ;; Asked at the start; again every `neomoon-hosts-every' seconds only while a host has not answered yet.
 
 ;;; Code:
@@ -42,14 +43,12 @@ None when there is no unit, or no end within 30 seconds."
           (process-send-string proc (concat (json-serialize request) "\n")))
       (error (funcall done nil)))))
 
-(defun neomoon-hosts--follow ()
+(defun neomoon-hosts-follow ()
   "Follow every role of ui/hosts that is not followed yet."
-  (pcase-dolist (`(,host . ,roles) (neomoon-get "ui/hosts" 'hosts))
-    (dolist (r roles)
-      (let ((role (format "%s:%s" host (alist-get 'key r))))
-        (unless (member role (neomoon-shim-roles))
-          (neomoon-transcript-catchup-follow role)
-          (neomoon-shim-connect role))))))
+  (dolist (role (neomoon-role-others))
+    (unless (member role (neomoon-shim-roles))
+      (neomoon-transcript-catchup-follow role)
+      (neomoon-shim-connect role))))
 
 (defun neomoon-hosts--take (host lines)
   "Keep what HOST answered in LINES; non-nil when it named its roles."
@@ -58,7 +57,7 @@ None when there is no unit, or no end within 30 seconds."
           (roles (seq-filter (lambda (r) (string-match-p "\\`[a-z0-9_-]+\\'" (or (alist-get 'key r) ""))) (alist-get 'roles said))))
       (neomoon-ui-set "hosts" `((self . ,(alist-get 'you said)) (words . ,(neomoon-get "ui/hosts" 'words))
                                 (hosts . ((,(intern host) . ,roles) ,@hosts))))
-      (neomoon-hosts--follow)
+      (neomoon-hosts-follow)
       t)))
 
 (defun neomoon-hosts-refresh ()
@@ -113,7 +112,7 @@ None when there is no unit, or no end within 30 seconds."
 (defun neomoon-hosts-start ()
   "Follow the roles known from last time, then ask what they are now."
   (neomoon-state-persist "ui/hosts" (neomoon-ui-file "hosts"))
-  (neomoon-hosts--follow)
+  (neomoon-hosts-follow)
   (neomoon-hosts-listen)
   (when (file-exists-p (neomoon-service-file "remote-run/sock")) (neomoon-hosts-refresh)))
 
