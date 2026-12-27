@@ -560,8 +560,7 @@ While drawn, look again once they could doze."
     (when (string-prefix-p "session/" key)
       (neomoon-presence--react-scan key t)
       (neomoon-presence--mail-session key t)
-      (neomoon-presence--visit-scan key t)
-      (neomoon-presence--gate-clicked key t))
+      (neomoon-presence--visit-scan key t))
     (when (string-prefix-p "mail/" key) (neomoon-presence--mail-bus (substring key 5) t)))
   (neomoon-presence--mail-follow))
 
@@ -603,8 +602,7 @@ before the changed text is displayed lays out the window anew, 5 ms a row."
       (when (string-prefix-p "session/" key)
         (neomoon-presence--react-scan key)
         (neomoon-presence--mail-session key)
-        (neomoon-presence--visit-scan key)
-        (neomoon-presence--gate-clicked key)))
+        (neomoon-presence--visit-scan key)))
     (neomoon-presence--mail-follow)
     (neomoon-presence--trip-maybe)))
 
@@ -912,7 +910,6 @@ the other is entered from the far side of."
   "A place beside where the wisp of ROLE is or goes, or nil without one."
   (and-let* ((w (neomoon-presence--wisp-find role)) (to (plist-get w :to))) (cons (+ (car to) 55) (- (cdr to) 25))))
 
-(defvar neomoon-presence-gate)
 (defun neomoon-presence--travel (id to &optional why)
   "Let the wisp ID travel on account of a note, or of a visit (WHY).
 TO is the role here that a wisp of another host visits, or the host that one
@@ -921,17 +918,13 @@ reduced motion, or while it travels already."
   (when (and (if why neomoon-presence-whimsy neomoon-presence-mail) (not neomoon-reduced-motion)
              (not (neomoon-presence--travel-of id)) (or (neomoon-role-host id) (neomoon-presence--wisp-find id)))
     (let ((host (neomoon-role-host id)))
-      (push (list :id id :host (or host to) :to (and host to) :at (float-time) :why why :looks neomoon-presence-gate)
+      (push (list :id id :host (or host to) :to (and host to) :at (float-time) :why why)
             neomoon-presence--travels))
     (neomoon-presence--travel-step)))
 
-(defvar neomoon-presence-gate nil
-  "How a wisp goes through the edge on a travel: a list of looks.
-Each is one of `neomoon-presence--gate-looks'; nil: it only flies past.")
-
 (defconst neomoon-presence--gate-looks
-  '((ripple 1.7 0.05 (380 700)) (door 1.8 0.5 (360 640)) (dust 1.6 0.4 (280 360)) (trace 11.0 0 (140 360)))
-  "The looks: (NAME SECONDS LEAD (WIDTH HEIGHT)).
+  '((ripple 1.7 0.05 (380 700)) (dust 1.6 0.4 (280 360)) (trace 11.0 0 (140 360)))
+  "The looks of the edge a wisp goes through: (NAME SECONDS LEAD (WIDTH HEIGHT)).
 LEAD is how long before the wisp is at the edge the look starts.")
 
 (defun neomoon-presence--gate-cross (w)
@@ -948,41 +941,21 @@ SECONDS from its hop on, X the edge, OUT non-nil when it leaves; else nil."
 (defun neomoon-presence--gate-watch ()
   "Have the looks of the travels play where their wisps go through the edge."
   (dolist (v neomoon-presence--travels)
-    (when-let* ((looks (plist-get v :looks)) (w (neomoon-presence--wisp-find (plist-get v :id))) ((not (plist-get w :fade)))
+    (when-let* ((w (neomoon-presence--wisp-find (plist-get v :id))) ((not (plist-get w :fade)))
                 (cross (with-selected-frame (neomoon-presence--wisp-frame) (neomoon-presence--gate-cross w)))
-                ((not (eq (nth 3 cross) (plist-get v :crossed)))))
-      (plist-put v :crossed (nth 3 cross))
+                (way (if (nth 3 cross) 'out 'in)) ((not (eq way (plist-get v :crossed)))))
+      (plist-put v :crossed way)
       (pcase-dolist (`(,name ,secs ,lead (,wide ,high)) neomoon-presence--gate-looks)
-        (when (and (memq name looks) (or (nth 3 cross) (not (eq name 'trace)))) ; the trace is of one that is away
+        (when (pcase name ; ripple: always
+                ('dust (eq (plist-get v :why) 'idle)) ; one that drops by for no reason
+                ('trace (and (nth 3 cross) (not (plist-get v :to)))) ; one of ours that is away
+                (_ t))
           (let ((rect (list (if (= 0 (nth 1 cross)) 0 (- (nth 1 cross) wide)) (- (nth 2 cross) (/ high 2)) wide high))
                 (rgb (neomoon-presence--wisp-rgb w)) (key (list 'neomoon-presence-gate (plist-get v :id) name)))
             (neomoon-defer (lambda ()
                              (neomoon-fx-mark key (intern (format "gate-%s" name)) rect rgb
                                               :duration secs :value (if (nth 3 cross) 1 2) :restart t))
                            (max 0.01 (- (+ (plist-get w :hop) (car cross)) lead (float-time))) key)))))))
-
-(defun neomoon-presence-gate-try (look)
-  "Send a wisp of this host past the edge and back with LOOK, to see it."
-  (interactive (list (intern (completing-read "Look: " (mapcar #'car neomoon-presence--gate-looks) nil t))))
-  (let ((w (cl-find-if (lambda (w) (let ((id (plist-get w :id)))
-                                     (and (equal id (plist-get w :role)) (not (plist-get w :fade)) (not (eql 2 (plist-get w :mood)))
-                                          (not (neomoon-role-host id)) (not (neomoon-presence--travel-of id)))))
-                       neomoon-presence--wisps))
-        (neomoon-presence-gate (if (eq look 'both) '(ripple trace) (list look))))
-    (if w (neomoon-presence--travel (plist-get w :id) (symbol-name (or (caar (neomoon-get "ui/hosts" 'hosts)) 'other)))
-      (message "No wisp is free to go: try again in some seconds"))))
-
-(defun neomoon-presence--gate-clicked (key &optional quiet)
-  "Play the look whose button the user clicked in the session document KEY.
-The click is a message there, so every editor that follows it plays it.
-With QUIET only learn what is there.  Until a look is chosen."
-  (let* ((b (cl-find "user" (neomoon-get key 'blocks) :key (lambda (b) (alist-get 'type b)) :test #'equal :from-end t))
-         (tag (cons 'gate key)) (old (gethash tag neomoon-presence--mail-seen)))
-    (when b
-      (puthash tag (alist-get 'id b) neomoon-presence--mail-seen)
-      (when (and old (not quiet) (not (equal old (alist-get 'id b)))
-                 (string-match "\\[clicked gate-\\(ripple\\|door\\|dust\\|trace\\|both\\) on " (or (alist-get 'text b) "")))
-        (neomoon-presence-gate-try (intern (match-string 1 (alist-get 'text b))))))))
 
 (defun neomoon-presence--travel-step ()
   "Move the travelling wisps on, and have the one job run at the next change."
@@ -1890,11 +1863,6 @@ Return non-nil when asked."
     let dir = vec2<f32>(o.x * side, o.y) / max(d, 1.0);
     px = shot(p + dir * ring * 9.0 * s);
     k = max(ring, 0.0) * 0.45 + exp(-d * d / 500.0) * (1.0 - x) * (1.0 - x) * live * 0.5;\n")
-       (gate-door . "    let open = smoothstep(0.0, 0.28, x) * (1.0 - smoothstep(0.62, 1.0, x));
-    let tall = 78.0 * open + 0.5;
-    let slit = (1.0 - smoothstep(1.5, 4.0, o.x)) * (1.0 - smoothstep(tall * 0.8, tall, abs(o.y)));
-    let spill = exp(-o.x / 34.0) * exp(-o.y * o.y / (tall * tall * (0.35 + o.x / 90.0)));
-    k = (slit + spill * 0.45) * open * live;\n")
        (gate-dust . "    for (var i = 0; i < 16; i = i + 1) {
       let h1 = fract(sin(f32(i) * 12.9898 + 1.0) * 43758.5453);
       let h2 = fract(sin(f32(i) * 78.233 + 2.0) * 24634.6345);
