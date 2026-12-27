@@ -16,7 +16,8 @@
 //! asked, with `read` one that may ask here, with `commits` one the launcher's commits travel to and
 //! from, with `messages` one notes travel to and from, and with `sessions` one whose sessions can be
 //! followed here and that can follow the ones here, and with `words` one whose user may speak to the
-//! roles here as theirs, and the other way round. The key is
+//! roles here as theirs, and the other way round. With `packages`, a port, it may read the Nix store
+//! here, and its own is a binary cache at that port of 127.0.0.1. The key is
 //! ~/.local/state/neomoon/run/secret. No container sees either file, so none can name a host or let
 //! one in, and none can ask its own host anything.
 //!
@@ -57,6 +58,12 @@
 //!                                      "text": TEXT}`, it answers `{"ok": HOW}` or `{"refused": WHY}`
 //!   {"host": H, "words": {"to": ROLE, "id": ID, "text": TEXT}}
 //!                                      answered the same way
+//!
+//! The Nix packages (docs/host-packages.md) are plain HTTP between Nix here and harmonia there, which
+//! the unit neomoon-store runs on a socket of the host's. It signs with this unit's key in Nix's form
+//! (`store-key` beside it), so the id a host is named by is also the key Nix trusts:
+//!
+//!   {"packages": true}                 between hosts; after `{"ok": true}` the stream is harmonia's
 
 use std::{
     collections::BTreeMap,
@@ -73,6 +80,7 @@ use std::{
 mod read;
 
 use anyhow::{Context, Result, bail, ensure};
+use data_encoding::BASE64;
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, SecretKey,
     endpoint::{Connection, presets},
@@ -81,7 +89,7 @@ use serde_json::{Value, json};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, Join, copy_bidirectional, join},
     net::{
-        UnixListener, UnixStream,
+        TcpListener, TcpStream, UnixListener, UnixStream,
         unix::{OwnedReadHalf, OwnedWriteHalf},
     },
     process::Command,
@@ -108,6 +116,11 @@ const WORDS: usize = 16_000;
 /// The notes one host may send within WINDOW.
 const NOTES: usize = 10;
 const WINDOW: Duration = Duration::from_secs(600);
+/// How long Nix waits for a host that may be off, and how long after that it is not asked again.
+const REACH: Duration = Duration::from_secs(5);
+const AWAY: Duration = Duration::from_secs(60);
+/// What Nix is told then: an answer it neither tries again nor remembers as `not there`.
+const OFF: &[u8] = b"HTTP/1.1 501 The other host does not answer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 /// The commands of other hosts that run here at once.
 static RUNNING: Semaphore = Semaphore::const_new(4);
 
@@ -125,6 +138,8 @@ struct Host {
     sessions: bool,
     /// Whether the user's words travel to and from it.
     words: bool,
+    /// Whether it may read the Nix store here, and the port its own is at here.
+    packages: Option<u16>,
 }
 
 type Hosts = BTreeMap<String, Host>;
@@ -144,11 +159,21 @@ struct Unit {
     hearers: Mutex<Vec<Local>>,
     /// When each host sent its last notes.
     sent: Mutex<BTreeMap<String, Vec<Instant>>>,
+    /// Where harmonia listens, the Nix store of this host.
+    store: PathBuf,
 }
 
 impl Unit {
     fn new(hosts: Hosts) -> Arc<Self> {
-        Arc::new(Unit { hosts, waiting: Mutex::default(), takers: Mutex::default(), sitters: Mutex::default(), hearers: Mutex::default(), sent: Mutex::default() })
+        Arc::new(Unit {
+            hosts,
+            waiting: Mutex::default(),
+            takers: Mutex::default(),
+            sitters: Mutex::default(),
+            hearers: Mutex::default(),
+            sent: Mutex::default(),
+            store: PathBuf::from(env::var_os("XDG_RUNTIME_DIR").unwrap_or_default()).join("neomoon-store/sock"),
+        })
     }
 
     /// Take the note V of the host NAME to a container here: `{"ok": HOW}` or `{"refused": WHY}`.
@@ -257,7 +282,8 @@ fn hosts(text: &str) -> Result<Hosts> {
             let id = h["id"].as_str().with_context(|| format!("{name}: no id"))?;
             let id = EndpointId::from_str(id).ok().with_context(|| format!("{name}: bad id"))?;
             let on = |flag: &str| h[flag] == json!(true);
-            let host = Host { id, read: on("read"), commits: on("commits"), messages: on("messages"), sessions: on("sessions"), words: on("words") };
+            let packages = h["packages"].as_u64().and_then(|p| p.try_into().ok());
+            let host = Host { id, read: on("read"), commits: on("commits"), messages: on("messages"), sessions: on("sessions"), words: on("words"), packages };
             Ok((name.clone(), host))
         })
         .collect()
@@ -265,7 +291,8 @@ fn hosts(text: &str) -> Result<Hosts> {
 
 /// The host ID, when it may do anything here.
 fn guest<'a>(hosts: &'a Hosts, id: &EndpointId) -> Option<(&'a str, &'a Host)> {
-    hosts.iter().find(|(_, h)| h.id == *id && (h.read || h.commits || h.messages || h.sessions || h.words)).map(|(name, h)| (name.as_str(), h))
+    let any = |h: &Host| h.read || h.commits || h.messages || h.sessions || h.words || h.packages.is_some();
+    hosts.iter().find(|(_, h)| h.id == *id && any(h)).map(|(name, h)| (name.as_str(), h))
 }
 
 /// This host's key, made on the first run.
@@ -279,6 +306,17 @@ fn secret(dir: &Path) -> Result<SecretKey> {
     let hex: String = key.to_bytes().iter().map(|b| format!("{b:02x}")).collect();
     fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file)?.write_all(hex.as_bytes())?;
     Ok(key)
+}
+
+/// KEY as Nix's own form of a signing key, in DIR for harmonia. Its public half is the id in base64.
+fn store_key(dir: &Path, key: &SecretKey) -> Result<()> {
+    let id = key.public();
+    let pair = [key.to_bytes().as_slice(), id.as_bytes()].concat();
+    let text = format!("neomoon-{}:{}", &id.to_string()[..8], BASE64.encode(&pair));
+    let new = dir.join(".store-key.new");
+    let _ = fs::remove_file(&new);
+    fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&new)?.write_all(text.as_bytes())?;
+    Ok(fs::rename(&new, dir.join("store-key"))?)
 }
 
 /// Leave ID where the containers read it. They write that directory too: a link one of them left there
@@ -450,6 +488,21 @@ async fn serve(conn: Connection, unit: Arc<Unit>) -> Result<()> {
                     let _ = send.stopped().await;
                     return Ok(());
                 }
+                if request["packages"] == json!(true) {
+                    let peer = &mut join(recv, &mut send);
+                    if host.packages.is_none() {
+                        say(peer, refused("that host does not share its packages with this one")).await?;
+                    } else if let Ok(mut store) = UnixStream::connect(&unit.store).await {
+                        say(peer, json!({"ok": true})).await?;
+                        let (_, sent) = copy_bidirectional(peer, &mut store).await?;
+                        eprintln!("neomoon-run: {name}: packages: {} kB sent", sent.div_ceil(1024));
+                    } else {
+                        say(peer, refused("neomoon-store does not run there")).await?;
+                    }
+                    let _ = send.finish();
+                    let _ = send.stopped().await;
+                    return Ok(());
+                }
                 if let Some(note) = request.get("note") {
                     let answer = if host.messages { unit.note(&name, note).await } else { refused("that host takes no notes from this one") };
                     eprintln!("neomoon-run: {name}: note: {answer}");
@@ -523,6 +576,43 @@ async fn fetch(
     }
     conn.close(0u32.into(), b"done");
     Ok(())
+}
+
+/// Join NIX, a connection to the port of a host's packages, to harmonia on the host at ADDR. GONE is when
+/// that host last gave no answer.
+async fn packages(endpoint: &Endpoint, addr: impl Into<EndpointAddr>, nix: &mut TcpStream, gone: &Mutex<Option<Instant>>) -> Result<()> {
+    let away = gone.lock().unwrap().is_some_and(|t| t.elapsed() < AWAY);
+    let reach = async {
+        ensure!(!away, "it gave no answer a moment ago");
+        let conn = endpoint.connect(addr, ALPN).await?;
+        let (mut send, recv) = conn.open_bi().await?;
+        say(&mut send, json!({"packages": true})).await?;
+        let (said, recv) = line(recv).await?;
+        ensure!(said["ok"] == json!(true), "{}", said["refused"]);
+        anyhow::Ok((conn, join(recv, send)))
+    };
+    match timeout(REACH, reach).await.context("it does not answer: is it on?").flatten() {
+        Ok((conn, mut store)) => {
+            // Nix leaves its connections open and drops them at the end: no error
+            let _ = copy_bidirectional(nix, &mut store).await;
+            conn.close(0u32.into(), b"done");
+            Ok(())
+        }
+        Err(e) => {
+            if !away {
+                *gone.lock().unwrap() = Some(Instant::now());
+            }
+            // an answer before the question would be a broken connection to Nix, which tries that again
+            let mut asked = BufReader::new(&mut *nix).take(REQUEST);
+            let mut text = String::new();
+            while asked.read_line(&mut text).await? > 2 {
+                text.clear();
+            }
+            nix.write_all(OFF).await?;
+            nix.shutdown().await?;
+            if away { Ok(()) } else { Err(e) }
+        }
+    }
 }
 
 /// The asking end: one request of a container; EDITOR when it came through the editors' own socket.
@@ -610,6 +700,7 @@ async fn main() -> Result<()> {
     let home = PathBuf::from(env::var_os("HOME").context("no HOME")?);
     let state = env::var_os("XDG_STATE_HOME").map_or_else(|| home.join(".local/state"), PathBuf::from);
     let key = secret(&state.join("neomoon/run"))?;
+    store_key(&state.join("neomoon/run"), &key)?;
     let dir = home.join("claude/.services/remote-run");
     if let Err(e) = publish(&dir, &key.public().to_string()) {
         eprintln!("neomoon-run: the id is not in {}: {e:#}", dir.display());
@@ -635,6 +726,29 @@ async fn main() -> Result<()> {
 
     let endpoint = Endpoint::builder(presets::N0).secret_key(key).alpns(vec![ALPN.to_vec()]).bind().await?;
     eprintln!("neomoon-run: {}, hosts: {}", endpoint.id(), unit.hosts.keys().cloned().collect::<Vec<_>>().join(", "));
+    for (name, host) in &unit.hosts {
+        let Some(port) = host.packages else { continue };
+        // the rest goes on without it
+        let listener = match TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("neomoon-run: {name}: no packages at port {port}: {e}");
+                continue;
+            }
+        };
+        let (endpoint, name, id, gone) = (endpoint.clone(), name.clone(), host.id, Arc::new(Mutex::default()));
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut nix, _)) = listener.accept().await else { continue };
+                let (endpoint, name, gone) = (endpoint.clone(), name.clone(), gone.clone());
+                tokio::spawn(async move {
+                    if let Err(e) = packages(&endpoint, id, &mut nix, &gone).await {
+                        eprintln!("neomoon-run: {name}: packages: {e:#}");
+                    }
+                });
+            }
+        });
+    }
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     loop {
         tokio::select! {
@@ -695,7 +809,68 @@ mod tests {
     }
 
     fn one(id: EndpointId, read: bool) -> Hosts {
-        BTreeMap::from([("laptop".to_owned(), Host { id, read, commits: false, messages: false, sessions: false, words: false })])
+        BTreeMap::from([("laptop".to_owned(), Host { id, read, commits: false, messages: false, sessions: false, words: false, packages: None })])
+    }
+
+    /// What Nix gets that asks a host for its packages; SHARES says whether that host gives them, and RUNS
+    /// whether harmonia runs there.
+    async fn bought(shares: bool, runs: bool) -> String {
+        let (client, server) = (endpoint().await, endpoint().await);
+        let addr = server.addr();
+        let dir = env::temp_dir().join(format!("nr-{}-{shares}-{runs}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut hosts = one(client.id(), true);
+        hosts.get_mut("laptop").unwrap().packages = shares.then_some(1);
+        let mut unit = Arc::into_inner(Unit::new(hosts)).unwrap();
+        unit.store = dir.join("sock");
+        let _ = fs::remove_file(&unit.store);
+        let store = runs.then(|| UnixListener::bind(&unit.store).unwrap());
+        tokio::spawn(async move {
+            let (mut asked, _) = store.unwrap().accept().await.unwrap();
+            let mut text = vec![0; 64];
+            let n = asked.read(&mut text).await.unwrap();
+            asked.write_all(&[b"you said ", &text[..n]].concat()).await.unwrap();
+        });
+        tokio::spawn(async move {
+            let conn = server.accept().await.unwrap().await.unwrap();
+            serve(conn, Arc::new(unit)).await.unwrap();
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut nix = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let (mut ours, _) = listener.accept().await.unwrap();
+        nix.write_all(b"GET /x HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
+        nix.shutdown().await.unwrap(); // as Nix does once it has its answers
+        let gone = Mutex::default();
+        let done = packages(&client, addr, &mut ours, &gone).await;
+        drop(ours);
+        let mut got = String::new();
+        nix.read_to_string(&mut got).await.unwrap();
+        assert_eq!(done.is_err(), !(shares && runs));
+        assert_eq!(gone.lock().unwrap().is_some(), done.is_err());
+        fs::remove_dir_all(&dir).unwrap();
+        got
+    }
+
+    #[tokio::test]
+    async fn packages_come_from_a_host_that_shares_them_and_else_nix_goes_on_without() {
+        assert_eq!(bought(true, true).await, "you said GET /x HTTP/1.1\r\nHost: x\r\n\r\n");
+        for (shares, runs) in [(false, true), (true, false)] {
+            assert!(bought(shares, runs).await.starts_with("HTTP/1.1 501 "));
+        }
+    }
+
+    #[test]
+    fn nix_trusts_the_id_a_host_is_named_by() {
+        let dir = env::temp_dir().join(format!("nr-key-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let key = SecretKey::generate();
+        store_key(&dir, &key).unwrap();
+        store_key(&dir, &key).unwrap();
+        let text = fs::read_to_string(dir.join("store-key")).unwrap();
+        let (name, pair) = text.split_once(':').unwrap();
+        assert!(key.public().to_string().starts_with(name.strip_prefix("neomoon-").unwrap()));
+        assert_eq!(&BASE64.decode(pair.as_bytes()).unwrap()[32..], key.public().as_bytes());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Both ends of a container's connection: the unit's, and the container's own.
@@ -710,7 +885,7 @@ mod tests {
     async fn fetched(commits: bool, waiting: Vec<Local>, says: &[u8]) -> String {
         let (client, server) = (endpoint().await, endpoint().await);
         let addr = server.addr();
-        let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), Host { id: client.id(), read: true, commits, messages: false, sessions: false, words: false })]));
+        let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), Host { id: client.id(), read: true, commits, messages: false, sessions: false, words: false, packages: None })]));
         *unit.waiting.lock().unwrap() = waiting;
         tokio::spawn(async move {
             let conn = server.accept().await.unwrap().await.unwrap();
@@ -752,7 +927,7 @@ mod tests {
     async fn followed(sessions: bool, waiting: Vec<Local>, of: &str) -> UnixStream {
         let (client, server) = (endpoint().await, endpoint().await);
         let addr = server.addr();
-        let host = Host { id: client.id(), read: false, commits: true, messages: true, sessions, words: true };
+        let host = Host { id: client.id(), read: false, commits: true, messages: true, sessions, words: true, packages: None };
         let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), host)]));
         *unit.sitters.lock().unwrap() = waiting;
         tokio::spawn(async move {
@@ -800,7 +975,7 @@ mod tests {
     async fn noting(client: &Endpoint, messages: bool) -> (Arc<Unit>, EndpointAddr) {
         let server = endpoint().await;
         let addr = server.addr();
-        let host = Host { id: client.id(), read: true, commits: false, messages, sessions: false, words: false };
+        let host = Host { id: client.id(), read: true, commits: false, messages, sessions: false, words: false, packages: None };
         let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), host)]));
         let served = unit.clone();
         tokio::spawn(async move {
@@ -930,7 +1105,7 @@ mod tests {
         let send = async |unit_words: bool, hearer: bool, words: Value| {
             let server = endpoint().await;
             let addr = server.addr();
-            let host = Host { id: client.id(), read: true, commits: true, messages: true, sessions: true, words: unit_words };
+            let host = Host { id: client.id(), read: true, commits: true, messages: true, sessions: true, words: unit_words, packages: None };
             let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), host)]));
             let (ours, mut theirs) = container();
             if hearer {
