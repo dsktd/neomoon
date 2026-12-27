@@ -204,6 +204,14 @@
     (should-not (get-text-property 0 'neomoon-command-below text))
     (should-not (memq 'neomoon-difft-removed (ensure-list (get-text-property (string-search "proc)" text) 'face text))))))
 
+(ert-deftest neomoon-command-half-written-has-its-colours-and-every-letter-in-place ()
+  (clrhash neomoon-command--shown)
+  (let ((full "cd /x;   grep -n \"a b\" f | head\nfor f in *; do echo '$f"))
+    (cl-loop for n from 0 to (length full)
+             do (should (equal (substring-no-properties (neomoon-command-draft (substring full 0 n))) (substring full 0 n)))))
+  (should (neomoon-command-test--faced-p "\"a" (neomoon-command-draft "grep -n \"a")))
+  (should (= (hash-table-count neomoon-command--shown) 0)))   ; no table full of halves
+
 (ert-deftest neomoon-command-what-was-shown-lately-is-kept ()
   (let ((neomoon-command--shown (make-hash-table :test #'equal)) (neomoon-command--shown-before (make-hash-table :test #'equal)) (made 0))
     (cl-flet ((show (n) (neomoon-command--keep n (lambda () (cl-incf made) "x"))))

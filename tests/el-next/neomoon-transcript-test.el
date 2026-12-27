@@ -2205,7 +2205,12 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
                   (neomoon-transcript-blocked-test--row))))
       (cl-letf (((symbol-function 'neomoon-command-text) (lambda (_) (ert-fail "half a command was formatted"))))
         (should (string-match-p "\\$ git -C /x sta …" (plate "Bash" '((command . "git -C /x sta")))))
-        (should (string-match-p "\\$ +…" (plate "Bash" nil))))   ; an older daemon, or its first moment
+        (should (string-match-p "\\$ +…" (plate "Bash" nil)))   ; an older daemon, or its first moment
+        ;; in its colours, of a long one those of the lines that show
+        (let ((draft (symbol-function 'neomoon-command-draft)) given)
+          (cl-letf (((symbol-function 'neomoon-command-draft) (lambda (c) (setq given c) (funcall draft c))))
+            (plate "Bash" `((command . ,(string-join (make-list 90 "ls") "\n")))))
+          (should (= (length (split-string given "\n")) neomoon-transcript-running-lines))))
       (should (string-match-p "✎ .*board\\.el.*…" (plate "Edit" '((file_path . "/x/board.el")))))
       (should (string-match-p "Edit.*…" (plate "Edit" nil)))
       (should (string-match-p "writing board\\.el" (busy "Edit" '((file_path . "/x/board.el")))))
