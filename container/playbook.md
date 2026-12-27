@@ -20,7 +20,8 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
 - Host output comes back by `<command> | neom in "<note>" --to <role>`; more than one short line is a script in
   `~/claude/.bin/`, run by `neom cmd <name>`.
 - One command per Bash call, so that the user can read it: no `;`, no `&&` chains, no inline script. A pipe is fine.
-  Independent commands are parallel calls; what needs more is a script file, written first and then run.
+  Independent commands are parallel calls; what needs more is a Nushell script file (`.nu`), written first and then
+  run with `nu <file>`. In it quote commit ids, and write text that holds quotes as `r#'...'#`.
 - Elisp goes into the running editor through the daemon (`live reload`), and you look that it is in. A restart
   of a container is rare: only for host code, the image and compiled programs, collected into one.
 - Say a change is live only when the running containers have it (`rev` in `~/claude/.services/update/images.json`).
