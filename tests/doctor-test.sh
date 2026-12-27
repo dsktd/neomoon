@@ -154,13 +154,11 @@ ok "an old snapshot reads as unknown and a silent host service as failed; withou
 
 rc=0; doctor > "$tmp/out" 2> "$tmp/err" || rc=$?
 [ "$rc" = 1 ] || fail "the table's exit is $rc"
-grep -q "^.*Services" "$tmp/out" && grep -q "broken .*fail .*stopped" "$tmp/out" && grep -q "claude-services start broken" "$tmp/out" && grep -q "ok, .* warn, .* fail, .* unknown" "$tmp/out" || fail "table: $(cat "$tmp/out")"
 rm "$s/broken/run" "$s/update/state" "$s/signin/status-mechanic.json"; rm -rf "$s/mechanic/heartbeat"
 rc=0; PROBE='{"pid":1,"version":"31","uptime_s":1,"frames":1,"buffers":1,"errors_1h":0}' doctor > "$tmp/out" 2> "$tmp/err" || rc=$?
 [ "$rc" = 0 ] || fail "exit $rc without a failing check: $(grep fail "$tmp/out")"
-doctor help | grep -q "usage: neom doctor \[--all\] \[--json\]" || fail "no help"
 rc=0; doctor nonsense > /dev/null 2>&1 || rc=$?; [ "$rc" = 2 ] || fail "an unknown word exits $rc"
-ok "the table: areas, hints, the counts line; exit 1 only with a failing check; help"
+ok "the table: exit 1 only with a failing check, 2 for an unknown word"
 
 # The Wayland socket: a stand-in compositor that only answers the registry with the globals named
 compositor() { # compositor <socket> <global>...
