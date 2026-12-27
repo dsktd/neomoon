@@ -451,13 +451,12 @@ that state key (tasks, inbox) is what is followed and ROLE names the link."
 
 (defun neomoon-shim-disconnect (role)
   "Stop following ROLE; its document stays as it was."
-  (let ((conn (gethash role neomoon-shim--conns)))
-    (when conn
-      (setf (neomoon-shim--conn-off conn) t)
-      (remhash role neomoon-shim--conns)
-      (neomoon-sched-cancel (list 'neomoon-shim role))
-      (neomoon-sched-cancel (list 'neomoon-shim-fill role))
-      (neomoon-shim--close conn))))
+  (when-let* ((conn (gethash role neomoon-shim--conns)))
+    (setf (neomoon-shim--conn-off conn) t)
+    (remhash role neomoon-shim--conns)
+    (neomoon-sched-cancel (list 'neomoon-shim role))
+    (neomoon-sched-cancel (list 'neomoon-shim-fill role))
+    (neomoon-shim--close conn)))
 
 (defun neomoon-shim-forget (role)
   "Stop following ROLE and drop its session document."
@@ -466,13 +465,12 @@ that state key (tasks, inbox) is what is followed and ROLE names the link."
 
 (defun neomoon-shim-retry (role)
   "Open ROLE's connection again now, instead of at the end of its backoff."
-  (let ((conn (gethash role neomoon-shim--conns)))
-    (when (and conn (not (neomoon-shim--conn-off conn)))
-      (neomoon-sched-cancel (list 'neomoon-shim role))
-      (neomoon-shim--drop conn)
-      (neomoon-shim--note conn 'syncing)     ; so its being live again is news
-      (setf (neomoon-shim--conn-backoff conn) 1)
-      (neomoon-shim--open conn))))
+  (when-let* ((conn (gethash role neomoon-shim--conns)) ((not (neomoon-shim--conn-off conn))))
+    (neomoon-sched-cancel (list 'neomoon-shim role))
+    (neomoon-shim--drop conn)
+    (neomoon-shim--note conn 'syncing)     ; so its being live again is news
+    (setf (neomoon-shim--conn-backoff conn) 1)
+    (neomoon-shim--open conn)))
 
 (defconst neomoon-shim--local-ways '(("say") ("interrupt" . "interrupt") ("background" . "background_tasks"))
   "Ops a socket with input off takes from the owner's editor, with subtype.")
@@ -501,17 +499,15 @@ there is no connection.  An `id' in OP is kept, so that a resend of an op
 the owner may have taken acts once (the owner answers a seen id again
 without acting); without one it is numbered here.  Returns the id."
   (let* ((conn (gethash role neomoon-shim--conns))
+         ;; a remote's op, for another host's role too, is its gateway's to pass on
+         (local (and conn (eq (cdr (neomoon-shim--conn-transport conn)) #'neomoon-shim--socket-send)))
          (id (and conn (or (alist-get 'id op)
                            (format "nm-%d" (cl-incf (neomoon-shim--conn-n conn)))))))
     (cond
      ((not (and conn (neomoon-shim--conn-closer conn))) (funcall callback nil "not connected"))
-     ;; a remote's goes to its gateway like any other, which has the socket for it
-     ((and (neomoon-role-host role) (equal (alist-get 'op op) "say")
-           (eq (cdr (neomoon-shim--conn-transport conn)) #'neomoon-shim--socket-send))
-      (neomoon-shim--words role id op callback) id)
+     ((and local (neomoon-role-host role) (equal (alist-get 'op op) "say")) (neomoon-shim--words role id op callback) id)
      (t
-      (when (and neomoon-shim-say-via-bus (assoc (alist-get 'op op) neomoon-shim--local-ways)
-                 (eq (cdr (neomoon-shim--conn-transport conn)) #'neomoon-shim--socket-send))
+      (when (and local neomoon-shim-say-via-bus (assoc (alist-get 'op op) neomoon-shim--local-ways))
         (let ((cb callback))
           (setq callback (lambda (ok err)
                            (if (or ok (not (equal err "input disabled"))) (funcall cb ok err)
@@ -519,8 +515,7 @@ without acting); without one it is numbered here.  Returns the id."
                              (neomoon-shim--local-way role op cb))))))
       (push (cons id callback) (neomoon-shim--conn-acks conn))
       (neomoon-shim--write conn (cons (cons 'id id) (assq-delete-all 'id (copy-sequence op))))
-      (neomoon-op--log (if (eq (cdr (neomoon-shim--conn-transport conn)) #'neomoon-shim--socket-send) 'sent-socket 'sent)
-                       `((id . ,id) (role . ,role) ,@op))
+      (neomoon-op--log (if local 'sent-socket 'sent) `((id . ,id) (role . ,role) ,@op))
       id))))
 
 ;; What the user says to a role of another host goes to this host's unit through a socket that only the editor's
