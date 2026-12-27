@@ -1,5 +1,5 @@
-//! neomoon-run: reading commands on the user's other hosts (docs/remote-run.md). It runs on each
-//! host as the user, outside every container, and has both ends:
+//! neomoon-run: reading commands on the user's other hosts and notes between their roles
+//! (docs/remote-run.md). It runs on each host as the user, outside every container, and has both ends:
 //!
 //!   the asking end   a socket in ~/claude/.services/remote-run/, where a container's `on <host>
 //!                    <command>` asks; the request goes to that host over iroh
@@ -12,13 +12,23 @@
 //! Both leave the id, which is public, in ~/claude/.services/remote-run/id for the containers.
 //!
 //! The config, ~/.config/neomoon/hosts.json, is written by the home-manager module:
-//! `{"desktop": {"id": "<id>", "read": true, "commits": true}}`: a host that can be asked, with `read`
-//! one that may ask here, and with `commits` one the launcher's commits travel to and from. The key is ~/.local/state/neomoon/run/secret. No container sees either file, so
-//! none can name a host or let one in, and none can ask its own host anything.
+//! `{"desktop": {"id": "<id>", "read": true, "commits": true, "messages": true}}`: a host that can be
+//! asked, with `read` one that may ask here, with `commits` one the launcher's commits travel to and
+//! from, and with `messages` one notes travel to and from. The key is
+//! ~/.local/state/neomoon/run/secret. No container sees either file, so none can name a host or let
+//! one in, and none can ask its own host anything.
 //!
 //! Both ends speak JSON lines: `{"host": H, "argv": [...]}` (the socket) or `{"argv": [...]}` (a
 //! host), answered by `{"out": TEXT}` and `{"err": TEXT}` as they come, then `{"exit": CODE}`, or
 //! by `{"refused": WHY}`.
+//!
+//! A note for a role on another host is checked here and passed to a container there, which puts it
+//! on that role's bus; this program writes nothing that a container could redirect:
+//!
+//!   {"note": true, "serve": true}      a container waits; told `{"from": HOST, "to": ROLE, "msg": TEXT}`,
+//!                                      it answers `{"ok": HOW}` or `{"refused": WHY}`
+//!   {"host": H, "note": {"to": ROLE, "role": ROLE, "text": TEXT}}
+//!                                      (the socket; without "host" between hosts) answered the same way
 //!
 //! The launcher's commits (docs/host-commits.md) pass through here as bytes; git runs in the
 //! containers at both ends, never here, since containers write the repository and its config:
@@ -37,7 +47,7 @@ use std::{
     process::Stdio,
     str::FromStr,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 mod read;
@@ -68,8 +78,14 @@ const LIMIT: Duration = Duration::from_secs(30);
 const CONNECT: Duration = Duration::from_secs(15);
 /// The longest one fetch of commits may take.
 const FETCH: Duration = Duration::from_secs(600);
-/// The containers that may wait to serve commits; one more takes the place of the oldest.
+/// The containers that may wait to serve commits, or to take notes; one more takes the place of the
+/// oldest.
 const WAITING: usize = 4;
+/// The longest note: with the sending role before it, it fits the bus's 500 bytes.
+const TEXT: usize = 400;
+/// The notes one host may send within WINDOW.
+const NOTES: usize = 10;
+const WINDOW: Duration = Duration::from_secs(600);
 /// The commands of other hosts that run here at once.
 static RUNNING: Semaphore = Semaphore::const_new(4);
 
@@ -81,6 +97,8 @@ struct Host {
     read: bool,
     /// Whether the launcher's commits travel to and from it.
     commits: bool,
+    /// Whether notes for roles travel to and from it.
+    messages: bool,
 }
 
 type Hosts = BTreeMap<String, Host>;
@@ -92,12 +110,79 @@ struct Unit {
     hosts: Hosts,
     /// The containers that wait to serve commits, the newest last.
     waiting: Mutex<Vec<Local>>,
+    /// The containers that wait to take notes, the newest last.
+    takers: Mutex<Vec<Local>>,
+    /// When each host sent its last notes.
+    sent: Mutex<BTreeMap<String, Vec<Instant>>>,
 }
 
 impl Unit {
     fn new(hosts: Hosts) -> Arc<Self> {
-        Arc::new(Unit { hosts, waiting: Mutex::default() })
+        Arc::new(Unit { hosts, waiting: Mutex::default(), takers: Mutex::default(), sent: Mutex::default() })
     }
+
+    /// Take the note V of the host NAME to a container here: `{"ok": HOW}` or `{"refused": WHY}`.
+    async fn note(&self, name: &str, v: &Value) -> Value {
+        let full = {
+            let mut sent = self.sent.lock().unwrap();
+            let times = sent.entry(name.to_owned()).or_default();
+            times.retain(|t| t.elapsed() < WINDOW);
+            let full = times.len() >= NOTES;
+            if !full {
+                times.push(Instant::now());
+            }
+            full
+        };
+        if full {
+            return refused(&format!("too many notes: at most {NOTES} in {} minutes", WINDOW.as_secs() / 60));
+        }
+        let (to, msg) = match note(v) {
+            Ok(note) => note,
+            Err(why) => return refused(&why),
+        };
+        loop {
+            let next = self.takers.lock().unwrap().pop();
+            let Some(mut container) = next else {
+                return refused("no container takes notes there now");
+            };
+            // one that went away since it asked cannot be told: the next one
+            if say(&mut container, json!({"from": name, "to": to, "msg": msg})).await.is_err() {
+                continue;
+            }
+            if let Ok(Ok((said, _))) = timeout(CONNECT, line(&mut container)).await
+                && (said["ok"].is_string() || said["refused"].is_string())
+            {
+                return said;
+            }
+            return refused("the container there gave no answer: the note may or may not have arrived");
+        }
+    }
+}
+
+fn refused(why: &str) -> Value {
+    json!({"refused": why})
+}
+
+fn role(name: &str) -> bool {
+    (1..=32).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+/// The role a note is for and the line its bus shows, or why the note is refused. The line is printable
+/// ASCII, which is all the bus carries.
+fn note(v: &Value) -> Result<(&str, String), String> {
+    let (Some(to), Some(by), Some(text)) = (v["to"].as_str(), v["role"].as_str(), v["text"].as_str()) else {
+        return Err("that is no note".into());
+    };
+    if !role(to) || !role(by) {
+        return Err("that is no role's name".into());
+    }
+    if text.is_empty() || !text.bytes().all(|b| (0x20..0x7f).contains(&b)) {
+        return Err("plain text only: one line of printable ASCII".into());
+    }
+    if text.len() > TEXT {
+        return Err(format!("too long: {} characters, at most {TEXT}", text.len()));
+    }
+    Ok((to, format!("from a role that calls itself {by} (unproven): {text}")))
 }
 
 fn hosts(text: &str) -> Result<Hosts> {
@@ -108,14 +193,15 @@ fn hosts(text: &str) -> Result<Hosts> {
         .map(|(name, h)| {
             let id = h["id"].as_str().with_context(|| format!("{name}: no id"))?;
             let id = EndpointId::from_str(id).ok().with_context(|| format!("{name}: bad id"))?;
-            Ok((name.clone(), Host { id, read: h["read"] == json!(true), commits: h["commits"] == json!(true) }))
+            let on = |flag: &str| h[flag] == json!(true);
+            Ok((name.clone(), Host { id, read: on("read"), commits: on("commits"), messages: on("messages") }))
         })
         .collect()
 }
 
 /// The host ID, when it may do anything here.
 fn guest<'a>(hosts: &'a Hosts, id: &EndpointId) -> Option<(&'a str, &'a Host)> {
-    hosts.iter().find(|(_, h)| h.id == *id && (h.read || h.commits)).map(|(name, h)| (name.as_str(), h))
+    hosts.iter().find(|(_, h)| h.id == *id && (h.read || h.commits || h.messages)).map(|(name, h)| (name.as_str(), h))
 }
 
 /// This host's key, made on the first run.
@@ -284,6 +370,14 @@ async fn serve(conn: Connection, unit: Arc<Unit>) -> Result<()> {
                     let _ = send.stopped().await;
                     return Ok(());
                 }
+                if let Some(note) = request.get("note") {
+                    let answer = if host.messages { unit.note(&name, note).await } else { refused("that host takes no notes from this one") };
+                    eprintln!("neomoon-run: {name}: note: {answer}");
+                    say(&mut send, answer).await?;
+                    send.finish()?;
+                    let _ = send.stopped().await;
+                    return Ok(());
+                }
                 let argv = argv(&request)?;
                 let shown = argv.join(" ").replace(|c: char| c.is_control(), "?");
                 let allowed = if host.read { read::check(&argv) } else { Err("that host does not let this one read".into()) };
@@ -311,15 +405,15 @@ async fn serve(conn: Connection, unit: Arc<Unit>) -> Result<()> {
     Ok(())
 }
 
-/// Send ARGV to the host at ADDR and pass what it answers on to W.
-async fn ask(endpoint: &Endpoint, addr: impl Into<EndpointAddr>, argv: &[String], w: &mut (impl AsyncWrite + Unpin)) -> Result<()> {
+/// Send REQUEST to the host at ADDR and pass what it answers on to W.
+async fn ask(endpoint: &Endpoint, addr: impl Into<EndpointAddr>, request: Value, w: &mut (impl AsyncWrite + Unpin)) -> Result<()> {
     let conn = timeout(CONNECT, endpoint.connect(addr, ALPN)).await.context("it does not answer: is it on?")??;
     let (mut send, mut recv) = conn.open_bi().await?;
-    say(&mut send, json!({"argv": argv})).await?;
+    say(&mut send, request).await?;
     send.finish()?;
     let copied = tokio::io::copy(&mut recv, w).await;
     conn.close(0u32.into(), b"done");
-    ensure!(copied.context("it does not let this host read, or the connection ended")? > 0, "it gave no answer");
+    ensure!(copied.context("it does not let this host in, or the connection ended")? > 0, "it gave no answer");
     Ok(())
 }
 
@@ -343,8 +437,9 @@ async fn local(stream: UnixStream, endpoint: Endpoint, unit: Arc<Unit>) -> Resul
     let mut w = join(r, w);
     let hosts = &unit.hosts;
     let commits = request["commits"] == json!(true);
-    if commits && request["serve"] == json!(true) {
-        let mut waiting = unit.waiting.lock().unwrap();
+    let note = !request["note"].is_null();
+    if (commits || note) && request["serve"] == json!(true) {
+        let mut waiting = if commits { &unit.waiting } else { &unit.takers }.lock().unwrap();
         if waiting.len() == WAITING {
             waiting.remove(0);
         }
@@ -352,7 +447,7 @@ async fn local(stream: UnixStream, endpoint: Endpoint, unit: Arc<Unit>) -> Resul
         return Ok(());
     }
     let name = request["host"].as_str().unwrap_or("");
-    if name.is_empty() && (commits || !hosts.is_empty()) {
+    if name.is_empty() && !note && (commits || !hosts.is_empty()) {
         let names: String = hosts.iter().filter(|(_, h)| h.commits || !commits).map(|(name, _)| format!("{name}\n")).collect();
         say(&mut w, json!({"out": names})).await?;
         return say(&mut w, json!({"exit": 0})).await;
@@ -364,8 +459,10 @@ async fn local(stream: UnixStream, endpoint: Endpoint, unit: Arc<Unit>) -> Resul
         )),
         Some(host) if commits && !host.commits => Err(anyhow::anyhow!("{name}: this host does not share its commits with it")),
         Some(host) if commits => fetch(&endpoint, host.id, &mut w).await.with_context(|| name.to_owned()),
+        Some(host) if note && !host.messages => Err(anyhow::anyhow!("{name}: this host sends it no notes: it has no `messages`")),
+        Some(host) if note => ask(&endpoint, host.id, json!({"note": request["note"]}), &mut w).await.with_context(|| name.to_owned()),
         Some(host) => match argv(&request) {
-            Ok(argv) => ask(&endpoint, host.id, &argv, &mut w).await.with_context(|| name.to_owned()),
+            Ok(argv) => ask(&endpoint, host.id, json!({"argv": argv}), &mut w).await.with_context(|| name.to_owned()),
             Err(e) => Err(e),
         },
     };
@@ -450,12 +547,12 @@ mod tests {
         });
         let argv: Vec<String> = words.split(' ').map(str::to_owned).collect();
         let mut out = vec![];
-        ask(client, addr, &argv, &mut out).await?;
+        ask(client, addr, json!({"argv": argv}), &mut out).await?;
         Ok(String::from_utf8(out)?.lines().map(|l| serde_json::from_str(l).unwrap()).collect())
     }
 
     fn one(id: EndpointId, read: bool) -> Hosts {
-        BTreeMap::from([("laptop".to_owned(), Host { id, read, commits: false })])
+        BTreeMap::from([("laptop".to_owned(), Host { id, read, commits: false, messages: false })])
     }
 
     /// Both ends of a container's connection: the unit's, and the container's own.
@@ -470,7 +567,7 @@ mod tests {
     async fn fetched(commits: bool, waiting: Vec<Local>, says: &[u8]) -> String {
         let (client, server) = (endpoint().await, endpoint().await);
         let addr = server.addr();
-        let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), Host { id: client.id(), read: true, commits })]));
+        let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), Host { id: client.id(), read: true, commits, messages: false })]));
         *unit.waiting.lock().unwrap() = waiting;
         tokio::spawn(async move {
             let conn = server.accept().await.unwrap().await.unwrap();
@@ -507,12 +604,114 @@ mod tests {
         assert!(fetched(true, vec![], b"").await.contains("no container"));
     }
 
+    /// A unit whose config names CLIENT `laptop`, with MESSAGES, and where it listens.
+    async fn noting(client: &Endpoint, messages: bool) -> (Arc<Unit>, EndpointAddr) {
+        let server = endpoint().await;
+        let addr = server.addr();
+        let host = Host { id: client.id(), read: true, commits: false, messages };
+        let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), host)]));
+        let served = unit.clone();
+        tokio::spawn(async move {
+            while let Some(incoming) = server.accept().await {
+                tokio::spawn(serve(incoming.await.unwrap(), served.clone()));
+            }
+        });
+        (unit, addr)
+    }
+
+    /// A container that waits on UNIT for a note and says ANSWER; gives what it was told.
+    fn taker(unit: &Unit, answer: Value) -> tokio::task::JoinHandle<Value> {
+        let (ours, mut theirs) = container();
+        unit.takers.lock().unwrap().push(ours);
+        tokio::spawn(async move {
+            let (told, _) = line(&mut theirs).await.unwrap();
+            say(&mut theirs, answer).await.unwrap();
+            told
+        })
+    }
+
+    async fn send(client: &Endpoint, addr: &EndpointAddr, to: &str, text: &str) -> Value {
+        let mut out = vec![];
+        let note = json!({"note": {"to": to, "role": "manager", "text": text}});
+        ask(client, addr.clone(), note, &mut out).await.unwrap();
+        serde_json::from_slice(&out).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_note_reaches_a_container_with_the_host_its_key_proves() {
+        let client = endpoint().await;
+        let (unit, addr) = noting(&client, true).await;
+        let took = taker(&unit, json!({"ok": "delivered"}));
+        assert_eq!(send(&client, &addr, "mechanic", "from cal: restart-go").await, json!({"ok": "delivered"}));
+        let msg = "from a role that calls itself manager (unproven): from cal: restart-go";
+        assert_eq!(took.await.unwrap(), json!({"from": "laptop", "to": "mechanic", "msg": msg}));
+        // the container knows the roles
+        let _took = taker(&unit, json!({"refused": "no role nobody here; there are: mechanic"}));
+        assert!(send(&client, &addr, "nobody", "hi").await["refused"].as_str().unwrap().ends_with("mechanic"));
+        assert!(send(&client, &addr, "mechanic", "hi").await["refused"].as_str().unwrap().contains("no container"));
+    }
+
+    #[tokio::test]
+    async fn a_note_is_refused_without_the_flag_or_when_it_is_no_plain_short_one() {
+        let client = endpoint().await;
+        let (unit, addr) = noting(&client, false).await;
+        let took = taker(&unit, json!({"ok": "delivered"}));
+        assert!(send(&client, &addr, "mechanic", "hi").await["refused"].as_str().unwrap().contains("takes no notes"));
+        took.abort();
+        let (unit, addr) = noting(&client, true).await;
+        let _took = taker(&unit, json!({"ok": "delivered"}));
+        for (to, text, why) in [
+            ("mechanic", "x".repeat(TEXT + 1), "too long"),
+            ("mechanic", "a\nb".into(), "plain text"),
+            ("mechanic", "a\u{1b}[31mb".into(), "plain text"),
+            ("mechanic", "a\u{9b}b".into(), "plain text"),
+            ("mechanic", String::new(), "plain text"),
+            ("../user", "hi".into(), "no role's name"),
+        ] {
+            let said = send(&client, &addr, to, &text).await;
+            assert!(said["refused"].as_str().unwrap().contains(why), "{text:?}: {said}");
+        }
+        assert_eq!(unit.takers.lock().unwrap().len(), 1, "no container heard of them");
+    }
+
+    #[tokio::test]
+    async fn a_host_sends_only_so_many_notes_and_an_unknown_one_none() {
+        let client = endpoint().await;
+        let (unit, addr) = noting(&client, true).await;
+        for _ in 0..NOTES {
+            assert!(send(&client, &addr, "mechanic", "hi").await["refused"].as_str().unwrap().contains("no container"));
+        }
+        let _took = taker(&unit, json!({"ok": "delivered"}));
+        assert!(send(&client, &addr, "mechanic", "hi").await["refused"].as_str().unwrap().contains("too many"));
+        let stranger = endpoint().await;
+        let mut out = vec![];
+        let note = json!({"note": {"to": "mechanic", "role": "manager", "text": "hi"}});
+        let told = timeout(Duration::from_secs(10), ask(&stranger, addr, note, &mut out)).await;
+        assert!(format!("{:#}", told.unwrap().unwrap_err()).contains("does not let"));
+    }
+
+    #[tokio::test]
+    async fn a_note_leaves_only_for_a_named_host_with_the_flag() {
+        let other = SecretKey::generate().public();
+        let unit = Unit::new(one(other, true));
+        for (host, why) in [("laptop", "sends it no notes"), ("desktop", "no host \"desktop\": laptop"), ("", "no host")] {
+            let (ours, mut own) = UnixStream::pair().unwrap();
+            let request = json!({"host": host, "note": {"to": "mechanic", "role": "manager", "text": "hi"}});
+            say(&mut own, request).await.unwrap();
+            local(ours, endpoint().await, unit.clone()).await.unwrap();
+            let (said, _) = line(own).await.unwrap();
+            assert!(said["refused"].as_str().unwrap().contains(why), "{said}");
+        }
+    }
+
     #[test]
-    fn the_config_names_hosts_and_only_read_lets_one_in() {
+    fn the_config_names_hosts_and_only_a_flag_lets_one_in() {
         let (a, b) = (SecretKey::generate().public(), SecretKey::generate().public());
         let h = hosts(&json!({"desktop": {"id": a.to_string(), "read": true}, "work": {"id": b.to_string()}}).to_string()).unwrap();
-        assert_eq!(guest(&h, &a).map(|(name, h)| (name, h.read, h.commits)), Some(("desktop", true, false)));
+        assert_eq!(guest(&h, &a).map(|(name, h)| (name, h.read, h.commits, h.messages)), Some(("desktop", true, false, false)));
         assert!(guest(&h, &b).is_none());
+        let h = hosts(&json!({"work": {"id": b.to_string(), "messages": true}}).to_string()).unwrap();
+        assert!(guest(&h, &b).is_some_and(|(_, h)| h.messages && !h.read));
         assert!(hosts(r#"{"x": {"id": "nope"}}"#).is_err());
         assert!(hosts("[]").is_err());
         assert!(hosts("{}").unwrap().is_empty());
