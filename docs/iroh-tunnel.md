@@ -234,7 +234,10 @@ What an attacker may hold, and what it gets:
   can already write a device of its own into the gateway's `devices/`, or type into the editor.
   The socket and `allowed` are held to the same bar as `devices/` (owner only), no lower. A
   boundary between the containers' own processes is the host verifier's job (`docs/ask-sign.md`), not
-  this service's.
+  this service's. It reaches further where another host has set `devices` for this one
+  (`docs/remote-run.md`, "The devices of another host"): as a device such a process reads the sessions
+  there and, with `words`, writes to the roles there with the user's authority. That host cannot tell it
+  from the phone. The user accepted this risk on 2026-12-27; both options are off by default.
 
 Not covered: a denial of service on the node (connection attempts cost a handshake each), and
 traffic analysis through the relay.

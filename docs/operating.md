@@ -360,6 +360,11 @@ laptop on the host's LAN a direct path to the node: that UDP port is relayed fro
 and the host service keeps the node told of the host's current addresses. Allow it in the host's
 firewall. Details: [`docs/iroh-tunnel.md`](iroh-tunnel.md), "A direct path on the LAN".
 
+A device sees the roles of the user's other hosts too where such a host has set
+`programs.neomoon.hosts.<name>.devices = true` for the one it is paired with, beside `sessions` and, to write to
+them, `words`. Off by default, and set on the host that is seen; read the risk first:
+[`docs/remote-run.md`](remote-run.md), "The devices of another host". It applies at the switch.
+
 ### The phone APK of this host
 
 ```nix

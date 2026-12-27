@@ -36,7 +36,8 @@ Today:
 
 - `neomoon-run/1` (`core/neomoon-run/`): reading commands on another host and short notes from a role
   to a role there (`docs/remote-run.md`), the launcher's commits, as git's own bytes
-  (`docs/host-commits.md`), the sessions there, read only (`docs/session-shim.md`), and Nix
+  (`docs/host-commits.md`), the sessions there, read only (`docs/session-shim.md`), also for a device paired
+  with the asking host, whose gateway relays them (`docs/remote-run.md`), and Nix
   packages, as plain HTTP (`docs/host-packages.md`).
 - `neomoon/1` and `neomoon-pair/1` (`container/services/neomoon-iroh/`): the phone's and a laptop's
   way to the gateway and to forwarded services, and pairing (`docs/iroh-tunnel.md`).
