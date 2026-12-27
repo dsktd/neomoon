@@ -3,7 +3,8 @@
 //! deltas; `apply` makes a delta true. `apply` over `fold_in_place`'s output reproduces the folded state, so a
 //! client holding a snapshot and the deltas after it ends where the owner is.
 //!
-//! Besides Claude Code's own lines, `fold` takes five lines the broker writes itself:
+//! Besides Claude Code's own lines, `fold` takes `{"type":"shim_read","block"}` (the hub's, which has checked it and
+//! keeps it beside the journal, not in it) and five lines the broker writes itself:
 //! `{"type":"shim_user","text","device","heard"?,"resend"?}` (heard: taken in by a hook, never queued; resend: the
 //! broker sent it after a trouble), `{"type":"shim_permission","id","state","by"}`, `{"type":"shim_restart","epoch"}`,
 //! `{"type":"shim_note","text"}` and `{"type":"shim_trouble","kind"}` (why there is no HTTP answer). Any line may carry `"at"`
@@ -61,6 +62,9 @@ pub struct Session {
     /// What keeps the session from the API, until the API answers again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trouble: Option<Trouble>,
+    /// The id of the newest reply the user has read, on any screen; empty before the first.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub read: String,
 }
 
 fn is_zero(n: &f64) -> bool {
@@ -965,6 +969,7 @@ impl Fold<'_> {
                     self.set("/session/trouble/kind", kind);
                 }
             }
+            "shim_read" => self.set("/session/read", str_at(event, "block")),
             "shim_note" => self.note(str_at(event, "text")),
             "shim_restart" => {
                 self.end_turn("interrupted");
@@ -1171,7 +1176,7 @@ pub fn schema() -> Value {
             "session": object(json!({"v": {"const": VERSION}, "id": s, "role": s, "backend": s,
                 "mode": {"enum": ["headless", "terminal"]}, "model": s, "cwd": s,
                 "state": {"enum": ["idle", "running", "waiting", "ended"]}, "started": n, "epoch": s,
-                "compacting": n,
+                "compacting": n, "read": s,
                 "trouble": object(json!({"kind": {"enum": ["dns", "route", "api", "limit", "auth", "other"]},
                     "status": {"type": "integer"}, "since": n, "attempt": {"type": "integer"}, "max": {"type": "integer"},
                     "next": n, "ended": n, "sends": {"type": "integer"}}))})),

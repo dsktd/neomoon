@@ -68,10 +68,10 @@ var (
 
 // ops are the ops a paired device that is not read-only may send; any other is refused before
 // any socket is opened.
-var ops = map[string]bool{"say": true, "approve": true, "deny": true, "interrupt": true, "stop": true}
+var ops = map[string]bool{"say": true, "approve": true, "deny": true, "interrupt": true, "stop": true, "read": true}
 
 // opFields are the only fields of an op that reach the owner.
-var opFields = []string{"id", "text", "permission", "updated_input", "message", "agent"}
+var opFields = []string{"id", "text", "permission", "updated_input", "message", "agent", "block"}
 
 func (s *Server) servicesDir() string {
 	if s.services != "" {
