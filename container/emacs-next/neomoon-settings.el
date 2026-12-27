@@ -51,14 +51,16 @@ Those screen.json declares overridable; all of them where there is none."
   "VALUE, from JSON, as VAR's type takes it.
 A string names a choice's symbol, and a list of strings a list of symbols."
   (require 'wid-edit)
-  (let ((type (widget-convert (get var 'custom-type))))
-    (or (seq-find (lambda (v) (widget-apply type :match v))
-                  (list value
-                        (cond ((stringp value) (intern value))
-                              ((consp value) (mapcar #'intern value)))))
-        (and (null value) (widget-apply type :match nil) nil)
-        (progn (display-warning 'neomoon (format "screen.json: %S is no value of %s" value var))
-               (eval (car (get var 'standard-value)) t)))))
+  (let* ((type (widget-convert (get var 'custom-type)))
+         ;; a list of the matches, as false is a value too
+         (fits (seq-filter (lambda (v) (widget-apply type :match v))
+                           (list value
+                                 (cond ((stringp value) (intern value))
+                                       ((consp value) (mapcar #'intern value)))))))
+    (if fits
+        (car fits)
+      (display-warning 'neomoon (format "screen.json: %S is no value of %s" value var))
+      (eval (car (get var 'standard-value)) t))))
 
 (defun neomoon-settings-declare ()
   "Set the settings screen.json gives a default to it."
@@ -110,6 +112,11 @@ A choice kept under an nm- name moves, once, to its neomoon- variable."
       (when (memq var (neomoon-settings-vars))
         (funcall (or (get var 'custom-set) #'set-default) var value)))))
 
+(defun neomoon-settings-decided-p (var)
+  "Non-nil when VAR has a declared default or a kept choice in force."
+  (or (assq var neomoon-settings-defaults)
+      (and (assq var (neomoon-get "ui/settings")) (memq var (neomoon-settings-vars)))))
+
 (defvar neomoon-settings-heads nil
   "What stands above the rows of the settings page: (DOCUMENT . FUNCTION)...
 FUNCTION returns the text, buttons included, or nil; it is called again
@@ -145,8 +152,9 @@ when the UI document DOCUMENT changes (a remote client's update).")
 
 (defun neomoon-settings--overridden (r)
   "The note under the setting row R where it differs from the Nix default."
-  (unless (equal (alist-get 'value r) (alist-get 'default r))
-    (let ((var (intern (alist-get 'var r))))
+  (let ((var (intern (alist-get 'var r))))
+    (when (and (assq var (neomoon-get "ui/settings"))
+               (not (equal (alist-get 'value r) (alist-get 'default r))))
       (concat (format "  overridden here (Nix default: %S) " (alist-get 'default r))
               (neomoon-widget-button "Reset" 'secondary (lambda () (neomoon-settings-set var nil t)))
               (neomoon-widget-button "Copy Nix" 'secondary (lambda () (kill-new (neomoon-settings--nix r))))

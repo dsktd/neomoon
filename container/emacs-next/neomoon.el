@@ -331,7 +331,7 @@ is drawn where the message was (P4)."
   (neomoon-reload-snapshot)
   (neomoon-heal-start)
   (when (and (neomoon-can 'cli) (not noninteractive)) (neomoon-api-serve))
-  (run-hook-wrapped 'neomoon-start-hook (lambda (fn) (unless (assq fn (neomoon-get "ui/settings")) (funcall fn)) nil))   ; a mode with a kept choice has it already
+  (run-hook-wrapped 'neomoon-start-hook (lambda (fn) (unless (neomoon-settings-decided-p fn) (funcall fn)) nil))   ; a mode that is declared or chosen is set already
   (setq neomoon--started t)
   ;; the apps set the defaults of their regions at the hook
   (unless noninteractive (neomoon-region-update)))

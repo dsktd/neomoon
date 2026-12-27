@@ -207,6 +207,16 @@ one already in the hook does not run again."
       (neomoon-settings-set 'neomoon-settings-test-knob nil t)
       (should (= neomoon-settings-test-knob 5)))))
 
+(ert-deftest neomoon-settings-declared-false-is-off ()
+  (neomoon-settings-test--with
+    (defvar neomoon-settings-test-switch)
+    (let ((neomoon-settings-test-switch t))
+      (put 'neomoon-settings-test-switch 'custom-type 'boolean)
+      (put 'neomoon-settings-test-switch 'standard-value '(t))
+      (neomoon-settings-test--screen "{\"settings-test-switch\":false}")
+      (neomoon-settings-declare)
+      (should-not neomoon-settings-test-switch))))
+
 (ert-deftest neomoon-settings-only-the-declared-overridable-change ()
   (neomoon-settings-test--with
     (write-region "{\"overridable\":[]}" nil (getenv "NEOMOON_SCREEN_JSON") nil 'quiet)
