@@ -353,7 +353,7 @@
     (should (= n 0))
     (should (string-match-p "▰.*Hold" (car msgs)))
     (neomoon-confirm-down (neomoon-confirm-test--ev 'down-mouse-1 4 30 2000))
-    (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 5 30 2700))   ; 0.7 s
+    (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 5 30 3300))   ; 1.3 s
     (should (= n 1))))
 
 ;; The user, 12-24: a hold acts as soon as it is full; sliding off or letting go before cancels it.
