@@ -35,7 +35,7 @@
          (neomoon-presence--temper nil) (neomoon-presence--temper-dirty nil) (neomoon-presence--react-seen (make-hash-table :test #'equal))
          (neomoon-presence--trips nil) (neomoon-presence--trip-next 0) (neomoon-presence-trip-functions nil)
          (neomoon-presence--mail-now nil) (neomoon-presence--mail-seen (make-hash-table :test #'equal))
-         (neomoon-presence--mail-last (make-hash-table :test #'equal))
+         (neomoon-presence--mail-last (make-hash-table :test #'equal)) (neomoon-presence--travels nil)
          (neomoon-source--defs (copy-sequence neomoon-source--defs)) (neomoon-source--watches nil)
          (neomoon-presence-test--temper-file (make-temp-name (expand-file-name "neomoon-temper" temporary-file-directory)))
          (neomoon-presence-test--wisp-shader nil) (neomoon-presence-test--wisp-uniforms nil))
@@ -606,6 +606,76 @@
            (neomoon-state-flush)
            (neomoon-presence-wisp-start)
            (should-not (assoc "mail/a" neomoon-source--defs)))
+       (delete-directory root t)))))
+
+(defun neomoon-presence-test--travel-at (seconds)
+  "Make every travel SECONDS old and run its job."
+  (neomoon-sched-cancel 'neomoon-presence-travel)
+  (dolist (v neomoon-presence--travels) (plist-put v :at (- (float-time) seconds)))
+  (neomoon-presence--travel-step))
+
+(defun neomoon-presence-test--wisp-out-p (id)
+  "Non-nil when the wisp ID is out and not fading."
+  (and-let* ((w (neomoon-presence--wisp-find id))) (not (plist-get w :fade))))
+
+(ert-deftest neomoon-presence-travel-a-role-of-another-host-has-its-wisp-there ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-state-load "ui/hosts" '((self . "laptop") (hosts (desktop ((key . "b"))))))
+   (neomoon-presence-test--wisp-session "a" "idle")
+   (neomoon-presence-test--mail-doc "desktop:b" '(("x0" "running")))
+   (neomoon-presence-wisp-start)
+   (should (equal '("a") (mapcar (lambda (w) (plist-get w :id)) neomoon-presence--wisps)))))
+
+(ert-deftest neomoon-presence-travel-a-note-to-another-host-takes-the-wisp-away-and-back ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-state-load "ui/hosts" '((self . "laptop") (hosts (desktop ((key . "b"))))))
+   (neomoon-presence-test--mail-doc "a" nil)
+   (neomoon-presence-wisp-start)
+   (neomoon-presence-test--mail-doc
+    "a" nil '(((id . "s0") (type . "tool_use") (tool . "Bash") (input (command . "bin/neom-msg send b@elsewhere \"x\"")))))
+   (should-not neomoon-presence--travels)
+   (neomoon-presence-test--mail-doc
+    "a" nil '(((id . "s1") (type . "tool_use") (tool . "Bash") (input (command . "bin/neom-msg send b@desktop \"x\"")))))
+   ;; desktop sorts before laptop: out by the left edge
+   (should (< (car (plist-get (neomoon-presence--wisp-find "a") :to)) 0))
+   (neomoon-presence-test--travel-at 4)
+   (should-not (neomoon-presence-test--wisp-out-p "a"))
+   (setq neomoon-presence--wisps nil) ; faded
+   (neomoon-presence-test--travel-at 15)
+   (should (neomoon-presence-test--wisp-out-p "a"))
+   (should (< (car (plist-get (neomoon-presence--wisp-find "a") :from)) 0))
+   (should-not neomoon-presence--travels)))
+
+(ert-deftest neomoon-presence-travel-a-note-from-another-host-brings-its-wisp-for-a-visit ()
+  (neomoon-presence-test--wisp-with
+   (let* ((root (make-temp-file "neomoon-mail" t)) (neomoon-root root)
+          (file (expand-file-name ".services/bus/a/inbox.jsonl" root)))
+     (unwind-protect
+         (progn
+           (neomoon-state-load "ui/hosts" '((self . "laptop") (hosts (desktop ((key . "b"))))))
+           (neomoon-presence-test--mail-line root "a" "1" "a")
+           (neomoon-presence-test--wisp-session "a" "idle")
+           (neomoon-state-flush)
+           (neomoon-presence-wisp-start)
+           (write-region "{\"id\":\"2\",\"from\":\"host:desktop\",\"to\":\"a\",\"msg\":\"from a role that calls itself b (unproven): secret\"}\n"
+                         nil file t 'quiet)
+           (neomoon-source-read "mail/a")
+           (should-not (string-match-p "secret" (format "%S" (neomoon-get "mail/a"))))
+           ;; it is still on its way out at home
+           (should-not (neomoon-presence--wisp-find "desktop:b"))
+           (neomoon-presence-test--travel-at 4)
+           (should (neomoon-presence-test--wisp-out-p "desktop:b"))
+           (should (< (car (plist-get (neomoon-presence--wisp-find "desktop:b") :from)) 0))
+           (should-not neomoon-presence--mail-now)
+           (neomoon-presence-test--travel-at 7)
+           (should (equal '(("desktop:b" . "a")) (neomoon-presence-test--mail-pairs)))
+           (neomoon-presence-test--travel-at 10)
+           (should (< (car (plist-get (neomoon-presence--wisp-find "desktop:b") :to)) 0))
+           (neomoon-presence-test--travel-at 13)
+           (should-not (neomoon-presence-test--wisp-out-p "desktop:b"))
+           (should-not neomoon-presence--travels)
+           (should-not (gethash 'neomoon-presence-travel neomoon-sched--pending)))
+       (neomoon-source-stop)
        (delete-directory root t)))))
 
 (ert-deftest neomoon-presence-mail-is-a-switch-of-the-panel-and-dots-mean-only-that ()
