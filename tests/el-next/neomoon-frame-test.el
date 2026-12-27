@@ -1013,16 +1013,6 @@ them, and the error took it off `pre-command-hook' (12-24)."
            (should (eq (key-binding "q") #'neomoon-view-hide))))
      (evil-mode -1))))
 
-(ert-deftest neomoon-region-update-replaces-the-windows-of-the-old-split-tree ()
-  (neomoon-region-test--with
-   (let ((ignore-window-parameters t)) (delete-other-windows))
-   (set-window-parameter (selected-window) 'neomoon-leaf 'main)
-   (select-window (split-window-right))
-   (set-window-parameter nil 'neomoon-leaf 'work)
-   (neomoon-region-update)
-   (should (= 4 (length (window-list nil 'no-minibuf))))
-   (should-not (cl-some (lambda (w) (window-parameter w 'neomoon-leaf)) (window-list)))))
-
 ;;;; Node positions and the fx flush
 
 (ert-deftest neomoon-view-pos-follows-a-render-that-moves-a-node ()

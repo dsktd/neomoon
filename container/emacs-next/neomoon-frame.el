@@ -365,10 +365,6 @@ They come before a pin or a default: a temporary view (a plan) uses them.")
   "The one function for every placement the shape decides.
 Show each region's buffer where the rules put it, give the main window
 its tabs, and draw what the change made visible."
-  ;; windows of the old split tree (a live reload): one window, then the side windows come round it
-  (when (cl-some (lambda (w) (window-parameter w 'neomoon-leaf)) (window-list nil 'no-minibuf))
-    (let ((ignore-window-parameters t)) (delete-other-windows (frame-first-window)))
-    (set-window-parameter (frame-first-window) 'neomoon-leaf nil))
   (dolist (w (window-list nil 'no-minibuf))
     (when (and (memq (window-parameter w 'neomoon-region) neomoon-region-away) (window-parameter w 'window-side))
       (let ((ignore-window-parameters t)) (delete-window w))))
