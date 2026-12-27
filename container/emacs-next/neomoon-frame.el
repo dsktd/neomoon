@@ -989,7 +989,7 @@ its map the next command ends the drag, as `set-transient-map' does."
 ;; to point, so that no pixel scroll got past it in either direction (12-13).  It stays 0, and only a
 ;; key that moved point moves the window, once, after the command.
 
-(defcustom neomoon-scroll-margin 10
+(defcustom neomoon-scroll-margin 15
   "Lines kept between point and the window's top or bottom when a key moves point.
 Fewer in a small window (`maximum-scroll-margin').  The wheel, touch and the
 scroll commands move the window as far as they like; `scroll-margin' stays 0."

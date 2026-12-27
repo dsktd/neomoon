@@ -122,7 +122,7 @@ Neither 1 nor 2 evaluates anything you pass, and both are in the eval log as `rp
 
 Compose box: the user writes to a session in the last entry of its chat; on a phone in a box at the foot.
 
-Scrolling: the setting `neomoon-scroll-margin` (10, 0 off) keeps lines around point when a key moves it. Never set `scroll-margin`: with it the wheel cannot scroll away from point.
+Scrolling: the setting `neomoon-scroll-margin` (15, 0 off) keeps lines around point when a key moves it. Never set `scroll-margin`: with it the wheel cannot scroll away from point.
 
 - Read: `daemon get` (`view`: ping, probe, statistics, timers, processes, messages, ...), `buffer get|props`, `window get`, `board get`, `compose get`, `face get`, `variable get`, `settings get`, `library check`, `doctor get`, `errors list`, `remote status|frame|check`, `term read`.
 - Draw and open: `buffer open` (`file` beside the transcript, at `line`), `view refresh`, `transcript refresh`, `ui click`.
