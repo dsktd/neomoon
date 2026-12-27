@@ -2206,8 +2206,10 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
       (cl-letf (((symbol-function 'neomoon-command-text) (lambda (_) (ert-fail "half a command was formatted"))))
         (should (string-match-p "\\$ git -C /x sta …" (plate "Bash" '((command . "git -C /x sta")))))
         (should (string-match-p "\\$ +…" (plate "Bash" nil)))   ; an older daemon, or its first moment
-        ;; in its colours, of a long one those of the lines that show
-        (let ((draft (symbol-function 'neomoon-command-draft)) given)
+        (cl-letf (((symbol-function 'neomoon-command-draft) (lambda (_) (ert-fail "coloured, but the setting is off"))))
+          (plate "Bash" '((command . "ls"))))
+        ;; with the setting in its colours, of a long one those of the lines that show
+        (let ((neomoon-transcript-colour-written t) (draft (symbol-function 'neomoon-command-draft)) given)
           (cl-letf (((symbol-function 'neomoon-command-draft) (lambda (c) (setq given c) (funcall draft c))))
             (plate "Bash" `((command . ,(string-join (make-list 90 "ls") "\n")))))
           (should (= (length (split-string given "\n")) neomoon-transcript-running-lines))))
