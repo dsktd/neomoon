@@ -678,6 +678,8 @@ The layer is its WGSL, or a function that returns it."
 (defvar neomoon-fx--binds nil "The bindings: (VIEW . FUNCTION).")
 
 (defconst neomoon-fx--marks-wgsl "
+fn shot(p: vec2<f32>) -> vec3<f32> { return textureSampleLevel(iChannel0, iChannel0Sampler, p / u.iResolution.xy, 0.0).rgb; }
+fn grey(c: vec3<f32>) -> vec3<f32> { return vec3<f32>(dot(c, vec3<f32>(0.299, 0.587, 0.114))); }
 fn mark(p: vec2<f32>, s: f32, a: vec4<f32>, b: vec4<f32>, base: vec4<f32>) -> vec4<f32> {
   let kind = floor(b.z / 262144.0);
   let code = b.z - kind * 262144.0;
@@ -691,6 +693,7 @@ fn mark(p: vec2<f32>, s: f32, a: vec4<f32>, b: vec4<f32>, base: vec4<f32>) -> ve
   let c = q - size * 0.5;
   var k = 0.0;
   var w = b.w;
+  var px = base.rgb;
   if (kind < 1.5) { k = select(0.0, (1.0 - x) * (1.0 - x), x >= 0.0 && x < 1.0); }
   else if (kind < 2.5) { k = select(0.0, (1.0 - x) * min(1.0, x / 0.12), x >= 0.0 && x < 1.0); }
   else if (kind < 3.5) { k = select(0.0, 0.6 + 0.4 * sin(t * 5.0), q.x < 3.0 * s); }
@@ -712,7 +715,9 @@ Three 6-bit channels, then the kind."
   "Add the one-shot mark KIND, drawn by the statements WGSL, or replace it.
 WGSL sets k, the light at the pixel q of the rect of size, from x (the
 mark's progress, 0 to 1), t, s, a and b; it may set w, the strength, which
-starts as b.w: the mark's :value, else its :strength."
+starts as b.w: the mark's :value, else its :strength.  It may also set px,
+the pixel under the light: `shot' reads another one of the frame at a p,
+`grey' takes the colour out."
   (unless (equal wgsl (alist-get kind neomoon-fx--kinds-more))
     (if-let* ((c (assq kind neomoon-fx--kinds-more))) (setcdr c wgsl)
       (setq neomoon-fx--kinds-more (append neomoon-fx--kinds-more (list (cons kind wgsl)))))
@@ -741,7 +746,7 @@ What is neither a role nor a colour is dim: this runs in process filters."
            (concat neomoon-fx--marks-wgsl
                    (cl-loop for (_ . wgsl) in neomoon-fx--kinds-more for n from 6
                             concat (format "  else if (kind < %d.5) {\n%s  }\n" n wgsl))
-                   "  return vec4<f32>(mix(base.rgb, rgb, clamp(k * w, 0.0, 1.0)), base.a);\n}\n
+                   "  return vec4<f32>(mix(px, rgb, clamp(k * w, 0.0, 1.0)), base.a);\n}\n
 fn layer_marks(p: vec2<f32>, base: vec4<f32>) -> vec4<f32> {
   let s = max(u.iResolution.z, 1.0);
   var c = base;\n"
