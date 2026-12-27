@@ -930,7 +930,7 @@ reduced motion, or while it travels already."
 Each is one of `neomoon-presence--gate-looks'; nil: it only flies past.")
 
 (defconst neomoon-presence--gate-looks
-  '((ripple 1.5 0.05 (150 260)) (stretch 1.0 0.35 (260 40)) (door 1.8 0.5 (150 260)) (dust 1.6 0.4 (170 200)) (trace 11.0 0 (60 160)))
+  '((ripple 1.7 0.05 (380 700)) (door 1.8 0.5 (360 640)) (dust 1.6 0.4 (280 360)) (trace 11.0 0 (140 360)))
   "The looks: (NAME SECONDS LEAD (WIDTH HEIGHT)).
 LEAD is how long before the wisp is at the edge the look starts.")
 
@@ -981,7 +981,7 @@ With QUIET only learn what is there.  Until a look is chosen."
     (when b
       (puthash tag (alist-get 'id b) neomoon-presence--mail-seen)
       (when (and old (not quiet) (not (equal old (alist-get 'id b)))
-                 (string-match "\\[clicked gate-\\(ripple\\|stretch\\|door\\|dust\\|trace\\|both\\) on " (or (alist-get 'text b) "")))
+                 (string-match "\\[clicked gate-\\(ripple\\|door\\|dust\\|trace\\|both\\) on " (or (alist-get 'text b) "")))
         (neomoon-presence-gate-try (intern (match-string 1 (alist-get 'text b))))))))
 
 (defun neomoon-presence--travel-step ()
@@ -1885,16 +1885,11 @@ Return non-nil when asked."
 (pcase-dolist
     (`(,kind . ,wgsl)
      '((gate-ripple . "    let d = length(o);
-    let f = x * 150.0;
+    let f = x * 260.0;
     let ring = sin((d - f) / 5.0) * exp(-(d - f) * (d - f) / 420.0) * (1.0 - x) * live;
     let dir = vec2<f32>(o.x * side, o.y) / max(d, 1.0);
     px = shot(p + dir * ring * 9.0 * s);
     k = max(ring, 0.0) * 0.45 + exp(-d * d / 500.0) * (1.0 - x) * (1.0 - x) * live * 0.5;\n")
-       (gate-stretch . "    let e = select(x, 1.0 - x, out);
-    let head = 250.0 * e * e;
-    let body = smoothstep(-4.0, 0.0, o.x) * (1.0 - smoothstep(head * 0.6, head + 2.0, o.x));
-    let thin = 0.8 + 2.6 * (1.0 - e);
-    k = (exp(-o.y * o.y / (thin * thin)) + 0.25 * exp(-o.y * o.y / 60.0)) * body * live;\n")
        (gate-door . "    let open = smoothstep(0.0, 0.28, x) * (1.0 - smoothstep(0.62, 1.0, x));
     let tall = 78.0 * open + 0.5;
     let slit = (1.0 - smoothstep(1.5, 4.0, o.x)) * (1.0 - smoothstep(tall * 0.8, tall, abs(o.y)));
@@ -1915,7 +1910,9 @@ Return non-nil when asked."
     let side = select(-1.0, 1.0, left);
     let o = vec2<f32>(select(size.x - q.x, q.x, left), q.y - size.y * 0.5) / s;
     let out = b.w < 1.5;
-    let live = select(0.0, 1.0, x >= 0.0 && x < 1.0);
+    // all of it is gone before the rect ends, so no look has a hard edge
+    let rim = smoothstep(0.0, 70.0, size.x / s - o.x) * smoothstep(0.0, 70.0, size.y * 0.5 / s - abs(o.y));
+    let live = select(0.0, rim, x >= 0.0 && x < 1.0);
     w = 1.0;\n" wgsl)))
 
 ;; nibble: twelve motes from all over the rect stream into a point; spill: out
