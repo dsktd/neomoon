@@ -430,8 +430,8 @@ in
     };
     hosts = lib.mkOption {
       default = { };
-      example = { desktop = { id = "<neomoon-run id>"; read = true; commits = true; }; };
-      description = "The user's other hosts, by name: with `units`, the user unit neomoon-run, through which a session here runs a reading command there (`on <name> <command>`, docs/remote-run.md) and the launcher's commits travel (docs/host-commits.md). Empty: no unit.";
+      example = { desktop = { id = "<neomoon-run id>"; read = true; commits = true; messages = true; }; };
+      description = "The user's other hosts, by name: with `units`, the user unit neomoon-run, through which a session here runs a reading command there (`on <name> <command>`, docs/remote-run.md), sends a role there a note (`neom-msg send <role>@<name>`) and the launcher's commits travel (docs/host-commits.md). Empty: no unit.";
       type = lib.types.attrsOf (lib.types.submodule {
         options = {
           id = lib.mkOption {
@@ -447,6 +447,11 @@ in
             type = lib.types.bool;
             default = false;
             description = "Whether the launcher's commits travel between that host and this one: it may fetch this checkout's main, and its main is taken in here, code that then runs here. Set it on both.";
+          };
+          messages = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = "Whether notes travel between the roles of that host and of this one (`neom-msg send <role>@<name>`, docs/remote-run.md): it lets that host's sessions put a short line of text in front of a role here, which the role reads as data. Set it on both.";
           };
         };
       });
