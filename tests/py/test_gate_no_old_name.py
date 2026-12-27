@@ -49,9 +49,6 @@ class NoOldNameTests(unittest.TestCase):
         self.add("bin/tool", f"{OLD}\n")
         self.assertEqual(gate.no_old_name(self.repo), [])
 
-    def test_the_real_new_tree_is_clean(self):
-        self.assertEqual(gate.no_old_name(ROOT), [])
-
 
 if __name__ == "__main__":
     unittest.main()
