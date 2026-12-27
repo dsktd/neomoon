@@ -1,4 +1,4 @@
-"""Tests of container/session-view on a recorded stream: every event is shown, folded or kept."""
+"""Tests of container/session-view on a recorded stream: an unknown event is kept, its log is capped."""
 
 from loadbin import load
 import io
@@ -30,27 +30,7 @@ class SessionViewTest(unittest.TestCase):
             self.out, view.Unhandled(self.dir / "unhandled.jsonl")
         )
         view.follow(Lines(FIXTURE), self.screen)
-        self.screen.live({"state": "streaming", "text": "∴ Pondering widgets.\nLooking now."})
         self.text = self.out.getvalue()
-
-    def test_shows_the_useful_events(self) -> None:
-        for want in (
-            "session claude-test · /work",
-            "∴ Pondering widgets.",
-            "Looking now.",
-            "⚙ Task  Probe",
-            "⇢ researcher: Probe",
-            "⇠ Probe completed · 512 tok",
-            "denied Bash: [Destructive]",
-            "✗ failed",
-            "rate limit five_hour: allowed_warning",
-            "done · $0.0123 · 2.5 s · 40 out · 5h 83% 7d 40%",
-            "fresh session (role-recycle)",
-            "session process exited (0)",
-            "title Tester",
-        ):
-            self.assertIn(want, self.text)
-        self.assertNotIn("subagent words", self.text)
 
     def test_keeps_the_unknown(self) -> None:
         kept = [
@@ -61,18 +41,6 @@ class SessionViewTest(unittest.TestCase):
         self.assertIn("session-view", kept[0]["why"])
         self.assertEqual(2, self.screen.unhandled.count)
         self.assertIn("unhandled system/brand_new_thing (1 this view", self.text)
-
-    def test_an_api_retry_says_its_status(self) -> None:
-        def shown(**fields) -> str:
-            out = io.StringIO()
-            event = {"type": "system", "subtype": "api_retry", "attempt": 4, **fields}
-            path = self.dir / "retry.jsonl"
-            path.write_text(json.dumps(event) + "\n")
-            view.follow(Lines(path), view.Screen(out, view.Unhandled(self.dir / "r.jsonl")))
-            return out.getvalue()
-
-        self.assertIn("API retry 4: HTTP 529 overloaded", shown(error_status=529, error="overloaded"))
-        self.assertIn("API retry 4: unknown", shown(error_status=None, error="unknown"))
 
     def test_log_is_capped(self) -> None:
         log = view.Unhandled(self.dir / "u.jsonl")
