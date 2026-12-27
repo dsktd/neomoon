@@ -1374,6 +1374,13 @@ def test-proxy []: nothing -> list<record> {
                 assert ($conf =~ 'respond ".*claude-services proxy-password.*" 403') $conf
                 assert equal (do $routes) []
                 assert ("basic_auth" not-in $conf) "basic_auth without users"
+                assert ("reverse_proxy" not-in $conf) "a route without users"
+                mkdir ($services | path join neomoon-gateway)
+                "SOCKET=http.sock\n" | save ($services | path join neomoon-gateway env)
+                assert-ok (do $cs proxy-config)
+                let open = open --raw $caddyfile | parse -r '(?s)handle (?<path>\S+) \{[^}]*reverse_proxy (?<to>\S+)'
+                rm -r ($services | path join neomoon-gateway)
+                assert equal $open [{path: "/neomoon-gateway/client/pair/*", to: $"unix/($services)/neomoon-gateway/http.sock"}]
             })
             (check "a users file with no account line is the same as none" {
                 "# nothing here\nclaude not-a-hash\n" | save ($services | path join proxy users)

@@ -83,6 +83,17 @@ A `user-error' while the proxy has no login: it answers nobody then."
       (user-error "No host for the device: put its name or address in %s"
                   (neomoon-service-file "proxy/hosts"))))
 
+(defun neomoon-devices--pair-base (host)
+  "The gateway's address behind the proxy on HOST."
+  (format "https://%s:%d/neomoon-gateway/" host neomoon-devices-pair-port))
+
+(defun neomoon-devices--pair-lan ()
+  "This host's first address on the LAN, as the host service writes it, or nil."
+  (let ((file (neomoon-service-file "neomoon-iroh/lan-addrs")))
+    (and (file-readable-p file)
+         (let ((text (neomoon-source-text file)))
+           (and (string-match "^\\([0-9.]+\\):[0-9]+$" text) (match-string 1 text))))))
+
 (defun neomoon-devices--pair-pin ()
   "The SHA-256 of the proxy's root certificate (DER)."
   (secure-hash 'sha256 (base64-decode-string
@@ -120,8 +131,9 @@ One scan of its QR code downloads an app that pairs itself at its first start."
 
 (defun neomoon-devices-pair-make (name)
   "Write a pairing for the device NAME; the document ui/pair of it.
-Its page and the APK are had over HTTPS, from the proxy; a device that has
-the client pairs over iroh, so where that runs the proxy may be missing or shut."
+Its page is had over HTTPS, from the proxy.  Where iroh runs the client pairs
+over that, so the proxy needs no login: it still serves the stamped APK, at
+the host's address on the LAN."
   (unless (and (string-match-p "\\`[a-z0-9][a-z0-9-]\\{0,31\\}\\'" name)
                (not (member name '("host" "neomoon-desktop"))))
     (user-error "A device name is [a-z0-9-], at most 32, and not the desktop's"))
@@ -131,10 +143,11 @@ the client pairs over iroh, so where that runs the proxy may be missing or shut.
          (ticket (let ((file (neomoon-service-file "neomoon-iroh/ticket")))
                    (and (file-readable-p file) (string-trim (neomoon-source-text file)))))
          (web (condition-case err
-                  (list :url (format "https://%s:%d/neomoon-gateway/" (neomoon-devices--pair-host) neomoon-devices-pair-port)
+                  (list :url (neomoon-devices--pair-base (neomoon-devices--pair-host))
                         :pin (neomoon-devices--pair-pin))
                 (user-error (unless ticket (signal (car err) (cdr err))))))
          (base (plist-get web :url))
+         (from (or base (when-let* ((lan (neomoon-devices--pair-lan))) (neomoon-devices--pair-base lan))))
          (link (neomoon-devices-pair-link base code (plist-get web :pin) ticket))
          (now (floor (float-time)))
          (line (and web (neomoon-devices-pair-line (append web (list :code code :device name))))))
@@ -146,7 +159,8 @@ the client pairs over iroh, so where that runs the proxy may be missing or shut.
                     #o600)
     (when web (neomoon-file-write (concat dir id ".line") line #o600))
     `((device . ,name) (link . ,link)
-      ,@(and web `((url . ,(concat base "p/" id)) (line . ,line) (apk . ,(neomoon-devices-pair-apk-url base link))))
+      ,@(and web `((url . ,(concat base "p/" id)) (line . ,line)))
+      ,@(and from `((apk . ,(neomoon-devices-pair-apk-url from link))))
       (expires . ,(+ now neomoon-devices-pair-ttl)))))
 
 (defun neomoon-devices--pair-svg (out)
@@ -175,7 +189,7 @@ Only when qrencode answers."
   "The page: the head, the proxy's code and address, the link, the buttons."
   (let* ((doc (neomoon-get "ui/pair")) (url (alist-get 'url doc)))
     (if (null doc) (list (cons "none" '(none)))
-      `(("head" head ,(alist-get 'device doc) ,(alist-get 'expires doc) ,(and url t))
+      `(("head" head ,(alist-get 'device doc) ,(alist-get 'expires doc) ,(and (alist-get 'apk doc) t))
         ("qr" qr ,(alist-get 'qr doc))
         ("url" url ,url ,(alist-get 'link doc))))))
 
@@ -183,10 +197,10 @@ Only when qrencode answers."
   "The text of the node DATA of the pair view."
   (pcase data
     ('(none) (concat "No pairing yet.  " (neomoon-widget-button "New code" 'primary #'neomoon-devices-pair) "\n"))
-    (`(head ,device ,expires ,web)
+    (`(head ,device ,expires ,apk)
      (concat (propertize (format "Pair %s" device) 'face 'neomoon-title) "\n"
              (propertize (concat (format-time-string "One use, until %H:%M." expires)
-                                 (if web "  Scan the code with the camera: it installs Neomoon already paired."
+                                 (if apk "  Scan the code with the camera: it installs Neomoon already paired."
                                    "  Scan the code with the camera of a phone that has the app.")
                                  "\n\n")
                          'face 'neomoon-time)))
