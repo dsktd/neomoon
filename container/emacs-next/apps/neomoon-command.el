@@ -49,7 +49,7 @@ The NAMEs are those of its files' ends and of its code blocks.")
                  (alist-get language neomoon-command--modes))))
 
 (defconst neomoon-command--place-re
-  "\\(?:^\\|[;|&(!]\\|\\_<\\(?:do\\|then\\|else\\|env\\|sudo\\|setsid\\|nohup\\)\\|[A-Z_]=[^ \n]*\\)[ \t]*"
+  "\\(?:^\\|[;|&(!]\\|\\(?:\\_<\\(?:do\\|then\\|else\\|env\\|sudo\\|setsid\\|nohup\\)\\|[A-Z_]=[^ \n]*\\)[ \t]\\)[ \t]*"
   "Matches what comes before the name of a command.")
 
 (defun neomoon-command--colour-words ()

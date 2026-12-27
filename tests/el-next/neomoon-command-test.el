@@ -96,7 +96,11 @@
         (should (eq (face "-v") 'font-lock-constant-face))
         (should (eq (face "a -b") 'font-lock-string-face))
         (should (eq (face "-b") 'font-lock-string-face))
-        (should-not (face "file"))))))
+        (should-not (face "file"))))
+    ;; a word that only starts like `do' or `env', and a value, are no place for a command
+    (let ((text (neomoon-command-text "cd /x/_tools/dotfiles environment && X=abc\nenv A=b make")))
+      (dolist (word '("tfiles" "ironment" "bc\n")) (should-not (get-text-property (string-search word text) 'face text)))
+      (should (eq (get-text-property (string-search "make" text) 'face text) 'font-lock-function-call-face)))))
 
 (ert-deftest neomoon-command-code-alone-is-shown-without-its-program ()
   (pcase-dolist (`(,command . ,shown)
