@@ -429,6 +429,7 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
 
 (ert-deftest neomoon-heal-active-slot-follows-the-last-send ()
   (let* ((root (make-temp-file "slots" t)) (slot nil)
+         (process-environment (copy-sequence process-environment))
          (file (lambda (rel) (expand-file-name rel root)))
          (ids '("a" "b"))
          (active (lambda () (seq-filter (lambda (s) (setq slot s) (neomoon-heal--active-p)) ids))))
@@ -448,7 +449,10 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
           (delete-file (funcall file "editor/use"))
           (should (equal (funcall active) '("b")))
           ;; a third slot: its sends count like the others'
-          (write-region "[{\"name\":\"scratch\"}]" nil (funcall file "editor/slots.json"))
+          (write-region (concat "{\"slots\":[{\"name\":\"stable\",\"id\":\"a\"},{\"name\":\"dev\",\"id\":\"b\"},"
+                                "{\"name\":\"scratch\",\"id\":\"scratch\"}]}")
+                        nil (funcall file "screen.json"))
+          (setenv "NEOMOON_SCREEN_JSON" (funcall file "screen.json"))
           (make-directory (funcall file "claude-neomacs-scratch"))
           (write-region "{}" nil (funcall file "claude-neomacs-scratch/ops.jsonl"))
           (set-file-times (funcall file "claude-neomacs-scratch/ops.jsonl") 3000)

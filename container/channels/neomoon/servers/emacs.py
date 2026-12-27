@@ -59,7 +59,7 @@ class Daemon:
         slot = slot or os.environ.get("NEOMOON_EMACS_SLOT")
         env = dict(os.environ, NEOMOON_EVAL_KIND="emacs-mcp")
         if slot:
-            table = editor_slots.load(services_dir())
+            table = editor_slots.load()
             entry = editor_slots.find(table, slot)
             if entry is None:
                 return False, f"refused: no slot {slot}, one of: {', '.join(editor_slots.names(table))}; nothing sent"
@@ -99,7 +99,7 @@ class Tool:
         }
         if required:
             schema["required"] = required
-        table = editor_slots.load(services_dir())
+        table = editor_slots.load()
         ids = [s["id"] for s in table if s["id"] != s["name"]]
         schema["properties"]["neomacs_slot"] = {"type": "string", "enum": editor_slots.names(table) + ids,
                                         "description": "the Neomacs slot to ask (default: the usual one)"}

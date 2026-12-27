@@ -23,6 +23,5 @@ set -a
 . "$a/env"
 set +a
 export NEOMOON_SLOT="$slot" NEOMOON_SLOT_DIR="$b"
-# A file `roles' here names the roles this slot follows (claude-neomacs/run reads it, in either slot)
 echo "$name: starting $a/run in slot $slot" >&2
 exec sh "$a/run"

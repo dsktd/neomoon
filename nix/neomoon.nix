@@ -5,8 +5,7 @@ self:
 let
   cfg = config.programs.neomoon;
   units = import ./units.nix;
-  # the shipped editor slots (lib/slots.nu reads the same file)
-  shippedSlots = builtins.fromJSON (builtins.readFile ../container/editor-slots.json);
+  screen = import ./screen.nix { inherit lib; };
   home = config.home.homeDirectory;
 
   # The wrapper reads this one file for everything specific to the machine
@@ -20,11 +19,6 @@ let
       (lib.filterAttrs (_: v: v != null) {
         inherit (cfg) config neomacs;
         avatar = cfg.userAvatar;
-        slots = let names = map (s: s.name) cfg.slots;
-          taken = lib.concatMap (s: [ s.name s.id s.bus ] ++ (s.aliases or [ ])) shippedSlots ++ [ "gnu" "all" "live" "editor" "emacs" "none" "active" "good" "log" "servers" "use" ]; in
-          if cfg.slots == [ ] then null
-          else if lib.unique names == names && lib.intersectLists names taken == [ ] then cfg.slots
-          else throw "programs.neomoon.slots: a slot name is taken or used twice: ${lib.concatStringsSep ", " names}";
         # Only the path: the host never builds it for this, the editor container fetches it
         neomacs_store = lib.mapNullable (p: builtins.unsafeDiscardStringContext "${p}") cfg.neomacsPackage;
         neomacs_cache = lib.mapNullable (c: { inherit (c) url; key = c.publicKey; }) cfg.neomacsCache;
@@ -207,6 +201,10 @@ in
   imports = [
     (import ./auto-follow.nix self)
     ./compat.nix
+    (lib.mkRemovedOptionModule [ "programs" "neomoon" "slots" ]
+      "Declare a slot as programs.neomoon.screen.slots.<name>.")
+    (lib.mkRemovedOptionModule [ "programs" "neomoon" "editorNext" ]
+      "Declare a slot's roles in programs.neomoon.screen.slots.<name>.roles.")
   ];
 
   options.programs.neomoon = {
@@ -375,30 +373,7 @@ in
       default = null;
       description = "A binary cache that holds neomacsPackage (a Cachix your CI pushes to), trusted for that one fetch.";
     };
-    slots = lib.mkOption {
-      type = lib.types.listOf (lib.types.submodule {
-        options = {
-          name = lib.mkOption {
-            type = lib.types.strMatching "[a-z]([a-z0-9-]{0,22}[a-z0-9])?";
-            example = "scratch";
-            description = "The slot's name: its service is claude-neomacs-<name>, its container claude-emacs-<name>.";
-          };
-          code = lib.mkOption {
-            type = lib.types.enum [ "live" "promoted" ];
-            default = "live";
-            description = "live: takes every live reload. promoted: runs the known-good checkout and takes promotes.";
-          };
-        };
-      });
-      default = [ ];
-      description = "Editor slots beside stable and dev (the host config key neomoon.slots, docs/emacs-next.md), each with its own container. Names are unique and not a shipped slot's word.";
-    };
-    editorNext = lib.genAttrs (map (s: s.name) shippedSlots) (slot: lib.mkOption {
-      type = lib.types.nullOr (lib.types.listOf lib.types.str);
-      default = null;
-      example = [ "manager" ];
-      description = "Roles the ${slot} Neomacs slot follows (docs/emacs-next.md): each switch writes what `neom editor roles ${slot} <roles>` writes, and the slot follows them from its next start. null leaves the slot as `neom editor roles` set it.";
-    });
+    screen = screen.options;
     units = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -531,14 +506,8 @@ in
 
     xdg.configFile."claude/config.json".text = builtins.toJSON hostConfig;
 
-    # editorNext: the slots' `roles` files, which `neom editor roles` writes (run.nu, main editor roles)
-    home.activation.neomoonEditorNext = lib.hm.dag.entryAfter [ "writeBoundary" ]
-      (lib.concatStrings (lib.mapAttrsToList (slot: roles: lib.optionalString (roles != null) (let
-        dir = "${home}/claude/.services/${(lib.findFirst (s: s.name == slot) null shippedSlots).service}";
-        marker = pkgs.writeText "neomoon-roles-${slot}" "${lib.concatStringsSep "," roles}\n";
-      in ''
-        run install -D -m 644 ${marker} ${dir}/roles
-      '')) cfg.editorNext));
+    # The editor's slots and settings, mounted into the containers (lib/slots.nu)
+    xdg.configFile."neomoon/screen.json".text = screen.render cfg.screen;
 
     # The one host process next to the containers: it answers their requests, keeps them up and
     # follows the pin (bin/neom-host in the launcher)
