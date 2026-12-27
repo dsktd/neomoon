@@ -18,7 +18,8 @@ on and off.
 | `SPC .`, `SPC f f`            | find a file                                                               |
 | `SPC SPC`                     | find a file of the project (a view with an action of its own keeps that)  |
 | `SPC ,`, `SPC b b`, `C-x b`   | switch buffer; recent files are in the list too                           |
-| `SPC /`, `SPC s p`, `SPC s r` | search the text of the project (ripgrep), with a preview                  |
+| `SPC /`, `SPC s p`            | search the text of the project (ripgrep), with a preview                  |
+| `SPC s r`, `SPC s R`          | lines of this transcript, of all tabs; turns older than 20: load them     |
 | `SPC s s`                     | lines of this buffer; `i` its definitions, `o` its outline, `m` its marks |
 | `SPC s d`, `SPC s *`          | search under this directory; the symbol at point                          |
 | `SPC p`                       | another project                                                           |

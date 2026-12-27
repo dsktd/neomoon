@@ -288,7 +288,8 @@ Nothing is previewed on the way: that would swap the buffers of the regions."
   ["Search"
    [("s" "Lines of this buffer" consult-line) ("i" "Definitions here" consult-imenu)
     ("o" "Outline" consult-outline) ("m" "Marks" consult-mark)]
-   [("p" "Text in the project" consult-ripgrep) ("r" "Ripgrep" consult-ripgrep)
+   [("r" "This transcript" neomoon-transcript-rg) ("R" "All transcripts" neomoon-transcript-rg-all)]
+   [("p" "Text in the project" consult-ripgrep)
     ("d" "Text under this directory" neomoon-edit-search-here) ("*" "Symbol at point" neomoon-edit-search-symbol)
     ("B" "Lines of the project's buffers" consult-line-multi) ("f" "Files by name" consult-fd)]])
 

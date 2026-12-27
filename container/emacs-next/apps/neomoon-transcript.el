@@ -2772,32 +2772,41 @@ Already there, or off any node, it does nothing: ESC at rest is not an error."
                      (propertize (substring text at (+ at (length query))) 'face 'neomoon-bold)
                      (substring text (+ at (length query)) (min (length text) (+ at (length query) 50))))))))
 
-(defun neomoon-transcript-search-hits (role query)
-  "The blocks of ROLE's session that hold QUERY, oldest first, one per node.
+(defun neomoon-transcript--search-blocks (role)
+  "The blocks held of ROLE's session, oldest first, subagents' left out.
 Each is a plist: :key (the node of the transcript), :fold (the tool row to
-open, or nil), :who, :time, :snippet and :after (the blocks after it)."
-  (let* ((key (concat "session/" role)) (blocks (neomoon-get key 'blocks))
+open, or nil), :who, :time, :strings (its texts) and :after (how many come
+after it)."
+  (let* ((key (concat "session/" role)) (blocks (neomoon-transcript--held key))
          (started (mapcar (lambda (turn) (cons (alist-get 'id turn) (alist-get 'started turn)))
                           (neomoon-get key 'turns)))
-         (owner (make-hash-table :test #'equal)) (after (length blocks)) hits)
+         (owner (make-hash-table :test #'equal)) (after (length blocks)) found)
     (maphash (lambda (tool result) (puthash (alist-get 'id result) tool owner))
              (neomoon-transcript-pairs blocks (neomoon-get key 'agents)))
     (dolist (b blocks)
       (cl-decf after)
       (let* ((type (alist-get 'type b)) (id (alist-get 'id b)) (tool (gethash id owner))
-             (node (or tool id))
-             (snippet (and (not (alist-get 'agent b)) (not (string-empty-p query))
-                           (seq-some (lambda (s) (neomoon-transcript--search-snippet s query))
-                                     (cons (or (alist-get 'text b) "")
-                                           (neomoon-transcript--search-strings (alist-get 'input b)))))))
-        (when (and snippet (not (equal node (plist-get (car hits) :key))))
+             (node (or tool id)))
+        (unless (or (alist-get 'agent b) (equal type "divider"))
           (push (list :key node :fold (and (or tool (equal type "tool_use")) node) :after after
-                      :time (alist-get (alist-get 'turn b) started nil nil #'equal) :snippet snippet
+                      :time (alist-get (alist-get 'turn b) started nil nil #'equal)
+                      :strings (cons (or (alist-get 'text b) "") (neomoon-transcript--search-strings (alist-get 'input b)))
                       :who (pcase type
                              ("user" "You") ("text" (neomoon-role-name role))
                              ("tool_use" (neomoon-transcript-tools-label (or (alist-get 'tool b) "tool")))
                              ("tool_result" (if tool "result" "note")) (_ "note")))
-                hits))))
+                found))))
+    (nreverse found)))
+
+(defun neomoon-transcript-search-hits (role query)
+  "The blocks of `neomoon-transcript--search-blocks' that hold QUERY, one per node.
+Each has its :snippet around the match."
+  (let (hits)
+    (unless (string-empty-p query)
+      (dolist (b (neomoon-transcript--search-blocks role))
+        (when-let* (((not (equal (plist-get b :key) (plist-get (car hits) :key))))
+                    (snippet (seq-some (lambda (s) (neomoon-transcript--search-snippet s query)) (plist-get b :strings))))
+          (push (append (list :snippet snippet) b) hits))))
     (nreverse hits)))
 
 (defun neomoon-transcript-search-show (role hit query)
@@ -2841,6 +2850,57 @@ One hit is shown at once; more are offered in order, oldest first."
                               (complete-with-action action lines string pred)))
                           nil t)))
                (neomoon-transcript-search-show role (cdr (assoc pick lines)) query))))))
+
+;; Every line at once, narrowed as one types (the user, 12-26: ripgrep for transcripts)
+
+(defun neomoon-transcript--rg-lines (roles)
+  "The lines of the transcripts of ROLES, (LINE ROLE BLOCK TEXT), newest first.
+LINE names the role when there are several; its number keeps equal ones apart."
+  (let ((n 0) lines)
+    (dolist (role roles)
+      (let ((name (and (cdr roles) (propertize (format "%-9s " (neomoon-role-name role)) 'face 'neomoon-bold))))
+        (dolist (b (neomoon-transcript--search-blocks role))
+          (dolist (s (plist-get b :strings))
+            (dolist (text (split-string s "\n" t "[ \t\r]+"))
+              (push (list (concat (propertize (format "%5d " (cl-incf n)) 'face 'neomoon-time) name
+                                  (propertize (format "%s %-8s " (if (plist-get b :time) (format-time-string "%H:%M" (plist-get b :time)) "     ")
+                                                      (plist-get b :who))
+                                              'face 'neomoon-time)
+                                  (truncate-string-to-width text 300))
+                          role b text)
+                    lines))))))
+    (if (cdr roles) (seq-sort-by (lambda (l) (or (plist-get (nth 2 l) :time) 0)) #'> lines) lines)))
+
+(defun neomoon-transcript--rg-needle (text)
+  "The longest piece of TEXT without Markdown's marks, which are not drawn."
+  (car (seq-sort-by #'length #'> (split-string text "[]*_`|<>()#[]+" t "[ \t]+"))))
+
+(defun neomoon-transcript--rg (prompt roles)
+  "Ask with PROMPT for a line of the transcripts of ROLES and go to it."
+  (let* ((lines (or (neomoon-transcript--rg-lines roles) (user-error "No text to search")))
+         ;; the editor holds the last turns of a session and those fetched since
+         (cut (seq-some (lambda (r) (neomoon-shim-earlier-id (concat "session/" r))) roles))
+         (pick (completing-read (format "%s%s: " prompt (if cut " (older turns are not loaded)" ""))
+                                (lambda (string pred action)
+                                  (if (eq action 'metadata) '(metadata (display-sort-function . identity) (cycle-sort-function . identity))
+                                    (complete-with-action action lines string pred)))
+                                nil t)))
+    (pcase-let ((`(,role ,block ,text) (cdr (assoc pick lines))))
+      (unless role (user-error "No line chosen"))
+      (neomoon-focus-set role)
+      (neomoon-transcript-search-show role block (or (neomoon-transcript--rg-needle text) text)))))
+
+(defun neomoon-transcript-rg ()
+  "Go to a line of this transcript, narrowed as you type."
+  (interactive)
+  (let ((role (neomoon-transcript--search-role)))
+    (neomoon-transcript--rg (format "%s's transcript" (neomoon-role-name role)) (list role))))
+
+(declare-function neomoon-board-session-roles "neomoon-board")
+(defun neomoon-transcript-rg-all ()
+  "Go to a line of any tab's transcript, narrowed as you type."
+  (interactive)
+  (neomoon-transcript--rg "All transcripts" (neomoon-board-session-roles)))
 
 ;; Past sessions
 
