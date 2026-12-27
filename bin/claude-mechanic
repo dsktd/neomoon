@@ -507,7 +507,7 @@ def check_proxy():
 
 def check_heartbeat():
     """FILES only: the Manager's beat on the shared mount, what `watch` also reads."""
-    if not FILES:
+    if not FILES or os.environ.get("NEOMOON_SPEAKER"):  # the latter: a host without the manager's session
         return []
     p = os.environ.get("MANAGER_HEARTBEAT") or os.path.join(
         services_dir(), "manager", "heartbeat"
@@ -521,11 +521,13 @@ def check_heartbeat():
 
 def check_errwatch():
     """errwatch saves its state on every pass that works; one that fails each time only logs it.
-    Measured against the Manager's beat, so a suspend, which stops both, is no finding."""
+    Measured against the Manager's beat (without one the mechanic's), so a suspend, which stops both, is no finding."""
     d = os.path.join(services_dir(), "errwatch")
     if os.path.exists(os.path.join(d, "disabled")):
         return []
-    beat = os.environ.get("MANAGER_HEARTBEAT") or os.path.join(services_dir(), "manager", "heartbeat")
+    beat = os.environ.get("MANAGER_HEARTBEAT") or os.path.join(
+        services_dir(), os.environ.get("NEOMOON_SPEAKER") or "manager", "heartbeat"
+    )
     try:
         behind = int(os.path.getmtime(beat) - os.path.getmtime(os.path.join(d, "state.json")))
     except OSError:

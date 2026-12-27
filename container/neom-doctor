@@ -66,6 +66,15 @@ def by-age [age: any, warn: int, fail: int]: nothing -> string {
     if $age == null { "unknown" } else if $age < $warn { "ok" } else if $age < $fail { "warn" } else { "fail" }
 }
 
+# The host config, as this side sees it
+def host-config []: nothing -> record {
+    read-json ($env.NEOMOON_CONFIG? | default (if (in-container) { "/run/claude-config.json" } else { $env.HOME | path join .config claude config.json })) | default {}
+}
+
+# Whether the manager's container has its session, and the role that reads what is sent to the manager (lib/roles.nu)
+def has-manager []: nothing -> bool { (host-config | get -o manager | default true) != false }
+def speaker []: nothing -> string { if (has-manager) { "manager" } else { "mechanic" } }
+
 # --- Containers: only the host sees podman ---
 
 def start-line [role: string]: nothing -> string {
@@ -316,8 +325,9 @@ def scheduler [rows: list<record>]: nothing -> list<record> {
     } else {
         check Services scheduler.fire "scheduler last fire" (if ($last.missed? | default false) { "warn" } else { "ok" }) $"($last.name) (span ((now) - $last.ts)) ago(if ($last.missed? | default false) { ', missed: no listener took it' } else { '' })" "the alarm waits in scheduler/events until the manager's session listens again" --open ($dir | path join history.jsonl)
     }
-    let beat = file-age (at manager heartbeat)
-    let channel = check Services scheduler.channel "scheduler channel" (by-age $beat 180 600) (if $beat == null { "the manager's listener never beat" } else { $"the manager's listener beat (span $beat) ago" }) "the manager's session is down or its channel is not connected: neom session attach, then /mcp" --open (at manager start.log)
+    let who = speaker
+    let beat = file-age (at $who heartbeat)
+    let channel = check Services scheduler.channel "scheduler channel" (by-age $beat 180 600) (if $beat == null { $"the ($who)'s listener never beat" } else { $"the ($who)'s listener beat (span $beat) ago" }) $"the ($who)'s session is down or its channel is not connected: neom session attach, then /mcp" --open (container-log $who)
     [$registry $fire $channel]
 }
 
@@ -395,7 +405,7 @@ def wayland-rows []: nothing -> list<record> {
     } else if (have podman) {
         ^timeout 10 podman exec ($env.CLAUDE_CONTAINER? | default claude-emacs) python3 -I /opt/homun/wayland-globals $sock | complete
     } else { return [] }
-    let unfiltered = (read-json ($env.NEOMOON_CONFIG? | default (if (in-container) { "/run/claude-config.json" } else { $env.HOME | path join .config claude config.json })) | get -o wayland_unfiltered | default false) == true
+    let unfiltered = (host-config | get -o wayland_unfiltered | default false) == true
     let globals = $r.stdout | lines
     let found = $PRIVILEGED | where {|g| $g in $globals }
     [(if $r.exit_code == 1 {
@@ -458,7 +468,7 @@ def allow-rows []: nothing -> list<record> {
     } else { return [] }
     let said = $r.stdout | str trim
     let prompt = "permission requests are allowed at the terminal prompt only"
-    let on = (read-json ($env.NEOMOON_CONFIG? | default (if (in-container) { "/run/claude-config.json" } else { $env.HOME | path join .config claude config.json })) | get -o allow | default false) == true
+    let on = (host-config | get -o allow | default false) == true
     [(if $r.exit_code != 0 {
         check Neomoon neomoon.allow $name unknown "could not ask the manager's container"
     } else if $said == "ok" {
@@ -481,7 +491,7 @@ def allow-rows []: nothing -> list<record> {
 # none is set), as a container reaches it (the relay on its loopback) or the host does. The key
 # file is read for the request and never shown.
 def local-model-row []: nothing -> list<record> {
-    let cfg = read-json ($env.NEOMOON_CONFIG? | default (if (in-container) { "/run/claude-config.json" } else { $env.HOME | path join .config claude config.json })) | get -o local_model
+    let cfg = host-config | get -o local_model
     if $cfg == null { return [] }
     let name = "Local model"
     let url = $cfg.endpoint? | default "http://127.0.0.1:8081/v1" | url parse
@@ -657,7 +667,7 @@ def roles [rows: list<record>]: nothing -> list<record> {
         }
     }
     # Sessions behind the broker: x1 (the experiment) and every role whose session mode is headless
-    let brokers = [x1] | append (try { glob (at "*" session-mode) | where {|f| (read-text $f | default "" | lines | get -o 0) == headless } | each {|f| $f | path dirname | path basename } } catch { [] }) | uniq | where {|k| at $k | path exists }
+    let brokers = [x1] | append (try { glob (at "*" session-mode) | where {|f| (read-text $f | default "" | lines | get -o 0) == headless } | each {|f| $f | path dirname | path basename } } catch { [] }) | uniq | where {|k| (at $k | path exists) and ((has-manager) or $k != manager) }
     let sessions = $brokers | each {|k|
         let row = $rows | where name == $k | get -o 0
         let stream = [(at $k stream.jsonl) (at $k stream stream.jsonl)] | where {|f| $f | path exists } | get -o 0
@@ -730,7 +740,7 @@ def data []: nothing -> list<record> {
 # The role row's own session transcript as Neomoon follows it (the daemon's probe lists the
 # roles it tracks): the file, how long ago it was written, whether a buffer watches it and has read it all
 def transcript-fact [c: record, p: record]: nothing -> record {
-    let role = match $c.id { "scheduler.channel" => "manager", "mechanic.heartbeat" => "mechanic", _ => (if ($c.id | str starts-with "broker.") { $c.id | str substring 7.. } else { null }) }
+    let role = match $c.id { "scheduler.channel" => (speaker), "mechanic.heartbeat" => "mechanic", _ => (if ($c.id | str starts-with "broker.") { $c.id | str substring 7.. } else { null }) }
     if $role == null { return $c }
     let t = $p.transcripts? | default [] | where role == $role | get -o 0
     if $t == null { return $c }
@@ -807,8 +817,8 @@ def ask [d: record]: nothing -> nothing {
     mkdir ($file | path dirname)
     $"Failed checks:\n($failed)\n\nLast emacs attempt (daemon get view ping):\n($attempt)\n\nTail of claude-neomacs/log:\n($tail)\n" | save -f $file
     let names = $bad | get name | str join ", " | str substring 0..<300
-    ^sh ($HERE | path join homun-msg) send manager doctor-ask $"neom doctor asks for help: failed ($names). Report: ($file)"
-    print $"\nHelp request sent to the manager over the bus; details in ($file)"
+    ^sh ($HERE | path join homun-msg) send (speaker) doctor-ask $"neom doctor asks for help: failed ($names). Report: ($file)"
+    print $"\nHelp request sent to the (speaker) over the bus; details in ($file)"
 }
 
 def main [mode?: string] {

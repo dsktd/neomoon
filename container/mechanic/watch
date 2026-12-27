@@ -176,6 +176,7 @@ cal_inbox() {
 }
 
 heartbeat() {
+	[ -z "${NEOMOON_SPEAKER:-}" ] || return 0 # its session is off
 	beat=$(beat_age "$manager/heartbeat") || beat=stale
 	if [ "$beat" != stale ] && [ "$beat" -le 600 ]; then
 		rm -f "$dir/watch-stale" # the outage is over
@@ -211,6 +212,7 @@ lease_stale() {
 }
 
 boot_failed() {
+	[ -z "${NEOMOON_SPEAKER:-}" ] || return 0
 	[ -s "$manager/boot" ] || return 0
 	rec=$(cat "$manager/boot")
 	[ "$(cat "$dir/watch-boot" 2>/dev/null)" != "$rec" ] || return 0
@@ -311,6 +313,7 @@ promote() {
 
 # The takeover of the manager's duties and its handback (container/mechanic/takeover tick): urgent.
 takeover() {
+	[ -z "${NEOMOON_SPEAKER:-}" ] || return 0 # no session, no outage of it
 	body=$(python3 "$(dirname "$0")/takeover" tick) || return 0
 	[ -z "$body" ] || post "$body"
 }

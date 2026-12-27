@@ -289,6 +289,11 @@ class HeartbeatTest(WatchCase):
             self.alarms()[0]["msg"].startswith("heartbeat-stale: no heartbeat file;")
         )
 
+    def test_a_host_without_a_manager_has_no_outage(self):
+        self.env["NEOMOON_SPEAKER"] = "mechanic"
+        self.once()
+        self.assertEqual(self.posted(), [])
+
     def test_suppressed_while_update_state_says_running(self):
         self.stale()
         (self.update / "state").write_text(f"running {int(time.time()) - 60}\n")
