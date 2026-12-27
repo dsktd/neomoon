@@ -258,6 +258,14 @@
         (should (equal sent '("r"))))
       (neomoon-ui-set "ops" nil) (should-not (funcall there)))))
 
+(ert-deftest neomoon-embed-no-interrupt-of-a-role-of-another-host ()
+  (neomoon-embed-test--with t
+    (dolist (role '("r" "there:r"))
+      (neomoon-state-load (concat "session/" role) '((session (state . "running")) (turns) (blocks))))
+    (should (neomoon-talk-interruptible-p "r"))
+    (should-not (neomoon-talk-interruptible-p "there:r"))
+    (let ((neomoon-talk--compose-role "there:r")) (should-error (neomoon-talk-compose-interrupt) :type 'user-error))))
+
 (ert-deftest neomoon-embed-no-interrupt-while-only-the-api-is-waited-for ()
   (neomoon-embed-test--with t
     (let ((there (lambda () (neomoon-talk-interruptible-p "r")))
