@@ -722,8 +722,8 @@ take effect at the next start: a button on the strip offers it."
 
 ;;; Bottom
 ;; A transcript window that has left its middle gets a button in the strip, in reach of the thumb.
-;; The middle is what `neomoon-transcript--check' counts "N new" against.  The strip is drawn in
-;; the compose box's mode line, so the current buffer is not the transcript: find its window.
+;; The strip is drawn in the compose box's mode line, so the current buffer is not the
+;; transcript: find its window.
 
 (defun neomoon-phone--transcript-window ()
   "The window showing a transcript, or nil."

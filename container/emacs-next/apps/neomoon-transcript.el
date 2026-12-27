@@ -2497,7 +2497,6 @@ it is at the start, as in a new one."
       (add-hook 'post-command-hook #'neomoon-transcript--cross nil t)
       (add-hook 'post-command-hook #'neomoon-transcript--leave nil t)
       (add-hook 'window-buffer-change-functions #'neomoon-transcript--shown nil t)
-      (remove-hook 'post-command-hook 'neomoon-transcript--check t)   ; the count of new nodes in the header went (12-15)
       (add-hook 'neomoon-scroll-functions #'neomoon-transcript--scrolled nil t)
       ;; Neomacs scrolls natively only with this hook empty; evil's jump list and the pointer fix
       ;; are not needed to read (12-17)
