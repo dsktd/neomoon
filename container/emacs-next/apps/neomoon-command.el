@@ -384,7 +384,8 @@ A shell with options of its own is not that: they change what the code does."
                     (insert (if (or block (not (string-search "\n" shown))) shown (concat "\n" shown "\n")))))
       (buffer-string))))
 
-(defvar neomoon-command--cache (make-hash-table :test #'equal) "A command to its text as shown.")
+(defconst neomoon-command--cache (make-hash-table :test #'equal)
+  "A command to its text as shown; new with each load of this file.")
 
 (defun neomoon-command-text (command)
   "The shell COMMAND laid out and coloured, the code inside it too.
