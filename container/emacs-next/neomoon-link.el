@@ -354,6 +354,10 @@ blocks taken, or nil."
          (type (and (consp msg) (alist-get 'type msg)))
          (handler (cdr (assoc type neomoon-shim-handlers))))
     (cond (handler (funcall handler conn msg))
+          ;; the unit's answer, before the first line of a session on another host
+          ((alist-get 'refused msg) (neomoon-shim-absent conn (alist-get 'refused msg)))
+          ((eq (alist-get 'ok msg) t)
+           (when (plist-get (neomoon-state-meta (neomoon-shim-key conn)) :seq) (neomoon-shim--note conn 'live)))
           ((and (null type) (plist-get (neomoon-state-meta (neomoon-shim-key conn)) :seq))
            (neomoon-shim--resync conn "a line that is not JSON")))))
 
@@ -434,7 +438,8 @@ A resume is live at once: the owner sends only what came after the cursor."
                                (kinds . ,(vconcat (neomoon-shim-kinds))) (schema . ,neomoon-shim-schema)
                                ,@(and window `((window . ,window))) ,@(and since `((since . ,since)))))
         ;; a failed resume comes back as a loss (12-14: the phone's link said down for good)
-        (when (and since (neomoon-shim--conn-closer conn)) (neomoon-shim--note conn 'live)))
+        (when (and since (neomoon-shim--conn-closer conn) (not (neomoon-role-host (neomoon-shim--conn-role conn))))
+          (neomoon-shim--note conn 'live)))
     (error (neomoon-shim--lost conn (error-message-string err)))))
 
 (defun neomoon-shim-connect (role &optional socket doc)
@@ -572,12 +577,19 @@ claims a file just gone lets it go."
 (defvar neomoon-shim--procs (make-hash-table :test #'eq :weakness 'key)
   "The socket process of each connection of the local transport.")
 
+(defun neomoon-shim--dial (role socket &rest props)
+  "Connect SOCKET, ROLE's, with PROPS of `make-network-process'.
+For a role of another host it is the unit's, which is told first whom to join."
+  (let ((proc (apply #'make-network-process :name (format "neomoon-shim-%s" role) :family 'local :service socket
+                     :coding 'utf-8 :noquery t props)))
+    (when-let* ((host (neomoon-role-host role)))
+      (process-send-string proc (concat (json-serialize `((host . ,host) (session . ,(neomoon-role-key role)))) "\n")))
+    proc))
+
 (defun neomoon-shim--socket-open (conn)
   "OPEN of the local transport: connect CONN's socket; the function that closes it."
-  (let ((proc (make-network-process
-               :name (format "neomoon-shim-%s" (neomoon-shim--conn-role conn))
-               :family 'local :service (neomoon-shim--conn-socket conn)
-               :coding 'utf-8 :noquery t
+  (let ((proc (neomoon-shim--dial
+               (neomoon-shim--conn-role conn) (neomoon-shim--conn-socket conn)
                :filter (lambda (_ s) (neomoon-shim--filter conn s))
                :sentinel (lambda (p _)
                            (when (and (eq p (gethash conn neomoon-shim--procs))
@@ -595,19 +607,19 @@ claims a file just gone lets it go."
   "FETCH of the local transport: one `get WHAT' line on ROLE's socket.
 It needs no hello; CALLBACK gets the answer's line, or nil when the socket
 closes first or 30 seconds pass."
-  (let* ((parts nil) (name (list 'neomoon-shim-get role what id))
+  (let* ((parts nil) (name (list 'neomoon-shim-get role what id)) (skip (if (neomoon-role-host role) 1 0)) ; the unit's line
          (done (lambda (proc line)
                  (when callback
                    (neomoon-sched-cancel name)
                    (funcall (prog1 callback (setq callback nil)) line)
                    (when proc (delete-process proc))))))
     (condition-case nil
-        (let ((proc (make-network-process
-                     :name "neomoon-shim-result" :family 'local :service (neomoon-shim-socket role)
-                     :coding 'utf-8 :noquery t
+        (let ((proc (neomoon-shim--dial
+                     role (neomoon-shim-socket role)
                      :filter (lambda (p s) (push s parts)
                                (when (string-search "\n" s)
-                                 (funcall done p (car (split-string (apply #'concat (reverse parts)) "\n")))))
+                                 (let ((lines (split-string (apply #'concat (reverse parts)) "\n")))
+                                   (when (> (length lines) (1+ skip)) (funcall done p (nth skip lines))))))
                      :sentinel (lambda (p _) (unless (process-live-p p) (funcall done p nil))))))
           (neomoon-defer (lambda () (funcall done proc nil)) 30 name)
           (process-send-string proc (concat (json-serialize `((op . "get") (what . ,what) (id . ,id))) "\n")))

@@ -164,8 +164,10 @@ symbol as a colour attribute is its colour."
   "The colour of ROLE (a key): the palette's for the manager, else the
 registry's (the document role-colours) fitted to the dark ground as
 15% text, else the dim grey."
-  (or (and (equal role "manager") (neomoon-theme-color 'manager))
-      (when-let* ((hex (neomoon-get "role-colours" 'colours (intern role)))
+  (or (and (equal (neomoon-role-key role) "manager") (neomoon-theme-color 'manager))
+      (when-let* ((hex (if (neomoon-role-host role)
+                           (and-let* ((rgb (alist-get 'colour (neomoon-role-info role)))) (apply #'format "#%02x%02x%02x" rgb))
+                         (neomoon-get "role-colours" 'colours (intern role))))
                   (rgb (color-name-to-rgb hex)))
         (apply #'color-rgb-to-hex
                (append (color-blend rgb (color-name-to-rgb (neomoon-theme-color 'text)) 0.85) '(2))))

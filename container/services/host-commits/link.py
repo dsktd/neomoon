@@ -169,13 +169,13 @@ def refusal(line):
         return json.dumps({"type": "error", "error": "that is no request"})
 
 
-def follow(s, role):
-    """Join S, a follower on another host, to the session of ROLE until one of them goes. Only what
+def follow(s, role, host):
+    """Join S, a follower on HOST, to the session of ROLE until one of them goes. Only what
     reads is passed on; the rest is refused here."""
     with s, socket.socket(socket.AF_UNIX) as own:
         try:
             if not role:
-                s.sendall(json.dumps({"roles": roles()}).encode() + b"\n")
+                s.sendall(json.dumps({"you": host, "roles": roles()}).encode() + b"\n")
                 return
             own.connect(str(SERVICES / role / "stream/shim.sock"))
         except (OSError, ValueError):
@@ -219,7 +219,7 @@ def serve_session():
     if not told or "session" not in told:  # the unit went away, or is one that knows no sessions
         s.close()
         raise ConnectionError("no sessions from this unit")
-    threading.Thread(target=follow, args=(s, told["session"]), daemon=True).start()
+    threading.Thread(target=follow, args=(s, told["session"], told["from"]), daemon=True).start()
 
 
 def send(address, text):

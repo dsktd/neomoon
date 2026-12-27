@@ -194,7 +194,8 @@ The clock is read at redisplay, so an idle box runs nothing (P9)."
          (state (alist-get 'state link)) (why (alist-get 'text link)))
     (concat " To " (propertize (neomoon-role-name neomoon-talk--compose-role)
                                'face `(:foreground ,(neomoon-role-colour neomoon-talk--compose-role) :weight bold))
-            (if (memq state '(live absent)) "" (format " · link %s%s" (or state "unknown") (if (string-empty-p (or why "")) "" (concat ": " why)))))))
+            (if (memq state '(live absent)) "" (format " · link %s%s" (or state "unknown") (if (string-empty-p (or why "")) "" (concat ": " why))))
+            (if-let* ((host (neomoon-role-host neomoon-talk--compose-role))) (format " · only read from here: write on %s" host) ""))))
 
 (defun neomoon-talk-compose-status ()
   "The header line of a box in the foot: its target, the turn, what waits."
@@ -229,6 +230,8 @@ The box still has its text.")
   (interactive)
   (let ((text (string-trim (neomoon-talk--compose-text))))
     (when (string-empty-p text) (user-error "Nothing to send"))
+    (when-let* ((host (neomoon-role-host neomoon-talk--compose-role)))
+      (user-error "%s is only read from here: write on %s" (neomoon-role-name neomoon-talk--compose-role) host))
     (neomoon-talk-say neomoon-talk--compose-role text)
     (run-hook-with-args 'neomoon-talk-sent-functions neomoon-talk--compose-role)
     (neomoon-talk--compose-remember text)

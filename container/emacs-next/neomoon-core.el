@@ -175,8 +175,8 @@ The mount is $NEOMOON_LAUNCHER, else /opt/neomoon-launcher."
   (expand-file-name rel (or (getenv "NEOMOON_LAUNCHER") "/opt/neomoon-launcher")))
 
 (defun neomoon-shim-socket (role)
-  "The shim socket of ROLE's session owner."
-  (neomoon-service-file (format "%s/stream/shim.sock" role)))
+  "The shim socket of ROLE's session owner; of another host's, the unit's."
+  (neomoon-service-file (if (neomoon-role-host role) "remote-run/sock" (format "%s/stream/shim.sock" role))))
 
 (defun neomoon-sessions-socket (role)
   "The socket on which ROLE's owner serves the list of its past sessions."
@@ -682,11 +682,33 @@ The manager's name is the host's agent.json when it has one."
         (cons (cons 'manager mine) names)
       names)))
 
+;; A role of another host is named HOST:ROLE (docs/session-shim.md); what that host says of its roles is the
+;; document "ui/hosts", {self: this host's name there, hosts: {HOST: [{key, name, colour}...]}}.
+
+(defun neomoon-role-host (role)
+  "The host of ROLE when it is one of another host, HOST:ROLE; else nil."
+  (and-let* ((i (string-search ":" role))) (substring role 0 i)))
+
+(defun neomoon-role-key (role)
+  "The key of ROLE on its own host."
+  (if-let* ((host (neomoon-role-host role))) (substring role (1+ (length host))) role))
+
+(defun neomoon-role-info (role)
+  "What the host of ROLE, one of another host, says of it; else nil."
+  (and-let* ((host (neomoon-role-host role)) (key (neomoon-role-key role)))
+    (seq-find (lambda (r) (equal (alist-get 'key r) key)) (neomoon-get "ui/hosts" 'hosts (intern host)))))
+
+(defun neomoon-role-order (roles)
+  "ROLES in the order every host has: by the host's name, a host's as given.
+Until another host has said what this one is called, its own come first."
+  (let ((self (or (neomoon-get "ui/hosts" 'self) "")))
+    (seq-sort-by (lambda (r) (or (neomoon-role-host r) self)) #'string< roles)))
+
 (defun neomoon-role-name (role)
   "The display name of ROLE (a key) in the roles document, else the key with
 a capital."
-  (let ((name (neomoon-get "roles" (intern role))))
-    (if (and (stringp name) (not (string-empty-p name))) name (capitalize role))))
+  (let ((name (if (neomoon-role-host role) (alist-get 'name (neomoon-role-info role)) (neomoon-get "roles" (intern role)))))
+    (if (and (stringp name) (not (string-empty-p name))) name (capitalize (neomoon-role-key role)))))
 
 
 ;;;; Focus

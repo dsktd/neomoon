@@ -2627,6 +2627,11 @@ Left past the last reply is Done."
   (pcase-dolist (`(,role . ,id) doc)
     (when (and (stringp role) (stringp id)) (neomoon-transcript--catchup-mark role id))))
 
+(defun neomoon-transcript-catchup-follow (role)
+  "Count the unread replies of ROLE: its first reply that comes sets a marker."
+  (when neomoon-transcript-catchup
+    (neomoon-subscribe (list (concat "session/" role)) (lambda (_) (neomoon-transcript--first-mark role)))))
+
 (defun neomoon-transcript--catchup-start ()
   "Keep the read marker of every role and the pill, where catch-up is on.
 The marker is loaded from its file; the first reply that comes sets one.
@@ -2637,9 +2642,7 @@ so a slot never writes back, or starts from, a marker older than the other's."
   (neomoon-subscribe (list "read/shared") (lambda (_) (neomoon-transcript--read-shared (neomoon-get "read/shared"))))
   (neomoon-source-watch "read/shared")
   (when neomoon-transcript-catchup
-    (dolist (role neomoon-roles)
-      (neomoon-subscribe (list (concat "session/" role))
-                    (lambda (_) (neomoon-transcript--first-mark role))))
+    (mapc #'neomoon-transcript-catchup-follow neomoon-roles)
     (neomoon-region-strip-add #'neomoon-transcript-catchup-pill)))
 
 

@@ -108,3 +108,6 @@ For notes, set `messages` too (above).
 3. Try `on desktop uptime` from a session.
 
 Removing the entry and switching ends it. `on` alone names the hosts.
+
+With `sessions = true` on both ends each host's editor has a tab for the other's roles too, read only
+(`docs/session-shim.md`).

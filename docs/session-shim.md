@@ -157,7 +157,8 @@ and says one line first:
 
 `{"ok": true}` answers, and from then on the connection is that role's session socket: `hello`, snapshot,
 deltas. `{"refused": WHY}` answers instead when the host is off or does not allow it. `"session": ""` answers one
-line, `{"roles": [{"key", "name", "colour"}, ...]}`, the roles there with a session in the order of its registry.
+line, `{"you": NAME, "roles": [{"key", "name", "colour"}, ...]}`: what that host calls this one, and the roles there
+with a session in the order of its registry.
 
 The unit `neomoon-run` carries the bytes over iroh as an own protocol (docs/iroh-toolbox.md); the service
 `host-commits` on the other host opens the session (`follow` in `link.py`). It passes on `hello` and `get` and
@@ -165,6 +166,11 @@ refuses every other op, so a session cannot be acted on this way. A quiet connec
 that goes off is noticed within about 15 seconds.
 
 Any container of a host can read the other host's transcripts through it, with what the sessions printed.
+
+In the editor such a role is named `<host>:<role>` (`laptop:mechanic`), in its tab, document (`session/laptop:mechanic`)
+and transcript alike. The app `neomoon-hosts` asks each host for its roles at the start, keeps the answer in `ui/hosts` (a
+file, so a host that is off keeps its tabs, dimmed) and follows them. The tabs stand in one order on every host: by the
+host's name, then as in that host's registry (`neomoon-role-order`). Their compose box says that they are only read.
 
 ## Past sessions
 
