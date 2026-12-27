@@ -19,7 +19,8 @@
 #    home-manager activation package, GC roots under ~/claude/.services/cache/roots/<name>
 #    replaced per release; never fatal, skipped with an alarm under 100 GB free disk.
 # What is published is never rewritten: no squash and no forced push (the user, 2026-12-26). The history
-# from before the last squash stays private: only commits after the published tree go out.
+# from before the last squash stays private, also when a join with another host brings it in (docs/host-commits.md):
+# only commits after the published tree go out.
 # The release refuses to start when either checkout has uncommitted changes, and leaves the
 # dotfiles checkout on the branch it was on (also when a step fails).
 # A release killed half way is run again: every step checks whether it is done and continues with
@@ -80,30 +81,42 @@ def remote-head [dir: string, remote: string, branch: string]: nothing -> any {
     {sha: (git-in $dir rev-parse FETCH_HEAD), tree: (git-in $dir rev-parse "FETCH_HEAD^{tree}")}
 }
 
-# The commit of `branch` that `head`, a remote's {sha, tree}, publishes: itself when `branch` contains it,
-# else the newest one with its tree (the published history has other ids); null when there is none
-def published-base [dir: string, head: record, branch: string]: nothing -> any {
-    if (^git -C $dir merge-base --is-ancestor $head.sha $branch | complete | get exit_code) == 0 { return $head.sha }
-    ^git -C $dir log "--format=%H %T" $branch | lines | parse "{sha} {tree}" | where tree == $head.tree | get sha | get 0?
+# The commits of `branch` that `head`, a remote's {sha, tree}, publishes: itself when `branch` contains it, and
+# each one with its tree (another host's history has other ids, and a join brings that in too); [] when there is none
+def published [dir: string, head: record, branch: string]: nothing -> list<string> {
+    let same = git-in $dir log "--format=%H %T" $branch | lines | parse "{sha} {tree}" | where tree == $head.tree | get sha
+    let own = if (^git -C $dir merge-base --is-ancestor $head.sha $branch | complete | get exit_code) == 0 { [$head.sha] } else { [] }
+    $same | append $own | uniq
 }
 
-# Copy the commit `sha` onto `parent`: its tree, author, dates and message
-def copy-commit [dir: string, sha: string, parent: string]: nothing -> string {
+# The commits of `branch` that a publish over `head` adds, oldest first: what no published one contains
+def outgoing [dir: string, head: record, branch: string]: nothing -> list<string> {
+    git-in $dir rev-list --reverse --topo-order $branch --not ...(published $dir $head $branch) | lines
+}
+
+# Copy the commit `sha` onto `parents`: its tree, author, dates and message
+def copy-commit [dir: string, sha: string, parents: list<string>]: nothing -> string {
     let who = git-in $dir show -s "--format=%an%n%ae%n%aI%n%cn%n%ce%n%cI" $sha | lines
     let names = [GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_DATE]
     with-env ($names | zip $who | into record) {
-        git-in $dir commit-tree $"($sha)^{tree}" -p $parent -m (git-in $dir show -s --format=%B $sha)
+        git-in $dir commit-tree $"($sha)^{tree}" ...($parents | each {|p| [-p $p] } | flatten) -m (git-in $dir show -s --format=%B $sha)
     }
 }
 
-# What to push over `head`: `branch` itself when it contains `head`, else `head` with copies of the
-# later commits of `branch` on top
+# What to push over `head`: `branch` itself when that adds the outgoing commits and nothing else, else `head` with
+# copies of them on top, a join of two of them still a join. Private history a join brought in stays out
 def next-publish [dir: string, head: record, branch: string]: nothing -> string {
-    let base = published-base $dir $head $branch
-    if $base == null { error make {msg: $"($branch) in ($dir) does not have what is published"} }
-    if $base == $head.sha { return (git-in $dir rev-parse $branch) }
-    git-in $dir rev-list --reverse --first-parent $"($base)..($branch)" | lines
-        | reduce --fold $head.sha {|sha, tip| copy-commit $dir $sha $tip }
+    let known = published $dir $head $branch
+    if ($known | is-empty) { error make {msg: $"($branch) in ($dir) does not have what is published"} }
+    let new = outgoing $dir $head $branch
+    if $head.sha in $known and ($new | length) == (git-in $dir rev-list --count $"($head.sha)..($branch)" | into int) {
+        return (git-in $dir rev-parse $branch)
+    }
+    let copies = $new | reduce --fold {} {|sha, done|
+        let parents = git-in $dir show -s --format=%P $sha | split row " " | each {|p| $done | get -o $p } | compact | uniq
+        $done | insert $sha (copy-commit $dir $sha (if ($parents | is-empty) { [$head.sha] } else { $parents }))
+    }
+    $copies | get -o (git-in $dir rev-parse $branch) | default $head.sha
 }
 
 # The sha of origin's main when it already has main's tree, else ""
@@ -152,7 +165,7 @@ def guard [dir: string, remote: string, rbranch: string, branch: string, label: 
     let head = remote-head $dir $remote $rbranch
     if $head == null { return {ok: false, text: $"($label): cannot fetch ($remote) ($rbranch), refusing to overwrite it blind"} }
     let want = try { git-in $dir rev-parse $"($branch)^{tree}" } catch { return {ok: false, text: $"($label): no branch ($branch) here"} }
-    if (published-base $dir $head $branch) != null {
+    if (published $dir $head $branch | is-not-empty) {
         return {ok: true, text: $"($label): ok, ($remote) ($rbranch) is a tree ($branch) has"}
     }
     let paths = ^git -C $dir diff --name-only $head.tree $want | complete | get stdout | lines | str join ", "
@@ -166,8 +179,8 @@ def guard [dir: string, remote: string, rbranch: string, branch: string, label: 
 def leaks [dir: string, remote: string, rbranch: string, branch: string, label: string]: nothing -> record {
     let tree = try { git-in $dir ls-tree -r --name-only $branch | lines } catch { return {ok: false, text: $"($label): no branch ($branch) here"} }
     let head = remote-head $dir $remote $rbranch
-    let base = if $head == null { null } else { published-base $dir $head $branch }
-    let out = if $base == null { [] } else { git-in $dir log --format= --name-only --no-renames $"($base)..($branch)" | lines }
+    let new = if $head == null { [] } else { outgoing $dir $head $branch }
+    let out = if ($new | is-empty) { [] } else { git-in $dir show --format= --name-only --no-renames ...$new | lines }
     let bad = $tree | append $out | uniq | str join (char nl) | ^git -C $dir check-ignore --no-index --stdin | complete | get stdout | str trim
     if $bad == "" { return {ok: true, text: $"($label): ok, no ignored file in ($branch)"} }
     {ok: false, text: $"($label): REFUSED, ($branch) contains ignored local files: ($bad | lines | str join ', ')"}
