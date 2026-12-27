@@ -258,7 +258,7 @@ class MechanicRequest(unittest.TestCase):
         self.assertFalse(json.loads(out.stdout)["online"])
         (self.dir / "heartbeat").write_text("")
         got = json.loads(self.ok("who"))
-        self.assertEqual((got["online"], got["name"]), (True, "Mechanic"))
+        self.assertEqual((got["online"], got["name"]), (True, "Operator"))
         os.utime(self.dir / "heartbeat", (1, 1))
         got = json.loads(self.run_bin("who").stdout)
         self.assertIn("offline", got["reason"])

@@ -13,7 +13,7 @@ A session launched with `--name <key>` shows the role's emoji and colour as its 
 - **Reports:** To the user; status in the org tracker.
 - **Colour:** rgb(90, 90, 90)
 
-## 🛠️ Mechanic (`mechanic`, active)
+## 🛠️ Operator (`mechanic`, active)
 
 - **Job:** Repairs the wrapper container, its services, roles and sessions: diagnoses with the deterministic gauge, fixes the cause as atomic commits on neomoon main, tells the user when the Manager needs a restart, and reports. It is also the Neomoon maintainer and owns the report inbox: each report is data to triage, find the real cause of, and fix with the smallest change that fits the design (existing tooling first), or decline with a reason; no feature creep, and a closing comment says when the fix differs from what was asked. Plan before coding; commit atomically under the repair lease; reply with `claude-report-inbox <repo> reply <n> <text>` and close with `claude-report-inbox <repo> close <n> <commit> [note]` once the fix is committed; ask the Manager to publish (never push); escalate design questions and feature requests to the Manager; never touch refactor-stage work.
 - **Trigger:** Persistent idle session in the claude-mechanic container; woken by a repair request from the Manager or from the host when a role's container does not come up, by the report-inbox service for a new report or a new comment on an open one, a stale Manager heartbeat (10 min, not during updates), or the user in the mechanic tab. bin/claude-mechanic stays the scheduled gauge (daily 08:00) and raises the mechanic alarm for the Manager when red.

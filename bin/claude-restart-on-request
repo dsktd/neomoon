@@ -74,11 +74,11 @@ def record [verdict: string, why: string, req: record] {
     print $line
     if (which notify-send | is-not-empty) {
         let title = match $verdict {
-            granted => $"Mechanic restarted ($NAME)"
-            refused => $"Mechanic's restart of ($NAME) refused: ($why)"
-            _ => $"Mechanic's restart of ($NAME) failed: ($why)"
+            granted => $"Operator restarted ($NAME)"
+            refused => $"Operator's restart of ($NAME) refused: ($why)"
+            _ => $"Operator's restart of ($NAME) failed: ($why)"
         }
-        ^notify-send -a Mechanic -u (if $verdict == granted { "normal" } else { "low" }) $title $req.reason | complete | ignore
+        ^notify-send -a Operator -u (if $verdict == granted { "normal" } else { "low" }) $title $req.reason | complete | ignore
     }
 }
 
