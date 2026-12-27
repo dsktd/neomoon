@@ -22,6 +22,7 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
 - One command per Bash call, so that the user can read it: no `;`, no `&&` chains, no inline script. A pipe is fine.
   Independent commands are parallel calls; what needs more is a Nushell script file (`.nu`), written first and then
   run with `nu <file>`. In it quote commit ids, and write text that holds quotes as `r#'...'#`.
+- A script is the last resort: first a plain command or a tool that exists; a one-off script is deleted after use.
 - Elisp goes into the running editor through the daemon (`live reload`), and you look that it is in. A restart
   of a container is rare: only for host code, the image and compiled programs, collected into one.
 - Say a change is live only when the running containers have it (`rev` in `~/claude/.services/update/images.json`).
