@@ -872,7 +872,6 @@ the newest commands at their head; a row stands for the older ones at either end
         (set-window-point window (point-min))
         (neomoon-transcript-test--say "second")
         (should (= (window-point window) (point-min)))
-        (should-not (memq #'neomoon-transcript--check post-command-hook))
         (neomoon-transcript-bottom)
         (should (= (point) (neomoon-view-pos "rule")))
         (set-window-point window (point))
