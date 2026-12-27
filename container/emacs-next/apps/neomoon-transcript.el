@@ -76,13 +76,9 @@
   "The share of the window's height an inline image may take."
   :type 'number :group 'neomoon-transcript)
 (defcustom neomoon-transcript-effect t
-  "Non-nil: a command's text settles into its layout when it is complete."
+  "Non-nil: a command's text settles into its layout when it is complete, and
+its row in the history comes bright and fades when it is done."
   :type 'boolean :group 'neomoon-transcript)
-(defcustom neomoon-transcript-move nil
-  "How a finished command goes into the history: any of these together.
-`fold': its lines close first.  `drop': the history makes room for it.
-`cool': it comes bright and fades."
-  :type '(set (const fold) (const drop) (const cool)) :group 'neomoon-transcript)
 
 
 ;;;; Tools
@@ -1306,13 +1302,7 @@ be played) or `played'.")
   (when (and neomoon-transcript-effect (neomoon-fx-available-p) (not neomoon-reduced-motion))
     (puthash id 'complete (or neomoon-transcript--written (setq neomoon-transcript--written (make-hash-table :test #'equal))))))
 
-(defvar-local neomoon-transcript--moving nil
-  "The finished commands to show on their way, (ID . CLOSES): whether it closes
-in its old place, or has come into the history.")
-
-(defun neomoon-transcript--moves-p (kind)
-  "Whether commands go into the history with KIND here."
-  (and (memq kind neomoon-transcript-move) (neomoon-fx-available-p) (not neomoon-reduced-motion)))
+(defvar-local neomoon-transcript--moved nil "The finished commands that came into the history since the last draw.")
 
 (defun neomoon-transcript--read-in-p (key)
   "Whether the point of someone who reads here is in the node KEY."
@@ -1328,17 +1318,9 @@ One that ended stays while point is in it.  Not an agent's: Live has that."
                  (key (car node)) (at (gethash key ran)))
             (cond ((not result) (and (equal turn "running") (puthash key t ran)))
                   ((not at) nil)   ; it ended before it was seen
-                  ((and (consp at) (< (float-time) (car at))))   ; its lines close
-                  ((and (not (consp at)) (< (- (float-time) (if (numberp at) at (puthash key (float-time) ran))) neomoon-transcript-done-secs)))
+                  ((< (- (float-time) (if (numberp at) at (puthash key (float-time) ran))) neomoon-transcript-done-secs))
                   ((neomoon-transcript--read-in-p key) (cl-pushnew key neomoon-transcript--kept :test #'equal) t)
-                  ((and (not (consp at)) (neomoon-transcript--moves-p 'fold))
-                   (puthash key (list (+ (float-time) 0.3)) ran)
-                   (push (cons key t) neomoon-transcript--moving)
-                   (neomoon-defer #'neomoon-transcript--done-fold 0.3 'neomoon-transcript-folds)
-                   t)
-                  (t (remhash key ran)
-                     (when neomoon-transcript-move (push (list key) neomoon-transcript--moving))
-                     nil)))))))
+                  (t (remhash key ran) (when neomoon-transcript-effect (push key neomoon-transcript--moved)) nil)))))))
 
 (defun neomoon-transcript--leave ()
   "After a command: a finished one that point has left folds."
@@ -2911,21 +2893,7 @@ one lists them all.  The id of the chosen session goes to the kill ring."
       px = mix(grey(px), px, e);
     }\n")
 
-;; The value of `fold' and `drop' is how far the text below goes; of `cool' the height of a line.
-(neomoon-fx-defkind 'fold "    w = 0.0;
-    if (x >= 0.0) {
-      let left = 1.0 - min(x, 1.0);
-      let away = (1.0 - left * left) * b.w * s;
-      if (q.y + away < size.y) { px = shot(p + vec2<f32>(0.0, away)); }
-      else { px = shot(a.xy * s + vec2<f32>(size.x - 2.0 * s, size.y - 2.0 * s)); }
-    }\n")
-
-(neomoon-fx-defkind 'drop "    w = 0.0;
-    if (x >= 0.0 && x < 1.0) {
-      let away = (1.0 - x) * (1.0 - x) * b.w * s;
-      if (q.y + away < size.y) { px = shot(p + vec2<f32>(0.0, away)); }
-    }\n")
-
+;; A command that came into the history; the value is the height of a line.
 (neomoon-fx-defkind 'cool "    w = 0.25;
     if (x >= 0.0 && x < 1.0) {
       let ground = shot(a.xy * s + vec2<f32>(size.x - 2.0 * s, 0.5 * b.w * s));
@@ -2933,19 +2901,12 @@ one lists them all.  The id of the chosen session goes to the kill ring."
       px = clamp(ground + (base.rgb - ground) * (1.0 + 1.2 * k), vec3<f32>(0.0), vec3<f32>(1.0));
     }\n")
 
-(defun neomoon-transcript--move-play (buf id closes)
-  "Show the finished command ID of BUF on its way into the history.
-CLOSES while it is in its old place."
-  (let ((mark (lambda (kind spot value secs)
-                (neomoon-fx-mark (list 'neomoon-transcript-move kind id) kind spot (neomoon-fx-rgb 'accent) :value value :duration secs :restart t)))
-        (line (with-current-buffer buf (default-line-height))) (bottom (nth 3 (window-inside-pixel-edges (get-buffer-window buf t)))))
-    (unless closes (neomoon-fx-unmark (list 'neomoon-transcript-move 'fold id)))
-    (pcase-let ((`(,x ,y ,w ,h) (neomoon-fx-node-rect buf id 'node)))
-      (cond ((not y))   ; off screen
-            (closes (when (> h (* 1.5 line)) (funcall mark 'fold (list x (+ y line) w (- bottom y line)) (- h line) 0.25)))
-            ;; one line there: its body is folded, and the rect counts it
-            (t (when (memq 'drop neomoon-transcript-move) (funcall mark 'drop (list x y w (- bottom y)) line 0.35))
-               (when (memq 'cool neomoon-transcript-move) (funcall mark 'cool (list x y w line) line 1.5)))))))
+(defun neomoon-transcript--cool (buf id)
+  "Have the finished command ID come bright into the history of BUF and fade."
+  (let ((line (with-current-buffer buf (default-line-height))))
+    (neomoon-fx-mark (list 'neomoon-transcript-cool id) 'cool
+                     (lambda () (pcase (neomoon-fx-node-rect buf id 'node) (`(,x ,y ,w ,_) (list x y w line))))   ; its folded body counts there
+                     (neomoon-fx-rgb 'accent) :value line :duration 1.5 :restart t)))
 
 (defun neomoon-transcript--fx (buf)
   "The marks a transcript wants: a caret on the reply being written and an LED
@@ -2971,8 +2932,7 @@ A delta glows the node it grew; a new ask pulses the head."
                                     :duration 0.4 :restart t)
                    (puthash id 'played neomoon-transcript--written)))
                neomoon-transcript--written))
-    (pcase-dolist (`(,id . ,closes) (prog1 neomoon-transcript--moving (setq neomoon-transcript--moving nil)))
-      (neomoon-transcript--move-play buf id closes))
+    (dolist (id (prog1 neomoon-transcript--moved (setq neomoon-transcript--moved nil))) (neomoon-transcript--cool buf id))
     (append (and open (list (list (list 'caret role) 'caret (alist-get 'id open) 'end (neomoon-fx-rgb 'accent))))
             (and led (list (list (list 'led role) 'led "rule" 'line (neomoon-fx-rgb led)))))))
 
