@@ -35,8 +35,8 @@ no store, no extra crate.
 Today:
 
 - `neomoon-run/1` (`core/neomoon-run/`): reading commands on another host and short notes from a role
-  to a role there (`docs/remote-run.md`), and the launcher's commits, as git's own bytes
-  (`docs/host-commits.md`).
+  to a role there (`docs/remote-run.md`), the launcher's commits, as git's own bytes
+  (`docs/host-commits.md`), and the sessions there, read only (`docs/session-shim.md`).
 - `neomoon/1` and `neomoon-pair/1` (`container/services/neomoon-iroh/`): the phone's and a laptop's
   way to the gateway and to forwarded services, and pairing (`docs/iroh-tunnel.md`).
 - `DUMBPIPEV0`, dumbpipe's protocol: one TCP connection through iroh. The same service speaks it for

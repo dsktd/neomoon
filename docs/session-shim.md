@@ -147,6 +147,25 @@ The text of a say is cleaned when it is made (escape sequences and control chara
 and tab go, as `clean` of the daemon's `broker.rs` does), so what is sent is what the session holds. A
 device without the bus files (a phone) settles a say by the session's block alone.
 
+## Following a session of another host
+
+With `sessions` set for a host on both ends (`programs.neomoon.hosts.<name>`, off by default) an editor here
+follows the sessions there. It opens the socket of its own host's unit, `~/claude/.services/remote-run/sock`,
+and says one line first:
+
+    {"host": "laptop", "session": "mechanic"}
+
+`{"ok": true}` answers, and from then on the connection is that role's session socket: `hello`, snapshot,
+deltas. `{"refused": WHY}` answers instead when the host is off or does not allow it. `"session": ""` answers one
+line, `{"roles": [{"key", "name", "colour"}, ...]}`, the roles there with a session in the order of its registry.
+
+The unit `neomoon-run` carries the bytes over iroh as an own protocol (docs/iroh-toolbox.md); the service
+`host-commits` on the other host opens the session (`follow` in `link.py`). It passes on `hello` and `get` and
+refuses every other op, so a session cannot be acted on this way. A quiet connection is kept open by iroh; a host
+that goes off is noticed within about 15 seconds.
+
+Any container of a host can read the other host's transcripts through it, with what the sessions printed.
+
 ## Past sessions
 
 A role's broker also serves the `sessions` document, read only and in the same socket form, on

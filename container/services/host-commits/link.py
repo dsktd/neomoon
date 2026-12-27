@@ -1,10 +1,11 @@
 """host-commits: the container end of the link between the user's hosts. Each host has the others' launcher
-commits within minutes (docs/host-commits.md), and a role can send a role of another host a short note
-(docs/remote-run.md).
+commits within minutes (docs/host-commits.md), a role can send a role of another host a short note
+(docs/remote-run.md), and an editor there can follow the sessions here (docs/session-shim.md).
 
   link.py loop          serve this host's main to the others, and every 2 minutes fetch theirs into
                         refs/remotes/hosts/<host> and take it in (bin/neom-land take); put the notes
-                        that other hosts send on the bus of the role they are for
+                        that other hosts send on the bus of the role they are for; join an editor of
+                        another host to the session it follows, reading only
   link.py pipe <host>   the transport of that fetch: stdin and stdout are joined to <host>'s git
   link.py note <role>@<host> <message>
                         send a note (what `neom-msg send <role>@<host> <message>` runs): exit 0
@@ -145,6 +146,82 @@ def take_note():
     threading.Thread(target=answer_note, args=(s, note), daemon=True).start()
 
 
+def roles():
+    """The roles here that have a session, in the registry's order."""
+    file = os.environ.get("ROLES_FILE") or "/opt/neomoon-launcher/container/roles.json"
+    known = json.loads(Path(file).read_text())
+    try:
+        known["manager"]["name"] = json.loads((SERVICES / "identities/agent.json").read_text())["name"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # the host gave the manager no name of its own
+    return [{"key": key, "name": role.get("name") or key.capitalize(), "colour": role.get("colour")}
+            for key, role in known.items() if (SERVICES / key / "stream/shim.sock").exists()]
+
+
+def refusal(line):
+    """None when LINE, one that a follower says to a session, only reads; else the answer to it."""
+    try:
+        said = json.loads(line)
+        if said["op"] in ("hello", "get"):
+            return None
+        return json.dumps({"type": "ack", "id": said.get("id"), "ok": False, "error": "from another host a session is only read"})
+    except (ValueError, KeyError, TypeError):
+        return json.dumps({"type": "error", "error": "that is no request"})
+
+
+def follow(s, role):
+    """Join S, a follower on another host, to the session of ROLE until one of them goes. Only what
+    reads is passed on; the rest is refused here."""
+    with s, socket.socket(socket.AF_UNIX) as own:
+        try:
+            if not role:
+                s.sendall(json.dumps({"roles": roles()}).encode() + b"\n")
+                return
+            own.connect(str(SERVICES / role / "stream/shim.sock"))
+        except (OSError, ValueError):
+            return  # no session now: the follower sees the end and tries again
+        lock = threading.Lock()
+
+        def down():
+            try:
+                for line in own.makefile("rb"):
+                    with lock:
+                        s.sendall(line)
+            except OSError:
+                pass
+            hang_up(s)
+
+        threading.Thread(target=down, daemon=True).start()
+        try:
+            with s.makefile("rb") as says:
+                while (line := says.readline(65536)).endswith(b"\n"):
+                    if (no := refusal(line)) is None:
+                        own.sendall(line)
+                    else:
+                        with lock:
+                            s.sendall(no.encode() + b"\n")
+        except OSError:
+            pass
+        hang_up(own)
+
+
+def hang_up(s):
+    try:
+        s.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+def serve_session():
+    """Wait until another host follows a session, and serve it while the next one is waited for."""
+    s = unit({"session": True, "serve": True})
+    told = answer(s)
+    if not told or "session" not in told:  # the unit went away, or is one that knows no sessions
+        s.close()
+        raise ConnectionError("no sessions from this unit")
+    threading.Thread(target=follow, args=(s, told["session"]), daemon=True).start()
+
+
 def send(address, text):
     """Send TEXT to ADDRESS, `<role>@<host>`."""
     role, _, host = address.partition("@")
@@ -205,7 +282,8 @@ def take(host, last):
 
 
 def loop():
-    for one in (serve_one, take_note):
+    # an editor asks for all its sessions at once: several wait
+    for one in (serve_one, take_note, serve_session, serve_session, serve_session):
         threading.Thread(target=serve, args=(one,), daemon=True).start()
     path = HERE / "state.json"
     try:

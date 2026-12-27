@@ -1,4 +1,4 @@
-//! neomoon-run: reading commands on the user's other hosts and notes between their roles
+//! neomoon-run: reading commands on the user's other hosts, notes between their roles and their sessions
 //! (docs/remote-run.md). It runs on each host as the user, outside every container, and has both ends:
 //!
 //!   the asking end   a socket in ~/claude/.services/remote-run/, where a container's `on <host>
@@ -14,7 +14,8 @@
 //! The config, ~/.config/neomoon/hosts.json, is written by the home-manager module:
 //! `{"desktop": {"id": "<id>", "read": true, "commits": true, "messages": true}}`: a host that can be
 //! asked, with `read` one that may ask here, with `commits` one the launcher's commits travel to and
-//! from, and with `messages` one notes travel to and from. The key is
+//! from, with `messages` one notes travel to and from, and with `sessions` one whose sessions can be
+//! followed here and that can follow the ones here. The key is
 //! ~/.local/state/neomoon/run/secret. No container sees either file, so none can name a host or let
 //! one in, and none can ask its own host anything.
 //!
@@ -37,6 +38,14 @@
 //!                                      same connection
 //!   {"commits": true, "host": H}       a container is joined to the one that waits on H, after
 //!                                      `{"ok": true}`; without a host it is told the names
+//!
+//! A session is followed the same way, for as long as both ends stay (docs/session-shim.md). The
+//! container that serves it passes on what reads and nothing that acts:
+//!
+//!   {"session": true, "serve": true}   a container waits; told `{"from": HOST, "session": ROLE}`, it
+//!                                      speaks that role's session protocol; "" asks for the roles
+//!   {"session": ROLE, "host": H}       a container is joined to the one that waits on H, after
+//!                                      `{"ok": true}`
 
 use std::{
     collections::BTreeMap,
@@ -78,8 +87,8 @@ const LIMIT: Duration = Duration::from_secs(30);
 const CONNECT: Duration = Duration::from_secs(15);
 /// The longest one fetch of commits may take.
 const FETCH: Duration = Duration::from_secs(600);
-/// The containers that may wait to serve commits, or to take notes; one more takes the place of the
-/// oldest.
+/// The containers that may wait to serve commits, to take notes or to serve a session, each; one more
+/// takes the place of the oldest.
 const WAITING: usize = 4;
 /// The longest note: with the sending role before it, it fits the bus's 500 bytes.
 const TEXT: usize = 400;
@@ -99,6 +108,8 @@ struct Host {
     commits: bool,
     /// Whether notes for roles travel to and from it.
     messages: bool,
+    /// Whether it may follow the sessions here, and they its own.
+    sessions: bool,
 }
 
 type Hosts = BTreeMap<String, Host>;
@@ -112,13 +123,15 @@ struct Unit {
     waiting: Mutex<Vec<Local>>,
     /// The containers that wait to take notes, the newest last.
     takers: Mutex<Vec<Local>>,
+    /// The containers that wait to serve a session, the newest last.
+    sitters: Mutex<Vec<Local>>,
     /// When each host sent its last notes.
     sent: Mutex<BTreeMap<String, Vec<Instant>>>,
 }
 
 impl Unit {
     fn new(hosts: Hosts) -> Arc<Self> {
-        Arc::new(Unit { hosts, waiting: Mutex::default(), takers: Mutex::default(), sent: Mutex::default() })
+        Arc::new(Unit { hosts, waiting: Mutex::default(), takers: Mutex::default(), sitters: Mutex::default(), sent: Mutex::default() })
     }
 
     /// Take the note V of the host NAME to a container here: `{"ok": HOW}` or `{"refused": WHY}`.
@@ -194,14 +207,15 @@ fn hosts(text: &str) -> Result<Hosts> {
             let id = h["id"].as_str().with_context(|| format!("{name}: no id"))?;
             let id = EndpointId::from_str(id).ok().with_context(|| format!("{name}: bad id"))?;
             let on = |flag: &str| h[flag] == json!(true);
-            Ok((name.clone(), Host { id, read: on("read"), commits: on("commits"), messages: on("messages") }))
+            let host = Host { id, read: on("read"), commits: on("commits"), messages: on("messages"), sessions: on("sessions") };
+            Ok((name.clone(), host))
         })
         .collect()
 }
 
 /// The host ID, when it may do anything here.
 fn guest<'a>(hosts: &'a Hosts, id: &EndpointId) -> Option<(&'a str, &'a Host)> {
-    hosts.iter().find(|(_, h)| h.id == *id && (h.read || h.commits || h.messages)).map(|(name, h)| (name.as_str(), h))
+    hosts.iter().find(|(_, h)| h.id == *id && (h.read || h.commits || h.messages || h.sessions)).map(|(name, h)| (name.as_str(), h))
 }
 
 /// This host's key, made on the first run.
@@ -328,20 +342,20 @@ async fn run(argv: &[String], w: &mut (impl AsyncWrite + Unpin)) -> Result<Strin
     Ok(format!("exit {code}"))
 }
 
-/// Join PEER, the stream of the host NAME, to a container that waits to serve commits.
-async fn hand(name: &str, peer: &mut (impl AsyncRead + AsyncWrite + Unpin), waiting: &Mutex<Vec<Local>>) -> Result<String> {
+/// Join PEER, a stream of another host, to a container of WAITING, which is told TOLD first.
+async fn hand(told: Value, peer: &mut (impl AsyncRead + AsyncWrite + Unpin), waiting: &Mutex<Vec<Local>>, limit: Duration) -> Result<String> {
     loop {
         let next = waiting.lock().unwrap().pop();
         let Some(mut container) = next else {
-            say(peer, json!({"refused": "no container serves its commits now"})).await?;
-            return Ok("nobody serves them".into());
+            say(peer, json!({"refused": "no container there serves that now"})).await?;
+            return Ok("nobody serves it".into());
         };
         // one that went away since it asked cannot be told: the next one
-        if say(&mut container, json!({"from": name})).await.is_err() {
+        if say(&mut container, told.clone()).await.is_err() {
             continue;
         }
         say(peer, json!({"ok": true})).await?;
-        let (_, sent) = timeout(FETCH, copy_bidirectional(peer, &mut container)).await.context("it took too long")??;
+        let (_, sent) = timeout(limit, copy_bidirectional(peer, &mut container)).await.context("it took too long")??;
         return Ok(format!("{} kB sent", sent.div_ceil(1024)));
     }
 }
@@ -360,13 +374,29 @@ async fn serve(conn: Connection, unit: Arc<Unit>) -> Result<()> {
                 let (request, recv) = timeout(CONNECT, line(recv)).await??;
                 if request["commits"] == json!(true) {
                     let how = if host.commits {
-                        hand(&name, &mut join(recv, &mut send), &unit.waiting).await?
+                        hand(json!({"from": name}), &mut join(recv, &mut send), &unit.waiting, FETCH).await?
                     } else {
                         say(&mut send, json!({"refused": "that host does not share its commits with this one"})).await?;
                         "refused".into()
                     };
                     eprintln!("neomoon-run: {name}: commits: {how}");
                     let _ = send.finish(); // already, when the container said its last
+                    let _ = send.stopped().await;
+                    return Ok(());
+                }
+                if let Some(of) = request["session"].as_str() {
+                    let how = if !host.sessions {
+                        say(&mut send, json!({"refused": "that host does not show its sessions to this one"})).await?;
+                        "refused".into()
+                    } else if !of.is_empty() && !role(of) {
+                        say(&mut send, json!({"refused": "that is no role's name"})).await?;
+                        "refused".into()
+                    } else {
+                        eprintln!("neomoon-run: {name}: session {of:?}: asked for");
+                        hand(json!({"from": name, "session": of}), &mut join(recv, &mut send), &unit.sitters, Duration::MAX).await?
+                    };
+                    eprintln!("neomoon-run: {name}: session {of:?}: {how}");
+                    let _ = send.finish();
                     let _ = send.stopped().await;
                     return Ok(());
                 }
@@ -417,14 +447,21 @@ async fn ask(endpoint: &Endpoint, addr: impl Into<EndpointAddr>, request: Value,
     Ok(())
 }
 
-/// Join CONTAINER to the one that serves commits on the host at ADDR. An error is one from before that.
-async fn fetch(endpoint: &Endpoint, addr: impl Into<EndpointAddr>, container: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<()> {
+/// Join CONTAINER to the one that serves REQUEST, commits or a session, on the host at ADDR. An error is
+/// one from before that.
+async fn fetch(
+    endpoint: &Endpoint,
+    addr: impl Into<EndpointAddr>,
+    request: Value,
+    container: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    limit: Duration,
+) -> Result<()> {
     let conn = timeout(CONNECT, endpoint.connect(addr, ALPN)).await.context("it does not answer: is it on?")??;
     let (mut send, recv) = conn.open_bi().await?;
-    say(&mut send, json!({"commits": true})).await?;
-    // git at both ends notices a stream that breaks off; there is nobody else to tell
-    if let Ok(Err(e)) = timeout(FETCH, copy_bidirectional(container, &mut join(recv, send))).await {
-        eprintln!("neomoon-run: commits: {e}");
+    say(&mut send, request).await?;
+    // both ends notice a stream that breaks off; there is nobody else to tell
+    if let Ok(Err(e)) = timeout(limit, copy_bidirectional(container, &mut join(recv, send))).await {
+        eprintln!("neomoon-run: a stream broke off: {e}");
     }
     conn.close(0u32.into(), b"done");
     Ok(())
@@ -438,8 +475,17 @@ async fn local(stream: UnixStream, endpoint: Endpoint, unit: Arc<Unit>) -> Resul
     let hosts = &unit.hosts;
     let commits = request["commits"] == json!(true);
     let note = !request["note"].is_null();
-    if (commits || note) && request["serve"] == json!(true) {
-        let mut waiting = if commits { &unit.waiting } else { &unit.takers }.lock().unwrap();
+    let session = !request["session"].is_null();
+    if (commits || note || session) && request["serve"] == json!(true) {
+        let mut waiting = if commits {
+            &unit.waiting
+        } else if note {
+            &unit.takers
+        } else {
+            &unit.sitters
+        }
+        .lock()
+        .unwrap();
         if waiting.len() == WAITING {
             waiting.remove(0);
         }
@@ -447,7 +493,7 @@ async fn local(stream: UnixStream, endpoint: Endpoint, unit: Arc<Unit>) -> Resul
         return Ok(());
     }
     let name = request["host"].as_str().unwrap_or("");
-    if name.is_empty() && !note && (commits || !hosts.is_empty()) {
+    if name.is_empty() && !note && !session && (commits || !hosts.is_empty()) {
         let names: String = hosts.iter().filter(|(_, h)| h.commits || !commits).map(|(name, _)| format!("{name}\n")).collect();
         say(&mut w, json!({"out": names})).await?;
         return say(&mut w, json!({"exit": 0})).await;
@@ -458,7 +504,11 @@ async fn local(stream: UnixStream, endpoint: Endpoint, unit: Arc<Unit>) -> Resul
             if hosts.is_empty() { "none is set up (docs/remote-run.md)".into() } else { hosts.keys().cloned().collect::<Vec<_>>().join(", ") }
         )),
         Some(host) if commits && !host.commits => Err(anyhow::anyhow!("{name}: this host does not share its commits with it")),
-        Some(host) if commits => fetch(&endpoint, host.id, &mut w).await.with_context(|| name.to_owned()),
+        Some(host) if commits => fetch(&endpoint, host.id, json!({"commits": true}), &mut w, FETCH).await.with_context(|| name.to_owned()),
+        Some(host) if session && !host.sessions => Err(anyhow::anyhow!("{name}: this host follows no sessions there: it has no `sessions`")),
+        Some(host) if session => {
+            fetch(&endpoint, host.id, json!({"session": request["session"]}), &mut w, Duration::MAX).await.with_context(|| name.to_owned())
+        }
         Some(host) if note && !host.messages => Err(anyhow::anyhow!("{name}: this host sends it no notes: it has no `messages`")),
         Some(host) if note => ask(&endpoint, host.id, json!({"note": request["note"]}), &mut w).await.with_context(|| name.to_owned()),
         Some(host) => match argv(&request) {
@@ -552,7 +602,7 @@ mod tests {
     }
 
     fn one(id: EndpointId, read: bool) -> Hosts {
-        BTreeMap::from([("laptop".to_owned(), Host { id, read, commits: false, messages: false })])
+        BTreeMap::from([("laptop".to_owned(), Host { id, read, commits: false, messages: false, sessions: false })])
     }
 
     /// Both ends of a container's connection: the unit's, and the container's own.
@@ -567,14 +617,14 @@ mod tests {
     async fn fetched(commits: bool, waiting: Vec<Local>, says: &[u8]) -> String {
         let (client, server) = (endpoint().await, endpoint().await);
         let addr = server.addr();
-        let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), Host { id: client.id(), read: true, commits, messages: false })]));
+        let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), Host { id: client.id(), read: true, commits, messages: false, sessions: false })]));
         *unit.waiting.lock().unwrap() = waiting;
         tokio::spawn(async move {
             let conn = server.accept().await.unwrap().await.unwrap();
             serve(conn, unit).await.unwrap();
         });
         let (mut joined, mut own) = container();
-        let asked = tokio::spawn(async move { fetch(&client, addr, &mut joined).await });
+        let asked = tokio::spawn(async move { fetch(&client, addr, json!({"commits": true}), &mut joined, FETCH).await });
         own.write_all(says).await.unwrap();
         own.shutdown().await.unwrap();
         let mut got = String::new();
@@ -604,11 +654,60 @@ mod tests {
         assert!(fetched(true, vec![], b"").await.contains("no container"));
     }
 
+    /// A container on a host whose config names it `laptop`, with SESSIONS, that asks for the session OF;
+    /// WAITING serve them there.
+    async fn followed(sessions: bool, waiting: Vec<Local>, of: &str) -> UnixStream {
+        let (client, server) = (endpoint().await, endpoint().await);
+        let addr = server.addr();
+        let host = Host { id: client.id(), read: false, commits: true, messages: true, sessions };
+        let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), host)]));
+        *unit.sitters.lock().unwrap() = waiting;
+        tokio::spawn(async move {
+            let conn = server.accept().await.unwrap().await.unwrap();
+            let _ = serve(conn, unit).await;
+        });
+        let (mut joined, own) = container();
+        let request = json!({"session": of});
+        tokio::spawn(async move { fetch(&client, addr, request, &mut joined, Duration::MAX).await });
+        own
+    }
+
+    #[tokio::test]
+    async fn a_session_is_followed_both_ways_until_an_end_goes() {
+        let (first, mut serves) = container();
+        let (gone, _) = container();
+        let mut own = followed(true, vec![first, gone], "mechanic").await;
+        assert_eq!(line(&mut serves).await.unwrap().0, json!({"from": "laptop", "session": "mechanic"}));
+        assert_eq!(line(&mut own).await.unwrap().0, json!({"ok": true}));
+        for n in 0..3 {
+            say(&mut own, json!({"op": n})).await.unwrap();
+            assert_eq!(line(&mut serves).await.unwrap().0, json!({"op": n}));
+            say(&mut serves, json!({"delta": n})).await.unwrap();
+            assert_eq!(line(&mut own).await.unwrap().0, json!({"delta": n}));
+        }
+        drop(serves);
+        let mut rest = String::new();
+        timeout(Duration::from_secs(10), own.read_to_string(&mut rest)).await.expect("the end is told").unwrap();
+        assert_eq!(rest, "");
+    }
+
+    #[tokio::test]
+    async fn a_session_is_refused_without_the_flag_a_container_or_a_role() {
+        for (sessions, waiting, of, why) in [
+            (false, vec![container().0], "mechanic", "does not show"),
+            (true, vec![], "mechanic", "no container"),
+            (true, vec![container().0], "../user", "no role's name"),
+        ] {
+            let said = line(followed(sessions, waiting, of).await).await.unwrap().0;
+            assert!(said["refused"].as_str().unwrap().contains(why), "{said}");
+        }
+    }
+
     /// A unit whose config names CLIENT `laptop`, with MESSAGES, and where it listens.
     async fn noting(client: &Endpoint, messages: bool) -> (Arc<Unit>, EndpointAddr) {
         let server = endpoint().await;
         let addr = server.addr();
-        let host = Host { id: client.id(), read: true, commits: false, messages };
+        let host = Host { id: client.id(), read: true, commits: false, messages, sessions: false };
         let unit = Unit::new(BTreeMap::from([("laptop".to_owned(), host)]));
         let served = unit.clone();
         tokio::spawn(async move {
@@ -711,7 +810,9 @@ mod tests {
         assert_eq!(guest(&h, &a).map(|(name, h)| (name, h.read, h.commits, h.messages)), Some(("desktop", true, false, false)));
         assert!(guest(&h, &b).is_none());
         let h = hosts(&json!({"work": {"id": b.to_string(), "messages": true}}).to_string()).unwrap();
-        assert!(guest(&h, &b).is_some_and(|(_, h)| h.messages && !h.read));
+        assert!(guest(&h, &b).is_some_and(|(_, h)| h.messages && !h.read && !h.sessions));
+        let h = hosts(&json!({"work": {"id": b.to_string(), "sessions": true}}).to_string()).unwrap();
+        assert!(guest(&h, &b).is_some_and(|(_, h)| h.sessions && !h.messages));
         assert!(hosts(r#"{"x": {"id": "nope"}}"#).is_err());
         assert!(hosts("[]").is_err());
         assert!(hosts("{}").unwrap().is_empty());
