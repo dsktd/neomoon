@@ -185,37 +185,3 @@ Here it is a service like any other, off until needed: `claude-services start <n
 Its port answers at `127.0.0.1:<port>` in every role's container (one tool, shared by all), with no `neom port add`; a first start may download images, so
 wait for the port in the background. Stop it when the work is done. A recreate of this container leaves it running, and
 a stop on the host stops it here too. You cannot add one: tell the user which unit and port to declare.
-
-## The LAN binary cache (the `cache` service)
-
-`container/services/cache/` (shipped like `proxy`) runs harmonia on `127.0.0.1:5000`, serving
-`/nix/store` as a Nix binary cache signed with `~/claude/.services/cache/secret.key`. The pair
-(`nix-store --generate-binary-cache-key neomoon-lan-1`) is made on the first start; the secret is mode
-0600 and is never printed or logged, `public.key` is what hosts trust. The proxy exposes it at
-`http://<host>:8080/cache/` behind its basic auth (`handle_path` strips the prefix);
-`curl http://127.0.0.1:5000/nix-cache-info` is the local check. Serving copies nothing: the cost is
-the closures `neom release` builds in its step 8. Start it with `claude-services start cache`.
-
-`neom release` step 8, "warm cache", runs after the CI wait, never fails the release and is
-idempotent: it builds Neomoon's `neom-follow` and `deps` and each dotfiles host's
-`homeConfigurations.<host>.activationPackage`, with GC roots in
-`~/claude/.services/cache/roots/<name>` (the current release only: a name built again replaces its
-root). Below 100 GB free on the store's disk it builds nothing and alarms the manager
-(`cache-skipped`); a failed build is `cache-warm-failed`. `dry-run` lists it.
-
-Host side (the user applies it in the dotfiles; agents do not edit them), in the host's nix settings:
-
-```nix
-nix.settings = {
-  extra-substituters = [ "http://<lan-host>:8080/cache" ];
-  extra-trusted-public-keys = [ "neomoon-lan-1:<public.key, after the colon>" ];
-  netrc-file = "~/.config/nix/netrc";
-  fallback = true;
-  connect-timeout = 3;
-};
-```
-
-and `~/.config/nix/netrc` (mode 0600, by hand): `machine <lan-host> login claude password <proxy
-password>`. A user-level substituter needs the user in `trusted-users` (or the system's
-`trusted-substituters`): check `nix show-config | grep trusted`. `fallback` and the short timeout let
-a host off the LAN carry on without it.
