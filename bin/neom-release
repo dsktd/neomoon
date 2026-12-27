@@ -6,10 +6,10 @@
 # 1. publish Neomoon: main's commits since the last publish go on top of what is published, pushed to
 #    origin and tangled, `history` moved to main; under the repair lease, refused when the tree
 #    is dirty; skipped when origin's main already has main's tree;
-# 2. bump the dotfiles pin (`just update neomoon`) and commit it on nixnixnix-history; skipped when the
-#    pin already is the published commit;
-# 3. publish the dotfiles the same way (nixnixnix-history's new commits onto desocketed's nixnixnix);
-#    skipped when desocketed's nixnixnix already has that tree;
+# 2. bump the dotfiles pin (`just update neomoon`) and commit it on nixnixnix; skipped when the pin
+#    already is the published commit;
+# 3. push the dotfiles' nixnixnix to origin as it is, one plain history as `just sync` there keeps it;
+#    skipped when origin's nixnixnix already has that tree;
 # 4. report the dotfiles CI run of the pushed commit, waiting up to 40 minutes (never fatal: hosts
 #    follow only a passed run, `neom-follow` checks that);
 # 5. report the conclusion of Neomoon's publish workflow run for the commit (never fatal);
@@ -18,8 +18,8 @@
 # What is published is never rewritten: no squash and no forced push (the user, 2026-12-26). The history
 # from before the last squash stays private, also when a join with another host brings it in (docs/host-commits.md):
 # only commits after the published tree go out.
-# The release refuses to start when either checkout has uncommitted changes, and leaves the
-# dotfiles checkout on the branch it was on (also when a step fails).
+# The release refuses to start when a checkout has uncommitted changes or is not on its branch
+# (main, nixnixnix).
 # A release killed half way is run again: every step checks whether it is done and continues with
 # the first that is not. `dry-run` prints these steps, marks the ones it would skip, and changes
 # nothing. Only Tally's container runs it (the pushes need the maintainer's tokens). The tools come
@@ -122,16 +122,16 @@ def homun-published [repo: string]: nothing -> string {
     if $head != null and $head.tree == (git-in $repo rev-parse "main^{tree}") { $head.sha } else { "" }
 }
 
-# Does the dotfiles pin (flake.lock on nixnixnix-history) name this Neomoon commit?
+# Does the dotfiles pin (flake.lock on nixnixnix) name this Neomoon commit?
 def pin-is [dots: string, rev: string]: nothing -> bool {
     if $rev == "" { return false }
-    try { (pin lock-rev (git-in $dots show nixnixnix-history:flake.lock | from json)) == $rev } catch { false }
+    try { (pin lock-rev (git-in $dots show nixnixnix:flake.lock | from json)) == $rev } catch { false }
 }
 
-# The sha of desocketed's nixnixnix when it already has nixnixnix-history's tree, else ""
+# The sha of origin's nixnixnix when it already has the local one's tree, else ""
 def dots-published [dots: string]: nothing -> string {
-    let head = remote-head $dots desocketed nixnixnix
-    let want = try { git-in $dots rev-parse "nixnixnix-history^{tree}" } catch { return "" }
+    let head = remote-head $dots origin nixnixnix
+    let want = try { git-in $dots rev-parse "nixnixnix^{tree}" } catch { return "" }
     if $head != null and $head.tree == $want { $head.sha } else { "" }
 }
 
@@ -184,8 +184,8 @@ def leaks [dir: string, remote: string, rbranch: string, branch: string, label: 
 }
 
 def guards [repo: string, dots: string]: nothing -> list<record> {
-    [(guard $repo origin main main Homun) (guard $dots desocketed nixnixnix nixnixnix-history dotfiles)
-     (leaks $repo origin main main Neomoon) (leaks $dots desocketed nixnixnix nixnixnix-history dotfiles)]
+    [(guard $repo origin main main Homun) (guard $dots origin nixnixnix nixnixnix dotfiles)
+     (leaks $repo origin main main Neomoon) (leaks $dots origin nixnixnix nixnixnix dotfiles)]
 }
 
 def main [mode?: string] {
@@ -214,8 +214,8 @@ def main [mode?: string] {
         let published = if $bumped { dots-published $dots } else { "" }
         let skip = {|done: bool| if $done { "skip, already done: " } else { "" }}
         step 1 $"(do $skip ($sq != ''))publish Neomoon: the new commits of ($repo) main onto origin's, push to origin and tangled under the lease, history follows main($token_note)"
-        step 2 $"(do $skip $bumped)bump: just update neomoon in ($dots), commit 'neomoon: pin to the latest publish' on nixnixnix-history"
-        step 3 $"(do $skip ($published != ''))the new commits of nixnixnix-history onto desocketed's nixnixnix, and push"
+        step 2 $"(do $skip $bumped)bump: just update neomoon in ($dots), commit 'neomoon: pin to the latest publish' on nixnixnix"
+        step 3 $"(do $skip ($published != ''))push the dotfiles' nixnixnix to origin"
         step 4 $"report the dotfiles CI run of the pushed commit in ($gh_repo), up to 40 minutes \(not fatal)"
         step 5 $"report the conclusion of the publish workflow run of the commit in ($neomoon_gh) \(not fatal)"
         step 6 $"claude-report-inbox ($inbox) publish-close <published commit> <main>"
@@ -228,21 +228,10 @@ def main [mode?: string] {
     for d in [$repo $dots] {
         if (git-in $d status --porcelain --untracked-files=no) != "" { error make {msg: $"($d) has uncommitted changes"} }
     }
-    if (git-in $repo branch --show-current) != main { error make {msg: $"($repo) is not on main"} }
-
-    # The release moves the dotfiles checkout between its two branches: it goes back to the one it
-    # was on, also when a step fails
-    let orig = git-in $dots branch --show-current
-    try { release-run $repo $dots $gh_repo $neomoon_gh $inbox } catch {|e|
-        restore-branch $dots $orig
-        error make {msg: $e.msg}
+    for d in [[dir branch]; [$repo main] [$dots nixnixnix]] {
+        if (git-in $d.dir branch --show-current) != $d.branch { error make {msg: $"($d.dir) is not on ($d.branch)"} }
     }
-    restore-branch $dots $orig
-}
-
-# Check out `branch` again in `dir`
-def restore-branch [dir: string, branch: string] {
-    if $branch != "" and (git-in $dir branch --show-current) != $branch { git-in $dir checkout -q $branch | ignore }
+    release-run $repo $dots $gh_repo $neomoon_gh $inbox
 }
 
 # Steps 0 to 7 of a real release
@@ -275,7 +264,6 @@ def release-run [repo: string, dots: string, gh_repo: string, neomoon_gh: string
     if (pin-is $dots $published) {
         print "2. skip: the dotfiles pin already is the published Neomoon"
     } else {
-        git-in $dots checkout nixnixnix-history | ignore
         let r = do { cd $dots; ^nix shell nixpkgs#just -c just update neomoon | complete }
         if $r.exit_code != 0 { error make {msg: $"just update neomoon failed: ($r.stderr | str trim)"} }
         let r = do { cd $dots; ^nix shell nixpkgs#just -c just check | complete }
@@ -286,14 +274,10 @@ def release-run [repo: string, dots: string, gh_repo: string, neomoon_gh: string
     # 3. publish the dotfiles
     let pushed = dots-published $dots
     let dsha = if $pushed != "" {
-        print $"3. skip: desocketed nixnixnix ($pushed | str substring 0..11) already has the dotfiles tree"
+        print $"3. skip: origin nixnixnix ($pushed | str substring 0..11) already has the dotfiles tree"
         $pushed
     } else {
-        let tip = next-publish $dots (remote-head $dots desocketed nixnixnix) nixnixnix-history
-        git-in $dots checkout nixnixnix | ignore
-        # Fails, before the push, when nixnixnix has commits of its own that are not published
-        git-in $dots merge -q --ff-only $tip | ignore
-        push $dots desocketed HEAD nixnixnix
+        push $dots origin nixnixnix nixnixnix
         git-in $dots rev-parse HEAD
     }
 
