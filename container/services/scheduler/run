@@ -6,6 +6,8 @@ set -u
 cd "$(dirname "$0")" || exit
 # Installed once into the persistent profile, like usage-db does
 command -v python3 >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#python3 || exit
+# Without the manager's session the mechanic takes the alarms: its beat on the shared mount
+[ -z "${NEOMOON_SPEAKER:-}" ] || export SCHEDULER_HEARTBEAT="$HOME/claude/.services/$NEOMOON_SPEAKER/heartbeat"
 # A table in the format of before 2026-12-25 is converted by the first read, so before the page starts
 neomoond sched list >/dev/null
 python3 ./serve.py "${PORT:-8424}" &

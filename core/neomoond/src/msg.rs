@@ -56,9 +56,30 @@ pub enum Cmd {
     },
 }
 
+/// Who gets what is sent to `to`: on a host without the manager's session (`speaker`: NEOMOON_SPEAKER, which the
+/// launcher sets in every container there) the role in its place gets the manager's messages. None
+/// when that role is the sender: its report to the manager has no reader.
+fn reader(
+    to: String,
+    speaker: Option<String>,
+    from: &str,
+) -> Option<String> {
+    match speaker {
+        Some(speaker) if to == "manager" => (speaker != from).then_some(speaker),
+        _ => Some(to),
+    }
+}
+
 pub fn run(cmd: Cmd) -> ExitCode {
+    let from = env("NEOMOON_ROLE")
+        .or(env("CLAUDE_ROLE"))
+        .unwrap_or("host".into());
     let to = match &cmd {
-        Cmd::Send { to, .. } | Cmd::Tail { to, .. } => to.clone(),
+        Cmd::Tail { to, .. } => to.clone(),
+        Cmd::Send { to, .. } => match reader(to.clone(), env("NEOMOON_SPEAKER"), &from) {
+            Some(to) => to,
+            None => return ExitCode::SUCCESS,
+        },
     };
     if !name_ok(&to) {
         return usage();
@@ -92,11 +113,7 @@ pub fn run(cmd: Cmd) -> ExitCode {
     let line = Legacy {
         id,
         ts: Some(chrono::Utc::now().timestamp().to_string()),
-        from: Some(
-            env("NEOMOON_ROLE")
-                .or(env("CLAUDE_ROLE"))
-                .unwrap_or("host".into()),
-        ),
+        from: Some(from),
         to: Some(to.clone()),
         alarm,
         msg: clamp(msg.as_bytes()),
@@ -117,6 +134,15 @@ pub fn run(cmd: Cmd) -> ExitCode {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn test_reader_without_a_manager() {
+        let mechanic = || Some("mechanic".to_string());
+        assert_eq!(reader("manager".into(), None, "host").unwrap(), "manager");
+        assert_eq!(reader("manager".into(), mechanic(), "services").unwrap(), "mechanic");
+        assert_eq!(reader("user".into(), mechanic(), "services").unwrap(), "user");
+        assert_eq!(reader("manager".into(), mechanic(), "mechanic"), None);
+    }
 
     #[test]
     fn test_clamp() {

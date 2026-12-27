@@ -59,10 +59,12 @@ site=$(grep -aho '/nix/store/[a-z0-9]*-emacs-packages-deps/share/emacs/site-lisp
 icd=$(printf '%s:' "$here"/mesa/share/vulkan/icd.d/*.json)
 # The tree is container/emacs-next beside conf, with its own init.el. The file `roles' in the slot's
 # directory names the roles it follows on its first line (NM_ROLES, comma-separated; empty follows
-# none; `neom editor roles` writes it); without it the slot follows the manager. A `next' file, its
+# none; `neom editor roles` writes it); without it the slot follows the manager. Without the
+# manager's session (NEOMOON_SPEAKER, run.nu) the role in its place stands for it. A `next' file, its
 # name while the old tree was the default, becomes `roles'.
 [ -e "$slot/roles" ] || [ ! -e "$slot/next" ] || mv "$slot/next" "$slot/roles"
 NM_ROLES=$(if [ -e "$slot/roles" ]; then head -n1 "$slot/roles"; else echo manager; fi)
+[ -z "${NEOMOON_SPEAKER:-}" ] || NM_ROLES=$(printf '%s' "$NM_ROLES" | tr ',' '\n' | sed "s/^manager\$/$NEOMOON_SPEAKER/" | awk '!seen[$0]++' | paste -sd, -)
 NEOMOON_SLOT=${NEOMOON_SLOT:-a}
 export NM_ROLES NEOMOON_SLOT
 conf=${conf%/*}/emacs-next

@@ -370,6 +370,7 @@ func unreachableResult(err error) opResult {
 func (s *Server) doOp(ctx context.Context, dev Device, in map[string]any) opResult {
 	name, _ := in["op"].(string)
 	role, _ := in["role"].(string)
+	role = standIn(role)
 	id := in["id"]
 	switch {
 	case !ops[name]:

@@ -130,7 +130,7 @@ func (a *Actor) run(dev Device, act Action) (string, error) {
 	}
 	switch act.Kind {
 	case "compose":
-		return a.compose(dev, act.Args["role"], act.Args["text"], act.Args["secret"] == "true", act.Args["spoken"] == "true")
+		return a.compose(dev, standIn(act.Args["role"]), act.Args["text"], act.Args["secret"] == "true", act.Args["spoken"] == "true")
 	case "alarm":
 		return "", a.alarm(dev, act.Args["to"], act.Args["alarm"], act.Args["msg"])
 	case "approve":
@@ -375,6 +375,15 @@ func busSend(bus string) func(dev Device, to, alarm, msg string) error {
 	return func(dev Device, to, alarm, msg string) error {
 		return busMsg(bus, []string{"NEOMOON_ROLE=user", "NEOMOON_VIA=" + dev.Name}, to, alarm, msg)
 	}
+}
+
+// standIn is the role that gets what a device sends to role: on a host without the manager's session
+// (NEOMOON_SPEAKER, run.nu) the one in its place gets the manager's.
+func standIn(role string) string {
+	if s := os.Getenv("NEOMOON_SPEAKER"); s != "" && role == "manager" {
+		return s
+	}
+	return role
 }
 
 // gatewayName is the role and eval kind the gateway's own calls carry.

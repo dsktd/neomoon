@@ -62,7 +62,7 @@
 (defgroup neomoon-inbox nil "What waits on the user."
   :group 'neomoon :prefix "neomoon-inbox-")       ; `neomoon' once neomoon.el has it (step 20)
 
-(defcustom neomoon-inbox-manager "manager"
+(defcustom neomoon-inbox-manager (or (getenv "NEOMOON_SPEAKER") "manager")
   "The role a review decision is told to."
   :type 'string :group 'neomoon-inbox)
 (defcustom neomoon-inbox-questions-chain t
