@@ -682,8 +682,8 @@ The manager's name is the host's agent.json when it has one."
         (cons (cons 'manager mine) names)
       names)))
 
-;; A role of another host is named HOST:ROLE (docs/session-shim.md); what that host says of its roles is the
-;; document "ui/hosts", {self: this host's name there, hosts: {HOST: [{key, name, colour}...]}}.
+;; A role of another host is HOST:ROLE (docs/session-shim.md); the document "ui/hosts" is {self: this host's name
+;; there, hosts: {HOST: [{key, name, colour}...]}, words: [HOST...], those the user can write to from here}.
 
 (defun neomoon-role-host (role)
   "The host of ROLE when it is one of another host, HOST:ROLE; else nil."

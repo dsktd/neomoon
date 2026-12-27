@@ -523,9 +523,9 @@ without acting); without one it is numbered here.  Returns the id."
 ;; containers have (docs/session-shim.md); there an editor puts it in the role's box.
 (defvar neomoon-shim-words-socket "/run/neomoon-words/sock" "The unit's socket for the user's words.")
 
-(defun neomoon-shim-words-p ()
-  "Whether the user can write to the roles of other hosts from here."
-  (file-exists-p neomoon-shim-words-socket))
+(defun neomoon-shim-words-p (host)
+  "Whether the user can write to the roles of HOST from here."
+  (and (member host (neomoon-get "ui/hosts" 'words)) (file-exists-p neomoon-shim-words-socket)))
 
 (defun neomoon-shim--words (role id op callback)
   "Send the say OP with ID to ROLE, one of another host; CALLBACK gets (OK ERROR).
