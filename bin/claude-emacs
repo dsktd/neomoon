@@ -117,19 +117,26 @@ def "main frame" [
             fi
             export XDG_RUNTIME_DIR="$d/state/run" WAYLAND_DISPLAY=/run/claude-wayland.d/wayland-0
             exec "$c" "$@"'
-        let frame = {|| ^podman exec $container sh -c $script sh $dir $client -s $socket -n -c ...$named ...$target | complete }
-        let first = do $frame
+        let ask = {|args: list<string>| ^podman exec $container sh -c $script sh $dir $client -s $socket ...$args | complete }
+        let frame = [-n -c ...$named ...$target]
+        let first = do $ask $frame
         # A daemon without a display (it raced the compositor's socket, or lost it) makes the client
         # fall back to a terminal frame and fail. Restart the service once, wait for it, retry
         if $first.exit_code != 0 and ($first.stderr | str contains "terminal name") {
             ^podman exec $runs claude-services restart ($dir | path basename) | complete | ignore
             sleep 2sec
-            if (editor-ready $runs $dir) { do $frame } else { $first }
+            let again = if (editor-ready $runs $dir) { do $ask $frame } else { $first }
+            # server.el hides every window error behind that fallback: the daemon itself says which it was
+            if $again.exit_code != 0 and ($again.stderr | str contains "terminal name") {
+                let why = do $ask [-e '(condition-case e (progn (delete-frame (make-frame (list (cons (quote display) "/run/claude-wayland.d/wayland-0")))) "none when asked again") (error (error-message-string e)))']
+                let said = if $why.exit_code == 0 { $why.stdout } else { $"it did not answer: ($why.stderr)" }
+                $again | update stderr $"($again.stderr | str trim)\nThe daemon's own window error, after one restart of its service: ($said | str trim)"
+            } else { $again }
         } else { $first }
     } else {
         ^emacsclient -s $socket -n -c ...$gui ...$named ...$target | complete
     }
     if $r.exit_code != 0 {
-        fail --hold $"no frame: the client failed: ($r.stderr | str trim)\nThe editor service was restarted once and still has no display; as a last resort run `neom container restart`"
+        fail --hold $"no frame: the client failed: ($r.stderr | str trim)\nAs a last resort run `neom container restart`"
     }
 }

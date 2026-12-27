@@ -20,6 +20,16 @@ frame() { env -i HOME="$tmp/home" LOG="$tmp/log" PATH="$tmp/bin" "$@" nu "$here/
 frame NEOMOON_FRAME_SOCKET="$s/claude-neomacs-b/socket" || fail "no frame: $(cat "$tmp/out")"
 grep -q "waiting for the editor: claude-emacs-b is not running yet" "$tmp/out" || fail "it does not say what it waits for: $(cat "$tmp/out")"
 grep -q "neomacsclient.*-s $s/claude-neomacs-b/socket -n -c" "$tmp/log" || fail "no client in the container: $(cat "$tmp/log")"
+# a window the daemon cannot make: its own error is shown, not only the client's guess
+cat >"$tmp/bin/podman" <<'F'
+#!/bin/sh
+case "$*" in
+*"-n -c"*) echo "could not get terminal name" >&2; exit 1 ;;
+*condition-case*) echo '"no usable initial GUI font was found"' ;;
+esac
+F
+if frame NEOMOON_FRAME_SOCKET="$s/claude-neomacs-b/socket"; then fail "a failed window counts as a frame"; fi
+grep -q "own window error.*no usable initial GUI font" "$tmp/out" || fail "the daemon's error is hidden: $(cat "$tmp/out")"
 echo gnu >"$s/editor/use"
 if frame; then fail "GNU Emacs without a client opened a frame"; fi
 grep -q "neom editor use stable" "$tmp/out" || fail "gnu: $(cat "$tmp/out")"
