@@ -430,7 +430,7 @@ in
     };
     hosts = lib.mkOption {
       default = { };
-      example = { desktop = { id = "<neomoon-run id>"; read = true; commits = true; messages = true; sessions = true; }; };
+      example = { desktop = { id = "<neomoon-run id>"; read = true; commits = true; messages = true; sessions = true; words = true; }; };
       description = "The user's other hosts, by name: with `units`, the user unit neomoon-run, through which a session here runs a reading command there (`on <name> <command>`, docs/remote-run.md), sends a role there a note (`neom-msg send <role>@<name>`) and the launcher's commits travel (docs/host-commits.md). Empty: no unit.";
       type = lib.types.attrsOf (lib.types.submodule {
         options = {
@@ -457,6 +457,11 @@ in
             type = lib.types.bool;
             default = false;
             description = "Whether that host and this one show each other their roles' sessions, as tabs in the editor (docs/session-shim.md): every container there can then read the transcripts here, with whatever a session printed, and nothing can be done to a session that way. Set it on both.";
+          };
+          words = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = "Whether you can write to that host's roles from the editor here, and to the roles here from the editor there (docs/session-shim.md): such a message has your authority, so whoever sits at that host's editor can give the roles here orders. Set it on both, with `sessions`.";
           };
         };
       });

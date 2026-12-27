@@ -17,7 +17,8 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
   `(let* ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
           (neomoon-shim--conns (make-hash-table :test #'equal)) (neomoon-sched--pending (make-hash-table :test #'equal))
           (neomoon-root (make-temp-file "nmh" t)) (neomoon-transport 'local) (neomoon-roles '("manager" "mechanic"))
-          (neomoon-preset-tab-icons nil) (neomoon-preset--role-tabs-items nil) heard (answer #'ignore) server)
+          (neomoon-preset-tab-icons nil) (neomoon-preset--role-tabs-items nil) heard (answer #'ignore) server
+          (neomoon-shim-words-socket (neomoon-service-file "words")) (neomoon-hosts--ear nil))
      (make-directory (neomoon-service-file "remote-run") t)
      (unwind-protect
          (progn
@@ -120,6 +121,70 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
       (should-error (neomoon-talk-compose-send) :type 'user-error)
       (should (equal (buffer-string) "hi"))
       (should-not (neomoon-get "ui/ops")))))
+
+(defmacro neomoon-hosts-test--words (&rest body)
+  "Run BODY with a second socket, the one for the user's words; as in `--with'."
+  (declare (indent 0))
+  `(neomoon-hosts-test--with
+     (neomoon-ui-set "ops" nil)
+     (let ((words (make-network-process :name "nmh-words" :server t :family 'local :service neomoon-shim-words-socket :coding 'utf-8 :noquery t
+                                        :filter (lambda (p s) (push (neomoon-state-decode s) heard) (funcall answer p (car heard))))))
+       (unwind-protect (progn ,@body)
+         (neomoon-hosts-stop)
+         (delete-process words)))))
+
+(ert-deftest neomoon-hosts-what-is-written-there-goes-through-the-editors-socket ()
+  (neomoon-hosts-test--words
+    (neomoon-state-load "session/laptop:mechanic" '((session (state . "idle"))) '(:epoch "e" :seq 4))
+    (let (say)
+      (setq answer (lambda (p said)
+                     (cond ((alist-get 'session said) (process-send-string p "{\"ok\":true}\n"))
+                           ((alist-get 'words said) (setq say said) (process-send-string p "{\"ok\":\"delivered\"}\n")))))
+      (neomoon-shim-connect "laptop:mechanic")
+      (should (neomoon-hosts-test--until (lambda () (eq (neomoon-get "ui/shim/laptop:mechanic" 'state) 'live))))
+      (with-temp-buffer
+        (setq-local neomoon-talk--compose-role "laptop:mechanic")
+        (should (string-suffix-p " on laptop" (neomoon-talk-compose-target))))
+      (let ((id (neomoon-op-say "laptop:mechanic" "hi ü")))
+        (should (neomoon-hosts-test--until (lambda () (eq (alist-get 'state (car (neomoon-get "ui/ops"))) 'queued))))
+        (should (equal say `((host . "laptop") (words (to . "mechanic") (id . ,id) (text . "hi ü")))))
+        ;; one that is never read fails here; nothing is written to a box of this host
+        (neomoon-op--sweep "laptop:mechanic" id)
+        (should (equal (alist-get 'error (car (neomoon-get "ui/ops"))) "expired"))
+        (should-not (file-exists-p (neomoon-service-file "bus")))))))
+
+(ert-deftest neomoon-hosts-a-refusal-fails-the-message-and-a-lost-link-keeps-it ()
+  (neomoon-hosts-test--words
+    (neomoon-state-load "session/laptop:mechanic" '((session (state . "idle"))) '(:epoch "e" :seq 4))
+    (setq answer (lambda (p said)
+                   (cond ((alist-get 'session said) (process-send-string p "{\"ok\":true}\n"))
+                         ((equal (alist-get 'text (alist-get 'words said)) "lost") (delete-process p))
+                         ((alist-get 'words said) (process-send-string p "{\"refused\":\"no editor runs there now\"}\n")))))
+    (neomoon-shim-connect "laptop:mechanic")
+    (neomoon-op-say "laptop:mechanic" "no")
+    (should (neomoon-hosts-test--until (lambda () (equal (alist-get 'error (car (neomoon-get "ui/ops"))) "no editor runs there now"))))
+    (neomoon-ui-set "ops" nil)
+    (neomoon-op-say "laptop:mechanic" "lost")
+    (should (neomoon-hosts-test--until (lambda () (equal (alist-get 'error (car (neomoon-get "ui/ops"))) "disconnected"))))
+    (should (eq (alist-get 'state (car (neomoon-get "ui/ops"))) 'pending))))
+
+(ert-deftest neomoon-hosts-words-from-there-go-into-the-roles-box-once ()
+  (neomoon-hosts-test--words
+    (make-directory (neomoon-service-file "bus/mechanic/user") t)
+    (let (said (tell '((from . "laptop") (to . "mechanic") (id . "o1-1") (text . "hi\e[31m"))) (n 0))
+      (setq answer (lambda (p line)
+                     (if (not (alist-get 'serve line)) (push line said)
+                       (when (<= (cl-incf n) 3)
+                         (process-send-string p (concat (json-serialize (if (= n 3) (cons '(to . "nobody") tell) tell)) "\n"))))))
+      (neomoon-hosts-listen)
+      (should (neomoon-hosts-test--until (lambda () (= (length said) 3))))
+      (should (equal (nthcdr 1 said) '(((ok . "delivered")) ((ok . "delivered")))))
+      (should (equal (car said) '((refused . "no role nobody there"))))
+      (let ((files (directory-files (neomoon-service-file "bus/mechanic/user/laptop") t "\\`[0-9]+\\'")))
+        (should (= (length files) 1))
+        (should (equal (neomoon-source-text (car files)) "hi")))
+      ;; and it waits for the next
+      (should (neomoon-hosts-test--until (lambda () (= n 4)))))))
 
 (provide 'neomoon-hosts-test)
 ;;; neomoon-hosts-test.el ends here

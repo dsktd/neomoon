@@ -109,5 +109,5 @@ For notes, set `messages` too (above).
 
 Removing the entry and switching ends it. `on` alone names the hosts.
 
-With `sessions = true` on both ends each host's editor has a tab for the other's roles too, read only
-(`docs/session-shim.md`).
+With `sessions = true` on both ends each host's editor has a tab for the other's roles too, and with
+`words = true` the user can write to them from it (`docs/session-shim.md`).

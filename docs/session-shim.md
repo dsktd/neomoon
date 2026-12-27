@@ -170,7 +170,25 @@ Any container of a host can read the other host's transcripts through it, with w
 In the editor such a role is named `<host>:<role>` (`laptop:mechanic`), in its tab, document (`session/laptop:mechanic`)
 and transcript alike. The app `neomoon-hosts` asks each host for its roles at the start, keeps the answer in `ui/hosts` (a
 file, so a host that is off keeps its tabs, dimmed) and follows them. The tabs stand in one order on every host: by the
-host's name, then as in that host's registry (`neomoon-role-order`). Their compose box says that they are only read.
+host's name, then as in that host's registry (`neomoon-role-order`).
+
+### Writing to a role of another host
+
+What the user writes has their authority, and every container of a host reaches the socket above, so words never go
+through it. The unit has a second one, `~/.local/state/neomoon/words/sock`: outside `~/claude`, mounted only into the
+editor's containers (`/run/neomoon-words`, `words-host` in `run.nu`). Being able to reach it is the proof, as with the
+user's box on the bus. With `words` set for the host on both ends:
+
+- the editor sends `{"host", "words": {"to", "id", "text"}}` there (`neomoon-shim--words`);
+- the unit of the other host knows the sender by its key and hands `{"from", "to", "id", "text"}` to an editor that
+  waits on its own second socket (`neomoon-hosts-listen`);
+- that editor writes it to `bus/<role>/user/<host>/`, as it does what the user writes there, once per id. The role
+  sees the host's name as the device.
+
+A message has at most 16000 bytes. When the other host is off it stays pending and goes once the link is back; when no
+editor runs there it fails with that reason. Without `words` the compose box says that the role is only read. An interrupt, a permission
+and every other op stay on the role's own host. Whoever sits at the other host's editor can give the roles here orders:
+set `words` only between machines that are equally yours.
 
 ## Past sessions
 

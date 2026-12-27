@@ -4,6 +4,8 @@
 ;; Asks each of the user's other hosts for its roles (docs/session-shim.md, "Following a session of another
 ;; host"), keeps the answer in ui/hosts and follows each as HOST:ROLE.  A host that is off keeps its roles from
 ;; the file.  Everything goes through the socket of this host's unit neomoon-run; without one there is nothing.
+;; What the user writes there comes to this host's editor the same way (`neomoon-hosts-listen') and goes into the
+;; role's box as what they write here does, from a device named after the host.
 ;; Asked at the start; again every `neomoon-hosts-every' seconds only while a host has not answered yet.
 
 ;;; Code:
@@ -17,6 +19,8 @@
 
 (defcustom neomoon-hosts-every 300 "Seconds until a host that did not answer is asked again."
   :type 'natnum)
+
+(defvar neomoon-hosts--ear nil "The connection that waits for the user's words.")
 
 (defun neomoon-hosts--ask (request callback)
   "Send REQUEST to the unit; CALLBACK gets the lines it answers, decoded.
@@ -70,15 +74,47 @@ None when there is no unit, or no end within 30 seconds."
           (unless (neomoon-hosts--take host lines)
             (neomoon-defer #'neomoon-hosts-refresh neomoon-hosts-every 'neomoon-hosts-refresh))))))))
 
+(defun neomoon-hosts--heard (said)
+  "Put SAID, the user's words from another host, in its role's box; the answer."
+  (let ((from (alist-get 'from said)) (to (alist-get 'to said)))
+    (if (not (and (stringp from) (string-match-p "\\`[a-z0-9][a-z0-9-]\\{0,31\\}\\'" from)
+                  (stringp to) (string-match-p "\\`[a-z0-9_-]+\\'" to)
+                  (file-directory-p (neomoon-service-file (format "bus/%s/user" to)))))
+        `((refused . ,(format "no role %s there" to)))
+      (let ((err (neomoon-shim--bus-say to `((op . "say") (id . ,(format "%s-%s" from (alist-get 'id said))) (device . ,from)
+                                             (text . ,(neomoon-op--clean (alist-get 'text said)))))))
+        (if (stringp err) `((refused . ,err)) '((ok . "delivered")))))))
+
+(defun neomoon-hosts-listen ()
+  "Wait at the unit for the user's words from another host, and again after each."
+  (when (neomoon-shim-words-p)
+    (condition-case nil
+        (let* (parts (proc (make-network-process
+                            :name "neomoon-hosts-words" :family 'local :service neomoon-shim-words-socket :coding 'utf-8 :noquery t
+                            :filter (lambda (p s) (push s parts)
+                                      (when (string-search "\n" s)
+                                        (let ((said (ignore-errors (neomoon-state-decode (apply #'concat (reverse parts))))))
+                                          (when (alist-get 'text said)
+                                            (process-send-string p (concat (json-serialize (neomoon-hosts--heard said)) "\n"))
+                                            (neomoon-defer #'neomoon-hosts-listen 0 'neomoon-hosts-listen)))))
+                            :sentinel (lambda (p _) (when (and (not (process-live-p p)) (eq p neomoon-hosts--ear))
+                                                      (neomoon-defer #'neomoon-hosts-listen 15 'neomoon-hosts-listen))))))
+          (setq neomoon-hosts--ear proc)
+          (process-send-string proc "{\"words\":true,\"serve\":true}\n"))
+      (error (neomoon-defer #'neomoon-hosts-listen 15 'neomoon-hosts-listen)))))
+
 (defun neomoon-hosts-start ()
   "Follow the roles known from last time, then ask what they are now."
   (neomoon-state-persist "ui/hosts" (neomoon-ui-file "hosts"))
   (neomoon-hosts--follow)
+  (neomoon-hosts-listen)
   (when (file-exists-p (neomoon-service-file "remote-run/sock")) (neomoon-hosts-refresh)))
 
 (defun neomoon-hosts-stop ()
   "Let the other hosts' roles go."
   (neomoon-sched-cancel 'neomoon-hosts-refresh)
+  (neomoon-sched-cancel 'neomoon-hosts-listen)
+  (when neomoon-hosts--ear (delete-process (prog1 neomoon-hosts--ear (setq neomoon-hosts--ear nil))))
   (mapc #'neomoon-shim-disconnect (seq-filter #'neomoon-role-host (neomoon-shim-roles))))
 
 (neomoon-app hosts

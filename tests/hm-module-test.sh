@@ -60,7 +60,7 @@ ok "default module evaluates with sample options"
 run=$(ev 'hosts.desktop = { id = lib.concatStrings (lib.genList (_: "ab") 32); read = true; };' \
 	'{ hosts = builtins.fromJSON eval.config.xdg.configFile."neomoon/hosts.json".text;
 	   run = eval.config.systemd.user.services.neomoon-run.Service.ExecStart; }') || fail "hosts do not evaluate: $run"
-echo "$run" | grep -q '"desktop":{"commits":false,"id":"abab[ab]*","messages":false,"read":true,"sessions":false}' || fail "hosts.json: $run"
+echo "$run" | grep -q '"desktop":{"commits":false,"id":"abab[ab]*","messages":false,"read":true,"sessions":false,"words":false}' || fail "hosts.json: $run"
 echo "$run" | grep -q 'bin/neomoon-run"' || fail "neomoon-run unit: $run"
 run=$(ev '' '{ run = eval.config.systemd.user.services ? neomoon-run; file = eval.config.xdg.configFile ? "neomoon/hosts.json"; }') || fail "$run"
 echo "$run" | grep -q '"run":true' && fail "neomoon-run without a host: $run"
