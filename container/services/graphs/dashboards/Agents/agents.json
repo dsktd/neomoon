@@ -456,8 +456,8 @@
     },
     {
       "type": "barchart",
-      "title": "What did the mechanic do?",
-      "description": "Mechanic repairs per week by outcome.",
+      "title": "What did the operator do?",
+      "description": "Operator repairs per week by outcome.",
       "datasource": {
         "type": "frser-sqlite-datasource",
         "uid": "usage"

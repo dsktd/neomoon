@@ -87,7 +87,7 @@
         }
       },
       {
-        "name": "Mechanic repairs",
+        "name": "Operator repairs",
         "enable": true,
         "iconColor": "#d03b3b",
         "datasource": {

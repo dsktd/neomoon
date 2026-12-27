@@ -41,7 +41,7 @@ services = true
 channel = { "plugin" = "neomoon", "state" = "@root/.services/scheduler", "env" = { "CAL_CHANNEL" = "1" }, "first_prompt" = "Scheduler alarms now arrive as <channel source=\"scheduler\"> events in this session." }
 
 [mechanic]
-name = "Mechanic"
+name = "Operator"
 emoji = "🛠️"
 colour = [110, 110, 110]
 status = "active"

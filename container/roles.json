@@ -64,7 +64,7 @@
     }
   },
   "mechanic": {
-    "name": "Mechanic",
+    "name": "Operator",
     "status": "active",
     "emoji": "🛠️",
     "colour": [
