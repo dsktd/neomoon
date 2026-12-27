@@ -194,13 +194,15 @@ and only this slot writes it."
   "Begin DIR, a slot's ui directory, with what the slots once shared.
 That is `emacs/next/' but for the read marks, which stay shared, and the
 settings this slot (else the first) had of its own.  DIR appears whole or
-not at all, and once it exists the old files are not read again."
+not at all, and once it exists the old files are not read again.  An added
+slot takes no `ops.eld': it is new, and would send what was left unsent."
   (let ((old (neomoon-service-file "emacs/next/"))
         (parent (file-name-directory (directory-file-name dir))))
     (make-directory parent t)
     (let ((tmp (file-name-as-directory (make-temp-file (expand-file-name "ui." parent) t))))
       (dolist (file (and (file-directory-p old) (directory-files old t "\\.eld\\'")))
-        (unless (equal (file-name-nondirectory file) "read.eld")
+        (unless (member (file-name-nondirectory file)
+                        (cons "read.eld" (unless (member (neomoon-slot) '(nil "a" "b")) '("ops.eld"))))
           (copy-file file (expand-file-name (file-name-nondirectory file) tmp))))
       (when (file-directory-p (concat old "stage-closed"))
         (copy-directory (concat old "stage-closed") (concat tmp "stage-closed")))
