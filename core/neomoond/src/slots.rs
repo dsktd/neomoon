@@ -11,7 +11,9 @@ use serde_json::Value;
 const SHIPPED: &str = include_str!("../../../container/editor-slots.json");
 
 /// Names no added slot may take (beside every word of an earlier slot).
-const RESERVED: [&str; 6] = ["gnu", "all", "live", "editor", "emacs", "none"];
+const RESERVED: [&str; 11] = [
+    "gnu", "all", "live", "editor", "emacs", "none", "active", "good", "log", "servers", "use",
+];
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Slot {

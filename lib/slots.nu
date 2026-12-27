@@ -10,7 +10,7 @@ use hostcfg.nu
 use store.nu
 
 const SHIPPED = path self | path expand | path dirname | path dirname | path join container editor-slots.json
-const RESERVED = [gnu all live editor emacs none]
+const RESERVED = [gnu all live editor emacs none active good log servers use]
 
 def services []: nothing -> path { $env.HOME | path join claude .services }
 
