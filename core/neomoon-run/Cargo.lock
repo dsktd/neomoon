@@ -1554,6 +1554,7 @@ name = "neomoon-run"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "data-encoding",
  "iroh",
  "serde_json",
  "tokio",

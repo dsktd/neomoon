@@ -50,6 +50,10 @@ let
     }; in if r == { } then null else r;
   };
 
+  # The hosts whose Nix store is read here, each at a port of 127.0.0.1 (docs/host-packages.md)
+  shops = lib.listToAttrs (lib.imap0 (i: name: lib.nameValuePair name (5180 + i))
+    (lib.attrNames (lib.filterAttrs (_: h: h.packages) cfg.hosts)));
+
   mountType = lib.types.submodule {
     options = {
       path = lib.mkOption { type = lib.types.str; description = "Host path, mounted at the same path in the container."; };
@@ -430,7 +434,7 @@ in
     };
     hosts = lib.mkOption {
       default = { };
-      example = { desktop = { id = "<neomoon-run id>"; read = true; commits = true; messages = true; sessions = true; words = true; }; };
+      example = { desktop = { id = "<neomoon-run id>"; read = true; commits = true; messages = true; sessions = true; words = true; packages = true; }; };
       description = "The user's other hosts, by name: with `units`, the user unit neomoon-run, through which a session here runs a reading command there (`on <name> <command>`, docs/remote-run.md), sends a role there a note (`neom-msg send <role>@<name>`) and the launcher's commits travel (docs/host-commits.md). Empty: no unit.";
       type = lib.types.attrsOf (lib.types.submodule {
         options = {
@@ -462,6 +466,11 @@ in
             type = lib.types.bool;
             default = false;
             description = "Whether you can write to that host's roles from the editor here, and to the roles here from the editor there (docs/session-shim.md): such a message has your authority, so whoever sits at that host's editor can give the roles here orders. Set it on both, with `sessions`.";
+          };
+          packages = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = "Whether that host and this one fetch from each other what one of them has built with Nix, instead of building it again (docs/host-packages.md): each can read the other's whole Nix store, and installs what it finds there, so whoever controls that host can run programs here. Set it on both.";
           };
         };
       });
@@ -591,7 +600,9 @@ in
       "programs.neomoon.remote.apk.enable is set but units = false: the APK unit neomoon-apk is not installed, so nothing builds the APK (build it by hand: container/emacs-next/remote/INSTALL.md)";
 
     # The link between the user's hosts (docs/remote-run.md, docs/host-commits.md). The file is in no container.
-    xdg.configFile."neomoon/hosts.json" = lib.mkIf (cfg.hosts != { }) { text = builtins.toJSON cfg.hosts; };
+    xdg.configFile."neomoon/hosts.json" = lib.mkIf (cfg.hosts != { }) {
+      text = builtins.toJSON (lib.mapAttrs (name: h: removeAttrs h [ "packages" ] // lib.optionalAttrs h.packages { packages = shops.${name}; }) cfg.hosts);
+    };
     systemd.user.services.neomoon-run = lib.mkIf (cfg.units && cfg.hosts != { }) {
       Unit = {
         Description = "Neomoon: the link to the user's other hosts";
@@ -604,6 +615,41 @@ in
         RestartSec = 5;
       };
       Install.WantedBy = [ "default.target" ];
+    };
+
+    # The Nix packages of the user's hosts (docs/host-packages.md): harmonia gives this store to
+    # neomoon-run alone, on a socket that starts it, and neomoon-run has each other host's at a port.
+    # A host's id in base64 is the key it signs with
+    nix.settings = lib.mkIf (cfg.units && shops != { }) {
+      # after cache.nixos.org (40), which has the most
+      extra-substituters = lib.mapAttrsToList (_: port: "http://127.0.0.1:${toString port}?priority=50") shops;
+      extra-trusted-public-keys = lib.mapAttrsToList (name: _: let inherit (cfg.hosts.${name}) id; in
+        "neomoon-${lib.substring 0 8 id}:${builtins.convertHash { hash = id; hashAlgo = "sha256"; toHashFormat = "base64"; }}") shops;
+      # a host that is off is no error: build it here
+      fallback = true;
+    };
+    systemd.user.sockets.neomoon-store = lib.mkIf (cfg.units && shops != { }) {
+      Unit.Description = "Neomoon: this host's Nix store, for the user's other hosts";
+      Socket = {
+        ListenStream = "%t/neomoon-store/sock";
+        SocketMode = "0600";
+        DirectoryMode = "0700";
+      };
+      Install.WantedBy = [ "sockets.target" ];
+    };
+    systemd.user.services.neomoon-store = lib.mkIf (cfg.units && shops != { }) {
+      Unit.Description = "Neomoon: this host's Nix store, for the user's other hosts";
+      Service = {
+        Type = "notify";
+        Environment = [
+          "SIGN_KEY_PATHS=%S/neomoon/run/store-key"
+          "CONFIG_FILE=${pkgs.writeText "neomoon-store.toml" "priority = 50\n"}"
+        ];
+        ExecStart = "${pkgs.harmonia}/bin/harmonia-cache";
+        Nice = 10;
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
     };
 
     # The host half of an allow (docs/ask-sign.md). askd listens in a runtime directory of its own,

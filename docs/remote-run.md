@@ -85,7 +85,8 @@ checks the command and runs it. Its journal has every request: who, what, and ho
 - The socket reaches the other hosts of the config only, never its own: a container learns nothing
   new about the host it runs on.
 - Any container of a host may ask. What it reads goes into that session, so into its model.
-- The same unit carries the launcher's commits between hosts that have `commits` set (`docs/host-commits.md`).
+- The same unit carries the launcher's commits between hosts that have `commits` set (`docs/host-commits.md`),
+  and Nix packages between those with `packages` (`docs/host-packages.md`).
 - It has nothing to do with the phone's tunnel (`docs/iroh-tunnel.md`): no device, no gateway.
 
 ## Setting it up

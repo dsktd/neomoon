@@ -36,7 +36,8 @@ Today:
 
 - `neomoon-run/1` (`core/neomoon-run/`): reading commands on another host and short notes from a role
   to a role there (`docs/remote-run.md`), the launcher's commits, as git's own bytes
-  (`docs/host-commits.md`), and the sessions there, read only (`docs/session-shim.md`).
+  (`docs/host-commits.md`), the sessions there, read only (`docs/session-shim.md`), and Nix
+  packages, as plain HTTP (`docs/host-packages.md`).
 - `neomoon/1` and `neomoon-pair/1` (`container/services/neomoon-iroh/`): the phone's and a laptop's
   way to the gateway and to forwarded services, and pairing (`docs/iroh-tunnel.md`).
 - `DUMBPIPEV0`, dumbpipe's protocol: one TCP connection through iroh. The same service speaks it for
@@ -72,8 +73,8 @@ hosts. The store is in memory or on disk.
 
 It would suit: the phone's APK, speech models, reports and screenshots, build outputs from the desktop
 for the laptop. A hash says that the content is what was asked for, not that whoever named it may be
-trusted: what runs afterwards still needs that decision. A Nix cache has its own protocol and
-signatures; the simplest way there may be plain HTTP through a stream.
+trusted: what runs afterwards still needs that decision. Nix packages do not need it: they have their
+own protocol and signatures, and go as plain HTTP through a stream (`docs/host-packages.md`).
 
 ## Docs
 

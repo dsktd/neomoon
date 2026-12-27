@@ -158,7 +158,8 @@ conflict it aborts the rebase and stops, so resolve in the worktree, re-test and
 Where the user set `programs.neomoon.hosts.<name>.commits`, main also takes in what the other hosts landed, by
 itself and within minutes (`neom-land take <host>`, run by the service `host-commits`), and they take in yours: a
 commit `join <a> and <b>` on main is that. `git log main..hosts/<name>` is what has not come in yet. The mechanic of
-the host that landed last resolves a conflict (`docs/host-commits.md`).
+the host that landed last resolves a conflict (`docs/host-commits.md`). Hosts with `packages` set fetch from
+each other what one has built with Nix (`docs/host-packages.md`).
 You cannot push, so say what needs pushing (the user pushes from the host).
 
 ## Routines for any session
