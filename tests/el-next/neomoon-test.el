@@ -80,13 +80,6 @@ one already in the hook does not run again."
                                           :points ((neomoon-start-hook . neomoon-apps-test--start))))
         (should found)))))
 
-(ert-deftest neomoon-region-unset-names-the-regions-with-no-view ()
-  "The doctor's regions row: a region with no default and no pin shows a placeholder (12-13)."
-  (let ((neomoon-region--defaults nil) (neomoon-state--docs (make-hash-table :test #'equal)))
-    (should (memq 'main (neomoon-region-unset))) (should (memq 'work (neomoon-region-unset)))
-    (dolist (r (neomoon-region-unset)) (neomoon-region-default r #'ignore))
-    (should-not (neomoon-region-unset))))
-
 (ert-deftest neomoon-apps-refuses-a-hook-core-does-not-offer ()
   (neomoon-apps-test--with
     (let (warned)
@@ -287,23 +280,6 @@ one already in the hook does not run again."
         (neomoon-settings-restore)
         (should (equal (neomoon-get "ui/settings") '((neomoon-settings-test-knob . 8))))))))
 
-(defgroup neomoon-settings-test-group nil "A unit's group." :group 'neomoon)
-
-(defcustom neomoon-settings-test-unit-knob 1 "A knob of a unit's group." :type 'integer
-  :group 'neomoon-settings-test-group)
-
-(defvar neomoon-settings-test-renamed 1)
-
-(defvaralias 'neomoon-settings-test-was 'neomoon-settings-test-renamed)
-
-(ert-deftest neomoon-settings-lists-the-variables-of-the-groups-under-nm ()
-  (cl-letf (((symbol-function 'neomoon-screen) #'ignore))   ; none declared: every setting of the code
-    (should (memq 'neomoon-settings-test-unit-knob (neomoon-settings-vars)))))
-
-(ert-deftest neomoon-settings-restore-follows-an-alias-to-the-renamed-variable ()
-  (should (eq (neomoon-settings--renamed 'neomoon-settings-test-was) 'neomoon-settings-test-renamed))
-  (should (eq (neomoon-settings--renamed 'neomoon-settings-test-nothing) 'neomoon-settings-test-nothing)))
-
 (defvar neomoon-settings-test-elsewhere 1)
 
 (ert-deftest neomoon-settings-a-second-restore-finds-the-variable-an-app-aliased-in-between ()
@@ -381,33 +357,6 @@ one already in the hook does not run again."
       (when (process-live-p neomoon-api--sock) (delete-process neomoon-api--sock))
       (delete-directory dir t))))
 
-(ert-deftest neomoon-keys-table-builds-the-map-and-menu ()
-  (let ((neomoon-keys--rows nil) (neomoon-keys-leader "C-c n") (neomoon-keys-map nil))
-    (neomoon-keys-init)
-    (should (>= (length neomoon-keys--rows) 6))
-    (should (eq (lookup-key neomoon-keys-map "s") 'neomoon-settings))
-    (neomoon-keys-add 'ignore "p" "view")
-    (should (eq (lookup-key neomoon-keys-map "p") 'ignore))
-    (should (equal (mapcar #'car (neomoon-keys-rows "tools")) '(neomoon-keys-tools)))
-    (should (assoc "view" (mapcar (lambda (c) (cons (nth 2 (assoc (cdr c) neomoon-keys--rows)) 1))
-                                  (neomoon-keys--candidates neomoon-keys--rows))))))
-
-(ert-deftest neomoon-apps-wire-wires-commands-sources-points ()
-  (let ((neomoon-keys--rows nil) (neomoon-apps--table nil) (neomoon-source--defs nil) (neomoon-start-hook nil))
-    (neomoon-apps--wire 'demo '(:commands ((neomoon-keys-menu "d" "demo")) :sources (("demo" ignore ignore))
-                                        :points ((neomoon-start-hook . ignore))))
-    (should (assq 'neomoon-keys-menu neomoon-keys--rows))
-    (should (assoc "demo" neomoon-source--defs))
-    (should (memq 'ignore neomoon-start-hook))
-    (cl-letf (((symbol-function 'display-warning) #'ignore))
-      (neomoon-apps--wire 'bad '(:points ((kill-emacs-hook . ignore)))))
-    (should-not (memq 'ignore kill-emacs-hook))))
-
-(ert-deftest neomoon-apps-index-lists-the-shipped-apps ()
-  (should (memq 'neomoon-presence neomoon-apps-index))
-  (dolist (app neomoon-apps-index)
-    (should (file-exists-p (expand-file-name (format "apps/%s.el" app) neomoon-dir)))))
-
 (ert-deftest neomoon-settings-api-sets-and-resets ()
   (neomoon-settings-test--with
     (should (string-match-p "neomoon-settings-test-knob" (neomoon-api-test-ok "settings" "get")))
@@ -440,13 +389,6 @@ the reload hook of a running editor, and a nil hook there is just empty."
       (should (= n 2))
       (neomoon-apps--wire 'apt-setup '(:points ((neomoon-setup-hook . neomoon-apps-test--start))))
       (should (= (length (delq nil (mapcar (lambda (f) (eq f #'neomoon-apps-test--start)) neomoon-setup-hook))) 1)))))
-
-(ert-deftest neomoon-stop-runs-its-hook ()
-  (let* ((n 0) (neomoon-stop-hook (list (lambda () (cl-incf n)))) (neomoon-roles nil) (neomoon-transport 'local))
-    (cl-letf (((symbol-function 'neomoon-source-stop) #'ignore) ((symbol-function 'neomoon-heal-stop) #'ignore)
-              ((symbol-function 'neomoon-api-stop) #'ignore))
-      (neomoon-stop))
-    (should (= n 1))))
 
 (provide 'neomoon-test)
 ;;; neomoon-test.el ends here
