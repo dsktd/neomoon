@@ -38,7 +38,7 @@
 ;; `neomoon-frame-room' and `neomoon-frame-room-desk': the room around text, a
 ;; narrow frame's and the desktop's.  `neomoon-region-narrow-cols' (70) and
 ;; `neomoon-region-wide-cols' (110): the widths that choose the narrow and the
-;; wide shape.  `neomoon-confirm-hold-time' (0.6) and
+;; wide shape.  `neomoon-confirm-hold-time' (1.2) and
 ;; `neomoon-confirm-drag-distance': the gestures.  The points
 ;; `neomoon-region-strip-functions' and `neomoon-region-buffer-functions' are
 ;; where an app puts a piece of the strip and a buffer into a region.
@@ -76,7 +76,7 @@ fringes, the frame's internal border and the window dividers (pixels).")
 
 (defconst neomoon-region-tabs-bottom '(narrow) "Shapes whose tabs are at the frame's bottom, under the foot.")
 
-(defconst neomoon-confirm-hold-time 0.6 "Seconds to hold a `hold' button.")
+(defconst neomoon-confirm-hold-time 1.2 "Seconds to hold a `hold' button.")
 
 (defconst neomoon-confirm-drag-distance nil
   "Pixels to drag a `drag' button left; nil for its own width.")
