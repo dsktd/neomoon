@@ -263,7 +263,7 @@ reply has not started."
   "Where the user looks: beside point in the selected window, else its middle."
   (let* ((win (selected-window)) (e (window-inside-pixel-edges win))
          (v (pos-visible-in-window-p (window-point win) win t)))
-    (if (consp v) (cons (+ (nth 0 e) (car v) 14) (+ (nth 1 e) (cadr v)))
+    (if (consp v) (cons (+ (nth 0 e) (car v) 14) (+ (neomoon-fx-top win) (cadr v)))
       (cons (/ (+ (nth 0 e) (nth 2 e)) 2) (/ (+ (nth 1 e) (nth 3 e)) 2)))))
 
 (defun neomoon-presence--wisp-trail (from cursor max)
@@ -1451,7 +1451,7 @@ A child frame over WIN, as the compose box, counts too."
           (while (and more (< (point) end))
             (let ((beg (point)) (v (pos-visible-in-window-p (point) win t)))
               (setq more (and (= 1 (vertical-motion 1 win)) (> (point) beg)))
-              (push (list beg (if more (point) end) (if (consp v) (+ top (cadr v)) top)) rows)))
+              (push (list beg (if more (point) end) (if (consp v) (+ (neomoon-fx-top win) (cadr v)) top)) rows)))
           (setq rows (nreverse rows))
           (while rows
             (pcase-let* ((`(,beg ,end ,y) (pop rows)) (h (frame-char-height (window-frame win)))
@@ -2252,7 +2252,7 @@ from another buffer made each command there measure and draw the wisps."
 (defun neomoon-presence--way-make ()
   "Send each wisp drawn near point away from it, and arm their return."
   (when-let* ((v (pos-visible-in-window-p (point) nil t)) ((consp v)) (e (window-inside-pixel-edges)))
-    (let ((px (+ (nth 0 e) (car v))) (py (+ (nth 1 e) (cadr v))) moved)
+    (let ((px (+ (nth 0 e) (car v))) (py (+ (neomoon-fx-top (selected-window)) (cadr v))) moved)
       (dolist (w neomoon-presence--wisps)
         (let* ((at (neomoon-presence--wisp-drawn-at w)) (dx (- (car at) px)) (dy (- (cdr at) py))
                (d (sqrt (+ (* dx dx) (* dy dy)))))

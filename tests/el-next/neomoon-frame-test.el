@@ -558,6 +558,16 @@
      (let ((neomoon-reduced-motion t))
        (should-not (neomoon-fx-mark 'r2 'test-a '(1 2 3 4) [1.0 1.0 1.0]))))))
 
+(ert-deftest neomoon-fx-a-row-under-a-header-line-is-lit-where-it-is ()
+  "The header was counted twice: every mark was a header too low (12-26)."
+  (with-temp-buffer
+    (insert "one\ntwo\n")
+    (cl-letf (((symbol-function 'window-pixel-edges) (lambda (&rest _) '(0 100 800 700)))
+              ((symbol-function 'window-inside-pixel-edges) (lambda (&rest _) '(1 126 799 700)))
+              ((symbol-function 'pos-visible-in-window-p) (lambda (&rest _) '(72 26))))   ; the first row, right below the header
+      (should (= 126 (nth 1 (neomoon-fx--box (selected-window) 1 5 'node))))
+      (should (= 126 (nth 1 (neomoon-fx--box (selected-window) 1 5 'line)))))))
+
 (ert-deftest neomoon-fx-rgb-takes-any-colour-without-error ()
   (should (= 3 (length (neomoon-fx-rgb 'bad))))
   (should (= 3 (length (neomoon-fx-rgb 'no-such-role))))
