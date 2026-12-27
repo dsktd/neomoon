@@ -47,7 +47,7 @@ The fields are those of `container/roles.json` (`name`, `status`, `emoji`, `colo
   `session.workdir`, `session.name` (the plate, default the key), `session.mode`, and
   `wake.channel` / `wake.watch` for a role that brings its own channel plugin and watcher under
   `container/`. A `CHANNEL_SOURCE` that names no server of the `neomoon` plugin's `.mcp.json` (a
-  custom key) is read by its generic `role` server: `homun-msg send <key> ...` arrives as
+  custom key) is read by its generic `role` server: `neom-msg send <key> ...` arrives as
   `<channel source="role">`. Without them the role's first prompt tells it to wait for the user, and it works
   in a workspace of its own, `~/claude/<key>`.
 
@@ -134,7 +134,11 @@ with `@root`, `@home` or `@state`):
     "mounts": [
       { "src": "@root/.services/fetcher/app", "at": "/run/box/app" },
       { "src": "@root/.services/fetcher/ctx", "at": "/run/box/ctx" },
-      { "src": "@root/.services/fetcher/state", "at": "/run/box/state", "mode": "rw" }
+      {
+        "src": "@root/.services/fetcher/state",
+        "at": "/run/box/state",
+        "mode": "rw"
+      }
     ],
     "secrets": [{ "name": "fetcher-token", "at": "/run/secrets/token" }],
     "egress": ["example.com", "*.example.com"],
@@ -158,4 +162,3 @@ neom session attach reviewer     # its Claude, or --shell for a shell in its con
 
 `bin/claude-roles list|show` merge the same files; `bin/claude-roles doc` stays on the shipped
 manifests, so `manager/ROLES.md` never carries a local name.
-

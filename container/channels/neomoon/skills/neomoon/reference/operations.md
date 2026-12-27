@@ -39,7 +39,7 @@ permission request from the desktop").
 Containers cannot see podman: the Containers and most of the Host rows come from
 `~/claude/.services/host/status.json`, which the host service writes every 30 s. Without that
 file they read `unknown` (the host runs a version that does not write it yet); when it is old,
-the row `homun-host` says so and the user has to look (`neom host show`). Host commands in a
+the row `neomoon-host` says so and the user has to look (`neom host show`). Host commands in a
 hint are the user's to run. A service's state is runit's where the service runs in your
 container, else its `pid` file; error lines are counted in the last 60 lines of a log written
 within the hour.
@@ -211,7 +211,7 @@ host prints the plan to compare.
   prompt that says to wait. If you start as one, stay in that workspace until the user asks.
 - **The manager's session can be off** (host config `manager = false`; `NEOMOON_SPEAKER` is then set in every
   container): `claude-manager` runs only its services, and the mechanic gets what is sent to `manager`
-  (`docs/operating.md`). Go on writing `homun-msg send manager`: the bus door knows.
+  (`docs/operating.md`). Go on writing `neom-msg send manager`: the bus door knows.
 - **Exactly one primary**: `roles/roles.toml` marks it `primary = true` and `bin/claude-roles
 build` refuses none or two; a host-local file that sets `primary` otherwise is refused (by
   `neom role`, `bin/claude-roles` and the container's merge, which drops it).
