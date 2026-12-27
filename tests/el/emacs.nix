@@ -24,4 +24,10 @@
   e.diff-hl
   e.magit
   e.nix-ts-mode
+  # the parses that colour a command (apps/neomoon-command.el)
+  e.nushell-ts-mode
+  (e.treesit-grammars.with-grammars (g: [
+    g.tree-sitter-bash
+    g.tree-sitter-nu
+  ]))
 ])
