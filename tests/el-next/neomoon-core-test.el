@@ -56,7 +56,12 @@
       (funcall write "emacs/next/ops.eld" "too late")
       (should (equal (funcall read "draft") "of b"))
       (should-not (file-exists-p (neomoon-ui-file "ops")))
+      ;; an added slot sends none of the shared unsent ops
+      (setenv "NEOMOON_SLOT" "scratch")
+      (should (equal (funcall read "draft") "shared"))
+      (should-not (file-exists-p (neomoon-ui-file "ops")))
       (setenv "NEOMOON_SLOT" "a")
+      (should (equal (funcall read "ops") "too late"))
       (should (equal (funcall read "draft") "shared"))
       (should (equal (funcall read "settings") "once")))))
 
