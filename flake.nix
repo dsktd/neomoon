@@ -350,6 +350,13 @@
             url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar";
             sha256 = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087";
           };
+          # The fonts the APK carries besides container/emacs/fonts, those the gateway serves (its run)
+          FONTS = apkPkgs.runCommand "neomoon-apk-fonts" { } ''
+            install -D -m 644 -t $out \
+              ${apkPkgs.jetbrains-mono}/share/fonts/truetype/JetBrainsMono-{Regular,Bold}.ttf \
+              ${apkPkgs.nerd-fonts.symbols-only}/share/fonts/truetype/NerdFonts/Symbols/SymbolsNerdFontMono-Regular.ttf \
+              ${apkPkgs.noto-fonts}/share/fonts/noto/NotoSansSymbols.ttf
+          '';
         };
       });
     };

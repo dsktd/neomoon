@@ -105,7 +105,7 @@ let
     path = self.outPath;
     filter = path: type: let rel = lib.removePrefix "${toString self.outPath}/" (toString path); in
       lib.any (p: rel == p || lib.hasPrefix "${p}/" rel || (type == "directory" && lib.hasPrefix "${rel}/" p))
-        [ "flake.nix" "flake.lock" "container/android" "container/emacs-next/remote/nm-boot.el" "container/services/neomoon-iroh" ];
+        [ "flake.nix" "flake.lock" "container/android" "container/emacs-next/remote/nm-boot.el" "container/services/neomoon-iroh" "container/emacs/fonts" ];
   };
   # The stamp a good build leaves in apkState; activation starts the unit only when it differs
   apkStamp = builtins.hashString "sha256" (builtins.toJSON {

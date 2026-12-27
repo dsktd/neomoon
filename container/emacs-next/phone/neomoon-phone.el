@@ -625,7 +625,8 @@ KEY is the device key, `neomoon-remote-link-key' when nil."
 ;;; Fonts
 ;; The desktop's mono face and the symbol fonts in ~/fonts, where Emacs on Android looks, fetched
 ;; from the gateway's GET /fonts when they are missing or changed: without them the glyphs of
-;; the transcript and the board are boxes (12-13; a fresh APK install has none, 12-14).
+;; the transcript and the board are boxes (12-13).  The APK brings them and puts them there before
+;; Emacs starts (NeomoonFonts.java, 12-27); this is for one built before that.
 
 (defconst neomoon-phone-font-family "JetBrains Mono" "The desktop's default face.")
 

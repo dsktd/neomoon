@@ -27,6 +27,7 @@ esac
 : "${ANDROID_HOME:?run inside nix develop .#android}"
 : "${EMACS_SRC:?run inside nix develop .#android}"
 : "${SHERPA_JAR:?run inside nix develop .#android}" "${SHERPA_AAR:?run inside nix develop .#android}"
+: "${FONTS:?run inside nix develop .#android}"
 NDK=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 | head -1)
 LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
 BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | head -1)
@@ -52,7 +53,7 @@ sed -i "s|android:authorities=\"org.gnu.emacs\"|android:authorities=\"$APP_ID\"|
 if [ -z "${VERSION_CODE:-}" ]; then
   ct=$(git -C "$repo" log -1 --format=%ct \
     -- container/android flake.nix flake.lock container/emacs-next/remote/nm-boot.el \
-    container/services/neomoon-iroh 2>/dev/null || true)
+    container/services/neomoon-iroh container/emacs/fonts 2>/dev/null || true)
   VERSION_CODE=$((${ct:-$(date +%s)} / 60))
 fi
 sed -i "s|android:versionCode=\"30\"|android:versionCode=\"$VERSION_CODE\"|" java/AndroidManifest.xml.in
@@ -121,6 +122,16 @@ grep -q 'android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION' java/AndroidMan
 sed -i 's|^\( *\)super.onCreate ();|&\n\1NeomoonInstall.start (this);|' \
   java/org/gnu/emacs/EmacsApplication.java
 grep -q 'NeomoonInstall.start' java/org/gnu/emacs/EmacsApplication.java
+# Fonts: NeomoonFonts puts the ones packed in assets/fonts (the files the gateway serves at /fonts)
+# where Emacs looks, before it starts; the next sed packs them.
+cp "$here/java/NeomoonFonts.java" java/org/gnu/emacs/
+sed -i 's|^\( *\)super.onCreate ();|\1NeomoonFonts.install (this);\n&|' \
+  java/org/gnu/emacs/EmacsApplication.java
+grep -q 'NeomoonFonts.install' java/org/gnu/emacs/EmacsApplication.java
+install -D -m 644 -t "$W/fonts" "$FONTS"/*.ttf "$repo"/container/emacs/fonts/*.ttf
+sed -i 's|^# Compress files if AAPT otherwise will not\.$|# Neomoon: the fonts.\n\t$(AM_V_SILENT) cp -r $(NEOMOON_FONTS) install_temp/assets/fonts\n&|' \
+  java/Makefile.in
+grep -q 'Neomoon: the fonts' java/Makefile.in
 # Widget: NeomoonWidget shows the roles' busy state and what waits on the user, from the silent
 # status pushes NeomoonPush hands it; a tap opens Neomoon.
 cp "$here/java/NeomoonWidget.java" java/org/gnu/emacs/
@@ -223,7 +234,7 @@ cp "${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk/target/aarch64-linux-android/rel
   SDK_BUILD_TOOLS="$BT" \
   --without-x --with-gnutls=ifavailable --without-native-compilation >"$OUT/configure.log" 2>&1
 # configure resets AAPT, so the wrapper goes in on the make line.
-make -j"$(nproc)" all AAPT="$W/bin/aapt" NEOMOON_LIBS="$W/libneomoon-iroh.so $W/libsherpa-onnx-jni.so" NEOMOON_STRIP="$LLVM/llvm-strip" \
+make -j"$(nproc)" all AAPT="$W/bin/aapt" NEOMOON_LIBS="$W/libneomoon-iroh.so $W/libsherpa-onnx-jni.so" NEOMOON_STRIP="$LLVM/llvm-strip" NEOMOON_FONTS="$W/fonts" \
   SIGN_EMACS="-keystore '$KS' -storepass '$KS_PASS'" \
   SIGN_EMACS_V2="sign --v2-signing-enabled --ks '$KS' --ks-pass 'pass:$KS_PASS' -debuggable-apk-permitted" \
   >"$OUT/make.log" 2>&1
