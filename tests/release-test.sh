@@ -88,6 +88,22 @@ git -C "$p/repo" fetch -q origin main; git -C "$p/repo" reset -q --hard FETCH_HE
 out=$(publish) || fail "publish a main on top: $out"
 [ "$(git -C "$p/remote.git" rev-parse main)" = "$(git -C "$p/repo" rev-parse main)" ] || fail "main was copied for nothing"
 echo "ok   neom-release: new commits go on top, the private history stays private"
+# another host's private history comes in with a join: the published commits and what came after them go out, no more
+j=$tmp/j; mkdir -p "$j"; git init -q -b main --bare "$j/remote.git"; git clone -q "$j/remote.git" "$j/repo" 2>/dev/null
+jg() { git -C "$j/repo" "$@"; }
+jc() { echo "$2" > "$j/repo/$1"; jg add -A; jg commit -q -m "$2"; }
+jc f private; jc f one; jg branch theirs
+jg checkout -q --orphan pub; jg commit -q -m published; jg push -q origin HEAD:refs/heads/main; jg branch -f main; jg checkout -q main
+jc mine ours; jg checkout -q theirs; jc yours theirs; jg checkout -q main
+jg merge -q --allow-unrelated-histories -m join theirs
+jpublish() { HOME="$tmp" nu -c "source '$here/bin/neom-release'; push '$j/repo' origin (next-publish '$j/repo' (remote-head '$j/repo' origin main) main) main" 2>&1; }
+out=$(jpublish) || fail "publish a join: $out"
+[ "$(git -C "$j/remote.git" log --format=%s main | sort | tr '\n' ' ')" = "join ours published theirs " ] || fail "a join published: $(git -C "$j/remote.git" log --format=%s main | tr '\n' ' ')"
+[ "$(git -C "$j/remote.git" rev-parse 'main^{tree}')" = "$(jg rev-parse 'main^{tree}')" ] || fail "the published join has another tree"
+[ "$(git -C "$j/remote.git" log -1 --format=%P main | wc -w)" = 2 ] || fail "the join is no longer one"
+jc mine later; out=$(jpublish) || fail "publish after a join: $out"
+[ "$(git -C "$j/remote.git" rev-list --count main)" = 5 ] || fail "after a join: $(git -C "$j/remote.git" log --format=%s main | tr '\n' ' ')"
+echo "ok   neom-release: a join with another host publishes none of its private history"
 # an ignored file that a later commit removes would still be in the published history
 echo local.nix > "$p/repo/.gitignore"; echo secret > "$p/repo/local.nix"; git -C "$p/repo" add -f local.nix; pc leak
 git -C "$p/repo" rm -q --cached local.nix; pc removed
