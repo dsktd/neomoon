@@ -25,7 +25,9 @@
 //!   `{"op":"say","id","text","device"?}` (a user turn), `{"op":"heard","id","device"}` (record only:
 //!   the user block of a message a hook handed claude as context; the text is read from the user's bus
 //!   box `<bus>/<role>/user/<device>/<id>`, never from the caller; nothing is sent to claude, and it
-//!   works with input off), `{"op":"interrupt","id"}`,
+//!   works with input off), `{"op":"read","id","block"}` (the user has read up to that reply:
+//!   `session.read` moves there, never back; it works with input off, and the mark is kept in the
+//!   file `read` beside the journal), `{"op":"interrupt","id"}`,
 //!   `{"op":"background","id"}` (move the running foreground commands to the background),
 //!   `{"op":"stop","id","agent"}` (one running agent of the document, else `unknown agent` / `not running`),
 //!   `{"op":"rewind","id","block"}` (go back to just before that user block: the role's start script
@@ -108,6 +110,8 @@ const ACKS: usize = 4096;
 /// never saw is refused, not acted on.
 const NO_LATE: [&str; 4] = ["interrupt", "background", "stop", "rewind"];
 const NAME_MAX: usize = 128;
+/// The read mark's file, beside the journal: the journal's rotation would lose it.
+const READ: &str = "read";
 #[cfg(not(test))]
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(test)]
@@ -531,6 +535,9 @@ impl Hub {
                 hub.feed(&event);
             }
         }
+        if let Some(block) = safe::read_bounded(&path.with_file_name(READ), 256).ok().and_then(|b| String::from_utf8(b).ok()) {
+            hub.feed(&json!({"type": "shim_read", "block": block}));
+        }
         let mut inner = hub.lock();
         inner.log.reset();
         inner.restored = !inner.state.turns.is_empty();
@@ -585,14 +592,21 @@ impl Hub {
         op: &Value,
     ) -> Value {
         let text = |k: &str| op.get(k).and_then(Value::as_str);
-        // `heard` only records, it acts on nothing, so it is open even while input is off.
-        if name != "heard" && !self.input_on.load(Ordering::SeqCst) {
+        // `heard` and `read` only record, they act on nothing, so they are open even while input is off.
+        if !["heard", "read"].contains(&name) &&!self.input_on.load(Ordering::SeqCst) {
             return json!({"type": "ack", "id": text("id"), "ok": false, "error": "input disabled"});
         }
         let _one = self.acting.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(id) = text("id").filter(|i| !i.is_empty() && i.len() <= NAME_MAX) else {
             return json!({"type": "ack", "id": null, "ok": false, "error": "id required"});
         };
+        if name == "read" {
+            // the same twice changes nothing, so its ack need not be kept
+            return match self.read(text("block").unwrap_or("")) {
+                Ok(()) => json!({"type": "ack", "id": id, "ok": true}),
+                Err(error) => json!({"type": "ack", "id": id, "ok": false, "error": error}),
+            };
+        }
         if let Some(done) = self.lock().acks.get(id) {
             return done.clone();
         }
@@ -660,6 +674,32 @@ impl Hub {
             return Err("text required".into());
         }
         self.feed(&json!({"type": "shim_user", "text": text, "device": device, "heard": true}));
+        Ok(())
+    }
+
+    /// Move the read mark forward to the reply `block`. One at or before the mark changes nothing: a
+    /// client that is behind cannot unread a reply. A mark whose block is pruned is older than any held.
+    fn read(
+        &self,
+        block: &str,
+    ) -> Result<(), String> {
+        let file = {
+            let inner = self.lock();
+            let at = |id: &str| inner.state.blocks.iter().position(|b| b.id == id);
+            let to = at(block).ok_or("unknown block")?;
+            let b = &inner.state.blocks[to];
+            if b.agent.is_some() || !matches!(b.kind, super::state::Kind::Text { .. }) {
+                return Err("not a reply".into());
+            }
+            if at(&inner.state.session.read).is_some_and(|was| was >= to) {
+                return Ok(());
+            }
+            inner.journal.as_ref().map(|j| j.with_file_name(READ))
+        };
+        if let Some(file) = file {
+            safe::write_atomic(&file, block).map_err(|e| e.to_string())?;
+        }
+        self.feed(&json!({"type": "shim_read", "block": block}));
         Ok(())
     }
 
@@ -831,7 +871,7 @@ impl Speaker for Hub {
             }
             _ if !*joined => reply(caps::error("hello first")),
             "snapshot" => reply(inner.snapshot_window(window_of(op))),
-            "say" | "heard" | "interrupt" | "background" | "stop" | "rewind" | "approve" | "deny" => {
+            "say" | "heard" | "read" | "interrupt" | "background" | "stop" | "rewind" | "approve" | "deny" => {
                 drop(inner); // the actor feeds the hub
                 reply(caps::line(Kind::Ack, self.input(name, op)));
             }
@@ -993,11 +1033,11 @@ fn read_value(reader: &mut impl BufRead) -> std::io::Result<Option<Value>> {
     Ok(serde_json::from_str(&line).ok())
 }
 
-/// `session op <role|socket> say <text> | heard <id> <device> | interrupt | background | stop <agent> | rewind <block> | approve <permission> | deny <permission> [<message>]`:
+/// `session op <role|socket> say <text> | heard <id> <device> | read <block> | interrupt | background | stop <agent> | rewind <block> | approve <permission> | deny <permission> [<message>]`:
 /// send one input op under a fresh id and print its ack; the exit code says whether it was ok.
 pub fn op(args: &[String]) -> std::process::ExitCode {
     use std::process::ExitCode;
-    let usage = "session op <role|socket path> say <text> | heard <id> <device> | interrupt | background | stop <agent> | rewind <block> | approve <permission> | deny <permission> [<message>]";
+    let usage = "session op <role|socket path> say <text> | heard <id> <device> | read <block> | interrupt | background | stop <agent> | rewind <block> | approve <permission> | deny <permission> [<message>]";
     let (Some(target), Some(verb)) = (args.first(), args.get(1)) else {
         eprintln!("{usage}");
         return ExitCode::from(2);
@@ -1013,7 +1053,7 @@ pub fn op(args: &[String]) -> std::process::ExitCode {
         ("heard", Some(_)) if args.len() == 4 => json!({"op": "heard", "id": id, "device": args[3]}),
         ("interrupt" | "background", _) => json!({"op": verb, "id": id}),
         ("stop", Some(a)) => json!({"op": "stop", "id": id, "agent": a}),
-        ("rewind", Some(b)) => json!({"op": "rewind", "id": id, "block": b}),
+        ("read" | "rewind", Some(b)) => json!({"op": verb, "id": id, "block": b}),
         ("approve", Some(p)) => json!({"op": "approve", "id": id, "permission": p, "device": device}),
         ("deny", Some(p)) => json!({"op": "deny", "id": id, "permission": p, "message": args.get(3), "device": device}),
         _ => {
@@ -1881,6 +1921,35 @@ mod tests {
         hub.set_actor(weak);
         hub.enable_input();
         (hub, fake)
+    }
+
+    #[test]
+    fn the_read_mark_only_goes_forward_and_survives_a_restart() {
+        let dir = scratch("read-mark");
+        let reply = |m: &str| json!({"type": "assistant", "message": {"id": m, "content": [{"type": "text", "text": m}]}});
+        let journal: String = ["m1", "m2", "m3"].iter().map(|m| format!("{}\n", reply(m))).collect();
+        fs::write(dir.join("stream.jsonl"), journal).unwrap();
+        let hub = Hub::restore("manager", &dir.join("stream.jsonl")); // no actor, input off
+        let ids: Vec<String> = hub.lock().state.blocks.iter().map(|b| b.id.clone()).collect();
+        assert_eq!(ids.len(), 3);
+        let read = |hub: &Hub, block: &str| hub.input("read", &json!({"op": "read", "id": "r", "block": block}));
+        let mark = |hub: &Hub| hub.lock().state.session.read.clone();
+        assert_eq!(mark(&hub), "");
+        assert_eq!(read(&hub, &ids[1])["ok"], true);
+        assert_eq!(read(&hub, &ids[0])["ok"], true, "a client that is behind");
+        assert_eq!(mark(&hub), ids[1]);
+        assert_eq!(read(&hub, "gone")["error"], "unknown block");
+        hub.feed(&json!({"type": "shim_user", "text": "hi", "device": "host"}));
+        let said = hub.lock().state.blocks.last().unwrap().id.clone();
+        assert_eq!(read(&hub, &said)["error"], "not a reply");
+        let hub = Hub::restore("manager", &dir.join("stream.jsonl"));
+        assert_eq!(mark(&hub), ids[1]);
+        assert_eq!(read(&hub, &ids[2])["ok"], true);
+        hub.feed(&json!({"type": "shim_restart"}));
+        assert_eq!(mark(&hub), ids[2], "a restart of claude keeps it");
+        hub.lock().state.session.read = "pruned".into();
+        assert_eq!(read(&hub, &ids[0])["ok"], true);
+        assert_eq!(mark(&hub), ids[0], "a mark no longer held is older");
     }
 
     #[test]

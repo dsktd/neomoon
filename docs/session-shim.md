@@ -64,12 +64,14 @@ that 1, 5 and 15 minutes after the turn's end. It does so at most 3 times in one
 
 `heard` (`{"op":"heard","id","device"}`) is the one op that works with input off: it only records a user block for a message in the user's bus box (`<bus>/<role>/user/<device>/<id>`, which the daemon reads itself: the caller sends no text, so the socket cannot forge one; a missing file, a bad id or device, empty or over-long text is refused) the queue hook handed claude as `additionalContext` (claude writes that to its session file, never to the stream) and sends nothing to claude. The hook calls it with the bus file name as the id, so a retry makes one block.
 
+`read` (`{"op":"read","id","block"}`) works with input off too: the user has read the replies up to that text block. The session carries the mark as `read`, the same for every client. It only moves forward: a block at or before the mark is answered `ok` and changes nothing, one the document does not hold `unknown block`, a block that is no reply of the main thread `not a reply`. The daemon keeps it in `stream/read`, so it survives a restart and the journal's rotation. The gateway relays the op, and so does the link between hosts.
+
 Input over the socket (`say`, `interrupt`, `background`, `stop <agent>`, `rewind <block>`, `approve`, `deny`, each with an `id` that acts once; an
 unanswered permission expires after 300 s) is off: it answers `input disabled`, because every
 container that mounts `~/claude` can reach the socket file (design/session-shim, decision 5). One role
 turns it on with `"session": {"shim_input": true}` in its manifest or host-local file (it applies at
 the role's next start; only the session daemon's broker honours it). The daemon's
-`session op <role|socket> say <text> | heard <id> <device> | interrupt | background | stop <agent> | rewind <block> | approve <id> | deny <id> [<msg>]` sends one op
+`session op <role|socket> say <text> | heard <id> <device> | read <block> | interrupt | background | stop <agent> | rewind <block> | approve <id> | deny <id> [<msg>]` sends one op
 and prints the ack. `rewind` takes the id of a user block (`{"op":"rewind","id","block":"u12"}`) and goes back
 to just before that message: the owner knows the block's entry in the session file (claude names it
 when it replays the message; the document does not carry it; a message the user sent by channel,
@@ -161,8 +163,8 @@ line, `{"you": NAME, "roles": [{"key", "name", "colour"}, ...]}`: what that host
 with a session in the order of its registry.
 
 The unit `neomoon-run` carries the bytes over iroh as an own protocol (docs/iroh-toolbox.md); the service
-`host-commits` on the other host opens the session (`follow` in `link.py`). It passes on `hello` and `get` and
-refuses every other op, so a session cannot be acted on this way. A quiet connection is kept open by iroh; a host
+`host-commits` on the other host opens the session (`follow` in `link.py`). It passes on `hello`, `get` and
+`read` (the read mark) and refuses every other op, so a session cannot be acted on this way. A quiet connection is kept open by iroh; a host
 that goes off is noticed within about 15 seconds.
 
 Any container of a host can read the other host's transcripts through it, with what the sessions printed.

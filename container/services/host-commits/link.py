@@ -159,10 +159,11 @@ def roles():
 
 
 def refusal(line):
-    """None when LINE, one that a follower says to a session, only reads; else the answer to it."""
+    """None when LINE, one that a follower says to a session, only reads or marks what the user has
+    read; else the answer to it."""
     try:
         said = json.loads(line)
-        if said["op"] in ("hello", "get"):
+        if said["op"] in ("hello", "get", "read"):
             return None
         return json.dumps({"type": "ack", "id": said.get("id"), "ok": False, "error": "from another host a session is only read"})
     except (ValueError, KeyError, TypeError):
