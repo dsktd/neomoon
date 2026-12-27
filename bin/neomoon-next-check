@@ -189,6 +189,7 @@ def run_tests(root, exe):
     def one(path):
         with tempfile.TemporaryDirectory(prefix="nm-test-home-", dir="/var/tmp") as home:
             env = dict(os.environ, HOME=home)
+            env.pop("NEOMOON_SPEAKER", None)  # this host's own choice, not the shipped default
             p = subprocess.run([exe, "-Q", "--batch", "-L", str(root / TREE), "-L", str(root / TREE / "apps"),
                                 "-L", str(root / TREE / "phone"), "-L", str(root / TREE / "remote"), "-L", str(root / "tests/el-next"), "-l", str(path), "--eval", "(progn (require 'neomoon-test-util) (neomoon-test-wire-index) (ert-run-tests-batch-and-exit t))"],
                                capture_output=True, text=True, env=env, timeout=300)
