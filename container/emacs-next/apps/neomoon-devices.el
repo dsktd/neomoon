@@ -77,7 +77,10 @@
     (neomoon-source-text file)))
 
 (defun neomoon-devices--pair-host ()
-  "The first name of the proxy's certificate a device can reach."
+  "The first name of the proxy's certificate a device can reach.
+A `user-error' while the proxy has no login: it answers nobody then."
+  (unless (seq-some (lambda (name) (file-exists-p (neomoon-service-file (concat "proxy/" name)))) '("users" "open"))
+    (user-error "The proxy lets nobody in yet: run claude-services proxy-password"))
   (or (seq-find (lambda (h) (and (string-match-p "\\`[A-Za-z0-9._-]+\\'" h)
                                  (not (member h '("127.0.0.1" "localhost")))))
                 (split-string (or (ignore-errors (neomoon-devices--pair-proxy "hosts")) "") "\n" t))
@@ -122,7 +125,7 @@ One scan of its QR code downloads an app that pairs itself at its first start."
 (defun neomoon-devices-pair-make (name)
   "Write a pairing for the device NAME; the document ui/pair of it.
 Its page and the APK are had over HTTPS, from the proxy; a device that has
-the client pairs over iroh, so where that runs the proxy may be missing."
+the client pairs over iroh, so where that runs the proxy may be missing or shut."
   (unless (and (string-match-p "\\`[a-z0-9][a-z0-9-]\\{0,31\\}\\'" name)
                (not (member name '("host" "neomoon-desktop"))))
     (user-error "A device name is [a-z0-9-], at most 32, and not the desktop's"))
@@ -158,12 +161,16 @@ front `create-image' still makes an image, but an empty one."
     (let ((end (string-search "</svg>" out start)))
       (substring out start (and end (+ end (length "</svg>")))))))
 
+(defun neomoon-devices--pair-scan ()
+  "What the QR code says: where the stamped APK is, else the link for the app."
+  (or (neomoon-get "ui/pair" 'apk) (neomoon-get "ui/pair" 'link)))
+
 (defun neomoon-devices--pair-qr (url)
-  "Draw URL, the stamped APK's address, as a QR code into ui/pair.
+  "Draw URL, what `neomoon-devices--pair-scan' says, as a QR code into ui/pair.
 Only when qrencode answers."
   (neomoon-proc-run (append neomoon-devices-pair-qrencode (list "-t" "SVG" "-s" "4" "-l" "L" "-o" "-" url))
                (lambda (code out)
-                 (when (equal url (neomoon-get "ui/pair" 'apk))
+                 (when (equal url (neomoon-devices--pair-scan))
                    (neomoon-ui-set "pair" (cons (cons 'qr (or (and (eql code 0) (neomoon-devices--pair-svg out)) 'none))
                                            (assq-delete-all 'qr (copy-alist (neomoon-get "ui/pair")))))))
                120))
@@ -173,7 +180,7 @@ Only when qrencode answers."
   (let* ((doc (neomoon-get "ui/pair")) (url (alist-get 'url doc)))
     (if (null doc) (list (cons "none" '(none)))
       `(("head" head ,(alist-get 'device doc) ,(alist-get 'expires doc) ,(and url t))
-        ,@(and url `(("qr" qr ,(alist-get 'qr doc))))
+        ("qr" qr ,(alist-get 'qr doc))
         ("url" url ,url ,(alist-get 'link doc))))))
 
 (defun neomoon-devices--pair-draw (data _)
@@ -183,7 +190,9 @@ Only when qrencode answers."
     (`(head ,device ,expires ,web)
      (concat (propertize (format "Pair %s" device) 'face 'neomoon-title) "\n"
              (propertize (concat (format-time-string "One use, until %H:%M." expires)
-                                 (and web "  Scan the code with the camera: it installs Neomoon already paired.") "\n\n")
+                                 (if web "  Scan the code with the camera: it installs Neomoon already paired."
+                                   "  Scan the code with the camera of a phone that has the app.")
+                                 "\n\n")
                          'face 'neomoon-time)))
     (`(qr ,qr)
      (let ((image (and (stringp qr) (display-graphic-p) (image-type-available-p 'svg)
@@ -211,7 +220,7 @@ Only when qrencode answers."
   "Make a pairing code for `neomoon-devices-pair-device' and show its link."
   (interactive)
   (neomoon-ui-set "pair" (neomoon-devices-pair-make neomoon-devices-pair-device))
-  (when-let* ((apk (neomoon-get "ui/pair" 'apk))) (neomoon-devices--pair-qr apk))
+  (neomoon-devices--pair-qr (neomoon-devices--pair-scan))
   (when (neomoon-can 'cli)
     (ignore-errors (delete-file (neomoon-service-file "neomoon-gateway/disabled")))
     (when (executable-find "claude-services")
