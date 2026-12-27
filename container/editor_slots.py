@@ -18,7 +18,8 @@ import sys
 
 SHIPPED = os.path.join(os.path.dirname(os.path.realpath(__file__)), "editor-slots.json")
 NAME = re.compile(r"[a-z](?:[a-z0-9-]{0,22}[a-z0-9])?")
-RESERVED = ("gnu", "all", "live", "editor", "emacs", "none")
+# the last five are entries of .services/editor/, where a slot's ui/ goes under its own id
+RESERVED = ("gnu", "all", "live", "editor", "emacs", "none", "active", "good", "log", "servers", "use")
 CODES = ("live", "promoted")
 
 

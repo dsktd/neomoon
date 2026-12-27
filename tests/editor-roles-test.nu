@@ -61,7 +61,7 @@ def main [] {
     }
     assert ((plan $home editor).stdout | str contains "/.credentials.json:ro")
     print "ok   every credentials file that is hidden is made before the start"
-    for bad in ["../x" "b" "dev" "Up" "gnu"] {
+    for bad in ["../x" "b" "dev" "Up" "gnu" "good"] {
         {neomoon: {slots: [{name: $bad}]}} | to json | save -f $config
         let out = with-env {NEOMOON_CONFIG: $config} { neom $home }
         assert ($out.exit_code != 0) $"($bad) was accepted"

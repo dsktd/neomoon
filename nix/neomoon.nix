@@ -21,7 +21,7 @@ let
         inherit (cfg) config neomacs;
         avatar = cfg.userAvatar;
         slots = let names = map (s: s.name) cfg.slots;
-          taken = lib.concatMap (s: [ s.name s.id s.bus ] ++ (s.aliases or [ ])) shippedSlots ++ [ "gnu" "all" "live" "editor" "emacs" "none" ]; in
+          taken = lib.concatMap (s: [ s.name s.id s.bus ] ++ (s.aliases or [ ])) shippedSlots ++ [ "gnu" "all" "live" "editor" "emacs" "none" "active" "good" "log" "servers" "use" ]; in
           if cfg.slots == [ ] then null
           else if lib.unique names == names && lib.intersectLists names taken == [ ] then cfg.slots
           else throw "programs.neomoon.slots: a slot name is taken or used twice: ${lib.concatStringsSep ", " names}";

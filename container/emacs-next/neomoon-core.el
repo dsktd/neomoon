@@ -140,7 +140,8 @@ The shipped table beside this tree, then the added ones of
 `editor/slots.json'.  Every container can write that file, so only an added
 slot's name and code count."
   (let* ((slots (copy-sequence (neomoon-slots--read (expand-file-name "../editor-slots.json" neomoon-dir))))
-         (taken (append '("gnu" "all" "live" "editor" "emacs" "none") (mapcan #'neomoon-slot-words slots))))
+         (taken (append '("gnu" "all" "live" "editor" "emacs" "none" "active" "good" "log" "servers" "use")
+                        (mapcan #'neomoon-slot-words slots))))
     (dolist (entry (and slots (neomoon-slots--read (neomoon-service-file "editor/slots.json"))) slots)
       (let ((name (alist-get 'name entry))
             (code (or (alist-get 'code entry) "live"))
