@@ -841,7 +841,7 @@
                    (list #'neomoon-scroll-margin-keep)))
     (should (= (default-value 'scroll-margin) 0))
     (should (memq 'neomoon-scroll-margin (neomoon-settings-vars)))
-    (should (= (default-value 'neomoon-scroll-margin) 10))))
+    (should (= (default-value 'neomoon-scroll-margin) 15))))
 
 (provide 'neomoon-frame-test)
 
