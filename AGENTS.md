@@ -34,15 +34,15 @@ The full description: [`docs/neomoon.md`](docs/neomoon.md).
 | Host prerequisites, install, first start                                                                 | [`docs/setup.md`](docs/setup.md)                     |
 | Operating: commands, doctor, roles, session mode, configuration, renderers, mounts, ports, `neom-report` | [`docs/operating.md`](docs/operating.md)             |
 | Custom (host-local) roles                                                                                | [`docs/custom-roles.md`](docs/custom-roles.md)       |
-| Host terminal (`neomoon-term`)                                                                             | [`docs/host-term.md`](docs/host-term.md)             |
+| Host terminal (`neomoon-term`)                                                                           | [`docs/host-term.md`](docs/host-term.md)             |
 | Host signer (`neom sign`), the threat model of an allow                                                  | [`docs/ask-sign.md`](docs/ask-sign.md)               |
 | Reading commands on another host (`on`)                                                                  | [`docs/remote-run.md`](docs/remote-run.md)           |
 | The launcher's commits between the user's hosts                                                          | [`docs/host-commits.md`](docs/host-commits.md)       |
-| What iroh offers between hosts and devices, and which part to use                                         | [`docs/iroh-toolbox.md`](docs/iroh-toolbox.md)      |
+| What iroh offers between hosts and devices, and which part to use                                        | [`docs/iroh-toolbox.md`](docs/iroh-toolbox.md)       |
 | Session shim (`shim.sock`), the relay to devices                                                         | [`docs/session-shim.md`](docs/session-shim.md)       |
 | The editor tree (`container/emacs-next/`)                                                                | [`docs/emacs-next.md`](docs/emacs-next.md)           |
-| Code editing in the editor (`neomoon-edit`)                                                              | [`docs/editing.md`](docs/editing.md)                  |
-| Updates, release, auto-follow, rolls, the host service                                                  | [`docs/updates.md`](docs/updates.md)                 |
+| Code editing in the editor (`neomoon-edit`)                                                              | [`docs/editing.md`](docs/editing.md)                 |
+| Updates, release, auto-follow, rolls, the host service                                                   | [`docs/updates.md`](docs/updates.md)                 |
 | Upgrade steps for a host's configuration                                                                 | [`docs/upgrading.md`](docs/upgrading.md)             |
 | The Emacs eval log, where state lives, budget governor                                                   | [`docs/state.md`](docs/state.md)                     |
 | Troubleshooting                                                                                          | [`docs/troubleshooting.md`](docs/troubleshooting.md) |
