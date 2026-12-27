@@ -44,6 +44,13 @@
     (should-error (nm-boot-manifest (concat text "junk\n")))
     (should-error (nm-boot-manifest "<html>not found</html>"))))
 
+(ert-deftest nm-boot-gives-the-files-ten-minutes-and-the-rest-one ()
+  "A slow relay took longer than a short limit for the whole set."
+  (should (= 600 (nm-boot-wait "client/bundle")))
+  (should (= 600 (nm-boot-wait "client/bundle?files=nm-a.el")))
+  (should (= 60 (nm-boot-wait "client/bundle/manifest")))
+  (should (= 60 (nm-boot-wait "pair"))))
+
 (ert-deftest nm-boot-first-start-fetches-loads-in-order-and-keeps-it ()
   (nm-boot-test--with
     (let ((v (nm-boot-test--version nm-boot-test--serves)))

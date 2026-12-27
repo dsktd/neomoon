@@ -277,6 +277,22 @@
      (should heard)
      (should (string-match-p "bad view" (cadr warned))))))
 
+;; 12-24: a stall alarm said "(subscriber) 3.2s": four functions hear every path.
+(ert-deftest neomoon-state-a-slow-subscriber-to-everything-is-noted-by-its-function ()
+  (neomoon-state-test--with
+   (let ((now 0.0) (neomoon-state-flush-hook nil))
+     (cl-letf (((symbol-function 'float-time) (lambda (&rest _) now))
+               ((symbol-function 'neomoon-state-test--slow) (lambda (_) (cl-incf now 3.0))))
+       (pcase-dolist (`(,prefix ,fn ,name)
+                      `((nil neomoon-state-test--slow "(subscriber neomoon-state-test--slow)")
+                        (nil ,(lambda (_) (cl-incf now 3.0)) "(subscriber anonymous)")
+                        (("d") neomoon-state-test--slow "(subscriber d)")))
+         (let ((neomoon-sched-slowest nil) (neomoon-state--subs nil))
+           (neomoon-subscribe prefix fn)
+           (neomoon-state-apply "d" 'set '("stream" "tool") name)
+           (neomoon-state-flush)
+           (should (equal neomoon-sched-slowest (list name 3.0)))))))))
+
 (ert-deftest neomoon-state-unsubscribe-and-meta ()
   (neomoon-state-test--with
    (let* ((n 0) (sub (neomoon-subscribe '("d") (lambda (_) (cl-incf n)))))
@@ -434,6 +450,13 @@ Entries of other modules sharing the Emacs would overflow the result cap."
       (neomoon-ui-set "focus" '((role . "tally") (pinned . t)))
       (neomoon-focus-set "mechanic")
       (should (equal (neomoon-focus-role) "tally")))))
+
+;; the one writer
+(ert-deftest neomoon-init-turns-file-locks-off-first ()
+  "The slots write the same files: a lock the other one holds is a question nobody answers at the start."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "init.el" (file-name-directory (locate-library "neomoon-core.el"))))
+    (should (equal (read (current-buffer)) '(setq create-lockfiles nil)))))
 
 ;; the one writer
 (ert-deftest neomoon-file-write-is-atomic-and-applies-modes ()

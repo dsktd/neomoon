@@ -15,6 +15,37 @@
 
 ;;;; History
 
+(defun neomoon-preset-test--commands (prefix)
+  "The suffix commands in the layout of transient PREFIX, as symbols."
+  (let (out)
+    (cl-labels ((walk (x)
+                  (cond ((and (consp x) (proper-list-p x)
+                              (plist-get (cdr x) :command))
+                         (push (plist-get (cdr x) :command) out))
+                        ((and (consp x) (proper-list-p x)) (mapc #'walk x))
+                        ((vectorp x) (mapc #'walk x)))))
+      (walk (get prefix 'transient--layout)))
+    out))
+
+(ert-deftest neomoon-preset-menu-suffixes-are-commands ()
+  "No suffix of a preset menu names a missing command."
+  (dolist (menu '(neomoon-preset-buffer-menu neomoon-preset-window-menu neomoon-preset-toggle-menu
+                  neomoon-preset-file-menu neomoon-preset-leader-menu))
+    (let ((cmds (neomoon-preset-test--commands menu)))
+      (should cmds)
+      (dolist (c cmds)
+        (should (commandp c))))))
+
+(ert-deftest neomoon-preset-a-mouse-event-in-the-digraph-prompt-quits-quietly ()
+  "A mouse event read by the digraph prompt is a quit, not a type error."
+  (neomoon-preset--evil-start)
+  (let ((event '(down-mouse-1 (nil nil nil))))
+    (cl-letf (((symbol-function 'read-key) (lambda (&rest _) event)))
+      (should (eq 'quit
+                  (condition-case err
+                      (evil-read-digraph-char-with-overlay (make-overlay 1 1))
+                    (quit (car err))))))))
+
 (ert-deftest neomoon-preset-history-save-saves-and-queues-the-next ()
   (let ((recentf-mode t) (savehist-mode t) saved queued)
     (cl-letf (((symbol-function 'recentf-save-list) (lambda () (push 'recentf saved)))
@@ -82,6 +113,41 @@ one unread reply, scout idle; the manager in focus."
 
 ;;;; Notes
 
+(ert-deftest neomoon-preset-role-tabs-a-change-redraws-once ()
+  (neomoon-preset-role-tabs-test--with
+   (let ((n 0))
+     (cl-letf (((symbol-function 'force-mode-line-update) (lambda (&rest _) (cl-incf n))))
+       (neomoon-preset--role-tabs-changed) (neomoon-preset--role-tabs-changed)
+       (should (= n 1))
+       (neomoon-state-load "ui/focus" '((role . "scout")))
+       (neomoon-preset--role-tabs-changed)
+       (should (= n 2))))))
+
+(defmacro neomoon-preset-plan-test--with (&rest body)
+  "Run BODY with the frame to itself, a plan buffer PLAN and a plain one."
+  `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
+         (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-region--defaults nil)
+         (neomoon-sched--pending (make-hash-table :test #'equal))
+         (neomoon-preset--plan-doc nil) (neomoon-preset--plan-declined nil)
+         (plan (generate-new-buffer " plan")) (plain (generate-new-buffer " plain")))
+     (with-current-buffer plan (org-mode) (insert "#+PLAN: x\n* Goal\n"))
+     (with-current-buffer plain (org-mode) (insert "* Nothing\n"))
+     (save-window-excursion
+       (unwind-protect (progn (neomoon-region-apply 'wide) ,@body)
+         (neomoon-preset-plan-mode -1)
+         (let ((ignore-window-parameters t)) (delete-other-windows))
+         (kill-buffer plan) (kill-buffer plain)))))
+
+(ert-deftest neomoon-preset-plan-a-shown-plan-turns-it-on-once-and-off-stays-off ()
+  (neomoon-preset-plan-test--with
+   (set-window-buffer (neomoon-region-window 'foot) plan)
+   (neomoon-preset--plan-sync)
+   (should neomoon-preset-plan-mode)
+   (neomoon-preset-plan-mode -1)
+   (set-window-buffer (neomoon-region-window 'foot) plan)
+   (neomoon-preset--plan-sync)
+   (should-not neomoon-preset-plan-mode)))
+
 (defmacro neomoon-preset-notes-test--with (&rest body)
   "Run BODY with `neomoon-root' an empty directory and `text' reading the notes file."
   `(let ((neomoon-root (make-temp-file "neomoon-preset-notes" t)))
@@ -127,5 +193,59 @@ one unread reply, scout idle; the manager in focus."
      (neomoon-preset-notes-cancel)
      (should-not (get-buffer "*nm:note*"))
      (should-not (file-exists-p (neomoon-preset-notes-file))))))
+
+(defmacro neomoon-preset-test--zoom-with (&rest body)
+  "Run BODY with a window whose `default' face is HEIGHT high; `sets' counts its changes."
+  `(let ((height 98) (sets 0) (window t) (neomoon-preset-zoom 0) (neomoon-preset--zoom-base nil) (neomoon-preset--zoom-height nil)
+         (neomoon-preset--zoom-turned 0) (neomoon-sched--pending (make-hash-table :test #'equal))
+         (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
+     (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) window))
+               ((symbol-function 'face-attribute) (lambda (&rest _) height))
+               ((symbol-function 'set-face-attribute) (lambda (_face _frame _attr h) (cl-incf sets) (setq height h)))
+               ((symbol-function 'neomoon-ui-set) #'ignore) ((symbol-function 'message) #'ignore))
+       (cl-flet ((settle () (when-let* ((timer (gethash 'neomoon-preset-zoom neomoon-sched--pending)))
+                              (cancel-timer timer) (funcall (timer--function timer)))))
+         (ignore #'settle)
+         (unwind-protect (progn ,@body)
+           (maphash (lambda (_ timer) (cancel-timer timer)) neomoon-sched--pending))))))
+
+(ert-deftest neomoon-preset-zoom-does-not-add-up-when-the-display-rounds ()
+  (neomoon-preset-test--zoom-with
+   ;; the display has whole pixels, 7.5 tenths of a point each, and says so only later
+   (cl-flet ((round-it () (setq height (round (* 7.5 (round height 7.5))))))
+     (dolist (steps '(1 1 1 -1 -5 -1 2 6 4 -8))
+       (neomoon-preset-zoom-in steps) (settle) (round-it)
+       (let ((shown height) (before sets))
+         (dotimes (_ 5) (neomoon-preset--zoom-apply) (round-it))   ; windows opened, code loaded
+         (should (eql before sets)) (should (eql shown height)) (should (eql 98 neomoon-preset--zoom-base))))
+     (neomoon-preset-zoom-reset) (settle) (round-it)
+     (should (eql 98 height)))))
+
+(ert-deftest neomoon-preset-zoom-a-kept-one-waits-for-the-first-window ()
+  (neomoon-preset-test--zoom-with
+   (setq window nil height 1)
+   (cl-letf (((symbol-function 'frame-list) (lambda () (list (selected-frame)))))
+     (funcall (get 'neomoon-preset-zoom 'custom-set) 'neomoon-preset-zoom 1) (settle)
+     (should (eql 0 sets))
+     (setq window t height 100)
+     (neomoon-preset--zoom-apply)
+     (should (eql height 110))
+     (neomoon-preset--zoom-apply)       ; the next window has it already
+     (should (eql 1 sets))
+     (setq height 200)                  ; another font size: the zoom is on top of it
+     (neomoon-preset--zoom-apply)
+     (should (eql height 220)))))
+
+(ert-deftest neomoon-preset-zoom-a-touchpad-needs-40-pixels-a-step ()
+  (neomoon-preset-test--zoom-with
+   (let ((turn (lambda (type pixels) (neomoon-preset-zoom-wheel (append (list type (list (selected-window) 1 '(0 . 0) 0) 1 1) (and pixels (list (cons 0 pixels))))))))
+     (dotimes (_ 3) (funcall turn 'C-wheel-up 12.0))
+     (should (eql 0 neomoon-preset-zoom))
+     (funcall turn 'C-wheel-up 12.0)
+     (should (eql 1 neomoon-preset-zoom))
+     (funcall turn 'C-wheel-down -50.0)
+     (should (eql 0 neomoon-preset-zoom))
+     (funcall turn 'C-wheel-down nil)
+     (should (eql -1 neomoon-preset-zoom)))))
 
 ;;; neomoon-preset-test.el ends here

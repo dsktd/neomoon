@@ -256,6 +256,30 @@
       (should (equal (alist-get "settings" doc nil nil #'equal) '(("nm-board-width" . "40"))))
       (should-not (string-match-p "/home" (json-encode doc))))))
 
+(ert-deftest neomoon-devices-look-font-is-a-windows-never-the-terminal-frames ()
+  "The daemon published its terminal frame's font at its start: \"default\", of height 1 (#9)."
+  (let ((window nil) asked)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional f) (and f (eq f window))))
+              ((symbol-function 'frame-list) (lambda () (delq nil (list 'terminal window))))
+              ((symbol-function 'face-attribute)
+               (lambda (_face attr frame &rest _) (push frame asked)
+                 (if (eq attr :height) (if (eq frame 'window) 105 1) (if (eq frame 'window) "Iosevka" "default")))))
+      (should-not (neomoon-devices--look-font))
+      (setq window 'window)
+      (should (equal (alist-get "default" (neomoon-devices--look-font) nil nil #'equal) '((family . "Iosevka") (height . 105))))
+      (should (equal (delete-dups asked) '(window))))))
+
+(ert-deftest neomoon-devices-look-publish-writes_once ()
+  (neomoon-devices-test--look-with
+    (neomoon-devices-look-publish)
+    (let ((time (file-attribute-modification-time (file-attributes (neomoon-devices-look-file)))))
+      (should (alist-get 'faces (neomoon-test-look-json)))
+      (neomoon-devices-look-publish)
+      (should (equal time (file-attribute-modification-time (file-attributes (neomoon-devices-look-file))))))))
+
+(defun neomoon-test-look-json ()
+  (with-temp-buffer (insert-file-contents (neomoon-devices-look-file)) (neomoon-state-decode (buffer-string))))
+
 (defconst neomoon-devices-test--look-source
   "(deftheme neomoon-devices-test-look \"t\")\n(custom-theme-set-faces 'neomoon-devices-test-look '(neomoon-title ((t :foreground \"#112233\"))))\n(provide-theme 'neomoon-devices-test-look)\n")
 
