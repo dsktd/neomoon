@@ -755,6 +755,11 @@ fn layer_marks(p: vec2<f32>, base: vec4<f32>) -> vec4<f32> {
                    "  return c;\n}\n"))
   :uniforms #'neomoon-fx--marks-uniforms)
 
+(defun neomoon-fx-top (win)
+  "The frame's pixel row that `pos-visible-in-window-p' counts from in WIN.
+That is above a header line; `window-inside-pixel-edges' starts below it."
+  (nth 1 (window-pixel-edges win)))
+
 (defun neomoon-fx--box (win beg end where)
   "The frame rect of the text BEG to END in WIN, as WHERE says.
 `node' is all its lines; `line' or `end' a square after its first or last."
@@ -766,8 +771,8 @@ fn layer_marks(p: vec2<f32>, base: vec4<f32>) -> vec4<f32> {
     (neomoon-sched-note "neomoon-fx--box (measuring a row)" start)
     (when (and top bot)
       (if (eq where 'node)
-          (list (nth 0 e) (+ (nth 1 e) (nth 1 top)) (- (nth 2 e) (nth 0 e)) (+ h (- (nth 1 bot) (nth 1 top))))
-        (list (+ (nth 0 e) (nth 0 top) 2) (+ (nth 1 e) (nth 1 top)) h h)))))
+          (list (nth 0 e) (+ (neomoon-fx-top win) (nth 1 top)) (- (nth 2 e) (nth 0 e)) (+ h (- (nth 1 bot) (nth 1 top))))
+        (list (+ (nth 0 e) (nth 0 top) 2) (+ (neomoon-fx-top win) (nth 1 top)) h h)))))
 
 (defun neomoon-fx-node-rect (buf key where)
   "The frame rect of node KEY of the view BUF as WHERE says.
@@ -1081,7 +1086,7 @@ FINGER is where in the frame a finger went down, nil for the mouse.")
   "The frame rect of the widget at POS in WIN, or nil when off screen."
   (let ((s (neomoon-confirm--span win pos)) (e (window-inside-pixel-edges win)))
     (when-let* ((xy (pos-visible-in-window-p (car s) win t)))
-      (list (+ (nth 0 e) (nth 0 xy)) (+ (nth 1 e) (nth 1 xy))
+      (list (+ (nth 0 e) (nth 0 xy)) (+ (neomoon-fx-top win) (nth 1 xy))
             (neomoon-confirm--width win pos) (frame-char-height (window-frame win))))))
 
 (defun neomoon-confirm--hint (kind)
