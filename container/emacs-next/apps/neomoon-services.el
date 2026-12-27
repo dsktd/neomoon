@@ -67,13 +67,11 @@
   :group 'neomoon
   :prefix "neomoon-services-")
 
-(defcustom neomoon-services-term-mirror
+(defconst neomoon-services-term-mirror
   (expand-file-name (or (getenv "NEOMOON_TERM_MIRROR") "~/.local/state/neomoon-term/mirror"))
-  "The mirror of the host terminals, a read-only mount of the host's directory."
-  :type 'directory :group 'neomoon-services)
+  "The mirror of the host terminals, a read-only mount of the host's directory.")
 
-(defcustom neomoon-services-term-lines 60 "How many of the screen's last lines the view shows."
-  :type 'integer :group 'neomoon-services)
+(defconst neomoon-services-term-lines 60 "How many of the screen's last lines the view shows.")
 
 ;; For a host's own init, not settings.
 (defvar neomoon-services-update-zone nil "The time zone the times are shown in; nil is local.")

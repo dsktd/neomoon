@@ -143,14 +143,28 @@ one already in the hook does not run again."
 
 ;;;; Settings
 
+(defun neomoon-apps-test--load-all ()
+  "Load every app's file, so that every defcustom of the tree is defined."
+  (dolist (dir '("apps" "phone" "remote"))
+    (dolist (file (directory-files (expand-file-name dir neomoon-dir) t "\\`neomoon-.*\\.el\\'"))
+      (require (intern (file-name-base file)) file))))
+
 (defcustom neomoon-settings-test-knob 3 "A knob for the tests.\nSecond line." :type 'integer :group 'neomoon)
+
+(defun neomoon-settings-test--screen (settings)
+  "Write a screen.json that lets the knob change at run time and declares SETTINGS."
+  (let ((file (expand-file-name "screen.json" neomoon-root)))
+    (write-region (format "{\"overridable\":[\"settings-test-knob\"],\"settings\":%s}" settings) nil file nil 'quiet)
+    (setenv "NEOMOON_SCREEN_JSON" file)))
 
 (defmacro neomoon-settings-test--with (&rest body)
   "Run BODY with a fresh replica, a temporary root and the knob at its default."
   (declare (indent 0))
   `(let* ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
-          (neomoon-root (make-temp-file "nmsettings" t)))
-     (unwind-protect (progn (set-default 'neomoon-settings-test-knob 3) ,@body)
+          (neomoon-root (make-temp-file "nmsettings" t))
+          (process-environment (copy-sequence process-environment))
+          (neomoon-settings-defaults nil))
+     (unwind-protect (progn (set-default 'neomoon-settings-test-knob 3) (neomoon-settings-test--screen "{}") ,@body)
        (set-default 'neomoon-settings-test-knob 3)
        (delete-directory neomoon-root t))))
 
@@ -177,6 +191,42 @@ one already in the hook does not run again."
   (neomoon-settings-test--with
     (should-error (neomoon-settings-set 'fill-column 1) :type 'user-error)
     (should-not (neomoon-get "ui/settings"))))
+
+(ert-deftest neomoon-settings-declared-default-under-the-kept-choice ()
+  (neomoon-settings-test--with
+    (cl-letf (((symbol-function 'neomoon-region-default) #'ignore))
+      (neomoon-settings-test--screen "{\"settings-test-knob\":5}")
+      (neomoon-settings-restore)
+      (should (= neomoon-settings-test-knob 5))
+      (neomoon-settings-set 'neomoon-settings-test-knob 7)
+      (let ((row (seq-find (lambda (r) (equal (alist-get 'var r) "neomoon-settings-test-knob"))
+                           (neomoon-settings-rows))))
+        (should (equal (alist-get 'default row) 5))
+        (should (string-match-p "overridden here (Nix default: 5)" (neomoon-settings--overridden row)))
+        (should (equal (neomoon-settings--nix row) "programs.neomoon.screen.settings.settings-test-knob = 7;")))
+      (neomoon-settings-set 'neomoon-settings-test-knob nil t)
+      (should (= neomoon-settings-test-knob 5)))))
+
+(ert-deftest neomoon-settings-only-the-declared-overridable-change ()
+  (neomoon-settings-test--with
+    (write-region "{\"overridable\":[]}" nil (getenv "NEOMOON_SCREEN_JSON") nil 'quiet)
+    (should-not (memq 'neomoon-settings-test-knob (neomoon-settings-vars)))
+    (should-error (neomoon-settings-set 'neomoon-settings-test-knob 7) :type 'user-error)))
+
+(ert-deftest neomoon-settings-shipped-overridable-is-the-defcustoms ()
+  "screen.json's list and the code's taste settings are the same."
+  (neomoon-apps-test--load-all)
+  (should (equal (sort (alist-get 'overridable (json-parse-string
+                                                (neomoon-source-text (expand-file-name "../screen.json" neomoon-dir))
+                                                :object-type 'alist :array-type 'list))
+                       #'string<)
+                 (sort (cl-loop for sym in (cl-letf (((symbol-function 'neomoon-screen) #'ignore)) (neomoon-settings-vars))
+                                for name = (string-remove-prefix "neomoon-" (symbol-name sym))
+                                ;; the other modes are switches of an app, not of the look
+                                unless (or (string-match-p "test" name)
+                                           (and (string-suffix-p "-mode" name) (not (equal name "presence-wisp-mode"))))
+                                collect name)
+                       #'string<))))
 
 (ert-deftest neomoon-settings-survive-a-restart ()
   (neomoon-settings-test--with
@@ -237,7 +287,8 @@ one already in the hook does not run again."
 (defvaralias 'neomoon-settings-test-was 'neomoon-settings-test-renamed)
 
 (ert-deftest neomoon-settings-lists-the-variables-of-the-groups-under-nm ()
-  (should (memq 'neomoon-settings-test-unit-knob (neomoon-settings-vars))))
+  (cl-letf (((symbol-function 'neomoon-screen) #'ignore))   ; none declared: every setting of the code
+    (should (memq 'neomoon-settings-test-unit-knob (neomoon-settings-vars)))))
 
 (ert-deftest neomoon-settings-restore-follows-an-alias-to-the-renamed-variable ()
   (should (eq (neomoon-settings--renamed 'neomoon-settings-test-was) 'neomoon-settings-test-renamed))
@@ -347,21 +398,16 @@ one already in the hook does not run again."
   (dolist (app neomoon-apps-index)
     (should (file-exists-p (expand-file-name (format "apps/%s.el" app) neomoon-dir)))))
 
-(ert-deftest neomoon-settings-set-keeps-and-restores ()
-  (let* ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
-         (dir (make-temp-file "nmset" t)) (neomoon-root dir) (old neomoon-op-ack-wait))
-    (unwind-protect
-        (progn (should (assq 'neomoon-op-ack-wait (mapcar (lambda (v) (cons v 1)) (neomoon-settings-vars))))
-               (should (string-match-p "neomoon-op-ack-wait" (neomoon-api-test-ok "settings" "get")))
-               (should (string-prefix-p "err refused" (neomoon-api-call '("settings set" "var" "fill-column" "value" "3"))))
-               (neomoon-settings-restore)
-               (neomoon-api-test-ok "settings" "set" "var" "neomoon-op-ack-wait" "value" "9")
-               (should (= neomoon-op-ack-wait 9))
-               (should (file-exists-p (neomoon-ui-file "settings")))
-               (neomoon-api-test-ok "settings" "set" "var" "neomoon-op-ack-wait" "reset" "yes")
-               (should (= neomoon-op-ack-wait old)))
-      (set-default 'neomoon-op-ack-wait old)
-      (delete-directory dir t))))
+(ert-deftest neomoon-settings-api-sets-and-resets ()
+  (neomoon-settings-test--with
+    (should (string-match-p "neomoon-settings-test-knob" (neomoon-api-test-ok "settings" "get")))
+    (should (string-prefix-p "err refused" (neomoon-api-call '("settings set" "var" "fill-column" "value" "3"))))
+    (neomoon-settings-restore)
+    (neomoon-api-test-ok "settings" "set" "var" "neomoon-settings-test-knob" "value" "9")
+    (should (= neomoon-settings-test-knob 9))
+    (should (file-exists-p (neomoon-ui-file "settings")))
+    (neomoon-api-test-ok "settings" "set" "var" "neomoon-settings-test-knob" "reset" "yes")
+    (should (= neomoon-settings-test-knob 3))))
 
 ;; The lifecycle points: setup (start and every reload) and stop.
 

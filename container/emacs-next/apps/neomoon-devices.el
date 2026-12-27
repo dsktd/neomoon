@@ -47,15 +47,11 @@
 (defgroup neomoon-devices nil "Pairing a device and mirroring the desktop's look to it."
   :group 'neomoon :prefix "neomoon-devices-")     ; `neomoon' once neomoon.el has it (step 20)
 
-(defcustom neomoon-devices-pair-device "neomoon-phone"
-  "The name of the device the next pairing is for: [a-z0-9-], at most 32."
-  :type 'string :group 'neomoon-devices)
-(defcustom neomoon-devices-pair-port 8443 "The proxy's TLS port as a device reaches it."
-  :type 'integer :group 'neomoon-devices)
-(defcustom neomoon-devices-pair-ttl 600 "Seconds a pairing code stays valid."
-  :type 'integer :group 'neomoon-devices)
-(defcustom neomoon-devices-look-max-source 65536 "The largest theme source (bytes) that is sent."
-  :type 'integer :group 'neomoon-devices)
+(defconst neomoon-devices-pair-device "neomoon-phone"
+  "The name of the device the next pairing is for: [a-z0-9-], at most 32.")
+(defconst neomoon-devices-pair-port 8443 "The proxy's TLS port as a device reaches it.")
+(defconst neomoon-devices-pair-ttl 600 "Seconds a pairing code stays valid.")
+(defconst neomoon-devices-look-max-source 65536 "The largest theme source (bytes) that is sent.")
 (defvar neomoon-devices-pair-qrencode '("nix" "shell" "nixpkgs#qrencode" "-c" "qrencode")
   "The qrencode command; it is asked for an SVG on its output.")
 

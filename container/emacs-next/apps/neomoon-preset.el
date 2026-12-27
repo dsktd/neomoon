@@ -91,16 +91,14 @@
 SVG on a graphic frame, else plain glyphs), `nerd', `svg', `glyph' or nil."
  '(choice (const auto) (const nerd) (const svg) (const glyph) (const :tag "None" nil)))
 
-(defcustom neomoon-preset-tab-icon-table
+(defconst neomoon-preset-tab-icon-table
   '(("manager" "nf-md-account_tie" "◆" "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 20c0-4 4-6 8-6s8 2 8 6")
     ("mechanic" "nf-md-wrench" "✱" "M14 6a4 4 0 0 0 5 5l-9 9a2 2 0 0 1-3-3l9-9")
     ("scout" "nf-md-magnify" "◎" "M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12M15 15l5 5")
     ("planner" "nf-md-clipboard_text" "▤" "M6 5h12v16H6zM9 3h6v4H9zM9 12h6M9 16h6")
     (t "nf-md-robot" "●" "M5 8h14v10H5zM12 4v4M9 12v2M15 12v2"))
   "A role tab's icon: (ROLE NERD-ICON-NAME GLYPH SVG-PATH); t is every other role.
-The path is drawn as a line icon on a 24 by 24 grid."
-  :type '(alist :key-type (choice string (const t)) :value-type (list string string string))
-  :group 'neomoon-preset)
+The path is drawn as a line icon on a 24 by 24 grid.")
 
 (defface neomoon-preset-role-tab-attention '((t :inherit (bold neomoon-pending)))
   "The tab of a role that waits on the user." :group 'neomoon-preset)

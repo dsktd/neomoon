@@ -336,26 +336,14 @@
    (should (eq neomoon-fx-test--shader 'off))
    (should-not neomoon-fx--origin)))
 
-(ert-deftest neomoon-fx-every-shader-is-held-to-the-rate-of-the-setting ()
+(ert-deftest neomoon-fx-every-shader-is-held-to-the-rate ()
   "Uncapped, the wisps redrew the whole frame at the display's rate: 60 to 70 % GPU."
   (neomoon-fx-test--with
    (let ((neomoon-fx-fps 30) (rates (lambda () (cl-loop for (n . v) in neomoon-fx-test--written when (eq n :fps) collect v))))
      (neomoon-fx-mark 'l 'led '(1 2 3 4) [1.0 1.0 1.0])
      (should (equal (funcall rates) '(30)))
      (neomoon-fx--refit)   ; a new shader starts uncapped
-     (should (equal (funcall rates) '(30 30)))
-     (funcall (get 'neomoon-fx-fps 'custom-set) 'neomoon-fx-fps nil)
-     (should (equal (funcall rates) '(nil 30 30))))
-   ;; a live reload: the setting is new, a shader is on, the function is not there yet
-   (let ((file (locate-library "neomoon-frame.el")) (neomoon-fx--origin 1.0) (cap (symbol-function 'neomoon-fx--cap)))
-     (unwind-protect
-         (with-temp-buffer
-           (insert-file-contents file)
-           (search-forward "(defcustom neomoon-fx-fps") (goto-char (match-beginning 0))
-           (makunbound 'neomoon-fx-fps) (fmakunbound 'neomoon-fx--cap)
-           (eval (read (current-buffer)) t)
-           (should (eql neomoon-fx-fps 30)))
-       (fset 'neomoon-fx--cap cap)))
+     (should (equal (funcall rates) '(30 30))))
    ;; a build that knows no cap keeps its effects
    (setq neomoon-fx--on nil neomoon-fx--marks nil neomoon-fx--origin nil)
    (cl-letf (((symbol-function 'neomacs-frame-shader-set-uniform) (lambda (n _) (when (eq n :fps) (error "bad name")))))
@@ -849,7 +837,7 @@
     (at 100) (set-window-start nil (point)) (run ?k)
     (should (= (top) 100))))
 
-(ert-deftest neomoon-scroll-margin-is-a-setting-and-setup-never-sets-scroll-margin ()
+(ert-deftest neomoon-scroll-margin-setup-never-sets-scroll-margin ()
   "`scroll-margin' stays 0: with it the wheel cannot leave a line (12-13)."
   (let ((post-command-hook nil) (gc-cons-threshold gc-cons-threshold)
         (scroll-conservatively scroll-conservatively) (neomoon-setup-hook nil))
@@ -858,7 +846,6 @@
     (should (equal (seq-filter (lambda (f) (eq f #'neomoon-scroll-margin-keep)) (default-value 'post-command-hook))
                    (list #'neomoon-scroll-margin-keep)))
     (should (= (default-value 'scroll-margin) 0))
-    (should (memq 'neomoon-scroll-margin (neomoon-settings-vars)))
     (should (= (default-value 'neomoon-scroll-margin) 15))))
 
 (provide 'neomoon-frame-test)

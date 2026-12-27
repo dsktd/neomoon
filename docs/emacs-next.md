@@ -42,9 +42,8 @@ The sections below describe each part in detail.
 
 ## The frame and the views
 
-A slot's file `roles` names on its first line the roles it follows, comma-separated
-(`neom editor roles <slot> <roles>|none` writes it, e.g. a test role on the session daemon's broker); without
-it the slot follows the manager; it takes effect when the editor restarts. The phone runs the same code through
+The roles a slot follows are declared (`programs.neomoon.screen.slots.<name>.roles`, the manager
+by default, e.g. a test role on the session daemon's broker); a change takes effect when the editor restarts. The phone runs the same code through
 its own client (see below). It lays the frame out as the wide, tall, slim (a landscape frame under 110 columns: transcript first, the board, stage and inbox as tabs) or narrow shape the frame's size calls for, with room around the text (`neomoon-frame-room`: line spacing, margins, fringes, the frame's border) and a header line per view in its role's colour, (regions work, main,
 foot, stage; every shape ends in the foot, the compose box; `neomoon-region-pick` pins a view to a region), shows the board in the work region (sessions,
 agents, task records and the tracker queue from the board package (`apps/neomoon-board.el`), whose sources read the tracker file
@@ -304,33 +303,47 @@ the editor puts `editor.start` on the event log at start, so a reader knows the 
 
 ### The slot table
 
-The editor's slots are one ordered table of named slots. The shipped one is `container/editor-slots.json`:
+The editor's slots are one ordered table, `screen.json`. The shipped one is `container/screen.json`:
 
 | name     | service (`~/claude/.services/`) | bus name  | container        | code       | older words           |
 | -------- | ------------------------------- | --------- | ---------------- | ---------- | --------------------- |
-| `stable` | `claude-neomacs`                | `neomacs` | `claude-emacs`   | `promoted` | `a`, `neomacs`, `neo` |
+| `stable` | `claude-neomacs`                | `neomacs` | `claude-emacs`   | `good`     | `a`, `neomacs`, `neo` |
 | `dev`    | `claude-neomacs-b`              | `b`       | `claude-emacs-b` | `live`     | `b`                   |
 
 The first slot is the default of `editor/use`; its container also runs GNU Emacs, the gateway and the notifier,
-and owns the builds the others share. A host adds slots with the host config key `neomoon.slots`
-(home-manager: `programs.neomoon.slots = [ { name = "scratch"; } ];`, `code` is `live`, the default, or
-`promoted`). A name is 1 to 24 of `a-z`, `0-9` and `-`, a letter first, unique and no shipped word; the
-launcher refuses any other. Service (`claude-neomacs-<name>`), bus name (`<name>`) and container
-(`claude-emacs-<name>`) follow from the name. `neom container restart` then creates the container, which copies
-slot b's `run` into the new service directory at each start. `neom editor use <slot>`, `neom emacs <slot>`,
-`neom editor roles <slot>`, `neom container <verb> editor-<slot>`, `neomoond rpc call --target <slot>` and a tool's
+and owns the builds the others share. The host declares its slots, what each runs and follows, in the module
+(nix/screen.nix):
+
+```nix
+programs.neomoon.screen.slots = {
+  stable.roles = [ "manager" "mechanic" ];
+  scratch = { };   # code = "live", roles = [ "manager" ]
+};
+```
+
+`code` is `live` or `good` (stable is `good`, the others `live`). An added name is 1 to 24 of `a-z`, `0-9` and
+`-`, a letter first and no shipped word; the module refuses any other. Service (`claude-neomacs-<name>`), bus name
+(`<name>`) and container (`claude-emacs-<name>`) follow from the name. `neom container restart` then creates the
+container, which copies slot b's `run` into the new service directory at each start. `neom editor use <slot>`,
+`neom emacs <slot>`, `neom container <verb> editor-<slot>`, `neomoond rpc call --target <slot>` and a tool's
 `neomacs_slot` take any name.
 
-The host builds its containers from the shipped table and the host config only. The launcher publishes the result
-to `~/claude/.services/editor/slots.json` (at a container start and `neom editor use`) for the readers inside the
-containers, which take only the added names and codes from it: every container can write there. One reader per
-language: `lib/slots.nu`, `container/editor_slots.py`, `core/neomoond/src/slots.rs`, `neomoon-slots` in core.
+A switch renders the whole file to `~/.config/neomoon/screen.json`, which every container mounts read-only at
+`/run/neomoon-screen.json`; a host without the module runs on the shipped one. One reader per language:
+`lib/slots.nu`, `container/editor_slots.py`, `core/neomoond/src/slots.rs`, `neomoon-screen` in core.
+
+### Settings
+
+`screen.json` also declares the editor's settings. Only look-and-feel ones change at run time (`screen.overridable`,
+the settings page and the panels of an app); `screen.settings` gives their defaults, `screen.apps.disabled` the
+apps no slot loads. A row whose value differs from the default says "overridden here (Nix default: X)", with Reset
+and Copy Nix. Every other value is a constant of the code.
 
 `editor/use` holds a slot's name (or `gnu`). The agents' development slot (`editor/dev`) is the first slot with
 live code that is not active, else the first other one. A `live reload` goes to every started slot with live
-code, also the one in use; a promote goes to the slots with promoted code.
+code, also the one in use; a promote goes to the slots with good code.
 
-### Live and promoted code
+### Live and good code
 
 A slot reads its tree at every start, so a restart of a slot with live code takes whatever main has, broken or
 not. The ratchet gives the user a slot that only ever starts on a known-good commit while the others keep taking
@@ -338,10 +351,10 @@ main:
 
 - **live**: reads `container/emacs-next` of `~/claude/_tools/neomoon`, the checkout that landings move, so a landing is
   one `live reload` away and needs no image. A host without that checkout has the image's copy.
-- **promoted** (stable, or any slot with a file `stable` in its directory, `touch ~/claude/.services/claude-neomacs-b/stable`,
-  which overrides its `live`): `claude-neomacs/run` points it at `~/claude/.services/editor/good`, a detached git
-  worktree of the launcher's repository, instead. Without that checkout it says so on stderr and runs the live tree.
-- **good**: the ref `refs/heads/nm-good`, the last promoted commit. It only moves forward.
+- **good code** (`code = "good"`: stable): `claude-neomacs/run` points it at `~/claude/.services/editor/good`, a
+  detached git worktree of the launcher's repository, instead. Without that checkout it says so on stderr and runs
+  the live tree.
+- **nm-good**: the ref `refs/heads/nm-good`, the last promoted commit. It only moves forward.
 
 `bin/neomoon-promote [<rev>] [--soak <min> | --no-soak <reason>] [--dry-run]` (default local main, soak 10) moves nm-good to `<rev>`
 only when all of these pass, and otherwise names the failing check and changes nothing:

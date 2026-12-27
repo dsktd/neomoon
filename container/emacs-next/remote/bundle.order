@@ -6,6 +6,7 @@ neomoon-widget.el
 neomoon-sed.el
 neomoon-command.el
 neomoon-frame.el
+neomoon-settings.el
 neomoon-live.el
 neomoon.el
 neomoon-transcript.el

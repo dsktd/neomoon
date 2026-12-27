@@ -37,7 +37,7 @@ answers nothing.
 Rust, Go, Nix, Python and shell files have a language server (eglot). The first file opened in
 a project has a line at its top with a **Start** button (`SPC c l` does the same, after a question): it trusts the project,
 since a language server may run its build scripts and its dev shell is loaded. **Not now** puts the line away until the
-next start. The answer is kept (`neomoon-edit-trusted`, a list of directories; what is below one is trusted
+next start. The answer is kept (`neomoon-edit-trusted`, a list of directories in the slot's `ui/trust.eld`; what is below one is trusted
 too), and from then on the server starts with the first file.
 
 | Key                      | What it does                                                                    |
