@@ -57,23 +57,21 @@ rm -f cockpit .cockpit-inputs
 site=$(grep -aho '/nix/store/[a-z0-9]*-emacs-packages-deps/share/emacs/site-lisp' neomoon/bin/emacs neomoon/bin/.emacs-wrapped 2>/dev/null | head -1)
 [ -n "$site" ] || { echo "claude-neomacs: no emacs-packages-deps site-lisp in neomoon/bin; remove the neomoon link to build it again" >&2; exit 1; }
 icd=$(printf '%s:' "$here"/mesa/share/vulkan/icd.d/*.json)
-# The tree is container/emacs-next beside conf, with its own init.el. The file `roles' in the slot's
-# directory names the roles it follows on its first line (NM_ROLES, comma-separated; empty follows
-# none; `neom editor roles` writes it); without it the slot follows the manager. Without the
-# manager's session (NEOMOON_SPEAKER, run.nu) the role in its place stands for it. A `next' file, its
-# name while the old tree was the default, becomes `roles'.
-[ -e "$slot/roles" ] || [ ! -e "$slot/next" ] || mv "$slot/next" "$slot/roles"
-NM_ROLES=$(if [ -e "$slot/roles" ]; then head -n1 "$slot/roles"; else echo manager; fi)
+# The tree is container/emacs-next beside conf, with its own init.el. The slot's roles are declared in
+# Nix (programs.neomoon.screen.slots, container/screen.json without the module), comma-separated in
+# NM_ROLES, none for no role. Without the manager's session (NEOMOON_SPEAKER, run.nu) the role in its
+# place stands for the manager.
+NM_ROLES=$(python3 -I "${conf%/*}/editor_slots.py" roles "$slot") || exit
 [ -z "${NEOMOON_SPEAKER:-}" ] || NM_ROLES=$(printf '%s' "$NM_ROLES" | tr ',' '\n' | sed "s/^manager\$/$NEOMOON_SPEAKER/" | awk '!seen[$0]++' | paste -sd, -)
 NEOMOON_SLOT=${NEOMOON_SLOT:-a}
 export NM_ROLES NEOMOON_SLOT
 conf=${conf%/*}/emacs-next
 # A slot with live code runs the main of the launcher's checkout, so what lands is one live reload away and
-# never waits for an image; a host without the checkout has the image's copy. A slot with promoted code (its
-# entry in the slot table, or a file `stable' in its directory) runs the known-good checkout
-# (bin/neomoon-promote keeps editor/good, and makes it here on a fresh install); without that one it falls back to live, loudly
+# never waits for an image; a host without the checkout has the image's copy. A slot with good code runs
+# the known-good checkout (bin/neomoon-promote keeps editor/good, and makes it here on a fresh install);
+# without that one it falls back to live, loudly
 main=$here/../../_tools/neomoon/container/emacs-next good=$here/../editor/good/container/emacs-next promoted=
-if [ -e "$slot/stable" ] || [ "$(python3 -I "${conf%/*}/editor_slots.py" code "$slot")" = promoted ]; then promoted=1; fi
+if [ "$(python3 -I "${conf%/*}/editor_slots.py" code "$slot")" = good ]; then promoted=1; fi
 [ -f "$main/init.el" ] || promoted= # an install without the checkout: the running copy is the release
 [ -z "$promoted" ] || [ -f "$good/init.el" ] || python3 -I "$here/../../_tools/neomoon/bin/neomoon-promote" --first >&2
 if [ "$promoted" ] && [ -f "$good/init.el" ]; then

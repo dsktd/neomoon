@@ -28,14 +28,14 @@ object of device to `"dev"` read at every request. Way back when a dev tree brea
 (or edit the device out of it); the phone loads stable at its next check.
 
 Slots: Neomacs runs as named slots, one table (`docs/emacs-next.md`, "The slot table"): `stable`
-(`claude-neomacs`, bus name `neomacs`; older word `a`; promoted code) and `dev` (`claude-neomacs-b`, bus name `b`;
-older word `b`; live code) as shipped, plus any the host config `neomoon.slots` adds (`claude-neomacs-<name>`). Each
+(`claude-neomacs`, bus name `neomacs`; older word `a`; good code) and `dev` (`claude-neomacs-b`, bus name `b`;
+older word `b`; live code) as shipped, plus any the module's `screen.slots` adds (`claude-neomacs-<name>`). Each
 has its own state, errors, settings, bus cursors and socket under its service directory; the binary and packages are
 shared. `neom editor use <slot>|gnu` names the active one (`editor/use` holds its name); `neom emacs` opens a frame
 on it, `neom emacs <slot>` on the slot named (every frame shows its slot's name in the strip; bold on the slot you
 use) (with a Neomacs slot active, first through the host's own `neomacsclient` on that slot's socket; if that client
-or socket is missing or fails, through the editor container). `neom editor roles [<slot> [<roles>|none]]` names the
-roles a slot follows (the file `roles` in its service directory, the manager without it; from its next start). The
+or socket is missing or fails, through the editor container). The roles a slot follows are declared
+in Nix (`programs.neomoon.screen.slots.<name>.roles`, the manager by default; from its next start). The
 active slot is the user's. Routing: `neomoond rpc call` and the MCP emacs tools go to the development slot (the first slot
 with live code that is not active, else the first other) for an agent (a session another session started,
 `CLAUDE_CODE_CHILD_SESSION`), to the active one for the manager, Neomoon's frames and scripts;
@@ -58,7 +58,7 @@ the manager's `ask` service over its socket (`~/claude/.services/ask/sock`).
 A message from an Emacs carries a `client` attribute (neomoon-desktop or neomoon-phone).
 All of its Elisp is in the launcher's `container/emacs-next/`: six core files (`neomoon-core.el`, `-link`,
 `-view`, `-frame`, `-live`, `neomoon.el`), `apps/` (the board, transcript, compose, inbox, stage, presence and
-the rest, each an app declared with `neomoon-app`, switched off by `neomoon-apps-disabled`), and the device
+the rest, each an app declared with `neomoon-app`, switched off by `screen.apps.disabled`), and the device
 client in `remote/` and `phone/`. Core never requires an app; it offers points. `bin/neomoon-next-check` holds
 the size caps, the timer, reader and writer rules and the tests (`tests/el-next/`). An edit reaches the running
 daemon only through `live reload` (or a promote, for the stable slot); never load single files into the active

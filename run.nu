@@ -714,6 +714,9 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
             [{src: (roles claude-settings $role.role | path expand), dst: /run/claude-settings.json, mode: ro}]
         } else { [] })
 
+        # The editor's slots (lib/slots.nu), resolved like the host config: a switch that changes them changes the plan
+        ...(if (slots switched | path exists) { [{src: (slots switched | path expand), dst: $slots.MOUNT, mode: ro}] } else { [] })
+
         # The host config, read by container tools too (the emacs build). Resolved, as home-manager links it
         # into the store: a changed config is then a changed plan
         ...(if (hostcfg file | path exists) { [{src: (hostcfg file | path expand), dst: /run/claude-config.json, mode: ro}] } else { [] })
@@ -1066,7 +1069,6 @@ def --env service-run [] {
 
 # The Manager's container, the editor's, and each enabled side role's
 def --env up [] {
-    slots publish
     let notify = ensure-notify-proxy
     wayland-link
     # The Emacs container first and on its own: neither waits for the other, a failed start of one
@@ -1413,7 +1415,6 @@ def busy-guard [role: record, force: bool, line: string] {
 # make sure the containers run: all of them with no role, else the manager's, the editor's (every slot's; `editor-<slot>` for one), the mechanic's or a local role's with a container
 def --env "main container start" [role?: string] {
     cli {
-        slots publish
         if $role != null { for r in (role-targets $role) { side-verb $r start }; return }
         bus-notice "The user started the manager container (claude-manager)."
         try { report check }
@@ -1449,7 +1450,6 @@ def --env "main container restart" [role?: string, --with-editor, --when-changed
         # they follow the same wrapper update. The editor (the user's Emacs) is recreated only when
         # asked (`editor`, --with-editor), when its planned arguments changed or when it is down
         # (a restart used to leave a stopped editor stopped).
-        slots publish
         let notify = ensure-notify-proxy
         wayland-link
         let editors = editors | each {|e| side-plan $e $notify }
@@ -1946,7 +1946,7 @@ def --env "main role disable" [role: string] {
     }
 }
 
-# Neomoon's editor: which daemon is active (`use`), the roles a slot follows (`roles`); its containers are `neom container <verb> editor`, a frame is `neom emacs`
+# Neomoon's editor: which daemon is active (`use`); its slots are declared in Nix (screen.slots), its containers are `neom container <verb> editor`, a frame is `neom emacs`
 def --env --wrapped "main editor" [...words: string] { group-help editor $words }
 
 # show or set which Emacs daemon is active
@@ -1958,7 +1958,6 @@ def --env "main editor use" [which?: string] {
         let slot = if $which != null { slots by-word $which }
         if $which != null and $which != gnu and $slot == null { error make {msg: $"an editor is (slots names | str join ', ') or gnu, not '($which)'"} }
         let word = if $slot != null { $slot.name } else { $which }
-        slots publish
         # GNU Emacs, the backup, runs only while chosen: its `disabled` marker keeps it off on boot
         let off = root | path join .services emacs disabled
         if $word == gnu {
@@ -1970,29 +1969,6 @@ def --env "main editor use" [which?: string] {
         ^python3 -I ($SCRIPT_DIR | path join container editor-socket) ...(if $word == null { [show] } else { [use $word] })
         if $slot != null { log info "GNU Emacs stays off from the next editor start (neom editor use gnu turns the backup on)" }
         if $word != null { log info "New calls follow it at once, and the slots within 5 seconds (the slot that becomes active takes the compose drafts, the others go quiet: no alarms, messages or approvals, no animation); open frames stay on their daemon; `neom emacs` opens one on the active slot" }
-    }
-}
-
-# show or set the roles a Neomacs slot follows
-#
-# the roles a Neomacs slot follows: comma-separated, none for no role; without a `roles` file a slot follows the manager (without its session the mechanic); no word shows every slot. Takes effect at the slot's next start (`neom container restart editor`)
-def --env "main editor roles" [slot?: string, roles?: string] {
-    cli {
-        host-only
-        let named = if $slot != null { slots by-word $slot }
-        if $slot != null and $named == null { error make {msg: $"a slot is (slots names | str join ', '), not '($slot)'"} }
-        let file = {|s| root | path join .services $s.service roles }
-        if $roles == null {
-            for s in (if $named == null { slots load } else { [$named] }) {
-                let f = do $file $s
-                let names = if ($f | path exists) { open --raw $f | lines | get -o 0 | default "" } else { roles speaker }
-                print $"slot ($s.name): roles ($names | if $in == '' { 'none' } else { $in })"
-            }
-            return
-        }
-        mkdir (do $file $named | path dirname)
-        $"(if $roles == none { '' } else { $roles })\n" | save -f (do $file $named)
-        log info $"slot ($named.name) follows ($roles) from its next start; `neom container restart editor` restarts the editor now"
     }
 }
 

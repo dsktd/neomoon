@@ -70,57 +70,45 @@
   :group 'neomoon
   :prefix "neomoon-remote-")
 
-(defcustom neomoon-remote-dir (locate-user-emacs-file "nm-remote/")
-  "Where a remote client keeps its files."
-  :type 'directory :group 'neomoon-remote)
+(defconst neomoon-remote-dir (locate-user-emacs-file "nm-remote/")
+  "Where a remote client keeps its files.")
 
-(defcustom neomoon-remote-roles-every 60
-  "Seconds between two asks of the gateway for the roles that run."
-  :type 'number :group 'neomoon-remote)
+(defconst neomoon-remote-roles-every 60
+  "Seconds between two asks of the gateway for the roles that run.")
 
-(defcustom neomoon-remote-link-url nil
-  "The gateway's base URL, ending in /neomoon-gateway/."
-  :type '(choice (const nil) string) :group 'neomoon-remote)
+(defvar neomoon-remote-link-url nil
+  "The gateway's base URL, ending in /neomoon-gateway/.")
 
-(defcustom neomoon-remote-link-ca-file nil
-  "The proxy's root certificate, the only one trusted."
-  :type '(choice (const nil) file) :group 'neomoon-remote)
+(defvar neomoon-remote-link-ca-file nil
+  "The proxy's root certificate, the only one trusted.")
 
-(defcustom neomoon-remote-link-wait 25 "Seconds the gateway holds a poll."
-  :type 'integer :group 'neomoon-remote)
+(defconst neomoon-remote-link-wait 25 "Seconds the gateway holds a poll.")
 
-(defcustom neomoon-remote-link-op-wait 20 "Seconds an op may take."
-  :type 'integer :group 'neomoon-remote)
+(defconst neomoon-remote-link-op-wait 20 "Seconds an op may take.")
 
-(defcustom neomoon-remote-link-mux t
+(defconst neomoon-remote-link-mux t
   "Non-nil follows every document through one channel, `GET mux'.
 The gateway then pushes the documents, the roles that run, the bundle's
 version and the acks of ops down one connection, and the client posts its
 subscriptions, ops and telemetry to `mux/up'.  A gateway without it, or nil
-here, leaves the per-document long polls."
-  :type 'boolean :group 'neomoon-remote)
+here, leaves the per-document long polls.")
 
-(defcustom neomoon-remote-link-mux-idle 45
+(defconst neomoon-remote-link-mux-idle 45
   "Seconds without a line before the channel is dropped.
-The gateway pings every 15."
-  :type 'integer :group 'neomoon-remote)
+The gateway pings every 15.")
 
-(defcustom neomoon-remote-update-auto t
-  "Non-nil installs a newer version found at start; nil only says so."
-  :type 'boolean :group 'neomoon-remote)
+(defconst neomoon-remote-update-auto t
+  "Non-nil installs a newer version found at start; nil only says so.")
 
-(defcustom neomoon-remote-update-live t
+(defvar neomoon-remote-update-live t
   "Non-nil loads a newer version into the running client by itself.
-On by default for a laptop; the phone turns it off: a held request costs power."
-  :type 'boolean :group 'neomoon-remote)
+On by default for a laptop; the phone turns it off: a held request costs power.")
 
-(defcustom neomoon-remote-update-live-wait 25
-  "Seconds the gateway may hold a version check that finds nothing new."
-  :type 'number :group 'neomoon-remote)
+(defconst neomoon-remote-update-live-wait 25
+  "Seconds the gateway may hold a version check that finds nothing new.")
 
-(defcustom neomoon-remote-update-live-every 60
-  "Seconds before the next version check after one failed."
-  :type 'number :group 'neomoon-remote)
+(defconst neomoon-remote-update-live-every 60
+  "Seconds before the next version check after one failed.")
 
 (defvar neomoon-remote-link-key nil
   "This device's key, printed once by `neom device add'.

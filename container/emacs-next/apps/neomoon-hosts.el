@@ -17,8 +17,7 @@
 (defgroup neomoon-hosts nil "The sessions of the user's other hosts."
   :group 'neomoon)
 
-(defcustom neomoon-hosts-every 300 "Seconds until a host that did not answer is asked again."
-  :type 'natnum)
+(defconst neomoon-hosts-every 300 "Seconds until a host that did not answer is asked again.")
 
 (defvar neomoon-hosts--ear nil "The connection that waits for the user's words.")
 

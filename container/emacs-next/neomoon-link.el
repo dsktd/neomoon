@@ -33,13 +33,11 @@
 
 ;;;; Customization
 
-(defcustom neomoon-shim-fill-after 1.5
-  "Seconds after a windowed first snapshot before the older turns are asked for."
-  :type 'number :group 'neomoon)
+(defconst neomoon-shim-fill-after 1.5
+  "Seconds after a windowed first snapshot before the older turns are asked for.")
 
-(defcustom neomoon-shim-absent-every 30
-  "Seconds before a document that has no owner yet is looked for again."
-  :type 'number :group 'neomoon)
+(defconst neomoon-shim-absent-every 30
+  "Seconds before a document that has no owner yet is looked for again.")
 
 (defvar neomoon-shim-say-via-bus t
   "Non-nil: a local say, interrupt or background the session refuses as input
@@ -47,11 +45,9 @@ disabled takes its local way (`neomoon-shim--local-ways'): the role's bus inbox
 or its stream FIFO.  A session socket keeps its input off (design/session-shim
 decision 5).")
 
-(defcustom neomoon-op-ack-wait 5 "Seconds without an ack before an op is late."
-  :type 'number :group 'neomoon)
+(defconst neomoon-op-ack-wait 5 "Seconds without an ack before an op is late.")
 
-(defcustom neomoon-op-device "host" "The device a say op names as its sender."
-  :type 'string :group 'neomoon)
+(defconst neomoon-op-device "host" "The device a say op names as its sender.")
 
 ;;;; Transports
 

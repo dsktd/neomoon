@@ -64,17 +64,12 @@
 (defgroup neomoon-fences nil "How a fence and an Edit row are drawn."
   :group 'neomoon :prefix "neomoon-fences-")     ; `neomoon' once neomoon.el has it (step 20)
 
-(defcustom neomoon-fences-mermaid-command '("mmdr" "-t" "dark")
-  "The renderer's program and options; -i, -o and -e are added."
-  :type '(repeat string) :group 'neomoon-fences)
-(defcustom neomoon-fences-mermaid-jobs 2 "Renders that may run at once."
-  :type 'natnum :group 'neomoon-fences)
-(defcustom neomoon-fences-mermaid-max 20000 "Longer sources are left as code."
-  :type 'natnum :group 'neomoon-fences)
-(defcustom neomoon-fences-mermaid-keep-days 30 "Cached diagrams older than this many days are deleted."
-  :type 'natnum :group 'neomoon-fences)
-(defcustom neomoon-fences-mermaid-keep 200 "At most this many cached diagrams are kept, the newest."
-  :type 'natnum :group 'neomoon-fences)
+(defconst neomoon-fences-mermaid-command '("mmdr" "-t" "dark")
+  "The renderer's program and options; -i, -o and -e are added.")
+(defconst neomoon-fences-mermaid-jobs 2 "Renders that may run at once.")
+(defconst neomoon-fences-mermaid-max 20000 "Longer sources are left as code.")
+(defconst neomoon-fences-mermaid-keep-days 30 "Cached diagrams older than this many days are deleted.")
+(defconst neomoon-fences-mermaid-keep 200 "At most this many cached diagrams are kept, the newest.")
 
 
 ;;;; Diffs

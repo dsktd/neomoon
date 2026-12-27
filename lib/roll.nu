@@ -214,7 +214,7 @@ def serves [r: record]: nothing -> bool {
     let used = $slot != null and (slots used).id == $slot.id
     let old = tree-of $r.name
     if $old == $ROOT { return $used }
-    let promoted = $slot != null and $slot.code == promoted and ($env.HOME | path join claude .services editor good container emacs-next | path exists)
+    let promoted = $slot != null and $slot.code == good and ($env.HOME | path join claude .services editor good container emacs-next | path exists)
     if not ($slot == null or $used or $promoted) or $old == "" or not ($old | path exists) { return false }
     let skips = if $slot == null { role-skips $r.role } else { $EDITOR_SKIPS | append (if $promoted { [container/emacs-next/] } else { [] }) }
     try {
@@ -381,7 +381,7 @@ def hold [roles: list<record>] {
 }
 
 # Whether the role is an editor slot that runs promoted code
-def is-stable [r: record]: nothing -> bool { slots load | any {|s| $s.container == $r.name and $s.code == promoted } }
+def is-stable [r: record]: nothing -> bool { slots load | any {|s| $s.container == $r.name and $s.code == good } }
 
 def waiting-file []: nothing -> path { shared | path join waiting.json }
 

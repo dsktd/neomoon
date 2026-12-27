@@ -61,7 +61,7 @@ into the compose box). Like every input op it is the user's: never send it for a
 
 `C-+`, `C--`, `C-0` and Ctrl with the wheel zoom the whole editor (setting `neomoon-preset-zoom`, kept; not the phone).
 The compose box is the last entry of the chat (on a phone a box at the foot); SPC SPC goes to it, G leaves it. C-c C-c sends: a `say` op
-with an id, kept in `ui/ops` (`~/claude/.services/emacs/next/ops.eld`) and drawn as pending until the session
+with an id, kept in `ui/ops` (`~/claude/.services/editor/<slot>/ui/ops.eld`) and drawn as pending until the session
 holds the text; a session socket with input off takes it through the role's bus inbox ("queued"), and a refusal
 shows on the row with Retry and Edit. Edit takes a queued message back from the bus and into the message box; x on it drops it. Once the session took it (its `claimed` marker), the row goes by itself; a press that comes too late says "Already delivered, so it can't be taken back". Escape sequences and control characters are stripped from a message when it is sent. Every transition is a line of `claude-neomacs[-b]/ops.jsonl`. C-c C-i
 interrupts the turn; C-c d denies the oldest permission.

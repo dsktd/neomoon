@@ -7,6 +7,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'neomoon)
+(require 'neomoon-test-util)
 
 (defun neomoon-boot-test--name (region shape)
   "The name of the buffer REGION resolves to in SHAPE after the apps have started."
@@ -22,9 +23,10 @@
          (cl-letf (((symbol-function 'neomoon-source-watch) #'ignore)
                    ((symbol-function 'neomoon-shim-connect) #'ignore)
                    ((symbol-function 'neomoon-api-serve) #'ignore))
-           (neomoon-apps-load)
-           (run-hooks 'neomoon-start-hook)
-           ,@body)
+           (neomoon-test-apps-put-back
+             (neomoon-apps-load)
+             (run-hooks 'neomoon-start-hook)
+             ,@body))
        (dolist (b (buffer-list)) (unless (memq b bufs) (kill-buffer b))))))
 
 (ert-deftest neomoon-boot-main-is-a-transcript-in-every-shape ()

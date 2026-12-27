@@ -315,20 +315,23 @@
       (should-not (file-exists-p "/tmp/neomoon-look-bad"))
       (disable-theme 'neomoon-devices-look))))
 
+(defcustom neomoon-lookknob-number 60 "A setting for the tests." :type 'number :group 'neomoon)
+(defcustom neomoon-lookknob-words '("true") "A setting for the tests." :type '(repeat string) :group 'neomoon)
+
 (ert-deftest neomoon-devices-look-settings-are-checked-and-private-ones-skipped ()
   (neomoon-devices-test--look-with
-    (let ((old (default-value 'neomoon-health-doctor-timeout)))
+    (cl-letf (((symbol-function 'neomoon-screen) #'ignore))
       (unwind-protect
           (progn
-            (neomoon-devices-test--look-doc (json-encode '((settings . ((neomoon-health-doctor-timeout . "12") (neomoon-health-doctor-command . "(\"rm\")")
+            (neomoon-devices-test--look-doc (json-encode '((settings . ((neomoon-lookknob-number . "12") (neomoon-lookknob-words . "(\"/bin/rm\")")
                                                            (nm-not-a-setting . "1"))))))
             (neomoon-devices-look-apply)
-            (should (= 12 (default-value 'neomoon-health-doctor-timeout)))
-            (should (equal (default-value 'neomoon-health-doctor-command) '("neomoon-doctor" "json")))
-            (neomoon-devices-test--look-doc (json-encode '((settings . ((neomoon-health-doctor-timeout . "\"slow\""))))))
+            (should (= 12 (default-value 'neomoon-lookknob-number)))
+            (should (equal (default-value 'neomoon-lookknob-words) '("true")))
+            (neomoon-devices-test--look-doc (json-encode '((settings . ((neomoon-lookknob-number . "\"slow\""))))))
             (neomoon-devices-look-apply)
-            (should (= 12 (default-value 'neomoon-health-doctor-timeout))))
-        (set-default 'neomoon-health-doctor-timeout old)))))
+            (should (= 12 (default-value 'neomoon-lookknob-number))))
+        (set-default 'neomoon-lookknob-number 60)))))
 
 ;; task 639: the laptop had its own evil; now the desktop's choice reaches it as a setting
 (ert-deftest neomoon-devices-look-evil-follows-the-desktops-setting ()
