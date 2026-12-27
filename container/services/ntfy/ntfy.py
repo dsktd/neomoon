@@ -150,7 +150,7 @@ class Notifier:
                     "POST",
                     f"/{self.topic}",
                     str(item.get("body") or "-").encode()[:500],
-                    {"Title": ascii_header(str(item.get("title", "homun")))[:80], "Priority": "high"},
+                    {"Title": ascii_header(str(item.get("title", "neomoon")))[:80], "Priority": "high"},
                 )
             except ValueError:
                 f.rename(f.with_suffix(".bad"))  # kept, never retried

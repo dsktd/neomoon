@@ -9,7 +9,7 @@
 # was appended since the last import, so running it on every turn is cheap.
 # Nothing happens until the service has created the database.
 set -u
-[ -z "${NEOMOON_ASK:-}" ] || exit 0 # homun-ask: a quick question leaves no trace
+[ -z "${NEOMOON_ASK:-}" ] || exit 0 # neomoon-ask: a quick question leaves no trace
 dir=${CLAUDE_USAGE_DB_DIR:-$HOME/claude/.services/usage-db}
 import=${CLAUDE_USAGE_IMPORT:-/opt/homun/services/usage-db/import.nu}
 db=$dir/usage.sqlite

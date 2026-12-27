@@ -406,7 +406,7 @@ func TestWidgetAnswerIsSharedAndSentOnce(t *testing.T) {
 	s, key, home := setup(t)
 	dir := filepath.Join(home, "claude/.homun/state/widgets")
 	s.actor.widgets = dir
-	text := "[clicked later on u1] homun:click/later?state=done"
+	text := "[clicked later on u1] neomoon:click/later?state=done"
 	act := func(id string) Result {
 		var r Result
 		body := `{"id":"` + id + `","kind":"compose","args":{"role":"manager","text":` + fmt.Sprintf("%q", text) + `}}`

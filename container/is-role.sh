@@ -4,7 +4,7 @@
 # both, so also require that the nearest claude ancestor of the caller was started by start.sh
 # itself. `primary` stands for the primary role (NEOMOON_PRIMARY, manager when unset): the hooks of
 # the session Neomoon opens on ask for it, never for a role key; `any` is whatever role this session has. Shared by the role-only hooks.
-[ -z "${NEOMOON_ASK:-}" ] || exit 1 # homun-ask: a quick question is no role session
+[ -z "${NEOMOON_ASK:-}" ] || exit 1 # neomoon-ask: a quick question is no role session
 primary=${NEOMOON_PRIMARY:-manager}
 want=$1
 [ "$want" != primary ] || want=$primary

@@ -1,5 +1,5 @@
-//! `neomoond msg send <to> <alarm> <msg> | tail <to> [n]`: the bus door that replaces the shell
-//! homun-msg, byte for byte: the same line, stderr and exit codes. Lengths count bytes, as the
+//! `neomoond msg send <to> <alarm> <msg> | tail <to> [n]`: the bus door (`neom-msg`), with the
+//! line, stderr and exit codes of the shell script it replaced. Lengths count bytes, as the
 //! shell does in the containers' C locale.
 
 use std::ffi::OsString;
@@ -13,7 +13,7 @@ use crate::envelope::Legacy;
 use crate::journal::Journal;
 
 fn usage() -> ExitCode {
-    eprintln!("usage: homun-msg send <to> <alarm> <msg> | tail <to>");
+    eprintln!("usage: neom-msg send <to> <alarm> <msg> | tail <to>");
     ExitCode::from(2)
 }
 
@@ -95,7 +95,7 @@ pub fn run(cmd: Cmd) -> ExitCode {
                 .arg(n.filter(|n| !n.is_empty()).unwrap_or("20".into()))
                 .arg(dir.join("inbox.jsonl"))
                 .exec();
-            eprintln!("homun-msg: {err}");
+            eprintln!("neom-msg: {err}");
             return ExitCode::from(127);
         }
         Cmd::Send { alarm, msg, .. } => (alarm, msg),
@@ -104,7 +104,7 @@ pub fn run(cmd: Cmd) -> ExitCode {
         return usage();
     }
     if std::fs::create_dir_all(&dir).is_err() {
-        eprintln!("homun-msg: cannot create {}", dir.display());
+        eprintln!("neom-msg: cannot create {}", dir.display());
         return ExitCode::SUCCESS;
     }
     let id = std::fs::read_to_string("/proc/sys/kernel/random/uuid")
@@ -121,11 +121,11 @@ pub fn run(cmd: Cmd) -> ExitCode {
     }
     .line();
     if line.len() >= 4000 {
-        eprintln!("homun-msg: message over 4 KiB, dropped");
+        eprintln!("neom-msg: message over 4 KiB, dropped");
         return ExitCode::SUCCESS;
     }
     if Journal::inbox(dir).append(&line).is_err() {
-        eprintln!("homun-msg: could not deliver to {to}");
+        eprintln!("neom-msg: could not deliver to {to}");
     }
 
     ExitCode::SUCCESS

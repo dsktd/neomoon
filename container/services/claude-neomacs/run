@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # claude-neomacs: Neomoon in Neomacs (container/emacs-next), beside the GNU `emacs` service (own
 # socket and state here, bus reader "neomacs"). Shipped `disabled`: host config neomoon.neomacs (dotfiles:
-# programs.homun.neomoon.neomacs) turns it on (emacs-container.sh). Runs only in the editor
+# programs.neomoon.neomacs) turns it on (emacs-container.sh). Runs only in the editor
 # container (`only`). First start builds into links here (GC roots), later starts are instant:
 #   neomacs  the host's build (NEOMOON_NEOMACS_STORE, fetched), else $NEOMACS_FLAKE (env; a built-in upstream pin)
 #   neomoon  the plain configuration's Emacs packages (container/emacs#default)

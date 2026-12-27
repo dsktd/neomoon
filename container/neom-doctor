@@ -121,10 +121,10 @@ def host [st: any, age: any]: nothing -> list<record> {
     let old = read-json (at host state.json)
     let h = if $st != null { $st.host | merge {ts: $st.ts} } else { $old }
     let service = if $h == null {
-        check Host host.service homun-host unknown "never ran here (no host/state.json)" "on the host: neom host systemd add"
+        check Host host.service neomoon-host unknown "never ran here (no host/state.json)" "on the host: neom host systemd add"
     } else {
         let tick = (now) - $h.ts
-        check Host host.service homun-host (by-age $tick 120 600) $"pid ($h.pid), up (span ((now) - $h.started)), last tick (span $tick) ago" "on the host: neom host show, then systemctl --user restart homun-host"
+        check Host host.service neomoon-host (by-age $tick 120 600) $"pid ($h.pid), up (span ((now) - $h.started)), last tick (span $tick) ago" "on the host: neom host show, then systemctl --user restart neomoon-host"
     }
     let pin = if $h == null { null } else if $h.pin == null {
         check Host host.pin pin ok $"none: the checkout stays at (short $h.head)"
