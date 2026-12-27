@@ -8,9 +8,9 @@ QUIC: directly when it can, else through a relay that cannot read the traffic. A
 named by its ALPN, and one endpoint can serve several. The parts below are such protocols, or crates
 that help endpoints find each other.
 
-Checked on 2026-12-26 against the source of iroh 1.6.0, the version Neomoon builds with. The crates
-marked _unchecked_ are described from memory, not from their current docs: read those, and whether the
-crate's version fits our iroh, before building on one.
+Checked on 2026-12-26 against the source of iroh 1.6.0, the version Neomoon builds with, and of the main
+branch of `iroh-gossip` (0.103.0), `iroh-blobs` (0.105.0) and `iroh-docs` (0.101.0). What is marked
+_unchecked_ was not read. Before building on a crate look again at its version: they move fast.
 
 ## Which one
 
@@ -44,30 +44,49 @@ Today:
 It would suit: a role asking a role on another host. That is a new request in `neomoon-run`, not a new
 program: it already has the hosts' keys, outside every container.
 
-## Gossip (unchecked, except that iroh's README names it)
+## Gossip
 
-`iroh-gossip` is publish and subscribe: endpoints join a topic, and a message to it reaches all that
-are connected. Nothing is kept: a host that was asleep has missed it.
+`iroh-gossip` is publish and subscribe: endpoints join a topic through any member they know, and a
+message goes to all that are in it, passed on from one to the next.
+
+- A message is at most 4096 bytes unless every member sets another limit.
+- Nothing is kept: a broadcast reaches those that are connected when it is sent. One that a slow member
+  missed can be fetched again for about 30 s. A host that was asleep has missed it.
+- 0.103.0 needs iroh 1.7, so ours has to go up first, or an older release be taken.
 
 It would suit: which roles and wisps are alive on every host, alarms and notices across hosts, one live
 board. With two or three hosts, a stream to each does the same with one crate less, so gossip has to
 earn its place by the number of hosts.
 
-## Blobs (unchecked, except that iroh's README names it)
+## Blobs
 
 `iroh-blobs` moves content named by its BLAKE3 hash, from kilobytes to terabytes. The receiver verifies
-what arrives against the hash, and an interrupted transfer goes on where it stopped.
+what arrives against the hash, can ask for only the ranges it still lacks, and can load from several
+hosts. The store is in memory or on disk.
+
+- Its README says that this version is not yet of production quality and names 0.35 for that. 0.35 is
+  from before iroh 1; whether it works with ours is unchecked.
+- As set up in its README it serves whoever connects and names a hash. Letting in only certain
+  endpoints is ours to add, by its request events (`examples/limit.rs`).
 
 It would suit: the phone's APK, speech models, reports and screenshots, build outputs from the desktop
 for the laptop. A hash says that the content is what was asked for, not that whoever named it may be
 trusted: what runs afterwards still needs that decision. A Nix cache has its own protocol and
 signatures; the simplest way there may be plain HTTP through a stream.
 
-## Docs (unchecked, not named in iroh's README)
+## Docs
 
 `iroh-docs` is a replicated key-value store: each host writes while offline, and the stores agree when
-they meet. For one key the newest entry wins, so two changes to the same record do not merge: one is
-lost.
+they meet.
+
+- An entry belongs to a key _and_ an author. Two hosts that write as different authors both keep their
+  entry for a key, and the reader sees both or asks for the latest. Only the same author's older entry
+  is replaced. The contents of two entries are never merged.
+- The latest is told by the writer's clock; an entry more than 10 minutes in the future is refused.
+- Whoever holds the replica's namespace key can write to it, so that key is one that lets a host in.
+- The entry holds only the hash of its content. The content travels by blobs and the news of a change
+  by gossip, so all three crates come along, with what is said of them above. 0.101.0 asks for blobs
+  0.103 and gossip 0.101, not their newest.
 
 It would suit: settings and identities, one record a key. The tracker and the decision log are single
 Org files today; they would need to be split into records first, and that is a design of its own. The
@@ -88,8 +107,8 @@ recognizes the speech itself and sends text.
   the key alone is enough to connect. Neomoon relies on this: the hosts' config holds only ids.
 - `MemoryLookup` takes addresses the program learned elsewhere.
 - mDNS (hosts on one network, without any server) is no longer in iroh itself but in the crate
-  `iroh-mdns-address-lookup`; one that uses the BitTorrent DHT is `iroh-mainline-address-lookup`. Both
-  unchecked beyond that.
+  `iroh-mdns-address-lookup`; one that uses the BitTorrent DHT is `iroh-mainline-address-lookup`. The first
+  works without a relay too (`iroh-blobs` has an example, with 0.6.0); the second is unchecked.
 
 mDNS would suit two hosts at home while the internet is down. In a container it sees the container's
 network and not the LAN (`docs/iroh-tunnel.md`, the direct path), so it belongs in a host program such
