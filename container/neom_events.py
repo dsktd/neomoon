@@ -12,17 +12,9 @@ never raises and returns nothing.
 import json
 import os
 import subprocess
-import uuid
 from pathlib import Path
 
 SCRIPT = '. "$0"; neom_emit_json "$1"'
-
-
-def command(src, kind, key, data=None):
-    """Emit a command: the event carries a fresh `cmd_id` in its data, which is returned."""
-    cmd = f"c{uuid.uuid4().hex[:12]}"
-    emit(src, kind, key, {**(data or {}), "cmd_id": cmd})
-    return cmd
 
 
 def emit(src, kind, key, data=None):
