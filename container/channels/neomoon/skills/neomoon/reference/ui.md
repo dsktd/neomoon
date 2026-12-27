@@ -54,6 +54,7 @@ A reply is read when point reaches it, and also as it arrives if the chat (or it
 frame and the reply's end is on screen: judged once, when the reply is complete, never while it streams. One that arrives
 while the chat is hidden, another window or application is focused, or its end is below the window stays unread.
 A reply whose first line is `<!-- status -->` (not drawn) starts no unread span; between unread replies it stays part of theirs.
+There is one read mark per session, which its session daemon keeps: every editor, phone and host shows and moves the same one.
 R on one of the user's messages rewinds the role to just before it (the shim's `rewind` op; the words go back
 into the compose box). Like every input op it is the user's: never send it for a role yourself.
 

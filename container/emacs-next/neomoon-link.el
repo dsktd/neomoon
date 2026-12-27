@@ -518,6 +518,15 @@ without acting); without one it is numbered here.  Returns the id."
       (neomoon-op--log (if local 'sent-socket 'sent) `((id . ,id) (role . ,role) ,@op))
       id))))
 
+(defun neomoon-shim-read (role block)
+  "Move ROLE's read mark to the reply BLOCK: its owner keeps the one mark, `session.read'.
+It is here at once, so what reads it next in this command sees it; the owner's
+delta or next snapshot says what it kept.  Unconnected, nothing moves.  An owner
+that does not know the op or refuses it is no error: its mark stays."
+  (when (neomoon-shim-send role `((op . "read") (block . ,block)) #'ignore)
+    (neomoon-state-apply (concat "session/" role) 'set '("session" "read") block)
+    (neomoon-state-flush)))
+
 ;; What the user says to a role of another host goes to this host's unit through a socket that only the editor's
 ;; containers have (docs/session-shim.md); there an editor puts it in the role's box.
 (defvar neomoon-shim-words-socket "/run/neomoon-words/sock" "The unit's socket for the user's words.")
