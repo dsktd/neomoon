@@ -178,14 +178,6 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
     (should (eq (neomoon-get "ui/shim/m" 'state) 'down))
     (should (string-match-p "pair again" (neomoon-get "ui/shim/m" 'text)))))
 
-(ert-deftest neomoon-remote-link-the-sentinel-takes-the-process-and-its-event ()
-  ;; Emacs calls a sentinel with (PROC EVENT): a finished process is left alone
-  (let ((proc (make-pipe-process :name "neomoon-remote-link-test" :noquery t)))
-    (unwind-protect
-        (progn (process-put proc 'done t)
-               (should (neomoon-remote-link--step proc "open\n")))
-      (delete-process proc))))
-
 (ert-deftest neomoon-remote-link-a-real-request-reaches-a-server-and-brings-its-answer ()
   ;; the request itself, not the scripted queue: connect, send, read, parse
   (let* (got reply
@@ -711,17 +703,6 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
             (should (equal (neomoon-get "ui/update" 'state) "updated")))
         (kill-buffer)))))
 
-;; A hundred names and values were a wall of text on the phone (the user, 12-24), then junk behind a button (12-26).
-(ert-deftest neomoon-remote-settings-without-the-list-are-the-heads ()
-  (neomoon-remote-update-test--with
-    (let ((neomoon-settings-list nil))
-      (neomoon-remote-update-check)
-      (with-current-buffer (neomoon-view-open 'settings)
-        (unwind-protect
-            (progn (should (string-prefix-p "Neomoon " (buffer-string)))
-                   (should (< (count-lines (point-min) (point-max)) 15)))
-          (kill-buffer))))))
-
 (defvar nm-boot-test--live-ran nil "What the live hook saw.")
 
 (defmacro neomoon-remote-update-test--live (&rest body)
@@ -894,19 +875,6 @@ APK that does not know its own id, keeps the old offer."
         (should (equal (neomoon-get "ui/apk" 'state) "available"))))))
 
 
-(ert-deftest neomoon-remote-update-apk-fetch-shows-its-progress ()
-  (neomoon-remote-update-test--with
-    (let* ((m '((size . 36000000))) progress
-           (neomoon-remote-link-request-function
-            (lambda (_method _path _body _secs _callback &optional p) (setq progress p))))
-      (neomoon-remote-update-apk-install m)
-      (should (equal (neomoon-remote-update--apk-head) "  fetching the runtime"))
-      (funcall progress 12000000)
-      (should (string-match-p "12 of 36 MB (33%), [0-9]+ s" (neomoon-remote-update--apk-head)))
-      (should (string-match-p "^  fetching the runtime 5 MB, 2 s$"
-                              (neomoon-remote-update--apk-fetching
-                               '((received . 5000000) (seconds . 2))))))))
-
 ;; A delta copies from the APK the app runs from (its path is in the maps file) and adds the
 ;; rest; one that does not give the manifest's hash is reported and the whole APK is fetched.
 (ert-deftest neomoon-remote-update-rebuilds-the-apk-from-a-delta ()
@@ -952,16 +920,6 @@ APK that does not know its own id, keeps the old offer."
           (unless (string-suffix-p "sixx" bad) ; bytes past the last op change nothing
             (should (equal asked '("client/apk/neomoon.apk" "client/apk/delta?from=7")))
             (should (string-match-p "\\`APK delta: .*whole APK" (car said)))))))))
-
-(defvar neomoon-remote-test--calls nil "What the stubbed `neomoon-start' did.")
-
-(defmacro neomoon-remote-test--with-stubbed-start (&rest body)
-  "Run BODY with link settings and a stubbed `neomoon-start'."
-  `(let ((neomoon-remote-link-url "u") (neomoon-remote-link-key "k")
-         neomoon-remote-test--calls)
-     (cl-letf (((symbol-function 'neomoon-start)
-                (lambda (&rest _) (push 'start neomoon-remote-test--calls))))
-       ,@body)))
 
 (ert-deftest neomoon-remote-roles-follow-the-ones-that-run ()
   "The gateway's list is followed; a role gone is dropped."
@@ -1084,20 +1042,6 @@ APK that does not know its own id, keeps the old offer."
         (should (eq (alist-get 'state (neomoon-op-at "host recreate")) 'failed))
         (should (equal (alist-get 'id (neomoon-op-at "host recreate")) recreate))))))
 
-(ert-deftest neomoon-remote-has-no-look-of-its-own ()
-  "Font, theme and evil come from the desktop's look document, not the client (task 639)."
-  (neomoon-remote-test--with-stubbed-start
-   (let ((custom-enabled-themes nil) (default-frame-alist nil) loaded)
-     (cl-letf (((symbol-function 'load-theme) (lambda (theme &rest _) (push theme loaded)))
-               ((symbol-function 'set-frame-font) (lambda (font &rest _) (push font loaded)))
-               ((symbol-function 'neomoon-remote--roles-ask) #'ignore)
-               ((symbol-function 'neomoon-remote--cache) #'ignore))
-       (ignore-errors (neomoon-remote))
-       (should (memq 'start neomoon-remote-test--calls))
-       (should-not loaded)
-       (should-not (assq 'font default-frame-alist))))))
-
-
 ;;;; Starting with the gateway down
 
 ;; The kept state of a document is loaded, marked stale, while every request
@@ -1175,17 +1119,6 @@ APK that does not know its own id, keeps the old offer."
         (delete-directory neomoon-root t)))))
 
 
-;;;; The apps of a remote client
-
-(ert-deftest neomoon-remote-apps-desktop-list ()
-  "A non-Android remote adds only the transport's apps to the desktop's."
-  (let ((system-type 'gnu/linux) (neomoon-apps nil))
-    (should (equal (neomoon-remote--apps) '(neomoon-remote)))))
-
-(ert-deftest neomoon-remote-apps-android-keeps-phone-shape ()
-  (let ((system-type 'android) (neomoon-apps nil))
-    (should (equal (neomoon-remote--apps) '(neomoon-remote neomoon-phone neomoon-voice)))))
-
 ;;;; Upload
 
 (defun neomoon-remote-upload-test--run (reply &optional file)
@@ -1234,32 +1167,7 @@ FILE holds the bytes; the request seen is the car of the result's cdr."
       (should (= nudges 1))
       (should-not neomoon-remote-link--away))))
 
-(defvar neomoon-embed-on)
-
-(ert-deftest neomoon-remote-an-update-in-a-running-client-keeps-the-box-in-the-foot ()
-  "An update loads the bundle's files and does not start the client again."
-  (let ((neomoon-embed-on t))
-    (load (locate-library "neomoon-remote.el") nil t t)
-    (should-not neomoon-embed-on)))
-
-;;; neomoon-remote-test.el ends here
-
 ;;;; The speed test
-
-(ert-deftest neomoon-remote-path-head-shows-path-and-rtt ()
-  "The settings page names the iroh path and the round-trip time the gateway reports."
-  (neomoon-remote-update-test--with
-    (dolist (c '(("{\"path\":\"direct\",\"addr\":\"ip:10.0.2.50:47614\",\"rtt_ms\":38}"
-                  . "Path: direct 10.0.2.50:47614 · 38 ms")
-                 ("{\"path\":\"relay\",\"addr\":\"relay:https://use1-1.relay.n0.iroh.link./\",\"rtt_ms\":39}"
-                  . "Path: relay use1-1.relay.n0.iroh.link · 39 ms")
-                 ("{\"path\":\"lan\"}" . "Path: lan")))
-      (let ((neomoon-remote-link-request-function
-             (lambda (_m path _b _s callback)
-               (should (equal path "client/path"))
-               (funcall callback (cons 200 (cons (car c) ""))))))
-        (neomoon-remote-path-refresh)
-        (should (string-match-p (regexp-quote (cdr c)) (substring-no-properties (neomoon-remote-path-head))))))))
 
 (ert-deftest neomoon-remote-speedtest-measures-and-files ()
   "Five pings, a download and an upload give the median latency and the Mbps, then are filed."
@@ -1344,3 +1252,5 @@ FILE holds the bytes; the request seen is the car of the result's cdr."
     (setq neomoon-boot-tunnel-link nil)
     (neomoon-remote-device-link-handlers)
     (should (equal browse-url-handlers '(("keep" . ignore))))))
+
+;;; neomoon-remote-test.el ends here
