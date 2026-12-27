@@ -3,6 +3,11 @@
 (defvar neomoon-widget-space)
 (setq neomoon-widget-space ?\s)   ; the tests name a button by its text as one types it
 
+(defvar treesit-extra-load-path)
+;; the grammars of tests/el/emacs.nix; the site file beside them, which knows them, is not read with -Q
+(when-let* ((site (locate-library "site-start")))
+  (add-to-list 'treesit-extra-load-path (expand-file-name "../../../lib" (file-name-directory site))))
+
 (defun neomoon-test-visible (text)
   "TEXT as a reader sees it, as plain text a diff can show.
 A `display' string replaces its text, a space spec is one space, invisible

@@ -2,6 +2,9 @@
 
 (require 'ert)
 (require 'neomoon-command)
+(require 'neomoon-test-util)
+(require 'treesit)
+(require 'nushell-ts-mode nil t)
 
 (defun neomoon-command-test--plain (command)
   "COMMAND as shown, without its colours, by no formatter."
@@ -83,24 +86,49 @@
                    ("gitk" . sh) ("cd /x" . sh) ("X=1" . sh) ("" . sh)))
     (should (equal (cons command (neomoon-command-kind command)) (cons command kind)))))
 
+(defun neomoon-command-test--with (face command)
+  "The texts of COMMAND that are shown in FACE."
+  (clrhash neomoon-command--cache)
+  (let* (exec-path (text (neomoon-command-text command)) (pos 0) found)
+    (while (< pos (length text))
+      (let ((next (next-single-property-change pos 'face text (length text))))
+        (when (memq face (ensure-list (get-text-property pos 'face text))) (push (substring-no-properties text pos next) found))
+        (setq pos next)))
+    (nreverse found)))
+
 (ert-deftest neomoon-command-its-words-are-told-apart ()
-  "The command, its options, its text and what joins them each have a face, by any mode."
-  (dolist (neomoon-command--modes (list neomoon-command--modes '((sh (sh-mode)))))
-    (let ((kill (get-buffer " *neomoon-command sh*"))) (when kill (kill-buffer kill)))
-    (clrhash neomoon-command--cache)
-    (let ((text (neomoon-command-text "git log --oneline -n 5 \"$X\" file | grep -v 'a -b'")))
-      (cl-flet ((face (word) (let ((f (neomoon-command-test--faced-p word text))) (if (consp f) (car f) f))))
-        (should (eq (face "git") 'font-lock-function-call-face))
-        (should (eq (face "grep") 'font-lock-function-call-face))
-        (should (eq (face "--oneline") 'font-lock-constant-face))
-        (should (eq (face "-v") 'font-lock-constant-face))
-        (should (eq (face "a -b") 'font-lock-string-face))
-        (should (eq (face "-b") 'font-lock-string-face))
-        (should-not (face "file"))))
-    ;; a word that only starts like `do' or `env', and a value, are no place for a command
-    (let ((text (neomoon-command-text "cd /x/_tools/dotfiles environment && X=abc\nenv A=b make")))
-      (dolist (word '("tfiles" "ironment" "bc\n")) (should-not (get-text-property (string-search word text) 'face text)))
-      (should (eq (get-text-property (string-search "make" text) 'face text) 'font-lock-function-call-face)))))
+  "The parse says what is a command and what an option."
+  (should (treesit-language-available-p 'bash))
+  (pcase-dolist (`(,command ,names ,options)
+                 '(("git log --oneline -n 5 \"$X\" file | grep -v 'a -b'" ("git" "grep") ("--oneline" "-n" "-v"))
+                   ;; no word that only starts like `do' or `env', no value
+                   ("cd /x/_tools/dotfiles environment && X=abc\nenv A=b make -j4 --x=y" ("cd" "env" "make") ("-j4" "--x"))
+                   ("for f in do then; do ./run.sh $f - -- -5 --a=\"$f\"; done" ("./run.sh") ("--a"))
+                   ;; one that another runs
+                   ("sudo -u me nohup ls -l; setsid; env -i" ("sudo" "nohup" "ls" "setsid" "env") ("-u" "-l" "-i"))
+                   ("until grep x; do timeout -k 5 2m make -B; done" ("grep" "make") ("-B"))
+                   ("echo sudo ls; \"/a b/c\" -x; $c -y" ("echo") ("-x" "-y"))
+                   ("[ -f x ] && export -n A" nil ("-f" "-n"))
+                   ;; what is in a string or a document is no command
+                   ("cat <<'E' > x\nls -l\nE" ("cat") nil)))
+    (should (equal (list command (neomoon-command-test--with 'font-lock-function-call-face command))
+                   (list command names)))
+    (should (equal (list command (neomoon-command-test--with 'font-lock-constant-face command)) (list command options)))))
+
+(ert-deftest neomoon-command-the-flags-of-nushell-are-told-apart ()
+  (skip-unless (and (fboundp 'nushell-ts-mode) (treesit-language-available-p 'nu)))
+  (let ((command "nu -c 'ls -l --all | where size > 3 | each {|r| ^git -C $r.name log }'"))
+    (should (equal (neomoon-command-test--with 'font-lock-function-call-face command) '("ls" "where" "each" "git")))
+    (should (equal (neomoon-command-test--with 'font-lock-constant-face command) '("-l" "--all" "-C")))))
+
+(ert-deftest neomoon-command-without-a-grammar-has-the-colours-of-its-mode ()
+  "As on the phone."
+  (let ((buffer (get-buffer " *neomoon-command sh*"))) (when buffer (kill-buffer buffer)))
+  (cl-letf (((symbol-function 'treesit-language-available-p) #'ignore))
+    (let ((command "timeout 5 make && echo 'a b'"))
+      (should (equal (neomoon-command-test--plain command) command))
+      (should (equal (neomoon-command-test--with 'font-lock-string-face command) '("'a b'")))))
+  (kill-buffer " *neomoon-command sh*"))
 
 (ert-deftest neomoon-command-code-alone-is-shown-without-its-program ()
   (pcase-dolist (`(,command . ,shown)

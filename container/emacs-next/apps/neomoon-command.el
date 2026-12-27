@@ -15,6 +15,9 @@
 ;; (`neomoon-command-limit'); the script of a `sed -i' is a diff below its line (neomoon-sed); one inside it is shown as "≤60s", a display over the real text.  What
 ;; cannot be read stays as it was written.  `on HOST COMMAND' runs on another of the user's hosts:
 ;; the name of the host stands before the command.
+;;
+;; What is a command, an option or a program that runs another command is read off the parse
+;; (tree-sitter).  Without the grammar, as on the phone, there are only the colours of the mode.
 
 ;;; Code:
 
@@ -22,6 +25,18 @@
 (require 'subr-x)
 (require 'neomoon-sed)
 (declare-function treesit-language-available-p "treesit.c")
+(declare-function treesit-node-child "treesit.c")
+(declare-function treesit-node-child-by-field-name "treesit.c")
+(declare-function treesit-node-children "treesit")
+(declare-function treesit-node-end "treesit.c")
+(declare-function treesit-node-field-name "treesit")
+(declare-function treesit-node-start "treesit.c")
+(declare-function treesit-node-text "treesit")
+(declare-function treesit-node-type "treesit.c")
+(declare-function treesit-parser-create "treesit.c")
+(declare-function treesit-parser-root-node "treesit.c")
+(declare-function treesit-query-capture "treesit.c")
+(declare-function treesit-query-compile "treesit.c")
 
 
 ;;;; Languages
@@ -48,18 +63,74 @@ The NAMEs are those of its files' ends and of its code blocks.")
                         (or (not grammar) (and (fboundp 'treesit-language-available-p) (treesit-language-available-p grammar)))))
                  (alist-get language neomoon-command--modes))))
 
-(defconst neomoon-command--place-re
-  "\\(?:^\\|[;|&(!]\\|\\(?:\\_<\\(?:do\\|then\\|else\\|env\\|sudo\\|setsid\\|nohup\\)\\|[A-Z_]=[^ \n]*\\)[ \t]\\)[ \t]*"
-  "Matches what comes before the name of a command.")
+(defconst neomoon-command--runners
+  '(("sudo" 0 "-u" "-g") ("env" 0 "-u" "-C") ("setsid" 0) ("nohup" 0) ("timeout" 1 "-k" "-s") ("on" 1))
+  "Each (PROGRAM OPERANDS OPTION...) that runs the command after its own words.
+OPERANDS words of its own come before that command; an OPTION takes a value.")
 
-(defun neomoon-command--colour-words ()
-  "Colour the commands and options of the shell here that its mode left plain."
-  (pcase-dolist (`(,re . ,face) `((,(concat neomoon-command--place-re "\\(?1:[A-Za-z./~_][^] \t\n;|&()<>=\"'$]*\\)") . font-lock-function-call-face)
-                                  ("[ \t]\\(?1:--?[A-Za-z][-A-Za-z0-9_]*\\)" . font-lock-constant-face)))
-    (goto-char (point-min))
-    (while (re-search-forward re nil t)
-      (unless (get-text-property (match-beginning 1) 'face)
-        (put-text-property (match-beginning 1) (match-end 1) 'face face)))))
+(defun neomoon-command--root (language)
+  "The parse of this buffer as LANGUAGE, nil where its grammar is not here."
+  (and (fboundp 'treesit-language-available-p) (treesit-language-available-p language) (require 'treesit nil t)
+       (treesit-parser-root-node (treesit-parser-create language))))
+
+(defconst neomoon-command--queries (make-hash-table :test #'equal) "Each query to itself compiled.")
+
+(defun neomoon-command--nodes (language query)
+  "The nodes that QUERY finds in this buffer, by its parse as LANGUAGE."
+  (when-let* ((root (neomoon-command--root language)))
+    (treesit-query-capture root (with-memoization (gethash query neomoon-command--queries) (treesit-query-compile language query))
+                           nil nil t)))
+
+(defun neomoon-command--run-by (words)
+  "The words of the command that the command of WORDS runs, or nil."
+  (when-let* ((runner (assoc (treesit-node-text (pop words) t) neomoon-command--runners)))
+    (let ((operands (cadr runner)) found)
+      (while (and words (not found))
+        (let ((text (treesit-node-text (car words) t)))
+          (cond ((member text (cddr runner)) (pop words))
+                ((or (string-prefix-p "-" text) (and (equal (car runner) "env") (string-search "=" text))))
+                ((> operands 0) (cl-decf operands))
+                (t (setq found words))))
+        (pop words))
+      found)))
+
+(defun neomoon-command--commands ()
+  "The commands of the shell in this buffer, by its parse: each its words' nodes.
+One that another runs, as `sudo' does, is there too."
+  (cl-loop for command in (neomoon-command--nodes 'bash '((command) @c))
+           append (cl-loop for words = (seq-filter (lambda (n) (member (treesit-node-field-name n) '("name" "argument")))
+                                                   (treesit-node-children command t))
+                           then (neomoon-command--run-by words)
+                           while words collect words)))
+
+(defun neomoon-command--face (node face)
+  "Give the text of NODE the FACE if it has none."
+  (unless (get-text-property (treesit-node-start node) 'face)
+    (put-text-property (treesit-node-start node) (treesit-node-end node) 'face face)))
+
+(defun neomoon-command--colour-option (word)
+  "Colour the node WORD if it is an option, up to its value."
+  (let* ((word (if (equal (treesit-node-type word) "concatenation") (treesit-node-child word 0) word))
+         (text (treesit-node-text word t)) (beg (treesit-node-start word)))
+    (when (and (equal (treesit-node-type word) "word") (string-prefix-p "-" text)
+               (let ((letter (string-remove-prefix "-" (substring text 1))))
+                 (and (not (string-empty-p letter)) (eq (char-syntax (aref letter 0)) ?w) (not (cl-digit-char-p (aref letter 0))))))
+      (put-text-property beg (+ beg (or (string-search "=" text) (length text))) 'face 'font-lock-constant-face))))
+
+(defun neomoon-command--colour-words (language)
+  "Colour what the mode of LANGUAGE left plain in this buffer, by its parse."
+  (pcase language
+    ('sh (dolist (words (neomoon-command--commands))
+           (when (equal (treesit-node-type (car words)) "word") (neomoon-command--face (car words) 'font-lock-function-call-face))
+           (mapc #'neomoon-command--colour-option (cdr words)))
+         (mapc #'neomoon-command--colour-option
+               (neomoon-command--nodes 'bash '((declaration_command (word) @o) (unset_command (word) @o))))
+         (dolist (test (neomoon-command--nodes 'bash '((test_operator) @o))) (neomoon-command--face test 'font-lock-constant-face))
+         (dolist (word (neomoon-command--nodes 'bash '("until" @k))) (neomoon-command--face word 'font-lock-keyword-face)))
+    ('nu (dolist (flag (neomoon-command--nodes 'nu '((short_flag) @o (long_flag) @o)))
+           (put-text-property (treesit-node-start flag) (treesit-node-end (or (treesit-node-child-by-field-name flag "name") flag))
+                              'face 'font-lock-constant-face))
+         (dolist (word (neomoon-command--nodes 'nu '((where_command "where" @c)))) (neomoon-command--face word 'font-lock-function-call-face)))))
 
 (defun neomoon-command--colour (text language)
   "TEXT in the colours of LANGUAGE, or as it is where nothing here knows them."
@@ -76,7 +147,7 @@ The NAMEs are those of its files' ends and of its code blocks.")
             (let ((next (next-property-change pos nil (point-max))) (face (get-text-property pos 'face)))
               (set-text-properties pos next (and face (list 'face face)))
               (setq pos next))))
-        (when (eq language 'sh) (neomoon-command--colour-words))
+        (neomoon-command--colour-words language)
         (buffer-string)))))
 
 (defconst neomoon-command--formatters
@@ -302,19 +373,6 @@ With PIPES what it prints may go through others."
           (delete-region beg end)
           secs)))))
 
-(defun neomoon-command--show-limits ()
-  "Show each `timeout' of the coloured shell in this buffer as its time."
-  (goto-char (point-min))
-  (while (re-search-forward (concat neomoon-command--place-re "\\(?3:"
-                                    neomoon-command--timeout-re "\\)")
-                            nil t)
-    (let ((beg (match-beginning 3)) (end (match-end 3)))
-      (unless (memq (get-text-property beg 'face) '(font-lock-string-face sh-heredoc font-lock-comment-face))
-        (add-text-properties beg end (list 'display (concat "≤" (match-string-no-properties 1)
-                                                                (if (equal (match-string 2) "") "s" (match-string-no-properties 2)) " ")
-                                           'face 'neomoon-time))))))
-
-
 ;;;; Showing it
 
 (defun neomoon-command--piece (language text)
@@ -326,15 +384,22 @@ With PIPES what it prints may go through others."
 (defconst neomoon-command--host-re "on +\\(?4:[a-z0-9][a-z0-9-]*\\) +"
   "Matches the start of a command that runs on another host, in group 4.")
 
-(defun neomoon-command--show-hosts ()
-  "Show each `on HOST' of the coloured shell in this buffer as the host's name."
-  (goto-char (point-min))
-  (while (re-search-forward (concat neomoon-command--place-re "\\(?3:" neomoon-command--host-re "\\)") nil t)
-    (let ((beg (match-beginning 3)) (end (match-end 3)))
-      (unless (memq (get-text-property beg 'face) '(font-lock-string-face sh-heredoc font-lock-comment-face))
-        (add-text-properties beg end (list 'display (concat (match-string-no-properties 4) " ▸ ")
-                                           'face '(:inherit font-lock-type-face :weight bold)
-                                           'help-echo (format "Ran on the host %s" (match-string-no-properties 4))))))))
+(defun neomoon-command--show-runners ()
+  "Show in the coloured shell of this buffer what stands around a command.
+Each `timeout' is shown as its time, each `on HOST' as the host's name."
+  (dolist (words (neomoon-command--commands))
+    (goto-char (treesit-node-start (car words)))
+    (pcase (treesit-node-text (car words) t)
+      ("timeout" (when (looking-at neomoon-command--timeout-re)
+                   (add-text-properties (point) (match-end 0)
+                                        (list 'display (concat "≤" (match-string-no-properties 1)
+                                                               (if (equal (match-string 2) "") "s" (match-string-no-properties 2)) " ")
+                                              'face 'neomoon-time))))
+      ("on" (when (looking-at neomoon-command--host-re)
+              (add-text-properties (point) (match-end 0)
+                                   (list 'display (concat (match-string-no-properties 4) " ▸ ")
+                                         'face '(:inherit font-lock-type-face :weight bold)
+                                         'help-echo (format "Ran on the host %s" (match-string-no-properties 4)))))))))
 
 (defun neomoon-command--shell (command &optional whole)
   "The shell COMMAND as it is shown.
@@ -365,8 +430,7 @@ A shell with options of its own is not that: they change what the code does."
     (let ((shell (neomoon-command--colour (neomoon-command--format (buffer-string) 'sh) 'sh)))
       (erase-buffer)
       (insert shell)
-      (neomoon-command--show-limits)
-      (neomoon-command--show-hosts)
+      (neomoon-command--show-runners)
       (goto-char (point-min))
       (cl-loop for (language text block) in pieces for mark from neomoon-command--marks
                if (eq block 'below)
