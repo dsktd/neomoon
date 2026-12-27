@@ -232,8 +232,10 @@ GROWS_MARK, GROWS_LINES = "Grows:", 30
 
 def growth_note(root):
     """Growth of the new tree is named, not capped (the user, 12-17): a commit of this branch that adds more
-    than GROWS_LINES lines net to container/emacs-next/ needs a line `Grows: <why>`."""
-    log = subprocess.run(["git", "-C", str(root), "log", "--format=%H%x00%B%x01", "main..HEAD"], capture_output=True, text=True)
+    than GROWS_LINES lines net to container/emacs-next/ needs a line `Grows: <why>`. Another host's commits
+    (neom-land take) landed there under its own gate."""
+    log = subprocess.run(["git", "-C", str(root), "log", "--no-merges", "--format=%H%x00%B%x01", "main..HEAD",
+                          "--not", "--remotes=hosts"], capture_output=True, text=True)
     bad = []
     for entry in log.stdout.split("\x01") if log.returncode == 0 else []:
         sha, _, body = entry.strip().partition("\x00")
