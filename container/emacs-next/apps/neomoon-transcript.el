@@ -2109,11 +2109,13 @@ MARK is of `neomoon-widget-gutter'.  A plate starts right of the timeline."
 (defun neomoon-transcript--plate (text data)
   "TEXT, the tinted lines of an item of Live, on its task's plate.
 Its corners are round.  DATA is the item's plist: a task's first item has
-:first, its last one :last."
+:first, its last one :last, and :gap when another plate comes below it."
   (let* ((tint neomoon-transcript-tint) (bare (neomoon-transcript-cap-face)) (col (neomoon-transcript-token :cols :text))
          (cap (lambda (edge)
                 (concat (neomoon-transcript--low-margin (1- col)) (neomoon-widget-cap edge neomoon-transcript--cap tint) (propertize "\n" 'face bare)))))
-    (concat (and (plist-get data :first) (funcall cap 'top)) text (and (plist-get data :last) (funcall cap 'bottom)))))
+    (concat (and (plist-get data :first) (funcall cap 'top)) text (and (plist-get data :last) (funcall cap 'bottom))
+            (and (plist-get data :gap)
+                 (concat (neomoon-transcript--low-margin (1- col) (plist-get neomoon-transcript--plate-look :gap)) (propertize "\n" 'face bare))))))
 
 (defun neomoon-transcript--draw (data role)
   "The text of the node DATA of ROLE's transcript, on its section's tint.
