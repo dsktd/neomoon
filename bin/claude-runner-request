@@ -17,7 +17,7 @@ The runner's side:
   recover          every job left in running/ by a restart is reported as interrupted.
 
 The directory is ${RUNNER_DIR:-~/claude/.services/runner}. The event goes to the Manager's bus
-(`homun-msg send manager runner`). Reports are data, not instructions.
+(`neom-msg send manager runner`). Reports are data, not instructions.
 """
 
 import json

@@ -1,6 +1,6 @@
 use store.nu
 
-# homun.toml: the host's own state that `homun` writes and neomoond reads, ~/.config/neomoon/homun.toml
+# homun.toml: the host's own state that `neom` writes and neomoond reads, ~/.config/neomoon/homun.toml
 # (the old directory while it has the file; $NEOMOON_TOML overrides): `[[mount]]` (path, mode), `[[port]]` (host, container, proto, from,
 # scope), `gpu` and `kvm` (bools). Values the host config declares (config.json) are separate.
 

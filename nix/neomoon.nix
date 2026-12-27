@@ -1,4 +1,4 @@
-# The home-manager module of Neomoon: `inputs.homun.homeManagerModules.default`. Everything specific
+# The home-manager module of Neomoon: `inputs.neomoon.homeManagerModules.default`. Everything specific
 # to a host is an option of programs.neomoon; the defaults name no one.
 self:
 { config, lib, pkgs, ... }:
@@ -72,7 +72,7 @@ let
 
   # Before each start of the host service: clone on a first switch, and bring a clone from
   # before the service existed to the pin once (bootstrap.sh)
-  bootstrap = pkgs.writeShellScript "homun-bootstrap" (builtins.readFile ./bootstrap.sh);
+  bootstrap = pkgs.writeShellScript "neomoon-bootstrap" (builtins.readFile ./bootstrap.sh);
 
   defaultDir = "${home}/.local/share/neomoon";
   resolveDir = "d=${cfg.dir}\n";
@@ -227,7 +227,7 @@ in
       default = defaultDir;
       defaultText = lib.literalExpression ''"''${home}/.local/share/neomoon"'';
       example = "${home}/claude/_tools/neomoon";
-      description = "Directory the launcher runs from: a git clone the host service makes when it is missing. The service checks it out at the commit the flake lock pins (input `homun`) while it has no local changes or commits, then builds the image for that commit and recreates the containers, all in the background (`neom host show` says how far it is). Or point at a checkout to run live: its own commits are left alone.";
+      description = "Directory the launcher runs from: a git clone the host service makes when it is missing. The service checks it out at the commit the flake lock pins (input `neomoon`) while it has no local changes or commits, then builds the image for that commit and recreates the containers, all in the background (`neom host show` says how far it is). Or point at a checkout to run live: its own commits are left alone.";
     };
     user = lib.mkOption {
       type = lib.types.str;
@@ -497,7 +497,7 @@ in
       ".local/bin/homun" = launcher;
     };
 
-    # The pin: the commit of the flake lock's input `homun`. The host service brings the clone to
+    # The pin: the commit of the flake lock's input `neomoon`. The host service brings the clone to
     # it (only while the clone holds no local changes or commits), then builds the image and rolls
     # the containers, all in the background.
     xdg.configFile."neomoon/pin" = lib.mkIf (!store) { text = builtins.toJSON { inherit rev url; }; };

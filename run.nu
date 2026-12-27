@@ -84,7 +84,7 @@ def without-session [seat: record]: nothing -> record {
     $seat | insert cmd [sh /opt/homun/services-container.sh] | upsert manifest.health "grep -qa '[r]unsvdir' /proc/[0-9]*/cmdline"
 }
 
-# The primary role's container: the one a bare `homun` attaches to
+# The primary role's container: the one a bare `neom` attaches to
 def manager []: nothing -> record { role-containers | get $roles.PRIMARY }
 
 # Neomoon's editor: not a role (no session, no manifest). Each slot of lib/slots.nu has a container of
@@ -341,7 +341,7 @@ def kvm-enabled []: nothing -> bool { (homuncfg read kvm false) or (hostcfg valu
 def runtime-dir []: nothing -> path {
     let xdg = $env.XDG_RUNTIME_DIR? | default ""
     if not ($xdg | is-empty) { return $xdg }
-    let dir = $"/tmp/homun-(id -u)"
+    let dir = $"/tmp/neomoon-(id -u)"
     mkdir $dir
     $dir
 }
@@ -840,7 +840,7 @@ def is-running [name: string = $NAME]: nothing -> bool {
     (podman ps --filter $'name=^($name)$' --format '{{.Names}}' | str trim) == $name
 }
 
-# Left by an explicit `homun ... stop`, removed by any start: bin/claude-supervise leaves a
+# Left by an explicit `neom ... stop`, removed by any start: bin/claude-supervise leaves a
 # container its user stopped on purpose alone
 def stopped-marker [name: string]: nothing -> path { config | path join $"stopped-($name)" }
 
@@ -894,7 +894,7 @@ def planned-notify-socket []: nothing -> any {
     if $env.XDG_RUNTIME_DIR? == null or (host-bus) == null { null } else { $env.XDG_RUNTIME_DIR | path join homun-bus }
 }
 
-# `homun container plan [<key>]`: one role's plan as plain lines in a fixed order, to keep and diff
+# `neom container plan [<key>]`: one role's plan as plain lines in a fixed order, to keep and diff
 # across changes of the launcher. Starts nothing; `hash` is what the container's label would carry.
 def plan-text [key: string]: nothing -> string {
     let all = {($roles.PRIMARY): (manager)} | merge (side-roles)
@@ -1058,7 +1058,7 @@ def --env update-env [] {
     $env.CLAUDE_CONTAINER = $NAME
     $env.NEOMOON_DIR = root
     $env.NEOMOON_ARGS = [] | to json --raw
-    $env.NEOMOON_UPDATING = runtime-dir | path join $"homun-($NAME).updating"
+    $env.NEOMOON_UPDATING = runtime-dir | path join $"neomoon-($NAME).updating"
 }
 
 # `neom service run`, neomoon.service's ExecStart: the containers (oneshot, RemainAfterExit)

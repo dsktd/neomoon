@@ -88,7 +88,7 @@ def "main frame" [
     )
     let gui = if ($display | is-empty) { [] } else { [--display $display] }
     # A fixed frame title, so the compositor's focus-or-spawn binds find Neomoon again
-    let title = if $neo { "Homun Neomacs" } else { "Homun cockpit" }
+    let title = if $neo { "Neomoon Neomacs" } else { "Neomoon cockpit" }
     let named = [-F ('((name . "' + $title + '") (title . "' + $title + '"))')]
     let r = if $neo {
         # The shipped service (container/services/claude-neomacs) runs in the editor container (another

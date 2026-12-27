@@ -178,7 +178,7 @@ snap-migrate:
     #!/usr/bin/env sh
     set -eu
     if podman ps --format '{{{{.Names}}' 2>/dev/null | grep -qx 'claude-.*'; then
-        echo "a claude container is running: stop it first (homun container stop)" >&2; exit 1
+        echo "a claude container is running: stop it first (neom container stop)" >&2; exit 1
     fi
     cd "{{claude_dir}}"
     olds=
