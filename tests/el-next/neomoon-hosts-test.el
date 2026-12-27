@@ -59,6 +59,22 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
     ;; the line that names the session came before the hello
     (should (equal (alist-get 'session (cadr heard)) "mechanic"))))
 
+;; The laptop was named rivettop, and its roles had two tabs each (2026-12-27).
+(ert-deftest neomoon-hosts-a-host-that-got-another-name-takes-its-old-roles-along ()
+  (neomoon-hosts-test--with
+    (neomoon-state-load "ui/hosts" '((self . "desktop") (hosts . ((laptop . (((key . "mechanic")))) (work . (((key . "mechanic"))))))))
+    (neomoon-state-load "session/laptop:mechanic" '((session (state . "idle"))) '(:epoch "e" :seq 4))
+    (neomoon-ui-set "focus" '((role . "laptop:mechanic")))
+    (setq answer (lambda (p said)
+                   (when (equal (alist-get 'host said) "")
+                     (process-send-string p "{\"out\":\"rivettop\\nwork\\n\",\"words\":[\"rivettop\"]}\n{\"exit\":0}\n") (delete-process p))))
+    (neomoon-hosts-follow)
+    (neomoon-hosts-refresh)
+    (should (neomoon-hosts-test--until (lambda () (equal (neomoon-role-others) '("work:mechanic")))))
+    (should (equal (neomoon-shim-roles) '("work:mechanic")))
+    (should-not (neomoon-get "session/laptop:mechanic"))
+    (should-not (neomoon-get "ui/focus" 'role))))
+
 (ert-deftest neomoon-hosts-a-host-that-is-off-is-absent-and-its-session-stays ()
   (neomoon-hosts-test--with
     (neomoon-state-load "session/laptop:mechanic" '((session (state . "idle"))) '(:epoch "e" :seq 4))

@@ -60,14 +60,25 @@ None when there is no unit, or no end within 30 seconds."
       (neomoon-hosts-follow)
       t)))
 
+(defun neomoon-hosts--named (names words)
+  "Keep of the hosts those in NAMES, the config's; the user can write to WORDS.
+One that is off is still named; one that got another name is not, and its
+roles go."
+  (let ((was (neomoon-role-others)))
+    (neomoon-ui-set "hosts" `((self . ,(neomoon-get "ui/hosts" 'self)) (words . ,words)
+                              (hosts . ,(seq-filter (lambda (h) (member (symbol-name (car h)) names)) (neomoon-get "ui/hosts" 'hosts)))))
+    (dolist (role (seq-difference was (neomoon-role-others)))
+      (when (equal (neomoon-get "ui/focus" 'role) role) (neomoon-ui-set "focus" nil))
+      (neomoon-shim-forget role))))
+
 (defun neomoon-hosts-refresh ()
   "Ask every other host for its roles, and again later those that are silent."
   (interactive)
   (neomoon-hosts--ask
    '((host . ""))
    (lambda (lines)
-     (when lines
-       (neomoon-ui-set "hosts" `((words . ,(alist-get 'words (car lines))) ,@(assq-delete-all 'words (copy-sequence (neomoon-get "ui/hosts"))))))
+     (when-let* ((names (alist-get 'out (car lines))))
+       (neomoon-hosts--named (split-string names) (alist-get 'words (car lines))))
      (dolist (host (split-string (or (alist-get 'out (car lines)) "")))
        (neomoon-hosts--ask
         `((host . ,host) (session . ""))
