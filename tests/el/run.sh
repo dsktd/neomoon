@@ -16,6 +16,8 @@ done
 # No test reaches a live spool: ~/claude/.services is a scratch dir under a temp HOME
 HOME=$(mktemp -d /var/tmp/neomoon-test-home-XXXXXX)
 export HOME
+# nor this host's own choice of who stands for the manager
+unset NEOMOON_SPEAKER
 trap 'rm -rf "$HOME"' EXIT
 tree=$root/container/emacs-next
 # shellcheck disable=SC2086
