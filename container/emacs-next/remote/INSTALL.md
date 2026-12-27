@@ -86,8 +86,8 @@ document whose owner is down is named on the strip; `tasks` and `inbox` need the
 (see `docs/session-shim.md`). The doctor's summary and the tracker queue are not relayed
 yet, so they have no row. Files live under `~/.emacs.d/nm-remote/`, in a directory of their own:
 `nm-boot.el`, `ca.pem`, `versions/<version>/` (the code), the pointers `current`,
-`good` and `failed`, and under `.services/emacs/next/` the pending messages, drafts, settings and
-the read marker.
+`good` and `failed`, under `.services/editor/a/ui/` the pending messages, drafts and settings, and
+`.services/emacs/next/read.eld`, the read marker.
 
 ## The boot
 

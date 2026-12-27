@@ -183,8 +183,33 @@ The mount is $NEOMOON_LAUNCHER, else /opt/neomoon-launcher."
   (neomoon-service-file (format "%s/stream/sessions.sock" role)))
 
 (defun neomoon-ui-file (name)
-  "The file that keeps the UI document NAME (ops, draft) across a restart."
-  (neomoon-service-file (format "emacs/next/%s.eld" name)))
+  "This slot's file that keeps the UI document NAME (ops, draft) across a restart.
+It is in `editor/SLOT/ui/' of the services' directory (no slot reads as \"a\"),
+and only this slot writes it."
+  (let ((dir (neomoon-service-file (format "editor/%s/ui/" (or (neomoon-slot) "a")))))
+    (unless (file-directory-p dir) (neomoon-ui--seed dir))
+    (expand-file-name (concat name ".eld") dir)))
+
+(defun neomoon-ui--seed (dir)
+  "Begin DIR, a slot's ui directory, with what the slots once shared.
+That is `emacs/next/' but for the read marks, which stay shared, and the
+settings this slot (else the first) had of its own.  DIR appears whole or
+not at all, and once it exists the old files are not read again."
+  (let ((old (neomoon-service-file "emacs/next/"))
+        (parent (file-name-directory (directory-file-name dir))))
+    (make-directory parent t)
+    (let ((tmp (file-name-as-directory (make-temp-file (expand-file-name "ui." parent) t))))
+      (dolist (file (and (file-directory-p old) (directory-files old t "\\.eld\\'")))
+        (unless (equal (file-name-nondirectory file) "read.eld")
+          (copy-file file (expand-file-name (file-name-nondirectory file) tmp))))
+      (when (file-directory-p (concat old "stage-closed"))
+        (copy-directory (concat old "stage-closed") (concat tmp "stage-closed")))
+      (when-let* ((own (seq-find #'file-exists-p
+                                 (mapcar (lambda (slot)
+                                           (neomoon-service-file (concat (neomoon-slot-service slot) "/settings.eld")))
+                                         (list (neomoon-slot) "a")))))
+        (copy-file own (concat tmp "settings.eld") t))
+      (rename-file tmp (directory-file-name dir)))))
 
 
 ;;;; Scheduling

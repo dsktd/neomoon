@@ -20,7 +20,6 @@ def start_b(stub=None, slot="b"):
         run.write_text((SERVICES / "claude-neomacs-b/run").read_text())
         (root / "claude-neomacs/env").write_text("")
         (root / "claude-neomacs/run").write_text(stub or '# NEOMOON_SLOT_DIR\necho "slot=$NEOMOON_SLOT dir=${NEOMOON_SLOT_DIR##*/}"\n')
-        (root / f"claude-neomacs-{slot}/settings.eld").write_text("")
         p = subprocess.run(["sh", str(run)], capture_output=True, text=True, env=dict(os.environ, PATH=os.environ["PATH"]))
         return p.stdout.strip() if stub is None else p.stdout.strip() + "|" + p.stderr.strip()
 
