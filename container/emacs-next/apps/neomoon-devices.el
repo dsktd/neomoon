@@ -80,7 +80,7 @@
   "The first name of the proxy's certificate a device can reach."
   (or (seq-find (lambda (h) (and (string-match-p "\\`[A-Za-z0-9._-]+\\'" h)
                                  (not (member h '("127.0.0.1" "localhost")))))
-                (split-string (neomoon-devices--pair-proxy "hosts") "\n" t))
+                (split-string (or (ignore-errors (neomoon-devices--pair-proxy "hosts")) "") "\n" t))
       (user-error "No host for the device: put its name or address in %s"
                   (neomoon-service-file "proxy/hosts"))))
 
@@ -109,9 +109,10 @@
 (defun neomoon-devices-pair-link (base code pin &optional ticket)
   "The neomoon:// link that pairs the app with the gateway at BASE.
 CODE is the pairing code, PIN the SHA-256 of the proxy's root, TICKET
-neomoon-iroh's (its node and relay, no secret), for a pairing over iroh."
+neomoon-iroh's (its node and relay, no secret), for a pairing over iroh,
+which needs no BASE and PIN."
   (concat "neomoon://pair?"
-          (url-build-query-string `(("gw" ,base) ("code" ,code) ("pin" ,pin) ,@(and ticket `(("ticket" ,ticket)))))))
+          (url-build-query-string (seq-filter #'cadr `(("gw" ,base) ("code" ,code) ("pin" ,pin) ("ticket" ,ticket))))))
 
 (defun neomoon-devices-pair-apk-url (base link)
   "The URL under the gateway at BASE that serves the APK stamped with LINK.
@@ -119,30 +120,34 @@ One scan of its QR code downloads an app that pairs itself at its first start."
   (concat base "client/pair/neomoon.apk?link=" (url-hexify-string link)))
 
 (defun neomoon-devices-pair-make (name)
-  "Write a pairing for the device NAME; the document ui/pair of it."
+  "Write a pairing for the device NAME; the document ui/pair of it.
+Its page and the APK are had over HTTPS, from the proxy; a device that has
+the client pairs over iroh, so where that runs the proxy may be missing."
   (unless (and (string-match-p "\\`[a-z0-9][a-z0-9-]\\{0,31\\}\\'" name)
                (not (member name '("host" "neomoon-desktop"))))
     (user-error "A device name is [a-z0-9-], at most 32, and not the desktop's"))
   (let* ((id (neomoon-devices--pair-random 8)) (secret (neomoon-devices--pair-random 16))
-         (host (format "%s:%d" (neomoon-devices--pair-host) neomoon-devices-pair-port))
-         (base (format "https://%s/neomoon-gateway/" host))
+         (code (concat id "." secret))
          (dir (neomoon-service-file "neomoon-gateway/pair/"))
          (ticket (let ((file (neomoon-service-file "neomoon-iroh/ticket")))
                    (and (file-readable-p file) (string-trim (neomoon-source-text file)))))
+         (web (condition-case err
+                  (list :url (format "https://%s:%d/neomoon-gateway/" (neomoon-devices--pair-host) neomoon-devices-pair-port)
+                        :pin (neomoon-devices--pair-pin))
+                (user-error (unless ticket (signal (car err) (cdr err))))))
+         (base (plist-get web :url))
+         (link (neomoon-devices-pair-link base code (plist-get web :pin) ticket))
          (now (floor (float-time)))
-         (line (neomoon-devices-pair-line (list :url base :code (concat id "." secret)
-                                   :pin (neomoon-devices--pair-pin) :device name))))
+         (line (and web (neomoon-devices-pair-line (append web (list :code code :device name))))))
     (neomoon-file-write (concat dir id ".json")
                     (json-serialize `((name . ,name) (sha256 . ,(secure-hash 'sha256 secret))
                                       (created . ,now) (expires . ,(+ now neomoon-devices-pair-ttl))
                                       (secrets . :false)
                                       (readonly . :false) (alarms . :false)))
                     #o600)
-    (neomoon-file-write (concat dir id ".line") line #o600)
-    `((device . ,name) (url . ,(concat base "p/" id)) (line . ,line)
-      ,@(let ((link (neomoon-devices-pair-link base (concat id "." secret)
-                                               (neomoon-devices--pair-pin) ticket)))
-          `((link . ,link) (apk . ,(neomoon-devices-pair-apk-url base link))))
+    (when web (neomoon-file-write (concat dir id ".line") line #o600))
+    `((device . ,name) (link . ,link)
+      ,@(and web `((url . ,(concat base "p/" id)) (line . ,line) (apk . ,(neomoon-devices-pair-apk-url base link))))
       (expires . ,(+ now neomoon-devices-pair-ttl)))))
 
 (defun neomoon-devices--pair-svg (out)
@@ -164,22 +169,21 @@ Only when qrencode answers."
                120))
 
 (defun neomoon-devices--pair-nodes (_)
-  "The page: the head, the code, the address and the buttons."
-  (let ((doc (neomoon-get "ui/pair")))
+  "The page: the head, the proxy's code and address, the link, the buttons."
+  (let* ((doc (neomoon-get "ui/pair")) (url (alist-get 'url doc)))
     (if (null doc) (list (cons "none" '(none)))
-      (list (cons "head" (list 'head (alist-get 'device doc) (alist-get 'expires doc)))
-            (cons "qr" (list 'qr (alist-get 'qr doc)))
-            (cons "url" (list 'url (alist-get 'url doc) (alist-get 'link doc)))))))
+      `(("head" head ,(alist-get 'device doc) ,(alist-get 'expires doc) ,(and url t))
+        ,@(and url `(("qr" qr ,(alist-get 'qr doc))))
+        ("url" url ,url ,(alist-get 'link doc))))))
 
 (defun neomoon-devices--pair-draw (data _)
   "The text of the node DATA of the pair view."
   (pcase data
     ('(none) (concat "No pairing yet.  " (neomoon-widget-button "New code" 'primary #'neomoon-devices-pair) "\n"))
-    (`(head ,device ,expires)
+    (`(head ,device ,expires ,web)
      (concat (propertize (format "Pair %s" device) 'face 'neomoon-title) "\n"
-             (propertize (format-time-string
-                          "One use, until %H:%M.  Scan the code with the camera: it installs Neomoon already paired.\n\n"
-                          expires)
+             (propertize (concat (format-time-string "One use, until %H:%M." expires)
+                                 (and web "  Scan the code with the camera: it installs Neomoon already paired.") "\n\n")
                          'face 'neomoon-time)))
     (`(qr ,qr)
      (let ((image (and (stringp qr) (display-graphic-p) (image-type-available-p 'svg)
@@ -189,13 +193,13 @@ Only when qrencode answers."
              (t (propertize "(no QR code here: open the address on the device)\n"
                             'face 'neomoon-time)))))
     (`(url ,url ,link)
-     (concat url "\n"
-             (propertize "For a phone that has the app, open or paste:\n" 'face 'neomoon-time)
+     (concat (and url (concat url "\n"))
+             (propertize "For a phone that has the app, open or paste; on a laptop, neom remote open '<it>':\n" 'face 'neomoon-time)
              (or link "") "\n\n"
-             (neomoon-widget-button "New code" 'primary #'neomoon-devices-pair) "  "
-             (neomoon-widget-button "Copy line" 'secondary
-                               (lambda () (kill-new (neomoon-get "ui/pair" 'line))
-                                 (message "Copied")))
+             (neomoon-widget-button "New code" 'primary #'neomoon-devices-pair)
+             (mapconcat (lambda (b) (concat "  " (neomoon-widget-button (car b) 'secondary
+                                                                        (lambda () (kill-new (neomoon-get "ui/pair" (cdr b))) (message "Copied")))))
+                        `(("Copy link" . link) ,@(and url '(("Copy line" . line)))) "")
              "\n"))))
 
 (neomoon-defview pair
@@ -204,10 +208,10 @@ Only when qrencode answers."
   :draw #'neomoon-devices--pair-draw)
 
 (defun neomoon-devices-pair ()
-  "Make a pairing code for `neomoon-devices-pair-device' and show its QR code."
+  "Make a pairing code for `neomoon-devices-pair-device' and show its link."
   (interactive)
   (neomoon-ui-set "pair" (neomoon-devices-pair-make neomoon-devices-pair-device))
-  (neomoon-devices--pair-qr (neomoon-get "ui/pair" 'apk))
+  (when-let* ((apk (neomoon-get "ui/pair" 'apk))) (neomoon-devices--pair-qr apk))
   (when (neomoon-can 'cli)
     (ignore-errors (delete-file (neomoon-service-file "neomoon-gateway/disabled")))
     (when (executable-find "claude-services")

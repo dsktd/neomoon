@@ -181,6 +181,28 @@
     (should-error (neomoon-devices-pair) :type 'user-error)
     (should-not (file-exists-p (neomoon-service-file "neomoon-gateway/pair/")))))
 
+(ert-deftest neomoon-devices-pair-over-iroh-needs-no-proxy ()
+  "The user, 12-27: a laptop's pairing stopped at a proxy file it has no use for."
+  (neomoon-devices-test--pair-with
+    (delete-directory (neomoon-service-file "proxy") t)
+    (should-error (neomoon-devices-pair) :type 'user-error)
+    (make-directory (neomoon-service-file "neomoon-iroh") t)
+    (write-region "endpointabc234\n" nil (neomoon-service-file "neomoon-iroh/ticket") nil 'silent)
+    (neomoon-devices-pair)
+    (should-not neomoon-devices-test--pair-ran)   ; no address, so no QR code of it
+    (should (string-match-p "\\`neomoon://pair\\?code=[a-z0-9]+\\.[a-z0-9]+&ticket=endpointabc234\\'" (neomoon-get "ui/pair" 'link)))
+    (should (= 1 (length (directory-files (neomoon-service-file "neomoon-gateway/pair/") nil "\\`[^.]"))))
+    (with-current-buffer (neomoon-view-open 'pair)
+      (unwind-protect
+          (progn
+            (neomoon-view-render)
+            (should-not (string-match-p "Scan\\|QR\\|drawing\\|Copy line" (buffer-string)))
+            (goto-char (point-min))
+            (search-forward "Copy link")
+            (funcall (neomoon-widget-at (1- (point))))
+            (should (equal (current-kill 0) (neomoon-get "ui/pair" 'link))))
+        (kill-buffer)))))
+
 
 ;;;; The look
 
