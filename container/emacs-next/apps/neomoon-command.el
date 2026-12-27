@@ -384,12 +384,18 @@ With PIPES what it prints may go through others."
 (defconst neomoon-command--host-re "on +\\(?4:[a-z0-9][a-z0-9-]*\\) +"
   "Matches the start of a command that runs on another host, in group 4.")
 
+(defconst neomoon-command--store-re "\\`/nix/store/[a-z0-9]\\{32\\}-\\(?:.*/\\)?\\([^/]+\\)\\'"
+  "Matches a program by its path in the Nix store, its name in group 1.")
+
 (defun neomoon-command--show-runners ()
   "Show in the coloured shell of this buffer what stands around a command.
-Each `timeout' is shown as its time, each `on HOST' as the host's name."
+Each `timeout' is shown as its time, each `on HOST' as the host's name, and a
+program of the Nix store as its name alone."
   (dolist (words (neomoon-command--commands))
     (goto-char (treesit-node-start (car words)))
     (pcase (treesit-node-text (car words) t)
+      ((and path (pred (string-match neomoon-command--store-re)))
+       (add-text-properties (point) (treesit-node-end (car words)) (list 'display (match-string 1 path) 'help-echo path)))
       ("timeout" (when (looking-at neomoon-command--timeout-re)
                    (add-text-properties (point) (match-end 0)
                                         (list 'display (concat "≤" (match-string-no-properties 1)
