@@ -115,15 +115,15 @@ services: [`reference/services.md`](reference/services.md).
 
 ## Where to find each topic
 
-| Topic                                                                                                                                                                                                                   | File                                                 |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Services and the proxy, the edge, build logs and progress, the model check, `neomoon-ask`, the sign-in broker, the `haiku` service, the local model                                                                     | [`reference/services.md`](reference/services.md)     |
-| The bus (`homun-msg`), the event log, the task list and `neomoon-task`, cmd API, wake events and the user's words, remote Neomoons and pairing, session mode, host terminal (`term_propose`), session shim              | [`reference/bus.md`](reference/bus.md)               |
+| Topic                                                                                                                                                                                                        | File                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| Services and the proxy, the edge, build logs and progress, the model check, `neomoon-ask`, the sign-in broker, the `haiku` service, the local model                                                          | [`reference/services.md`](reference/services.md)     |
+| The bus (`neom-msg`), the event log, the task list and `neomoon-task`, cmd API, wake events and the user's words, remote Neomoons and pairing, session mode, host terminal (`term_propose`), session shim    | [`reference/bus.md`](reference/bus.md)               |
 | Doctor, updating and rolls, the runner, the landing gate, the repair lease, routines for any session, what the user runs, roles, `neom-report`, secrets, host CLI changes, the mechanic's queue and takeover | [`reference/operations.md`](reference/operations.md) |
-| Neomoon's Emacs (`container/emacs-next`): stable and dev slots, the roles a slot follows, apps, git and emacs MCP tools, Emacs flavours, the Stage (scenes, patches), the eval log                                      | [`reference/emacs.md`](reference/emacs.md)           |
-| What Neomoon shows: the frame, the board, the transcript, compose and ops, the inbox, fences and widgets in a reply, the phone                                                                                          | [`reference/ui.md`](reference/ui.md)                 |
+| Neomoon's Emacs (`container/emacs-next`): stable and dev slots, the roles a slot follows, apps, git and emacs MCP tools, Emacs flavours, the Stage (scenes, patches), the eval log                           | [`reference/emacs.md`](reference/emacs.md)           |
+| What Neomoon shows: the frame, the board, the transcript, compose and ops, the inbox, fences and widgets in a reply, the phone                                                                               | [`reference/ui.md`](reference/ui.md)                 |
 | Error monitor, hotfix agent, errwatch, live patches and the repair wisps                                                                                                                                     | [`reference/repair.md`](reference/repair.md)         |
-| Wisps and GPU effects (`neomoon-fx`, the presence apps)                                                                                                                                                                 | [`reference/wisps.md`](reference/wisps.md)           |
+| Wisps and GPU effects (`neomoon-fx`, the presence apps)                                                                                                                                                      | [`reference/wisps.md`](reference/wisps.md)           |
 
 ## Where to read more
 
