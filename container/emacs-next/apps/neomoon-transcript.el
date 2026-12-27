@@ -1331,19 +1331,19 @@ One that ended stays while point is in it.  Not an agent's: Live has that."
       (neomoon-defer #'neomoon-transcript--done-fold 1 'neomoon-transcript-done))))
 
 (defun neomoon-transcript--running-nodes (nodes asks)
-  "The commands NODES, run or just ended, a gap above them.
+  "The commands NODES, run or just ended, a gap above each.
 They are on the ground of the history; bold, open and their dot set them apart.
 ASKS are the session's permissions."
-  (and nodes
-       (cons (cons "rule:running" '(rule "chat"))
-             (cl-loop for node in nodes
-                      collect (list (car node) 'widget #'neomoon-transcript--draw-running
-                                    (list :kind 'shell :id (car node) :block (nth 2 node) :result (nth 3 node)
-                                          :asked (and (seq-some (lambda (p) (and (equal (alist-get 'state p) "asked")
-                                                                                 (equal (alist-get 'input p) (alist-get 'input (nth 2 node)))))
-                                                                asks)
-                                                      t)
-                                          :whole (alist-get (neomoon-transcript--running-fold (car node)) (neomoon-get "ui/folds"))))))))
+  (cl-loop for node in nodes
+           for gap = "rule:running" then (concat "rule:" (car node))
+           collect (list gap 'rule "chat")
+           collect (list (car node) 'widget #'neomoon-transcript--draw-running
+                         (list :kind 'shell :id (car node) :block (nth 2 node) :result (nth 3 node)
+                               :asked (and (seq-some (lambda (p) (and (equal (alist-get 'state p) "asked")
+                                                                      (equal (alist-get 'input p) (alist-get 'input (nth 2 node)))))
+                                                     asks)
+                                           t)
+                               :whole (alist-get (neomoon-transcript--running-fold (car node)) (neomoon-get "ui/folds"))))))
 
 (defun neomoon-transcript--running-fold (id)
   "The fold of the command ID while it runs: done, it is folded again."
