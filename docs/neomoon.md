@@ -31,8 +31,6 @@ container `claude-manager`.
   moment, now (which containers, and whether this one is among them), or once the roles that work are quiet. It is
   filled when the restart is seconds away; a click opens the view Update. `neom container restart` names what it
   is about to recreate in `~/claude/.services/update/restarting.json`.
-  When the network is bad (the service `netwatch`) the strip says what is wrong and since when, and the row of a turn
-  or a waiting message says `not answered yet` with the same words, before claude has given up.
   When claude cannot use the API the row says so before anything but a permission: a chip (`offline`, `API down`,
   `limit`, `signed out`, `API error`), what fails and which retry runs ("no DNS, retry 4 of 10"), and the time
   since the first failure. Once the turn gave up, the row stays in the idle session, with what happens next ("sends

@@ -37,11 +37,6 @@ retries by itself (`retry 4 of 10`), then the turn gives up and the row stays.
 | `API error`                                 | any other failure                                   | read claude's own message above the row, then `Retry`                                   |
 | `... not back after 3 tries`                | it was sent on 3 times and failed again             | find the cause as above, then `Retry`                                                   |
 
-The strip at the top of Neomoon names a bad network by itself (no connection, lost packets, slow or dead DNS, the API
-down), with a desktop notification when it breaks and when it is back. The machine's side of it is saved in
-`~/claude/.services/netwatch/evidence/` (the newest 10); `sh ~/claude/_tools/neomoon/bin/neom-netlog` on the host
-saves one by hand: run it before a restart, which can hide the fault.
-
 If the host is online and the row still says `offline`, look from inside:
 `podman exec claude-manager getent hosts api.anthropic.com`. No answer there and one on the host
 means that the containers' network (podman's `pasta`) does not pass lookups on; `journalctl -b | grep pasta`

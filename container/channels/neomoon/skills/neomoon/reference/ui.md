@@ -20,9 +20,6 @@ one line, blank when idle. The calls that are written or run are right below the
 goes folded to the commands once it is done. `Hold to interrupt` is on the line above the message box for the whole turn, and while a message is queued (it is sent then); not while claude only waits for the network or the API.
 Before any container restart the strip says so (`Containers restart once the update is built (step 12/29)`, `Containers
 restart in a moment`, `Restarting now: manager, this editor`, `Restart waits until manager is quiet`).
-While the network itself is bad the strip at the top says so in one line (`DNS is slow: 5 s per lookup (since 09:50)`)
-and the row starts with `network  not answered yet:` until an answer comes; the service `netwatch` decides it, and the machine's side of each
-fault is saved in `~/claude/.services/netwatch/evidence/`: read those before you ask the user to restart anything.
 While claude cannot use the API the row says why (`offline`, `API down`, `limit`, `signed out`, `API error`) and
 which retry runs; when the turn gave up it stays, with `Retry`. After a lost connection or an API that did not
 serve, the session gets "The connection to the API is back. Go on with what my last message asked." by itself (at

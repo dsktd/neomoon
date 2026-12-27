@@ -73,7 +73,7 @@ ok "lingering is turned on once; a refusal names the command"
 grep -q "systemctl --user enable --now claude-dbus-proxy" "$tmp/log" || fail "the host service did not enable the bus bridge: $(cat "$tmp/log")"
 grep -q "^Restart=always" "$home/.config/systemd/user/claude-dbus-proxy.service" || fail "the bridge unit does not restart itself"
 ok "first pass: the bus bridge is enabled once, as a unit systemd restarts"
-for k in '"host":{"pid":' '"name":"claude-manager"' '"name":"claude-emacs"' '"units":' '"what":"workspace"' '"staged":' '"net":{"device":'; do
+for k in '"host":{"pid":' '"name":"claude-manager"' '"name":"claude-emacs"' '"units":' '"what":"workspace"' '"staged":'; do
 	grep -q "$k" "$host/status.json" || fail "status.json lacks $k: $(cat "$host/status.json" 2>&1)"
 done
 ok "first pass: the status snapshot names the host service, the containers, the units and the disk"
@@ -132,16 +132,6 @@ once
 has p1 'unknown request' "an unknown report op passed"
 has p2 'a report needs a title' "a report without a title passed"
 ok "report: reaches its script"
-
-ask "$host/requests" n1 "\"kind\":\"netlog\",\"from\":\"manager\",\"ts\":$(now),\"args\":{}"
-once
-has n1 'saved ' "netlog did not save the network's record"
-grep -q '== resolv.conf' "$s/netwatch/evidence"/*.txt || fail "netlog: no record in netwatch/evidence"
-ask "$host/requests" n2 "\"kind\":\"netlog\",\"from\":\"manager\",\"ts\":$(now),\"args\":{}"
-once
-has n2 'less than a minute ago' "netlog: a second record at once"
-[ "$(ls "$s/netwatch/evidence" | wc -l)" = 1 ] || fail "netlog: more than one record"
-ok "netlog: the network's record is saved, once a minute at most"
 
 printf '{"host_services":{"tool":{"unit":"tool.target","port":9001}}}\n' > "$home/.config/claude/config.json"
 : > "$tmp/log"

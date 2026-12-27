@@ -194,17 +194,5 @@ below its title."
       (ignore-errors (fmakunbound 'neomoon-health-test-f))
       (delete-directory dir t))))
 
-(ert-deftest neomoon-health-the-strip-says-what-is-wrong-with-the-network ()
-  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
-        (dir (make-temp-file "netwatch" t)))
-    (unwind-protect
-        (cl-flet ((state (text) (with-temp-file (expand-file-name "state.json" dir) (insert text)) (neomoon-health--network-read dir)))
-          (should-not (neomoon-health--network-read dir)) ; the service is not there
-          (should-not (state "{\"ok\": true, \"kind\": null, \"text\": \"\", \"since\": null, \"at\": 5}"))
-          (should-not (neomoon-health-network-strip))
-          (neomoon-state-load "network" (state "{\"ok\": false, \"kind\": \"dns\", \"text\": \"DNS does not answer\", \"since\": 60, \"at\": 60}"))
-          (should (string-match-p "\\` DNS does not answer (since [0-9:]+) \\'" (neomoon-health-network-strip))))
-      (delete-directory dir t))))
-
 (provide 'neomoon-health-test)
 ;;; neomoon-health-test.el ends here

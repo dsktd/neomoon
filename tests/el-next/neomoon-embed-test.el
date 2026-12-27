@@ -211,18 +211,12 @@
           (session (lambda (trouble &rest blocks)
                      (neomoon-state-load "session/r" `((session (state . "running") (trouble . ,trouble))
                                                        (turns ((id . "t1") (state . "running") (started . 900.0))) (blocks ,@blocks))))))
-      (unwind-protect
-          (progn
-            (funcall session nil) (should (funcall there))
-            (neomoon-state-load "network" '((text . "no route") (since . 940)))
-            (should-not (funcall there))
-            ;; a command that runs here can be stopped
-            (funcall session nil '((id . "c1") (turn . "t1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . 950.0) (input (command . "make"))))
-            (should (funcall there))
-            (neomoon-state-load "network" nil)
-            (funcall session '((kind . "dns") (attempt . 4) (max . 10) (since . 935.0)))
-            (should-not (funcall there)))
-        (neomoon-state-load "network" nil)))))
+      (funcall session nil) (should (funcall there))
+      (funcall session '((kind . "dns") (attempt . 4) (max . 10) (since . 935.0)))
+      (should-not (funcall there))
+      ;; a command that runs here can be stopped
+      (funcall session nil '((id . "c1") (turn . "t1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . 950.0) (input (command . "make"))))
+      (should (funcall there)))))
 
 (ert-deftest neomoon-embed-edit-takes-a-waiting-message-back-into-the-one-you-write ()
   (neomoon-embed-test--with t

@@ -142,7 +142,7 @@ mechanic, else the previous image). `--no-gate` is for a caller that checks by i
 
 - answers the containers' requests: one JSON file each in `~/claude/.services/host/requests/`,
   `{"id", "kind", "from", "ts", "args"}`, kinds `restart`, `role`, `recreate`, `report`,
-  `sync`, `service`, `side`, `unit` (start or stop a unit declared in `hostServices`) and `netlog` (`bin/neom-netlog`: save what the machine's network did). Each kind is answered by its fixed script with the checks and limits it
+  `sync`, `service`, `side` and `unit` (start or stop a unit declared in `hostServices`). Each kind is answered by its fixed script with the checks and limits it
   always had, one request at a time; the answer is `~/claude/.services/host/results/<id>.json`
   (`state`, `ok`, `text`). `recreate`, `service` (restart one service of the manager's
   container) and `side` (recreate one side role's container, never the manager's) are the user's own and are only taken from

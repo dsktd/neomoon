@@ -161,9 +161,9 @@ while claude only waits for the API: there is nothing to stop (the user, 12-26).
   (let ((key (concat "session/" role)))
     (and (or (member (neomoon-get key 'session 'state) '("running" "waiting"))
              (seq-some (lambda (r) (and (equal (alist-get 'op r) "say") (eq (alist-get 'state r) 'queued))) (neomoon-op-list role)))
-         (not (and (or (neomoon-get "network" 'text) (neomoon-get key 'session 'trouble))
+         (not (and (neomoon-get key 'session 'trouble)
                    (memq (plist-get (neomoon-transcript--blocked role t) :kind)
-                         '(network offline api-down api-error limit signed-out)))))))
+                         '(offline api-down api-error limit signed-out)))))))
 
 (defun neomoon-talk--compose-working ()
   "The working status of the role's turn, or nil when it is idle.
