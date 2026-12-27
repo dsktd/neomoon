@@ -15,6 +15,12 @@ import (
 	"time"
 )
 
+// The tests see the shipped default, not this host's own choice of who stands for the manager.
+func TestMain(m *testing.M) {
+	os.Unsetenv("NEOMOON_SPEAKER")
+	os.Exit(m.Run())
+}
+
 // isolateDeps hides this machine's Nix store from the ELPA lookups: no package is found, none
 // stays cached from another test, and both maps come back as they were.
 func isolateDeps(t *testing.T) {
