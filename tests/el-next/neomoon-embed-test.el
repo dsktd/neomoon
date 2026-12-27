@@ -146,7 +146,9 @@
   (neomoon-embed-test--with t
     (evil-local-mode 1)
     (neomoon-talk-reply)
-    (should (eq evil-state 'insert))
+    (should neomoon-embed--active)
+    (should (eq evil-state 'normal))   ; it goes there, no more
+    (evil-insert-state)
     (insert "one\ntwo")
     (neomoon-embed-test--keys "<escape>")
     (should (eq evil-state 'normal))
