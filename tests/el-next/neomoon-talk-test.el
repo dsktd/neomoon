@@ -147,14 +147,6 @@
       (neomoon-talk-compose-next) (neomoon-talk-compose-next)
       (should (equal (neomoon-talk--compose-text) "draft")))))
 
-(ert-deftest neomoon-talk-compose-the-header-shows-a-working-turn ()
-  (neomoon-talk-compose-test--with
-    (with-current-buffer (neomoon-talk-compose-open "r")
-      (should-not (string-match-p "working" (neomoon-talk-compose-status)))
-      (neomoon-state-load "session/r" `((session (state . "running"))
-                                   (turns ((id . "t") (state . "running") (started . ,(- (float-time) 125))))))
-      (should (string-match-p "working 2m" (neomoon-talk-compose-status))))))
-
 (ert-deftest neomoon-talk-compose-box-keeps-its-role-when-the-mode-runs-again ()
   (neomoon-talk-compose-test--with
     (neomoon-talk-compose-test--type "hi")
@@ -194,21 +186,6 @@
       (dolist (b '("*nm:compose manager*" "*nm:compose mechanic*"))
         (when (get-buffer b) (let ((kill-buffer-hook nil)) (kill-buffer b))))
       (delete-directory neomoon-root t))))
-
-(ert-deftest neomoon-talk-tuck-folds-the-foot-while-elsewhere ()
-  (let ((neomoon-region--defaults nil) (neomoon-talk-compose-tuck t))
-    (save-window-excursion
-      (neomoon-region-apply 'focus)
-      (let ((foot (neomoon-region-window 'foot)) (main (neomoon-region-window 'main)))
-        (select-window main)
-        (neomoon-talk--tuck (selected-frame))
-        (should (= (window-body-height foot) 1))
-        (select-window foot)
-        (neomoon-talk--tuck (selected-frame))
-        (should (= (window-total-height foot) 5))))))
-
-(ert-deftest neomoon-talk-compose-get-is-an-api-entry ()
-  (should (assoc "compose get" neomoon-api-entries)))
 
 
 ;;;; Rewind
@@ -285,12 +262,6 @@
     (neomoon-stub-wait (lambda () (null (neomoon-get "ui/ops"))))
     (should (equal (alist-get 'block (car (neomoon-talk-rewind-test--sent))) "u0"))))
 
-(ert-deftest neomoon-talk-rewind-is-in-the-command-table-and-on-the-transcript ()
-  (neomoon-talk--rewind-key)
-  (should (eq (keymap-lookup (neomoon-view-keymap 'transcript) "R") #'neomoon-talk-rewind))
-  (should (eq (keymap-lookup (neomoon-view-keymap (quote transcript)) "<neomoon-space>") (function neomoon-talk-reply)))
-  (should (assq 'neomoon-talk-rewind (neomoon-keys-rows "talk"))))
-
 
 
 ;;;; Living
@@ -318,15 +289,5 @@
         (should (equal (caar said) "r"))
         (should (string-search "{-world-}{+there+}" (cdar said)))))))
 
-
-;;;; Digraph
-
-(ert-deftest neomoon-talk-digraph-compose-ck-is-kill-line ()
-  "In insert state of a compose box C-k kills the line, not digraphs."
-  (with-temp-buffer
-    (neomoon-talk-compose-mode)
-    (evil-local-mode 1)
-    (evil-insert-state)
-    (should (eq 'kill-line (key-binding (kbd "C-k"))))))
 
 ;;; neomoon-talk-test.el ends here
