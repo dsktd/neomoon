@@ -58,7 +58,7 @@ the manager's `ask` service over its socket (`~/claude/.services/ask/sock`).
 A message from an Emacs carries a `client` attribute (neomoon-desktop or neomoon-phone).
 All of its Elisp is in the launcher's `container/emacs-next/`: six core files (`neomoon-core.el`, `-link`,
 `-view`, `-frame`, `-live`, `neomoon.el`), `apps/` (the board, transcript, compose, inbox, stage, presence and
-the rest, each an app declared with `neomoon-app`, switched off by `neomoon-apps-disabled`), and the device
+the rest, each an app declared with `neomoon-app`, switched off by `screen.apps.disabled`), and the device
 client in `remote/` and `phone/`. Core never requires an app; it offers points. `bin/neomoon-next-check` holds
 the size caps, the timer, reader and writer rules and the tests (`tests/el-next/`). An edit reaches the running
 daemon only through `live reload` (or a promote, for the stable slot); never load single files into the active

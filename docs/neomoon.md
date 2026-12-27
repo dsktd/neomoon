@@ -12,7 +12,7 @@ container `claude-manager`.
   All of its Elisp is in `container/emacs-next/` (core files, `apps/`, the device client in
   `remote/` and `phone/`), and it builds from this repository alone; its description, apps,
   documents and gate are [`docs/emacs-next.md`](emacs-next.md). Core offers hook points instead of
-  requiring an app, starts with an app absent, and a user turns one off with `neomoon-apps-disabled`
+  requiring an app, starts with an app absent, and a user turns one off with `programs.neomoon.screen.apps.disabled`
   (Settings). `bin/neomoon-next-check` holds the size caps (one per core module and a total).
   A busy session is a mark, not a sentence: `…` in the run colour on the role's tab (the phone: its
   strip piece) and in the gutter of each message of the user's that waits for it, until it is taken.
