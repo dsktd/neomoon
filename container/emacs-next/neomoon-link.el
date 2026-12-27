@@ -301,7 +301,8 @@ The plain snapshot that comes back holds the older turns (the owner's 20)."
   (let* ((key (neomoon-shim-key conn)) (id (neomoon-shim-earlier-id key)) (have (length (neomoon-get key 'blocks))))
     (if (and id (not stuck) (< have want))
         (neomoon-shim-earlier (neomoon-shim--conn-role conn) id (lambda (held) (neomoon-shim--refill conn want (not (and held (> held 0))))))
-      (neomoon-report 'resync "neomoon-shim" (format "%s: refilled to %d of %d blocks" key have want)))))
+      (when (< have want)
+        (neomoon-report 'resync "neomoon-shim" (format "%s: refilled to %d of %d blocks" key have want))))))
 
 (defun neomoon-shim-earlier (role id callback)
   "Ask ROLE's owner for the turn ID, the newest one not held, and hold it.

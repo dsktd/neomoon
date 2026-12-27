@@ -402,6 +402,17 @@ a snapshot, a delta in order, and a gap that asks for one snapshot only."
     (should (equal (neomoon-get "session/r" 'blocks 0 'text) "five"))
     (should (= (neomoon-get "ui/shim/r" 'resyncs) 0))))
 
+(ert-deftest neomoon-shim-only-a-short-refill-is-a-failure ()
+  "A transcript refilled whole is no fault: it sent the mechanic a repair (12-26)."
+  (neomoon-stub-with
+    (neomoon-stub-join sock)
+    (let* ((conn (gethash "r" neomoon-shim--conns)) (have (length (neomoon-get "session/r" 'blocks))) said
+           (neomoon-report-functions (list (lambda (_kind _source message &rest _) (push message said)))))
+      (neomoon-shim--refill conn have)
+      (should-not said)
+      (neomoon-shim--refill conn (1+ have))
+      (should (equal said (list (format "session/r: refilled to %d of %d blocks" have (1+ have))))))))
+
 (ert-deftest neomoon-shim-lines-split-across-chunks ()
   (neomoon-stub-with
     (neomoon-stub-join sock)
