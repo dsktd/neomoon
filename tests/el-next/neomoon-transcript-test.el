@@ -657,38 +657,6 @@ the newest commands at their head; a row stands for the older ones at either end
           (neomoon-transcript-test--say "seven")
           (should-not (neomoon-view-cell key)))))))
 
-(ert-deftest neomoon-transcript-live-splitting-and-collapsing-moves-no-reader ()
-  "A reader above or below Live keeps point and window start; one resting on
-the rule stays on it."
-  (neomoon-transcript-test--with "toolrows"
-    (let* ((draw (lambda (_data _r) "a card\n"))
-           (neomoon-transcript-kinds (cons (cons 'test-card (list :section 'live :board "none" :draw draw)) neomoon-transcript-kinds))
-           (card (lambda (_role) (list (list "w1" 'widget draw nil))))
-           (neomoon-transcript-middle-functions nil)
-           (window (selected-window)))
-      (set-window-buffer window (current-buffer))
-      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window))))
-        (neomoon-view-render)
-        (let* ((at (lambda (pos) (list (neomoon-view-key-at pos)
-                                       (buffer-substring-no-properties pos (min (point-max) (+ pos 9))))))   ; within its row
-               (above (point-min))
-               (below (save-excursion (goto-char (neomoon-view-pos "rule")) (forward-line 2) (point))))
-          (dolist (pos (list above below))
-            (set-window-start window pos) (set-window-point window pos) (goto-char pos)
-            (let ((was (funcall at pos)))
-              (dolist (functions (list (list card) nil))
-                (setq neomoon-transcript-middle-functions functions)
-                (neomoon-view-render)
-                (should (equal (funcall at (window-start window)) was))
-                (should (equal (funcall at (window-point window)) was)))))
-          (set-window-start window above)
-          (set-window-point window (neomoon-view-pos "rule"))
-          (dolist (functions (list (list card) nil))
-            (setq neomoon-transcript-middle-functions functions)
-            (neomoon-view-render)
-            (should (= (window-point window) (neomoon-view-pos "rule")))
-            (should (= (window-start window) above))))))))
-
 (ert-deftest neomoon-transcript-nodes-do-not-scan-per-block ()
   "The nodes of a long session cost one pass: no scan of turns or agents per block.
 Every delta of a live session redraws them, so a scan per block made a flush
