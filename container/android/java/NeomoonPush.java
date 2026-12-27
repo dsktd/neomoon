@@ -405,7 +405,7 @@ public final class NeomoonPush extends BroadcastReceiver
     manager.notify (TAG, id, builder.build ());
   }
 
-  private static void
+  static void
   post (Context context, String text)
   {
     String title = label (context), body = text, target = "region=main", deny = "";

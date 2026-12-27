@@ -110,6 +110,17 @@ sed -i 's|^\( *\)super.onCreate ();|&\n\1NeomoonVoice.start (this);|' \
   java/org/gnu/emacs/EmacsApplication.java
 grep -q 'NeomoonVoice.start' java/org/gnu/emacs/EmacsApplication.java
 grep -q 'android.permission.RECORD_AUDIO' java/AndroidManifest.xml.in
+# Install: NeomoonInstall replaces this app with the update Lisp fetched; the source's manifest
+# already asks for both permissions it takes.
+cp "$here/java/NeomoonInstall.java" java/org/gnu/emacs/
+sed -i 's|^\( *\)<receiver android:name=".EmacsDesktopNotification.CancellationReceiver"|\1<receiver android:name=".NeomoonInstall" android:exported="false">\n\1  <intent-filter>\n\1    <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n\1  </intent-filter>\n\1</receiver>\n\n&|' \
+  java/AndroidManifest.xml.in
+grep -q 'android:name=".NeomoonInstall"' java/AndroidManifest.xml.in
+grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' java/AndroidManifest.xml.in
+grep -q 'android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION' java/AndroidManifest.xml.in
+sed -i 's|^\( *\)super.onCreate ();|&\n\1NeomoonInstall.start (this);|' \
+  java/org/gnu/emacs/EmacsApplication.java
+grep -q 'NeomoonInstall.start' java/org/gnu/emacs/EmacsApplication.java
 # Widget: NeomoonWidget shows the roles' busy state and what waits on the user, from the silent
 # status pushes NeomoonPush hands it; a tap opens Neomoon.
 cp "$here/java/NeomoonWidget.java" java/org/gnu/emacs/
