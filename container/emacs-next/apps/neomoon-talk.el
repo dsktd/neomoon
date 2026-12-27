@@ -496,6 +496,7 @@ role's compose box (SPC SPC).  A box in the chat comes to the window's
 centre, from inside it too.  It starts no insert state (the user, 12-27)."
   (interactive)
   (let ((chat (current-buffer)))
+    (redisplay)   ; the menu of SPC just gave its rows back: until drawn, the window counts its bottom line as text (12-27)
     (unless (derived-mode-p 'neomoon-talk-compose-mode)
       (neomoon-transcript-middle)
       (recenter -1))
