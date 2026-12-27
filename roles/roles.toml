@@ -2,7 +2,7 @@
 # and manager/ROLES.md from it; lib/roles.nu reads it. Fields are described at the top of lib/roles.nu.
 
 [manager]
-name = "Manager"
+name = "Assistant"
 emoji = "🗂️"
 colour = [90, 90, 90]
 status = "active"

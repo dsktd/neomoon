@@ -379,7 +379,7 @@ def "main forecast" [
     print $"\n(ansi default_bold)7d window(ansi reset)  (do $n $b.used 0)% used, (do $n $b.rate_per_hour 2) points/h now, (do $n $b.last_24h_per_hour 2) over 24 h, (do $n $b.avg_per_hour 2) average; reset (do $t $b.resets_at)"
     print $"  projected   (do $n $b.projected_at_reset 0)% at reset(if $b.exhausted_at != null { $', runs out (do $t $b.exhausted_at)' })"
     print $"  pace        (do $n $b.pace_per_day) points/day left; (do $n $r.free_7d) free after reserving (do $n $o.reserve_7d) for the user"
-    print $"\n(ansi default_bold)Burn split(ansi reset)  last ($since): agents $(do $n $sp.agents_usd 2) / Manager $(do $n $sp.manager_usd 2) \(agents (if $sp.agents_share == null { 'n/a' } else { $'($sp.agents_share * 100 | math round)%' }), 7d points/h: agents (do $n $sp.agents_7d_per_hour), Manager (do $n $sp.manager_7d_per_hour)\)"
+    print $"\n(ansi default_bold)Burn split(ansi reset)  last ($since): agents $(do $n $sp.agents_usd 2) / assistant $(do $n $sp.manager_usd 2) \(agents (if $sp.agents_share == null { 'n/a' } else { $'($sp.agents_share * 100 | math round)%' }), 7d points/h: agents (do $n $sp.agents_7d_per_hour), assistant (do $n $sp.manager_7d_per_hour)\)"
     print $"  one agent slot burns about (do $n $f.agent_slot.seven_day_per_hour) 7d points/h \(median of ($f.agent_slot.runs) runs)"
     print $"\n(ansi default_bold)the user activity(ansi reset)  ($o.prompts) prompts in ($o.profile_days) days; expected active hours before the reset: (do $n $o.expected_hours_7d); burns (do $n $o.seven_day_per_active_hour) 7d points per active hour"
     print "  UTC hour  00    06    12    18"

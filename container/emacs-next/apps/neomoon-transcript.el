@@ -600,7 +600,7 @@ No other role has it, nor a remote editor; bin/claude-secret takes from it.")
 
 (defun neomoon-transcript--secret-save (id)
   "Ask for the secret ID, hidden, and put it into the inbox; nil when left empty."
-  (let ((text (neomoon-read-secret (format "%s (hidden, only the Manager can read it): " id))))
+  (let ((text (neomoon-read-secret (format "%s (hidden, only %s can read it): " id (neomoon-role-name "manager")))))
     (unwind-protect
         (unless (string-empty-p text)
           (neomoon-file-write (expand-file-name id neomoon-transcript-secrets-dir) text #o600))
