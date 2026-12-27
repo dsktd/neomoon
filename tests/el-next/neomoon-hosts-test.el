@@ -68,7 +68,7 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
   (neomoon-hosts-test--with
     (setq answer (lambda (p said)
                    (pcase (cons (alist-get 'host said) (alist-get 'session said))
-                     ('("") (process-send-string p "{\"out\":\"laptop\\n\"}\n{\"exit\":0}\n") (delete-process p))
+                     ('("") (process-send-string p "{\"out\":\"laptop\\n\",\"words\":[\"laptop\"]}\n{\"exit\":0}\n") (delete-process p))
                      ('("laptop" . "")
                       (process-send-string p "{\"ok\":true}\n{\"you\":\"desktop\",\"roles\":[{\"key\":\"mechanic\",\"name\":\"Rivet\",\"colour\":[255,0,0]},{\"key\":\"../x\"}]}\n")
                       (delete-process p))
@@ -78,6 +78,7 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
     (should (equal (neomoon-shim-roles) '("laptop:mechanic")))
     (should (equal (neomoon-role-name "laptop:mechanic") "Rivet"))
     (should (equal (neomoon-get "ui/hosts" 'self) "desktop"))
+    (should (equal (neomoon-get "ui/hosts" 'words) '("laptop")))
     (should (file-exists-p (neomoon-ui-file "hosts")))
     ;; the line that names the session came before the hello
     (should (equal (alist-get 'session (cadr heard)) "mechanic"))))
@@ -112,7 +113,7 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
       (should (equal got '("whole" nil))))))
 
 (ert-deftest neomoon-hosts-the-compose-box-says-that-a-role-is-only-read-from-here ()
-  (neomoon-hosts-test--with
+  (neomoon-hosts-test--words                     ; the socket is there, the laptop has no `words'
     (neomoon-state-load "ui/hosts" neomoon-hosts-test--doc)
     (with-temp-buffer
       (setq-local neomoon-talk--compose-role "laptop:mechanic")
@@ -136,6 +137,7 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
 (ert-deftest neomoon-hosts-what-is-written-there-goes-through-the-editors-socket ()
   (neomoon-hosts-test--words
     (neomoon-state-load "session/laptop:mechanic" '((session (state . "idle"))) '(:epoch "e" :seq 4))
+    (neomoon-state-load "ui/hosts" '((words . ("laptop"))))
     (let (say)
       (setq answer (lambda (p said)
                      (cond ((alist-get 'session said) (process-send-string p "{\"ok\":true}\n"))

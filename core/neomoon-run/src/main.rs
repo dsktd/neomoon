@@ -22,7 +22,8 @@
 //!
 //! Both ends speak JSON lines: `{"host": H, "argv": [...]}` (the socket) or `{"argv": [...]}` (a
 //! host), answered by `{"out": TEXT}` and `{"err": TEXT}` as they come, then `{"exit": CODE}`, or
-//! by `{"refused": WHY}`.
+//! by `{"refused": WHY}`. Without a host it is told their names, and as `"words"` those the user's
+//! words may go to.
 //!
 //! A note for a role on another host is checked here and passed to a container there, which puts it
 //! on that role's bus; this program writes nothing that a container could redirect:
@@ -565,7 +566,8 @@ async fn local(stream: UnixStream, endpoint: Endpoint, unit: Arc<Unit>, editor: 
     let name = request["host"].as_str().unwrap_or("");
     if name.is_empty() && !note && !session && !words && (commits || !hosts.is_empty()) {
         let names: String = hosts.iter().filter(|(_, h)| h.commits || !commits).map(|(name, _)| format!("{name}\n")).collect();
-        say(&mut w, json!({"out": names})).await?;
+        let writable: Vec<_> = hosts.iter().filter(|(_, h)| h.words).map(|(name, _)| name).collect();
+        say(&mut w, json!({"out": names, "words": writable})).await?;
         return say(&mut w, json!({"exit": 0})).await;
     }
     let done = match hosts.get(name) {
@@ -909,8 +911,10 @@ mod tests {
         let unit = Unit::new(hosts.clone());
         let said = asked(&unit, json!({"host": "laptop", "words": words}), true).await;
         assert!(said["refused"].as_str().unwrap().contains("sends it no words"), "{said}");
+        assert_eq!(asked(&unit, json!({"host": ""}), false).await, json!({"out": "laptop\n", "words": []}));
         hosts.get_mut("laptop").unwrap().words = true;
         let unit = Unit::new(hosts);
+        assert_eq!(asked(&unit, json!({"host": ""}), false).await, json!({"out": "laptop\n", "words": ["laptop"]}));
         for request in [json!({"host": "laptop", "words": words}), json!({"words": true, "serve": true})] {
             let said = asked(&unit, request, false).await;
             assert_eq!(said, json!({"refused": "only the user's editor sends their words"}));

@@ -57,7 +57,8 @@ None when there is no unit, or no end within 30 seconds."
   (when-let* ((said (seq-find (lambda (l) (alist-get 'roles l)) lines)))
     (let ((hosts (assq-delete-all (intern host) (copy-sequence (neomoon-get "ui/hosts" 'hosts))))
           (roles (seq-filter (lambda (r) (string-match-p "\\`[a-z0-9_-]+\\'" (or (alist-get 'key r) ""))) (alist-get 'roles said))))
-      (neomoon-ui-set "hosts" `((self . ,(alist-get 'you said)) (hosts . ((,(intern host) . ,roles) ,@hosts))))
+      (neomoon-ui-set "hosts" `((self . ,(alist-get 'you said)) (words . ,(neomoon-get "ui/hosts" 'words))
+                                (hosts . ((,(intern host) . ,roles) ,@hosts))))
       (neomoon-hosts--follow)
       t)))
 
@@ -67,6 +68,8 @@ None when there is no unit, or no end within 30 seconds."
   (neomoon-hosts--ask
    '((host . ""))
    (lambda (lines)
+     (when lines
+       (neomoon-ui-set "hosts" `((words . ,(alist-get 'words (car lines))) ,@(assq-delete-all 'words (copy-sequence (neomoon-get "ui/hosts"))))))
      (dolist (host (split-string (or (alist-get 'out (car lines)) "")))
        (neomoon-hosts--ask
         `((host . ,host) (session . ""))
@@ -87,7 +90,7 @@ None when there is no unit, or no end within 30 seconds."
 
 (defun neomoon-hosts-listen ()
   "Wait at the unit for the user's words from another host, and again after each."
-  (when (neomoon-shim-words-p)
+  (when (file-exists-p neomoon-shim-words-socket)
     (condition-case nil
         (let* (parts (proc (make-network-process
                             :name "neomoon-hosts-words" :family 'local :service neomoon-shim-words-socket :coding 'utf-8 :noquery t
@@ -98,10 +101,15 @@ None when there is no unit, or no end within 30 seconds."
                                             (process-send-string p (concat (json-serialize (neomoon-hosts--heard said)) "\n"))
                                             (neomoon-defer #'neomoon-hosts-listen 0 'neomoon-hosts-listen)))))
                             :sentinel (lambda (p _) (when (and (not (process-live-p p)) (eq p neomoon-hosts--ear))
-                                                      (neomoon-defer #'neomoon-hosts-listen 15 'neomoon-hosts-listen))))))
+                                                      (neomoon-defer #'neomoon-hosts--back 15 'neomoon-hosts-listen))))))
           (setq neomoon-hosts--ear proc)
           (process-send-string proc "{\"words\":true,\"serve\":true}\n"))
-      (error (neomoon-defer #'neomoon-hosts-listen 15 'neomoon-hosts-listen)))))
+      (error (neomoon-defer #'neomoon-hosts--back 15 'neomoon-hosts-listen)))))
+
+(defun neomoon-hosts--back ()
+  "Wait at the unit again after it went, and ask what its hosts are now."
+  (neomoon-hosts-listen)
+  (neomoon-hosts-refresh))
 
 (defun neomoon-hosts-start ()
   "Follow the roles known from last time, then ask what they are now."
