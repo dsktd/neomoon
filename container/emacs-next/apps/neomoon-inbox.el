@@ -170,7 +170,6 @@ of ui/ops for permission ID of ROLE, ASK its askd id."
                          (neomoon-inbox--approve-card role p))))
 
 (define-key (neomoon-view-keymap 'transcript) (kbd "C-c d") #'neomoon-inbox-approve-deny-first)
-(remove-hook 'neomoon-transcript-footer-functions 'neomoon-inbox-footer) ; a session live before #504 clears its foot line
 
 (neomoon-defview approve
   :reads (lambda (role) (list (list (concat "session/" role) 'permissions) (list "ui/ops")))
