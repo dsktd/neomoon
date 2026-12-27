@@ -29,6 +29,23 @@ text is dropped, trailing blanks at the very end are cut."
   (pcase-dolist (`(,name . ,props) (and (boundp 'neomoon-apps--table) (reverse neomoon-apps--table)))
     (when (memq (plist-get props :feature) neomoon-apps-index) (neomoon-apps--wire name props))))
 
+(defun neomoon-test--hooks ()
+  "Every hook and function variable of Neomoon with its value."
+  (let (out)
+    (mapatoms (lambda (s) (when (and (default-boundp s) (string-match-p "\\`neomoon-.*-\\(hook\\|functions?\\)\\'" (symbol-name s)))
+                            (push (cons s (default-value s)) out))))
+    out))
+
+(defmacro neomoon-test-apps-put-back (&rest body)
+  "Run BODY, which starts every app, then put the hooks and queued jobs back.
+The test files share one Emacs: the apps would stay wired for the later ones."
+  (declare (indent 0))
+  `(let ((hooks (neomoon-test--hooks)) (jobs (hash-table-keys neomoon-sched--pending)))
+     (unwind-protect (progn ,@body)
+       (pcase-dolist (`(,hook . ,value) hooks) (set-default hook value))
+       (dolist (job (hash-table-keys neomoon-sched--pending))
+         (unless (member job jobs) (neomoon-sched-cancel job))))))
+
 (defun neomoon-test-json (file)
   "The JSON FILE decoded the way the replica holds it."
   (require 'neomoon-link)
