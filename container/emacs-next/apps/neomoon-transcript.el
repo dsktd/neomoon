@@ -78,6 +78,9 @@
 (defcustom neomoon-transcript-effect t
   "Non-nil: a command's text settles into its layout when it is complete."
   :type 'boolean :group 'neomoon-transcript)
+(defcustom neomoon-transcript-colour-written nil
+  "Non-nil: a command has its colours while it is still being written."
+  :type 'boolean :group 'neomoon-transcript)
 
 
 ;;;; Tools
@@ -1722,7 +1725,7 @@ with an ellipsis.  The busy row says what it is for and how long it runs.
 One that just ended is not bold; the dot says how it stands."
   (let* ((at (neomoon-transcript-token :cols :text)) (b (plist-get item :block)) (input (alist-get 'input b)) (result (plist-get item :result)) (written (and (not result) (equal (alist-get 'state b) "open")))
          (command (and (equal (alist-get 'tool b) "Bash") (or (neomoon-transcript-tools-str input 'command) "")))
-         ;; half a command is no work for a formatter: it gets its colours, below
+         ;; half a command is no work for a formatter: it gets its colours at most, below
          (lines (split-string (cond ((not command) (neomoon-transcript-tools-row b result (list :at at)))
                                     (written command)
                                     (t (neomoon-command-text command)))
@@ -1731,7 +1734,9 @@ One that just ended is not bold; the dot says how it stands."
          (more (- (length lines) neomoon-transcript-running-lines)) 
          (rest (concat (neomoon-transcript-live-margin) (neomoon-transcript-sign-gap at neomoon-transcript-tint)))
          (code (string-join (if whole lines (seq-take lines neomoon-transcript-running-lines)) "\n"))
-         (code (if (and command written) (neomoon-command-draft code) code)))   ; only what shows: it is drawn at each word
+         (code (cond ((not (and command written)) code)
+                     (neomoon-transcript-colour-written (neomoon-command-draft code))   ; only what shows: it is drawn at each word
+                     (t (substring-no-properties code)))))
     (if result (neomoon-defer #'neomoon-transcript--done-fold neomoon-transcript-done-secs 'neomoon-transcript-done)
       (add-face-text-property 0 (length code) 'bold t code))
     (let ((text (concat (and command (neomoon-transcript-sign (neomoon-transcript-command-sign (neomoon-command-kind command)) at))
