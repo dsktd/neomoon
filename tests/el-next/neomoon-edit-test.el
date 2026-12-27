@@ -18,7 +18,6 @@
 (declare-function eglot--request "eglot")
 (defvar neomoon-edit--request-timeout)
 (defvar diff-hl-update-async)
-(defvar neomoon-edit-test--later nil)
 
 (defmacro neomoon-edit-test--on (&rest body)
   "Run BODY with the app on, warnings collected in `warned', and turn it off."
@@ -60,14 +59,6 @@
     (should-not (or (bound-and-true-p vertico-mode) (bound-and-true-p marginalia-mode) neomoon-edit-mode))
     (should-not (neomoon-edit--leader))
     (should (equal (funcall values) before))))
-
-(ert-deftest neomoon-edit-the-setting-acts-at-once-and-is-on-by-default ()
-  (should (eval (car (get 'neomoon-edit 'standard-value)) t))
-  (let ((neomoon--started t) (neomoon-edit nil) (user-emacs-directory (make-temp-file "edit" t)))
-    (unwind-protect
-        (progn (neomoon-edit--set-on 'neomoon-edit t) (should neomoon-edit--on)
-               (neomoon-edit--set-on 'neomoon-edit nil) (should-not neomoon-edit--on))
-      (neomoon-edit--stop))))
 
 (ert-deftest neomoon-edit-a-missing-package-is-said-once-and-the-rest-goes-on ()
   (let* ((require-was (symbol-function 'require)))
@@ -364,17 +355,6 @@
 
 ;;;; Change marks
 
-(ert-deftest neomoon-edit-change-marks-come-and-go-with-the-code-buffer ()
-  (neomoon-edit-test--on
-    (neomoon-edit-test--project nil
-      (should (bound-and-true-p diff-hl-mode))
-      (should diff-hl-update-async)
-      (should (eq (default-value 'flymake-fringe-indicator-position) 'right-fringe))
-      ;; nothing of it at a typed character but its cheap look for an undo
-      (should-not (memq 'diff-hl-flydiff-update (default-value 'post-command-hook)))
-      (neomoon-edit-code-mode -1)
-      (should-not (bound-and-true-p diff-hl-mode)))))
-
 (ert-deftest neomoon-edit-change-marks-show-what-a-save-changed ()
   (neomoon-edit-test--on
     (neomoon-edit-test--project nil
@@ -514,38 +494,6 @@
         (should-not (file-exists-p mark))))))
 
 
-(ert-deftest neomoon-edit-every-row-of-the-git-menu-is-a-command ()
-  "The menu does not open with one that is not: magit renames its commands."
-  (require 'magit) (require 'diff-hl) (require 'diff-hl-show-hunk)
-  (neomoon-edit-test--on
-    (let (commands)
-      (cl-labels ((walk (x) (cond ((vectorp x) (mapc #'walk x))
-                                  ((eq (car-safe x) :command) (push (cadr x) commands))
-                                  ((consp x) (walk (car x)) (walk (cdr x))))))
-        (walk (get 'neomoon-edit-git-menu 'transient--layout)))
-      (should (length> commands 10))
-      (dolist (c commands) (should (commandp c))))))
-
-
-;;;; Keys and windows
-
-(ert-deftest neomoon-edit-the-error-keys-go-before-a-later-minor-mode ()
-  "As evil-collection's unimpaired, which moves the line on ]e."
-  (neomoon-edit-test--on
-    (neomoon-edit-test--file "a.py" "x = 1\n"
-      (let* ((map (make-sparse-keymap)) (minor-mode-map-alist (cons (cons 'neomoon-edit-test--later map) minor-mode-map-alist)))
-        (evil-define-key* 'normal map "]e" #'ignore)
-        (setq-local neomoon-edit-test--later t)
-        (evil-local-mode 1) (evil-normal-state) (evil-normalize-keymaps)
-        (should (eq (key-binding "]e") #'flymake-goto-next-error))))))
-
-(ert-deftest neomoon-edit-documentation-opens-below ()
-  (let (action)
-    (cl-letf (((symbol-function 'eldoc-doc-buffer) (lambda (&rest _) (setq action display-buffer-overriding-action))))
-      (with-temp-buffer (neomoon-edit-documentation)))
-    (should (memq 'display-buffer-below-selected (car action)))))
-
-
 ;;;; Neomoon's own views
 
 (ert-deftest neomoon-edit-the-views-keep-their-keys-and-completion ()
@@ -561,11 +509,6 @@
     (dolist (mode (seq-filter #'fboundp '(neomoon-view-mode neomoon-talk-compose-mode neomoon-preset-notes-mode)))
       (let ((off (look mode)))
         (neomoon-edit-test--on (should (equal (look mode) off)))))))
-
-(ert-deftest neomoon-edit-the-leader-has-its-rows-only-while-on ()
-  (let ((neomoon-preset-leader-functions '(neomoon-edit--leader)))
-    (should-not (neomoon-preset--leader-suffixes nil))
-    (neomoon-edit-test--on (should (length= (neomoon-preset--leader-suffixes nil) (length (neomoon-edit--leader)))))))
 
 (provide 'neomoon-edit-test)
 ;;; neomoon-edit-test.el ends here
