@@ -1,19 +1,11 @@
-//! The editor's slots, the one Rust reader: the shipped table (`container/editor-slots.json`,
-//! compiled in) plus the slots of the table the launcher publishes to
-//! `~/claude/.services/editor/slots.json`. Every container can write that file, so only the name
-//! and code of an added slot are taken from it: the rest is derived from the name, and a shipped
-//! slot is never redefined (the same rules as `container/editor_slots.py`).
+//! The editor's slots, the one Rust reader of screen.json (`nix/screen.nix`): `NEOMOON_SCREEN_JSON`,
+//! else the one run.nu mounts, else the switch's, else the shipped `container/screen.json`, compiled in.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-const SHIPPED: &str = include_str!("../../../container/editor-slots.json");
-
-/// Names no added slot may take (beside every word of an earlier slot).
-const RESERVED: [&str; 11] = [
-    "gnu", "all", "live", "editor", "emacs", "none", "active", "good", "log", "servers", "use",
-];
+const SHIPPED: &str = include_str!("../../../container/screen.json");
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Slot {
@@ -25,8 +17,8 @@ pub struct Slot {
     /// The daemon's bus name
     pub bus: String,
     aliases: Vec<String>,
-    /// The table says it takes live code (else it takes promotes)
-    live: bool,
+    /// Whether it takes live reloads (else it takes promotes)
+    pub live: bool,
 }
 
 impl Slot {
@@ -37,27 +29,14 @@ impl Slot {
     ) -> bool {
         self.name == word || self.id == word || self.bus == word || self.aliases.iter().any(|a| a == word)
     }
-
-    /// Whether it takes live reloads now: a file `stable` in its service directory makes it promoted.
-    pub fn takes_live_code(
-        &self,
-        services: &Path,
-    ) -> bool {
-        self.live && !services.join(&self.service).join("stable").exists()
-    }
 }
 
-fn valid_name(name: &str) -> bool {
-    (1..=24).contains(&name.len())
-        && name.starts_with(|c: char| c.is_ascii_lowercase())
-        && !name.ends_with('-')
-        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
-fn shipped() -> Vec<Slot> {
-    let entries: Vec<Value> = serde_json::from_str(SHIPPED).expect("container/editor-slots.json");
-    let text = |entry: &Value, key: &str| entry[key].as_str().expect("container/editor-slots.json").to_string();
-    entries
+fn parse(screen: &str) -> Vec<Slot> {
+    let screen: Value = serde_json::from_str(screen).expect("screen.json is JSON");
+    let text = |entry: &Value, key: &str| entry[key].as_str().expect("a slot of screen.json has every word").to_string();
+    screen["slots"]
+        .as_array()
+        .expect("screen.json has slots")
         .iter()
         .map(|e| Slot {
             name: text(e, "name"),
@@ -70,31 +49,33 @@ fn shipped() -> Vec<Slot> {
         .collect()
 }
 
-/// The shipped slots, then the added ones of the table published under SERVICES. The first slot is
-/// the default of `editor/use`.
+#[cfg(not(test))]
+fn candidates(_services: &Path) -> Vec<PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+    [
+        std::env::var_os("NEOMOON_SCREEN_JSON").map(PathBuf::from),
+        Some("/run/neomoon-screen.json".into()),
+        config.map(|c| c.join("neomoon/screen.json")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// A test reads the file of its own services tree, never the host's.
+#[cfg(test)]
+fn candidates(services: &Path) -> Vec<PathBuf> {
+    vec![services.join("screen.json")]
+}
+
+/// The declared slots. The first one is the default of `editor/use`.
 pub fn table(services: &Path) -> Vec<Slot> {
-    let mut slots = shipped();
-    let published = std::fs::read_to_string(services.join("editor/slots.json")).unwrap_or_default();
-    let entries: Vec<Value> = serde_json::from_str(&published).unwrap_or_default();
-    for entry in &entries {
-        let Some(name) = entry["name"].as_str() else { continue };
-        let code = match &entry["code"] {
-            Value::Null => "live",
-            code => code.as_str().unwrap_or(""),
-        };
-        let taken = RESERVED.contains(&name) || slots.iter().any(|s| s.is(name));
-        if valid_name(name) && !taken && (code == "live" || code == "promoted") {
-            slots.push(Slot {
-                name: name.into(),
-                id: name.into(),
-                service: format!("claude-neomacs-{name}"),
-                bus: name.into(),
-                aliases: vec![],
-                live: code == "live",
-            });
-        }
+    match candidates(services).iter().find(|p| p.exists()) {
+        Some(file) => parse(&std::fs::read_to_string(file).expect("screen.json reads")),
+        None => parse(SHIPPED),
     }
-    slots
 }
 
 pub fn find<'a>(
@@ -112,36 +93,12 @@ pub fn names(slots: &[Slot]) -> String {
 mod tests {
     use super::*;
 
-    fn published(text: &str) -> Vec<Slot> {
-        let services = std::env::temp_dir().join(format!("slots-{}-{}", text.len(), std::process::id()));
-        std::fs::create_dir_all(services.join("editor")).unwrap();
-        std::fs::write(services.join("editor/slots.json"), text).unwrap();
-        let slots = table(&services);
-        let _ = std::fs::remove_dir_all(services);
-        slots
-    }
-
     #[test]
     fn the_shipped_slots_answer_to_their_old_words() {
-        let slots = shipped();
+        let slots = parse(SHIPPED);
         for (word, name) in [("stable", "stable"), ("a", "stable"), ("neomacs", "stable"), ("neo", "stable"), ("b", "dev")] {
             assert_eq!(find(&slots, word).unwrap().name, name, "{word}");
         }
-    }
-
-    #[test]
-    fn an_added_slot_is_derived_from_its_name_alone() {
-        let slots = published(r#"[{"name":"scratch","service":"claude-neomacs","bus":"neomacs"}]"#);
-        let s = find(&slots, "scratch").unwrap();
-        assert_eq!((s.service.as_str(), s.bus.as_str(), s.id.as_str()), ("claude-neomacs-scratch", "scratch", "scratch"));
-        assert!(s.takes_live_code(Path::new("/nonexistent")));
-    }
-
-    #[test]
-    fn an_invalid_or_taken_name_is_left_out() {
-        let slots = published(
-            r#"[{"name":"../x"},{"name":"b"},{"name":"gnu"},{"name":"Up"},{"name":"end-"},{"name":"stable"},{"name":"two","code":"x"}]"#,
-        );
-        assert_eq!(names(&slots), "stable, dev");
+        assert_eq!(slots.iter().map(|s| s.live).collect::<Vec<_>>(), [false, true]);
     }
 }

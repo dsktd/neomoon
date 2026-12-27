@@ -29,6 +29,7 @@ ev() {
 	      lib = lib.mkOption { type = lib.types.attrs; default = { }; };
 	      programs.nushell.extraConfig = lib.mkOption { type = lib.types.lines; default = \"\"; };
 	      warnings = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
+	      assertions = lib.mkOption { type = lib.types.listOf lib.types.anything; default = [ ]; };
 	    };
 	    config.lib.file.mkOutOfStoreSymlink = p: { outOfStore = p; };
 	  };
@@ -164,17 +165,15 @@ for spec in 'homun|neomoon.config = "/z/doom"; neomoon.neomacs = true;' 'homun|c
 done
 ok "the doubled and old homun and cockpit paths reach config and neomacs, one warning each"
 
-out=$(ev 'editorNext.dev = [ "manager" "mechanic" ];' 'eval.config.home.activation.neomoonEditorNext.data') || fail "editorNext: $out"
-echo "$out" | grep -q 'neomoon-roles-dev /home/sample/claude/.services/claude-neomacs-b/roles' || fail "editorNext.dev writes no dev marker: $out"
-echo "$out" | grep -q 'claude-neomacs/roles' && fail "editorNext.dev touches the stable slot: $out"
-ok "editorNext.dev writes the dev slot's roles file only"
-
-out=$(ev 'slots = [ { name = "scratch"; } ];' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "slots: $out"
-echo "$out" | grep -q '"neomoon":{"neomacs":true,"slots":\[{"code":"live","name":"scratch"}\]}' || fail "slots do not reach the host config: $out"
-for bad in '"../x"' '"b"' '"Up"'; do
-	out=$(ev "slots = [ { name = $bad; } ];" 'eval.config.xdg.configFile."claude/config.json".text') && fail "the slot name $bad is accepted: $out"
+screen='builtins.fromJSON eval.config.xdg.configFile."neomoon/screen.json".text'
+out=$(ev 'screen.slots.stable.roles = [ "manager" "mechanic" ]; screen.slots.scratch = { }; screen.settings.reduced-motion = true;' "$screen") || fail "screen: $out"
+echo "$out" | grep -q '"code":"good","container":"claude-emacs","id":"a","name":"stable","roles":\["manager","mechanic"\]' || fail "stable loses its code or its roles: $out"
+echo "$out" | grep -q '"code":"live","container":"claude-emacs-scratch","id":"scratch","name":"scratch","roles":\["manager"\],"service":"claude-neomacs-scratch"' || fail "an added slot is not derived from its name: $out"
+echo "$out" | grep -q '"settings":{"reduced-motion":true}' || fail "settings do not reach screen.json: $out"
+for bad in 'slots."../x" = { };' 'slots.b = { };' 'slots.Up = { };' 'slots.dev.code = "promoted";' 'settings.op-ack-wait = 1;' 'overridable = [ "roles" ];'; do
+	out=$(ev "screen.$bad" "$screen") && fail "screen.$bad is accepted: $out"
 done
-ok "slots reach the host config, and an invalid or taken slot name is refused"
+ok "screen.slots, settings and overridable render screen.json; bad ones are refused"
 
 out=$(ev 'remote.gateway.enable = true; remote.iroh.enable = true;' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "remote: $out"
 echo "$out" | grep -q '"remote":{"gateway":true,"iroh":true}' || fail "remote.gateway and remote.iroh do not reach the host config: $out"

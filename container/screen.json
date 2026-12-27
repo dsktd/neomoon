@@ -1,0 +1,18 @@
+{
+  "slots": [
+    {"name": "stable", "id": "a", "aliases": ["neo"], "service": "claude-neomacs", "bus": "neomacs", "container": "claude-emacs", "code": "good", "roles": ["manager"]},
+    {"name": "dev", "id": "b", "service": "claude-neomacs-b", "bus": "b", "container": "claude-emacs-b", "code": "live", "roles": ["manager"]}
+  ],
+  "apps_disabled": [],
+  "settings": {},
+  "overridable": [
+    "reduced-motion", "theme-oled", "md-emphasis", "board-hidden-columns", "edit", "edit-line-numbers",
+    "preset-evil", "preset-zoom", "transcript-catchup", "transcript-effect", "transcript-colour-written",
+    "talk-compose-tuck", "play", "presence-roam", "presence-edge-excursion", "presence-flight-speed",
+    "presence-make-way", "presence-whimsy", "presence-mail", "presence-lantern", "presence-lantern-strength",
+    "presence-lens", "presence-ink", "presence-nibble-spill", "presence-fishing-line", "presence-vibe",
+    "presence-vibe-dim", "presence-wisp-doze", "presence-wisp-trail", "presence-persona-enabled",
+    "presence-persona-per-hour", "presence-wisp-mode", "preset-tab-padding", "preset-tab-height", "preset-tab-icons",
+    "theme-palette"
+  ]
+}

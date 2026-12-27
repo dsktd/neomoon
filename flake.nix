@@ -46,7 +46,7 @@
         # src/slots.rs compiles the shipped slot table in
         src = pkgs.lib.fileset.toSource {
           root = ./.;
-          fileset = pkgs.lib.fileset.unions [ ./core/neomoond ./tests/contract ./container/editor-slots.json ];
+          fileset = pkgs.lib.fileset.unions [ ./core/neomoond ./tests/contract ./container/screen.json ];
         };
         sourceRoot = "source/core/neomoond";
         cargoLock.lockFile = ./core/neomoond/Cargo.lock;
@@ -115,7 +115,7 @@
         # the slot table that crate compiles in)
         src = pkgs.lib.fileset.toSource {
           root = ./.;
-          fileset = pkgs.lib.fileset.unions [ ./core/neomoond ./core/neomoon-sign ./container/editor-slots.json ];
+          fileset = pkgs.lib.fileset.unions [ ./core/neomoond ./core/neomoon-sign ./container/screen.json ];
         };
         sourceRoot = "source/core/neomoon-sign";
         cargoLock.lockFile = ./core/neomoon-sign/Cargo.lock;

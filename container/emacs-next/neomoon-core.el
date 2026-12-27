@@ -59,8 +59,7 @@
 
 (defgroup neomoon nil "A toolbox for a workspace with AI." :group 'applications :prefix "neomoon-")
 
-(defcustom neomoon-proc-timeout 30 "Seconds a command may run."
-  :type 'number :group 'neomoon)
+(defconst neomoon-proc-timeout 30 "Seconds a command may run.")
 
 
 ;;;; Logging
@@ -113,7 +112,7 @@ The warning has `neomoon-report-frames'.  The error's text, or nil."
   "REL, a relative name, under `neomoon-root'."
   (expand-file-name rel neomoon-root))
 
-;;; The editor's slots (container/editor-slots.json, plus the added ones)
+;;; The editor's slots and settings (screen.json, nix/screen.nix)
 
 (defun neomoon-slot ()
   "This daemon's slot id (\"a\", \"b\", an added slot's name), or nil for no slot.
@@ -124,32 +123,23 @@ $NEOMOON_SLOT, else \"a\" for a hand-made slot a run setting $NEOMOON_NEXT."
   "The service directory of the slot with id SLOT; nil reads as the first."
   (if (member slot '(nil "a")) "claude-neomacs" (concat "claude-neomacs-" slot)))
 
-(defun neomoon-slots--read (file)
-  "The list of records in the JSON FILE, nil when it is missing or does not read."
-  (and (file-readable-p file)
-       (ignore-errors (neomoon-source-cached file 'slots (lambda (text) (seq-filter #'proper-list-p ; anyone writes it
-          (json-parse-string text :object-type 'alist :array-type 'list :null-object nil)))))))
+(defun neomoon-screen ()
+  "The declared screen.json as an alist, nil where there is none.
+That is $NEOMOON_SCREEN_JSON, else the file run.nu mounts, else the shipped
+one beside this tree.  A device's bundle has none."
+  (when-let* ((file (seq-find #'file-readable-p
+                              (delq nil (list (getenv "NEOMOON_SCREEN_JSON") "/run/neomoon-screen.json"
+                                              (expand-file-name "../screen.json" neomoon-dir))))))
+    (neomoon-source-cached file 'screen (lambda (text) (json-parse-string text :object-type 'alist :array-type 'list
+                                                                          :null-object nil :false-object nil)))))
 
 (defun neomoon-slot-words (slot)
   "The words that name SLOT, an alist of `neomoon-slots'."
   (append (mapcar (lambda (key) (alist-get key slot)) '(name id bus)) (alist-get 'aliases slot) nil)) ; a copy: `mapcan' joins it
 
 (defun neomoon-slots ()
-  "The editor's slots, alists of name, id, bus, aliases and code, in order.
-The shipped table beside this tree, then the added ones of
-`editor/slots.json'.  Every container can write that file, so only an added
-slot's name and code count."
-  (let* ((slots (copy-sequence (neomoon-slots--read (expand-file-name "../editor-slots.json" neomoon-dir))))
-         (taken (append '("gnu" "all" "live" "editor" "emacs" "none" "active" "good" "log" "servers" "use")
-                        (mapcan #'neomoon-slot-words slots))))
-    (dolist (entry (and slots (neomoon-slots--read (neomoon-service-file "editor/slots.json"))) slots)
-      (let ((name (alist-get 'name entry))
-            (code (or (alist-get 'code entry) "live"))
-            (case-fold-search nil))
-        (when (and (stringp name) (string-match-p "\\`[a-z]\\(?:[a-z0-9-]\\{0,22\\}[a-z0-9]\\)?\\'" name)
-                   (member code '("live" "promoted")) (not (member name taken)))
-          (push name taken)
-          (setq slots (append slots (list `((name . ,name) (id . ,name) (bus . ,name) (code . ,code))))))))))
+  "The editor's slots, alists of name, id, bus, aliases, code and roles, in order."
+  (alist-get 'slots (neomoon-screen)))
 
 (defun neomoon-slot-entry (word &optional slots)
   "The slot of SLOTS (default: all) that WORD names, or nil."
@@ -161,10 +151,9 @@ slot's name and code count."
     (or (alist-get 'name (neomoon-slot-entry slot)) slot)))
 
 (defun neomoon-slot-live-p ()
-  "Non-nil when this slot takes live code, and has no file `stable'."
+  "Non-nil when this slot takes live code."
   (when-let* ((slot (neomoon-slot)))
-    (and (equal (alist-get 'code (neomoon-slot-entry slot)) "live")
-         (not (file-exists-p (neomoon-service-file (concat (neomoon-slot-service slot) "/stable")))))))
+    (equal (alist-get 'code (neomoon-slot-entry slot)) "live")))
 
 (defun neomoon-service-file (rel)
   "REL under the services' directory, `.services' of `neomoon-root'."

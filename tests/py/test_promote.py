@@ -188,7 +188,11 @@ class LivePromoteTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_a_third_promoted_slot_takes_it_by_name(self):
-        (self.svc / "editor/slots.json").write_text('[{"name": "calm", "code": "promoted"}]')
+        screen = json.loads((ROOT / "container/screen.json").read_text())
+        screen["slots"].append({"name": "calm", "id": "calm", "service": "claude-neomacs-calm", "bus": "calm", "code": "good"})
+        (self.svc / "screen.json").write_text(json.dumps(screen))
+        self.addCleanup(os.environ.pop, "NEOMOON_SCREEN_JSON", None)
+        os.environ["NEOMOON_SCREEN_JSON"] = str(self.svc / "screen.json")
         (self.svc / "claude-neomacs-calm").mkdir()
         (self.svc / "claude-neomacs-calm/socket").write_text("")
         pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="t")

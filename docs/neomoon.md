@@ -45,7 +45,7 @@ container `claude-manager`.
   and any more a host adds (`docs/emacs-next.md`, "The slot table"): `neom editor use [<slot>|gnu]` names the
   active one, the user's; agents reach a development slot by default, which sends nothing the user relies on. A
   `live reload` goes to every slot with live code (dev), also while the user is in it (see the skill's
-  `reference/emacs.md`). `neom editor roles [<slot> [<roles>|none]]` names the roles a slot follows (the manager by default).
+  `reference/emacs.md`). The roles a slot follows are `programs.neomoon.screen.slots.<name>.roles` (the manager by default).
   The user opens it with `neom emacs` (a frame on the host's Wayland display).
   Another Emacs (the Neomoon APK on Android, or a laptop's Emacs) runs the same tree as a remote
   client through the `neomoon-gateway` service: it fetches the tree as one versioned bundle

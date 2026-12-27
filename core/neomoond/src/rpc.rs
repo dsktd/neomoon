@@ -434,7 +434,7 @@ fn reload_live(
     let table = slots::table(services);
     let live: Vec<&Slot> = table
         .iter()
-        .filter(|s| s.takes_live_code(services) && services.join(&s.service).join("bin").exists())
+        .filter(|s| s.live && services.join(&s.service).join("bin").exists())
         .collect();
     if live.is_empty() {
         return services
@@ -672,9 +672,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    /// Publish a third slot, `scratch`, into the tree at SERVICES, with its directory and a `bin`.
+    /// Declare a third slot, `scratch`, in the tree at SERVICES, with its directory and a `bin`.
     fn third(services: &std::path::Path) {
-        std::fs::write(services.join("editor/slots.json"), r#"[{"name":"scratch","code":"live"}]"#).unwrap();
+        declare(services, "live", "live");
         let dir = services.join("claude-neomacs-scratch");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("socket"), "").unwrap();
@@ -714,15 +714,31 @@ mod tests {
         };
         let out = reload_live(&s, &mut send, &w("live reload files a.el"), Duration::from_millis(10)).unwrap().unwrap();
         assert!(out.contains("reloaded in DEV") && out.contains("reloaded in SCRATCH"), "{out}");
-        // The promoted stable slot takes none
+        // The good stable slot takes none
         assert_eq!(sent, [r#"Slot("dev") reload"#, r#"Slot("dev") result"#, r#"Slot("scratch") reload"#, r#"Slot("scratch") result"#]);
         assert!(s.join("claude-neomacs-scratch/health").exists());
-        // A marker makes a slot promoted
-        std::fs::write(s.join("claude-neomacs-b/stable"), "").unwrap();
-        std::fs::write(s.join("claude-neomacs-scratch/stable"), "").unwrap();
+        // Declared good, none takes it
+        declare(&s, "good", "good");
         let out = reload_live(&s, &mut |_, _| Ok(done.into()), &w("live reload"), Duration::from_millis(10));
         assert!(out.unwrap().unwrap_err().starts_with("refused:"));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// The screen.json of the tree at SERVICES: the shipped slots with DEV's code, and `scratch`.
+    fn declare(
+        services: &std::path::Path,
+        dev: &str,
+        scratch: &str,
+    ) {
+        let slot = |name: &str, id: &str, service: &str, bus: &str, code: &str| {
+            format!(r#"{{"name":"{name}","id":"{id}","service":"{service}","bus":"{bus}","code":"{code}"}}"#)
+        };
+        let slots = [
+            slot("stable", "a", "claude-neomacs", "neomacs", "good"),
+            slot("dev", "b", "claude-neomacs-b", "b", dev),
+            slot("scratch", "scratch", "claude-neomacs-scratch", "scratch", scratch),
+        ];
+        std::fs::write(services.join("screen.json"), format!(r#"{{"slots":[{}]}}"#, slots.join(","))).unwrap();
     }
 
     /// A services tree with both slots' directories (sockets as plain files), links ACTIVE and

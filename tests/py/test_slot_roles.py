@@ -1,5 +1,6 @@
-"""Both slots run the new tree; the file `roles` names the roles a slot follows (a `next` file becomes it)."""
+"""Both slots run the new tree; screen.json declares the roles a slot follows and its code."""
 
+import json
 import os
 import subprocess
 import tempfile
@@ -24,20 +25,33 @@ def start_b(stub=None, slot="b"):
         return p.stdout.strip() if stub is None else p.stdout.strip() + "|" + p.stderr.strip()
 
 
-def roles(files, **more):
-    """The NM_ROLES and NEOMOON_SLOT slot a's run exports for a slot directory holding FILES (name: text)."""
+def screen(tmp, **slots):
+    """The shipped screen.json in TMP with the fields of SLOTS (name: fields) set, an unknown name added."""
+    doc = json.loads((SERVICES.parent / "screen.json").read_text())
+    for name, fields in slots.items():
+        slot = next((s for s in doc["slots"] if s["name"] == name), None)
+        if slot is None:
+            slot = {"name": name, "id": name, "service": f"claude-neomacs-{name}", "bus": name}
+            doc["slots"].append(slot)
+        slot.update(fields)
+    file = Path(tmp, "screen.json")
+    file.write_text(json.dumps(doc))
+    return str(file)
+
+
+def roles(followed, **more):
+    """The NM_ROLES and NEOMOON_SLOT slot a's run exports for a stable slot declared to follow FOLLOWED."""
     text = (SERVICES / "claude-neomacs/run").read_text()
-    snip = text[text.index("[ -e \"$slot/roles\" ]"):text.index("conf=${conf%/*}/emacs-next")]
+    snip = text[text.index('NM_ROLES=$(python3'):text.index("conf=${conf%/*}/emacs-next")]
     with tempfile.TemporaryDirectory() as tmp:
-        for name, body in files.items():
-            Path(tmp, name).write_text(body)
         env = {k: v for k, v in os.environ.items() if k not in ("NEOMOON_SLOT", "NEOMOON_SPEAKER")} | more
-        p = subprocess.run(["sh", "-c", f'slot={tmp}\n{snip}\necho "$NM_ROLES|$NEOMOON_SLOT|$(ls {tmp} | tr "\\n" " ")"'],
+        env["NEOMOON_SCREEN_JSON"] = screen(tmp, stable={"roles": followed})
+        p = subprocess.run(["sh", "-c", f'slot={tmp}/claude-neomacs\nconf={SERVICES.parent}/emacs\n{snip}\necho "$NM_ROLES|$NEOMOON_SLOT"'],
                            capture_output=True, text=True, env=env)
         return p.stdout.strip()
 
 
-def tree_of(service, marker=False, published="[]", checkout=True):
+def tree_of(service, checkout=True, **declared):
     """"good", "main" (the launcher's checkout) or "image": the tree slot a's run takes for the slot directory SERVICE."""
     text = (SERVICES / "claude-neomacs/run").read_text()
     snip = text[text.index("# A slot with live code runs"):text.index("export NEOMOON_SITE_LISP")]
@@ -48,12 +62,10 @@ def tree_of(service, marker=False, published="[]", checkout=True):
         Path(tmp, "editor/good/container/emacs-next/init.el").write_text("")
         if checkout:
             Path(home, "_tools/neomoon/container/emacs-next/init.el").write_text("")
-        Path(tmp, "editor/slots.json").write_text(published)
-        if marker:
-            Path(tmp, service, "stable").write_text("")
         container = SERVICES.parent
+        env = os.environ | {"NEOMOON_SCREEN_JSON": screen(home, **declared)}
         p = subprocess.run(["sh", "-c", f'slot={tmp}/{service}\nhere={tmp}/claude-neomacs\nconf={container}/emacs-next\n{snip}\necho "$conf"'],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, env=env)
         return "good" if "editor/good" in p.stdout else "main" if "_tools/neomoon" in p.stdout.replace(str(container), "") else "image"
 
 
@@ -62,20 +74,19 @@ class SlotRoles(unittest.TestCase):
         self.assertEqual(start_b(), "slot=b dir=claude-neomacs-b")
 
     def test_a_host_without_a_manager_shows_the_role_in_its_place(self):
-        for files in ({}, {"roles": "manager\n"}, {"roles": "manager,mechanic\n"}, {"roles": "mechanic\n"}):
-            self.assertEqual(roles(files, NEOMOON_SPEAKER="mechanic").split("|")[0], "mechanic")
-        self.assertEqual(roles({"roles": "manager,mechanic\n"}).split("|")[0], "manager,mechanic")
-        self.assertEqual(roles({"roles": "\n"}, NEOMOON_SPEAKER="mechanic").split("|")[0], "")
+        for followed in (["manager"], ["manager", "mechanic"], ["mechanic"]):
+            self.assertEqual(roles(followed, NEOMOON_SPEAKER="mechanic").split("|")[0], "mechanic")
+        self.assertEqual(roles([], NEOMOON_SPEAKER="mechanic").split("|")[0], "")
 
     def test_an_added_slot_runs_it_under_its_own_name(self):
         self.assertEqual(start_b(slot="scratch"), "slot=scratch dir=claude-neomacs-scratch")
 
-    def test_a_promoted_slot_runs_the_good_checkout(self):
+    def test_a_slot_declared_good_runs_the_good_checkout(self):
         self.assertEqual(tree_of("claude-neomacs"), "good")
         self.assertEqual(tree_of("claude-neomacs-b"), "main")
         self.assertEqual(tree_of("claude-neomacs-b", checkout=False), "image")
-        self.assertEqual(tree_of("claude-neomacs-b", marker=True), "good")
-        self.assertEqual(tree_of("claude-neomacs-calm", published='[{"name": "calm", "code": "promoted"}]'), "good")
+        self.assertEqual(tree_of("claude-neomacs-b", dev={"code": "good"}), "good")
+        self.assertEqual(tree_of("claude-neomacs-calm", calm={"code": "good"}), "good")
 
     def test_the_container_of_an_added_slot_copies_the_script_and_starts_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -105,22 +116,14 @@ class SlotRoles(unittest.TestCase):
                 p.terminate()
                 p.wait(timeout=10)
 
-    def test_without_the_file_the_slot_follows_the_manager(self):
-        self.assertEqual(roles({}), "manager|a|")
-
-    def test_the_file_names_the_roles(self):
-        self.assertEqual(roles({"roles": "manager,mechanic\n"}), "manager,mechanic|a|roles")
-
-    def test_an_empty_file_follows_no_role(self):
-        self.assertEqual(roles({"roles": "\n"}), "|a|roles")
-
-    def test_a_next_file_becomes_roles(self):
-        self.assertEqual(roles({"next": "test\n"}), "test|a|roles")
+    def test_the_declared_roles_are_followed(self):
+        self.assertEqual(roles(["manager"]), "manager|a")
+        self.assertEqual(roles(["manager", "mechanic"]), "manager,mechanic|a")
+        self.assertEqual(roles([]), "|a")
 
     def test_slot_a_always_runs_the_new_tree(self):
         text = (SERVICES / "claude-neomacs/run").read_text()
         self.assertIn('-l "$conf/init.el"', text)
-        self.assertNotIn('[ -e "$slot/next" ]', text)
 
     def test_an_old_slot_a_run_is_refused_with_a_message(self):
         out = start_b(stub='echo started\n')

@@ -31,7 +31,7 @@ FROM docker.io/rust:1 AS neomoond
 RUN rustup target add "$(uname -m)-unknown-linux-musl"
 COPY ./core/neomoond /src
 # src/slots.rs compiles the shipped slot table in (../../../container from /src/src)
-COPY ./container/editor-slots.json /container/editor-slots.json
+COPY ./container/screen.json /container/screen.json
 WORKDIR /src
 RUN cargo build --release --target "$(uname -m)-unknown-linux-musl" \
 	&& install -D "target/$(uname -m)-unknown-linux-musl/release/neomoond" /out/neomoond

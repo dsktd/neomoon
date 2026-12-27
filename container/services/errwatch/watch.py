@@ -341,7 +341,7 @@ def active_slot():
         word = (SERVICES / "editor" / "use").read_text().strip()
     except OSError:
         word = ""
-    table = editor_slots.load(SERVICES)
+    table = editor_slots.load()
     return (editor_slots.find(table, word) or table[0])["service"]
 
 
@@ -762,7 +762,7 @@ def metrics(state, now, seen):
         states["warning" if e.get("warning") else "alarmed" if e.get("sent") else "held"] += 1
     rows = [("errwatch_errors", n, {"state": k}) for k, n in states.items()]
     stalled, old["offset"] = new_stalls(SERVICES / "emacs/errors.jsonl", old.get("offset"))
-    for slot in editor_slots.load(SERVICES):
+    for slot in editor_slots.load():
         gaps = stalled.get(slot["id"], [])
         rows += [(name, v, {"daemon": slot["name"]}) for name, v in
                  (("emacs_freezes", len(gaps)), ("emacs_max_freeze_s", max(gaps, default=0.0)))]

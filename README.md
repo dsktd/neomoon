@@ -38,7 +38,7 @@ menu.
 | `neom session attach [<role>] [--shell]`                  | this terminal into a role's Claude, or a shell in its container           |
 | `neom container start\|stop\|restart [<role>] [--force]`  | the containers; `plan [<role>]` prints what a start would run             |
 | `neom role show\|mode\|enable\|disable`                   | the roles and how their session runs                                      |
-| `neom editor use [stable\|dev\|gnu]`, `neom editor roles` | which daemon is active, the roles a slot follows                          |
+| `neom editor use [stable\|dev\|gnu]`                      | which daemon is active (slots and their roles are declared in Nix)       |
 | `neom host show\|sync\|pin\|systemd`                      | the host service that follows the pin and keeps the containers up         |
 | `neom mount`, `neom port`                                 | host paths and ports into the manager's container                         |
 | `neom device add\|del\|show`                              | the keys of paired devices                                                |

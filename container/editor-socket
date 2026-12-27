@@ -30,7 +30,7 @@ import editor_slots
 
 ROOT = os.path.expanduser("~/claude/.services")
 DIR = os.path.join(ROOT, "editor")
-TABLE = editor_slots.load(ROOT)
+TABLE = editor_slots.load()
 
 
 def service(want):
@@ -81,7 +81,7 @@ def link(want):
     """editor/active and editor/dev for the wish WANT."""
     os.makedirs(DIR, exist_ok=True)
     relink("active", service(want))
-    relink("dev", editor_slots.dev(TABLE, ROOT, service(want))["service"])
+    relink("dev", editor_slots.dev(TABLE, service(want))["service"])
 
 
 def live(path):
