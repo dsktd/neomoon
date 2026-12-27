@@ -591,6 +591,24 @@ its offset in it; the start was looked up by key, the first one's, nil."
         (when (buffer-live-p buf) (kill-buffer buf))))))
 
 ;; the wisps panel could not be loaded again: its one map went into itself without end (12-26)
+(ert-deftest neomoon-view-defined-again-reads-what-it-says-now ()
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+        (neomoon-view--defs (copy-hash-table neomoon-view--defs)) (neomoon-view--live nil))
+    (neomoon-defview reads-test :reads '(("old")) :nodes (lambda (_) '(("a" x))) :draw (lambda (_ _) "a\n"))
+    (let ((buf (neomoon-view-open 'reads-test)))
+      (unwind-protect
+          (cl-flet ((dirty-by (doc) (with-current-buffer buf
+                                      (setq neomoon-view--dirty nil)
+                                      (neomoon-state-load doc '((n . 1)))
+                                      (let ((neomoon-state-flush-hook nil)) (neomoon-state-flush))
+                                      (and neomoon-view--dirty t))))
+            (should (dirty-by "old"))
+            (neomoon-defview reads-test :reads '(("new")) :nodes (lambda (_) '(("a" x))) :draw (lambda (_ _) "a\n"))
+            (neomoon-view-redefine)
+            (should-not (dirty-by "old"))
+            (should (dirty-by "new")))
+        (kill-buffer buf)))))
+
 (ert-deftest neomoon-view-defined-again-with-the-same-keymap-keeps-it ()
   (let ((neomoon-view--defs (make-hash-table)) (map (define-keymap "a" #'undo "C-c b" #'undo)))
     (define-key map [normal-state] map)   ; evil's keys can hold the map they are on
