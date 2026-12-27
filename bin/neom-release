@@ -133,7 +133,7 @@ def ci-run [gh_repo: string, sha: string, tries: int = 30]: nothing -> string {
     for i in 1..$tries {
         let r = ^gh run list -R $gh_repo -L 20 --json databaseId,headSha,status,conclusion | complete
         # an error is kept, not hidden as "no run": a token that cannot read the repository's runs
-        $err = if $r.exit_code != 0 { $r.stderr | str trim | lines | first? | default "gh failed" } else { "" }
+        $err = if $r.exit_code != 0 { $r.stderr | str trim | lines | get 0? | default "gh failed" } else { "" }
         let hit = if $err == "" { $r.stdout | from json | where headSha == $sha } else { [] }
         if ($hit | is-not-empty) {
             let run = $hit | first
