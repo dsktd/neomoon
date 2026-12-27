@@ -37,7 +37,7 @@
 ;; `-catchup', and the point `neomoon-transcript-tools-input-functions' (the
 ;; fold of a tool row's input).  A broken block or link: `neomoon-report'.
 ;; TAB opens a command row (S-TAB, and TAB elsewhere, go round the buttons on screen), za folds a command row or a `more' block, C-TAB all, ^ goes to the divider,
-;; n and p step by command row, M-n and M-p by node, gg and G go by the chat (G stops at its end, G G is the last command),
+;; n and p step by command row, M-n and M-p by node, gg and G stop at the message you write (G G is the last command),
 ;; ]] and [[ step by node.  A window that scrolls within two screens of the
 ;; top draws more earlier nodes, else holds the next older turn (prefetch);
 ;; RET on those rows does it at once.  s searches the session, S its
@@ -1094,20 +1094,28 @@ The end of a folded row is drawn on the arrow of the next one."
   (interactive)
   (goto-char (neomoon-transcript--middle)))
 
+(defun neomoon-transcript--input ()
+  "The text of the message you write in this chat, (BEG . END), or nil."
+  (when-let* ((beg (neomoon-view-pos "compose")))
+    (cons beg (1- (next-single-property-change beg 'neomoon-node nil (point-max))))))
+
 (defun neomoon-transcript-top ()
-  "Below the chat's bar go to it, else to the start of the chat (evil's gg).
-The bar opens Live; with Live empty it is the middle.  On the commands' bar
-itself, where the window rests, it is the start of the chat."
+  "Below the message you write go to its last line, else to the chat's start (gg).
+With no message here it is the chat's bar that is gone to from below: it opens
+Live, and is the middle with Live empty.  From the commands' bar, where the
+window then rests, it is the start of the chat."
   (interactive)
-  (let* ((mid (neomoon-transcript--middle))
-         (bar (or (neomoon-view-pos "rule:chat") mid)))
-    (goto-char (if (and (> (point) bar) (/= (point) mid)) bar (point-min)))))
+  (let* ((mid (neomoon-transcript--middle)) (input (cdr (neomoon-transcript--input)))
+         (stop (or input (neomoon-view-pos "rule:chat") mid)))
+    (goto-char (if (and (> (point) stop) (or input (/= (point) mid))) stop (point-min)))))
 
 (defun neomoon-transcript-bottom ()
-  "Above the commands go to the chat's end, else to the buffer's end (G).
-So G G always reaches the very bottom, the last command."
+  "Above the message you write go to its first line, else to the buffer's end (G).
+With no message here it is the chat's end that is gone to from above.  So G G
+always reaches the very bottom, the last command."
   (interactive)
-  (if (< (point) (neomoon-transcript--middle)) (neomoon-transcript-middle) (goto-char (point-max))))
+  (let ((stop (or (car (neomoon-transcript--input)) (neomoon-transcript--middle))))
+    (goto-char (if (< (point) stop) stop (point-max)))))
 
 (defun neomoon-transcript-pairs (blocks agents)
   "A table from the id of each tool_use block of BLOCKS to its tool_result block."

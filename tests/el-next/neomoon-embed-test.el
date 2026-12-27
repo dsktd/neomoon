@@ -168,11 +168,32 @@
     (neomoon-embed-test--keys "V G d") (neomoon-embed-test--same "")
     (insert "a\nb\nc") (goto-char (car (neomoon-embed--bounds)))
     (neomoon-embed-test--keys "j d G") (neomoon-embed-test--same "a")
-    ;; G leaves it for the chat's end, and u is the transcript's again
+    ;; G leaves it for the last command, and u is the transcript's again
     (neomoon-embed-test--keys "G")
-    (should (= (point) (neomoon-view-pos "rule")))
+    (should (= (point) (point-max)))
     (should-not neomoon-embed--active)
     (should (eq (key-binding "u") #'neomoon-transcript-uncancel))))
+
+(ert-deftest neomoon-embed-gg-and-g-stop-at-the-closest-line-of-the-message ()
+  (neomoon-embed-test--with t
+    (evil-local-mode 1)
+    (neomoon-talk-reply)
+    (insert "one\ntwo")
+    (neomoon-embed-test--keys "<escape> g g")
+    (should (bobp))
+    (neomoon-embed-test--keys "G")   ; from above its first line, ready to edit
+    (should (= (point) (car (neomoon-embed--bounds))))
+    (should neomoon-embed--active)
+    (neomoon-embed-test--keys "G")
+    (should (= (point) (point-max)))
+    (neomoon-embed-test--keys "g g")   ; from below its last
+    (should (= (pos-bol) (+ (car (neomoon-embed--bounds)) 4)))
+    (should neomoon-embed--active)
+    ;; from the bar under it too, where the window rests
+    (goto-char (neomoon-view-pos "rule")) (neomoon-embed--track)
+    (neomoon-embed-test--keys "g g")
+    (should (neomoon-embed--in-p (neomoon-embed--bounds)))
+    (neomoon-embed-test--same "one\ntwo")))
 
 (ert-deftest neomoon-embed-the-unread-replies-are-reached-from-the-message ()
   (neomoon-embed-test--with t
