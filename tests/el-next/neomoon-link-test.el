@@ -413,6 +413,17 @@ a snapshot, a delta in order, and a gap that asks for one snapshot only."
       (neomoon-shim--refill conn (1+ have))
       (should (equal said (list (format "session/r: refilled to %d of %d blocks" have (1+ have))))))))
 
+(ert-deftest neomoon-shim-a-refill-does-not-wait-for-the-turns-kept-as-older ()
+  "They counted for its target, so each restart of a long session was a fault (12-27)."
+  (neomoon-stub-with
+    (neomoon-stub-join sock (concat "{\"session\":{\"v\":1},\"turns\":[{\"id\":\"t1\",\"started\":1},{\"id\":\"t2\",\"started\":2}],"
+                                    "\"blocks\":[{\"id\":\"a\",\"turn\":\"t1\"},{\"id\":\"b\",\"turn\":\"t1\"},{\"id\":\"c\",\"turn\":\"t2\"}]}"))
+    (neomoon-stub-say (neomoon-stub-snap (neomoon-stub-wire "{\"session\":{\"v\":1},\"turns\":[{\"id\":\"t1\",\"started\":2}],\"blocks\":[{\"id\":\"c\",\"turn\":\"t1\"}]}")
+                                         0 "e2"))
+    (neomoon-stub-wait (lambda () (equal (plist-get (neomoon-state-meta "session/r") :epoch) "e2")))
+    (should (equal (mapcar (lambda (b) (alist-get 'id b)) (neomoon-get "session/r" 'older)) '("a" "b")))
+    (should (= (plist-get (neomoon-state-meta "session/r") :want) 1))))
+
 (ert-deftest neomoon-shim-lines-split-across-chunks ()
   (neomoon-stub-with
     (neomoon-stub-join sock)

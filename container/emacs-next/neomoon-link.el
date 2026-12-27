@@ -192,31 +192,31 @@ a delta once per op of `neomoon-state-ops'."
 (defconst neomoon-shim-older-max 600
   "The most blocks of earlier epochs a session keeps under key `older'.")
 
-(defun neomoon-shim--older (key was epoch turns)
-  "The blocks of earlier epochs session KEY keeps below those of EPOCH.
-WAS is the epoch held, TURNS the new snapshot's turns: held blocks of a turn
-listed again (by its start: a shorter journal numbers them anew) come back by
-refill, the rest stay, after a divider, up to `neomoon-shim-older-max'."
-  (let* ((old (neomoon-get key 'older)) (held (neomoon-get key 'blocks))
-         (name (lambda (x) (or (alist-get 'started x) (alist-get 'id x))))
+(defun neomoon-shim--gone (key turns)
+  "The held blocks of session KEY whose turn is not in TURNS, a new epoch's.
+A turn is known by its start: a shorter journal numbers them anew."
+  (let* ((name (lambda (x) (or (alist-get 'started x) (alist-get 'id x))))
          (again (cl-loop with listed = (mapcar name turns) for x in (neomoon-get key 'turns)
-                         when (member (funcall name x) listed) collect (alist-get 'id x)))
-         (fresh (and was (not (equal was epoch))
-                     (seq-remove (lambda (b) (and (consp b) (member (alist-get 'turn b) again))) held))))
-    (last (append old (and old fresh `(((id . ,(format "divider:%s" was)) (type . "divider"))))
-                  fresh)
+                         when (member (funcall name x) listed) collect (alist-get 'id x))))
+    (seq-remove (lambda (b) (and (consp b) (member (alist-get 'turn b) again))) (neomoon-get key 'blocks))))
+
+(defun neomoon-shim--older (key was gone)
+  "What session KEY keeps of earlier epochs: a divider, then GONE of WAS."
+  (let ((old (neomoon-get key 'older)))
+    (last (append old (and old gone `(((id . ,(format "divider:%s" was)) (type . "divider")))) gone)
           neomoon-shim-older-max)))
 
 (defun neomoon-shim--snapshot (conn msg)
   "Take the snapshot MSG; of the same epoch, the blocks held below its base stay.
-Of a new epoch, held blocks of turns it does not list stay under `older'.
-Fewer blocks than the epoch's most (`:want') start the refill, windowed or not."
+Of a new epoch, held blocks of turns it does not list stay under `older'; the
+others count for `:want', the most of the epoch: fewer blocks start the refill."
   (let* ((state (alist-get 'state msg)) (key (neomoon-shim-key conn))
          (v (or (alist-get 'v msg) (alist-get 'v (alist-get 'session state))))
          (epoch (alist-get 'epoch msg)) (meta (neomoon-state-meta key)) (was (plist-get meta :epoch))
          (base (or (alist-get 'blocks_base msg) 0)) (lo (or (plist-get meta :base) 0))
          (held (neomoon-get key 'blocks))
-         (want (max (length held) (or (and (equal was epoch) (plist-get meta :want)) 0)))
+         (gone (and was (not (equal was epoch)) (neomoon-shim--gone key (alist-get 'turns state))))
+         (want (max (- (length held) (length gone)) (or (and (equal was epoch) (plist-get meta :want)) 0)))
          (kept (and (equal was epoch) (<= lo base (+ lo (length held))) (seq-take held (- base lo)))))
     (if (and (integerp v) (> v neomoon-shim-version))
         (neomoon-shim--refuse conn v)
@@ -224,7 +224,7 @@ Fewer blocks than the epoch's most (`:want') start the refill, windowed or not."
       (when (and was (not (equal was epoch)))
         (setf (neomoon-shim--conn-why conn) (format "new epoch %s" epoch)))
       (when kept (setf (alist-get 'blocks state) (append kept (alist-get 'blocks state))))
-      (when-let* ((older (neomoon-shim--older key was epoch (alist-get 'turns state))))
+      (when-let* ((older (neomoon-shim--older key was gone)))
         (setf (alist-get 'older state) older))
       ;; held blocks of its epoch: one line, so a shrinking transcript is provable
       (when (and held (equal was epoch))
