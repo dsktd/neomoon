@@ -192,6 +192,13 @@
     (neomoon-devices-pair)
     (should-not (neomoon-get "ui/pair" 'url))
     (should-not (string-search "gw=" (neomoon-get "ui/pair" 'link)))
+    ;; the stamped APK alone is served without a login: by the host's address, with the same link
+    (write-region "192.0.2.7:47614\n198.51.100.2:47614\n" nil (neomoon-service-file "neomoon-iroh/lan-addrs") nil 'silent)
+    (neomoon-devices-pair)
+    (should-not (neomoon-get "ui/pair" 'url))
+    (should (equal (neomoon-get "ui/pair" 'apk)
+                   (neomoon-devices-pair-apk-url "https://192.0.2.7:8443/neomoon-gateway/" (neomoon-get "ui/pair" 'link))))
+    (should (equal (car (last (car neomoon-devices-test--pair-ran))) (neomoon-get "ui/pair" 'apk)))
     (write-region "" nil (neomoon-service-file "proxy/open") nil 'silent)   ; open to the LAN
     (neomoon-devices-pair)
     (should (neomoon-get "ui/pair" 'url))))

@@ -439,6 +439,13 @@ proxy_config() {
 			# proxy/open: no login, the user trusts the LAN (claude-services proxy-open on)
 			printf '\t# open: no authentication (proxy/open)\n'
 		elif ! grep -Eq "$account" "$pd/users" 2>/dev/null; then
+			# Without a login one download is served all the same: the phone app stamped with a
+			# pairing link, which the gateway gives out only for a live pairing code
+			gw=$root/neomoon-gateway
+			sock=$(sed -n 's/^SOCKET=//p' "$gw/env" 2>/dev/null | tail -n 1)
+			case $sock in */* | .* | '') ;; *)
+				printf '\thandle /neomoon-gateway/client/pair/* {\n\t\turi strip_prefix /neomoon-gateway\n\t\treverse_proxy unix/%s\n\t}\n' "$gw/$sock" ;;
+			esac
 			printf '\trespond "No proxy password is set: run claude-services proxy-password in the Manager container." 403\n}\n'
 		else
 			# A request carrying the session cookie skips basic_auth; one that passes basic_auth is

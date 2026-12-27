@@ -15,10 +15,13 @@ Over iroh (no VPN, no LAN): declare `programs.neomoon.remote.iroh.enable = true`
 (`claude-services start neomoon-iroh` in the Manager's container; its first start builds it). The
 gateway itself is `remote.gateway.enable`, or the first `neom device add`. The QR code then carries the
 service's ticket and the APK pairs over iroh with the same code; the steps and the threat model
-are in `docs/iroh-tunnel.md`. Without the service the APK pairs over HTTPS. A device that has the client
-already (a laptop, a phone with the app) needs the link only, and no proxy: without `proxy/hosts`,
-`proxy/root.crt` or a login of the proxy (`claude-services proxy-password`; until then it answers nobody)
-the QR code is the link itself, which the phone's camera opens in the app.
+are in `docs/iroh-tunnel.md`. Without the service the APK pairs over HTTPS. Over iroh the proxy needs no
+login and no `proxy/hosts`: without a password it serves that one download and answers 403 to the
+rest, and the QR code has the host's LAN address from `neomoon-iroh/lan-addrs` (written with
+`remote.iroh.port` set; the proxy's TLS port 8443 has to be open to the LAN). The phone's browser warns
+about the certificate, which is the proxy's own. A device that has the client already (a laptop, a
+phone with the app) needs the link only; without a LAN address the QR code is the link itself,
+which the phone's camera opens in the app.
 
 An unpaired Neomoon starts in "Pair this device", with a Pair button that asks for the URL, code
 and pin `neomoon-devices-pair` shows, for a phone without a camera app that opens links.
