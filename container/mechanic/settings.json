@@ -38,6 +38,7 @@
       "Bash(claude-report-inbox *)",
       "Bash(python3 @HOME@/claude/_tools/neomoon/bin/claude-report-inbox *)",
       "Bash(claude-roles*)",
+      "Bash(neom-msg send *@*)",
       "Bash(notify-send *)",
       "Bash(cd @HOME@/claude/_tools/neomoon)",
       "Bash(cd ~/claude/_tools/neomoon)",
