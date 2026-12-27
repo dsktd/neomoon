@@ -9,6 +9,8 @@
 //!   neomoon-run      serve
 //!   neomoon-run id   print this host's id, to be named in the other hosts' config
 //!
+//! Both leave the id, which is public, in ~/claude/.services/remote-run/id for the containers.
+//!
 //! The config, ~/.config/neomoon/hosts.json, is written by the home-manager module:
 //! `{"desktop": {"id": "<id>", "read": true, "commits": true}}`: a host that can be asked, with `read`
 //! one that may ask here, and with `commits` one the launcher's commits travel to and from. The key is ~/.local/state/neomoon/run/secret. No container sees either file, so
@@ -127,6 +129,16 @@ fn secret(dir: &Path) -> Result<SecretKey> {
     let hex: String = key.to_bytes().iter().map(|b| format!("{b:02x}")).collect();
     fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file)?.write_all(hex.as_bytes())?;
     Ok(key)
+}
+
+/// Leave ID where the containers read it. They write that directory too: a link one of them left there
+/// is replaced, never followed.
+fn publish(dir: &Path, id: &str) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    let new = dir.join(".id.new");
+    let _ = fs::remove_file(&new);
+    fs::OpenOptions::new().write(true).create_new(true).open(&new)?.write_all(format!("{id}\n").as_bytes())?;
+    Ok(fs::rename(&new, dir.join("id"))?)
 }
 
 /// One JSON line of R, at most REQUEST bytes, and R with what follows the line.
@@ -368,6 +380,10 @@ async fn main() -> Result<()> {
     let home = PathBuf::from(env::var_os("HOME").context("no HOME")?);
     let state = env::var_os("XDG_STATE_HOME").map_or_else(|| home.join(".local/state"), PathBuf::from);
     let key = secret(&state.join("neomoon/run"))?;
+    let dir = home.join("claude/.services/remote-run");
+    if let Err(e) = publish(&dir, &key.public().to_string()) {
+        eprintln!("neomoon-run: the id is not in {}: {e:#}", dir.display());
+    }
     match env::args().skip(1).collect::<Vec<_>>()[..] {
         [] => {}
         [ref id] if id == "id" => {
@@ -380,7 +396,6 @@ async fn main() -> Result<()> {
     let text = fs::read_to_string(&config).with_context(|| format!("reading {}", config.display()))?;
     let unit = Unit::new(hosts(&text).with_context(|| config.display().to_string())?);
 
-    let dir = home.join("claude/.services/remote-run");
     fs::create_dir_all(&dir)?;
     let socket = dir.join("sock");
     let _ = fs::remove_file(&socket);
@@ -501,6 +516,22 @@ mod tests {
         assert!(hosts(r#"{"x": {"id": "nope"}}"#).is_err());
         assert!(hosts("[]").is_err());
         assert!(hosts("{}").unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_id_is_left_for_the_containers_and_never_through_a_link() {
+        let dir = env::temp_dir().join(format!("neomoon-run-id-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let other = dir.join("other");
+        fs::write(&other, "mine").unwrap();
+        for name in ["id", ".id.new"] {
+            std::os::unix::fs::symlink(&other, dir.join(name)).unwrap();
+        }
+        publish(&dir, "abc").unwrap();
+        publish(&dir, "abd").unwrap();
+        assert_eq!(fs::read_to_string(dir.join("id")).unwrap(), "abd\n");
+        assert_eq!(fs::read_to_string(&other).unwrap(), "mine");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]

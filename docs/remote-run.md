@@ -54,7 +54,8 @@ programs.neomoon.hosts.desktop = {
 ```
 
 1. On each host: `nix run ~/claude/_tools/neomoon#neomoon-run -- id` prints its id, making its key the
-   first time (the build takes some minutes). An id is public.
+   first time (the build takes some minutes). An id is public; it is left in
+   `~/claude/.services/remote-run/id` too, where that host's roles can read it.
 2. Name the other host's id in each host's config, with `read = true` where it may read, and switch.
 3. Try `on desktop uptime` from a session.
 
