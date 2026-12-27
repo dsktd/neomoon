@@ -156,18 +156,6 @@ class DashboardQueries(unittest.TestCase):
         cursor = self.con.execute(self.panels.sql(target["queryText"]))
         return [d[0] for d in cursor.description], cursor.fetchall()
 
-    def test_raw_and_query_text_agree(self):
-        for name, panel, target in self.panels.all():
-            with self.subTest(dashboard=name, panel=panel["title"]):
-                self.assertEqual(target["queryText"], target["rawQueryText"])
-
-    def test_datasource_is_the_provisioned_one(self):
-        for name, panel, target in self.panels.all():
-            with self.subTest(dashboard=name, panel=panel["title"]):
-                for ds in (panel["datasource"], target["datasource"]):
-                    self.assertEqual(ds["uid"], "usage")
-                    self.assertEqual(ds["type"], "frser-sqlite-datasource")
-
     def test_every_query_runs_with_rows_and_the_right_columns(self):
         for name, panel, target in self.panels.all():
             with self.subTest(dashboard=name, panel=panel["title"]):

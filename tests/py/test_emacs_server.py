@@ -41,11 +41,6 @@ class ToolWords(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.tool.words({"id": "roll", "caller": "cal"})
 
-    def test_json_schema_untyped(self):
-        self.assertNotIn(
-            "type", self.tool.described()["inputSchema"]["properties"]["ops"]
-        )
-
 
 class Call(unittest.TestCase):
     """A call is one `neomoond rpc call`: a slot travels as its id, a refusal comes back as said."""

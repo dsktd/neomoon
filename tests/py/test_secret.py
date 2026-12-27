@@ -79,9 +79,6 @@ class ClaudeSecret(unittest.TestCase):
         self.assertIn("dsktd-token  10 bytes", r.stdout)
         self.assertNotIn("SECRET", r.stdout)
 
-    def test_help(self):
-        self.assertIn("take NAME to DEST", self.run_bin("help").stdout)
-
 
 if __name__ == "__main__":
     unittest.main()

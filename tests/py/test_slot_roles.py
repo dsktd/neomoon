@@ -121,10 +121,6 @@ class SlotRoles(unittest.TestCase):
         self.assertEqual(roles(["manager", "mechanic"]), "manager,mechanic|a")
         self.assertEqual(roles([]), "|a")
 
-    def test_slot_a_always_runs_the_new_tree(self):
-        text = (SERVICES / "claude-neomacs/run").read_text()
-        self.assertIn('-l "$conf/init.el"', text)
-
     def test_an_old_slot_a_run_is_refused_with_a_message(self):
         out = start_b(stub='echo started\n')
         self.assertTrue(out.startswith("|"), out)

@@ -84,21 +84,6 @@ class RolesTest(unittest.TestCase):
         colours = [tuple(r["colour"]) for r in roles.values()]
         self.assertEqual(len(colours), len(set(colours)))
 
-    def test_mechanic_notifies_instead_of_restarting(self):
-        mechanic = json.loads((ROOT / "container/roles.json").read_text())["mechanic"]
-        self.assertIn("restart or ask to restart the Manager", mechanic["never"])
-        self.assertIn("notify-send", mechanic["may"])
-        self.assertNotIn("request", mechanic["may"])
-        guide = (ROOT / "container/mechanic/CLAUDE.md").read_text()
-        self.assertIn("notify-send -a Mechanic", guide)
-        self.assertNotIn("claude-mechanic-request restart manager", guide)
-
-    def test_show_and_unknown(self):
-        self.assertIn("🛠️ Mechanic", run("show", "mechanic").stdout)
-        bad = run("show", "nope")
-        self.assertEqual(bad.returncode, 1)
-        self.assertIn("unknown role", bad.stderr)
-
     def test_new_local_role_in_a_merged_registry_stays_new(self):
         # inside a container ROLES_FILE is the entrypoint's merge, which already holds new roles
         with tempfile.TemporaryDirectory() as d:

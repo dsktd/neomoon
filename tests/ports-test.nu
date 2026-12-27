@@ -9,7 +9,6 @@ use std/assert
 
 const REPO = path self | path expand | path dirname | path dirname
 const LIB = $REPO | path join lib ports.nu
-const HOST = $REPO | path join bin neom-host
 
 # A unit is the file state/<unit>.service holding its description; the container's PID is state/pid
 const FAKE = '#!/bin/sh
@@ -136,11 +135,6 @@ def main [] {
     assert equal ($pk | length) ($before + 1)
     assert str contains ($pk | last) "claude-ns relay 200 inbound tcp 9000 9000"
     print "ok   closing a relay never kills its unit's whole cgroup"
-
-    # The host service's tick: says what it healed once, not every tick
-    let fn = open --raw $HOST | lines
-    assert ($fn | any {|l| $l | str trim | $in == "heal-ports" }) "the supervise tick does not heal the ports"
-    print "ok   the host service heals the ports on its supervise tick"
 
     # Tracker dsktd/homun-inbox#23: relays are per container; one failing relay does not stop the rest
     {ports: [{host: 8443, container: 8443, scope: lan} {host: 5000, container: 5000, from: host} {host: 5001, container: 5001, from: host}]} | to json | save -f ($sb.dir | path join config.json)

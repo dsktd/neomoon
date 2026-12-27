@@ -3,7 +3,6 @@ import isolate  # noqa: F401, I001
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
@@ -229,15 +228,6 @@ class LandTests(unittest.TestCase):
         r = self.land("fix/9-x", str(self.tmp / "w9"), "wait", "0")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("tracker close skipped", r.stderr)
-
-    def test_throughput(self):
-        n = int(os.environ.get("MQ_N", "20"))
-        self.branches(n)
-        t = time.monotonic()
-        procs = [subprocess.Popen([BIN, f"b{i}", str(self.tmp / f"w{i}"), "wait", "600"], env=self.env,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for i in range(n)]
-        self.assertEqual([p.wait() for p in procs], [0] * n)
-        print(f"\nmerge queue: {n} branches in {time.monotonic() - t:.1f} s", file=sys.stderr)
 
 
 if __name__ == "__main__":

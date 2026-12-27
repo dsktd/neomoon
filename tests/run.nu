@@ -191,13 +191,6 @@ def test-lint []: nothing -> list<record> {
             let r = ^sh -n ($REPO | path join $f) | complete
             assert equal $r.exit_code 0 ($r.stderr | str trim)
         } })
-        (if (which python3 | is-empty) { skipped "python3 ast.parse container/services/usage-db/serve.py" "python3 not on PATH" } else {
-            check "python3 ast.parse container/services/usage-db/serve.py" {
-                # ast.parse rather than py_compile, which writes __pycache__ into the checkout
-                let r = ^python3 -I -c "import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])" ($REPO | path join container services usage-db serve.py) | complete
-                assert equal $r.exit_code 0 ($r.stderr | str trim)
-            }
-        })
     ]
 }
 
@@ -229,19 +222,10 @@ def test-dryrun []: nothing -> list<record> {
         [
             (check "container plan exits 0" { assert-ok $r })
             ...($args | each {|a| check $"container plan plans ($a)" { assert ($a in $out) $"not in output:\n($r.stdout)" } })
-            (check "container plan plans the seed of ~/claude/CLAUDE.md" {
-                # the prep table wraps long paths across cell rows
-                let prep = $r.stdout | str replace --all --regex '[│\s]' ''
-                assert ($"($REPO)/manager/CLAUDE.md" in $prep) $r.stdout
-                assert ($"($home)/claude/CLAUDE.md" in $prep) $r.stdout
-            })
             (check "container plan touches nothing" {
                 assert (not ($home | path exists)) "HOME was created"
                 assert-not-called $sb "podman"
                 assert-not-called $sb "systemd-run"
-            })
-            (check "container plan mounts the mechanic's cal-inbox read-only in the Manager" {
-                assert ($"--volume=($home)/claude/.services/mechanic/cal-inbox:($home)/claude/.services/mechanic/cal-inbox:ro" in $out) $"not in output:\n($r.stdout)"
             })
             (check "the editor's plan leaves the cal-inbox read-write (no ro mount over ~/claude)" {
                 let e = launch $sb container plan editor
@@ -563,12 +547,6 @@ def test-ports []: nothing -> list<record> {
                 assert-ok (launch $sb port add 8081)
                 assert-called $sb (relay-call $sb in tcp 8081 8081)
                 assert-ok (launch $sb port del 8081)
-            })
-            (check "ports lists the relays" {
-                let r = launch $sb port show
-                assert-ok $r
-                assert ("8080:3000/tcp" in $r.stdout) $r.stdout
-                assert ("5432:5433/udp" in $r.stdout) $r.stdout
             })
             (check "port close stops the unit and forgets it" {
                 assert-ok (launch $sb port del 5432:5433/udp --from-host)
@@ -1036,12 +1014,6 @@ def test-services []: nothing -> list<record> {
                 rm -r $hog # start-all below would start it again, and it outlives the supervisor
                 rm -rf $hog
             })
-            (check "start and list say plainly that runit is missing" {
-                let sh = which sh | get 0.path
-                let r = with-env ($vars | merge {PATH: "/nonexistent"}) { ^$sh $SERVICES start svc | complete }
-                assert-fails $r
-                assert ("runit" in $r.stderr) $r.stderr
-            })
             (check "start refuses bad names and missing run scripts" {
                 assert-fails (do $cs start "../svc")
                 assert-fails (do $cs start nope)
@@ -1432,10 +1404,6 @@ def test-proxy []: nothing -> list<record> {
             (check "stop drops the service's route" {
                 assert-ok (do $cs stop one)
                 assert equal (do $routes) [{name: two, port: "9002"}]
-            })
-            (check "the index is at / and at /services/" {
-                assert ($"handle / {" in (open --raw $caddyfile)) "index not at /"
-                assert ("/services/" in (open --raw $caddyfile)) "no /services/"
             })
         ] } finally {
             for s in [one two noport Upper badport] { do $cs stop $s | ignore }

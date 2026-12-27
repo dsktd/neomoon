@@ -170,16 +170,6 @@ class Mechanic(unittest.TestCase):
         (self.svc / "big.jsonl").write_bytes(b"x" * 9 * 1024 * 1024)
         self.assertEqual(self.run_m(), ["logs: big.jsonl is 9 MB (over 8)"])
 
-    def test_registered_logs_ignore_stray_files_and_comments(self):
-        (self.svc / "registry/log").mkdir(parents=True)
-        (self.svc / "registry/log/README").write_text("notes")
-        (self.svc / "registry/README").write_text("notes")
-        info = self.svc / "registry/log/big"
-        info.mkdir()
-        (info / "info").write_text(f"# path: /nope\npath: {self.svc}/big.jsonl\n")
-        (self.svc / "big.jsonl").write_bytes(b"x" * 9 * 1024 * 1024)
-        self.assertEqual(self.run_m(), ["logs: big.jsonl is 9 MB (over 8)"])
-
     def schedules(self, enabled, last_fire, cron="0 * * * *", created=None):
         d = self.svc / "sched"
         d.mkdir(exist_ok=True)

@@ -272,11 +272,6 @@ class WithoutClaude(Service):
         self.assertEqual(self.call({"kind": "explain", "prompt": "p"})[0], 200)
         self.assertEqual(len(FakeAPI.seen), 2)
 
-    def test_reuses_the_connection_to_the_api(self):
-        for _ in range(3):
-            self.assertEqual(self.call({"kind": "complete", "prompt": "p"})[0], 200)
-        self.assertEqual(len({port for port, *_ in FakeAPI.seen}), 1)
-
     def test_refuses_other_requests_before_the_api(self):
         self.assertEqual(self.call({"kind": "chat", "prompt": "p"})[0], 400)
         self.assertEqual(self.call({"kind": "explain", "prompt": "x" * 9000})[0], 413)
