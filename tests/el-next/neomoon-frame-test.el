@@ -821,6 +821,24 @@
     (at 1) (run ?g)
     (should (= (top) 1))))
 
+(ert-deftest neomoon-scroll-margin-is-kept-while-text-is-drawn-until-scrolled-by-hand ()
+  (neomoon-frame-test--margin 200
+    (let ((drawn 1) neomoon-scroll--held)
+      (cl-letf (((symbol-function 'neomoon-view-drawn-at) (lambda (&rest _) drawn)) ((symbol-function 'neomoon-defer) #'ignore))
+        (cl-flet ((kept () (neomoon-scroll--follow) (prog1 scroll-margin (neomoon-scroll--let-go (current-buffer)))))
+          (should (= (kept) 0))                                    ; no key yet
+          (at 50) (run ?j)
+          (should (= (kept) neomoon-scroll-margin))
+          (should (= scroll-margin 0))                             ; for that redisplay only
+          (should (= (kept) 0))                                    ; nothing drawn since
+          (setq drawn 2) (should (= (kept) neomoon-scroll-margin))
+          (neomoon-scroll--follow)
+          (at 60) (run '(wheel-up nil 1 (0.0 . 30.0)) 'pixel-scroll-precision)
+          (should (= scroll-margin 0))
+          (setq drawn 3) (should (= (kept) 0))                     ; the reader scrolled away
+          (at 61) (run ?a 'self-insert-command)
+          (setq drawn 4) (should (= (kept) neomoon-scroll-margin)))))))
+
 (ert-deftest neomoon-scroll-margin-is-off-at-zero-and-small-in-a-small-window ()
   (neomoon-frame-test--margin 200
     (at 100) (set-window-start nil (point))
