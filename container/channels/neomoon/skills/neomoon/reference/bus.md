@@ -83,7 +83,7 @@ agent wraps the long commands it starts in the background this way (`NEOMOON_TAS
 the task under its tracker item). The scripts of `neom cmd` do not run through the tracker: they
 report through the cmd API above. Tests: `tests/py/test_neomoon_track.py`.
 Neomoon's board shows every task record while it runs and for 10 minutes after it ends (`neomoon-board-linger`): title, progress and note, then `exit N`.
-The transcript marks what is new since the user looked (a marker row, bars on the gutter; ]u [u gU), on the
+The transcript marks what is new since the user looked (a marker row, bars on the gutter; gu gU ]u [u), on the
 desktop and on a phone alike.
 Every start of a container sweeps and sends the primary role one `tasks-lost` alarm (scheduler
 channel) listing the lost tasks other than services, e.g. `2 tasks lost in a restart (restart).

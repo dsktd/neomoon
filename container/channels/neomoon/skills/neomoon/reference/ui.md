@@ -49,7 +49,7 @@ n and p step by command row, M-n and M-p by node, ]] and [[ by node; RET on a co
 in a side window (asked of the session daemon when it was cut). Each task in Live, with all that runs under it, is a plate with round corners, every other one slightly lighter; the counts stand above them. A Live entry whose title (the agent's description) differs from its purpose has that title as its first line, a heading. RET or a click (a tap on the phone) on a Live agent row opens that agent's detail (type, state, model, start, goal, current tool, last output). s searches the session's blocks, S lists the
 role's past sessions. An agent's type is shown without its plugin prefix ("implementer" for
 `neomoon:implementer`), here and on the board; data and the tracker keep the full name. The row "earlier turns" at
-the top (also asked by scrolling near the top) fetches one older turn at a time. ]u and [u step through what is new since you looked, gU marks it read.
+the top (also asked by scrolling near the top) fetches one older turn at a time. gu goes to the next unread reply (after the last to the first), gU marks those up to point read, both also from the compose box; ]u and [u step through all that is new.
 A reply is read when point reaches it, and also as it arrives if the chat (or its compose box) is in the selected window of a focused
 frame and the reply's end is on screen: judged once, when the reply is complete, never while it streams. One that arrives
 while the chat is hidden, another window or application is focused, or its end is below the window stays unread.

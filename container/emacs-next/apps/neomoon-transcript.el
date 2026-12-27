@@ -1302,10 +1302,23 @@ stays unread.  As with point, none is read before the one before it."
       (when-let* ((to (if (> n 0) (seq-find (lambda (p) (> p (point))) starts) (car (last (seq-filter (lambda (p) (< p (point))) starts))))))
         (goto-char to)))))
 
-(defun neomoon-transcript-unread-clear ()
-  "gU: mark every reply read; the bars go at once."
+(defun neomoon-transcript--unread-drawn ()
+  "The unread replies drawn here, oldest first, each (POS . ID)."
+  (cl-loop for id in (nth 2 (nth 1 (neomoon-view-cell "unread"))) for pos = (neomoon-view-pos id) when pos collect (cons pos id)))
+
+(defun neomoon-transcript-unread-next ()
+  "gu: go to the next unread reply, after the last to the first."
   (interactive)
-  (neomoon-transcript--catchup-mark (car (split-string neomoon-view-arg))))
+  (let ((all (neomoon-transcript--unread-drawn)))
+    (unless all (user-error "Nothing unread"))
+    (goto-char (car (or (seq-find (lambda (u) (> (car u) (point))) all) (car all))))))
+
+(defun neomoon-transcript-unread-clear ()
+  "gU: mark the replies up to point read, all of them from the message you write."
+  (interactive)
+  (let ((above (seq-take-while (lambda (u) (<= (car u) (point))) (neomoon-transcript--unread-drawn))))
+    (unless above (user-error "Nothing unread above"))
+    (neomoon-transcript--catchup-mark (car (split-string neomoon-view-arg)) (cdar (last above)))))
 
 (defun neomoon-transcript--held (key)
   "The blocks of session KEY: those of earlier epochs, a divider, the current."
@@ -1687,7 +1700,7 @@ It is in the node's data, so that another width draws the table again."
                       (neomoon-transcript--at (neomoon-transcript-token :cols :time))
                       (propertize (neomoon-transcript-glyph :new-cap) 'face (neomoon-transcript-face 'dot c t))
                       (neomoon-transcript--at (neomoon-transcript-token :cols :dot))
-                      (propertize (concat (and narrow (format "%d new · " n)) "seen to here · ]u jumps · gU clears\n")
+                      (propertize (concat (and narrow (format "%d new · " n)) "seen to here · gu jumps · gU clears\n")
                                   'face (neomoon-transcript-face 'note)))))
     (put-text-property 0 (length row) 'neomoon-unread 'marker row)
     row))
@@ -2436,7 +2449,7 @@ On a Live agent row open the agent's detail; else open or fold the row."
                        "] ]" #'neomoon-view-node-next "[ [" #'neomoon-view-node-prev
                        "g g" #'neomoon-transcript-top "G" #'neomoon-transcript-bottom
                        "] u" #'neomoon-transcript-unread-step "[ u" (lambda () (interactive) (neomoon-transcript-unread-step -1))
-                       "g U" #'neomoon-transcript-unread-clear "C-c C-k" #'neomoon-transcript-cancel "C-c u" #'neomoon-transcript-uncancel)
+                       "g u" #'neomoon-transcript-unread-next "g U" #'neomoon-transcript-unread-clear "C-c C-k" #'neomoon-transcript-cancel "C-c u" #'neomoon-transcript-uncancel)
   :anchor "rule"
   :args (lambda () (cl-loop for k in (neomoon-state-keys)
                             when (string-prefix-p "session/" k) collect (substring k 8))))
@@ -2447,7 +2460,8 @@ On a Live agent row open the agent's detail; else open or fold the row."
 (with-eval-after-load 'evil
   (evil-define-key* '(normal motion) (neomoon-view-keymap 'transcript)
     "]]" #'neomoon-view-node-next "[[" #'neomoon-view-node-prev "gg" #'neomoon-transcript-top "G" #'neomoon-transcript-bottom
-    "]u" #'neomoon-transcript-unread-step "[u" (lambda () (interactive) (neomoon-transcript-unread-step -1)) "gU" #'neomoon-transcript-unread-clear
+    "]u" #'neomoon-transcript-unread-step "[u" (lambda () (interactive) (neomoon-transcript-unread-step -1))
+    "gu" #'neomoon-transcript-unread-next "gU" #'neomoon-transcript-unread-clear
     (kbd "TAB") #'neomoon-transcript-tab (kbd "<backtab>") #'neomoon-transcript-button-previous
     "za" #'neomoon-transcript-fold (kbd "<C-tab>") #'neomoon-transcript-fold-all "^" #'neomoon-transcript-fold-parent
     "n" #'neomoon-transcript-command-next "p" #'neomoon-transcript-command-previous
