@@ -75,6 +75,11 @@
 (defcustom neomoon-transcript-inline-image-max-height 0.6
   "The share of the window's height an inline image may take."
   :type 'number :group 'neomoon-transcript)
+(defcustom neomoon-transcript-effect 'cycle
+  "How a command goes from the text as it was written to its layout.
+`cycle' plays the next effect for each command and says its name."
+  :type '(choice (const cycle) (const sweep) (const unfold) (const settle) (const :tag "None" nil))
+  :group 'neomoon-transcript)
 
 
 ;;;; Tools
@@ -1330,6 +1335,23 @@ One that ended stays while point is in it.  Not an agent's: Live has that."
       ;; one that ended later has time left
       (neomoon-defer #'neomoon-transcript--done-fold 1 'neomoon-transcript-done))))
 
+(defvar-local neomoon-transcript--written nil
+  "The shell commands seen while they were written here, by id: `open', the
+effect to play now that they are complete, or `played'.")
+
+(defun neomoon-transcript--effect (id b)
+  "The name to show of the effect the command ID, the block B, came with.
+Notes that B is still written, or picks the effect once it is complete."
+  (when (equal (alist-get 'tool b) "Bash")
+    (let* ((written (or neomoon-transcript--written (setq neomoon-transcript--written (make-hash-table :test #'equal))))
+           (at (gethash id written)))
+      (cond ((equal (alist-get 'state b) "open") (puthash id 'open written) nil)
+            ((eq at 'open)
+             (let ((effect (and (neomoon-fx-available-p) (not neomoon-reduced-motion) (neomoon-transcript--next-effect))))
+               (if effect (puthash id (list effect) written) (remhash id written))
+               (and effect (eq neomoon-transcript-effect 'cycle) effect)))
+            (t (and at (eq neomoon-transcript-effect 'cycle) (car at)))))))
+
 (defun neomoon-transcript--running-nodes (nodes asks)
   "The commands NODES, run or just ended, a gap above each.
 They are on the ground of the history; bold, open and their dot set them apart.
@@ -1339,6 +1361,7 @@ ASKS are the session's permissions."
            collect (list gap 'rule "chat")
            collect (list (car node) 'widget #'neomoon-transcript--draw-running
                          (list :kind 'shell :id (car node) :block (nth 2 node) :result (nth 3 node)
+                               :effect (neomoon-transcript--effect (car node) (nth 2 node))
                                :asked (and (seq-some (lambda (p) (and (equal (alist-get 'state p) "asked")
                                                                       (equal (alist-get 'input p) (alist-get 'input (nth 2 node)))))
                                                      asks)
@@ -1656,7 +1679,8 @@ One that just ended is not bold; the dot says how it stands."
     (if result (neomoon-defer #'neomoon-transcript--done-fold neomoon-transcript-done-secs 'neomoon-transcript-done)
       (add-face-text-property 0 (length code) 'bold t code))
     (let ((text (concat (and command (neomoon-transcript-sign (neomoon-transcript-command-sign (neomoon-command-kind command)) at))
-                        code (and written (concat " " (propertize (neomoon-transcript-glyph :busy) 'face (neomoon-transcript-face 'note)))) "\n"
+                        code (and written (concat " " (propertize (neomoon-transcript-glyph :busy) 'face (neomoon-transcript-face 'note))))
+                        (and-let* ((effect (plist-get item :effect))) (propertize (format "  %s" effect) 'face (neomoon-transcript-face 'note))) "\n"
                         (and (> more 0) (propertize (if whole "TAB for less\n" (format "%s %d more lines · TAB for all\n" (neomoon-transcript-glyph :more) more))
                                                     'face (neomoon-transcript-face 'note))))))
       (add-text-properties 0 (length text) (list 'neomoon-fold (neomoon-transcript--running-fold (plist-get item :id)) 'line-prefix rest 'wrap-prefix rest) text)
@@ -2858,6 +2882,63 @@ one lists them all.  The id of the chosen session goes to the kill ring."
 
 (defvar neomoon-transcript--asked (make-hash-table :test #'equal) "Open permission asks last seen, by role.")
 
+;; What a command goes through when its text is complete.  The frame has the new layout already; each
+;; shader starts it without colour, as it was written, and lets the colour in.
+(neomoon-fx-defkind 'sweep "    w = 0.6;
+    if (x >= 0.0 && x < 1.0) {
+      let band = 60.0 * s;
+      let d = x * (size.x + 0.4 * size.y + band) - q.x - 0.4 * q.y;
+      px = mix(grey(base.rgb), base.rgb, smoothstep(0.0, band, d));
+      k = exp(-d * d / (18.0 * s * s)) * (1.0 - x * x);
+    }\n")
+
+;; The value is the height of a line: the first stays, the others come out from under it.
+(neomoon-fx-defkind 'unfold "    w = 0.0;
+    if (x >= 0.0 && x < 1.0) {
+      let e = 1.0 - (1.0 - x) * (1.0 - x) * (1.0 - x);
+      let line = b.w * s;
+      let away = (1.0 - e) * max(size.y - line, 0.0);
+      if (q.y > line) {
+        if (q.y + away < size.y) { px = shot(p + vec2<f32>(0.0, away)); }
+        else { px = shot(a.xy * s + vec2<f32>(size.x - 2.0 * s, 0.5 * line)); }
+      }
+      px = mix(grey(px), px, e);
+    }\n")
+
+(neomoon-fx-defkind 'settle "    w = 0.0;
+    if (x >= 0.0 && x < 1.0) {
+      let e = 1.0 - (1.0 - x) * (1.0 - x);
+      let r = (1.0 - e) * 3.0 * s;
+      let o = p + vec2<f32>((1.0 - e) * 10.0 * s, 0.0);
+      px = (shot(o) * 2.0 + shot(o + vec2<f32>(r, 0.0)) + shot(o - vec2<f32>(r, 0.0)) + shot(o + vec2<f32>(0.0, r)) + shot(o - vec2<f32>(0.0, r))) / 6.0;
+      px = mix(grey(px), px, e);
+    }\n")
+
+(defconst neomoon-transcript--effects '((sweep . 0.6) (unfold . 0.45) (settle . 0.4)) "The effects of a command, with their seconds.")
+
+(defvar neomoon-transcript--effect-last nil "The effect that was played last.")
+
+(defun neomoon-transcript--next-effect ()
+  "The effect for the next command, as `neomoon-transcript-effect' says."
+  (if (not (eq neomoon-transcript-effect 'cycle)) neomoon-transcript-effect
+    (setq neomoon-transcript--effect-last
+          (car (or (cadr (memq (assq neomoon-transcript--effect-last neomoon-transcript--effects) neomoon-transcript--effects))
+                   (car neomoon-transcript--effects))))))
+
+(defun neomoon-transcript--effect-play (effect buf key)
+  "Play EFFECT over the node KEY of BUF."
+  (neomoon-fx-mark (list 'neomoon-transcript-effect key) effect (list buf key 'node) (neomoon-fx-rgb 'accent)
+                   :value (with-current-buffer buf (default-line-height))
+                   :duration (alist-get effect neomoon-transcript--effects) :restart t))
+
+(defun neomoon-transcript-effect-try ()
+  "Play the next effect over the row at point, and say its name."
+  (interactive nil neomoon-view-mode)
+  (let ((neomoon-transcript-effect 'cycle))
+    (if (neomoon-transcript--effect-play (neomoon-transcript--next-effect) (current-buffer) (neomoon-view-key-at))
+        (message "Effect: %s" neomoon-transcript--effect-last)
+      (user-error "No effects here: they need Neomacs with its shader, and motion on"))))
+
 (defun neomoon-transcript--fx (buf)
   "The marks a transcript wants: a caret on the reply being written and an LED
 on its head (accent running, warn asked, bad link down).
@@ -2875,6 +2956,12 @@ A delta glows the node it grew; a new ask pulses the head."
     (when (> asked (gethash role neomoon-transcript--asked 0))
       (neomoon-fx-mark (list 'ask role) 'pulse (list buf "rule" 'node) (neomoon-fx-rgb 'warn) :duration 1.2))
     (puthash role asked neomoon-transcript--asked)
+    (when neomoon-transcript--written
+      (maphash (lambda (id at)
+                 (when (and (consp at) (null (cdr at)) (neomoon-view-pos id))
+                   (neomoon-transcript--effect-play (car at) buf id)
+                   (setcdr at 'played)))
+               neomoon-transcript--written))
     (append (and open (list (list (list 'caret role) 'caret (alist-get 'id open) 'end (neomoon-fx-rgb 'accent))))
             (and led (list (list (list 'led role) 'led "rule" 'line (neomoon-fx-rgb led)))))))
 

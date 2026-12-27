@@ -27,6 +27,26 @@
     (should (equal (keys "c1") '("rule:running" "c1")))
     (should (equal (keys "c3" "c2" "c1") '("rule:running" "c3" "rule:c2" "c2" "rule:c1" "c1")))))
 
+(ert-deftest neomoon-transcript-a-command-seen-written-plays-one-effect-when-complete ()
+  (with-temp-buffer
+    (cl-letf* ((neomoon-transcript-effect 'cycle) (neomoon-transcript--effect-last nil) (neomoon-reduced-motion nil)
+               ((symbol-function 'neomoon-fx-available-p) #'always)
+               (block (lambda (state) `((tool . "Bash") (state . ,state) (input (command . "ls; pwd"))))))
+      ;; one that was never seen half-written just stands there
+      (should-not (neomoon-transcript--effect "c0" (funcall block "done")))
+      (should (equal (cl-loop for id in '("c1" "c2" "c3" "c4")
+                              do (should-not (neomoon-transcript--effect id (funcall block "open")))
+                              collect (neomoon-transcript--effect id (funcall block "done")))
+                     '(sweep unfold settle sweep)))
+      ;; drawn again it keeps its own
+      (should (eq (neomoon-transcript--effect "c2" (funcall block "done")) 'unfold))
+      (should (string-search "pwd  unfold" (neomoon-transcript--draw-running (list :id "c2" :block (funcall block "done") :effect 'unfold) "r")))
+      ;; a chosen one is not named
+      (let ((neomoon-transcript-effect 'settle))
+        (neomoon-transcript--effect "c5" (funcall block "open"))
+        (should-not (neomoon-transcript--effect "c5" (funcall block "done")))
+        (should (equal (gethash "c5" neomoon-transcript--written) '(settle)))))))
+
 (ert-deftest neomoon-transcript-inline-a-code-block-has-its-languages-colours ()
   (let ((text (neomoon-transcript-inline-fence "sh later" "git log -1\n\nls  'a'")))
     (should (equal (substring-no-properties text) "git log -1\n\nls  'a'"))   ; as it was written
