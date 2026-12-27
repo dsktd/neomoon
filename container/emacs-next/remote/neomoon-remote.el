@@ -1278,6 +1278,8 @@ The forwards are asked of the gateway once when it is not among them."
     (dolist (r (delq nil rx))
       (push (cons r #'neomoon-remote-device-link-open) browse-url-handlers))))
 
+(declare-function neomoon-devices-link "neomoon-devices" (service))
+
 (defun neomoon-remote-forwards-head ()
   "The settings page's Forwards: service, port and Open button; nil when none."
   (when-let* ((all (neomoon-get "ui/forwards")))
@@ -1431,79 +1433,6 @@ While the link's channel is up the gateway pushes versions, so nothing is asked.
 
 (neomoon-app remote-update :commands ((neomoon-remote-forward-open "W" "tools"))
   :points ((neomoon-start-hook . neomoon-remote-update-start)))
-;;;; The read marker
-;; One marker, the desktop's (ui/read there), for every remote.  When this one moves (a reading
-;; here) or a transcript is shown, a frame gets the focus or a link is live again, the remote tells
-;; the desktop through the gateway's `api' action, entry "unread mark": the desktop moves its own
-;; forward and answers it, and the remote moves its own forward to that.  Both only go forward
-;; (`neomoon-transcript--catchup-mark'), so neither unreads a reply.  The desktop's markers are also
-;; a relayed document, "read": a move there reaches every remote at once, adopted the same way.
-
-(declare-function neomoon-transcript--catchup-marker "neomoon-transcript" (role))
-(declare-function neomoon-transcript--catchup-mark "neomoon-transcript" (role &optional id))
-(declare-function neomoon-transcript--read-shared "neomoon-transcript" (doc))
-(declare-function neomoon-view-name "neomoon-view" (&optional buffer))
-(defvar neomoon-view-arg)
-(defvar neomoon-transcript-first-marker)
-
-(declare-function neomoon-devices-link "neomoon-devices" (service))
-(defvar neomoon-remote--read-told nil "Each role's marker as the desktop last heard or told it: (ROLE . ID).")
-
-(defun neomoon-remote--read-note (role id)
-  "Note ID as the marker of ROLE the desktop knows."
-  (setf (alist-get role neomoon-remote--read-told nil nil #'equal) id))
-
-(defun neomoon-remote-read-tell (role)
-  "Tell the desktop the marker of ROLE; take its answer when it is later."
-  (let ((id (neomoon-transcript--catchup-marker role)))
-    (neomoon-remote--read-note role id)
-    (neomoon-remote-link-act `((id . ,(format "read-%x" (floor (* 1000 (float-time))))) (ts . ,(floor (float-time)))
-                               (kind . "api") (argv . ,(vconcat `["unread" "mark" "role" ,role] (and id (list "id" id)))))
-                             (lambda (reply) (neomoon-remote--read-adopt role reply)))))
-
-(defun neomoon-remote--read-adopt (role reply)
-  "Move the marker of ROLE forward to the desktop's, the REPLY of \"unread mark\"."
-  (when-let* ((text (ignore-errors (car (read-from-string reply)))) ((stringp text)) ((string-match-p "\\`ok\n." text)))
-    (neomoon-remote--read-note role (substring text 3))   ; first: the move below flushes, and is not told back
-    (neomoon-transcript--catchup-mark role (substring text 3))))
-
-(defun neomoon-remote--read-pushed (&rest _)
-  "Adopt the desktop's markers, document \"read\": forward only, not told back."
-  (let ((doc (mapcar (lambda (cell) (cons (symbol-name (car cell)) (cdr cell))) (neomoon-get "read"))))
-    (pcase-dolist (`(,role . ,id) doc) (neomoon-remote--read-note role id))
-    (neomoon-transcript--read-shared doc)))
-
-(defun neomoon-remote--read-ask (role)
-  "Tell the desktop the marker of ROLE, once a burst."
-  (neomoon-defer (lambda () (neomoon-remote-read-tell role)) 1 (list 'neomoon-remote-read role)))
-
-(defun neomoon-remote--read-moved (&rest _)
-  "Tell the desktop each marker that moved here since it last heard."
-  (pcase-dolist (`(,role . ,id) (neomoon-get "ui/read"))
-    (unless (equal id (alist-get role neomoon-remote--read-told nil nil #'equal))
-      (neomoon-remote--read-ask role))))
-
-(defun neomoon-remote--read-shown (&rest _)
-  "Ask the desktop's marker of each role whose transcript is on screen."
-  (dolist (window (window-list nil 'no-minibuf))
-    (when (eq (neomoon-view-name (window-buffer window)) 'transcript)
-      (neomoon-remote--read-ask (car (split-string (buffer-local-value 'neomoon-view-arg (window-buffer window))))))))
-
-(defun neomoon-remote-read-start ()
-  "Share the marker at its moves, a shown transcript, the focus and a live link.
-A role without one waits for the desktop's: one made here would be told."
-  (setq neomoon-transcript-first-marker nil)
-  (neomoon-subscribe '("ui/read") #'neomoon-remote--read-moved)
-  (neomoon-subscribe '("read") #'neomoon-remote--read-pushed)
-  (add-hook 'window-buffer-change-functions #'neomoon-remote--read-shown)
-  (add-function :after after-focus-change-function #'neomoon-remote--read-shown)
-  (dolist (role neomoon-roles)
-    (neomoon-subscribe (list (concat "ui/shim/" role))
-                       (lambda (_) (when (eq (neomoon-get (concat "ui/shim/" role) 'state) 'live)
-                                     (neomoon-remote--read-ask role))))))
-
-(neomoon-app remote-read :points ((neomoon-start-hook . neomoon-remote-read-start)))
-
 
 ;;;; The client
 

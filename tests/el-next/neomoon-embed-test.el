@@ -17,7 +17,9 @@
 (defun neomoon-embed-test--load (&rest texts)
   "Make the session of r one question and the replies TEXTS, and draw it."
   (neomoon-state-load "session/r"
-                      `((session (state . "idle")) (turns ,@neomoon-embed-test--turns)
+                      `((session (state . "idle")
+                                 ,@(and-let* ((mark (neomoon-get "session/r" 'session 'read))) `((read . ,mark))))
+                        (turns ,@neomoon-embed-test--turns)
                         (blocks ((id . "u0") (turn . "t1") (type . "user") (text . "do the thing"))
                                 ,@(cl-loop for text in texts for i from 1
                                            collect `((id . ,(format "a%d" i)) (turn . "t1") (type . "text") (text . ,text)))
@@ -33,7 +35,8 @@
          (neomoon-region-away nil) (neomoon-region--hidden nil) (neomoon-embed-on ,on) (neomoon-roles '("r")) (kill-ring nil)
          (neomoon-op--inflight (make-hash-table :test #'equal)) (neomoon-op--resumed (make-hash-table :test #'equal)))
      (unwind-protect
-         (save-window-excursion
+         (cl-letf (((symbol-function 'neomoon-shim-send) (lambda (&rest _) "o")))
+          (save-window-excursion
            (neomoon-embed-test--load "Done.")
            (neomoon-region-apply 'focus)
            (neomoon-talk--start)
@@ -42,7 +45,7 @@
            (neomoon-embed--start)
            (select-window (neomoon-region-window 'main))
            (set-buffer (window-buffer))
-           ,@body)
+           ,@body))
        (dolist (b '("*nm:compose r*" "*nm:transcript r*"))
          (when (get-buffer b) (let ((kill-buffer-hook nil)) (kill-buffer b))))
        (neomoon-sched-cancel '(neomoon-talk-compose "r"))
@@ -200,7 +203,7 @@
 (ert-deftest neomoon-embed-the-unread-replies-are-reached-from-the-message ()
   (neomoon-embed-test--with t
     (evil-local-mode 1)
-    (neomoon-state-load "ui/read" '(("r" . "a1")))
+    (neomoon-state-apply "session/r" 'set '("session" "read") "a1")
     (neomoon-embed-test--load "Done." "Two." "Three.")
     (neomoon-talk-reply)
     (insert "Half")

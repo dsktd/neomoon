@@ -491,6 +491,16 @@
                        ('commands (buffer-substring (save-excursion (goto-char mid) (forward-line 1) (point))
                                                     (point-max)))))))
 
+(defun neomoon-transcript-test--session (marker)
+  "The `session' part of a document read up to MARKER, or to the mark held by now."
+  (let ((mark (or (neomoon-transcript--catchup-marker "manager") marker)))
+    `(session ,@(and mark `((read . ,mark))))))
+
+(defun neomoon-transcript-test--mark (id)
+  "Make ID the mark of manager, as a delta of the owner does."
+  (neomoon-state-apply "session/manager" 'set '("session" "read") id)
+  (neomoon-state-flush))
+
 (defmacro neomoon-transcript-test--with (name &rest body)
   "Run BODY with fixture NAME loaded as the session of role manager, in UTC-5."
   (declare (indent 1))
@@ -500,7 +510,8 @@
      (neomoon-state-load "roles" '((manager . "Manager")))
      (unwind-protect
          (cl-letf (((symbol-function 'get-buffer-window) (lambda (&rest _) t))
-                   ((symbol-function 'get-buffer-window-list) (lambda (&rest _) nil)))
+                   ((symbol-function 'get-buffer-window-list) (lambda (&rest _) nil))
+                   ((symbol-function 'neomoon-shim-send) (lambda (&rest _) "o")))
            (neomoon-state-load "session/manager"
                           (neomoon-test-json (expand-file-name ,(format "fixtures/%s.state.json" name)
                                                           neomoon-transcript-test--dir)))
@@ -1258,46 +1269,48 @@ followed the pointer after the button was up (12-25)."
 ;;;; New since you looked
 
 (ert-deftest neomoon-transcript-unread-span-is-the-replies-after-the-marker-and-moves-only-with-the-readers-point ()
-  "The marker row stands before the first reply after ui/read, the span is bar then end,
+  "The marker row stands before the first reply after the session's mark, the span is bar then end,
 the last read one is hollow; the end on screen moves nothing, point on a reply, or after
-it in the chat, moves the marker to it."
+it in the chat, moves the mark to it."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
         (neomoon-state--subs nil) (neomoon-view--live nil) (seen nil))
     (neomoon-state-load "session/manager"
-                        `((turns ((id . "t") (started . 1000) (state . "done")))
+                        `((session (read . "r1"))
+                          (turns ((id . "t") (started . 1000) (state . "done")))
                           (blocks ,@(mapcar (lambda (i) `((id . ,i) (type . "text") (turn . ,i) (text . ,i))) '("r1" "r2" "r3" "r4")))
                           (agents)))
-    (neomoon-state-load "ui/read" '(("manager" . "r1")))
     (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) '(w)))
+              ((symbol-function 'neomoon-shim-send) (lambda (&rest _) "o"))
               ((symbol-function 'pos-visible-in-window-p) (lambda (&rest _) t)))
       (let ((nodes (neomoon-transcript--nodes "manager")))
         (should (equal (mapcar #'car (seq-take nodes 5)) '("r1" "unread" "r2" "r3" "r4")))
         (should (equal (cdr (assoc "unread" nodes)) '(unread 3 ("r2" "r3" "r4"))))
         (should (equal (mapcar (lambda (id) (car (last (cdr (assoc id nodes))))) '("r1" "r2" "r3" "r4")) '(read bar bar bar))))
-      (should (equal (neomoon-get "ui/read") '(("manager" . "r1")))))   ; on screen is not read
+      (should (equal (neomoon-transcript--catchup-marker "manager") "r1")))   ; on screen is not read
     ;; point in a transcript buffer: one reply at a time, only the first unread one is read by
     ;; point on it (the user, 12-18); point further on marks nothing; the marker never goes back
     (let ((buf (neomoon-view-open 'transcript "manager")))
       (unwind-protect
-          (with-current-buffer buf
-            (set-window-buffer (selected-window) buf)
-            (goto-char (neomoon-view-pos "r3")) (neomoon-transcript--read)
-            (should (equal (neomoon-get "ui/read") '(("manager" . "r1"))))
-            (goto-char (neomoon-view-pos "r2")) (neomoon-transcript--read)
-            (should (equal (neomoon-get "ui/read") '(("manager" . "r2"))))
-            (neomoon-state-flush) (neomoon-view-render)
-            (goto-char (neomoon-view-pos "r3")) (neomoon-transcript--read)
-            (should (equal (neomoon-get "ui/read") '(("manager" . "r3")))))
+          (cl-letf (((symbol-function 'neomoon-shim-send) (lambda (&rest _) "o")))
+            (with-current-buffer buf
+              (set-window-buffer (selected-window) buf)
+              (goto-char (neomoon-view-pos "r3")) (neomoon-transcript--read)
+              (should (equal (neomoon-transcript--catchup-marker "manager") "r1"))
+              (goto-char (neomoon-view-pos "r2")) (neomoon-transcript--read)
+              (should (equal (neomoon-transcript--catchup-marker "manager") "r2"))
+              (neomoon-state-flush) (neomoon-view-render)
+              (goto-char (neomoon-view-pos "r3")) (neomoon-transcript--read)
+              (should (equal (neomoon-transcript--catchup-marker "manager") "r3"))))
         (kill-buffer buf)))))
 
 (ert-deftest neomoon-transcript-switching-to-an-unread-chat-puts-point-on-its-marker-row ()
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
         (neomoon-state--subs nil) (neomoon-view--live nil))
     (neomoon-state-load "session/manager"
-                        `((turns ((id . "t") (started . 1000) (state . "done")))
+                        `((session (read . "r1"))
+                          (turns ((id . "t") (started . 1000) (state . "done")))
                           (blocks ,@(mapcar (lambda (i) `((id . ,i) (type . "text") (turn . "t") (text . ,i))) '("r1" "r2")))
                           (agents)))
-    (neomoon-state-load "ui/read" '(("manager" . "r1")))
     (let ((buf (neomoon-transcript-open "manager")))
       (unwind-protect
           (with-current-buffer buf
@@ -1308,7 +1321,7 @@ it in the chat, moves the marker to it."
             (should (= (window-point) (point)))
             (should (equal (marker-position (mark-marker)) 1))
             ;; nothing unread: point stays
-            (neomoon-state-load "ui/read" '(("manager" . "r2")))
+            (neomoon-transcript-test--mark "r2")
             (neomoon-view-render)
             (goto-char (point-min))
             (neomoon-transcript--shown (selected-window))
@@ -1323,16 +1336,17 @@ replies IDS, read up to MARKER; (hold IDS) makes IDS what its session holds."
   (declare (indent 2))
   `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state-flush-hook nil)
          (neomoon-state--subs nil) (neomoon-view--live nil) (window-buffer-change-functions nil))
-     (cl-flet ((hold (ids) (neomoon-state-load "session/manager"
-                                               `((turns ((id . "t") (started . 1000) (state . "done")))
-                                                 (blocks ,@(mapcar (lambda (i) `((id . ,i) (type . "text") (turn . "t") (text . ,i))) ids))
-                                                 (agents)))))
-       (hold ,ids)
-       (neomoon-state-load "ui/read" (and ,marker (list (cons "manager" ,marker))))
-       (let ((buf (neomoon-transcript-open "manager")))
-         (unwind-protect
-             (with-current-buffer buf (set-window-buffer (selected-window) buf) ,@body)
-           (kill-buffer buf))))))
+     (cl-letf (((symbol-function 'neomoon-shim-send) (lambda (&rest _) "o")))
+       (cl-flet ((hold (ids) (neomoon-state-load "session/manager"
+                                                 `(,(neomoon-transcript-test--session ,marker)
+                                                   (turns ((id . "t") (started . 1000) (state . "done")))
+                                                   (blocks ,@(mapcar (lambda (i) `((id . ,i) (type . "text") (turn . "t") (text . ,i))) ids))
+                                                   (agents)))))
+         (hold ,ids)
+         (let ((buf (neomoon-transcript-open "manager")))
+           (unwind-protect
+               (with-current-buffer buf (set-window-buffer (selected-window) buf) ,@body)
+             (kill-buffer buf)))))))
 
 (ert-deftest neomoon-transcript-a-chat-that-grew-while-hidden-opens-on-its-marker-row ()
   "Its window hook ran on the text drawn before it was hidden, which had no marker row."
@@ -1366,16 +1380,35 @@ replies IDS, read up to MARKER; (hold IDS) makes IDS what its session holds."
       (goto-char (1- (neomoon-view-pos "rule:chat"))) (neomoon-transcript--read)
       (should (equal (neomoon-transcript--catchup-marker "manager") "r2")))))
 
-(ert-deftest neomoon-transcript-a-marker-that-comes-before-its-reply-waits-for-it ()
-  "Another editor's marker can be ahead of the replies held here; dropped, a read reply came as unread."
-  (neomoon-transcript-unread-test--with "r1" '("r1" "r2")
-    (neomoon-transcript--read-shared '(("manager" . "r3")))
-    (should (equal (neomoon-transcript--catchup-marker "manager") "r1"))
-    (hold '("r1" "r2" "r3" "r4"))
-    (neomoon-state-flush)
-    (should (equal (neomoon-transcript--catchup-marker "manager") "r3"))
-    (should-not (memq #'neomoon-transcript--read-ahead neomoon-state-flush-hook))   ; nothing left to wait for
-    (should (= (neomoon-transcript-catchup-count "manager") 1))))
+(ert-deftest neomoon-transcript-a-mark-ahead-of-what-is-held-is-never-moved-back ()
+  "The mark is of a reply this replica does not hold: nothing counts as unread, and point
+on an older reply, or marking the newest held, does not move it."
+  (neomoon-transcript-unread-test--with "r9" '("r1" "r2" "r3")
+    (should (= (neomoon-transcript-catchup-count "manager") 0))
+    (goto-char (neomoon-view-pos "r1")) (neomoon-transcript--read)
+    (neomoon-transcript--catchup-mark "manager")
+    (should (equal (neomoon-transcript--catchup-marker "manager") "r9"))))
+
+(ert-deftest neomoon-transcript-a-mark-from-the-owner-updates-the-unread-count ()
+  "Another screen read the replies: its mark comes as a delta, and the count and the row follow."
+  (neomoon-transcript-unread-test--with "r1" '("r1" "r2" "r3")
+    (should (= (neomoon-transcript-catchup-count "manager") 2))
+    (should (neomoon-view-cell "unread"))
+    (neomoon-transcript-test--mark "r3")
+    (neomoon-view-render)
+    (should (= (neomoon-transcript-catchup-count "manager") 0))
+    (should-not (neomoon-view-cell "unread"))))
+
+(ert-deftest neomoon-transcript-reading-one-role-sends-only-its-mark ()
+  "An editor behind on one role (r2 not come) reads another: no mark of the first goes out."
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
+        (neomoon-state--subs nil) sent)
+    (neomoon-state-load "session/manager" '((session (read . "r2")) (blocks ((id . "r1") (type . "text")))))
+    (neomoon-state-load "session/mechanic" '((session (read . "m1")) (blocks ((id . "m1") (type . "text")) ((id . "m2") (type . "text")))))
+    (cl-letf (((symbol-function 'neomoon-shim-send) (lambda (role op _) (push (list role (alist-get 'block op)) sent))))
+      (neomoon-transcript--catchup-mark "mechanic" "m2"))
+    (should (equal sent '(("mechanic" "m2"))))
+    (should (equal (neomoon-transcript--catchup-marker "manager") "r2"))))
 
 ;; A reply that arrives while the user sits at the chat's end (task 23).
 
@@ -1394,7 +1427,8 @@ makes the session hold those replies, an (ID . STATE) one in STATE, and flushes.
          (cl-flet ((arrive (&rest ids)
                      (neomoon-state-load
                       "session/manager"
-                      `((turns ((id . "t") (started . 1000) (state . "done")))
+                      `(,(neomoon-transcript-test--session nil)
+                        (turns ((id . "t") (started . 1000) (state . "done")))
                         (blocks ,@(mapcar (lambda (i) `((id . ,(if (consp i) (car i) i)) (type . "text") (turn . "t") (text . "x")
                                                          (state . ,(if (consp i) (cdr i) "closed"))))
                                           ids))
@@ -1499,28 +1533,18 @@ last line, so what is within a window's height above it will be seen."
   `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
          (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-region--defaults nil))
      (neomoon-state-load "session/manager"
-                    `((blocks . [,(neomoon-transcript-catchup-test--block "r1") ,(neomoon-transcript-catchup-test--block "x" "sub")
+                    `((session ,@(and ,marker (list (cons 'read ,marker))))
+                      (blocks . [,(neomoon-transcript-catchup-test--block "r1") ,(neomoon-transcript-catchup-test--block "x" "sub")
                                  ,(neomoon-transcript-catchup-test--block "r2") ,(neomoon-transcript-catchup-test--block "r3")])))
-     (when ,marker (neomoon-state-load "ui/read" `(("manager" . ,,marker))))
-     ,@body))
-
-(ert-deftest neomoon-transcript-unread-mark-moves-only-forward-and-answers-the-marker ()
-  "The phone's reading moves the desktop's marker forward, never back; the answer is the marker."
-  (neomoon-transcript-catchup-test--with "r2"
-    (should (equal (neomoon-api-call '("unread" "mark" "role" "manager" "id" "r1")) "ok\nr2"))
-    (should (equal (neomoon-api-call '("unread" "mark" "role" "manager")) "ok\nr2"))
-    (should (equal (neomoon-api-call '("unread" "mark" "role" "manager" "id" "r3")) "ok\nr3"))
-    (should (equal (neomoon-transcript--catchup-marker "manager") "r3"))))
+     (cl-letf (((symbol-function 'neomoon-shim-send) (lambda (&rest _) "o")))
+       ,@body)))
 
 (ert-deftest neomoon-transcript-a-read-reply-never-turns-unread-again ()
-  "The marker never goes back: not by a caller with an older id, not by the read file
-another editor wrote with an older marker; a later one in that file moves it on."
+  "The mark never goes back by a caller with an older id."
   (neomoon-transcript-catchup-test--with "r2"
     (neomoon-transcript--catchup-mark "manager" "r1")
     (should (equal (neomoon-transcript--catchup-marker "manager") "r2"))
-    (neomoon-transcript--read-shared '(("manager" . "r1")))
-    (should (equal (neomoon-transcript--catchup-marker "manager") "r2"))
-    (neomoon-transcript--read-shared '(("manager" . "r3") ("gone" . "x")))
+    (neomoon-transcript--catchup-mark "manager" "r3")
     (should (equal (neomoon-transcript--catchup-marker "manager") "r3"))))
 
 (ert-deftest neomoon-transcript-catchup-counts-replies-after-the-marker ()
@@ -1533,11 +1557,11 @@ another editor wrote with an older marker; a later one in that file moves it on.
         (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-region--defaults nil)
         (b #'neomoon-transcript-catchup-test--block))
     (neomoon-state-load "session/manager"
-                   `((blocks . [,(funcall b "r1") ,(funcall b "n1" nil "t2") ,(funcall b "r2" nil "t2")
+                   `((session (read . "r1"))
+                     (blocks . [,(funcall b "r1") ,(funcall b "n1" nil "t2") ,(funcall b "r2" nil "t2")
                                 ,(funcall b "p" nil "t3") ,(funcall b "r3" nil "t3")])))
-    (neomoon-state-load "ui/read" '(("manager" . "r1")))
     (should (equal (mapcar (lambda (x) (alist-get 'id x)) (neomoon-transcript-catchup-unread "manager")) '("n1" "r2" "p" "r3")))
-    (neomoon-state-load "ui/read" '(("manager" . "n1")))
+    (neomoon-transcript-test--mark "n1")
     (should (= (neomoon-transcript-catchup-count "manager") 3))))
 
 (ert-deftest neomoon-transcript-a-status-reply-starts-no-unread-span ()
@@ -1548,13 +1572,12 @@ another editor wrote with an older marker; a later one in that file moves it on.
              `((type . "text") (id . ,id) (turn . ,id) (text . ,(concat status id)) (state . ,(if open "open" "closed")))))
         (ids (lambda () (mapcar (lambda (x) (alist-get 'id x)) (neomoon-transcript-catchup-unread "manager"))))
         (mark "<!-- status -->\n"))
-    (neomoon-state-load "ui/read" '(("manager" . "r1")))
-    (neomoon-state-load "session/manager" `((blocks . [,(funcall b "r1") ,(funcall b "s1" mark) ,(funcall b "s2" mark)])))
+    (neomoon-state-load "session/manager" `((session (read . "r1")) (blocks . [,(funcall b "r1") ,(funcall b "s1" mark) ,(funcall b "s2" mark)])))
     (should-not (funcall ids))
-    (neomoon-state-load "session/manager" `((blocks . [,(funcall b "r1") ,(funcall b "s1" mark) ,(funcall b "r2")
-                                                       ,(funcall b "s2" mark) ,(funcall b "r3")])))
+    (neomoon-state-load "session/manager" `((session (read . "r1")) (blocks . [,(funcall b "r1") ,(funcall b "s1" mark) ,(funcall b "r2")
+                                                                              ,(funcall b "s2" mark) ,(funcall b "r3")])))
     (should (equal (funcall ids) '("r2" "s2" "r3")))
-    (neomoon-state-load "ui/read" '(("manager" . "r2")))
+    (neomoon-transcript-test--mark "r2")
     (should (equal (funcall ids) '("r3")))
     ;; the mark is still being written
     (should (neomoon-transcript--status-p '((text . "<!-- sta") (state . "open"))))
@@ -1572,9 +1595,13 @@ another editor wrote with an older marker; a later one in that file moves it on.
   (neomoon-transcript-catchup-test--with nil
     (should (= (neomoon-transcript-catchup-count "manager") 0))))
 
-(ert-deftest neomoon-transcript-catchup-a-marker-no-longer-held-makes-all-unread ()
+(ert-deftest neomoon-transcript-catchup-a-mark-older-than-the-held-blocks-makes-all-unread ()
+  "Older blocks not held (a windowed snapshot, the owner's pruning): the mark is one of them."
   (neomoon-transcript-catchup-test--with "gone"
-    (should (= (neomoon-transcript-catchup-count "manager") 3))))
+    (neomoon-state-set-meta "session/manager" '(:epoch "e" :seq 1 :base 5))
+    (should (= (neomoon-transcript-catchup-count "manager") 3))
+    (neomoon-transcript--catchup-mark "manager")
+    (should (equal (neomoon-transcript--catchup-marker "manager") "r3"))))
 
 (ert-deftest neomoon-transcript-catchup-reads-a-reply-of-an-earlier-epoch ()
   "The count holds the replies kept under `older', so the reader has to show them."

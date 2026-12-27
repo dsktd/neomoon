@@ -80,8 +80,7 @@ shared code of `container/emacs-next/`:
 
 What is the device's own: the transport, `neomoon-remote` (all in `remote/neomoon-remote.el`), the boot (`nm-boot`) and
 the apps it names in `neomoon-apps`: `remote-telemetry` (new error signatures of `neomoon-heal` go to the gateway as
-telemetry), `remote-update` (the update, below), `remote-read` (the read marker is the desktop's: a reading here moves it
-there, through the gateway's `api` action `unread mark`, and the desktop's moves this one forward, also pushed as the relayed document `read`) and, on Android, `phone-touch` in `phone/neomoon-phone.el` (the compose
+telemetry), `remote-update` (the update, below) and, on Android, `phone-touch` in `phone/neomoon-phone.el` (the compose
 box is as tall as its text, with the keyboard while it is selected) and `phone-attach` (`SPC A` attaches a file, `SPC I` the newest
 screenshot of the system's folder, as the box's + does; sharing to Neomoon asks which session gets it; "Open with" from another app attaches the file to the compose box through
 `POST /upload`). Nothing goes through the desktop's editor. A
@@ -89,8 +88,8 @@ document whose owner is down is named on the strip; `tasks` and `inbox` need the
 (see `docs/session-shim.md`). The doctor's summary and the tracker queue are not relayed
 yet, so they have no row. Files live under `~/.emacs.d/nm-remote/`, in a directory of their own:
 `nm-boot.el`, `ca.pem`, `versions/<version>/` (the code), the pointers `current`,
-`good` and `failed`, under `.services/editor/a/ui/` the pending messages, drafts and settings, and
-`.services/emacs/next/read.eld`, the read marker.
+`good` and `failed`, and under `.services/editor/a/ui/` the pending messages, drafts and settings. What was
+read is not the device's: each session keeps it (`docs/session-shim.md`).
 
 ## The boot
 

@@ -1187,28 +1187,35 @@ transcript, each (KEY widget DRAW DATA); DRAW is called with DATA and the role."
 
 (defvar-local neomoon-transcript--earlier-note nil "The earlier-turns row's note: loading, or why not.")
 
-;; New since you looked (B1, 12-14, task 549): the read marker of ui/read, which the catch-up
-;; keeps too, is the last reply read; the replies after it are the unread span, drawn on the
-;; gutter.  The reader's point moves the marker (`neomoon-transcript--read'), and a reply that
-;; arrives under the user's eyes (`neomoon-transcript--arrived'); what is merely on screen does not.
-(defun neomoon-transcript--after (texts marker)
-  "The text blocks in TEXTS after MARKER, oldest first: a tail of TEXTS, no copy.
-Every one counts (the user, 12-18): a read one never follows an unread one.
-A MARKER not in TEXTS leaves every one unread."
-  (let ((at (cl-position marker texts :key (lambda (b) (alist-get 'id b)) :test #'equal)))
+;; New since you looked (B1, 12-14, task 549): the session's read mark, `session.read', which its
+;; owner keeps for every editor, phone and host, is the last reply read; the replies after it are
+;; the unread span, drawn on the gutter.  The reader's point moves the mark
+;; (`neomoon-transcript--read'), and a reply that arrives under the user's eyes
+;; (`neomoon-transcript--arrived'); what is merely on screen does not.
+(defun neomoon-transcript--read-at (role texts marker)
+  "Where in TEXTS, ROLE's replies, the read mark MARKER is: its index.
+-1 when it is older than all of them, older blocks not being held; nil when it
+is otherwise not held, this replica is behind it."
+  (or (cl-position marker texts :key (lambda (b) (alist-get 'id b)) :test #'equal)
+      (and (> (or (plist-get (neomoon-state-meta (concat "session/" role)) :base) 0) 0) -1)))
+
+(defun neomoon-transcript--after (texts id)
+  "The text blocks in TEXTS after ID, oldest first: a tail of TEXTS, no copy.
+All of them when ID is not in TEXTS."
+  (let ((at (cl-position id texts :key (lambda (b) (alist-get 'id b)) :test #'equal)))
     (nthcdr (if at (1+ at) 0) texts)))
 
-(defun neomoon-transcript--new (texts marker)
-  "The unread blocks in TEXTS, those after MARKER from the first that is no status.
-A status reply starts no unread span, but one inside a span stays in it."
-  (seq-drop-while #'neomoon-transcript--status-p (neomoon-transcript--after texts marker)))
-
-(defvar neomoon-transcript-first-marker t
-  "Non-nil: a role with no marker yet has read all; nil on a remote.")
+(defun neomoon-transcript--new (role texts marker)
+  "The unread blocks of TEXTS, ROLE's: after MARKER, from the first that is no status.
+Every one counts (the user, 12-18): a read one never follows an unread one.
+None when MARKER is ahead of TEXTS.  A status reply starts no unread span, but
+one inside a span stays in it."
+  (when-let* ((at (neomoon-transcript--read-at role texts marker)))
+    (seq-drop-while #'neomoon-transcript--status-p (nthcdr (1+ at) texts))))
 
 (defun neomoon-transcript--first-mark (role)
-  "Give ROLE its first marker, its newest reply, when it has none."
-  (when (and neomoon-transcript-first-marker (not (neomoon-transcript--catchup-marker role)))
+  "Give ROLE its first mark, its newest reply, when it has none."
+  (unless (neomoon-transcript--catchup-marker role)
     (neomoon-transcript--catchup-mark role)))
 
 (defun neomoon-transcript--unread (role texts)
@@ -1216,7 +1223,7 @@ A status reply starts no unread span, but one inside a span stays in it."
 With no marker none is unread."
   (neomoon-transcript--first-mark role)
   (let ((marker (neomoon-transcript--catchup-marker role)))
-    (cons marker (and marker (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--new texts marker))))))
+    (cons marker (and marker (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--new role texts marker))))))
 
 (defun neomoon-transcript--shown (window)
   "Unread replies in a buffer switched to in the selected WINDOW: point goes to
@@ -1294,7 +1301,7 @@ stays unread.  As with point, none is read before the one before it."
                       (window (neomoon-transcript--watched role))
                       (marker (neomoon-transcript--catchup-marker role)))
             (let (read)
-              (cl-loop for b in (neomoon-transcript--new (neomoon-transcript--catchup-texts role) marker)
+              (cl-loop for b in (neomoon-transcript--new role (neomoon-transcript--catchup-texts role) marker)
                        for id = (alist-get 'id b)
                        while (and (member id new) (neomoon-transcript--end-visible-p id window))
                        do (setq read id))
@@ -2453,7 +2460,7 @@ On a Live agent row open the agent's detail; else open or fold the row."
 
 (neomoon-defview transcript
   :reads (lambda (role) (append (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(blocks older turns agents session permissions usage)) ; not stream
-                                (list (list (concat "ui/shim/" role)) (list "ui/read") (list "ui/shape") (list "ui/ops") (list "ui/widgets") (list "role-colours") (list "tasks") (list "tracker"))))
+                                (list (list (concat "ui/shim/" role)) (list "ui/shape") (list "ui/ops") (list "ui/widgets") (list "role-colours") (list "tasks") (list "tracker"))))
   :nodes #'neomoon-transcript--nodes
   :draw #'neomoon-transcript--draw
   :keys (define-keymap "TAB" #'neomoon-transcript-tab "<backtab>" #'neomoon-transcript-button-previous
@@ -2542,40 +2549,26 @@ every flush."
         texts))))
 
 (defun neomoon-transcript--catchup-marker (role)
-  "The id of the newest reply of ROLE that was read, or nil."
-  (alist-get role (neomoon-get "ui/read") nil nil #'equal))
-
-(defvar neomoon-transcript--ahead nil "The markers that came before their reply is held: (ROLE . ID).")
-
-(defun neomoon-transcript--read-ahead ()
-  "At a flush: move the markers whose reply has come."
-  (pcase-dolist (`(,role . ,id) (prog1 neomoon-transcript--ahead (setq neomoon-transcript--ahead nil)))
-    (neomoon-transcript--catchup-mark role id))
-  (unless neomoon-transcript--ahead (remove-hook 'neomoon-state-flush-hook #'neomoon-transcript--read-ahead)))
+  "The id of the newest reply of ROLE that was read, on any screen, or nil."
+  (neomoon-get (concat "session/" role) 'session 'read))
 
 (defun neomoon-transcript--catchup-mark (role &optional id)
-  "Move the read marker of ROLE forward to the reply ID, default its newest.
-Never back: an ID not after the marker changes nothing, so a caller with a
-stale view (drawn before the marker moved) cannot unread a reply.  An ID not
-held, another editor's marker, waits for its reply, or is the first."
-  (let* ((ids (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--catchup-texts role)))
-         (id (or id (car (last ids)))) (marker (neomoon-transcript--catchup-marker role))
-         (at (cl-position id ids :test #'equal)) (was (cl-position marker ids :test #'equal)))
-    (cond ((and id (if at (or (null was) (> at was)) (null marker)))
-           (neomoon-ui-set "read" (cons (cons role id) (assoc-delete-all role (copy-alist (neomoon-get "ui/read"))))))
-          ((and id (not at) (not (equal id marker)))
-           (setf (alist-get role neomoon-transcript--ahead nil nil #'equal) id)
-           (add-hook 'neomoon-state-flush-hook #'neomoon-transcript--read-ahead)))))
-
-(neomoon-api-define "unread mark" "Move the read marker of ROLE forward to the reply ID, the phone's reading; answer the marker."
-    ((role string :required t) (id string))
-  (when id (neomoon-transcript--catchup-mark role id))
-  (or (neomoon-transcript--catchup-marker role) ""))
+  "Move the read mark of ROLE forward to the reply ID, default its newest.
+Never back: an ID not after the mark changes nothing, so a caller with a stale
+view (drawn before the mark moved) cannot unread a reply.  Nor does one not
+held, or any while the mark is ahead of what is held."
+  (let* ((texts (neomoon-transcript--catchup-texts role))
+         (id (or id (alist-get 'id (car (last texts)))))
+         (to (cl-position id texts :key (lambda (b) (alist-get 'id b)) :test #'equal))
+         (marker (neomoon-transcript--catchup-marker role))
+         (was (if marker (neomoon-transcript--read-at role texts marker) -1)))
+    (when (and to was (> to was))
+      (neomoon-shim-read role id))))
 
 (defun neomoon-transcript-catchup-unread (role)
   "The unread replies of ROLE, oldest first; none unmarked."
   (when-let* ((marker (neomoon-transcript--catchup-marker role)))
-    (neomoon-transcript--new (neomoon-transcript--catchup-texts role) marker)))
+    (neomoon-transcript--new role (neomoon-transcript--catchup-texts role) marker)))
 
 (defun neomoon-transcript-catchup-count (role)
   "How many replies of ROLE are unread."
@@ -2649,30 +2642,13 @@ Left past the last reply is Done."
          (neomoon-region-tap (format " %d new " (neomoon-transcript-catchup-count role))
                         (lambda () (neomoon-transcript-catchup-open role)) 'neomoon-button-on))))
 
-(defun neomoon-transcript--read-file ()
-  "The file of read markers, one for all slots."
-  (neomoon-service-file "emacs/next/read.eld"))
-
-(defun neomoon-transcript--read-shared (doc)
-  "Take each marker of DOC, the read file the other slot wrote, only forward."
-  (pcase-dolist (`(,role . ,id) doc)
-    (when (and (stringp role) (stringp id)) (neomoon-transcript--catchup-mark role id))))
-
 (defun neomoon-transcript-catchup-follow (role)
-  "Count the unread replies of ROLE: its first reply that comes sets a marker."
+  "Count the unread replies of ROLE: its first reply that comes sets a mark."
   (when neomoon-transcript-catchup
     (neomoon-subscribe (list (concat "session/" role)) (lambda (_) (neomoon-transcript--first-mark role)))))
 
 (defun neomoon-transcript--catchup-start ()
-  "Keep the read marker of every role and the pill, where catch-up is on.
-The marker is loaded from its file; the first reply that comes sets one.
-Both editor slots keep the one file, not one of their own: each follows the
-other's writes forward, so a slot never writes back, or starts from, a marker
-older than the other's."
-  (neomoon-state-persist "ui/read" (neomoon-transcript--read-file))   ; the unread span of the transcript keeps it too
-  (neomoon-source-define "read/shared" #'neomoon-transcript--read-file (lambda (f) (car (neomoon-source-forms f))))
-  (neomoon-subscribe (list "read/shared") (lambda (_) (neomoon-transcript--read-shared (neomoon-get "read/shared"))))
-  (neomoon-source-watch "read/shared")
+  "Count every role's unread replies and offer the pill, where catch-up is on."
   (when neomoon-transcript-catchup
     (mapc #'neomoon-transcript-catchup-follow neomoon-roles)
     (neomoon-region-strip-add #'neomoon-transcript-catchup-pill)))
