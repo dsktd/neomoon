@@ -22,6 +22,8 @@ ev() {
 	      home.activation = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
 	      xdg.configFile = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
 	      systemd.user.services = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
+	      systemd.user.sockets = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
+	      nix.settings = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
 	      systemd.user.timers = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
 	      systemd.user.systemctlPath = lib.mkOption { type = lib.types.str; default = \"/bin/systemctl\"; };
 	      lib = lib.mkOption { type = lib.types.attrs; default = { }; };
