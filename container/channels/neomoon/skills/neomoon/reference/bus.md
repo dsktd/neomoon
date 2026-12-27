@@ -59,7 +59,7 @@ prints `{v, seq, tasks}`; the events after that `seq` are the changes since (des
 `design/state-owner/DESIGN.md` in the workspace root).
 
 Writers go through `container/neomoon-task` (run by path on the host too), never the daemon by name:
-each subagent of the primary session is `agent-<id>` (event-hook on SubagentStart/Stop; the
+each subagent of the primary session is `agent-<id>` (event-hook on SubagentStart/Stop, and on TaskStop, which ends what it stopped as failed with `cancelled: true`; the
 session's pid; resume `{agent, worktree, branch, brief, transcript}`, the brief kept in
 `tasks/briefs/<id>.md`), each run of a service
 `svc-<name>` (pid; a stop ends it), each script run by `neom cmd` on the host `cmd-<name>-<ts>` (pid, argv).

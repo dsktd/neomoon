@@ -130,6 +130,22 @@ class NeomoonTask(unittest.TestCase):
         subprocess.run([sys.executable, "-c", code, str(SCRIPT), json.dumps(event)], env=self.env, check=True)
         self.assertEqual(self.calls(), ["task end agent-a9 done", "task sweep"])
 
+    def test_a_stop_ends_the_agents_it_stopped(self):
+        (self.dir / "records").mkdir()
+        for tid, state, where in [("agent-a1", "running", "workflows/wf_1-a/"), ("agent-a2", "done", "workflows/wf_1-a/"),
+                                  ("agent-a3", "running", "workflows/wf_1-ab/"), ("agent-a4", "running", "")]:
+            record = {"id": tid, "state": state, "resume": {"transcript": f"/p/s1/subagents/{where}{tid}.jsonl"}}
+            (self.dir / "records" / f"{tid}.json").write_text(json.dumps(record))
+        launch = "Task ID: w1\nTranscript dir: /p/s1/subagents/workflows/wf_1-a\nScript file: /p/s1/workflows/scripts/x-wf_1-a.js"
+        (self.dir / "s1.jsonl").write_text(json.dumps({"content": "hi"}) + "\n" + json.dumps({"content": launch}) + "\n")
+        code = ("import importlib.machinery as m, io, sys; mod = m.SourceFileLoader('t', sys.argv[1]).load_module(); "
+                "mod.in_role_session = lambda: True; mod.agent_hook(io.StringIO(sys.argv[2]))")
+        for stop in ("w1", "a4"):
+            event = {"hook_event_name": "PostToolUse", "tool_name": "TaskStop", "tool_input": {"task_id": stop},
+                     "transcript_path": str(self.dir / "s1.jsonl")}
+            subprocess.run([sys.executable, "-c", code, str(SCRIPT), json.dumps(event)], env=self.env, check=True)
+        self.assertEqual(self.calls(), ['task end agent-a1 failed {"cancelled": true}', 'task end agent-a4 failed {"cancelled": true}'])
+
     def test_item_from_description_or_task_line(self):
         mod = load()
         self.assertEqual(mod.item_of("#369 add item", "x"), "369")

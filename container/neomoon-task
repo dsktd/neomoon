@@ -18,7 +18,8 @@
                                     `agent-<id>` task per subagent of a role session (owner: that role), with
                                     the session's pid and a resume field (brief, worktree, branch); the
                                     tracker item it names goes DOING when it is TODO, NEXT or WAIT; one that
-                                    is silent for an hour is lost at the next agent's end
+                                    is silent for an hour is lost at the next agent's end. PostToolUse of
+                                    TaskStop too: the agents it stopped end failed, `cancelled`
   neomoon-task step                 Claude Code PreToolUse / PostToolUse / PermissionRequest hook (stdin) of
                                     a subagent: its record's step (the Bash description, else the tool and
                                     a short path or pattern), wait (agent, lock or user, cleared at
@@ -216,7 +217,7 @@ def item_of(description, brief):
     return found.group(1) if found else None
 
 
-# An agent stopped with its parent never says so. Its steps are its heartbeat: silent for three of these
+# An agent stopped other than by TaskStop (with its session) never says so. Its steps are its heartbeat: silent for three of these
 # (an hour) a sweep has it lost, and one that reports after all runs again.
 AGENT_BEAT = "1200"
 
@@ -268,15 +269,45 @@ def start_item(item):
         pass
 
 
+def stopped(event):
+    """The running agent records a TaskStop ended: the agent of that task id, or all of a workflow's run,
+    whose directory the launch names beside the task id in the session's transcript."""
+    stop = (event.get("tool_input") or {}).get("task_id")
+    if not stop:
+        return []
+    run = None
+    try:
+        with open(event.get("transcript_path") or "") as f:
+            launch = next((line for line in f if f"Task ID: {stop}\\n" in line), "")
+        run = re.search(r"/workflows/wf_[\w-]+", launch)
+    except OSError:
+        pass
+    out = []
+    for file in sorted(TASKS.glob("agent-*.json")):
+        try:
+            record = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        path = (record.get("resume") or {}).get("transcript") or ""
+        if record.get("state") == "running" and (
+                record["id"] == f"agent-{stop}".lower() or run and f"{run.group()}/" in path):
+            out.append(record["id"])
+    return out
+
+
 def agent_hook(stdin):
     try:
         event = json.loads(stdin.read() or "{}")
     except ValueError:
         return 0
     name, agent = event.get("hook_event_name"), event.get("agent_id")
-    if not agent or name not in ("SubagentStart", "SubagentStop") or not in_role_session():
+    stop = name == "PostToolUse" and event.get("tool_name") == "TaskStop"
+    if not (stop or agent and name in ("SubagentStart", "SubagentStop")) or not in_role_session():
         return 0
-    if name == "SubagentStart":
+    if stop:
+        for tid in stopped(event):
+            task("end", tid, "failed", '{"cancelled": true}', absent_ok=True)
+    elif name == "SubagentStart":
         agent_start(event)
     else:
         task("end", f"agent-{agent}".lower(), "done", absent_ok=True)
