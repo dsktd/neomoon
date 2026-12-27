@@ -923,7 +923,7 @@ reduced motion, or while it travels already."
     (neomoon-presence--travel-step)))
 
 (defconst neomoon-presence--gate-looks
-  '((ripple 1.7 0.05 (380 700)) (dust 1.6 0.4 (280 360)) (trace 11.0 0 (140 360)))
+  '((ripple 1.7 0.05 (290 520)) (dust 1.6 0.4 (280 360)) (trace 11.0 0 (140 360)))
   "The looks of the edge a wisp goes through: (NAME SECONDS LEAD (WIDTH HEIGHT)).
 LEAD is how long before the wisp is at the edge the look starts.")
 
@@ -946,10 +946,10 @@ SECONDS from its hop on, X the edge, OUT non-nil when it leaves; else nil."
                 (way (if (nth 3 cross) 'out 'in)) ((not (eq way (plist-get v :crossed)))))
       (plist-put v :crossed way)
       (pcase-dolist (`(,name ,secs ,lead (,wide ,high)) neomoon-presence--gate-looks)
-        (when (pcase name ; ripple: always
-                ('dust (eq (plist-get v :why) 'idle)) ; one that drops by for no reason
-                ('trace (and (nth 3 cross) (not (plist-get v :to)))) ; one of ours that is away
-                (_ t))
+        (when (pcase name
+                ('ripple (eq (plist-get v :why) 'show)) ; one that shows off
+                ('dust (not (eq (plist-get v :why) 'show)))
+                ('trace (and (nth 3 cross) (not (plist-get v :to))))) ; one of ours that is away
           (let ((rect (list (if (= 0 (nth 1 cross)) 0 (- (nth 1 cross) wide)) (- (nth 2 cross) (/ high 2)) wide high))
                 (rgb (neomoon-presence--wisp-rgb w)) (key (list 'neomoon-presence-gate (plist-get v :id) name)))
             (neomoon-defer (lambda ()
@@ -1858,11 +1858,11 @@ Return non-nil when asked."
 (pcase-dolist
     (`(,kind . ,wgsl)
      '((gate-ripple . "    let d = length(o);
-    let f = x * 260.0;
+    let f = x * 180.0;
     let ring = sin((d - f) / 5.0) * exp(-(d - f) * (d - f) / 420.0) * (1.0 - x) * live;
     let dir = vec2<f32>(o.x * side, o.y) / max(d, 1.0);
-    px = shot(p + dir * ring * 9.0 * s);
-    k = max(ring, 0.0) * 0.45 + exp(-d * d / 500.0) * (1.0 - x) * (1.0 - x) * live * 0.5;\n")
+    px = shot(p + dir * ring * 5.0 * s);
+    k = max(ring, 0.0) * 0.25 + exp(-d * d / 500.0) * (1.0 - x) * (1.0 - x) * live * 0.3;\n")
        (gate-dust . "    for (var i = 0; i < 16; i = i + 1) {
       let h1 = fract(sin(f32(i) * 12.9898 + 1.0) * 43758.5453);
       let h2 = fract(sin(f32(i) * 78.233 + 2.0) * 24634.6345);

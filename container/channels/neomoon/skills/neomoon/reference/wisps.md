@@ -19,8 +19,8 @@ The presence file (`apps/neomoon-presence.el`) is five apps, each switched off a
   is done, to join a role there whose running turn changes the same file (once for the two and the file), and,
   after five minutes of rest, to drop by at a role there that starts a turn (one turn in five). The editors of
   both hosts follow the sessions of both, so each works the same visit out by itself.
-  Where it goes through the edge the text ripples; a faint glow stays at that edge while one of ours is away; one
-  that drops by for no reason also breaks up into motes and gathers again (`neomoon-presence--gate-looks`).
+  At the edge it breaks up into motes and gathers again; a faint glow stays there while one of ours is away. One
+  that shows off a long turn makes the text at the edge ripple instead (`neomoon-presence--gate-looks`).
 - `neomoon-presence-moments`: one short one-shot mark for a send, a subagent done, a landing, a green gate and a
   new error signature.
 - `neomoon-presence-persona`: a resting wisp gets a recipe (data: a motion 0 to 2 and a place;

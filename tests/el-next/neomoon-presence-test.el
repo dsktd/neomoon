@@ -635,12 +635,12 @@ Both take the name of the editor's host.  The desktop's first."
                (sort (cl-loop for key being the hash-keys of neomoon-sched--pending
                               when (eq (car-safe key) 'neomoon-presence-gate) collect (nth 2 key))
                      #'string<))))
-    ;; ours leaves: its trace stays; with nothing to do it goes as dust too
-    (should (equal '(ripple trace) (looks "a" "desktop" nil nil)))
-    (should (equal '(dust ripple trace) (looks "a" "desktop" 'idle nil)))
+    ;; ours leaves as dust and its trace stays; one that shows off ripples
+    (should (equal '(dust trace) (looks "a" "desktop" nil nil)))
+    (should (equal '(ripple trace) (looks "a" "desktop" 'show nil)))
     ;; a guest comes
-    (should (equal '(ripple) (looks "desktop:b" "a" nil 4)))
-    (should (equal '(dust ripple) (looks "desktop:b" "a" 'idle 4)))))
+    (should (equal '(dust) (looks "desktop:b" "a" nil 4)))
+    (should (equal '(ripple) (looks "desktop:b" "a" 'show 4)))))
 
 (ert-deftest neomoon-presence-travel-a-note-to-another-host-takes-the-wisp-away-and-back ()
   (neomoon-presence-test--wisp-with
