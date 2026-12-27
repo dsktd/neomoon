@@ -178,6 +178,14 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
     (should (eq (neomoon-get "ui/shim/m" 'state) 'down))
     (should (string-match-p "pair again" (neomoon-get "ui/shim/m" 'text)))))
 
+(ert-deftest neomoon-remote-link-the-sentinel-takes-the-process-and-its-event ()
+  ;; Emacs calls a sentinel with (PROC EVENT): a finished process is left alone
+  (let ((proc (make-pipe-process :name "neomoon-remote-link-test" :noquery t)))
+    (unwind-protect
+        (progn (process-put proc 'done t)
+               (should (neomoon-remote-link--step proc "open\n")))
+      (delete-process proc))))
+
 (ert-deftest neomoon-remote-link-a-real-request-reaches-a-server-and-brings-its-answer ()
   ;; the request itself, not the scripted queue: connect, send, read, parse
   (let* (got reply

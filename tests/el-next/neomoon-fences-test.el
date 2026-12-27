@@ -64,6 +64,14 @@
     (should-not (neomoon-fences-diff-body '((id . "r") (tool . "Read") (input (file_path . "/w/a")))))
     (should-not (neomoon-fences-diff-body '((id . "e") (tool . "Edit") (input (old_string . "a")))))))
 
+(ert-deftest neomoon-fences-diff-the-body-is-built-once-per-block ()
+  (neomoon-fences-test--diff-with
+   (let ((reads 0) (real (symbol-function 'neomoon-source-text)))
+     (cl-letf (((symbol-function 'neomoon-source-text) (lambda (f) (cl-incf reads) (funcall real f))))
+       (neomoon-fences-diff-body (neomoon-fences-test--diff-edit "b1" file "l5" "NEW"))
+       (neomoon-fences-diff-body (neomoon-fences-test--diff-edit "b1" file "l5" "NEW"))
+       (should (= reads 1))))))
+
 (ert-deftest neomoon-fences-diff-visit-goes-to-the-line ()
   (neomoon-fences-test--diff-with
    (save-window-excursion
@@ -259,6 +267,11 @@ LABEL of the drawn string TEXT; `seen' is TEXT as a reader sees it."
       (should (string-match-p "graph TD" s))
       (should (string-match-p "diagram not drawn: bad syntax" s)))
     (should (= neomoon-fences--mermaid-running 0))))
+
+(ert-deftest neomoon-fences-mermaid-other-fences-and-huge-sources-are-left-alone ()
+  (neomoon-fences-test--mermaid-with '("false")
+    (should-not (neomoon-fences--mermaid-draw (make-string (1+ neomoon-fences-mermaid-max) ?a)))
+    (should (string-match-p "echo" (neomoon-md-render "```sh\necho\n```")))))
 
 (provide 'neomoon-fences-test)
 ;;; neomoon-fences-test.el ends here

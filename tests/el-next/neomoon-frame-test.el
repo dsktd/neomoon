@@ -29,6 +29,44 @@
          (mapc #'kill-buffer (seq-filter (lambda (b) (string-prefix-p "*nm:" (buffer-name b)))
                                          (buffer-list)))))))
 
+(ert-deftest neomoon-region-menu-leaves-the-regions-alone ()
+  "A transient menu gets its own window in every shape; closing it gives the rows back."
+  (dolist (shape '(wide tall slim narrow))
+    (neomoon-region-test--with
+     (neomoon-region-apply shape)
+     (let* ((main (neomoon-region-window 'main)) (foot (neomoon-region-window 'foot))
+            (state (lambda () (mapcar (lambda (w) (list w (window-buffer w) (window-total-height w))) (list main foot))))
+            (before (funcall state)) (menu (get-buffer-create " *transient*")))
+       (unwind-protect
+           (let ((w (display-buffer menu '(display-buffer-in-side-window
+                                           (side . bottom) (dedicated . t) (inhibit-same-window . t)))))
+             (should (window-live-p w))
+             (should-not (memq w (list main foot)))
+             (should-not (window-parameter w 'window-side))
+             (should (eq (window-buffer main) (nth 1 (car before))))
+             (should (equal (nth 1 (funcall state)) (nth 1 before)))
+             (delete-window w)
+             (should (equal (funcall state) before)))
+         (kill-buffer menu))))))
+
+(ert-deftest neomoon-region-a-file-opened-from-a-side-goes-to-main ()
+  "find-file from a side region shows the file in the main window and splits nothing."
+  (dolist (shape '(wide tall slim narrow))
+    (dolist (from '(foot work stage))
+      (neomoon-region-test--with
+       (neomoon-region-apply shape)
+       (when-let* ((side (neomoon-region-window from)) ((window-parameter side 'window-side)))
+         (let ((windows (window-list nil 'no-minibuf (frame-first-window))) (main (neomoon-region-window 'main))
+               (shown (window-buffer side)) (file (find-file-noselect "AGENTS.md")))
+           (unwind-protect
+               (progn (select-window side)
+                      (pop-to-buffer-same-window file)
+                      (should (eq (selected-window) main))
+                      (should (eq (window-buffer main) file))
+                      (should (eq (window-buffer side) shown))
+                      (should (equal (window-list nil 'no-minibuf (frame-first-window)) windows)))
+             (kill-buffer file))))))))
+
 (ert-deftest neomoon-region-shows-the-default-and-then-the-pin ()
   (neomoon-region-test--with
    (neomoon-region-default 'main (lambda () (get-buffer-create "*nm:default*")))
@@ -49,6 +87,28 @@
 
 ;; The renderer is stubbed: the tests record what would reach the shader.  An
 ;; idle frame has no shader and no timer (P8, P9).
+
+(ert-deftest neomoon-region-narrow-shows-a-popping-buffer-in-the-main-window ()
+  "A phone has one window: *Messages* or a warning takes the main window, no split (12-13)."
+  (neomoon-region-test--with
+   (neomoon-region-default 'main (lambda () (get-buffer-create "*nm:main*")))
+   (neomoon-region-apply 'narrow)
+   (let ((n (length (window-list nil 'no-minibuf))) (win (neomoon-region-window 'main)))
+     (display-buffer (get-buffer-create "*Messages*"))
+     (should (= n (length (window-list nil 'no-minibuf))))
+     (should (equal (buffer-name (window-buffer win)) "*Messages*")))))
+
+;; corfu's popup, a small child frame, was laid out as a phone: its window took the regions (2026-12-24)
+(ert-deftest neomoon-region-a-popup-is-not-laid-out ()
+  (let (applied (neomoon-region-shape 'tall))
+    (cl-letf (((symbol-function 'frame-parent) (lambda (&rest _) 'parent))
+              ((symbol-function 'neomoon-region-apply) (lambda (&optional shape) (push shape applied)))
+              ((symbol-function 'neomoon-region-shape-for) (lambda (&rest _) 'narrow)))
+      (let ((noninteractive nil)) (neomoon-region-resized (selected-frame)))
+      (should-not applied)
+      (fset 'frame-parent #'ignore)
+      (let ((noninteractive nil)) (neomoon-region-resized (selected-frame)))
+      (should (equal applied '(narrow))))))
 
 (defvar neomoon-fx-test--shader nil "The last shader source installed, or `off'.")
 
@@ -89,6 +149,36 @@
    (cl-letf (((symbol-function 'neomacs-frame-shader-set-uniform) (lambda (n _) (when (eq n :fps) (error "bad name")))))
      (should (neomoon-fx-mark 'l 'led '(1 2 3 4) [1.0 1.0 1.0]))
      (should-not neomoon-fx--refused))))
+
+(ert-deftest neomoon-fx-writes-only-the-uniforms-that-changed ()
+  (neomoon-fx-test--with
+   (neomoon-fx-mark 'a 'led '(1 2 3 4) (neomoon-fx-rgb 'accent))
+   (let ((n (length neomoon-fx-test--written)))
+     (should (> n 0))
+     (neomoon-fx-update 'marks)
+     (should (= n (length neomoon-fx-test--written))))))
+
+;; 12-24: each mark of a streaming reply was measured in every flush, before the display had caught up.
+(ert-deftest neomoon-fx-a-mark-on-the-same-node-is-measured-by-the-place-job-not-again-in-the-flush ()
+  (neomoon-fx-test--with
+   (let* ((rect '(1 2 3 4)) (measured 0) (buf (current-buffer)) (rgb [1.0 1.0 1.0]))
+     (cl-letf (((symbol-function 'neomoon-fx-node-rect) (lambda (&rest _) (cl-incf measured) rect)))
+       (cl-flet ((at () (plist-get (alist-get 'c neomoon-fx--marks) :rect)))
+         (neomoon-fx-mark 'c 'caret (list buf "k" 'end) rgb) ; a new one at once
+         (should (= 1 measured))
+         (setq rect '(5 6 7 8))
+         (dotimes (_ 3) (neomoon-fx-mark 'c 'caret (list buf "k" 'end) rgb))
+         (should (= 1 measured))
+         (should (equal '(1 2 3 4) (at)))
+         (let ((timer (gethash 'neomoon-fx-place neomoon-sched--pending)))
+           (should timer)
+           (cancel-timer timer)
+           (funcall (timer--function timer)))
+         (should (= 2 measured))
+         (should (equal '(5 6 7 8) (at)))
+         (setq rect '(9 9 9 9))
+         (neomoon-fx-mark 'c 'caret (list buf "other" 'end) rgb) ; another node at once
+         (should (equal '(9 9 9 9) (at))))))))
 
 (ert-deftest neomoon-fx-a-one-shot-frees-its-slot-with-one-job-and-the-shader-goes ()
   (neomoon-fx-test--with
@@ -135,6 +225,14 @@
      (should (stringp neomoon-fx-test--shader))
      (should-not (funcall rest))
      (should (= 2 (length neomoon-fx--marks))))))
+
+(ert-deftest neomoon-fx-a-refused-shader-turns-effects-off-once ()
+  (neomoon-fx-test--with
+   (cl-letf (((symbol-function 'neomacs-frame-shader) (lambda (&rest _) (error "no uniforms")))
+             ((symbol-function 'display-warning) #'ignore))
+     (should-not (neomoon-fx-on 'marks))
+     (should-not (neomoon-fx-mark 'x 'led '(1 2 3 4) [1.0 1.0 1.0]))
+     (should (memq 'marks neomoon-fx--refused)))))
 
 (ert-deftest neomoon-fx-a-refused-shader-leaves-nothing-to-measure ()
   (neomoon-fx-test--with
@@ -206,6 +304,15 @@
 
 ;;;; Confirm
 
+(ert-deftest neomoon-fx-rgb-takes-any-colour-without-error ()
+  (should (= 3 (length (neomoon-fx-rgb 'bad))))
+  (should (= 3 (length (neomoon-fx-rgb 'no-such-role))))
+  (should (= 3 (length (neomoon-fx-rgb "not a colour"))))
+  (should (equal (neomoon-fx-rgb "#ffffff") [1.0 1.0 1.0]))
+  ;; a graphical GNU Emacs has an error for nil where batch has none: a full hold did nothing on the phone (12-26)
+  (cl-letf (((symbol-function 'color-name-to-rgb) (lambda (c &rest _) (should (stringp c)) '(0.5 0.5 0.5))))
+    (should (equal (neomoon-fx-rgb 'no-such-role) [0.5 0.5 0.5]))))
+
 (defmacro neomoon-confirm-test--with (kind &rest body)
   "Run BODY with a KIND confirm button shown; `n' counts its actions."
   (declare (indent 1))
@@ -217,6 +324,21 @@
          (cl-letf (((symbol-function 'message)
                     (lambda (f &rest a) (push (apply #'format f a) msgs))))
            ,@body)))))
+
+;; the drag of a divider whose window the layout took away (12-24)
+(ert-deftest neomoon-frame-a-drag-of-a-dead-window-ends-at-its-first-error ()
+  (let ((track-mouse 'dragging) (map (make-sparse-keymap)) (pre-command-hook nil) (this-command #'ignore)
+        (dead (save-window-excursion (let ((w (split-window))) (delete-window w) w))))
+    (define-key map [mouse-movement] (lambda () (interactive) nil))
+    (set-transient-map map t (lambda () (setq track-mouse nil)))
+    (let ((err (should-error (adjust-window-trailing-edge dead 3 t))))
+      ;; another error, or the same with no drag under way, is not taken
+      (should-not (neomoon-frame--drag-mend '(void-function foo) ""))
+      (let ((track-mouse nil)) (should-not (neomoon-frame--drag-mend err "")))
+      (should (neomoon-frame--drag-mend err "")))
+    (run-hooks 'pre-command-hook)   ; the next command
+    (should-not track-mouse)
+    (should-not overriding-terminal-local-map)))
 
 (defun neomoon-confirm-test--ev (type pos x ms &optional start)
   "A mouse event TYPE at POS, pixel X, time MS; START is a drag's start posn."
@@ -298,6 +420,14 @@
             (cancel-timer timer) (funcall (timer--function timer)))
           (should (= n 1)))))))
 
+(ert-deftest neomoon-confirm-a-drag-has-room-at-the-left-edge ()
+  (neomoon-confirm-test--with 'drag
+    (pcase-dolist (`(,from ,to ,want) '((30 4 1) (30 12 1) (10 0 1)))   ; 26 px; 18 px; under half the way
+      (let ((s (cadr (neomoon-confirm-test--ev 'down-mouse-1 4 from 0))))
+        (neomoon-confirm-down (list 'down-mouse-1 s))
+        (neomoon-confirm-up (neomoon-confirm-test--ev 'drag-mouse-1 3 to 300 s))
+        (should (= n want))))))
+
 (ert-deftest neomoon-confirm-cancel-and-the-keyboard ()
   (neomoon-confirm-test--with 'hold
     ;; a hold released off the button cancels, however long
@@ -326,6 +456,92 @@
         (should (eq (get-text-property (string-match "Drag" s) 'neomoon-widget-confirm s) 'drag))))))
 
 ;;;; Pointer
+
+(defmacro neomoon-frame-test--margin (lines &rest body)
+  "Run BODY with a buffer of LINES numbered lines alone in the selected window.
+`h' is its height and `m' the margin in force, 10 capped by the window."
+  (declare (indent 1))
+  `(save-window-excursion
+     (delete-other-windows)
+     (with-temp-buffer
+       (dotimes (i ,lines) (insert (format "%d\n" (1+ i))))
+       (set-window-buffer nil (current-buffer))
+       (let* ((neomoon-scroll-margin 10) (maximum-scroll-margin 0.25) (neomoon-scroll--last nil)
+              (h (floor (window-screen-lines))) (m (min 10 (floor (* h 0.25)))))
+         (cl-flet ((at (line) (goto-char (point-min)) (forward-line (1- line)))
+                   (top () (line-number-at-pos (window-start)))
+                   (run (event &optional command)
+                     (let ((last-command-event event) (this-command (or command 'next-line)))
+                       ;; batch Emacs draws nothing: the end of what the window would show
+                       (cl-letf (((symbol-function 'window-end)
+                                  (lambda (&rest _) (save-excursion (goto-char (window-start)) (forward-line (1- h)) (point)))))
+                         (neomoon-scroll-margin-keep)))))
+           (ignore #'at #'top #'run h m)
+           ,@body)))))
+
+(ert-deftest neomoon-scroll-margin-counts-no-rows-for-a-letter-and-few-in-the-middle ()
+  "Each count is a layout: a long transcript stood still for a second a key (12-25)."
+  (neomoon-frame-test--margin 200
+    (set-window-start nil (point-min))
+    (let ((motion (symbol-function 'vertical-motion)) counts)
+      (cl-letf (((symbol-function 'vertical-motion) (lambda (n &rest r) (push (abs n) counts) (apply motion n r))))
+        (at (/ h 2)) (run ?j)
+        (should (equal counts (list m m)))
+        (setq counts nil)
+        (forward-char 1) (run ?a 'self-insert-command)
+        (should-not counts)
+        ;; at the end of the text, all of it on screen: where the message box is
+        (goto-char (point-max)) (set-window-start nil (save-excursion (forward-line (- 3 h)) (point)))
+        (run ?\d 'delete-backward-char)
+        (should (equal counts (list m m)))))))
+
+(ert-deftest neomoon-scroll-margin-leaves-the-wheel-and-scroll-commands-alone ()
+  (neomoon-frame-test--margin 200
+    (at 100) (set-window-start nil (point))
+    (run '(wheel-up nil 1 (0.0 . 30.0)) 'pixel-scroll-precision)
+    (should (= (top) 100))
+    (run ?\C-e 'evil-scroll-line-down)
+    (should (= (top) 100))
+    (at 101)
+    (run 'next 'scroll-up-command)
+    (should (= (top) 100))))
+
+(ert-deftest neomoon-scroll-margin-acts-only-when-a-key-moved-point ()
+  "A key that moves nothing does not undo where the wheel left the window."
+  (neomoon-frame-test--margin 200
+    (at 100) (set-window-start nil (point))
+    (run '(wheel-up nil 1 (0.0 . 30.0)) 'pixel-scroll-precision)
+    (run ?z 'ignore)
+    (should (= (top) 100))))
+
+(ert-deftest neomoon-scroll-margin-is-kept-while-text-is-drawn-until-scrolled-by-hand ()
+  (neomoon-frame-test--margin 200
+    (let ((drawn 1) neomoon-scroll--held)
+      (cl-letf (((symbol-function 'neomoon-view-drawn-at) (lambda (&rest _) drawn)) ((symbol-function 'neomoon-defer) #'ignore))
+        (cl-flet ((kept () (neomoon-scroll--follow) (prog1 scroll-margin (neomoon-scroll--let-go (current-buffer)))))
+          (should (= (kept) 0))                                    ; no key yet
+          (at 50) (run ?j)
+          (should (= (kept) neomoon-scroll-margin))
+          (should (= scroll-margin 0))                             ; for that redisplay only
+          (should (= (kept) 0))                                    ; nothing drawn since
+          (setq drawn 2) (should (= (kept) neomoon-scroll-margin))
+          (neomoon-scroll--follow)
+          (at 60) (run '(wheel-up nil 1 (0.0 . 30.0)) 'pixel-scroll-precision)
+          (should (= scroll-margin 0))
+          (setq drawn 3) (should (= (kept) 0))                     ; the reader scrolled away
+          (at 61) (run ?a 'self-insert-command)
+          (setq drawn 4) (should (= (kept) neomoon-scroll-margin)))))))
+
+(ert-deftest neomoon-scroll-margin-setup-never-sets-scroll-margin ()
+  "`scroll-margin' stays 0: with it the wheel cannot leave a line (12-13)."
+  (let ((post-command-hook nil) (gc-cons-threshold gc-cons-threshold)
+        (scroll-conservatively scroll-conservatively) (neomoon-setup-hook nil))
+    (neomoon-setup)
+    (neomoon-setup)
+    (should (equal (seq-filter (lambda (f) (eq f #'neomoon-scroll-margin-keep)) (default-value 'post-command-hook))
+                   (list #'neomoon-scroll-margin-keep)))
+    (should (= (default-value 'scroll-margin) 0))
+    (should (= (default-value 'neomoon-scroll-margin) 15))))
 
 (defmacro neomoon-pointer-test--with (event keys at &rest body)
   "Run BODY after `neomoon-pointer-fix' on EVENT read as KEYS, with AT under every pixel."
@@ -394,6 +610,28 @@ them, and the error took it off `pre-command-hook' (12-24)."
 
 ;;;; Node positions and the fx flush
 
+;; `server-after-make-frame-hook' runs for every client that opens a file, git's editor too
+(ert-deftest neomoon-region-a-client-in-an-old-frame-keeps-the-windows ()
+  (neomoon-region-test--with
+   (cl-letf (((symbol-function 'display-graphic-p) #'always) (noninteractive nil)
+             ((symbol-function 'neomoon-region-shape-for) (lambda (&rest _) 'wide)))
+     (let ((main (neomoon-region-window 'main)) (status (get-buffer-create "a status")))
+       (unwind-protect
+           (progn
+             (set-window-buffer main status)
+             (neomoon-region-new-frame)
+             (should (eq (window-buffer main) status))
+             ;; focus stays on too
+             (neomoon-region-apply 'focus)
+             (neomoon-region-new-frame)
+             (should (neomoon-region-focused-p))
+             ;; a frame not laid out yet is
+             (set-frame-parameter nil 'neomoon-region-laid-out nil)
+             (neomoon-region-new-frame)
+             (should (eq neomoon-region-shape 'wide))
+             (should-not (eq (window-buffer (neomoon-region-window 'main)) status)))
+         (kill-buffer status))))))
+
 (ert-deftest neomoon-view-pos-follows-a-render-that-moves-a-node ()
   (neomoon-region-test--with
    (neomoon-state-load "r" '((v . "a")))
@@ -444,6 +682,13 @@ that `post-command-hook' made, and the input that was left for others."
           (run-hooks 'post-command-hook))))
     (list (nreverse steps) draws (nreverse rest))))
 
+(ert-deftest neomoon-scroll-a-burst-of-wheel-events-is-one-step-after-the-first ()
+  "Each small touchpad delta was a command and a redisplay: the text lagged behind the fingers (12-22)."
+  (with-temp-buffer
+    (pcase-let ((`(,steps ,draws ,_) (neomoon-scroll-test--run (make-list 40 (neomoon-scroll-test--wheel -6)))))
+      (should (equal steps '(-6.0 -234.0)))    ; no distance is lost
+      (should (= draws 1)))))
+
 (ert-deftest neomoon-scroll-a-merge-keeps-direction-order-and-other-input ()
   (with-temp-buffer
     (let ((up (neomoon-scroll-test--wheel 5)) (down (neomoon-scroll-test--wheel -5)))
@@ -456,6 +701,25 @@ that `post-command-hook' made, and the input that was left for others."
       ;; another modifier is another command
       (should (equal (car (neomoon-scroll-test--run (list up up (neomoon-scroll-test--wheel 5 'C-wheel-up)))) '(5.0 5.0 5.0))))))
 
+(ert-deftest neomoon-scroll-a-merged-step-stays-shorter-than-the-window ()
+  "`pixel-scroll-precision' scrolls by lines, not pixels, when a step is longer than the window."
+  (with-temp-buffer
+    (let ((steps (car (neomoon-scroll-test--run (make-list 11 (neomoon-scroll-test--wheel 100))))))
+      (should (= 1100 (apply #'+ steps)))
+      (should (< (apply #'max steps) 500)))))
+
+(ert-deftest neomoon-scroll-a-step-that-failed-undrawn-is-taken-again ()
+  "Neomacs finds no text under the header line until the last step is drawn: integer-or-marker-p, nil."
+  (let ((this-command 'pixel-scroll-precision) (last-command-event (neomoon-scroll-test--wheel -5))
+        (data '(wrong-type-argument integer-or-marker-p nil)) did)
+    (cl-letf (((symbol-function 'redisplay) (lambda (&rest _) (push 'drawn did)))
+              ((symbol-function 'pixel-scroll-precision) (lambda (e) (push e did))))
+      (should (run-hook-with-args-until-success 'neomoon-heal-mend-functions data ""))
+      (should (equal did (list last-command-event 'drawn)))
+      ;; any other error, and one of another command, is reported as before
+      (should-not (run-hook-with-args-until-success 'neomoon-heal-mend-functions '(void-variable x) ""))
+      (let ((this-command 'next-line))
+        (should-not (run-hook-with-args-until-success 'neomoon-heal-mend-functions data ""))))))
 
 (provide 'neomoon-frame-test)
 ;;; neomoon-frame-test.el ends here

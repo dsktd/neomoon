@@ -235,6 +235,14 @@
         (should (string-match-p "bad id" text)))
       (should (= (length signals) 0)))))        ; the first draw happened before the hook was added
 
+(ert-deftest neomoon-transcript-inline-the-failure-is-signalled-once-however-often-it-is-drawn ()
+  (let* (signals (neomoon-transcript--inline-seen (make-hash-table :test #'equal))
+         (neomoon-report-functions (list (lambda (_kind source message &rest _) (push (cons source message) signals)))))
+    (dotimes (_ 3) (neomoon-transcript-inline-fence "status" "(oops"))
+    (dotimes (_ 2) (neomoon-transcript-inline-link "x" "neomoon:link?id=l"))
+    (should (= (length signals) 2))
+    (should (eq (car (nth 0 signals)) 'link))))
+
 (ert-deftest neomoon-transcript-inline-a-web-link-opens-only-a-web-url ()
   (let ((neomoon-widget-context '("r" . "m1")) opened)
     (cl-letf (((symbol-function 'browse-url) (lambda (u) (push u opened))))
@@ -431,6 +439,17 @@
                  ("M-n" . neomoon-view-node-next) ("M-p" . neomoon-view-node-prev)))
       (should (eq (keymap-lookup (neomoon-view-keymap 'transcript) (car k)) (cdr k))))))
 
+(ert-deftest neomoon-transcript-tab-on-an-arrow-opens-its-own-row ()
+  "The hidden text of the row above ends where the arrow is drawn (12-26)."
+  (neomoon-transcript-test--with "edits"
+    (let* ((rows (cl-loop for c in neomoon-view--cells when (eq (car-safe (nth 1 c)) 'tool) collect (car c)))
+           (above (nth 0 rows)) (row (nth 1 rows)))
+      (goto-char (1- (neomoon-view-pos row)))
+      (should (invisible-p (point)))
+      (should (equal (neomoon-view-key-at) above))
+      (neomoon-transcript-tab)
+      (should (alist-get (intern row) (neomoon-get "ui/folds")))
+      (should-not (alist-get (intern above) (neomoon-get "ui/folds"))))))
 
 (ert-deftest neomoon-transcript-tab-goes-round-the-buttons-on-screen-and-ret-presses ()
   (save-window-excursion
@@ -656,6 +675,22 @@ the newest commands at their head; a row stands for the older ones at either end
           (set-window-point window (neomoon-view-pos "rule"))
           (neomoon-transcript-test--say "seven")
           (should-not (neomoon-view-cell key)))))))
+
+(ert-deftest neomoon-transcript-gg-and-g-go-by-the-middle ()
+  "Above the commands gg is the start of the chat and G its end; below it gg is
+the chat's end and G the buffer's end (#504)."
+  (neomoon-transcript-test--with "edits"
+    (let ((mid (neomoon-view-pos "rule")))
+      (should (eq (lookup-key (neomoon-view-keymap 'transcript) "G") #'neomoon-transcript-bottom))
+      (should (eq (lookup-key (neomoon-view-keymap 'transcript) "gg") #'neomoon-transcript-top))
+      (should (eq (lookup-key (current-local-map) "gr") #'revert-buffer))   ; g is a prefix, gr still draws again
+      (goto-char (1+ (point-min)))
+      (neomoon-transcript-top) (should (bobp))
+      (neomoon-transcript-bottom) (should (= (point) (neomoon-view-pos "rule")))   ; the end of the chat
+      (neomoon-transcript-bottom)
+      (should (= (point) (point-max)))                   ; G G: the very end
+      (neomoon-transcript-top) (should (= (point) mid))   ; Live empty: the one gap
+      (neomoon-transcript-top) (should (bobp)))))
 
 (ert-deftest neomoon-transcript-nodes-do-not-scan-per-block ()
   "The nodes of a long session cost one pass: no scan of turns or agents per block.
@@ -1579,6 +1614,55 @@ last line, so what is within a window's height above it will be seen."
   (when-let* ((node (assoc "blocked" (neomoon-transcript--nodes "manager"))))
     (neomoon-test-visible (neomoon-transcript--draw (cdr node) "manager"))))
 
+(ert-deftest neomoon-transcript-tab-on-a-running-command-draws-that-row-alone ()
+  (neomoon-transcript-blocked-test--with
+      (neomoon-transcript-blocked-test--session
+       (list `((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . 999.0)
+               (input (command . ,(mapconcat (lambda (n) (format "echo %d" n)) (number-sequence 1 30) "\n"))))))
+    (let ((draws 0) (render (symbol-function 'neomoon-view-render)))
+      (with-current-buffer (neomoon-transcript-open "manager")
+        (unwind-protect
+            (progn
+              (funcall render)
+              (goto-char (neomoon-view-pos "c1"))
+              (cl-letf (((symbol-function 'neomoon-view-render) (lambda () (cl-incf draws))))
+                (neomoon-transcript-tab))
+              (should (zerop draws))
+              (should (string-search "TAB for less" (buffer-string)))
+              ;; the next whole draw has the same data: nothing of it is drawn twice
+              (funcall render)
+              (should-not (member "c1" neomoon-view-drawn)))
+          (kill-buffer))))))
+
+(ert-deftest neomoon-transcript-a-call-being-written-shows-as-far-as-it-came ()
+  (let ((neomoon-transcript-tools-input-functions (list (lambda (_) (ert-fail "a diff of half an edit")))))
+    (cl-flet ((plate (tool input)
+                (neomoon-transcript-blocked-test--with
+                    (neomoon-transcript-blocked-test--session
+                     `(((id . "c1") (type . "tool_use") (use_id . "u1") (tool . ,tool) (state . "open") (started . 999.0) (input ,@input))))
+                  (neomoon-test-visible (neomoon-transcript--draw (cdr (assoc "c1" (neomoon-transcript--nodes "manager"))) "manager"))))
+              (busy (tool input)
+                (neomoon-transcript-blocked-test--with
+                    (neomoon-transcript-blocked-test--session
+                     `(((id . "c1") (type . "tool_use") (use_id . "u1") (tool . ,tool) (state . "open") (started . 999.0) (input ,@input))))
+                  (neomoon-transcript-blocked-test--row))))
+      (cl-letf (((symbol-function 'neomoon-command-text) (lambda (_) (ert-fail "half a command was formatted"))))
+        (should (string-match-p "\\$ git -C /x sta …" (plate "Bash" '((command . "git -C /x sta")))))
+        (should (string-match-p "\\$ +…" (plate "Bash" nil)))   ; an older daemon, or its first moment
+        (cl-letf (((symbol-function 'neomoon-command-draft) (lambda (_) (ert-fail "coloured, but the setting is off"))))
+          (plate "Bash" '((command . "ls"))))
+        ;; with the setting in its colours, of a long one those of the lines that show
+        (let ((neomoon-transcript-colour-written t) (draft (symbol-function 'neomoon-command-draft)) given)
+          (cl-letf (((symbol-function 'neomoon-command-draft) (lambda (c) (setq given c) (funcall draft c))))
+            (plate "Bash" `((command . ,(string-join (make-list 90 "ls") "\n")))))
+          (should (= (length (split-string given "\n")) neomoon-transcript-running-lines))))
+      (should (string-match-p "✎ .*board\\.el.*…" (plate "Edit" '((file_path . "/x/board.el")))))
+      (should (string-match-p "Edit.*…" (plate "Edit" nil)))
+      (should (string-match-p "writing board\\.el" (busy "Edit" '((file_path . "/x/board.el")))))
+      (should (string-match-p "writing a file" (busy "Edit" nil))))
+    ;; one cut off for good is in the history, without a diff
+    (should (stringp (neomoon-transcript-tools-body '((id . "e") (tool . "Edit") (state . "open") (input (file_path . "/x/board.el"))) nil)))))
+
 (ert-deftest neomoon-transcript-blocked-names-thinking-the-agent-the-permission-and-compaction ()
   (neomoon-transcript-blocked-test--with
       (neomoon-transcript-blocked-test--session
@@ -1660,6 +1744,34 @@ last line, so what is within a window's height above it will be seen."
     ;; on its way: the row offers it no second time
     (neomoon-state-load "ui/ops" `(((id . "o1") (role . "manager") (op . "say") (text . ,neomoon-transcript-retry-text) (state . pending))))
     (should-not (string-match-p "Retry" (neomoon-transcript-blocked-test--row)))))
+
+(ert-deftest neomoon-transcript-blocked-ticks-one-node-and-keeps-point-and-start ()
+  (let ((now 1000.0))
+    (neomoon-transcript-blocked-test--with
+        (neomoon-transcript-blocked-test--session
+         (list '((id . "m") (type . "text") (text . "before"))
+               (neomoon-transcript-blocked-test--call 995.0)))
+      (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now))
+                ((symbol-function 'neomoon-transcript--blocked-seen-p) (lambda () t)))
+        (let ((buf (neomoon-transcript-open "manager")) drawn)
+          (unwind-protect
+              (with-current-buffer buf
+                (goto-char (neomoon-view-pos "rule"))
+                (setq now 1010.0 neomoon-view-drawn nil)
+                (let ((at (copy-marker (point) t)))   ; the row drawn again ends right here
+                  (cl-letf (((symbol-function 'neomoon-view-render) (lambda () (setq drawn t))))
+                    (neomoon-transcript--blocked-tick))
+                  (should-not drawn)
+                  (should (equal (point) (neomoon-view-pos "rule")))
+                  (should (= at (point))))
+                (should-not neomoon-view-drawn)   ; no other node was drawn
+                (should (string-match-p "15s" (neomoon-transcript-test--text)))
+                (should (gethash 'neomoon-transcript-blocked neomoon-sched--pending)))
+            (kill-buffer buf))))
+      ;; no window shows it: nothing runs
+      (neomoon-sched-cancel 'neomoon-transcript-blocked)
+      (neomoon-transcript--blocked-tick)
+      (should-not (gethash 'neomoon-transcript-blocked neomoon-sched--pending)))))
 
 (ert-deftest neomoon-transcript-hides-click-only-user-blocks ()
   "A user block that is only a click or set event is no row; a mixed one is."

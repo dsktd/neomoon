@@ -359,6 +359,25 @@ Shared with it, from another app:
           (should-not neomoon-region-strip-functions))
       (delete-directory home t))))
 
+(ert-deftest neomoon-phone-bottom-shows-only-away-from-the-middle ()
+  "The strip is drawn in the compose box's mode line: another buffer is current."
+  (let ((neomoon-region-shape 'narrow) (transcript (generate-new-buffer " transcript")) went)
+    (unwind-protect
+        (save-window-excursion
+          (with-current-buffer transcript (setq-local neomoon-view--def (neomoon-view--def-make :name 'transcript)))
+          (set-window-buffer (selected-window) transcript)
+          (with-temp-buffer
+            (cl-letf (((symbol-function 'neomoon-transcript--middle) (lambda () 1))
+                      ((symbol-function 'neomoon-transcript-middle) (lambda () (setq went (current-buffer)))))
+              (cl-letf (((symbol-function 'pos-visible-in-window-p) (lambda (pos &rest _) (cl-check-type pos integer-or-marker) t)))
+                (should-not (neomoon-phone-bottom-strip)))
+              (cl-letf (((symbol-function 'pos-visible-in-window-p) (lambda (pos &rest _) (cl-check-type pos integer-or-marker) nil)))
+                (let ((strip (neomoon-phone-bottom-strip)))
+                  (funcall (lookup-key (get-text-property (text-property-not-all 0 (length strip) 'keymap nil strip) 'keymap strip) [mode-line mouse-1]))
+                  (should (eq went transcript)))
+                (let ((neomoon-region-shape 'wide)) (should-not (neomoon-phone-bottom-strip)))))))
+      (kill-buffer transcript))))
+
 (ert-deftest neomoon-phone-bottom-goes-to-the-first-unread-reply ()
   "With unread replies the strip's button counts them and scrolls to the first; ✓ marks all read."
   (let ((neomoon-region-shape 'narrow) (transcript (generate-new-buffer " transcript")) went marked)

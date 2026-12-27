@@ -289,5 +289,12 @@
         (should (equal (caar said) "r"))
         (should (string-search "{-world-}{+there+}" (cdar said)))))))
 
+(ert-deftest neomoon-talk-digraph-compose-ck-is-kill-line ()
+  "In insert state of a compose box C-k kills the line, not digraphs."
+  (with-temp-buffer
+    (neomoon-talk-compose-mode)
+    (evil-local-mode 1)
+    (evil-insert-state)
+    (should (eq 'kill-line (key-binding (kbd "C-k"))))))
 
 ;;; neomoon-talk-test.el ends here

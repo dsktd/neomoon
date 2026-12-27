@@ -192,6 +192,28 @@
      (while (not (equal (neomoon-view-key-at) "manager/toolu_b")) (forward-line 1))
      (should (equal (buffer-substring (line-beginning-position) (1+ (line-beginning-position))) "▶")))))
 
+(ert-deftest neomoon-board-a-tap-brings-the-detail-forward-where-main-is-a-tab ()
+  (neomoon-board-test--with
+   (save-window-excursion
+     (neomoon-board-test--tasks (append (neomoon-board-detail-tasks)
+                                    '(((id . "tr1") (kind . "cmd") (title . "t") (state . "running")
+                                       (where . "manager") (train . "Now")))))
+     (neomoon-board-test--start '("manager"))
+     (neomoon-region-apply 'wide)
+     (let ((text (with-current-buffer (neomoon-view-open 'board)
+                   (neomoon-view-render) (substring-no-properties (buffer-string)))))
+       (should (string-match-p "^ TRAINS\n Now  1 running, 0 of 1 done" text)))
+     (neomoon-region-apply 'slim)
+     (neomoon-region-show 'work)
+     (with-current-buffer (window-buffer (neomoon-region-window 'work))
+       (goto-char (point-min))
+       (while (not (equal (neomoon-view-key-at) "manager/toolu_b")) (forward-line 1))
+       ;; moving does not leave the list; RET or a tap opens the detail's tab
+       (neomoon-board-select)
+       (should (neomoon-region-window 'work))
+       (neomoon-board-select nil t))
+     (should (equal (buffer-name (window-buffer (neomoon-region-window 'main))) "*nm:detail manager/toolu_b*")))))
+
 (ert-deftest neomoon-board-finished-agents-get-no-row ()
   "The daemon's state decides: a background agent's launch result does not end it (620)."
   (let ((blocks '(((id . "p1") (type . "tool_use") (use_id . "toolu_x"))

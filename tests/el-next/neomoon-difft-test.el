@@ -111,5 +111,13 @@
         (should (eq (gethash "t1" neomoon-difft--marks) 'none))
         (should (equal-including-properties plain body))))))
 
+(ert-deftest neomoon-difft-a-large-text-is-not-compared ()
+  (neomoon-difft-test--with "{}"
+    (let ((done 'no))
+      (neomoon-difft--run (list :name "a.py" :old (make-string (1+ neomoon-difft-max) ?a) :new "")
+                          (lambda (out) (setq done out)))
+      (should-not done)
+      (should-not (file-exists-p runs)))))
+
 (provide 'neomoon-difft-test)
 ;;; neomoon-difft-test.el ends here

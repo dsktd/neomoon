@@ -19,6 +19,9 @@
         (should (string-match-p "at http://127\\.0\\.0\\.1:8080/x/ (not \\(?:.\\|\n\\)*http://b\\.example/ or"
                                 (substring-no-properties (neomoon-md-render text))))))))
 
+(ert-deftest neomoon-md-a-table-of-only-its-rule-is-the-text ()
+  (should (equal (substring-no-properties (neomoon-md-render "a\n|---|---|\nb")) "a\n|---|---|\nb")))
+
 (ert-deftest neomoon-md-emphasis-never-changes-the-text ()
   (let* ((source "# Title\n### Small\n- ✓ built ab12cd3 at 12:30\n✗ failed in ~/w/run.nu and /a/b/c.el\n⚠ slow, 7 times, deadbeef")
          (plain (neomoon-md-render source))
@@ -90,6 +93,14 @@
    (should (equal (neomoon-view-test--text) "one\ntwo!\nthree\n"))
    (should (equal (with-current-buffer "*nm:neomoon-view-test x*" neomoon-view-drawn) '("b")))))
 
+(ert-deftest neomoon-view-revert-buffer-draws-the-view-again ()
+  "g r in a view is revert-buffer; a view has no file (12-12, #503)."
+  (neomoon-view-test--with
+   (with-current-buffer "*nm:neomoon-view-test x*"
+     (let ((inhibit-read-only t)) (erase-buffer))
+     (revert-buffer)
+     (should (equal (neomoon-view-test--text) "one\ntwo\nthree\n")))))
+
 (ert-deftest neomoon-view-node-update-draws-one-node-and-keeps-point ()
   (neomoon-view-test--with
    (with-current-buffer buf
@@ -105,6 +116,32 @@
   :nodes (lambda (arg) (mapcar (lambda (b) (cons (alist-get 'id b) (alist-get 'text b)))
                                (neomoon-get (concat "d/" arg) 'blocks)))
   :draw (lambda (text _) (if (equal text "") "" (concat text "\n"))))
+
+(ert-deftest neomoon-view-a-window-of-another-frame-does-not-take-point-along ()
+  "In Neomacs `set-window-point' on the selected window of another frame moves the
+buffer's point as well: each tick put the reader where the daemon's hidden first
+frame rests, on the \"commands\" line (#61).  Here a second window stands for it."
+  (neomoon-view-test--with
+   (let* ((mine (selected-window)) (was (window-buffer mine)) (other (split-window)) (real (symbol-function 'set-window-point)))
+     (unwind-protect
+         (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list mine other)))
+                   ((symbol-function 'set-window-point)
+                    (lambda (w pos) (funcall real w pos)
+                      (when (eq w other) (with-current-buffer (window-buffer w) (goto-char pos))))))
+           (set-window-buffer mine buf) (set-window-buffer other buf)
+           (with-current-buffer buf
+             (funcall real other (neomoon-view-pos "c"))
+             (goto-char (1+ (neomoon-view-pos "a")))
+             (neomoon-view-node-update "b" "two more")
+             (should (= (point) (1+ (neomoon-view-pos "a"))))
+             (should (= (window-point other) (neomoon-view-pos "c")))
+             ;; a full draw too: the reader at the end, the other window above
+             (funcall real other (neomoon-view-pos "a"))
+             (goto-char (point-max))
+             (neomoon-view-render)
+             (should (= (point) (point-max)))
+             (should (= (window-point other) (neomoon-view-pos "a")))))
+       (delete-window other) (set-window-buffer mine was)))))
 
 (ert-deftest neomoon-view-a-node-that-draws-nothing-keeps-the-others-in-step ()
   "An empty node has no text: skipping it jumped over the next node, so a later cut
@@ -203,6 +240,29 @@ next draw took them for empty nodes and the transcript lost its older chat (12-1
            (with-current-buffer buf (should (= (window-point window) (neomoon-view-pos "b")))))
        (kill-buffer buf)))))
 
+(ert-deftest neomoon-view-a-window-scrolled-off-the-anchor-stops-following ()
+  "A pixel scroll moves vscroll, not window-start, and leaves point on the anchor;
+the next draw pulled the reader back to the end (12-19, three times)."
+  (neomoon-view-test--with
+   (let ((buf (neomoon-view-open 'neomoon-view-test-anchor)) (window (selected-window)) (visible t))
+     (unwind-protect
+         (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window)))
+                   ((symbol-function 'pos-visible-in-window-p) (lambda (&rest _) visible))
+                   ((symbol-function 'window-vscroll) (lambda (&rest _) (if visible 0 5))))
+           (set-window-buffer window buf)
+           (set-window-start window (point-min))
+           (set-window-point window (with-current-buffer buf (neomoon-view-pos "b")))
+           (neomoon-state-apply "d/x" 'set '("blocks" "0" "text") "uno")
+           (neomoon-state-flush)       ; followed: the window's start is recorded
+           (with-current-buffer buf (should (= (window-point window) (neomoon-view-pos "b"))))
+           (setq visible nil)          ; scrolled 5 pixels: same start, the anchor's line cut off
+           (neomoon-state-apply "d/x" 'set '("blocks" "0" "text") "one\nmore\nlines")
+           (neomoon-state-flush)
+           (with-current-buffer buf
+             (should (= (window-start window) (point-min)))
+             (should-not (= (window-point window) (neomoon-view-pos "b")))))
+       (kill-buffer buf)))))
+
 (ert-deftest neomoon-view-a-window-mid-buffer-stays-on-its-node ()
   "A reader's window keeps node and offset when a node above is cut or the buffer erased (12-13)."
   (neomoon-view-test--with
@@ -235,6 +295,78 @@ next draw took them for empty nodes and the transcript lost its older chat (12-1
   :draw (lambda (text _) (if (equal text "") "" (concat text "\n")))
   :anchor "a")
 
+(ert-deftest neomoon-view-a-window-gets-its-node-back-when-it-returns ()
+  "A session filled again draws without the reader's node for a moment: the place comes back with it."
+  (neomoon-view-test--with
+   (let* ((buf (neomoon-view-open 'neomoon-view-test-anchor)) (window (selected-window))
+          (block (lambda (id) `((id . ,id) (text . ,(concat id " one\ntwo\nthree")))))
+          (show (lambda (&rest ids) (neomoon-state-load "d/x" `((blocks . ,(mapcar block ids)))) (neomoon-state-flush)))
+          (at (lambda (key) (with-current-buffer buf (+ 2 (neomoon-view-pos key))))))
+     (unwind-protect
+         (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (and (eq (window-buffer window) (current-buffer)) (list window)))))
+           (set-window-buffer window buf)
+           (dolist (between '(("d" "e") ()))
+             (funcall show "a" "b" "c" "d" "e")
+             (set-window-start window (funcall at "c")) (set-window-point window (funcall at "c"))
+             (apply show between)
+             (funcall show "a" "b" "c" "d" "e")
+             (should (= (window-point window) (funcall at "c")))
+             (should (= (window-start window) (funcall at "c"))))
+           ;; moved while it was gone: she stays where she went
+           (funcall show "d" "e")
+           (set-window-point window (funcall at "e"))
+           (funcall show "a" "b" "c" "d" "e")
+           (should (= (window-point window) (funcall at "e"))))
+       (kill-buffer buf)))))
+
+(ert-deftest neomoon-view-a-window-scrolled-since-its-node-went-stays-there ()
+  "zz moves the start and not point: the next draw put the old start back (12-26)."
+  (neomoon-view-test--with
+   (let* ((buf (neomoon-view-open (quote neomoon-view-test-anchor))) (window (selected-window))
+          (show (lambda (&rest ids)
+                  (neomoon-state-load "d/x" `((blocks . ,(mapcar (lambda (id) `((id . ,id) (text . ,(concat id " one\ntwo\nthree")))) ids))))
+                  (neomoon-state-flush)))
+          (at (lambda (key) (with-current-buffer buf (+ 2 (neomoon-view-pos key))))))
+     (unwind-protect
+         (cl-letf (((symbol-function (quote get-buffer-window-list)) (lambda (&rest _) (and (eq (window-buffer window) (current-buffer)) (list window))))
+                   ((symbol-function (quote pos-visible-in-window-p)) (lambda (&rest _) t)))
+           (set-window-buffer window buf)
+           (funcall show "a" "b" "c" "d" "e")
+           (set-window-start window (funcall at "b")) (set-window-point window (funcall at "d"))
+           (funcall show "a" "b" "c" "e")
+           (should (= (window-start window) (funcall at "b")))
+           (set-window-start window (funcall at "a"))
+           (funcall show "a" "b" "c" "e" "f")
+           (should (= (window-start window) (funcall at "a"))))
+       (kill-buffer buf)))))
+
+(ert-deftest neomoon-view-point-on-a-node-that-ends-never-lands-on-the-anchor ()
+  "A row of Live ends under point: point goes to the row above it.  It fell to the
+next text, the anchor, and every later draw held it there (#51)."
+  (neomoon-view-test--with
+   (let* ((buf (neomoon-view-open 'neomoon-view-test-anchor)) (window (selected-window))
+          (show (lambda (&rest ids) (neomoon-state-load "d/x" `((blocks . ,(mapcar (lambda (id) `((id . ,id) (text . ,(concat id " row")))) ids))))
+                  (neomoon-state-flush)))
+          (at (lambda (key) (with-current-buffer buf (neomoon-view-pos key))))
+          (on (lambda () (with-current-buffer buf (neomoon-view-key-at (window-point window))))))
+     (unwind-protect
+         (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (and (eq (window-buffer window) (current-buffer)) (list window)))))
+           (set-window-buffer window buf)
+           (funcall show "chat" "live1" "live2" "b" "cmd2" "cmd1")
+           (set-window-point window (+ 2 (funcall at "live2")))
+           (funcall show "chat" "live1" "b" "cmd2" "cmd1")
+           (should (equal (funcall on) "live1"))
+           ;; the last row too, and no draw after it pulls point on
+           (funcall show "chat" "b" "cmd2" "cmd1")
+           (should (equal (funcall on) "chat"))
+           (funcall show "chat" "live3" "b" "cmd3" "cmd2" "cmd1")
+           (should (equal (funcall on) "chat"))
+           ;; under the anchor nothing changes: the next row takes its place
+           (set-window-point window (funcall at "cmd3"))
+           (funcall show "chat" "b" "cmd2" "cmd1")
+           (should (equal (funcall on) "cmd2")))
+       (kill-buffer buf)))))
+
 (ert-deftest neomoon-view-a-window-on-no-node-is-on-no-key ()
   "Text no node owns (the buffer's end) is no node: beside a node that draws nothing
 it was that node, whose start is nil, and every draw of the phone's manager
@@ -251,6 +383,23 @@ transcript failed with number-or-marker-p, nil (12-20, #652)."
              (neomoon-state-apply "d/x" 'set '("blocks" "0" "text") "one\nmore")
              (neomoon-view-render)
              (should (equal (substring-no-properties (buffer-string)) "one\nmore\nthree\n"))))
+       (kill-buffer buf)))))
+
+(ert-deftest neomoon-view-a-window-stays-on-its-node-beside-a-twin-key ()
+  "Two nodes of one key, the first drawing nothing: a window on the second keeps
+its offset in it; the start was looked up by key, the first one's, nil."
+  (neomoon-view-test--with
+   (neomoon-state-apply "d/x" 'set '("blocks") '(((id . "a") (text . "one")) ((id . "c") (text . ""))
+                                                ((id . "c") (text . "three\nlines"))))
+   (let ((buf (neomoon-view-open 'neomoon-view-test-gaps-anchor "x")) (window (selected-window)))
+     (unwind-protect
+         (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) (list window))))
+           (set-window-buffer window buf)
+           (with-current-buffer buf
+             (set-window-point window (- (point-max) 3))
+             (neomoon-state-apply "d/x" 'set '("blocks" "0" "text") "one\nmore")
+             (neomoon-view-render)
+             (should (equal (substring-no-properties (buffer-string)) "one\nmore\nthree\nlines\n"))))
        (kill-buffer buf)))))
 
 (ert-deftest neomoon-view-node-next-and-prev-step-by-node ()
@@ -510,6 +659,12 @@ transcript failed with number-or-marker-p, nil (12-20, #652)."
       (neomoon-state-load "session/r" '((blocks ((type . "text") (text . "x")))))
       (puthash "click m1/yes" (- (float-time) 601) neomoon-widget--answered)
       (should (live (yes))))))
+
+(ert-deftest neomoon-widget-a-refused-click-can-be-pressed-again ()
+  (neomoon-widget-test--with
+    (with-temp-buffer (insert (neomoon-transcript--click "Yes" "yes")) (goto-char 2) (neomoon-widget-press))
+    (neomoon-widget-test--ack nil "no")
+    (should (get-text-property 1 'neomoon-widget (neomoon-transcript--click "Yes" "yes")))))
 
 (ert-deftest neomoon-widget-answer-guards-a-place-answered-twice-within-two-seconds ()
   (let (said (neomoon-widget--answered (make-hash-table :test #'equal)))

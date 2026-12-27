@@ -107,4 +107,16 @@
   (should (neomoon-command-test--faced-p "\"a" (neomoon-command-draft "grep -n \"a")))
   (should (= (hash-table-count neomoon-command--shown) 0)))   ; no table full of halves
 
+(ert-deftest neomoon-command-what-was-shown-lately-is-kept ()
+  (let ((neomoon-command--shown (make-hash-table :test #'equal)) (neomoon-command--shown-before (make-hash-table :test #'equal)) (made 0))
+    (cl-flet ((show (n) (neomoon-command--keep n (lambda () (cl-incf made) "x"))))
+      (dotimes (n 600) (show n))
+      (show 0)   ; looked at again: it stays
+      (dotimes (n 450) (show (+ 600 n)))
+      (should (= made 1050))
+      (show 0) (show 1049)
+      (should (= made 1050))
+      (show 1)
+      (should (= made 1051)))))
+
 ;;; neomoon-command-test.el ends here

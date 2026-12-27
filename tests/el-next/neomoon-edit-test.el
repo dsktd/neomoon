@@ -19,6 +19,8 @@
 (defvar neomoon-edit--request-timeout)
 (defvar diff-hl-update-async)
 
+(defvar neomoon-edit-test--later nil)
+
 (defmacro neomoon-edit-test--on (&rest body)
   "Run BODY with the app on, warnings collected in `warned', and turn it off."
   (declare (indent 0) (debug t))
@@ -355,6 +357,17 @@
 
 ;;;; Change marks
 
+(ert-deftest neomoon-edit-change-marks-come-and-go-with-the-code-buffer ()
+  (neomoon-edit-test--on
+    (neomoon-edit-test--project nil
+      (should (bound-and-true-p diff-hl-mode))
+      (should diff-hl-update-async)
+      (should (eq (default-value 'flymake-fringe-indicator-position) 'right-fringe))
+      ;; nothing of it at a typed character but its cheap look for an undo
+      (should-not (memq 'diff-hl-flydiff-update (default-value 'post-command-hook)))
+      (neomoon-edit-code-mode -1)
+      (should-not (bound-and-true-p diff-hl-mode)))))
+
 (ert-deftest neomoon-edit-change-marks-show-what-a-save-changed ()
   (neomoon-edit-test--on
     (neomoon-edit-test--project nil
@@ -495,6 +508,28 @@
 
 
 ;;;; Neomoon's own views
+
+(ert-deftest neomoon-edit-every-row-of-the-git-menu-is-a-command ()
+  "The menu does not open with one that is not: magit renames its commands."
+  (require 'magit) (require 'diff-hl) (require 'diff-hl-show-hunk)
+  (neomoon-edit-test--on
+    (let (commands)
+      (cl-labels ((walk (x) (cond ((vectorp x) (mapc #'walk x))
+                                  ((eq (car-safe x) :command) (push (cadr x) commands))
+                                  ((consp x) (walk (car x)) (walk (cdr x))))))
+        (walk (get 'neomoon-edit-git-menu 'transient--layout)))
+      (should (length> commands 10))
+      (dolist (c commands) (should (commandp c))))))
+
+(ert-deftest neomoon-edit-the-error-keys-go-before-a-later-minor-mode ()
+  "As evil-collection's unimpaired, which moves the line on ]e."
+  (neomoon-edit-test--on
+    (neomoon-edit-test--file "a.py" "x = 1\n"
+      (let* ((map (make-sparse-keymap)) (minor-mode-map-alist (cons (cons 'neomoon-edit-test--later map) minor-mode-map-alist)))
+        (evil-define-key* 'normal map "]e" #'ignore)
+        (setq-local neomoon-edit-test--later t)
+        (evil-local-mode 1) (evil-normal-state) (evil-normalize-keymaps)
+        (should (eq (key-binding "]e") #'flymake-goto-next-error))))))
 
 (ert-deftest neomoon-edit-the-views-keep-their-keys-and-completion ()
   "A view's keys, in every evil state, are the same with the app on and off."

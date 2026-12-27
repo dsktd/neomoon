@@ -117,6 +117,20 @@
     (neomoon-voice-test--answer "heard" "from there")
     (should (equal (buffer-string) "from there"))))
 
+(ert-deftest neomoon-voice-the-minibuffers-row-stays-while-held ()
+  (neomoon-voice-test--with
+    (let ((resize-mini-windows nil) refolded)
+      (neomoon-voice-press)
+      (neomoon-phone-echo--unfold "a message")
+      (should-not resize-mini-windows)
+      (add-hook 'neomoon-voice-up-hook #'neomoon-phone-echo--up)
+      (cl-letf (((symbol-function 'neomoon-phone-echo--refold) (lambda (&rest _) (setq refolded t)))
+                ((symbol-function 'current-message) #'ignore))
+        (neomoon-voice--touch '(touchscreen-end (0 . nil))))
+      (should refolded)
+      (neomoon-phone-echo--unfold "a message")
+      (should resize-mini-windows))))
+
 (ert-deftest neomoon-voice-no-answer-is-reported ()
   (neomoon-voice-test--with
     (let (reported (neomoon-report-functions nil))
