@@ -64,7 +64,6 @@
 (defvar tab-bar-format)
 (defvar tab-bar-map)
 (declare-function tab-bar-mode "tab-bar")
-(declare-function tab-bar-mouse-close-tab "tab-bar")
 (declare-function tab-bar--event-to-item "tab-bar")
 (declare-function evil-insert-state "evil-states")
 
@@ -352,13 +351,14 @@ They are asked whenever the menu opens: an app that is off returns nil.")
       ,(lambda () (interactive) (neomoon-preset-role-show role))
       :help ,(format "Show %s" (neomoon-role-name role)))))
 
-(defun neomoon-preset-slot-tab-install (&rest _)
-  "Put the slot's name at the right end of the tab bar; a reload does it again."
+(defun neomoon-preset-tab-bar-install (&rest _)
+  "Fill the tab bar: a tab per role, the slot's name at the right end.
+Emacs's own tab, which names the current buffer, is not there (the user,
+12-26).  A reload does it again."
   (when (bound-and-true-p tab-bar-mode)
-    (add-to-list 'tab-bar-format 'tab-bar-format-align-right t)
-    (add-to-list 'tab-bar-format 'neomoon-preset-slot-tab t)))
+    (setq tab-bar-format '(neomoon-preset-role-tabs-format tab-bar-format-align-right neomoon-preset-slot-tab))))
 
-(add-hook 'neomoon-reload-functions #'neomoon-preset-slot-tab-install)
+(add-hook 'neomoon-reload-functions #'neomoon-preset-tab-bar-install)
 
 (defun neomoon-preset-slot-tab ()
   "The slot's name, last in the tab bar: yellow with live code, else green.
@@ -414,12 +414,11 @@ A frame that has ROLE already is raised."
           (select-frame-set-input-focus frame))))))
 
 (defun neomoon-preset-role-tab-mouse-2 (event)
-  "Middle click: detach the role of the tab at EVENT; another tab closes as usual."
+  "Middle click: detach the role of the tab at EVENT."
   (interactive "e")
   (let ((key (symbol-name (or (car (tab-bar--event-to-item (event-start event))) 'none))))
-    (if (string-prefix-p "neomoon-role-" key)
-        (neomoon-preset-role-tab-detach (substring key (length "neomoon-role-")))
-      (tab-bar-mouse-close-tab event))))
+    (when (string-prefix-p "neomoon-role-" key)
+      (neomoon-preset-role-tab-detach (substring key (length "neomoon-role-"))))))
 
 (defun neomoon-preset--role-tabs-changed ()
   "Draw the tab bar again when a tab's state is not the one drawn."
@@ -450,10 +449,9 @@ A frame that has ROLE already is raised."
   (neomoon-region-strip-add #'neomoon-preset--role-strip)
   (when neomoon-preset-tab-bar
     (require 'tab-bar)
-    (add-to-list 'tab-bar-format 'neomoon-preset-role-tabs-format)
     (keymap-set tab-bar-map "<mouse-2>" #'neomoon-preset-role-tab-mouse-2)
     (tab-bar-mode 1)
-    (neomoon-preset-slot-tab-install)))
+    (neomoon-preset-tab-bar-install)))
 
 (defun neomoon-preset--side-buttons ()
   "The mouse's back and forward buttons step the tabs, as gT and gt.
