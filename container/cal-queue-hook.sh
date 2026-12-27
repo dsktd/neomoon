@@ -71,7 +71,17 @@ for d in "$bus"/user/*/; do
 			--argjson size "$(wc -c <"$f")" --arg sha "$(sha256sum <"$f" | cut -d' ' -f1)" --arg d "$dev" --arg id "$name" \
 			'{first:$first,sha256:$sha,size:$size,device:$d,id:$id,time:(now|strftime("%Y-%m-%dT%H:%M:%SZ"))}' \
 			>>"$bus/user-state/log.jsonl" 2>/dev/null
-		out="$out<channel source=\"user\" device=\"$dev\" ts=\"$(printf '%s' "$name" | cut -c1-10)\">$text</channel>
+		# words with attributes, {"meta":{..},"text":..}: taken apart as the channel server does (calEvent in cal.go)
+		attrs=
+		case $text in '{"meta":'*)
+			if words=$(printf '%s' "$text" | jq -er '.text | strings' 2>/dev/null); then
+				attrs=$(printf '%s' "$text" | jq -r '[.meta | to_entries[] | select((.key | test("^[a-z_]{1,16}$")) and .key != "ts" and .key != "device")
+					| " \(.key)=\"\(.value | tostring | gsub("[\"<>\n]"; "") | .[:200])\""] | add // ""' 2>/dev/null)
+				text=$words
+			fi
+			;;
+		esac
+		out="$out<channel source=\"user\" device=\"$dev\" ts=\"$(printf '%s' "$name" | cut -c1-10)\"$attrs>$text</channel>
 "
 		mv "$s/sending/$name" "$s/claimed/$name" 2>/dev/null
 		# claude keeps additionalContext in its session file only, so the stream shows no user turn: tell the

@@ -218,6 +218,17 @@
       (neomoon-voice-test--session "running" '("a" "Old one.") '("b" "It is **done**. The rest “föllows”") '("c" "News."))
       (should-not (said)))))
 
+(ert-deftest neomoon-voice-the-role-is-told-which-message-was-spoken ()
+  (neomoon-voice-test--with
+    (neomoon-voice-test--session "idle")
+    (let (sent)
+      (cl-letf (((symbol-function 'neomoon-talk-say) (lambda (&rest args) (push args sent))))
+        (neomoon-voice--talk-for-test "right it down")
+        (neomoon-talk-compose-send)
+        (insert "typed")
+        (neomoon-talk-compose-send))
+      (should (equal sent '(("r" "typed") ("r" "right it down" (spoken . t))))))))
+
 (ert-deftest neomoon-voice-cleared-words-are-not-spoken-ones ()
   (neomoon-voice-test--with
     (neomoon-voice-test--session "idle" '("a" "Old one."))

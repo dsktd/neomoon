@@ -109,8 +109,6 @@ given to the voice, ANY non-nil once there was one.")
 
 ;;;; Talking
 
-(defvar-local neomoon-voice--spoken nil "Non-nil: words in this message box were spoken.")
-
 (defun neomoon-voice--state (state)
   "Go on to STATE of the talk; it listens no more once the finger is up."
   (when (and neomoon-voice--talk (or (eq state 'asking) (not (eq (nth 1 neomoon-voice--talk) 'hearing))))
@@ -178,7 +176,7 @@ it has moved to; Talk itself is pressed after this ran."
 
 (defun neomoon-voice--emptied (&rest _)
   "An empty box holds no spoken words: what comes next may be typed."
-  (when (zerop (buffer-size)) (setq neomoon-voice--spoken nil)))
+  (when (zerop (buffer-size)) (setq neomoon-talk-compose-fields nil)))
 
 (defun neomoon-voice--put (text)
   "Put the words TEXT at the end of the box that was talked to."
@@ -190,7 +188,7 @@ it has moved to; Talk itself is pressed after this ran."
                (goto-char (point-max))
                (unless (or (bobp) (memq (char-before) '(?\s ?\n))) (insert " "))
                (insert text)
-               (setq neomoon-voice--spoken t)
+               (setq neomoon-talk-compose-fields '((spoken . t)))   ; the role is told: a word may only sound right
                (add-hook 'after-change-functions #'neomoon-voice--emptied nil t)
                (dolist (w (get-buffer-window-list box nil t)) (set-window-point w (point-max))))))))
 
@@ -214,7 +212,7 @@ it has moved to; Talk itself is pressed after this ran."
   "A message went to ROLE from this box: read the reply if it was spoken."
   (when neomoon-voice--sub (neomoon-unsubscribe neomoon-voice--sub))
   (setq neomoon-voice--sub nil neomoon-voice--reply nil)
-  (when (and neomoon-voice--watch neomoon-voice--spoken)
+  (when (and neomoon-voice--watch (assq 'spoken neomoon-talk-compose-fields))
     (setq neomoon-voice--reply (list role (alist-get 'id (car (last (neomoon-transcript--catchup-texts role)))) 0 nil)
           neomoon-voice--sub (neomoon-subscribe (list (concat "session/" role)) #'neomoon-voice--read))))
 

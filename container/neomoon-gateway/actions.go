@@ -130,7 +130,7 @@ func (a *Actor) run(dev Device, act Action) (string, error) {
 	}
 	switch act.Kind {
 	case "compose":
-		return a.compose(dev, act.Args["role"], act.Args["text"], act.Args["secret"] == "true")
+		return a.compose(dev, act.Args["role"], act.Args["text"], act.Args["secret"] == "true", act.Args["spoken"] == "true")
 	case "alarm":
 		return "", a.alarm(dev, act.Args["to"], act.Args["alarm"], act.Args["msg"])
 	case "approve":
@@ -157,8 +157,8 @@ func (a *Actor) run(dev Device, act Action) (string, error) {
 
 // compose queues the user's words for ROLE in the device's own directory, so the role's reader
 // delivers them as source user with device=<name>. A secret-widget value needs the device's
-// secrets permission.
-func (a *Actor) compose(dev Device, role, text string, secret bool) (string, error) {
+// secrets permission. SPOKEN words get the attribute `spoken`, which says to the role what that means.
+func (a *Actor) compose(dev Device, role, text string, secret, spoken bool) (string, error) {
 	if !roleName.MatchString(role) || role == "user" {
 		return "", errors.New("compose: role must name a role")
 	}
@@ -175,7 +175,7 @@ func (a *Actor) compose(dev Device, role, text string, secret bool) (string, err
 	}
 	name := fmt.Sprintf("%d", a.now().UnixNano())
 	if fifo := a.headlessStream(role); fifo != "" {
-		return name, a.streamTurn(fifo, dev.Name, text)
+		return name, a.streamTurn(fifo, dev.Name, text, spoken)
 	}
 	if socket := boxChats()[role]; socket != "" {
 		a.boxChat(socket, role, dev.Name, text)
@@ -185,8 +185,15 @@ func (a *Actor) compose(dev Device, role, text string, secret bool) (string, err
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	return name, writeAtomic(filepath.Join(dir, name), []byte(text))
+	body := []byte(text)
+	if spoken { // the user channel's envelope of words with attributes
+		body, _ = json.Marshal(map[string]any{"meta": map[string]string{"spoken": spokenNote}, "text": text})
+	}
+	return name, writeAtomic(filepath.Join(dir, name), body)
 }
+
+// spokenNote is the value of the attribute `spoken`: it explains itself, no role's guide has to.
+const spokenNote = "dictated, all or in part: speech recognition wrote it, a wrong word may only sound like the right one"
 
 // headlessStream is the stream FIFO of ROLE when it runs headless: its claude reads no bus, only
 // that FIFO. "" for any other role.
@@ -205,10 +212,14 @@ func (a *Actor) headlessStream(role string) string {
 
 // streamTurn writes the user's words to FIFO as one stream-json user turn, marked as the user
 // channel marks them. Without a reading broker the open fails at once.
-func (a *Actor) streamTurn(fifo, device, text string) error {
+func (a *Actor) streamTurn(fifo, device, text string, spoken bool) error {
+	attr := ""
+	if spoken {
+		attr = fmt.Sprintf(" spoken=%q", spokenNote)
+	}
 	body, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{
 		"role": "user", "content": []map[string]string{{"type": "text", "text": fmt.Sprintf(
-			"<channel source=\"user\" device=%q ts=%q>%s</channel>", device, a.now().Format(time.RFC3339), text)}}}})
+			"<channel source=\"user\" device=%q ts=%q%s>%s</channel>", device, a.now().Format(time.RFC3339), attr, text)}}}})
 	f, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return errors.New("compose: the stream is not reading")
