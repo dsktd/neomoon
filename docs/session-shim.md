@@ -193,6 +193,15 @@ editor asks for its hosts; for a role of any other the compose box says that it 
 and every other op stay on the role's own host. Whoever sits at the other host's editor can give the roles here orders:
 set `words` only between machines that are equally yours.
 
+### From a paired device
+
+Where the other host has set `devices`, the gateway does both for a device: it relays `session/<host>:<role>` as it does a
+role's of its own host, and sends a `compose` for such a role to the second socket. The requests have a form of their own,
+`{"host", "session": {"of", "device"}}` and `{"host", "words": {"device", "say": {"to", "id", "text"}}}`, and
+`"devices": false` in a refusal says that the host shows devices nothing. `GET /roles` and the mux frame `roles` carry
+`hosts` beside `roles`, the client's document `ui/hosts`; an older client reads `roles` alone. Who checks what, and
+the risk: `docs/remote-run.md`, "The devices of another host".
+
 ## Past sessions
 
 A role's broker also serves the `sessions` document, read only and in the same socket form, on

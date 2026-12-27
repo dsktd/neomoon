@@ -71,6 +71,46 @@ programs.neomoon.hosts.desktop = {
 };
 ```
 
+## The devices of another host
+
+A phone is paired with one host. With `devices` its app shows the roles of the user's other hosts too, as the
+desktop's editor does: tabs named `<host>:<role>`, dim while that host is off, whose sessions it follows and whose
+roles the user can write to. The host that is _seen_ allows it, in its own config:
+
+```nix
+programs.neomoon.hosts.desktop = {   # on the laptop: the desktop, with which the phone is paired
+  id = "<the desktop's id>";
+  sessions = true;
+  words = true;     # leave it out and the phone only reads
+  devices = true;   # what the two above let the desktop do, the devices paired with it may do too
+};
+```
+
+The desktop needs `sessions` (and `words`) for the laptop, as for its own editor, and no `devices`: that would let
+the laptop's phones see the desktop. `devices` is off by default, and alone it allows nothing.
+
+Who checks what:
+
+- **The gateway of the paired host** (`container/neomoon-gateway/hosts.go`) knows the device by its key. It names it
+  in each request, sends a read-only device's words nowhere, and passes on what reads, the read mark and the user's
+  words. Approve, deny, interrupt and stop are refused: a permission of another host is answered there.
+- **The unit of the seen host** checks `sessions`, `words` and `devices` in its own config and has the device's name
+  in its journal. `host-commits` there again passes on only what reads.
+- A unit from before `devices` does not know these requests and refuses them, so its host does not appear.
+
+The gateway asks the hosts for their roles in the background, once a minute while a device is connected, and keeps
+the answers (`hosts.json` in its directory): a host that is off delays nothing and keeps its tabs. One that says no
+loses them, and the device drops the transcripts it kept. A device gets no other document of another host, and no
+notification of what waits there.
+
+**The risk that comes with `words` and `devices` together.** The seen host proves which _host_ asks, by its key.
+Which device it is, and that it is one at all, is that host's word. On the paired host every container that has
+`~/claude` can open the gateway's `tunnel` socket and say that it is any device (`docs/iroh-tunnel.md`, "Threat
+model"). So any role there, or a program it runs, can write to the roles of the seen host with the user's authority,
+which the socket for the user's words alone would not let it do. The user accepted this on 2026-12-27. Set the two
+only between machines that are equally yours, and leave `words` or `devices` out where a role of the one must not be
+able to give orders on the other.
+
 ## How it is put together
 
 `neomoon-run` (`core/neomoon-run/`, a user unit on each host, outside every container) has both ends.
@@ -87,7 +127,8 @@ checks the command and runs it. Its journal has every request: who, what, and ho
 - Any container of a host may ask. What it reads goes into that session, so into its model.
 - The same unit carries the launcher's commits between hosts that have `commits` set (`docs/host-commits.md`),
   and Nix packages between those with `packages` (`docs/host-packages.md`).
-- It has nothing to do with the phone's tunnel (`docs/iroh-tunnel.md`): no device, no gateway.
+- No device connects to it. A phone reaches its own host's gateway (`docs/iroh-tunnel.md`), and that asks here
+  for the sessions of the others (below).
 
 ## Setting it up
 
@@ -111,4 +152,5 @@ For notes, set `messages` too (above).
 Removing the entry and switching ends it. `on` alone names the hosts.
 
 With `sessions = true` on both ends each host's editor has a tab for the other's roles too, and with
-`words = true` the user can write to them from it (`docs/session-shim.md`).
+`words = true` the user can write to them from it (`docs/session-shim.md`). `devices = true` does the same for the
+devices paired with that host (above).
