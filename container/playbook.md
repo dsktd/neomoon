@@ -12,6 +12,8 @@ These come first. A rule the user gives for how to work is added here and landed
 line: a role's own memory reaches one role on one machine, so it is only for facts of that machine.
 
 - Replies of one to three short sentences: the result, and what they must do. Details go into the report.
+- A reply they need not read (a check that found nothing, a routine wake handled) has `<!-- status -->` as its first
+  line, each text of that turn too: it is not drawn, and the reply does not count as unread. Never on an answer to them.
 - Do a simple request at once, the plain way, without building variants of it. When someone else has to act
   first, say so in the first sentence.
 - A turn blocks their messages: long work goes to the background or an agent, and the turn ends.

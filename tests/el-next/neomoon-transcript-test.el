@@ -1541,6 +1541,28 @@ another editor wrote with an older marker; a later one in that file moves it on.
     (neomoon-state-load "ui/read" '(("manager" . "n1")))
     (should (= (neomoon-transcript-catchup-count "manager") 3))))
 
+(ert-deftest neomoon-transcript-a-status-reply-starts-no-unread-span ()
+  "Status replies after the marker are not unread; one inside a span does not break it."
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
+        (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-region--defaults nil)
+        (b (lambda (id &optional status open)
+             `((type . "text") (id . ,id) (turn . ,id) (text . ,(concat status id)) (state . ,(if open "open" "closed")))))
+        (ids (lambda () (mapcar (lambda (x) (alist-get 'id x)) (neomoon-transcript-catchup-unread "manager"))))
+        (mark "<!-- status -->\n"))
+    (neomoon-state-load "ui/read" '(("manager" . "r1")))
+    (neomoon-state-load "session/manager" `((blocks . [,(funcall b "r1") ,(funcall b "s1" mark) ,(funcall b "s2" mark)])))
+    (should-not (funcall ids))
+    (neomoon-state-load "session/manager" `((blocks . [,(funcall b "r1") ,(funcall b "s1" mark) ,(funcall b "r2")
+                                                       ,(funcall b "s2" mark) ,(funcall b "r3")])))
+    (should (equal (funcall ids) '("r2" "s2" "r3")))
+    (neomoon-state-load "ui/read" '(("manager" . "r2")))
+    (should (equal (funcall ids) '("r3")))
+    ;; the mark is still being written
+    (should (neomoon-transcript--status-p '((text . "<!-- sta") (state . "open"))))
+    (should-not (neomoon-transcript--status-p '((text . "<!-- sta") (state . "closed"))))
+    (should (equal (neomoon-transcript--unmarked "<!-- sta" t) ""))
+    (should (equal (neomoon-transcript--unmarked "<!-- status -->\nAll is well." nil) "All is well."))))
+
 (ert-deftest neomoon-transcript-catchup-no-pill-on-the-phone ()
   (neomoon-transcript-catchup-test--with "r1"
     (let ((neomoon-roles '("manager")))
