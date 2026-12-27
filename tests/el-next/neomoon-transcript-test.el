@@ -2081,6 +2081,26 @@ number and a quote wrap to below their own text, on a phone too (12-26)."
                          (list (append '((input (command . "timeout 2m make") (timeout . 600000))) (neomoon-transcript-blocked-test--call 935.0)))))
     (should (string-match-p "1m05s · limit 2m" (neomoon-transcript-blocked-test--row)))))
 
+(ert-deftest neomoon-transcript-tab-on-a-running-command-draws-that-row-alone ()
+  (neomoon-transcript-blocked-test--with
+      (neomoon-transcript-blocked-test--session
+       (list `((id . "c1") (type . "tool_use") (use_id . "u1") (tool . "Bash") (started . 999.0)
+               (input (command . ,(mapconcat (lambda (n) (format "echo %d" n)) (number-sequence 1 30) "\n"))))))
+    (let ((draws 0) (render (symbol-function 'neomoon-view-render)))
+      (with-current-buffer (neomoon-transcript-open "manager")
+        (unwind-protect
+            (progn
+              (funcall render)
+              (goto-char (neomoon-view-pos "c1"))
+              (cl-letf (((symbol-function 'neomoon-view-render) (lambda () (cl-incf draws))))
+                (neomoon-transcript-tab))
+              (should (zerop draws))
+              (should (string-search "TAB for less" (buffer-string)))
+              ;; the next whole draw has the same data: nothing of it is drawn twice
+              (funcall render)
+              (should-not (member "c1" neomoon-view-drawn)))
+          (kill-buffer))))))
+
 (ert-deftest neomoon-transcript-a-running-command-is-first-and-open-and-folds-when-done ()
   (let ((call (lambda (n command)
                 `((id . ,(format "c%d" n)) (type . "tool_use") (use_id . ,(format "u%d" n)) (tool . "Bash") (started . 999.0)

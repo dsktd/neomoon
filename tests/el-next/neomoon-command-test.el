@@ -8,7 +8,7 @@
 
 (defun neomoon-command-test--plain (command)
   "COMMAND as shown, without its colours, by no formatter."
-  (clrhash neomoon-command--cache)
+  (clrhash neomoon-command--shown)
   (let (exec-path) (substring-no-properties (neomoon-command-text command))))
 
 (defun neomoon-command-test--faced-p (word text)
@@ -16,7 +16,7 @@
   (get-text-property (string-search word text) 'face text))
 
 (ert-deftest neomoon-command-is-laid-out-coloured-and-never-lost ()
-  (clrhash neomoon-command--cache)
+  (clrhash neomoon-command--shown)
   (let ((text (neomoon-command-text "if true; then echo \"a b\"; fi")))
     (should (string-match-p "echo \"a b\"" text))
     (should (neomoon-command-test--faced-p "\"a b" text)))
@@ -88,7 +88,7 @@
 
 (defun neomoon-command-test--with (face command)
   "The texts of COMMAND that are shown in FACE."
-  (clrhash neomoon-command--cache)
+  (clrhash neomoon-command--shown)
   (let* (exec-path (text (neomoon-command-text command)) (pos 0) found)
     (while (< pos (length text))
       (let ((next (next-single-property-change pos 'face text (length text))))
@@ -197,11 +197,23 @@
 (ert-deftest neomoon-command-the-changed-tokens-of-a-sed-are-marked ()
   (skip-unless (executable-find "difft"))
   (require 'neomoon-difft)
-  (clrhash neomoon-command--cache)
+  (clrhash neomoon-command--shown)
   (let* ((text (neomoon-command-text "sed -i 's/(process-live-p proc)/(buffer-live-p proc)/' a.el"))
          (marked (lambda (word) (let ((f (get-text-property (string-search word text) 'face text))) (and (memq 'neomoon-difft-added (ensure-list f)) t)))))
     (should (funcall marked "buffer-live-p"))
     (should-not (get-text-property 0 'neomoon-command-below text))
     (should-not (memq 'neomoon-difft-removed (ensure-list (get-text-property (string-search "proc)" text) 'face text))))))
+
+(ert-deftest neomoon-command-what-was-shown-lately-is-kept ()
+  (let ((neomoon-command--shown (make-hash-table :test #'equal)) (neomoon-command--shown-before (make-hash-table :test #'equal)) (made 0))
+    (cl-flet ((show (n) (neomoon-command--keep n (lambda () (cl-incf made) "x"))))
+      (dotimes (n 600) (show n))
+      (show 0)   ; looked at again: it stays
+      (dotimes (n 450) (show (+ 600 n)))
+      (should (= made 1050))
+      (show 0) (show 1049)
+      (should (= made 1050))
+      (show 1)
+      (should (= made 1051)))))
 
 ;;; neomoon-command-test.el ends here

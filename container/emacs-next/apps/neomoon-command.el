@@ -448,16 +448,25 @@ A shell with options of its own is not that: they change what the code does."
                     (insert (if (or block (not (string-search "\n" shown))) shown (concat "\n" shown "\n")))))
       (buffer-string))))
 
-(defconst neomoon-command--cache (make-hash-table :test #'equal)
-  "A command to its text as shown; new with each load of this file.")
+(defvar neomoon-command--shown nil "What was shown lately: a command, or (LANGUAGE . CODE), to its text.")
+(defvar neomoon-command--shown-before nil "The same, of the time before that.")
+(setq neomoon-command--shown (make-hash-table :test #'equal)   ; new with each load of this file
+      neomoon-command--shown-before (make-hash-table :test #'equal))
+
+(defun neomoon-command--keep (key make)
+  "The text KEY is shown as: the one kept, else what the function MAKE returns.
+The last 500 to 1000 looked at are kept; the others are unlikely to be opened."
+  (or (gethash key neomoon-command--shown)
+      (let ((text (or (gethash key neomoon-command--shown-before) (funcall make))))
+        (when (>= (hash-table-count neomoon-command--shown) 500)
+          (setq neomoon-command--shown-before neomoon-command--shown
+                neomoon-command--shown (make-hash-table :test #'equal)))
+        (puthash key text neomoon-command--shown))))
 
 (defun neomoon-command-text (command)
   "The shell COMMAND laid out and coloured, the code inside it too.
 There is no last newline."
-  (or (gethash command neomoon-command--cache)
-      (let ((text (condition-case nil (neomoon-command--shell command t) (error command))))
-        (when (> (hash-table-count neomoon-command--cache) 200) (clrhash neomoon-command--cache))
-        (puthash command text neomoon-command--cache))))
+  (neomoon-command--keep command (lambda () (condition-case nil (neomoon-command--shell command t) (error command)))))
 
 (defun neomoon-command-language (command)
   "The language COMMAND is in: `python' or `nu' when it only runs that, else `sh'."
@@ -508,8 +517,7 @@ first program of weight, else its language (`neomoon-command-language')."
 Nil when the language is not known here."
   (when-let* ((language (cadr (seq-find (lambda (l) (member (car (split-string name)) (cddr l))) neomoon-command--languages)))
               ((neomoon-command--mode language)) (key (cons language code)))
-    (or (gethash key neomoon-command--cache)
-        (puthash key (neomoon-command--colour code language) neomoon-command--cache))))
+    (neomoon-command--keep key (lambda () (neomoon-command--colour code language)))))
 
 (defun neomoon-command-limit (command)
   "The seconds the `timeout' around the whole COMMAND gives it, or nil."

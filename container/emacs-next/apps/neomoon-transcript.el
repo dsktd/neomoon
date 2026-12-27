@@ -914,11 +914,28 @@ A row of buttons, or value widgets, one per line."
 
 ;; Folds the agent writes, and images
 
+(defun neomoon-transcript--fold-redraw (key)
+  "Draw the node that holds the fold KEY again, it alone.
+A whole draw for each TAB is felt in a long chat, so the view does not read
+ui/folds: who changes one draws it."
+  (dolist (buf (neomoon-view-buffers))
+    (with-current-buffer buf
+      (when (eq (neomoon-view-name) 'transcript)
+        (pcase-dolist (`(,id ,data . ,_) (copy-sequence neomoon-view--cells))
+          (pcase data
+            ((and `(widget neomoon-transcript--draw-running ,item . ,rest)
+                  (guard (eq (neomoon-transcript--running-fold (plist-get item :id)) key)))
+             (neomoon-view-node-update id `(widget neomoon-transcript--draw-running
+                                         ,(plist-put (copy-sequence item) :whole (alist-get key (neomoon-get "ui/folds"))) ,@rest)))
+            ((and `(text ,b ,at (,room . ,_) . ,rest) (guard (string-prefix-p (concat id "/") (symbol-name key))))
+             (neomoon-view-node-update id `(text ,b ,at (,room . ,(neomoon-transcript-inline-state neomoon-view-arg b)) ,@rest)))))))))
+
 (defun neomoon-transcript-inline-fold-toggle (key)
   "Open the fold KEY, a symbol of ui/folds, or close it again."
   (let ((folds (neomoon-get "ui/folds")))
     (neomoon-ui-set "folds" (if (alist-get key folds) (assq-delete-all key (copy-sequence folds))
-                         (cons (cons key t) folds)))))
+                         (cons (cons key t) folds))))
+  (neomoon-transcript--fold-redraw key))
 
 (defun neomoon-transcript--inline-more (body)
   "The ```more block BODY as a fold of the message being drawn.
@@ -2398,7 +2415,7 @@ On a Live agent row open the agent's detail; else open or fold the row."
 
 (neomoon-defview transcript
   :reads (lambda (role) (append (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(blocks older turns agents session permissions usage)) ; not stream
-                                (list (list (concat "ui/shim/" role)) (list "ui/folds") (list "ui/read") (list "ui/shape") (list "ui/ops") (list "ui/widgets") (list "role-colours") (list "tasks") (list "tracker") (list "network"))))
+                                (list (list (concat "ui/shim/" role)) (list "ui/read") (list "ui/shape") (list "ui/ops") (list "ui/widgets") (list "role-colours") (list "tasks") (list "tracker") (list "network"))))
   :nodes #'neomoon-transcript--nodes
   :draw #'neomoon-transcript--draw
   :keys (define-keymap "TAB" #'neomoon-transcript-tab "<backtab>" #'neomoon-transcript-button-previous
