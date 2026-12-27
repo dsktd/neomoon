@@ -18,10 +18,6 @@
 //!   `~/claude/.services/look/look.json`): theme, faces, font and settings, for a remote client to look
 //!   like it. Only an object of objects is served; anything else is an empty document.
 //!
-//! - `read`: `{<role>: <id>}` from `READ_FILE` (default `~/claude/.services/emacs/next/read.eld`), the
-//!   desktop's transcript read markers, an Elisp alist of string pairs; a remote client follows it
-//!   forward. Anything unreadable is an empty document.
-//!
 //! - `resolved`: `{"sigs": {<sig>: {"at"}}}` from `RESOLVED_FILE` (default
 //!   `~/claude/.services/warnings/resolved.json`), the warnings that are handled; a client removes them
 //!   from its *Warnings* buffer (app `neomoon-health-warnings`). Served like `look`.
@@ -425,23 +421,6 @@ pub fn look_doc(file: &Path) -> Value {
     Value::Object(sections.into_iter().filter(|(_, v)| v.is_object()).collect())
 }
 
-/// The `read` document from the Elisp alist file `file`, `(("role" . "id") ...)`: the strings of
-/// the file taken two by two, role then id; a later pair for a role wins. No file: empty.
-pub fn read_doc(file: &Path) -> Value {
-    let text = fs::read_to_string(file).unwrap_or_default();
-    let (mut strings, mut cur, mut open, mut esc) = (Vec::new(), String::new(), false, false);
-    for c in text.chars() {
-        match (open, esc, c) {
-            (false, _, '"') => open = true,
-            (true, false, '\\') => esc = true,
-            (true, false, '"') => { strings.push(std::mem::take(&mut cur)); open = false }
-            (true, _, c) => { cur.push(c); esc = false }
-            _ => {}
-        }
-    }
-    Value::Object(strings.chunks_exact(2).map(|p| (p[0].clone(), Value::String(p[1].clone()))).collect())
-}
-
 /// `{"colours": {<role>: "#rrggbb"}}` from the role registry file: the roles' own colours, for a
 /// remote client that has no registry. A role without a three-number colour is left out.
 pub fn role_colours_doc(file: &Path) -> Value {
@@ -486,7 +465,6 @@ pub fn main(args: &[String]) -> ExitCode {
     let approve = env_path("APPROVE_DIR", "claude/.services/approve").join("requests");
     let tracker = env_path("TRACKER_FILE", "claude/context/tracker.org");
     let look_file = env_path("LOOK_FILE", "claude/.services/look/look.json");
-    let read_file = env_path("READ_FILE", "claude/.services/emacs/next/read.eld");
     let resolved_file = env_path("RESOLVED_FILE", "claude/.services/warnings/resolved.json");
     let roles_file = roles_file();
     let ask_dir = env_path("ASK_DIR", "claude/.services/ask/pending");
@@ -494,7 +472,7 @@ pub fn main(args: &[String]) -> ExitCode {
     let built = (|| -> std::io::Result<(Vec<(&str, Arc<Doc>)>, Arc<Doc>)> {
         let mut src = Sources::new()?;
         let tasks_dir = store.dir.clone();
-        let (t, l, r, c, rd) = (tracker.clone(), look_file.clone(), resolved_file.clone(), roles_file.clone(), read_file.clone());
+        let (t, l, r, c) = (tracker.clone(), look_file.clone(), resolved_file.clone(), roles_file.clone());
         let (rv, ap) = (reviews.clone(), approve.clone());
         let tasks = src.add(&[(&tasks_dir, None)], move || tasks_doc(&store))?;
         let inbox = src.add(&[file_of(&reviews), (&approve, None)], move || inbox_doc(&rv, &ap, now()))?;
@@ -505,10 +483,9 @@ pub fn main(args: &[String]) -> ExitCode {
         let questions = src.add(&[(&ask_dir, None)], move || questions_doc(&ask))?;
         let look = src.add(&[file_of(&look_file)], move || look_doc(&l))?;
         let resolved = src.add(&[file_of(&resolved_file)], move || look_doc(&r))?;
-        let read = src.add(&[file_of(&read_file)], move || read_doc(&rd))?;
         let colours = src.add(&[file_of(&roles_file)], move || role_colours_doc(&c))?;
         thread::spawn(move || eprintln!("session docs: watch ended: {:?}", src.run()));
-        Ok((vec![("tasks", tasks), ("inbox", Arc::clone(&inbox)), ("queue", queue), ("tracker", tracked), ("questions", questions), ("look", look), ("resolved", resolved), ("read", read), ("role-colours", colours)], inbox))
+        Ok((vec![("tasks", tasks), ("inbox", Arc::clone(&inbox)), ("queue", queue), ("tracker", tracked), ("questions", questions), ("look", look), ("resolved", resolved), ("role-colours", colours)], inbox))
     })();
     let (mut docs, inbox) = match built {
         Ok(docs) => docs,
@@ -577,17 +554,6 @@ mod tests {
         assert_eq!(look_doc(&f), json!({"theme": {"a": {"order": 0}}, "faces": {}}));
         fs::write(&f, "[1]").unwrap();
         assert_eq!(look_doc(&f), json!({}));
-    }
-
-    #[test]
-    fn the_read_markers_are_the_alists_string_pairs() {
-        let d = tmp("read");
-        let f = d.join("read.eld");
-        assert_eq!(read_doc(&f), json!({}));
-        fs::write(&f, "((\"manager\" . \"a\\\"b\") (\"mechanic\" . \"c\"))\n").unwrap();
-        assert_eq!(read_doc(&f), json!({"manager": "a\"b", "mechanic": "c"}));
-        fs::write(&f, "garbage (").unwrap();
-        assert_eq!(read_doc(&f), json!({}));
     }
 
     #[test]
