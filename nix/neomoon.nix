@@ -626,8 +626,8 @@ in
     # neomoon-run alone, on a socket that starts it, and neomoon-run has each other host's at a port.
     # A host's id in base64 is the key it signs with
     nix.settings = lib.mkIf (cfg.units && shops != { }) {
-      # after cache.nixos.org (40), which has the most
-      extra-substituters = lib.mapAttrsToList (_: port: "http://127.0.0.1:${toString port}?priority=50") shops;
+      # before cache.nixos.org (40): what a host nearby has is fetched from there
+      extra-substituters = lib.mapAttrsToList (_: port: "http://127.0.0.1:${toString port}?priority=30") shops;
       extra-trusted-public-keys = lib.mapAttrsToList (name: _: let inherit (cfg.hosts.${name}) id; in
         "neomoon-${lib.substring 0 8 id}:${builtins.convertHash { hash = id; hashAlgo = "sha256"; toHashFormat = "base64"; }}") shops;
       # a host that is off is no error: build it here
@@ -648,7 +648,7 @@ in
         Type = "notify";
         Environment = [
           "SIGN_KEY_PATHS=%S/neomoon/run/store-key"
-          "CONFIG_FILE=${pkgs.writeText "neomoon-store.toml" "priority = 50\n"}"
+          "CONFIG_FILE=${pkgs.writeText "neomoon-store.toml" "priority = 30\n"}"
         ];
         ExecStart = "${pkgs.harmonia}/bin/harmonia-cache";
         Nice = 10;
