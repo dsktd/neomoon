@@ -21,6 +21,12 @@
 (ert-deftest neomoon-transcript-tools-generic-row-and-mcp-label ()
   (should (equal (neomoon-transcript-tools-label "mcp__plugin_x_emacs__buffer_get") "emacs buffer_get")))
 
+(ert-deftest neomoon-transcript-each-running-command-has-a-gap-above-it ()
+  (cl-flet ((keys (&rest ids) (mapcar #'car (neomoon-transcript--running-nodes (mapcar (lambda (id) (list id 'tool nil nil)) ids) nil))))
+    (should-not (keys))
+    (should (equal (keys "c1") '("rule:running" "c1")))
+    (should (equal (keys "c3" "c2" "c1") '("rule:running" "c3" "rule:c2" "c2" "rule:c1" "c1")))))
+
 (ert-deftest neomoon-transcript-inline-a-code-block-has-its-languages-colours ()
   (let ((text (neomoon-transcript-inline-fence "sh later" "git log -1\n\nls  'a'")))
     (should (equal (substring-no-properties text) "git log -1\n\nls  'a'"))   ; as it was written
