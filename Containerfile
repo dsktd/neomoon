@@ -68,7 +68,7 @@ RUN groupadd -g 30000 nixbld \
 	'extra-substituters = https://eval-exec.cachix.org' \
 	'extra-trusted-public-keys = eval-exec.cachix.org-1:xvopUI7X7+Vt1gaSsWJ0PQFPP66vs8v5iIaz6boxf64=' \
 	>> /etc/nix/nix.conf
-ENV PATH=/opt/neomoon/shims:/nix/var/nix/profiles/default/bin:$PATH:/nix/var/nix/profiles/emacs/bin
+ENV PATH=/opt/neomoon/shims:/nix/var/nix/profiles/runtime/bin:/nix/var/nix/profiles/default/bin:$PATH:/nix/var/nix/profiles/emacs/bin
 # Nushell, the shell of the container. It comes from the
 # static musl release tarball rather than nix: /nix is the claude-nix volume at runtime,
 # so anything the image puts there is hidden. Pinned; bump the version and both digests
