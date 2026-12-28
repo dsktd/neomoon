@@ -103,6 +103,8 @@ cp "$here/java/NeomoonVoice.java" "$here/java/NeomoonVoiceAsk.java" "$here/java/
 # NeomoonEar's engine, sherpa-onnx as released: its classes, which make finds beside Emacs' own,
 # and its library with the ONNX runtime inside (NEOMOON_LIBS, below)
 unzip -q "$SHERPA_JAR" 'com/*' -d java
+# The library makes and reads these classes by name: R8 would drop what no Java calls
+echo '-keep class com.k2fsa.sherpa.onnx.** { *; }' >>java/proguard.conf
 unzip -q -j "$SHERPA_AAR" jni/arm64-v8a/libsherpa-onnx-jni.so -d "$W"
 sed -i 's|^\( *\)<activity android:name="org.gnu.emacs.EmacsMultitaskActivity"|\1<activity android:name=".NeomoonVoiceAsk" android:exported="false"\n\1          android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"/>\n\n&|' \
   java/AndroidManifest.xml.in
