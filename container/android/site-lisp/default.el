@@ -19,6 +19,8 @@
 (declare-function nm-boot-install "nm-boot")
 (declare-function neomoon-boot-tunnel-pair "nm-boot")
 (declare-function neomoon-boot-tunnel-program "nm-boot")
+(declare-function neomoon-boot-side-of "nm-boot")
+(declare-function neomoon-boot-side-pair "nm-boot")
 (defvar server-process)
 
 (defun neomoon-pair (url code pin)
@@ -38,9 +40,11 @@ PIN is the SHA-256 of the proxy's root certificate, as neomoon-devices-pair show
 The link can arrive as a file name, behind a directory emacsclient adds.")
 
 (defun neomoon-pair-uri (uri)
-  "Pair this device with the link URI, neomoon://pair?gw=..&code=..&pin=..[&ticket=..]
+  "Pair this device with the link URI, neomoon://pair?gw=..&code=..&pin=..[&ticket=..&host=..]
 The desktop's neomoon-devices-pair shows it as a QR code.  With a ticket
-it pairs over iroh, through the APK's own client; else over HTTPS."
+it pairs over iroh, through the APK's own client; else over HTTPS.  A link
+of a host other than the one this device is paired with adds that one beside
+it (`neomoon-boot-side-of'), over iroh; home's pairing stays."
   (unless (string-match neomoon-pair-uri-regexp uri)
     (user-error "Not a Neomoon pairing link: %s" uri))
   (require 'url-util)
@@ -48,8 +52,14 @@ it pairs over iroh, through the APK's own client; else over HTTPS."
   (let* ((query (url-parse-query-string (match-string 1 uri)))
          (get (lambda (k) (car (alist-get k query nil nil #'equal))))
          (gw (funcall get "gw")) (code (funcall get "code"))
-         (pin (funcall get "pin")) (ticket (funcall get "ticket")))
-    (cond ((and ticket code (neomoon-boot-tunnel-program))
+         (pin (funcall get "pin")) (ticket (funcall get "ticket"))
+         ;; an nm-boot from before side links pairs home, as it did
+         (side (and (fboundp 'neomoon-boot-side-of) (neomoon-boot-side-of (funcall get "host") ticket gw))))
+    (cond (side
+           (unless (and ticket code (neomoon-boot-tunnel-program))
+             (user-error "A second host is paired over iroh, and this link has no ticket"))
+           (neomoon-boot-side-pair side ticket code))
+          ((and ticket code (neomoon-boot-tunnel-program))
            (neomoon-boot-tunnel-pair ticket code)
            (nm-boot))
           ((and gw code pin (string-prefix-p "https://" gw))
