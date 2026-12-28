@@ -10,11 +10,9 @@
 #    already is the published commit;
 # 3. push the dotfiles' nixnixnix to origin as it is, one plain history as `just sync` there keeps it;
 #    skipped when origin's nixnixnix already has that tree;
-# 4. report the dotfiles CI run of the pushed commit, waiting up to 40 minutes (never fatal: hosts
-#    follow only a passed run, `neom-follow` checks that);
-# 5. report the conclusion of Neomoon's publish workflow run for the commit (never fatal);
-# 6. close the inbox issues the publish contains (`claude-report-inbox <inbox> publish-close <commit> <main>`);
-# 7. print one summary line.
+# 4. close the inbox issues the publish contains (`claude-report-inbox <inbox> publish-close <commit> <main>`);
+# 5. print one summary line and where the CI runs are. It does not wait for them: they take an hour, and a host
+#    that follows checks for a passed run itself (`neom-follow`).
 # What is published is never rewritten: no squash and no forced push (the user, 2026-12-26). The history
 # from before the last squash stays private, also when a join with another host brings it in (docs/host-commits.md):
 # only commits after the published tree go out.
@@ -135,26 +133,6 @@ def dots-published [dots: string]: nothing -> string {
     if $head != null and $head.tree == $want { $head.sha } else { "" }
 }
 
-# The conclusion of the workflow run for `sha` in `gh_repo`, waiting up to `tries` times 10 s for
-# it to finish; a run that has not appeared in 10 minutes is none (a text-only push starts none)
-def ci-run [gh_repo: string, sha: string, tries: int = 30]: nothing -> string {
-    mut seen = ""
-    mut err = ""
-    for i in 1..$tries {
-        let r = ^gh run list -R $gh_repo -L 20 --json databaseId,headSha,status,conclusion | complete
-        # an error is kept, not hidden as "no run": a token that cannot read the repository's runs
-        $err = if $r.exit_code != 0 { $r.stderr | str trim | lines | get 0? | default "gh failed" } else { "" }
-        let hit = if $err == "" { $r.stdout | from json | where headSha == $sha } else { [] }
-        if ($hit | is-not-empty) {
-            let run = $hit | first
-            if $run.status == completed { return $"($run.conclusion) \(run ($run.databaseId))" }
-            $seen = $"($run.status) \(run ($run.databaseId))"
-        } else if $seen == "" and $i >= 60 { return (if $err == "" { "no run in 10 minutes" } else { $"cannot list runs: ($err)" }) }
-        sleep 10sec
-    }
-    $"not finished: (if $seen == '' { 'no run found' } else { $seen })"
-}
-
 # The guard: the new commits go on top of what the remote has, so that must be a commit of `branch` or
 # have the tree of one. Else somebody published work the history lacks; the verdict names the paths that differ.
 # -> {ok, text}
@@ -216,10 +194,8 @@ def main [mode?: string] {
         step 1 $"(do $skip ($sq != ''))publish Neomoon: the new commits of ($repo) main onto origin's, push to origin and tangled under the lease, history follows main($token_note)"
         step 2 $"(do $skip $bumped)bump: just update neomoon in ($dots), commit 'neomoon: pin to the latest publish' on nixnixnix"
         step 3 $"(do $skip ($published != ''))push the dotfiles' nixnixnix to origin"
-        step 4 $"report the dotfiles CI run of the pushed commit in ($gh_repo), up to 40 minutes \(not fatal)"
-        step 5 $"report the conclusion of the publish workflow run of the commit in ($neomoon_gh) \(not fatal)"
-        step 6 $"claude-report-inbox ($inbox) publish-close <published commit> <main>"
-        step 7 "print: released Neomoon <commit> / dotfiles <sha>, the CI result"
+        step 4 $"claude-report-inbox ($inbox) publish-close <published commit> <main>"
+        step 5 $"print: released Neomoon <commit>, dotfiles <sha>, and where the CI runs of ($gh_repo) and ($neomoon_gh) are"
         for v in (guards $repo $dots) { print $"guard: ($v.text)" }
         print "dry-run: nothing was pushed"
         return
@@ -234,7 +210,7 @@ def main [mode?: string] {
     release-run $repo $dots $gh_repo $neomoon_gh $inbox
 }
 
-# Steps 0 to 7 of a real release
+# Steps 0 to 5 of a real release
 def release-run [repo: string, dots: string, gh_repo: string, neomoon_gh: string, inbox: string] {
     let lease = ($BIN | path join neom-lease)
 
@@ -281,16 +257,8 @@ def release-run [repo: string, dots: string, gh_repo: string, neomoon_gh: string
         git-in $dots rev-parse HEAD
     }
 
-    # 4. the dotfiles CI run of that commit, up to 40 minutes: reported, never fatal (hosts follow
-    # only a passed run, neom-follow checks that itself)
-    let ci = ci-run $gh_repo $dsha 240
-    print $"4. dotfiles CI: ($ci)"
-
-    # 5. Neomoon's own publish workflow: reported, never fatal
-    print $"5. Neomoon publish workflow: (ci-run $neomoon_gh $published)"
-
-    # 6. inbox, 7. summary
+    # 4. inbox, 5. summary
     ^python3 ($BIN | path join claude-report-inbox) $inbox publish-close $published (git-in $repo rev-parse main) | complete | ignore
-    let follow = if ($ci | str starts-with success) { "hosts follow within the hour" } else { "hosts follow once a dotfiles run of it passes" }
-    print $"released Neomoon ($published | str substring 0..11), dotfiles ($dsha | str substring 0..11), CI ($ci); ($follow)"
+    print $"released Neomoon ($published | str substring 0..11), dotfiles ($dsha | str substring 0..11); hosts that follow take it once the dotfiles CI passes"
+    print $"the CI runs: https://github.com/($gh_repo)/actions https://github.com/($neomoon_gh)/actions"
 }

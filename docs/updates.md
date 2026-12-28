@@ -31,10 +31,9 @@ where a roll stopped.
 **`neom release [--dry-run]`** (maintainer, the manager's container; `bin/neom-release` through the flake
 app `release`, its tools pinned by Nix) does the whole chain: publish Neomoon (main's new commits on top
 of what is published, to origin and tangled, under the lease; never squashed, never forced),
-`just update neomoon` and a plain push of the dotfiles' nixnixnix to their origin, the dotfiles CI run of
-the pushed commit (up to 40 minutes, reported, never fatal: a text-only push starts none, and hosts
-follow only a passed run), the conclusion of Neomoon's own publish workflow run (reported, never fatal),
-`claude-report-inbox <inbox> publish-close`, one summary line. A release that was killed is run
+`just update neomoon` and a plain push of the dotfiles' nixnixnix to their origin,
+`claude-report-inbox <inbox> publish-close`, one summary line with where the CI runs are. It does not wait for
+them; hosts that follow take only a passed run. A release that was killed is run
 again: each step that is already done (origin has main's tree, the pin is the published commit, the dotfiles' origin
 has their tree) is skipped. `--dry-run` prints the steps, marks the ones it would skip, and
 pushes nothing. Before any push a guard fetches Neomoon's main and the dotfiles' nixnixnix from their origins and refuses

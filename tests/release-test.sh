@@ -15,7 +15,7 @@ done
 git -C "$tmp/neomoon" push -q origin main
 before=$(git -C "$tmp/origin.git" rev-parse main)
 out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/bin/neom-release" dry-run 2>&1) || fail "dry-run: $out"
-for w in publish bump 'CI run' publish-close; do echo "$out" | grep -q "$w" || fail "the plan lacks '$w': $out"; done
+for w in publish bump 'CI runs' publish-close; do echo "$out" | grep -q "$w" || fail "the plan lacks '$w': $out"; done
 [ "$(git -C "$tmp/origin.git" rev-parse main)" = "$before" ] || fail "dry-run pushed"
 echo "ok   neom-release dry-run: the plan, no push"
 
@@ -33,8 +33,7 @@ mkdir -p "$tmp/.config/gh"; echo secret-token-value > "$tmp/.config/gh/dsktd.tok
 out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/bin/neom-release" dry-run 2>&1) || fail "dry-run 3: $out"
 echo "$out" | grep -q 'dsktd.token' || fail "the default org token file is not named: $out"
 echo "$out" | grep -q 'secret-token-value' && fail "the token was printed"
-echo "$out" | grep -q 'publish workflow' || fail "the plan lacks the publish workflow check: $out"
-echo "ok   neom-release dry-run: default org token, publish workflow step"
+echo "ok   neom-release dry-run: default org token"
 
 # The guard: a remote tree this history never had is refused, naming the differing paths
 g=$tmp/g; mkdir -p "$g"
