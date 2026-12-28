@@ -152,8 +152,11 @@ func TestPairAPKRoute(t *testing.T) {
 	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
 		t.Fatalf("page: %d %v", rec.Code, rec.Header())
 	}
+	if strings.Contains(page, "package=") {
+		t.Fatalf("the page names an app: %s", page)
+	}
 	for _, want := range []string{
-		"intent://pair?" + strings.TrimPrefix(link, "neomoon://pair?") + "#Intent;scheme=neomoon;package=net.example.app;end",
+		"intent://pair?" + strings.TrimPrefix(link, "neomoon://pair?") + "#Intent;scheme=neomoon;end",
 		"?get=1&link=" + url.QueryEscape(link)} {
 		if !strings.Contains(page, `href="`+want+`"`) {
 			t.Fatalf("no %q in the page: %s", want, page)
