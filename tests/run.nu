@@ -212,7 +212,7 @@ def test-dryrun []: nothing -> list<record> {
             $"--volume=($home)/.local/share/claude/gh:($home)/.config/gh:rw"
             $"--volume=($home)/.local/share/claude/scratch:/tmp/claude-0:rw"
             $"--volume=($home)/.local/share/claude/git:($home)/.config/git:rw"
-            $"--volume=($REPO)/container:/opt/homun:ro"
+            $"--volume=($REPO)/container:/opt/neomoon:ro"
             ...(if ("/etc/localtime" | path exists) { [$"--volume=('/etc/localtime' | path expand):/etc/localtime:ro"] } else { [] })
             "--volume=claude-nix:/nix"
             ...(if ("/nix/var/nix/db" | path exists) { ["--volume=/nix/store:/host-store/nix/store:ro" "--volume=/nix/var/nix/db:/host-store/nix/var/nix/db:ro" "NIX_CONFIG=include /opt/neomoon/host-store.conf"] } else { [] })
