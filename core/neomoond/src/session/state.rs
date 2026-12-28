@@ -114,7 +114,15 @@ pub enum Kind {
         input: Value,
         started: f64,
     },
-    ToolResult { tool_use: String, ok: bool, text: String, truncated: bool },
+    /// `size`: the characters claude got, when `text` is only their end.
+    ToolResult {
+        tool_use: String,
+        ok: bool,
+        text: String,
+        truncated: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<usize>,
+    },
     /// `queued`: the user said it while a turn ran and claude has not taken it in yet.
     User {
         text: String,
@@ -186,7 +194,14 @@ pub struct Agent {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Usage {
+    /// The prompt of the last reply; 0 before the first and from a compaction to the next one.
     pub context_tokens: u64,
+    /// The most the model takes, once a turn has ended and said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
+    /// When the context was last compacted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compacted: Option<f64>,
     pub cost_usd: f64,
     pub rate_limits: Map<String, Value>,
     pub at: f64,
@@ -790,10 +805,11 @@ impl Fold<'_> {
         let items = event.pointer("/message/content").and_then(Value::as_array).cloned().unwrap_or_default();
         for item in items.iter().filter(|i| str_at(i, "type") == "tool_result") {
             let text = text_of(item.get("content").unwrap_or(&Value::Null));
-            let truncated = text.chars().count() > 4000;
+            let size = text.chars().count();
+            let truncated = size > 4000;
             let use_id = str_at(item, "tool_use_id").to_owned();
             let ok = !item.get("is_error").and_then(Value::as_bool).unwrap_or(false);
-            let kind = Kind::ToolResult { tool_use: use_id.clone(), ok, text: tail(&text, 4000), truncated };
+            let kind = Kind::ToolResult { tool_use: use_id.clone(), ok, text: tail(&text, 4000), truncated, size: truncated.then_some(size) };
             self.put(format!("r:{use_id}"), agent.clone(), kind, BlockState::Closed);
             if let Some(i) = self.state.agents.iter().position(|a| a.id == use_id) {
                 // a background agent's result only says it launched: its task id (the result's
@@ -909,6 +925,8 @@ impl Fold<'_> {
                 }
                 "compact_boundary" => {
                     self.compacting(false);
+                    self.set("/usage/context_tokens", 0);
+                    self.set("/usage/compacted", self.at);
                     self.note("Context compacted");
                 }
                 "status" => {
@@ -1067,6 +1085,9 @@ impl Fold<'_> {
         if let Some(cost) = event.get("total_cost_usd").and_then(Value::as_f64) {
             self.set("/usage/cost_usd", cost);
         }
+        if let Some(window) = context_window(event, &self.state.session.model) {
+            self.set("/usage/context_window", window);
+        }
         self.set("/usage/at", self.at);
         if str_at(event, "terminal_reason") == "api_error" {
             self.trouble(event, true);
@@ -1133,6 +1154,17 @@ impl Fold<'_> {
     }
 }
 
+/// The context window of the session's `model` in a `result`, which lists the models of its agents too: the
+/// largest when the model goes by another name there.
+pub fn context_window(
+    result: &Value,
+    model: &str,
+) -> Option<u64> {
+    let models = result.get("modelUsage")?.as_object()?;
+    let window = |m: &Value| m.get("contextWindow").and_then(Value::as_u64);
+    models.get(model).and_then(window).or_else(|| models.values().filter_map(window).max())
+}
+
 /// The deltas one stream line makes to `state`, which is left with them already applied. The state
 /// also keeps what an assistant message has delivered so far (`State::delivered`), so the same line
 /// folded twice is not the same: always fold into the one state.
@@ -1187,13 +1219,13 @@ pub fn schema() -> Value {
                 "properties": {"id": s, "turn": s, "agent": s, "type": {"enum": kinds},
                 "state": {"enum": ["open", "closed"]}, "text_fallback": s,
                 "text": s, "tool": s, "input": {}, "started": n, "use_id": s, "tool_use": s,
-                "ok": {"type": "boolean"}, "truncated": {"type": "boolean"}, "device": s}},
+                "ok": {"type": "boolean"}, "truncated": {"type": "boolean"}, "size": {"type": "integer"}, "device": s}},
             "stream": object(json!({"message": s, "block": s, "tool": s, "at": n})),
             "permission": object(json!({"id": s, "block": s, "tool": s, "input": {},
                 "state": {"enum": ["asked", "allowed", "denied", "expired"]}, "by": s, "at": n})),
             "todo": object(json!({"id": s, "text": s, "state": s, "first_seen": n})),
             "agent": object(json!({"id": s, "parent_block": s, "type": s, "state": s, "task_id": s})),
-            "usage": object(json!({"context_tokens": {"type": "integer"}, "cost_usd": n,
+            "usage": object(json!({"context_tokens": {"type": "integer"}, "context_window": {"type": "integer"}, "compacted": n, "cost_usd": n,
                 "rate_limits": {"type": "object"}, "at": n})),
         },
     })
@@ -1373,6 +1405,38 @@ mod tests {
         assert_eq!(feed(status(Value::Null, 40.0)), 0.0);
         assert_eq!(feed(status(json!("compacting"), 50.0)), 50.0);
         assert_eq!(feed(json!({"type": "shim_restart", "epoch": "e2", "at": 60.0})), 0.0);
+    }
+
+    #[test]
+    fn the_context_has_its_window_and_is_empty_after_a_compaction() {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        let mut feed = |line: Value| {
+            let mut old = state.clone();
+            fold_in_place(&mut state, &line).iter().for_each(|d| apply(&mut old, d).unwrap());
+            assert_eq!(old, state, "a client that follows has the same");
+            (state.usage.context_tokens, state.usage.context_window, state.usage.compacted)
+        };
+        feed(json!({"type": "system", "subtype": "init", "session_id": "s", "model": "big", "at": 1.0}));
+        let reply = |n: u64| json!({"type": "assistant", "message": {"id": "m1", "content": [], "usage": {"input_tokens": n}}, "at": 2.0});
+        assert_eq!(feed(reply(700)), (700, None, None));
+        let used = json!({"an-agents": {"contextWindow": 200}, "big": {"contextWindow": 1000}});
+        assert_eq!(feed(json!({"type": "result", "subtype": "success", "modelUsage": used, "at": 3.0})), (700, Some(1000), None));
+        assert_eq!(feed(json!({"type": "system", "subtype": "compact_boundary", "at": 4.0})), (0, Some(1000), Some(4.0)));
+        assert_eq!(feed(reply(90)), (90, Some(1000), Some(4.0)));
+    }
+
+    #[test]
+    fn a_long_result_says_how_long_it_was() {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        for (id, n) in [("t1", 9000), ("t2", 10)] {
+            fold_in_place(&mut state, &json!({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": id, "content": "x".repeat(n)}]}, "at": 1.0}));
+        }
+        let sizes: Vec<_> = state.blocks.iter().map(|b| match &b.kind {
+            Kind::ToolResult { size, .. } => *size,
+            _ => None,
+        }).collect();
+        assert_eq!(sizes, [Some(9000), None]);
     }
 
     /// Its first byte came minutes later on a bad network, and the session looked idle until then (#79).

@@ -25,6 +25,12 @@ which retry runs; when the turn gave up it stays, with `Retry`. After a lost con
 serve, the session gets "The connection to the API is back. Go on with what my last message asked." by itself (at
 most 3 times): the broker wrote that, not the user, so take up the last request where it stopped.
 
+The right end of a transcript's header says how full the session's context is (`31% · 312k` with a bar; from 70 % in the
+warning colour, from 90 % `compacts soon`, after a compaction its time until the next reply; a phone has the
+percentage only). A click there, or `C-c n %`, shows in the stage region what takes the space, the largest first; a button goes to each
+piece. The total is exact, the parts are estimates. In the text a line says where the session was compacted; what is
+above the last one is dim, as the agent has only a summary of it.
+
 ## The board
 
 The work region holds the board: per role its container row, the session, the session's running agents (nested

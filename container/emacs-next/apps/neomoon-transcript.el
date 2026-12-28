@@ -1159,6 +1159,8 @@ The texts typed into a widget, `ID: text' lines after its link, are part of it."
                           "\\| neomoon:[^ \t\n]+\\(?:\n[A-Za-z0-9_.-]+: [^\n]*\\)+\\)\\'")
                   (or (alist-get 'text b) "")))
 
+(defconst neomoon-transcript-compacted "Context compacted" "The session's note where its context was compacted.")
+
 (defun neomoon-transcript--kind (b used)
   "How the block B is drawn: `user', `text', `tool', `note', or nil for none.
 USED is the table of result blocks a tool row took."
@@ -1166,6 +1168,7 @@ USED is the table of result blocks a tool row took."
     (pcase (alist-get 'type b)
       ("user" (and (not (neomoon-transcript--click-p b)) 'user)) ("text" 'text) ("tool_use" 'tool)
       ("divider" 'divider)
+      ((and "note" (guard (equal (alist-get 'text b) neomoon-transcript-compacted))) 'divider)
       ((or "note" "thinking" "tool_result")
        (and (not (string-empty-p (or (alist-get 'text b) ""))) 'note)))))
 
@@ -2055,8 +2058,10 @@ While one does, queue the next tick."
         (neomoon-view-node-update "blocked" `(blocked ,info))
         (when (plist-get info :secs) (neomoon-transcript--blocked-arm))))))
 
-(defun neomoon-transcript--draw-divider (_data _role)
-  (neomoon-transcript-divider "earlier session"))
+(defun neomoon-transcript--draw-divider (data role)
+  (neomoon-transcript-divider (if (equal (alist-get 'type (nth 1 data)) "note")
+                                  (format "compacted: %s has a summary of what is above" (neomoon-role-name role))
+                                "earlier session")))
 
 (defun neomoon-transcript--draw-more (data _role)
   (neomoon-transcript-logged (propertize (format "%s %d earlier nodes\n" (neomoon-transcript-glyph :more) (nth 1 data))
@@ -2775,8 +2780,8 @@ Already there, or off any node, it does nothing: ESC at rest is not an error."
 (defun neomoon-transcript--search-blocks (role)
   "The blocks held of ROLE's session, oldest first, subagents' left out.
 Each is a plist: :key (the node of the transcript), :fold (the tool row to
-open, or nil), :who, :time, :strings (its texts) and :after (how many come
-after it)."
+open, or nil), :who, :time, :strings (its texts), :size (the characters of a
+result held only in part) and :after (how many come after it)."
   (let* ((key (concat "session/" role)) (blocks (neomoon-transcript--held key))
          (started (mapcar (lambda (turn) (cons (alist-get 'id turn) (alist-get 'started turn)))
                           (neomoon-get key 'turns)))
@@ -2788,7 +2793,7 @@ after it)."
       (let* ((type (alist-get 'type b)) (id (alist-get 'id b)) (tool (gethash id owner))
              (node (or tool id)))
         (unless (or (alist-get 'agent b) (equal type "divider"))
-          (push (list :key node :fold (and (or tool (equal type "tool_use")) node) :after after
+          (push (list :key node :fold (and (or tool (equal type "tool_use")) node) :after after :size (alist-get 'size b)
                       :time (alist-get (alist-get 'turn b) started nil nil #'equal)
                       :strings (cons (or (alist-get 'text b) "") (neomoon-transcript--search-strings (alist-get 'input b)))
                       :who (pcase type

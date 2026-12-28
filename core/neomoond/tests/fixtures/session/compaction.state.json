@@ -84,6 +84,7 @@
   "agents": [],
   "usage": {
     "context_tokens": 0,
+    "compacted": 5.0,
     "cost_usd": 0.0,
     "rate_limits": {},
     "at": 8.0
