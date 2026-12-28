@@ -15,7 +15,8 @@ The document keeps the last 4000 characters of a tool's result. `{"op":"get","wh
 answers its whole text from the journal (`{"type":"result","id","ok","text"}`, its last 2M characters with
 `"capped":true` past that, or `"error":"not in the journal"`) and needs no `hello`: one line each way.
 `{"op":"get","what":"turn","id"}` (an old turn's blocks, which the editor and the phone ask for
-on a one-off connection) needs none either.
+on a one-off connection) needs none either. After the journal lost its oldest file the turn keeps its id and its blocks their
+indices; `"error":"no such turn"` says that the lost file held it, and the editor stops asking.
 
 ## Kinds and clients
 

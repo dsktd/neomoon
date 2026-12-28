@@ -425,7 +425,7 @@ fn turn_of(
                 .collect();
             json!({"type": "turn", "id": id, "turn": turn, "blocks": blocks})
         }
-        None => json!({"type": "turn", "id": id, "error": "no such turn"}),
+        None => no_such_turn(id),
     }
 }
 
@@ -465,27 +465,67 @@ fn result_from_journal(
     answer
 }
 
-/// An old turn: fold the journal until that turn has ended, pruned as the live document is. An event
-/// for a block already dropped adds it again, which numbers every later block one higher: unpruned,
-/// it would change the old block, and the turn's indices would not meet the document's.
+/// Where an old turn is in the journal. A rotation drops the journal's oldest file, so its fold
+/// numbers turns and blocks lower than the live document does: a turn is known by its start, and the
+/// first block still held gives the distance.
+struct Sought {
+    id: String,
+    started: f64,
+    /// The start of the first held block's turn, and that block's index in the document.
+    held: (f64, usize),
+}
+
+impl Sought {
+    fn new(
+        state: &State,
+        id: &str,
+    ) -> Option<Sought> {
+        let started = |id: &str| state.turns.iter().find(|t| t.id == id).map(|t| t.started);
+        let held = (started(&state.blocks.first()?.turn)?, state.dropped);
+        Some(Sought { id: id.into(), started: started(id)?, held })
+    }
+}
+
+/// An old turn: fold the journal up to the first block the live document holds, pruned as that is.
+/// An event for a block already dropped adds it again, which numbers every later block one higher:
+/// unpruned, it would change the old block, and the turn's indices would not meet the document's.
 fn turn_from_journal(
     path: &Path,
-    id: &str,
+    sought: &Sought,
 ) -> Value {
     let mut state = State::default();
+    let mut found = None;
     for line in journal_lines(path) {
         let Ok(event) = serde_json::from_slice::<Value>(&line) else { continue };
         fold_in_place(&mut state, &event);
         prune(&mut state);
-        if state.turns.iter().any(|t| t.id == id && t.state != TurnState::Running) {
-            break;
+        let Some(last) = state.turns.last() else { continue };
+        if found.is_none() && last.started == sought.started && last.state != TurnState::Running {
+            found = Some(turn_of(&state, &last.id));
         }
+        if last.started != sought.held.0 {
+            continue;
+        }
+        let Some(first) = state.blocks.iter().position(|b| b.turn == last.id) else { continue };
+        let Some(mut answer) = found else { break };
+        answer["id"] = sought.id.as_str().into();
+        answer["turn"]["id"] = sought.id.as_str().into();
+        answer["turn"]["n"] = sought.id.trim_start_matches('t').parse::<u64>().unwrap_or(0).into();
+        for row in answer["blocks"].as_array_mut().into_iter().flatten() {
+            let i = row["i"].as_u64().unwrap_or(0) as usize;
+            row["i"] = (i + sought.held.1).saturating_sub(first + state.dropped).into();
+            row["block"]["turn"] = sought.id.as_str().into();
+        }
+        return answer;
     }
-    turn_of(&state, id)
+    no_such_turn(&sought.id)
+}
+
+fn no_such_turn(id: &str) -> Value {
+    json!({"type": "turn", "id": id, "error": "no such turn"})
 }
 
 /// The journal's lines in order: the rotated `<name>.1` (when there is one), then the file itself.
-/// Restore and `get turn` read the same lines, so their turn ids and block indices agree.
 fn journal_lines(path: &Path) -> impl Iterator<Item = Vec<u8>> {
     let mut rotated = path.as_os_str().to_owned();
     rotated.push(".1");
@@ -774,6 +814,22 @@ impl Hub {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// `get turn`: from the document while it holds the turn's blocks, else from the journal, which is
+    /// read without the document lock.
+    fn turn(
+        &self,
+        id: &str,
+    ) -> Value {
+        let inner = self.lock();
+        let kept = inner.state.blocks.iter().any(|b| b.turn == id);
+        let Some(path) = inner.journal.clone().filter(|_| !kept && inner.state.dropped > 0) else {
+            return turn_of(&inner.state, id);
+        };
+        let sought = Sought::new(&inner.state, id);
+        drop(inner);
+        sought.map_or_else(|| no_such_turn(id), |s| turn_from_journal(&path, &s))
+    }
+
     /// True once, when the hub started on a journal that held turns: the claude it described is gone.
     pub fn take_restored(&self) -> bool {
         std::mem::take(&mut self.lock().restored)
@@ -859,15 +915,8 @@ impl Speaker for Hub {
             }
             "get" => {
                 let id = op.get("id").and_then(Value::as_str).unwrap_or("");
-                let kept = inner.state.blocks.iter().any(|b| b.turn == id);
-                let journal = inner.journal.clone().filter(|_| !kept && inner.state.dropped > 0);
-                match journal {
-                    Some(path) => {
-                        drop(inner);
-                        reply(caps::line(Kind::Turn, turn_from_journal(&path, id)));
-                    }
-                    None => reply(caps::line(Kind::Turn, turn_of(&inner.state, id))),
-                }
+                drop(inner);
+                reply(caps::line(Kind::Turn, self.turn(id)));
             }
             _ if !*joined => reply(caps::error("hello first")),
             "snapshot" => reply(inner.snapshot_window(window_of(op))),
@@ -1703,10 +1752,10 @@ mod tests {
         fs::write(&journal, two[two.len() / 2..].join("\n") + "\n").unwrap();
         let hub = Hub::restore("manager", &journal);
         assert_eq!(hub.inner.lock().unwrap().state.turns.len(), 2);
-        let second = turn_from_journal(&journal, "t2");
-        assert_eq!(second["turn"]["id"], "t2");
-        assert_eq!(second["blocks"].as_array().unwrap().len(), 2);
-        assert_eq!(second["blocks"][0]["i"], 2);
+        let first = turn_from_journal(&journal, &Sought { id: "t1".into(), started: 12.0, held: (22.0, 2) });
+        assert_eq!(first["turn"]["id"], "t1");
+        assert_eq!(first["blocks"].as_array().unwrap().len(), 2);
+        assert_eq!(first["blocks"][0]["i"], 0);
     }
 
     #[test]
@@ -2176,6 +2225,29 @@ mod tests {
         assert_eq!(window_of(&json!({"op": "hello"})), WINDOW);
     }
 
+    #[test]
+    fn old_turns_keep_their_ids_and_indices_when_the_journal_loses_its_oldest_file() {
+        let dir = scratch("lost");
+        let journal = dir.join("stream.jsonl");
+        let hub = Hub::restore("manager", &journal);
+        let lines = synthetic(300);
+        let per = lines.len() / 300;
+        journaled(&hub, &journal, &lines);
+        // two rotations later the file with turns 1 to 100 is gone
+        fs::write(dir.join("stream.jsonl.1"), lines[100 * per..200 * per].join("\n") + "\n").unwrap();
+        fs::write(&journal, lines[200 * per..].join("\n") + "\n").unwrap();
+        for n in [101, 200, 201, 240, 290] {
+            let old = hub.turn(&format!("t{n}"));
+            assert_eq!(old["turn"]["id"], format!("t{n}"));
+            assert_eq!(old["turn"]["n"], n);
+            assert_eq!(old["blocks"][0]["i"], 2 * (n - 1));
+            assert_eq!(old["blocks"][1]["i"], 2 * n - 1);
+            assert_eq!(old["blocks"][1]["block"]["turn"], format!("t{n}"));
+            assert_eq!(old["blocks"][1]["block"]["id"], format!("m{n}:0"));
+        }
+        assert_eq!(hub.turn("t100")["error"], "no such turn");
+    }
+
     /// Write each line to the journal, then feed the hub: the broker's order.
     fn journaled(hub: &Hub, journal: &Path, lines: &[String]) {
         let mut file = fs::OpenOptions::new().append(true).create(true).open(journal).unwrap();
@@ -2188,7 +2260,10 @@ mod tests {
     fn synthetic(turns: usize) -> Vec<String> {
         let plain = fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/session/plain.jsonl")).unwrap();
         (1..=turns)
-            .flat_map(|n| plain.lines().map(move |l| l.replace("\"m1\"", &format!("\"m{n}\""))).collect::<Vec<_>>())
+            .flat_map(|n| {
+                let own = move |l: &str| l.replace("\"m1\"", &format!("\"m{n}\"")).replace("\"at\":", &format!("\"at\":{n}"));
+                plain.lines().map(own).collect::<Vec<_>>()
+            })
             .collect()
     }
 
@@ -2250,14 +2325,16 @@ mod tests {
     fn old_turns_meet_the_snapshot_after_an_event_for_a_dropped_block() {
         let journal = scratch("late").join("stream.jsonl");
         let hub = Hub::restore("manager", &journal);
-        let (lines, late) = (synthetic(200), synthetic(1)); // `late` names the blocks of the first turn again
+        // `late` names the blocks of the first turn again, at a time of its own
+        let late: Vec<String> = synthetic(1).iter().map(|l| l.replace("\"at\":", "\"at\":9999")).collect();
+        let lines = synthetic(200);
         let half = lines.len() / 2;
         journaled(&hub, &journal, &[&lines[..half], &late, &lines[half..]].concat());
         let (state, base) = doc(&hub);
         let mut below = base.as_u64().unwrap();
         let turns = state["turns"].as_array().unwrap();
         for turn in turns[..turns.len() - WINDOW].iter().rev() {
-            let old = turn_from_journal(&journal, turn["id"].as_str().unwrap());
+            let old = hub.turn(turn["id"].as_str().unwrap());
             for block in old["blocks"].as_array().unwrap().iter().rev() {
                 below -= 1;
                 assert_eq!(block["i"], below, "{}", turn["id"]);
