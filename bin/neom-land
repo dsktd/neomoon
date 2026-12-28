@@ -371,7 +371,7 @@ def main_red(sha, lines):
     if os.environ.get("NEOMOON_MAIN_RED_QUIET"):
         return
     try:
-        subprocess.run(["python3", HERE / "neom-msg", "send", "manager", "gate-main-red",
+        subprocess.run(["sh", HERE / "neom-msg", "send", "manager", "gate-main-red",
                         f"main {sha[:8]} fails its own gate (landings still pass, fix it): " + " | ".join(sorted(lines))[:600]],
                        capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
