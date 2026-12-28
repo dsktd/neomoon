@@ -80,5 +80,10 @@
             (should-not (overlays-in (point-min) (point-max))))
         (kill-buffer buf)))))
 
+(ert-deftest neomoon-context-dims-after-the-views-drew ()
+  (let ((neomoon-state-flush-hook '(neomoon-context--dim-all neomoon-view-flush)))   ; as a reload finds it
+    (neomoon-context--start)
+    (should (equal neomoon-state-flush-hook '(neomoon-view-flush neomoon-context--dim-all)))))
+
 (provide 'neomoon-context-test)
 ;;; neomoon-context-test.el ends here

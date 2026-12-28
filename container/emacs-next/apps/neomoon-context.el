@@ -153,9 +153,14 @@ Without ROLE it is this transcript's, else the focused one."
                    (overlay-put neomoon-context--dim 'face `(:foreground ,(neomoon-theme-color 'dim)))
                    (unless (eql end (overlay-end neomoon-context--dim)) (move-overlay neomoon-context--dim (point-min) end)))))))))
 
+(defun neomoon-context--start ()
+  "Dim after the views drew: a point of an app is before them on the hook."
+  (remove-hook 'neomoon-state-flush-hook #'neomoon-context--dim-all)
+  (add-hook 'neomoon-state-flush-hook #'neomoon-context--dim-all 60))
+
 (neomoon-app neomoon-context
   :commands ((neomoon-context "%" "tools" stage))
-  :points ((neomoon-state-flush-hook . neomoon-context--dim-all)))
+  :points ((neomoon-setup-hook . neomoon-context--start)))
 
 (provide 'neomoon-context)
 ;;; neomoon-context.el ends here
