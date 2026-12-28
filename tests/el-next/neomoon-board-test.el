@@ -192,6 +192,17 @@
      (while (not (equal (neomoon-view-key-at) "manager/toolu_b")) (forward-line 1))
      (should (equal (buffer-substring (line-beginning-position) (1+ (line-beginning-position))) "▶")))))
 
+(ert-deftest neomoon-board-the-sorted-tasks-and-their-index-are-kept-until-a-task-changes ()
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
+    (neomoon-board-test--tasks '(((id . "b") (state . "running") (started . 2)) ((id . "a") (state . "running") (started . 1))))
+    (let* ((tasks (neomoon-board-detail-tasks)) (index (neomoon-board--record-index tasks)))
+      (should (equal (mapcar (lambda (r) (alist-get 'id r)) tasks) '("a" "b")))
+      (should (eq tasks (neomoon-board-detail-tasks)))
+      (should (eq index (neomoon-board--record-index (neomoon-board-detail-tasks))))
+      (neomoon-state-apply "tasks" 'set '("tasks" "a" "state") "done")
+      (let ((index (neomoon-board--record-index (neomoon-board-detail-tasks))))
+        (should (equal (alist-get 'state (gethash "a" (car index))) "done"))))))
+
 (ert-deftest neomoon-board-a-tap-brings-the-detail-forward-where-main-is-a-tab ()
   (neomoon-board-test--with
    (save-window-excursion

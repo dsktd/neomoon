@@ -129,10 +129,18 @@ tracker and the tasks (`neomoon-board--train-items')."
   "The element of LIST whose id is ID."
   (seq-find (lambda (x) (equal (alist-get 'id x) id)) list))
 
+(defvar neomoon-board--tasks-memo nil "(TASKS . RECORDS): the sorted records of the value TASKS.")
+
 (defun neomoon-board-detail-tasks ()
-  "The task records of the document \"tasks\" (by id), oldest first."
-  (sort (mapcar #'cdr (neomoon-get "tasks" 'tasks))
-        (lambda (a b) (< (or (alist-get 'started a) 0) (or (alist-get 'started b) 0)))))
+  "The task records of the document \"tasks\" (by id), oldest first.
+The same list until a task changes, so a caller never changes it: there are
+over a thousand records, and every draw of a transcript asks."
+  (let ((tasks (neomoon-get "tasks" 'tasks)))
+    (unless (and neomoon-board--tasks-memo (eq tasks (car neomoon-board--tasks-memo)))
+      (setq neomoon-board--tasks-memo
+            (cons tasks (sort (mapcar #'cdr tasks)
+                              (lambda (a b) (< (or (alist-get 'started a) 0) (or (alist-get 'started b) 0)))))))
+    (cdr neomoon-board--tasks-memo)))
 
 (defun neomoon-board-detail-queue ()
   "The queued entries in queue order.
@@ -415,9 +423,18 @@ TOKENS is nil when it has none."
 ;; made up.  A build, heavy job or command an agent runs is that agent's wait line, not a row of its own;
 ;; a row waiting on the user comes first.  :ago is in the data so a redraw refreshes it; :kids
 ;; counts the agents under an agent row; a lost one (an agent's record too) stays on the board only.
+(defvar neomoon-board--index-memo nil "(RECORDS . INDEX): the index of the list RECORDS.")
+
 (defun neomoon-board--record-index (records)
-  "One pass over RECORDS: (BY-ID . OWNED), the records by id and, by the id of
-the running agent record owning them, its running build, heavy and cmd records."
+  "The index of RECORDS, built once for the same list.
+It is (BY-ID . OWNED), the records by id and, by the id of the running agent
+record owning them, its running build, heavy and cmd records."
+  (unless (and neomoon-board--index-memo (eq records (car neomoon-board--index-memo)))
+    (setq neomoon-board--index-memo (cons records (neomoon-board--record-index-build records))))
+  (cdr neomoon-board--index-memo))
+
+(defun neomoon-board--record-index-build (records)
+  "Build the index of RECORDS for `neomoon-board--record-index'."
   (let ((by-id (make-hash-table :test #'equal)) (owned (make-hash-table :test #'equal)))
     (dolist (r records) (puthash (alist-get 'id r) r by-id))
     (dolist (r records (cons by-id owned))
