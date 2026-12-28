@@ -965,6 +965,48 @@ Both take the name of the editor's host.  The desktop's first."
   (should (equal '(2 . 2) (neomoon-presence-edit-region "abc" "ac")))
   (should (equal '(4 . 6) (neomoon-presence-edit-region "abc" "abcde"))))
 
+(ert-deftest neomoon-presence-edit-a-wisp-arrives-works-and-only-then-goes-to-its-next-edit ()
+  (neomoon-presence-test--wisp-with
+   (with-temp-buffer
+     (insert (mapconcat #'number-to-string (number-sequence 100 199) "\n"))   ; line N starts at 1 + 4 (N - 1)
+     (let ((neomoon-presence--edit-held nil) (neomoon-presence--edit-jobs nil) (neomoon-presence--edit-marks nil)
+           (neomoon-presence-fishing-line nil) (neomoon-reduced-motion nil) (job '(neomoon-presence-edit "a")) played)
+       (add-hook 'neomoon-presence-wisp-shape-functions #'neomoon-presence--edit-shape)
+       (unwind-protect
+           (cl-letf (((symbol-function 'neomoon-presence--work-spot) (lambda (target) (cons 100 (* 10 (cdr target)))))
+                     ((symbol-function 'neomoon-presence--motes) (lambda (_id _buf region removed) (push (list region removed) played))))
+             (neomoon-presence-test--wisp-session "a" "running")
+             (neomoon-presence-wisp-start)
+             (cl-flet ((to () (plist-get (neomoon-presence--wisp-find "a") :to))
+                       (arrive () (plist-put (neomoon-presence--wisp-find "a") :hop (- (float-time) 60)) (neomoon-presence-test--run job)))
+               (neomoon-presence--edit-add "a" '(1 . 4) 2)
+               (let ((hop (plist-get (neomoon-presence--wisp-find "a") :hop)))
+                 (should (equal '(100 . 30) (to)))
+                 ;; a burst: close by is the same job, far off waits; neither cuts the flight
+                 (neomoon-presence--edit-add "a" '(5 . 8) 0)
+                 (neomoon-presence--edit-add "a" '(201 . 204) 0)
+                 (neomoon-presence--edit-add "a" '(205 . 212) 1)
+                 (should (equal '(100 . 30) (to)))
+                 (should (= hop (plist-get (neomoon-presence--wisp-find "a") :hop))))
+               (neomoon-presence-test--run job)
+               (should-not played)                       ; still flying
+               (arrive)
+               (should (equal '(((1 . 8) 2)) played))
+               (should (equal '(100 . 30) (to)))         ; it stays a moment
+               (neomoon-presence-test--run job)
+               (should (equal '(100 . 2110) (to)))
+               (arrive)
+               (should (equal '((201 . 212) 1) (car played)))
+               (neomoon-presence-test--run job)
+               (should-not neomoon-presence--edit-jobs)
+               (should (equal '(100 . 2110) (to)))       ; the last one it rests at
+               (neomoon-presence--edit-add "a" '(1 . 4) 0)
+               (dotimes (i 9) (neomoon-presence--edit-add "a" (cons (+ 41 (* 40 i)) (+ 44 (* 40 i))) 0))
+               (should (= (1+ neomoon-presence--edit-most) (length (cdr (assoc "a" neomoon-presence--edit-jobs)))))
+               (neomoon-presence-wisp-stop)
+               (should-not (or neomoon-presence--edit-jobs neomoon-presence--edit-held (gethash job neomoon-sched--pending)))))
+         (remove-hook 'neomoon-presence-wisp-shape-functions #'neomoon-presence--edit-shape))))))
+
 (ert-deftest neomoon-presence-edit-writer-is-the-newest-edit-of-the-file ()
   (neomoon-presence-test--wisp-with
    (let ((blk (lambda (id tool file &optional agent)
