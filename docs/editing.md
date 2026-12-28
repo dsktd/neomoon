@@ -13,21 +13,21 @@ on and off.
 
 ## Finding and completing
 
-| Key                           | What it does                                                              |
-| ----------------------------- | ------------------------------------------------------------------------- |
-| `SPC .`, `SPC f f`            | find a file                                                               |
-| `SPC SPC`                     | find a file of the project (a view with an action of its own keeps that)  |
-| `SPC ,`, `SPC b b`, `C-x b`   | switch buffer; recent files are in the list too                           |
-| `SPC /`, `SPC s p`            | search the text of the project (ripgrep), with a preview                  |
-| `SPC s r`, `SPC s R`          | lines of this transcript, of all tabs; turns older than 20: load them     |
-| `SPC s s`                     | lines of this buffer; `i` its definitions, `o` its outline, `m` its marks |
-| `SPC s d`, `SPC s *`          | search under this directory; the symbol at point                          |
-| `SPC p`                       | another project                                                           |
-| `SPC '`                       | the last minibuffer again                                                 |
-| `C-j`, `C-k`, `RET`           | in the minibuffer: next, previous, take. Words match in any order         |
-| `C-.`                         | actions on the thing at point, or on the candidate (embark)               |
-| type, `C-SPC`                 | in a code buffer: completion opens after two letters, or when asked       |
-| `C-j`, `C-k`, `TAB`, `RET`    | in the completion popup: next, previous, next, take                       |
+| Key                         | What it does                                                              |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `SPC .`, `SPC f f`          | find a file                                                               |
+| `SPC SPC`                   | find a file of the project (a view with an action of its own keeps that)  |
+| `SPC ,`, `SPC b b`, `C-x b` | switch buffer; recent files are in the list too                           |
+| `SPC /`, `SPC s p`          | search the text of the project (ripgrep), with a preview                  |
+| `SPC s r`, `SPC s R`        | lines of this transcript, of all tabs; turns older than 20: load them     |
+| `SPC s s`                   | lines of this buffer; `i` its definitions, `o` its outline, `m` its marks |
+| `SPC s d`, `SPC s *`        | search under this directory; the symbol at point                          |
+| `SPC p`                     | another project                                                           |
+| `SPC '`                     | the last minibuffer again                                                 |
+| `C-j`, `C-k`, `RET`         | in the minibuffer: next, previous, take. Words match in any order         |
+| `C-.`                       | actions on the thing at point, or on the candidate (embark)               |
+| type, `C-SPC`               | in a code buffer: completion opens after two letters, or when asked       |
+| `C-j`, `C-k`, `TAB`, `RET`  | in the completion popup: next, previous, next, take                       |
 
 A list of plain choices, such as a question's options, keeps its order, and `RET` with nothing typed or chosen
 answers nothing.
@@ -63,6 +63,11 @@ too), and from then on the server starts with the first file.
 (`gd`, rename) gives up after 5 seconds, and `C-g` ends it before; a server that does not answer never holds a typed
 character, a save or the closing of a buffer. A server that stops reading its pipe is ended when a message to
 it has not been written for 2 seconds, with a warning; `SPC c l` starts it again.
+
+## Markdown
+
+A Markdown file in `markdown-mode` is shown with its markup hidden, its headings scaled and its fenced code
+coloured by the block's language. The text stays editable and viewing changes nothing in the file.
 
 ## Git
 

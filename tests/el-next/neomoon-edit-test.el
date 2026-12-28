@@ -110,6 +110,20 @@
       (should-not (bound-and-true-p corfu-mode))
       (should-not (local-variable-p 'create-lockfiles)))))
 
+(ert-deftest neomoon-edit-a-markdown-file-is-read-without-its-markup ()
+  (require 'markdown-mode)
+  (neomoon-edit-test--on
+    (neomoon-edit-test--file "a.md" "# Title\n\nSome **bold** text.\n\n```elisp\n(defun f ())\n```\n"
+      (cl-flet ((seen (text) (goto-char (point-min)) (search-forward text) (not (invisible-p (match-beginning 0)))))
+        (font-lock-ensure)
+        (should (and (seen "bold") (not (seen "**"))))
+        (search-forward "defun")
+        (should (memq 'font-lock-keyword-face (ensure-list (get-text-property (match-beginning 0) 'face))))
+        (should-not (buffer-modified-p))
+        (neomoon-edit-code-mode -1)
+        (font-lock-ensure)
+        (should (seen "**"))))))
+
 (ert-deftest neomoon-edit-a-file-changed-on-disk-is-not-saved-over-unasked ()
   (neomoon-edit-test--on
     (neomoon-edit-test--file "a.py" "x = 1\n"
