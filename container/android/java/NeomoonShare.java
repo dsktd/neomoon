@@ -1,5 +1,5 @@
-/* Neomoon's Share target: text and images another app shares go into the
-   compose box.  build.sh copies this file into org/gnu/emacs and adds the
+/* Neomoon's Share target: text and files another app shares go to the
+   session the user picks.  build.sh copies this file into org/gnu/emacs and adds the
    activity to the manifest.
 
    The payload is spooled to ~/neomoon-share/ID/ (the subject and text in

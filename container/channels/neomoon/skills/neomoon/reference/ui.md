@@ -118,7 +118,7 @@ review inbox (a decision runs `bin/neom-review decide` and tells the manager `[d
 
 A phone runs the same tree through its remote client (the Neomoon APK, `container/emacs-next/remote/INSTALL.md`):
 the narrow shape, Talk with the compose box below, Settings (version, update, link). Sharing to Neomoon from any
-app puts the text and images into the focused role's compose box (`neomoon-phone-share`). It pairs with
+app takes text and files of any type (25 MB each) and asks which session gets them (`neomoon-phone-share`). It pairs with
 `M-x neomoon-devices-pair` on the desktop; the API entries `remote status`, `remote frame` and `remote check`
 read and steer a paired device. The APK needs Android 17 or later.
 
