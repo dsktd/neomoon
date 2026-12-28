@@ -128,7 +128,7 @@ pub fn decision(answer: &str) -> Option<Value> {
 }
 
 /// The reason an auto-denied request is told (the marker `answers/auto-deny`).
-const AUTO_DENY: &str = "Auto-denied by the user's setting: use an MCP tool for this (the neomoon emacs MCP tools, or other MCP servers listed in your tools), or, if none fits, stop and report which MCP tool you need (name, inputs, what it should do) so Tally can request one.";
+const AUTO_DENY: &str = "Auto-denied by the user's setting: use an MCP tool for this (the neomoon emacs MCP tools, or other MCP servers listed in your tools), or, if none fits, stop and report which MCP tool you need (name, inputs, what it should do) so the manager can request one.";
 
 /// Journals the hook's own `answer` ("deny") of `record`.
 fn auto_answer(

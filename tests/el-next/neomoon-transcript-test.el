@@ -200,14 +200,14 @@
     (should-not (neomoon-transcript--click-p '((text . "[clicked a on m1]\nnote: wait"))))))
 
 (ert-deftest neomoon-transcript-inline-a-form-sends-all-its-widgets-at-once ()
-  (neomoon-transcript-inline-test--with "Set up:\n```widgetry\n(form box \"New box\" (text name \"Name\" :value \"tally\") (toggle ssh \"SSH\") (checklist parts \"Parts\" (a \"One\" :on t) (b \"Two\")) (ranking ord \"Order\" (x \"X\") (y \"Y\")))\n```"
+  (neomoon-transcript-inline-test--with "Set up:\n```widgetry\n(form box \"New box\" (text name \"Name\" :value \"demo\") (toggle ssh \"SSH\") (checklist parts \"Parts\" (a \"One\" :on t) (b \"Two\")) (ranking ord \"Order\" (x \"X\") (y \"Y\")))\n```"
     (should (= 1 (cl-count-if (lambda (l) (string-search "Send" l)) (split-string (neomoon-transcript-inline-test--text) "\n"))))
     (neomoon-transcript-inline-test--press "off")
     (neomoon-transcript-inline-test--press "Send")
     (should (equal (neomoon-transcript-inline-test--said)
-                   "[set name=tally ssh=on parts=a ord=x,y on m1] neomoon:form?id=box&state=done\nname: tally"))
+                   "[set name=demo ssh=on parts=a ord=x,y on m1] neomoon:form?id=box&state=done\nname: demo"))
     ;; what was answered, in plain text
-    (should (string-match-p "Name +tally\n.*SSH +on\n.*Parts +One\n.*Order +X, Y +✓ sent" (neomoon-transcript-inline-test--text)))))
+    (should (string-match-p "Name +demo\n.*SSH +on\n.*Parts +One\n.*Order +X, Y +✓ sent" (neomoon-transcript-inline-test--text)))))
 
 (ert-deftest neomoon-transcript-inline-a-wrong-form-says-why ()
   (let ((neomoon-transcript--inline-seen (make-hash-table :test #'equal)) (neomoon-report-functions nil))
