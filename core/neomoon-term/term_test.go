@@ -551,7 +551,7 @@ func TestWriteROIgnoresPlantedSymlink(t *testing.T) {
 	}
 }
 
-// A fake shell that runs each line it is given: nothing may run until Cal's RET arrives.
+// A fake shell that runs each line it is given: nothing may run until the user's RET arrives.
 func TestProposalNeverRunsWithoutRET(t *testing.T) {
 	term, pw, out, spool, stop := start(t, `printf '\033[?2004h$ '; while IFS= read -r l; do echo "RAN:[$l]"; printf '$ '; done`)
 	defer stop()
@@ -638,7 +638,7 @@ func TestRETSwallowedRightAfterPaste(t *testing.T) {
 	})
 }
 
-// No insert while Cal has typed on the line, or while echo is off (a password prompt).
+// No insert while the user has typed on the line, or while echo is off (a password prompt).
 func TestNoInsertWhileTypingOrEchoOff(t *testing.T) {
 	dir := t.TempDir()
 	got := filepath.Join(dir, "got")

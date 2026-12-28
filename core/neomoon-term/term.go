@@ -38,7 +38,7 @@ type Request struct {
 	Why  string `json:"why"`
 }
 
-// Term runs a shell under a pty. Its only writes to the pty are Cal's keys (In) and the
+// Term runs a shell under a pty. Its only writes to the pty are the user's keys (In) and the
 // sanitized text of an accepted proposal inside bracketed paste (insert). Nothing in this
 // program writes a newline or a carriage return of its own.
 type Term struct {
@@ -59,7 +59,7 @@ type Term struct {
 	pty        *os.File
 	pid        int
 	screen     Screen
-	dirty      bool // Cal typed something on the line since the last RET or C-c
+	dirty      bool // the user typed something on the line since the last RET or C-c
 	lastOut    time.Time
 	private    bool
 	pending    *pending
@@ -149,7 +149,7 @@ func (t *Term) Run(stop <-chan struct{}) error {
 			}
 		}
 	}()
-	go func() { // Cal's keys
+	go func() { // the user's keys
 		buf := make([]byte, 1024)
 		for {
 			n, err := t.In.Read(buf)
@@ -182,10 +182,10 @@ func (t *Term) Run(stop <-chan struct{}) error {
 // arrows): they are not typing, so they must not make the line dirty.
 var replyKeys = regexp.MustCompile("\x1b(\\[[0-9;:?<>=]*[ -/]*[@-~]|O.)")
 
-// keys forwards Cal's keystrokes and follows what they do to the pending proposal. For Guard
+// keys forwards the user's keystrokes and follows what they do to the pending proposal. For Guard
 // after a paste, RET (C-m, C-j) is not forwarded and the bell rings instead: a RET that was
 // already on its way when the proposal appeared (a double tap, typing ahead) must not run text
-// Cal has not read. Every other key passes.
+// the user has not read. Every other key passes.
 func (t *Term) keys(b []byte) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -238,7 +238,7 @@ func (t *Term) output(b []byte) {
 // prompt end, C command start, D command end).
 //
 // Any program can print these, so the marks are believed as little as possible: they count
-// only when the first one came before Cal's first RET (the shell's own first prompt; later
+// only when the first one came before the user's first RET (the shell's own first prompt; later
 // output cannot move an unmarked shell off the ECHO rule), the prompt is idle only after an A
 // and then a B (a lone B is ignored), and a C or a forwarded RET ends it until the next A, B.
 func (t *Term) trackPaste(b []byte) {
@@ -295,7 +295,7 @@ func (t *Term) flushNotice() {
 	t.notice, t.lastNotice = "", time.Now()
 }
 
-// size is the terminal's size in rows and columns: Cal's terminal when In is one, else the
+// size is the terminal's size in rows and columns: the user's terminal when In is one, else the
 // pty's, else 24 by 80.
 func (t *Term) size() (int, int) {
 	fds := []int{int(t.pty.Fd())}
@@ -315,7 +315,7 @@ func (t *Term) echoOff() bool {
 	return err == nil && tio.Lflag&unix.ECHO == 0
 }
 
-// idle: the shell is the foreground process of the pty, Cal has typed nothing on the line and
+// idle: the shell is the foreground process of the pty, the user has typed nothing on the line and
 // output is quiet. A shell with OSC 133 marks is at its prompt after 133;B and before 133;C
 // (readline turns ECHO off while it reads a line, so ECHO says nothing there); without marks
 // echo must be on, which keeps a password prompt out of reach.
@@ -509,7 +509,7 @@ func (t *Term) accept(reqs []Request) {
 }
 
 // expire drops a proposal that has waited longer than Expire for an idle prompt: a command
-// must not appear at the prompt long after it was asked for, when Cal no longer expects it.
+// must not appear at the prompt long after it was asked for, when the user no longer expects it.
 func (t *Term) expire() {
 	if p := t.pending; p != nil && p.State == "waiting" && time.Since(p.at) > t.Expire {
 		t.last, t.pending = "expired", nil
