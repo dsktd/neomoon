@@ -20,13 +20,6 @@
   outputs = { self, nixpkgs, unstraightened, ... }:
     let
       inherit (nixpkgs) lib;
-      # A crates.io binary crate, built here because nixpkgs has neither
-      mermaidTool = pkgs: pname: version: hash: cargoHash:
-        pkgs.rustPlatform.buildRustPackage {
-          inherit pname version cargoHash;
-          src = pkgs.fetchCrate { inherit pname version hash; };
-          doCheck = false;
-        };
       forSystems = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
       # What both configurations need next to Emacs itself
       common = pkgs: [
@@ -50,9 +43,6 @@
         pkgs.ruff
         # D2 diagrams in Org (ob-d2, neomoon.el)
         pkgs.d2
-        # mmdr and mermaid-text draw Mermaid blocks (claude-transcript-diagram.el), no browser
-        (mermaidTool pkgs "mermaid-rs-renderer" "0.3.1" "sha256-lCJtZ3oBj9xe8PRqoDw07VKYQuBmfM2da+CJmLGSAOo=" "sha256-L++Z5Zjv5tJANvdL/sbm9V+OZjYP/6IjrhYfjQ8/Vf4=")
-        (mermaidTool pkgs "mermaid-text" "0.58.0" "sha256-HI54HzdYM/BzHgzTwdblM1NgFXdZPXdi//9EZqSZ9QA=" "sha256-8xuWmsip99bqBJotl/uoSi5/Jsq3AM48XtScCLkV6Ow=")
         # gdbus for the host's OpenURI portal: libdbus's AUTH EXTERNAL claims uid 0 in the
         # rootless container and the host bus rejects it (claude-portal.el)
         pkgs.glib.bin

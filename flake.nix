@@ -147,8 +147,17 @@
           cat Cargo.toml Cargo.lock src/*.rs | sha256sum >$out/share/neomoon/neomoon-iroh.built-from
         '';
       };
+      # mmdr and mermaid-text (container/emacs-next/apps/neomoon-fences.el): Mermaid to SVG and to
+      # box-drawing text, no browser; crates.io binaries, since nixpkgs has neither
+      mermaidTool = pkgs: pname: version: hash: cargoHash: pkgs.pkgsStatic.rustPlatform.buildRustPackage {
+        inherit pname version cargoHash;
+        src = pkgs.fetchCrate { inherit pname version hash; };
+        doCheck = false;
+      };
+      mmdr = pkgs: mermaidTool pkgs "mermaid-rs-renderer" "0.3.1" "sha256-lCJtZ3oBj9xe8PRqoDw07VKYQuBmfM2da+CJmLGSAOo=" "sha256-L++Z5Zjv5tJANvdL/sbm9V+OZjYP/6IjrhYfjQ8/Vf4=";
+      mermaid-text = pkgs: mermaidTool pkgs "mermaid-text" "0.58.0" "sha256-HI54HzdYM/BzHgzTwdblM1NgFXdZPXdi//9EZqSZ9QA=" "sha256-8xuWmsip99bqBJotl/uoSi5/Jsq3AM48XtScCLkV6Ow=";
       # The compiled tools of container/ that the image and `runtime` both carry
-      programs = pkgs: gateway: [ (digest pkgs) (tracker pkgs) (neomoond pkgs) (scheduler-channel pkgs) gateway ];
+      programs = pkgs: gateway: [ (digest pkgs) (tracker pkgs) (neomoond pkgs) (scheduler-channel pkgs) gateway (mmdr pkgs) (mermaid-text pkgs) ];
       # What a role's container runs, built once on the host and copied from its store (run.nu,
       # NEOMOON_RUNTIME; container/runtime.sh). The gateway from its own source alone, without the tests
       # that read other directories: else every change of the editor's Elisp is another runtime
@@ -195,7 +204,7 @@
         ln -s /opt/bootstrap/bin/false $out/bin/false
         ln -s /opt/bootstrap/bin/env $out/usr/bin/env
         ln -s /opt/bootstrap/bin/nu $out/usr/local/bin/nu
-        for t in claude-digest tracker neomoond homund scheduler-channel neomoon-gateway; do ln -s /opt/bootstrap/bin/$t $out/usr/local/bin/$t; done
+        for t in claude-digest tracker neomoond homund scheduler-channel neomoon-gateway mmdr mermaid-text; do ln -s /opt/bootstrap/bin/$t $out/usr/local/bin/$t; done
         ln -s /opt/bootstrap/share/zoneinfo $out/usr/share/zoneinfo
         ln -s /opt/bootstrap/etc/ssl/certs/ca-bundle.crt $out/etc/ssl/certs/ca-certificates.crt
         # Claude Code's own binary (curl | bash in entrypoint.sh) is linked against glibc at the usual place
