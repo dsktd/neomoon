@@ -40,7 +40,7 @@ def logs-section []: nothing -> string {
 }
 
 def footer []: nothing -> string {
-    let host = (^hostname | str trim) | hash sha256 | str substring 0..11
+    let host = (sys host | get hostname) | hash sha256 | str substring 0..11
     let rev = rev | str substring 0..6
     $"---\nhost ($host), neomoon ($rev), (date now | format date '%Y-%m-%d')"
 }
