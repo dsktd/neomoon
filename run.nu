@@ -667,6 +667,10 @@ def box-plan [role: record]: nothing -> record {
     }
 }
 
+# What of the host's Nix a container reads: the files of the packages and the list of them
+const HOST_STORE = [/nix/store /nix/var/nix/db]
+def host-store []: nothing -> bool { $HOST_STORE | all {|d| $d | path exists } }
+
 # The podman arguments and host preparation for one role's container; `shape` holds what
 # differs between the roles.
 def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> record {
@@ -733,6 +737,9 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         # Resolved first: on NixOS it is a symlink into the store, and the container has no store at that path.
         ...(if ('/etc/localtime' | path exists) { [{src: ('/etc/localtime' | path expand), dst: /etc/localtime, mode: ro}] } else { [] })
 
+        # The host's Nix store and its database, so that nothing the host has is built again (container/host-store.conf)
+        ...(if (host-store) { $HOST_STORE | each {|d| {src: $d, dst: $"/host-store($d)", mode: ro} } } else { [] })
+
         # The host terminal's mirror (core/neomoon-term), read only, for the manager and Neomoon's term tools
         ...(if (term-mirror-role $role) { [{src: (term-mirror), dst: (term-mirror), mode: ro}] } else { [] })
 
@@ -756,6 +763,7 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         ...(hostcfg value edge {} | get -o domain | if $in == null { [] } else { [--env $'NEOMOON_EDGE_DOMAIN=($in)'] })
         --env COLORTERM=truecolor
         --env HOME=($env.HOME)
+        ...(if (host-store) { [--env "NIX_CONFIG=include /opt/neomoon/host-store.conf"] } else { [] })
         # Only without the manager's session: who takes what is addressed to it (core/neomoond/src/msg.rs)
         ...(if (roles has-manager) { [] } else { [--env $"NEOMOON_SPEAKER=(roles speaker)"] })
         ...$shape.env

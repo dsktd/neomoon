@@ -31,7 +31,8 @@ before a change of the launcher and diff it afterwards to see whether a recreate
 - Your own state (`~/.claude`, `~/.claude.json`, `~/.config/gh`, scratchpads), kept on the host.
 - A persistent Nix store: `nix shell nixpkgs#<pkg> -c <cmd>`. Every tool comes from nixpkgs;
   do not expect anything installed. nix.conf also trusts the eval-exec Cachix (prebuilt Neomacs)
-  beside cache.nixos.org.
+  beside cache.nixos.org. The host's own store is at `/host-store`, read-only: Nix copies from it what the
+  host has already built or fetched (`docs/host-packages.md`).
 - Whatever the user mounted on purpose, at the same path as on the host, read-only unless `rw`.
 
 There are no SSH keys, cloud credentials or host config. The only credential is a `gh` token
