@@ -172,8 +172,15 @@ front `create-image' still makes an image, but an empty one."
       (substring out start (and end (+ end (length "</svg>")))))))
 
 (defun neomoon-devices--pair-scan ()
-  "What the QR code says: where the stamped APK is, else the link for the app."
-  (or (neomoon-get "ui/pair" 'apk) (neomoon-get "ui/pair" 'link)))
+  "What the QR code says: where the stamped APK is, else the link for the app.
+The link too once the user said that the phone has the app."
+  (or (and (not (neomoon-get "ui/pair" 'has-app)) (neomoon-get "ui/pair" 'apk)) (neomoon-get "ui/pair" 'link)))
+
+(defun neomoon-devices--pair-has-app (has)
+  "Draw the QR code for a phone that HAS the app, or for one that needs it."
+  (neomoon-ui-set "pair" `((has-app . ,has)
+                           ,@(seq-remove (lambda (c) (memq (car c) '(qr has-app))) (neomoon-get "ui/pair"))))
+  (neomoon-devices--pair-qr (neomoon-devices--pair-scan)))
 
 (defun neomoon-devices--pair-qr (url)
   "Draw URL, what `neomoon-devices--pair-scan' says, as a QR code into ui/pair.
@@ -189,7 +196,8 @@ Only when qrencode answers."
   "The page: the head, the proxy's code and address, the link, the buttons."
   (let* ((doc (neomoon-get "ui/pair")) (url (alist-get 'url doc)))
     (if (null doc) (list (cons "none" '(none)))
-      `(("head" head ,(alist-get 'device doc) ,(alist-get 'expires doc) ,(and (alist-get 'apk doc) t))
+      `(("head" head ,(alist-get 'device doc) ,(alist-get 'expires doc)
+         ,(cond ((null (alist-get 'apk doc)) nil) ((alist-get 'has-app doc) 'link) (t 'apk)))
         ("qr" qr ,(alist-get 'qr doc))
         ("url" url ,url ,(alist-get 'link doc))))))
 
@@ -197,13 +205,16 @@ Only when qrencode answers."
   "The text of the node DATA of the pair view."
   (pcase data
     ('(none) (concat "No pairing yet.  " (neomoon-widget-button "New code" 'primary #'neomoon-devices-pair) "\n"))
-    (`(head ,device ,expires ,apk)
+    (`(head ,device ,expires ,scan)
      (concat (propertize (format "Pair %s" device) 'face 'neomoon-title) "\n"
              (propertize (concat (format-time-string "One use, until %H:%M." expires)
-                                 (if apk "  Scan the code with the camera: it installs Neomoon already paired."
+                                 (if (eq scan 'apk) "  Scan the code with the camera: it installs Neomoon already paired."
                                    "  Scan the code with the camera of a phone that has the app.")
                                  "\n\n")
-                         'face 'neomoon-time)))
+                         'face 'neomoon-time)
+             (and scan (concat (neomoon-widget-button (if (eq scan 'apk) "The phone has the app" "The phone needs the app")
+                                                      'secondary (lambda () (neomoon-devices--pair-has-app (eq scan 'apk))))
+                               "\n\n"))))
     (`(qr ,qr)
      (let ((image (and (stringp qr) (display-graphic-p) (image-type-available-p 'svg)
                        (ignore-errors (create-image qr 'svg t)))))
