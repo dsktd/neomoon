@@ -123,6 +123,31 @@ CODE is nil when the request failed, and TEXT is then the reason.")
 
 (defvar neomoon-remote-link--cells (make-hash-table :test #'eq)
   "For each open connection, (STOPPED . GENERATION) of its current poll.")
+
+;; A link is a peer: home's (`neomoon-remote-link--home', the gateway of
+;; `neomoon-remote-link-url') or a side link's, one host of its own.  Each
+;; has its channel and what that channel pushed.
+(cl-defstruct (neomoon-remote-peer (:constructor neomoon-remote-peer--make))
+  host                                  ; nil: home
+  url key                               ; a side link's; home's are the variables
+  chan (muxed (make-hash-table :test #'eq)) mux-off roles)
+
+(defvar neomoon-remote-link--home (neomoon-remote-peer--make) "The link to home.")
+(defvar neomoon-remote-link--current nil "The peer of the request being made; nil is home.")
+(defvar neomoon-remote-link--via (make-hash-table :test #'eq)
+  "The peer each connection was opened on; one that is not here is home's.")
+
+(defun neomoon-remote-link--of (conn)
+  "The peer CONN follows its document through."
+  (gethash conn neomoon-remote-link--via neomoon-remote-link--home))
+
+(defun neomoon-remote-link--peers ()
+  "Every link, home first."
+  (list neomoon-remote-link--home))
+
+(defun neomoon-remote-link--job (name peer)
+  "The name of PEER's queued job NAME: one of its own for a side link."
+  (if (neomoon-remote-peer-host peer) (list name (neomoon-remote-peer-host peer)) name))
 (defvar neomoon-remote-link--nsm nil "A scratch NSM settings file, made once.")
 
 ;;; HTTP
@@ -180,11 +205,14 @@ CODE is nil when the request failed, and TEXT is then the reason.")
 (defun neomoon-remote-link--connect (method path body filter callback)
   "Open a request METHOD PATH (and BODY) to the gateway; return its process.
 FILTER takes the bytes the process receives, CALLBACK the final reply."
-  (let* ((u (url-generic-parse-url neomoon-remote-link-url)) (host (url-host u))
+  (let* ((peer (or neomoon-remote-link--current neomoon-remote-link--home))
+         (side (neomoon-remote-peer-host peer))
+         (u (url-generic-parse-url (if side (neomoon-remote-peer-url peer) neomoon-remote-link-url)))
+         (host (url-host u))
          (tls (equal (url-type u) "https"))
          (head (format "%s %s%s HTTP/1.0\r\nHost: %s\r\nX-Neomoon-Key: %s\r\n%s\r\n"
                        method (file-name-as-directory (url-filename u)) path host
-                       neomoon-remote-link-key
+                       (if side (neomoon-remote-peer-key peer) neomoon-remote-link-key)
                        (if body (format "Content-Length: %d\r\n" (length body)) "")))
          (proc (neomoon-remote-link--strict
                 (lambda ()
@@ -314,29 +342,26 @@ A chunk without a newline is only kept: a long line is joined once."
 (cl-defstruct (neomoon-remote-link--chan (:constructor neomoon-remote-link--chan-make))
   closer sid subs acks queue)
 
-(defvar neomoon-remote-link--chan nil "The open channel, or nil.")
-(defvar neomoon-remote-link--muxed (make-hash-table :test #'eq)
-  "The connections that are subscriptions of the channel.")
-(defvar neomoon-remote-link--mux-off nil "When the gateway turned out to have no channel, or nil.")
-(defvar neomoon-remote-link--roles nil "The line of the roles the gateway last pushed, as GET roles answers.")
 (defvar neomoon-remote-link-push-functions nil
-  "Called with (TYPE VALUE) for what the gateway pushes beside documents.
+  "Called with (TYPE VALUE) for what home's gateway pushes beside documents.
 TYPE is \"roles\" (a list of names), \"bundle\" (the version), \"upgrade\" or
 \"check\" (nil).")
 
-(defun neomoon-remote-link-mux-p ()
-  "Non-nil while the channel is up."
-  (and neomoon-remote-link--chan (neomoon-remote-link--chan-sid neomoon-remote-link--chan) t))
+(defun neomoon-remote-link-mux-p (&optional peer)
+  "Non-nil while the channel of PEER (default home) is up."
+  (let ((chan (neomoon-remote-peer-chan (or peer neomoon-remote-link--home))))
+    (and chan (neomoon-remote-link--chan-sid chan) t)))
 
-(defun neomoon-remote-link--mux-usable-p ()
-  "Non-nil when connections should subscribe on the channel."
+(defun neomoon-remote-link--mux-usable-p (peer)
+  "Non-nil when connections of PEER should subscribe on its channel."
   (and neomoon-remote-link-mux
-       (or (null neomoon-remote-link--mux-off)
-           (> (- (float-time) neomoon-remote-link--mux-off) neomoon-remote-link-mux-retry))))
+       (or (null (neomoon-remote-peer-mux-off peer))
+           (> (- (float-time) (neomoon-remote-peer-mux-off peer)) neomoon-remote-link-mux-retry))))
 
-(defun neomoon-remote-link--mux-flush ()
-  "Post the queued frames in one request."
-  (let ((chan neomoon-remote-link--chan))
+(defun neomoon-remote-link--mux-flush (&optional peer)
+  "Post the queued frames of PEER (default home) in one request."
+  (let* ((peer (or peer neomoon-remote-link--home))
+         (chan (neomoon-remote-peer-chan peer)))
     (when (and chan (neomoon-remote-link--chan-sid chan) (neomoon-remote-link--chan-queue chan))
       (let ((frames (nreverse (neomoon-remote-link--chan-queue chan))))
         (setf (neomoon-remote-link--chan-queue chan) nil)
@@ -347,123 +372,138 @@ TYPE is \"roles\" (a list of names), \"bundle\" (the version), \"upgrade\" or
            (unless (eql (car reply) 200)
              (neomoon-remote-link--mux-ended
               chan nil (if (car reply) (format "the gateway answered %s to the channel" (car reply))
-                         (cdr reply))))))))))
+                         (cdr reply))
+              peer)))
+         peer)))))
 
-(defun neomoon-remote-link--mux-queue (frame)
-  "Say FRAME to the gateway with the others of this moment."
-  (when neomoon-remote-link--chan
-    (push frame (neomoon-remote-link--chan-queue neomoon-remote-link--chan))
-    (when (neomoon-remote-link--chan-sid neomoon-remote-link--chan)
-      (neomoon-defer #'neomoon-remote-link--mux-flush 0.02 'neomoon-remote-link-mux-flush))))
+(defun neomoon-remote-link--mux-queue (frame &optional peer)
+  "Say FRAME to PEER's gateway (default home) with the others of this moment."
+  (let* ((peer (or peer neomoon-remote-link--home))
+         (chan (neomoon-remote-peer-chan peer)))
+    (when chan
+      (push frame (neomoon-remote-link--chan-queue chan))
+      (when (neomoon-remote-link--chan-sid chan)
+        (neomoon-defer (lambda () (neomoon-remote-link--mux-flush peer)) 0.02
+                       (neomoon-remote-link--job 'neomoon-remote-link-mux-flush peer))))))
 
 (defconst neomoon-remote-link--doc-re
   "\\`{\"doc\":\"\\([^\"]+\\)\",\"epoch\":\"[^\"]*\",\"seq\":[0-9]+,\"line\":"
   "The head of a document's frame; the owner's line is the rest but the last brace.")
 
-(defun neomoon-remote-link--mux-line (chan line)
-  "Take LINE, one frame of the gateway, for CHAN."
-  (if (string-match neomoon-remote-link--doc-re line)
-      (let ((conn (gethash (match-string 1 line) (neomoon-remote-link--chan-subs chan)))
-            (from (match-end 0)))
-        (when conn
-          (let ((owner (substring line from (1- (length line)))))
-            (cond ((not neomoon-remote-link--batch) (neomoon-shim-feed conn (concat owner "\n")))
-                  ((neomoon-shim--conn-off conn))
-                  ;; the chunk's end flushes once for all its frames
-                  (t (neomoon-shim-line conn owner) (setq neomoon-remote-link--batch 'fed))))))
-    (let* ((msg (condition-case nil (neomoon-state-decode line) (error nil)))
-           (type (and (consp msg) (alist-get 'type msg))))
-      (pcase type
-        ("hello" (setf (neomoon-remote-link--chan-sid chan) (alist-get 'sid msg))
-         (neomoon-sched-cancel 'neomoon-remote-link-mux-hello)
-         (neomoon-remote-link--mux-flush))
-        ("ack" (let ((conn (gethash (alist-get 'id msg) (neomoon-remote-link--chan-acks chan))))
-                 (remhash (alist-get 'id msg) (neomoon-remote-link--chan-acks chan))
-                 (when conn (neomoon-shim-feed conn (concat line "\n")))))
-        ("lost" (let ((conn (gethash (alist-get 'doc msg) (neomoon-remote-link--chan-subs chan))))
-                  (when conn
-                    (let ((why (or (alist-get 'why msg) "the owner closed")))
-                      ;; a document with no owner is its own state; the link is fine
-                      (if (eq (alist-get 'absent msg) t)
-                          (neomoon-shim-absent conn why)
-                        (neomoon-shim-lost conn why))))))
-        ("roles" (setq neomoon-remote-link--roles line)
-         (run-hook-with-args 'neomoon-remote-link-push-functions "roles" (alist-get 'roles msg)))
-        ((or "bundle" "upgrade" "check")
-         (run-hook-with-args 'neomoon-remote-link-push-functions type (alist-get 'version msg)))))))
+(defun neomoon-remote-link--mux-line (chan line &optional peer)
+  "Take LINE, one frame of the gateway, for CHAN of PEER (default home)."
+  (let ((peer (or peer neomoon-remote-link--home)))
+    (if (string-match neomoon-remote-link--doc-re line)
+        (let ((conn (gethash (match-string 1 line) (neomoon-remote-link--chan-subs chan)))
+              (from (match-end 0)))
+          (when conn
+            (let ((owner (substring line from (1- (length line)))))
+              (cond ((not neomoon-remote-link--batch) (neomoon-shim-feed conn (concat owner "\n")))
+                    ((neomoon-shim--conn-off conn))
+                    ;; the chunk's end flushes once for all its frames
+                    (t (neomoon-shim-line conn owner) (setq neomoon-remote-link--batch 'fed))))))
+      (let* ((msg (condition-case nil (neomoon-state-decode line) (error nil)))
+             (type (and (consp msg) (alist-get 'type msg))))
+        (pcase type
+          ("hello" (setf (neomoon-remote-link--chan-sid chan) (alist-get 'sid msg))
+           (neomoon-sched-cancel (neomoon-remote-link--job 'neomoon-remote-link-mux-hello peer))
+           (neomoon-remote-link--mux-flush peer))
+          ("ack" (let ((conn (gethash (alist-get 'id msg) (neomoon-remote-link--chan-acks chan))))
+                   (remhash (alist-get 'id msg) (neomoon-remote-link--chan-acks chan))
+                   (when conn (neomoon-shim-feed conn (concat line "\n")))))
+          ("lost" (let ((conn (gethash (alist-get 'doc msg) (neomoon-remote-link--chan-subs chan))))
+                    (when conn
+                      (let ((why (or (alist-get 'why msg) "the owner closed")))
+                        ;; a document with no owner is its own state; the link is fine
+                        (if (eq (alist-get 'absent msg) t)
+                            (neomoon-shim-absent conn why)
+                          (neomoon-shim-lost conn why))))))
+          ("roles" (setf (neomoon-remote-peer-roles peer) line)
+           ;; only home's pushes are the device's business
+           (unless (neomoon-remote-peer-host peer)
+             (run-hook-with-args 'neomoon-remote-link-push-functions "roles" (alist-get 'roles msg))))
+          ((or "bundle" "upgrade" "check")
+           (unless (neomoon-remote-peer-host peer)
+             (run-hook-with-args 'neomoon-remote-link-push-functions type (alist-get 'version msg)))))))))
 
-(defun neomoon-remote-link--mux-ended (chan code why)
-  "CHAN is over: CODE its HTTP status or nil, WHY the reason.
+(defun neomoon-remote-link--mux-ended (chan code why &optional peer)
+  "CHAN of PEER (default home) is over: CODE its HTTP status or nil, WHY why.
 A gateway without a channel (or one that holds it back) sends the
 connections to their per-document polls; any other end is a loss for each,
 which the shim answers with its backoff and a resume."
-  (when (eq chan neomoon-remote-link--chan)
-    (setq neomoon-remote-link--chan nil)
-    (neomoon-sched-cancel 'neomoon-remote-link-mux-hello)
-    (neomoon-sched-cancel 'neomoon-remote-link-mux-flush)
-    (when (neomoon-remote-link--chan-closer chan) (funcall (neomoon-remote-link--chan-closer chan)))
-    (let ((conns (hash-table-keys neomoon-remote-link--muxed))
-          (none (or (memq code '(400 404 405 501)) (eq code 'silent))))
-      (when none (setq neomoon-remote-link--mux-off (float-time)))
-      (dolist (conn conns)
-        (neomoon-shim-lost conn (cond (none "no channel on the gateway: following each document")
-                                 ((memq code '(401 403)) (neomoon-remote-link--reason code ""))
-                                 (t (or why "the channel to the gateway closed"))))))))
+  (let ((peer (or peer neomoon-remote-link--home)))
+    (when (eq chan (neomoon-remote-peer-chan peer))
+      (setf (neomoon-remote-peer-chan peer) nil)
+      (neomoon-sched-cancel (neomoon-remote-link--job 'neomoon-remote-link-mux-hello peer))
+      (neomoon-sched-cancel (neomoon-remote-link--job 'neomoon-remote-link-mux-flush peer))
+      (when (neomoon-remote-link--chan-closer chan) (funcall (neomoon-remote-link--chan-closer chan)))
+      (let ((conns (hash-table-keys (neomoon-remote-peer-muxed peer)))
+            (none (or (memq code '(400 404 405 501)) (eq code 'silent))))
+        (when none (setf (neomoon-remote-peer-mux-off peer) (float-time)))
+        (dolist (conn conns)
+          (neomoon-shim-lost conn (cond (none "no channel on the gateway: following each document")
+                                   ((memq code '(401 403)) (neomoon-remote-link--reason code ""))
+                                   (t (or why "the channel to the gateway closed")))))))))
 
-(defun neomoon-remote-link--mux-ensure ()
-  "Open the channel unless it is open."
-  (unless neomoon-remote-link--chan
+(defun neomoon-remote-link--mux-ensure (peer)
+  "Open the channel of PEER unless it is open."
+  (unless (neomoon-remote-peer-chan peer)
     (let ((chan (neomoon-remote-link--chan-make :subs (make-hash-table :test #'equal)
                                           :acks (make-hash-table :test #'equal))))
-      (setq neomoon-remote-link--chan chan)
-      (neomoon-defer (lambda () (neomoon-remote-link--mux-ended chan 'silent "no hello"))
-                15 'neomoon-remote-link-mux-hello)
+      (setf (neomoon-remote-peer-chan peer) chan)
+      (neomoon-defer (lambda () (neomoon-remote-link--mux-ended chan 'silent "no hello" peer))
+                15 (neomoon-remote-link--job 'neomoon-remote-link-mux-hello peer))
       (condition-case err
           (setf (neomoon-remote-link--chan-closer chan)
-                (funcall neomoon-remote-link-stream-function "mux?caps=mux&v=1"
-                         (lambda (line) (when (eq chan neomoon-remote-link--chan)
-                                          (neomoon-remote-link--mux-line chan line)))
-                         (lambda (code why) (neomoon-remote-link--mux-ended chan code why))))
+                (let ((neomoon-remote-link--current peer))
+                  (funcall neomoon-remote-link-stream-function "mux?caps=mux&v=1"
+                           (lambda (line) (when (eq chan (neomoon-remote-peer-chan peer))
+                                            (neomoon-remote-link--mux-line chan line peer)))
+                           (lambda (code why) (neomoon-remote-link--mux-ended chan code why peer)))))
         (error (let ((why (error-message-string err)))
-                 (neomoon-defer (lambda () (neomoon-remote-link--mux-ended chan nil why)))))))))
+                 (neomoon-defer (lambda () (neomoon-remote-link--mux-ended chan nil why peer)))))))))
 
-(defun neomoon-remote-link--mux-reset ()
-  "Drop the channel without a word, and forget that the gateway had none."
-  (setq neomoon-remote-link--mux-off nil)
-  (when-let* ((chan neomoon-remote-link--chan))
-    (setq neomoon-remote-link--chan nil)
-    (neomoon-sched-cancel 'neomoon-remote-link-mux-hello)
-    (neomoon-sched-cancel 'neomoon-remote-link-mux-flush)
-    (when (neomoon-remote-link--chan-closer chan) (funcall (neomoon-remote-link--chan-closer chan)))))
+(defun neomoon-remote-link--mux-reset (&optional peer)
+  "Drop PEER's channel (default home) silently; forget its gateway had none."
+  (let ((peer (or peer neomoon-remote-link--home)))
+    (setf (neomoon-remote-peer-mux-off peer) nil)
+    (when-let* ((chan (neomoon-remote-peer-chan peer)))
+      (setf (neomoon-remote-peer-chan peer) nil)
+      (neomoon-sched-cancel (neomoon-remote-link--job 'neomoon-remote-link-mux-hello peer))
+      (neomoon-sched-cancel (neomoon-remote-link--job 'neomoon-remote-link-mux-flush peer))
+      (when (neomoon-remote-link--chan-closer chan) (funcall (neomoon-remote-link--chan-closer chan))))))
 
 (defun neomoon-remote-link--mux-forget (conn)
   "CONN no longer follows: leave its document and its ops' acks."
-  (when (gethash conn neomoon-remote-link--muxed)
-    (remhash conn neomoon-remote-link--muxed)
-    (when-let* ((chan neomoon-remote-link--chan))
-      (maphash (lambda (doc c)
-                 (when (eq c conn)
-                   (remhash doc (neomoon-remote-link--chan-subs chan))
-                   (neomoon-remote-link--mux-queue `((k . "unsub") (doc . ,doc)))))
-               (neomoon-remote-link--chan-subs chan))
-      (maphash (lambda (id c) (when (eq c conn) (remhash id (neomoon-remote-link--chan-acks chan))))
-               (neomoon-remote-link--chan-acks chan)))))
+  (let ((peer (neomoon-remote-link--of conn)))
+    (when (gethash conn (neomoon-remote-peer-muxed peer))
+      (remhash conn (neomoon-remote-peer-muxed peer))
+      (when-let* ((chan (neomoon-remote-peer-chan peer)))
+        (maphash (lambda (doc c)
+                   (when (eq c conn)
+                     (remhash doc (neomoon-remote-link--chan-subs chan))
+                     (neomoon-remote-link--mux-queue `((k . "unsub") (doc . ,doc)) peer)))
+                 (neomoon-remote-link--chan-subs chan))
+        (maphash (lambda (id c) (when (eq c conn) (remhash id (neomoon-remote-link--chan-acks chan))))
+                 (neomoon-remote-link--chan-acks chan))))))
 
 (defun neomoon-remote-link--mux-send (conn op)
-  "Say OP of CONN on the channel: hello and snapshot subscribe, an op is posted."
-  (when-let* ((chan neomoon-remote-link--chan))
-    (let ((name (alist-get 'op op)) (doc (neomoon-shim-key conn)))
-      (if (member name '("hello" "snapshot"))
-          (let ((since (and (equal name "hello") (alist-get 'since op)))
-                (window (alist-get 'window op)))
-            (puthash doc conn (neomoon-remote-link--chan-subs chan))
-            (neomoon-remote-link--mux-queue
-             `((k . "sub") (doc . ,doc) (kinds . ,(string-join (neomoon-shim-kinds) ","))
-               (schema . ,neomoon-shim-schema) ,@(and since `((since . ,since)))
-               ,@(and window `((window . ,window))))))
-        (puthash (alist-get 'id op) conn (neomoon-remote-link--chan-acks chan))
-        (neomoon-remote-link--mux-queue
-         `((k . "op") (body . ((role . ,(neomoon-shim--conn-role conn)) ,@op))))))))
+  "Say OP of CONN on its link's channel: hello and snapshot subscribe, else post."
+  (let ((peer (neomoon-remote-link--of conn)))
+    (when-let* ((chan (neomoon-remote-peer-chan peer)))
+      (let ((name (alist-get 'op op)) (doc (neomoon-shim-key conn)))
+        (if (member name '("hello" "snapshot"))
+            (let ((since (and (equal name "hello") (alist-get 'since op)))
+                  (window (alist-get 'window op)))
+              (puthash doc conn (neomoon-remote-link--chan-subs chan))
+              (neomoon-remote-link--mux-queue
+               `((k . "sub") (doc . ,doc) (kinds . ,(string-join (neomoon-shim-kinds) ","))
+                 (schema . ,neomoon-shim-schema) ,@(and since `((since . ,since)))
+                 ,@(and window `((window . ,window))))
+               peer))
+          (puthash (alist-get 'id op) conn (neomoon-remote-link--chan-acks chan))
+          (neomoon-remote-link--mux-queue
+           `((k . "op") (body . ((role . ,(neomoon-shim--conn-role conn)) ,@op))) peer))))))
 
 (defun neomoon-remote-link-act (action &optional callback)
   "Send ACTION, an alist the gateway's /act takes, on the channel or by POST.
@@ -513,7 +553,7 @@ PATH is the saved file at the gateway, or the reason when OK is nil."
   "Open every link again now (the laptop woke, or the network changed).
 Several signals in a second make one retry.  The channel is dropped first:
 after a sleep it cannot be told from a live one."
-  (neomoon-defer (lambda () (neomoon-remote-link--mux-reset)
+  (neomoon-defer (lambda () (mapc #'neomoon-remote-link--mux-reset (neomoon-remote-link--peers))
               (dolist (role (neomoon-shim-roles))
                 (neomoon-shim-retry role)))
             1 'neomoon-remote-link-nudge))
@@ -566,17 +606,20 @@ Nothing is polled: the system bus calls `neomoon-remote-link-nudge'
     ((or 404 503) "the owner does not answer (it is down)")
     (_ (format "the gateway answered %s %s" code (string-trim (substring text 0 (min 80 (length text))))))))
 
-(defun neomoon-remote-link--request (method path body seconds callback)
-  "Call the request function; a request that cannot even start fails CALLBACK.
+(defun neomoon-remote-link--request (method path body seconds callback &optional peer)
+  "Call the request function on PEER's link (default home).
+A request that cannot even start fails CALLBACK.
 Without this a network that is down when a poll is renewed would signal
 inside the previous poll's callback and end the loop for good."
-  (if (and (equal method "GET") (equal path "roles") (stringp neomoon-remote-link--roles)
-           (neomoon-remote-link-mux-p))
-      ;; the channel already pushes the roles: no request of their own
-      (funcall callback (cons 200 (cons neomoon-remote-link--roles "")))
-    (condition-case err
-        (funcall neomoon-remote-link-request-function method path body seconds callback)
-      (error (funcall callback (cons nil (error-message-string err)))))))
+  (let ((neomoon-remote-link--current (or peer neomoon-remote-link--home)))
+    (if (and (equal method "GET") (equal path "roles")
+             (stringp (neomoon-remote-peer-roles neomoon-remote-link--current))
+             (neomoon-remote-link-mux-p neomoon-remote-link--current))
+        ;; the channel already pushes the roles: no request of their own
+        (funcall callback (cons 200 (cons (neomoon-remote-peer-roles neomoon-remote-link--current) "")))
+      (condition-case err
+          (funcall neomoon-remote-link-request-function method path body seconds callback)
+        (error (funcall callback (cons nil (error-message-string err))))))))
 
 (defun neomoon-remote-link--poll (conn gen since &optional window)
   "Ask for the lines after SINCE (nil: a snapshot, of WINDOW turns if given).
@@ -589,7 +632,8 @@ GEN says which poll this is."
            nil (+ neomoon-remote-link-wait 15)
            (lambda (reply)
              (when (neomoon-remote-link--live-p conn gen)
-               (neomoon-remote-link--polled conn gen reply)))))
+               (neomoon-remote-link--polled conn gen reply)))
+           (neomoon-remote-link--of conn)))
 
 (defun neomoon-remote-link--polled (conn gen reply)
   "Take REPLY of the poll GEN of CONN: feed it and ask again, or give up."
@@ -624,7 +668,8 @@ GEN says which poll this is."
                  (cond ((null code) (neomoon-shim-lost conn text))
                        ((equal (alist-get 'type ack) "ack") (neomoon-shim-feed conn (concat text "\n")))
                        ((>= code 500) (neomoon-remote-link--ack conn id nil "disconnected"))
-                       (t (neomoon-remote-link--ack conn id nil (neomoon-remote-link--reason code text)))))))))
+                       (t (neomoon-remote-link--ack conn id nil (neomoon-remote-link--reason code text))))))
+             (neomoon-remote-link--of conn))))
 
 (defconst neomoon-remote-link--acts '("say" "recreate")
   "The ops that are gateway actions: the gateway answers each, once per id.")
@@ -642,9 +687,11 @@ gateway's answer, `done', is the op's ack."
                         (args . ((role . ,(neomoon-shim--conn-role conn)) (text . ,(alist-get 'text op))
                                  ,@(and (alist-get 'spoken op) '((spoken . "true"))))))
                     `((kind . ,name) (args . nil))))))
-    (if-let* (((gethash conn neomoon-remote-link--muxed)) (chan neomoon-remote-link--chan))
+    (if-let* ((peer (neomoon-remote-link--of conn))
+              ((gethash conn (neomoon-remote-peer-muxed peer)))
+              (chan (neomoon-remote-peer-chan peer)))
         (progn (puthash id conn (neomoon-remote-link--chan-acks chan))
-               (neomoon-remote-link--mux-queue `((k . "act") (body . ,act))))
+               (neomoon-remote-link--mux-queue `((k . "act") (body . ,act)) peer))
       (neomoon-remote-link--request
        "POST" "act" (json-serialize act) neomoon-remote-link-op-wait
        (lambda (reply)
@@ -653,7 +700,8 @@ gateway's answer, `done', is the op's ack."
            (cond ((or (null code) (>= code 500)) (neomoon-remote-link--ack conn id nil "disconnected"))
                  ((eq (alist-get 'ok res) t) (neomoon-remote-link--ack conn id t nil))
                  (t (neomoon-remote-link--ack conn id nil (or (alist-get 'error res)
-                                                         (neomoon-remote-link--reason code text)))))))))))
+                                                         (neomoon-remote-link--reason code text)))))))
+       (neomoon-remote-link--of conn)))))
 
 (defun neomoon-remote-link--send (conn op)
   "The shim's SEND: restart the poll for `hello' and `snapshot', a `say' is
@@ -661,32 +709,41 @@ a gateway action (`neomoon-remote-link--acts'), else POST OP."
   (let ((cell (gethash conn neomoon-remote-link--cells)) (name (alist-get 'op op)))
     (when cell
       (cond ((member name neomoon-remote-link--acts) (neomoon-remote-link--act conn op))
-            ((gethash conn neomoon-remote-link--muxed) (neomoon-remote-link--mux-send conn op))
+            ((gethash conn (neomoon-remote-peer-muxed (neomoon-remote-link--of conn)))
+             (neomoon-remote-link--mux-send conn op))
             ((member name '("hello" "snapshot"))
              (neomoon-remote-link--poll conn (cl-incf (cdr cell))
                                   (and (equal name "hello") (alist-get 'since op))
                                   (alist-get 'window op)))
             (t (neomoon-remote-link--post conn op))))))
 
+(defun neomoon-remote-link--of-role (_role)
+  "The peer ROLE is followed through."
+  neomoon-remote-link--home)
+
 (defun neomoon-remote-link--open (conn)
   "The shim's OPEN: a cell for CONN, and the function that stops it."
-  (let ((cell (cons nil 0)))
+  (let ((cell (cons nil 0))
+        (peer (neomoon-remote-link--of-role (neomoon-shim--conn-role conn))))
     (puthash conn cell neomoon-remote-link--cells)
+    (puthash conn peer neomoon-remote-link--via)
     (neomoon-remote-link-watch-network)
-    (when (neomoon-remote-link--mux-usable-p)
-      (puthash conn t neomoon-remote-link--muxed)
-      (neomoon-remote-link--mux-ensure))
+    (when (neomoon-remote-link--mux-usable-p peer)
+      (puthash conn t (neomoon-remote-peer-muxed peer))
+      (neomoon-remote-link--mux-ensure peer))
     (lambda ()
       (setcar cell t)
       (remhash conn neomoon-remote-link--cells)
-      (neomoon-remote-link--mux-forget conn))))
+      (neomoon-remote-link--mux-forget conn)
+      (remhash conn neomoon-remote-link--via))))
 
 (defun neomoon-remote-link--get (role what id callback)
   "FETCH of the remote transport: the gateway's GET WHAT (result or turn).
 CALLBACK gets the answer's line, or nil."
   (neomoon-remote-link--request "GET" (format "%s?role=%s&id=%s" what (url-hexify-string role) (url-hexify-string id)) nil 30
            (lambda (reply)
-             (funcall callback (and (eql (car reply) 200) (if (consp (cdr reply)) (cadr reply) (cdr reply)))))))
+             (funcall callback (and (eql (car reply) 200) (if (consp (cdr reply)) (cadr reply) (cdr reply)))))
+           (neomoon-remote-link--of-role role)))
 
 (neomoon-transport-register 'remote #'neomoon-remote-link--open #'neomoon-remote-link--send #'neomoon-remote-link--get)
 
