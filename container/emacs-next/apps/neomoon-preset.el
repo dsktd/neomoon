@@ -368,7 +368,18 @@ Emacs's own tab, which names the current buffer, is not there (the user,
 ;; while it is fine, else the most pressing thing alone (the user, 12-28).
 (defconst neomoon-preset-machine-memory 5 "The GB of memory below which it is low: a build needs as many.")
 (defconst neomoon-preset-machine-disk 100 "The GB of disk below which it is low, as for the governor.")
-(defconst neomoon-preset-machine-load 0.5 "The load on each processor from which a running job is told.")
+(defconst neomoon-preset-machine-load '(40 . 25)
+  "Percent of the processors: a job is told from the first, until under the second.")
+(defvar neomoon-preset--machine-cpu nil "The processors' time at the last look, (BUSY . ALL).")
+
+(defun neomoon-preset--machine-load ()
+  "The percent of the processors in use since the last look, or nil at the first.
+The load average is no measure: 8 of 32 at rest, 11 in a build on 21."
+  (let* ((times (mapcar #'string-to-number (seq-subseq (split-string (neomoon-source-text "/proc/stat")) 1 9)))
+         (all (apply #'+ times)) (busy (- all (nth 3 times) (nth 4 times)))   ; less idle and waiting for a disk
+         (last neomoon-preset--machine-cpu))
+    (setq neomoon-preset--machine-cpu (cons busy all))
+    (and last (> all (cdr last)) (/ (* 100 (- busy (car last))) (- all (cdr last))))))
 
 (defun neomoon-preset--machine-read (_)
   "What presses on this machine: low `memory' or `disk' in GB, and `load'.
@@ -376,10 +387,10 @@ What is fine is left out, so that the document changes seldom."
   (let ((memory (let ((text (neomoon-source-text "/proc/meminfo")))
                   (and (string-match "^MemAvailable: +\\([0-9]+\\)" text) (/ (string-to-number (match-string 1 text)) 1048576))))
         (disk (and-let* ((free (nth 2 (file-system-info neomoon-root)))) (floor free 1073741824)))
-        (load (/ (string-to-number (neomoon-source-text "/proc/loadavg")) (num-processors))))
+        (load (neomoon-preset--machine-load)))
     `(,@(and memory (< memory neomoon-preset-machine-memory) `((memory . ,memory)))
       ,@(and disk (< disk neomoon-preset-machine-disk) `((disk . ,disk)))
-      ,@(and (>= load neomoon-preset-machine-load) '((load . t))))))
+      ,@(and load (>= load (funcall (if (neomoon-get "machine" 'load) #'cdr #'car) neomoon-preset-machine-load)) '((load . t))))))
 
 (defun neomoon-preset--machine ()
   "What the tab bar says of the machine, (TEXT HELP TASK), or nil.
