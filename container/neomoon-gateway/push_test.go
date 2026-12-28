@@ -162,7 +162,7 @@ func TestPushReadOnlyMayRegister(t *testing.T) {
 func TestPushStatus(t *testing.T) {
 	r := newPushRig(t, 200)
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "roles.json"), []byte(`{"manager":{"name":"Tally"},"mechanic":{"name":"Bolt"}}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "roles.json"), []byte(`{"manager":{"name":"Manager"},"mechanic":{"name":"Bolt"}}`), 0o600)
 	t.Setenv("ROLES_FILE", filepath.Join(dir, "roles.json"))
 	os.MkdirAll(r.p.busyDir, 0o700)
 	busy := func(role, state string) {

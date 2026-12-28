@@ -470,12 +470,12 @@ class LeaseStaleTest(WatchCase):
     def alarms(self):
         return [m for m in self.posted() if "lease-stale" in json.dumps(m)]
 
-    def test_tally_with_fresh_manager_heartbeat_is_fine(self):
+    def test_manager_with_fresh_heartbeat_is_fine(self):
         self.lease("manager")
         self.once()
         self.assertEqual(self.alarms(), [])
 
-    def test_tally_with_stale_manager_heartbeat_posts(self):
+    def test_manager_with_stale_heartbeat_posts(self):
         self.lease("manager")
         self.touch(self.manager / "heartbeat", age=3600)
         self.once()

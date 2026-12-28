@@ -85,10 +85,10 @@ class Sessions(unittest.TestCase):
 
     def test_the_roles_with_a_session_in_the_registrys_order(self):
         (self.top / "identities").mkdir()
-        (self.top / "identities/agent.json").write_text('{"name": "Tally"}')
+        (self.top / "identities/agent.json").write_text('{"name": "Renamed"}')
         _, lines = self.follower("")
         self.assertEqual(json.loads(lines.readline()), {"you": "laptop", "roles": [
-            {"key": "manager", "name": "Tally", "colour": [1, 2, 3]}, {"key": "mechanic", "name": "Bolt", "colour": None}]})
+            {"key": "manager", "name": "Renamed", "colour": [1, 2, 3]}, {"key": "mechanic", "name": "Bolt", "colour": None}]})
         self.assertEqual(lines.readline(), b"")
 
 

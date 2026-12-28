@@ -444,12 +444,12 @@ Entries of other modules sharing the Emacs would overflow the result cap."
     (cl-letf (((symbol-function 'neomoon-state-flush) #'ignore))
       (should (equal (neomoon-focus-role) "mechanic"))
       (let ((neomoon-roles nil)) (should (equal (neomoon-focus-role) "manager")))
-      (neomoon-focus-set "tally" "a")
-      (should (equal (neomoon-focus) '((role . "tally") (id . "a"))))
-      (should (equal (neomoon-focus-role) "tally"))
-      (neomoon-ui-set "focus" '((role . "tally") (pinned . t)))
+      (neomoon-focus-set "runner" "a")
+      (should (equal (neomoon-focus) '((role . "runner") (id . "a"))))
+      (should (equal (neomoon-focus-role) "runner"))
+      (neomoon-ui-set "focus" '((role . "runner") (pinned . t)))
       (neomoon-focus-set "mechanic")
-      (should (equal (neomoon-focus-role) "tally")))))
+      (should (equal (neomoon-focus-role) "runner")))))
 
 ;; the one writer
 (ert-deftest neomoon-init-turns-file-locks-off-first ()
