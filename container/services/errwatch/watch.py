@@ -601,7 +601,7 @@ def triage(call, proc=PROC, nap=1.0, now=None, background=()):
 
 
 def waiting_to_land(path):
-    """True when the last message of a transcript is a homun-land call (Bash or the git tool) whose
+    """True when the last message of a transcript is a neom-land call (Bash or the git tool) whose
     branch still has a queued or landing entry in the merge queue: it blocks for hours by design."""
     try:
         with path.open("rb") as f:
@@ -626,7 +626,7 @@ def waiting_to_land(path):
     if str(call.get("name", "")).endswith("homun_land"):
         branch = args.get("branch")
     else:
-        m = re.search(r"homun-land\s+(?!queue\b)(\S+)", str(args.get("command", "")))
+        m = re.search(r"neom-land\s+(?!queue\b)(\S+)", str(args.get("command", "")))
         branch = m and m[1]
     if not branch:
         return False
