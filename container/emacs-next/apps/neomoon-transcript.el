@@ -1171,8 +1171,9 @@ The texts typed into a widget, `ID: text' lines after its link, are part of it."
 USED is the table of result blocks a tool row took."
   (unless (or (alist-get 'agent b) (gethash (alist-get 'id b) used))
     (pcase (alist-get 'type b)
-      ("user" (and (not (neomoon-transcript--click-p b)) 'user)) ("text" 'text) ("tool_use" 'tool)
-      ("divider" 'divider)
+      ;; the /compact that asks for a compaction is sent as the user; the divider says it (the user, 12-28)
+      ("user" (and (not (neomoon-transcript--click-p b)) (not (string-match-p "\\`/compact\\_>" (or (alist-get 'text b) ""))) 'user))
+      ("text" 'text) ("tool_use" 'tool) ("divider" 'divider)
       ((and "note" (guard (equal (alist-get 'text b) neomoon-transcript-compacted))) 'divider)
       ((or "note" "thinking" "tool_result")
        (and (not (string-empty-p (or (alist-get 'text b) ""))) 'note)))))

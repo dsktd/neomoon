@@ -32,7 +32,7 @@ percentage only). A session is compacted at 60 % of its window, of which at most
 window of 1M, at 120k with one of 200k (`managed-settings.json`). Before that a headless role chooses: from 130k, and
 every 100k after, a line tells it how full it is, and a reply that ends with the line `<!-- compact: what to keep -->`
 (not drawn) has it compacted once the turn has ended. A click there, or `C-c n %`, shows in the stage region what takes the space, the largest first; a button goes to each
-piece. The total is exact, the parts are estimates. In the text a line says where the session was compacted; what is
+piece. The total is exact, the parts are estimates. In the text a line says where the session was compacted (the `/compact` message that asked for it is not drawn); what is
 above the last one is dim, as the agent has only a summary of it.
 
 The tabs, short messages and the prompts are on one edge, the top; `C-c n _` (`neomoon-edge`)
