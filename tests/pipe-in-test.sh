@@ -1,5 +1,5 @@
 #!/bin/sh
-# `neom in`: stdin lands whole in a private file, and the role the user wrote to last is told where.
+# `neom in`: stdin lands whole in a private file and passes on to the terminal, and the role the user wrote to last is told where.
 set -u
 run=$(cd "$(dirname "$0")/.." && pwd)/run.nu
 tmp=$(mktemp -d)
@@ -15,9 +15,10 @@ last() { find "$bus/$1/user/host" -type f | sort | tail -n 1; }
 
 # large, binary-safe, streamed; no word to anyone yet: the manager
 head -c 60000000 /dev/urandom >"$tmp/big"
-out=$(neom in <"$tmp/big") || fail "big: $out"
+neom in <"$tmp/big" >"$tmp/out" || fail "big"
 f=$(ls "$tmp"/claude/.build/in/*.txt)
 cmp "$tmp/big" "$f" || fail "the file is not what was piped"
+head -c 60000000 "$tmp/out" | cmp - "$tmp/big" || fail "the terminal did not get what was piped"
 [ "$(stat -c %a "$f")" = 600 ] || fail "mode $(stat -c %a "$f")"
 m=$(last manager)
 basename "$m" | grep -qE '^[0-9]{19}$' || fail "message name $m"
@@ -35,6 +36,17 @@ grep -q '````' "$m" && fail "a command from nowhere: $(cat "$m")"
 # the command as typed, when the shell's hook gives it
 seq 3 | NEOM_IN_COMMAND='seq 3 | neom in "why `three`?"' neom in "why three?" --to manager >/dev/null || fail "command"
 grep -qF 'seq 3 | neom in "why `three`?"' "$(last manager)" || fail "no command: $(cat "$(last manager)")"
+rm "$(ls -t "$tmp"/claude/.build/in/* | head -n 1)"
+
+# it shows while the command still runs, and the receipt has a line of its own
+: >"$tmp/out"
+{
+	echo first
+	i=0
+	while ! grep -q first "$tmp/out" && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+	grep -q first "$tmp/out" && printf streamed
+} | neom in --to manager >"$tmp/out" || fail "streamed"
+grep -qx streamed "$tmp/out" || fail "not shown as it came: $(cat "$tmp/out")"
 rm "$(ls -t "$tmp"/claude/.build/in/* | head -n 1)"
 
 # without --to: the role the user wrote to last
