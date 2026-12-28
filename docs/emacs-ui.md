@@ -43,4 +43,3 @@ to show one screen.
 
 Every face inherits what themes already style (`shadow`, `success`, `warning`, `error`, `font-lock-*`, `link`, `highlight`, `region`, `secondary-selection`, `header-line`, `fringe`, ...), so it follows any theme. A distinct colour (role accents, fills, SVG) is computed at draw time from those faces and the default colours, and recomputed through `enable-theme-functions`.
 Check: `git grep -nE '"#[0-9a-fA-F]{6}"' container/emacs-next` lists only the palette and bare-frame fallbacks; load `modus-vivendi`, `modus-operandi` and a Doom theme and every face reads; `neomoond rpc call face get` shows no fixed colour on a `neomoon-*` face.
-

@@ -4,16 +4,16 @@ Host prerequisites, install and first start.
 
 ## Host prerequisites
 
-| Needed                                             | For                                                                              |
-| -------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Needed                                            | For                                                                              |
+| ------------------------------------------------- | -------------------------------------------------------------------------------- |
 | Linux, a normal user (never root: `neom` refuses) | everything                                                                       |
-| Podman, rootless                                   | the containers; never fetched for you                                            |
-| Nushell (`nu`)                                     | `run.nu` and the scripts in `bin/`                                               |
-| Nix with flakes                                    | fetching the other host tools on first use, and every tool inside the containers |
-| systemd user session                               | optional: `neom host systemd add session`, the host service `neomoon-host`       |
-| Wayland compositor on the host                     | Neomoon frames with `neom emacs`; the phone needs neither                |
-| ... with `wp_security_context_v1` (niri, sway)     | the containers' filtered socket; without it they get no display                  |
-| Network on first start                             | base images, the Claude Code installer, nixpkgs                                  |
+| Podman, rootless                                  | the containers; never fetched for you                                            |
+| Nushell (`nu`)                                    | `run.nu` and the scripts in `bin/`                                               |
+| Nix with flakes                                   | fetching the other host tools on first use, and every tool inside the containers |
+| systemd user session                              | optional: `neom host systemd add session`, the host service `neomoon-host`       |
+| Wayland compositor on the host                    | Neomoon frames with `neom emacs`; the phone needs neither                        |
+| ... with `wp_security_context_v1` (niri, sway)    | the containers' filtered socket; without it they get no display                  |
+| Network on first start                            | base images, the Claude Code installer, nixpkgs                                  |
 
 xdg-dbus-proxy, just, git, gh and the small `claude-ns` helper are fetched lazily
 (`lib/need.nu`): when one is missing, the flake's `deps` package is built once into
