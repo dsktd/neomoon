@@ -55,9 +55,9 @@ What you read stays in your context, and every later step pays for it again.
   `.jsonl` the end or the matching lines.
 - A search over many files or a long log goes to an agent on a small model that returns the answer with its places,
   not the text.
-- A role's session chooses when it is compacted (a line tells you from 130k tokens on; the hard limit is 400k): at a
-  good stopping point save your state and end the reply with the line `<!-- compact: what to keep -->`. Go on past the
-  notice only for a job that needs the context.
+- A role's session is compacted as seldom as possible (the user, 2026-12-28). Only after the line that tells you of
+  300k tokens (the hard limit is 400k), and only when a job is finished, never in the middle of one: save your state
+  and end the reply with the line `<!-- compact: what to keep -->`.
 - A state file you load at every start (`notes.md`) holds what is open now, under 40 lines; the history goes elsewhere.
 
 ## Alone or ask
