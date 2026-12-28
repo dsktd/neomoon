@@ -45,8 +45,8 @@ let
   } // lib.optionalAttrs (!cfg.manager) { manager = false; };
 
   # The hosts whose Nix store is read here, each at a port of 127.0.0.1 (docs/host-packages.md)
-  shops = lib.listToAttrs (lib.imap0 (i: name: lib.nameValuePair name (5180 + i))
-    (lib.attrNames (lib.filterAttrs (_: h: h.packages) cfg.hosts)));
+  nixFrom = import ./shops.nix { inherit lib; } cfg.hosts;
+  shops = nixFrom.ports;
 
   mountType = lib.types.submodule {
     options = {
@@ -598,16 +598,8 @@ in
 
     # The Nix packages of the user's hosts (docs/host-packages.md): harmonia gives this store to
     # neomoon-run alone, on a socket that starts it, and neomoon-run has each other host's at a port.
-    # A host's id in base64 is the key it signs with
-    nix.settings = lib.mkIf (cfg.units && shops != { }) {
-      # before cache.nixos.org (40): what a host nearby has is fetched from there. A name under .localhost is
-      # this machine to curl, so that Nix says which host it copies from
-      extra-substituters = lib.mapAttrsToList (name: port: "http://${name}.localhost:${toString port}?priority=30") shops;
-      extra-trusted-public-keys = lib.mapAttrsToList (name: _: let inherit (cfg.hosts.${name}) id; in
-        "neomoon-${lib.substring 0 8 id}:${builtins.convertHash { hash = id; hashAlgo = "sha256"; toHashFormat = "base64"; }}") shops;
-      # a host that is off is no error: build it here
-      fallback = true;
-    };
+    # Builds as root need ./nixos.nix
+    nix.settings = lib.mkIf cfg.units nixFrom.settings;
     systemd.user.sockets.neomoon-store = lib.mkIf (cfg.units && shops != { }) {
       Unit.Description = "Neomoon: this host's Nix store, for the user's other hosts";
       Socket = {

@@ -2,6 +2,12 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## Root's builds fetch from the other hosts too
+
+Only for NixOS hosts with `programs.neomoon.hosts.<name>.packages`, and only if `nixos-rebuild` should use it: import
+`inputs.neomoon.nixosModules.default` in the system's configuration and give it the same `programs.neomoon.hosts`
+(`docs/host-packages.md`). Without it nothing changes.
+
 ## The LAN binary cache is gone
 
 The `cache` service (harmonia behind the proxy at `/cache/`, its own signing key `neomoon-lan-1`) is removed.
