@@ -237,6 +237,8 @@
     {
       # The home-manager module: programs.neomoon.* (host service, config, pin), autoFollow included
       homeManagerModules.default = import ./nix/neomoon.nix self;
+      # The NixOS module: root's builds fetch from the user's other hosts too (docs/host-packages.md)
+      nixosModules.default = import ./nix/nixos.nix;
 
       apps = forAllSystems (pkgs: {
         release = { type = "app"; program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.release}/bin/homun-release"; };

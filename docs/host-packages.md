@@ -44,7 +44,21 @@ programs.neomoon.hosts.desktop = {
 ```
 
 Then a switch on both. Nix takes the setting from the user's `nix.conf`, so the user has to be one of
-Nix's `trusted-users`; a build as root (`nixos-rebuild`) does not use it.
+Nix's `trusted-users`.
+
+A build as root (`nixos-rebuild`, `nixos-install`) does not read that file. On NixOS the flake's second
+module sets the same for the whole machine; give it the same set of hosts, since the ports go by the names in it:
+
+```nix
+imports = [ inputs.neomoon.nixosModules.default ];
+programs.neomoon.hosts.desktop = {
+  id = "<the desktop's id>";
+  packages = true;
+};
+```
+
+The link itself stays the user's unit `neomoon-run`: root's builds find the other host only while that runs, so
+not from an installer stick.
 
 To try it: `curl http://desktop.localhost:5180/nix-cache-info` shows the other host's store, and
 `journalctl --user -u neomoon-run` who fetched how much.
