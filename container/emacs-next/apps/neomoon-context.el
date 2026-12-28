@@ -35,25 +35,29 @@
         ((< tokens 999500) (format "%dk" (round tokens 1000)))
         (t (format "%.1fM" (/ tokens 1000000.0)))))
 
-(defun neomoon-context--label (role)
-  "What the header says of ROLE's context, or nil before the session's first reply.
-A percent sign is doubled, as a header line reads one as a code."
-  (let* ((key (concat "session/" role)) (context (neomoon-board-context role)) (tokens (car context))
+(defvar neomoon-context-elsewhere nil
+  "Nil, or a function of a role: whether another place shows its meter now.")
+
+(defun neomoon-context-label (role &optional sign)
+  "How full ROLE's context is, or nil before the session's first reply.
+SIGN is the percent sign: \"%%\" for a header line, which reads one as a code."
+  (let* ((sign (or sign "%")) (key (concat "session/" role)) (context (neomoon-board-context role)) (tokens (car context))
          (compacted (neomoon-get key 'usage 'compacted)) (narrow (eq neomoon-region-shape 'narrow)))
     (cond ((> (or (neomoon-get key 'session 'compacting) 0) 0) (propertize "compacting…" 'face 'neomoon-pending))
           (tokens
            (let* ((percent (/ (* 100 tokens) (cdr context)))
                   (face (if (>= percent neomoon-context-warn) 'neomoon-pending 'neomoon-time)))
-             (if narrow (propertize (format "%d%%%%" percent) 'face face)
+             (if narrow (propertize (format "%d%s" percent sign) 'face face)
                (concat (and (>= percent neomoon-context-soon) (propertize "compacts soon  " 'face face))
                        (neomoon-widget-bar tokens (cdr context))
-                       (propertize (format " %d%%%% · %s" percent (neomoon-context--size tokens)) 'face face)))))
+                       (propertize (format " %d%s · %s" percent sign (neomoon-context--size tokens)) 'face face)))))
           (compacted (propertize (format-time-string (if narrow "compacted" "compacted %H:%M") compacted) 'face 'neomoon-time)))))
 
 (defun neomoon-context-header (arg)
   "The right end of the header line of the transcript of ARG: the meter, a button."
   (let ((role (car (split-string arg))))
-    (when-let* ((label (neomoon-context--label role)))
+    (when-let* (((not (and neomoon-context-elsewhere (funcall neomoon-context-elsewhere role))))
+                (label (neomoon-context-label role "%%")))
       (concat (propertize " " 'display `(space :align-to (- right ,(1+ (string-width (string-replace "%%" "%" label))))))
               (propertize label 'mouse-face 'highlight 'help-echo "What is in the context"
                           'keymap (define-keymap "<header-line> <mouse-1>" (lambda () (interactive) (neomoon-context role))))))))

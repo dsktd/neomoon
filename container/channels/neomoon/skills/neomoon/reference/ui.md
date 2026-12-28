@@ -31,6 +31,10 @@ percentage only). A click there, or `C-c n %`, shows in the stage region what ta
 piece. The total is exact, the parts are estimates. In the text a line says where the session was compacted; what is
 above the last one is dim, as the agent has only a summary of it.
 
+`M-x neomoon-edge` (`C-c n _`; again: the bottom, then off, the default; not on a phone) puts the tabs, short messages, the
+focused role's meter and the prompts on one edge. At the top a prompt opens under the tab bar and the minibuffer's own
+row stays blank; at the bottom that row is the bar, and a prompt takes its place.
+
 ## The board
 
 The work region holds the board: per role its container row, the session, the session's running agents (nested
