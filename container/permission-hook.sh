@@ -8,7 +8,7 @@ import os
 import shutil
 import sys
 
-neomoond = shutil.which(os.environ.get("HOMUND") or "neomoond")
+neomoond = shutil.which(os.environ.get("NEOMOOND") or "neomoond")
 if not neomoond:
     print("permission-hook: no neomoond on PATH", file=sys.stderr)
     sys.exit(127)

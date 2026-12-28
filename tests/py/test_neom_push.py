@@ -11,14 +11,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PUSH = ROOT / "container/neom-push"
-HOMUND = isolate.HOMUND
+NEOMOOND = isolate.NEOMOOND
 
 
 def push(bus, *args):
     # homun-push calls homun-msg by name: a shim directory puts the repo's on PATH
     with tempfile.TemporaryDirectory() as shim:
         Path(shim, "homun-msg").write_text(
-            f'#!/bin/sh\nexec env HOMUND={HOMUND} sh {ROOT}/container/neom-msg "$@"\n'
+            f'#!/bin/sh\nexec env NEOMOOND={NEOMOOND} sh {ROOT}/container/neom-msg "$@"\n'
         )
         os.chmod(Path(shim, "homun-msg"), 0o755)
         env = {
@@ -36,7 +36,7 @@ def push(bus, *args):
         )
 
 
-@unittest.skipUnless(Path(HOMUND).exists(), "neomoond is not built")
+@unittest.skipUnless(Path(NEOMOOND).exists(), "neomoond is not built")
 class PushTest(unittest.TestCase):
     def test_message_and_url(self):
         with tempfile.TemporaryDirectory() as bus:

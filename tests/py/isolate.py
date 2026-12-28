@@ -23,10 +23,10 @@ atexit.register(shutil.rmtree, HOME, ignore_errors=True)
 
 
 def _neomoond():
-    """The neomoond under test: $HOMUND, else the checkout's cargo build, else the target-dir of
+    """The neomoond under test: $NEOMOOND, else the checkout's cargo build, else the target-dir of
     the user's cargo config (Neomoon containers build there)."""
-    if os.environ.get("HOMUND"):
-        return os.environ["HOMUND"]
+    if os.environ.get("NEOMOOND"):
+        return os.environ["NEOMOOND"]
     local = os.path.join(os.path.dirname(__file__), "../../core/neomoond/target/debug/neomoond")
     try:
         import tomllib
@@ -38,4 +38,4 @@ def _neomoond():
     return os.path.join(target, "debug/neomoond") if target and not os.path.exists(local) else local
 
 
-HOMUND = _neomoond()  # tests that need it skip when it does not exist
+NEOMOOND = _neomoond()  # tests that need it skip when it does not exist

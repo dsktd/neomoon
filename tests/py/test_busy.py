@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "container/claude-busy"
-HOMUND = isolate.HOMUND
+NEOMOOND = isolate.NEOMOOND
 
 AGENTS = [
     {"id": "m1", "kind": "interactive", "status": "busy", "name": "manager"},
@@ -25,7 +25,7 @@ AGENTS = [
 ]
 
 
-@unittest.skipUnless(Path(HOMUND).exists(), "neomoond is not built")
+@unittest.skipUnless(Path(NEOMOOND).exists(), "neomoond is not built")
 class BusyTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -39,7 +39,7 @@ class BusyTest(unittest.TestCase):
         self.set_agents([])
         self.env = {
             **os.environ,
-            "HOMUND": HOMUND,
+            "NEOMOOND": NEOMOOND,
             "CLAUDE_BUSY_CLAUDE": str(self.claude),
             "CLAUDE_BUSY_PROC": str(self.proc),
             "CLAUDE_WORKER_DIR": str(self.workers),
@@ -96,7 +96,7 @@ class BusyTest(unittest.TestCase):
         return r.returncode, r.stdout, r.stderr
 
     def test_without_neomoond_fails_loudly(self):
-        self.env["HOMUND"] = str(self.dir / "no-neomoond")
+        self.env["NEOMOOND"] = str(self.dir / "no-neomoond")
         rc, out, err = self.run_main()
         self.assertEqual((rc, out), (127, ""))
         self.assertIn("neomoond", err)

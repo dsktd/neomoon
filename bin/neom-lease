@@ -8,7 +8,7 @@ import shutil
 import sys
 
 here = os.path.dirname(os.path.realpath(__file__))
-neomoond = shutil.which(os.environ.get("HOMUND") or "neomoond")
+neomoond = shutil.which(os.environ.get("NEOMOOND") or "neomoond")
 if not neomoond:
     print("neom-lease: no neomoond on PATH", file=sys.stderr)
     sys.exit(127)
