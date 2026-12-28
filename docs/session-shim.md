@@ -173,7 +173,9 @@ Any container of a host can read the other host's transcripts through it, with w
 
 In the editor such a role is named `<host>:<role>` (`laptop:mechanic`), in its tab, document (`session/laptop:mechanic`)
 and transcript alike. The app `neomoon-hosts` asks each host for its roles at the start, keeps the answer in `ui/hosts` (a
-file, so a host that is off keeps its tabs, dimmed) and follows them. The tabs stand in one order on every host: by the
+file, so a host that is off keeps its tabs, dimmed) and follows them. The names come from the unit (`{"host": ""}`), with
+the id of each host as `ids`: a host that got another name there is the same one, and its roles' drafts, waiting messages
+and the focus move to it (`neomoon-hosts-rename`; the gateway does so with the roles it keeps for a phone). The tabs stand in one order on every host: by the
 host's name, then as in that host's registry (`neomoon-role-order`).
 
 ### Writing to a role of another host
