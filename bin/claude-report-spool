@@ -54,9 +54,14 @@ def handle [row: record]: nothing -> string {
     }
 }
 
+# What went wrong; a program that could not be started is named, which `msg` alone does not do
+def why [e: record]: nothing -> string {
+    [$e.msg ...($e.details?.labels? | default [] | get text)] | where $it != "" | str join ": "
+}
+
 def "main one" [file: path] {
     let row = try { open --raw $file | from json } catch { print "unreadable request"; exit 1 }
-    let said = try { handle $row } catch {|e| print $e.msg; exit 1 }
+    let said = try { handle $row } catch {|e| print (why $e); exit 1 }
     print $said
 }
 
@@ -68,7 +73,7 @@ def "main drain" [] {
         let row = try { open $f } catch { null }
         rm -f $f
         if $row == null { answer $name false "unreadable request"; continue }
-        try { answer $name true (handle $row) } catch {|e| answer $name false $e.msg }
+        try { answer $name true (handle $row) } catch {|e| answer $name false (why $e) }
     }
 }
 

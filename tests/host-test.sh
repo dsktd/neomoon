@@ -131,7 +131,18 @@ ask "$host/requests" p2 "\"kind\":\"report\",\"from\":\"manager\",\"ts\":$(now),
 once
 has p1 'unknown request' "an unknown report op passed"
 has p2 'a report needs a title' "a report without a title passed"
-ok "report: reaches its script"
+printf '{"report":{"repo":"o/r"}}\n' > "$home/.config/claude/config.json"
+(umask 077 && echo t > "$home/.config/neomoon/report-token")
+printf '#!/bin/sh\necho https://example.invalid/issues/7\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
+ask "$host/requests" p3 "\"kind\":\"report\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"op\":\"file\",\"title\":\"t\",\"body\":\"b\"}"
+once
+has p3 'filed: https://example.invalid/issues/7' "a report was not filed"
+printf '#!/nonexistent/sh\n' > "$tmp/bin/gh"
+ask "$host/requests" p4 "\"kind\":\"report\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"op\":\"reply\",\"n\":7,\"text\":\"x\"}"
+once
+has p4 'External command failed: ' "a program that does not start is not named"
+rm "$tmp/bin/gh" "$home/.config/claude/config.json" "$home/.config/neomoon/report-token"
+ok "report: reaches its script, is filed, and a failure names the program"
 
 printf '{"host_services":{"tool":{"unit":"tool.target","port":9001}}}\n' > "$home/.config/claude/config.json"
 : > "$tmp/log"
