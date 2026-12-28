@@ -1,7 +1,7 @@
 # The NixOS module of Neomoon: `inputs.neomoon.nixosModules.default`. Only what the home-manager module
 # (./neomoon.nix) cannot do as the user: builds as root (nixos-rebuild, nixos-install) ask the user's other
 # hosts for packages too (docs/host-packages.md).
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 {
   options.programs.neomoon.hosts = lib.mkOption {
     default = { };
@@ -23,5 +23,5 @@
     });
   };
 
-  config.nix.settings = (import ./shops.nix { inherit lib; } config.programs.neomoon.hosts).settings;
+  config.nix.settings = (import ./shops.nix { inherit lib; inherit (pkgs) nix; } config.programs.neomoon.hosts).settings;
 }

@@ -12,12 +12,14 @@ uploaded anywhere: a host is asked while it is on, and what it does not have is 
   stream of its own iroh protocol to the same unit on the other host.
 - There harmonia answers from the Nix store (the user unit `neomoon-store`, started by the first
   request, on a socket that only the user can open). It signs what it sends.
-- A host that is off is given up after 5 seconds and not asked again for a minute. Nix says
-  `disabling binary cache` and builds.
+- A host that is off is given up after 5 seconds and not asked again for a minute. Until then `neomoon-run`
+  answers as a cache that has nothing, so Nix says nothing and goes on.
+- Where `neomoon-run` does not run (a fresh install before its first `just home`), nothing listens at the port:
+  Nix tries once, warns and goes on.
 
-Only the same package is found: both hosts at the same commits and the same `flake.lock`. A miss is
-remembered by Nix for an hour (`narinfo-cache-negative-ttl`), so a package that was asked for
-before the other host had it is built here once more.
+Only the same package is found: both hosts at the same commits and the same `flake.lock`. A miss, of any
+cache, is remembered by Nix for a minute (`narinfo-cache-negative-ttl`) instead of its usual hour, so that a host
+that comes back, or has built the package since, is found again.
 
 ## Who may take part
 

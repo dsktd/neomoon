@@ -45,7 +45,7 @@ let
   } // lib.optionalAttrs (!cfg.manager) { manager = false; };
 
   # The hosts whose Nix store is read here, each at a port of 127.0.0.1 (docs/host-packages.md)
-  nixFrom = import ./shops.nix { inherit lib; } cfg.hosts;
+  nixFrom = import ./shops.nix { inherit lib; inherit (pkgs) nix; } cfg.hosts;
   shops = nixFrom.ports;
 
   mountType = lib.types.submodule {
