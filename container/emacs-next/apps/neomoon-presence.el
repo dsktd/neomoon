@@ -853,6 +853,8 @@ What is in it then fires nothing."
 ;; host is at and is gone for a while; there it comes in from the edge this
 ;; host is at, tells its message and leaves again.  Both ends see the same note
 ;; and go by the same times, so nothing more passes between the hosts.
+;; One that is answered while it is away comes home for the answer, so that
+;; the two do not cross and leave both hosts empty.
 
 (defconst neomoon-presence--travel-flight 3 "Seconds a flight to or from the edge takes.")
 (defconst neomoon-presence--travel-stay 6 "Seconds a wisp stays with who it visits.")
@@ -917,7 +919,9 @@ of ours goes to.  Nothing with the messages (for a visit, whimsy) off, under
 reduced motion, or while it travels already."
   (when (and (if why neomoon-presence-whimsy neomoon-presence-mail) (not neomoon-reduced-motion)
              (not (neomoon-presence--travel-of id)) (or (neomoon-role-host id) (neomoon-presence--wisp-find id)))
-    (let ((host (neomoon-role-host id)))
+    (let* ((host (neomoon-role-host id)) (out (and host (neomoon-presence--travel-of to))))
+      (when (equal host (plist-get out :host)) ; the host it is at answers
+        (plist-put out :at (- (float-time) neomoon-presence--travel-back)))
       (push (list :id id :host (or host to) :to (and host to) :at (float-time) :why why)
             neomoon-presence--travels))
     (neomoon-presence--travel-step)))
