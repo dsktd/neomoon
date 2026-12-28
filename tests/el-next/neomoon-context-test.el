@@ -28,8 +28,11 @@
   (neomoon-context-test--with '((context_tokens . 312000)) nil
     (should (string-suffix-p " 31% · 312k" (neomoon-context-test--header)))
     (let ((neomoon-region-shape 'narrow)) (should (equal (neomoon-context-test--header) " 31%"))))
-  (neomoon-context-test--with '((context_tokens . 190000) (context_window . 200000)) nil
-    (should (string-match-p "compacts soon.* 95% · 190k" (neomoon-context-test--header))))
+  ;; near the compaction, which is well before the window is full
+  (neomoon-context-test--with '((context_tokens . 190000) (context_window . 1000000)) nil
+    (should (string-match-p "compacts soon.* 19% · 190k" (neomoon-context-test--header))))
+  (neomoon-context-test--with '((context_tokens . 100000) (context_window . 200000)) nil
+    (should-not (string-match-p "compacts soon" (neomoon-context-test--header))))
   (neomoon-context-test--with '((context_tokens . 0)) nil
     (should (equal (neomoon-context-test--header) "")))
   (neomoon-context-test--with '((context_tokens . 0) (compacted . 60.0)) nil

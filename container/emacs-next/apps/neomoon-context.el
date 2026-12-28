@@ -21,8 +21,12 @@
 (declare-function neomoon-region-show "neomoon-frame" (region))
 (defvar neomoon-region-shape)
 
-(defconst neomoon-context-warn 70 "The percentage from which the meter has the warning colour.")
-(defconst neomoon-context-soon 90 "The percentage from which it says that a compaction is near.")
+(defconst neomoon-context-compact '(60 . 333000)
+  "(PERCENT . TOKENS): a session is compacted at PERCENT of its window.
+At most TOKENS of the window count, as managed-settings.json tells Claude Code.")
+(defconst neomoon-context-warn 70
+  "The warning colour starts at this percentage of the way to a compaction.")
+(defconst neomoon-context-soon 90 "From this percentage of that way it says so.")
 (defconst neomoon-context-chars 3.5 "The characters a token is taken for.")
 (defconst neomoon-context-largest 15 "How many single pieces the view lists.")
 
@@ -43,9 +47,10 @@ SIGN is the percent sign: \"%%\" for a header line, which reads one as a code."
     (cond ((> (or (neomoon-get key 'session 'compacting) 0) 0) (propertize "compacting…" 'face 'neomoon-pending))
           (tokens
            (let* ((percent (/ (* 100 tokens) (cdr context)))
-                  (face (if (>= percent neomoon-context-warn) 'neomoon-pending 'neomoon-time)))
+                  (way (/ (* 10000 tokens) (car neomoon-context-compact) (min (cdr context) (cdr neomoon-context-compact))))
+                  (face (if (>= way neomoon-context-warn) 'neomoon-pending 'neomoon-time)))
              (if narrow (propertize (format "%d%s" percent sign) 'face face)
-               (concat (and (>= percent neomoon-context-soon) (propertize "compacts soon  " 'face face))
+               (concat (and (>= way neomoon-context-soon) (propertize "compacts soon  " 'face face))
                        (neomoon-widget-bar tokens (cdr context))
                        (propertize (format " %d%s · %s" percent sign (neomoon-context--size tokens)) 'face face)))))
           (compacted (propertize (format-time-string (if narrow "compacted" "compacted %H:%M") compacted) 'face 'neomoon-time)))))
