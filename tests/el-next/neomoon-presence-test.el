@@ -662,6 +662,20 @@ Both take the name of the editor's host.  The desktop's first."
    (should (< (car (plist-get (neomoon-presence--wisp-find "a") :from)) 0))
    (should-not neomoon-presence--travels)))
 
+(ert-deftest neomoon-presence-travel-an-answer-brings-the-wisp-home-to-meet-it ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-state-load "ui/hosts" '((self . "laptop") (hosts (desktop ((key . "b"))))))
+   (neomoon-presence-test--wisp-session "a" "idle")
+   (neomoon-presence-wisp-start)
+   (neomoon-presence--travel "a" "desktop")
+   (neomoon-presence-test--travel-at 5)
+   (should-not (neomoon-presence-test--wisp-out-p "a"))
+   (setq neomoon-presence--wisps nil) ; faded
+   (neomoon-presence--travel "desktop:b" "a")
+   (should (neomoon-presence-test--wisp-out-p "a"))
+   (should (< (car (plist-get (neomoon-presence--wisp-find "a") :from)) 0))
+   (should (equal '("desktop:b") (mapcar (lambda (v) (plist-get v :id)) neomoon-presence--travels)))))
+
 (ert-deftest neomoon-presence-travel-a-note-from-another-host-brings-its-wisp-for-a-visit ()
   (neomoon-presence-test--wisp-with
    (let* ((root (make-temp-file "neomoon-mail" t)) (neomoon-root root)
