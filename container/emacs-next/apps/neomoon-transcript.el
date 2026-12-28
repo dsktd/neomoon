@@ -912,6 +912,177 @@ A row of buttons, or value widgets, one per line."
   (replace-regexp-in-string "\\(?:^\\|[ \t\n]\\)\\?confirm=\\(hold\\|drag\\)\\_>"
                             " :confirm \\1" code))
 
+;; Repair: a `widgetry' block that does not read is written again by the haiku service.  The answer is
+;; kept beside the transcript, whose record stays as it is, and drawn in place of the block; what the
+;; check refuses is never drawn.
+
+(declare-function neomoon-heal--active-p "neomoon-live")
+
+(defconst neomoon-transcript--repair-rules
+  "You repair one broken widget block of a chat. Below is the syntax, then come the block and the parser's error.
+Answer with the corrected block only: no code fence, no comment.
+Keep every id and every quoted text exactly as it is written. Add none, drop none, reword none.
+Keep every :confirm with its value on the same id. Choose the widget that means the same as what was written.
+A block may hold several forms, one after the other.
+What a form cannot hold (buttons, a secret) goes after the form as a form of its own.
+One pick from rows with explanations is a table with :pick one; its column names may be empty: (\"\" \"\").
+If it cannot be corrected without a new id or a new text, answer only: IMPOSSIBLE
+
+"
+  "What the model is told; the widgets' syntax follows it.")
+
+(defconst neomoon-transcript--repair-words
+  '("buttons" "checklist" "table" "ranking" "text" "form" "toggle" "slider" "meter" "selector" "checks" "countdown" "secret" ":pick" "one")
+  "The bare words a repair may add.")
+
+(defconst neomoon-transcript--repair-string-re "\"\\(?:[^\"\\]\\|\\\\\\(?:.\\|\n\\)\\)*\"" "A quoted text.")
+(defconst neomoon-transcript--repair-keep 200 "Stored repairs kept, the newest.")
+
+(defvar neomoon-transcript--repairs nil
+  "The blocks without a stored repair, a table by key.
+A value is `run', `failed' or `other' (for the slot in use to ask).")
+
+(defun neomoon-transcript--repair-state (key &optional state)
+  "The state of the repair KEY; with STATE, set it."
+  (unless neomoon-transcript--repairs (setq neomoon-transcript--repairs (make-hash-table :test #'equal)))
+  (if state (puthash key state neomoon-transcript--repairs) (gethash key neomoon-transcript--repairs)))
+
+(defun neomoon-transcript--repair-all (re text)
+  "Every match of RE in TEXT."
+  (let ((pos 0) out)
+    (while (string-match re text pos) (push (match-string 0 text) out) (setq pos (match-end 0)))
+    (nreverse out)))
+
+(defun neomoon-transcript--repair-marks (bare)
+  "What BARE, a block with its texts blanked, sets on each id, as sorted lines.
+First comes the count of its confirms, for one that is on no single id."
+  (let ((pos 0) out)
+    (while (string-match "\\([A-Za-z0-9_.-]+\\)[ \t\n]+\"\"\\([^()]*\\)" bare pos)
+      (setq pos (match-end 0))
+      (let ((id (match-string 1 bare)) (rest (match-string 2 bare)))
+        (dolist (set (neomoon-transcript--repair-all ":[a-z]+[ \t\n]+[^ \t\n:]+" rest))
+          (unless (string-prefix-p ":pick" set) (push (concat id " " (string-join (split-string set) " ")) out)))))
+    (cons (length (neomoon-transcript--repair-all ":confirm\\_>" bare)) (sort out #'string<))))
+
+(defun neomoon-transcript--inline-unread (body)
+  "Why the `widgetry' BODY does not read, or nil.
+Without a message nothing is drawn: what is left are the errors of the text."
+  (let ((neomoon-widget-context nil))
+    (condition-case err (progn (neomoon-transcript--inline-form body) nil)
+      (error (if (eq (car err) 'neomoon-transcript-blocks-bad) (format "%s" (cdr err)) (error-message-string err))))))
+
+(defun neomoon-transcript--repair-refused (old new)
+  "Why the block NEW is no repair of OLD, or nil when it is one.
+It reads, has the same quoted texts (a lost row would lose its title), adds no
+word that is not a widget's, and sets the same on the same ids."
+  (let* ((re neomoon-transcript--repair-string-re)
+         (old (neomoon-transcript--inline-confirm-sugar old)) (new (neomoon-transcript--inline-confirm-sugar new))
+         (bare (lambda (s) (replace-regexp-in-string re "\"\"" s t t)))
+         (words (lambda (s) (neomoon-transcript--repair-all ":?[A-Za-z0-9_.-]+" (funcall bare s))))
+         (texts (lambda (s) (remove "\"\"" (neomoon-transcript--repair-all re s)))))
+    (cond ((string-blank-p new) "it is empty")
+          ((neomoon-transcript--inline-unread new))
+          ((seq-difference (funcall texts new) (funcall texts old)) "it has a text that was not there")
+          ((seq-difference (funcall texts old) (funcall texts new)) "a text is missing")
+          ((seq-difference (funcall words new) (append neomoon-transcript--repair-words (funcall words old)))
+           "it has a word that was not there")
+          ((not (equal (neomoon-transcript--repair-marks (funcall bare old)) (neomoon-transcript--repair-marks (funcall bare new))))
+           "a :confirm, :on or value is not as it was"))))
+
+(defun neomoon-transcript--repair-system ()
+  "The rules and the widgets' syntax, from the skill the sessions read."
+  (let ((text (neomoon-source-text (expand-file-name "../channels/neomoon/skills/transcript-widgets/SKILL.md" neomoon-dir))))
+    (concat neomoon-transcript--repair-rules
+            (substring text (string-search "## Buttons" text) (string-search "## Answers" text)))))
+
+(defun neomoon-transcript--haiku (system prompt callback)
+  "Ask the haiku service PROMPT under SYSTEM; CALLBACK gets its text, or nil.
+Never waits; no answer within 25 seconds is none."
+  (let* (parts (name (list 'neomoon-haiku prompt))
+         (done (lambda (proc)
+                 (when callback
+                   (neomoon-sched-cancel name)
+                   (let ((reply (decode-coding-string (apply #'concat (nreverse parts)) 'utf-8-unix)))   ; keeps the \r\n
+                     (funcall (prog1 callback (setq callback nil))
+                              (ignore-errors
+                                (alist-get 'text (neomoon-state-decode (substring reply (+ 4 (string-search "\r\n\r\n" reply))))))))
+                   (when proc (delete-process proc))))))
+    (condition-case nil
+        (let ((body (encode-coding-string (json-serialize `((kind . "complete") (system . ,system) (prompt . ,prompt))) 'utf-8))
+              (proc (make-network-process
+                     :name "neomoon-haiku" :family 'local :service (neomoon-service-file "haiku/sock") :coding 'binary :noquery t
+                     :filter (lambda (_ s) (push s parts))
+                     :sentinel (lambda (p _) (unless (process-live-p p) (funcall done p))))))
+          (neomoon-defer (lambda () (funcall done proc)) 25 name)
+          (process-send-string
+           proc (concat (format "POST / HTTP/1.0\r\nHost: haiku\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n" (length body))
+                        body)))
+      (error (funcall done nil)))))
+
+(neomoon-source-define "widget-repairs" (lambda () (neomoon-service-file "emacs/widget-repairs.json")) #'neomoon-source-json)
+
+(defun neomoon-transcript--repair-redraw ()
+  "Draw the transcripts again when idle: a block's repair changed."
+  (dolist (buf (neomoon-view-buffers))
+    (when (eq (neomoon-view-name buf) 'transcript) (neomoon-view-mark-dirty buf)))
+  (neomoon-idle #'neomoon-view-flush 'neomoon-transcript-repair))
+
+(defun neomoon-transcript--repair-store (key why text)
+  "Keep TEXT as the repair KEY of a block that failed with WHY, and log it."
+  (let* ((id (intern key))
+         (all (cons `(,id (text . ,text) (error . ,why) (at . ,(floor (float-time))))
+                    (seq-remove (lambda (c) (eq (car c) id)) (neomoon-get "widget-repairs"))))
+         (all (seq-take all neomoon-transcript--repair-keep)))   ; the newest is first
+    (neomoon-file-write (neomoon-service-file "emacs/widget-repairs.json") (json-serialize all))
+    (neomoon-source-read "widget-repairs")
+    (remhash key neomoon-transcript--repairs)
+    (neomoon-report 'warning 'widget-repair (format "repaired: %s (%s)" why key))))
+
+(defun neomoon-transcript--repair-ask (key body why &optional last)
+  "Ask for the repair KEY of BODY, which fails with WHY.
+LAST is what the first try said, (TEXT . WHY-REFUSED): there is no third."
+  (neomoon-transcript--haiku
+   (neomoon-transcript--repair-system)
+   (concat (format "Block:\n%s\n\nError: %s" body why)
+           (and (car last) (format "\n\nYour last answer:\n%s\n\nIts error: %s" (car last) (cdr last))))
+   (lambda (text)
+     (let* ((text (and text (string-trim text))) (refused (if text (neomoon-transcript--repair-refused body text) "no answer")))
+       (cond ((not refused) (neomoon-transcript--repair-store key why text))
+             ((or last (equal text "IMPOSSIBLE")) (neomoon-transcript--repair-state key 'failed))
+             (t (neomoon-transcript--repair-ask key body why (cons text refused))))
+       (neomoon-transcript--repair-redraw)))))
+
+(defun neomoon-transcript--repair-start (key body why)
+  "Ask for the repair KEY of BODY, which fails with WHY, unless one is stored.
+Only the slot the user uses asks, one block at a time."
+  (unless (assoc "widget-repairs" neomoon-source--watches) (neomoon-source-watch "widget-repairs"))
+  (cond ((neomoon-get "widget-repairs" (intern key)) (neomoon-transcript--repair-redraw))
+        ((not (neomoon-heal--active-p)) (neomoon-transcript--repair-state key 'other) (neomoon-transcript--repair-redraw))
+        ((and neomoon-transcript--repairs (memq 'run (hash-table-values neomoon-transcript--repairs)))
+         (neomoon-defer (lambda () (neomoon-transcript--repair-start key body why)) 1 (list 'neomoon-transcript-repair key)))
+        (t (neomoon-transcript--repair-state key 'run) (neomoon-transcript--repair-ask key body why))))
+
+(defun neomoon-transcript--repair-draw (body)
+  "What stands for the `widgetry' BODY that failed in the message being drawn.
+Its stored repair, or a dim line while one is made; nil when there is none."
+  (when-let* ((uuid (cdr neomoon-widget-context)) ((neomoon-can 'files)) (why (neomoon-transcript--inline-unread body)))
+    (let* ((key (format "%s/%s" uuid (substring (md5 body) 0 10))) (state (neomoon-transcript--repair-state key))
+           (block (seq-find (lambda (b) (equal (alist-get 'id b) uuid)) (neomoon-get (concat "session/" (car neomoon-widget-context)) 'blocks)))
+           (repair (neomoon-get "widget-repairs" (intern key) 'text)))
+      (cond (repair (neomoon-transcript--inline-form repair))
+            ((or (eq state 'failed) (and (eq state 'other) (not (neomoon-heal--active-p)))) nil)
+            (t (unless (or (eq state 'run) (equal (alist-get 'state block) "open"))
+                 (neomoon-defer (lambda () (neomoon-transcript--repair-start key body why)) 0 (list 'neomoon-transcript-repair key)))
+               (propertize "repairing…" 'face 'neomoon-time))))))
+
+(defun neomoon-transcript--repair-of (uuid)
+  "What is known of the repairs in the message UUID, for its node's data."
+  (let ((mine (lambda (key) (string-prefix-p (concat uuid "/") (format "%s" key)))))
+    (append (seq-filter (lambda (c) (funcall mine (car c))) (neomoon-get "widget-repairs"))
+            (and neomoon-transcript--repairs
+                 (cl-loop for key being the hash-keys of neomoon-transcript--repairs using (hash-values state)
+                          when (funcall mine key) collect (cons key state))))))
+
 ;; Folds the agent writes, and images
 
 (defun neomoon-transcript--fold-redraw (key)
@@ -1001,7 +1172,8 @@ It draws a message component, a widget block, a fold, or code in its colours."
       (when-let* (((not (string-blank-p lang))) (code (neomoon-command-code lang body)))
         (mapconcat (lambda (l) (add-face-text-property 0 (length l) 'neomoon-code t l) l) (split-string code "\n") "\n"))
     (condition-case err
-        (pcase lang ("widgetry" (neomoon-transcript--inline-form body)) ("more" (neomoon-transcript--inline-more body))
+        (pcase lang ("widgetry" (condition-case err (neomoon-transcript--inline-form body)
+                                 (error (or (neomoon-transcript--repair-draw body) (signal (car err) (cdr err)))))) ("more" (neomoon-transcript--inline-more body))
                (_ (neomoon-transcript-blocks-render lang body)))
       (error (neomoon-transcript--inline-failed lang (format "```%s\n%s\n```" lang body)
                                 (if (eq (car err) 'neomoon-transcript-blocks-bad) (format "%s" (cdr err)) (error-message-string err)))))))
@@ -1033,7 +1205,7 @@ refused or taken."
 
 (defun neomoon-transcript-inline-state (role block)
   "What the drawing of BLOCK depends on beyond itself, or nil.
-That is its answers, its clicks on their way and its set values.
+That is its answers, its clicks on their way, its set values, folds and repairs.
 The transcript keeps it in the node's data, so an answer redraws the node (P9)."
   (let ((text (alist-get 'text block)))
     (when (and (stringp text) (neomoon-transcript--inline-widget-text-p text))
@@ -1041,7 +1213,8 @@ The transcript keeps it in the node's data, so an answer redraws the node (P9)."
         (list (neomoon-transcript--answers role uuid) (neomoon-transcript--clicks uuid)
               (seq-filter (lambda (c) (equal (car (car c)) uuid)) (neomoon-get "ui/widgets"))
               (seq-filter (lambda (c) (string-prefix-p (concat uuid "/") (symbol-name (car c))))
-                          (neomoon-get "ui/folds")))))))
+                          (neomoon-get "ui/folds"))
+              (neomoon-transcript--repair-of uuid))))))
 
 ;; The base of the drawing: the wrappers other packages add at start go around these, so they
 ;; are set when the file loads.

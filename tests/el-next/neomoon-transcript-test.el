@@ -216,6 +216,77 @@
                                      ("(table t \"T\" (a \"x\"))" . "needs its columns") ("(ranking r \"R\" (a \"x\") (a \"y\"))" . "there twice")))
       (should (string-match-p why (neomoon-transcript-inline-fence "widgetry" form))))))
 
+(defconst neomoon-transcript-repair-test--broken
+  "(form game \"Game\" (choice src \"Source\" (own \"Own\" \"no service\") (arrpc \"arRPC\" \"one more\")) (toggle deck \"Deck\" :on t))")
+(defconst neomoon-transcript-repair-test--good
+  "(form game \"Game\" (table src \"Source\" (\"\" \"\") :pick one (own \"Own\" \"no service\") (arrpc \"arRPC\" \"one more\")) (toggle deck \"Deck\" :on t))")
+
+(ert-deftest neomoon-transcript-repair-is-refused-unless-it-says-the-same ()
+  (let ((old neomoon-transcript-repair-test--broken) (good neomoon-transcript-repair-test--good))
+    (should-not (neomoon-transcript--repair-refused old good))
+    (should (neomoon-transcript--repair-refused old (substring good 0 -9)))   ; an answer that was cut
+    (pcase-dolist (`(,from ,to ,why) '(("\"Own\"" "\"Mine\"" "text that was not there") ("(arrpc \"arRPC\" \"one more\")" "" "text is missing")
+                                       ("(own" "(self" "word that was not there") (" :on t" "" "not as it was")))
+      (should (string-match-p why (neomoon-transcript--repair-refused old (string-replace from to good)))))
+    (let ((old "(button wipe \"Wipe\" :confirm hold) (button keep \"Keep\")"))
+      (should-not (neomoon-transcript--repair-refused old "(buttons (wipe \"Wipe\" :confirm hold) (keep \"Keep\"))"))
+      (dolist (bad '("(buttons (wipe \"Wipe\") (keep \"Keep\"))" "(buttons (wipe \"Wipe\") (keep \"Keep\" :confirm hold))"))
+        (should (string-match-p "not as it was" (neomoon-transcript--repair-refused old bad)))))))
+
+(defmacro neomoon-transcript-repair-test--with (answers &rest body)
+  "Run BODY in a transcript with the broken form; the service says ANSWERS in turn.
+`asked' counts the asks and `reports' holds the kinds reported."
+  (declare (indent 1))
+  `(let* ((neomoon-transcript--repairs nil) (neomoon-source--watches nil) (answers ,answers) (asked 0) reports
+          (neomoon-report-functions (list (lambda (kind &rest _) (push kind reports)))))
+     (cl-letf (((symbol-function 'neomoon-heal--active-p) (lambda () t))
+               ((symbol-function 'neomoon-source-watch) #'neomoon-source-read)
+               ((symbol-function 'neomoon-transcript--haiku)
+                (lambda (_system _prompt callback)
+                  (cl-incf asked)
+                  (let ((answer (pop answers))) (neomoon-defer (lambda () (funcall callback answer)))))))
+       (neomoon-transcript-inline-test--with (format "Pick:\n```widgetry\n%s\n```" neomoon-transcript-repair-test--broken)
+         ,@body))))
+
+(defun neomoon-transcript-repair-test--until (text)
+  "Draw the transcript until it says TEXT."
+  (neomoon-stub-wait (lambda () (neomoon-view-mark-dirty (current-buffer)) (neomoon-view-render)
+                       (string-match-p text (neomoon-transcript-inline-test--text)))))
+
+(ert-deftest neomoon-transcript-repair-draws-the-block-again-and-asks-once ()
+  (neomoon-transcript-repair-test--with (list nil neomoon-transcript-repair-test--good)
+    (neomoon-transcript-repair-test--until "arRPC")
+    (should (= asked 2))                        ; the first try had no answer
+    (should (equal reports '(warning)))
+    ;; a restart: the stored repair is read, nothing is asked
+    (setq neomoon-transcript--repairs nil)
+    (neomoon-state-drop "widget-repairs")
+    (neomoon-view-mark-dirty (current-buffer))
+    (neomoon-view-render)
+    (should (string-match-p "repairing…" (neomoon-transcript-inline-test--text)))
+    (neomoon-transcript-repair-test--until "arRPC")
+    (should (= asked 2))
+    (neomoon-transcript-inline-test--press "arRPC")
+    (neomoon-transcript-inline-test--press "Send")
+    (should (string-prefix-p "[set src=arrpc deck=on on m1]" (neomoon-transcript-inline-test--said)))))
+
+(ert-deftest neomoon-transcript-repair-that-cannot-be-made-leaves-the-warning ()
+  (pcase-dolist (`(,said . ,n) '((("IMPOSSIBLE") . 1) (("(toggle a \"B\")" "(toggle a \"B\")") . 2)))
+    (neomoon-transcript-repair-test--with said
+      (neomoon-transcript-repair-test--until "⚠ widgetry not drawn")
+      (neomoon-view-mark-dirty (current-buffer))
+      (neomoon-view-render)
+      (should (= asked n))
+      (should (equal reports '(unhandled))))))
+
+(ert-deftest neomoon-transcript-repair-waits-for-the-end-of-the-reply ()
+  (neomoon-transcript-repair-test--with (list neomoon-transcript-repair-test--good)
+    (neomoon-transcript-repair-test--until "arRPC")
+    (neomoon-state-load "session/r" '((blocks ((id . "m2") (state . "open")))))
+    (cl-letf (((symbol-function 'neomoon-defer) (lambda (&rest _) (error "It asked"))) (neomoon-widget-context '("r" . "m2")))
+      (should (equal "repairing…" (substring-no-properties
+                                   (neomoon-transcript-inline-fence "widgetry" neomoon-transcript-repair-test--broken)))))))
+
 (ert-deftest neomoon-transcript-inline-a-widgetry-block-and-a-component-in-a-reply ()
   (neomoon-transcript-inline-test--with "Pick:\n```widgetry\n(buttons (go \"Go\") (stop \"Stop\"))\n```\n```status\n(done \"Build\" \"3 s\")\n```\nafter"
     (neomoon-transcript-inline-test--press "Stop")
