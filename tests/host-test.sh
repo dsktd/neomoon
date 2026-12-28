@@ -235,11 +235,11 @@ head() { git -C "$clone" rev-parse HEAD; }
 # on to a later one, and no record names its HEAD. Its HEAD then looks like a local commit to
 # `rev-list origin/main..HEAD`.
 publish b > /dev/null; git -C "$clone" fetch -q; C=$(publish c)
-rm -f "$clone/.git/homun-pin"
-[ "$(head)" = "$A" ] && [ -n "$(git -C "$clone" rev-list origin/main..HEAD)" ] && [ ! -e "$clone/.git/homun-pin" ] || fail "the stranded case is not set up"
+rm -f "$clone/.git/neomoon-pin"
+[ "$(head)" = "$A" ] && [ -n "$(git -C "$clone" rev-list origin/main..HEAD)" ] && [ ! -e "$clone/.git/neomoon-pin" ] || fail "the stranded case is not set up"
 pin "$C"
 state moved false "a clean clone at an older publish was not moved"
-[ "$(head)" = "$C" ] && [ "$(cat "$clone/.git/homun-pin")" = "$C" ] || fail "not at the pin"
+[ "$(head)" = "$C" ] && [ "$(cat "$clone/.git/neomoon-pin")" = "$C" ] || fail "not at the pin"
 state current false "a second apply"
 ok "pin: a clean clone at an older publish, behind a fetched origin/main, moves to the pin"
 

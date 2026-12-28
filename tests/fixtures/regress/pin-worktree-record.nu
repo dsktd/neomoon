@@ -16,8 +16,9 @@ def main [root: path] {
     mkdir (pin file | path dirname)  # homun/ in old trees, neomoon/ since the rename
     {rev: $rev, url: "https://github.com/acme/homun"} | to json | save (pin file)
     let r = try { pin apply $wt } catch {|e| {state: error, why: $e.msg} }
-    let recorded = ^git -C $wt rev-parse --path-format=absolute --git-path homun-pin | str trim
-    let ok = $r.state == current and ($recorded | path exists)
+    # homun-pin in old trees
+    let recorded = [neomoon-pin homun-pin] | each {|n| ^git -C $wt rev-parse --path-format=absolute --git-path $n | str trim }
+    let ok = $r.state == current and ($recorded | any {|f| $f | path exists })
     rm -rf $dir
     if not $ok { error make {msg: $"apply in a worktree: ($r.state) ($r.why)"} }
 }

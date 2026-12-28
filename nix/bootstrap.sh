@@ -25,7 +25,7 @@ published=$(
 			g rev-parse "$ref"
 			g log -g --format=%H "$ref" 2>/dev/null || true
 		done
-		cat "$dir/.git/homun-pin" 2>/dev/null || true
+		cat "$dir/.git/neomoon-pin" "$dir/.git/homun-pin" 2>/dev/null || true
 	} | sort -u | while read -r c; do
 		if g cat-file -e "$c^{commit}" 2>/dev/null; then echo "$c"; fi
 	done
@@ -38,5 +38,5 @@ if [ -n "$own" ]; then
 fi
 g cat-file -e "$rev^{commit}" 2>/dev/null || g fetch -q origin "$rev" || g fetch -q origin
 g reset -q --hard "$rev"
-echo "$rev" > "$dir/.git/homun-pin"
+echo "$rev" > "$dir/.git/neomoon-pin"
 echo "neomoon: moved $dir to the pinned $rev"
