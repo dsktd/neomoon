@@ -25,7 +25,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 state_dir="$HOME/claude/.services/$role"
 
 # podman exec starts with a bare PATH: add the user and Nix profile bins (claude, jq, flock live there)
-[ "$m_seat" != pane ] || export PATH="$HOME/.local/bin:/nix/var/nix/profiles/default/bin:$PATH"
+[ "$m_seat" != pane ] || export PATH="$HOME/.local/bin:${NEOMOON_RUNTIME:+/nix/var/nix/profiles/runtime/bin:}/nix/var/nix/profiles/default/bin:$PATH"
 
 mkdir -p "$HOME/.claude"
 exec 9>"$HOME/.claude/$role.lock"

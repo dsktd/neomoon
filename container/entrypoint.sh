@@ -1,14 +1,15 @@
 #!/usr/bin/env sh
 
-# /opt/neomoon/shims first: its emacsclient logs every eval, whatever the Nix profiles carry.
-export PATH="/opt/neomoon/shims:$HOME/.local/bin:$PATH"
+here=$(cd "$(dirname "$0")" && pwd)
+# PATH: /opt/neomoon/shims first (its emacsclient logs every eval, whatever the Nix profiles carry),
+# then ~/.local/bin and the programs built on the host
+. "$here/runtime.sh"
 
 # Whose container this is, and what its manifest says of it (role-manifest.sh: the m_* values)
 role=${CLAUDE_ROLE:-${NEOMOON_PRIMARY:-manager}}
 # One task-list place for everything in this container (services, start.sh, sessions), so the
 # sweep (neomoon-task) judges its builds as its own; without it services fell back to the hostname.
 export NEOMOON_TASK_WHERE="$role"
-here=$(cd "$(dirname "$0")" && pwd)
 . "$here/role-manifest.sh"
 
 # Start-up timing, to measure where a start spends its time: `<epoch.ms> <step>` lines in
@@ -33,10 +34,11 @@ flock "$HOME/.local/share/claude/.install.lock" sh -c \
 # notify-send, runit, nu, curl) go into the default Nix profile once; PATH puts the
 # profile before the image's copies. A failed install rolls back and must not stop
 # the boot: the Debian copies keep working. Move an installed one with
-# `nix profile upgrade --profile /nix/var/nix/profiles/default tools`.
+# `nix profile upgrade --profile /nix/var/nix/profiles/default tools`. Not needed
+# where the runtime from the host has them (runtime.sh).
 profile=/nix/var/nix/profiles/default
 tools=/opt/neomoon/tools
-if [ ! -x "$profile/bin/gh" ]; then
+if [ -z "$runtime" ] && [ ! -x "$profile/bin/gh" ]; then
 	(
 		flock 9 || exit
 		gen=$(readlink "$profile" | sed 's/.*-\([0-9]*\)-link$/\1/')
