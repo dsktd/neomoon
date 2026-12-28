@@ -241,7 +241,9 @@ microphone and the voice are the APK's `NeomoonVoice.java`, and the two exchange
 is at the head of the Java file). Speech is recognized in the app by `NeomoonEar.java`, sherpa-onnx (pinned in
 `flake.nix`, `devShells.android`) with a streaming English model that is no part of the APK: the settings page's
 `neomoon-voice-head` offers it, the APK fetches it from sherpa-onnx's releases, checks its digest and keeps it in
-`~/neomoon-ear/`. Without the model Android's recognizers are used. `neomoon-talk-sent-functions` tells it that a message went out. `phone-push` sends the
+`~/neomoon-ear/`. Without the model Android's recognizers are used. `phone-crash` sends the newest crash of the app from Android's crash log
+(`logcat -b crash`, where an app sees only its own) at the next start as a telemetry `error`, `neomoon-phone crash: ...`; a crash in
+the speech engine also deletes its model, since the app loads it at every start. `neomoon-talk-sent-functions` tells it that a message went out. `phone-push` sends the
 UnifiedPush endpoint the APK writes to `nm-remote/push-endpoint` as the `/act` kind `push` (args `endpoint`, an
 https URL; empty unregisters), and while there is none it logs why (`nm-remote/push-state`, from the APK) as a telemetry warning, `neomoon-phone no push endpoint: ...`; the gateway keeps it as `devices/<name>/push-endpoint` and POSTs
 `{title, message, target}` there for each bus message to the user and each new pending approval (its tool
