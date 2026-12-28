@@ -177,7 +177,10 @@
       # long uncached builds.
       bootstrapEnv = pkgs: pkgs.buildEnv {
         name = "claude-bootstrap";
-        paths = with pkgs; [ bashInteractive coreutils util-linuxMinimal gnugrep gnused gawk findutils diffutils which curl gitMinimal cacert tzdata.out nix nushell jq runit gh python3 ]
+        # container/tools' list is what runs until the profile has it, git in its small build;
+        # the rest is what Debian brings by itself (hostname: managed-settings.json)
+        paths = import ./container/tools/paths.nix (pkgs // { git = pkgs.gitMinimal; })
+          ++ (with pkgs; [ bashInteractive coreutils util-linuxMinimal gnugrep gnused gawk findutils diffutils which gnutar gzip hostname getent glibc.bin cacert tzdata.out nix python3 ])
           ++ programs pkgs (neomoon-gateway pkgs);
       };
       relocated = path: "/opt/store/${baseNameOf (toString path)}";
@@ -197,7 +200,7 @@
 
       # The rest of the root filesystem the Containerfile sets up
       imageRoot = pkgs: pkgs.runCommand "claude-image-root" { } ''
-        mkdir -p $out/bin $out/usr/bin $out/usr/local/bin $out/usr/share $out/etc/nix $out/etc/ssl/certs $out/etc/claude-code \
+        mkdir -p $out/bin $out/usr/bin $out/usr/local/bin $out/usr/share $out/etc/nix $out/etc/profile.d $out/etc/ssl/certs $out/etc/claude-code \
           $out/opt $out/lib $out/lib64 $out/root $out/tmp $out/var/tmp $out/var/empty $out/nix $out/proc $out/sys $out/dev $out/run $out/home
         ln -s /opt/bootstrap/bin/bash $out/bin/sh
         ln -s /opt/bootstrap/bin/bash $out/bin/bash
@@ -206,6 +209,10 @@
         ln -s /opt/bootstrap/bin/nu $out/usr/local/bin/nu
         for t in claude-digest tracker neomoond homund scheduler-channel neomoon-gateway mmdr mermaid-text; do ln -s /opt/bootstrap/bin/$t $out/usr/local/bin/$t; done
         ln -s /opt/bootstrap/share/zoneinfo $out/usr/share/zoneinfo
+        # UTC until run.nu mounts the host's over it
+        ln -s /usr/share/zoneinfo/Etc/UTC $out/etc/localtime
+        # login shells read what entrypoint.sh writes to profile.d
+        echo 'for f in /etc/profile.d/*.sh; do [ -r "$f" ] && . "$f"; done' > $out/etc/profile
         ln -s /opt/bootstrap/etc/ssl/certs/ca-bundle.crt $out/etc/ssl/certs/ca-certificates.crt
         # Claude Code's own binary (curl | bash in entrypoint.sh) is linked against glibc at the usual place
         ld=$(basename ${pkgs.stdenv.cc.bintools.dynamicLinker})
@@ -257,7 +264,7 @@
           Entrypoint = [ "sh" "/opt/neomoon/entrypoint.sh" ];
           Cmd = [ "sh" "/opt/neomoon/start.sh" ];
           Env = [
-            "PATH=/opt/neomoon/shims:/nix/var/nix/profiles/runtime/bin:/nix/var/nix/profiles/default/bin:/usr/local/bin:/opt/bootstrap/bin:/usr/bin:/bin"
+            "PATH=/opt/neomoon/shims:/nix/var/nix/profiles/runtime/bin:/nix/var/nix/profiles/default/bin:/usr/local/bin:/opt/bootstrap/bin:/usr/bin:/bin:/nix/var/nix/profiles/emacs/bin"
             "SHELL=/usr/local/bin/nu"
             "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
             "NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
