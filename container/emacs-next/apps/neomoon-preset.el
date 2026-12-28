@@ -364,9 +364,58 @@ Emacs's own tab, which names the current buffer, is not there (the user,
 
 (add-hook 'neomoon-reload-functions #'neomoon-preset-tab-bar-install)
 
+;; The machine, beside the slot's name: the tab bar tells what holds for the whole host.  Nothing
+;; while it is fine, else the most pressing thing alone (the user, 12-28).
+(defconst neomoon-preset-machine-memory 5 "The GB of memory below which it is low: a build needs as many.")
+(defconst neomoon-preset-machine-disk 100 "The GB of disk below which it is low, as for the governor.")
+(defconst neomoon-preset-machine-load 0.5 "The load on each processor from which a running job is told.")
+
+(defun neomoon-preset--machine-read (_)
+  "What presses on this machine: low `memory' or `disk' in GB, and `load'.
+What is fine is left out, so that the document changes seldom."
+  (let ((memory (let ((text (neomoon-source-text "/proc/meminfo")))
+                  (and (string-match "^MemAvailable: +\\([0-9]+\\)" text) (/ (string-to-number (match-string 1 text)) 1048576))))
+        (disk (and-let* ((free (nth 2 (file-system-info neomoon-root)))) (floor free 1073741824)))
+        (load (/ (string-to-number (neomoon-source-text "/proc/loadavg")) (num-processors))))
+    `(,@(and memory (< memory neomoon-preset-machine-memory) `((memory . ,memory)))
+      ,@(and disk (< disk neomoon-preset-machine-disk) `((disk . ,disk)))
+      ,@(and (>= load neomoon-preset-machine-load) '((load . t))))))
+
+(defun neomoon-preset--machine ()
+  "What the tab bar says of the machine, (TEXT HELP TASK), or nil.
+A load is told with the newest job that runs, so without one it is not."
+  (let-alist (neomoon-get "machine")
+    (cond (.memory (list "memory low" (format "%d GB of memory left on this machine" .memory) nil))
+          (.disk (list "disk low" (format "%d GB of disk left on this machine" .disk) nil))
+          (.load (when-let* ((job (car (last (seq-filter (lambda (tk) (and (equal (alist-get 'state tk) "running")
+                                                                           (member (alist-get 'kind tk) '("heavy" "build" "cmd"))))
+                                                         (neomoon-board-detail-tasks))))))
+                   (let ((title (or (alist-get 'title job) "")))
+                     (list (format "%s · %s" (if (string-match-p "\\_<\\(?:cargo\\|rustc\\|nix\\|build\\)\\_>" title) "building" "busy")
+                                   (neomoon-role-name (alist-get 'where job)))
+                           title job)))))))
+
+(defun neomoon-preset--machine-show ()
+  "Show the job the tab bar names, or say the figure behind its word."
+  (interactive)
+  (pcase (neomoon-preset--machine)
+    (`(,_ ,_ ,(and job (pred identity)))
+     (neomoon-focus-set (alist-get 'where job) (alist-get 'id job)) (neomoon-region-show 'main))
+    (`(,_ ,help . ,_) (message "%s" help))))
+
 (defun neomoon-preset-slot-tab ()
-  "The slot's name, last in the tab bar: yellow with live code, else green.
-The slots look alike otherwise; a glance at the bar tells them apart."
+  "The end of the tab bar: what presses on the machine, then the slot's name.
+The name is yellow with live code, else green: the slots look alike
+otherwise, and a glance at the bar tells them apart."
+  (append
+   (pcase (neomoon-preset--machine)
+     (`(,text ,help . ,_)
+      `((neomoon-machine menu-item ,(propertize (concat text " ") 'face (neomoon-preset--tab-face '(neomoon-time)))
+                         neomoon-preset--machine-show :help ,help))))
+   (neomoon-preset--slot-name-tab)))
+
+(defun neomoon-preset--slot-name-tab ()
+  "The slot's name as an item of the tab bar."
   (when-let* ((name (neomoon-slot-name)))
     `((neomoon-slot menu-item
                     ,(propertize (format "%s%s%s" (make-string neomoon-preset-tab-padding ?\s) (upcase name)
@@ -429,7 +478,7 @@ A frame that has ROLE already is raised."
 
 (defun neomoon-preset--role-tabs-changed ()
   "Draw the tab bar again when a tab's state is not the one drawn."
-  (let ((sig (list (neomoon-focus-role) (mapcar (lambda (r) (cons r (neomoon-preset--role-tabs-state r)))
+  (let ((sig (list (neomoon-preset--machine) (neomoon-focus-role) (mapcar (lambda (r) (cons r (neomoon-preset--role-tabs-state r)))
                                                       (neomoon-board-session-roles)))))
     (unless (equal sig neomoon-preset--role-tabs-sig)
       (setq neomoon-preset--role-tabs-sig sig)
@@ -714,6 +763,8 @@ stage region, start evil."
 (neomoon-app neomoon-preset-history
   :points ((neomoon-start-hook . neomoon-preset-history-start)))
 (neomoon-app neomoon-preset-role-tabs :was nm-role-tabs
+  ;; the file only says when to look: the status service writes it every few seconds
+  :sources (("machine" (lambda () (neomoon-service-file "status/status.json")) neomoon-preset--machine-read))
   :points ((neomoon-start-hook . neomoon-preset-role-tabs-start)
            (neomoon-setup-hook . neomoon-preset--side-buttons)
            (neomoon-state-flush-hook . neomoon-preset--role-tabs-changed)))
