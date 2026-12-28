@@ -11,6 +11,7 @@ const LIB = $SCRIPT_DIR | path join lib
 
 use ($LIB | path join busy.nu)
 use ($LIB | path join cpu.nu)
+use ($LIB | path join games.nu)
 use ($LIB | path join hostcfg.nu)
 use ($LIB | path join homuncfg.nu)
 use ($LIB | path join lan.nu)
@@ -1626,14 +1627,14 @@ def --env "main release" [--dry-run] {
 
 # set or show the CPU limit of the role containers
 #
-# `neom cpu <mode>` limits the running role containers at once (`podman update`, no restart) and is kept for containers created later; the editor's container is never limited. Modes: full (no limit, the boot cpuset), half (half the host's CPUs), low (2 CPUs and a low weight), N (N CPUs), or a cpuset like 0-7 or 0,2,4-5 (pinned). While a game runs (the status service's probe) the host service holds the containers at low and returns to the chosen mode afterwards. Without a mode: the chosen mode and each container's limit now
+# `neom cpu <mode>` limits the running role containers at once (`podman update`, no restart) and is kept for containers created later; the editor's container is never limited. Modes: full (no limit, the boot cpuset), half (half the host's CPUs), low (2 CPUs and a low weight), N (N CPUs), or a cpuset like 0-7 or 0,2,4-5 (pinned). While a game runs (`programs.neomoon.games`) the host service holds the containers at low and returns to the chosen mode afterwards. Without a mode: the chosen mode and each container's limit now
 def --env "main cpu" [
     mode?: string # full, half, low, a number of CPUs, or a cpuset such as 0-7
 ] {
     cli {
         host-only
         let containers = cpu containers
-        let game = cpu game-running
+        let game = games running
         if $mode == null {
             print $"mode: (cpu summary (cpu chosen) $game (cpu ncpu))"
             for r in (cpu limits ($containers | get name)) { print (cpu limit-line $r) }

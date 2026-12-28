@@ -109,13 +109,15 @@ class AskLocal(unittest.TestCase):
         self.assertEqual(SEEN, [])
 
     def test_gaming(self):
-        (self.svc / "locks/gaming").touch()
-        self.assertEqual(self.run_ask("hi").returncode, 4)
-        (self.svc / "locks/gaming").unlink()
-        (self.svc / "status").mkdir()
-        (self.svc / "status/status.json").write_text('{"game":{"running":true}}')
+        (self.svc / "host").mkdir()
+        status = self.svc / "host/status.json"
+        status.write_text(json.dumps({"ts": int(time.time()), "game": {"running": True}}))
         self.assertEqual(self.run_ask("hi").returncode, 4)
         self.assertEqual(SEEN, [])
+        # an old file says nothing about now, and a host that does not look has null
+        for old in ({"ts": 1, "game": {"running": True}}, {"ts": int(time.time()), "game": None}):
+            status.write_text(json.dumps(old))
+            self.assertEqual(self.run_ask("hi").returncode, 0)
 
     def test_gpu_busy_and_wait(self):
         fd = os.open(self.svc / "locks/gpu.lock", os.O_RDWR | os.O_CREAT)

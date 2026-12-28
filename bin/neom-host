@@ -9,7 +9,7 @@
 #     error watch (its `journal`: the units' error lines of the last hour);
 #   - with remote.iroh_port, writes the host's LAN addresses for the iroh node (lib/lan.nu);
 #   - holds the role containers at the CPU limit of `neom cpu` (lib/cpu.nu, every supervise tick):
-#     the chosen mode, `low` while a game runs;
+#     the chosen mode, `low` while a game runs, which it looks for itself (lib/games.nu, every second tick);
 #   - sweeps the task list (`neomoond task sweep`, every supervise tick): a command of this host whose
 #     process is gone ends as lost;
 #   - follows the pin (lib/pin.nu): brings the checkout it runs from to the pinned commit, starts
@@ -50,6 +50,7 @@
 const ROOT = path self | path expand | path dirname | path dirname
 use ($ROOT | path join lib busy.nu)
 use ($ROOT | path join lib cpu.nu)
+use ($ROOT | path join lib games.nu)
 use ($ROOT | path join lib hostcfg.nu)
 use ($ROOT | path join lib lan.nu)
 use ($ROOT | path join lib linger.nu)
@@ -386,7 +387,8 @@ def --env write-status [started: int] {
         host: {pid: $nu.pid, started: $started, root: $ROOT, head: (rev), pin: (pin read | get -o rev), pin_state: $p.state, pin_why: $p.why}
         containers: $containers
         linger: (linger on)
-        cpu: (cpu status)
+        game: (game)
+        cpu: (cpu status ((game).running? == true))
         staged: (store json load ($update | path join staged.json) null)
         update: (try { open --raw ($update | path join state) | str trim } catch { null })
         sync_failed: (try { open --raw (failed-file) | str trim | split row " " | first } catch { null })
@@ -459,6 +461,7 @@ def --env ticks [last: record, started: int]: nothing -> record {
         heal-ports
         heal-mounts
         lan-addrs
+        game-look
         cpu-sync
         # a `neom cmd` cut off with its terminal never says that it ended
         try { ^neomoond task sweep | complete | ignore }
@@ -474,12 +477,24 @@ def --env ticks [last: record, started: int]: nothing -> record {
     $last
 }
 
-# The role containers' CPU limit (lib/cpu.nu): the chosen mode, or low while a game runs (the status
-# service's probe). podman update is run when the mode in force or the set of running containers
+# The last look for a game (lib/games.nu), null on a host that declares none
+def game []: nothing -> any { $env.NEOMOON_HOST_GAME? | default "null" | from json }
+
+# Look again when it is due; a game that starts or ends is said, and so is a look that fails
+def --env game-look [] {
+    let was = game
+    let is = games look $was
+    let line = {|g| if $g == null { "" } else if $g.error? != null { $"the look failed: ($g.error)" } else { $g.name | default "none" } }
+    if (do $line $is) != (do $line $was) { say $"game: (do $line $is)" }
+    $env.NEOMOON_HOST_GAME = ($is | to json --raw)
+}
+
+# The role containers' CPU limit (lib/cpu.nu): the chosen mode, or low while a game runs. podman update
+# is run when the mode in force or the set of running containers
 # changed, so a container created later (which starts with the chosen mode) is brought to low at
 # once; only a change is said.
 def --env cpu-sync [] {
-    let mode = cpu effective (cpu chosen) (cpu game-running)
+    let mode = cpu effective (cpu chosen) ((game).running? == true)
     let names = cpu containers
     let up = try { ^podman ps --format '{{.Names}}{{.ID}}' | lines | where {|n| $names | any {|c| $n | str starts-with $c.name } } | sort | str join "," } catch { return }
     let key = $"($mode)|($up)"

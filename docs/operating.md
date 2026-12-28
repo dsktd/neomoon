@@ -42,11 +42,26 @@ that starts at a bad time is answered with `neom cpu half` or `low`, and `neom c
 
 `neom cpu` without a mode prints the mode and each running container's limit as podman reports it.
 The mode is kept in `~/.config/claude/cpu` (absent: `full`), so a container created later starts
-with it; the `cpuset` boot default stays what `full` means. While a game runs (`games-running`, as
-the status service probes it into `status.json` `host.games`) the host service holds the
+with it; the `cpuset` boot default stays what `full` means. While a game runs (below) the host service holds the
 containers at `low` and returns to the chosen mode when the game is over: one check at each supervise tick (30
 s) in `bin/neom-host`, which only runs `podman update` when the mode in force or the set of
 running containers changed. The doctor row `host.cpu` shows the mode in force in one line.
+
+A host that plays games says so in its module:
+
+```nix
+programs.neomoon.games = {
+  enable = true;             # default: false, nothing is looked for
+  allow = [ "MyGame.exe" ];  # programs the list misses, by file name
+  deny = [ ];                # programs that are no game, whatever the list says
+};
+```
+
+Once a minute (every second tick) the host service then compares the programs running on this host with the list of
+games that comes with arRPC (`bin/neom-games.mjs`, `lib/games.nu`). Only arRPC's process scan is used: its server, which would open ports and
+take Discord's socket, never runs, and nothing leaves the host. The answer is `game` in
+`~/claude/.services/host/status.json` (`{running, name, ts}`; null where it is off), the one signal that the CPU limit,
+the budget governor and `neomoon-ask-local` read. A look that fails counts as no game, and the row `host.cpu` warns.
 
 Each role's container (not the editors') may take at most 60 % of the machine's memory, and 2 GB of
 swap: a build that wants more is killed inside it, and the desktop goes on. The module's option

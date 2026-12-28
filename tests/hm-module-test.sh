@@ -123,7 +123,12 @@ echo "$out" | grep -q '"local_model":{"endpoint":"http://127.0.0.1:8081/v1","key
 echo "$out" | grep -q '"ports":\[{"container":8081,"from":"host","host":8081' || fail "the local model port is not a relay from the host: $out"
 out=$(ev '' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "default config: $out"
 echo "$out" | grep -q local_model && fail "local_model written while off: $out"
+echo "$out" | grep -q '"games"' && fail "games written while off: $out"
 ok "localModel.enable writes the local_model key and a relay from the host; off leaves both out"
+
+out=$(ev 'games = { enable = true; deny = [ "a.exe" ]; };' 'builtins.fromJSON (builtins.unsafeDiscardStringContext eval.config.xdg.configFile."claude/config.json".text)') || fail "games: $out"
+echo "$out" | grep -q '"games":{"allow":\[\],"arrpc":"/nix/store/[^"]*/src","deny":\["a.exe"\],"node":"/nix/store/[^"]*/bin/node"}' || fail "host config lacks games: $out"
+ok "games.enable writes the games key with the programs the look needs; off leaves it out"
 
 out=$(ev 'hostServices.tool = { unit = "tool.target"; port = 9001; }; hostServices.quiet.unit = "quiet.service";' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "hostServices: $out"
 echo "$out" | grep -q '"host_services":{"quiet":{"unit":"quiet.service"},"tool":{"port":9001,"unit":"tool.target"}}' || fail "host config lacks host_services: $out"

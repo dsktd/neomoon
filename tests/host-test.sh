@@ -91,6 +91,22 @@ once
 [ ! -e "$s/neomoon-iroh/lan-addrs" ] || fail "lan-addrs stayed without a port"
 ok "tick: the iroh node's LAN addresses follow remote.iroh_port"
 
+# --- a running game: looked for only where `games` is declared; the containers go to low ---
+grep -q '"game":null' "$host/status.json" || fail "a host without games looked for one: $(cat "$host/status.json")"
+printf '#!/bin/sh\necho "node $*" >> "$FAKE_LOG"\ncat "$FAKE_STATE/game"\n' > "$tmp/bin/games-node"; chmod +x "$tmp/bin/games-node"
+printf '{"games":{"node":"%s","arrpc":"/arrpc/src","allow":["My.exe"],"deny":[]}}\n' "$tmp/bin/games-node" > "$home/.config/claude/config.json"
+echo '{"running":true,"name":"A Game"}' > "$tmp/state/game"; : > "$tmp/log"
+once
+grep -q 'node .*/bin/neom-games.mjs /arrpc/src {"allow":\["My.exe"\],"deny":\[\]}' "$tmp/log" || fail "games: $(cat "$tmp/log" "$tmp/out")"
+grep -q '"game":{"running":true,"name":"A Game","ts":' "$host/status.json" || fail "status.json lacks the game: $(cat "$host/status.json")"
+grep -q '"effective":"low"' "$host/status.json" && grep -q "cpu: low" "$tmp/out" || fail "not low while a game runs: $(cat "$tmp/out")"
+echo '{"running":false,"name":null}' > "$tmp/state/game"; once
+grep -q '"effective":"full"' "$host/status.json" || fail "still low after the game: $(cat "$host/status.json")"
+rm "$tmp/state/game"; once
+grep -q "game: the look failed: .*state/game" "$tmp/out" || fail "a failed look is not said: $(cat "$tmp/out")"
+rm "$home/.config/claude/config.json"
+ok "tick: a running game brings the containers to low, its end undoes it, a failed look is said"
+
 # --- requests through the spool, one per kind ---
 printf '{"rev":"%s","url":"%s"}' "$(git -C "$clone" rev-parse HEAD)" "$tmp/origin.git" > "$home/.config/neomoon/pin"
 ask "$host/requests" r1 "\"kind\":\"restart\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"reason\":\"heartbeat stale\",\"force\":false}"

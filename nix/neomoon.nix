@@ -28,6 +28,12 @@ let
     ports = map (p: lib.filterAttrs (_: v: v != null) p)
       (cfg.ports ++ map (s: { host = s.port; container = s.port; from = "host"; }) (lib.filter (s: s.port != null) (lib.attrValues cfg.hostServices))
         ++ lib.optional cfg.localModel.enable { host = cfg.localModel.port; container = cfg.localModel.port; from = "host"; });
+    # what the host service looks for games with (lib/games.nu)
+    games = if !cfg.games.enable then null else {
+      inherit (cfg.games) allow deny;
+      node = "${pkgs.nodejs}/bin/node";
+      arrpc = "${pkgs.arrpc}/lib/node_modules/arrpc/src";
+    };
     local_model = if !cfg.localModel.enable then null else lib.filterAttrs (_: v: v != null) {
       inherit (cfg.localModel) endpoint model port;
       key_file = cfg.localModel.keyFile;
@@ -327,6 +333,20 @@ in
         type = lib.types.nullOr lib.types.str;
         default = null;
         description = "File holding the server's API key, read at each call (never copied or logged). It must sit under a path mounted into the containers (`mounts`); null sends no key.";
+      };
+    };
+    games = {
+      enable = lib.mkEnableOption "looking for running games on this host: once a minute the host service compares the running programs with the list of games that comes with arRPC (its process scan only: no server, no port, nothing is sent). While one runs the containers are held at the CPU mode `low`, and the budget governor and the local model wait";
+      allow = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        example = [ "MyGame.exe" ];
+        description = "Programs that are games too, by file name, for what the list misses.";
+      };
+      deny = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "Programs that are no game, by file name, whatever the list says.";
       };
     };
     hostServices = lib.mkOption {
