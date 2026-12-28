@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Git MCP server (stdio): the git steps of the treebundel workflow as typed tools.
 
-Each tool runs git (or bin/homun-land) with a fixed argv, never a shell, so a commit or a
+Each tool runs git (or bin/neom-land) with a fixed argv, never a shell, so a commit or a
 landing shows up in the transcript as one card with its hash, subject and diffstat. Every
 path is refused under ~/claude/.bare (the bare clones are never worked in), every value that
 git could read as an option (a leading "-") is refused, and so is a commit message carrying an
 attribution trailer ("Co-Authored-By", "Generated with").
 
 Tools: git_status, git_log, git_diff (read-only), git_worktree (add|remove), git_commit,
-homun_land. HOME/claude is the workspace root; CLAUDE_ROOT overrides it (tests).
+neom_land. HOME/claude is the workspace root; CLAUDE_ROOT overrides it (tests).
 """
 
 import json
@@ -19,14 +19,14 @@ import sys
 
 ROOT = os.path.realpath(os.environ.get("CLAUDE_ROOT") or os.path.expanduser("~/claude"))
 BARE = os.path.join(ROOT, ".bare")
-LAND = os.path.join(ROOT, "_tools", "neomoon", "bin", "homun-land")
+LAND = os.path.join(ROOT, "_tools", "neomoon", "bin", "neom-land")
 NAME = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
 TRAILERS = ("co-authored-by", "generated with")
 TIMEOUT = 120
 LAND_TIMEOUT = 7500
 INSTRUCTIONS = (
     "Git for the treebundel workflow as typed tools (status, log, diff, worktree, commit, "
-    "homun_land). Prefer these over git in Bash: a commit or landing shows as a card."
+    "neom_land). Prefer these over git in Bash: a commit or landing shows as a card."
 )
 
 
@@ -217,7 +217,7 @@ class Tools:
                 return False, out
         return True, json.dumps(card(self.git, steps[0][2]))
 
-    def homun_land(self, branch, worktree=None, wait=None, holder="manager", tree=None):
+    def neom_land(self, branch, worktree=None, wait=None, holder="manager", tree=None):
         argv = land_argv(branch, worktree, wait, holder, tree)
         code, out = self.git.run(argv, timeout=LAND_TIMEOUT)
         if code:
@@ -258,8 +258,8 @@ SCHEMAS = {
         {"path": PATH, "message": {"type": "string"}, "files": FILES, "all": {"type": "boolean"}},
         ["path", "message"],
     ),
-    "homun_land": (
-        "Land branch on the launcher's main through bin/homun-land (merge queue, gate); "
+    "neom_land": (
+        "Land branch on the launcher's main through bin/neom-land (merge queue, gate); "
         "returns the landed commit or the failure text.",
         {"branch": {"type": "string"}, "worktree": PATH,
          "wait": {"type": "integer", "description": "seconds"},

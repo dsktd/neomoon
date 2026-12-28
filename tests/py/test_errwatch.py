@@ -347,7 +347,7 @@ class ErrwatchTest(unittest.TestCase):
         (mq / "1-1.json").write_text(json.dumps({"branch": "feature/x", "state": "queued"}))
         os.utime(t, (old - 5, old - 5))  # a new episode
         self.assertEqual(len(stalls()), 1)  # still only the first alarm
-        call = {"type": "tool_use", "id": "y", "name": "mcp__git__homun_land", "input": {"branch": "feature/x"}}
+        call = {"type": "tool_use", "id": "y", "name": "mcp__git__neom_land", "input": {"branch": "feature/x"}}
         t.write_text(json.dumps({"type": "assistant", "message": {"content": [call]}}) + "\n")
         os.utime(t, (old - 10, old - 10))  # the git tool's call waits the same way
         self.assertEqual(len(stalls()), 1)

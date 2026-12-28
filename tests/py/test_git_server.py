@@ -195,14 +195,14 @@ class GitServer(unittest.TestCase):
 
     def test_land_tool_reports_the_landed_commit_or_the_failure(self):
         fake = Fake(out="queued\nlanded abc")
-        ok, text = self.g.Tools(fake).homun_land("feature/x", self.wt, tree=["night", "t1"])
+        ok, text = self.g.Tools(fake).neom_land("feature/x", self.wt, tree=["night", "t1"])
         self.assertTrue(ok)
         landed = json.loads(text)
         self.assertEqual((landed["landed"], landed["output"]), ("feature/x", "landed abc"))
         self.assertEqual(fake.calls[0][0], self.g.LAND)
         self.assertEqual(fake.calls[1][-1], "main")  # the card is of main, where it landed
         fake = Fake(code=1, out="gate-failed: tests")
-        self.assertEqual(self.g.Tools(fake).homun_land("feature/x"), (False, "gate-failed: tests"))
+        self.assertEqual(self.g.Tools(fake).neom_land("feature/x"), (False, "gate-failed: tests"))
         self.assertEqual(len(fake.calls), 1)
 
     def test_serve_answers_requests_only(self):
@@ -230,7 +230,7 @@ class GitServer(unittest.TestCase):
         self.assertEqual(by[1]["result"]["protocolVersion"], "v9")
         self.assertEqual(
             sorted(t["name"] for t in by[2]["result"]["tools"]),
-            ["git_commit", "git_diff", "git_log", "git_status", "git_worktree", "homun_land"],
+            ["git_commit", "git_diff", "git_log", "git_status", "git_worktree", "neom_land"],
         )
         self.assertEqual(by[3]["result"], {"content": [{"type": "text", "text": "## main"}], "isError": False})
         self.assertEqual((by[4]["result"]["isError"], by[4]["result"]["content"][0]["text"]), (True, "no tool git_push"))

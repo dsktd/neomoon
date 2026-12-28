@@ -623,7 +623,7 @@ def waiting_to_land(path):
     if not call:
         return False
     args = call.get("input") or {}
-    if str(call.get("name", "")).endswith("homun_land"):
+    if str(call.get("name", "")).endswith("_land"):
         branch = args.get("branch")
     else:
         m = re.search(r"neom-land\s+(?!queue\b)(\S+)", str(args.get("command", "")))

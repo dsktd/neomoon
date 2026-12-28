@@ -93,7 +93,7 @@ subject, diffstat). Prefer it over git in Bash:
   `origin/main`, else `main`); `remove` removes it and the workspace when empty.
 - `git_commit(path, message, files | all)`: stages exactly those files (or everything) and
   commits; returns `{hash, subject, stat}`.
-- `homun_land(branch, worktree, wait, holder, tree)`: `bin/neom-land ... as <holder>` (default
+- `neom_land(branch, worktree, wait, holder, tree)`: `bin/neom-land ... as <holder>` (default
   `manager`; `tree` is `[run, node]`); returns the landed main commit or the gate failure text.
 
 Every tool refuses a path under `~/claude/.bare`, a value starting with `-`, and a commit message
