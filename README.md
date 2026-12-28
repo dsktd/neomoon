@@ -31,18 +31,18 @@ the app pairs itself. Device keys by hand: `neom device add <name>`.
 `neom <command> --help` its parameters. With no words it prints the status and, on a terminal, a
 menu.
 
-| Words                                                     | What                                                                      |
-| --------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `neom doctor [--all] [--json]`                            | the health of every container, service and component                      |
-| `neom emacs [stable\|dev] [<file> [<line>]]`              | a frame of the editor                                                     |
-| `neom session attach [<role>] [--shell]`                  | this terminal into a role's Claude, or a shell in its container           |
-| `neom container start\|stop\|restart [<role>] [--force]`  | the containers; `plan [<role>]` prints what a start would run             |
-| `neom role show\|mode\|enable\|disable`                   | the roles and how their session runs                                      |
-| `neom editor use [stable\|dev\|gnu]`                      | which daemon is active (slots and their roles are declared in Nix)       |
-| `neom host show\|sync\|pin\|systemd`                      | the host service that follows the pin and keeps the containers up         |
-| `neom mount`, `neom port`                                 | host paths and ports into the manager's container                         |
-| `neom device add\|del\|show`                              | the keys of paired devices                                                |
-| `<command> \| neom in [<note>] [--to <role>]`             | a command's output, however large, to a role as a file                    |
-| `neom cmd`, `neom sign`, `neom version`, `neom release`   | host scripts, the permission popup, the version, the maintainer's publish |
+| Words                                                    | What                                                                      |
+| -------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `neom doctor [--all] [--json]`                           | the health of every container, service and component                      |
+| `neom emacs [stable\|dev] [<file> [<line>]]`             | a frame of the editor                                                     |
+| `neom session attach [<role>] [--shell]`                 | this terminal into a role's Claude, or a shell in its container           |
+| `neom container start\|stop\|restart [<role>] [--force]` | the containers; `plan [<role>]` prints what a start would run             |
+| `neom role show\|mode\|enable\|disable`                  | the roles and how their session runs                                      |
+| `neom editor use [stable\|dev\|gnu]`                     | which daemon is active (slots and their roles are declared in Nix)        |
+| `neom host show\|sync\|pin\|systemd`                     | the host service that follows the pin and keeps the containers up         |
+| `neom mount`, `neom port`                                | host paths and ports into the manager's container                         |
+| `neom device add\|del\|show`                             | the keys of paired devices                                                |
+| `<command> \| neom in [<note>] [--to <role>]`            | a command's output, however large, to a role as a file                    |
+| `neom cmd`, `neom sign`, `neom version`, `neom release`  | host scripts, the permission popup, the version, the maintainer's publish |
 
 Setup, operation and troubleshooting: [`AGENTS.md`](AGENTS.md), the index of the docs under `docs/`.

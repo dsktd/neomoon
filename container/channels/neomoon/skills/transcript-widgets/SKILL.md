@@ -10,17 +10,17 @@ Only a reply in the chat draws them: never put one into a bus line, a file or a 
 
 ## Which one
 
-| The user should | Use |
-| --- | --- |
-| pick exactly one of a few | buttons in one row: one click settles the row, the others stop working |
-| pick any number, or all | `checklist` (rows with an explanation), or `checks` for a few plain words |
-| pick from things with several properties to compare | `table` (any number; one with `:pick one`) |
-| say what comes first | `ranking` |
-| type a name, a path, a number | `text` |
-| answer several questions together | `form`: one Send for all of them |
-| confirm something risky | one button with `confirm=hold` (recoverable) or `confirm=drag` (the worst) |
-| set a value | `toggle`, `slider`, `selector` |
-| type a password or token | `secret`: its text never reaches the chat |
+| The user should                                     | Use                                                                        |
+| --------------------------------------------------- | -------------------------------------------------------------------------- |
+| pick exactly one of a few                           | buttons in one row: one click settles the row, the others stop working     |
+| pick any number, or all                             | `checklist` (rows with an explanation), or `checks` for a few plain words  |
+| pick from things with several properties to compare | `table` (any number; one with `:pick one`)                                 |
+| say what comes first                                | `ranking`                                                                  |
+| type a name, a path, a number                       | `text`                                                                     |
+| answer several questions together                   | `form`: one Send for all of them                                           |
+| confirm something risky                             | one button with `confirm=hold` (recoverable) or `confirm=drag` (the worst) |
+| set a value                                         | `toggle`, `slider`, `selector`                                             |
+| type a password or token                            | `secret`: its text never reaches the chat                                  |
 
 **Do not offer things that go together as buttons.** If the user could want two of them, it is a checklist.
 Say in the text what each choice does; a label alone is not enough. No answer grants a permission.
