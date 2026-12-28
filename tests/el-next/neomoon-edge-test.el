@@ -11,7 +11,7 @@
   (declare (indent 1))
   `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-region-shape 'wide)
          (neomoon-roles '("t")) (neomoon-edge--message nil) (neomoon-preset--role-tabs-items nil)
-         (neomoon-context-elsewhere nil) (neomoon-preset-tab-bar-format neomoon-preset-tab-bar-format) (tab-bar-format nil)
+         (neomoon-preset-tab-bar-format neomoon-preset-tab-bar-format) (tab-bar-format nil)
          (set-message-functions nil) (minibuffer-setup-hook nil) (neomoon-state-flush-hook nil))
      (cl-letf (((symbol-function 'neomoon-defer) #'ignore) ((symbol-function 'tab-bar-mode) (lambda (arg) (setq tab-bar-mode (> arg 0)))))
        (let ((tab-bar-mode t))
@@ -20,11 +20,9 @@
          (neomoon-edge--apply)
          (unwind-protect (progn ,@body) (neomoon-edge--row ""))))))
 
-(ert-deftest neomoon-edge-the-top-bar-has-the-message-and-the-meter ()
+(ert-deftest neomoon-edge-the-top-bar-has-the-message ()
   (neomoon-edge-test--with top
-    (should (memq 'neomoon-edge-meter-tab tab-bar-format))
-    (should (string-match-p "31% · 312k" (nth 2 (car (neomoon-edge-meter-tab)))))
-    (should-not (neomoon-context-header "t"))   ; not a second time in its header
+    (should (memq 'neomoon-edge-message-tab tab-bar-format))
     (should (run-hook-with-args-until-success 'set-message-functions "Saved"))
     (should (string-match-p "Saved" (nth 2 (car (neomoon-edge-message-tab)))))
     ;; what does not fit stays in the echo area
@@ -37,15 +35,15 @@
   (neomoon-edge-test--with bottom
     (should-not tab-bar-mode)
     (let ((row (lambda () (with-current-buffer " *Minibuf-0*" (buffer-string)))))
-      (should (string-match-p "31% · 312k" (funcall row)))
+      (should (string-match-p (neomoon-role-name "t") (funcall row)))
       (neomoon-edge--message-set "Saved")
-      (should (string-match-p "Saved.*312k" (funcall row)))
+      (should (string-match-p "Saved" (funcall row)))
       (should (text-property-not-all 0 (length (funcall row)) 'keymap nil (funcall row))))))
 
 (ert-deftest neomoon-edge-off-and-on-a-phone-nothing-is-changed ()
   (neomoon-edge-test--with nil
     (should (equal tab-bar-format '(neomoon-preset-role-tabs-format tab-bar-format-align-right neomoon-preset-slot-tab)))
-    (should-not (or set-message-functions minibuffer-setup-hook neomoon-context-elsewhere)))
+    (should-not (or set-message-functions minibuffer-setup-hook)))
   (neomoon-edge-test--with top
     (let ((neomoon-region-shape 'narrow))
       (should-not (neomoon-edge-side))

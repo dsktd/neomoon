@@ -327,29 +327,27 @@ OFF: it is on another host, which does not answer; its last state says nothing."
         (and (memq set '(auto glyph)) (nth 2 row)))))
 
 (defun neomoon-preset--tab-face (faces)
-  "FACES with `neomoon-preset-tab-height' of padding, as a box in the tab's colour."
-  (append faces (list `(:box (:line-width (0 . ,neomoon-preset-tab-height)
-                                          :color ,(if (memq 'tab-bar-tab faces)
-                                                      (neomoon-theme-color 'surf) (neomoon-theme-color 'bg)))))))
+  "FACES with `neomoon-preset-tab-height' of padding, a box as the ground."
+  (append faces (list `(:box (:line-width (0 . ,neomoon-preset-tab-height) :color ,(neomoon-theme-color 'bg))))))
 
 (defun neomoon-preset--role-tabs-item (role current)
-  "The tab bar item of ROLE; CURRENT is the role in focus."
+  "The tab bar item of ROLE; CURRENT is the role in focus.
+That one has a line in the role's colour; the others are plain (the user,
+12-27).  The attention colour is for a question, and for the unread count."
   (pcase-let* ((`(,mark ,unread ,waiting ,off) (neomoon-preset--role-tabs-state role))
-               (colour (if off (neomoon-theme-color 'dim) (neomoon-role-colour role)))
                (here (equal role current))
+               (colour (cond (waiting (face-foreground 'neomoon-preset-role-tab-attention nil t))
+                             ((and here (not off)) (neomoon-role-colour role)) (t (neomoon-theme-color 'dim))))
                (pad (make-string neomoon-preset-tab-padding ?\s))
-               (attn (and (not off) (or waiting (and (> unread 0) (not here)))))
-               (icon (neomoon-preset-tab-icon role (if attn (face-foreground 'neomoon-preset-role-tab-attention nil t)
-                                                     colour)))
-               (text (concat pad (and icon (concat icon " ")) (neomoon-role-name role) mark
-                             (if (> unread 0) (format " %d" unread) "")
+               (icon (neomoon-preset-tab-icon role colour))
+               (text (concat pad (and icon (concat (propertize icon 'face `(:foreground ,colour)) " "))
+                             (propertize (neomoon-role-name role) 'face (and here `(:underline (:color ,colour :position t)))) mark
+                             (and (> unread 0) (propertize (format " %d" unread) 'face 'neomoon-preset-role-tab-attention))
                              (if (neomoon-preset-role-frame role) " ⧉") pad)))
+    (dolist (face (neomoon-preset--tab-face (append (and waiting '(neomoon-preset-role-tab-attention)) (list (if here 'tab-bar-tab 'tab-bar-tab-inactive)))))
+      (add-face-text-property 0 (length text) face t text))
     `(,(intern (concat "neomoon-role-" role)) menu-item
-      ,(neomoon-preset--busy-colour
-        (propertize text 'face (neomoon-preset--tab-face
-                                (append (if attn '(neomoon-preset-role-tab-attention)
-                                          `((:foreground ,colour)))
-                                        (list (if here 'tab-bar-tab 'tab-bar-tab-inactive))))))
+      ,(neomoon-preset--busy-colour text)
       ,(lambda () (interactive) (neomoon-preset-role-show role))
       :help ,(concat "Show " (neomoon-role-name role) (and-let* ((host (neomoon-role-host role))) (concat " on " host))
                      (and off (format ": %s" (or (neomoon-get (concat "ui/shim/" role) 'text) "not connected")))))))
@@ -374,7 +372,7 @@ The slots look alike otherwise; a glance at the bar tells them apart."
                     ,(propertize (format "%s%s%s" (make-string neomoon-preset-tab-padding ?\s) (upcase name)
                                          (make-string neomoon-preset-tab-padding ?\s))
                                  'face (neomoon-preset--tab-face
-                                        `((:inherit bold :foreground
+                                        `((:inherit neomoon-time :foreground
                                                     ,(neomoon-theme-color (if (neomoon-slot-live-p) 'wait 'done))))))
                     ignore :help "The editor slot this frame belongs to"))))
 
@@ -451,6 +449,11 @@ A frame that has ROLE already is raised."
   (neomoon-preset-role-show role))
 
 (defvar neomoon-preset-tab-bar t "Non-nil: the role tabs are in the tab bar; the phone has none.")
+
+(defun neomoon-preset--named-p (arg)
+  "Whether the tab of the role in focus says whose transcript ARG's is."
+  (and neomoon-preset-tab-bar (not (eq neomoon-region-shape 'narrow)) (equal (car (split-string arg)) (neomoon-focus-role))))
+(put 'transcript 'neomoon-view-untitled #'neomoon-preset--named-p)
 
 (defun neomoon-preset-role-tabs-start ()
   "Take the role keys and the strip piece; show the tabs if the tab bar is on."

@@ -92,6 +92,16 @@ one unread reply, scout idle; the manager in focus."
      (should (funcall here 0))
      (should-not (funcall here 1)))))
 
+(ert-deftest neomoon-preset-role-tabs-the-header-names-only-a-role-the-tabs-do-not-point-at ()
+  (neomoon-preset-role-tabs-test--with
+   (neomoon-state-load "ui/focus" '((role . "mechanic")))
+   (let ((neomoon-region-shape 'wide) (neomoon-preset-tab-bar t))
+     (should (neomoon-view-untitled-p 'transcript "mechanic"))
+     (should-not (neomoon-view-untitled-p 'transcript "manager"))
+     (should-not (neomoon-view-untitled-p 'board "mechanic"))
+     (let ((neomoon-region-shape 'narrow)) (should-not (neomoon-view-untitled-p 'transcript "mechanic"))))
+   (should (equal (substring-no-properties (neomoon-theme-header nil "#ffffff" "note")) "  note"))))
+
 (ert-deftest neomoon-preset-role-tabs-gt-and-gT-step-the-roles-and-wrap ()
   (neomoon-preset-role-tabs-test--with
    (let ((neomoon-preset-step-function #'neomoon-preset-role-step))
