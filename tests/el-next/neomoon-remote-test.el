@@ -1159,12 +1159,12 @@ APK that does not know its own id, keeps the old offer."
             (neomoon-shim-connect "m")
             (neomoon-remote-link-test--down
              "{\"type\":\"hello\",\"mux\":1,\"sid\":\"s1\"}"
-             (funcall roles ",\"hosts\":{\"self\":\"desktop\",\"hosts\":{\"laptop\":[{\"key\":\"mechanic\",\"name\":\"Rivet\",\"colour\":[255,0,0]}]},\"words\":[\"laptop\"]}"))
+             (funcall roles ",\"hosts\":{\"self\":\"desktop\",\"hosts\":{\"laptop\":[{\"key\":\"mechanic\",\"name\":\"Walnut\",\"colour\":[255,0,0]}]},\"words\":[\"laptop\"]}"))
             (neomoon-remote-link-test--posted)
             (neomoon-remote--roles-ask)
             (should (equal neomoon-roles '("m")))
             (should (equal (neomoon-board-session-roles) '("m" "laptop:mechanic")))
-            (should (equal (neomoon-role-name "laptop:mechanic") "Rivet"))
+            (should (equal (neomoon-role-name "laptop:mechanic") "Walnut"))
             (neomoon-remote-link--mux-flush)
             (should (member "session/laptop:mechanic" (mapcar (lambda (f) (alist-get 'doc f)) (neomoon-remote-link-test--posted))))
             ;; off: its own state, not the link's

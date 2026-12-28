@@ -447,7 +447,7 @@ nix build o+e>| neom in                          # stderr too (sh: 2>&1 |)
 `neom in` streams stdin into `~/claude/.build/in/<time>-<random>.txt` (yours alone to read, outside the
 snapshots, deleted by a later `neom in` once a week old), shows it on the terminal as it comes, and sends the role a message in your name with
 the note, the command as you typed it, the path and the size. `--to` takes a role's own
-name or its role, in any case, the start of either or with one letter off (`--to rivet`, `--to mech`). The command comes from a Nushell hook the
+name or its role, in any case, the start of either or with one letter off (`--to operator`, `--to mech`). The command comes from a Nushell hook the
 home module installs (`pre_execution`; it keeps only lines with `neom in`), so from another shell it is
 left out.
 
