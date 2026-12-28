@@ -180,8 +180,7 @@ func (s *Server) pairAPKRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("get") == "" {
-		id, _ := os.ReadFile(s.apk.path + ".app-id")
-		scanPage(w, link, u.RawQuery, strings.TrimSpace(string(id)))
+		scanPage(w, link, u.RawQuery)
 		return
 	}
 	s.apk.manifest(0) // keeps this build for the installed app's later deltas

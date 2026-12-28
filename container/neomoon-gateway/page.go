@@ -54,8 +54,9 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 }
 
 // The page of the QR code (pairAPKRoute): one button for a phone with the app and one without. The
-// intent link opens the app APPID with the pairing link; where it is not installed the browser goes
-// to the fallback instead, the stamped APK. A browser follows it only after a tap, so there is a
+// intent link opens whatever app takes neomoon: links, with the pairing link: the app on the phone
+// may be another host's build, with another app id, so none is named. Where there is none the browser
+// goes to the fallback instead, the stamped APK. A browser follows it only after a tap, so there is a
 // button, and one that knows no intent links has the download below it.
 
 var scanTmpl = template.Must(template.New("scan").Parse(`<!doctype html>
@@ -75,11 +76,8 @@ var a=document.getElementById('pair');
 a.href=a.href.replace(/end$/,'S.browser_fallback_url='+encodeURIComponent(document.getElementById('get').href)+';end');
 </script></body></html>`))
 
-func scanPage(w http.ResponseWriter, link, query, appID string) {
+func scanPage(w http.ResponseWriter, link, query string) {
 	intent := "intent://pair?" + query + "#Intent;scheme=neomoon;"
-	if appID != "" {
-		intent += "package=" + appID + ";"
-	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
