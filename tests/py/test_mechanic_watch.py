@@ -15,14 +15,14 @@ WATCH = Path(__file__).resolve().parents[2] / "container/mechanic/watch"
 
 
 class Fake:
-    """A stub `homun-msg` on PATH: records `send mechanic <alarm> <msg>` and fails while down."""
+    """A stub `neom-msg` on PATH: records `send mechanic <alarm> <msg>` and fails while down."""
 
     def __init__(self, root):
         self.bin = root / "stubbin"
         self.log = root / "bus.log"
         self.bin.mkdir()
         self.down = root / "bus.down"
-        script = self.bin / "homun-msg"
+        script = self.bin / "neom-msg"
         script.write_text(
             "#!/bin/sh\n"
             f'[ ! -e "{self.down}" ] || exit 1\n'

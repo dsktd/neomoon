@@ -804,7 +804,7 @@ def table-text [d: record, --all]: nothing -> string {
     $body | append $"\n($d.counts.ok) ok, ($d.counts.warn) warn, ($d.counts.fail) fail, ($d.counts.unknown) unknown($more)" | str join "\n" | str trim --left
 }
 
-# Hand the problem to the Manager over the bus (`homun-msg send`, the host's door): the full report
+# Hand the problem to the Manager over the bus (`neom-msg send`, the host's door): the full report
 # (failed checks, the last `neom emacs` attempt, the tail of the Neomacs log) is a file the message names
 def ask [d: record]: nothing -> nothing {
     let bad = $d.checks | where status == fail
@@ -817,7 +817,7 @@ def ask [d: record]: nothing -> nothing {
     mkdir ($file | path dirname)
     $"Failed checks:\n($failed)\n\nLast emacs attempt (daemon get view ping):\n($attempt)\n\nTail of claude-neomacs/log:\n($tail)\n" | save -f $file
     let names = $bad | get name | str join ", " | str substring 0..<300
-    ^sh ($HERE | path join homun-msg) send (speaker) doctor-ask $"neom doctor asks for help: failed ($names). Report: ($file)"
+    ^sh ($HERE | path join neom-msg) send (speaker) doctor-ask $"neom doctor asks for help: failed ($names). Report: ($file)"
     print $"\nHelp request sent to the (speaker) over the bus; details in ($file)"
 }
 

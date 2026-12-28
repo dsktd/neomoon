@@ -1,6 +1,6 @@
 """Imported first by every test module: no test can reach a live spool. HOME points at a temp
 dir, so ~/claude/.services (approve, host requests, questions, asks, todos...) is a scratch copy;
-the bus has its own variables (homun-msg reads NEOMOON_BUS, the channel NEOMOON_BUS_DIR)."""
+the bus has its own variables (neom-msg reads NEOMOON_BUS, the channel NEOMOON_BUS_DIR)."""
 
 import atexit
 import os

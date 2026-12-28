@@ -284,7 +284,7 @@ func (u *userBox) watch(now time.Time) {
 // stallAlarm sends a stall to the role's own inbox, which the session's wake source reads
 // whatever busy/status says.
 func stallAlarm(msg string) {
-	exec.Command("homun-msg", "send", busRole(), "user-stalled", msg).Run()
+	exec.Command("neom-msg", "send", busRole(), "user-stalled", msg).Run()
 }
 
 func (u *userBox) run() {

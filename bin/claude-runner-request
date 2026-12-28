@@ -169,7 +169,7 @@ class Desk:
         """The Manager's bus inbox wakes it."""
         try:
             subprocess.run(
-                ["homun-msg", "send", "manager", "runner", msg],
+                ["neom-msg", "send", "manager", "runner", msg],
                 check=False,
                 capture_output=True,
             )

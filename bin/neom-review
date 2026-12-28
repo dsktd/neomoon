@@ -120,8 +120,8 @@ def --wrapped "main add" [...rest: string] {
     let entries = read-all
     let entry = make-entry (parse-flags $rest) $entries
     write-all ($entries | append $entry)
-    if ($env.REVIEWS_NO_PUSH? | is-empty) and (which homun-push | is-not-empty) {
-        try { ^homun-push $"Review: ($entry.title)" | ignore }
+    if ($env.REVIEWS_NO_PUSH? | is-empty) and (which neom-push | is-not-empty) {
+        try { ^neom-push $"Review: ($entry.title)" | ignore }
     }
     print $entry.id
 }

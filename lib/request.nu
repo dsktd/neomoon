@@ -41,10 +41,10 @@ export def grant [file: path, row: record] {
     ({ts: (now)} | merge $row | to json --raw) + "\n" | save -a $file
 }
 
-# One bus message through `homun-msg send`; a failure is one line on stderr, never an error
+# One bus message through `neom-msg send`; a failure is one line on stderr, never an error
 export def bus-send [to: string, name: string, msg: string] {
-    let r = try { ^homun-msg send $to $name $msg | complete } catch {|e| {exit_code: 127, stderr: $e.msg} }
-    if $r.exit_code != 0 { print -e $"homun-msg send ($to) ($name) failed: ($r.stderr | str trim)" }
+    let r = try { ^neom-msg send $to $name $msg | complete } catch {|e| {exit_code: 127, stderr: $e.msg} }
+    if $r.exit_code != 0 { print -e $"neom-msg send ($to) ($name) failed: ($r.stderr | str trim)" }
 }
 
 # One fixed line for `to` on the bus

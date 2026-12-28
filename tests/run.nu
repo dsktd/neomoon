@@ -12,7 +12,7 @@ const RUN = $REPO | path join run.nu
 const SERVICES = $REPO | path join container services.sh
 const IMPORT = $REPO | path join container services usage-db import.nu
 const NAME = "claude-manager"
-const FAKES = [podman pgrep pkill homun-msg neomacsclient systemd-run systemctl loginctl git xdg-dbus-proxy claude-ns claude-update claude emacsclient cosign]
+const FAKES = [podman pgrep pkill neom-msg neomacsclient systemd-run systemctl loginctl git xdg-dbus-proxy claude-ns claude-update claude emacsclient cosign]
 # What a bare ./run.nu also wants on PATH before it re-runs itself through the flake
 const BOOTSTRAP_FAKES = [just nix]
 
@@ -855,7 +855,7 @@ def test-resilience []: nothing -> list<record> {
             })
             (check "a third supervise action in 30 minutes raises a supervise alarm" {
                 for _ in 1..3 { do $state $sb claude-emacs "exited  1"; do $sup }
-                assert equal (calls-starting-with $sb "homun-msg send user supervise supervise: editor" | length) 1
+                assert equal (calls-starting-with $sb "neom-msg send user supervise supervise: editor" | length) 1
             })
             (check "claude-update recreate refuses a newer staged image without a record" {
                 "sha256:old" | save -f ($sb.env.FAKE_STATE | path join image-claude)

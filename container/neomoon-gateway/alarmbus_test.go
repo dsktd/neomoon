@@ -14,7 +14,7 @@ func TestAlarmsStayOnConfiguredBus(t *testing.T) {
 	bin := t.TempDir()
 	// A stand-in bus door: it writes where NEOMOON_BUS points, as neomoond msg does.
 	door := "#!/bin/sh\nmkdir -p \"$NEOMOON_BUS/$2\" && echo \"$4\" >>\"$NEOMOON_BUS/$2/inbox.jsonl\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "homun-msg"), []byte(door), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "neom-msg"), []byte(door), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))

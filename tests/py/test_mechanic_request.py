@@ -272,8 +272,8 @@ class MechanicRequest(unittest.TestCase):
         fake = Path(self.dir.parent) / "fakebin"
         fake.mkdir()
         sent = Path(self.dir.parent) / "sent"
-        (fake / "homun-msg").write_text(f'#!/bin/sh\nprintf "%s|" "$@" >>{sent}\necho >>{sent}\n')
-        (fake / "homun-msg").chmod(0o755)
+        (fake / "neom-msg").write_text(f'#!/bin/sh\nprintf "%s|" "$@" >>{sent}\necho >>{sent}\n')
+        (fake / "neom-msg").chmod(0o755)
         path = os.environ["PATH"]
         os.environ["PATH"] = f"{fake}:{path}"
         self.addCleanup(os.environ.__setitem__, "PATH", path)

@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// writeMsg is a tiny stand-in for homun-msg send: one JSON line appended to the inbox.
+// writeMsg is a tiny stand-in for neom-msg send: one JSON line appended to the inbox.
 func writeMsg(t *testing.T, dir, id, msg string) {
 	t.Helper()
 	os.MkdirAll(dir, 0o700)

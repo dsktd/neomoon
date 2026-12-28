@@ -48,7 +48,7 @@ impl Envelope {
     }
 }
 
-/// A line of today's `inbox.jsonl`: `{id,ts,from,to,alarm,msg,via?}` as `homun-msg send` writes it.
+/// A line of today's `inbox.jsonl`: `{id,ts,from,to,alarm,msg,via?}` as `neom-msg send` writes it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Legacy {
     pub id: String,
@@ -92,7 +92,7 @@ impl Legacy {
         })
     }
 
-    /// The line exactly as `jq -c` printed it in the shell homun-msg: same key order and escapes.
+    /// The line exactly as `jq -c` printed it in the shell neom-msg: same key order and escapes.
     pub fn line(&self) -> String {
         let mut out = String::from("{");
         out.push_str(&format!("\"id\":{}", quote(&self.id)));

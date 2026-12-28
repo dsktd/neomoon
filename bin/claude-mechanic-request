@@ -356,16 +356,16 @@ def queue(args):
 
 
 def to_manager(alarm, msg):
-    """One alarm to the manager: its bus inbox (homun-msg send manager), the only path its session reads."""
+    """One alarm to the manager: its bus inbox (neom-msg send manager), the only path its session reads."""
     try:
         subprocess.run(
-            ["homun-msg", "send", "manager", alarm, msg],
+            ["neom-msg", "send", "manager", alarm, msg],
             check=True,
             capture_output=True,
             timeout=10,
         )
     except (OSError, subprocess.SubprocessError) as err:
-        raise RequestError(f"homun-msg send manager {alarm} failed: {err}") from err
+        raise RequestError(f"neom-msg send manager {alarm} failed: {err}") from err
 
 
 def restart_wanted(what, why, cuts):

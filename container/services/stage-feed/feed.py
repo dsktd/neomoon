@@ -204,7 +204,7 @@ def collect(now):
 
 def send(topic, value):
     try:
-        subprocess.run(["homun-msg", "send", "stage", topic, json.dumps(value)], capture_output=True,
+        subprocess.run(["neom-msg", "send", "stage", topic, json.dumps(value)], capture_output=True,
                        timeout=10, check=False)
     except (OSError, subprocess.SubprocessError) as e:
         print(f"send {topic}: {e}", file=sys.stderr, flush=True)

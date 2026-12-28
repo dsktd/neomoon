@@ -1,4 +1,4 @@
-"""A stub `homun-msg` for tests: `send <to> <alarm> <msg>` appends a JSON line to a log."""
+"""A stub `neom-msg` for tests: `send <to> <alarm> <msg>` appends a JSON line to a log."""
 
 import json
 import os
@@ -14,14 +14,14 @@ def install(root):
     """Env additions that put the stub first on PATH; read the sends with sent()."""
     bindir = Path(root) / "stubbin"
     bindir.mkdir(exist_ok=True)
-    script = bindir / "homun-msg"
+    script = bindir / "neom-msg"
     script.write_text(SCRIPT)
     script.chmod(0o755)
     return {"PATH": f"{bindir}:{os.environ['PATH']}"}
 
 
 def sent(root):
-    log = Path(root) / "stubbin/homun-msg.log"
+    log = Path(root) / "stubbin/neom-msg.log"
     if not log.exists():
         return []
     return [json.loads(line) for line in log.read_text().splitlines()]
