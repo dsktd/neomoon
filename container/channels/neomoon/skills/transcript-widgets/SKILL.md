@@ -75,7 +75,8 @@ shortened and has `_` for spaces.
 ## Form
 
 Several widgets with one Send: `text`, `toggle`, `slider`, `selector`, `checks`, `checklist`, `table`, `ranking`, each written as it is alone.
-Their ids must differ. No buttons, secrets or forms inside. It is drawn on a card, as a checklist, table or ranking alone is, the labels in one column (keep
+Their ids must differ. No buttons, secrets or forms inside: to pick exactly one there, a `selector` for plain words or a
+`table` with `:pick one` for rows with an explanation (there is no `choice` widget). It is drawn on a card, as a checklist, table or ranking alone is, the labels in one column (keep
 them short); once sent it shows only what was answered.
 
 ```widgetry
