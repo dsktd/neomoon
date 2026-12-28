@@ -51,6 +51,21 @@
       (should-not (neomoon-edge-side))
       (should-not (neomoon-edge--message-set "Saved")))))
 
+(ert-deftest neomoon-edge-it-is-the-top-until-the-user-chooses-and-off-stays-off ()
+  (neomoon-edge-test--with top
+    (neomoon-state-drop "ui/edge")
+    (should (eq (neomoon-edge-side) 'top))
+    (cl-letf (((symbol-function 'neomoon-ui-set) (lambda (name value) (neomoon-state-load (concat "ui/" name) value))))
+      (should (equal (cl-loop repeat 3 do (neomoon-edge) collect (neomoon-edge-side)) '(bottom nil top))))
+    (let ((neomoon-preset-tab-bar nil)) (should-not (neomoon-edge-side)))))   ; no bar to say it in
+
+(ert-deftest neomoon-edge-a-searchs-prompt-stays-while-it-runs ()
+  (neomoon-edge-test--with top
+    (neomoon-edge--message-set "I-search: word")
+    (let ((isearch-mode t)) (neomoon-edge--message-end) (should neomoon-edge--message))
+    (neomoon-edge--message-end)
+    (should-not neomoon-edge--message)))
+
 (ert-deftest neomoon-edge-a-prompts-window-leaves-the-others-as-they-were ()
   (neomoon-edge-test--with top
     (save-window-excursion
