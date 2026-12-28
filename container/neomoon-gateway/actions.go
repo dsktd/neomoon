@@ -401,7 +401,7 @@ func busMsg(bus string, env []string, to, alarm, msg string) error {
 	cmd := exec.Command("homun-msg", "send", to, alarm, msg)
 	cmd.Env = append(os.Environ(), append(env, "NEOMOON_BUS="+bus)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("homun-msg: %s", strings.TrimSpace(string(out)))
+		return fmt.Errorf("neom-msg: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
 }
