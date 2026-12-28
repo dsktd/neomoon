@@ -4,14 +4,18 @@
 ;; block in init.el, which sets `nm-boot-conf'; when that block could not
 ;; load its own copy of nm-boot, the copy shipped in the APK starts the
 ;; client.  A device the old client already paired keeps its key and starts
-;; with no QR code.  A device that is not paired yet shows how to pair it, and pairs itself
-;; when the APK it was installed from carries a pairing link.
+;; with no QR code.  A device that is not paired yet, or whose client does not start, shows how to
+;; pair it.  An APK that carries a pairing link not tried before pairs the device, again too.
 
 ;;; Code:
 
 (require 'cl-lib)
 (defvar nm-boot-conf)
+(defvar nm-boot-started)
 (declare-function nm-boot "nm-boot")
+(declare-function nm-boot--file "nm-boot")
+(declare-function nm-boot--read "nm-boot")
+(declare-function nm-boot--write "nm-boot")
 (declare-function nm-boot-install "nm-boot")
 (declare-function neomoon-boot-tunnel-pair "nm-boot")
 (declare-function neomoon-boot-tunnel-program "nm-boot")
@@ -56,14 +60,33 @@ it pairs over iroh, through the APK's own client; else over HTTPS."
   "Pair from a link given on the command line; see `command-line-functions'."
   (let ((arg (symbol-value 'argi)))
     (when (string-match-p neomoon-pair-uri-regexp arg)
-      (neomoon-pair-uri arg)
+      (neomoon--pair-later arg)
       t)))
 
-(defun neomoon--pair-later (uri)
-  "Pair from the link URI once the current command is done; say why it failed."
-  (run-at-time 0 nil (lambda ()
-                       (condition-case err (neomoon-pair-uri uri)
-                         (error (message "%s" (error-message-string err)))))))
+(defvar neomoon--pair-tried nil "The link of the last pairing that failed and why, (URI . TEXT), or nil.")
+
+(defun neomoon--pair-now (uri)
+  "Pair from the link URI; when that fails show why, and how to try again."
+  (setq neomoon--pair-tried nil)
+  (message "Pairing...")
+  (condition-case err
+      (progn (neomoon-pair-uri uri)
+             (unless nm-boot-started (error "Paired, but Neomoon did not start: see *Messages*"))
+             (message "Paired"))
+    (error (setq neomoon--pair-tried (cons uri (error-message-string err)))
+           (message "%s" (cdr neomoon--pair-tried))
+           (switch-to-buffer (neomoon-pair-buffer)))))
+
+(defun neomoon--pair-later (uri &optional until)
+  "Pair from the link URI once Android's permission questions are answered.
+NeomoonPush keeps the file `asking' while they are open; a pairing beside
+them holds up the screen.  UNTIL is when to go on without an answer."
+  (require 'nm-boot)
+  (let ((until (or until (+ (float-time) 120))))
+    (run-at-time 0.3 nil (lambda ()
+                           (if (and (file-exists-p (nm-boot--file "asking")) (< (float-time) until))
+                               (neomoon--pair-later uri until)
+                             (neomoon--pair-now uri))))))
 
 (defun neomoon--pair-visit (fn files &rest args)
   "Pair later from the links among FILES; call FN with the rest and ARGS.
@@ -136,21 +159,30 @@ Neomoon starts."
         value))))
 
 (defun neomoon-pair-from-apk ()
-  "Pair with the link stamped into this APK, if there is one; never signal."
+  "Pair with the link stamped into this APK unless it was tried; never signal.
+A code works once, so a link is tried once: an APK installed over this one
+from a new QR code has another, and pairs a paired device again."
   (condition-case err
-      (let* ((apk (neomoon-apk-path)) (link (and apk (neomoon-apk-stamp apk))))
-        (when (and link (string-match-p neomoon-pair-uri-regexp link))
+      (let* ((apk (neomoon-apk-path)) (link (and apk (neomoon-apk-stamp apk)))
+             (tried (nm-boot--file "stamp")) (sum (and link (secure-hash 'sha256 link))))
+        (when (and link (string-match-p neomoon-pair-uri-regexp link)
+                   (not (equal sum (nm-boot--read tried))))
+          (nm-boot--write tried sum)
           (neomoon--pair-later link)
           t))
     (error (message "Pairing from the APK failed: %s" (error-message-string err)) nil)))
 
 (defun neomoon-pair-buffer ()
-  "The buffer an unpaired device starts in."
+  "The buffer a device starts in that is not paired, or whose client does not start."
   (with-current-buffer (get-buffer-create "*Pair this device*")
     (let ((inhibit-read-only t))
       (erase-buffer)
       (insert (propertize "Pair this device\n\n" 'face 'bold)
-              "On the desktop, run neomoon-devices-pair and scan its QR code with the\ncamera: the link opens Neomoon and pairs.  Or type its URL,\ncode and pin here.\n\n")
+              (if neomoon--pair-tried (concat (propertize (cdr neomoon--pair-tried) 'face 'error) "\n\n") "")
+              "On the desktop, run neomoon-devices-pair, press \"The phone has the app\"\nand scan the QR code with the camera: the link opens Neomoon and pairs.\nOr type its URL, code and pin here.\n\n")
+      (when neomoon--pair-tried
+        (insert-text-button "Try again" 'action (lambda (_) (neomoon--pair-now (car neomoon--pair-tried))))
+        (insert "   "))
       (insert-text-button "Pair" 'action (lambda (_) (call-interactively #'neomoon-pair)))
       (insert "\n"))
     (special-mode)
@@ -189,8 +221,10 @@ at every request, so no device gains access it did not have."
       ((progn (require 'nm-boot nil t)
               (neomoon-adopt-paired))
        ;; paired already with the old client's key: no QR code
-       (nm-boot))
-      (t (setq initial-buffer-choice #'neomoon-pair-buffer)
-         (neomoon-pair-from-apk)))
+       (nm-boot)))
+
+(require 'nm-boot)
+(unless nm-boot-started (setq initial-buffer-choice #'neomoon-pair-buffer))
+(neomoon-pair-from-apk)
 
 ;;; default.el ends here
