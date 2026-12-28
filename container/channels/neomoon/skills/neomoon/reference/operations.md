@@ -19,7 +19,7 @@ The Wayland socket of a container with a display (`/run/claude-wayland.d/wayland
 one: the host's user unit `neomoon-wayland` has the compositor listen there as a security context
 (`wp_security_context_v1`), so no client in a container can bind the virtual pointer or keyboard,
 screen copy or an input method. Do not look for a way around it. The row `neomoon.wayland`
-(`/opt/homun/wayland-globals` lists the globals behind the socket) fails when one of them is offered; then
+(`/opt/neomoon/wayland-globals` lists the globals behind the socket) fails when one of them is offered; then
 tell the user to run `neom emacs` and `neom container restart --with-editor` on the host. A
 compositor without the protocol gives no socket at all (no frames; the tty and the phone still
 work) unless the user sets the host config key `wayland_unfiltered`
@@ -64,7 +64,7 @@ keeps its checks and rate limits. No answer within a few seconds means the host 
 running: ask the user for `neom host show` on the host.
 
 From inside the container:
-`sh /opt/homun/request-update.sh [force]` asks the host to recreate this container on the
+`sh /opt/neomoon/request-update.sh [force]` asks the host to recreate this container on the
 current image (a staged one is taken then). It brings no new code and builds nothing. The
 container and everything in it end at once (background jobs included); you resume with
 `--continue`. Save your work and tell the user before you run it. It refuses while the
@@ -168,7 +168,7 @@ How each is done; the rules themselves are the playbook's.
 
 - **Live reload.** Call the Emacs MCP tool `live_reload` (`{from_rev?, to_rev?, files?}`, returns at once), then read `live_result` until it shows the files and any error. Do not `load_file` landed files one by one.
 - **Editor bugs.** Every Neomoon Emacs bug gets a tracker entry: `tracker add <repo> "<title>"` with the tags `editor-bug,errorwatch` (`errorwatch` for those the error watch caught). When the fix lands, add a note with the commit (`tracker note <id> "<commit>: <what>"`). Close it (`tracker state <id> DONE`) only after a live check: `live_result` clean and the behaviour seen, or the focused test run in the live daemon.
-- **Long commands on the board.** `/opt/homun/cmd/neomoon-track [--title "<title>"] -- <cmd>` shows a command as a `cmd` task with its elapsed time, last output line, progress and exit code. `x` on the row stops one.
+- **Long commands on the board.** `/opt/neomoon/cmd/neomoon-track [--title "<title>"] -- <cmd>` shows a command as a `cmd` task with its elapsed time, last output line, progress and exit code. `x` on the row stops one.
 - **The work queue.** A queued item is a prepared agent: a tracker NEXT entry with `:AGENT:` (type: implementer, researcher, triforce-lab, ...), `:BRIEF:` (the brief text, or the path of `~/claude/briefs/<id>.md`) and optional `:MODEL:`. The tracker is the one source of waiting work: Neomoon's Next view (`neomoon-board-next`) shows every NEXT entry, each with its owner (`:OWNER:`, else the manager), one line each until an agent takes one (`task: <id>` in its brief) or it turns DOING. The user opens a queued agent's brief with B (P pins the focus), orders with M-k/M-j or M-up/M-down, S marks one go-now (top of the queue and the flag `:GO:`), x drops (`docs/emacs-ui.md` and the skill's `ui.md` have the keys). They go as soon as they can: the budget governor's `budget` alarm with `+N slots` ends its first line with `next: #ID title` and its second line is that entry as JSON (the `tracker next` entry, brief included); an entry marked go-now alarms within 20 s (`go now (next: #ID title; ...)`), slots or not. `tracker next` prints the manager's queue in order as JSON (entries another role owns, the mechanic's, are left out) (each entry has `agent`, `brief` (the text; `brief-file` names the file), `model`, `go`); `tracker go <id>` flags go-now and moves it to the top; `tracker move <id> up|down|top|bottom` reorders; `tracker state <id> next` puts an entry last and any other state clears its order.
   **Your routine on a slots (or go now) alarm naming a queued item:** take the JSON of the alarm (or run `tracker next` and use its first entry), launch a subagent of the entry's `agent` type (with its `model` when set) whose prompt is the `brief` text plus a line `task: <id>`; the agent hook sets the entry DOING (it leaves the queue and the live agent row, with its wisp, takes its place). Launch one item per slot advised; with no `agent` use implementer. A queue-low alarm asks the user to prepare more from LATER.
 - **Decisions.** The user's decisions go into the decision log, `~/claude/context/decisions.org`, one entry each; read it before asking the user something already answered. Never put secrets or security details in it.

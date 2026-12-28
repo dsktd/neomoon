@@ -84,7 +84,7 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
   foreground `sleep` or `tail -f`. A hook (`poll-guard`) refuses a foreground Bash call that
   follows output, sleeps 10 s or more, or loops around a sleep: start the job in the background,
   then end your turn or do other work until the notification comes.
-- Start such a command as `/opt/homun/cmd/neomoon-track -- <command...>`: it runs unchanged and is
+- Start such a command as `/opt/neomoon/cmd/neomoon-track -- <command...>`: it runs unchanged and is
   a `cmd` task on the board with its elapsed time, last output line, progress and exit code.
 
 ## Builds and models

@@ -167,4 +167,4 @@ journalctl --user -u neomoon-host
 A recreate ends everything in the container; the sessions
 resume afterwards. Services with a `drain` (the build queue) are asked first to start nothing new and
 to finish what runs, for up to 10 minutes; with `--force` a job that is cut runs again afterwards. Scripts under `container/` are mounted at `/opt/homun` (the pinned checkout's), so most changes there need no image build. A session inside
-asks for a recreate on the current image with `sh /opt/homun/request-update.sh`, and a remote client's `M-x neomoon-remote-recreate` does the same; neither brings new code (see the skill's `reference/operations.md`).
+asks for a recreate on the current image with `sh /opt/neomoon/request-update.sh`, and a remote client's `M-x neomoon-remote-recreate` does the same; neither brings new code (see the skill's `reference/operations.md`).
