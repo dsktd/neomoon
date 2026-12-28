@@ -10,5 +10,5 @@ ids=$(jq -r '[.session_id // "", .agent_id // ""] | @tsv' 2>/dev/null) || exit 0
 [ "$ids" = "$(cat "$HOME/.claude/$role-session" 2>/dev/null)	" ] || exit 0
 mv "$f" "$f.told" 2>/dev/null || exit 0
 jq -nc --argjson n "$(cat "$f.told")" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:
-	"Neomoon: your context holds \($n / 1000 | floor)k tokens. Go on if the job needs them. At a good stopping point save your state and end your reply with the line <!-- compact: what to keep -->: you are compacted when the turn has ended."}}' 2>/dev/null
+	"Neomoon: your context holds \($n / 1000 | floor)k tokens. Go on with the job you are at. Once it is finished, never in the middle of it, save your state and end your reply with the line <!-- compact: what to keep -->: you are compacted when the turn has ended."}}' 2>/dev/null
 exit 0

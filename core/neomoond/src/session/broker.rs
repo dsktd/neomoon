@@ -513,13 +513,12 @@ struct Meter {
     /// Milliseconds, summed over the session's results.
     duration: u64,
     last: Option<Instant>,
-    /// The context size the session was last told of; 0 when it was not since the last compaction.
-    told: u64,
+    /// Whether the session was told how full it is since its last compaction.
+    told: bool,
 }
 
-/// The context size from which a session is told how full it is, and the growth until it is told again.
-const NOTICE_AT: u64 = 130_000;
-const NOTICE_EVERY: u64 = 100_000;
+/// The context size at which a session is told how full it is, once until its next compaction (the hard limit is 400k).
+const NOTICE_AT: u64 = 300_000;
 
 /// What to keep, when a reply's last line is `<!-- compact: what to keep -->`: the session asks for its
 /// own compaction (`container/playbook.md`, "Reading").
@@ -531,14 +530,9 @@ fn compact_wish(reply: &str) -> Option<&str> {
 impl Meter {
     /// The context size, when the session is to be told of it now.
     fn notice(&mut self) -> Option<u64> {
-        if self.tokens < NOTICE_AT {
-            self.told = 0;
-            return None;
-        }
-        (self.told == 0 || self.tokens >= self.told + NOTICE_EVERY).then(|| {
-            self.told = self.tokens;
-            self.tokens
-        })
+        let full = self.tokens >= NOTICE_AT;
+        let told = std::mem::replace(&mut self.told, full);
+        (full && !told).then_some(self.tokens)
     }
 
     fn see(
@@ -1934,12 +1928,11 @@ mod tests {
             meter.tokens = tokens;
             meter.notice()
         };
-        assert_eq!(at(129_999), None);
-        assert_eq!(at(140_000), Some(140_000));
-        assert_eq!(at(239_000), None);
-        assert_eq!(at(240_000), Some(240_000));
+        assert_eq!(at(299_999), None);
+        assert_eq!(at(310_000), Some(310_000));
+        assert_eq!(at(399_000), None);
         assert_eq!(at(60_000), None);
-        assert_eq!(at(131_000), Some(131_000));
+        assert_eq!(at(301_000), Some(301_000));
 
         assert_eq!(compact_wish("Done.\n\n<!-- compact: the crash, step 2 -->\n"), Some("the crash, step 2"));
         assert_eq!(compact_wish("<!-- compact: a -->\nMore."), None, "only the last line asks");
