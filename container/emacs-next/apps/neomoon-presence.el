@@ -1471,12 +1471,24 @@ Only the last 0.15 s count, so a pause before the release throws nothing."
         (cons (/ (- (cadr new) (cadr old)) dt) (/ (- (cddr new) (cddr old)) dt))
       '(0.0 . 0.0))))
 
+(defun neomoon-presence--wisp-rate (id)
+  "How fast wisp ID nears its place, per second, as the shader has it."
+  (* (+ 1.5 (* 0.15 8 (neomoon-presence--wisp-phase id))) (max 0.1 neomoon-presence-flight-speed)))
+
+(defun neomoon-presence--wisp-flight-left (w)
+  "Seconds until wisp W is within 24 pixels of its place, 0 when it is."
+  (let* ((k (neomoon-presence--wisp-rate (plist-get w :id))) (gone (max 0.0 (- (float-time) (plist-get w :hop))))
+         (from (plist-get w :from)) (to (plist-get w :to))
+         (far (sqrt (neomoon-presence--wisp-dist2 (car from) (cdr from) (car to) (cdr to)))))
+    (cl-loop for s from gone by 0.1
+             when (<= (* far (+ 1.0 (* k s)) (exp (- (* k s)))) 24) return (- s gone))))
+
 (defun neomoon-presence--wisp-pos (id from to mood amble t0 now &optional roam)
   "Where the shader draws wisp ID at shader time NOW: the Lisp twin of `at'.
 It hopped at T0 from FROM to TO (X . Y) in MOOD, ambling or not, roaming
 from home with ROAM."
   (let* ((seed (* 8 (neomoon-presence--wisp-phase id))) (ph (* seed 3.7))
-         (s (max (- now t0) 0.0)) (k (* (+ 1.5 (* 0.15 seed)) (max 0.1 neomoon-presence-flight-speed)))
+         (s (max (- now t0) 0.0)) (k (neomoon-presence--wisp-rate id))
          (y (if amble (let ((x (min 1.0 (/ s 2.4)))) (* x x (- 3 (* 2 x))))
               (- 1.0 (* (+ 1.0 (* k s)) (exp (- (* k s)))))))
          (dx (- (car to) (car from))) (dy (- (cdr to) (cdr from)))
@@ -2111,25 +2123,113 @@ spills over them; an empty REGION (a deletion) is the line it is on."
   "Wisp ID leaves its edit: mark the spot and let it go."
   (when-let* ((h (assoc id neomoon-presence--edit-held)))
     (setq neomoon-presence--edit-held (delq h neomoon-presence--edit-held))
-    (when (buffer-live-p (nth 1 h)) (neomoon-presence--edit-mark id (nth 1 h) (marker-position (nth 2 h)) (nth 3 h)))
-    (neomoon-presence-wisp-refresh)))
+    (when (buffer-live-p (nth 1 h)) (neomoon-presence--edit-mark id (nth 1 h) (marker-position (nth 2 h)) (nth 3 h)))))
 
-(defun neomoon-presence--edit-arrive (id pos)
-  "Wisp ID worked at POS in the current buffer: hold it there for a while.
+(defun neomoon-presence--edit-hold-at (id buf pos)
+  "Send wisp ID to its edit at POS in BUF and hold it there; nil if it cannot go.
 With `neomoon-presence-fishing-line' it hangs a little off the place, tied
 to it by a thread.  With reduced motion only the mark is left."
-  (let ((buf (current-buffer)) (spot (neomoon-presence--work-spot (cons (current-buffer) pos))))
-    (neomoon-presence--edit-release id)
-    (neomoon-presence--edit-unmark id buf)
-    (cond (neomoon-reduced-motion (neomoon-presence--edit-mark id buf pos (float-time)))
-          (spot (push (if neomoon-presence-fishing-line ; it hangs up and to the right, the line runs down to the text
+  (let ((spot (neomoon-presence--work-spot (cons buf pos))))
+    (cond (neomoon-reduced-motion (neomoon-presence--edit-mark id buf pos (float-time)) nil)
+          (spot (neomoon-presence--edit-release id)
+                (neomoon-presence--edit-unmark id buf)
+                (push (if neomoon-presence-fishing-line ; it hangs up and to the right, the line runs down to the text
                           (list id buf (copy-marker pos) (float-time) (cons (+ (car spot) 26) (- (cdr spot) 22))
                                 (cons (- (car spot) 14) (cdr spot)))
                         (list id buf (copy-marker pos) (float-time) spot))
                       neomoon-presence--edit-held)
-                (neomoon-defer (lambda () (neomoon-presence--edit-release id)) neomoon-presence--edit-hold
-                               (list 'neomoon-presence-edit id))
-                (neomoon-presence-wisp-refresh)))))
+                (neomoon-presence-wisp-refresh)
+                t))))
+
+;; A wisp finishes what it acts out: its edits are jobs, done in turn.  It
+;; flies to one, works there once it has arrived, stays a moment, and only
+;; then goes to the next; edits close together are one job.
+
+(defconst neomoon-presence--edit-dwell 1.5 "Seconds a wisp works at an edit before it goes to its next.")
+(defconst neomoon-presence--edit-near 3 "Lines between two edits that still are one job.")
+(defconst neomoon-presence--edit-most 4 "Jobs that wait for a wisp at most; the oldest is dropped.")
+(defconst neomoon-presence--edit-late 8 "Seconds after which a wisp that did not arrive works all the same.")
+(defvar neomoon-presence--edit-jobs nil
+  "Alist of wisp id to its jobs, the one it is at first.
+A job is a plist: :buf, :beg and :end (markers), :removed (characters), :at
+when it was begun and :done once it was played.")
+
+(defun neomoon-presence--edit-soon (id fn secs)
+  "Call FN with ID in SECS seconds, in place of what wisp ID was to do next."
+  (let ((name (list 'neomoon-presence-edit id)))
+    (neomoon-sched-cancel name)
+    (neomoon-defer (lambda () (funcall fn id)) secs name)))
+
+(defun neomoon-presence--edit-near-p (job region)
+  "Non-nil when REGION of the current buffer is close to JOB, one not played yet."
+  (and (eq (plist-get job :buf) (current-buffer)) (not (plist-get job :done))
+       (let ((beg (max (car region) (plist-get job :beg))) (end (min (cdr region) (plist-get job :end))))
+         (or (<= beg end) (<= (count-lines end beg) neomoon-presence--edit-near)))))
+
+(defun neomoon-presence--edit-add (id region removed)
+  "Wisp ID changed REGION of the current buffer, REMOVED characters gone.
+It is part of a job close by that it has not played yet, else its last one."
+  (let* ((cell (assoc id neomoon-presence--edit-jobs))
+         (job (cl-find-if (lambda (j) (neomoon-presence--edit-near-p j region)) (cdr cell))))
+    (if job
+        (progn (set-marker (plist-get job :beg) (min (car region) (plist-get job :beg)))
+               (set-marker (plist-get job :end) (max (cdr region) (plist-get job :end)))
+               (plist-put job :removed (+ (max 0 removed) (plist-get job :removed))))
+      (setq job (list :buf (current-buffer) :beg (copy-marker (car region)) :end (copy-marker (cdr region) t)
+                      :removed (max 0 removed) :at nil :done nil))
+      (if (not cell)
+          (progn (push (list id job) neomoon-presence--edit-jobs)
+                 (neomoon-presence--edit-start id))
+        (setcdr (last cell) (list job))
+        (when (> (length (cddr cell)) neomoon-presence--edit-most) (pop (cddr cell)))))))
+
+(defun neomoon-presence--edit-start (id)
+  "Send wisp ID to its first job; past one that is not shown any more."
+  (let* ((job (cadr (assoc id neomoon-presence--edit-jobs))) (buf (plist-get job :buf)))
+    (plist-put job :at (float-time))
+    (if (and (buffer-live-p buf)
+             (neomoon-presence--edit-hold-at
+              id buf (with-current-buffer buf (min (point-max) (max (plist-get job :beg) (1- (plist-get job :end)))))))
+        (neomoon-presence--edit-play id)
+      (neomoon-presence--edit-next id))))
+
+(defun neomoon-presence--edit-play (id)
+  "Wisp ID works at its first job if it is there, else once it is.
+One that made way for the user's typing is waited for too."
+  (when-let* ((job (cadr (assoc id neomoon-presence--edit-jobs))))
+    (let* ((w (neomoon-presence--wisp-find id))
+           (left (cond ((or (null w) (plist-get w :fade)) 0)
+                       ((equal (plist-get w :to) (nth 4 (assoc id neomoon-presence--edit-held))) (neomoon-presence--wisp-flight-left w))
+                       (t 0.5))))
+      (if (and (> left 0) (< (- (float-time) (plist-get job :at)) neomoon-presence--edit-late))
+          (neomoon-presence--edit-soon id #'neomoon-presence--edit-play left)
+        (plist-put job :done t)
+        (when (buffer-live-p (plist-get job :buf))
+          (neomoon-presence--motes id (plist-get job :buf)
+                                   (cons (marker-position (plist-get job :beg)) (marker-position (plist-get job :end)))
+                                   (plist-get job :removed)))
+        (neomoon-presence--edit-soon id #'neomoon-presence--edit-next neomoon-presence--edit-dwell)))))
+
+(defun neomoon-presence--edit-next (id)
+  "Wisp ID is done with its first job: the next, else it rests there a while."
+  (when-let* ((cell (assoc id neomoon-presence--edit-jobs)))
+    (pop (cdr cell))
+    (if (cdr cell) (neomoon-presence--edit-start id)
+      (setq neomoon-presence--edit-jobs (delq cell neomoon-presence--edit-jobs))
+      (when (assoc id neomoon-presence--edit-held)
+        (neomoon-presence--edit-soon id #'neomoon-presence--edit-leave neomoon-presence--edit-hold)))))
+
+(defun neomoon-presence--edit-leave (id)
+  "Wisp ID leaves its last edit."
+  (neomoon-presence--edit-release id)
+  (neomoon-presence-wisp-refresh))
+
+(defun neomoon-presence--edit-forget ()
+  "Drop every job, and let go of the wisps held at an edit."
+  (dolist (id (delete-dups (mapcar #'car (append neomoon-presence--edit-jobs neomoon-presence--edit-held))))
+    (neomoon-sched-cancel (list 'neomoon-presence-edit id))
+    (neomoon-presence--edit-release id))
+  (setq neomoon-presence--edit-jobs nil))
 
 (defun neomoon-presence--edit-shape (id mood _spot)
   "Hold the wisp ID at its edit: (MOOD . SPOT), else nil."
@@ -2151,9 +2251,7 @@ to it by a thread.  With reduced motion only the mark is left."
       (unless (and id (neomoon-presence--glow id (current-buffer) region))
         (neomoon-presence--edit-flash region))
       (when id
-        (neomoon-presence--edit-arrive id (min (point-max) (max (car region) (1- (cdr region)))))
-        (neomoon-presence--motes id (current-buffer) region
-                                 (+ (- (length (cdr snap)) (length new)) (- (cdr region) (car region))))))))
+        (neomoon-presence--edit-add id region (+ (- (length (cdr snap)) (length new)) (- (cdr region) (car region))))))))
 
 (define-minor-mode neomoon-presence-edit-mode
   "Wisps fly to the edits made to the files shown, and flash them.
@@ -2376,6 +2474,7 @@ of the tab bar, the borders and the mode lines never open."
   (remove-hook 'post-command-hook #'neomoon-presence--way-after)
   (when neomoon-presence-game (funcall (plist-get neomoon-presence-game :drop)))
   (neomoon-presence--mail-forget)
+  (neomoon-presence--edit-forget)
   (neomoon-sched-cancel 'neomoon-presence-way)
   (setq neomoon-presence--way nil)
   (remove-hook 'neomoon-presence-wisp-shape-functions #'neomoon-presence--trip-shape)
