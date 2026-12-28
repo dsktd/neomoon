@@ -92,6 +92,23 @@ one unread reply, scout idle; the manager in focus."
      (should (funcall here 0))
      (should-not (funcall here 1)))))
 
+(ert-deftest neomoon-preset-machine-tells-the-most-pressing-thing-and-nothing-while-it-is-fine ()
+  (neomoon-preset-role-tabs-test--with
+   (cl-flet ((says (machine)
+               (neomoon-state-load "machine" machine)
+               (car (neomoon-preset--machine))))
+     (neomoon-state-load "tasks" nil)
+     (should-not (says nil))
+     (should-not (says '((load . t))))   ; nobody to name
+     (neomoon-state-load "tasks" '((tasks (t1 (id . "t1") (kind . "heavy") (title . "cargo: build") (state . "running") (where . "mechanic") (started . 1))
+                                          (t2 (id . "t2") (kind . "heavy") (title . "cargo: test") (state . "done") (where . "manager") (started . 2)))))
+     (should-not (says nil))
+     (should (equal "building · Mechanic" (says '((load . t)))))
+     (should (equal "disk low" (says '((disk . 40) (load . t)))))
+     (should (equal "memory low" (says '((memory . 3) (disk . 40) (load . t)))))
+     (should (equal 'neomoon-machine (caar (neomoon-preset-slot-tab))))
+     (should (listp (neomoon-preset--machine-read nil))))))
+
 (ert-deftest neomoon-preset-role-tabs-the-header-names-only-a-role-the-tabs-do-not-point-at ()
   (neomoon-preset-role-tabs-test--with
    (neomoon-state-load "ui/focus" '((role . "mechanic")))
