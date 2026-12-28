@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 
-# /opt/homun/shims first: its emacsclient logs every eval, whatever the Nix profiles carry.
-export PATH="/opt/homun/shims:$HOME/.local/bin:$PATH"
+# /opt/neomoon/shims first: its emacsclient logs every eval, whatever the Nix profiles carry.
+export PATH="/opt/neomoon/shims:$HOME/.local/bin:$PATH"
 
 # Whose container this is, and what its manifest says of it (role-manifest.sh: the m_* values)
 role=${CLAUDE_ROLE:-${NEOMOON_PRIMARY:-manager}}
@@ -35,7 +35,7 @@ flock "$HOME/.local/share/claude/.install.lock" sh -c \
 # the boot: the Debian copies keep working. Move an installed one with
 # `nix profile upgrade --profile /nix/var/nix/profiles/default tools`.
 profile=/nix/var/nix/profiles/default
-tools=/opt/homun/tools
+tools=/opt/neomoon/tools
 if [ ! -x "$profile/bin/gh" ]; then
 	(
 		flock 9 || exit
@@ -51,7 +51,7 @@ fi
 # the image (the container's own /usr/local/bin is writable and gone on a recreate,
 # so this runs on every start).
 [ -x /usr/local/bin/build-cores ] || printf '#!/bin/sh\nexec sh %s/build-cores "$@"\n' "$here" >/usr/local/bin/build-cores && chmod 0755 /usr/local/bin/build-cores
-[ -x /usr/local/bin/emacsclient ] || printf '#!/bin/sh\nexec sh /opt/homun/emacsclient-shim "$@"\n' > /usr/local/bin/emacsclient && chmod 0755 /usr/local/bin/emacsclient
+[ -x /usr/local/bin/emacsclient ] || printf '#!/bin/sh\nexec sh /opt/neomoon/emacsclient-shim "$@"\n' > /usr/local/bin/emacsclient && chmod 0755 /usr/local/bin/emacsclient
 
 # gh keeps its extensions in its data dir (~/.local/share/gh), which is not mounted,
 # so a recreate would lose them: point it at a directory inside the mounted
@@ -129,9 +129,9 @@ fi
 # the repo) and the host-local role files (/run/homun-roles/<key>.json, lib/roles.nu) laid over the
 # image's neutral roles.json, which the channel server and Emacs read. An identity only renames a
 # shipped role; a host-local file renames one too, and a key with no shipped role is a new role,
-# added whole (`"container": true` is its seat, as lib/roles.nu reads it). /opt/homun is read-only,
+# added whole (`"container": true` is its seat, as lib/roles.nu reads it). /opt/neomoon is read-only,
 # so the merge goes to /dev/shm/homun/roles.json (RAM, never published); readers prefer it and fall
-# back to /opt/homun/roles.json.
+# back to /opt/neomoon/roles.json.
 ids="$HOME/claude/.services/identities/roles.json"
 [ -s "$ids" ] || ids=/dev/null
 locs=$(ls "${NEOMOON_ROLES_DIR:-/run/homun-roles}"/*.json 2>/dev/null)
@@ -142,7 +142,7 @@ for f in $locs; do
 done
 if { [ "$ids" != /dev/null ] || [ -n "$locs" ]; } && {
 	{ [ -n "$locs" ] && jq -n 'reduce inputs as $x ({}; . + {(input_filename | split("/") | last | rtrimstr(".json")): $x})' $locs || echo '{}'; } >/tmp/roles.local
-} && jq -n --slurpfile r /opt/homun/roles.json --slurpfile i "$ids" --slurpfile l /tmp/roles.local '
+} && jq -n --slurpfile r /opt/neomoon/roles.json --slurpfile i "$ids" --slurpfile l /tmp/roles.local '
 	def look: {name, emoji, colour, subagents} | with_entries(select(.value != null));
 	($i[0] // {}) as $ids | ($l[0] // {}) as $loc
 	| reduce ($ids | to_entries[]) as $e ($r[0]; if has($e.key) then .[$e.key] += ($e.value | look) else . end)

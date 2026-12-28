@@ -24,7 +24,7 @@ from pathlib import Path
 
 import progress
 
-sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/homun"]  # container/ in the repo, /opt/homun deployed
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/neomoon"]  # container/ in the repo, /opt/neomoon deployed
 from neomoon_findings import edge_domain  # noqa: E402
 
 del sys.path[:2]

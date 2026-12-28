@@ -29,9 +29,9 @@ STATE = SERVICES / "heavy"
 AGENTS = HOME / ".claude/projects"
 AGENT_DAYS = 1
 RECORDS = Path(os.environ.get("NEOMOON_TASKS_DIR") or SERVICES / "tasks/records")
-# container/ in the repo; the installed copy runs from ~/claude/.services, so /opt/homun
+# container/ in the repo; the installed copy runs from ~/claude/.services, so /opt/neomoon
 DOOR = Path(__file__).resolve().parents[2] / "neomoon-task"
-DOOR = DOOR if DOOR.exists() else Path("/opt/homun/neomoon-task")
+DOOR = DOOR if DOOR.exists() else Path("/opt/neomoon/neomoon-task")
 TICK, IDLE = 2.0, 10.0
 SWEEP = 60.0  # seconds between two sweeps: running tasks of this place whose process is gone end lost
 HZ = os.sysconf("SC_CLK_TCK")

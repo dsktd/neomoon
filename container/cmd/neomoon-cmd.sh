@@ -1,6 +1,6 @@
 # neomoon-cmd.sh: the sh side of neomoon-cmd.nu. Source it, then report steps and the result:
 #
-#   . "${NEOMOON_CMD_LIB:-/opt/homun/cmd}/neomoon-cmd.sh"
+#   . "${NEOMOON_CMD_LIB:-/opt/neomoon/cmd}/neomoon-cmd.sh"
 #   cmd_steps build flash
 #   cmd_step build nix build ...      # a failing command ends the task failed and exits 1
 #   cmd_progress 0.5                  # a fraction, or: cmd_progress 3 10
@@ -10,7 +10,7 @@
 # Under `neom cmd` the task exists ($NEOMOON_TASK_ID); otherwise sourcing starts one for this
 # shell. Reporting never fails the script.
 
-_cmd_door="${NEOMOON_CMD_LIB:-/opt/homun/cmd}/../neomoon-task"
+_cmd_door="${NEOMOON_CMD_LIB:-/opt/neomoon/cmd}/../neomoon-task"
 _cmd_steps=0
 _cmd_done=0
 _cmd_step=

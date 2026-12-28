@@ -6,7 +6,7 @@
 ;; Neomoon itself is the tree container/emacs-next in the live checkout mount, started by
 ;; its init.el, so only a change to this file needs a new build.
 
-(load (expand-file-name "../emacs-next/init" (or (getenv "CLAUDE_EMACS_CONF") "/opt/homun/emacs")) nil t)
+(load (expand-file-name "../emacs-next/init" (or (getenv "CLAUDE_EMACS_CONF") "/opt/neomoon/emacs")) nil t)
 
 (setq doom-font (font-spec :family "JetBrains Mono" :size 11.0))
 ;; A new frame is white until Doom applies the theme from

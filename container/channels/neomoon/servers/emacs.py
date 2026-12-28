@@ -32,16 +32,16 @@ INSTRUCTIONS = (
 
 
 def slots_lib():
-    """container/editor_slots.py: the launcher checkout's, else (the installed plugin) /opt/homun's."""
+    """container/editor_slots.py: the launcher checkout's, else (the installed plugin) /opt/neomoon's."""
     here = os.path.dirname(os.path.realpath(__file__))
-    for folder in (os.path.normpath(os.path.join(here, "..", "..", "..")), "/opt/homun"):
+    for folder in (os.path.normpath(os.path.join(here, "..", "..", "..")), "/opt/neomoon"):
         path = os.path.join(folder, "editor_slots.py")
-        if os.path.basename(folder) in ("container", "homun") and os.path.isfile(path):
+        if os.path.basename(folder) in ("container", "homun", "neomoon") and os.path.isfile(path):
             spec = importlib.util.spec_from_file_location("editor_slots", path)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             return module
-    raise ImportError("no editor_slots.py beside the plugin or in /opt/homun")
+    raise ImportError("no editor_slots.py beside the plugin or in /opt/neomoon")
 
 
 editor_slots = slots_lib()

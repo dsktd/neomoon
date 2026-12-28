@@ -11,7 +11,7 @@ in=$(cat)
 case $in in *'"SubagentSt'* | *'"TaskStop"'*) printf '%s' "$in" | python3 "$(dirname "$0")/neomoon-task" agent >/dev/null 2>&1 ;; esac
 # a subagent's tool calls (agent_id set) fill its record's step, wait, progress and next
 case $in in *'"agent_id"'*) printf '%s' "$in" | python3 "$(dirname "$0")/neomoon-task" step >/dev/null 2>&1 ;; esac
-sh /opt/homun/is-role.sh primary || exit 0
+sh /opt/neomoon/is-role.sh primary || exit 0
 d=$HOME/claude/.services/events
 mkdir -p "$d" || exit 0
 line=$(printf '%s' "$in" | jq -c --argjson ts "$(date +%s)" '

@@ -5,7 +5,7 @@
 # transcript shows it live; token counts and duration come from the transcript's compact_boundary.
 # Always exits 0.
 in=$(cat)
-sh /opt/homun/is-role.sh primary || exit 0
+sh /opt/neomoon/is-role.sh primary || exit 0
 case $(printf '%s' "$in" | jq -r .hook_event_name 2>/dev/null) in
 PreCompact) state=running ;;
 SessionStart) state=done ;;

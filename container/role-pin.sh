@@ -4,7 +4,7 @@
 # pin the current session id in ~/.claude/<role>-session, so /clear, compaction or a fresh
 # session cannot leave a stale pin. Other sessions do nothing.
 role=${CLAUDE_ROLE:-manager}
-sh /opt/homun/is-role.sh "$role" || exit 0
+sh /opt/neomoon/is-role.sh "$role" || exit 0
 in=$(cat)
 id=$(printf '%s' "$in" | jq -r '.session_id // empty' 2>/dev/null)
 # Start-up timing (entrypoint.sh): on a start, compare this line with start.sh's `claude` line

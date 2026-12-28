@@ -14,7 +14,7 @@ here=$(pwd)
 # Another slot (claude-neomacs-b/run) runs this script with its own directory for state and socket;
 # the builds (links, GC roots) stay here, shared
 slot=${NEOMOON_SLOT_DIR:-$here}
-conf=${CLAUDE_EMACS_CONF:-/opt/homun/emacs}
+conf=${CLAUDE_EMACS_CONF:-/opt/neomoon/emacs}
 build() { [ -e "$1" ] || { echo "claude-neomacs: building $1 ($2)" >&2; nix build --no-update-lock-file -o "$1" "$2"; }; }
 # The host's own Neomacs (programs.neomoon.neomacsPackage, run.nu): fetched by its store path from
 # the host's cache (NEOMOON_NEOMACS_CACHE, "<url> <key>") and the container's substituters, and the
@@ -106,12 +106,12 @@ if [ -n "$pf_miss" ]; then
 	exit 1
 fi
 # The daemon can hang at its start: the watch records it and starts it again
-python3 -I "$(dirname "${CLAUDE_EMACS_CONF:-/opt/homun/emacs}")/start-watch" $$ "$slot/socket" "$slot" &
+python3 -I "$(dirname "${CLAUDE_EMACS_CONF:-/opt/neomoon/emacs}")/start-watch" $$ "$slot/socket" "$slot" &
 # Its own numbers, on a free port of the loopback (kept in the file for a look by hand), into the metrics store
 port=$(python3 -Ic 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 if [ -n "$port" ]; then
 	export NEOMACS_DIAGNOSTICS_PORT="$port"
 	printf '%s\n' "$port" >"$slot/diagnostics-port"
-	python3 -I "$(dirname "${CLAUDE_EMACS_CONF:-/opt/homun/emacs}")/neomacs-metrics" $$ "$port" "$slot" &
+	python3 -I "$(dirname "${CLAUDE_EMACS_CONF:-/opt/neomoon/emacs}")/neomacs-metrics" $$ "$port" "$slot" &
 fi
 exec "$NEOMACS_BIN" -q --init-directory="$slot/state/emacs" -l "$conf/init.el" --fg-daemon="$slot/socket"

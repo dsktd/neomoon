@@ -6,7 +6,7 @@
 set -u
 cd "$(dirname "$0")" || exit
 umask 077
-edge=/opt/homun/claude-edge
+edge=/opt/neomoon/claude-edge
 python3 -I "$edge" scrub
 # A test mapping never outlives the edge (no keep): a recreate or restart ends it
 rm -f test-route.json
@@ -15,7 +15,7 @@ rev=4fe25e12eb9f4c744966dd3de5a05246cf098601
 dumbpipe=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths \
 	"github:NixOS/nixpkgs/$rev#dumbpipe")/bin/dumbpipe || exit
 # The fixed one (edge-dumbpipe.nix) is built the first time, in minutes; the plain one serves until then
-fix=/opt/homun/edge-dumbpipe.nix
+fix=/opt/neomoon/edge-dumbpipe.nix
 [ -e dumbpipe ] && [ "$(cat .dumbpipe-inputs 2>/dev/null)" = "$rev $(cksum <"$fix")" ] || (
 	nice -n 19 nix --extra-experimental-features 'nix-command flakes' build --impure --cores 4 --max-jobs 1 \
 		--argstr rev "$rev" -f "$fix" -o dumbpipe && echo "$rev $(cksum <"$fix")" >.dumbpipe-inputs

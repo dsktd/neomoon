@@ -62,20 +62,20 @@ if [ "$m_boot" = true ]; then
 fi
 
 # channel_plugin <name>: make sure the plugin <name>@homun of the launcher's own marketplace
-# (container/channels, at /opt/homun/channels) is installed; exit 0 when it is. The
+# (container/channels, at /opt/neomoon/channels) is installed; exit 0 when it is. The
 # three `claude plugin` calls each start the CLI, so they are skipped when Claude Code's own
 # records already show the marketplace at that path and the plugin installed at the version
 # the marketplace ships, with its cached copy in place and its .mcp.json unchanged. Anything
 # missing, different or unreadable runs the calls, as every start did before.
 channel_plugin() {
-	cp_mkt=/opt/homun/channels
+	cp_mkt=/opt/neomoon/channels
 	cp_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins
 	cp_src=$(jq -r --arg n "$1" '.plugins[] | select(.name == $n) | .source' "$cp_mkt/.claude-plugin/marketplace.json" 2>/dev/null | head -n 1)
 	cp_want=$(jq -r '.version // empty' "$cp_mkt/$cp_src/.claude-plugin/plugin.json" 2>/dev/null)
 	cp_path=$(jq -r --arg k "$1@homun" --arg v "$cp_want" '.plugins[$k][]? | select(.version == $v) | .installPath' "$cp_dir/installed_plugins.json" 2>/dev/null | head -n 1)
 	if [ -n "$cp_src" ] && [ -n "$cp_want" ] && [ -n "$cp_path" ] &&
 		[ -f "$cp_path/.claude-plugin/plugin.json" ] && cmp -s "$cp_mkt/$cp_src/.mcp.json" "$cp_path/.mcp.json" &&
-		jq -e --arg p "$cp_mkt" '.homun.source.path == $p' "$cp_dir/known_marketplaces.json" >/dev/null 2>&1; then
+		[ "$(readlink -f "$(jq -r '.homun.source.path // empty' "$cp_dir/known_marketplaces.json" 2>/dev/null)")" = "$(readlink -f "$cp_mkt")" ]; then
 		return 0
 	fi
 	claude plugin marketplace add "$cp_mkt" >/dev/null 2>&1
@@ -121,15 +121,15 @@ fi
 # pronouns and emoji from agent.json (agent-get), filled into the {{...}} of identity.md, or of an identity_file
 # named there. The `identity` text of a role's host-local file goes first.
 if [ "$m_identity" = agent ]; then
-	ag=/opt/homun/agent-get
+	ag=/opt/neomoon/agent-get
 	identity_src=$("$ag" identity_file)
-	[ -r "$identity_src" ] || identity_src=/opt/homun/identity.md
+	[ -r "$identity_src" ] || identity_src=/opt/neomoon/identity.md
 	identity=$(sed -e "s/{{name}}/$("$ag" name)/g" -e "s/{{short}}/$("$ag" short)/g" \
 		-e "s/{{subj}}/$("$ag" subj)/g" -e "s/{{obj}}/$("$ag" obj)/g" -e "s/{{poss}}/$("$ag" poss)/g" \
 		-e "s/{{emoji}}/$("$ag" emoji)/g" "$identity_src")
 else
 	identity_src="$HOME/claude/.services/identities/$role.md"
-	[ -r "$identity_src" ] || identity_src="/opt/homun/$role/identity.md"
+	[ -r "$identity_src" ] || identity_src="/opt/neomoon/$role/identity.md"
 	identity=$(cat "$identity_src" 2>/dev/null)
 fi
 identity=$(printf '%s\n\n' "$identity"; cat "$here/$role/CLAUDE.md" "$here/playbook.md" 2>/dev/null)
@@ -159,7 +159,7 @@ fi
 # `session.settings`: a settings file under container/, written with its @HOME@ filled in to the
 # role's state directory and passed as --settings
 settings=""
-if [ -n "$m_settings" ] && mkdir -p "$state_dir" && sed "s|@HOME@|$HOME|g" "/opt/homun/$m_settings" >"$state_dir/settings.json"; then
+if [ -n "$m_settings" ] && mkdir -p "$state_dir" && sed "s|@HOME@|$HOME|g" "/opt/neomoon/$m_settings" >"$state_dir/settings.json"; then
 	settings="$state_dir/settings.json"
 fi
 
@@ -169,10 +169,10 @@ fi
 	"$here/role-settings" "$HOME/.claude/settings.json" "${m_seed_settings:+$here/$m_seed_settings}" /run/claude-settings.json ||
 	echo "start.sh: the $role's settings were not refreshed; the last ones stay" >&2
 
-# A role may bring its own start-up, /opt/homun/<role>/start.sh, sourced here: credentials,
+# A role may bring its own start-up, /opt/neomoon/<role>/start.sh, sourced here: credentials,
 # anything it adds to its identity or first prompt, a wake channel of its own (chan_flag).
 chan_flag=""
-[ ! -r "/opt/homun/$role/start.sh" ] || . "/opt/homun/$role/start.sh"
+[ ! -r "/opt/neomoon/$role/start.sh" ] || . "/opt/neomoon/$role/start.sh"
 
 # The wake channel, `wake.channel`: the channel server of container/channels as the plugin
 # `plugin` (its events read source="<its server>"), behind a token of its own in `state`, with
@@ -210,7 +210,7 @@ trap 'kill $watch_pids 2>/dev/null' EXIT
 while IFS='|' read -r w_needs w_log w_cmd; do
 	[ -n "$w_cmd" ] || continue
 	[ "$w_needs" != channel ] || [ -n "$chan_up" ] || continue
-	sh "/opt/homun/$w_cmd" >>"${w_log:-/dev/null}" 2>&1 &
+	sh "/opt/neomoon/$w_cmd" >>"${w_log:-/dev/null}" 2>&1 &
 	watch_pids="$watch_pids $!"
 done <<WATCH
 $m_watch

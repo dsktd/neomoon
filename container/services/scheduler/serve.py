@@ -57,7 +57,7 @@ STARTED = time.time()
 
 try:  # the Neomoon event log (a fire on request); no helper, no events
     sys.path[:0] = [
-        "/opt/homun",
+        "/opt/neomoon",
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."),
     ]
     from neom_events import emit

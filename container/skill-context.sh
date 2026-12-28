@@ -4,7 +4,7 @@
 # without the model having to load it (it skipped it once for a whole day). The topic files of
 # reference/ stay on demand. Claude Code adds what this prints to the context.
 cat >/dev/null
-dir=${NEOMOON_SKILL_DIR:-/opt/homun/channels/neomoon/skills/neomoon}
+dir=${NEOMOON_SKILL_DIR:-/opt/neomoon/channels/neomoon/skills/neomoon}
 [ -r "$dir/SKILL.md" ] || exit 0
 echo "The neomoon skill is loaded below (it is the rules for working in this container). Its reference files are in $dir/reference/: read the one for a topic before working on it."
 echo

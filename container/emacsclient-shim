@@ -9,7 +9,7 @@ for a in "$@"; do
 done
 for a in "$@"; do
 	case $a in
-	-e | --eval | --eval=* | --evaluate) exec python3 -I /opt/homun/homun-eval "$@" ;;
+	-e | --eval | --eval=* | --evaluate) exec python3 -I /opt/neomoon/homun-eval "$@" ;;
 	esac
 done
 exec "$real" "$@"

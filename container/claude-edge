@@ -38,7 +38,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-sys.path[:0] = [str(Path(__file__).resolve().parent), "/opt/homun"]  # beside this script in the repo, /opt/homun deployed
+sys.path[:0] = [str(Path(__file__).resolve().parent), "/opt/neomoon"]  # beside this script in the repo, /opt/neomoon deployed
 from neomoon_findings import edge_domain  # noqa: E402
 
 del sys.path[:2]

@@ -7,7 +7,7 @@
 # the session's turn, and its Stop never comes for them, so they would leave `busy` standing
 # after the turn ended and hold the user channel's queue (scheduler-go/user.go) for good.
 in=$(cat)
-sh /opt/homun/is-role.sh primary || exit 0
+sh /opt/neomoon/is-role.sh primary || exit 0
 [ -n "$(printf '%s' "$in" | jq -r '.agent_id // ""' 2>/dev/null)" ] && exit 0
 ev=$(printf '%s' "$in" | jq -r .hook_event_name 2>/dev/null)
 d=$HOME/claude/.services/busy

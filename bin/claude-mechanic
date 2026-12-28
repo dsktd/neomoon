@@ -32,10 +32,10 @@ import subprocess
 import sys
 import time
 
-try:  # container/ in the repo, /opt/homun deployed
+try:  # container/ in the repo, /opt/neomoon deployed
     sys.path[:0] = [
         os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "container"),
-        "/opt/homun",
+        "/opt/neomoon",
     ]
     import neomoon_findings as shared
 finally:

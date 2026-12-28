@@ -17,7 +17,7 @@
 # Runs only in the claude-emacs container (the `only` file; CLAUDE_ROLE=editor), started by emacs-container.sh.
 set -u
 cd "$(dirname "$0")" || exit
-conf=${CLAUDE_EMACS_CONF:-/opt/homun/emacs}
+conf=${CLAUDE_EMACS_CONF:-/opt/neomoon/emacs}
 # (the two old names are those of a container created before the rename)
 config=${NEOMOON_USER_CONFIG:-${NEOMOON_COCKPIT_CONFIG:-}}
 profile=/nix/var/nix/profiles/emacs

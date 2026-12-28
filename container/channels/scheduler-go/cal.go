@@ -140,7 +140,7 @@ func calWho() map[string]string {
 	}
 	if role == "manager" {
 		// The Manager's name and emoji are the agent identity (agent.json), not the registry's.
-		for _, f := range []string{os.Getenv("CLAUDE_AGENT_FILE"), "/run/claude-agent.json", filepath.Join(os.Getenv("HOME"), "claude/.services/identities/agent.json"), "/opt/homun/agent.json"} {
+		for _, f := range []string{os.Getenv("CLAUDE_AGENT_FILE"), "/run/claude-agent.json", filepath.Join(os.Getenv("HOME"), "claude/.services/identities/agent.json"), "/opt/neomoon/agent.json"} {
 			b, err := os.ReadFile(f)
 			if f == "" || err != nil {
 				continue
@@ -176,7 +176,7 @@ func rolesFile() string {
 			return p
 		}
 	}
-	return "/opt/homun/roles.json"
+	return "/opt/neomoon/roles.json"
 }
 
 // calServe handles one client: the message is everything it sends before closing its write side.

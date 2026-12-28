@@ -25,7 +25,7 @@ def main [neom: string = "neom"] {
     let checks = $doctor | get -o checks | default []
     let fails = $checks | where status == fail
     let daemon = $checks | where {|c| $c.id in [neomoon.daemon neomoon.editor] }
-    let roles = try { ^podman exec claude-manager cat /opt/homun/roles.json | from json } catch { null }
+    let roles = try { ^podman exec claude-manager cat /opt/neomoon/roles.json | from json } catch { null }
     let primaries = if $roles == null { [] } else { $roles | transpose key r | where {|x| $x.r.primary? == true } | get key }
     let extra = $up | where {|n| $n starts-with "claude-" or $n starts-with "homun-" } | where $it not-in [claude-manager claude-emacs]
     let home = $env.HOME | path join claude

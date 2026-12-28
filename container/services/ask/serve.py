@@ -24,7 +24,7 @@ import threading
 import sys
 from pathlib import Path
 
-sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/homun"]  # container/ in the repo, /opt/homun deployed
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/neomoon"]  # container/ in the repo, /opt/neomoon deployed
 from unixhttp import Reject, serve  # noqa: E402
 
 DIR = Path(os.environ.get("ASK_DIR") or Path(__file__).resolve().parent)
@@ -34,7 +34,8 @@ TIMEOUT = float(os.environ.get("ASK_TIMEOUT", "90"))
 JOBS = int(os.environ.get("ASK_JOBS", "3"))
 MAX_BODY = 16384
 MODEL = re.compile(r"[a-z][a-z0-9.-]{0,40}")
-SEARCH = "sh /opt/homun/neomoon-ask-search"
+SEARCH = "sh /opt/neomoon/neomoon-ask-search"
+OLD_SEARCH = "sh /opt/homun/neomoon-ask-search"  # still allowed: the same directory
 SYSTEM = (
     "You answer the user's quick side question in a small pane. Be brief and plain. "
     f"You cannot act. To look something up in the conversation with the user, run `{SEARCH} <text>` "
@@ -60,7 +61,7 @@ def validate(raw):
 
 
 def command(model):
-    return [CLAUDE, "-p", "--model", model, "--tools", "Bash", "--allowedTools", f"Bash({SEARCH} *)",
+    return [CLAUDE, "-p", "--model", model, "--tools", "Bash", "--allowedTools", f"Bash({SEARCH} *)", f"Bash({OLD_SEARCH} *)",
             "--strict-mcp-config", "--no-session-persistence", "--settings", '{"disableAllHooks":true}',
             "--append-system-prompt", SYSTEM]
 

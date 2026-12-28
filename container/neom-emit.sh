@@ -1,6 +1,6 @@
 # neom-emit.sh: the shell helper that puts an event on the Neomoon event log (`neomoond events
 # emit`, see docs/state.md). Sourced by the producers:
-#   . /opt/homun/neom-emit.sh
+#   . /opt/neomoon/neom-emit.sh
 #   neom_emit <src> <kind> <key> [<data json>]   # in the background, returns at once
 #   neom_emit_json '<{src,kind,key,data} json>'  # the same, the whole event as one JSON object
 #   neom_emit_run <emit args...|->               # in the foreground (stdin for "-"): the engine of both
