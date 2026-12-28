@@ -1049,7 +1049,7 @@ def --env snapshot-before-recreate [] {
     let r = ^just -f ($SCRIPT_DIR | path join justfile) snap pre-recreate | complete
     if $r.exit_code != 0 {
         let why = $r.stderr | str trim | lines | last 1 | append "" | first
-        error make {msg: $"snapshot of .bare/.services failed, so the container was not recreated: ($why)\nThis needs a passwordless sudoers rule for `bcachefs subvolume snapshot` (see the comment block in the justfile), or remove ~/.config/claude/snapshots to turn snapshots off."}
+        error make {msg: $"snapshot of .bare/.services failed, so the container was not recreated: ($why)\nThis needs a passwordless sudoers rule for `bcachefs subvolume snapshot` \(see the comment block in the justfile\), or remove ~/.config/claude/snapshots to turn snapshots off."}
     }
 }
 
