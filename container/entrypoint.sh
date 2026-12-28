@@ -132,7 +132,7 @@ fi
 # image's neutral roles.json, which the channel server and Emacs read. An identity only renames a
 # shipped role; a host-local file renames one too, and a key with no shipped role is a new role,
 # added whole (`"container": true` is its seat, as lib/roles.nu reads it). /opt/neomoon is read-only,
-# so the merge goes to /dev/shm/homun/roles.json (RAM, never published); readers prefer it and fall
+# so the merge goes to /dev/shm/neomoon/roles.json (RAM, never published); readers prefer it and fall
 # back to /opt/neomoon/roles.json.
 ids="$HOME/claude/.services/identities/roles.json"
 [ -s "$ids" ] || ids=/dev/null
@@ -154,10 +154,10 @@ if { [ "$ids" != /dev/null ] || [ -n "$locs" ]; } && {
 			| if .seat == null and .container == true then .seat = {kind: "container", name: "homun-\($e.key)"} else . end
 			| .name //= $e.key)
 		end)' >/tmp/roles.merged 2>/dev/null; then
-	mkdir -p /dev/shm/homun && cat /tmp/roles.merged >/dev/shm/homun/roles.json && chmod 644 /dev/shm/homun/roles.json
+	mkdir -p /dev/shm/neomoon && cat /tmp/roles.merged >/dev/shm/neomoon/roles.json && chmod 644 /dev/shm/neomoon/roles.json
 fi
 rm -f /tmp/roles.merged /tmp/roles.local
-[ -s /dev/shm/homun/roles.json ] && export ROLES_FILE=/dev/shm/homun/roles.json
+[ -s /dev/shm/neomoon/roles.json ] && export ROLES_FILE=/dev/shm/neomoon/roles.json
 
 # Seed the persisted global config (~/.config/git, mounted by run.nu; git uses it
 # while ~/.gitconfig is absent) with the gh account as the

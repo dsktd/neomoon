@@ -23,7 +23,7 @@
 //!   from its *Warnings* buffer (app `neomoon-health-warnings`). Served like `look`.
 //!
 //! - `role-colours`: `{"colours": {<role>: "#rrggbb"}}` from the role registry (`ROLES_FILE`, default
-//!   `/dev/shm/homun/roles.json`), the roles' own colours; a remote client fits them to its palette.
+//!   `/dev/shm/neomoon/roles.json`), the roles' own colours; a remote client fits them to its palette.
 //!
 //! - `tracker`: `{"tracker": {<id>: {"state","title","tags","milestone"}}}`, every entry of the tracker
 //!   file that has an `:ID:`; the board draws the trains' items and the milestones' progress from it.
@@ -439,7 +439,7 @@ pub fn role_colours_doc(file: &Path) -> Value {
 }
 
 fn roles_file() -> PathBuf {
-    std::env::var_os("ROLES_FILE").filter(|v| !v.is_empty()).map_or_else(|| PathBuf::from("/dev/shm/homun/roles.json"), PathBuf::from)
+    std::env::var_os("ROLES_FILE").filter(|v| !v.is_empty()).map_or_else(|| PathBuf::from("/dev/shm/neomoon/roles.json"), PathBuf::from)
 }
 
 fn dir_of(args: &[String]) -> PathBuf {

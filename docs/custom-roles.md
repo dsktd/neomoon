@@ -119,7 +119,7 @@ with `@root`, `@home` or `@state`):
   The conversation is logged as JSON lines `{ts, who: user|bot|error, text}` in
   `~/claude/.services/<key>-chat/<client>.jsonl`; a failure is an `error` turn and the text goes
   back into the compose box. On the phone the gateway asks the socket (`session` is the device's name) and
-  streams the log back, so the chat works there too. It reaches the editors through the registry (`/dev/shm/homun/roles.json`).
+  streams the log back, so the chat works there too. It reaches the editors through the registry (`/dev/shm/neomoon/roles.json`).
 
 ```json
 {

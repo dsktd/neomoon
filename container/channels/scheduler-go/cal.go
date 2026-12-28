@@ -168,7 +168,7 @@ func calWho() map[string]string {
 // /dev/shm (identities included; a session started by podman exec has no ROLES_FILE), else the
 // image's read-only /opt copy.
 func rolesFile() string {
-	for _, p := range []string{os.Getenv("ROLES_FILE"), "/dev/shm/homun/roles.json"} {
+	for _, p := range []string{os.Getenv("ROLES_FILE"), "/dev/shm/neomoon/roles.json"} {
 		if p == "" {
 			continue
 		}
