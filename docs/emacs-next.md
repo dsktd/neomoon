@@ -366,7 +366,7 @@ only when all of these pass, and otherwise names the failing check and changes n
 
 1. `soak`: a slot with live code (`editor/dev`'s when it is one) took main when it had the commit on this host (main's
    reflog, not the commit's date), by a start or a whole `live reload`, at least `--soak` minutes ago, and `emacs/errors.jsonl` holds no `stall` or `unhandled` record of
-   that slot since then.
+   that slot since then. An `unhandled` one whose signature was logged before that too is not the commit's and does not count.
 2. `next-check`: `bin/neomoon-next-check` on a clean checkout of `<rev>` (size caps, timers, readers, compile,
    every `tests/el-next` test, among them `neomoon-remote-test.el`).
 3. `remote-say`: the gateway's `go test -run ^TestRemoteSay`.

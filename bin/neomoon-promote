@@ -13,7 +13,7 @@ neomoon-promote --first
   soak         the development slot (a slot with live code, editor/dev's when it is one) took main by a start or
                a `live reload` once main had <rev> on this host (its reflog), has run it for
                --soak minutes (default 10; 0 skips the wait), and wrote no `stall` or `unhandled`
-               record to emacs/errors.jsonl since then
+               record to emacs/errors.jsonl since then (an `unhandled` one logged before it too does not count)
 --replace <reason> lets a <rev> that is not a descendant of the good one replace it (a good line of
 cherry-picks superseded by main): every check still runs, the reason goes into the log, and from then on
 the ratchet is forward-only from <rev> again.
@@ -124,7 +124,7 @@ def soak_failure(svc, sha, minutes, repo=ROOT, now=None):
         return f"dev slot {letter} took its code before main had the candidate here: `live reload`"
     if now - start < minutes * 60:
         return f"dev slot {letter} has run it {(now - start) / 60:.1f} of {minutes:g} minutes"
-    bad = []
+    bad, known = [], set()
     try:
         lines = (svc / "emacs/errors.jsonl").read_text(errors="replace").splitlines()
     except OSError:
@@ -135,6 +135,11 @@ def soak_failure(svc, sha, minutes, repo=ROOT, now=None):
             at = datetime.strptime(rec["ts"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
         except (ValueError, KeyError, TypeError):
             continue
+        if rec.get("kind") == "unhandled" and rec.get("id"):
+            if at < start:
+                known.add(rec["id"])  # an old chat drawn again logs its old error: not the candidate's
+            elif rec["id"] in known:
+                continue
         if rec.get("kind") in BAD_KINDS and at >= start and rec.get("slot", letter) in (letter, ""):
             bad.append(f"{rec['ts']} {rec['kind']}: {str(rec.get('message', ''))[:80]}")
     if bad:
