@@ -94,6 +94,9 @@ review inbox (a decision runs `bin/neom-review decide` and tells the manager `[d
   chips, checks, meter, slider, toggle, selector, countdown, secret) are drawn as buttons; an answer comes back as the user's
   `[clicked ID on UUID]` or `[set ID=VALUE on UUID]` (a say op). Syntax: the `transcript-widgets` skill.
   Buttons in a row are one answer; a `checklist` takes any number of its rows, a `form` sends several widgets at once.
+  A `widgetry` block that does not read is written again by the `haiku` service and drawn in place, on the desktop: with the
+  same texts, ids and confirms, else it is refused and the block shows its error. The repairs are in
+  `.services/emacs/widget-repairs.json`, each logged as a `warning` of `widget-repair`; the transcript keeps what you wrote.
 - A click on a button, link or Live row in the text presses it only when it is short: one held longer than
   `neomoon-click-max-time` (0.3 s; nil: any click presses) only moves point, so selecting text by hand presses
   nothing. It is on the settings page (C-c n s). Not on a phone; hold and drag buttons keep their gestures.
