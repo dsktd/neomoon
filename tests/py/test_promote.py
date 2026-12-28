@@ -98,6 +98,18 @@ class PromoteTests(unittest.TestCase):
                                + json.dumps({"ts": ts, "kind": "warning", "slot": "b"}) + "\n")
         self.assertEqual(self.run_promote()[0], 0)
 
+    def test_an_unhandled_error_from_before_the_start_does_not_count_again(self):
+        def rec(after, ident, kind="unhandled"):
+            ts = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(time.time() + after))
+            return json.dumps({"ts": ts, "kind": kind, "slot": "b", "id": ident}) + "\n"
+
+        self.errors.write_text(rec(-90000, "old") + rec(5, "old") + rec(5, "new"))
+        self.assertIn("logged 1 ", self.run_promote()[1])
+        self.errors.write_text(rec(-90000, "old", "stall") + rec(5, "old", "stall"))
+        self.assertEqual(self.run_promote()[0], 1)
+        self.errors.write_text(rec(-90000, "old") + rec(5, "old"))
+        self.assertEqual(self.run_promote()[0], 0)
+
     def test_the_dev_slot_must_have_soaked(self):
         code, msg = self.run_promote(soak=10)
         self.assertEqual(code, 1)
