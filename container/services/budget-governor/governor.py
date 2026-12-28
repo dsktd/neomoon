@@ -250,11 +250,10 @@ def record_tick(path, out, deadline, end_pct):
 
 
 def gaming():
-    if (SERVICES / "locks/gaming").exists():
-        return "lock file"
-    st = read_json(SERVICES / "status/status.json", {})
-    g = st.get("game") or {}
-    return "game running" if g.get("running") else None
+    """The host service's look for a game (lib/games.nu); a file older than 5 minutes says nothing."""
+    st = read_json(SERVICES / "host/status.json", {})
+    running = (st.get("game") or {}).get("running") and time.time() - st.get("ts", 0) < 300
+    return "game running" if running else None
 
 
 def open_outputs():

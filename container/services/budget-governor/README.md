@@ -27,7 +27,7 @@ hours left`), `projected_advised` the same at the advised count. While `projecte
    held, so it cannot wind up. Gains in `gains.json`
    (`kp`, `ki`, `i_cap`, `rate_min`, `rate_max`, `rate_default`, `max_agents`,
    `min_disk_gb`, `queue_min`).
-4. **Hold** (no new slots) when `locks/gaming` exists or `status.json` says a game
+4. **Hold** (no new slots) when `host/status.json` says a game
    runs, or disk free < 100 GB. At most 12 agents.
 5. **state.json**: target, actual, error, slots, per-container agent counts, the measured rate and
    its source, the queue length, model mix, reason, and the integral and history the next pass resumes from.

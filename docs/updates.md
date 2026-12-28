@@ -148,7 +148,7 @@ mechanic, else the previous image). `--no-gate` is for a caller that checks by i
   30 s; at the service's start before the image is synced, the editor first), writes the status snapshot for `neom doctor` (`host/status.json`) and checks the filed
   reports (every 120 s);
 - holds the role containers at the CPU limit (`neom cpu`, `lib/cpu.nu`, at the supervise tick): the chosen
-  mode, or `low` while a game runs;
+  mode, or `low` while a game runs, which it looks for itself where `programs.neomoon.games` is on (`lib/games.nu`);
 - turns on lingering for its user at its start (`lib/linger.nu`), without which systemd ends the containers at the
   last logout; when the system refuses, its log and `neom doctor` say the command to run;
 - sweeps the task list at the supervise tick, so a `neom cmd` cut off with its terminal ends as lost;

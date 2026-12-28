@@ -10,7 +10,7 @@ model"); inside a container its port is the relay on 127.0.0.1. The GPU lock is 
 Exit codes, with one line on stderr for each refusal:
   0 answered   2 bad usage
   3 the backend is not declared, switched off (.services/local-model/off) or its key file is unreadable
-  4 gaming: the GPU belongs to the game (locks/gaming, or status.json game.running)
+  4 gaming: the GPU belongs to the game (host/status.json, game.running)
   5 the GPU is busy: locks/gpu.lock was not free within --gpu-wait seconds (default 30)
   6 the server is unreachable, timed out or answered with an error
 """
@@ -46,10 +46,9 @@ def read_json(path, fallback):
 
 def gaming():
     """Same test as gaming() in container/services/budget-governor/governor.py."""
-    if (SERVICES / "locks/gaming").exists():
-        return "lock file"
-    game = read_json(SERVICES / "status/status.json", {}).get("game") or {}
-    return "game running" if game.get("running") else None
+    st = read_json(SERVICES / "host/status.json", {})
+    running = (st.get("game") or {}).get("running") and time.time() - st.get("ts", 0) < 300
+    return "game running" if running else None
 
 
 def refuse(code, why):

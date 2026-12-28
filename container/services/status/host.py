@@ -1,11 +1,9 @@
-"""Host-side state for status.json: presence, the GPU lock holder and running games.
+"""Host-side state for status.json: presence and the GPU lock holder.
 
 Each field is None when its source is missing, so a reader shows unknown, never a default.
 """
 
 import os
-import subprocess
-import threading
 import time
 
 SERVICES = os.environ.get("CLAUDE_SERVICES_DIR") or os.path.expanduser(
@@ -55,60 +53,6 @@ def gpu():
     return {"held": h is not None, "holder": h}
 
 
-class Games:
-    """games-running in a background thread every INTERVAL s (it ssh-es to the Deck and settop, up to ~40 s).
-
-    It prints one line per running game and exits 1 if any; a line with "unknown" means a device did not answer.
-    """
-
-    INTERVAL = 60
-
-    def __init__(self):
-        self.last = {"running": None, "lines": [], "age_s": None}
-        self.at = None
-        threading.Thread(target=self.loop, daemon=True).start()
-
-    def probe(self):
-        script = os.path.join(LOCKS, "games-running")
-        if not os.path.exists(script):
-            return {"running": None, "lines": []}
-        out = subprocess.run(
-            ["sh", script], check=False, capture_output=True, text=True, timeout=90
-        )
-        lines = [l for l in out.stdout.splitlines() if l.strip()]
-        known = [l for l in lines if "unknown" not in l]
-        running = (
-            True
-            if out.returncode == 1 and known
-            else (False if out.returncode == 0 else None)
-        )
-        return {"running": running, "lines": lines}
-
-    def loop(self):
-        while True:
-            try:
-                self.last, self.at = self.probe(), time.time()
-            except (OSError, subprocess.SubprocessError):
-                self.last, self.at = {"running": None, "lines": []}, time.time()
-            time.sleep(self.INTERVAL)
-
-    def get(self):
-        return {
-            **self.last,
-            "age_s": None if self.at is None else int(time.time() - self.at),
-        }
-
-
-_games = None
-
-
-def games():
-    global _games
-    if _games is None:
-        _games = Games()
-    return _games.get()
-
-
 def busy():
     """Work in flight per claude-busy, from the count the status line keeps (the file is removed at 0)."""
     n = read(os.path.join(SERVICES, "manager/busy"))
@@ -119,6 +63,5 @@ def host():
     return {
         "presence": presence(),
         "gpu": gpu(),
-        "games": games(),
         "busy": busy(),
     }

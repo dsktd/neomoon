@@ -283,6 +283,7 @@
       });
 
       checks = forAllSystems (pkgs: {
+        games = import ./nix/games-check.nix pkgs;
         neomoond-parity = (neomoond pkgs).overrideAttrs (old: {
           pname = "neomoond-parity";
           src = self;

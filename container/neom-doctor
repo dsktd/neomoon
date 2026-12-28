@@ -183,7 +183,9 @@ def host [st: any, age: any]: nothing -> list<record> {
     } else {
         check Host host.linger lingering fail "off: the containers stop at the last logout" "on the host: sudo loginctl enable-linger $USER"
     }
-    let cpu = if $st == null or ($st.cpu? | default null) == null { null } else {
+    let cpu = if $st == null or ($st.cpu? | default null) == null { null } else if $st.game?.error? != null {
+        check Host host.cpu cpu warn $"($st.cpu.summary); the look for games failed: ($st.game.error)" "on the host: journalctl --user -u neomoon-host"
+    } else {
         check Host host.cpu cpu ok $st.cpu.summary (if $st.cpu.game { "held low while a game runs; on the host: neom cpu <full|half|low|N|CPUSET> sets the mode it returns to" } else { "on the host: neom cpu <full|half|low|N|CPUSET>" })
     }
     let disks = if $st == null { [] } else { $st.disk | each {|d| disk-check Host $d } }

@@ -7,7 +7,6 @@ GET /status.json on 127.0.0.1 (Grafana's Cockpit), and the same in the file stat
 Environment: CLAUDE_SERVICES_DIR (default ~/claude/.services).
 """
 
-import glob
 import json
 import os
 import subprocess
@@ -25,7 +24,6 @@ SERVICES = os.environ.get("CLAUDE_SERVICES_DIR") or os.path.expanduser(
     "~/claude/.services"
 )
 SCAN = os.environ.get("CLAUDE_SERVICES_SCAN") or "/run/claude-services"
-HOME = os.path.expanduser("~/claude")
 SOURCE_ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError)
 _cache = {}
 _lock = threading.Lock()
@@ -107,10 +105,9 @@ def services():
 
 
 def game():
-    logs = glob.glob(os.path.join(HOME, "nx2navi/NX2navi/build/*/logs/play-*.log"))
-    if not logs:
-        raise OSError("no play log")
-    return {"running": time.time() - max(map(os.path.getmtime, logs)) < 120}
+    """The host service's look for a running game, null on a host that does not look (lib/games.nu)."""
+    with open(os.path.join(SERVICES, "host/status.json")) as f:
+        return json.load(f).get("game")
 
 
 def gather():

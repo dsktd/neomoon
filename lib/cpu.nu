@@ -110,13 +110,6 @@ export def summary [mode: string, game: bool, ncpu: int]: nothing -> string {
     if $game and $mode != low { $"low, ($what): a game runs, chosen ($mode)" } else { $"($eff), ($what)" }
 }
 
-# Whether a game runs, from the status service's file (ts of the probe at most 5 minutes old)
-export def game-running []: nothing -> bool {
-    let f = $env.HOME | path join claude .services status status.json
-    let g = try { open $f | get host.games } catch { return false }
-    $g.running? == true and (($g.age_s? | default 0) < 300)
-}
-
 # The cpuset a container boots with: `~/.config/claude/cpuset` (empty file: none), else `cpuset` of the host config
 export def boot []: nothing -> string {
     let f = $env.HOME | path join .config claude cpuset
@@ -130,9 +123,8 @@ export def containers []: nothing -> list<record> {
 }
 
 # For status.json of the host service: {mode, effective, game, ncpu, summary}
-export def status []: nothing -> record {
+export def status [game: bool]: nothing -> record {
     let mode = chosen
-    let game = game-running
     let n = ncpu
     {mode: $mode, effective: (effective $mode $game), game: $game, ncpu: $n, summary: (summary $mode $game $n)}
 }
