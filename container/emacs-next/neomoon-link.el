@@ -288,14 +288,14 @@ The plain snapshot that comes back holds the older turns (the owner's 20)."
   "By connection, the (TURN EPOCH . CALLBACK) of the `get turn' in flight.")
 (defun neomoon-shim-earlier-id (key)
   "The id of the newest turn of the session KEY whose blocks are not held."
-  (let* ((turns (neomoon-get key 'turns)) (held (alist-get 'turn (car (neomoon-get key 'blocks))))
+  (let* ((turns (neomoon-get key 'turns)) (held (alist-get 'turn (car (neomoon-get key 'blocks)))) (meta (neomoon-state-meta key))
          (i (seq-position turns held (lambda (x id) (equal (alist-get 'id x) id)))))
-    (and i (> i 0) (> (or (plist-get (neomoon-state-meta key) :base) 0) 0) (alist-get 'id (nth (1- i) turns)))))
+    (and i (> i 0) (not (plist-get meta :lost)) (> (or (plist-get meta :base) 0) 0) (alist-get 'id (nth (1- i) turns)))))
 
 (defun neomoon-shim--refill (conn want &optional stuck)
   "Hold CONN's earlier turns until it has WANT; STUCK: the last ask held none."
   (let* ((key (neomoon-shim-key conn)) (id (neomoon-shim-earlier-id key)) (have (length (neomoon-get key 'blocks))))
-    (cond ((>= have want))
+    (cond ((or (>= have want) (plist-get (neomoon-state-meta key) :lost)))
           ((and id (not stuck)) (neomoon-shim-earlier (neomoon-shim--conn-role conn) id (lambda (held) (neomoon-shim--refill conn want (not (and held (> held 0)))))))
           (t (neomoon-report 'resync "neomoon-shim" (format "%s: refilled to %d of %d blocks" key have want))))))
 
@@ -333,6 +333,9 @@ blocks taken, or nil."
   (pcase-let ((`(,id ,epoch . ,done) (gethash conn neomoon-shim--asked)))
     (when (and done (or (null msg) (equal id (alist-get 'id msg))))
       (remhash conn neomoon-shim--asked)
+      ;; the owner's journal lost its oldest file: what is held is all there is
+      (when-let* (((equal (alist-get 'error msg) "no such turn")) (key (neomoon-shim-key conn)))
+        (neomoon-state-set-meta key (plist-put (copy-sequence (neomoon-state-meta key)) :lost t)))
       (funcall done (neomoon-state-hold-below (neomoon-shim-key conn) epoch (alist-get 'blocks msg))))))
 
 (defun neomoon-shim--said (conn msg)

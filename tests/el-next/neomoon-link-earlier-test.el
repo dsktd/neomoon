@@ -101,6 +101,16 @@
     (should-not got)
     (should-not writes)))
 
+(ert-deftest neomoon-earlier-a-turn-the-journal-lost-ends-the-transcript ()
+  "The owner lists it but its file was rotated away: no repair, and no more asking."
+  (neomoon-earlier-test--with
+    (let* ((said nil) (neomoon-report-functions (list (lambda (_k _s message &rest _) (push message said)))))
+      (neomoon-shim--refill conn 99)
+      (answer "{\"type\":\"turn\",\"id\":\"t0\",\"error\":\"no such turn\"}")
+      (should-not said)
+      (should-not (neomoon-shim-earlier-id "session/t"))
+      (should (equal (ids) '("b2" "b3"))))))
+
 (provide 'neomoon-link-earlier-test)
 ;;; neomoon-link-earlier-test.el ends here
 
