@@ -7,7 +7,7 @@
 # tracked file, and no commit that was never published. Until 2026-12-26 the published main was one
 # parentless commit, replaced at every publish, so ancestry cannot say what was published: a commit
 # counts as published when it is reachable from the pinned commit, from the commit this code last
-# moved the checkout to (homun-pin in its git directory), from a remote-tracking ref of origin or from anything such
+# moved the checkout to (neomoon-pin in its git directory), from a remote-tracking ref of origin or from anything such
 # a ref pointed to before (its reflog). Comparing HEAD with origin/main alone called every older
 # publish a local commit as soon as a fetch had moved origin/main on, and the checkout then stayed
 # where it was for good.
@@ -91,10 +91,14 @@ export def head [dir: path]: nothing -> string {
     if $r.exit_code == 0 { $r.stdout | str trim } else { "" }
 }
 
-# In the checkout's git directory: .git is a file (gitdir: ...) in a worktree, so ask git where
+# In the checkout's git directory: .git is a file (gitdir: ...) in a worktree, so ask git where.
+# A record under the old name stays in use, as an older launcher reads only that one.
 def record-file [dir: path]: nothing -> path {
-    let p = out $dir [rev-parse --path-format=absolute --git-path homun-pin]
-    if $p == "" { $dir | path join .git homun-pin } else { $p }
+    let files = [neomoon-pin homun-pin] | each {|n|
+        let p = out $dir [rev-parse --path-format=absolute --git-path $n]
+        if $p == "" { $dir | path join .git $n } else { $p }
+    }
+    $files | where {|f| $f | path exists } | get -o 0 | default $files.0
 }
 
 # Why the checkout must stay where it is, or "" when it holds nothing of the user's own

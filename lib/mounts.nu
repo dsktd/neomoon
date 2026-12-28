@@ -27,7 +27,7 @@ export def --env add [container: string, path: path, mode: string, until: any = 
     let live = $pid != null and $path in (ns mounted $container)
 
     if $live and not $saved {
-        error make {msg: $"($path) is a container mount not managed by homun.toml"}
+        error make {msg: $"($path) is a container mount that `neom mount add` did not make"}
     }
 
     save-entries ($entries | where path != $path | append $entry)
@@ -44,7 +44,7 @@ export def --env remove [container: string, path: path] {
     let entries = load
 
     if $path not-in $entries.path {
-        error make {msg: $"($path) is not in homun.toml"}
+        error make {msg: $"($path) is not a saved mount"}
     }
 
     let pid = live-pid $container

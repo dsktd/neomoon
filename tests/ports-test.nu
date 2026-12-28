@@ -47,7 +47,7 @@ def sandbox []: nothing -> record {
             HOME: ($dir | path join home)
             PATH: ($env.PATH | prepend ($dir | path join bin))
             NEOMOON_CONFIG: ($dir | path join config.json)
-            NEOMOON_TOML: ($dir | path join homun.toml)
+            NEOMOON_TOML: ($dir | path join neomoon.toml)
             NEOMOON_CONTAINERENV: ($dir | path join not-a-container)
             NEOMOON_FLAKE: "1"
             NEOMOON_PROC_NET: ($dir | path join net)

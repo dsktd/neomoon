@@ -245,14 +245,14 @@ def test-dryrun []: nothing -> list<record> {
     }
 }
 
-# The saved mounts or ports (`key`) of a sandbox: its homun.toml
+# The saved mounts or ports (`key`) of a sandbox: its neomoon.toml
 def saved [sb: record, key: string]: nothing -> list {
     open (toml $sb) | get $key
 }
 
-# Write a sandbox's homun.toml
+# Write a sandbox's neomoon.toml
 def toml [sb: record, doc?: record]: nothing -> path {
-    let file = $sb.home | path join .config neomoon homun.toml
+    let file = $sb.home | path join .config neomoon neomoon.toml
     if $doc != null { mkdir ($file | path dirname); $doc | to toml | save -f $file }
     $file
 }
