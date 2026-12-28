@@ -1196,6 +1196,13 @@ last line, so what is within a window's height above it will be seen."
     (should (equal (neomoon-transcript--unmarked "Done.\n\n<!-- compact: step 2 -->\n" nil) "Done."))
     (should (equal (neomoon-transcript--unmarked "A `<!-- compact: x -->` line." nil) "A `<!-- compact: x -->` line."))))
 
+(ert-deftest neomoon-transcript-a-compact-command-is-not-drawn-as-a-message ()
+  (let ((kind (lambda (text) (neomoon-transcript--kind `((type . "user") (id . "u1") (text . ,text)) (make-hash-table :test #'equal)))))
+    (should-not (funcall kind "/compact"))
+    (should-not (funcall kind "/compact step 2\nand the rest"))
+    (should (eq (funcall kind "/compaction is what?") 'user))
+    (should (eq (funcall kind "handle the /compact commands") 'user))))
+
 (ert-deftest neomoon-transcript-catchup-nothing-unread-without-a-marker ()
   (neomoon-transcript-catchup-test--with nil
     (should (= (neomoon-transcript-catchup-count "manager") 0))))
