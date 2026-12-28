@@ -494,6 +494,198 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
 
 
 
+;;;; Side links: a host paired beside home, followed over its own tunnel
+
+(defvar neomoon-remote-side-test--queue nil "Requests not answered: (HOST METHOD PATH BODY CALLBACK), newest first.")
+(defvar neomoon-remote-side-test--down nil "The links that cannot be reached: host names, `home' for home.")
+(defvar neomoon-remote-side-test--links nil "What `neomoon-boot-sides' says.")
+
+(defun neomoon-remote-side-test--request (method path body _secs callback)
+  "Queue the request with the link it goes over; one that is down fails at once."
+  (let ((host (neomoon-remote-peer-host (or neomoon-remote-link--current neomoon-remote-link--home))))
+    (push (list host method path body callback) neomoon-remote-side-test--queue)
+    (when (member (or host 'home) neomoon-remote-side-test--down)
+      (funcall callback (cons nil "cannot connect to the gateway")))))
+
+(defun neomoon-remote-side-test--answer (host prefix code text)
+  "Answer the oldest request to HOST (nil: home) whose path starts with PREFIX."
+  (let ((req (car (last (seq-filter (lambda (r) (and (equal (car r) host) (string-prefix-p prefix (nth 2 r))))
+                                    neomoon-remote-side-test--queue)))))
+    (unless req (error "No %s to %s among %S" prefix host (mapcar (lambda (r) (list (car r) (nth 2 r))) neomoon-remote-side-test--queue)))
+    (setq neomoon-remote-side-test--queue (delq req neomoon-remote-side-test--queue))
+    (funcall (nth 4 req) (if code (cons code (cons text "")) (cons nil text)))
+    req))
+
+(defun neomoon-remote-side-test--paths (host)
+  "The paths of the requests not answered to HOST."
+  (mapcar (lambda (r) (nth 2 r)) (seq-filter (lambda (r) (equal (car r) host)) neomoon-remote-side-test--queue)))
+
+(defun neomoon-remote-side-test--conn (role)
+  "The connection that follows ROLE."
+  (gethash role neomoon-shim--conns))
+
+(defmacro neomoon-remote-side-test--with (&rest body)
+  "Run BODY on a device with a side link to the host laptop, a scripted gateway on each."
+  (declare (indent 0))
+  `(neomoon-remote-link-test--with
+     (let* ((neomoon-remote-link--sides nil) (neomoon-remote--cached nil) (neomoon-roles nil)
+            (neomoon-remote-dir (file-name-as-directory neomoon-root))
+            (neomoon-remote-side-test--queue nil) (neomoon-remote-side-test--down nil)
+            (neomoon-remote-side-test--links '(("laptop" :url "http://127.0.0.1:19443/" :key "kk")))
+            (neomoon-remote-link-request-function #'neomoon-remote-side-test--request))
+       (cl-letf (((symbol-function 'neomoon-boot-sides) (lambda () neomoon-remote-side-test--links))
+                 ((symbol-function 'neomoon-defer) #'ignore)
+                 ((symbol-function 'neomoon-idle) (lambda (fn &rest _) (funcall fn))))
+         (unwind-protect (progn ,@body)
+           (mapc #'neomoon-shim-disconnect (neomoon-shim-roles)))))))
+
+(defun neomoon-remote-side-test--laptop-says (&rest keys)
+  "Sync the side links and let laptop name KEYS as its roles."
+  (neomoon-remote-sides-sync)
+  (neomoon-remote-side-test--answer "laptop" "roles" 200 (json-serialize `((roles . ,(vconcat keys))))))
+
+(defconst neomoon-remote-side-test--home-hosts
+  '((self . "desktop") (hosts (laptop ((key . "old") (name . "Old"))) (vps ((key . "manager"))))
+    (words "vps"))
+  "Home's word of the other hosts, the side linked one among them.")
+
+(ert-deftest neomoon-remote-side-a-role-opens-reads-and-sends-with-home-off ()
+  (neomoon-remote-side-test--with
+    (setq neomoon-remote-side-test--down '(home))
+    (neomoon-remote-side-test--laptop-says "manager" "mechanic")
+    (should (equal (neomoon-role-others) '("laptop:manager" "laptop:mechanic")))
+    (should (neomoon-shim-words-p "laptop"))
+    ;; opened as a plain role of laptop's gateway, applied to the device's own document
+    (neomoon-remote-side-test--answer "laptop" "state/session/manager?" 200 neomoon-remote-link-test--snap)
+    (should (eq (neomoon-get "ui/shim/laptop:manager" 'state) 'live))
+    (should (equal (neomoon-get "session/laptop:manager" 'session 'v) 1))
+    (neomoon-remote-link--get "laptop:manager" "result" "t1" #'ignore)
+    (should (member "result?role=manager&id=t1" (neomoon-remote-side-test--paths "laptop")))
+    (let* ((id (neomoon-op-say "laptop:manager" "hi there"))
+           (req (neomoon-remote-side-test--answer "laptop" "act" 200 "{\"ok\":true}"))
+           (body (json-parse-string (nth 3 req) :object-type 'alist)))
+      (should (equal (alist-get 'id body) id))
+      (should (equal (alist-get 'role (alist-get 'args body)) "manager"))
+      (should (equal (alist-get 'text (alist-get 'args body)) "hi there")))
+    (neomoon-shim-read "laptop:manager" "b1")
+    (let ((body (json-parse-string (nth 3 (neomoon-remote-side-test--answer "laptop" "op" 200 "{\"type\":\"ack\",\"id\":\"x\",\"ok\":true}"))
+                                   :object-type 'alist)))
+      (should (equal (list (alist-get 'role body) (alist-get 'op body)) '("manager" "read"))))
+    ;; home's own asks fail and take nothing of laptop away
+    (neomoon-remote--roles-ask)
+    (should (member "laptop:mechanic" (neomoon-role-others)))
+    (should (neomoon-remote-side-test--conn "laptop:mechanic"))))
+
+(ert-deftest neomoon-remote-side-home-works-with-the-side-host-off ()
+  (neomoon-remote-side-test--with
+    (neomoon-ui-set "hosts" '((self . "desktop") (hosts (laptop ((key . "manager") (name . "Kept")))) (words)))
+    (setq neomoon-remote-side-test--down '("laptop"))
+    (neomoon-remote-sides-sync)
+    (neomoon-shim-connect "m")
+    (neomoon-remote-side-test--answer nil "state/session/m?" 200 neomoon-remote-link-test--snap)
+    (neomoon-op-say "m" "still here")
+    (let ((body (json-parse-string (nth 3 (neomoon-remote-side-test--answer nil "act" 200 "{\"ok\":true}"))
+                                   :object-type 'alist)))
+      (should (equal (alist-get 'role (alist-get 'args body)) "m")))
+    ;; laptop's roles stay as last known, and it is said where the user looks
+    (should (equal (neomoon-role-others) '("laptop:manager")))
+    (should (eq (neomoon-get "ui/shim/laptop:manager" 'state) 'down))
+    (should (string-match-p "not connected" (nth 1 (car (neomoon-get "ui/links")))))
+    ;; home's word of it, stale or new, is not used
+    (neomoon-remote--hosts-sync neomoon-remote-side-test--home-hosts)
+    (should (equal (neomoon-role-others) '("vps:manager" "laptop:manager")))
+    (should (equal (alist-get 'name (neomoon-role-info "laptop:manager")) "Kept"))
+    (should (equal (neomoon-get "ui/hosts" 'words) '("vps" "laptop")))
+    (should (equal (neomoon-get "ui/hosts" 'self) "desktop"))))
+
+(ert-deftest neomoon-remote-side-asks-a-silent-host-again-soon-then-less-often ()
+  (neomoon-remote-side-test--with
+    (let (waits)
+      (cl-letf (((symbol-function 'neomoon-defer)
+                 (lambda (_ &optional secs name) (when (equal name '(neomoon-remote-side-roles "laptop")) (push secs waits)))))
+        (setq neomoon-remote-side-test--down '("laptop"))
+        (neomoon-remote-sides-sync)
+        (dotimes (_ 8) (neomoon-remote--side-ask "laptop"))
+        (should (equal (reverse waits) '(1 2 4 8 16 32 60 60 60)))
+        (setq neomoon-remote-side-test--down nil waits nil)
+        (neomoon-remote--side-ask "laptop")
+        (neomoon-remote-side-test--answer "laptop" "roles" 200 "{\"roles\":[]}")
+        (should (equal waits '(60)))))))
+
+(ert-deftest neomoon-remote-side-takes-over-a-role-that-went-through-home ()
+  (neomoon-remote-side-test--with
+    (let ((neomoon-remote-side-test--links nil))
+      (neomoon-remote--hosts-sync neomoon-remote-side-test--home-hosts))
+    (should (member "state/session/laptop:old?" (mapcar (lambda (p) (substring p 0 (1+ (string-search "?" p))))
+                                                        (neomoon-remote-side-test--paths nil))))
+    (setq neomoon-remote-side-test--queue nil)
+    (neomoon-remote-sides-sync)
+    (should (equal (car (neomoon-remote-side-test--paths "laptop")) "roles"))
+    (should (seq-some (lambda (p) (string-prefix-p "state/session/old?" p)) (neomoon-remote-side-test--paths "laptop")))
+    (should-not (neomoon-remote-side-test--paths nil))))
+
+(ert-deftest neomoon-remote-side-remove-takes-its-roles-and-home-counts-again ()
+  (neomoon-remote-side-test--with
+    (neomoon-remote--hosts-sync neomoon-remote-side-test--home-hosts)
+    (neomoon-remote-side-test--laptop-says "manager")
+    (should (string-match-p "laptop.*connected.*Remove" (neomoon-remote-links-head)))
+    (cl-letf (((symbol-function 'yes-or-no-p) #'always)
+              ((symbol-function 'neomoon-boot-side-remove)
+               (lambda (host) (should (equal host "laptop"))
+                 (setq neomoon-remote-side-test--links nil) (neomoon-remote-sides-sync))))
+      (neomoon-remote-link-remove "laptop"))
+    (should-not (neomoon-remote-side-test--conn "laptop:manager"))
+    (should-not neomoon-remote-link--sides)
+    (should (equal (neomoon-role-others) '("vps:manager")))
+    (should (equal (neomoon-get "ui/hosts" 'words) '("vps")))
+    (should-not (neomoon-remote-links-head))
+    (neomoon-remote--hosts-sync neomoon-remote-side-test--home-hosts)
+    (should (equal (neomoon-role-others) '("laptop:old" "vps:manager")))))
+
+(ert-deftest neomoon-remote-side-without-one-all-is-as-before ()
+  (neomoon-remote-side-test--with
+    (setq neomoon-remote-side-test--links nil)
+    (neomoon-remote-sides-sync)
+    (should-not (neomoon-get "ui/links"))
+    (neomoon-remote--hosts-sync neomoon-remote-side-test--home-hosts)
+    (should (equal (neomoon-get "ui/hosts") neomoon-remote-side-test--home-hosts))
+    (should (eq (neomoon-remote-link--of-role "laptop:old") neomoon-remote-link--home))
+    (should (seq-some (lambda (p) (string-prefix-p "state/session/laptop:old?" p))
+                      (neomoon-remote-side-test--paths nil)))))
+
+(ert-deftest neomoon-remote-side-channel-names-the-role-plainly-and-pushes-nothing-of-the-device ()
+  (neomoon-remote-side-test--with
+    (let* (pushed streams
+           (neomoon-remote-link-mux t) (neomoon-remote-link-push-functions (list (lambda (&rest a) (push a pushed))))
+           (neomoon-remote-link-stream-function
+            (lambda (path on-line on-end)
+              (push (list (neomoon-remote-peer-host neomoon-remote-link--current) path on-line on-end) streams)
+              #'ignore)))
+      (neomoon-remote-side-test--laptop-says "manager")
+      (should (equal (mapcar #'car streams) '("laptop")))
+      (let ((say (nth 2 (car streams))) (peer (alist-get "laptop" neomoon-remote-link--sides nil nil #'equal)))
+        (funcall say "{\"type\":\"hello\",\"mux\":1,\"sid\":\"s1\"}")
+        (neomoon-remote-link--mux-flush peer)
+        (let* ((req (neomoon-remote-side-test--answer "laptop" "mux/up" 200 "{\"ok\":true}"))
+               (frame (aref (alist-get 'frames (json-parse-string (nth 3 req) :object-type 'alist)) 0)))
+          (should (equal (alist-get 'doc frame) "session/manager")))
+        (funcall say (neomoon-remote-link-test--frame "session/manager" "e1" 3 neomoon-remote-link-test--snap))
+        (should (eq (neomoon-get "ui/shim/laptop:manager" 'state) 'live))
+        (funcall say "{\"type\":\"bundle\",\"version\":\"abc\"}")
+        (funcall say "{\"type\":\"upgrade\"}")
+        (should-not pushed)))))
+
+(ert-deftest neomoon-remote-side-upload-goes-to-the-roles-host ()
+  (neomoon-remote-side-test--with
+    (neomoon-remote-sides-sync)
+    (let ((file (make-temp-file "side-up" nil ".txt" "x")))
+      (unwind-protect
+          (progn (neomoon-remote-upload file #'ignore "laptop:manager")
+                 (neomoon-remote-upload file #'ignore "manager")
+                 (should (seq-some (lambda (p) (string-prefix-p "upload?" p)) (neomoon-remote-side-test--paths "laptop")))
+                 (should (seq-some (lambda (p) (string-prefix-p "upload?" p)) (neomoon-remote-side-test--paths nil))))
+        (delete-file file)))))
+
 ;;;; Telemetry: the device's signals go to the gateway
 
 (defvar nm-boot-version)

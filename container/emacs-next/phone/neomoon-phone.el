@@ -354,7 +354,8 @@ A content name (a file shared from another app) is copied out first."
        (if (car reply)
            (progn (neomoon-phone-attach--insert role name (cdr reply))
                   (message "Attached %s to the message for %s" name role))
-         (message "Not attached: %s" (cdr reply)))))))
+         (message "Not attached: %s" (cdr reply))))
+     role)))
 
 (defun neomoon-phone-screenshot-newest (&optional dirs)
   "The newest image file of DIRS, default `neomoon-phone-screenshot-dirs'.
@@ -434,7 +435,8 @@ The text is another app's, so it is quoted: not the user's own words."
                        (lambda (reply)
                          (if (not (car reply)) (say (format "%s was not uploaded: %s. Nothing was sent." name (cdr reply)))
                            (push (cons name (cdr reply)) paths)
-                           (next (cdr files)))))))))
+                           (next (cdr files))))
+                       role)))))
       (next (neomoon-phone-share--files id)))))
 
 (defun neomoon-phone-share-mine (id &optional role)

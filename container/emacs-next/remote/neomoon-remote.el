@@ -130,10 +130,13 @@ CODE is nil when the request failed, and TEXT is then the reason.")
 (cl-defstruct (neomoon-remote-peer (:constructor neomoon-remote-peer--make))
   host                                  ; nil: home
   url key                               ; a side link's; home's are the variables
-  chan (muxed (make-hash-table :test #'eq)) mux-off roles)
+  chan (muxed (make-hash-table :test #'eq)) mux-off roles
+  say (wait 1))                         ; a side link's state words, and its next ask's
 
 (defvar neomoon-remote-link--home (neomoon-remote-peer--make) "The link to home.")
 (defvar neomoon-remote-link--current nil "The peer of the request being made; nil is home.")
+(defvar neomoon-remote-link--sides nil
+  "The side links, (HOST . PEER): a host beside home, followed directly.")
 (defvar neomoon-remote-link--via (make-hash-table :test #'eq)
   "The peer each connection was opened on; one that is not here is home's.")
 
@@ -143,7 +146,26 @@ CODE is nil when the request failed, and TEXT is then the reason.")
 
 (defun neomoon-remote-link--peers ()
   "Every link, home first."
-  (list neomoon-remote-link--home))
+  (cons neomoon-remote-link--home (mapcar #'cdr neomoon-remote-link--sides)))
+
+(defun neomoon-remote-link--of-role (role)
+  "The peer ROLE is followed through: the side link of its host, else home.
+ROLE may be nil.  A paired host is always asked directly: there is no
+switching to home's word when its link fails."
+  (or (when-let* ((role) (host (neomoon-role-host role)))
+        (alist-get host neomoon-remote-link--sides nil nil #'equal))
+      neomoon-remote-link--home))
+
+(defun neomoon-remote-link--role (conn)
+  "The role of CONN as its link's gateway names it: plain on a side link."
+  (let ((role (neomoon-shim--conn-role conn)))
+    (if (neomoon-remote-peer-host (neomoon-remote-link--of conn)) (neomoon-role-key role) role)))
+
+(defun neomoon-remote-link--doc (conn)
+  "The document of CONN as its link's gateway names it."
+  (if (and (neomoon-remote-peer-host (neomoon-remote-link--of conn)) (not (neomoon-shim--conn-doc conn)))
+      (concat "session/" (neomoon-remote-link--role conn))
+    (neomoon-shim-key conn)))
 
 (defun neomoon-remote-link--job (name peer)
   "The name of PEER's queued job NAME: one of its own for a side link."
@@ -491,7 +513,7 @@ which the shim answers with its backoff and a resume."
   "Say OP of CONN on its link's channel: hello and snapshot subscribe, else post."
   (let ((peer (neomoon-remote-link--of conn)))
     (when-let* ((chan (neomoon-remote-peer-chan peer)))
-      (let ((name (alist-get 'op op)) (doc (neomoon-shim-key conn)))
+      (let ((name (alist-get 'op op)) (doc (neomoon-remote-link--doc conn)))
         (if (member name '("hello" "snapshot"))
             (let ((since (and (equal name "hello") (alist-get 'since op)))
                   (window (alist-get 'window op)))
@@ -503,7 +525,7 @@ which the shim answers with its backoff and a resume."
                peer))
           (puthash (alist-get 'id op) conn (neomoon-remote-link--chan-acks chan))
           (neomoon-remote-link--mux-queue
-           `((k . "op") (body . ((role . ,(neomoon-shim--conn-role conn)) ,@op))) peer))))))
+           `((k . "op") (body . ((role . ,(neomoon-remote-link--role conn)) ,@op))) peer))))))
 
 (defun neomoon-remote-link-act (action &optional callback)
   "Send ACTION, an alist the gateway's /act takes, on the channel or by POST.
@@ -532,9 +554,11 @@ channel's ack has none): CALLBACK gets the reply text, nil if it failed."
           (t (cons nil (format "the gateway answered %s %s" code
                                (string-trim (substring text 0 (min 80 (length text))))))))))
 
-(defun neomoon-remote-upload (file callback)
+(defun neomoon-remote-upload (file callback &optional role)
   "Upload FILE to the gateway as raw bytes; call CALLBACK with (OK . PATH).
-PATH is the saved file at the gateway, or the reason when OK is nil."
+PATH is the saved file at the gateway, or the reason when OK is nil.  The
+gateway is that of ROLE's link, so the path is one ROLE can read; home's
+without ROLE."
   (let ((name (url-hexify-string (file-name-nondirectory (directory-file-name file)))) body)
     (condition-case err
         (setq body (string-to-unibyte
@@ -543,7 +567,8 @@ PATH is the saved file at the gateway, or the reason when OK is nil."
     (when body
       (neomoon-remote-link--request
        "POST" (concat "upload?name=" name) body 120
-       (lambda (reply) (funcall callback (neomoon-remote-upload--reply reply)))))))
+       (lambda (reply) (funcall callback (neomoon-remote-upload--reply reply)))
+       (neomoon-remote-link--of-role role)))))
 
 ;;; Waking up
 
@@ -625,7 +650,7 @@ inside the previous poll's callback and end the loop for good."
   "Ask for the lines after SINCE (nil: a snapshot, of WINDOW turns if given).
 GEN says which poll this is."
   (neomoon-remote-link--request "GET"
-           (format "state/%s?wait=%d%s&kinds=%s&schema=%d%s" (neomoon-shim-key conn)
+           (format "state/%s?wait=%d%s&kinds=%s&schema=%d%s" (neomoon-remote-link--doc conn)
                    neomoon-remote-link-wait (if since (concat "&since=" since) "")
                    (string-join (neomoon-shim-kinds) ",") neomoon-shim-schema
                    (if window (format "&window=%d" window) ""))
@@ -660,7 +685,7 @@ GEN says which poll this is."
   "POST OP for CONN's role; its ack, or a reason, goes to the shim."
   (let ((id (alist-get 'id op)))
     (neomoon-remote-link--request "POST" "op"
-             (json-serialize (cons (cons 'role (neomoon-shim--conn-role conn)) op))
+             (json-serialize (cons (cons 'role (neomoon-remote-link--role conn)) op))
              neomoon-remote-link-op-wait
              (lambda (reply)
                (let* ((code (car reply)) (text (if (consp (cdr reply)) (cadr reply) (cdr reply)))
@@ -684,7 +709,7 @@ gateway's answer, `done', is the op's ack."
          (act `((id . ,id) (ts . ,(floor (float-time)))
                 ,@(if (equal name "say")
                       `((kind . "compose")
-                        (args . ((role . ,(neomoon-shim--conn-role conn)) (text . ,(alist-get 'text op))
+                        (args . ((role . ,(neomoon-remote-link--role conn)) (text . ,(alist-get 'text op))
                                  ,@(and (alist-get 'spoken op) '((spoken . "true"))))))
                     `((kind . ,name) (args . nil))))))
     (if-let* ((peer (neomoon-remote-link--of conn))
@@ -717,10 +742,6 @@ a gateway action (`neomoon-remote-link--acts'), else POST OP."
                                   (alist-get 'window op)))
             (t (neomoon-remote-link--post conn op))))))
 
-(defun neomoon-remote-link--of-role (_role)
-  "The peer ROLE is followed through."
-  neomoon-remote-link--home)
-
 (defun neomoon-remote-link--open (conn)
   "The shim's OPEN: a cell for CONN, and the function that stops it."
   (let ((cell (cons nil 0))
@@ -740,7 +761,9 @@ a gateway action (`neomoon-remote-link--acts'), else POST OP."
 (defun neomoon-remote-link--get (role what id callback)
   "FETCH of the remote transport: the gateway's GET WHAT (result or turn).
 CALLBACK gets the answer's line, or nil."
-  (neomoon-remote-link--request "GET" (format "%s?role=%s&id=%s" what (url-hexify-string role) (url-hexify-string id)) nil 30
+  (neomoon-remote-link--request "GET" (format "%s?role=%s&id=%s" what (url-hexify-string (if (neomoon-remote-peer-host (neomoon-remote-link--of-role role))
+                                                                                          (neomoon-role-key role) role))
+                                  (url-hexify-string id)) nil 30
            (lambda (reply)
              (funcall callback (and (eql (car reply) 200) (if (consp (cdr reply)) (cadr reply) (cdr reply)))))
            (neomoon-remote-link--of-role role)))
@@ -1552,12 +1575,21 @@ word (the user, 12-20).  A session of another host says it on its own tab."
 (declare-function neomoon-hosts-follow "neomoon-hosts" ())
 (declare-function neomoon-hosts-rename "neomoon-hosts" (ids))
 
-(defun neomoon-remote--hosts-sync (doc)
-  "Make DOC, what the gateway says of the other hosts, ui/hosts; follow them.
-nil when there are none, or the gateway knows of none.  A role that is gone
-takes its transcript with it, the kept one too; a host with another name keeps
-its drafts and waiting messages."
-  (neomoon-hosts-rename (alist-get 'ids doc))
+(defun neomoon-remote--hosts-merge (home held)
+  "HOME, what home says of the other hosts, with each side host as HELD has it.
+Home's word of such a host is not used; the user can write to each."
+  (if (null neomoon-remote-link--sides) home
+    (let* ((names (mapcar #'car neomoon-remote-link--sides))
+           (side-p (lambda (entry) (member (symbol-name (car entry)) names))))
+      `((self . ,(or (alist-get 'self home) (alist-get 'self held)))
+        (hosts ,@(seq-remove side-p (alist-get 'hosts home))
+               ,@(seq-filter side-p (alist-get 'hosts held)))
+        (words ,@(seq-remove (lambda (h) (member h names)) (alist-get 'words home)) ,@names)
+        (ids ,@(seq-remove side-p (alist-get 'ids home)))))))
+
+(defun neomoon-remote--hosts-apply (doc)
+  "Make DOC ui/hosts and follow its roles.
+A role that is gone takes its transcript with it, the kept one too."
   (neomoon-ui-set "hosts" doc)
   (let ((roles (neomoon-role-others)))
     (dolist (role (seq-difference (seq-filter #'neomoon-role-host (neomoon-shim-roles)) roles))
@@ -1566,6 +1598,134 @@ its drafts and waiting messages."
     (when roles
       (neomoon-remote--cache (mapcar (lambda (r) (concat "session/" r)) roles))
       (neomoon-hosts-follow))))
+
+(defun neomoon-remote--hosts-sync (doc)
+  "Make DOC, what the gateway says of the other hosts, ui/hosts; follow them.
+nil when there are none, or the gateway knows of none.  A host with another
+name keeps its drafts and waiting messages.  The side links' hosts stay as
+their own gateways have them."
+  ;; a side link's host is named by its pairing, not by home's renames
+  (let* ((was (neomoon-get "ui/hosts" 'ids))
+         (sides (delq nil (mapcar (lambda (s) (alist-get (intern (car s)) was)) neomoon-remote-link--sides))))
+    (neomoon-hosts-rename (seq-remove (lambda (c) (member (cdr c) sides)) (alist-get 'ids doc))))
+  (neomoon-remote--hosts-apply (neomoon-remote--hosts-merge doc (neomoon-get "ui/hosts"))))
+
+;;; Side links
+;;
+;; A host paired beside home (nm-boot, "Side links") is followed over its own
+;; tunnel: its roles come from its own `GET /roles' and everything about them
+;; goes to its gateway, as plain ROLE.  Home being off changes nothing for it,
+;; nor it for home.  Its updates, telemetry and push stay home's alone.
+
+(declare-function neomoon-boot-sides "nm-boot")
+(declare-function neomoon-boot-sides-start "nm-boot")
+(declare-function neomoon-boot-side-remove "nm-boot")
+(defvar neomoon-boot-sides-hook)
+
+(defun neomoon-remote--links-show ()
+  "Draw the side links into ui/links: ((HOST STATE)...)."
+  (when (or neomoon-remote-link--sides (neomoon-get "ui/links")) ; none, ever: no document
+    (neomoon-ui-set "links"
+                    (mapcar (lambda (s) (list (car s) (or (neomoon-remote-peer-say (cdr s)) "connecting")))
+                            neomoon-remote-link--sides))))
+
+(defun neomoon-remote--side-roles (host keys)
+  "Make KEYS, what HOST's gateway runs, HOST's roles in ui/hosts.
+What was known of a role (its name and colour) stays."
+  (let* ((doc (neomoon-get "ui/hosts"))
+         (held (alist-get (intern host) (alist-get 'hosts doc)))
+         (roles (cl-loop for key in keys
+                         when (and (stringp key) (string-match-p "\\`[a-z0-9_-]+\\'" key))
+                         collect (or (seq-find (lambda (r) (equal (alist-get 'key r) key)) held)
+                                     `((key . ,key)))))
+         (next `((self . ,(alist-get 'self doc))
+                 (hosts ,@(assq-delete-all (intern host) (copy-sequence (alist-get 'hosts doc)))
+                        ,(cons (intern host) roles))
+                 (words ,@(alist-get 'words doc))
+                 (ids ,@(alist-get 'ids doc)))))
+    (neomoon-remote--hosts-apply (neomoon-remote--hosts-merge next next))))
+
+(defun neomoon-remote--side-ask (host)
+  "Ask HOST's own gateway for its roles, and again later.
+One that does not answer is asked after 1, 2, 4 ... seconds, at most as
+often as home is."
+  (when-let* ((peer (alist-get host neomoon-remote-link--sides nil nil #'equal)))
+    (neomoon-remote-link--request
+     "GET" "roles" nil 15
+     (lambda (reply)
+       ;; removed or paired again meanwhile: the answer is another link's
+       (when (eq peer (alist-get host neomoon-remote-link--sides nil nil #'equal))
+         (let* ((text (if (consp (cdr reply)) (cadr reply) (cdr reply)))
+                (doc (and (eql (car reply) 200) (ignore-errors (neomoon-state-decode text))))
+                (wait (if doc neomoon-remote-roles-every (neomoon-remote-peer-wait peer))))
+           (setf (neomoon-remote-peer-say peer)
+                 (if doc "connected"
+                   (format "not connected: %s" (if (car reply) (neomoon-remote-link--reason (car reply) (or text "")) text)))
+                 (neomoon-remote-peer-wait peer) (if doc 1 (min neomoon-remote-roles-every (* 2 wait))))
+           (neomoon-remote--links-show)
+           (when doc (neomoon-remote--side-roles host (alist-get 'roles doc)))
+           (neomoon-defer (lambda () (neomoon-remote--side-ask host)) wait
+                          (list 'neomoon-remote-side-roles host)))))
+     peer)))
+
+(defun neomoon-remote--side-stop (host peer)
+  "Stop what goes over PEER, HOST's side link: its ask, its channel, its roles."
+  (neomoon-sched-cancel (list 'neomoon-remote-side-roles host))
+  (when (neomoon-remote-peer-host peer) (neomoon-remote-link--mux-reset peer))
+  (dolist (role (neomoon-shim-roles))
+    (when (equal (neomoon-role-host role) host)
+      (neomoon-shim-disconnect role))))
+
+(defun neomoon-remote--side-drop (host peer)
+  "HOST's side link PEER is gone: its roles go; home's word of it counts again."
+  (neomoon-remote--side-stop host peer)
+  (setq neomoon-remote-link--sides (assoc-delete-all host neomoon-remote-link--sides))
+  (let ((doc (neomoon-get "ui/hosts")))
+    (neomoon-remote--hosts-apply
+     `((self . ,(alist-get 'self doc))
+       (hosts ,@(assq-delete-all (intern host) (copy-sequence (alist-get 'hosts doc))))
+       (words ,@(remove host (alist-get 'words doc)))
+       (ids ,@(alist-get 'ids doc))))))
+
+(defun neomoon-remote-sides-sync ()
+  "Follow exactly the side links this device has (`neomoon-boot-sides')."
+  (let ((now (and (fboundp 'neomoon-boot-sides) (neomoon-boot-sides))) new)
+    (pcase-dolist (`(,host . ,peer) (copy-sequence neomoon-remote-link--sides))
+      (unless (assoc host now) (neomoon-remote--side-drop host peer)))
+    (pcase-dolist (`(,host . ,conf) now)
+      (let ((peer (alist-get host neomoon-remote-link--sides nil nil #'equal))
+            (url (plist-get conf :url)) (key (plist-get conf :key)))
+        (unless (and peer (equal url (neomoon-remote-peer-url peer)) (equal key (neomoon-remote-peer-key peer)))
+          ;; what follows HOST leaves home's link, or the older one of its own
+          (neomoon-remote--side-stop host (or peer neomoon-remote-link--home))
+          (setf (alist-get host neomoon-remote-link--sides nil nil #'equal)
+                (neomoon-remote-peer--make :host host :url url :key key))
+          (push host new))))
+    (neomoon-remote--links-show)
+    (when new
+      (neomoon-remote--hosts-apply (neomoon-remote--hosts-merge (neomoon-get "ui/hosts") (neomoon-get "ui/hosts")))
+      (mapc #'neomoon-remote--side-ask new))))
+
+(defun neomoon-remote-link-remove (host)
+  "Unpair HOST, a host paired beside home: its tunnel, its keys and its roles go."
+  (interactive (list (completing-read "Remove the link to: " (mapcar #'car neomoon-remote-link--sides) nil t)))
+  (when (yes-or-no-p (format "Remove the link to %s? " host))
+    (neomoon-boot-side-remove host)
+    (message "Removed the link to %s" host)))
+
+(defun neomoon-remote-links-head ()
+  "The settings page's other hosts, each with its state and Remove; nil when none."
+  (when-let* ((all (neomoon-get "ui/links")))
+    (concat (propertize "Other hosts" 'face 'neomoon-title) "\n"
+            (mapconcat (lambda (l)
+                         (let ((host (nth 0 l)))
+                           (format "  %-16s %s  %s" host (nth 1 l)
+                                   (neomoon-widget-button "Remove" 'secondary
+                                                          (lambda () (neomoon-remote-link-remove host))))))
+                       all "\n")
+            "\n")))
+
+(setf (alist-get "links" neomoon-settings-heads nil nil #'equal) #'neomoon-remote-links-head)
 
 (defun neomoon-remote--roles-ask ()
   "Ask the gateway for the roles that run, follow them and ask again later.
@@ -1583,6 +1743,10 @@ Those of the other hosts come beside them, as `hosts'."
 (defun neomoon-remote--roles-stop (&rest _)
   "Stop asking for roles; runs at `neomoon-stop-hook'."
   (neomoon-sched-cancel 'neomoon-remote-roles)
+  (pcase-dolist (`(,host . ,peer) neomoon-remote-link--sides)
+    (neomoon-remote--side-stop host peer))
+  (setq neomoon-remote-link--sides nil)
+  (remove-hook 'neomoon-boot-sides-hook #'neomoon-remote-sides-sync)
   (mapc #'neomoon-shim-disconnect (neomoon-role-others))
   (remove-hook 'neomoon-stop-hook #'neomoon-remote--roles-stop))
 
@@ -1639,6 +1803,11 @@ Safe to run again."
   ;; before any answer can come: the links answer later, from their callbacks
   (neomoon-remote--cache (append (mapcar (lambda (r) (concat "session/" r)) neomoon-roles)
                             (neomoon-source-relayed-docs)))
+  ;; the side links before the hosts are followed, so each role goes its own way from the start;
+  ;; their clients are not waited for, and home answering or not is no matter to them
+  (add-hook 'neomoon-boot-sides-hook #'neomoon-remote-sides-sync)
+  (when (fboundp 'neomoon-boot-sides-start) (neomoon-boot-sides-start))
+  (neomoon-remote-sides-sync)
   (neomoon-remote--hosts-sync (neomoon-get "ui/hosts"))
   (neomoon-region-strip-add #'neomoon-remote--stale-strip)
   (add-hook 'neomoon-stop-hook #'neomoon-remote--roles-stop)
