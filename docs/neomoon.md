@@ -19,7 +19,7 @@ container `claude-manager`.
   A chat ends with the busy row, your message that waits (what you send meanwhile is added to it) with `Edit`, which takes
   it back, and the message you are writing. The busy row says what the session does: a chip (`tool`, `agent`, `thinking`, `you`,
   `compacting`, `busy`), the call, its elapsed time and, when the call passed a timeout, the limit and
-  a bar. It is always one line, blank when the session is idle. Right below your message are
+  a bar. A compaction has a bar with `~40%`, here and on the board: a guess from the time that others took. It is always one line, blank when the session is idle. Right below your message are
   the calls that are written or run, on a plate (one being written shows as far as it came, with its colours only when the setting neomoon-transcript-colour-written is on, with a `…`; it is laid out once it is whole): commands whole, formatted and coloured (over 20 lines TAB shows the rest); each goes folded
   into the history below, under Live when agents or background jobs run, once it is done.
   The line above your message has `Hold to interrupt`, the one way to interrupt, for the

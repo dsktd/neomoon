@@ -398,8 +398,12 @@ TOKENS is nil when it has none."
            (list :key (concat "main/" role) :depth 1 :kind 'main :label role :type ""
                  :model (or (neomoon-get key 'session 'model) "") :since (neomoon-get key 'session 'started)
                  :state (neomoon-get key 'session 'state) :target (cons role nil)
-                 :latest (if (seq-some (lambda (p) (equal (alist-get 'state p) "asked")) (neomoon-get key 'permissions))
-                             (propertize "wait input" 'face 'neomoon-pending) "")
+                 :latest (let ((compacting (or (neomoon-get key 'session 'compacting) 0)))
+                           (cond ((seq-some (lambda (p) (equal (alist-get 'state p) "asked")) (neomoon-get key 'permissions))
+                                  (propertize "wait input" 'face 'neomoon-pending))
+                                 ((> compacting 0)
+                                  (concat (propertize "compacting " 'face 'neomoon-pending) (neomoon-transcript-compact-guess compacting)))
+                                 (t "")))
                  :ctx (and (car context) (/ (* 100 (car context)) (cdr context)))))
      agent-rows
      (mapcar (lambda (tk) (neomoon-board--task-row role tk 2))

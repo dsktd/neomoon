@@ -15,7 +15,7 @@ compaction included) on its tab and on the phone's strip piece, and so does the 
 that waits for it, until the session takes it. A chat ends with the busy row, the user's
 message that waits (what they send meanwhile is added to it, while it can still be taken back) with `Edit`, then the message
 they are writing. The busy row says what the session does: a chip (`tool`, `agent`, `thinking`, `you` for a permission, `compacting`, or `busy`), the call, the time
-it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar. It is always
+it has run (ticking while the row is on screen) and, only when the call passed a timeout, the limit and a bar; a compaction has a bar with `~40%`, on the board too, a guess from the time that others took. It is always
 one line, blank when idle. The calls that are written or run are right below the message box, on a plate (one being written as far as it came, in one colour unless the setting neomoon-transcript-colour-written is on, with a `…`), commands whole, formatted and coloured; each
 goes folded to the commands once it is done. `Hold to interrupt` is on the line above the message box for the whole turn, and while a message is queued (it is sent then); not while claude only waits for the network or the API.
 Before any container restart the strip says so (`Containers restart once the update is built (step 12/29)`, `Containers
