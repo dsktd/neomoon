@@ -215,6 +215,7 @@ def test-dryrun []: nothing -> list<record> {
             $"--volume=($REPO)/container:/opt/homun:ro"
             ...(if ("/etc/localtime" | path exists) { [$"--volume=('/etc/localtime' | path expand):/etc/localtime:ro"] } else { [] })
             "--volume=claude-nix:/nix"
+            ...(if ("/nix/var/nix/db" | path exists) { ["--volume=/nix/store:/host-store/nix/store:ro" "--volume=/nix/var/nix/db:/host-store/nix/var/nix/db:ro" "NIX_CONFIG=include /opt/neomoon/host-store.conf"] } else { [] })
             $"--volume=claude-code:($home)/.local/share/claude"
             "--security-opt=unmask=/proc/*"
         ]

@@ -21,6 +21,16 @@ Only the same package is found: both hosts at the same commits and the same `fla
 cache, is remembered by Nix for a minute (`narinfo-cache-negative-ttl`) instead of its usual hour, so that a host
 that comes back, or has built the package since, is found again.
 
+## Between the host and its containers
+
+The containers have a store of their own (the volume `claude-nix`). So that they do not build again what the
+host has, every role's container sees the host's `/nix/store` and its database at `/host-store`, read-only, and Nix
+there copies from it (`container/host-store.conf`): the host's Neomacs, for one, is copied and not compiled. Nothing runs
+on the host for this. A path the host has not is fetched or built as before; the host does not take from the containers.
+
+A container can so read all of the host's store, the values that a configuration writes into it too. A box
+(`docs/custom-roles.md`) does not get it.
+
 ## Who may take part
 
 A host is known by its id, as for everything `neomoon-run` carries. The same key signs the packages: the
