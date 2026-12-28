@@ -116,13 +116,19 @@ A `user-error' while the proxy has no login: it answers nobody then."
          (nm-boot))))
    "\n"))
 
-(defun neomoon-devices-pair-link (base code pin &optional ticket)
+(defun neomoon-devices-pair-link (base code pin &optional ticket host)
   "The neomoon:// link that pairs the app with the gateway at BASE.
 CODE is the pairing code, PIN the SHA-256 of the proxy's root, TICKET
 neomoon-iroh's (its node and relay, no secret), for a pairing over iroh,
-which needs no BASE and PIN."
+which needs no BASE and PIN.  HOST is what the user's other hosts call
+this one, by which an app paired with another adds this one beside it."
   (concat "neomoon://pair?"
-          (url-build-query-string (seq-filter #'cadr `(("gw" ,base) ("code" ,code) ("pin" ,pin) ("ticket" ,ticket))))))
+          (url-build-query-string (seq-filter #'cadr `(("gw" ,base) ("code" ,code) ("pin" ,pin) ("ticket" ,ticket) ("host" ,host))))))
+
+(defun neomoon-devices--pair-self ()
+  "What the user's other hosts call this one, `self' of ui/hosts, or nil."
+  (let ((self (neomoon-get "ui/hosts" 'self)))
+    (and (stringp self) (string-match-p "\\`[a-z0-9][a-z0-9-]\\{0,31\\}\\'" self) self)))
 
 (defun neomoon-devices-pair-apk-url (base link)
   "The URL under the gateway at BASE of the page for LINK, what the QR code opens.
@@ -148,7 +154,7 @@ the host's address on the LAN."
                 (user-error (unless ticket (signal (car err) (cdr err))))))
          (base (plist-get web :url))
          (from (or base (when-let* ((lan (neomoon-devices--pair-lan))) (neomoon-devices--pair-base lan))))
-         (link (neomoon-devices-pair-link base code (plist-get web :pin) ticket))
+         (link (neomoon-devices-pair-link base code (plist-get web :pin) ticket (neomoon-devices--pair-self)))
          (now (floor (float-time)))
          (line (and web (neomoon-devices-pair-line (append web (list :code code :device name))))))
     (neomoon-file-write (concat dir id ".json")

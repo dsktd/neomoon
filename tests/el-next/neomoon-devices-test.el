@@ -153,6 +153,18 @@
       (should (equal (car (alist-get "ticket" query nil nil #'equal)) "endpointabc234"))
       (should (alist-get "code" query nil nil #'equal)))))
 
+(ert-deftest neomoon-devices-pair-link-names-the-host-when-it-is-known ()
+  "The link says what the other hosts call this one, and nothing when that is unknown or no name."
+  (neomoon-devices-test--pair-with
+    (neomoon-devices-pair)
+    (should-not (string-match-p "host=" (neomoon-get "ui/pair" 'link)))
+    (neomoon-ui-set "hosts" '((self . "desktop")))
+    (neomoon-devices-pair)
+    (should (string-match-p "&host=desktop\\'" (neomoon-get "ui/pair" 'link)))
+    (neomoon-ui-set "hosts" '((self . "Not A Host")))
+    (neomoon-devices-pair)
+    (should-not (string-match-p "host=" (neomoon-get "ui/pair" 'link)))))
+
 (ert-deftest neomoon-devices-pair-page-has-the-address-and-buttons-and-no-prompt ()
   (neomoon-devices-test--pair-with
     (with-current-buffer (neomoon-view-open 'pair)
