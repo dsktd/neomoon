@@ -1288,6 +1288,23 @@ last line, so what is within a window's height above it will be seen."
     (should (eq (funcall kind "/compaction is what?") 'user))
     (should (eq (funcall kind "handle the /compact commands") 'user))))
 
+(ert-deftest neomoon-transcript-a-start-is-a-divider-and-its-ready-is-not-drawn ()
+  (let* ((none (make-hash-table :test #'equal))
+         (b (lambda (type text &optional state) `((type . ,type) (id . ,text) (text . ,text) (state . ,(or state "closed")))))
+         (kinds (lambda (&rest blocks) (neomoon-transcript--kinds blocks none)))
+         (resumed (funcall b "user" "Session resumed after a restart of its process. Reply with one word: ready.")))
+    (should (equal (funcall kinds resumed (funcall b "text" "ready")) '(divider ready)))
+    (should (equal (funcall kinds resumed (funcall b "text" "rea" "open")) '(divider ready)))
+    (should (equal (funcall kinds resumed (funcall b "text" "Not yet.")) '(divider text)))
+    ;; asked by the user it is a reply like any
+    (should (equal (funcall kinds (funcall b "user" "set?") (funcall b "text" "ready")) '(user text)))
+    (should (equal (funcall kinds resumed (funcall b "text" "ready") (funcall b "text" "ready")) '(divider ready text)))
+    (should (string-match-p "restarted" (neomoon-transcript--draw-divider `(divider ,resumed "20:15") "manager")))
+    (should (string-match-p "20:15 .* started fresh"
+                            (neomoon-transcript--draw-divider
+                             `(divider ,(funcall b "user" "You were just started as the mechanic. Run the wake reads.") "20:15") "mechanic")))
+    (should-not (neomoon-transcript--new (list (funcall b "text" "r1") (funcall b "text" "ready")) "r1"))))
+
 (ert-deftest neomoon-transcript-catchup-nothing-unread-without-a-marker ()
   (neomoon-transcript-catchup-test--with nil
     (should (= (neomoon-transcript-catchup-count "manager") 0))))
