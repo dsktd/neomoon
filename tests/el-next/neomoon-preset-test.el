@@ -107,7 +107,15 @@ one unread reply, scout idle; the manager in focus."
      (should (equal "disk low" (says '((disk . 40) (load . t)))))
      (should (equal "memory low" (says '((memory . 3) (disk . 40) (load . t)))))
      (should (equal 'neomoon-machine (caar (neomoon-preset-slot-tab))))
-     (should (listp (neomoon-preset--machine-read nil))))))
+     ;; told from 40 % of the processors, and until it is under 25 %
+     (let ((neomoon-preset--machine-cpu nil) (all 0) (busy 0))
+       (cl-letf (((symbol-function 'neomoon-source-text)
+                  (lambda (file) (if (equal file "/proc/stat") (format "cpu %d 0 0 %d 0 0 0 0 0 0\ncpu0 1" busy (- all busy)) "MemAvailable: 99999999 kB"))))
+         (should (equal '(nil nil t t nil)
+                        (cl-loop for percent in '(90 30 50 30 20)
+                                 do (cl-incf all 100) (cl-incf busy percent)
+                                 (neomoon-state-load "machine" (neomoon-preset--machine-read nil))
+                                 collect (neomoon-get "machine" 'load)))))))))
 
 (ert-deftest neomoon-preset-role-tabs-the-header-names-only-a-role-the-tabs-do-not-point-at ()
   (neomoon-preset-role-tabs-test--with
