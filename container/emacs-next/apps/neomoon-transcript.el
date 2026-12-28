@@ -2277,11 +2277,14 @@ While one does, queue the next tick."
         (when (plist-get info :secs) (neomoon-transcript--blocked-arm))))))
 
 (defun neomoon-transcript--draw-divider (data role)
+  "What happened to the session is a quiet dot on the timeline (the user, 12-28)."
   (let ((b (nth 1 data)) (name (neomoon-role-name role)))
-    (neomoon-transcript-divider
-     (cond ((neomoon-transcript--restarted-p b) (format "%s restarted" name))
-           ((equal (alist-get 'type b) "note") (format "compacted: %s has a summary of what is above" name))
-           (t "earlier session")))))
+    (if (not (equal (alist-get 'type b) "note")) (neomoon-transcript-divider "earlier session")
+      (neomoon-transcript-logged
+       (propertize (if (neomoon-transcript--restarted-p b) (format "%s restarted\n" name)
+                     (format "compacted: %s has a summary of what is above\n" name))
+                   'face (neomoon-transcript-face 'note))
+       (neomoon-transcript-colour :muted) nil (neomoon-transcript-glyph :dot)))))
 
 (defun neomoon-transcript--draw-more (data _role)
   (neomoon-transcript-logged (propertize (format "%s %d earlier nodes\n" (neomoon-transcript-glyph :more) (nth 1 data))
