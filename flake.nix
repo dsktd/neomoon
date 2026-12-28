@@ -241,7 +241,7 @@
       nixosModules.default = import ./nix/nixos.nix;
 
       apps = forAllSystems (pkgs: {
-        release = { type = "app"; program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.release}/bin/homun-release"; };
+        release = { type = "app"; program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.release}/bin/neom-release"; };
       });
 
       checks = forAllSystems (pkgs: {
@@ -283,11 +283,11 @@
 
         # `neom release` (bin/neom-release): the maintainer's publish, bump, CI wait and inbox close
         release = pkgs.writeShellApplication {
-          name = "homun-release";
+          name = "neom-release";
           runtimeInputs = with pkgs; [ nushell git gh just python3 nix (neomoond pkgs) ];
           text = ''
             export GIT_SSL_CAINFO=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
-            exec nu ${self}/bin/homun-release "$@"
+            exec nu ${self}/bin/neom-release "$@"
           '';
         };
 
