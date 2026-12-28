@@ -2,8 +2,8 @@
 
 ;;; Commentary:
 
-;; `neomoon-edge' puts what a frame says about itself on one edge, the top or the bottom, or back to where
-;; Emacs has it (off, the default).  The choice is kept in the document ui/edge.
+;; What a frame says about itself is on one edge: the top, or by `neomoon-edge' the bottom, or where Emacs
+;; has it (off).  The choice is kept in the document ui/edge.
 ;;
 ;; top: the tab bar has the messages after the role tabs, and the context meter of the role in focus before the
 ;; slot's name.  A prompt opens below it, over the whole width, and goes when it is answered.  The minibuffer's own
@@ -31,7 +31,11 @@
 
 (defun neomoon-edge-side ()
   "The edge in use, `top' or `bottom', or nil: off, or a phone."
-  (and (not (eq neomoon-region-shape 'narrow)) (neomoon-get "ui/edge" 'side)))
+  (and neomoon-preset-tab-bar (not (eq neomoon-region-shape 'narrow)) (neomoon-edge--choice)))
+
+(defun neomoon-edge--choice ()
+  "The user's choice, `top' until they make one (the user, 12-27)."
+  (alist-get 'side (neomoon-get "ui/edge") 'top))
 
 
 ;;;; Pieces
@@ -39,9 +43,11 @@
 (defvar neomoon-edge--message nil "The message the bar shows, or nil.")
 
 (defun neomoon-edge--message-end ()
-  "Take the message out of the bar."
-  (setq neomoon-edge--message nil)
-  (neomoon-edge--draw))
+  "Take the message out of the bar; a running search's is its prompt and stays."
+  (if (bound-and-true-p isearch-mode)
+      (neomoon-defer #'neomoon-edge--message-end neomoon-edge-message-secs 'neomoon-edge-message)
+    (setq neomoon-edge--message nil)
+    (neomoon-edge--draw)))
 
 (defun neomoon-edge--message-set (text)
   "Show the message TEXT in the bar: t, or nil to leave it to the echo area."
@@ -162,13 +168,13 @@ One line for a prompt; vertico's, whose buffer is none, has its candidates too."
   "Put the bar where it was before the restart or reload.
 A moment later: at a start the tab bar and vertico come after this."
   (unless (neomoon-get "ui/edge") (neomoon-state-persist "ui/edge" (neomoon-ui-file "edge")))
-  (when (neomoon-get "ui/edge" 'side) (neomoon-defer #'neomoon-edge--apply 0.5 'neomoon-edge)))
+  (when (neomoon-edge--choice) (neomoon-defer #'neomoon-edge--apply 0.5 'neomoon-edge)))
 
 ;;;###autoload
 (defun neomoon-edge ()
   "Move the tabs, messages, meter and prompts: to the top, the bottom, then off."
   (interactive)
-  (let ((side (cadr (memq (neomoon-get "ui/edge" 'side) '(nil top bottom)))))
+  (let ((side (cadr (memq (neomoon-edge--choice) '(nil top bottom)))))
     (neomoon-ui-set "edge" `((side . ,side)))
     (neomoon-edge--apply)
     (message "Edge bar: %s" (or side "off"))))
