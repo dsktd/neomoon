@@ -1,5 +1,6 @@
 use std/log
 use hostcfg.nu
+use rev.nu
 
 const ROOT = path self | path dirname | path dirname
 
@@ -22,6 +23,35 @@ export def refresh [] {
     let dir = deps-dir
     mkdir $dir
     nix build --out-link ($dir | path join deps) $"path:($ROOT)#deps"
+}
+
+# The containers' programs (the flake's `runtime`) in this host's store, null without them. The `neom`
+# package carries its own (NEOMOON_RUNTIME_STORE); a checkout has a link beside `deps`, which this only reads
+export def runtime []: nothing -> any {
+    let carried = $env.NEOMOON_RUNTIME_STORE? | default ""
+    if $carried != "" { return $carried }
+    if ($env.NEOMOON_FLAKE? | default "") != "" { return null }
+    let link = deps-dir | path join runtime
+    if ($link | path exists) { $link | path expand } else { null }
+}
+
+# Before a start from a checkout: the link is of the checkout's commit, else it is built now. Another
+# commit's would hide the newer programs of the image, so a failed build leaves no link
+export def runtime-build [] {
+    if ($env.NEOMOON_FLAKE? | default "") != "" or (hostcfg in-container) or (which nix | is-empty) { return }
+    let link = deps-dir | path join runtime
+    let of = $"($link).of"
+    let want = $"($ROOT) (rev)"
+    if ($link | path exists) and ($of | path exists) and (open --raw $of) == $want { return }
+    mkdir (deps-dir)
+    log info "Building the containers' programs (the flake's `runtime`; minutes the first time)"
+    try {
+        ^nix --extra-experimental-features "nix-command flakes" build --out-link $link $"path:($ROOT)#runtime"
+        $want | save -f $of
+    } catch {
+        rm -f $link
+        log warning "could not build the containers' programs: they use the image's and install what they miss"
+    }
 }
 
 export def --env main [...tools: string] {

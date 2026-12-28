@@ -31,6 +31,25 @@ on the host for this. A path the host has not is fetched or built as before; the
 A container can so read all of the host's store, the values that a configuration writes into it too. A box
 (`docs/custom-roles.md`) does not get it.
 
+## The containers' programs
+
+The programs a role's container needs are one package, the flake's `runtime`: the tools of
+`container/tools`, python3, caddy, digest, tracker, neomoond, the scheduler channel, the gateway and
+neomoon-iroh. It is built once, on the host, and the containers copy it from the host's store:
+
+- The `neom` package (`nix run`, `fromStore`) depends on it, so a switch builds it. A checkout builds it
+  before a start when the link `~/.cache/neomoon/runtime` (its GC root) is missing or of another commit;
+  an uncommitted change does not count. `neom container plan` only reads it.
+- The plan names it, `NEOMOON_RUNTIME=/nix/store/...`, so another runtime is a changed plan.
+- At a container's start `container/runtime.sh` copies it and makes it the profile
+  `/nix/var/nix/profiles/runtime`, which is on PATH before the default profile. The profile is shared by the
+  containers, as the volume is: the one started last says which runtime it is.
+- Without it (no host store, a failed build or copy) a container uses the image's programs and installs
+  what is missing, as before.
+
+The gateway and iroh services take its binary only when it was built from the source they run (a hash
+of the sources in the package, `share/neomoon/`); else they build it themselves.
+
 ## Who may take part
 
 A host is known by its id, as for everything `neomoon-run` carries. The same key signs the packages: the

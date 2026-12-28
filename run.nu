@@ -312,6 +312,7 @@ def --env wayland-heal [] {
     wayland-await
     let stale = wayland-stale
     for e in (editors | where name in $stale) {
+        runtime-ready
         print $"($e.name) saw a stale Wayland socket \(the compositor restarted): recreating it"
         stop-container $e.name
         ensure-container (side-plan $e (ensure-notify-proxy))
@@ -671,12 +672,16 @@ def box-plan [role: record]: nothing -> record {
 const HOST_STORE = [/nix/store /nix/var/nix/db]
 def host-store []: nothing -> bool { $HOST_STORE | all {|d| $d | path exists } }
 
+# Before a start: the containers' programs, which they copy from that store, are built for this checkout
+def runtime-ready [] { if (host-store) { need runtime-build } }
+
 # The podman arguments and host preparation for one role's container; `shape` holds what
 # differs between the roles.
 def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> record {
     if ($role.kind? | default container) == box { return (box-plan $role) }
     let state = $role.state
     let shape = shape $role
+    let runtime = if (host-store) { need runtime } else { null }
 
     # Claude's state, persisted on the host; `kind` is what prepare creates so podman does not guess
     let state_mounts = [
@@ -765,6 +770,8 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         --env COLORTERM=truecolor
         --env HOME=($env.HOME)
         ...(if (host-store) { [--env "NIX_CONFIG=include /opt/neomoon/host-store.conf"] } else { [] })
+        # The programs, built on the host and copied from there (container/runtime.sh)
+        ...(if $runtime == null { [] } else { [--env $"NEOMOON_RUNTIME=($runtime)"] })
         # Only without the manager's session: who takes what is addressed to it (core/neomoond/src/msg.rs)
         ...(if (roles has-manager) { [] } else { [--env $"NEOMOON_SPEAKER=(roles speaker)"] })
         ...$shape.env
@@ -1078,6 +1085,7 @@ def --env service-run [] {
 
 # The Manager's container, the editor's, and each enabled side role's
 def --env up [] {
+    runtime-ready
     let notify = ensure-notify-proxy
     wayland-link
     # The Emacs container first and on its own: neither waits for the other, a failed start of one
@@ -1398,6 +1406,7 @@ def --env side-verb [role: record, verb: string] {
 
 def --env side-verb-run [role: record, verb: string] {
     let name = $role.name
+    if $verb != stop { runtime-ready }
     match $verb {
         start => { ensure-container (side-plan $role (side-notify $role)) }
         stop => { stop-on-purpose $name }
@@ -1459,6 +1468,7 @@ def --env "main container restart" [role?: string, --with-editor, --when-changed
         # they follow the same wrapper update. The editor (the user's Emacs) is recreated only when
         # asked (`editor`, --with-editor), when its planned arguments changed or when it is down
         # (a restart used to leave a stopped editor stopped).
+        runtime-ready
         let notify = ensure-notify-proxy
         wayland-link
         let editors = editors | each {|e| side-plan $e $notify }
@@ -1531,6 +1541,7 @@ def --env "main session attach" [role?: string, --shell] {
             attach-session
         }
         let target = role-targets $key | first
+        runtime-ready
         ensure-container (side-plan $target (side-notify $target))
         if $shell or ($target.editor? | default false) { exec podman exec -it $target.name /usr/local/bin/nu }
         exec ($SCRIPT_DIR | path join bin claude-attach) --no-update $target.name
