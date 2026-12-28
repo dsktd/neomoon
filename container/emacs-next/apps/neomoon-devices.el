@@ -128,7 +128,7 @@ this one, by which an app paired with another adds this one beside it."
 (defun neomoon-devices--pair-self ()
   "What the user's other hosts call this one, `self' of ui/hosts, or nil."
   (let ((self (neomoon-get "ui/hosts" 'self)))
-    (and (stringp self) (string-match-p "\\`[a-z0-9][a-z0-9-]\\{0,31\\}\\'" self) self)))
+    (and (stringp self) (let ((case-fold-search nil)) (string-match-p "\\`[a-z0-9][a-z0-9-]\\{0,31\\}\\'" self)) self)))
 
 (defun neomoon-devices-pair-apk-url (base link)
   "The URL under the gateway at BASE of the page for LINK, what the QR code opens.

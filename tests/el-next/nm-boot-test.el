@@ -252,6 +252,8 @@ The ports in `taken' are another program's; the machine's own do not count."
             (fake (expand-file-name "fake-iroh" dir))
             (neomoon-boot-tunnel-program (list "no-such-iroh-client" fake))
             (neomoon-boot-tunnel--process nil) (neomoon-boot-tunnel--quick 0)
+            (neomoon-boot-tunnel--sides (make-hash-table :test #'equal))
+            (neomoon-boot-sides-hook nil)
             (env (expand-file-name "env" dir)))
        (with-temp-file fake
          (insert "#!/bin/sh\n"
@@ -269,10 +271,13 @@ The ports in `taken' are another program's; the machine's own do not count."
            (cl-letf (((symbol-function 'neomoon-boot-tunnel--free-p)
                       (lambda (port) (not (memq port taken)))))
              ,@body)
-         (when (process-live-p neomoon-boot-tunnel--process)
-           (set-process-sentinel neomoon-boot-tunnel--process #'ignore)
-           (delete-process neomoon-boot-tunnel--process))
-         (when (get-buffer " *neomoon-iroh*") (kill-buffer " *neomoon-iroh*"))))))
+         (dolist (proc (cons neomoon-boot-tunnel--process
+                             (mapcar #'car (hash-table-values neomoon-boot-tunnel--sides))))
+           (when (process-live-p proc)
+             (set-process-sentinel proc #'ignore)
+             (delete-process proc)))
+         (dolist (b (buffer-list))
+           (when (string-prefix-p " *neomoon-iroh" (buffer-name b)) (kill-buffer b)))))))
 
 (ert-deftest neomoon-boot-tunnel-pair-links-to-the-local-end-with-a-key-of-its-own ()
   "A pairing over iroh keeps the ticket, writes a block with a fresh key and starts the client."
@@ -599,3 +604,109 @@ The ports in `taken' are another program's; the machine's own do not count."
       (delete-directory work t))))
 
 ;;; nm-boot-test.el ends here
+
+;;; Side links
+
+(defmacro neomoon-boot-side-test--paired (&rest body)
+  "Run BODY on a device paired with home over iroh, `home-files' what home holds."
+  (declare (indent 0))
+  `(neomoon-boot-test--tunnel 0
+     (neomoon-boot-tunnel-pair "endpointhome" "0123456789abcdef.s3cret")
+     (cl-flet ((home-files ()
+                 (list nm-boot-conf (neomoon-source-text user-init-file)
+                       (neomoon-source-text (nm-boot--file "iroh" "host-ticket"))
+                       neomoon-boot-tunnel--process)))
+       ,@body)))
+
+(ert-deftest neomoon-boot-side-pairing-a-second-host-leaves-home-as-it-was ()
+  (neomoon-boot-side-test--paired
+    (let ((before (home-files)) (hooks 0))
+      (add-hook 'neomoon-boot-sides-hook (lambda () (cl-incf hooks)))
+      (neomoon-boot-side-pair "laptop" "endpointlaptop" "0123456789abcdef.s3cret")
+      (should (equal (home-files) before))
+      (should (= hooks 1))
+      (let ((side (assoc "laptop" (neomoon-boot-sides))))
+        (should (equal (plist-get (cdr side) :url) "http://127.0.0.1:19443/"))
+        (should (equal (plist-get (cdr side) :device) "neomoon-phone")))
+      (let ((dir (neomoon-boot-side-dir "laptop")))
+        (should (equal (neomoon-source-text (expand-file-name "host-ticket" dir)) "endpointlaptop\n"))
+        (dolist (f '("link" "host-ticket"))
+          (should (= (logand (file-modes (expand-file-name f dir)) #o077) 0))))
+      (should (process-live-p (neomoon-boot-tunnel--proc "laptop")))
+      ;; a second host gets a port of its own, and one paired again keeps its
+      (neomoon-boot-side-pair "desk2" "endpointdesk" "0123456789abcdef.s3cret")
+      (neomoon-boot-side-pair "laptop" "endpointlaptop2" "0123456789abcdef.s3cret")
+      (should (equal (mapcar (lambda (s) (list (car s) (plist-get (cdr s) :url))) (neomoon-boot-sides))
+                     '(("desk2" "http://127.0.0.1:19543/") ("laptop" "http://127.0.0.1:19443/"))))
+      (should (equal (neomoon-source-text (expand-file-name "host-ticket" (neomoon-boot-side-dir "laptop")))
+                     "endpointlaptop2\n"))
+      (should (equal (home-files) before)))))
+
+(ert-deftest neomoon-boot-side-a-pairing-that-fails-changes-nothing ()
+  (neomoon-boot-side-test--paired
+    (neomoon-boot-side-pair "laptop" "endpointlaptop" "0123456789abcdef.s3cret")
+    (let ((before (home-files)) (sides (neomoon-boot-sides))
+          (proc (neomoon-boot-tunnel--proc "laptop")))
+      (let ((failing (expand-file-name "failing-iroh" dir)))
+        (with-temp-file failing
+          (insert "#!/bin/sh\ncase $1 in pair) echo 'Error: the host refused' >&2; exit 1;; esac\n"))
+        (set-file-modes failing #o755)
+        (setq neomoon-boot-tunnel-program (list failing)))
+      (should-error (neomoon-boot-side-pair "laptop" "endpointnew" "0123456789abcdef.s3cret")
+                    :type 'user-error)
+      (should-error (neomoon-boot-side-pair "other" "endpointnew" "0123456789abcdef.s3cret")
+                    :type 'user-error)
+      (should (equal (home-files) before))
+      (should (equal (neomoon-boot-sides) sides))
+      (should (eq (neomoon-boot-tunnel--proc "laptop") proc))
+      (should (equal (neomoon-source-text (expand-file-name "host-ticket" (neomoon-boot-side-dir "laptop")))
+                     "endpointlaptop\n"))
+      (should (equal (directory-files (nm-boot--file "links") nil "\\`[^.]") '("laptop"))))))
+
+(ert-deftest neomoon-boot-side-a-bad-host-name-is-refused ()
+  (neomoon-boot-side-test--paired
+    (dolist (bad (list "../x" "a/b" "-a" "A" "" (make-string 33 ?a) "a\nb"))
+      (should-error (neomoon-boot-side-pair bad "endpointbad" "0123456789abcdef.s3cret") :type 'user-error)
+      (should-error (neomoon-boot-side-of bad "endpointbad" nil) :type 'user-error))
+    (should-not (file-exists-p (nm-boot--file "links")))))
+
+(ert-deftest neomoon-boot-side-of-says-home-or-side ()
+  (neomoon-boot-side-test--paired
+    (cl-letf (((symbol-function 'neomoon-get)
+               (lambda (&rest path) (and (equal path '("ui/hosts" self)) "desktop"))))
+      (should-not (neomoon-boot-side-of nil "endpointother" nil))
+      (should-not (neomoon-boot-side-of "desktop" "endpointother" nil))
+      (should-not (neomoon-boot-side-of "laptop" "endpointhome" nil))
+      (should (equal (neomoon-boot-side-of "laptop" "endpointother" nil) "laptop"))
+      (should-not (neomoon-boot-side-of "laptop" nil "http://127.0.0.1:18443"))
+      (should (equal (neomoon-boot-side-of "laptop" nil "https://other/") "laptop")))
+    (let ((nm-boot-conf nil))
+      (should-not (neomoon-boot-side-of "laptop" "endpointother" nil))))
+  ;; a ticket with other addresses is still the same node's
+  (let ((node (concat "endpoint" (make-string 52 ?a))))
+    (should (equal (neomoon-boot--ticket-node (concat node "bbbb")) (neomoon-boot--ticket-node (concat node "cccc\n"))))
+    (should-not (equal (neomoon-boot--ticket-node (concat "endpoint" (make-string 52 ?z) "bbbb"))
+                       (neomoon-boot--ticket-node (concat node "bbbb"))))))
+
+(ert-deftest neomoon-boot-side-remove-takes-the-client-and-the-directory ()
+  (neomoon-boot-side-test--paired
+    (let ((before (home-files)))
+      (neomoon-boot-side-pair "laptop" "endpointlaptop" "0123456789abcdef.s3cret")
+      (let ((proc (neomoon-boot-tunnel--proc "laptop")) (dir (neomoon-boot-side-dir "laptop")))
+        (neomoon-boot-side-remove "laptop")
+        (should-not (process-live-p proc))
+        (should-not (file-exists-p dir))
+        (should-not (neomoon-boot-sides))
+        (should (equal (home-files) before))))))
+
+(ert-deftest neomoon-boot-side-a-taken-port-moves-and-says-so ()
+  (neomoon-boot-side-test--paired
+    (neomoon-boot-side-pair "laptop" "endpointlaptop" "0123456789abcdef.s3cret")
+    (neomoon-boot-tunnel--stop "laptop")
+    (let ((hooks 0))
+      (add-hook 'neomoon-boot-sides-hook (lambda () (cl-incf hooks)))
+      (setq taken '(19443))
+      (neomoon-boot-sides-start)
+      (should (= hooks 1))
+      (should (equal (plist-get (cdr (assoc "laptop" (neomoon-boot-sides))) :url) "http://127.0.0.1:19543/"))
+      (should (process-live-p (neomoon-boot-tunnel--proc "laptop"))))))
