@@ -45,7 +45,7 @@ def edge_domain(edge_dir):
 def launcher(checkout):
     """The launcher's tree: the tools `checkout`, else its read-only mount ($NEOMOON_LAUNCHER) on a
     fresh install. The rule of Emacs's `neomoon-launcher-dir'."""
-    return Path(checkout) if os.path.isdir(checkout) else Path(os.environ.get("NEOMOON_LAUNCHER") or "/opt/homun-launcher")
+    return Path(checkout) if os.path.isdir(checkout) else Path(os.environ.get("NEOMOON_LAUNCHER") or "/opt/neomoon-launcher")
 
 
 def bus_send(to, alarm, msg):

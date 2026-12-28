@@ -459,7 +459,7 @@ fn launcher(home: &Path, mount: Option<String>) -> PathBuf {
     if checkout.is_dir() {
         checkout
     } else {
-        PathBuf::from(mount.unwrap_or_else(|| "/opt/homun-launcher".into()))
+        PathBuf::from(mount.unwrap_or_else(|| "/opt/neomoon-launcher".into()))
     }
 }
 
