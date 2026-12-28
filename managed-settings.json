@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           }
         ]
       }
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/permission-hook.sh",
+            "command": "sh /opt/neomoon/permission-hook.sh",
             "timeout": 75
           }
         ]
@@ -48,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           }
         ]
       }
@@ -58,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/usage-hook.sh"
+            "command": "sh /opt/neomoon/usage-hook.sh"
           }
         ]
       },
@@ -66,7 +66,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/busy-status.sh"
+            "command": "sh /opt/neomoon/busy-status.sh"
           }
         ]
       },
@@ -74,11 +74,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           },
           {
             "type": "command",
-            "command": "sh /opt/homun/emit-hook.sh"
+            "command": "sh /opt/neomoon/emit-hook.sh"
           }
         ]
       }
@@ -88,11 +88,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/usage-hook.sh"
+            "command": "sh /opt/neomoon/usage-hook.sh"
           },
           {
             "type": "command",
-            "command": "sh /opt/homun/follow-hook.sh"
+            "command": "sh /opt/neomoon/follow-hook.sh"
           }
         ]
       },
@@ -100,11 +100,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           },
           {
             "type": "command",
-            "command": "sh /opt/homun/emit-hook.sh"
+            "command": "sh /opt/neomoon/emit-hook.sh"
           }
         ]
       }
@@ -114,11 +114,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/usage-hook.sh"
+            "command": "sh /opt/neomoon/usage-hook.sh"
           },
           {
             "type": "command",
-            "command": "sh /opt/homun/follow-hook.sh"
+            "command": "sh /opt/neomoon/follow-hook.sh"
           }
         ]
       },
@@ -126,7 +126,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/distill-hook.sh"
+            "command": "sh /opt/neomoon/distill-hook.sh"
           }
         ]
       },
@@ -134,7 +134,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           }
         ]
       }
@@ -145,7 +145,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/md-prettier.sh"
+            "command": "sh /opt/neomoon/md-prettier.sh"
           }
         ]
       },
@@ -153,7 +153,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/cal-queue-hook.sh"
+            "command": "sh /opt/neomoon/cal-queue-hook.sh"
           }
         ]
       },
@@ -162,7 +162,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/follow-hook.sh"
+            "command": "sh /opt/neomoon/follow-hook.sh"
           }
         ]
       },
@@ -171,7 +171,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/ci-hook.sh"
+            "command": "sh /opt/neomoon/ci-hook.sh"
           }
         ]
       },
@@ -179,7 +179,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/busy-status.sh"
+            "command": "sh /opt/neomoon/busy-status.sh"
           }
         ]
       },
@@ -187,11 +187,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           },
           {
             "type": "command",
-            "command": "sh /opt/homun/emit-hook.sh"
+            "command": "sh /opt/neomoon/emit-hook.sh"
           }
         ]
       }
@@ -202,7 +202,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/skill-context.sh"
+            "command": "sh /opt/neomoon/skill-context.sh"
           }
         ]
       },
@@ -211,7 +211,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/role-pin.sh"
+            "command": "sh /opt/neomoon/role-pin.sh"
           }
         ]
       },
@@ -220,11 +220,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "! sh /opt/homun/is-role.sh primary || claude-digest || true"
+            "command": "! sh /opt/neomoon/is-role.sh primary || claude-digest || true"
           },
           {
             "type": "command",
-            "command": "sh /opt/homun/compact-status.sh"
+            "command": "sh /opt/neomoon/compact-status.sh"
           }
         ]
       },
@@ -233,7 +233,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/distill-notice.sh"
+            "command": "sh /opt/neomoon/distill-notice.sh"
           }
         ]
       },
@@ -241,7 +241,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           }
         ]
       }
@@ -251,11 +251,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/distill-hook.sh"
+            "command": "sh /opt/neomoon/distill-hook.sh"
           },
           {
             "type": "command",
-            "command": "sh /opt/homun/compact-status.sh"
+            "command": "sh /opt/neomoon/compact-status.sh"
           }
         ]
       },
@@ -263,7 +263,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           }
         ]
       }
@@ -273,7 +273,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/busy-status.sh"
+            "command": "sh /opt/neomoon/busy-status.sh"
           }
         ]
       },
@@ -281,7 +281,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           }
         ]
       }
@@ -291,7 +291,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/busy-status.sh"
+            "command": "sh /opt/neomoon/busy-status.sh"
           }
         ]
       },
@@ -300,7 +300,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I /opt/homun/poll-guard"
+            "command": "python3 -I /opt/neomoon/poll-guard"
           }
         ]
       },
@@ -308,11 +308,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           },
           {
             "type": "command",
-            "command": "sh /opt/homun/emit-hook.sh"
+            "command": "sh /opt/neomoon/emit-hook.sh"
           }
         ]
       }
@@ -322,7 +322,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           }
         ]
       }
@@ -332,7 +332,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           }
         ]
       }
@@ -342,11 +342,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           },
           {
             "type": "command",
-            "command": "sh /opt/homun/emit-hook.sh"
+            "command": "sh /opt/neomoon/emit-hook.sh"
           }
         ]
       }
@@ -356,7 +356,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh /opt/homun/event-hook.sh"
+            "command": "sh /opt/neomoon/event-hook.sh"
           }
         ]
       }
@@ -364,7 +364,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "sh /opt/homun/statusline.sh"
+    "command": "sh /opt/neomoon/statusline.sh"
   },
   "env": {
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "60",
