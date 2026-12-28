@@ -20,10 +20,11 @@ ci-image rev:
     podman push --digestfile digest "$r:{{rev}}"
     nix shell nixpkgs#cosign -c cosign sign --yes "$r@$(cat digest)"
 
-# CI: build the Nix outputs a host needs (the lazily fetched host tools, the launcher package) so
-# the binary cache holds them
+# CI: build the Nix outputs a host needs (the lazily fetched host tools, the launcher package, the link
+# between hosts) so the binary cache holds them. Only for hosts on this flake.lock's nixpkgs: a flake that
+# makes the input follow its own gets other store paths, and its own CI has to fill the cache
 ci-nix:
-    nix build --no-link --keep-going .#deps .#default .#image
+    nix build --no-link --keep-going .#deps .#default .#neomoon-run .#image
 
 refresh:
     podman build . -t claude --pull=always --no-cache
