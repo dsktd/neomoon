@@ -1,5 +1,6 @@
 # First: the bus goes to a temp dir (tests/py/isolate.py).
 import isolate  # noqa: F401, I001
+import json
 import os
 import stat
 import subprocess
@@ -45,6 +46,15 @@ class ClaudeSecret(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         out = self.home / "claude/.services/mechanic/inbox-token"
         self.assertEqual(out.read_text(), "github_pat_SECRET")
+        self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
+
+    def test_take_curseforge_key_as_json(self):
+        (self.inbox / "curseforge-key").write_text('$2a$10$SECRET"\n')
+        r = self.run_bin("take", "curseforge-key", "to", "curseforge-key")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("SECRET", r.stdout + r.stderr)
+        out = self.home / "claude/.build/wow-addons/config/config.access_tokens.json"
+        self.assertEqual(json.loads(out.read_text()), {"cfcore": '$2a$10$SECRET"'})
         self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
 
     def test_take_keeps_a_backup(self):
