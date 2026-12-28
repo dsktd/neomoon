@@ -38,8 +38,8 @@ A container can so read all of the host's store, the values that a configuration
 ## The containers' programs
 
 The programs a role's container needs are one package, the flake's `runtime`: the tools of
-`container/tools`, python3, caddy, digest, tracker, neomoond, the scheduler channel, the gateway and
-neomoon-iroh. It is built once, on the host, and the containers copy it from the host's store:
+`container/tools`, python3, caddy, digest, tracker, neomoond, the scheduler channel, the gateway,
+mmdr, mermaid-text and neomoon-iroh. It is built once, on the host, and the containers copy it from the host's store:
 
 - The `neom` package (`nix run`, `fromStore`) depends on it, so a switch builds it. A checkout builds it
   before a start when the link `~/.cache/neomoon/runtime` (its GC root) is missing or of another commit;
