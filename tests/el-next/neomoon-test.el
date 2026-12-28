@@ -73,8 +73,9 @@ one already in the hook does not run again."
 (ert-deftest neomoon-apps-a-late-start-point-finds-its-sources ()
   "The sign-in app got its first source and start point in one reload (2026-12-26)."
   (neomoon-apps-test--with
-    (let ((neomoon--started t) (neomoon-source--defs nil) found)
-      (cl-letf (((symbol-function 'neomoon-apps-test--start) (lambda () (setq found (assoc "apt" neomoon-source--defs))))
+    (let ((neomoon--started t) (neomoon-source--defs nil) (neomoon-source--watches nil) watched found)
+      (cl-letf (((symbol-function 'neomoon-apps-test--start) (lambda () (setq found (equal watched "apt"))))
+                ((symbol-function 'neomoon-source-watch) (lambda (name) (setq watched name)))
                 ((symbol-function 'display-warning) #'ignore))
         (neomoon-apps-register 'apt-src '(:feature neomoon-apt-one :sources (("apt" ignore ignore))
                                           :points ((neomoon-start-hook . neomoon-apps-test--start))))
