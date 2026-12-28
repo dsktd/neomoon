@@ -1340,29 +1340,28 @@ The texts typed into a widget, `ID: text' lines after its link, are part of it."
 
 (defconst neomoon-transcript-compacted "Context compacted" "The session's note where its context was compacted.")
 
-(defconst neomoon-transcript--opening-re
-  "\\`\\(?:Session started\\. Reply\\|\\(Session resumed after a restart\\)\\|You were just started as the\\)\\_>"
-  "The message that opens a session's process, group 1 when it goes on with its
-chat: broker.rs and start.sh send it as the user.")
+(defconst neomoon-transcript-restarted "Session restarted"
+  "The session's note where its process started.
+The message that opens the process is no block.")
 
-(defun neomoon-transcript--opening-p (b)
-  "Whether the block B is the message that opened its session's process."
-  (and (equal (alist-get 'type b) "user") (string-match-p neomoon-transcript--opening-re (or (alist-get 'text b) ""))))
+(defun neomoon-transcript--restarted-p (b)
+  "Whether the block B is the note of a start."
+  (and (equal (alist-get 'type b) "note") (equal (alist-get 'text b) neomoon-transcript-restarted)))
 
 (defun neomoon-transcript--ready-p (b &optional half)
-  "Whether the reply B is only the \"ready\" an opening asks for.
+  "Whether the reply B is only the \"ready\" a start asks for.
 With HALF its beginning counts too, while it streams."
   (let ((text (downcase (string-trim (or (alist-get 'text b) "") nil "[ \t\n.!]+"))))
     (if (and half (equal (alist-get 'state b) "open")) (string-prefix-p text "ready") (equal text "ready"))))
 
 (defun neomoon-transcript--kinds (blocks used)
   "The kind of each of BLOCKS, USED as in `neomoon-transcript--kind'.
-It is `ready' for the \"ready\" after an opening, which is not drawn."
+It is `ready' for the \"ready\" after a start, which is not drawn."
   (let (opened)
     (mapcar (lambda (b)
               (let ((kind (neomoon-transcript--kind b used)))
                 (prog1 (if (and opened (eq kind 'text) (neomoon-transcript--ready-p b t)) 'ready kind)
-                  (when (memq kind '(user text divider)) (setq opened (neomoon-transcript--opening-p b))))))
+                  (when (memq kind '(user text divider)) (setq opened (neomoon-transcript--restarted-p b))))))
             blocks)))
 
 (defun neomoon-transcript--kind (b used)
@@ -1370,11 +1369,10 @@ It is `ready' for the \"ready\" after an opening, which is not drawn."
 USED is the table of result blocks a tool row took."
   (unless (or (alist-get 'agent b) (gethash (alist-get 'id b) used))
     (pcase (alist-get 'type b)
-      ((guard (neomoon-transcript--opening-p b)) 'divider)
       ;; the /compact that asks for a compaction is sent as the user; the divider says it (the user, 12-28)
       ("user" (and (not (neomoon-transcript--click-p b)) (not (string-match-p "\\`/compact\\_>" (or (alist-get 'text b) ""))) 'user))
       ("text" 'text) ("tool_use" 'tool) ("divider" 'divider)
-      ((and "note" (guard (equal (alist-get 'text b) neomoon-transcript-compacted))) 'divider)
+      ((and "note" (guard (member (alist-get 'text b) (list neomoon-transcript-compacted neomoon-transcript-restarted)))) 'divider)
       ((or "note" "thinking" "tool_result")
        (and (not (string-empty-p (or (alist-get 'text b) ""))) 'note)))))
 
@@ -1685,7 +1683,7 @@ and a row for the rest; only those get data, so a flush costs the window."
                              (when (and to (not described))
                                (setq described (neomoon-transcript--agents-described blocks pairs)))
                              `(tool ,b ,(gethash id pairs) ,(alist-get 'state turn) ,(and to (gethash to described)))))
-                          ('divider `(divider ,b ,@(and (neomoon-transcript--opening-p b) (list time))))
+                          ('divider `(divider ,b))
                           ('note `(note ,b))))
                (cond ((alist-get 'queued b) waiting) ((or talk (eq kind 'divider)) chat) (t commands))))
        (when (and talk shown) (setq prev kind clock (if at time clock)))))
@@ -2281,13 +2279,9 @@ While one does, queue the next tick."
 (defun neomoon-transcript--draw-divider (data role)
   (let ((b (nth 1 data)) (name (neomoon-role-name role)))
     (neomoon-transcript-divider
-     (pcase (alist-get 'type b)
-       ("note" (format "compacted: %s has a summary of what is above" name))
-       ("user" (concat (and (nth 2 data) (concat (nth 2 data) " "))
-                       (progn (string-match neomoon-transcript--opening-re (alist-get 'text b))
-                              (if (match-beginning 1) (format "%s restarted, with the chat above" name)
-                                (format "%s started fresh" name)))))
-       (_ "earlier session")))))
+     (cond ((neomoon-transcript--restarted-p b) (format "%s restarted" name))
+           ((equal (alist-get 'type b) "note") (format "compacted: %s has a summary of what is above" name))
+           (t "earlier session")))))
 
 (defun neomoon-transcript--draw-more (data _role)
   (neomoon-transcript-logged (propertize (format "%s %d earlier nodes\n" (neomoon-transcript-glyph :more) (nth 1 data))

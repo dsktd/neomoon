@@ -153,7 +153,7 @@ Without ROLE it is this transcript's, else the focused one."
   (dolist (buf (neomoon-view-buffers))
     (with-current-buffer buf
       (when (eq (neomoon-view-name) 'transcript)
-        (let* ((cell (cl-find-if (lambda (c) (pcase (nth 1 c) (`(divider ,b) (equal (alist-get 'type b) "note")))) neomoon-view--cells :from-end t))
+        (let* ((cell (cl-find-if (lambda (c) (pcase (nth 1 c) (`(divider ,b) (equal (alist-get 'text b) neomoon-transcript-compacted)))) neomoon-view--cells :from-end t))
                (end (and cell (neomoon-view-pos (car cell)))))
           (cond ((not end) (when neomoon-context--dim (delete-overlay neomoon-context--dim)))
                 (t (unless neomoon-context--dim (setq neomoon-context--dim (make-overlay (point-min) end)))
