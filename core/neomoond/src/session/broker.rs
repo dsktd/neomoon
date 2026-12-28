@@ -771,7 +771,7 @@ impl Session {
             fresh: env("BROKER_FRESH").map(PathBuf::from),
             approve: services("APPROVE_DIR", "approve"),
             statusline: env("BROKER_STATUSLINE")
-                .map_or_else(|| "/opt/homun/statusline.sh".into(), PathBuf::from),
+                .map_or_else(|| "/opt/neomoon/statusline.sh".into(), PathBuf::from),
             permit_timeout: env_num("BROKER_PERMIT_TIMEOUT", 300),
             child: Mutex::new(None),
             stdin: Mutex::new(None),

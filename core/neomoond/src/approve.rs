@@ -17,7 +17,7 @@
 //! (`crate::cooldown`): a subagent that keeps prompting is denied for a while, the Manager never.
 //! No answer in time, or anything else wrong: no output and exit 0, so the terminal prompt
 //! appears. Only the Manager's own session answers (`NEOMOON_IS_ROLE` script,
-//! default /opt/homun/is-role.sh, with `primary`); a headless one is answered by its broker.
+//! default /opt/neomoon/is-role.sh, with `primary`); a headless one is answered by its broker.
 //! The request file is removed on every exit but SIGKILL; SIGTERM, SIGINT and SIGHUP end the wait
 //! with exit 0, as the legacy shell trap did.
 
@@ -284,7 +284,7 @@ fn read_answer(path: &Path) -> Option<String> {
 pub fn run() -> ExitCode {
     let mut raw = String::new();
     let _ = std::io::stdin().read_to_string(&mut raw);
-    let role = crate::env("NEOMOON_IS_ROLE").unwrap_or("/opt/homun/is-role.sh".into());
+    let role = crate::env("NEOMOON_IS_ROLE").unwrap_or("/opt/neomoon/is-role.sh".into());
     if !Command::new("sh")
         .args([&role, "primary"])
         .status()
