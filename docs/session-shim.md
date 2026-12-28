@@ -222,7 +222,7 @@ their text, and the gateway does not relay it.
 
 The `tasks` and `inbox` documents (task records; unfinished reviews and open permission requests)
 are served in the same socket form, read only, by the session daemon's `session docs` verb (service `docs`, sockets
-`~/claude/.services/docs/<name>.sock`; the desktop follows `tasks`, `inbox`, `resolved`, `role-colours`, `queue`, `tracker`, `questions` and `look` there, docs/emacs-next.md). The gateway relays them to a paired device (twelve document names, `docRe` in `container/neomoon-gateway/relay.go`): `GET /state/<doc>?since=<epoch>-<seq>[&wait=<s>][&kinds=a,b&schema=<n>][&window=<n>]` (`window`, 1 to 20,
+`~/claude/.services/docs/<name>.sock`; the desktop follows `tasks`, `inbox`, `resolved`, `role-colours`, `queue`, `tracker`, `questions` and `look` there, docs/emacs-next.md). The gateway relays them to a paired device (thirteen document names, `docRe` in `container/neomoon-gateway/relay.go`): `GET /state/<doc>?since=<epoch>-<seq>[&wait=<s>][&kinds=a,b&schema=<n>][&window=<n>]` (`window`, 1 to 20,
 is the number of turns whose blocks a first snapshot carries, so a remote client draws at once on a slow link and then
 asks for the plain snapshot; without it the snapshot holds all 20, as for an older client;
 a long poll answering the owner's own lines, the next cursor in `X-Neomoon-Cursor`, 204 when nothing

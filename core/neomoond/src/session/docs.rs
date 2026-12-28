@@ -22,6 +22,10 @@
 //!   `~/claude/.services/warnings/resolved.json`), the warnings that are handled; a client removes them
 //!   from its *Warnings* buffer (app `neomoon-health-warnings`). Served like `look`.
 //!
+//! - `widget-repairs`: `{<message>/<hash>: {"text","error","at"}}` as the desktop's transcript wrote it to
+//!   `WIDGET_REPAIRS_FILE` (default `~/claude/.services/emacs/widget-repairs.json`): widget blocks written
+//!   again, which a remote client draws in place of the broken ones. Served like `look`.
+//!
 //! - `role-colours`: `{"colours": {<role>: "#rrggbb"}}` from the role registry (`ROLES_FILE`, default
 //!   `/dev/shm/neomoon/roles.json`), the roles' own colours; a remote client fits them to its palette.
 //!
@@ -466,6 +470,7 @@ pub fn main(args: &[String]) -> ExitCode {
     let tracker = env_path("TRACKER_FILE", "claude/context/tracker.org");
     let look_file = env_path("LOOK_FILE", "claude/.services/look/look.json");
     let resolved_file = env_path("RESOLVED_FILE", "claude/.services/warnings/resolved.json");
+    let repairs_file = env_path("WIDGET_REPAIRS_FILE", "claude/.services/emacs/widget-repairs.json");
     let roles_file = roles_file();
     let ask_dir = env_path("ASK_DIR", "claude/.services/ask/pending");
     let doctor = Doc::new(json!({"info": {}, "checks": {}}));
@@ -483,9 +488,11 @@ pub fn main(args: &[String]) -> ExitCode {
         let questions = src.add(&[(&ask_dir, None)], move || questions_doc(&ask))?;
         let look = src.add(&[file_of(&look_file)], move || look_doc(&l))?;
         let resolved = src.add(&[file_of(&resolved_file)], move || look_doc(&r))?;
+        let w = repairs_file.clone();
+        let repairs = src.add(&[file_of(&repairs_file)], move || look_doc(&w))?;
         let colours = src.add(&[file_of(&roles_file)], move || role_colours_doc(&c))?;
         thread::spawn(move || eprintln!("session docs: watch ended: {:?}", src.run()));
-        Ok((vec![("tasks", tasks), ("inbox", Arc::clone(&inbox)), ("queue", queue), ("tracker", tracked), ("questions", questions), ("look", look), ("resolved", resolved), ("role-colours", colours)], inbox))
+        Ok((vec![("tasks", tasks), ("inbox", Arc::clone(&inbox)), ("queue", queue), ("tracker", tracked), ("questions", questions), ("look", look), ("resolved", resolved), ("widget-repairs", repairs), ("role-colours", colours)], inbox))
     })();
     let (mut docs, inbox) = match built {
         Ok(docs) => docs,

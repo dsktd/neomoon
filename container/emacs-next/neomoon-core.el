@@ -537,7 +537,7 @@ A failing subscriber is reported and the others still run."
     ("roles" :what "the roles' display names, as the registry has them" :from "role registry (gateway)" :relay t)
     ("role-colours" :what "the roles' own colours, as the registry has them" :from "role registry (session docs)" :relay t :docs t)
     ("usage" :what "the plan's use" :from "usage-db forecast")
-    ("widget-repairs" :what "widget blocks written again" :from "app neomoon-transcript")
+    ("widget-repairs" :what "widget blocks written again" :from "app neomoon-transcript" :relay t)
     ("trains" :what "the restart schedule: trains, plan, gates" :from "manager/trains.json"))
   "Every document this client holds besides the sessions': what it is, who
 produces it, and how it is followed.  A `:relay t' one is followed through a

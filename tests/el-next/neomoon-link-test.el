@@ -86,7 +86,7 @@
   (let ((neomoon-transport 'local) (neomoon-source--defs nil))
     (should (equal (neomoon-source-relayed-docs) '("tasks" "inbox" "queue" "tracker" "questions" "resolved" "role-colours"))))
   (let ((neomoon-transport 'remote))
-    (should (equal (neomoon-source-relayed-docs) '("tasks" "inbox" "queue" "tracker" "questions" "doctor" "look" "resolved" "stage" "roles" "role-colours")))
+    (should (equal (neomoon-source-relayed-docs) '("tasks" "inbox" "queue" "tracker" "questions" "doctor" "look" "resolved" "stage" "roles" "role-colours" "widget-repairs")))
     (should (neomoon-source-relayed-p "look"))
     (should-not (neomoon-source-relayed-p "usage")))
   ;; every document says what it is and who makes it

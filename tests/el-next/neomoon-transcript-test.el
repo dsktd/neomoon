@@ -270,6 +270,20 @@
     (neomoon-transcript-inline-test--press "Send")
     (should (string-prefix-p "[set src=arrpc deck=on on m1]" (neomoon-transcript-inline-test--said)))))
 
+(ert-deftest neomoon-transcript-repair-on-a-remote-client-draws-what-the-desktop-stored ()
+  (let ((able (symbol-function 'neomoon-can)))
+    (cl-letf (((symbol-function 'neomoon-can) (lambda (what) (and (not (eq what 'files)) (funcall able what)))))
+      (neomoon-transcript-repair-test--with nil
+        (should (string-match-p "⚠ widgetry not drawn" (neomoon-transcript-inline-test--text)))
+        (neomoon-state-load "widget-repairs"
+                            `((,(intern (concat "m1/" (substring (md5 neomoon-transcript-repair-test--broken) 0 10)))
+                               (text . ,neomoon-transcript-repair-test--good))))
+        (neomoon-state-flush)
+        (neomoon-view-flush)
+        (should (string-match-p "arRPC" (neomoon-transcript-inline-test--text)))
+        (should-not (string-match-p "not drawn" (neomoon-transcript-inline-test--text)))
+        (should (= asked 0))))))
+
 (ert-deftest neomoon-transcript-repair-that-cannot-be-made-leaves-the-warning ()
   (pcase-dolist (`(,said . ,n) '((("IMPOSSIBLE") . 1) (("(toggle a \"B\")" "(toggle a \"B\")") . 2)))
     (neomoon-transcript-repair-test--with said
