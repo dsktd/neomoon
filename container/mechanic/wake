@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""What the mechanic reads on a wake, in one call and short: its notes, the gauge, the launcher checkout, the last
+repairs, what the containers run, the manager's heartbeat and one line of the usage forecast. Reads only.
+
+A source that cannot be read is said so in its place; it is never left out in silence.
+"""
+
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+CLAUDE = Path.home() / "claude"
+SERVICES = CLAUDE / ".services"
+CHECKOUT = CLAUDE / "_tools/neomoon"
+BIN = (CHECKOUT if CHECKOUT.exists() else Path("/opt/neomoon-launcher")) / "bin"
+
+
+def run(*cmd, **env):
+    r = subprocess.run(cmd, capture_output=True, text=True, env=os.environ | env)
+    out = r.stdout.strip()
+    return out if r.returncode == 0 or out else f"exit {r.returncode}: {r.stderr.strip()[-300:]}"
+
+
+def notes():
+    return (SERVICES / "mechanic/notes.md").read_text().strip()
+
+
+def gauge():
+    return run("python3", str(BIN / "claude-mechanic"), "--json", MECHANIC_LIVENESS="files") or "clean"
+
+
+def checkout():
+    git = ("git", "-C", str(CHECKOUT))
+    return f"{run(*git, 'status', '--porcelain') or 'clean'}\n{run(*git, 'log', '--oneline', '-15')}"
+
+
+def repairs():
+    last = (SERVICES / "mechanic/repairs.jsonl").read_text().splitlines()[-5:]
+    return "\n".join("{id} {broken}: {outcome}, {detail}".format_map(json.loads(line)) for line in last)
+
+
+def containers():
+    images = json.loads((SERVICES / "update/images.json").read_text())
+    return "\n".join(
+        f"{role} {(now := i['current'])['rev'][:7]}{'' if now.get('good') else ' (not known good)'}"
+        for role, i in images.items()
+    )
+
+
+def manager():
+    age = int(time.time() - (SERVICES / "manager/heartbeat").stat().st_mtime)
+    return f"heartbeat {age} s old"
+
+
+def forecast():
+    f = json.loads((SERVICES / "usage-db/forecast.json").read_text())
+    week = f["seven_day"]
+    return f"{f['mode']}, {f['slots']} agent slots; week {week['used']:.0f} % used, {week['projected_at_reset']:.0f} % projected"
+
+
+for part in (notes, gauge, checkout, repairs, containers, manager, forecast):
+    try:
+        text = part()
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        text = f"cannot be read: {type(e).__name__}: {e}"
+    print(f"== {part.__name__}\n{text}\n")
