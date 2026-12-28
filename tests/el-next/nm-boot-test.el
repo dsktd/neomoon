@@ -674,7 +674,6 @@ The ports in `taken' are another program's; the machine's own do not count."
   (neomoon-boot-side-test--paired
     (cl-letf (((symbol-function 'neomoon-get)
                (lambda (&rest path) (and (equal path '("ui/hosts" self)) "desktop"))))
-      (should-not (neomoon-boot-side-of nil "endpointother" nil))
       (should-not (neomoon-boot-side-of "desktop" "endpointother" nil))
       (should-not (neomoon-boot-side-of "laptop" "endpointhome" nil))
       (should (equal (neomoon-boot-side-of "laptop" "endpointother" nil) "laptop"))
@@ -687,6 +686,19 @@ The ports in `taken' are another program's; the machine's own do not count."
     (should (equal (neomoon-boot--ticket-node (concat node "bbbb")) (neomoon-boot--ticket-node (concat node "cccc\n"))))
     (should-not (equal (neomoon-boot--ticket-node (concat "endpoint" (make-string 52 ?z) "bbbb"))
                        (neomoon-boot--ticket-node (concat node "bbbb"))))))
+
+(ert-deftest neomoon-boot-side-of-asks-before-a-nameless-link-takes-homes-place ()
+  (neomoon-boot-test--tunnel 0
+    (neomoon-boot-tunnel-pair "endpointabc" "0123456789abcdef.s3cret")
+    (let ((asked 0) (answer nil))
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) (cl-incf asked) answer)))
+        (should-error (neomoon-boot-side-of nil "endpointxyz" nil) :type 'user-error)
+        (setq answer t)
+        (should-not (neomoon-boot-side-of nil "endpointxyz" nil))
+        (should (= asked 2))
+        ;; home's own, again: nothing to ask
+        (should-not (neomoon-boot-side-of nil "endpointabc" nil))
+        (should (= asked 2))))))
 
 (ert-deftest neomoon-boot-side-remove-takes-the-client-and-the-directory ()
   (neomoon-boot-side-test--paired

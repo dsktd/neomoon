@@ -920,12 +920,17 @@ A link there already is replaced; a failure leaves everything as it was."
 (defun neomoon-boot-side-of (host ticket gw)
   "The name of the side link a pairing link makes, or nil when it pairs home.
 HOST, TICKET and GW are the link's.  Home it is with no pairing yet, no
-HOST, or the name, the ticket or the address of home's."
-  (let ((url (plist-get nm-boot-conf :url))
-        (home (nm-boot--read (nm-boot--file "iroh" "host-ticket"))))
-    (cond ((or (null url) (null host)) nil)
+HOST, or the name, the ticket or the address of home's.  A link with no HOST
+and another node than home's takes home's place only when the user says so."
+  (let* ((url (plist-get nm-boot-conf :url))
+         (home (nm-boot--read (nm-boot--file "iroh" "host-ticket")))
+         (other (and ticket home (not (equal (neomoon-boot--ticket-node ticket) (neomoon-boot--ticket-node home))))))
+    (cond ((null url) nil)
+          ((null host)
+           (when (and other (not (yes-or-no-p "This code does not name its host.  Pair with it instead of the present one? ")))
+             (user-error "Not paired: the present pairing stays")))
           ((equal host (and (fboundp 'neomoon-get) (neomoon-get "ui/hosts" 'self))) nil)
-          ((and ticket home (equal (neomoon-boot--ticket-node ticket) (neomoon-boot--ticket-node home))) nil)
+          ((and ticket home (not other)) nil)
           ((and gw (not ticket) (equal (file-name-as-directory gw) url)) nil)
           ((not (neomoon-boot-side-name-p host))
            (user-error "Not a host name: %S" host))
