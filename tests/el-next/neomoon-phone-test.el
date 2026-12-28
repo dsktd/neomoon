@@ -221,14 +221,15 @@
   (should (eq (neomoon-phone-screenshot-newest '("/nonexistent")) 'unreadable)))
 
 (ert-deftest neomoon-phone-attach-links-the-upload-in-the-compose-box ()
-  (let ((file (make-temp-file "att-test" nil ".png" "x")) (buf (generate-new-buffer " compose")) uploaded)
+  (let ((file (make-temp-file "att-test" nil ".png" "x")) (buf (generate-new-buffer " compose")) uploaded to)
     (cl-letf (((symbol-function 'neomoon-talk-compose-open) (lambda (_) buf))
-              ((symbol-function 'neomoon-focus-role) (lambda () "manager"))
+              ((symbol-function 'neomoon-focus-role) (lambda () "laptop:mechanic"))
               ((symbol-function 'neomoon-remote-upload)
-               (lambda (f cb) (setq uploaded f) (funcall cb '(t . "/up/1-a.png")))))
+               (lambda (f cb &optional role) (setq uploaded f to role) (funcall cb '(t . "/up/1-a.png")))))
       (with-current-buffer buf (insert "see"))
       (neomoon-phone-attach file)
       (should (equal uploaded file))
+      (should (equal to "laptop:mechanic")) ; the upload goes to the role's own host
       (should (equal (with-current-buffer buf (buffer-string))
                      (format "see [%s](/up/1-a.png) " (file-name-nondirectory file)))))
     (kill-buffer buf)))
@@ -236,7 +237,7 @@
 (ert-deftest neomoon-phone-attach-failure-leaves-the-box-alone ()
   (let ((file (make-temp-file "att-test" nil ".png" "x")) (buf (generate-new-buffer " compose")))
     (cl-letf (((symbol-function 'neomoon-talk-compose-open) (lambda (_) buf))
-              ((symbol-function 'neomoon-remote-upload) (lambda (_f cb) (funcall cb '(nil . "too big")))))
+              ((symbol-function 'neomoon-remote-upload) (lambda (_f cb &rest _) (funcall cb '(nil . "too big")))))
       (neomoon-phone-attach file "manager")
       (should (equal (with-current-buffer buf (buffer-string)) "")))
     (kill-buffer buf)))
@@ -271,7 +272,7 @@
                ((symbol-function 'neomoon-focus-set) #'ignore)
                ((symbol-function 'neomoon-op-say) (lambda (role text &rest _) (push (cons role text) said)))
                ((symbol-function 'neomoon-remote-upload)
-                (lambda (f cb) (funcall cb (cons t (concat "/up/" (file-name-nondirectory f)))))))
+                (lambda (f cb &rest _) (funcall cb (cons t (concat "/up/" (file-name-nondirectory f)))))))
        (unwind-protect (progn ,@body) (delete-directory home t)))))
 
 (ert-deftest neomoon-phone-share-asks-who-then-uploads-and-tells-them ()
@@ -298,7 +299,7 @@ Shared with it, from another app:
 
 (ert-deftest neomoon-phone-share-that-fails-sends-nothing-and-asks-again ()
   (neomoon-phone-share-test--with
-    (cl-letf (((symbol-function 'neomoon-remote-upload) (lambda (_f cb) (funcall cb '(nil . "too big")))))
+    (cl-letf (((symbol-function 'neomoon-remote-upload) (lambda (_f cb &rest _) (funcall cb '(nil . "too big")))))
       (neomoon-phone-share "5")
       (neomoon-phone-share-to "5" "manager"))
     (should-not said)
