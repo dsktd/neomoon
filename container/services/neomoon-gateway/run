@@ -5,8 +5,8 @@
 # `sock` here, which the proxy reaches over the shared ~/claude at /neomoon-gateway/ (SOCKET in
 # env), and at /cockpit-gateway/ for phones paired under the old name (claude-services keeps that
 # name as a symlink to this directory). Shipped disabled: the first `device add` enables it. The
-# binary is the image's, or built here from the live source with Nix's Go when the image has none
-# or an older one.
+# binary is the one on PATH (the runtime from the host, or the image's), or built here from the live
+# source with Nix's Go when there is none or it is of another source.
 set -u
 cd "$(dirname "$0")" || exit
 export GATEWAY_DIR=$PWD GATEWAY_BUS=$HOME/claude/.services/bus PATH=/opt/neomoon/shims:$PATH
@@ -24,8 +24,13 @@ src=/opt/neomoon/neomoon-gateway
 f=$HOME/claude/.services/claude-neomacs/neomoon/share/fonts
 export NEOMOON_FONTS=$f/truetype/JetBrainsMono-Regular.ttf:$f/truetype/JetBrainsMono-Bold.ttf:$f/truetype/NerdFonts/Symbols/SymbolsNerdFontMono-Regular.ttf:$f/noto/NotoSansSymbols.ttf:${src%/*}/emacs/fonts/NeomoonSymbols.ttf:${src%/*}/emacs/fonts/NotoEmoji.ttf
 bin=$(command -v neomoon-gateway)
-# the image's binary only while the source at /opt/neomoon is no newer
-if [ -n "$bin" ] && [ -n "$(find "$src" -newer "$bin" -name '*.go' 2>/dev/null)" ]; then
+# A Nix package says which source it was built from (flake.nix): its files all have mtime 1. The
+# image's binary counts while the source at /opt/neomoon is no newer
+stamp=${bin%/bin/*}/share/neomoon/neomoon-gateway.built-from
+if [ -n "$bin" ] && [ -f "$stamp" ]; then
+	now=$(cd "$src" && find . -name '*.go' -o -name go.mod -o -name go.sum | LC_ALL=C sort | xargs sha256sum | sha256sum)
+	[ "$now" = "$(cat "$stamp")" ] || bin=
+elif [ -n "$bin" ] && [ -n "$(find "$src" -newer "$bin" -name '*.go' 2>/dev/null)" ]; then
 	bin=
 fi
 if [ -z "$bin" ]; then
