@@ -64,8 +64,8 @@ tab come from there. A second host is paired once in the same app, by its own `M
 QR code, and gets a _side link_: a second iroh tunnel to that host's own gateway. So a host's roles stay
 readable and writable while the other host is off.
 
-- **Which it is.** A link pairs home when the app has no pairing yet, has no `host=`, or the host's name,
-  the ticket's node or the gateway's address is home's. Any other host is paired as a side link, again
+- **Which it is.** A link pairs home when the app has no pairing yet, the link has no `host=`, or the host's name,
+  the ticket's node or the gateway's address is home's. One with no `host=` and another host's ticket asks first. Any other host is paired as a side link, again
   replacing it. It needs the link's ticket (the `neomoon-iroh` service there). A failed pairing changes
   nothing, and home's pairing is never touched.
 - **What goes over it.** Everything about that host's roles, `<host>:<role>`: its own `GET /roles`,
