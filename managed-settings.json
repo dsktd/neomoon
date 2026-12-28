@@ -154,6 +154,10 @@
           {
             "type": "command",
             "command": "sh /opt/neomoon/cal-queue-hook.sh"
+          },
+          {
+            "type": "command",
+            "command": "sh /opt/neomoon/context-notice.sh"
           }
         ]
       },
@@ -368,7 +372,7 @@
   },
   "env": {
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "60",
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "333000",
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "666000",
     "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "150000"
   },
   "permissions": {

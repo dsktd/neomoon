@@ -513,9 +513,34 @@ struct Meter {
     /// Milliseconds, summed over the session's results.
     duration: u64,
     last: Option<Instant>,
+    /// The context size the session was last told of; 0 when it was not since the last compaction.
+    told: u64,
+}
+
+/// The context size from which a session is told how full it is, and the growth until it is told again.
+const NOTICE_AT: u64 = 130_000;
+const NOTICE_EVERY: u64 = 100_000;
+
+/// What to keep, when a reply's last line is `<!-- compact: what to keep -->`: the session asks for its
+/// own compaction (`container/playbook.md`, "Reading").
+fn compact_wish(reply: &str) -> Option<&str> {
+    let keep = reply.trim_end().lines().last()?.trim().strip_prefix("<!-- compact:")?.strip_suffix("-->")?.trim();
+    (!keep.is_empty()).then_some(keep)
 }
 
 impl Meter {
+    /// The context size, when the session is to be told of it now.
+    fn notice(&mut self) -> Option<u64> {
+        if self.tokens < NOTICE_AT {
+            self.told = 0;
+            return None;
+        }
+        (self.told == 0 || self.tokens >= self.told + NOTICE_EVERY).then(|| {
+            self.told = self.tokens;
+            self.tokens
+        })
+    }
+
     fn see(
         &mut self,
         event: &Value,
@@ -1053,8 +1078,18 @@ impl Session {
         }
         if turn_end {
             self.recover();
+            if let Some(keep) = event.get("result").and_then(Value::as_str).and_then(compact_wish) {
+                self.say(&format!("/compact {keep}"));
+            }
         }
-        self.meter.lock().unwrap().see(&event, &self.statusline);
+        let notice = {
+            let mut meter = self.meter.lock().unwrap();
+            meter.see(&event, &self.statusline);
+            meter.notice()
+        };
+        if let Some(tokens) = notice {
+            let _ = write_atomic(&self.dir.join("context-notice"), &format!("{tokens}\n"));
+        }
         let typ = event.get("type").and_then(Value::as_str);
         if typ == Some("control_request") {
             let request = event.get("request").cloned().unwrap_or_default();
@@ -1890,6 +1925,26 @@ mod tests {
         assert_eq!(session.hub.trouble().unwrap().sends, 0);
         session.stop();
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_is_told_how_full_it_is_and_asks_for_its_own_compaction() {
+        let mut meter = Meter::default();
+        let mut at = |tokens| {
+            meter.tokens = tokens;
+            meter.notice()
+        };
+        assert_eq!(at(129_999), None);
+        assert_eq!(at(140_000), Some(140_000));
+        assert_eq!(at(239_000), None);
+        assert_eq!(at(240_000), Some(240_000));
+        assert_eq!(at(60_000), None);
+        assert_eq!(at(131_000), Some(131_000));
+
+        assert_eq!(compact_wish("Done.\n\n<!-- compact: the crash, step 2 -->\n"), Some("the crash, step 2"));
+        assert_eq!(compact_wish("<!-- compact: a -->\nMore."), None, "only the last line asks");
+        assert_eq!(compact_wish("`<!-- compact: a -->`"), None);
+        assert_eq!(compact_wish("<!-- compact: -->"), None);
     }
 
     #[test]

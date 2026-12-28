@@ -1061,11 +1061,16 @@ any more.")
 (defconst neomoon-transcript--mark-half-re "\\`[ \t\n]*<\\(?:!\\(?:-\\(?:-[^>]*\\)?\\)?\\)?\\'"
   "The start of a reply that streams, its first line not yet whole.")
 
+(defconst neomoon-transcript--compact-re "\\(?:\\`\\|\n\\)[ \t\n]*<!-- compact:[^\n]*[ \t\n]*\\'"
+  "A reply's last line that is not drawn: the session asks for its compaction.")
+
 (defun neomoon-transcript--unmarked (text open)
-  "TEXT without its mark line, nor the half of one while the reply is OPEN."
-  (replace-regexp-in-string (if (and open (string-match-p neomoon-transcript--mark-half-re text))
-                                neomoon-transcript--mark-half-re neomoon-transcript--mark-re)
-                            "" text))
+  "TEXT without its mark lines, nor the half of the first while the reply is OPEN."
+  (replace-regexp-in-string
+   neomoon-transcript--compact-re ""
+   (replace-regexp-in-string (if (and open (string-match-p neomoon-transcript--mark-half-re text))
+                                 neomoon-transcript--mark-half-re neomoon-transcript--mark-re)
+                             "" text)))
 
 (defun neomoon-transcript--status-p (b)
   "Whether the reply B only tells a status: its first line is `<!-- status -->'.

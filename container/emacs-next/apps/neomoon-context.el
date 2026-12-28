@@ -21,7 +21,7 @@
 (declare-function neomoon-region-show "neomoon-frame" (region))
 (defvar neomoon-region-shape)
 
-(defconst neomoon-context-compact '(60 . 333000)
+(defconst neomoon-context-compact '(60 . 666000)
   "(PERCENT . TOKENS): a session is compacted at PERCENT of its window.
 At most TOKENS of the window count, as managed-settings.json tells Claude Code.")
 (defconst neomoon-context-warn 70

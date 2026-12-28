@@ -1192,7 +1192,9 @@ last line, so what is within a window's height above it will be seen."
     (should (neomoon-transcript--status-p '((text . "<!-- sta") (state . "open"))))
     (should-not (neomoon-transcript--status-p '((text . "<!-- sta") (state . "closed"))))
     (should (equal (neomoon-transcript--unmarked "<!-- sta" t) ""))
-    (should (equal (neomoon-transcript--unmarked "<!-- status -->\nAll is well." nil) "All is well."))))
+    (should (equal (neomoon-transcript--unmarked "<!-- status -->\nAll is well." nil) "All is well."))
+    (should (equal (neomoon-transcript--unmarked "Done.\n\n<!-- compact: step 2 -->\n" nil) "Done."))
+    (should (equal (neomoon-transcript--unmarked "A `<!-- compact: x -->` line." nil) "A `<!-- compact: x -->` line."))))
 
 (ert-deftest neomoon-transcript-catchup-nothing-unread-without-a-marker ()
   (neomoon-transcript-catchup-test--with nil
