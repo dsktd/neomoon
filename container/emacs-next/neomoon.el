@@ -113,7 +113,7 @@ Starts from $NM_ROLES, a comma-separated list.")
 ;; are `neomoon-source' sources and its points are handlers on the hooks core offers.
 
 (defconst neomoon-apps-index
-  '(neomoon-presence neomoon-play neomoon-board neomoon-fences neomoon-commit neomoon-transcript neomoon-context neomoon-services neomoon-health neomoon-stage neomoon-inbox neomoon-devices neomoon-hosts neomoon-talk neomoon-embed neomoon-preset neomoon-edit neomoon-preload)
+  '(neomoon-presence neomoon-play neomoon-board neomoon-fences neomoon-commit neomoon-transcript neomoon-context neomoon-services neomoon-health neomoon-stage neomoon-inbox neomoon-devices neomoon-hosts neomoon-talk neomoon-embed neomoon-preset neomoon-edit neomoon-edge neomoon-preload)
   "The apps shipped in apps/, each the feature of its file.")
 
 (defvar neomoon-start-hook nil "Run at the end of `neomoon-start': the point where an app begins.")

@@ -17,6 +17,7 @@ neomoon-commit.el
 neomoon-context.el
 neomoon-devices.el
 neomoon-preset.el
+neomoon-edge.el
 neomoon-edit.el
 neomoon-talk.el
 neomoon-embed.el

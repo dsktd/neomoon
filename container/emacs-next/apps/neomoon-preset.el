@@ -354,12 +354,15 @@ OFF: it is on another host, which does not answer; its last state says nothing."
       :help ,(concat "Show " (neomoon-role-name role) (and-let* ((host (neomoon-role-host role))) (concat " on " host))
                      (and off (format ": %s" (or (neomoon-get (concat "ui/shim/" role) 'text) "not connected")))))))
 
+(defvar neomoon-preset-tab-bar-format '(neomoon-preset-role-tabs-format tab-bar-format-align-right neomoon-preset-slot-tab)
+  "What the tab bar shows, as `tab-bar-format'; an app may add to it.")
+
 (defun neomoon-preset-tab-bar-install (&rest _)
   "Fill the tab bar: a tab per role, the slot's name at the right end.
 Emacs's own tab, which names the current buffer, is not there (the user,
 12-26).  A reload does it again."
   (when (bound-and-true-p tab-bar-mode)
-    (setq tab-bar-format '(neomoon-preset-role-tabs-format tab-bar-format-align-right neomoon-preset-slot-tab))))
+    (setq tab-bar-format neomoon-preset-tab-bar-format)))
 
 (add-hook 'neomoon-reload-functions #'neomoon-preset-tab-bar-install)
 
