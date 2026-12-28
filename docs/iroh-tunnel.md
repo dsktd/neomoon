@@ -142,6 +142,12 @@ answered`, or an error) on stdout, within 15 s. The gateway treats it as any req
 Nobody edits `allowed` for this. The pairing does not touch the device's HTTPS key in the
 gateway's `devices/`; a phone that had one keeps it until it is removed there.
 
+A phone paired with one host pairs a second one with that host's own code, on the same protocols
+(`neomoon-pair/1`, then `neomoon/1`): a _side link_ (`container/emacs-next/remote/INSTALL.md`, "One app,
+several hosts"). It is a further client process in `nm-remote/links/<host>/` with its own key, ticket
+and local port (19443 and up, 100 apart) and local key; the second host sees one more device line in its
+`allowed`. The two tunnels share nothing, so either host can be off.
+
 ## Adding and removing a client by hand
 
 1. On the client, make the key and print its node id (the Ed25519 public key of the secret; it

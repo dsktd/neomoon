@@ -73,7 +73,9 @@ programs.neomoon.hosts.desktop = {
 
 ## The devices of another host
 
-A phone is paired with one host. With `devices` its app shows the roles of the user's other hosts too, as the
+A phone can be paired with each host itself (`container/emacs-next/remote/INSTALL.md`, "One app, several
+hosts"): it then asks that host's own gateway, and nothing below is needed for it. What follows is for
+a host the phone is not paired with. A phone's home is one host. With `devices` its app shows the roles of the user's other hosts too, as the
 desktop's editor does: tabs named `<host>:<role>`, dim while that host is off, whose sessions it follows and whose
 roles the user can write to. The host that is _seen_ allows it, in its own config:
 
