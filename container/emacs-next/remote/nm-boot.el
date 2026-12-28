@@ -538,10 +538,24 @@ own that was just stopped may hold PORT a moment longer: wait for it."
           new)
       port)))
 
-(defun neomoon-boot-tunnel--stop ()
-  "Stop the running client, if any, without its sentinel starting it again."
-  (when-let* ((old neomoon-boot-tunnel--process))
-    (setq neomoon-boot-tunnel--process nil)
+(defvar neomoon-boot-tunnel--sides (make-hash-table :test #'equal)
+  "For each side link's name, (PROCESS . QUICK): its client and its exits in a row.")
+
+(defun neomoon-boot-tunnel--proc (name)
+  "The client of the side link NAME, or of home when NAME is nil."
+  (if name (car (gethash name neomoon-boot-tunnel--sides)) neomoon-boot-tunnel--process))
+
+(defun neomoon-boot-tunnel--set-proc (name proc)
+  "Keep PROC as the client of the side link NAME (nil: home)."
+  (if name
+      (puthash name (cons proc (or (cdr (gethash name neomoon-boot-tunnel--sides)) 0))
+               neomoon-boot-tunnel--sides)
+    (setq neomoon-boot-tunnel--process proc)))
+
+(defun neomoon-boot-tunnel--stop (&optional name)
+  "Stop the client of NAME (nil: home), without its sentinel starting it again."
+  (when-let* ((old (neomoon-boot-tunnel--proc name)))
+    (neomoon-boot-tunnel--set-proc name nil)
     (delete-process old)))
 
 (defun neomoon-boot-tunnel--said (text)
@@ -552,7 +566,9 @@ and what on the next.  A panic the client caught comes before its error."
     (string-trim (if (string-match "^Error: " text) (substring text (match-beginning 0)) text))))
 
 (defun neomoon-boot-tunnel--output (proc text)
-  "Keep TEXT, what the client PROC said; note when it listens."
+  "Keep TEXT, what the client PROC said; note when it listens.
+A side link's client says it of its host, which its roles' tabs show too;
+home's also goes to the file `failed' and the gateway."
   (when (string-match-p "^listening " text) (process-put proc 'listening t))
   ;; the client's own line about a connection it could not make (the host refusing this node
   ;; is one): said once per run, not the probes of other local programs
@@ -560,7 +576,9 @@ and what on the next.  A panic the client caught comes before its error."
              (string-match "^neomoon-iroh: \\(.*\\)$" text)
              (not (string-match-p "without the tunnel's key" (match-string 1 text))))
     (process-put proc 'said t)
-    (nm-boot--fail "" (format "the iroh client: %s" (match-string 1 text))))
+    (if-let* ((name (process-get proc 'link)))
+        (message "nm-boot: the iroh client of %s: %s" name (match-string 1 text))
+      (nm-boot--fail "" (format "the iroh client: %s" (match-string 1 text)))))
   (when (buffer-live-p (process-buffer proc))
     (with-current-buffer (process-buffer proc)
       (goto-char (point-max))
@@ -615,6 +633,24 @@ says one line.  Non-nil when the client was restarted."
           (run-hooks 'neomoon-boot-tunnel-forwards-hook)
           t)))))
 
+(defun neomoon-boot-tunnel--spawn (name dir port key forwards)
+  "Run the client in DIR for the link NAME (nil: home) on PORT and FORWARDS.
+It asks KEY of every local connection; the process."
+  (let* ((default-directory dir)
+         (process-environment (cons (concat "NEOMOON_TUNNEL_KEY=" key) process-environment))
+         (proc (make-process
+                :name (if name (format "neomoon-iroh-%s" name) "neomoon-iroh")
+                :buffer (get-buffer-create (if name (format " *neomoon-iroh %s*" name) " *neomoon-iroh*"))
+                :command (append (list (neomoon-boot-tunnel-program) "connect" (number-to-string port))
+                                 forwards)
+                :connection-type 'pipe :noquery t
+                :filter #'neomoon-boot-tunnel--output
+                :sentinel #'neomoon-boot-tunnel--exited)))
+    (process-put proc 'link name)
+    (process-put proc 'started (float-time))
+    (neomoon-boot-tunnel--set-proc name proc)
+    proc))
+
 (defun neomoon-boot-tunnel-start ()
   "Start the APK's iroh client unless it runs or this device has no tunnel.
 It is started with the block's key, which it asks of every local
@@ -632,20 +668,10 @@ Non-nil when it runs."
            nil)
           (t
            (let* ((port (neomoon-boot-tunnel--settle port))
-                  (default-directory (neomoon-boot-tunnel-dir))
-                  (process-environment (cons (concat "NEOMOON_TUNNEL_KEY=" (plist-get nm-boot-conf :key))
-                                             process-environment))
-                  (proc (make-process
-                         :name "neomoon-iroh" :buffer (get-buffer-create " *neomoon-iroh*")
-                         :command (append (list (neomoon-boot-tunnel-program)
-                                                "connect" (number-to-string port))
-                                          (neomoon-boot-tunnel--forward-args port))
-                         :connection-type 'pipe :noquery t
-                         :filter #'neomoon-boot-tunnel--output
-                         :sentinel #'neomoon-boot-tunnel--exited))
+                  (proc (neomoon-boot-tunnel--spawn nil (neomoon-boot-tunnel-dir) port
+                                                    (plist-get nm-boot-conf :key)
+                                                    (neomoon-boot-tunnel--forward-args port)))
                   (deadline (+ (float-time) 5)))
-             (process-put proc 'started (float-time))
-             (setq neomoon-boot-tunnel--process proc)
              (while (and (process-live-p proc) (not (process-get proc 'listening))
                          (< (float-time) deadline))
                (accept-process-output proc 0.1))
@@ -655,35 +681,46 @@ Non-nil when it runs."
   "Start the iroh client again once PROC, the running one, ended with EVENT.
 After a minute of running it starts again at once; one that ends sooner
 waits twice as long each time, up to a minute, through `neomoon-defer'."
-  (when (and (eq proc neomoon-boot-tunnel--process) (not (process-live-p proc)))
-    (setq neomoon-boot-tunnel--process nil)
-    (let* ((ran (- (float-time) (or (process-get proc 'started) 0)))
-           (n (setq neomoon-boot-tunnel--quick (if (> ran 60) 0 (1+ neomoon-boot-tunnel--quick))))
-           (wait (if (zerop n) 0 (min 60 (expt 2 n))))
-           (said (and (buffer-live-p (process-buffer proc))
-                      (with-current-buffer (process-buffer proc)
-                        (car (last (split-string (neomoon-boot-tunnel--said (buffer-string))
-                                                 "\n" t)))))))
-      (message "nm-boot: the iroh tunnel ended (%s%s); it starts again in %ds"
-               (string-trim event) (if said (concat ": " said) "") wait)
-      (when (= n 3)
-        (nm-boot--fail "" (format "the iroh client ended 3 times within a minute of its start%s"
-                                  (if said (concat ": " said) ""))))
-      (cond ((zerop wait) (neomoon-boot-tunnel-start))
-            ((fboundp 'neomoon-defer)
-             (neomoon-defer #'neomoon-boot-tunnel-start wait 'neomoon-boot-tunnel))
-            (t (message "nm-boot: the iroh tunnel stays down until Emacs starts again"))))))
+  (let ((name (process-get proc 'link)))
+    (when (and (eq proc (neomoon-boot-tunnel--proc name)) (not (process-live-p proc)))
+      (neomoon-boot-tunnel--set-proc name nil)
+      (let* ((ran (- (float-time) (or (process-get proc 'started) 0)))
+             (before (if name (cdr (gethash name neomoon-boot-tunnel--sides)) neomoon-boot-tunnel--quick))
+             (n (if (> ran 60) 0 (1+ before)))
+             (wait (if (zerop n) 0 (min 60 (expt 2 n))))
+             (who (if name (format " of %s" name) ""))
+             (start (if name (lambda () (neomoon-boot-side-start name)) #'neomoon-boot-tunnel-start))
+             (said (and (buffer-live-p (process-buffer proc))
+                        (with-current-buffer (process-buffer proc)
+                          (car (last (split-string (neomoon-boot-tunnel--said (buffer-string))
+                                                   "\n" t)))))))
+        (if name (puthash name (cons nil n) neomoon-boot-tunnel--sides)
+          (setq neomoon-boot-tunnel--quick n))
+        (message "nm-boot: the iroh tunnel%s ended (%s%s); it starts again in %ds"
+                 who (string-trim event) (if said (concat ": " said) "") wait)
+        (when (= n 3)
+          (nm-boot--fail "" (format "the iroh client%s ended 3 times within a minute of its start%s"
+                                    who (if said (concat ": " said) ""))))
+        (cond ((zerop wait) (funcall start))
+              ((fboundp 'neomoon-defer)
+               (neomoon-defer start wait (if name (list 'neomoon-boot-tunnel name) 'neomoon-boot-tunnel)))
+              (t (message "nm-boot: the iroh tunnel%s stays down until Emacs starts again" who)))))))
 
-(defun neomoon-boot-tunnel--link (program device)
-  "Make the local key with PROGRAM, write DEVICE's block and start the client.
-The block links to the tunnel's local end with a fresh key of the
-device's own, which only the local client checks."
+(defun neomoon-boot-tunnel--key (program)
+  "A fresh local key, made by PROGRAM."
   (let ((key (with-temp-buffer
                ;; the client's random secret: Emacs's own `random' is not one
                (and (eql 0 (call-process program nil '(t nil) nil "key"))
                     (string-trim (buffer-string))))))
     (unless (and key (string-match-p "\\`[0-9a-f]\\{32\\}\\'" key))
       (user-error "The iroh client made no key: %s" key))
+    key))
+
+(defun neomoon-boot-tunnel--link (program device)
+  "Make the local key with PROGRAM, write DEVICE's block and start the client.
+The block links to the tunnel's local end with a fresh key of the
+device's own, which only the local client checks."
+  (let ((key (neomoon-boot-tunnel--key program)))
     (let ((port (or (neomoon-boot-tunnel--local-port) neomoon-boot-tunnel-port)))
       ;; paired again: the running client asks for the old key
       (neomoon-boot-tunnel--stop)
@@ -691,12 +728,12 @@ device's own, which only the local client checks."
     (or (neomoon-boot-tunnel-start)
         (user-error "The iroh client does not start: see the buffer \" *neomoon-iroh*\""))))
 
-(defun neomoon-boot-tunnel-pair (ticket code)
-  "Pair this device over iroh with the host of TICKET using the pairing CODE.
-The client sends the code, keeps the ticket and names the device."
+(defun neomoon-boot-tunnel--pair-in (dir ticket code)
+  "Have the client in DIR pair with the host of TICKET using CODE.
+The program and the name the host gave the device, (PROGRAM . DEVICE)."
   (let ((program (or (neomoon-boot-tunnel-program)
                      (user-error "No iroh client here: neomoon-iroh is not on exec-path")))
-        (default-directory (neomoon-boot-tunnel-dir)))
+        (default-directory dir))
     (make-directory default-directory t)
     (with-temp-buffer
       ;; up to a minute: not `call-process', which leaves Android's screen thread waiting for Emacs
@@ -707,7 +744,13 @@ The client sends the code, keeps the ticket and names the device."
                             (process-exit-status proc)))
              (said (neomoon-boot-tunnel--said (buffer-string))))
         (unless (eql status 0) (user-error "Pairing over iroh failed: %s" said))
-        (neomoon-boot-tunnel--link program (car (last (split-string said "\n" t))))))))
+        (cons program (car (last (split-string said "\n" t))))))))
+
+(defun neomoon-boot-tunnel-pair (ticket code)
+  "Pair this device over iroh with the host of TICKET using the pairing CODE.
+The client sends the code, keeps the ticket and names the device."
+  (pcase-let ((`(,program . ,device) (neomoon-boot-tunnel--pair-in (neomoon-boot-tunnel-dir) ticket code)))
+    (neomoon-boot-tunnel--link program device)))
 
 (defun neomoon-boot-tunnel-adopt (secret-file ticket-file device)
   "Keep the node key in SECRET-FILE and the host ticket in TICKET-FILE as DEVICE's.
@@ -747,6 +790,146 @@ and DEVICE."
         (unless (and ticket code) (user-error "The pairing link has no ticket and code"))
         (neomoon-boot-tunnel-pair ticket code))
     (neomoon-boot-tunnel-adopt (expand-file-name from) (expand-file-name ticket-file) device)))
+
+;;; Side links
+;;
+;; A further host beside home: links/<host>/ holds the client's `secret' and `host-ticket' and
+;; `link', the plist (:port N :key K :device D) of its local end, all 0600.  Home's pairing is not
+;; touched by any of it.  The client (`neomoon-remote') follows the roles of that host through it.
+
+(defconst neomoon-boot-side-name-regexp "\\`[a-z0-9][a-z0-9-]\\{0,31\\}\\'"
+  "What a host's name is made of before it becomes a path.")
+
+(defvar neomoon-boot-sides-hook nil
+  "Run with no arguments when a side link was paired, removed or changed port.")
+
+(declare-function neomoon-get "neomoon-core")
+
+(defun neomoon-boot-side-name-p (name)
+  "Non-nil when NAME is a host's name, fit to be part of a path."
+  (let ((case-fold-search nil))
+    (and (stringp name) (string-match-p neomoon-boot-side-name-regexp name) t)))
+
+(defun neomoon-boot-side-dir (name)
+  "The directory of the side link NAME; an error for a NAME that is none."
+  (unless (neomoon-boot-side-name-p name)
+    (user-error "Not a host name: %S" name))
+  (file-name-as-directory (nm-boot--file "links" name)))
+
+(defun neomoon-boot-side-conf (name)
+  "The plist of the side link NAME, or nil when it has none."
+  (when-let* ((text (nm-boot--read (expand-file-name "link" (neomoon-boot-side-dir name))))
+              (conf (ignore-errors (car (read-from-string text))))
+              ((and (natnump (plist-get conf :port)) (stringp (plist-get conf :key)))))
+    conf))
+
+(defun neomoon-boot-sides ()
+  "The side links, by name: each (NAME :url URL :key KEY :device D)."
+  (let ((all (nm-boot--file "links")))
+    (when (file-directory-p all)
+      (delq nil (mapcar (lambda (name)
+                          (when-let* ((conf (neomoon-boot-side-conf name)))
+                            (list name :url (neomoon-boot-tunnel--url (plist-get conf :port))
+                                  :key (plist-get conf :key) :device (plist-get conf :device))))
+                        (seq-filter #'neomoon-boot-side-name-p (directory-files all nil nil)))))))
+
+(defun neomoon-boot-side--write (dir conf)
+  "Write CONF as the `link' of the directory DIR, readable by this user alone."
+  (with-file-modes #o600
+    (nm-boot--write (expand-file-name "link" dir) (format "%S\n" conf)))
+  (set-file-modes (expand-file-name "link" dir) #o600))
+
+(defun neomoon-boot-side--free-port (name)
+  "A free local port for the side link NAME, one no other side link has."
+  (let ((taken (mapcar (lambda (s) (plist-get (cdr s) :url)) (neomoon-boot-sides)))
+        (neomoon-boot-tunnel-forwards nil)) ; a side link has none
+    (or (seq-find (lambda (p) (and (not (member (neomoon-boot-tunnel--url p) taken))
+                                   (neomoon-boot-tunnel--free-p p)))
+                  (number-sequence (+ neomoon-boot-tunnel-port 1000)
+                                   (+ neomoon-boot-tunnel-port 2900) 100))
+        (user-error "No free local port for %s" name))))
+
+(defun neomoon-boot-side-start (name)
+  "Start the client of the side link NAME unless it runs; non-nil when it does.
+Nothing waits for it."
+  (let ((conf (neomoon-boot-side-conf name)) (dir (neomoon-boot-side-dir name)))
+    (cond ((process-live-p (neomoon-boot-tunnel--proc name)) t)
+          ((null conf) nil)
+          ((not (neomoon-boot-tunnel-program))
+           (message "nm-boot: no iroh client for %s: neomoon-iroh is not on exec-path" name)
+           nil)
+          (t
+           (let* ((old (plist-get conf :port))
+                  (port (if (let ((neomoon-boot-tunnel-forwards nil)) (neomoon-boot-tunnel--free-p old))
+                            old
+                          (neomoon-boot-side--free-port name)))) ; another app's: this one moves
+             (unless (eql port old)
+               (message "nm-boot: port %d is taken, the tunnel to %s moves to %d" old name port)
+               (neomoon-boot-side--write dir (plist-put (copy-sequence conf) :port port)))
+             (neomoon-boot-tunnel--spawn name dir port (plist-get conf :key) nil)
+             (unless (eql port old) (run-hooks 'neomoon-boot-sides-hook))
+             t)))))
+
+(defun neomoon-boot-sides-start ()
+  "Start each side link's client; one that fails is said, the others go on."
+  (pcase-dolist (`(,name . ,_) (neomoon-boot-sides))
+    (condition-case err (neomoon-boot-side-start name)
+      (error (message "nm-boot: no tunnel to %s: %s" name (error-message-string err))))))
+
+(defun neomoon-boot-side-pair (name ticket code)
+  "Pair over iroh with the host NAME beside home, by TICKET and CODE.
+A link there already is replaced; a failure leaves everything as it was."
+  (let* ((dir (neomoon-boot-side-dir name))
+         (tmp (file-name-as-directory (concat (directory-file-name dir) ".new"))))
+    (delete-directory tmp t)
+    (with-file-modes #o700 (make-directory tmp t))
+    (unwind-protect
+        (pcase-let* ((`(,program . ,device) (neomoon-boot-tunnel--pair-in tmp ticket code))
+                     (key (neomoon-boot-tunnel--key program))
+                     (port (or (plist-get (neomoon-boot-side-conf name) :port)
+                               (neomoon-boot-side--free-port name))))
+          (neomoon-boot-side--write tmp (list :port port :key key :device device))
+          (dolist (f '("secret" "host-ticket"))
+            (let ((file (expand-file-name f tmp)))
+              (when (file-exists-p file) (set-file-modes file #o600))))
+          (neomoon-boot-tunnel--stop name)
+          (delete-directory dir t)
+          (rename-file (directory-file-name tmp) (directory-file-name dir))
+          (neomoon-boot-side-start name)
+          (run-hooks 'neomoon-boot-sides-hook)
+          name)
+      (delete-directory tmp t))))
+
+(defun neomoon-boot-side-remove (name)
+  "Take the side link NAME away: its client and its directory."
+  (let ((dir (neomoon-boot-side-dir name)))
+    (neomoon-boot-tunnel--stop name)
+    (remhash name neomoon-boot-tunnel--sides)
+    (delete-directory dir t)
+    (run-hooks 'neomoon-boot-sides-hook)))
+
+;; A ticket is the host's node and where it was reached: the node alone says
+;; whether two are one host's, as the addresses change.
+(defun neomoon-boot--ticket-node (ticket)
+  "The part of TICKET that names the host's node, or all of it when it is short."
+  (let ((ticket (string-trim ticket)))
+    (if (and (string-prefix-p "endpoint" ticket) (> (length ticket) 60))
+        (substring ticket 0 60)
+      ticket)))
+
+(defun neomoon-boot-side-of (host ticket gw)
+  "The name of the side link a pairing link makes, or nil when it pairs home.
+HOST, TICKET and GW are the link's.  Home it is with no pairing yet, no
+HOST, or the name, the ticket or the address of home's."
+  (let ((url (plist-get nm-boot-conf :url))
+        (home (nm-boot--read (nm-boot--file "iroh" "host-ticket"))))
+    (cond ((or (null url) (null host)) nil)
+          ((equal host (and (fboundp 'neomoon-get) (neomoon-get "ui/hosts" 'self))) nil)
+          ((and ticket home (equal (neomoon-boot--ticket-node ticket) (neomoon-boot--ticket-node home))) nil)
+          ((and gw (not ticket) (equal (file-name-as-directory gw) url)) nil)
+          ((not (neomoon-boot-side-name-p host))
+           (user-error "Not a host name: %S" host))
+          (t host))))
 
 ;;; The start
 
