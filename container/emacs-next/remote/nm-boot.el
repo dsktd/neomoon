@@ -699,7 +699,12 @@ The client sends the code, keeps the ticket and names the device."
         (default-directory (neomoon-boot-tunnel-dir)))
     (make-directory default-directory t)
     (with-temp-buffer
-      (let* ((status (call-process program nil t nil "pair" ticket code))
+      ;; up to a minute: not `call-process', which leaves Android's screen thread waiting for Emacs
+      (let* ((proc (make-process :name "neomoon-iroh-pair" :buffer (current-buffer) :noquery t
+                                 :command (list program "pair" ticket code)
+                                 :connection-type 'pipe :sentinel #'ignore))
+             (status (progn (while (or (accept-process-output proc 0.1) (process-live-p proc)))
+                            (process-exit-status proc)))
              (said (neomoon-boot-tunnel--said (buffer-string))))
         (unless (eql status 0) (user-error "Pairing over iroh failed: %s" said))
         (neomoon-boot-tunnel--link program (car (last (split-string said "\n" t))))))))

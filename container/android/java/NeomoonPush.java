@@ -136,7 +136,9 @@ public final class NeomoonPush extends BroadcastReceiver
      and the local network: without it Android 17 blocks everything the
      iroh client sends to a LAN address, and the phone
      stays on the relay beside its host (docs/iroh-tunnel.md).  Android
-     itself stops showing a question after the user said no twice.  */
+     itself stops showing a question after the user said no twice.
+     The file `asking' is there until they are answered, which is when the
+     activity comes back: Lisp pairs after that (default.el).  */
 
   private static void
   askPermissions (Context context)
@@ -148,18 +150,39 @@ public final class NeomoonPush extends BroadcastReceiver
     if (context.checkSelfPermission (Manifest.permission.ACCESS_LOCAL_NETWORK)
 	!= PackageManager.PERMISSION_GRANTED)
       missing.add (Manifest.permission.ACCESS_LOCAL_NETWORK);
+    final File asking = new File (endpointFile (context).getParentFile (), "asking");
+
+    asking.delete ();
     if (missing.isEmpty () || !(context instanceof Application))
       return;
 
     final Application app = (Application) context;
 
+    asking.getParentFile ().mkdirs ();
+    try
+      {
+	asking.createNewFile ();
+      }
+    catch (java.io.IOException e)
+      {
+	/* The pairing does not wait then.  */
+      }
+
     app.registerActivityLifecycleCallbacks (new Application.ActivityLifecycleCallbacks ()
       {
+	private boolean asked;
+
 	@Override
 	public void
 	onActivityResumed (Activity activity)
 	{
-	  app.unregisterActivityLifecycleCallbacks (this);
+	  if (asked)
+	    {
+	      app.unregisterActivityLifecycleCallbacks (this);
+	      asking.delete ();
+	      return;
+	    }
+	  asked = true;
 	  activity.requestPermissions (missing.toArray (new String[0]), 0);
 	}
 

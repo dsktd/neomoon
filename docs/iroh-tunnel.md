@@ -56,7 +56,8 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
 
   The phone needs Android's local network permission (`ACCESS_LOCAL_NETWORK`, in the "Nearby
   devices" group of the app's settings): Android 17 blocks an app's traffic to LAN addresses
-  without it, and the phone stays on the relay. The app asks at its first start.
+  without it, and the phone stays on the relay. The app asks at its first start, and pairs only once
+  the questions are answered (the file `nm-remote/asking` is there until then, two minutes at most).
 
   The log says each client's path when it changes:
   `neomoon-iroh: <device>: path direct ip:<addr>, rtt <ms> ms` or `path relay relay:<url>, ...`.
