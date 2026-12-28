@@ -370,6 +370,20 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
           (should (equal (car neomoon-sched-slowest) "a slow job")))
       (neomoon-unsubscribe sub))))
 
+;; 12-27: a flush of 1112 ms was no stall in the log, and its line did not say what was slow.
+(ert-deftest neomoon-heal-a-long-flush-is-a-stall-each-time-with-its-slow-part ()
+  (let ((now 1000.0) (neomoon-heal--stall-last 1000.0) (neomoon-heal--on t) lines)
+    (neomoon-heal-test-stalls nil
+      (cl-letf (((symbol-function 'float-time) (lambda (&rest _) now))
+                ((symbol-function 'neomoon-defer) #'ignore)
+                ((symbol-function 'neomoon-heal--append) (lambda (r) (push (alist-get 'message r) lines))))
+        (dotimes (_ 2)
+          (setq neomoon-sched-slowest nil)
+          (neomoon-heal--flush (lambda ()
+                                 (let ((start now)) (cl-incf now 1.1) (neomoon-sched-note "the board" start)))))
+        (neomoon-heal--tick)))
+    (should (equal lines '("stall of 1.1s, slowest run: the board 1.1s" "stall of 1.1s, slowest run: the board 1.1s")))))
+
 (ert-deftest neomoon-heal-stall-burst-and-idle-slot ()
   (should-not (neomoon-heal-test-stalls t
                 (neomoon-heal--stall 1000.0 0.6) (neomoon-heal--stall 1070.0 0.6)

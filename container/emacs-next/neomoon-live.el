@@ -737,11 +737,12 @@ Bold on the user's slot, dim on an idle one."
   "Note a stall of GAP seconds at NOW; ask the mechanic when it is serious."
   (setq neomoon-heal--stall-gaps
         (cons now (seq-filter (lambda (at) (> at (- now 60))) neomoon-heal--stall-gaps)))
-  (let ((at (format-time-string "%FT%T%z" now)) (slow neomoon-sched-slowest)
+  (let ((at (format-time-string "%FT%T%z" now))
+        (slow (if neomoon-sched-slowest (apply #'format "%s %.1fs" neomoon-sched-slowest) "none"))
         (top (ignore-errors (neomoon-profile-top))))
     (ignore-errors
       (neomoon-heal--append `((ts . ,at) (kind . "stall") (source . "neomoon-heal-stall")
-                         (message . ,(format "stall of %.1fs%s" gap (if top (concat ", top: " top) "")))
+                         (message . ,(format "stall of %.1fs, slowest run: %s%s" gap slow (if top (concat ", top: " top) "")))
                          (slot . ,(or neomoon-heal-slot "")))))
     (when (and (or (>= gap neomoon-heal-stall-long) (>= (length neomoon-heal--stall-gaps) 3))
                (> (- now neomoon-heal--stall-alarmed) 600)
@@ -752,7 +753,7 @@ Bold on the user's slot, dim on an idle one."
         (funcall neomoon-heal-stall-send-function
                  (format "stall: %.1fs at %s (%d in the last minute); slowest run: %s; top: %s%s; log %s"
                          gap at (length neomoon-heal--stall-gaps)
-                         (if slow (format "%s %.1fs" (car slow) (cadr slow)) "none")
+                         slow
                          (or top "none") (if prof ", profiler on for 60 s (profile report)" "")
                          (neomoon-heal--file)))))))
 
@@ -822,14 +823,19 @@ That one did what the command could not: the error is not reported or shown.")
     (neomoon-heal-report 'warning type (format "%s" message) neomoon-report-frames)))
 
 (defun neomoon-heal--flush (orig &rest args)
-  "Run ORIG, the flush, and report it when it is slower than allowed."
+  "Run ORIG, the flush, and report it when it is slower than allowed.
+One as long as a stall is noted as one, each time: the clock, which ticks once
+a second, sees only the part of it after its tick was due."
   (let ((start (float-time)))
     (prog1 (apply orig args)
       (let ((took (- (float-time) start)))
         (neomoon-sched-note "neomoon-state-flush" start)
-        (when (> took neomoon-heal-slow-flush)
-          (neomoon-heal-report 'slow-flush "neomoon-state-flush"
-                          (format "a flush took %d ms" (round (* 1000 took)))))))))
+        (cond ((>= took neomoon-heal-stall-min)
+               (setq neomoon-heal--stall-last (float-time))   ; the clock does not count it again
+               (neomoon-heal--stall neomoon-heal--stall-last took))
+              ((> took neomoon-heal-slow-flush)
+               (neomoon-heal-report 'slow-flush "neomoon-state-flush"
+                               (format "a flush took %d ms" (round (* 1000 took))))))))))
 
 (defun neomoon-heal--resync (paths)
   "A shim link document in PATHS changed: report a new resync."
