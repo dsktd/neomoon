@@ -24,8 +24,8 @@
 //!
 //! Both ends speak JSON lines: `{"host": H, "argv": [...]}` (the socket) or `{"argv": [...]}` (a
 //! host), answered by `{"out": TEXT}` and `{"err": TEXT}` as they come, then `{"exit": CODE}`, or
-//! by `{"refused": WHY}`. Without a host it is told their names, and as `"words"` those the user's
-//! words may go to.
+//! by `{"refused": WHY}`. Without a host it is told their names, as `"words"` those the user's
+//! words may go to, and as `"ids"` the id of each, which stays when a host gets another name.
 //!
 //! A note for a role on another host is checked here and passed to a container there, which puts it
 //! on that role's bus; this program writes nothing that a container could redirect:
@@ -713,7 +713,8 @@ async fn local(stream: UnixStream, endpoint: Endpoint, unit: Arc<Unit>, editor: 
     if name.is_empty() && !note && !session && !words && (commits || !hosts.is_empty()) {
         let names: String = hosts.iter().filter(|(_, h)| h.commits || !commits).map(|(name, _)| format!("{name}\n")).collect();
         let writable: Vec<_> = hosts.iter().filter(|(_, h)| h.words).map(|(name, _)| name).collect();
-        say(&mut w, json!({"out": names, "words": writable})).await?;
+        let ids: BTreeMap<_, _> = hosts.iter().map(|(name, h)| (name, h.id.to_string())).collect();
+        say(&mut w, json!({"out": names, "words": writable, "ids": ids})).await?;
         return say(&mut w, json!({"exit": 0})).await;
     }
     let done = match hosts.get(name) {
@@ -1181,15 +1182,17 @@ mod tests {
 
     #[tokio::test]
     async fn the_users_words_leave_only_through_the_editors_socket() {
-        let mut hosts = one(SecretKey::generate().public(), true);
+        let id = SecretKey::generate().public();
+        let ids = json!({"laptop": id.to_string()});
+        let mut hosts = one(id, true);
         let words = json!({"to": "mechanic", "id": "o1-1", "text": "hi"});
         let unit = Unit::new(hosts.clone());
         let said = asked(&unit, json!({"host": "laptop", "words": words}), true).await;
         assert!(said["refused"].as_str().unwrap().contains("sends it no words"), "{said}");
-        assert_eq!(asked(&unit, json!({"host": ""}), false).await, json!({"out": "laptop\n", "words": []}));
+        assert_eq!(asked(&unit, json!({"host": ""}), false).await, json!({"out": "laptop\n", "words": [], "ids": ids}));
         hosts.get_mut("laptop").unwrap().words = true;
         let unit = Unit::new(hosts);
-        assert_eq!(asked(&unit, json!({"host": ""}), false).await, json!({"out": "laptop\n", "words": ["laptop"]}));
+        assert_eq!(asked(&unit, json!({"host": ""}), false).await, json!({"out": "laptop\n", "words": ["laptop"], "ids": ids}));
         for request in [json!({"host": "laptop", "words": words}), json!({"words": true, "serve": true})] {
             let said = asked(&unit, request, false).await;
             assert_eq!(said, json!({"refused": "only the user's editor sends their words"}));

@@ -1493,11 +1493,14 @@ word (the user, 12-20).  A session of another host says it on its own tab."
     (neomoon-ui-set "roles" neomoon-roles)))
 
 (declare-function neomoon-hosts-follow "neomoon-hosts" ())
+(declare-function neomoon-hosts-rename "neomoon-hosts" (ids))
 
 (defun neomoon-remote--hosts-sync (doc)
   "Make DOC, what the gateway says of the other hosts, ui/hosts; follow them.
 nil when there are none, or the gateway knows of none.  A role that is gone
-takes its transcript with it, the kept one too."
+takes its transcript with it, the kept one too; a host with another name keeps
+its drafts and waiting messages."
+  (neomoon-hosts-rename (alist-get 'ids doc))
   (neomoon-ui-set "hosts" doc)
   (let ((roles (neomoon-role-others)))
     (dolist (role (seq-difference (seq-filter #'neomoon-role-host (neomoon-shim-roles)) roles))

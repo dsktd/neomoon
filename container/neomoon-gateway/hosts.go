@@ -38,11 +38,38 @@ type hostRole struct {
 }
 
 // hostsDoc is the client's document ui/hosts: what the other hosts call this one, their roles, and the
-// hosts whose roles the user can write to from here.
+// hosts whose roles the user can write to from here, and the id of each, by which a host with another
+// name is known again.
 type hostsDoc struct {
 	Self  string                `json:"self"`
 	Hosts map[string][]hostRole `json:"hosts"`
 	Words []string              `json:"words"`
+	IDs   map[string]string     `json:"ids,omitempty"`
+}
+
+// named keeps of the hosts those in NAMES, the config's. The roles of one that got another name since
+// go to that name: the same one of IDS says so.
+func (d *hostsDoc) named(names map[string]bool, ids map[string]string) {
+	moved := map[string][]hostRole{}
+	for was, id := range d.IDs {
+		for name, now := range ids {
+			if now == id && name != was && names[name] && d.Hosts[was] != nil {
+				moved[name] = d.Hosts[was]
+				delete(d.Hosts, was)
+			}
+		}
+	}
+	for name := range d.Hosts {
+		if !names[name] {
+			delete(d.Hosts, name)
+		}
+	}
+	for name, roles := range moved {
+		d.Hosts[name] = roles
+	}
+	if len(ids) > 0 { // a unit from before them names none
+		d.IDs = ids
+	}
 }
 
 // Hosts keeps what the other hosts last said, in memory and in a file, so that one that is off keeps
@@ -59,7 +86,8 @@ type Hosts struct {
 func (h *Hosts) change(f func(*hostsDoc)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	next := hostsDoc{Self: h.doc.Self, Hosts: map[string][]hostRole{}, Words: h.doc.Words}
+	next := h.doc
+	next.Hosts = map[string][]hostRole{}
 	for k, v := range h.doc.Hosts {
 		next.Hosts[k] = v
 	}
@@ -110,6 +138,7 @@ func (s *Server) askHosts(device string) {
 	var said struct {
 		Out   string
 		Words []string
+		IDs   map[string]string
 	}
 	line, err := firstLine(conn)
 	if err != nil || json.Unmarshal(line, &said) != nil {
@@ -121,11 +150,7 @@ func (s *Server) askHosts(device string) {
 	}
 	s.hosts.change(func(doc *hostsDoc) {
 		doc.Words = said.Words
-		for name := range doc.Hosts {
-			if !names[name] {
-				delete(doc.Hosts, name)
-			}
-		}
+		doc.named(names, said.IDs)
 	})
 	for name, ok := range names {
 		if ok {

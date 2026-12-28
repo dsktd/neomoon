@@ -75,6 +75,29 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
     (should-not (neomoon-get "session/laptop:mechanic"))
     (should-not (neomoon-get "ui/focus" 'role))))
 
+(ert-deftest neomoon-hosts-a-host-known-by-its-id-keeps-its-drafts-messages-and-focus ()
+  (neomoon-hosts-test--with
+    (neomoon-state-load "ui/hosts" '((self . "desktop") (ids . ((laptop . "1") (work . "2")))
+                                     (hosts . ((laptop . (((key . "mechanic")))) (work . (((key . "mechanic"))))))))
+    (neomoon-ui-set "focus" '((role . "laptop:mechanic")))
+    (neomoon-ui-set "draft" '((laptop:mechanic . "old") (mechanic . "here")))
+    (neomoon-ui-set "ops" `(((id . "o1") (role . "laptop:mechanic") (op . "say") (text . "hi") (state . queued) (at . ,(float-time)))
+                            ((id . "o2") (role . "mechanic") (op . "say") (text . "ho") (state . failed))))
+    (setq answer (lambda (p said)
+                   (when (equal (alist-get 'host said) "")
+                     (process-send-string p "{\"out\":\"rivettop\\nwork\\n\",\"words\":[],\"ids\":{\"rivettop\":\"1\",\"work\":\"2\"}}\n{\"exit\":0}\n") (delete-process p))))
+    (neomoon-hosts-follow)
+    (with-current-buffer (neomoon-talk-compose-open "laptop:mechanic") (erase-buffer) (insert "typed"))   ; not stored yet
+    (neomoon-hosts-refresh)
+    (should (neomoon-hosts-test--until (lambda () (equal (sort (neomoon-role-others) #'string<) '("rivettop:mechanic" "work:mechanic")))))
+    (should (equal (sort (neomoon-shim-roles) #'string<) '("rivettop:mechanic" "work:mechanic")))   ; followed though it is off
+    (should-not (get-buffer "*nm:compose laptop:mechanic*"))
+    (should (equal (neomoon-talk--compose-draft "rivettop:mechanic") "typed"))
+    (should (equal (neomoon-talk--compose-draft "mechanic") "here"))
+    (should (equal (mapcar (lambda (r) (alist-get 'role r)) (neomoon-get "ui/ops")) '("rivettop:mechanic" "mechanic")))
+    (should (equal (neomoon-get "ui/focus" 'role) "rivettop:mechanic"))
+    (should (equal (neomoon-get "ui/hosts" 'ids) '((rivettop . "1") (work . "2"))))))
+
 (ert-deftest neomoon-hosts-a-host-that-is-off-is-absent-and-its-session-stays ()
   (neomoon-hosts-test--with
     (neomoon-state-load "session/laptop:mechanic" '((session (state . "idle"))) '(:epoch "e" :seq 4))

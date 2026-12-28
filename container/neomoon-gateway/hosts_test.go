@@ -151,6 +151,25 @@ func TestOtherHostsAreAskedInTheBackground(t *testing.T) {
 	}
 }
 
+func TestAHostWithAnotherNameKeepsItsRoles(t *testing.T) {
+	a, b := []hostRole{{Key: "a"}}, []hostRole{{Key: "b"}}
+	doc := hostsDoc{Hosts: map[string][]hostRole{"laptop": a, "work": b, "gone": b}, IDs: map[string]string{"laptop": "1", "work": "2", "gone": "3"}}
+	doc.named(map[string]bool{"rivettop": true, "work": true}, map[string]string{"rivettop": "1", "work": "2"})
+	if len(doc.Hosts) != 2 || doc.Hosts["rivettop"][0].Key != "a" || doc.Hosts["work"][0].Key != "b" {
+		t.Fatalf("renamed: %v", doc.Hosts)
+	}
+	// two that swap their names
+	doc.named(map[string]bool{"rivettop": true, "work": true}, map[string]string{"rivettop": "2", "work": "1"})
+	if len(doc.Hosts) != 2 || doc.Hosts["rivettop"][0].Key != "b" || doc.Hosts["work"][0].Key != "a" {
+		t.Fatalf("swapped: %v", doc.Hosts)
+	}
+	// a unit that names no ids
+	doc.named(map[string]bool{"work": true}, nil)
+	if len(doc.Hosts) != 1 || doc.IDs["work"] != "1" {
+		t.Fatalf("without ids: %v", doc)
+	}
+}
+
 func TestMuxFollowsASessionOfAnotherHost(t *testing.T) {
 	s, _, u, owner := hostsSetup(t)
 	c := openMux(t, s, "view") // read-only is enough to read
