@@ -227,15 +227,17 @@
         cp -r ${./container} $out/opt/neomoon
         ln -s neomoon $out/opt/homun
         ln -s neomoon $out/opt/claude-wrapper
-        # The shims of the Containerfile, verbatim
+        # The commands of the Containerfile
         cd $out/usr/local/bin
-        printf '#!/bin/sh\nexec sh /opt/neomoon/services.sh "$@"\n' > claude-services
-        printf '#!/bin/sh\ncommand -v python3 >/dev/null || { echo "claude-busy: no python3" >&2; exit 0; }\nexec python3 /opt/neomoon/claude-busy "$@"\n' > claude-busy
-        printf '#!/bin/sh\nexec sh /opt/neomoon/homun-msg "$@"\n' > homun-msg
-        printf '#!/bin/sh\nexec python3 /opt/neomoon/claude-question "$@"\n' > claude-question
-        printf '#!/bin/sh\nexec sh /opt/neomoon/claude-shot "$@"\n' > claude-shot
-        printf '#!/bin/sh\nexec sh /opt/neomoon/wayland-run "$@"\n' > wayland-run
-        chmod 0755 homun-msg claude-services claude-busy claude-question claude-shot wayland-run
+        shim() { printf '#!/bin/sh\n%s\n' "$2" > $1; chmod 0755 $1; }
+        shim claude-services 'exec sh /opt/neomoon/services.sh "$@"'
+        shim claude-busy 'command -v python3 >/dev/null || { echo "claude-busy: no python3" >&2; exit 0; }; exec python3 /opt/neomoon/claude-busy "$@"'
+        for n in msg push; do for p in neom homun; do shim $p-$n "exec sh /opt/neomoon/neom-$n \"\$@\""; done; done
+        shim claude-question 'exec python3 /opt/neomoon/claude-question "$@"'
+        for n in claude-worker claude-registry; do shim $n "exec python3 \"\$HOME/claude/_tools/neomoon/bin/$n\" \"\$@\""; done
+        for n in claude-shot wayland-run; do shim $n "exec sh /opt/neomoon/$n \"\$@\""; done
+        shim emacsclient 'exec sh /opt/neomoon/emacsclient-shim "$@"'
+        ln -s /opt/neomoon/microcad microcad
       '';
 
       # The image: experimental, see docs/development.md. `nix run .#image | podman load`
