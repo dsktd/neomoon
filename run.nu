@@ -1575,7 +1575,7 @@ def --env "main internal image" [verb: string, role?: string, --force] {
 
 # publish Neomoon (maintainer only)
 #
-# maintainer only: publish Neomoon, bump and push the dotfiles pin, wait for their CI, close the inbox issues; --dry-run prints the plan and pushes nothing (the flake's `release` app, tools pinned by Nix)
+# maintainer only: publish Neomoon, bump and push the dotfiles pin, close the inbox issues; --dry-run prints the plan and pushes nothing (the flake's `release` app, tools pinned by Nix)
 def --env "main release" [--dry-run] {
     cli {
         exec nix --extra-experimental-features "nix-command flakes" run $"path:($SCRIPT_DIR)#release" -- ...(if $dry_run { [dry-run] } else { [] })
