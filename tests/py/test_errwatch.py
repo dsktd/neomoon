@@ -336,7 +336,7 @@ class ErrwatchTest(unittest.TestCase):
         sub.mkdir(parents=True)
         self.record("a1", "d", "running")
         t = sub / "agent-a1.jsonl"
-        call = {"type": "tool_use", "id": "x", "name": "Bash", "input": {"command": "bin/homun-land feature/x ~/w wait 7200 as manager"}}
+        call = {"type": "tool_use", "id": "x", "name": "Bash", "input": {"command": "bin/neom-land feature/x ~/w wait 7200 as manager"}}
         t.write_text(json.dumps({"type": "assistant", "message": {"content": [call]}}) + "\n")
         mq = self.root / "neomoon/merge-queue"
         mq.mkdir(parents=True)
@@ -347,6 +347,10 @@ class ErrwatchTest(unittest.TestCase):
         (mq / "1-1.json").write_text(json.dumps({"branch": "feature/x", "state": "queued"}))
         os.utime(t, (old - 5, old - 5))  # a new episode
         self.assertEqual(len(stalls()), 1)  # still only the first alarm
+        call = {"type": "tool_use", "id": "y", "name": "mcp__git__homun_land", "input": {"branch": "feature/x"}}
+        t.write_text(json.dumps({"type": "assistant", "message": {"content": [call]}}) + "\n")
+        os.utime(t, (old - 10, old - 10))  # the git tool's call waits the same way
+        self.assertEqual(len(stalls()), 1)
 
     def test_pending_tool_call_waits_sooner(self):
         sub = self.root / "proj/p/S/subagents"
