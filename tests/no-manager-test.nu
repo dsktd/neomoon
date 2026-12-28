@@ -39,14 +39,14 @@ def main [] {
 
     do $config {roles: [mechanic]}
     let with = [manager mechanic editor editor-b] | each {|r| {k: $r, v: (do $plan $r)} } | transpose -rd
-    assert ($with | values | flatten | all {|l| $l !~ 'NEOMOON_SPEAKER|homun/services-container.sh' })
+    assert ($with | values | flatten | all {|l| $l !~ 'NEOMOON_SPEAKER|neomoon/services-container.sh' })
     print "ok   a host that sets nothing knows nothing of it"
 
     do $config {manager: false}
     let without = do $plan manager
     assert equal ($with.manager | where $it not-in $without) [($with.manager | where $it starts-with "--health-cmd" | first)]
     assert equal ($without | where $it not-in $with.manager) [
-        "NEOMOON_SPEAKER=mechanic" "sh" "/opt/homun/services-container.sh" "--health-cmd=grep -qa '[r]unsvdir' /proc/[0-9]*/cmdline"
+        "NEOMOON_SPEAKER=mechanic" "sh" "/opt/neomoon/services-container.sh" "--health-cmd=grep -qa '[r]unsvdir' /proc/[0-9]*/cmdline"
     ]
     print "ok   the manager's container keeps its mounts and state; only the command and the health check change"
     for r in [mechanic editor editor-b] { assert equal (do $plan $r | where $it not-in ($with | get $r)) ["NEOMOON_SPEAKER=mechanic"] $r }

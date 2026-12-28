@@ -195,17 +195,17 @@
         printf '.claude/\n' > $out/etc/gitignore
         printf '%s\n' '[core]' '	excludesFile = /etc/gitignore' '[credential "https://github.com"]' '	helper = !gh auth git-credential' > $out/etc/gitconfig
         cp ${./managed-settings.json} $out/etc/claude-code/managed-settings.json
-        cp -r ${./container} $out/opt/homun
-        ln -s homun $out/opt/claude-wrapper
-        ln -s claude-wrapper $out/opt/neomoon
+        cp -r ${./container} $out/opt/neomoon
+        ln -s neomoon $out/opt/homun
+        ln -s neomoon $out/opt/claude-wrapper
         # The shims of the Containerfile, verbatim
         cd $out/usr/local/bin
-        printf '#!/bin/sh\nexec sh /opt/homun/services.sh "$@"\n' > claude-services
-        printf '#!/bin/sh\ncommand -v python3 >/dev/null || { echo "claude-busy: no python3" >&2; exit 0; }\nexec python3 /opt/homun/claude-busy "$@"\n' > claude-busy
-        printf '#!/bin/sh\nexec sh /opt/homun/homun-msg "$@"\n' > homun-msg
-        printf '#!/bin/sh\nexec python3 /opt/homun/claude-question "$@"\n' > claude-question
-        printf '#!/bin/sh\nexec sh /opt/homun/claude-shot "$@"\n' > claude-shot
-        printf '#!/bin/sh\nexec sh /opt/homun/wayland-run "$@"\n' > wayland-run
+        printf '#!/bin/sh\nexec sh /opt/neomoon/services.sh "$@"\n' > claude-services
+        printf '#!/bin/sh\ncommand -v python3 >/dev/null || { echo "claude-busy: no python3" >&2; exit 0; }\nexec python3 /opt/neomoon/claude-busy "$@"\n' > claude-busy
+        printf '#!/bin/sh\nexec sh /opt/neomoon/homun-msg "$@"\n' > homun-msg
+        printf '#!/bin/sh\nexec python3 /opt/neomoon/claude-question "$@"\n' > claude-question
+        printf '#!/bin/sh\nexec sh /opt/neomoon/claude-shot "$@"\n' > claude-shot
+        printf '#!/bin/sh\nexec sh /opt/neomoon/wayland-run "$@"\n' > wayland-run
         chmod 0755 homun-msg claude-services claude-busy claude-question claude-shot wayland-run
       '';
 
@@ -223,10 +223,10 @@
         '';
         fakeRootCommands = "chmod 1777 tmp var/tmp";
         config = {
-          Entrypoint = [ "sh" "/opt/homun/entrypoint.sh" ];
-          Cmd = [ "sh" "/opt/homun/start.sh" ];
+          Entrypoint = [ "sh" "/opt/neomoon/entrypoint.sh" ];
+          Cmd = [ "sh" "/opt/neomoon/start.sh" ];
           Env = [
-            "PATH=/opt/homun/shims:/nix/var/nix/profiles/default/bin:/usr/local/bin:/opt/bootstrap/bin:/usr/bin:/bin"
+            "PATH=/opt/neomoon/shims:/nix/var/nix/profiles/default/bin:/usr/local/bin:/opt/bootstrap/bin:/usr/bin:/bin"
             "SHELL=/usr/local/bin/nu"
             "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
             "NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"

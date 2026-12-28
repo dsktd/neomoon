@@ -7,7 +7,7 @@ description: The old name of the neomoon skill. Use when you are in a Neomoon co
 
 This plugin is the old name of the `neomoon` plugin and ships the same channels and tools.
 The skill text lives in the `neomoon` plugin. Read it from the launcher's checkout, which
-every container mounts at `/opt/homun`:
+every container mounts at `/opt/neomoon`:
 
 - `/opt/neomoon/channels/neomoon/skills/neomoon/SKILL.md`, an index
 - the topic files of its `reference/` directory, beside it

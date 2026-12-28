@@ -81,7 +81,7 @@ def role-containers []: nothing -> record {
 # The manager's container on a host that runs it without its session: the same one, with a command that only
 # keeps the services, whose supervisor is then its health
 def without-session [seat: record]: nothing -> record {
-    $seat | insert cmd [sh /opt/homun/services-container.sh] | upsert manifest.health "grep -qa '[r]unsvdir' /proc/[0-9]*/cmdline"
+    $seat | insert cmd [sh /opt/neomoon/services-container.sh] | upsert manifest.health "grep -qa '[r]unsvdir' /proc/[0-9]*/cmdline"
 }
 
 # The primary role's container: the one a bare `neom` attaches to
@@ -94,7 +94,7 @@ def manager []: nothing -> record { role-containers | get $roles.PRIMARY }
 # of the slot; the first's also runs GNU Emacs and the gateway, and is always started with the primary's.
 def editor [slot?: record]: nothing -> record {
     let slot = $slot | default (slots load | first)
-    {name: $slot.container, role: (slots role-key $slot), slot: $slot.id, service: $slot.service, state: (state | path join emacs), notify: true, wayland: true, editor: true, cmd: [sh /opt/homun/emacs-container.sh]}
+    {name: $slot.container, role: (slots role-key $slot), slot: $slot.id, service: $slot.service, state: (state | path join emacs), notify: true, wayland: true, editor: true, cmd: [sh /opt/neomoon/emacs-container.sh]}
 }
 
 # The role keys of the slots' containers
@@ -609,7 +609,7 @@ def ask-mounts [role: record]: nothing -> list<record> {
 # Its network is internal; with `box.egress` the container <name>-egress, which is the box's only
 # way out, is its `companion` and starts and stops with it.
 # Where a box finds container/box/ (the entry scripts); the pin is the pinned checkout's container/
-const BOX_ENTRY = "/opt/homun/box"
+const BOX_ENTRY = "/opt/neomoon/box"
 
 def egress-name [name: string]: nothing -> string { $"($name)-egress" }
 
@@ -699,11 +699,12 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         # source is really there: a missing directory would be mounted as an empty one, hiding the image's copy.
         ...(if ($SCRIPT_DIR | path join container entrypoint.sh | path exists) {
             [
-                {src: ($SCRIPT_DIR | path join container), dst: /opt/homun, mode: ro}
+                {src: ($SCRIPT_DIR | path join container), dst: /opt/neomoon, mode: ro}
                 # The whole launcher (bin/ needs its sibling container/), for the tools Emacs and the
                 # services call when there is no ~/claude/_tools/neomoon checkout (a fresh install)
-                {src: $SCRIPT_DIR, dst: /opt/homun-launcher, mode: ro}
                 {src: $SCRIPT_DIR, dst: /opt/neomoon-launcher, mode: ro}
+                # The old name, for a neomoond of an older image; goes once every host runs a newer one
+                {src: $SCRIPT_DIR, dst: /opt/homun-launcher, mode: ro}
             ]
         } else { [] })
 
@@ -1522,7 +1523,7 @@ def --env "main session attach" [role?: string, --shell] {
             # A role whose seat is a pane: its session is the launcher every role starts with, run
             # in the container of the role its manifest names
             if not (roles enabled $key) { error make {msg: $"($key) is not enabled on this host: add it to roles in the host config"} }
-            exec podman exec -it --env TERM --env $"CLAUDE_ROLE=($key)" (pane-role $key) sh /opt/homun/start.sh
+            exec podman exec -it --env TERM --env $"CLAUDE_ROLE=($key)" (pane-role $key) sh /opt/neomoon/start.sh
         }
         if $key == manager {
             if $shell { up; exec podman exec -it $NAME /usr/local/bin/nu }

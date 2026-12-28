@@ -68,7 +68,7 @@ RUN groupadd -g 30000 nixbld \
 	'extra-substituters = https://eval-exec.cachix.org' \
 	'extra-trusted-public-keys = eval-exec.cachix.org-1:xvopUI7X7+Vt1gaSsWJ0PQFPP66vs8v5iIaz6boxf64=' \
 	>> /etc/nix/nix.conf
-ENV PATH=/opt/homun/shims:/nix/var/nix/profiles/default/bin:$PATH:/nix/var/nix/profiles/emacs/bin
+ENV PATH=/opt/neomoon/shims:/nix/var/nix/profiles/default/bin:$PATH:/nix/var/nix/profiles/emacs/bin
 # Nushell, the shell of the container. It comes from the
 # static musl release tarball rather than nix: /nix is the claude-nix volume at runtime,
 # so anything the image puts there is hidden. Pinned; bump the version and both digests
@@ -100,12 +100,10 @@ RUN git config --system credential.https://github.com.helper '!gh auth git-crede
 
 # run.nu mounts the checkout's container/ over this copy; the copy keeps the image usable without the launcher
 # Run via sh so exec bits (or a noexec mount) on the checkout do not matter
-COPY ./container /opt/homun
-# The old name stays as a link: hooks in running containers and ~/.claude/settings.json still reference it
-RUN ln -s homun /opt/claude-wrapper
-# The new name, a link for now so it follows the live mount run.nu puts over the old path; callers move to it once every
-# container runs an image that has it, then the real directory moves (rename step 13 drops the old names)
-RUN ln -s claude-wrapper /opt/neomoon
+COPY ./container /opt/neomoon
+# The old names stay as links: saved settings (~/.claude/settings.json) and services still reference them, and a
+# launcher from before the move mounts over the first
+RUN ln -s neomoon /opt/homun && ln -s neomoon /opt/claude-wrapper
 COPY --from=digest /out/claude-digest /usr/local/bin/claude-digest
 COPY --from=tracker /out/tracker /usr/local/bin/tracker
 COPY --from=mermaid /out/bin/mmdr /out/bin/mermaid-text /usr/local/bin/
@@ -115,33 +113,33 @@ RUN ln -s neomoond /usr/local/bin/homund
 COPY --from=gateway /out/neomoon-gateway /usr/local/bin/neomoon-gateway
 COPY ./managed-settings.json /etc/claude-code/managed-settings.json
 # The service supervisor (container/services.sh; runit runs the services) as a command for the Manager
-RUN printf '#!/bin/sh\nexec sh /opt/homun/services.sh "$@"\n' > /usr/local/bin/claude-services \
+RUN printf '#!/bin/sh\nexec sh /opt/neomoon/services.sh "$@"\n' > /usr/local/bin/claude-services \
 	&& chmod 0755 /usr/local/bin/claude-services
 # What an update would kill (container/claude-busy; python3 comes from the Nix profile)
-RUN printf '#!/bin/sh\ncommand -v python3 >/dev/null || { echo "claude-busy: no python3" >&2; exit 0; }\nexec python3 /opt/homun/claude-busy "$@"\n' > /usr/local/bin/claude-busy \
+RUN printf '#!/bin/sh\ncommand -v python3 >/dev/null || { echo "claude-busy: no python3" >&2; exit 0; }\nexec python3 /opt/neomoon/claude-busy "$@"\n' > /usr/local/bin/claude-busy \
 	&& chmod 0755 /usr/local/bin/claude-busy
 # The bus (container/neom-msg; homun-msg is its old name) and the attention ladder (container/neom-push)
 RUN for n in msg push; do \
-		printf '#!/bin/sh\nexec sh /opt/homun/neom-%s "$@"\n' $n > /usr/local/bin/neom-$n \
-		&& printf '#!/bin/sh\nexec sh /opt/homun/neom-%s "$@"\n' $n > /usr/local/bin/homun-$n \
+		printf '#!/bin/sh\nexec sh /opt/neomoon/neom-%s "$@"\n' $n > /usr/local/bin/neom-$n \
+		&& printf '#!/bin/sh\nexec sh /opt/neomoon/neom-%s "$@"\n' $n > /usr/local/bin/homun-$n \
 		&& chmod 0755 /usr/local/bin/neom-$n /usr/local/bin/homun-$n; done
 # Questions for the user (container/claude-question)
-RUN printf '#!/bin/sh\nexec python3 /opt/homun/claude-question "$@"\n' > /usr/local/bin/claude-question \
+RUN printf '#!/bin/sh\nexec python3 /opt/neomoon/claude-question "$@"\n' > /usr/local/bin/claude-question \
 	&& chmod 0755 /usr/local/bin/claude-question
 # Agent runner and system inventory (bin/claude-worker, bin/claude-registry): python3 stdlib, run from the tools worktree
 RUN printf '#!/bin/sh\nexec python3 "$HOME/claude/_tools/neomoon/bin/claude-worker" "$@"\n' > /usr/local/bin/claude-worker \
 	&& printf '#!/bin/sh\nexec python3 "$HOME/claude/_tools/neomoon/bin/claude-registry" "$@"\n' > /usr/local/bin/claude-registry \
 	&& chmod 0755 /usr/local/bin/claude-worker /usr/local/bin/claude-registry
 # CAD scripting (container/microcad: nixpkgs binary)
-RUN ln -s /opt/homun/microcad /usr/local/bin/microcad
+RUN ln -s /opt/neomoon/microcad /usr/local/bin/microcad
 # The private display's tools (container/claude-shot, container/wayland-run)
 # emacsclient: logs --eval calls to the Emacs socket (container/neom-eval). The copy that wins is
-# /opt/homun/shims/emacsclient, first on PATH; this one is the fallback behind the Nix profile.
-RUN printf '#!/bin/sh\nexec sh /opt/homun/emacsclient-shim "$@"\n' > /usr/local/bin/emacsclient \
+# /opt/neomoon/shims/emacsclient, first on PATH; this one is the fallback behind the Nix profile.
+RUN printf '#!/bin/sh\nexec sh /opt/neomoon/emacsclient-shim "$@"\n' > /usr/local/bin/emacsclient \
 	&& chmod 0755 /usr/local/bin/emacsclient
-RUN printf '#!/bin/sh\nexec sh /opt/homun/claude-shot "$@"\n' > /usr/local/bin/claude-shot \
-	&& printf '#!/bin/sh\nexec sh /opt/homun/wayland-run "$@"\n' > /usr/local/bin/wayland-run \
+RUN printf '#!/bin/sh\nexec sh /opt/neomoon/claude-shot "$@"\n' > /usr/local/bin/claude-shot \
+	&& printf '#!/bin/sh\nexec sh /opt/neomoon/wayland-run "$@"\n' > /usr/local/bin/wayland-run \
 	&& chmod 0755 /usr/local/bin/claude-shot /usr/local/bin/wayland-run
 COPY --from=channel /scheduler-channel /usr/local/bin/scheduler-channel
-ENTRYPOINT ["sh", "/opt/homun/entrypoint.sh"]
-CMD ["sh", "/opt/homun/start.sh"]
+ENTRYPOINT ["sh", "/opt/neomoon/entrypoint.sh"]
+CMD ["sh", "/opt/neomoon/start.sh"]
