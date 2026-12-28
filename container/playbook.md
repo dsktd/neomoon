@@ -42,6 +42,18 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
 - A design that moves data between hosts, devices or roles names the iroh protocol it uses, or why none
   (`docs/iroh-toolbox.md`).
 
+## Reading
+
+What you read stays in your context, and every later step pays for it again.
+
+- Search first (`grep -n`), then read the lines around the hit; a whole file only when you need all of it. Do not
+  read again what you have read and no one has changed.
+- The tracker by query: `tracker show <id>`, `tracker list next`, never the whole `tracker.org`. Of a log or a
+  `.jsonl` the end or the matching lines.
+- A search over many files or a long log goes to an agent on a small model that returns the answer with its places,
+  not the text.
+- A state file you load at every start (`notes.md`) holds what is open now, under 40 lines; the history goes elsewhere.
+
 ## Alone or ask
 
 - Alone: local, reversible work in your own worktree, commits on your branch, landing, live reload, the doctor,
