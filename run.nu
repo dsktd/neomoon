@@ -672,8 +672,25 @@ def box-plan [role: record]: nothing -> record {
 const HOST_STORE = [/nix/store /nix/var/nix/db]
 def host-store []: nothing -> bool { $HOST_STORE | all {|d| $d | path exists } }
 
+# The list as of the last start, one file. Nix reads a read-only store's database without its log, where
+# everything the host built lately is (up to 160 MB of it): from the original a container misses that
+def host-db []: nothing -> path { $env.HOME | path join .local state neomoon host-db }
+def host-db-copy [] {
+    let from = $HOST_STORE.1
+    let new = host-db | path join $"db.sqlite.($nu.pid)"
+    try {
+        mkdir (host-db)
+        open ($from | path join db.sqlite) | query db $"vacuum into '($new)'"
+        cp ($from | path join schema) (host-db)
+        mv -f $new (host-db | path join db.sqlite)
+    } catch {|err|
+        rm -f $new
+        log warning $"could not copy the host's Nix database, containers may build what the host has: ($err.msg)"
+    }
+}
+
 # Before a start: the containers' programs, which they copy from that store, are built for this checkout
-def runtime-ready [] { if (host-store) { need runtime-build } }
+def runtime-ready [] { if (host-store) { need runtime-build; host-db-copy } }
 
 # The podman arguments and host preparation for one role's container; `shape` holds what
 # differs between the roles.
@@ -744,7 +761,10 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         ...(if ('/etc/localtime' | path exists) { [{src: ('/etc/localtime' | path expand), dst: /etc/localtime, mode: ro}] } else { [] })
 
         # The host's Nix store and its database, so that nothing the host has is built again (container/host-store.conf)
-        ...(if (host-store) { $HOST_STORE | each {|d| {src: $d, dst: $"/host-store($d)", mode: ro} } } else { [] })
+        ...(if (host-store) {
+            let db = if (host-db | path join db.sqlite | path exists) { host-db } else { $HOST_STORE.1 }
+            [[src dst]; [$HOST_STORE.0 $"/host-store($HOST_STORE.0)"] [$db $"/host-store($HOST_STORE.1)"]] | insert mode ro
+        } else { [] })
 
         # The host terminal's mirror (core/neomoon-term), read only, for the manager and Neomoon's term tools
         ...(if (term-mirror-role $role) { [{src: (term-mirror), dst: (term-mirror), mode: ro}] } else { [] })

@@ -28,6 +28,10 @@ host has, every role's container sees the host's `/nix/store` and its database a
 there copies from it (`container/host-store.conf`): the host's Neomacs, for one, is copied and not compiled. Nothing runs
 on the host for this. A path the host has not is fetched or built as before; the host does not take from the containers.
 
+The database is a copy, `~/.local/state/neomoon/host-db`, made before every start of a container: Nix reads a
+read-only store's database without its write-ahead log, which holds the host's latest builds. So what the host has
+built since the last start of any container is not found there yet.
+
 A container can so read all of the host's store, the values that a configuration writes into it too. A box
 (`docs/custom-roles.md`) does not get it.
 
