@@ -3,17 +3,15 @@
 ## Pair a phone: scan the QR code, install the stamped APK
 
 On the desktop run `M-x neomoon-devices-pair`. It writes a one-time code (valid ten minutes) and
-shows a QR code of the gateway's stamped APK download,
-`client/pair/neomoon.apk?link=<link>`, where the link is
+shows a QR code of the gateway's page `client/pair/neomoon.apk?link=<link>`, where the link is
 `neomoon://pair?gw=..&code=..&pin=..` (`&ticket=..` too while the `neomoon-iroh` service runs).
-Scan it with the phone's camera, install the APK (`net.dsktd.neomoon`; allow installs from that
-source) and start it: once Android's permission questions are answered it finds the link stamped into
-it and pairs itself. Nothing is typed.
+Scan it with the phone's camera and press "Pair this phone". A phone that has the app opens it, and it
+pairs, again too when it was paired before. A phone without it downloads the APK: install it
+(`net.dsktd.neomoon`; allow installs from that source) and start it; once Android's permission questions
+are answered it finds the link stamped into it and pairs itself. Nothing is typed.
 
-A phone that already has the app, or whose pairing failed: press "New code", then "The phone has the app"
-under it. The QR code is then the link itself, which the camera opens in the app; the app pairs
-(again) from it. Installing the APK of a new QR code over the app does the same. A pairing that fails
-says why in "Pair this device", with a Try again button; a code that was refused is used up, so that needs a new one.
+A pairing that fails says why in "Pair this device", with a Try again button; a code that was refused is
+used up, so press "New code" and scan again.
 
 Over iroh (no VPN, no LAN): declare `programs.neomoon.remote.iroh.enable = true` on the host
 (`docs/operating.md`, "Remote access"), or start the `neomoon-iroh` service by hand once

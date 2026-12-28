@@ -127,7 +127,7 @@ answered`, or an error) on stdout, within 15 s. The gateway treats it as any req
 2. On the desktop, `M-x neomoon-devices-pair`. With the service's `ticket` present, the QR code's
    stamped APK link carries `ticket=` beside the HTTPS fields (the install steps are in
    `container/emacs-next/remote/INSTALL.md`).
-3. Scan it, install the APK. At its first start it runs `libneomoon-iroh.so pair <ticket> <code>`: it connects to
+3. Scan it and press "Pair this phone": it opens the app, or downloads the APK to install where there is none. The app runs `libneomoon-iroh.so pair <ticket> <code>`: it connects to
    the host on the ALPN `neomoon-pair/1` and sends the code, one line. `neomoon-iroh` claims the
    pairing in the gateway's `pair/` directory the way the gateway does (renamed first, so a code
    is used once, and a wrong secret uses it up; a failure costs a second) and writes

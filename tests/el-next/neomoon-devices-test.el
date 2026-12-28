@@ -227,21 +227,6 @@
             (should (equal (current-kill 0) (neomoon-get "ui/pair" 'link))))
         (kill-buffer)))))
 
-;; The user, 12-27: a pairing that had failed could not be done again by scanning a new code
-(ert-deftest neomoon-devices-pair-qr-for-a-phone-that-has-the-app-is-the-link ()
-  (neomoon-devices-test--pair-with
-    (neomoon-devices-pair)
-    (with-current-buffer (neomoon-view-open 'pair)
-      (unwind-protect
-          (cl-flet ((press (label)
-                      (neomoon-view-render)
-                      (goto-char (point-min))
-                      (search-forward label)
-                      (funcall (neomoon-widget-at (1- (point))))
-                      (car (last (car neomoon-devices-test--pair-ran)))))
-            (should (equal (press "The phone has the app") (neomoon-get "ui/pair" 'link)))
-            (should (equal (press "The phone needs the app") (neomoon-get "ui/pair" 'apk))))
-        (kill-buffer)))))
 
 ;;;; The look
 

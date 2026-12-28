@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"html"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -118,8 +119,9 @@ func TestStampAPKReal(t *testing.T) {
 	}
 }
 
-// The pairing download: a live, unspent code gets the APK stamped with the link and still
-// has its code afterwards; a bad, expired or missing code is refused; no APK is a 404.
+// The QR code's address: a live, unspent code gets the page and its download, the APK stamped with
+// the link, and still has its code afterwards; a bad, expired or missing code is refused; no APK is
+// a 404.
 func TestPairAPKRoute(t *testing.T) {
 	s, _, _ := setup(t)
 	path := filepath.Join(t.TempDir(), apkName)
@@ -127,7 +129,7 @@ func TestPairAPKRoute(t *testing.T) {
 	id := "abcdefghijklmnop"
 	link := "neomoon://pair?" + url.Values{"gw": {"https://example/"}, "code": {id + ".s3cret"}, "pin": {"abc"}}.Encode()
 	get := func(link string) *httptest.ResponseRecorder {
-		return do(t, s, "", "GET", "/client/pair/neomoon.apk?link="+url.QueryEscape(link), "")
+		return do(t, s, "", "GET", "/client/pair/neomoon.apk?get=1&link="+url.QueryEscape(link), "")
 	}
 	addPairing(t, s, id, "s3cret", "phone", time.Now().Add(time.Minute))
 	if rec := get(link); rec.Code != 404 {
@@ -144,14 +146,30 @@ func TestPairAPKRoute(t *testing.T) {
 	if v, ok, err := ReadStamp(bytes.NewReader(b), int64(len(b)), stampPairID); err != nil || !ok || string(v) != link {
 		t.Fatalf("stamp: %q %v %v", v, ok, err)
 	}
+	os.WriteFile(path+".app-id", []byte("net.example.app\n"), 0o644)
+	rec = do(t, s, "", "GET", "/client/pair/neomoon.apk?link="+url.QueryEscape(link), "")
+	page := html.UnescapeString(rec.Body.String())
+	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("page: %d %v", rec.Code, rec.Header())
+	}
+	for _, want := range []string{
+		"intent://pair?" + strings.TrimPrefix(link, "neomoon://pair?") + "#Intent;scheme=neomoon;package=net.example.app;end",
+		"?get=1&link=" + url.QueryEscape(link)} {
+		if !strings.Contains(page, `href="`+want+`"`) {
+			t.Fatalf("no %q in the page: %s", want, page)
+		}
+	}
 	if !s.pairs.Valid(id + ".s3cret") {
-		t.Fatal("the download spent the code")
+		t.Fatal("the page or the download spent the code")
 	}
 	for _, bad := range []string{
 		"neomoon://pair?code=" + id + ".wrong", "neomoon://pair?code=zzzzzzzzzzzzzzzz.s3cret",
 		"neomoon://pair?gw=x", "https://pair?code=" + id + ".s3cret", ""} {
 		if rec := get(bad); rec.Code != 403 {
 			t.Fatalf("%q: %d", bad, rec.Code)
+		}
+		if rec := do(t, s, "", "GET", "/client/pair/neomoon.apk?link="+url.QueryEscape(bad), ""); rec.Code != 403 {
+			t.Fatalf("page of %q: %d", bad, rec.Code)
 		}
 	}
 	addPairing(t, s, id, "s3cret", "phone", time.Now().Add(-time.Minute))
