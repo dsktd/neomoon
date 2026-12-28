@@ -6,7 +6,7 @@
     in {
       packages.x86_64-linux.default = pkgs.buildEnv {
         name = "claude-tools";
-        paths = with pkgs; [ git gh jq libnotify runit nushell curl ];
+        paths = import ./paths.nix pkgs;
       };
     };
 }

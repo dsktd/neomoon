@@ -86,6 +86,11 @@
         vendorHash = null;
         env.CGO_ENABLED = 0;
         ldflags = [ "-s" ];
+        # what the service compares with the source that runs (its `run`): store files have no mtime
+        postInstall = ''
+          install -d $out/share/neomoon
+          find . -name '*.go' -o -name go.mod -o -name go.sum | LC_ALL=C sort | xargs sha256sum | sha256sum >$out/share/neomoon/neomoon-gateway.built-from
+        '';
       };
       # The host terminal (docs/host-term.md): on the host through deps and the home-manager module
       neomoon-term = pkgs: pkgs.buildGoModule {
@@ -136,6 +141,21 @@
         version = "0.1.0";
         src = ./container/services/neomoon-iroh;
         cargoLock.lockFile = ./container/services/neomoon-iroh/Cargo.lock;
+        # as the gateway's: the service compares it with the source that runs
+        postInstall = ''
+          install -d $out/share/neomoon
+          cat Cargo.toml Cargo.lock src/*.rs | sha256sum >$out/share/neomoon/neomoon-iroh.built-from
+        '';
+      };
+      # The compiled tools of container/ that the image and `runtime` both carry
+      programs = pkgs: gateway: [ (digest pkgs) (tracker pkgs) (neomoond pkgs) (scheduler-channel pkgs) gateway ];
+      # What a role's container runs, built once on the host and copied from its store (run.nu,
+      # NEOMOON_RUNTIME; container/runtime.sh). The gateway from its own source alone, without the tests
+      # that read other directories: else every change of the editor's Elisp is another runtime
+      runtime = pkgs: pkgs.buildEnv {
+        name = "neomoon-runtime";
+        paths = import ./container/tools/paths.nix pkgs ++ [ pkgs.python3 pkgs.caddy (neomoon-iroh pkgs) ]
+          ++ programs pkgs ((neomoon-gateway pkgs).overrideAttrs { src = ./container/neomoon-gateway; sourceRoot = null; doCheck = false; });
       };
       # What a container needs before (or without) the Nix profile: the entrypoint's shell
       # and tools, nix itself for the first `nix profile install`, and the compiled tools.
@@ -149,7 +169,7 @@
       bootstrapEnv = pkgs: pkgs.buildEnv {
         name = "claude-bootstrap";
         paths = with pkgs; [ bashInteractive coreutils util-linuxMinimal gnugrep gnused gawk findutils diffutils which curl gitMinimal cacert tzdata.out nix nushell jq runit gh python3 ]
-          ++ [ (digest pkgs) (tracker pkgs) (neomoond pkgs) (scheduler-channel pkgs) (neomoon-gateway pkgs) ];
+          ++ programs pkgs (neomoon-gateway pkgs);
       };
       relocated = path: "/opt/store/${baseNameOf (toString path)}";
       bootstrap = pkgs: pkgs.runCommand "claude-bootstrap-root" {
@@ -226,7 +246,7 @@
           Entrypoint = [ "sh" "/opt/neomoon/entrypoint.sh" ];
           Cmd = [ "sh" "/opt/neomoon/start.sh" ];
           Env = [
-            "PATH=/opt/neomoon/shims:/nix/var/nix/profiles/default/bin:/usr/local/bin:/opt/bootstrap/bin:/usr/bin:/bin"
+            "PATH=/opt/neomoon/shims:/nix/var/nix/profiles/runtime/bin:/nix/var/nix/profiles/default/bin:/usr/local/bin:/opt/bootstrap/bin:/usr/bin:/bin"
             "SHELL=/usr/local/bin/nu"
             "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
             "NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
@@ -267,6 +287,7 @@
         neomoon-run = neomoon-run pkgs;
         neomoon-iroh = neomoon-iroh pkgs;
         image = image pkgs;
+        runtime = runtime pkgs;
 
         # Everything run.nu needs on PATH; run.nu itself runs through this when something is missing
         deps = pkgs.buildEnv { name = "neomoon-deps"; paths = deps pkgs; };
@@ -300,7 +321,7 @@
             name = "neom";
             runtimeInputs = deps pkgs;
             text = ''
-              export NEOMOON_FLAKE=1 NEOMOON_REV=${rev}
+              export NEOMOON_FLAKE=1 NEOMOON_REV=${rev} NEOMOON_RUNTIME_STORE=${runtime pkgs}
               exec nu ${self}/run.nu "$@"
             '';
           };
