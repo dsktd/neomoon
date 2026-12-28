@@ -87,7 +87,7 @@ Every wake that leads to a diagnosis ends with one record and one report, even w
 
 - `python3 bin/claude-mechanic-request record '<json>'` with `woke_at`, `trigger` (`manager|heartbeat|cal`), `broken` (a short key such as `proxy-caddyfile`; `none` when nothing was wrong), `detail` (one line), `commits` (full shas), `restart_requested`, `outcome` (`fixed|partial|escalated|nothing-wrong`), `repaired_at`, `report` (the path below). It validates and prints the id.
 - `~/claude/.services/mechanic/reports/<UTC>.md`, at most 40 lines, in this order: severity (ok / worn / broken); what was broken; the reading and its source; what was changed, with commit shas; what was not done; what needs the user. Say what you did not check. Then `python3 bin/claude-mechanic-request report <path>`: a `mechanic-report: <path>` alarm on the manager's bus, the only path its session reads (a line appended to `scheduler/events` alone never reaches it).
-- Tell the user when they are in the tab. A clean run gives the days since the last failure.
+- Tell the user when they are in the tab.
 
 Durable lessons (what regenerates on start, what not to edit) go to your memory, not into the wrapper's files.
 
