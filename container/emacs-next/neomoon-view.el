@@ -479,7 +479,8 @@ column, and then a rule parts all rows."
   "The header line of a view: its title, in its role's colour when its
 argument names a role, else the accent, then `neomoon-view-note'.
 A view whose name has the symbol property `neomoon-view-bare-title' shows
-only the role's name."
+only the role's name; one with `neomoon-view-note', a function, what that
+says of the view's argument when there is no other note."
   (let* ((name (if neomoon-view--def (symbol-name (neomoon-view--def-name neomoon-view--def)) (buffer-name)))
          (role (and neomoon-view-arg (car (split-string neomoon-view-arg))))
          (role (and role (neomoon-get "roles" (intern role)) role)))
@@ -487,7 +488,7 @@ only the role's name."
                            (role (format "%s · %s" (capitalize name) (neomoon-role-name role)))
                            (t (capitalize name)))
                      (if role (neomoon-role-colour role) (neomoon-theme-color 'accent))
-                     neomoon-view-note)))
+                     (or neomoon-view-note (and-let* ((note (get (intern-soft name) 'neomoon-view-note))) (funcall note neomoon-view-arg))))))
 
 (defun neomoon-view-define (name &rest props)
   "Define the view NAME from the keyword PROPS of `neomoon-defview'."

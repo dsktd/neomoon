@@ -14,6 +14,7 @@ neomoon-board.el
 neomoon-difft.el
 neomoon-fences.el
 neomoon-commit.el
+neomoon-context.el
 neomoon-devices.el
 neomoon-preset.el
 neomoon-edit.el

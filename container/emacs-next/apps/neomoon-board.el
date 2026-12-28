@@ -368,6 +368,13 @@ A lost agent or one whose call is gone (a session restart) has no row."
        (neomoon-board--block (alist-get 'parent_block agent) blocks)
        t))
 
+(defun neomoon-board-context (role)
+  "(TOKENS . WINDOW) of ROLE's session: its context's size and the most it takes.
+TOKENS is nil when it has none."
+  (let ((usage (neomoon-get (concat "session/" role) 'usage)))
+    (cons (let ((n (alist-get 'context_tokens usage))) (and n (> n 0) n))
+          (or (alist-get 'context_window usage) neomoon-board-context-window))))
+
 (defun neomoon-board--role-rows (role)
   "The rows of ROLE: container, session, then its agents and tasks."
   (let* ((key (concat "session/" role)) (blocks (neomoon-board--blocks role))
@@ -385,7 +392,7 @@ A lost agent or one whose call is gone (a session restart) has no row."
          (agent-rows (funcall tree tree nil 2))
          ;; an agent's own record is its row, not a second one
          (linked (delq nil (mapcar (lambda (r) (plist-get r :record)) agent-rows)))
-         (tokens (neomoon-get key 'usage 'context_tokens)))
+         (context (neomoon-board-context role)))
     (append
      (list (list :key (concat "role/" role) :depth 0 :kind 'container :label role :type "" :model "")
            (list :key (concat "main/" role) :depth 1 :kind 'main :label role :type ""
@@ -393,7 +400,7 @@ A lost agent or one whose call is gone (a session restart) has no row."
                  :state (neomoon-get key 'session 'state) :target (cons role nil)
                  :latest (if (seq-some (lambda (p) (equal (alist-get 'state p) "asked")) (neomoon-get key 'permissions))
                              (propertize "wait input" 'face 'neomoon-pending) "")
-                 :ctx (and tokens (> tokens 0) (/ (* 100 tokens) neomoon-board-context-window))))
+                 :ctx (and (car context) (/ (* 100 (car context)) (cdr context)))))
      agent-rows
      (mapcar (lambda (tk) (neomoon-board--task-row role tk 2))
              (seq-filter (lambda (tk) (and (not (member (alist-get 'id tk) linked)) (neomoon-board--task-shown-p tk))) mine)))))

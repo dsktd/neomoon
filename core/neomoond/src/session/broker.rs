@@ -547,12 +547,8 @@ impl Meter {
             Some("result") if !event.get("parent_tool_use_id").is_some_and(truthy) => {
                 self.cost = event.get("total_cost_usd").cloned();
                 self.duration += event.get("duration_ms").and_then(Value::as_u64).unwrap_or(0);
-                if let Some(Value::Object(models)) = event.get("modelUsage") {
-                    let window = models
-                        .values()
-                        .find_map(|m| m.get("contextWindow").and_then(Value::as_u64));
-                    self.window = window.or(self.window);
-                }
+                let model = self.model.as_ref().and_then(|m| m["id"].as_str()).unwrap_or("");
+                self.window = super::state::context_window(event, model).or(self.window);
             }
             _ => return,
         }
