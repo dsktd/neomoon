@@ -90,10 +90,10 @@ sed -i 's|^\( *\)super.onCreate ();|\1NeomoonPush.register (this);\n&|' \
   java/org/gnu/emacs/EmacsApplication.java
 grep -q 'android:name=".NeomoonPush"' java/AndroidManifest.xml.in
 grep -q 'NeomoonPush.register' java/org/gnu/emacs/EmacsApplication.java
-# Share: NeomoonShare takes text and images from another app's Share sheet into the compose box.
+# Share: NeomoonShare takes text and files of any type from another app's Share sheet; Lisp asks who gets them.
 # Translucent, not NoDisplay: it may stay open while it asks for storage access.
 cp "$here/java/NeomoonShare.java" java/org/gnu/emacs/
-sed -i 's|^\( *\)<activity android:name="org.gnu.emacs.EmacsMultitaskActivity"|\1<activity android:name=".NeomoonShare" android:exported="true" android:label="'"$APP_NAME"'"\n\1          android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true">\n\1  <intent-filter>\n\1    <action android:name="android.intent.action.SEND"/>\n\1    <action android:name="android.intent.action.SEND_MULTIPLE"/>\n\1    <category android:name="android.intent.category.DEFAULT"/>\n\1    <data android:mimeType="text/*"/>\n\1    <data android:mimeType="image/*"/>\n\1  </intent-filter>\n\1</activity>\n\n&|' \
+sed -i 's|^\( *\)<activity android:name="org.gnu.emacs.EmacsMultitaskActivity"|\1<activity android:name=".NeomoonShare" android:exported="true" android:label="'"$APP_NAME"'"\n\1          android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true">\n\1  <intent-filter>\n\1    <action android:name="android.intent.action.SEND"/>\n\1    <action android:name="android.intent.action.SEND_MULTIPLE"/>\n\1    <category android:name="android.intent.category.DEFAULT"/>\n\1    <data android:mimeType="*/*"/>\n\1  </intent-filter>\n\1</activity>\n\n&|' \
   java/AndroidManifest.xml.in
 grep -q 'android:name=".NeomoonShare"' java/AndroidManifest.xml.in
 grep -qF "android:name=\".NeomoonShare\" android:exported=\"true\" android:label=\"$APP_NAME\"" java/AndroidManifest.xml.in
