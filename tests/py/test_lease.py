@@ -11,10 +11,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOL = ROOT / "bin/neom-lease"  # the shim over `neomoond lease`
-HOMUND = isolate.HOMUND
+NEOMOOND = isolate.NEOMOOND
 
 
-@unittest.skipUnless(Path(HOMUND).exists(), "neomoond is not built")
+@unittest.skipUnless(Path(NEOMOOND).exists(), "neomoond is not built")
 class LeaseTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -22,7 +22,7 @@ class LeaseTest(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.env = {
             **os.environ,
-            "HOMUND": HOMUND,
+            "NEOMOOND": NEOMOOND,
             "LEASE_FILE": str(self.file),
             "MANAGER_DIR": str(Path(self.dir.name) / "manager"),
         }
@@ -123,7 +123,7 @@ class LeaseTest(unittest.TestCase):
         self.assertEqual(json.loads(self.file.read_text())["holder"], wins[0])
 
     def test_without_neomoond_is_neither_held_nor_taken(self):
-        self.env["HOMUND"] = str(Path(self.dir.name) / "no-neomoond")
+        self.env["NEOMOOND"] = str(Path(self.dir.name) / "no-neomoond")
         r = self.run_tool("take", "manager", "e")
         self.assertEqual(r.returncode, 127)
         self.assertIn("neomoond", r.stderr)

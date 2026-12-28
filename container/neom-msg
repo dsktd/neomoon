@@ -4,4 +4,4 @@
 case "${1-} ${2-}" in
 "send "*@*) shift && exec python3 -I "$(dirname "$0")/services/host-commits/link.py" note "$@" ;;
 esac
-exec "${HOMUND:-neomoond}" msg "$@"
+exec "${NEOMOOND:-neomoond}" msg "$@"

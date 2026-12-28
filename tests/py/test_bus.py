@@ -11,15 +11,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "container/neom-msg"
-HOMUND = isolate.HOMUND
+NEOMOOND = isolate.NEOMOOND
 
 
 def run(bus, *args, role="writer"):
-    env = {**os.environ, "HOMUND": HOMUND, "NEOMOON_BUS": bus, "NEOMOON_ROLE": role}
+    env = {**os.environ, "NEOMOOND": NEOMOOND, "NEOMOON_BUS": bus, "NEOMOON_ROLE": role}
     return subprocess.Popen(["sh", str(SCRIPT), *args], env=env, stderr=subprocess.PIPE)
 
 
-@unittest.skipUnless(Path(HOMUND).exists(), "neomoond is not built")
+@unittest.skipUnless(Path(NEOMOOND).exists(), "neomoond is not built")
 class BusTest(unittest.TestCase):
     def test_concurrent_writers(self):
         with tempfile.TemporaryDirectory() as bus:

@@ -15,13 +15,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SHIM = ["sh", str(ROOT / "container/permission-hook.sh")]
-HOMUND = os.environ.get("HOMUND") or str(ROOT / "core/neomoond/target/debug/neomoond")
+NEOMOOND = os.environ.get("NEOMOOND") or str(ROOT / "core/neomoond/target/debug/neomoond")
 HOOK = json.dumps(
     {"tool_name": "Bash", "tool_input": {"command": "ls /"}, "agent_id": "a1", "agent_type": "X"}
 )
 
 
-@unittest.skipUnless(Path(HOMUND).exists(), "neomoond is not built")
+@unittest.skipUnless(Path(NEOMOOND).exists(), "neomoond is not built")
 class PermissionHookTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -31,7 +31,7 @@ class PermissionHookTest(unittest.TestCase):
         role.write_text("exit 0\n")
         self.env = {
             **os.environ,
-            "HOMUND": HOMUND,
+            "NEOMOOND": NEOMOOND,
             "APPROVE_DIR": str(self.dir),
             "APPROVE_TIMEOUT": "5",
             "NEOMOON_IS_ROLE": str(role),
@@ -78,7 +78,7 @@ class PermissionHookTest(unittest.TestCase):
         self.assertEqual((0, ""), (r.returncode, r.stdout))
 
     def test_without_neomoond_decides_nothing(self):
-        self.env["HOMUND"] = str(self.dir / "no-neomoond")
+        self.env["NEOMOOND"] = str(self.dir / "no-neomoond")
         r = subprocess.run(SHIM, input=HOOK, capture_output=True, text=True, env=self.env)
         self.assertEqual((127, ""), (r.returncode, r.stdout))
         self.assertIn("neomoond", r.stderr)
