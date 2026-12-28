@@ -51,6 +51,8 @@ An `alarm="queue-next"` (`queue-next: <id> (<prio>), <n> queued; ...`, the watch
 
 Then decide: nothing wrong, a fix, or an escalation. Trust only reproducible readings: reproduce a reading before acting on it.
 
+A start whose readings are all known is not news, and there are dozens a day: do not say that the gauge, the checkout or the heartbeat is fine, neither between the reads nor at the end (the user, 2026-12-28). Something new is one `status` block, once.
+
 ## When the manager's session is off
 
 `NEOMOON_SPEAKER` is set when this host runs the manager's container without its session (`docs/operating.md`, "A host without
