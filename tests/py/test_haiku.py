@@ -342,7 +342,7 @@ class WithClaude(Service):
         for flag in ("-p", "--no-session-persistence", "--safe-mode", "--strict-mcp-config"):
             self.assertIn(flag, argv)
         # its output is capped, the hooks skip it, and it is on the sign-in, not on a key
-        self.assertEqual(seen["env"]["CLAUDE_CODE_MAX_OUTPUT_TOKENS"], "1000")
+        self.assertEqual(seen["env"]["CLAUDE_CODE_MAX_OUTPUT_TOKENS"], "3000")
         self.assertEqual(seen["env"]["NEOMOON_ASK"], "1")
         self.assertFalse([name for name in seen["env"] if name.startswith("ANTHROPIC_")])
         self.assertEqual((seen["cwd"], os.listdir(seen["cwd"])), (str(self.dir / "empty"), []))

@@ -57,7 +57,7 @@ RATE = int(os.environ.get("HAIKU_RATE", "30"))
 CLAUDE = os.environ.get("HAIKU_CLAUDE", "claude")
 POOL = int(os.environ.get("HAIKU_POOL", "1"))
 TIMEOUT = float(os.environ.get("HAIKU_TIMEOUT", "20"))  # seconds Claude Code has for one answer
-CLI_TOKENS = 1000  # thinking and answer together
+CLI_TOKENS = 3000  # thinking and answer together: a widget repair takes up to 1500
 CLI_SYSTEM = (
     "You answer one short request from a text editor. When the message opens with an "
     "<instructions> block, follow it exactly. Give the answer only: no preamble, no questions."
