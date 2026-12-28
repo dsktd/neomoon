@@ -132,6 +132,9 @@ once
 has p1 'unknown request' "an unknown report op passed"
 has p2 'a report needs a title' "a report without a title passed"
 printf '{"report":{"repo":"o/r"}}\n' > "$home/.config/claude/config.json"
+ask "$host/requests" p5 "\"kind\":\"report\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"op\":\"show\"}"
+once
+has p5 "report-token (mode 600)" "a missing token is not said"
 (umask 077 && echo t > "$home/.config/neomoon/report-token")
 printf '#!/bin/sh\necho https://example.invalid/issues/7\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
 ask "$host/requests" p3 "\"kind\":\"report\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"op\":\"file\",\"title\":\"t\",\"body\":\"b\"}"

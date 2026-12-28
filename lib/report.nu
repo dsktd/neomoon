@@ -57,8 +57,8 @@ def config []: nothing -> record {
     let repo = hostcfg value report {} | get --optional repo | default ""
     if $repo == "" { error make {msg: "no report repository: set report.repo in the host config (~/.config/claude/config.json: {\"report\": {\"repo\": \"owner/name\"}})"} }
     let tf = token-file
-    if not ($tf | path exists) { error make {msg: $"no token: put it in ($tf) (mode 600)"} }
-    if (ls -l $tf | get 0.mode | into string) != "rw-------" { error make {msg: $"($tf) must be mode 600 (chmod 600 ($tf))"} }
+    if not ($tf | path exists) { error make {msg: $"no token: put it in ($tf) \(mode 600\)"} }
+    if (ls -l $tf | get 0.mode | into string) != "rw-------" { error make {msg: $"($tf) must be mode 600 \(chmod 600 ($tf)\)"} }
     need gh
     {repo: $repo, token: (open --raw $tf | str trim)}
 }
