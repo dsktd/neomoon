@@ -70,11 +70,11 @@ echo "$run" | grep -q '"run":true' && fail "neomoon-run without a host: $run"
 ok "neomoon-run is there only with a host named"
 # Packages of the other hosts (docs/host-packages.md): root's Nix, by the NixOS module, is told the same as the user's
 run=$(ev 'hosts = { b = { id = lib.concatStrings (lib.genList (_: "ab") 32); packages = true; }; a = { id = lib.concatStrings (lib.genList (_: "cd") 32); read = true; }; };' \
-	'let nixos = lib.evalModules { modules = [ flake.nixosModules.default
+	'let nixos = lib.evalModules { specialArgs = { inherit pkgs; }; modules = [ flake.nixosModules.default
 	       { options.nix.settings = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
 	         config.programs.neomoon = { inherit (eval.config.programs.neomoon) hosts; }; } ]; };
 	   in { user = eval.config.nix.settings; same = nixos.config.nix.settings == eval.config.nix.settings; }') || fail "packages: $run"
-echo "$run" | grep -q '"extra-substituters":\["http://b.localhost:5180?priority=30"\]' || fail "the other host is no substituter: $run"
+echo "$run" | grep -q '"extra-substituters":\["http://b.localhost:5180?priority=30[^"]*"\]' || fail "the other host is no substituter: $run"
 echo "$run" | grep -q '"extra-trusted-public-keys":\["neomoon-abababab:q6urq6[^"]*="\]' || fail "the other host's key is not trusted: $run"
 echo "$run" | grep -q '"same":true' || fail "the NixOS module sets something else than the home-manager one: $run"
 ok "hosts with packages are substituters, for the user and with the NixOS module for root"

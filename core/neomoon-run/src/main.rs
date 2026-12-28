@@ -130,8 +130,10 @@ const WINDOW: Duration = Duration::from_secs(600);
 /// How long Nix waits for a host that may be off, and how long after that it is not asked again.
 const REACH: Duration = Duration::from_secs(5);
 const AWAY: Duration = Duration::from_secs(60);
-/// What Nix is told then: an answer it neither tries again nor remembers as `not there`.
-const OFF: &[u8] = b"HTTP/1.1 501 The other host does not answer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+/// What Nix is told then, so that it goes on without a warning: this is a cache, as harmonia says it, and it
+/// has nothing. Nix remembers the first for days and the second for the minute that nix/shops.nix sets.
+const CACHE: &[u8] = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nStoreDir: /nix/store\nWantMassQuery: 1\nPriority: 30\n";
+const NOTHING: &[u8] = b"HTTP/1.1 404 The other host does not answer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 /// The commands of other hosts that run here at once.
 static RUNNING: Semaphore = Semaphore::const_new(4);
 
@@ -660,11 +662,12 @@ async fn packages(endpoint: &Endpoint, addr: impl Into<EndpointAddr>, nix: &mut 
             }
             // an answer before the question would be a broken connection to Nix, which tries that again
             let mut asked = BufReader::new(&mut *nix).take(REQUEST);
-            let mut text = String::new();
-            while asked.read_line(&mut text).await? > 2 {
-                text.clear();
+            let (mut what, mut rest) = (String::new(), String::new());
+            asked.read_line(&mut what).await?;
+            while asked.read_line(&mut rest).await? > 2 {
+                rest.clear();
             }
-            nix.write_all(OFF).await?;
+            nix.write_all(if what.starts_with("GET /nix-cache-info ") { CACHE } else { NOTHING }).await?;
             nix.shutdown().await?;
             if away { Ok(()) } else { Err(e) }
         }
@@ -869,9 +872,9 @@ mod tests {
         BTreeMap::from([("laptop".to_owned(), Host { id, read, commits: false, messages: false, sessions: false, words: false, devices: false, packages: None })])
     }
 
-    /// What Nix gets that asks a host for its packages; SHARES says whether that host gives them, and RUNS
-    /// whether harmonia runs there.
-    async fn bought(shares: bool, runs: bool) -> String {
+    /// What Nix gets that asks a host for WHAT of its packages; SHARES says whether that host gives them, and
+    /// RUNS whether harmonia runs there.
+    async fn bought(shares: bool, runs: bool, what: &str) -> String {
         let (client, server) = (endpoint().await, endpoint().await);
         let addr = server.addr();
         let dir = env::temp_dir().join(format!("nr-{}-{shares}-{runs}", std::process::id()));
@@ -895,7 +898,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut nix = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
         let (mut ours, _) = listener.accept().await.unwrap();
-        nix.write_all(b"GET /x HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
+        nix.write_all(format!("GET /{what} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes()).await.unwrap();
         nix.shutdown().await.unwrap(); // as Nix does once it has its answers
         let gone = Mutex::default();
         let done = packages(&client, addr, &mut ours, &gone).await;
@@ -910,9 +913,10 @@ mod tests {
 
     #[tokio::test]
     async fn packages_come_from_a_host_that_shares_them_and_else_nix_goes_on_without() {
-        assert_eq!(bought(true, true).await, "you said GET /x HTTP/1.1\r\nHost: x\r\n\r\n");
+        assert_eq!(bought(true, true, "x").await, "you said GET /x HTTP/1.1\r\nHost: x\r\n\r\n");
         for (shares, runs) in [(false, true), (true, false)] {
-            assert!(bought(shares, runs).await.starts_with("HTTP/1.1 501 "));
+            assert!(bought(shares, runs, "x.narinfo").await.starts_with("HTTP/1.1 404 "));
+            assert!(bought(shares, runs, "nix-cache-info").await.contains("\r\n\r\nStoreDir: /nix/store\n"));
         }
     }
 
