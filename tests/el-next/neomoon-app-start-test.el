@@ -18,6 +18,9 @@
 (let ((initial-buffer-choice nil))
   (load (expand-file-name "container/android/site-lisp/default.el" nm-boot-test--root) nil t))
 
+(defconst neomoon-app-start-test--real (symbol-function 'neomoon-pair-uri)
+  "The app's own pairing, which the other tests replace.")
+
 (defmacro neomoon-app-start-test--with (&rest body)
   "Run BODY with a device directory of its own; `paired' collects the links it pairs from."
   (declare (indent 0))
@@ -74,6 +77,36 @@
       (push-button (1- (point))))
     (should (equal paired (list neomoon-app-start-test--link)))
     (should-not neomoon--pair-tried)))
+
+(defmacro neomoon-app-start-test--pairing (&rest body)
+  "Run BODY with home paired; `home' and `side' collect what each kind of pairing did."
+  (declare (indent 0))
+  `(neomoon-app-start-test--with
+     (let ((nm-boot-conf (list :url "http://127.0.0.1:18443/" :key "k")) home side)
+       (cl-letf (((symbol-function 'neomoon-pair-uri) neomoon-app-start-test--real)
+                 ((symbol-function 'neomoon-boot-tunnel-program) (lambda () "iroh"))
+                 ((symbol-function 'neomoon-boot-tunnel-pair) (lambda (&rest a) (push a home)))
+                 ((symbol-function 'neomoon-boot-side-pair) (lambda (&rest a) (push a side)))
+                 ((symbol-function 'neomoon-get) (lambda (&rest _) "desktop"))
+                 ((symbol-function 'nm-boot) #'ignore))
+         ,@body))))
+
+(ert-deftest neomoon-app-start-a-link-of-another-host-pairs-it-beside-home ()
+  (neomoon-app-start-test--pairing
+    (neomoon-pair-uri (concat neomoon-app-start-test--link "&host=laptop"))
+    (should (equal side '(("laptop" "endpointabc" "0123456789abcdef.s3cret"))))
+    (should-not home)
+    (setq side nil)
+    (neomoon-pair-uri (concat neomoon-app-start-test--link "&host=desktop"))
+    (neomoon-pair-uri neomoon-app-start-test--link)
+    (should-not side)
+    (should (= (length home) 2))))
+
+(ert-deftest neomoon-app-start-a-second-host-needs-a-ticket-and-a-name ()
+  (neomoon-app-start-test--pairing
+    (should-error (neomoon-pair-uri "neomoon://pair?gw=https://other/&code=a.b&pin=p&host=laptop") :type 'user-error)
+    (should-error (neomoon-pair-uri (concat neomoon-app-start-test--link "&host=../x")) :type 'user-error)
+    (should-not (or home side))))
 
 (provide 'neomoon-app-start-test)
 ;;; neomoon-app-start-test.el ends here
