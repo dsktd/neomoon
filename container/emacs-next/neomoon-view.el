@@ -155,9 +155,9 @@ symbol as a colour attribute is its colour."
           (propertize " " 'display '(space :width (10)))))
 
 (defun neomoon-theme-header (title colour &optional note)
-  "A header line: the bar in COLOUR, TITLE in COLOUR, then NOTE."
-  (concat (neomoon-theme-bar colour) (propertize title 'face `(:inherit neomoon-header :foreground ,colour))
-          (and note (concat "  " note))))
+  "A header line: the bar in COLOUR, TITLE (or nil) in COLOUR, then NOTE."
+  (concat (neomoon-theme-bar colour) (and title (propertize title 'face `(:inherit neomoon-header :foreground ,colour)))
+          (and title note "  ") note))
 
 (defun neomoon-role-colour (role)
   "The colour of ROLE (a key): the palette's for the manager, else the
@@ -471,24 +471,25 @@ column, and then a rule parts all rows."
   (add-hook 'window-buffer-change-functions #'neomoon-view--shown nil t)
   (add-hook 'kill-buffer-hook #'neomoon-view--kill nil t)
   (buffer-disable-undo))   ; each redraw kept its old text in the undo list: 1.4M intervals in a day
-(dolist (b (buffer-list)) (with-current-buffer b (when (derived-mode-p 'neomoon-view-mode) (setq-local nobreak-char-display nil) (buffer-disable-undo)))) ; a reload
 
-(defvar-local neomoon-view-note nil "What the header line says after the view's title, or nil.")
+(defun neomoon-view-untitled-p (name arg)
+  "Whether another place says what the view NAME of ARG shows."
+  (and-let* ((fn (get name 'neomoon-view-untitled))) (funcall fn arg)))
 
 (defun neomoon-view-header ()
   "The header line of a view: its title, in its role's colour when its
-argument names a role, else the accent, then `neomoon-view-note'.
-A view whose name has the symbol property `neomoon-view-bare-title' shows
-only the role's name; one with `neomoon-view-note', a function, what that
-says of the view's argument when there is no other note."
+argument names a role, else the accent, then a note.  Its symbol's
+properties: `neomoon-view-bare-title' (only the role's name); as functions of
+the argument, `neomoon-view-untitled' and `neomoon-view-note' (the note)."
   (let* ((name (if neomoon-view--def (symbol-name (neomoon-view--def-name neomoon-view--def)) (buffer-name)))
          (role (and neomoon-view-arg (car (split-string neomoon-view-arg))))
          (role (and role (neomoon-get "roles" (intern role)) role)))
-    (neomoon-theme-header (cond ((and role (get (intern-soft name) 'neomoon-view-bare-title)) (neomoon-role-name role))
+    (neomoon-theme-header (cond ((neomoon-view-untitled-p (intern-soft name) neomoon-view-arg) nil)
+                           ((and role (get (intern-soft name) 'neomoon-view-bare-title)) (neomoon-role-name role))
                            (role (format "%s · %s" (capitalize name) (neomoon-role-name role)))
                            (t (capitalize name)))
                      (if role (neomoon-role-colour role) (neomoon-theme-color 'accent))
-                     (or neomoon-view-note (and-let* ((note (get (intern-soft name) 'neomoon-view-note))) (funcall note neomoon-view-arg))))))
+                     (and-let* ((note (get (intern-soft name) 'neomoon-view-note))) (funcall note neomoon-view-arg)))))
 
 (defun neomoon-view-define (name &rest props)
   "Define the view NAME from the keyword PROPS of `neomoon-defview'."

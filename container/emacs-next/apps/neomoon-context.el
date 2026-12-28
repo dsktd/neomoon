@@ -2,7 +2,7 @@
 
 ;;; Commentary:
 
-;; At the right of a transcript's header line: how much of the model's context the session uses.  A click
+;; In a transcript's header line: how much of the model's context the session uses.  A click
 ;; there, or `neomoon-context', opens the view `context' in the stage region: what takes the space, the
 ;; largest first, each a button that goes to its place.  In the transcript a line says where the session was
 ;; compacted (neomoon-transcript.el draws it); what is above the last one is dim, as the agent has only a
@@ -35,9 +35,6 @@
         ((< tokens 999500) (format "%dk" (round tokens 1000)))
         (t (format "%.1fM" (/ tokens 1000000.0)))))
 
-(defvar neomoon-context-elsewhere nil
-  "Nil, or a function of a role: whether another place shows its meter now.")
-
 (defun neomoon-context-label (role &optional sign)
   "How full ROLE's context is, or nil before the session's first reply.
 SIGN is the percent sign: \"%%\" for a header line, which reads one as a code."
@@ -54,11 +51,12 @@ SIGN is the percent sign: \"%%\" for a header line, which reads one as a code."
           (compacted (propertize (format-time-string (if narrow "compacted" "compacted %H:%M") compacted) 'face 'neomoon-time)))))
 
 (defun neomoon-context-header (arg)
-  "The right end of the header line of the transcript of ARG: the meter, a button."
+  "The meter, a button, in the header line of the transcript of ARG.
+It is at the right end, or first where the header has no title."
   (let ((role (car (split-string arg))))
-    (when-let* (((not (and neomoon-context-elsewhere (funcall neomoon-context-elsewhere role))))
-                (label (neomoon-context-label role "%%")))
-      (concat (propertize " " 'display `(space :align-to (- right ,(1+ (string-width (string-replace "%%" "%" label))))))
+    (when-let* ((label (neomoon-context-label role "%%")))
+      (concat (unless (neomoon-view-untitled-p 'transcript arg)
+                (propertize " " 'display `(space :align-to (- right ,(1+ (string-width (string-replace "%%" "%" label)))))))
               (propertize label 'mouse-face 'highlight 'help-echo "What is in the context"
                           'keymap (define-keymap "<header-line> <mouse-1>" (lambda () (interactive) (neomoon-context role))))))))
 

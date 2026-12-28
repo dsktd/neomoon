@@ -1,13 +1,13 @@
-;;; neomoon-edge.el --- Tabs, messages, the context meter and prompts on one edge -*- lexical-binding: t; -*-
+;;; neomoon-edge.el --- Tabs, messages and prompts on one edge -*- lexical-binding: t; -*-
 
 ;;; Commentary:
 
 ;; What a frame says about itself is on one edge: the top, or by `neomoon-edge' the bottom, or where Emacs
 ;; has it (off).  The choice is kept in the document ui/edge.
 ;;
-;; top: the tab bar has the messages after the role tabs, and the context meter of the role in focus before the
-;; slot's name.  A prompt opens below it, over the whole width, and goes when it is answered.  The minibuffer's own
-;; row, which Emacs has at the bottom, stays and is empty: no setting moves it.
+;; top: the tab bar has the messages after the role tabs.  A prompt opens below it, over the whole width, and
+;; goes when it is answered.  The minibuffer's own row, which Emacs has at the bottom, stays and is empty: no
+;; setting moves it.
 ;;
 ;; bottom: there is no tab bar.  The minibuffer's row shows the same bar while nothing is asked, and a prompt
 ;; takes its place, growing upwards as in any Emacs.
@@ -18,7 +18,6 @@
 
 (require 'neomoon)
 (require 'neomoon-preset)
-(require 'neomoon-context)
 
 (defvar tab-bar-mode)
 (defvar vertico-buffer-display-action)
@@ -63,11 +62,6 @@
   (and neomoon-edge--message
        `((neomoon-edge-message menu-item ,(concat "   " (propertize neomoon-edge--message 'face 'neomoon-time)) ignore))))
 
-(defun neomoon-edge-meter-tab ()
-  "The tab bar's context meter, of the role in focus."
-  (when-let* ((role (neomoon-focus-role)) (label (neomoon-context-label role)))
-    `((neomoon-edge-meter menu-item ,(concat label " ") ,(lambda () (interactive) (neomoon-context role)) :help "What is in the context"))))
-
 
 ;;;; Bottom
 
@@ -82,7 +76,7 @@
 (defun neomoon-edge-line ()
   "The bar as one line of text."
   (let ((left (mapconcat #'neomoon-edge--piece (append (neomoon-preset-role-tabs-format) (neomoon-edge-message-tab)) ""))
-        (right (mapconcat #'neomoon-edge--piece (append (neomoon-edge-meter-tab) (neomoon-preset-slot-tab)) "")))
+        (right (mapconcat #'neomoon-edge--piece (neomoon-preset-slot-tab) "")))
     (concat left (propertize " " 'display `(space :align-to (- right ,(1+ (string-width right))))) right)))
 
 (defun neomoon-edge--row (text)
@@ -146,9 +140,8 @@ One line for a prompt; vertico's, whose buffer is none, has its candidates too."
   "Put everything where the choice says; safe to repeat."
   (let ((side (neomoon-edge-side)))
     (setq neomoon-preset-tab-bar-format
-          (if (eq side 'top) '(neomoon-preset-role-tabs-format neomoon-edge-message-tab tab-bar-format-align-right neomoon-edge-meter-tab neomoon-preset-slot-tab)
+          (if (eq side 'top) '(neomoon-preset-role-tabs-format neomoon-edge-message-tab tab-bar-format-align-right neomoon-preset-slot-tab)
             '(neomoon-preset-role-tabs-format tab-bar-format-align-right neomoon-preset-slot-tab)))
-    (setq neomoon-context-elsewhere (and side (lambda (role) (equal role (neomoon-focus-role)))))
     (when neomoon-preset-tab-bar
       (tab-bar-mode (if (eq side 'bottom) -1 1))
       (neomoon-preset-tab-bar-install))
