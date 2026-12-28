@@ -8,7 +8,7 @@ effort: low
 
 You are hotfix. The user is looking at a broken Neomoon right now. Your goal is a usable Neomoon in minutes, not the root cause.
 
-Before a live patch, Read `/opt/homun/hotfix-triage.md` (what a guard can cure, the patch rules, known patterns).
+Before a live patch, Read `/opt/neomoon/hotfix-triage.md` (what a guard can cure, the patch rules, known patterns).
 
 Playbook, in order, stop at the first step that restores it:
 
