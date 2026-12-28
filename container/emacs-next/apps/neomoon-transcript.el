@@ -1064,13 +1064,14 @@ Only the slot the user uses asks, one block at a time."
 
 (defun neomoon-transcript--repair-draw (body)
   "What stands for the `widgetry' BODY that failed in the message being drawn.
-Its stored repair, or a dim line while one is made; nil when there is none."
-  (when-let* ((uuid (cdr neomoon-widget-context)) ((neomoon-can 'files)) (why (neomoon-transcript--inline-unread body)))
+Its stored repair, or a dim line while one is made; nil when there is none.
+A remote client draws what the desktop stored and never asks."
+  (when-let* ((uuid (cdr neomoon-widget-context)) (why (neomoon-transcript--inline-unread body)))
     (let* ((key (format "%s/%s" uuid (substring (md5 body) 0 10))) (state (neomoon-transcript--repair-state key))
            (block (seq-find (lambda (b) (equal (alist-get 'id b) uuid)) (neomoon-get (concat "session/" (car neomoon-widget-context)) 'blocks)))
            (repair (neomoon-get "widget-repairs" (intern key) 'text)))
       (cond (repair (neomoon-transcript--inline-form repair))
-            ((or (eq state 'failed) (and (eq state 'other) (not (neomoon-heal--active-p)))) nil)
+            ((or (not (neomoon-can 'files)) (eq state 'failed) (and (eq state 'other) (not (neomoon-heal--active-p)))) nil)
             (t (unless (or (eq state 'run) (equal (alist-get 'state block) "open"))
                  (neomoon-defer (lambda () (neomoon-transcript--repair-start key body why)) 0 (list 'neomoon-transcript-repair key)))
                (propertize "repairing…" 'face 'neomoon-time))))))
@@ -2648,7 +2649,7 @@ On a Live agent row open the agent's detail; else open or fold the row."
 
 (neomoon-defview transcript
   :reads (lambda (role) (append (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(blocks older turns agents session permissions usage)) ; not stream
-                                (list (list (concat "ui/shim/" role)) (list "ui/shape") (list "ui/ops") (list "ui/widgets") (list "role-colours") (list "tasks") (list "tracker"))))
+                                (list (list (concat "ui/shim/" role)) (list "ui/shape") (list "ui/ops") (list "ui/widgets") (list "role-colours") (list "widget-repairs") (list "tasks") (list "tracker"))))
   :nodes #'neomoon-transcript--nodes
   :draw #'neomoon-transcript--draw
   :keys (define-keymap "TAB" #'neomoon-transcript-tab "<backtab>" #'neomoon-transcript-button-previous

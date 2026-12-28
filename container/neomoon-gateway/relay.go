@@ -21,7 +21,7 @@ import (
 // owner's own socket, and the gateway keeps no parser, ring or state of its own.
 //
 //	GET  /state/<doc>?since=<epoch>-<seq>[&wait=<s>]
-//	     doc is session/<role> (session/<host>:<role> for another host's, hosts.go), tasks, inbox, queue, doctor, look, resolved, stage (stage.go) or host/term/<name> (term.go). A long poll: the lines the owner sends for a hello
+//	     doc is session/<role> (session/<host>:<role> for another host's, hosts.go), tasks, inbox, queue, doctor, look, resolved, widget-repairs, stage (stage.go) or host/term/<name> (term.go). A long poll: the lines the owner sends for a hello
 //	     with that cursor (a snapshot, or the deltas after it), one JSON object a line, with the
 //	     cursor to ask from next in X-Neomoon-Cursor. 204 and the same cursor when nothing came
 //	     within the wait (25 s, 55 at most). &kinds=a,b,c and &schema=<n> are the client's own
@@ -58,7 +58,7 @@ const (
 
 var (
 	cursorRe = regexp.MustCompile(`\A([A-Za-z0-9_-]{1,64})-([0-9]{1,18})\z`)
-	docRe    = regexp.MustCompile(`\A(tasks|inbox|queue|tracker|questions|doctor|look|resolved|stage|roles|role-colours|session/(?:[a-z0-9][a-z0-9-]{0,31}:)?[a-z][a-z0-9_-]{0,31})\z`)
+	docRe    = regexp.MustCompile(`\A(tasks|inbox|queue|tracker|questions|doctor|look|resolved|stage|roles|role-colours|widget-repairs|session/(?:[a-z0-9][a-z0-9-]{0,31}:)?[a-z][a-z0-9_-]{0,31})\z`)
 	roleRe   = regexp.MustCompile(`\A[a-z][a-z0-9_-]{0,31}\z`)
 	kindsRe  = regexp.MustCompile(`\A[a-z][a-z0-9_.]{0,31}(,[a-z][a-z0-9_.]{0,31})*\z`) // 64 names at most
 	schemaRe = regexp.MustCompile(`\A[0-9]{1,6}\z`)
