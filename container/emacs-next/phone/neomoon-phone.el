@@ -9,7 +9,7 @@
 
 ;; What a remote client adds on Android (neomoon-remote.el names this feature
 ;; in `neomoon-apps' there).  Every remote device loads the file (the bundle has
-;; it), so loading changes nothing: the nine apps, one `neomoon-app' form each,
+;; it), so loading changes nothing: the ten apps, one `neomoon-app' form each,
 ;; are wired only where `neomoon-remote--apps' lists this feature (Android).  Terms: see neomoon.el.
 
 
@@ -42,6 +42,7 @@
 ;;          under `user-emacs-directory' goes to the gateway as the /act kind
 ;;          push: at start, when the device gets its key, and when the file
 ;;          changes (watched by `file-notify', no timer)
+;; crash    Android's log of this app's crashes goes to the gateway at the next start
 ;; fonts    the desktop's mono face and the symbol fallbacks in ~/fonts; new ones put
 ;;          a button on the strip that restarts the app, which is what draws them
 ;; bottom   a transcript window away from its middle shows a tappable "▼" in the
@@ -623,6 +624,41 @@ KEY is the device key, `neomoon-remote-link-key' when nil."
   (neomoon-phone-push-report))
 
 (neomoon-app phone-push :points ((neomoon-start-hook . neomoon-phone-push-start)))
+
+;;; Crash
+;; A crash of the app ends Emacs before Lisp can say anything.  Android keeps the trace in its
+;; crash log, of which an app sees only its own part, so the next start sends what is new there.
+
+(defun neomoon-phone-crash--last (log seen)
+  "The newest crash in LOG later than SEEN, as (TIME . TEXT), or nil.
+LOG is of `logcat -v epoch'; TIME is its last line's, in seconds."
+  (with-temp-buffer
+    (insert log)
+    (goto-char (point-max))
+    (when (re-search-backward "^ *\\([0-9]+\\.[0-9]+\\) " nil t)
+      (let ((time (string-to-number (match-string 1))))
+        (when (> time seen)
+          (goto-char (point-max))
+          (unless (re-search-backward "^.*\\(?:Fatal signal\\|FATAL EXCEPTION\\)" nil t) (goto-char (point-min)))
+          (cons time (buffer-substring (point) (point-max))))))))
+
+(defun neomoon-phone-crash-start ()
+  "Send the newest crash that was not sent yet to the gateway.
+One in the app's own speech engine also takes its model away: the app loads
+that at every start, and would crash again."
+  (let* ((file (expand-file-name "nm-remote/crash-seen" user-emacs-directory))
+         (seen (if (file-readable-p file) (string-to-number (neomoon-source-text file)) 0)))
+    (neomoon-proc-run
+     '("/system/bin/logcat" "-b" "crash" "-d" "-v" "epoch")
+     (lambda (code log)
+       (if (not (eql code 0)) (neomoon-remote-telemetry-send "warning" (format "neomoon-phone crash log: %s %s" code log))
+         (pcase (neomoon-phone-crash--last log seen)
+           (`(,time . ,text)
+            (when (string-search "libsherpa-onnx" text) (neomoon-voice-model-remove "it crashed the app and was removed"))
+            (neomoon-remote-telemetry-send "error" (concat "neomoon-phone crash: " text))
+            (neomoon-file-write file (format "%.3f" time)))))))))
+
+(neomoon-app phone-crash :points ((neomoon-start-hook . neomoon-phone-crash-start)))
 
 ;;; Fonts
 ;; The desktop's mono face and the symbol fonts in ~/fonts, where Emacs on Android looks, fetched

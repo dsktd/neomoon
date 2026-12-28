@@ -94,6 +94,12 @@ given to the voice, ANY non-nil once there was one.")
   (neomoon-ui-set "voice" '((model . "fetching") (percent . "0")))
   (neomoon-voice--do "fetch"))
 
+(defun neomoon-voice-model-remove (why)
+  "Delete the speech model, so that the APK leaves its engine alone; WHY is shown."
+  (dolist (dir (file-expand-wildcards (expand-file-name "../neomoon-ear/sherpa-*" neomoon-voice-dir)))
+    (delete-directory dir t))
+  (neomoon-ui-set "voice" `((model . "missing") (text . ,why))))
+
 (defun neomoon-voice-head ()
   "The settings page's line of the speech model; nil where the APK has none."
   (when-let* ((doc (neomoon-get "ui/voice")) (model (alist-get 'model doc)))
