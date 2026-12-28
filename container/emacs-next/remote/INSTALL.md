@@ -4,9 +4,12 @@
 
 On the desktop run `M-x neomoon-devices-pair`. It writes a one-time code (valid ten minutes) and
 shows a QR code of the gateway's page `client/pair/neomoon.apk?link=<link>`, where the link is
-`neomoon://pair?gw=..&code=..&pin=..` (`&ticket=..` too while the `neomoon-iroh` service runs).
-Scan it with the phone's camera and press "Pair this phone". A phone that has the app opens it, and it
-pairs, again too when it was paired before. A phone without it downloads the APK: install it
+`neomoon://pair?gw=..&code=..&pin=..` (`&ticket=..` too while the `neomoon-iroh` service runs, and
+`&host=..`, what your other hosts call this one, when that is known).
+Scan it with the phone's camera and press "Pair this phone". A phone that has the app opens it (whatever
+app takes `neomoon:` links, another host's build too), and it pairs, again too when it was paired
+before; a link of a host other than the one it is paired with adds that host beside it ("One app, several
+hosts", below). A phone without it downloads the APK: install it
 (`net.dsktd.neomoon`; allow installs from that source) and start it; once Android's permission questions
 are answered it finds the link stamped into it and pairs itself. Nothing is typed.
 
@@ -53,6 +56,28 @@ directory) to offer them as a runtime update. The Emacs source is a pristine pin
 directory is kept in `~/.cache/neomoon-apk/`). The keystore stays on the host and out of git: every
 later APK must be signed with the same key, or Android refuses it as an update. A missing file
 is created (password `android` unless `NEOMOON_KS_PASS`).
+
+## One app, several hosts
+
+The app is paired with one host, its _home_: the client's code, its updates, the look and the roles' own
+tab come from there. A second host is paired once in the same app, by its own `M-x neomoon-devices-pair`
+QR code, and gets a _side link_: a second iroh tunnel to that host's own gateway. So a host's roles stay
+readable and writable while the other host is off.
+
+- **Which it is.** A link pairs home when the app has no pairing yet, has no `host=`, or the host's name,
+  the ticket's node or the gateway's address is home's. Any other host is paired as a side link, again
+  replacing it. It needs the link's ticket (the `neomoon-iroh` service there). A failed pairing changes
+  nothing, and home's pairing is never touched.
+- **What goes over it.** Everything about that host's roles, `<host>:<role>`: its own `GET /roles`,
+  their documents, what you write and approve, uploads attached to them. Home's word about that host
+  (`docs/remote-run.md`) is not used while the link exists, and there is no switching between the two when
+  one fails. A side link that does not answer says so on its roles' tabs and on the settings page.
+- **What does not.** Push notifications and their Deny button, updates of the app or its code, telemetry,
+  services forwarded to the device: home's alone.
+- **On the device** `~/.emacs.d/nm-remote/links/<host>/` holds the link's own iroh key, ticket, local port
+  and local key (0600). The settings page lists the side links, each with its state and a Remove button
+  (the client, the directory and the roles go). On the host the device stays in `allowed` until you take
+  its line out.
 
 The rest of this file is how the client works, a laptop (`neom remote open`, under "Fallback")
 and the fallback path for another device that runs stock Emacs.
