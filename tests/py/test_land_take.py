@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -143,6 +144,22 @@ class TakeTests(unittest.TestCase):
         self.assertEqual(r.returncode, 3)
         self.assertIn("broken", r.stderr)
         self.assertEqual(self.a.head(), before)
+
+    def test_a_join_whose_process_died_is_made_again(self):
+        self.b.commit(200, "0.1.2", x="x")
+        git(self.a.repo, "fetch", "-q", self.b.repo, "+main:refs/remotes/hosts/desktop")
+        git(self.a.repo, "worktree", "add", "-q", "-b", "join/desktop", self.a.dir / "join-desktop/neomoon", "hosts/desktop")
+        (self.a.dir / "lease").write_text(json.dumps({"holder": "manager", "since": int(time.time()), "scope": "take in desktop"}))
+        self.b.commit(300, "0.1.3", y="y")
+        # a landing of another role is not stopped by what it left, nor is the join
+        git(self.a.repo, "worktree", "add", "-q", "-b", "feat", self.a.dir / "feat")
+        (self.a.dir / "feat/z").write_text("z")
+        git(self.a.dir / "feat", "add", "z")
+        git(self.a.dir / "feat", "commit", "-q", "-m", "z")
+        self.ok(self.a.land("feat", "wait", "0", "as", "mechanic"))
+        self.ok(self.a.take(self.b))
+        self.assertEqual((self.a.read("x"), self.a.read("y"), self.a.read("z")), ("x", "y", "z"))
+        self.assertFalse((self.a.dir / "lease").exists())
 
     def test_what_is_no_host_is_refused(self):
         self.assertEqual(self.a.land("take", "../x").returncode, 2)

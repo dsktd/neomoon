@@ -264,18 +264,28 @@ def join(wt, mine, theirs):
     run(["git", "reset", "-q", "--hard", p.stdout.strip()], wt)
 
 
+def take_lease(holder, scope, wait):
+    """Take the repair lease. The caller holds the spool's lock, as whoever lands does, so a lease that a landing
+    took is of one that died: it is given back first."""
+    p = subprocess.run(["python3", LEASE, "show"], capture_output=True, text=True)
+    held = json.loads(p.stdout) if p.returncode == 0 else {}
+    if str(held.get("scope")).startswith(("land ", "take in ")):
+        run(["python3", LEASE, "release", held["holder"]])
+    run(["python3", LEASE, "take", holder, scope, "wait", str(wait)])
+
+
 def take(host, holder, wait):
     """Take in the main of HOST; return what to say."""
     branch, wt = f"join/{host}", JOINS / f"join-{host}" / "neomoon"
     theirs = run(["git", "rev-parse", "--verify", f"refs/remotes/hosts/{host}^{{commit}}"], REPO)
-    if wt.exists() and is_ancestor("HEAD", "main", wt) and not (
+    if wt.exists() and (is_ancestor("HEAD", "main", wt) or is_ancestor("HEAD", theirs, wt)) and not (
             git_ok(["rev-parse", "-q", "--verify", "MERGE_HEAD"], wt).stdout or run(["git", "status", "--porcelain"], wt)):
-        run(["git", "worktree", "remove", wt], REPO)  # resolved and landed
+        run(["git", "worktree", "remove", wt], REPO)  # resolved and landed, or cut off before anything was resolved
     if wt.exists():
         raise Failed(f"a join with {host} is being resolved in {wt}", "resolving")
     if run(["git", "rev-parse", "--abbrev-ref", "HEAD"], REPO) != "main":
         raise Failed(f"{REPO} is not on main")
-    run(["python3", LEASE, "take", holder, f"take in {host}", "wait", str(wait)])
+    take_lease(holder, f"take in {host}", wait)
     keep = False
     try:
         mine = run(["git", "rev-parse", "main"], REPO)
@@ -307,7 +317,7 @@ def take(host, holder, wait):
 def land_one(e):
     """Land the entry E; return the new short main or raise Failed with the state to record."""
     wt, branch = e["worktree"], e["branch"]
-    run(["python3", LEASE, "take", e["holder"], f"land {branch}", "wait", str(e["lease_wait"])])
+    take_lease(e["holder"], f"land {branch}", e["lease_wait"])
     try:
         rebase(wt)
         pre_existing = gate_branch(wt)
