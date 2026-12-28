@@ -201,7 +201,7 @@ def keep-tree [name: string, src: string]: nothing -> bool {
 
 # The launcher tree a container was started from
 def tree-of [name: string]: nothing -> string {
-    ^podman inspect --format '{{range .Mounts}}{{if eq .Destination "/opt/homun-launcher"}}{{.Source}}{{end}}{{end}}' $name | complete | get stdout | str trim
+    ^podman inspect --format '{{range .Mounts}}{{if eq .Destination "/opt/neomoon-launcher"}}{{.Source}}{{end}}{{end}}' $name | complete | get stdout | str trim
 }
 
 # Whether the container `r` may stay if its plan is the same: the launcher it runs still serves it.
