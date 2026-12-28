@@ -1071,8 +1071,9 @@ A remote client draws what the desktop stored and never asks."
            (block (seq-find (lambda (b) (equal (alist-get 'id b) uuid)) (neomoon-get (concat "session/" (car neomoon-widget-context)) 'blocks)))
            (repair (neomoon-get "widget-repairs" (intern key) 'text)))
       (cond (repair (neomoon-transcript--inline-form repair))
-            ((or (not (neomoon-can 'files)) (eq state 'failed) (and (eq state 'other) (not (neomoon-heal--active-p)))) nil)
-            (t (unless (or (eq state 'run) (equal (alist-get 'state block) "open"))
+            ((or (not (neomoon-can 'files)) (eq state 'failed)) nil)
+            (t (unless (or (eq state 'run) (equal (alist-get 'state block) "open")
+                           (and (eq state 'other) (not (neomoon-heal--active-p))))   ; the slot in use tells if it fails
                  (neomoon-defer (lambda () (neomoon-transcript--repair-start key body why)) 0 (list 'neomoon-transcript-repair key)))
                (propertize "repairing…" 'face 'neomoon-time))))))
 
