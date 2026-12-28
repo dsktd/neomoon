@@ -38,8 +38,8 @@
           (neomoon-state--dirty nil) (neomoon-state--subs nil)
           (neomoon-shim--conns (make-hash-table :test #'equal))
           (neomoon-remote-link--cells (make-hash-table :test #'eq))
-          (neomoon-remote-link-mux nil) (neomoon-remote-link--chan nil)
-          (neomoon-remote-link--muxed (make-hash-table :test #'eq))
+          (neomoon-remote-link-mux nil) (neomoon-remote-link--home (neomoon-remote-peer--make))
+          (neomoon-remote-link--via (make-hash-table :test #'eq))
           (neomoon-op--inflight (make-hash-table :test #'equal))
           (neomoon-op--resumed (make-hash-table :test #'equal))
           (neomoon-root (make-temp-file "nmpl" t))
@@ -276,7 +276,7 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
   "Run BODY with the channel on, a fake stream and a scripted request function."
   (declare (indent 0))
   `(neomoon-remote-link-test--with
-     (let ((neomoon-remote-link-mux t) (neomoon-remote-link--mux-off nil) (neomoon-remote-link--roles :none)
+     (let ((neomoon-remote-link-mux t)
            (neomoon-remote-link-stream-function #'neomoon-remote-link-test--stream)
            (neomoon-remote-link-test--streams nil) (neomoon-remote-link-push-functions nil))
        (unwind-protect (progn ,@body)
@@ -360,7 +360,7 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
     ;; the stream drops: the link shows down, and a wake opens it again at once
     (funcall (nth 2 (car neomoon-remote-link-test--streams)) nil "the gateway closed the channel")
     (should (eq (neomoon-get "ui/shim/m" 'state) 'down))
-    (should-not neomoon-remote-link--chan)
+    (should-not (neomoon-remote-peer-chan neomoon-remote-link--home))
     (neomoon-shim-retry "m")
     (should (= 2 (length neomoon-remote-link-test--streams)))
     (neomoon-remote-link-test--down "{\"type\":\"hello\",\"mux\":1,\"sid\":\"s2\"}")
@@ -375,7 +375,7 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
   (neomoon-remote-link-test--mux
     (neomoon-shim-connect "m")
     (funcall (nth 2 (car neomoon-remote-link-test--streams)) 404 "the gateway answered 404")
-    (should neomoon-remote-link--mux-off)
+    (should (neomoon-remote-peer-mux-off neomoon-remote-link--home))
     (should (eq (neomoon-get "ui/shim/m" 'state) 'down))
     (neomoon-shim-retry "m")
     (should (= 1 (length neomoon-remote-link-test--streams)))
@@ -388,14 +388,14 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
                  (lambda (fn &optional secs name)
                    (if (eq name 'neomoon-remote-link-nudge) (funcall fn) (funcall defer fn secs name)))))
         (neomoon-remote-link-nudge)))
-    (should-not neomoon-remote-link--mux-off)
+    (should-not (neomoon-remote-peer-mux-off neomoon-remote-link--home))
     (should (= 2 (length neomoon-remote-link-test--streams)))))
 
 (ert-deftest neomoon-remote-link-mux-a-silent-gateway-is-a-gateway-without-a-channel ()
   (neomoon-remote-link-test--mux
     (neomoon-shim-connect "m")
-    (neomoon-remote-link--mux-ended neomoon-remote-link--chan 'silent "no hello")
-    (should neomoon-remote-link--mux-off)
+    (neomoon-remote-link--mux-ended (neomoon-remote-peer-chan neomoon-remote-link--home) 'silent "no hello")
+    (should (neomoon-remote-peer-mux-off neomoon-remote-link--home))
     (neomoon-shim-retry "m")
     (should (string-prefix-p "state/session/m" (cadr (car neomoon-remote-link-test--queue))))))
 
@@ -1072,8 +1072,7 @@ APK that does not know its own id, keeps the old offer."
          (neomoon-state--dirty nil) (neomoon-state--subs nil)
          (neomoon-shim--conns (make-hash-table :test #'equal))
          (neomoon-remote-link--cells (make-hash-table :test #'eq))
-         (neomoon-remote-link-mux nil) (neomoon-remote-link--chan nil)
-         (neomoon-remote-link--muxed (make-hash-table :test #'eq))
+         (neomoon-remote-link-mux nil) (neomoon-remote-link--home (neomoon-remote-peer--make))
          (neomoon-op--inflight (make-hash-table :test #'equal))
          (neomoon-op--resumed (make-hash-table :test #'equal))
          (neomoon-root (make-temp-file "nmoff" t))
