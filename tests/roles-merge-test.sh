@@ -11,7 +11,7 @@ ok() { echo "ok   $*"; }
 
 # the merge block of the entrypoint, from the identities path to the ROLES_FILE export
 sed -n '/^ids="\$HOME\/claude\/.services\/identities\/roles.json"/,/export ROLES_FILE=/p' "$here/container/entrypoint.sh" \
-	| sed -e "s#/opt/homun/#$tmp/opt/#g" -e "s#/dev/shm/homun#$tmp/shm#g" -e "s#/tmp/roles\.#$tmp/roles.#g" >"$tmp/merge.sh"
+	| sed -e "s#/opt/neomoon/#$tmp/opt/#g" -e "s#/dev/shm/homun#$tmp/shm#g" -e "s#/tmp/roles\.#$tmp/roles.#g" >"$tmp/merge.sh"
 [ -s "$tmp/merge.sh" ] || fail "merge block not found in entrypoint.sh"
 
 mkdir -p "$tmp/opt" "$tmp/home/claude/.services/identities" "$tmp/local"

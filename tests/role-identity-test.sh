@@ -1,5 +1,5 @@
 #!/bin/sh
-# The identity block of container/start.sh, run alone with /opt/homun and HOME in a temp dir: the
+# The identity block of container/start.sh, run alone with /opt/neomoon and HOME in a temp dir: the
 # voice (a host's own identity file, else the shipped default) is replaceable, the working rules
 # are not; a host-local role file's `identity` text goes first.
 # Run it alone: sh tests/role-identity-test.sh
@@ -23,7 +23,7 @@ esac
 AG
 chmod +x "$opt/agent-get"
 sed -n '/^if \[ "\$m_identity" = agent \]/,/^# The first prompt/p' "$here/container/start.sh" |
-	sed "s|/opt/homun|$opt|g" >"$tmp/block.sh"
+	sed "s|/opt/neomoon|$opt|g" >"$tmp/block.sh"
 grep -q 'identity_src' "$tmp/block.sh" || fail "block not found in start.sh"
 printf 'printf "%%s\\n" "$identity"\n' >>"$tmp/block.sh"
 

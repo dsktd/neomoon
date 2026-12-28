@@ -41,7 +41,7 @@ class PollGuard(unittest.TestCase):
             "timeout 600 tail -f log",
             "LC_ALL=C nice -n 19 sleep 60",
             "nix shell nixpkgs#procps -c watch -n 1 ls",
-            "/opt/homun/cmd/neomoon-track -- sleep 60",
+            "/opt/neomoon/cmd/neomoon-track -- sleep 60",
             'echo "it\'s"; tail -n "$n" -f log',
             "echo it\\'s; sleep 60",
         ):

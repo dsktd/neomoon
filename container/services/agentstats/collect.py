@@ -34,7 +34,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/homun"]  # container/ in the repo, /opt/homun deployed
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/neomoon"]  # container/ in the repo, /opt/neomoon deployed
 from neomoon_findings import launcher as shared_launcher  # noqa: E402
 
 del sys.path[:2]

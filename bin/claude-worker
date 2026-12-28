@@ -32,7 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 try:  # the Neomoon event log; no helper, no events
-    sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "container"), "/opt/homun"]
+    sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "container"), "/opt/neomoon"]
     from neom_events import emit
 except ImportError:
 

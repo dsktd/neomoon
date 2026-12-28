@@ -44,8 +44,8 @@ def merge_local(roles):
     # the built-in keys, not those of a registry the entrypoint already merged new roles into
     if SOURCE.is_file():
         builtin = manifests().keys()
-    elif Path("/opt/homun/roles.json").is_file():
-        builtin = json.loads(Path("/opt/homun/roles.json").read_text()).keys()
+    elif Path("/opt/neomoon/roles.json").is_file():
+        builtin = json.loads(Path("/opt/neomoon/roles.json").read_text()).keys()
     else:
         builtin = set(roles)
     for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:

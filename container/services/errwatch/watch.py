@@ -41,7 +41,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/homun"]  # container/ in the repo, /opt/homun deployed
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/neomoon"]  # container/ in the repo, /opt/neomoon deployed
 import editor_slots  # noqa: E402
 import neomoon_findings as shared  # noqa: E402
 

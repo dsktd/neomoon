@@ -259,7 +259,7 @@ func serve(here, home, bus string) error {
 		irohPaths:   envOr("NEOMOON_IROH_PATHS", filepath.Join(filepath.Dir(here), "neomoon-iroh/paths.json")),
 		irohAllowed: envOr("NEOMOON_IROH_ALLOWED", filepath.Join(filepath.Dir(here), "neomoon-iroh/allowed")),
 		devSrc:      envOr("NEOMOON_ELISP_DEV", filepath.Join(home, "claude/_tools/neomoon/container/emacs-next")),
-		client: Client{libs: bundleLibs, src: envOr("NEOMOON_ELISP", "/opt/homun/emacs-next"), ca: filepath.Join(home, "claude/.services/proxy/root.crt"),
+		client: Client{libs: bundleLibs, src: envOr("NEOMOON_ELISP", "/opt/neomoon/emacs-next"), ca: filepath.Join(home, "claude/.services/proxy/root.crt"),
 			fonts: filepath.SplitList(envOr("NEOMOON_FONTS", ""))},
 		actor: &Actor{
 			bus: bus, approve: filepath.Join(home, "claude/.services/approve"), widgets: widgets, words: wordsSock,

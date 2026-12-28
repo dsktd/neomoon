@@ -47,7 +47,7 @@ import types
 import urllib.parse
 from pathlib import Path
 
-sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/homun"]  # container/ in the repo, /opt/homun deployed
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/neomoon"]  # container/ in the repo, /opt/neomoon deployed
 from unixhttp import Reject, serve  # noqa: E402
 
 DIR = Path(os.environ.get("HAIKU_DIR") or Path(__file__).resolve().parent)

@@ -11,7 +11,7 @@
 set -u
 [ -z "${NEOMOON_ASK:-}" ] || exit 0 # neomoon-ask: a quick question leaves no trace
 dir=${CLAUDE_USAGE_DB_DIR:-$HOME/claude/.services/usage-db}
-import=${CLAUDE_USAGE_IMPORT:-/opt/homun/services/usage-db/import.nu}
+import=${CLAUDE_USAGE_IMPORT:-/opt/neomoon/services/usage-db/import.nu}
 db=$dir/usage.sqlite
 
 file=$(jq -r '.agent_transcript_path // .transcript_path // empty' 2>&1) || { echo "usage-hook: unreadable hook input: $file" >>"$dir/log"; exit 0; }

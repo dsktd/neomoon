@@ -34,6 +34,7 @@ class AskTest(unittest.TestCase):
         self.assertEqual(out[1], "1")
         args = out[2:-1]
         self.assertEqual(args[:4], ["-p", "--model", "sonnet", "--tools"])
+        self.assertIn("Bash(sh /opt/neomoon/neomoon-ask-search *)", args)
         self.assertIn("Bash(sh /opt/homun/neomoon-ask-search *)", args)
         self.assertIn("--no-session-persistence", args)
         self.assertNotIn("the question", args)  # on stdin only

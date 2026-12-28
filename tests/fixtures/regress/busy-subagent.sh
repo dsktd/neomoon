@@ -5,7 +5,7 @@ set -eu
 root=$1
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 printf '#!/bin/sh\nexit 0\n' >"$tmp/is-role.sh"
-sed "s#/opt/homun/is-role.sh#$tmp/is-role.sh#" "$root/container/busy-status.sh" >"$tmp/busy-status.sh"
+sed "s#/opt/neomoon/is-role.sh#$tmp/is-role.sh#" "$root/container/busy-status.sh" >"$tmp/busy-status.sh"
 hook() { printf '%s' "$1" | HOME=$tmp/home sh "$tmp/busy-status.sh"; }
 hook '{"hook_event_name":"UserPromptSubmit","session_id":"s"}'
 hook '{"hook_event_name":"Stop","session_id":"s"}'

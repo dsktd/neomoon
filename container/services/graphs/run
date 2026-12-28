@@ -40,7 +40,7 @@ if [ ! -e "$KEYBOARD_DB" ]; then
 fi
 # The metrics store (container/neomoon_findings.py); a start is a row of its own, so it exists
 METRICS_DB=${METRICS_DB:-$HOME/claude/.services/metrics/metrics.sqlite}
-NEOMOON_METRICS_DB=$METRICS_DB python3 -I /opt/homun/neomoon_findings.py metric graphs_starts 1
+NEOMOON_METRICS_DB=$METRICS_DB python3 -I /opt/neomoon/neomoon_findings.py metric graphs_starts 1
 # What agents improved, written by the agentstats service; one pass of it creates a missing one
 AGENTS_DB=${AGENTS_DB:-$HOME/claude/.services/agentstats/agents.sqlite}
 [ -e "$AGENTS_DB" ] || AGENTSTATS_DB=$AGENTS_DB python3 -I "$here/../agentstats/collect.py" once

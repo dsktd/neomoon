@@ -381,7 +381,7 @@ while :; do
 	ert_nightly
 	gauge
 	promote
-	sh /opt/homun/role-recycle mechanic "${MECHANIC_IDLE:-600}"
+	sh /opt/neomoon/role-recycle mechanic "${MECHANIC_IDLE:-600}"
 	if new=$(cksum <"$0" 2>/dev/null) && [ "$new" != "$self" ] && sh -n "$0" 2>/dev/null; then
 		echo "$(date +%s) watch: the script changed on disk, starting again"
 		kill "$hello_pid" 2>/dev/null

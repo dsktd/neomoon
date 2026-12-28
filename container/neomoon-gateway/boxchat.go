@@ -26,7 +26,7 @@ type roleEntry struct {
 
 // rolesRegistry is the role registry (the merged copy when the entrypoint made one), or nil.
 func rolesRegistry() map[string]roleEntry {
-	for _, f := range []string{os.Getenv("ROLES_FILE"), "/dev/shm/homun/roles.json", "/opt/homun/roles.json"} {
+	for _, f := range []string{os.Getenv("ROLES_FILE"), "/dev/shm/homun/roles.json", "/opt/neomoon/roles.json"} {
 		raw, err := os.ReadFile(f)
 		var reg map[string]roleEntry
 		if f != "" && err == nil && json.Unmarshal(raw, &reg) == nil {

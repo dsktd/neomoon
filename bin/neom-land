@@ -52,7 +52,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parent / "container"), "/opt/homun"]  # container/ in the repo, /opt/homun deployed
+sys.path[:0] = [str(HERE.parent / "container"), "/opt/neomoon"]  # container/ in the repo, /opt/neomoon deployed
 import neomoon_findings as shared  # noqa: E402
 
 del sys.path[:2]

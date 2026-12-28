@@ -147,7 +147,7 @@ def host [st: any, age: any]: nothing -> list<record> {
     } else if $staged.image == $running {
         check Host host.staged "staged image" ok $"(short $staged.image) at (short $staged.rev?) is the running one" --open ($update | path join stage.log)
     } else {
-        check Host host.staged "staged image" warn $"(short $staged.image) at (short $staged.rev?), built (span ((now) - ($staged.built? | default (now)))) ago, not applied" "recreate when the work allows: Neomoon's Recreate, or sh /opt/homun/request-update.sh" --open ($update | path join stage.log)
+        check Host host.staged "staged image" warn $"(short $staged.image) at (short $staged.rev?), built (span ((now) - ($staged.built? | default (now)))) ago, not applied" "recreate when the work allows: Neomoon's Recreate, or sh /opt/neomoon/request-update.sh" --open ($update | path join stage.log)
     }
 
     let state = read-text ($update | path join state) | default "" | split row " "
@@ -403,7 +403,7 @@ def wayland-rows []: nothing -> list<record> {
         if not ($sock | path dirname | path exists) { return [] }
         ^timeout 10 python3 -I ($HERE | path join wayland-globals) $sock | complete
     } else if (have podman) {
-        ^timeout 10 podman exec ($env.CLAUDE_CONTAINER? | default claude-emacs) python3 -I /opt/homun/wayland-globals $sock | complete
+        ^timeout 10 podman exec ($env.CLAUDE_CONTAINER? | default claude-emacs) python3 -I /opt/neomoon/wayland-globals $sock | complete
     } else { return [] }
     let unfiltered = (host-config | get -o wayland_unfiltered | default false) == true
     let globals = $r.stdout | lines
@@ -464,7 +464,7 @@ def allow-rows []: nothing -> list<record> {
         if ($env.CLAUDE_ROLE? | default $primary) != $primary { return [] }
         ^timeout 10 python3 -I ($HERE | path join neomoon-ask-probe) $dir | complete
     } else if (have podman) {
-        ^timeout 10 podman exec claude-manager python3 -I /opt/homun/neomoon-ask-probe $dir | complete
+        ^timeout 10 podman exec claude-manager python3 -I /opt/neomoon/neomoon-ask-probe $dir | complete
     } else { return [] }
     let said = $r.stdout | str trim
     let prompt = "permission requests are allowed at the terminal prompt only"

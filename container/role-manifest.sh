@@ -1,6 +1,6 @@
 #!/bin/sh
 # role-manifest.sh: sourced with $role set (and $here, the directory of the registry, else
-# /opt/homun). Reads how the role's session is launched from its manifest: the registry roles.json
+# /opt/neomoon). Reads how the role's session is launched from its manifest: the registry roles.json
 # (built from roles/roles.toml; ROLES_FILE names another) with the role's host-local file
 # (/run/homun-roles/<role>.json, lib/roles.nu) laid over it, a record merging and anything else
 # replacing. One jq call sets, as m_<name>:
@@ -18,7 +18,7 @@
 # @root and @home at the start of a path are filled in. A role without a manifest gets the
 # defaults: a container seat, its key as its name, everything else empty or false (the safe
 # worker: no services, no update, no channel; start.sh puts it in ~/claude/<key> with a wait prompt).
-m_reg=${ROLES_FILE:-${here:-/opt/homun}/roles.json}
+m_reg=${ROLES_FILE:-${here:-/opt/neomoon}/roles.json}
 m_loc=${NEOMOON_ROLES_DIR:-/run/homun-roles}/$role.json
 m_jq='
 def at: sub("^@root"; $home + "/claude") | sub("^@home"; $home);
