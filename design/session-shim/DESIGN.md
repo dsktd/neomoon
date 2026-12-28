@@ -120,7 +120,7 @@ design yet.
    (`task.*` events) so the delta is immediate?
 3. Terminal-mode roles: tail the transcript (as follow does the journal), or run them headless?
 4. Remote `approve` before the Allow plan: closed: deny-only (the broker refuses an allow from the socket).
-5. A native Android client on the shim (Cal 12-02) beside the Emacs client: needs `kinds` stable and a
+5. A native Android client on the shim (the user 12-02) beside the Emacs client: needs `kinds` stable and a
    frozen schema file; today `SCHEMA` changes by hand.
 6. Closed (`container/neomoon-gateway/mux.go`, `neomoon-remote-link.el`): one channel per remote client.
    `GET /mux?caps=mux` is a streaming NDJSON response (no length, so an HTTP/1.0 client reads to the
