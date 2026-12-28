@@ -333,7 +333,7 @@ fn eval(
             socket.display()
         ));
     }
-    let wrapper = crate::env("NEOMOON_EVAL_WRAPPER").unwrap_or_else(|| "/opt/neomoon/homun-eval".into());
+    let wrapper = crate::env("NEOMOON_EVAL_WRAPPER").unwrap_or_else(|| "/opt/neomoon/neom-eval".into());
     let mut cmd = if std::path::Path::new(&wrapper).exists() {
         let mut c = Command::new("python3");
         c.args(["-I", &wrapper]);

@@ -376,7 +376,7 @@ func (a *Actor) log(dev Device, act Action, r Result) {
 	appendLine(a.logFile, entry)
 }
 
-// busSend returns a sender that appends to the given bus through homun-msg, as from user via
+// busSend returns a sender that appends to the given bus through neom-msg, as from user via
 // the device.
 func busSend(bus string) func(dev Device, to, alarm, msg string) error {
 	return func(dev Device, to, alarm, msg string) error {
@@ -396,9 +396,9 @@ func standIn(role string) string {
 // gatewayName is the role and eval kind the gateway's own calls carry.
 const gatewayName = "neomoon-gateway"
 
-// busMsg runs homun-msg send against exactly the given bus (NEOMOON_BUS), never the ambient one.
+// busMsg runs neom-msg send against exactly the given bus (NEOMOON_BUS), never the ambient one.
 func busMsg(bus string, env []string, to, alarm, msg string) error {
-	cmd := exec.Command("homun-msg", "send", to, alarm, msg)
+	cmd := exec.Command("neom-msg", "send", to, alarm, msg)
 	cmd.Env = append(os.Environ(), append(env, "NEOMOON_BUS="+bus)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("neom-msg: %s", strings.TrimSpace(string(out)))

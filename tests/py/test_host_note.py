@@ -22,7 +22,7 @@ spec.loader.exec_module(link)
 # neom-msg as the test sees it: it writes what it was called with, and fails as the real one does
 DOOR = """#!/bin/sh
 printf '%s\\n' "$NEOMOON_ROLE" "$@" >"$NEOMOON_BUS/called"
-[ ! -e "$NEOMOON_BUS/broken" ] || echo "homun-msg: could not deliver to $2" >&2
+[ ! -e "$NEOMOON_BUS/broken" ] || echo "neom-msg: could not deliver to $2" >&2
 """
 
 

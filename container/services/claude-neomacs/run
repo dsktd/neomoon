@@ -101,7 +101,7 @@ if [ -n "$pf_miss" ]; then
 	for p in $pf_miss; do echo "claude-neomacs: preflight: missing $p" >&2; done
 	if [ -z "$(find .preflight-alarm -mmin -10 2>/dev/null)" ]; then
 		: >.preflight-alarm
-		homun-msg send manager watch "claude-neomacs cannot start: missing$pf_miss (a Nix GC removed them)" >/dev/null 2>&1
+		neom-msg send manager watch "claude-neomacs cannot start: missing$pf_miss (a Nix GC removed them)" >/dev/null 2>&1
 	fi
 	exit 1
 fi

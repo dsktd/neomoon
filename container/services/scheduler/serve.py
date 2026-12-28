@@ -368,10 +368,10 @@ def load_state(path):
 
 
 class Bus:
-    """A fire into the bus inbox of the Manager through `homun-msg send`; a failure is logged, not raised.
+    """A fire into the bus inbox of the Manager through `neom-msg send`; a failure is logged, not raised.
     """
 
-    def __init__(self, to="manager", cmd="homun-msg"):
+    def __init__(self, to="manager", cmd="neom-msg"):
         self._to, self._cmd = to, cmd
 
     def send(self, alarm, msg):

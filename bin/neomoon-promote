@@ -261,7 +261,7 @@ def first(repo=ROOT, svc=None):
 def alarm(msg):
     """Wake the mechanic; False when the bus did not take it."""
     try:
-        return subprocess.run(["homun-msg", "send", "mechanic", "repair", msg[:480]], timeout=30).returncode == 0
+        return subprocess.run(["neom-msg", "send", "mechanic", "repair", msg[:480]], timeout=30).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 

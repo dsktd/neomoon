@@ -1,4 +1,4 @@
-"""Tests of container/services/errwatch/watch.py (one scan) with a stub `homun-msg`."""
+"""Tests of container/services/errwatch/watch.py (one scan) with a stub `neom-msg`."""
 
 import isolate  # noqa: F401, I001
 import json

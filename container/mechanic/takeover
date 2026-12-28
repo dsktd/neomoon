@@ -267,7 +267,7 @@ def brief(now=None):
 def send(to, alarm, msg):
     try:
         subprocess.run(
-            [os.environ.get("NEOMOON_MSG", "homun-msg"), "send", to, alarm, msg[:500]],
+            [os.environ.get("NEOMOON_MSG", "neom-msg"), "send", to, alarm, msg[:500]],
             check=False,
             timeout=30,
         )

@@ -52,13 +52,13 @@ def bus_send(to, alarm, msg):
     """The alarm into the bus inbox of `to`; a failure is one stderr line, never fatal."""
     try:
         subprocess.run(
-            ["homun-msg", "send", to, alarm, msg],
+            ["neom-msg", "send", to, alarm, msg],
             check=True,
             capture_output=True,
             timeout=10,
         )
     except (OSError, subprocess.SubprocessError) as e:
-        print(f"homun-msg send {to} {alarm} failed: {e}", file=sys.stderr)
+        print(f"neom-msg send {to} {alarm} failed: {e}", file=sys.stderr)
 
 
 def notify(role, count):

@@ -63,7 +63,7 @@ class PollGuard(unittest.TestCase):
 
     def test_passes_words_in_text(self):
         for cmd in (
-            'homun-msg send user note "The watch runs daily; watch it, tail -f it; sleep 60"',
+            'neom-msg send user note "The watch runs daily; watch it, tail -f it; sleep 60"',
             "git commit -m 'the watch runs once; while it waits; sleep 60 passes'",
             "git commit -F - <<'E'\nthe hook\nwatch the log\nsleep 60\nE",
             "cat > f <<-E\n\tsleep 60\n\tE\necho ok",

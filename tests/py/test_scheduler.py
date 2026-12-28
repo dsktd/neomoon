@@ -521,7 +521,7 @@ class BusTest(TimezoneCase):
         self.assertEqual(json.loads(history.read_text())["name"], "daily")
 
     def test_missing_homun_msg_is_logged_not_raised(self):
-        serve.Bus(cmd="/nonexistent/homun-msg").send("daily", "m")
+        serve.Bus(cmd="/nonexistent/neom-msg").send("daily", "m")
 
 
 class HistoryTest(TimezoneCase):

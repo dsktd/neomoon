@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # The mechanic's wake-up (~/claude/design/mechanic-design/DESIGN.md, sections 2-3). Started in the
 # background by start.sh with the Mechanic's session, it reads only files on the shared mount and
-# sends wake events to its own bus inbox with `homun-msg send mechanic` (no channel port). Every $MECHANIC_WATCH_INTERVAL
+# sends wake events to its own bus inbox with `neom-msg send mechanic` (no channel port). Every $MECHANIC_WATCH_INTERVAL
 # seconds (10) it:
 #   - follows <dir>/requests (bin/claude-mechanic-request) from the byte offset in
 #     watch-cursor and POSTs each new well-formed line ({"alarm","msg"[,"ts"]}: a plain
@@ -99,9 +99,9 @@ beat_age() {
 setfile() {
 	printf '%s' "$2" >"$1.tmp" && mv -f "$1.tmp" "$1"
 }
-# Send one event body ({"alarm","msg"...}) into the mechanic's bus inbox; 0 when homun-msg took it.
+# Send one event body ({"alarm","msg"...}) into the mechanic's bus inbox; 0 when neom-msg took it.
 post() {
-	homun-msg send mechanic "$(printf '%s' "$1" | jq -r .alarm)" "$(printf '%s' "$1" | jq -r .msg)"
+	neom-msg send mechanic "$(printf '%s' "$1" | jq -r .alarm)" "$(printf '%s' "$1" | jq -r .msg)"
 }
 
 # Routine wakes wait in <dir>/batch (one line each) for flush_batch; urgent ones go out at once.

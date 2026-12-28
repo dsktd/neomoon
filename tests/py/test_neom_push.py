@@ -15,12 +15,12 @@ NEOMOOND = isolate.NEOMOOND
 
 
 def push(bus, *args):
-    # homun-push calls homun-msg by name: a shim directory puts the repo's on PATH
+    # neom-push calls neom-msg by name: a shim directory puts the repo's on PATH
     with tempfile.TemporaryDirectory() as shim:
-        Path(shim, "homun-msg").write_text(
+        Path(shim, "neom-msg").write_text(
             f'#!/bin/sh\nexec env NEOMOOND={NEOMOOND} sh {ROOT}/container/neom-msg "$@"\n'
         )
-        os.chmod(Path(shim, "homun-msg"), 0o755)
+        os.chmod(Path(shim, "neom-msg"), 0o755)
         env = {
             **os.environ,
             "LC_ALL": "C.UTF-8",

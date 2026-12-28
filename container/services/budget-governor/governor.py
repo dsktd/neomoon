@@ -379,7 +379,7 @@ def go_pending(top, sent):
 
 
 def alarm(text, kind="budget"):
-    msg = os.environ.get("NEOMOON_MSG") or shutil.which("homun-msg") or "homun-msg"
+    msg = os.environ.get("NEOMOON_MSG") or shutil.which("neom-msg") or "neom-msg"
     try:
         subprocess.run([msg, "send", "manager", kind, text], check=False)
     except OSError as e:

@@ -1,5 +1,5 @@
 // The bus (stage 5): each role has <root>/.services/bus/<role>/ with inbox.jsonl (one JSON
-// message per line, appended by homun-msg) and user/<device>/ (the user's words, one file per
+// message per line, appended by neom-msg) and user/<device>/ (the user's words, one file per
 // message, written by Neomoon). This server reads both for its own role's session.
 package main
 

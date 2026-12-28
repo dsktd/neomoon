@@ -7,4 +7,4 @@ set -u
 [ $# -ge 1 ] && [ $# -le 2 ] && [ -n "$1" ] || { echo "usage: neom-push <msg> [url]" >&2; exit 2; }
 text=$1
 [ $# -eq 2 ] && text="$text $2"
-exec homun-msg send user push "$text"
+exec neom-msg send user push "$text"
