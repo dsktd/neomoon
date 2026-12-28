@@ -23,7 +23,7 @@ class Sessions(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.top = Path(tmp.name)
-        roles = {"manager": {"name": "Manager", "colour": [1, 2, 3]}, "mechanic": {"name": "Bolt"}, "runner": {"name": "Runner"}}
+        roles = {"manager": {"name": "Manager", "colour": [1, 2, 3]}, "mechanic": {"name": "Operator"}, "runner": {"name": "Runner"}}
         (self.top / "roles.json").write_text(json.dumps(roles))
         self.server = self.listen("mechanic/stream/shim.sock")
         self.listen("manager/stream/shim.sock")
@@ -88,7 +88,7 @@ class Sessions(unittest.TestCase):
         (self.top / "identities/agent.json").write_text('{"name": "Renamed"}')
         _, lines = self.follower("")
         self.assertEqual(json.loads(lines.readline()), {"you": "laptop", "roles": [
-            {"key": "manager", "name": "Renamed", "colour": [1, 2, 3]}, {"key": "mechanic", "name": "Bolt", "colour": None}]})
+            {"key": "manager", "name": "Renamed", "colour": [1, 2, 3]}, {"key": "mechanic", "name": "Operator", "colour": None}]})
         self.assertEqual(lines.readline(), b"")
 
 
