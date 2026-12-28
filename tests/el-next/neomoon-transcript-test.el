@@ -1693,9 +1693,12 @@ last line, so what is within a window's height above it will be seen."
        :permissions '(((id . "p") (tool . "Bash") (state . "asked") (at . 970.0) (input (command . "rm -rf x")))))
     (should (string-match-p "you +rm -rf x +30s" (neomoon-transcript-blocked-test--row))))
   (neomoon-transcript-blocked-test--with
+      (neomoon-transcript-blocked-test--session nil :session '((compacting . 982.0)))
+    (should (string-match-p "compacting.* 18s .*~40%" (neomoon-transcript-blocked-test--row))))
+  ;; one that takes longer than usual is never shown as done
+  (neomoon-transcript-blocked-test--with
       (neomoon-transcript-blocked-test--session nil :session '((compacting . 940.0)))
-    (let ((row (neomoon-transcript-blocked-test--row)))
-      (should (string-match-p "compacting.* 1m00s" row))))
+    (should (string-match-p "compacting.* 1m00s .*~95%" (neomoon-transcript-blocked-test--row))))
   ;; nothing runs: a blank row
   (neomoon-transcript-blocked-test--with '((session (state . "idle")))
     (should (equal (neomoon-transcript-blocked-test--row) ""))))

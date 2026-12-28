@@ -1957,6 +1957,17 @@ when nothing goes on without the user."
                        (t (concat what ", " again)))
             :retry (not (eq chip 'signed-out)) :stuck (or spent (not again))))))
 
+(defconst neomoon-transcript-compact-secs 45
+  "The seconds a compaction is taken to last.
+Claude Code tells no progress.  15 of them, of 132k to 590k tokens, took 33
+to 51 s, the large ones hardly longer (measured 2026-12-28).")
+
+(defun neomoon-transcript-compact-guess (since)
+  "How far a compaction that began at SINCE is, by the clock: a bar and \"~40%\".
+It stops at 95: only the session knows when it is done."
+  (let ((percent (max 0 (min 95 (floor (* 100 (- (float-time) since)) neomoon-transcript-compact-secs)))))
+    (concat (neomoon-widget-bar percent 100) (propertize (format " ~%d%%" percent) 'face 'neomoon-time))))
+
 (defun neomoon-transcript--blocked (role &optional wait)
   "What ROLE is busy with or waits for, or nil when nothing runs.
 A plist for `neomoon-transcript--draw-blocked'; WAIT is whether a message
@@ -1982,7 +1993,7 @@ of the user's waits."
       (cond
        ((and trouble (not ended) (not ask))
         (pcase-let ((`(,kind ,what) (neomoon-transcript--trouble trouble))) (info kind what (alist-get 'since trouble))))
-       ((and (numberp compacting) (> compacting 0)) (info 'compacting "the context" compacting))
+       ((and (numberp compacting) (> compacting 0)) (info 'compacting "the context" compacting :since compacting))
        ((not (member state '("running" "waiting")))
         ;; no elapsed time: an idle session must not tick for as long as an outage lasts
         (when ended
@@ -2022,13 +2033,14 @@ Always one line, blank when idle.
 What keeps claude from the API stays then
 too, with a button to try again."
   (pcase-let* ((info (nth 1 data))
-               ((map :kind :what :secs :limit :step :more :room :retry :stuck) info)
+               ((map :kind :what :secs :since :limit :step :more :room :retry :stuck) info)
                (what (if step (concat what " " (neomoon-transcript-glyph :step) " " step) what))
                (width (max 16 (- (or room 80) (neomoon-transcript-token :cols :speaker))))
                (dim (lambda (text) (propertize text 'face (neomoon-transcript-face 'note))))
                (chip (and kind (neomoon-widget-chip (pcase kind ('api-down "API down") ('api-error "API error") ('signed-out "signed out") (_ (symbol-name kind)))
                                                     (pcase kind ('tool :command) ((or 'agent 'thinking) :agent) ('busy :muted) (_ (if stuck :error :pending))))))
                (tail (concat (and secs (concat "  " (neomoon-transcript--span secs)))
+                             (and since (concat " " (neomoon-transcript-compact-guess since)))
                              (and more (> more 0) (funcall dim (format " · +%d more" more)))
                              (and limit secs (not (eq neomoon-region-shape 'narrow))
                                   (concat (funcall dim (format " · limit %s " (string-remove-suffix "00s" (neomoon-transcript--span limit))))

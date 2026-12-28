@@ -434,7 +434,9 @@ answers, `on' puts point on a row and `asked' collects the confirms."
     (neomoon-board-test--tasks '(((id . "a") (kind . "agent") (state . "running") (item . 8) (started . 1))))
     (neomoon-state-load "session/manager" '((permissions . (((id . "p") (state . "asked"))))))
     (let ((neomoon-roles '("manager")))
-      (should (string-match-p "wait input" (plist-get (nth 1 (neomoon-board-rows)) :latest))))))
+      (should (string-match-p "wait input" (plist-get (nth 1 (neomoon-board-rows)) :latest)))
+      (neomoon-state-load "session/manager" `((session (compacting . ,(- (float-time) 18)))))
+      (should (string-match-p "compacting .*~4[0-9]%" (plist-get (nth 1 (neomoon-board-rows)) :latest))))))
 
 ;;;; Heavy
 
