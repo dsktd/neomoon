@@ -179,7 +179,7 @@ from a new QR code has another, and pairs a paired device again."
       (erase-buffer)
       (insert (propertize "Pair this device\n\n" 'face 'bold)
               (if neomoon--pair-tried (concat (propertize (cdr neomoon--pair-tried) 'face 'error) "\n\n") "")
-              "On the desktop, run neomoon-devices-pair, press \"The phone has the app\"\nand scan the QR code with the camera: the link opens Neomoon and pairs.\nOr type its URL, code and pin here.\n\n")
+              "On the desktop, run neomoon-devices-pair and scan its QR code with the\ncamera.  Or type its URL, code and pin here.\n\n")
       (when neomoon--pair-tried
         (insert-text-button "Try again" 'action (lambda (_) (neomoon--pair-now (car neomoon--pair-tried))))
         (insert "   "))

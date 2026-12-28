@@ -29,8 +29,10 @@ import (
 //	                           is kept (apkdelta.go)
 //	GET /client/apk/delta?from=<version code>  the difference from that build
 //	GET /client/apk/neomoon.apk  the APK itself
-//	GET /client/pair/neomoon.apk?link=<neomoon://pair link>  the APK stamped with the link, no key,
-//	                             for a live unspent pairing code: installing it pairs the phone
+//	GET /client/pair/neomoon.apk?link=<neomoon://pair link>  what the QR code opens, no key, for a
+//	                             live unspent pairing code: a page whose button opens the app with
+//	                             the link, or downloads the APK where there is no app (page.go).
+//	                             With &get=1 the APK stamped with the link: installing it pairs
 const (
 	apkName = "neomoon.apk"
 	apkMIME = "application/vnd.android.package-archive"
@@ -152,8 +154,8 @@ func (s *Server) apkRoute(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// pairAPKRoute serves the APK with a pairing link stamped into its signing block (apkstamp.go),
-// so a phone that installs it finds the link and pairs. It takes no key: the link's code must be
+// pairAPKRoute serves the page of the QR code, and with get=1 the APK with the pairing link stamped
+// into its signing block (apkstamp.go), so a phone that installs it finds the link and pairs. It takes no key: the link's code must be
 // live and unspent, and is only checked here; the phone spends it when it pairs.
 func (s *Server) pairAPKRoute(w http.ResponseWriter, r *http.Request) {
 	link := r.URL.Query().Get("link")
@@ -175,6 +177,11 @@ func (s *Server) pairAPKRoute(w http.ResponseWriter, r *http.Request) {
 	st, err := f.Stat()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if r.URL.Query().Get("get") == "" {
+		id, _ := os.ReadFile(s.apk.path + ".app-id")
+		scanPage(w, link, u.RawQuery, strings.TrimSpace(string(id)))
 		return
 	}
 	s.apk.manifest(0) // keeps this build for the installed app's later deltas

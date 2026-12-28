@@ -14,7 +14,7 @@
 //	GET  /client/boot            the new client's init.el block; /client/boot.el the file it loads (bundle.go)
 //	GET  /speed?bytes=N, POST /speed, POST /speed/log   link speed test and its log (speed.go)
 //	GET  /client/apk/manifest    the phone app's APK: version code, sha256, URL; /client/apk/neomoon.apk the file (apk.go)
-//	GET  /client/pair/neomoon.apk?link=  the APK stamped with a live pairing's link, no key (apk.go)
+//	GET  /client/pair/neomoon.apk?link=  a live pairing's page, or the APK stamped with its link, no key (apk.go)
 //	GET  /fonts                  Neomoon's font files (NEOMOON_FONTS, colon-separated), framed as the bundle
 //	GET  /ca.crt                 the proxy's root certificate, to pin on first use (a live pairing's id too)
 //
