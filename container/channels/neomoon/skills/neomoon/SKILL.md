@@ -32,7 +32,9 @@ before a change of the launcher and diff it afterwards to see whether a recreate
 - A persistent Nix store: `nix shell nixpkgs#<pkg> -c <cmd>`. Every tool comes from nixpkgs;
   do not expect anything installed. nix.conf also trusts the eval-exec Cachix (prebuilt Neomacs)
   beside cache.nixos.org. The host's own store is at `/host-store`, read-only: Nix copies from it what the
-  host has already built or fetched (`docs/host-packages.md`).
+  host has already built or fetched (`docs/host-packages.md`). The launcher's own programs and the
+  usual tools (git, gh, nu, python3, caddy, ...) are one package from there, the profile
+  `/nix/var/nix/profiles/runtime`, ahead of the default profile on PATH.
 - Whatever the user mounted on purpose, at the same path as on the host, read-only unless `rw`.
 
 There are no SSH keys, cloud credentials or host config. The only credential is a `gh` token

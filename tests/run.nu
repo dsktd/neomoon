@@ -228,6 +228,13 @@ def test-dryrun []: nothing -> list<record> {
                 assert-not-called $sb "podman"
                 assert-not-called $sb "systemd-run"
             })
+            (check "container plan passes the runtime the launcher carries, and none without one" {
+                assert not ($r.stdout | str contains "NEOMOON_RUNTIME")
+                let carried = launch ($sb | upsert env.NEOMOON_RUNTIME_STORE /nix/store/x-neomoon-runtime) container plan
+                assert-ok $carried
+                let want = if ("/nix/var/nix/db" | path exists) { ["NEOMOON_RUNTIME=/nix/store/x-neomoon-runtime"] } else { [] }
+                assert equal ($carried.stdout | lines | where $it =~ NEOMOON_RUNTIME) $want
+            })
             (check "the editor's plan leaves the cal-inbox read-write (no ro mount over ~/claude)" {
                 let e = launch $sb container plan editor
                 assert-ok $e
@@ -706,6 +713,23 @@ def test-start []: nothing -> list<record> {
                 assert equal $r.exit_code 0 ($r.stderr | str trim)
                 assert-called-with $sb claude ["--name Manager " " --resume aaaaaaaa-pinned -- "]
                 rm ($sb.home | path join .claude manager-session)
+            })
+            (check "a runtime that cannot be taken leaves the image's tools, with one line (runtime.sh)" {
+                let bin = $sb.dir | path join nixbin
+                mkdir $bin
+                "#!/bin/sh\nexit 1\n" | save -f ($bin | path join nix-store)
+                chmod +x ($bin | path join nix-store)
+                let left = "/nix/var/nix/profiles/runtime/bin" # what the image's PATH has, maybe another container's
+                for case in [[runtime said]; ["" 0] ["/nix/store/x-gone" 1]] {
+                    let vars = $sb.env | merge {NEOMOON_RUNTIME: $case.runtime, NEOMOON_NIX_LOCK: ($sb.dir | path join lock), PATH: ($sb.env.PATH | prepend [$bin $left])}
+                    let r = with-env $vars { ^sh -c $'. ($REPO)/container/runtime.sh; printf "%s\n%s\n" "$runtime" "$PATH"' | complete }
+                    assert equal $r.exit_code 0 $r.stderr
+                    assert equal ($r.stderr | lines | length) $case.said $r.stderr
+                    let out = $r.stdout | lines
+                    assert equal $out.0 ""
+                    assert ($out.1 | str starts-with $"/opt/neomoon/shims:($sb.home)/.local/bin:($bin):") $out.1
+                    assert ($left not-in ($out.1 | split row ":")) $out.1
+                }
             })
             (check "start.sh exits 75 once claude stops after USR1" {
                 touch ($sb.env.FAKE_STATE | path join request-update)
