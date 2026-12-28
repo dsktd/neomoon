@@ -20,7 +20,7 @@
 # (main, nixnixnix).
 # A release killed half way is run again: every step checks whether it is done and continues with
 # the first that is not. `dry-run` prints these steps, marks the ones it would skip, and changes
-# nothing. Only Tally's container runs it (the pushes need the maintainer's tokens). The tools come
+# nothing. Only the manager's container runs it (the pushes need the maintainer's tokens). The tools come
 # from the flake package `release` (`nix run .#release`), so nothing relies on the caller's PATH.
 #
 # Settings by environment (defaults in parentheses): NEOMOON_RELEASE_REPO (~/claude/_tools/neomoon),

@@ -86,7 +86,7 @@ class LeaseTest(unittest.TestCase):
         (self.file.parent / "heartbeat").write_text("")
         self.assertEqual(self.run_tool("take", "manager", "e").returncode, 1)
 
-    def test_tally_alive_by_manager_heartbeat(self):
+    def test_manager_alive_by_its_heartbeat(self):
         mgr = Path(self.dir.name) / "manager"
         mgr.mkdir()
         (mgr / "heartbeat").write_text("")
