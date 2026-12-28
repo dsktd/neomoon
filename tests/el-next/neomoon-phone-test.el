@@ -204,19 +204,23 @@
           (make-directory model t)
           (neomoon-phone-crash-start)
           (neomoon-phone-crash-start)
-          (should (equal (mapcar #'car sent) '("error")))
+          (should (equal (mapcar #'car sent) '("warning" "error")))
           (should (file-directory-p model))
           (setq log (concat old "    200.250  9  9 F libc    : Fatal signal 6 (SIGABRT), new\n"
                             "    200.900  9  9 F DEBUG   : #01 pc 0 /lib/arm64/libsherpa-onnx-jni.so\n"))
+          (setq sent nil)
           (neomoon-phone-crash-start)
-          (neomoon-phone-crash-start)
-          (should (= (length sent) 2))
+          (should (= (length sent) 1))
           (should (string-match-p "SIGABRT" (cdar sent)))
           (should-not (string-match-p "SIGSEGV" (cdar sent)))
           (should-not (file-exists-p model))
-          (setq log "")
+          ;; an engine that called exit: no crash, but its last words, without this run's own
+          (setq log (concat log "    300.100  8  8 W sherpa  : cannot go on\n"
+                            (format "    300.200  %d  8 I Emacs   : this run\n" (emacs-pid))))
           (neomoon-phone-crash-start)
-          (should (= (length sent) 2)))
+          (should (equal (caar sent) "messages"))
+          (should (string-match-p "cannot go on" (cdar sent)))
+          (should-not (string-match-p "this run\\|SIGABRT" (cdar sent))))
       (delete-directory user-emacs-directory t))))
 
 (ert-deftest neomoon-phone-push-waits-for-a-key ()
