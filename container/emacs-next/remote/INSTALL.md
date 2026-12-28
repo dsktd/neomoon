@@ -7,8 +7,13 @@ shows a QR code of the gateway's stamped APK download,
 `client/pair/neomoon.apk?link=<link>`, where the link is
 `neomoon://pair?gw=..&code=..&pin=..` (`&ticket=..` too while the `neomoon-iroh` service runs).
 Scan it with the phone's camera, install the APK (`net.dsktd.neomoon`; allow installs from that
-source) and start it: it finds the link stamped into it and pairs itself. Nothing is typed. The
-link also stays as text, for a phone that already has the app.
+source) and start it: once Android's permission questions are answered it finds the link stamped into
+it and pairs itself. Nothing is typed.
+
+A phone that already has the app, or whose pairing failed: press "New code", then "The phone has the app"
+under it. The QR code is then the link itself, which the camera opens in the app; the app pairs
+(again) from it. Installing the APK of a new QR code over the app does the same. A pairing that fails
+says why in "Pair this device", with a Try again button; a code that was refused is used up, so that needs a new one.
 
 Over iroh (no VPN, no LAN): declare `programs.neomoon.remote.iroh.enable = true` on the host
 (`docs/operating.md`, "Remote access"), or start the `neomoon-iroh` service by hand once
@@ -23,7 +28,7 @@ about the certificate, which is the proxy's own. A device that has the client al
 phone with the app) needs the link only; without a LAN address the QR code is the link itself,
 which the phone's camera opens in the app.
 
-An unpaired Neomoon starts in "Pair this device", with a Pair button that asks for the URL, code
+A Neomoon that is not paired, or whose client does not start, starts in "Pair this device", with a Pair button that asks for the URL, code
 and pin `neomoon-devices-pair` shows, for a phone without a camera app that opens links.
 The gateway serves the plain APK at `client/apk/neomoon.apk` as well. `neom device add <name>`
 makes a device key by hand.
