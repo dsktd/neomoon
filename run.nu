@@ -2068,7 +2068,7 @@ def --env --wrapped "main cmd" [name?: string, ...args: string] { if $name in [-
 
 # pipe a command's output to a role: <command> | neom in
 #
-# save what is piped in to a file under ~/claude/.build/in (kept a week) and tell a role, in the user's name, where it is, with the command as typed when Nushell has Neomoon's hook: the role the user wrote to last, or --to one, by its name or role (Rivet, mechanic, mech); the note goes before the path, e.g. `journalctl -b | neom in "why did wifi drop?"`
+# save what is piped in to a file under ~/claude/.build/in (kept a week) and tell a role, in the user's name, where it is, with the command as typed when Nushell has Neomoon's hook: the role the user wrote to last, or --to one, by its name or role (Operator, mechanic, mech); the note goes before the path, e.g. `journalctl -b | neom in "why did wifi drop?"`
 def --env "main in" [note?: string, --to: string] { cli { host-only; pipe-in $note $to } }
 
 # show the open permission asks of the host signer

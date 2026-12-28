@@ -7,7 +7,7 @@
 
 (defconst neomoon-hosts-test--doc
   '((self . "desktop")
-    (hosts . ((laptop . (((key . "manager") (name . "Foil") (colour 90 90 90)) ((key . "mechanic") (name . "Rivet") (colour 255 0 0)))))))
+    (hosts . ((laptop . (((key . "manager") (name . "Cedar") (colour 90 90 90)) ((key . "mechanic") (name . "Walnut") (colour 255 0 0)))))))
   "What the laptop said.")
 
 (defmacro neomoon-hosts-test--with (&rest body)
@@ -46,20 +46,20 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
                    (pcase (cons (alist-get 'host said) (alist-get 'session said))
                      ('("") (process-send-string p "{\"out\":\"laptop\\n\",\"words\":[\"laptop\"]}\n{\"exit\":0}\n") (delete-process p))
                      ('("laptop" . "")
-                      (process-send-string p "{\"ok\":true}\n{\"you\":\"desktop\",\"roles\":[{\"key\":\"mechanic\",\"name\":\"Rivet\",\"colour\":[255,0,0]},{\"key\":\"../x\"}]}\n")
+                      (process-send-string p "{\"ok\":true}\n{\"you\":\"desktop\",\"roles\":[{\"key\":\"mechanic\",\"name\":\"Walnut\",\"colour\":[255,0,0]},{\"key\":\"../x\"}]}\n")
                       (delete-process p))
                      ('("laptop" . "mechanic") (process-send-string p "{\"ok\":true}\n")))))
     (neomoon-hosts-start)
     (should (neomoon-hosts-test--until (lambda () (seq-find (lambda (l) (equal (alist-get 'op l) "hello")) heard))))
     (should (equal (neomoon-shim-roles) '("laptop:mechanic")))
-    (should (equal (neomoon-role-name "laptop:mechanic") "Rivet"))
+    (should (equal (neomoon-role-name "laptop:mechanic") "Walnut"))
     (should (equal (neomoon-get "ui/hosts" 'self) "desktop"))
     (should (equal (neomoon-get "ui/hosts" 'words) '("laptop")))
     (should (file-exists-p (neomoon-ui-file "hosts")))
     ;; the line that names the session came before the hello
     (should (equal (alist-get 'session (cadr heard)) "mechanic"))))
 
-;; The laptop was named rivettop, and its roles had two tabs each (2026-12-27).
+;; The laptop was named notebook, and its roles had two tabs each (2026-12-27).
 (ert-deftest neomoon-hosts-a-host-that-got-another-name-takes-its-old-roles-along ()
   (neomoon-hosts-test--with
     (neomoon-state-load "ui/hosts" '((self . "desktop") (hosts . ((laptop . (((key . "mechanic")))) (work . (((key . "mechanic"))))))))
@@ -67,7 +67,7 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
     (neomoon-ui-set "focus" '((role . "laptop:mechanic")))
     (setq answer (lambda (p said)
                    (when (equal (alist-get 'host said) "")
-                     (process-send-string p "{\"out\":\"rivettop\\nwork\\n\",\"words\":[\"rivettop\"]}\n{\"exit\":0}\n") (delete-process p))))
+                     (process-send-string p "{\"out\":\"notebook\\nwork\\n\",\"words\":[\"notebook\"]}\n{\"exit\":0}\n") (delete-process p))))
     (neomoon-hosts-follow)
     (neomoon-hosts-refresh)
     (should (neomoon-hosts-test--until (lambda () (equal (neomoon-role-others) '("work:mechanic")))))
@@ -85,18 +85,18 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
                             ((id . "o2") (role . "mechanic") (op . "say") (text . "ho") (state . failed))))
     (setq answer (lambda (p said)
                    (when (equal (alist-get 'host said) "")
-                     (process-send-string p "{\"out\":\"rivettop\\nwork\\n\",\"words\":[],\"ids\":{\"rivettop\":\"1\",\"work\":\"2\"}}\n{\"exit\":0}\n") (delete-process p))))
+                     (process-send-string p "{\"out\":\"notebook\\nwork\\n\",\"words\":[],\"ids\":{\"notebook\":\"1\",\"work\":\"2\"}}\n{\"exit\":0}\n") (delete-process p))))
     (neomoon-hosts-follow)
     (with-current-buffer (neomoon-talk-compose-open "laptop:mechanic") (erase-buffer) (insert "typed"))   ; not stored yet
     (neomoon-hosts-refresh)
-    (should (neomoon-hosts-test--until (lambda () (equal (sort (neomoon-role-others) #'string<) '("rivettop:mechanic" "work:mechanic")))))
-    (should (equal (sort (neomoon-shim-roles) #'string<) '("rivettop:mechanic" "work:mechanic")))   ; followed though it is off
+    (should (neomoon-hosts-test--until (lambda () (equal (sort (neomoon-role-others) #'string<) '("notebook:mechanic" "work:mechanic")))))
+    (should (equal (sort (neomoon-shim-roles) #'string<) '("notebook:mechanic" "work:mechanic")))   ; followed though it is off
     (should-not (get-buffer "*nm:compose laptop:mechanic*"))
-    (should (equal (neomoon-talk--compose-draft "rivettop:mechanic") "typed"))
+    (should (equal (neomoon-talk--compose-draft "notebook:mechanic") "typed"))
     (should (equal (neomoon-talk--compose-draft "mechanic") "here"))
-    (should (equal (mapcar (lambda (r) (alist-get 'role r)) (neomoon-get "ui/ops")) '("rivettop:mechanic" "mechanic")))
-    (should (equal (neomoon-get "ui/focus" 'role) "rivettop:mechanic"))
-    (should (equal (neomoon-get "ui/hosts" 'ids) '((rivettop . "1") (work . "2"))))))
+    (should (equal (mapcar (lambda (r) (alist-get 'role r)) (neomoon-get "ui/ops")) '("notebook:mechanic" "mechanic")))
+    (should (equal (neomoon-get "ui/focus" 'role) "notebook:mechanic"))
+    (should (equal (neomoon-get "ui/hosts" 'ids) '((notebook . "1") (work . "2"))))))
 
 (ert-deftest neomoon-hosts-a-host-that-is-off-is-absent-and-its-session-stays ()
   (neomoon-hosts-test--with

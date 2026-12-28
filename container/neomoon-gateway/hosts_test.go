@@ -98,7 +98,7 @@ func (u *fakeUnit) serve(c net.Conn, there string) {
 	case "laptop":
 		io.WriteString(c, `{"ok":true}`+"\n")
 		if session["of"] == "" {
-			io.WriteString(c, `{"you":"desktop","roles":[{"key":"mechanic","name":"Rivet","colour":[255,0,0]},{"key":"../x"}]}`+"\n")
+			io.WriteString(c, `{"you":"desktop","roles":[{"key":"mechanic","name":"Walnut","colour":[255,0,0]},{"key":"../x"}]}`+"\n")
 			return
 		}
 		own, err := net.Dial("unix", there)
@@ -111,7 +111,7 @@ func (u *fakeUnit) serve(c net.Conn, there string) {
 	}
 }
 
-const laptopRoles = `"hosts":{"self":"desktop","hosts":{"laptop":[{"key":"mechanic","name":"Rivet","colour":[255,0,0]}]},"words":["laptop"]}`
+const laptopRoles = `"hosts":{"self":"desktop","hosts":{"laptop":[{"key":"mechanic","name":"Walnut","colour":[255,0,0]}]},"words":["laptop"]}`
 
 func TestOtherHostsAreAskedInTheBackground(t *testing.T) {
 	s, key, u, _ := hostsSetup(t)
@@ -154,13 +154,13 @@ func TestOtherHostsAreAskedInTheBackground(t *testing.T) {
 func TestAHostWithAnotherNameKeepsItsRoles(t *testing.T) {
 	a, b := []hostRole{{Key: "a"}}, []hostRole{{Key: "b"}}
 	doc := hostsDoc{Hosts: map[string][]hostRole{"laptop": a, "work": b, "gone": b}, IDs: map[string]string{"laptop": "1", "work": "2", "gone": "3"}}
-	doc.named(map[string]bool{"rivettop": true, "work": true}, map[string]string{"rivettop": "1", "work": "2"})
-	if len(doc.Hosts) != 2 || doc.Hosts["rivettop"][0].Key != "a" || doc.Hosts["work"][0].Key != "b" {
+	doc.named(map[string]bool{"notebook": true, "work": true}, map[string]string{"notebook": "1", "work": "2"})
+	if len(doc.Hosts) != 2 || doc.Hosts["notebook"][0].Key != "a" || doc.Hosts["work"][0].Key != "b" {
 		t.Fatalf("renamed: %v", doc.Hosts)
 	}
 	// two that swap their names
-	doc.named(map[string]bool{"rivettop": true, "work": true}, map[string]string{"rivettop": "2", "work": "1"})
-	if len(doc.Hosts) != 2 || doc.Hosts["rivettop"][0].Key != "b" || doc.Hosts["work"][0].Key != "a" {
+	doc.named(map[string]bool{"notebook": true, "work": true}, map[string]string{"notebook": "2", "work": "1"})
+	if len(doc.Hosts) != 2 || doc.Hosts["notebook"][0].Key != "b" || doc.Hosts["work"][0].Key != "a" {
 		t.Fatalf("swapped: %v", doc.Hosts)
 	}
 	// a unit that names no ids
