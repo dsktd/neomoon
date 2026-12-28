@@ -626,37 +626,47 @@ KEY is the device key, `neomoon-remote-link-key' when nil."
 (neomoon-app phone-push :points ((neomoon-start-hook . neomoon-phone-push-start)))
 
 ;;; Crash
-;; A crash of the app ends Emacs before Lisp can say anything.  Android keeps the trace in its
-;; crash log, of which an app sees only its own part, so the next start sends what is new there.
+;; A crash of the app ends Emacs before Lisp can say anything, and an engine that calls exit leaves
+;; no crash at all.  Android keeps the app's own log, so each start sends the end of the run before.
 
 (defun neomoon-phone-crash--last (log seen)
-  "The newest crash in LOG later than SEEN, as (TIME . TEXT), or nil.
-LOG is of `logcat -v epoch'; TIME is its last line's, in seconds."
+  "What runs before this one wrote to LOG later than SEEN, as (TIME CRASH TEXT).
+LOG is of `logcat -v epoch'; TIME is its last line's, in seconds.  CRASH is
+non-nil when a crash is in it: TEXT then starts a little before the newest one,
+and is the end of LOG otherwise.  Nil when there is nothing."
   (with-temp-buffer
     (insert log)
-    (goto-char (point-max))
-    (when (re-search-backward "^ *\\([0-9]+\\.[0-9]+\\) " nil t)
-      (let ((time (string-to-number (match-string 1))))
-        (when (> time seen)
-          (goto-char (point-max))
-          (unless (re-search-backward "^.*\\(?:Fatal signal\\|FATAL EXCEPTION\\)" nil t) (goto-char (point-min)))
-          (cons time (buffer-substring (point) (point-max))))))))
+    (goto-char (point-min))
+    (let ((time nil))
+      (while (not (eobp))
+        (if (and (looking-at " *\\([0-9]+\\.[0-9]+\\) +\\([0-9]+\\) ")
+                 (> (string-to-number (match-string 1)) seen)
+                 (/= (string-to-number (match-string 2)) (emacs-pid)))
+            (progn (setq time (string-to-number (match-string 1))) (forward-line 1))
+          (delete-region (point) (line-beginning-position 2))))
+      (when time
+        (let ((crash (re-search-backward "Fatal signal\\|FATAL EXCEPTION" nil t)))
+          (if crash (forward-line -20) (goto-char (max (point-min) (- (point-max) 12000))))
+          (list time crash (buffer-substring (point) (min (point-max) (+ (point) 12000)))))))))
 
 (defun neomoon-phone-crash-start ()
-  "Send the newest crash that was not sent yet to the gateway.
-One in the app's own speech engine also takes its model away: the app loads
+  "Send the end of the app's last run to the gateway, once.
+A crash in the app's own speech engine also takes its model away: the app loads
 that at every start, and would crash again."
   (let* ((file (expand-file-name "nm-remote/crash-seen" user-emacs-directory))
          (seen (if (file-readable-p file) (string-to-number (neomoon-source-text file)) 0)))
     (neomoon-proc-run
-     '("/system/bin/logcat" "-b" "crash" "-d" "-v" "epoch")
+     '("/system/bin/logcat" "-b" "main,system,crash" "-d" "-v" "epoch" "-t" "3000")
      (lambda (code log)
-       (if (not (eql code 0)) (neomoon-remote-telemetry-send "warning" (format "neomoon-phone crash log: %s %s" code log))
-         (pcase (neomoon-phone-crash--last log seen)
-           (`(,time . ,text)
-            (when (string-search "libsherpa-onnx" text) (neomoon-voice-model-remove "it crashed the app and was removed"))
-            (neomoon-remote-telemetry-send "error" (concat "neomoon-phone crash: " text))
-            (neomoon-file-write file (format "%.3f" time)))))))))
+       (pcase (and (eql code 0) (neomoon-phone-crash--last log seen))
+         (`(,time ,crash ,text)
+          (when (and crash (string-match-p "#[0-9]+ pc .*libsherpa-onnx" text))
+            (neomoon-voice-model-remove "it crashed the app and was removed"))
+          (neomoon-remote-telemetry-send (if crash "error" "messages")
+                                (concat (if crash "neomoon-phone crash: " "neomoon-phone last run: ") text))
+          (neomoon-file-write file (format "%.3f" time)))
+         (_ (neomoon-remote-telemetry-send
+             "warning" (format "neomoon-phone last run: nothing in its log (logcat %s, %d characters)" code (length log)))))))))
 
 (neomoon-app phone-crash :points ((neomoon-start-hook . neomoon-phone-crash-start)))
 
