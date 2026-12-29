@@ -510,7 +510,7 @@ runs the newest good _generation_ and takes a bad one back. The starter comes wi
 configuration, so it changes only at a switch. Generations are added by hand:
 
 ```nu
-neomoon-v2-add ~/claude/_tools/neomoon            # the checkout as it is
+neomoon-v2-add ~/claude/_tools/neomoon            # the checkout as it is (what git tracks)
 neomoon-v2-add ~/claude/_tools/neomoon <commit>   # or one commit of it
 systemctl --user status neomoon-v2-trial          # which one runs, and why one was refused
 ```
@@ -519,8 +519,10 @@ The command builds the checkout's package (niced, under the build lock
 `~/claude/.services/locks/build.lock`; the nice level does not reach builds of a Nix daemon) and
 puts it under the next number into `~/.local/state/neomoon-v2/generations/`, with a garbage
 collector's root in `roots/`. A checkout under `~/claude` can be written by sessions, and what you
-add from it runs on the host, outside any sandbox. It keeps the newest five (`NEOMOON_V2_KEEP`), the
-newest that proved good and any that runs. `verdicts.json` there says which are bad and why.
+add from it runs on the host, outside any sandbox. It keeps the newest five, the newest that proved
+good and any that runs. `verdicts.json` there says which are bad and why. Switching the option off
+ends both units and removes the command; `~/.local/state/neomoon-v2` stays, with its garbage
+collector's roots, until you delete it.
 
 The socket is `~/.local/state/neomoon-v2/state/neomoon.sock`, and a line `{"ask":"health"}` to it is
 answered with the generation that runs and its checks. Sessions are units of their own, which a

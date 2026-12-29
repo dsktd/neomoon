@@ -7,7 +7,6 @@ usage() {
 }
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then usage; fi
 gen=$NEOMOON_V2_GENERATIONS
-keep=${NEOMOON_V2_KEEP:-5}
 case $1 in
 /nix/store/*)
 	[ $# = 1 ] || usage
@@ -60,11 +59,11 @@ ln -sfn "$store" "$gen/.new"
 mv -T "$gen/.new" "$gen/$n"
 echo "generation $n: $store"
 
-# Remove old ones. Kept: the newest few, the newest that proved good (the starter's way back) and
-# any that a process runs.
+# Remove old ones. Kept: the newest five, the newest that proved good and is not bad since (the
+# starter's way back) and any that a process runs.
 proved=
 if [ -f "$gen/verdicts.json" ]; then
-	for m in $(jq -r '(.good // []) | sort | reverse | .[]' "$gen/verdicts.json"); do
+	for m in $(jq -r '((.good // []) - [.bad // {} | keys[] | tonumber]) | sort | reverse | .[]' "$gen/verdicts.json"); do
 		if [ -e "$gen/$m" ]; then
 			proved=$m
 			break
@@ -72,13 +71,15 @@ if [ -f "$gen/verdicts.json" ]; then
 	done
 fi
 i=0
-# the words of every command line; a process may end while it is read
-running=$(cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' || true)
 for m in $(numbers "$gen"); do
 	i=$((i + 1))
-	if [ "$i" -le "$keep" ] || [ "$m" = "$proved" ]; then continue; fi
-	# no -q: it would end early, and pipefail would take the broken pipe for "not running"
-	if printf '%s\n' "$running" | grep -xF -- "$gen/$m/bin/neomoon" >/dev/null; then continue; fi
+	if [ "$i" -le 5 ] || [ "$m" = "$proved" ]; then continue; fi
+	# a word of some command line; -s, as a process may end while it is read
+	if grep -qszxF -- "$gen/$m/bin/neomoon" /proc/[0-9]*/cmdline; then continue; fi
 	rm -f -- "$gen/$m" "$gen/roots/$m"
 	echo "generation $m removed"
+done
+# a root without its generation is what an add that was cut off leaves
+for m in $(numbers "$gen/roots"); do
+	if [ ! -e "$gen/$m" ]; then rm -f -- "$gen/roots/$m"; fi
 done

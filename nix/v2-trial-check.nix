@@ -209,19 +209,32 @@ pkgs.testers.runNixOSTest {
             session_lives()
             runs(2)
 
-    with subtest("old ones are removed, the running one is kept"):
-        # keep 1: only the new one and the one that runs while it is added
-        user("env NEOMOON_V2_KEEP=1 neomoon-v2-add ${package}")
-        for n, there in [(1, False), (2, True), (3, False), (4, True)]:
-            for path in [f"{generations}/{n}", f"{generations}/roots/{n}"]:
-                machine.succeed(f"test {"" if there else "! "}-L {path}")
-        runs(4)
-
     with subtest("switching it off ends both, and no session"):
         switch("${tree newSocket}", off)
         for name in ["socket", "service"]:
             machine.fail(me + f"systemctl --user is-active {unit}.{name}")
         machine.fail("pgrep -f 'bin/neomoon'")
         session_lives()
+
+    with subtest("old ones are removed, but none that is needed"):
+        # 2 runs, outside the starter; 1 proved good; 3 proved good once and is bad now; 20 was
+        # judged and is gone; a root alone is what an add that was cut off leaves
+        user(f"systemd-run --user --collect --expand-environment=no --unit=other -- /bin/sh -c 'exec \"$0\" \"$@\"' {generations}/2/bin/neomoon serve /tmp/other")
+        machine.wait_until_succeeds("test -S /tmp/other/neomoon.sock")
+        machine.succeed(f"""echo '{{"bad":{{"3":{{}},"20":{{}}}},"good":[1,3]}}' > {generations}/verdicts.json""")
+        user(f"ln -s ${package} {generations}/roots/0")
+        add = "neomoon-v2-add ${package}"
+        user(add)
+        user(add)
+        user(add)
+        user(f"sh -c '{add} & a=$!; {add} && wait $a'")
+        for n, there in [(0, False), (1, True), (2, True), (3, False), (20, False)] + [(n, True) for n in range(21, 26)]:
+            path = f"{generations}/roots/{n}"
+            machine.succeed(f"test {"" if there else "! "}-L {path}")
+        user("systemctl --user stop other.service")
+        user(add)
+        for n, there in [(1, True), (2, False), (21, False), (22, True), (26, True)]:
+            for path in [f"{generations}/{n}", f"{generations}/roots/{n}"]:
+                machine.succeed(f"test {"" if there else "! "}-L {path}")
   '';
 }
