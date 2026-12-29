@@ -215,7 +215,7 @@ Inbox: agent switching on a phone gets its own design; until then, without the t
 focus and a tap on it steps to the next, gt / gT step the roles and SPC r picks one); the slim shape has Talk, Work
 (the board with the trains), Stage and Inbox (`neomoon-inbox`; on a device a review decision is only the `say` op
 `[decided ENTRY/DECISION=OPTION]`, which the manager records); `C-c n o` goes to the next tab.
-The strip (beside the tabs, else in the mode line) names every link that is not live with Retry now, "N for
+The strip (beside the tabs, else in the mode line) names every link that is not live with Retry now (the narrow shape: after the role's button, one word for the role in focus, a tap says why), "N for
 you" and, with the `neomoon-transcript-catchup` app (a reader of the unread replies, on where `neomoon-transcript-catchup` is: by default on Android), "N new"; on a touch screen a swipe steps the catch-up (left the next
 reply, right the previous, past the last it is done). The narrow shape shows neither pill (it has no Inbox tab); on
 Android its strip shows instead "▲ N unread" with a ✓ beside it while replies are unread (the first goes to the first
