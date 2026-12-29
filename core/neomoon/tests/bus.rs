@@ -34,6 +34,7 @@ impl World {
         let bus = Bus {
             words: path("words"),
             inbox: path("role/inbox.jsonl"),
+            stream: path("role"),
         };
         let watch = Watch::new(&root).unwrap();
         World {

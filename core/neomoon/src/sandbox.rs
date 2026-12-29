@@ -128,10 +128,11 @@ impl Spec {
         let bus = match top.get("bus") {
             None => None,
             Some(bus) => {
-                let bus = object(bus, "bus", &["words", "inbox"])?;
+                let bus = object(bus, "bus", &["words", "inbox", "stream"])?;
                 Some(Bus {
                     words: plain_path(&field(bus, "words")?)?,
                     inbox: plain_path(&field(bus, "inbox")?)?,
+                    stream: plain_path(&field(bus, "stream")?)?,
                 })
             }
         };
@@ -275,6 +276,8 @@ impl Spec {
             "stream-json",
             "--verbose",
             "--replay-user-messages",
+            // the screens show a reply while it is written
+            "--include-partial-messages",
             "--model",
             &self.model,
             // the sandbox is the boundary; nothing inside it is asked about

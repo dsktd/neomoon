@@ -12,6 +12,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -172,7 +173,11 @@ fn catch_up(
                 store.follow(id)?;
             }
             match spec.and_then(|spec| spec.bus) {
-                Some(bus) => store.take_bus(id, &bus, watch),
+                Some(bus) => {
+                    // first what claude did, whatever becomes of what is said to it
+                    store.show(id, Path::new(&bus.stream))?;
+                    store.take_bus(id, &bus, watch)
+                }
                 None => Ok(()),
             }
         });
@@ -228,6 +233,8 @@ pub fn serve(dir: &Path) -> Result<()> {
             return Ok(());
         }
         if ready[1] {
+            // claude writes a reply in many small pieces: some at a time, not a commit for each
+            thread::sleep(Duration::from_millis(100));
             watch.wait()?;
         }
         asked = ready[2];

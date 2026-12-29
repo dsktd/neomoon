@@ -1,0 +1,12 @@
+{"at":1,"copied":[1,100],"cwd":"/w","model":"m","session_id":"s1","subtype":"init","type":"system"}
+{"at":2,"copied":[1,200],"isReplay":true,"message":{"content":"<channel source=\"user\" device=\"neomoon-desktop\">a < b & c</channel>","role":"user"},"origin":{"kind":"channel"},"type":"user","uuid":"5f0c0f5e-0000-4000-8000-000000000001"}
+{"at":3,"copied":[1,300],"event":{"message":{"id":"m1"},"type":"message_start"},"type":"stream_event"}
+{"at":3,"copied":[1,400],"event":{"content_block":{"text":"","type":"text"},"index":0,"type":"content_block_start"},"type":"stream_event"}
+{"at":4,"copied":[1,500],"event":{"delta":{"text":"Hello","type":"text_delta"},"index":0,"type":"content_block_delta"},"type":"stream_event"}
+{"at":5,"copied":[1,600],"message":{"content":[{"text":"Hello","type":"text"}],"id":"m1","usage":{"input_tokens":10}},"type":"assistant"}
+{"at":6,"copied":[1,700],"subtype":"success","type":"result","usage":{"output_tokens":2}}
+{"at":7,"copied":[1,800],"isReplay":true,"message":{"content":"<message from=\"bus:manager\">\nrepair: look\n</message>","role":"user"},"type":"user","uuid":"5f0c0f5e-0000-4000-8000-000000000002"}
+{"at":8,"copied":[1,900],"message":{"content":[{"text":"I look","type":"text"}],"id":"m2","usage":{"input_tokens":20}},"type":"assistant"}
+{"at":9,"copied":[2,0],"type":"shim_restart"}
+{"at":9,"copied":[2,0],"subtype":"success","type":"result"}
+{"at":10,"copied":[2,100],"cwd":"/w","model":"m","session_id":"s1","subtype":"init","type":"system"}

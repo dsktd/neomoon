@@ -32,6 +32,7 @@ mod keep;
 mod sandbox;
 mod say;
 mod server;
+mod show;
 mod start;
 pub mod sys;
 mod tell;

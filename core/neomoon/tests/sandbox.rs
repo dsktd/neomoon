@@ -139,7 +139,7 @@ fn a_bad_spec_is_refused() {
         ("settings", json!("settings.json")),
         (
             "bus",
-            json!({"words": "/w/work/words", "inbox": "/w/inbox.jsonl"}),
+            json!({"words": "/w/work/words", "inbox": "/w/inbox.jsonl", "stream": "/w/stream"}),
         ),
         ("bus", json!({"words": "/words"})),
         ("plugins", json!(["/opt/../plugin"])),

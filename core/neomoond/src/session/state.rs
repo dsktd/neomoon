@@ -1494,6 +1494,24 @@ mod tests {
         }
     }
 
+    /// `two_oh` is what 2.0's `show.rs` writes of a session.
+    #[test]
+    fn a_session_of_2_0_shows_the_users_words_and_not_the_envelopes() {
+        let end = run("two_oh").0.pop().unwrap();
+        let users: Vec<_> = end
+            .blocks
+            .iter()
+            .filter_map(|b| match &b.kind {
+                Kind::User { text, device, queued } => Some((text.as_str(), device.as_str(), *queued)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(users, [("a < b & c", "neomoon-desktop", false)]);
+        let turns: Vec<_> = end.turns.iter().map(|t| t.state.clone()).collect();
+        assert_eq!(turns, [T::Done, T::Interrupted, T::Done]);
+        assert_eq!(end.session.state, RunState::Idle);
+    }
+
     #[test]
     fn a_background_agent_keeps_running_with_its_task_id_until_its_task_ends() {
         let states = run("subagent_async").0;
