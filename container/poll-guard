@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""PreToolUse hook for Bash: refuse a foreground wait.
+"""PreToolUse hook for Bash: refuse a foreground wait and a script written into the command.
 
 The playbook says anything that may take over a minute runs with run_in_background and the
 caller waits for its completion notification. Briefs repeating that did not stop subagents from
 polling builds in the foreground, so this hook enforces it: a foreground Bash call that follows a
 file (tail -f, watch), sleeps 10 s or more, or loops around a sleep is denied with the way to do
 it instead. A short sleep (a retry pause under 10 s) and every background call pass.
+
+The user reads each command, and a program inside one cannot be read: code given to an interpreter
+by -c, -e or a heredoc is denied, in the background too. A script file passes.
 
 Only commands count, not text: quoted arguments, heredoc bodies and comments are left out, and a
 word counts only where a command can start. What a shell does run is kept: `sh -c '...'`, eval, a
@@ -30,6 +33,14 @@ START = (
 FOLLOW = re.compile(START + r"(?:tail(?:\s[^;&|\n]*?)?\s(?:-[a-zA-Z]*[fF]|--follow)\b|watch\s)")
 SLEEP = re.compile(START + r"sleep\s+(\d+(?:\.\d+)?)([smhd]?)\b")
 LOOP = re.compile(START + r"(?:while|until)\s")
+PROGRAM = START + r"(?:[^\s;&|]*/)?"
+INLINE = re.compile(
+    PROGRAM
+    + r"(?:(?:python[\d.]*|(?:ba|da|z)?sh)\s+(?:-\w*o\s+\w+\s+|-[WX]\s+\S+\s+|-\S+\s+)*-\w*c(?:Q|\s|$)"
+    + r"|nu\s+(?:-\S+\s+)*(?:-\w*[ce](?:Q|\s|$)|--(?:commands|execute)\b)"
+    + r"|(?:perl|ruby|node)\s+(?:-\S+\s+)*(?:-\w*[eE](?:Q|\s|$)|-p\s|--(?:eval|print)\b))"
+)
+FED = re.compile(PROGRAM + r"(?:python[\d.]*|(?:ba|da|z)?sh|nu|perl|ruby|node)(?:\s+-\S*)*\s*<<")
 UNIT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 
 SHELL = r"(?:^|[\s;&|(`/])(?:ba|da|z)?sh"
@@ -42,6 +53,10 @@ INSTEAD = (
     "Foreground waits are refused (playbook, Waiting): start the command with "
     "run_in_background and its output to a file, then end your turn or do other work; "
     "the completion notification wakes you. Do not poll it with sleep, tail -f or a loop."
+)
+READABLE = (
+    "The user reads every command (playbook): use a plain command, Read or Grep; what needs "
+    "more is a Nushell script file, written first and then run with `nu <file>`."
 )
 
 
@@ -80,7 +95,7 @@ def scan(s, i, close, inner):
             i += 3
         elif m := HEREDOC.match(s, i):
             heredocs.append((m[2] or m[3] or m[4], m[1], READS_STDIN.search(out[-TAIL:])))
-            out += " "
+            out += " << "
             i = m.end()
         elif c == "\n" and heredocs:
             i += 1
@@ -144,8 +159,7 @@ def heredoc_body(s, i, word, dash):
 
 
 def why(command):
-    """The reason COMMAND is a foreground wait, or None."""
-    command = commands(command)
+    """The reason COMMAND, already without its text, is a foreground wait, or None."""
     if FOLLOW.search(command):
         return "it follows output (tail -f / watch)"
     sleeps = [float(n) * UNIT[u] for n, u in SLEEP.findall(command)]
@@ -164,17 +178,19 @@ def main():
     if event.get("tool_name") != "Bash":
         return
     tool_input = event.get("tool_input") or {}
-    if tool_input.get("run_in_background"):
-        return
-    reason = why(str(tool_input.get("command") or ""))
-    if reason is None:
+    command = commands(str(tool_input.get("command") or ""))
+    if INLINE.search(command) or FED.search(command):
+        refusal = f"there is a script inside the command. {READABLE}"
+    elif not tool_input.get("run_in_background") and (reason := why(command)):
+        refusal = f"{reason}. {INSTEAD}"
+    else:
         return
     json.dump(
         {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
-                "permissionDecisionReason": f"Refused: {reason}. {INSTEAD}",
+                "permissionDecisionReason": f"Refused: {refusal}",
             }
         },
         sys.stdout,
