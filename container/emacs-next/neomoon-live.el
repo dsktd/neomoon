@@ -60,7 +60,7 @@
 
 ;;;; Customization
 
-(defconst neomoon-heal-slow-flush 0.1 "Seconds a flush may take before it is a signal.")
+(defconst neomoon-heal-slow-flush 0.1 "Seconds a flush may take, without gc, before it is a signal.")
 
 (defconst neomoon-heal-stale-window 600
   "Seconds after a load in which an undefined function is a stale definition.")
@@ -825,18 +825,18 @@ That one did what the command could not: the error is not reported or shown.")
 (defun neomoon-heal--flush (orig &rest args)
   "Run ORIG, the flush, and report it when it is slower than allowed.
 One as long as a stall is noted as one, each time: the clock, which ticks once
-a second, sees only the part of it after its tick was due."
+a second, sees only the part of it after its tick was due.
+A shorter one is judged by its own time: a collection falls into it by chance."
   (let ((start (float-time)) (gc gc-elapsed))
     (prog1 (apply orig args)
-      (let ((took (- (float-time) start)))
+      (let* ((took (- (float-time) start)) (own (- took (- gc-elapsed gc))))
         (neomoon-sched-note "neomoon-state-flush" start)
         (cond ((>= took neomoon-heal-stall-min)
                (setq neomoon-heal--stall-last (float-time))   ; the clock does not count it again
                (neomoon-heal--stall neomoon-heal--stall-last took))
-              ((> took neomoon-heal-slow-flush)
+              ((> own neomoon-heal-slow-flush)
                (neomoon-heal-report 'slow-flush "neomoon-state-flush"
-                               (format "a flush took %d ms, %d of it gc" (round (* 1000 took))
-                                       (round (* 1000 (- gc-elapsed gc)))))))))))
+                               (format "a flush took %d ms without gc" (round (* 1000 own))))))))))
 
 (defun neomoon-heal--resync (paths)
   "A shim link document in PATHS changed: report a new resync."
