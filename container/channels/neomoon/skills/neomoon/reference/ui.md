@@ -9,7 +9,7 @@ wide, tall, slim (a landscape frame under 110 columns: the transcript first, the
 or narrow (a phone: one window at a time under a tab line, the compose box below). Each view has a header line in
 its role's colour; the strip names the slot (STABLE or DEV; left of it, only when it presses, the machine: memory low, disk low, or who is building) and, on a phone, the role in focus. Keys: evil with
 the SPC leader and its menus (the preset app; SPC h help, SPC T tools, SPC r picks a role), `C-c n` the command
-table, `?` a view's menu. Roles are tab-bar tabs (`gt` / `gT`, mouse-8 / mouse-9); a click focuses one, a
+table, `?` a view's menu. Roles are tab-bar tabs (`gt` / `gT`, mouse-8 / mouse-9; a mouse move under 15 pixels is a click, not a drag); a click focuses one, a
 middle click gives it a frame of its own. A busy role wears the activity mark (`…` in the run colour: a turn,
 compaction included) on its tab and on the phone's strip piece, and so does the gutter of a message of the user's
 that waits for it, until the session takes it. A chat ends with the busy row, the user's
