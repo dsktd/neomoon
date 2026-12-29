@@ -618,6 +618,8 @@ def neomoon [p: record]: nothing -> list<record> {
         check Neomoon neomoon.schema "MCP schema cache" ok $"written (span $cached) ago" --open $cache
     }
     let state = at editor state.json
+    # The record is as old as the last call that chose a daemon: have it written again
+    if ($state | path exists) { ^timeout 10 python3 -I ($HERE | path join editor-socket) show | complete | ignore }
     let editor = try { open $state } catch { null }
     let which = if $editor == null {
         check Neomoon neomoon.editor "editor daemon" unknown "no call has chosen one yet (neom editor use shows the choice)"
