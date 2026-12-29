@@ -256,7 +256,9 @@ def service-rows []: nothing -> list<record> {
     $names | each {|n|
         let own = (read-text (at $n only) | default manager) == ($asked | get -o role)
         let row = $listed | where name == $n | get -o 0
-        if $own and $row != null { $row } else { from-files $n }
+        # each editor slot has a container of its own with the role editor: stopped in this one says nothing
+        let elsewhere = $row.state? == stopped and ($asked | get -o role) == editor
+        if $own and $row != null and not $elsewhere { $row } else { from-files $n }
     }
 }
 
