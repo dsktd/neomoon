@@ -535,6 +535,30 @@ its offset in it; the start was looked up by key, the first one's, nil."
           (should (equal pressed '(go)))
           (should (= (point) 13)))))))
 
+(ert-deftest neomoon-widget-a-press-selects-nothing-though-the-text-moves ()
+  "The down on a button started a drag: its release selected from the old place
+to the new one when the chat was drawn again in between (12-28)."
+  (save-window-excursion
+    (with-temp-buffer
+      (let ((double-click-fuzz 15) (overriding-terminal-local-map nil) (pre-command-hook nil) pressed)
+        (insert "plain text " (neomoon-widget-button "Go" 'primary (lambda () (push 'go pressed))))
+        (set-window-buffer nil (current-buffer))
+        (cl-flet ((at (pos x) (list (selected-window) pos (cons x 5) 0 nil pos nil nil nil nil)))
+          (dolist (down '([down-mouse-1] [double-down-mouse-1] [triple-down-mouse-1]))
+            (should (eq (lookup-key (get-text-property 13 'keymap) down) #'neomoon-widget-down)))
+          (neomoon-widget-down `(down-mouse-1 ,(at 13 90)))
+          (dolist (up '([mouse-1] [double-mouse-1] [drag-mouse-1]))
+            (should (eq (lookup-key overriding-terminal-local-map up) #'neomoon-widget-up)))
+          (save-excursion (goto-char (point-min)) (insert (make-string 200 ?x)))
+          (neomoon-widget-up `(drag-mouse-1 ,(at 13 90) ,(at 213 93)))
+          (should (equal pressed '(go)))
+          (should-not (region-active-p))
+          ;; let go elsewhere: not pressed
+          (neomoon-widget-down `(down-mouse-1 ,(at 213 90)))
+          (neomoon-widget-up `(drag-mouse-1 ,(at 213 90) ,(at 3 10)))
+          (should (equal pressed '(go)))
+          (should-not (region-active-p)))))))
+
 (defvar neomoon-region-shape)
 (ert-deftest neomoon-click-a-slow-click-only-moves-point ()
   (let* ((neomoon-click--down nil) (neomoon-region-shape 'wide) (neomoon-click-max-time 0.3)
@@ -547,7 +571,7 @@ its offset in it; the start was looked up by key, the first one's, nil."
                       (neomoon-click-keep)
                       this-command)))))
     (should (memq #'neomoon-click-keep (default-value 'pre-command-hook)))
-    (dolist (c '(neomoon-widget-press neomoon-md-open-link))
+    (dolist (c '(neomoon-widget-press neomoon-widget-up neomoon-md-open-link))
       (should (eq (funcall after c 120) c))
       (should (eq (funcall after c 500) 'mouse-set-point)))
     (should (eq (funcall after 'neomoon-confirm-up 700) 'neomoon-confirm-up))   ; a hold button
