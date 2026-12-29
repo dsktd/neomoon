@@ -570,8 +570,8 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
      (let* ((head (and (eq type 'table)
                        (if (and (consp (car rest)) (seq-every-p #'stringp (car rest))) (pop rest)
                          (error "a table needs its columns first, (\"Name\" \"Size\")"))))
-            (one (and (eq (car rest) :pick) (pop rest) (eq (pop rest) 'one)))
-            (items (neomoon-transcript--inline-rows type rest)))
+            (one (eq (cadr (memq :pick rest)) 'one))   ; before the rows or after them
+            (items (neomoon-transcript--inline-rows type (seq-remove (lambda (x) (memq x '(:pick one))) rest))))
        (list :type type :id (format "%s" id) :label (format "%s" label) :items items :head head :one one
              :value (mapcar #'car (if (eq type 'ranking) items (seq-filter (lambda (i) (nth 2 i)) items))))))
     (`(text ,id ,label . ,rest)
