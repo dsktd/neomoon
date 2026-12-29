@@ -1,6 +1,7 @@
 # 2.0's trial on a real systemd user manager: `nix build .#checks.x86_64-linux.v2-trial` (needs KVM).
 # The units are those of ./v2-trial.nix, evaluated on stubs of the few home-manager options it sets
-# and installed where home-manager puts them. home-manager itself, with its activation, is not here.
+# installed where home-manager puts them and switched by sd-switch, as its activation does.
+# home-manager itself is not here.
 pkgs:
 { module, package }:
 let
@@ -44,16 +45,34 @@ let
   on = eval true;
 
   render = lib.generators.toINI { listsAsDuplicateKeys = true; };
-  units = pkgs.linkFarm "neomoon-v2-units" (
-    lib.mapAttrsToList (name: unit: {
-      name = "${name}.service";
-      path = pkgs.writeText "${name}.service" (render unit);
-    }) on.systemd.user.services
-    ++ lib.mapAttrsToList (name: unit: {
-      name = "${name}.socket";
-      path = pkgs.writeText "${name}.socket" (render unit);
-    }) on.systemd.user.sockets
-  );
+  # a unit folder as home-manager makes it: the units, and a link per target that wants one
+  tree =
+    user:
+    pkgs.linkFarm "neomoon-v2-units" (
+      lib.concatLists (
+        lib.mapAttrsToList (
+          kind: set:
+          lib.concatLists (
+            lib.mapAttrsToList (
+              name: unit:
+              let
+                file = "${name}.${kind}";
+                path = pkgs.writeText file (render unit);
+              in
+              map (at: {
+                name = at;
+                inherit path;
+              }) ([ file ] ++ map (target: "${target}.wants/${file}") unit.Install.WantedBy)
+            ) set
+          )
+        ) { service = user.services or { }; socket = user.sockets or { }; }
+      )
+    );
+  # what a later configuration would change: the starter's unit, then the socket's too
+  newService = lib.recursiveUpdate on.systemd.user {
+    services.neomoon-v2-trial.Service.Environment = "SWITCHED=1";
+  };
+  newSocket = lib.recursiveUpdate newService { sockets.neomoon-v2-trial.Socket.Backlog = 64; };
 
   # the same program at another store path, and one that can do nothing
   second = pkgs.runCommand "neomoon-v2-second" { } ''
@@ -73,6 +92,7 @@ pkgs.testers.runNixOSTest {
     };
     environment.systemPackages = on.home.packages ++ [
       pkgs.jq
+      pkgs.sd-switch
       pkgs.socat
     ];
     nix.settings.substituters = lib.mkForce [ ];
@@ -80,6 +100,10 @@ pkgs.testers.runNixOSTest {
       package
       second
       broken
+      (tree { })
+      (tree on.systemd.user)
+      (tree newService)
+      (tree newSocket)
     ];
   };
 
@@ -102,11 +126,26 @@ pkgs.testers.runNixOSTest {
         return user(f"systemctl --user show -p MainPID --value {name}").strip()
 
 
+    # as home-manager's activation does it: the new files, then sd-switch
+    def switch(old, new):
+        user("rm -rf ${home}/.config/systemd/user")
+        user(f"cp -rL --no-preserve=mode {new} ${home}/.config/systemd/user")
+        user(f"env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus sd-switch --old-units {old} --new-units {new}")
+
+
+    def active(name):
+        machine.succeed(me + f"systemctl --user is-active {name}")
+
+
+    off = "${tree { }}"
+    on = "${tree on.systemd.user}"
+
     machine.wait_for_unit("user@1000.service")
-    user("mkdir -p ${home}/.config/systemd/user")
-    user("cp ${units}/neomoon-v2-trial.service ${units}/neomoon-v2-trial.socket ${home}/.config/systemd/user/")
-    user("systemctl --user daemon-reload")
-    user(f"systemctl --user enable --now {unit}.socket {unit}.service")
+    user("mkdir -p ${home}/.config/systemd")
+    with subtest("switching it on starts both units"):
+        switch(off, on)
+        active(f"{unit}.socket")
+        active(f"{unit}.service")
 
     with subtest("a sound generation runs and answers"):
         user("neomoon-v2-add ${package}")
@@ -150,6 +189,26 @@ pkgs.testers.runNixOSTest {
         session_lives()
         runs(2)
 
+    def inode():
+        return user("stat -c %i ${dir}/state/neomoon.sock")
+
+    held = inode()
+    for what, old, new in [
+        ("starter", on, "${tree newService}"),
+        ("socket", "${tree newService}", "${tree newSocket}"),
+    ]:
+        with subtest(f"a switch that changes the {what} leaves a new starter running"):
+            starter = pid(f"{unit}.service")
+            switch(old, new)
+            # before any question, which would start a stopped one
+            active(f"{unit}.socket")
+            active(f"{unit}.service")
+            assert pid(f"{unit}.service") != starter
+            if what == "starter":
+                assert inode() == held, "the socket was not held"
+            session_lives()
+            runs(2)
+
     with subtest("old ones are removed, the running one is kept"):
         # keep 1: only the new one and the one that runs while it is added
         user("env NEOMOON_V2_KEEP=1 neomoon-v2-add ${package}")
@@ -157,5 +216,12 @@ pkgs.testers.runNixOSTest {
             for path in [f"{generations}/{n}", f"{generations}/roots/{n}"]:
                 machine.succeed(f"test {"" if there else "! "}-L {path}")
         runs(4)
+
+    with subtest("switching it off ends both, and no session"):
+        switch("${tree newSocket}", off)
+        for name in ["socket", "service"]:
+            machine.fail(me + f"systemctl --user is-active {unit}.{name}")
+        machine.fail("pgrep -f 'bin/neomoon'")
+        session_lives()
   '';
 }

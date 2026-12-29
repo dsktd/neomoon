@@ -40,7 +40,12 @@ in
 
     # held by systemd, so that a call made while the starter restarts waits
     systemd.user.sockets.${name} = {
-      Unit.Description = "Neomoon 2.0 trial: its socket";
+      Unit = {
+        Description = "Neomoon 2.0 trial: its socket";
+        # a switch restarts it, and the service with it; stopped and started again (home-manager's
+        # default) it would take the service down and leave it so
+        X-SwitchMethod = "restart";
+      };
       Socket = {
         ListenStream = "${state}/neomoon.sock";
         SocketMode = "0600";
@@ -57,6 +62,8 @@ in
         After = [ "${name}.socket" ];
         # no number of failures ends the retrying
         StartLimitIntervalSec = 0;
+        # a switch restarts it in one job: between a stop and a start a call could start the old one
+        X-SwitchMethod = "restart";
       };
       Service = {
         ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${generations}";
