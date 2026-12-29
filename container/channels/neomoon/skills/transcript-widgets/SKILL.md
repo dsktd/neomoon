@@ -51,6 +51,7 @@ The answer is `[set tuning=power,kernel on UUID]`, or `[set tuning=none on UUID]
 ## Table, ranking, text field
 
 A table has its columns first, then rows as in a checklist, with a cell for each column. Long cells are cut.
+Without the columns its rows look like those of a checklist, which is enough for a title and an explanation.
 
 ```widgetry
 (table disks "Which may I clean?" ("Folder" "Size" "Last used")
@@ -58,7 +59,7 @@ A table has its columns first, then rows as in a checklist, with a cell for each
   (npm "node modules" "3 GB" "2 weeks ago" :on t))
 ```
 
-With `:pick one` after the columns or after the last row it takes a single row. The answer is that of a checklist: `[set disks=cargo,npm on UUID]`.
+With `:pick one` before the rows or after them it takes a single row. The answer is that of a checklist: `[set disks=cargo,npm on UUID]`.
 
 A ranking starts in the order you write (put your own proposal there); the user moves rows with ▲ and ▼:
 

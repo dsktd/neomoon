@@ -567,11 +567,11 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
                       (if (and (memq type '(chips checks)) (not (listp v))) (list v) v))
              :choices choices)))
     (`(,(and type (or 'checklist 'table 'ranking)) ,id ,label . ,rest)
-     (let* ((head (and (eq type 'table)
-                       (if (and (consp (car rest)) (seq-every-p #'stringp (car rest))) (pop rest)
-                         (error "a table needs its columns first, (\"Name\" \"Size\")"))))
-            (one (eq (cadr (memq :pick rest)) 'one))   ; before the rows or after them
-            (items (neomoon-transcript--inline-rows type (seq-remove (lambda (x) (memq x '(:pick one))) rest))))
+     (let* ((one (eq (cadr (memq :pick rest)) 'one))   ; anywhere among the rows
+            (rest (seq-remove (lambda (x) (memq x '(:pick one))) rest))
+            ;; the columns' names, if there are any: without them it is drawn as a checklist
+            (head (and (eq type 'table) (consp (car rest)) (seq-every-p #'stringp (car rest)) (pop rest)))
+            (items (neomoon-transcript--inline-rows type rest)))
        (list :type type :id (format "%s" id) :label (format "%s" label) :items items :head head :one one
              :value (mapcar #'car (if (eq type 'ranking) items (seq-filter (lambda (i) (nth 2 i)) items))))))
     (`(text ,id ,label . ,rest)
@@ -925,7 +925,7 @@ Keep every id and every quoted text exactly as it is written. Add none, drop non
 Keep every :confirm with its value on the same id. Choose the widget that means the same as what was written.
 A block may hold several forms, one after the other.
 What a form cannot hold (buttons, a secret) goes after the form as a form of its own.
-One pick from rows with explanations is a table with :pick one; its column names may be empty: (\"\" \"\").
+One pick from rows with explanations is a table with :pick one, which needs no column names.
 If it cannot be corrected without a new id or a new text, answer only: IMPOSSIBLE
 
 "

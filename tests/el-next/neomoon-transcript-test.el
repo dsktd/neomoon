@@ -163,8 +163,11 @@
   (alist-get 'text (car neomoon-stub-acts)))
 
 (ert-deftest neomoon-transcript-inline-a-table-lines-up-its-columns-and-can-ask-for-one ()
-  (should (equal (neomoon-transcript--inline-form-spec '(table d "Which?" ("Name") :pick one (a "A") (b "B")))
-                 (neomoon-transcript--inline-form-spec '(table d "Which?" ("Name") (a "A") (b "B") :pick one))))
+  (dolist (form '((table d "Which?" :pick one ("Name") (a "A") (b "B")) (table d "Which?" ("Name") (a "A") (b "B") :pick one)))
+    (should (equal (neomoon-transcript--inline-form-spec '(table d "Which?" ("Name") :pick one (a "A") (b "B")))
+                   (neomoon-transcript--inline-form-spec form))))
+  (neomoon-transcript-inline-test--with "Pick:\n```widgetry\n(table niri \"Get it?\" :pick one (pin \"Pin it\" \"now\") (wait \"Wait\" \"a few days\"))\n```"
+    (should (string-match-p "○ Pin it.*now\\(?:.\\|\n\\)*○ Wait.*a few days" (neomoon-transcript-inline-test--text))))
   (neomoon-transcript-inline-test--with "Pick:\n```widgetry\n(table disk \"Which?\" (\"Name\" \"Size\") :pick one (a \"cargo\" 12) (b \"node modules\" \"3 GB\" :on t))\n```"
     (let ((lines (split-string (substring-no-properties (neomoon-transcript-inline-test--text)) "\n")))
       (should (= (string-search "Size" (seq-find (lambda (l) (string-search "Size" l)) lines))
@@ -215,7 +218,7 @@
   (let ((neomoon-transcript--inline-seen (make-hash-table :test #'equal)) (neomoon-report-functions nil))
     (pcase-dolist (`(,form . ,why) '(("(form f \"F\")" . "needs widgets") ("(form f \"F\" (secret s \"S\"))" . "cannot hold a secret")
                                      ("(form f \"F\" (toggle a \"A\") (toggle a \"B\"))" . "there twice")
-                                     ("(table t \"T\" (a \"x\"))" . "needs its columns") ("(ranking r \"R\" (a \"x\") (a \"y\"))" . "there twice")))
+                                     ("(table t \"T\" (\"Name\"))" . "needs rows") ("(ranking r \"R\" (a \"x\") (a \"y\"))" . "there twice")))
       (should (string-match-p why (neomoon-transcript-inline-fence "widgetry" form))))))
 
 (defconst neomoon-transcript-repair-test--broken
