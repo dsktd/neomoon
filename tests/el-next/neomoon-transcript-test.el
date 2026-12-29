@@ -1260,6 +1260,13 @@ last line, so what is within a window's height above it will be seen."
     (neomoon-transcript-test--mark "n1")
     (should (= (neomoon-transcript-catchup-count "manager") 3))))
 
+(ert-deftest neomoon-transcript-a-half-written-bracket-is-not-drawn-while-the-reply-streams ()
+  (pcase-dolist (`(,text ,shown)
+                 `(("[Ye" "") ("a [Yes]" "a ") ("a [Yes](neomoon:cl" "a ") (,(concat "a [Yes](x" (make-string 400 ?y)) "a ")
+                   ("[a [b] c" "") ("[a [b] c](x) d" "[a [b] c](x) d") ("[x] d" "[x] d") ("[x\nd" "[x\nd") ("a[0" "a[0")
+                   ("[A](x) [B" "[A](x) ") ("`[x" "`[x") ("```\n[x" "```\n[x") ("```\nq\n```\n[x" "```\nq\n```\n")))
+    (should (equal (neomoon-transcript-hold text) shown))))
+
 (ert-deftest neomoon-transcript-a-status-reply-starts-no-unread-span ()
   "Status replies after the marker are not unread; one inside a span does not break it."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
