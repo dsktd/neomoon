@@ -321,7 +321,7 @@ def scheduler [rows: list<record>]: nothing -> list<record> {
     } else {
         check Services scheduler.table "scheduler table" (if $up { by-age $tick 180 900 } else { "unknown" }) $"($table | where $it =~ ':sched:' | length) schedules, ($table | where $it =~ ':alarm:' | length) alarms armed, ($kinds) alarm kinds registered, last pass (span $tick) ago" "claude-services logs scheduler; claude-services restart scheduler" --open ($dir | path join schedule.org) --service scheduler
     }
-    let last = try { ^tail -n 1 ($dir | path join history.jsonl) | from json } catch { null }
+    let last = try { read-text ($dir | path join history.jsonl) | lines | last | from json } catch { null }
     let fire = if $last == null {
         check Services scheduler.fire "scheduler last fire" unknown "nothing fired yet" --open ($dir | path join history.jsonl)
     } else {

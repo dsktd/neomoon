@@ -109,6 +109,10 @@ is scheduler.table ok "1 schedules, 1 alarms armed, 1 alarm kinds registered, la
 is scheduler.fire warn "digest 5 min ago, missed"
 is scheduler.channel ok "beat 30 s ago"
 is report-inbox.poll ok "last poll 60 s ago"
+mv "$s/scheduler/history.jsonl" "$tmp/history"
+doctor json > "$tmp/none" 2> "$tmp/err" || true
+[ ! -s "$tmp/err" ] || fail "a scheduler that never fired writes to stderr: $(cat "$tmp/err")"
+mv "$tmp/history" "$s/scheduler/history.jsonl"
 ok "services: the supervisor's list, files for another container's, log tail errors, scheduler and report-inbox"
 
 is neomoon.daemon ok "emacs 31.1 pid 79, up 66 min, 2 frames, 30 buffers"
