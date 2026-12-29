@@ -25,8 +25,8 @@ struct World {
 }
 
 impl World {
-    fn new() -> World {
-        let root = std::env::temp_dir().join(format!("neomoon-keep-{}", std::process::id()));
+    fn new(name: &str) -> World {
+        let root = std::env::temp_dir().join(format!("neomoon-keep-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         for dir in ["bin", "home", "state"] {
             fs::create_dir_all(root.join(dir)).unwrap();
@@ -48,6 +48,7 @@ impl World {
                 "rm '{root}/refuse' 2>/dev/null && exit 1\necho active >'{root}/unit'; echo x >>'{root}/starts'"
             ),
         );
+        world.script("busctl", &format!("echo \"$*\" >>'{root}/notified'"));
         world.end("inactive");
         let spec = json!({
             "role": "test", "model": "haiku", "home": format!("{root}/home"),
@@ -91,8 +92,16 @@ impl World {
     }
 
     fn serve(&mut self) {
+        self.serve_telling(None);
+    }
+
+    fn serve_telling(
+        &mut self,
+        session: Option<&str>,
+    ) {
         let mut command = self.neomoon();
         command.arg("serve").arg(self.root.join("state"));
+        command.envs(session.map(|session| ("NEOMOON_TELL", session)));
         self.serve = Some(command.spawn().unwrap());
         self.wanted();
     }
@@ -129,7 +138,7 @@ impl World {
         &self,
         n: usize,
     ) {
-        let until = Instant::now() + Duration::from_secs(20);
+        let until = Instant::now() + Duration::from_secs(30);
         while self.starts() < n {
             assert!(Instant::now() < until, "waited in vain for start {n}");
             std::thread::sleep(Duration::from_millis(10));
@@ -165,9 +174,62 @@ impl Drop for World {
     }
 }
 
+/// Start "s" and let its runs end until it has failed three times in a row, with the pauses.
+fn fail_thrice(world: &World) {
+    assert!(world.by_hand("start"));
+    // the end of a run that was started by hand is no failure
+    world.end("inactive");
+    world.started(2);
+    for failed in 1..=3 {
+        world.end("failed");
+        assert_eq!(world.wanted()["s"]["failed"], failed);
+        if failed < 3 {
+            world.started(2 + failed);
+        }
+    }
+}
+
+#[test]
+fn a_session_that_keeps_ending_is_told_of_once() {
+    let mut world = World::new("told");
+    let mut store = Store::open(&world.root.join("state")).unwrap();
+    store.add_session("boss", "test").unwrap();
+    world.serve_telling(Some("boss"));
+    fail_thrice(&world);
+    let told = store.messages("boss").unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].sender, "keeper");
+    assert!(told[0].text.contains("session s failed 3 times"));
+    assert!(told[0].text.contains("claude ended after"));
+    world.started(5);
+    world.end("failed");
+    assert_eq!(world.wanted()["s"]["failed"], 4);
+    assert_eq!(store.messages("boss").unwrap().len(), 1);
+    assert!(!world.root.join("notified").exists());
+}
+
+#[test]
+fn a_session_is_not_told_about_itself() {
+    let mut world = World::new("itself");
+    world.serve_telling(Some("s"));
+    fail_thrice(&world);
+    let store = Store::open(&world.root.join("state")).unwrap();
+    assert!(store.messages("s").unwrap().is_empty());
+    let file = fs::read_to_string(world.root.join("state/starter-failure")).unwrap();
+    assert!(file.contains("session s failed 3 times"), "{file}");
+    // the notification is not waited for
+    let until = Instant::now() + Duration::from_secs(10);
+    let notified = || fs::read_to_string(world.root.join("notified")).unwrap_or_default();
+    while !notified().ends_with("0 0 -1\n") {
+        assert!(Instant::now() < until, "no notification: {}", notified());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(notified().contains("Notifications Notify"));
+}
+
 #[test]
 fn a_wanted_session_is_started_again_until_it_is_stopped() {
-    let mut world = World::new();
+    let mut world = World::new("kept");
     world.serve();
     assert_eq!(world.wanted(), json!({}));
     assert!(world.by_hand("start"));

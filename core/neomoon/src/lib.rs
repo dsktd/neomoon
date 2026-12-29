@@ -22,8 +22,9 @@
 //! What a later version must keep to: the store's schema and the input format only get additions,
 //! as an old starter still writes both, and `check` of a new version opens the real store before
 //! that version is accepted. A number is taken back only by a higher one; removing it does not
-//! roll back. The starter's messages are `from="starter"`, which the session prompt does not
-//! explain, so a session takes them as information and no one's order.
+//! roll back. The starter's messages are `from="starter"` and those of `serve` about another
+//! session `from="keeper"`, which the session prompt does not explain, so a session takes them as
+//! information and no one's order.
 
 mod follow;
 mod keep;
@@ -32,6 +33,7 @@ mod say;
 mod server;
 mod start;
 pub mod sys;
+mod tell;
 mod watch;
 
 use std::fs;
@@ -56,6 +58,7 @@ pub use say::NEOMOON;
 pub use say::envelope;
 pub use server::checks;
 pub use server::serve;
+pub use tell::tell;
 pub use watch::Watch;
 
 const SCHEMA: &str = "

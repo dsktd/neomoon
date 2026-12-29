@@ -1,5 +1,5 @@
 //! `neomoon-starter`: keeps the newest good generation running. It changes rarely, so of the
-//! library it uses only the socket, a few system calls, and `say` to tell of a failure.
+//! library it uses only the socket, a few system calls, and `tell` for a failure.
 //!
 //! One generation that fails proves nothing: the host may be at fault. It is a suspect, and the
 //! newest other one is started. When that one answers well, the suspects are marked bad. When
@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fs;
 use std::fs::File;
-use std::fs::OpenOptions;
 use std::io;
 use std::io::Read;
 use std::io::Write;
@@ -32,7 +31,6 @@ use std::time::UNIX_EPOCH;
 use anyhow::Context;
 use anyhow::Result;
 use clap::Parser;
-use neomoon::Store;
 use neomoon::Watch;
 use neomoon::sys;
 use serde_json::Map;
@@ -354,25 +352,7 @@ impl Starter {
         &self,
         text: &str,
     ) {
-        eprintln!("{text}");
-        let said = self
-            .cli
-            .tell
-            .as_ref()
-            .context("no session to tell")
-            .and_then(|session| Store::open(&self.cli.state)?.say(session, "starter", text));
-        let Err(e) = said else {
-            return;
-        };
-        eprintln!("not told: {e:#}");
-        let written = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(self.cli.state.join("starter-failure"))
-            .and_then(|mut file| writeln!(file, "{text}"));
-        if let Err(e) = written {
-            eprintln!("starter-failure: {e}");
-        }
+        neomoon::tell(&self.cli.state, self.cli.tell.as_deref(), "starter", text);
     }
 
     /// The running one is well: a fault that comes after this is a new one, and the suspects
@@ -455,7 +435,9 @@ impl Starter {
             .arg("serve")
             .arg(&self.cli.state)
             .env("LISTEN_FDS", "1")
-            .env("NEOMOON_GENERATION", n.to_string());
+            .env("NEOMOON_GENERATION", n.to_string())
+            // `serve` tells the same session
+            .envs(self.cli.tell.as_ref().map(|tell| ("NEOMOON_TELL", tell)));
         match spawn(&mut command, true) {
             Ok(child) => {
                 eprintln!("generation {n} started");

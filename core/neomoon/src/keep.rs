@@ -5,6 +5,7 @@
 //! without it and asks once for each session.
 
 use std::collections::BTreeMap;
+use std::env;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -18,6 +19,7 @@ use crate::ENDED;
 use crate::Store;
 use crate::start::Unit;
 use crate::start::unit_state;
+use crate::tell;
 
 /// A run that ends sooner than this after its start counts as failed.
 const LONG: Duration = Duration::from_secs(600);
@@ -25,6 +27,8 @@ const FIRST_PAUSE: Duration = Duration::from_secs(5);
 const LONGEST_PAUSE: Duration = Duration::from_secs(300);
 /// Until a unit that is ending has ended, or another program has started one.
 const SOON: Duration = Duration::from_secs(1);
+/// So many failures in a row are told of, once.
+const TELL: u32 = 3;
 
 #[derive(Default)]
 struct Seen {
@@ -114,8 +118,26 @@ impl Keeper {
         self.0.retain(|id, _| wanted.contains_key(id));
         for (id, spec) in &wanted {
             let seen = self.0.entry(id.clone()).or_default();
+            let before = seen.failed;
             if let Err(e) = seen.look(store, id, spec) {
                 seen.fail(id, format!("{e:#}"));
+            }
+            if before < TELL && seen.failed == TELL {
+                let to = env::var("NEOMOON_TELL").ok();
+                let text = format!(
+                    "Neomoon: session {id} failed {TELL} times in a row, the last: {}. It is tried \
+                     again with pauses of up to {} min; `neomoon stop {} {id}` ends that.",
+                    seen.why,
+                    LONGEST_PAUSE.as_secs() / 60,
+                    store.dir.display(),
+                );
+                // nothing is said to a session about itself
+                tell(
+                    &store.dir,
+                    to.as_deref().filter(|to| to != id),
+                    "keeper",
+                    &text,
+                );
             }
         }
         Ok(())

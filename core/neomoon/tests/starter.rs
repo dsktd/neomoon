@@ -180,6 +180,8 @@ impl World {
             .create(true)
             .open(self.root.join("log"))
             .unwrap();
+        // nothing told here reaches the desktop of who runs the tests
+        command.env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null");
         self.program = Some(spawn(command.stderr(log)));
     }
 

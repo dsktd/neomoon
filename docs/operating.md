@@ -532,6 +532,8 @@ real systemd (needs KVM): `nix build .#checks.x86_64-linux.v2-trial`.
 A session is started once by hand, with the program of the running generation (`<n>`) and its role's
 spec. From then on it is wanted: the generation starts it again when it ends and after a boot, at once
 the first time and with pauses of 5 s to 5 min when it does not last ten minutes. `stop` ends that.
+The third such failure in a row is told once, to the starter's `--tell` session, else to `starter-failure` in
+the state directory and as a desktop notification.
 
 ```nu
 ~/.local/state/neomoon-v2/generations/<n>/bin/neomoon start ~/.local/state/neomoon-v2/state <session> <role.json>
