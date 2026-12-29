@@ -50,28 +50,34 @@ let
     user:
     pkgs.linkFarm "neomoon-v2-units" (
       lib.concatLists (
-        lib.mapAttrsToList (
-          kind: set:
-          lib.concatLists (
-            lib.mapAttrsToList (
-              name: unit:
-              let
-                file = "${name}.${kind}";
-                path = pkgs.writeText file (render unit);
-              in
-              map (at: {
-                name = at;
-                inherit path;
-              }) ([ file ] ++ map (target: "${target}.wants/${file}") unit.Install.WantedBy)
-            ) set
+        lib.mapAttrsToList
+          (
+            kind: set:
+            lib.concatLists (
+              lib.mapAttrsToList (
+                name: unit:
+                let
+                  file = "${name}.${kind}";
+                  path = pkgs.writeText file (render unit);
+                in
+                map (at: {
+                  name = at;
+                  inherit path;
+                }) ([ file ] ++ map (target: "${target}.wants/${file}") unit.Install.WantedBy)
+              ) set
+            )
           )
-        ) { service = user.services or { }; socket = user.sockets or { }; }
+          {
+            service = user.services or { };
+            socket = user.sockets or { };
+          }
       )
     );
   # what a later configuration would change: the starter's unit, then the socket's too
   newService = lib.recursiveUpdate on.systemd.user {
     services.neomoon-v2-trial.Service.Environment =
-      on.systemd.user.services.neomoon-v2-trial.Service.Environment ++ [ "SWITCHED=1" ];
+      on.systemd.user.services.neomoon-v2-trial.Service.Environment
+      ++ [ "SWITCHED=1" ];
   };
   newSocket = lib.recursiveUpdate newService { sockets.neomoon-v2-trial.Socket.Backlog = 64; };
 
@@ -110,7 +116,8 @@ let
     }
   );
 in
-assert off.home.packages == [ ] && off.systemd.user.services == { } && off.systemd.user.sockets == { };
+assert
+  off.home.packages == [ ] && off.systemd.user.services == { } && off.systemd.user.sockets == { };
 pkgs.testers.runNixOSTest {
   name = "neomoon-v2-trial";
   nodes.machine = {

@@ -33,7 +33,8 @@ let
   name = "neomoon-v2-trial";
 in
 {
-  options.programs.neomoon.v2Trial.enable = lib.mkEnableOption "the trial of Neomoon 2.0, beside everything of today, which it does not touch: the user units neomoon-v2-trial (socket and service: the starter, which runs the newest good generation of ~/.local/state/neomoon-v2/generations) and the command neomoon-v2-add, which builds a generation from a checkout and puts it there";
+  options.programs.neomoon.v2Trial.enable =
+    lib.mkEnableOption "the trial of Neomoon 2.0, beside everything of today, which it does not touch: the user units neomoon-v2-trial (socket and service: the starter, which runs the newest good generation of ~/.local/state/neomoon-v2/generations) and the command neomoon-v2-add, which builds a generation from a checkout and puts it there";
 
   config = lib.mkIf cfg.enable {
     home.packages = [ add ];
@@ -68,7 +69,7 @@ in
       Service = {
         # a generation starts sessions with systemd-run; after a boot the manager's own PATH may lack it
         Environment = [ "PATH=${pkgs.systemd}/bin" ];
-        ExecStartPre ="${pkgs.coreutils}/bin/mkdir -p ${generations}";
+        ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${generations}";
         ExecStart = "${package}/bin/neomoon-starter ${generations} ${state}";
         Restart = "always";
         RestartSec = 5;
