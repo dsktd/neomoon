@@ -106,6 +106,7 @@ one unread reply, scout idle; the manager in focus."
      (should (equal "building · Mechanic" (says '((load . t)))))
      (should (equal "disk low" (says '((disk . 40) (load . t)))))
      (should (equal "memory low" (says '((memory . 3) (disk . 40) (load . t)))))
+     (neomoon-preset--role-tabs-changed)
      (should (equal 'neomoon-machine (caar (neomoon-preset-slot-tab))))
      ;; told from 40 % of the processors, and until it is under 25 %
      (let ((neomoon-preset--machine-cpu nil) (all 0) (busy 0))

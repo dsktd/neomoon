@@ -406,10 +406,13 @@ A load is told with the newest job that runs, so without one it is not."
                                    (neomoon-role-name (alist-get 'where job)))
                            title job)))))))
 
+(defvar neomoon-preset--machine-now nil
+  "What the tab bar says of the machine: redisplay asks on every scroll step.")
+
 (defun neomoon-preset--machine-show ()
   "Show the job the tab bar names, or say the figure behind its word."
   (interactive)
-  (pcase (neomoon-preset--machine)
+  (pcase neomoon-preset--machine-now
     (`(,_ ,_ ,(and job (pred identity)))
      (neomoon-focus-set (alist-get 'where job) (alist-get 'id job)) (neomoon-region-show 'main))
     (`(,_ ,help . ,_) (message "%s" help))))
@@ -419,7 +422,7 @@ A load is told with the newest job that runs, so without one it is not."
 The name is yellow with live code, else green: the slots look alike
 otherwise, and a glance at the bar tells them apart."
   (append
-   (pcase (neomoon-preset--machine)
+   (pcase neomoon-preset--machine-now
      (`(,text ,help . ,_)
       `((neomoon-machine menu-item ,(propertize (concat text " ") 'face (neomoon-preset--tab-face '(neomoon-time)))
                          neomoon-preset--machine-show :help ,help))))
@@ -489,7 +492,8 @@ A frame that has ROLE already is raised."
 
 (defun neomoon-preset--role-tabs-changed ()
   "Draw the tab bar again when a tab's state is not the one drawn."
-  (let ((sig (list (neomoon-preset--machine) (neomoon-focus-role) (mapcar (lambda (r) (cons r (neomoon-preset--role-tabs-state r)))
+  (setq neomoon-preset--machine-now (neomoon-preset--machine))
+  (let ((sig (list (take 2 neomoon-preset--machine-now) (neomoon-focus-role) (mapcar (lambda (r) (cons r (neomoon-preset--role-tabs-state r)))
                                                       (neomoon-board-session-roles)))))
     (unless (equal sig neomoon-preset--role-tabs-sig)
       (setq neomoon-preset--role-tabs-sig sig)
