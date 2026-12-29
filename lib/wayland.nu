@@ -44,8 +44,9 @@ export def socket []: nothing -> any {
         let file = if ($display | str starts-with "/") { $display } else { $runtime | path join $display }
         if $display != "" and ($file | str starts-with "/") and ($file | path exists) { return $file }
     }
+    # niri (26.12) makes a restricted socket beside its own, on which no security context can be made
     let found = if $runtime == "" { [] } else {
-        try { ls ($runtime | path join "wayland-*" | into glob) | where type == socket | sort-by modified | get name } catch { [] }
+        try { ls ($runtime | path join "wayland-*" | into glob) | where type == socket and name !~ '-restricted$' | sort-by modified | get name } catch { [] }
     }
     if ($found | is-empty) { log debug $"No Wayland socket in the environment, the user's systemd or ($runtime)"; return null }
     $found | last

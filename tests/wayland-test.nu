@@ -138,9 +138,9 @@ def main [] {
     # A start over SSH has no WAYLAND_DISPLAY
     let runtime = $sb.dir | path join runtime
     assert equal (found $sb {}) "" "plain files are no sockets"
-    for n in [7 8] {
-        ^python3 -c "import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])" ($runtime | path join $"wayland-($n)")
-        ^touch -d $"2026-01-0($n)" ($runtime | path join $"wayland-($n)")
+    for s in [[name day]; [wayland-7 7] [wayland-8 8] [wayland-8-restricted 9]] {
+        ^python3 -c "import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])" ($runtime | path join $s.name)
+        ^touch -d $"2026-01-0($s.day)" ($runtime | path join $s.name)
     }
     touch ($runtime | path join wayland-8.lock)
     assert equal (found $sb {}) ($runtime | path join wayland-8)
