@@ -50,8 +50,22 @@ pub(crate) fn insert(
     text: &str,
     input_len: Option<i64>,
 ) -> Result<String> {
-    let uuid = uuid()?;
     let content = envelope(sender, text);
+    insert_content(db, session, run, sender, text, &content, input_len)
+}
+
+/// `insert` with what claude gets for the text. Without an envelope claude takes a slash command as
+/// one, so this is for Neomoon's own words alone.
+pub(crate) fn insert_content(
+    db: &Connection,
+    session: &str,
+    run: i64,
+    sender: &str,
+    text: &str,
+    content: &str,
+    input_len: Option<i64>,
+) -> Result<String> {
+    let uuid = uuid()?;
     let mut line =
         json!({"uuid": uuid, "type": "user", "message": {"role": "user", "content": content}})
             .to_string();

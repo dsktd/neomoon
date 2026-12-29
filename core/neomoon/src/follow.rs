@@ -15,6 +15,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use crate::Store;
+use crate::compact;
 use crate::immediate;
 use crate::run_of;
 use crate::say::NEOMOON;
@@ -168,6 +169,9 @@ fn apply(
     if event["parent_tool_use_id"].is_string() || event["isSynthetic"] == true {
         return Ok(());
     }
+    if event["type"] == "system" && event["subtype"] == "compact_boundary" {
+        return compact::done(db, session);
+    }
     if event["type"] == "system" && event["subtype"] == "init" {
         // claude's tools can write here, and the id becomes an argument
         if let Some(id) = event["session_id"].as_str().filter(|id| is_uuid(id)) {
@@ -191,8 +195,14 @@ fn apply(
             }
             "running"
         }
-        Some("assistant") => "running",
-        Some("result") => "idle",
+        Some("assistant") => {
+            compact::notice(db, session, run, &event)?;
+            "running"
+        }
+        Some("result") => {
+            compact::wish(db, session, run, &event)?;
+            "idle"
+        }
         _ => return Ok(()),
     };
     db.execute(

@@ -553,6 +553,9 @@ as anything in a container can write there. `words` holds the user's words (`use
 `stream` is the role's folder of that name: what the session does is copied into its `stream.jsonl`, which
 `neomoond session follow <role>` serves to the screens. No broker of 1.0 may run for that role then.
 
+A session is told once when its context reaches 300k tokens. When the last line of a reply is
+`<!-- compact: what to keep -->`, it is compacted after the turn and then told to go on with its work.
+
 ## `neom-report`
 
 ```nu

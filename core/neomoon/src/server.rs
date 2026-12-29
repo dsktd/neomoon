@@ -165,13 +165,13 @@ fn catch_up(
         let spec = wanted.get(id).and_then(|file| store.load_spec(file).ok());
         // watched first and read then
         let done = watch.add(&store.session_dir(id)).and_then(|()| {
-            // finishes what a killed `say` left
-            store.flush(id)?;
             let len = fs::metadata(store.journal_path(id, session.run))?.len();
             // a shorter one is damage, which `follow` says
             if len != session.journal_read as u64 {
                 store.follow(id)?;
             }
+            // what the journal gave cause to say, and what a killed `say` left
+            store.flush(id)?;
             match spec.and_then(|spec| spec.bus) {
                 Some(bus) => {
                     // first what claude did, whatever becomes of what is said to it

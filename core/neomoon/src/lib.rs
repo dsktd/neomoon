@@ -27,6 +27,7 @@
 //! information and no one's order.
 
 mod bus;
+mod compact;
 mod follow;
 mod keep;
 mod sandbox;
@@ -92,6 +93,9 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE TABLE IF NOT EXISTS wanted (
     session TEXT PRIMARY KEY,      -- shall run: `serve` starts it when it has no run
     spec TEXT NOT NULL             -- its role's spec, a file
+);
+CREATE TABLE IF NOT EXISTS nearly_full ( -- was told that its context is, until the next compaction
+    session TEXT PRIMARY KEY
 );
 CREATE TABLE IF NOT EXISTS taken ( -- what was brought from 1.0's bus
     session TEXT NOT NULL,
