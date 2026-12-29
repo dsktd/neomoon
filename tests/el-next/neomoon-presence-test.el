@@ -97,6 +97,16 @@
      (should (eql 1 neomoon-presence--overflow))
      (should (string-suffix-p " +1" (neomoon-presence-wisp-label (car neomoon-presence--wisps)))))))
 
+(ert-deftest neomoon-presence-wisp-an-agent-that-waits-on-its-own-command-stays-out ()
+  "The document has such an agent as done, and one woken again too; the board shows both (116)."
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--mail-doc "a" '(("x0" "done" (task_id . "t0")) ("x1" "done" (task_id . "t1")) ("x2" "done" (task_id . "t2"))))
+   (cl-letf (((symbol-function 'neomoon-board--open-jobs)
+              (lambda (_) '(((task_id . "b0") (parent_task_id . "t0")) ((task_id . "t1"))))))
+     (neomoon-presence-wisp-start)
+     (cl-flet ((mood (id) (plist-get (neomoon-presence--wisp-find id) :mood)))
+       (should (equal '(5 1 nil) (mapcar #'mood '("a/x0" "a/x1" "a/x2"))))))))
+
 (ert-deftest neomoon-presence-wisp-an-asking-wisp-with-no-card-on-screen-goes-where-the-user-looks ()
   (neomoon-presence-test--wisp-with
    (cl-letf (((symbol-function 'neomoon-presence--wisp-look) (lambda () '(321 . 123))))

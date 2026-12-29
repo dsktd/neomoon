@@ -61,6 +61,7 @@
 (require 'neomoon-frame)
 (require 'neomoon)
 (require 'neomoon-transcript)
+(require 'neomoon-board)
 (require 'neomoon-preset)
 
 
@@ -332,6 +333,14 @@ Reduced motion, frames too slow, no graphic frame, or a shader the
 renderer refused."
   (or neomoon-reduced-motion neomoon-presence--hidden (not (neomoon-fx-available-p))))
 
+(defun neomoon-presence--wisp-agent-mood (agent jobs)
+  "The mood of AGENT, or nil when it is over.
+Claude ends an agent whose turn is over while a command of its runs, and
+wakes it after: JOBS (`neomoon-board--open-jobs') tell, as on the board."
+  (or (cdr (assoc (alist-get 'state agent) '(("running" . 1) ("queued" . 0) ("lost" . 4))))
+      (and (neomoon-board--agent-jobs agent 'task_id jobs) 1)
+      (and (neomoon-board--agent-jobs agent 'parent_task_id jobs) 5)))
+
 (defun neomoon-presence--wisp-wanted ()
   "Who should be out, as (ID ROLE MOOD SPOT PARENT).
 Each session first, then each live subagent in the mood of its state,
@@ -341,7 +350,7 @@ its own host: a role of another host is out here only on a travel."
   (let (roles agents)
     (dolist (key (and (not (neomoon-presence--wisp-undrawn-p)) (neomoon-state-keys)))
       (when (and (string-prefix-p "session/" key) (not (neomoon-role-host (substring key 8))))
-        (let ((role (substring key 8)) (mood (neomoon-presence--wisp-mood key)))
+        (let* ((role (substring key 8)) (mood (neomoon-presence--wisp-mood key)) (jobs (and mood (neomoon-board--open-jobs role))))
           (when mood
             (pcase (and (not (eql mood 2)) (neomoon-presence--travel-phase role)) ; one that asks the user is here
               ('away)
@@ -349,7 +358,7 @@ its own host: a role of another host is out here only on a travel."
               (_ (let ((s (neomoon-presence--wisp-shape role mood (neomoon-presence--wisp-spot role mood))))
                    (push (list role role (car s) (cdr s) nil) roles))))
             (dolist (a (neomoon-get key 'agents))
-              (when-let* ((m (cdr (assoc (alist-get 'state a) '(("running" . 1) ("paused" . 5) ("queued" . 0) ("lost" . 4))))))
+              (when-let* ((m (neomoon-presence--wisp-agent-mood a jobs)))
                 (let* ((id (concat role "/" (alist-get 'id a)))
                        (s (neomoon-presence--wisp-shape id m (or (neomoon-presence--wisp-row role (alist-get 'parent_block a))
                                                    (neomoon-presence--wisp-corner)))))
@@ -682,7 +691,7 @@ With QUIET only learn what is there."
 (defconst neomoon-presence--mail-burst 2.0 "Seconds within which the same two wisps show one message.")
 (defconst neomoon-presence--mail-lines 60 "Newest lines of an inbox that are looked at.")
 (defconst neomoon-presence--mail-nobody '("host" "editor" "update") "Senders on the bus that are no agent.")
-(defconst neomoon-presence--mail-live '("running" "paused" "queued") "The states of a subagent at work.")
+(defconst neomoon-presence--mail-live '("running" "queued") "The states of a subagent at work.")
 (defvar neomoon-presence--mail-seen (make-hash-table :test #'equal)
   "What was there at the last look, under (KIND . NAME).")
 (defvar neomoon-presence--mail-last (make-hash-table :test #'equal)
