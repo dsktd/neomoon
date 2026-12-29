@@ -1858,35 +1858,27 @@ when given, is the gutter's instead."
                               (neomoon-transcript-colour :you) at lead "You" nil
                               (and (alist-get 'queued b) (neomoon-transcript-busy-mark))))))
 
-(defconst neomoon-transcript--hold-cap 200 "Characters a `[' is held back at most while its reply streams.")
-
-(defun neomoon-transcript-hold (text done)
-  "Hold back a half-written link or button of TEXT: (SHOWN . HELD).
-While the reply streams (DONE nil) a `[' at a word boundary is held until it
-resolves: at `]' not followed by `(' (plain brackets), at the `)' after `](',
-at a blank line or after `neomoon-transcript--hold-cap' characters.  Never
-inside a fence or backticks.  HELD is non-nil when SHOWN is cut short."
-  (if done (cons text nil)
-    (let ((i 0) (n (length text)) (fence nil) (tick nil) start url)
-      (while (< i n)
-        (let ((c (aref text i)) (bol (or (= i 0) (eq (aref text (1- i)) ?\n))))
-          (cond
-           ((and start (or (>= (- i start) neomoon-transcript--hold-cap)
-                           (and bol (eq c ?\n))))
-            (setq start nil))
-           ((and start (not url) (eq c ?\]) (< (1+ i) n))
-            (if (eq (aref text (1+ i)) ?\() (setq url t i (1+ i)) (setq start nil)))
-           ((and start url (eq c ?\))) (setq start nil url nil))
-           ((and bol (not start) (string-prefix-p "```" (substring text i (min n (+ i 3)))))
-            (setq fence (not fence) i (+ i 2)))
-           (fence)
-           ((eq c ?`) (setq tick (not tick)))
-           ((eq c ?\n) (setq tick nil))
-           ((and (eq c ?\[) (not start) (not tick)
-                 (or (= i 0) (string-match-p "[[:space:][:punct:]]" (string (aref text (1- i))))))
-            (setq start i url nil))))
-        (setq i (1+ i)))
-      (if start (cons (substring text 0 start) t) (cons text nil)))))
+(defun neomoon-transcript-hold (text)
+  "TEXT of a reply that streams, cut before a `[' that is not whole yet.
+A `[' at a word boundary is whole at the `]' that matches it, or at the `)'
+when `(' follows that; a newline ends it as it is, so only the last line
+counts.  Never inside a fence or backticks."
+  (let* ((i (if-let* ((nl (cl-position ?\n text :from-end t))) (1+ nl) 0))
+         (n (length text)) (at 0) (depth 0) fence tick start url)
+    (while (string-match "^```" text at) (setq fence (not fence) at (match-end 0)))
+    (while (and (not fence) (< i n))
+      (let ((c (aref text i)))
+        (cond
+         (url (when (eq c ?\)) (setq start nil url nil)))
+         ((eq c ?`) (setq tick (not tick)))
+         (tick)
+         ((eq c ?\[)
+          (cond (start (cl-incf depth))
+                ((or (= i 0) (string-match-p "[[:space:][:punct:]]" (string (aref text (1- i))))) (setq start i depth 1))))
+         ((and start (eq c ?\]) (= 0 (cl-decf depth)) (< (1+ i) n))
+          (if (eq (aref text (1+ i)) ?\() (setq url t) (setq start nil)))))
+      (cl-incf i))
+    (substring text 0 start)))
 
 (defun neomoon-transcript--table-room (block)
   "The columns a table in BLOCK may use where this buffer shows, nil without one.
@@ -1900,12 +1892,11 @@ It is in the node's data, so that another width draws the table again."
   (pcase-let* ((`(,_ ,b ,at ,_state ,lead . ,span) data) (span (car span))
                (new (eq span 'bar))
                (text (let ((neomoon-transcript--bar (and new (neomoon-transcript-glyph :new-bar)))
-                           (h (neomoon-transcript-hold (or (alist-get 'text b) "") (not (equal (alist-get 'state b) "open")))))
+                           (open (equal (alist-get 'state b) "open")) (said (or (alist-get 'text b) "")))
                        (neomoon-transcript--said
                         (concat (let ((neomoon-widget-context (cons role (alist-get 'id b)))
                                       (neomoon-md-room (or (neomoon-transcript--table-room b) neomoon-md-room)))
-                                  (neomoon-md-render (neomoon-transcript--unmarked (car h) (equal (alist-get 'state b) "open"))))
-                                (and (cdr h) (propertize "[…" 'face (neomoon-transcript-face 'note)))
+                                  (neomoon-md-render (neomoon-transcript--unmarked (if open (neomoon-transcript-hold said) said) open)))
                                 "\n")
                         (neomoon-role-colour role) at lead (neomoon-role-name role) span))))   ; the bar just stops: a wrapped last line had no right closer (12-15)
     (when new (put-text-property 0 (length text) 'neomoon-unread (alist-get 'id b) text))
