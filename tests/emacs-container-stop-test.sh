@@ -5,7 +5,7 @@
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d)
-trap 'kill $(cat "$t"/*.pid 2>/dev/null) 2>/dev/null; rm -rf "$t"' EXIT
+trap 'kill $(cat "$t"/*.pid 2>/dev/null) 2>/dev/null || true; rm -rf "$t"' EXIT
 mkdir -p "$t/bin" "$t/home/claude/.services/emacs" "$t/home/claude/.services/claude-neomacs"
 touch "$t/home/claude/.services/emacs/disabled" "$t/home/claude/.services/claude-neomacs/disabled"
 # stub: `list` names a graceful and a stubborn service; `stop` TERMs, waits STOP_WAIT, then KILLs
