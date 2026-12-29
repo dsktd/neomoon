@@ -12,6 +12,7 @@ use anyhow::Result;
 use anyhow::ensure;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
+use serde_json::Value;
 use serde_json::json;
 
 use crate::Store;
@@ -185,6 +186,19 @@ impl Store {
     ) -> Result<()> {
         let (run, input, _held) = self.lock_input(session)?;
         self.write_stored(session, run, &input)
+    }
+
+    /// Ask claude itself for something, now: a request is not stored, as the next run has no use for it.
+    pub(crate) fn control(
+        &mut self,
+        session: &str,
+        request: &Value,
+    ) -> Result<()> {
+        let (run, mut input, _held) = self.lock_input(session)?;
+        self.write_stored(session, run, &input)?;
+        let line = json!({"type": "control_request", "request_id": uuid()?, "request": request});
+        input.write_all(format!("{line}\n").as_bytes())?;
+        Ok(())
     }
 
     /// The current run's input file and the lock of all who write it or start the next run. The

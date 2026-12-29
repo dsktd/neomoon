@@ -28,6 +28,7 @@
 
 mod bus;
 mod compact;
+mod control;
 mod follow;
 mod keep;
 mod sandbox;
@@ -37,6 +38,7 @@ mod show;
 mod start;
 pub mod sys;
 mod tell;
+mod trouble;
 mod watch;
 
 use std::fs;
@@ -54,6 +56,7 @@ use rusqlite::Transaction;
 use rusqlite::TransactionBehavior;
 
 pub use bus::Bus;
+pub use control::Pipes;
 pub use follow::CUT;
 pub use follow::Followed;
 pub use sandbox::Mode;
@@ -96,6 +99,12 @@ CREATE TABLE IF NOT EXISTS wanted (
 );
 CREATE TABLE IF NOT EXISTS nearly_full ( -- was told that its context is, until the next compaction
     session TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS troubles ( -- its last turn ended as the API did not answer
+    session TEXT PRIMARY KEY,
+    lost INTEGER NOT NULL,         -- 1: no connection, 0: it did not serve
+    ended INTEGER NOT NULL,        -- when, in seconds since 1970
+    sends INTEGER NOT NULL         -- how often the session was sent on since
 );
 CREATE TABLE IF NOT EXISTS taken ( -- what was brought from 1.0's bus
     session TEXT NOT NULL,

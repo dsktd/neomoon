@@ -99,7 +99,10 @@ fn a_session_that_asks_is_compacted_and_goes_on() {
     let store = w.print(&[ends(ask), ends(ask)]);
     let said = given(&store, 1);
     assert_eq!(said.len(), 2);
-    assert_eq!(said[0], "/compact step 2", "in no envelope: it is a command");
+    assert_eq!(
+        said[0], "/compact step 2",
+        "in no envelope: it is a command"
+    );
     assert!(said[1].starts_with("<message from=\"neomoon\">\nYour context was compacted"));
 
     // compacted, and claude names only the second one

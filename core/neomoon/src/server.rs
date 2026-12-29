@@ -23,11 +23,13 @@ use serde_json::Value;
 use serde_json::json;
 
 use crate::NEOMOON;
+use crate::Pipes;
 use crate::Store;
 use crate::Watch;
 use crate::immediate;
 use crate::keep::Keeper;
 use crate::sys;
+use crate::trouble::Recovery;
 
 /// Each check by its name. None of them calls a model or touches a session of the store.
 pub fn checks(dir: &Path) -> [(&'static str, Result<()>); 2] {
@@ -156,13 +158,24 @@ fn answer(
 fn catch_up(
     store: &mut Store,
     watch: &Watch,
+    pipes: &mut Pipes,
     failing: &mut Failing,
 ) -> Result<()> {
     let wanted = store.wanted()?;
+    pipes.keep(|id| wanted.contains_key(id));
     for session in store.sessions()? {
         let id = &session.id;
         // a spec that cannot be read is told of by the keeper
         let spec = wanted.get(id).and_then(|file| store.load_spec(file).ok());
+        let bus = spec.and_then(|spec| spec.bus);
+        // whatever fails below: a pipe that is not read would wake this program without end
+        let asked = match &bus {
+            Some(bus) => pipes.take(store, id, Path::new(&bus.stream)),
+            None => {
+                pipes.keep(|other| other != id);
+                Ok(())
+            }
+        };
         // watched first and read then
         let done = watch.add(&store.session_dir(id)).and_then(|()| {
             let len = fs::metadata(store.journal_path(id, session.run))?.len();
@@ -172,16 +185,16 @@ fn catch_up(
             }
             // what the journal gave cause to say, and what a killed `say` left
             store.flush(id)?;
-            match spec.and_then(|spec| spec.bus) {
+            match &bus {
                 Some(bus) => {
                     // first what claude did, whatever becomes of what is said to it
                     store.show(id, Path::new(&bus.stream))?;
-                    store.take_bus(id, &bus, watch)
+                    store.take_bus(id, bus, watch)
                 }
                 None => Ok(()),
             }
         });
-        match done {
+        match done.and(asked) {
             Ok(()) => {
                 failing.remove(id);
             }
@@ -209,14 +222,18 @@ pub fn serve(dir: &Path) -> Result<()> {
     let mut watch = Watch::new(&sessions)?;
     let mut failing = Failing::new();
     let mut keeper = Keeper::default();
-    let fds = [signals.as_raw_fd(), watch.as_raw_fd(), listener.as_raw_fd()];
+    let mut recovery = Recovery::default();
+    let mut pipes = Pipes::default();
     let mut asked = false;
     loop {
         // at each wake: a question tries every session again, so what it is told is fresh
-        if let Err(e) = catch_up(&mut store, &watch, &mut failing) {
+        if let Err(e) = catch_up(&mut store, &watch, &mut pipes, &mut failing) {
             eprintln!("{e:#}");
         }
         if let Err(e) = keeper.look(&mut store) {
+            eprintln!("{e:#}");
+        }
+        if let Err(e) = recovery.look(&mut store) {
             eprintln!("{e:#}");
         }
         if asked {
@@ -228,13 +245,17 @@ pub fn serve(dir: &Path) -> Result<()> {
                 eprintln!("a question: {e:#}");
             }
         }
-        let ready = sys::poll(&fds, keeper.due())?;
+        let mut fds = vec![signals.as_raw_fd(), watch.as_raw_fd(), listener.as_raw_fd()];
+        fds.extend(pipes.fds());
+        let ready = sys::poll(&fds, keeper.due().into_iter().chain(recovery.due()).min())?;
         if ready[0] && !sys::taken(&signals).is_empty() {
             return Ok(());
         }
-        if ready[1] {
+        if ready[1] || ready[3..].contains(&true) {
             // claude writes a reply in many small pieces: some at a time, not a commit for each
             thread::sleep(Duration::from_millis(100));
+        }
+        if ready[1] {
             watch.wait()?;
         }
         asked = ready[2];

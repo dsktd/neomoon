@@ -20,6 +20,7 @@ use crate::immediate;
 use crate::run_of;
 use crate::say::NEOMOON;
 use crate::say::insert;
+use crate::trouble;
 
 /// What a new run is told when the turn before it has no result.
 pub const CUT: &str =
@@ -201,6 +202,7 @@ fn apply(
         }
         Some("result") => {
             compact::wish(db, session, run, &event)?;
+            trouble::turn_ended(db, session, &event)?;
             "idle"
         }
         _ => return Ok(()),

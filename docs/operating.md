@@ -551,10 +551,16 @@ A fourth, `bus`, gives a wanted session what 1.0 has for its role: `{"words": <f
 as anything in a container can write there. `words` holds the user's words (`user/<device>/<time>`, marks in
 `user-state/`), which come as `from="user"`: it must be a folder outside `~/claude` that only the editor is given.
 `stream` is the role's folder of that name: what the session does is copied into its `stream.jsonl`, which
-`neomoond session follow <role>` serves to the screens. No broker of 1.0 may run for that role then.
+`neomoond session follow <role>` serves to the screens. The pipe `in` there takes three requests of the
+screens (end the turn, commands to the background, stop an agent) and nothing else. No broker of 1.0 may
+run for that role then.
 
 A session is told once when its context reaches 300k tokens. When the last line of a reply is
 `<!-- compact: what to keep -->`, it is compacted after the turn and then told to go on with its work.
+
+A wanted session whose turn ended because the API could not be reached is sent on once a connection comes up
+again; one that the API did not serve (a 5xx) after 1, 5 and 15 minutes. After three times without a turn that
+works it is left alone. A usage limit or a refused login is the user's to settle, and nothing is sent then.
 
 ## `neom-report`
 
