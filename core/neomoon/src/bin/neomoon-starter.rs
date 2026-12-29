@@ -467,6 +467,8 @@ impl Starter {
             }
             Err(e) => {
                 self.suspects.insert(n, format!("cannot start: {e}"));
+                // no child and no event will wake for the next one
+                self.wait = Some((n, Instant::now()));
             }
         }
     }
