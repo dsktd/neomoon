@@ -172,7 +172,7 @@ path, names = sys.argv[1], sys.argv[2:]
 server = socket.socket(socket.AF_UNIX); server.bind(path + ".new"); server.listen(); os.rename(path + ".new", path)
 while True:
     conn, _ = server.accept()
-    conn.recv(24)
+    if not conn.recv(24): conn.close(); continue
     for i, name in enumerate(names):
         text = name.encode() + b"\0"; text += b"\0" * (-len(text) % 4)
         body = struct.pack("=II", i + 1, len(name) + 1) + text + struct.pack("=I", 1)
@@ -200,6 +200,17 @@ echo '{"wayland_unfiltered":true}' > "$tmp/config.json"
 WAYLAND=$tmp/wl/raw doctor json > "$tmp/out" 2> "$tmp/err" || true
 is neomoon.wayland warn "unfiltered on purpose"
 ok "the Wayland socket: filtered is ok, virtual input or screen copy behind it fails, the opt-out warns"
+
+# The editor daemon: asked now, whatever the last call recorded
+mkdir -p "$s/editor"; echo gnu > "$s/editor/use"
+echo '{"want":"gnu","using":"gnu","reason":"","service":"emacs"}' > "$s/editor/state.json"
+doctor json > "$tmp/out" 2> "$tmp/err" || true
+is neomoon.editor fail "wanted gnu, it does not answer"
+compositor "$s/emacs/socket"
+doctor json > "$tmp/out" 2> "$tmp/err" || true
+is neomoon.editor ok "using gnu"
+rm -r "$s/editor"
+ok "the editor daemon: a record from before is not believed, in either direction"
 
 # The local model: no row undeclared; ok when /models lists the model; fail without it or without an answer
 [ "$(jq '[.checks[] | select(.id == "neomoon.local-model")] | length' "$tmp/out")" = 0 ] || fail "a local-model row while undeclared"
