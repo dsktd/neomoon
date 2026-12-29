@@ -12,14 +12,12 @@ f = load("feed", SRC)
 
 
 class OntrackTest(unittest.TestCase):
-    TARGET = {"deadline": "2026-12-05T20:00-05:00", "end_pct": 100, "shape": "front"}
-    DEADLINE = datetime.fromisoformat("2026-12-05T20:00-05:00").timestamp()  # 100 h after NOW
-    NOW = DEADLINE - 100 * 3600
+    RESET = datetime(2026, 12, 5, 20).timestamp()  # Saturday, 100 h after NOW
+    NOW = RESET - 100 * 3600
 
-    def week(self, used, rate, target=None):
-        out = f.ontrack_topics({"seven_day": {"used": used, "last_24h_per_hour": rate}},
-                               target or self.TARGET, self.NOW)
-        return out["stage.budget.ontrack"]
+    def week(self, used, rate):
+        week = {"used": used, "last_24h_per_hour": rate, "resets_at": self.RESET}
+        return f.ontrack_topics({"seven_day": week}, self.NOW)["stage.budget.ontrack"]
 
     def test_verdicts(self):
         self.assertEqual(self.week(10, 0.9)["verdict"], "on track")  # 100% at the deadline
@@ -29,7 +27,7 @@ class OntrackTest(unittest.TestCase):
         self.assertEqual(self.week(10, 0.9)["projected"], 100)
 
     def test_runs_out_only_when_more_than_6h_early(self):
-        # 90 points left at 1.0/h: 100% 90 h in, 10 h before the deadline.
+        # 90 points left at 1.0/h: 100% 90 h in, 10 h before the reset.
         near = self.week(10, 0.95)
         self.assertEqual((near["runs_out"], near["exhausted_at"]), (None, None))
         slow = self.week(10, 1.0)  # 100% 90 h in, 10 h early
@@ -38,14 +36,9 @@ class OntrackTest(unittest.TestCase):
         self.assertEqual((fast["verdict"], fast["runs_out"]), ("too fast", "Thu 13:00"))
         self.assertEqual(fast["exhausted_at"], self.NOW + 45 * 3600)
 
-    def test_end_pct_scales_the_bands(self):
-        t = {**self.TARGET, "end_pct": 50}
-        self.assertEqual(self.week(10, 0.4, t)["verdict"], "on track")  # 50%
-
-    def test_no_forecast_or_target(self):
-        self.assertEqual(f.ontrack_topics({}, self.TARGET, self.NOW), {})
-        self.assertEqual(f.ontrack_topics({"seven_day": {"used": 1}}, self.TARGET, self.NOW), {})
-        self.assertEqual(f.ontrack_topics({"seven_day": {"used": 1, "last_24h_per_hour": 1}}, None, self.NOW), {})
+    def test_no_forecast(self):
+        self.assertEqual(f.ontrack_topics({}, self.NOW), {})
+        self.assertEqual(f.ontrack_topics({"seven_day": {"used": 1}}, self.NOW), {})
 
 
 class UsageTest(unittest.TestCase):

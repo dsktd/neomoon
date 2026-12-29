@@ -14,11 +14,10 @@ topics and sends only those whose value changed, as bus messages to `stage` (top
     stage.usage.7d_days                 the 7d used at each day's peak, the last 8 days, oldest first
     stage.budget.advice                the governor's last advice, one line of text
     stage.budget.ontrack               {projected, by, exhausted_at, runs_out, verdict}: the 7d used
-                                       plus the forecast's 24 h rate times the hours to the governor's
-                                       deadline (target.json), against its end_pct; `by` is the
-                                       deadline as "Sat 20:00"; verdict is "on track" (90-110% of
-                                       end_pct), "under", or "too fast" (over 110%, or end_pct hit
-                                       more than 6 h before the deadline, then `runs_out` is set)
+                                       plus the forecast's 24 h rate times the hours to the week's
+                                       reset; `by` is the reset as "Sat 20:00"; verdict is "on track"
+                                       (90-110%), "under", or "too fast" (over 110%, or 100% hit more
+                                       than 6 h before the reset, then `runs_out` is set)
 
     feed.py loop | once [print]
 """
@@ -37,11 +36,10 @@ HOME = Path.home()
 SERVICES = HOME / "claude/.services"
 USAGE_DB = SERVICES / "usage-db/usage.sqlite"
 BUDGET = SERVICES / "budget-governor/state.json"
-TARGET = SERVICES / "budget-governor/target.json"
 PROJECT = HOME / ".claude/projects" / str(HOME / "claude").replace("/", "-")
 FORECAST = "http://127.0.0.1:8420/forecast.json"
 TICK = 5
-EARLY = 6 * 3600  # hitting the goal this long before the deadline is too fast
+EARLY = 6 * 3600  # using the week up this long before its reset is too fast
 QUIET_AFTER = 600  # a subagent whose transcript is quiet this long is gone (the board's rule)
 TAIL = 65536
 MSG_MAX = 500  # the bus keeps the first 500 bytes of a message
@@ -104,29 +102,26 @@ def changed(prev, new):
     return {k: v for k, v in new.items() if prev.get(k, object()) != v}
 
 
-def ontrack_topics(forecast, target, now):
-    """The 7d projection to the governor's deadline against its end_pct, or {}.
+def ontrack_topics(forecast, now):
+    """The 7d projection to the week's reset, or {}.
 
-    The rate is the forecast's 24 h average: steadier than its 3 h rate, and the governor's own
-    rate is per agent, not a total."""
+    The rate is the forecast's 24 h average: steadier than its 3 h rate."""
     week = forecast.get("seven_day") if isinstance(forecast, dict) else None
     try:
-        used, rate = float(week["used"]), float(week["last_24h_per_hour"])
-        end = float(target["end_pct"])
-        deadline = datetime.fromisoformat(target["deadline"])
-        if deadline.tzinfo is None or end <= 0:
-            return {}
+        used, rate, reset = float(week["used"]), float(week["last_24h_per_hour"]), float(week["resets_at"])
     except (TypeError, KeyError, ValueError):
         return {}
-    left = max(0.0, (deadline.timestamp() - now) / 3600)
-    proj = used + rate * left
-    out = now + (end - used) / rate * 3600 if rate > 0 and used < end else None
-    early = out is not None and deadline.timestamp() - out > EARLY and out > now
-    verdict = "too fast" if early or proj > 1.1 * end else "under" if proj < 0.9 * end else "on track"
+    proj = used + rate * max(0.0, (reset - now) / 3600)
+    out = now + (100 - used) / rate * 3600 if rate > 0 and used < 100 else None
+    early = out is not None and reset - out > EARLY and out > now
+    verdict = "too fast" if early or proj > 110 else "under" if proj < 90 else "on track"
     return {"stage.budget.ontrack": {
-        "projected": round(proj), "by": deadline.strftime("%a %H:%M"), "verdict": verdict,
-        "exhausted_at": round(out) if early else None,
-        "runs_out": datetime.fromtimestamp(out, deadline.tzinfo).strftime("%a %H:%M") if early else None}}
+        "projected": round(proj), "by": clock(reset), "verdict": verdict,
+        "exhausted_at": round(out) if early else None, "runs_out": clock(out) if early else None}}
+
+
+def clock(ts):
+    return datetime.fromtimestamp(ts).strftime("%a %H:%M")
 
 
 # --- reading ---------------------------------------------------------------------------------------
@@ -154,7 +149,7 @@ def read_forecast():
     try:
         with urllib.request.urlopen(FORECAST, timeout=2) as r:
             forecast = json.load(r)
-        return ontrack_topics(forecast, read_json(TARGET), time.time())
+        return ontrack_topics(forecast, time.time())
     except (OSError, ValueError):
         return {}
 
