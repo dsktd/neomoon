@@ -818,6 +818,37 @@ A hidden view is drawn when it is shown; windows keep their places."
   (define-keymap "<mouse-1>" #'neomoon-widget-press "RET" #'neomoon-widget-press)
   "The keymap every widget string carries.")
 
+;; A button takes the whole press.  Without this the mouse's down starts evil's drag, which selects at any
+;; movement and at a double click, from a place that a redraw meanwhile moved (the user, 12-28).
+
+(defvar neomoon-widget--down nil "(ACTION . POSITION) of the button the mouse went down on.")
+
+(defun neomoon-widget-down (event)
+  "Hold the button under EVENT until the mouse is up; nothing is selected."
+  (interactive "e")
+  (deactivate-mark)
+  (mouse-set-point event)
+  (let ((from (event-start event)) (map (make-sparse-keymap)))
+    (setq neomoon-widget--down (cons (neomoon-widget-at (posn-point from)) from))
+    (dolist (key '([mouse-1] [double-mouse-1] [triple-mouse-1] [drag-mouse-1] [double-drag-mouse-1] [triple-drag-mouse-1]))
+      (define-key map key #'neomoon-widget-up))
+    (set-transient-map map)))
+
+(defun neomoon-widget-up (event)
+  "Press the button that is held, unless the mouse left its place by EVENT.
+The place is the pixel's: the text under it may have moved since."
+  (interactive "e")
+  (let* ((from (cdr neomoon-widget--down)) (to (event-end event)) (a (posn-x-y from)) (b (posn-x-y to)))
+    (when (and a b (eq (posn-window from) (posn-window to))
+               (<= (max (abs (- (car a) (car b))) (abs (- (cdr a) (cdr b)))) double-click-fuzz))
+      (with-current-buffer (window-buffer (posn-window from))
+        (neomoon-widget-run (car neomoon-widget--down))))))
+
+;; not in the defvar: a reload gives them to the map that drawn buttons hold
+(dolist (key '([down-mouse-1] [double-down-mouse-1] [triple-down-mouse-1]))
+  (define-key neomoon-widget-map key #'neomoon-widget-down))
+(put 'neomoon-widget-down 'ignored-mouse-command t)   ; a finger that starts on a button still scrolls
+
 ;; A press that lasted is a selection that went nowhere, not a click (the user, 12-24).  The commands
 ;; with the property `neomoon-click' press something in the text; a hold button has its own gesture.
 
@@ -839,6 +870,7 @@ nil: every click presses.  A phone's taps always do.")
 
 (add-hook 'pre-command-hook #'neomoon-click-keep)
 (put 'neomoon-widget-press 'neomoon-click t)
+(put 'neomoon-widget-up 'neomoon-click t)
 (put 'neomoon-md-open-link 'neomoon-click t)
 
 (defvar neomoon-widget-confirm-maps nil
