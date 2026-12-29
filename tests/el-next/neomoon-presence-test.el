@@ -88,12 +88,12 @@
                                     (agents . ,(cl-loop for st in states for i from 0
                                                         collect `((id . ,(format "x%d" i)) (state . ,st)))))))
 
-(ert-deftest neomoon-presence-wisp-five-live-agents-fill-four-slots-and-count-the-overflow ()
+(ert-deftest neomoon-presence-wisp-one-agent-more-than-the-slots-is-counted-as-overflow ()
   (neomoon-presence-test--wisp-with
    (let ((neomoon-presence--overflow nil))
-     (neomoon-presence-test--wisp-agents "running" "running" "running" "running")
+     (apply #'neomoon-presence-test--wisp-agents (make-list neomoon-presence-wisp-slots "running"))
      (neomoon-presence-wisp-start)
-     (should (= 4 (length neomoon-presence--wisps)))
+     (should (= neomoon-presence-wisp-slots (length neomoon-presence--wisps)))
      (should (eql 1 neomoon-presence--overflow))
      (should (string-suffix-p " +1" (neomoon-presence-wisp-label (car neomoon-presence--wisps)))))))
 
@@ -423,7 +423,7 @@
    (neomoon-presence-test--mail-doc "a" '(("x0" "running")))
    (should (equal '(("a" . "a/x0")) (neomoon-presence-test--mail-pairs)))
    ;; drawn in the child's slot: the parent's slot, dots towards it, the family thread there
-   (should (= (car (neomoon-presence-test--mail-code "a/x0")) (+ 1 0 4 8)))
+   (should (= (car (neomoon-presence-test--mail-code "a/x0")) (+ 1 0 8 16)))
    (should (gethash 'neomoon-presence-mail neomoon-sched--pending))
    (neomoon-presence-test--mail-end)
    (should-not neomoon-presence--mail-now)

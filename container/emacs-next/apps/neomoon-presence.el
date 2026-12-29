@@ -25,7 +25,7 @@
 
 ;; Five apps, one `neomoon-app' form each, so each switches off alone; :was names
 ;; the id it had (`nm-wisp', `nm-wisp-persona', `nm-moments', `nm-behavior'),
-;; which `neomoon-apps-disabled' still takes: wisp (four slots, one layer, and the
+;; which `neomoon-apps-disabled' still takes: wisp (six slots, one layer, and the
 ;; family threads), persona (recipes, and Haiku picking one), moments (one-shot
 ;; flourishes), edit (a wisp flies to the edit of a file shown, and leaves a mark)
 ;; and behavior (SPC t v, and Vibe's dimming layer).
@@ -154,9 +154,10 @@ reads; :place says where the wisp W is drawn now, :drop forgets the game.")
 ;; What is out, where each goes and what it feels, and the sync that makes the
 ;; wisps out the ones wanted.
 
-(defconst neomoon-presence-wisp-slots 4
-  "Wisps at a time.  Each takes three of the renderer's 40 vec4 uniforms.
-The layer has one more for its switches, `wk', and a game's own.")
+(defconst neomoon-presence-wisp-slots 6
+  "Wisps at a time, of every session and subagent together.
+Each takes three of the renderer's 40 vec4 uniforms.  The layer has one
+more for its switches, `wk', and a game's own.")
 (defconst neomoon-presence--wisp-fade 1.3 "Seconds a wisp takes to fade out, as the shader has it.")
 (defconst neomoon-presence--wisp-reach 56.0 "Pixels from a wisp's place within which a right-click is its.")
 (defconst neomoon-presence--wisp-moods '(calm accent warn done bad)
@@ -740,19 +741,19 @@ for a receiver that fades, within a burst, or with enough under way."
 
 (defun neomoon-presence--mail-uniform (w)
   "What wisp W's uniform says of the message it draws, as (CODE . START).
-CODE is 0 with none, else 1 plus the other end's slot, 4 when the dots run
-towards W and 8 when a family thread joins the two already."
+CODE is 0 with none, else 1 plus the other end's slot, 8 when the dots run
+towards W and 16 when a family thread joins the two already."
   (let* ((id (plist-get w :id))
          (m (and neomoon-presence-mail
                  (cl-find id neomoon-presence--mail-now :key (lambda (m) (plist-get m :carrier)) :test #'equal)))
          (o (and m (neomoon-presence--wisp-find (plist-get m :partner)))))
     (if (not o) '(0 . 0)
       (cons (+ 1 (plist-get o :slot)
-               (if (equal id (plist-get m :to)) 4 0)
+               (if (equal id (plist-get m :to)) 8 0)
                (if (and (memq 'tether neomoon-presence-wisp-family)
                         (not (plist-get w :fade)) (not (plist-get o :fade))
                         (or (equal (plist-get w :parent) (plist-get o :id)) (equal (plist-get o :parent) id)))
-                   8 0))
+                   16 0))
             (neomoon-fx-time (plist-get m :at))))))
 
 (defun neomoon-presence--mail-to (key to)
@@ -1251,27 +1252,27 @@ fn wthread(pl: vec2<f32>, ab: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(distance(pl, ab * clamp(along / len, 0.0, 1.0)), along);
 }
 
-// the message slot i draws, between it and slot m % 4: c.z is 2 (m + 1), c.w its start.  m has 4
-// when the dots run towards this wisp, 8 when a family thread is there already, else a passing one
+// the message slot i draws, between it and slot m % 8: c.z is 2 (m + 1), c.w its start.  m has 8
+// when the dots run towards this wisp, 16 when a family thread is there already, else a passing one
 // is drawn.  The dots run from the sender in its colour, their front there in 1.2 s; all of it
 // fades in and out in 1.5 s
 fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> vec3<f32> {
   let m = i32(floor(c.z / 2.0)) - 1;
   let age = t - c.w;
   if (m < 0 || age < 0.0 || age > 1.5) { return vec3<f32>(0.0); }
-  let other = wisp_pos(m % 4, t);
+  let other = wisp_pos(m % 8, t);
   let ab = other.xy - h;
   let len = max(length(ab), 1.0);
   let th0 = wthread(pl, ab);
-  let back = (m / 4) % 2 == 1;
+  let back = (m / 8) % 2 == 1;
   let along = select(th0.y, len - th0.y, back);
   var th = 0.0;
-  if (m < 8) { th = exp(-th0.x * th0.x / 1.2) * 0.22; }
+  if (m < 16) { th = exp(-th0.x * th0.x / 1.2) * 0.22; }
   if (along > 0.0 && along < len && along < len * smoothstep(0.0, 1.0, age / 1.2)) {
     let ph = fract((along - age * 90.0) / 18.0) - 0.5;
     th = th + exp(-ph * ph * 108.0) * exp(-th0.x * th0.x / 1.5) * 0.5;
   }
-  let ink = select(rgb, wisp_ink(m % 4), back);
+  let ink = select(rgb, wisp_ink(m % 8), back);
   return ink * th * other.z * min(1.0, age / 0.15) * (1.0 - smoothstep(1.2, 1.5, age));
 }
 
