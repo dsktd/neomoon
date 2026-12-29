@@ -4,10 +4,10 @@
 //! client holding a snapshot and the deltas after it ends where the owner is.
 //!
 //! Besides Claude Code's own lines, `fold` takes `{"type":"shim_read","block"}` (the hub's, which has checked it and
-//! keeps it beside the journal, not in it) and five lines the broker writes itself:
+//! keeps it beside the journal, not in it) and six lines the broker writes itself:
 //! `{"type":"shim_user","text","device","heard"?,"resend"?}` (heard: taken in by a hook, never queued; resend: the
 //! broker sent it after a trouble), `{"type":"shim_permission","id","state","by"}`, `{"type":"shim_restart","epoch"}`,
-//! `{"type":"shim_note","text"}` and `{"type":"shim_trouble","kind"}` (why there is no HTTP answer). Any line may carry `"at"`
+//! `{"type":"shim_note","text"}`, `{"type":"shim_effort","effort","agent"?}` (`effort.rs`) and `{"type":"shim_trouble","kind"}` (why there is no HTTP answer). Any line may carry `"at"`
 //! (epoch seconds), the only clock the fold has.
 
 use std::collections::HashMap;
@@ -52,6 +52,9 @@ pub struct Session {
     pub backend: String,
     pub mode: Mode,
     pub model: String,
+    /// How hard it thinks (`low` to `max`); empty until its session file has said.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub effort: String,
     pub cwd: String,
     pub state: RunState,
     pub started: f64,
@@ -190,6 +193,11 @@ pub struct Agent {
     pub kind: String,
     pub state: String,
     pub task_id: String,
+    /// The model its own replies name; empty before the first.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub effort: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -780,11 +788,20 @@ impl Fold<'_> {
                         kind: str_at(input, "subagent_type").into(),
                         state: "running".into(),
                         task_id: String::new(),
+                        model: String::new(),
+                        effort: String::new(),
                     };
                     self.emit(Op::Add, "/agents".into(), json!(agent));
                 }
             }
             self.put(id, agent.clone(), kind, BlockState::Closed);
+        }
+        // an agent's reply names the model that runs it, whatever its call asked for
+        let model = str_at(&message, "model");
+        if let Some(i) = agent.as_ref().and_then(|id| self.state.agents.iter().position(|a| &a.id == id)) {
+            if model.starts_with("claude-") && self.state.agents[i].model != model {
+                self.set(&format!("/agents/{i}/model"), model);
+            }
         }
         if let (None, Some(u)) = (&agent, message.get("usage")) {
             let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
@@ -989,6 +1006,14 @@ impl Fold<'_> {
             }
             "shim_read" => self.set("/session/read", str_at(event, "block")),
             "shim_note" => self.note(str_at(event, "text")),
+            "shim_effort" => match str_at(event, "agent") {
+                "" => self.set("/session/effort", str_at(event, "effort")),
+                id => {
+                    if let Some(i) = self.state.agents.iter().position(|a| a.id == id) {
+                        self.set(&format!("/agents/{i}/effort"), str_at(event, "effort"));
+                    }
+                }
+            },
             "shim_restart" => {
                 self.end_turn("interrupted");
                 self.compacting(false);
@@ -1206,7 +1231,7 @@ pub fn schema() -> Value {
         },
         "$defs": {
             "session": object(json!({"v": {"const": VERSION}, "id": s, "role": s, "backend": s,
-                "mode": {"enum": ["headless", "terminal"]}, "model": s, "cwd": s,
+                "mode": {"enum": ["headless", "terminal"]}, "model": s, "effort": s, "cwd": s,
                 "state": {"enum": ["idle", "running", "waiting", "ended"]}, "started": n, "epoch": s,
                 "compacting": n, "read": s,
                 "trouble": object(json!({"kind": {"enum": ["dns", "route", "api", "limit", "auth", "other"]},
@@ -1224,7 +1249,7 @@ pub fn schema() -> Value {
             "permission": object(json!({"id": s, "block": s, "tool": s, "input": {},
                 "state": {"enum": ["asked", "allowed", "denied", "expired"]}, "by": s, "at": n})),
             "todo": object(json!({"id": s, "text": s, "state": s, "first_seen": n})),
-            "agent": object(json!({"id": s, "parent_block": s, "type": s, "state": s, "task_id": s})),
+            "agent": object(json!({"id": s, "parent_block": s, "type": s, "state": s, "task_id": s, "model": s, "effort": s})),
             "usage": object(json!({"context_tokens": {"type": "integer"}, "context_window": {"type": "integer"}, "compacted": n, "cost_usd": n,
                 "rate_limits": {"type": "object"}, "at": n})),
         },
@@ -1519,6 +1544,27 @@ mod tests {
         assert_eq!((agent(4).state.as_str(), agent(4).task_id.as_str()), ("running", "a7f3"));
         assert_eq!(agent(5).state, "running");
         assert_eq!((agent(6).state.as_str(), agent(6).task_id.as_str()), ("done", "a7f3"));
+    }
+
+    #[test]
+    fn an_agents_replies_name_its_model_and_the_broker_names_efforts() {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        let mut feed = |event: Value| {
+            fold_in_place(&mut state, &event);
+            state.clone()
+        };
+        let reply = |id: &str, agent: Value, model: &str, content: Value| {
+            json!({"type": "assistant", "parent_tool_use_id": agent, "message": {"id": id, "model": model, "content": content}})
+        };
+        let call = json!([{"type": "tool_use", "id": "toolu_1", "name": "Agent", "input": {"model": "sonnet"}}]);
+        let started = feed(reply("m1", Value::Null, "claude-opus-5-6", call));
+        assert_eq!((started.agents[0].model.as_str(), started.agents[0].effort.as_str()), ("", ""));
+        feed(reply("m2", json!("toolu_1"), "claude-haiku-4-5", json!([])));
+        feed(reply("m3", json!("toolu_1"), "<synthetic>", json!([])));
+        feed(json!({"type": "shim_effort", "effort": "max", "agent": "toolu_1"}));
+        let end = feed(json!({"type": "shim_effort", "effort": "low", "agent": null}));
+        assert_eq!((end.agents[0].model.as_str(), end.agents[0].effort.as_str()), ("claude-haiku-4-5", "max"));
+        assert_eq!(end.session.effort, "low");
     }
 
     #[test]

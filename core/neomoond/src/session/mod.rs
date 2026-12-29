@@ -13,6 +13,7 @@
 pub mod broker;
 pub mod caps;
 pub mod docs;
+pub mod effort;
 pub mod past;
 pub mod recycle;
 pub mod relay;

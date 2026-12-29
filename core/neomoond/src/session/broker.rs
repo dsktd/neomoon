@@ -754,6 +754,8 @@ pub struct Session {
     /// `busy/<role>.json` under the services dir: the busy state for the role's channel reader.
     busy_file: Option<PathBuf>,
     meter: Mutex<Meter>,
+    /// The effort last noted, of the session (the empty id) and of each agent.
+    efforts: Mutex<HashMap<String, String>>,
     /// Held from a user message's line in the journal until claude has it, so that the recovery's
     /// own never goes out beside one of the user's.
     saying: Mutex<()>,
@@ -800,6 +802,7 @@ impl Session {
             busy: AtomicBool::new(false),
             busy_file: (!role.is_empty() && !cfg!(test)).then(|| services("BUSY_DIR", "busy").join(format!("{role}.json"))),
             meter: Mutex::new(Meter::default()),
+            efforts: Mutex::new(HashMap::new()),
             saying: Mutex::new(()),
             probe: if cfg!(test) { || trouble::Kind::Other } else { trouble::probe },
             probing: AtomicBool::new(false),
@@ -1026,6 +1029,20 @@ impl Session {
         self.hub.feed(&event);
     }
 
+    /// Note in the document a changed effort of the session or agent that wrote `event`.
+    fn learn_effort(
+        &self,
+        event: &Value,
+    ) {
+        let session = event["session_id"].as_str().unwrap_or("");
+        let agent = event["parent_tool_use_id"].as_str().filter(|a| !a.is_empty());
+        let Some(effort) = super::effort::read(&home().join(".claude/projects"), session, agent) else { return };
+        let was = self.efforts.lock().unwrap().insert(agent.unwrap_or("").to_owned(), effort.clone());
+        if was.as_ref() != Some(&effort) {
+            self.shim(json!({"type": "shim_effort", "effort": effort, "agent": agent}));
+        }
+    }
+
     /// Keep one line of claude's output and act on those meant for its host.
     fn handle(
         self: &Arc<Self>,
@@ -1070,6 +1087,10 @@ impl Session {
         self.hub.feed(&event); // after the journal write above: closed blocks are on disk first
         if kind.is_empty() {
             return;
+        }
+        // its session file may trail the stream: the next reply or the turn's end reads it then
+        if turn_end || event["type"] == "assistant" {
+            self.learn_effort(&event);
         }
         if trouble::unanswered(&event) {
             self.find_out();
