@@ -1,0 +1,230 @@
+//! Neomoon 2.0, first piece: what is said to a session and what its journal says back.
+//!
+//! A state directory holds `store.sqlite` and, per session, `sessions/<id>/<run>.input` and
+//! `<run>.journal`. A run is one start of claude: it reads its input file (only ever appended to)
+//! and appends its stream-json output to its journal. Both are plain files, so a crash of this
+//! program costs nothing that the store and the files' lengths cannot say.
+
+mod follow;
+mod say;
+mod watch;
+
+use std::fs;
+use std::fs::OpenOptions;
+use std::path::Path;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::Context;
+use anyhow::Result;
+use anyhow::ensure;
+use rusqlite::Connection;
+use rusqlite::OptionalExtension;
+use rusqlite::Transaction;
+use rusqlite::TransactionBehavior;
+
+pub use follow::CUT;
+pub use follow::Followed;
+pub use say::NEOMOON;
+pub use say::envelope;
+pub use watch::Watch;
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    role TEXT NOT NULL,
+    state TEXT NOT NULL            -- idle | running (a turn without a result)
+);
+CREATE TABLE IF NOT EXISTS runs (
+    session TEXT NOT NULL,
+    n INTEGER NOT NULL,
+    journal_read INTEGER NOT NULL, -- bytes of the journal that are in this store
+    PRIMARY KEY (session, n)
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY,        -- the order of writing
+    session TEXT NOT NULL,
+    uuid TEXT NOT NULL UNIQUE,
+    sender TEXT NOT NULL,
+    text TEXT NOT NULL,
+    line TEXT NOT NULL,            -- the exact bytes for the input file
+    state TEXT NOT NULL,           -- stored | written | confirmed
+    run INTEGER NOT NULL,
+    input_len INTEGER              -- the input file's length before the line; NULL: not begun
+);
+";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Session {
+    pub id: String,
+    pub role: String,
+    pub state: String,
+    pub run: i64,
+    pub journal_read: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Message {
+    pub uuid: String,
+    pub sender: String,
+    pub text: String,
+    pub line: String,
+    pub state: String,
+    pub run: i64,
+    pub input_len: Option<i64>,
+}
+
+pub struct Store {
+    db: Connection,
+    dir: PathBuf,
+}
+
+impl Store {
+    pub fn open(dir: &Path) -> Result<Store> {
+        fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+        let db = Connection::open(dir.join("store.sqlite"))?;
+        db.busy_timeout(Duration::from_secs(10))?;
+        db.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
+        db.pragma_update(None, "synchronous", "FULL")?;
+        db.execute_batch(SCHEMA)?;
+        Ok(Store {
+            db,
+            dir: dir.to_owned(),
+        })
+    }
+
+    /// Make the session and its first run; nothing changes if it is there.
+    pub fn add_session(
+        &mut self,
+        id: &str,
+        role: &str,
+    ) -> Result<()> {
+        check_name(id)?;
+        let tx = immediate(&self.db)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO sessions VALUES (?1, ?2, 'idle')",
+            (id, role),
+        )?;
+        tx.execute("INSERT OR IGNORE INTO runs VALUES (?1, 1, 0)", [id])?;
+        tx.commit()?;
+        self.touch(id, self.run(id)?)
+    }
+
+    /// The number of the session's newest run.
+    pub fn run(
+        &self,
+        session: &str,
+    ) -> Result<i64> {
+        run_of(&self.db, session)
+    }
+
+    pub fn session_dir(
+        &self,
+        session: &str,
+    ) -> PathBuf {
+        self.dir.join("sessions").join(session)
+    }
+
+    pub fn input_path(
+        &self,
+        session: &str,
+        run: i64,
+    ) -> PathBuf {
+        self.session_dir(session).join(format!("{run}.input"))
+    }
+
+    pub fn journal_path(
+        &self,
+        session: &str,
+        run: i64,
+    ) -> PathBuf {
+        self.session_dir(session).join(format!("{run}.journal"))
+    }
+
+    pub fn sessions(&self) -> Result<Vec<Session>> {
+        let mut query = self.db.prepare(
+            "SELECT s.id, s.role, s.state, r.n, r.journal_read FROM sessions s JOIN runs r ON r.session = s.id
+             WHERE r.n = (SELECT max(n) FROM runs WHERE session = s.id) ORDER BY s.id",
+        )?;
+        let rows = query.query_map([], |r| {
+            Ok(Session {
+                id: r.get(0)?,
+                role: r.get(1)?,
+                state: r.get(2)?,
+                run: r.get(3)?,
+                journal_read: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The session's messages in the order of writing.
+    pub fn messages(
+        &self,
+        session: &str,
+    ) -> Result<Vec<Message>> {
+        let mut query = self
+            .db
+            .prepare("SELECT uuid, sender, text, line, state, run, input_len FROM messages WHERE session = ?1 ORDER BY id")?;
+        let rows = query.query_map([session], |r| {
+            Ok(Message {
+                uuid: r.get(0)?,
+                sender: r.get(1)?,
+                text: r.get(2)?,
+                line: r.get(3)?,
+                state: r.get(4)?,
+                run: r.get(5)?,
+                input_len: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Make a run's two files, so that a watcher of the directory hears of a new run.
+    fn touch(
+        &self,
+        session: &str,
+        run: i64,
+    ) -> Result<()> {
+        fs::create_dir_all(self.session_dir(session))?;
+        for path in [
+            self.input_path(session, run),
+            self.journal_path(session, run),
+        ] {
+            OpenOptions::new().append(true).create(true).open(&path)?;
+        }
+        Ok(())
+    }
+}
+
+/// A transaction that takes SQLite's write lock at once, so what it reads stays true until commit.
+fn immediate(db: &Connection) -> Result<Transaction<'_>> {
+    Ok(Transaction::new_unchecked(
+        db,
+        TransactionBehavior::Immediate,
+    )?)
+}
+
+fn run_of(
+    db: &Connection,
+    session: &str,
+) -> Result<i64> {
+    db.query_row(
+        "SELECT max(n) FROM runs WHERE session = ?1",
+        [session],
+        |r| r.get::<_, Option<i64>>(0),
+    )
+    .optional()?
+    .flatten()
+    .with_context(|| format!("no session {session:?}"))
+}
+
+/// Session ids are path components and senders go into the envelope: a small set of characters.
+fn check_name(name: &str) -> Result<()> {
+    let ok = |c: char| c.is_ascii_alphanumeric() || "-_.@:".contains(c);
+    ensure!(
+        !name.is_empty() && !name.starts_with('.') && name.chars().all(ok),
+        "not a name: {name:?}"
+    );
+    Ok(())
+}

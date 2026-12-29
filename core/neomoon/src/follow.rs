@@ -1,0 +1,169 @@
+//! What the journal says: which messages claude has, and whether a turn is open. And the step
+//! from one run to the next, which rests on both.
+
+use std::fs::File;
+use std::io;
+use std::io::BufRead;
+use std::io::BufReader;
+use std::io::Seek;
+use std::io::SeekFrom;
+use std::path::Path;
+
+use anyhow::Result;
+use anyhow::ensure;
+use rusqlite::Connection;
+use serde_json::Value;
+
+use crate::Store;
+use crate::immediate;
+use crate::run_of;
+use crate::say::NEOMOON;
+use crate::say::insert;
+
+/// What a new run is told when the turn before it has no result.
+pub const CUT: &str =
+    "Your last turn was cut: claude ended before it gave a result. It does not go on by itself.";
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Followed {
+    /// Complete lines read.
+    pub lines: usize,
+    /// The uuids these lines confirmed.
+    pub confirmed: Vec<String>,
+}
+
+impl Store {
+    /// Read the current run's journal from the stored place, complete lines only. The place and
+    /// what the lines changed are committed together.
+    pub fn follow(
+        &mut self,
+        session: &str,
+    ) -> Result<Followed> {
+        let tx = immediate(&self.db)?;
+        let run = run_of(&tx, session)?;
+        let followed = read_journal(&tx, session, run, &self.journal_path(session, run))?;
+        tx.commit()?;
+        Ok(followed)
+    }
+
+    /// Start the next run. The caller has seen to it that the old claude is gone and starts the
+    /// new one on the new run's files.
+    pub fn new_run(
+        &mut self,
+        session: &str,
+    ) -> Result<i64> {
+        let (old, _old_input) = self.lock_input(session)?;
+        let run = old + 1;
+        let tx = immediate(&self.db)?;
+        // the old journal alone says what was confirmed
+        read_journal(&tx, session, old, &self.journal_path(session, old))?;
+        tx.execute("INSERT INTO runs VALUES (?1, ?2, 0)", (session, run))?;
+        let state: String =
+            tx.query_row("SELECT state FROM sessions WHERE id = ?1", [session], |r| {
+                r.get(0)
+            })?;
+        if state == "running" {
+            insert(&tx, session, run, NEOMOON, CUT, None)?;
+            // it goes first: what is still unconfirmed moves right behind it, in its order
+            let cut = tx.last_insert_rowid();
+            tx.execute(
+                "UPDATE messages SET id = id + 1 + ?2 -
+                     (SELECT min(id) FROM messages WHERE session = ?1 AND state != 'confirmed')
+                 WHERE session = ?1 AND state != 'confirmed' AND id < ?2",
+                (session, cut),
+            )?;
+        }
+        tx.execute(
+            "UPDATE messages SET run = ?2, state = 'stored', input_len = NULL WHERE session = ?1 AND state != 'confirmed'",
+            (session, run),
+        )?;
+        tx.execute(
+            "UPDATE sessions SET state = 'idle' WHERE id = ?1",
+            [session],
+        )?;
+        tx.commit()?;
+        self.touch(session, run)?;
+        self.flush(session)?;
+        Ok(run)
+    }
+}
+
+fn read_journal(
+    db: &Connection,
+    session: &str,
+    run: i64,
+    path: &Path,
+) -> Result<Followed> {
+    let mut followed = Followed::default();
+    let mut place: i64 = db.query_row(
+        "SELECT journal_read FROM runs WHERE session = ?1 AND n = ?2",
+        (session, run),
+        |r| r.get(0),
+    )?;
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(followed),
+        Err(e) => return Err(e.into()),
+    };
+    ensure!(
+        file.metadata()?.len() >= place as u64,
+        "{} is shorter than what was read of it",
+        path.display()
+    );
+    let mut reader = BufReader::new(file);
+    reader.seek(SeekFrom::Start(place as u64))?;
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        reader.read_until(b'\n', &mut line)?;
+        // a half line waits
+        if line.last() != Some(&b'\n') {
+            break;
+        }
+        place += line.len() as i64;
+        followed.lines += 1;
+        apply(db, session, &line, &mut followed.confirmed)?;
+    }
+    db.execute(
+        "UPDATE runs SET journal_read = ?3 WHERE session = ?1 AND n = ?2",
+        (session, run, place),
+    )?;
+    Ok(followed)
+}
+
+/// One stream-json line. Lines of subagents and lines claude made up do not count.
+fn apply(
+    db: &Connection,
+    session: &str,
+    line: &[u8],
+    confirmed: &mut Vec<String>,
+) -> Result<()> {
+    let Ok(event) = serde_json::from_slice::<Value>(line) else {
+        return Ok(());
+    };
+    if event["parent_tool_use_id"].is_string() || event["isSynthetic"] == true {
+        return Ok(());
+    }
+    let state = match event["type"].as_str() {
+        Some("user") => {
+            if let Some(uuid) = event["uuid"].as_str().filter(|_| event["isReplay"] == true) {
+                let changed = db.execute(
+                    "UPDATE messages SET state = 'confirmed' WHERE session = ?1 AND uuid = ?2 AND state != 'confirmed'",
+                    (session, uuid),
+                )?;
+                if changed > 0 {
+                    confirmed.push(uuid.to_owned());
+                }
+            }
+            "running"
+        }
+        Some("assistant") => "running",
+        Some("result") => "idle",
+        _ => return Ok(()),
+    };
+    db.execute(
+        "UPDATE sessions SET state = ?2 WHERE id = ?1",
+        (session, state),
+    )?;
+    Ok(())
+}

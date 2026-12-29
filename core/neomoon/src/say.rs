@@ -1,0 +1,216 @@
+//! What is said to a session: stored first, then appended to the input file, under its flock.
+
+use std::fs::File;
+use std::fs::OpenOptions;
+use std::io;
+use std::io::Read;
+use std::io::Write;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::FileExt;
+
+use anyhow::Result;
+use anyhow::ensure;
+use rusqlite::Connection;
+use rusqlite::OptionalExtension;
+use serde_json::json;
+
+use crate::Store;
+use crate::check_name;
+
+/// The sender of what Neomoon says of itself.
+pub const NEOMOON: &str = "neomoon";
+
+/// A message with its sender. The text cannot hold a `<`, so it neither closes nor opens an
+/// envelope; the sender is a checked name.
+pub fn envelope(
+    sender: &str,
+    text: &str,
+) -> String {
+    let text = text
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    format!("<message from=\"{sender}\">\n{text}\n</message>")
+}
+
+/// Store a message for `run`; the input file is not touched.
+pub(crate) fn insert(
+    db: &Connection,
+    session: &str,
+    run: i64,
+    sender: &str,
+    text: &str,
+    input_len: Option<i64>,
+) -> Result<String> {
+    let uuid = uuid()?;
+    let content = envelope(sender, text);
+    let mut line =
+        json!({"uuid": uuid, "type": "user", "message": {"role": "user", "content": content}})
+            .to_string();
+    line.push('\n');
+    db.execute(
+        "INSERT INTO messages (session, uuid, sender, text, line, state, run, input_len)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'stored', ?6, ?7)",
+        (session, &uuid, sender, text, &line, run, input_len),
+    )?;
+    Ok(uuid)
+}
+
+/// A random (version 4) uuid.
+fn uuid() -> Result<String> {
+    let mut b = [0u8; 16];
+    File::open("/dev/urandom")?.read_exact(&mut b)?;
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    ))
+}
+
+/// Held until the file is closed.
+fn lock(file: &File) -> io::Result<()> {
+    loop {
+        // SAFETY: the descriptor is open for as long as `file` is borrowed
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } == 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+/// Bring `line` whole into the input file. What a killed writer left of it is finished; a line that
+/// is there is left alone.
+fn append(
+    db: &Connection,
+    mut file: &File,
+    id: i64,
+    line: &[u8],
+    input_len: Option<i64>,
+) -> Result<()> {
+    let len = file.metadata()?.len();
+    let start = input_len.map(|n| n as u64).filter(|&n| n <= len);
+    let mut there = Vec::new();
+    if let Some(start) = start {
+        there.resize(line.len().min((len - start) as usize), 0);
+        file.read_exact_at(&mut there, start)?;
+    }
+    let done = if !there.is_empty() && line.starts_with(&there) {
+        there.len()
+    } else {
+        // nothing of it is there: not begun, or another writer's lines stand where it was to go
+        let mut last = [b'\n'];
+        if len > 0 {
+            file.read_exact_at(&mut last, len - 1)?;
+        }
+        ensure!(
+            last == [b'\n'],
+            "the input file ends in a half line that is not this message"
+        );
+        if start != Some(len) {
+            db.execute(
+                "UPDATE messages SET input_len = ?2 WHERE id = ?1",
+                (id, len as i64),
+            )?;
+        }
+        0
+    };
+    file.write_all(&line[done..])?;
+    file.sync_data()?;
+    Ok(())
+}
+
+impl Store {
+    /// Store a message and write it. Returns its uuid.
+    pub fn say(
+        &mut self,
+        session: &str,
+        sender: &str,
+        text: &str,
+    ) -> Result<String> {
+        let uuid = self.store(session, sender, text)?;
+        self.flush(session)?;
+        Ok(uuid)
+    }
+
+    /// The first half of `say`: once this returns, the message will reach the input file.
+    pub fn store(
+        &mut self,
+        session: &str,
+        sender: &str,
+        text: &str,
+    ) -> Result<String> {
+        check_name(sender)?;
+        let (run, input) = self.lock_input(session)?;
+        // an older message first, so that this one's place is behind it
+        self.write_stored(session, run, &input)?;
+        let len = input.metadata()?.len() as i64;
+        insert(&self.db, session, run, sender, text, Some(len))
+    }
+
+    /// Write what is stored and not yet written, such as after a crash.
+    pub fn flush(
+        &mut self,
+        session: &str,
+    ) -> Result<()> {
+        let (run, input) = self.lock_input(session)?;
+        self.write_stored(session, run, &input)
+    }
+
+    /// The current run's input file, locked.
+    pub(crate) fn lock_input(
+        &self,
+        session: &str,
+    ) -> Result<(i64, File)> {
+        loop {
+            let run = self.run(session)?;
+            let path = self.input_path(session, run);
+            let file = OpenOptions::new()
+                .read(true)
+                .append(true)
+                .create(true)
+                .open(path)?;
+            lock(&file)?;
+            // a new run may have come while this waited
+            if self.run(session)? == run {
+                return Ok((run, file));
+            }
+        }
+    }
+
+    fn write_stored(
+        &self,
+        session: &str,
+        run: i64,
+        input: &File,
+    ) -> Result<()> {
+        loop {
+            let next: Option<(i64, String, Option<i64>)> = self
+                .db
+                .query_row(
+                    "SELECT id, line, input_len FROM messages
+                     WHERE session = ?1 AND run = ?2 AND state = 'stored' ORDER BY id LIMIT 1",
+                    (session, run),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let Some((id, line, input_len)) = next else {
+                return Ok(());
+            };
+            append(&self.db, input, id, line.as_bytes(), input_len)?;
+            // the follower may have confirmed it already
+            self.db.execute(
+                "UPDATE messages SET state = 'written' WHERE id = ?1 AND state = 'stored'",
+                [id],
+            )?;
+        }
+    }
+}
