@@ -83,34 +83,45 @@ fn state(store: &Store) -> String {
     store.sessions().unwrap()[0].state.clone()
 }
 
+/// A writer that died after `cut` bytes of its line; returns the line's length.
+fn killed_after(cut: usize) -> usize {
+    let dir = Dir::new();
+    let mut store = dir.open();
+    store.say(S, "user", "first").unwrap();
+    store
+        .store(S, "user", "second, with a \u{00e9} of two bytes")
+        .unwrap();
+    let messages = store.messages(S).unwrap();
+    let line = messages[1].line.clone().into_bytes();
+    add(&store.input_path(S, 1), &line[..cut]);
+    drop(store);
+    let mut store = dir.open();
+    store.flush(S).unwrap();
+    store.flush(S).unwrap();
+    assert_eq!(
+        input(&store, 1),
+        format!("{}{}", messages[0].line, messages[1].line),
+        "cut at {cut}"
+    );
+    assert_eq!(store.messages(S).unwrap()[1].state, "written");
+    line.len()
+}
+
+/// Every cut point, shared among threads: each waits on the disk most of its time.
 #[test]
 fn a_writer_killed_after_any_byte_is_finished_once() {
-    let mut cut = 0;
-    loop {
-        let dir = Dir::new();
-        let mut store = dir.open();
-        store.say(S, "user", "first").unwrap();
-        store
-            .store(S, "user", "second, with a \u{00e9} of two bytes")
-            .unwrap();
-        let messages = store.messages(S).unwrap();
-        let line = messages[1].line.clone().into_bytes();
-        add(&store.input_path(S, 1), &line[..cut]);
-        drop(store);
-        let mut store = dir.open();
-        store.flush(S).unwrap();
-        store.flush(S).unwrap();
-        assert_eq!(
-            input(&store, 1),
-            format!("{}{}", messages[0].line, messages[1].line),
-            "cut at {cut}"
-        );
-        assert_eq!(store.messages(S).unwrap()[1].state, "written");
-        if cut == line.len() {
-            break;
+    const THREADS: usize = 16;
+    // the length is that of every run: the uuid's is fixed
+    let len = killed_after(0);
+    std::thread::scope(|scope| {
+        for first in 1..=THREADS {
+            scope.spawn(move || {
+                for cut in (first..=len).step_by(THREADS) {
+                    assert_eq!(killed_after(cut), len);
+                }
+            });
         }
-        cut += 1;
-    }
+    });
 }
 
 #[test]
