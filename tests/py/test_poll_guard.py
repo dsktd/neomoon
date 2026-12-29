@@ -94,6 +94,43 @@ class PollGuard(unittest.TestCase):
         self.assertIsNone(run("sleep 600", background=True))
         self.assertIsNone(run("sleep 600", tool="Read"))
 
+    def test_denies_scripts_in_the_command(self):
+        for cmd in (
+            "python3 -c 'print(1)'",
+            'python3 -I -c "\nimport os\nprint(os)\n"',
+            "python3 -Ic 'print(1)'",
+            "git log | python3 -c 'import sys'",
+            "python3 - <<'E'\nprint(1)\nE",
+            "python3 <<E\nprint(1)\nE",
+            "bash -euo pipefail -c 'ls; ls'",
+            "sh <<'E'\nls\nE",
+            "nu -c 'ls | length'",
+            "node -e '1'",
+            "perl -pe 's/a/b/' f",
+            "X=1 timeout 60 /usr/bin/python3 -c 'print(1)'",
+            "nix shell nixpkgs#python3 -c python3 -c 'print(1)'",
+        ):
+            for background in (False, True):
+                with self.subTest(cmd=cmd, background=background):
+                    self.assertIn("script inside", run(cmd, background) or "")
+
+    def test_passes_script_files(self):
+        for cmd in (
+            "nu /tmp/look.nu",
+            "python3 bin/neom-land a b wait 1800 as mechanic",
+            "python3 -m unittest tests/py/test_poll_guard.py",
+            "python3 tool.py -c conf",
+            "python3 tool.py <<'E'\ndata\nE",
+            "sh -n container/start.sh",
+            "sh -e build.sh",
+            "nix shell nixpkgs#jq -c jq . f.json",
+            "grep -c python3 f",
+            "git commit -m 'python3 -c is refused'",
+            "cat > f.py <<'E'\nprint(1)\nE",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(run(cmd))
+
     def test_bad_input_is_quiet(self):
         r = subprocess.run(
             [sys.executable, "-I", str(HOOK)], input="not json", capture_output=True, text=True, check=True
