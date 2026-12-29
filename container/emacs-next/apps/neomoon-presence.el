@@ -16,9 +16,12 @@
 ;; flickers as they arrive (P7, P12).  Right-click a wisp to talk
 ;; to it, hold it to drag and fling it (P7, P12: calm).  The hop, the wander,
 ;; the breath and the fade run in WGSL from a start time, so a wisp costs no
-;; Lisp wakeup while it moves (P8, P9).  A session's wisp has its role's colour;
-;; a subagent's is a lighter, smaller one tied to its parent by a faint thread.
-;; The dots mean a message, never work.  Terms: see neomoon.el.
+;; Lisp wakeup while it moves (P8, P9).  A session's wisp has its role's colour and
+;; a wide soft halo; a subagent's is a small bright point, lighter, with hardly any,
+;; tied to its parent by a faint thread.  Its light reaches further out in as many
+;; ways as its model says (Haiku 2, Sonnet 4, Opus 6, Fable 8, unknown none), as far
+;; as its effort says (unknown: medium).  The dots mean a message, never work.
+;; Terms: see neomoon.el.
 
 
 ;;;; Structure:
@@ -1261,12 +1264,12 @@ fn wthread(pl: vec2<f32>, ab: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(distance(pl, ab * clamp(along / len, 0.0, 1.0)), along);
 }
 
-// the message slot i draws, between it and slot m % 8: c.z is 2 (m + 1), c.w its start.  m has 8
-// when the dots run towards this wisp, 16 when a family thread is there already, else a passing one
-// is drawn.  The dots run from the sender in its colour, their front there in 1.2 s; all of it
+// the message slot i draws, between it and slot m % 8: c.z holds 2 (m + 1) below 64 (above are
+// the looks, `wrays`), c.w its start.  m has 8 when the dots run towards this wisp, 16 when a family
+// thread is there already, else a passing one is drawn.  The dots run from the sender in its colour, their front there in 1.2 s; all of it
 // fades in and out in 1.5 s
 fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> vec3<f32> {
-  let m = i32(floor(c.z / 2.0)) - 1;
+  let m = i32(floor(c.z / 2.0) % 32.0) - 1;
   let age = t - c.w;
   if (m < 0 || age < 0.0 || age > 1.5) { return vec3<f32>(0.0); }
   let other = wisp_pos(m % 8, t);
@@ -1285,14 +1288,58 @@ fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> v
   return ink * th * other.z * min(1.0, age / 0.15) * (1.0 - smoothstep(1.2, 1.5, age));
 }
 
-// c: the frame point a wisp held at an edit is tied to (xy), when z is odd; the message (wmail)
+// the light reaching further out of a wisp, v from its middle: c.z / 64 is half the number of ways
+// (the model, 0 to 4) plus 8 times the effort (0 medium, 1 low, 2 high, 3 xhigh, 4 max, a long
+// drifting corona).  Each way is the glow itself, widening and fading with no end; it sways, bends
+// and breathes on a slow phase of its own.  The first points up, so two never lie flat like failed
+fn wrays(v: vec2<f32>, cz: f32, small: bool, t: f32, seed: f32) -> f32 {
+  let looks = floor(cz / 64.0);
+  let n = 2.0 * (looks % 8.0);
+  if (n < 0.5) { return 0.0; }
+  let e = floor(looks / 8.0);
+  var len = 9.0;
+  if (abs(e - 1.0) < 0.5) { len = 5.5; }
+  if (abs(e - 2.0) < 0.5) { len = 12.5; }
+  if (abs(e - 3.0) < 0.5) { len = 16.0; }
+  if (e > 3.5) { len = 22.0; }
+  if (small) { len = len * 0.65; }
+  let r = length(v);
+  if (r > len * 4.5) { return 0.0; }
+  let drift = select(1.0, 1.5, e > 3.5);
+  let step = 6.28318 / n;
+  // fewer ways have more room to lean in; past half a sector a way would be cut off
+  let lean = drift * min(step / 0.785, 2.0);
+  let ang = atan2(v.x, -v.y);
+  let near = floor(ang / step);
+  var sum = 0.0;
+  // the two ways on either side of the pixel
+  for (var j = 0; j < 2; j = j + 1) {
+    let k = near + f32(j);
+    let ph = seed * 2.1 + ((k + 2.0 * n) % n) * 2.4;
+    // it curls like smoke, and denser puffs drift outwards along it
+    let curl = 1.7 / max(r, 12.0) * smoothstep(3.0, 14.0, r) * sin(r * 0.1 - t * 0.4 + ph);
+    let puff = 0.86 + 0.14 * sin(r * 0.15 - t * 0.5 + ph * 1.9);
+    let da = ang - k * step - curl - lean * (0.05 * sin(ph * 3.1) + 0.06 * sin(t * 0.23 + ph) + 0.0065 * min(r, 26.0) * sin(t * 0.17 + ph * 1.7));
+    let l = len * (1.0 + 0.28 * sin(t * 0.31 + ph * 1.3));
+    let w = select(2.0, 1.1, small) + select(0.19, 0.14, small) * r;
+    let perp = r * sin(da) / w;
+    let lit = (0.85 + 0.15 * sin(t * 0.37 + ph * 0.9)) * select(1.0, 0.8, e > 3.5);
+    sum = sum + exp(-perp * perp) * exp(-r / l) * smoothstep(0.0, 0.5, cos(da)) * lit * puff;
+  }
+  // it dies out to nothing before the cut above: dim light still shows on a dark screen
+  return sum * smoothstep(0.0, 4.0, r) * (1.0 - smoothstep(len * 1.5, len * 4.5, r));
+}
+
+// c: the frame point a wisp held at an edit is tied to (xy), when z is odd; the message (wmail);
+// the looks (wrays)
 fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<f32> {
   let seed = wseed(a);
   let mood = wmood(b.w);
   if (mood < -0.5) { return vec3<f32>(0.0); }
   let rgb = wcol(b);
   let pk = i32(floor(b.w / 262144.0) % 8.0) - 1;
-  let sz = select(1.0, 1.55, floor(b.w / 2097152.0) % 2.0 > 0.5);
+  let small = floor(b.w / 2097152.0) % 2.0 > 0.5;
+  let sz = select(1.0, 1.55, small);
   let t = u.iTime;
   // b.z below -1 is a reaction, -1 minus its kind (1 flicker, 2 shiver, 3 lift, 4 settle), from b.x
   let rk = max(floor(0.5 - b.z) - 1.0, 0.0);
@@ -1305,9 +1352,10 @@ fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<
   let k = clamp((t - b.x) / 0.6, 0.0, 1.0);
   let wob = (1.0 - k) * sin(k * 18.0) * 0.35 * step(0.5, t - b.x) * select(1.0, 0.0, rk > 0.5);
   let d0 = length(q) * sz;
-  var d = length(vec2<f32>(q.x * (1.0 + wob), q.y * (1.0 - wob)));
-  if (abs(mood - 4.0) < 0.5) { d = length(vec2<f32>(q.x * 0.6, q.y * 1.8)); }
-  d = d * sz;
+  var v = vec2<f32>(q.x * (1.0 + wob), q.y * (1.0 - wob));
+  let flat = abs(mood - 4.0) < 0.5;
+  if (flat) { v = vec2<f32>(q.x * 0.6, q.y * 1.8); }
+  let d = length(v);
   var tail = vec3<f32>(0.0);
   for (var j = 1; j <= 6; j = j + 1) {
     let g = at(a, b, t - 0.05 * f32(j), seed, mood);
@@ -1316,10 +1364,19 @@ fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<
   }
   let fade = wfade(b, t);
   var core = exp(-(d / 7.5) * (d / 7.5) * 4.0);
-  if (mood > 1.5 && mood < 2.5) { core = exp(-((d - 7.0) / 3.5) * ((d - 7.0) / 3.5)); }
-  let halo = 1.0 / pow(1.0 + (d / 12.0) * (d / 12.0), 1.5);
-  var glow = 1.0 - exp(-(core * 1.5 + halo * 0.3));
-  if (mood > 1.5 && mood < 2.5) { glow = glow * (0.65 + 0.35 * sin(t * 2.6 + seed)); }
+  let ask = mood > 1.5 && mood < 2.5;
+  if (ask) { core = exp(-((d - 7.0) / 3.5) * ((d - 7.0) / 3.5)); }
+  // two bodies: a session has a wide soft halo, a subagent is a tight bright point with hardly any;
+  // the ring of one that asks and the flat form of one that failed stay as plain as they were
+  let plain = ask || flat;
+  let reach = select(select(17.0, 8.0, small), 12.0, plain);
+  let halo = select(select(0.34, 0.08, small), 0.3, plain) / pow(1.0 + (d / reach) * (d / reach), 1.5);
+  let point = select(1.5, 2.6, small && !plain);
+  var faint = select(0.62, 0.45, small);
+  if (plain) { faint = faint * 0.15; }
+  if (abs(mood - 5.0) < 0.5) { faint = faint * 0.4; }
+  var glow = 1.0 - exp(-(core * point + halo + wrays(v, c.z, small, t, seed) * faint));
+  if (ask) { glow = glow * (0.65 + 0.35 * sin(t * 2.6 + seed)); }
   // paused (5): still, and a slow breath
   if (abs(mood - 5.0) < 0.5) { glow = glow * (0.45 + 0.4 * (0.5 + 0.5 * sin(t * 1.571 + seed))); }
   var col = rgb * glow + tail;
@@ -1365,6 +1422,38 @@ Asking, done and failed take a third of their mood's colour."
       (when (memq mood '(2 3 4)) (mix (neomoon-fx-rgb (nth mood neomoon-presence--wisp-moods)) 0.33))
       (when (neomoon-presence--wisp-small-p w) (mix [1.0 1.0 1.0] 0.35)))
     rgb))
+
+(defconst neomoon-presence--wisp-models '("haiku" "sonnet" "opus" "fable")
+  "The model families, smallest first: a wisp has twice its place in ways of light.")
+(defconst neomoon-presence--wisp-efforts '("medium" "low" "high" "xhigh" "max")
+  "The efforts, as the shader numbers them.  Any other is medium.")
+
+(defun neomoon-presence--wisp-model-effort (w)
+  "The model and effort of wisp W as (MODEL . EFFORT), nil where not known.
+A session's are its document's.  A subagent's model is the one its replies
+name; before the first, or in an older document, the one of its resume
+record, else of the call that started it."
+  (let* ((role (plist-get w :role)) (key (concat "session/" role)))
+    (if (not (neomoon-presence--wisp-small-p w))
+        (cons (neomoon-get key 'session 'model) (neomoon-get key 'session 'effort))
+      (let* ((id (substring (plist-get w :id) (1+ (length role))))
+             (a (cl-find id (neomoon-get key 'agents) :key (lambda (a) (alist-get 'id a)) :test #'equal)))
+        (cons (or (alist-get 'model a)
+                  (alist-get 'model (alist-get 'resume (neomoon-board-detail-find (downcase (concat "agent-" id))
+                                                                                  (neomoon-board-detail-tasks))))
+                  (alist-get 'model (alist-get 'input (cl-find (alist-get 'parent_block a) (neomoon-get key 'blocks)
+                                                               :key (lambda (b) (alist-get 'id b)) :test #'equal))))
+              (alist-get 'effort a))))))
+
+(defun neomoon-presence--wisp-looks (w)
+  "Wisp W's model and effort as the shader reads them.
+Half the number of its rays (0 for a model not known) plus 8 times the place
+of its effort in `neomoon-presence--wisp-efforts' (0, medium, when not known)."
+  (pcase-let* ((`(,model . ,effort) (neomoon-presence--wisp-model-effort w))
+               (family (and (stringp model)
+                            (cl-position-if (lambda (f) (string-match-p f model)) neomoon-presence--wisp-models))))
+    (+ (if family (1+ family) 0)
+       (* 8 (or (cl-position effort neomoon-presence--wisp-efforts :test #'equal) 0)))))
 
 (defun neomoon-presence--wisp-pack (w)
   "Wisp W's colour, mood, parent slot and size as one integer float.
@@ -1412,13 +1501,14 @@ speed and the edge excursion (0 or 1)."
                                               (if (plist-get w :fade) (neomoon-fx-time (plist-get w :fade)) (- -1 (or (plist-get w :react) 0)))
                                               (neomoon-presence--wisp-pack w))
                                   [0 0 0 0]))
-                          ;; the point a wisp held at an edit is tied to, and the message this slot draws
+                          ;; the point a wisp held at an edit is tied to, the message this slot draws, and its looks
                           (cons (intern (format "wc%d" i))
                                 (let* ((id (and w (not (plist-get w :fade)) (plist-get w :id)))
                                        (line (and id (nth 5 (assoc id neomoon-presence--edit-held))))
                                        (mail (if w (neomoon-presence--mail-uniform w) '(0 . 0))))
                                   (vector (if line (car line) 0) (if line (cdr line) 0)
-                                          (+ (if line 1 0) (* 2 (car mail))) (cdr mail))))))))
+                                          (+ (if line 1 0) (* 2 (car mail)) (if w (* 64 (neomoon-presence--wisp-looks w)) 0))
+                                          (cdr mail))))))))
 
 (defconst neomoon-presence--wisp-pos-wgsl
   (concat "fn wisp_pos(k: i32, t: f32) -> vec3<f32> {\n  var r = vec3<f32>(0.0);\n"

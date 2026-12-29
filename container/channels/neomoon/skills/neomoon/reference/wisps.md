@@ -10,6 +10,10 @@ The presence file (`apps/neomoon-presence.el`) is five apps, each switched off a
 
 - `neomoon-presence-wisp`: each session and running subagent is a wisp. A wisp has a form per mood (a ring
   asking, flat failed) and wobbles once when its mood changes; a right-click on it talks to that agent.
+  A session has a wide soft halo; a subagent is a small bright point, tied to its parent by a faint thread.
+  Its light reaches further out in soft, slowly swaying ways: how many is the model (Haiku 2, Sonnet 4, Opus 6,
+  Fable 8; none when not known), how far the effort (low to xhigh, at max a long drifting corona; medium when not
+  known). One that asks or failed has them faded almost out.
   An agent has one body, on its own host: the roles of the user's other hosts have tabs here but no wisp. A
   note to a role of another host (`neom-msg send <role>@<host>`) takes the sender's wisp there: it leaves past the
   edge that host is at (in the order of the tabs), comes in on the other host's screen, tells its message beside

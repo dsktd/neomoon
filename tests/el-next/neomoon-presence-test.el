@@ -418,7 +418,7 @@
   "The message code and start in the uniform of wisp ID."
   (let ((u (alist-get (intern (format "wc%d" (plist-get (neomoon-presence--wisp-find id) :slot)))
                       neomoon-presence-test--wisp-uniforms)))
-    (cons (floor (aref u 2) 2) (aref u 3))))
+    (cons (% (floor (aref u 2) 2) 32) (aref u 3))))
 
 (defun neomoon-presence-test--mail-end ()
   "Make every message over and run the job of the messages."
@@ -954,6 +954,32 @@ Both take the name of the editor's host.  The desktop's first."
    (should (eq (neomoon-presence--behavior-vibe-uniforms) :idle))
    (setq neomoon-presence-vibe t)
    (should (assq 'va (neomoon-presence--behavior-vibe-uniforms)))))
+
+(ert-deftest neomoon-presence-wisp-looks-say-the-model-and-effort-and-guess-neither ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-state-load "session/a" '((session (state . "running") (model . "claude-opus-5-6[1m]")) (permissions)
+                                     (blocks ((id . "b1") (type . "tool_use") (input (model . "sonnet"))))
+                                     (agents ((id . "x0") (state . "running") (parent_block . "b1"))
+                                             ((id . "x1") (state . "running") (parent_block . "b1")
+                                              (model . "claude-haiku-4-5") (effort . "max"))
+                                             ((id . "x2") (state . "running")))))
+   (neomoon-presence-wisp-start)
+   (cl-flet ((looks (id)
+               (let* ((w (neomoon-presence--wisp-find id))
+                      (z (truncate (aref (alist-get (intern (format "wc%d" (plist-get w :slot)))
+                                                    neomoon-presence-test--wisp-uniforms)
+                                         2))))
+                 (list (* 2 (% (/ z 64) 8))
+                       (nth (/ z 512) neomoon-presence--wisp-efforts)))))
+     (should (equal (looks "a") '(6 "medium")))      ; an older document says no effort
+     (should (equal (looks "a/x0") '(4 "medium")))   ; no reply yet: what the call asked for
+     (should (equal (looks "a/x1") '(2 "max")))      ; its replies beat the call
+     (should (equal (looks "a/x2") '(0 "medium"))))  ; unknown: no rays
+   (should (equal (mapcar (lambda (m) (neomoon-presence--wisp-looks
+                                       (progn (neomoon-state-load "session/a" `((session (model . ,m) (effort . "low"))))
+                                              '(:id "a" :role "a"))))
+                          '("claude-fable-5-2" "claude-sonnet-5-6" "some-other-model" nil))
+                  '(12 10 8 8)))))
 
 (ert-deftest neomoon-presence-wisp-a-subagent-packs-its-parent-and-size-exactly ()
   (neomoon-presence-test--wisp-with
