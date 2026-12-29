@@ -113,6 +113,8 @@ mv "$s/scheduler/history.jsonl" "$tmp/history"
 doctor json > "$tmp/none" 2> "$tmp/err" || true
 [ ! -s "$tmp/err" ] || fail "a scheduler that never fired writes to stderr: $(cat "$tmp/err")"
 mv "$tmp/history" "$s/scheduler/history.jsonl"
+ROLE=editor doctor json > "$tmp/slot" 2> "$tmp/err" || true
+[ "$(jq -r '.checks[] | select(.id == "service.emacs") | .status' "$tmp/slot")" = ok ] || fail "a service of another slot's container is called stopped"
 ok "services: the supervisor's list, files for another container's, log tail errors, scheduler and report-inbox"
 
 is neomoon.daemon ok "emacs 31.1 pid 79, up 66 min, 2 frames, 30 buffers"
