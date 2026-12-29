@@ -1,0 +1,73 @@
+# Neomoon 2.0's trial (docs/operating.md), off by default: the starter as a user unit that holds the
+# socket, and the command that adds a generation. The starter comes with the host's configuration,
+# the generations do not. It adds units of its own and touches none of the others.
+self:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.programs.neomoon.v2Trial;
+  # outside ~/claude: a session that could write here would run its code on the host
+  dir = "${config.home.homeDirectory}/.local/state/neomoon-v2";
+  state = "${dir}/state";
+  generations = "${dir}/generations";
+  package = self.packages.${pkgs.stdenv.hostPlatform.system}.neomoon-v2;
+  add = pkgs.writeShellApplication {
+    name = "neomoon-v2-add";
+    # nix is the host's
+    runtimeInputs = with pkgs; [
+      coreutils
+      util-linux
+      gnugrep
+      gitMinimal
+      jq
+    ];
+    text = ''
+      NEOMOON_V2_GENERATIONS=${lib.escapeShellArg generations}
+    ''
+    + builtins.readFile ./v2-add.sh;
+  };
+  name = "neomoon-v2-trial";
+in
+{
+  options.programs.neomoon.v2Trial.enable = lib.mkEnableOption "the trial of Neomoon 2.0, beside everything of today, which it does not touch: the user units neomoon-v2-trial (socket and service: the starter, which runs the newest good generation of ~/.local/state/neomoon-v2/generations) and the command neomoon-v2-add, which builds a generation from a checkout and puts it there";
+
+  config = lib.mkIf cfg.enable {
+    home.packages = [ add ];
+
+    # held by systemd, so that a call made while the starter restarts waits
+    systemd.user.sockets.${name} = {
+      Unit.Description = "Neomoon 2.0 trial: its socket";
+      Socket = {
+        ListenStream = "${state}/neomoon.sock";
+        SocketMode = "0600";
+        DirectoryMode = "0700";
+      };
+      Install.WantedBy = [ "sockets.target" ];
+    };
+
+    # Sessions are units of their own (systemd-run), so they are in no cgroup that ends with this one
+    systemd.user.services.${name} = {
+      Unit = {
+        Description = "Neomoon 2.0 trial: the starter";
+        Requires = [ "${name}.socket" ];
+        After = [ "${name}.socket" ];
+        # no number of failures ends the retrying
+        StartLimitIntervalSec = 0;
+      };
+      Service = {
+        ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${generations}";
+        ExecStart = "${package}/bin/neomoon-starter ${generations} ${state}";
+        Restart = "always";
+        RestartSec = 5;
+        # the starter ends its generation itself (10 s at most); what is left then is killed
+        KillMode = "mixed";
+        TimeoutStopSec = 30;
+      };
+      Install.WantedBy = [ "default.target" ];
+    };
+  };
+}

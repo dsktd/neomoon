@@ -496,6 +496,37 @@ recipes, run in the launcher checkout (details and the sudoers rule they need:
 build output on disk. bcachefs frees the space in the background, so `df` catches up a little
 later.
 
+## Neomoon 2.0, the trial
+
+Off by default. It runs the first piece of 2.0 (`core/neomoon`) beside everything of today, which it
+does not touch. Nothing uses it yet: no role is moved.
+
+```nix
+programs.neomoon.v2Trial.enable = true;
+```
+
+adds the user units `neomoon-v2-trial.socket` and `.service`: the _starter_ (`neomoon-starter`), which
+runs the newest good _generation_ and takes a bad one back. The starter comes with the host's
+configuration, so it changes only at a switch. Generations are added by hand:
+
+```nu
+neomoon-v2-add ~/claude/_tools/neomoon            # the checkout as it is
+neomoon-v2-add ~/claude/_tools/neomoon <commit>   # or one commit of it
+systemctl --user status neomoon-v2-trial          # which one runs, and why one was refused
+```
+
+The command builds the checkout's package (niced, under the build lock
+`~/claude/.services/locks/build.lock`; the nice level does not reach builds of a Nix daemon) and
+puts it under the next number into `~/.local/state/neomoon-v2/generations/`, with a garbage
+collector's root in `roots/`. A checkout under `~/claude` can be written by sessions, and what you
+add from it runs on the host, outside any sandbox. It keeps the newest five (`NEOMOON_V2_KEEP`), the
+newest that proved good and any that runs. `verdicts.json` there says which are bad and why.
+
+The socket is `~/.local/state/neomoon-v2/state/neomoon.sock`, and a line `{"ask":"health"}` to it is
+answered with the generation that runs and its checks. Sessions are units of their own, which a
+restart or a stop of the starter leaves running. Check of the whole on a real systemd (needs KVM):
+`nix build .#checks.x86_64-linux.v2-trial`.
+
 ## `neom-report`
 
 ```nu

@@ -206,6 +206,7 @@ in
 {
   imports = [
     (import ./auto-follow.nix self)
+    (import ./v2-trial.nix self)
     ./compat.nix
     (lib.mkRemovedOptionModule [ "programs" "neomoon" "slots" ]
       "Declare a slot as programs.neomoon.screen.slots.<name>.")
