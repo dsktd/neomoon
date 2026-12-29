@@ -333,7 +333,7 @@ def sites():
 
 
 class Caddyfile:
-    """The internet-facing config: default-deny, three hosts, nothing else."""
+    """The internet-facing config: default-deny, the share hosts and the sites, nothing else."""
 
     def __init__(self):
         self.names = names()
@@ -375,17 +375,16 @@ class Caddyfile:
         )
 
     def test_site(self):
+        """Only while something is mapped: a host in the config asks for a certificate."""
         route = live_test_route()
-        body = self.common() + "\trequest_body {\n\t\tmax_size 100MB\n\t}\n"
-        if route:
-            body += f"\treverse_proxy 127.0.0.1:{route['port']} {{\n\t\tflush_interval -1\n\t}}\n"
-        else:
-            body += (
-                '\theader Content-Type "text/html; charset=utf-8"\n'
-                '\trespond "<!doctype html><meta name=viewport content=\\"width=device-width\\">'
-                '<title>Nothing mapped</title><p>Nothing is mapped here right now.</p>" 503\n'
-            )
-        return f"{self.names['test']}:{LISTEN} {{\n{body}}}\n"
+        if not route:
+            return ""
+        return (
+            f"{self.names['test']}:{LISTEN} {{\n"
+            + self.common()
+            + "\trequest_body {\n\t\tmax_size 100MB\n\t}\n"
+            f"\treverse_proxy 127.0.0.1:{route['port']} {{\n\t\tflush_interval -1\n\t}}\n}}\n\n"
+        )
 
     def page_site(self):
         return (
@@ -444,7 +443,6 @@ class Caddyfile:
             + self.file_site()
             + "\n"
             + self.test_site()
-            + "\n"
             + self.page_site()
             + "".join("\n" + site.text(self.common()) for site in sites())
         )
