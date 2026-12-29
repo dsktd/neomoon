@@ -48,7 +48,7 @@ beside it.";
 /// Repositories whose work happens elsewhere, with the reason `start` gives.
 const NO_WORKSPACE: [(&str, &str); 3] = [
     (
-        "homun",
+        "neomoon",
         "work happens on main in ~/claude/_tools/neomoon",
     ),
     (

@@ -102,7 +102,7 @@ class MechanicRequest(unittest.TestCase):
         rows = self.entries()
         self.assertEqual(
             [(e["owner"], e["state"], e["priority"], e["repo"]) for e in rows.values()],
-            [("mechanic", "NEXT", "C", "homun"), ("mechanic", "NEXT", "A", "homun")],
+            [("mechanic", "NEXT", "C", "neomoon"), ("mechanic", "NEXT", "A", "neomoon")],
         )
         self.assertFalse((self.dir / "queue.jsonl").exists())
         self.assertEqual(

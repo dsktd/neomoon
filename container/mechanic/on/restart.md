@@ -2,7 +2,7 @@
 
 ## When the Manager needs a restart
 
-Outside the case above you cannot restart the Manager's container and do not ask the host to (the user chose this, 2026-10-25). When the gauge and the heartbeat agree the Manager is down, or a fix needs a container start, tell the user once per outage: `notify-send -a Operator "Manager restart needed" "<reason>"` and the same line in your report, with what you already fixed. A fix to `run.nu` or `lib/` also needs their `homun` launch, so say so. Do not notify again for the same outage without a new reading. Record `restart_requested` as false.
+Outside the case above you cannot restart the Manager's container and do not ask the host to (the user chose this, 2026-10-25). When the gauge and the heartbeat agree the Manager is down, or a fix needs a container start, tell the user once per outage: `notify-send -a Operator "Manager restart needed" "<reason>"` and the same line in your report, with what you already fixed. A fix to `run.nu` or `lib/` also needs their `neom` launch, so say so. Do not notify again for the same outage without a new reading. Record `restart_requested` as false.
 
 ## Restart coordination
 

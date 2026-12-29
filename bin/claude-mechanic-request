@@ -32,7 +32,7 @@ claude-mechanic-request link restart <service>
                                               (neomoon-iroh, neomoon-gateway or host-commits): a `link` request
                                               in the same spool; the host refuses any other name
 claude-mechanic-request queue add bugfix|feature|chore "<title>" [<detail>]
-                                              add a tracker entry (`tracker`, project homun, priority a|b|c,
+                                              add a tracker entry (`tracker`, project neomoon, priority a|b|c,
                                               OWNER mechanic, state NEXT) and print its id (the manager adds)
 claude-mechanic-request queue next|show [all]|done <id> ["<note>"]
                                               next: set the mechanic's top NEXT entry (priority, then the
@@ -239,7 +239,7 @@ def identity():
 PRIOS = ("bugfix", "feature", "chore")
 LETTERS = {"bugfix": "a", "feature": "b", "chore": "c"}
 STATUS = {"NEXT": "queued", "DOING": "active", "DONE": "done", "DROP": "done"}
-OWNER, REPO = "mechanic", "homun"  # the tracker owner of the mechanic's work, and its project
+OWNER, REPO = "mechanic", "neomoon"  # the tracker owner of the mechanic's work, and its project
 QUEUE_ID = re.compile(r"q[0-9]{9,}-[0-9a-f]{4}")
 
 
