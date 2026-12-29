@@ -137,6 +137,11 @@ fn a_bad_spec_is_refused() {
         ("filter", json!("/w/home/filter")),
         ("prompt", json!(["/w/work/guide.md"])),
         ("settings", json!("settings.json")),
+        (
+            "bus",
+            json!({"words": "/w/work/words", "inbox": "/w/inbox.jsonl"}),
+        ),
+        ("bus", json!({"words": "/words"})),
         ("plugins", json!(["/opt/../plugin"])),
         ("ports", json!([0])),
         ("env", json!({"HOME": "/x"})),

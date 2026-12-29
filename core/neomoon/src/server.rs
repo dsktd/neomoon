@@ -157,8 +157,11 @@ fn catch_up(
     watch: &Watch,
     failing: &mut Failing,
 ) -> Result<()> {
+    let wanted = store.wanted()?;
     for session in store.sessions()? {
         let id = &session.id;
+        // a spec that cannot be read is told of by the keeper
+        let spec = wanted.get(id).and_then(|file| store.load_spec(file).ok());
         // watched first and read then
         let done = watch.add(&store.session_dir(id)).and_then(|()| {
             // finishes what a killed `say` left
@@ -168,7 +171,10 @@ fn catch_up(
             if len != session.journal_read as u64 {
                 store.follow(id)?;
             }
-            Ok(())
+            match spec.and_then(|spec| spec.bus) {
+                Some(bus) => store.take_bus(id, &bus, watch),
+                None => Ok(()),
+            }
         });
         match done {
             Ok(()) => {

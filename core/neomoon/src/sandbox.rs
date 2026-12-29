@@ -12,6 +12,7 @@ use anyhow::ensure;
 use serde_json::Map;
 use serde_json::Value;
 
+use crate::Bus;
 use crate::ENDED;
 use crate::check_name;
 
@@ -68,6 +69,7 @@ pub struct Spec {
     /// Inside the sandbox.
     settings: Option<String>,
     plugins: Vec<String>,
+    pub(crate) bus: Option<Bus>,
 }
 
 impl Spec {
@@ -75,7 +77,7 @@ impl Spec {
         let value: Value = serde_json::from_str(json).context("the spec is not JSON")?;
         let keys = [
             "role", "model", "home", "ro", "rw", "ports", "limits", "env", "links", "claude",
-            "tools", "filter", "prompt", "settings", "plugins",
+            "tools", "filter", "prompt", "settings", "plugins", "bus",
         ];
         let top = object(&value, "the spec", &keys)?;
         let limits = object(
@@ -123,6 +125,16 @@ impl Spec {
                 .map(|path| plain_path(&text(path, key)?))
                 .collect()
         };
+        let bus = match top.get("bus") {
+            None => None,
+            Some(bus) => {
+                let bus = object(bus, "bus", &["words", "inbox"])?;
+                Some(Bus {
+                    words: plain_path(&field(bus, "words")?)?,
+                    inbox: plain_path(&field(bus, "inbox")?)?,
+                })
+            }
+        };
         let model = field(top, "model")?;
         check_name(&model)?;
         let role = field(top, "role")?;
@@ -153,6 +165,7 @@ impl Spec {
                 .map(|path| plain_path(&text(path, "settings")?))
                 .transpose()?,
             plugins: paths("plugins")?,
+            bus,
         })
     }
 
@@ -179,10 +192,12 @@ impl Spec {
                 .into_iter()
                 // in place of one of these claude could put a link to any file of the host
                 .chain(self.prompt.iter().map(Path::new))
+                // who can write there speaks as the user
+                .chain(self.bus.iter().map(|bus| Path::new(&bus.words)))
                 .chain([spec_file]);
             for file in outside {
                 ensure!(
-                    !file.starts_with(folder),
+                    !file.starts_with(folder) && !Path::new(folder).starts_with(file),
                     "{} is in {folder}, which claude can write",
                     file.display()
                 );

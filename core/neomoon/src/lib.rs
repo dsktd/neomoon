@@ -26,6 +26,7 @@
 //! session `from="keeper"`, which the session prompt does not explain, so a session takes them as
 //! information and no one's order.
 
+mod bus;
 mod follow;
 mod keep;
 mod sandbox;
@@ -50,6 +51,7 @@ use rusqlite::OptionalExtension;
 use rusqlite::Transaction;
 use rusqlite::TransactionBehavior;
 
+pub use bus::Bus;
 pub use follow::CUT;
 pub use follow::Followed;
 pub use sandbox::Mode;
@@ -89,6 +91,17 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE TABLE IF NOT EXISTS wanted (
     session TEXT PRIMARY KEY,      -- shall run: `serve` starts it when it has no run
     spec TEXT NOT NULL             -- its role's spec, a file
+);
+CREATE TABLE IF NOT EXISTS taken ( -- what was brought from 1.0's bus
+    session TEXT NOT NULL,
+    source TEXT NOT NULL,          -- user/<device>/<time> or inbox/<id>
+    uuid TEXT NOT NULL,            -- the message it became
+    PRIMARY KEY (session, source)
+);
+CREATE TABLE IF NOT EXISTS inboxes (
+    session TEXT PRIMARY KEY,
+    inode INTEGER NOT NULL,        -- of the file that was read
+    place INTEGER NOT NULL         -- how far
 );
 ";
 

@@ -546,6 +546,11 @@ both by their path inside the sandbox, so under one of the spec's mounts. A prom
 role can write is refused, as a link put in its place would show it any file of the host. The files are
 read at each start; a conversation that is resumed keeps the prompt it began with until it is compacted.
 
+A fourth, `bus`, gives a wanted session what 1.0 has for its role: `{"words": <folder>, "inbox": <file>}`.
+`inbox` is the role's `inbox.jsonl`, from its end at the first start on; its lines come as `from="bus:<name>"`,
+as anything in a container can write there. `words` holds the user's words (`user/<device>/<time>`, marks in
+`user-state/`), which come as `from="user"`: it must be a folder outside `~/claude` that only the editor is given.
+
 ## `neom-report`
 
 ```nu
