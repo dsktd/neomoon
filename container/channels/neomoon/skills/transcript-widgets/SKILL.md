@@ -58,7 +58,7 @@ A table has its columns first, then rows as in a checklist, with a cell for each
   (npm "node modules" "3 GB" "2 weeks ago" :on t))
 ```
 
-With `:pick one` after the columns it takes a single row. The answer is that of a checklist: `[set disks=cargo,npm on UUID]`.
+With `:pick one` after the columns or after the last row it takes a single row. The answer is that of a checklist: `[set disks=cargo,npm on UUID]`.
 
 A ranking starts in the order you write (put your own proposal there); the user moves rows with ▲ and ▼:
 

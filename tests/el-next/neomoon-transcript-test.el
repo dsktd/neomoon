@@ -163,6 +163,8 @@
   (alist-get 'text (car neomoon-stub-acts)))
 
 (ert-deftest neomoon-transcript-inline-a-table-lines-up-its-columns-and-can-ask-for-one ()
+  (should (equal (neomoon-transcript--inline-form-spec '(table d "Which?" ("Name") :pick one (a "A") (b "B")))
+                 (neomoon-transcript--inline-form-spec '(table d "Which?" ("Name") (a "A") (b "B") :pick one))))
   (neomoon-transcript-inline-test--with "Pick:\n```widgetry\n(table disk \"Which?\" (\"Name\" \"Size\") :pick one (a \"cargo\" 12) (b \"node modules\" \"3 GB\" :on t))\n```"
     (let ((lines (split-string (substring-no-properties (neomoon-transcript-inline-test--text)) "\n")))
       (should (= (string-search "Size" (seq-find (lambda (l) (string-search "Size" l)) lines))
