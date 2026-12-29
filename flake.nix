@@ -295,6 +295,7 @@
 
       checks = forAllSystems (pkgs: {
         games = import ./nix/games-check.nix pkgs;
+        v2-trial = import ./nix/v2-trial-check.nix pkgs { module = import ./nix/v2-trial.nix self; package = neomoon-v2 pkgs; };
         neomoond-parity = (neomoond pkgs).overrideAttrs (old: {
           pname = "neomoond-parity";
           src = self;
