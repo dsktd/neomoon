@@ -34,7 +34,7 @@ status() { # status <tick age> <mechanic status> <workspace avail>
   {"role":"editor","name":"claude-emacs","status":"running","health":"starting","image":"1111111111111111","rev":null,"started":$((now - 60)),"restarts":2,"supervised":0,"stopped":false},
   {"role":"mechanic","name":"claude-mechanic","status":"$2","health":"","image":null,"rev":null,"started":null,"restarts":null,"supervised":3,"stopped":false}],
  "linger":false,"staged":null,"update":"done 1","sync_failed":null,
- "units":[{"unit":"homun-host.service","active":"active"},{"unit":"claude-supervise.timer","active":"active"},{"unit":"homun.service","active":"inactive"}],
+ "units":[{"unit":"homun-host.service","active":"active"},{"unit":"claude-supervise.timer","active":"active","retired":true},{"unit":"neomoon-run.service","active":"active","retired":false},{"unit":"homun.service","active":"inactive"}],
  "ports":[{"spec":"8080:8080/tcp","from":"container","scope":"host","state":"listening","source":""},{"spec":"8443:8443/tcp","from":"container","scope":"lan","state":"down: not listening","source":"(nix)"}],
  "mounts":[{"path":"/home/u/labs","mode":"rw","live":false,"left":"forever"},{"path":"/home/u/src","mode":"ro","live":true,"left":"(nix)"},{"path":"/home/u/old","mode":"ro","live":false,"left":"expired"},{"path":"$tmp/eng","mode":"rw","live":true,"left":"(nix)"}],
  "disk":[{"what":"workspace","path":"/w","avail":$3,"size":1000000000000},{"what":"store","path":"/p","avail":500000000000,"size":1000000000000}]}
@@ -85,7 +85,7 @@ is host.service ok "pid 7, up 2 h, last tick 20 s ago"
 is host.pin warn "bbbbbbbbbbbb pinned, aaaaaaaaaaaa checked out: uncommitted changes"
 is host.staged warn "222222222222 at cccccccccccc, built 10 min ago, not applied"
 is host.update fail "failed 2 min ago: mechanic failed"
-is host.units warn "also active: claude-supervise.timer"
+is host.units warn "still active: claude-supervise.timer |"
 is ports.8080:8080/tcp ok "listening (from container)"
 is ports.8443:8443/tcp fail "down: not listening (from container, lan) (nix)"
 is mounts./home/u/labs fail "not live, rw, forever"

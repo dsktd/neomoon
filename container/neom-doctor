@@ -168,11 +168,11 @@ def host [st: any, age: any]: nothing -> list<record> {
         let active = $st.units | where active == active | get unit
         # the units under their names before the rename count until the host has switched
         let host_units = [neomoon-host.service homun-host.service]
-        let extra = $active | where $it not-in [...$host_units neomoon.service homun.service neom-follow.service neom-follow.timer homun-follow.service homun-follow.timer]
+        let extra = $st.units | where active == active and retired? == true | get unit
         [(if ($host_units | all {|u| $u not-in $active }) {
             check Host host.units units fail "neomoon-host.service is not active" "on the host: neom host systemd add"
         } else if ($extra | is-not-empty) {
-            check Host host.units units warn $"also active: ($extra | str join ', ')" "on the host: neom host systemd add stops the units the host service replaced"
+            check Host host.units units warn $"still active: ($extra | str join ', ')" "on the host: neom host systemd add stops the units the host service replaced"
         } else {
             check Host host.units units ok ($active | str join ", ")
         })]
