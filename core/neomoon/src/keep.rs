@@ -35,8 +35,10 @@ struct Seen {
     alive: bool,
     /// The length of `ended` when it was seen alive.
     ended: u64,
-    /// When it was started here, until its end is seen.
-    started: Option<Instant>,
+    /// Since when it is known to live, until its end is seen.
+    since: Option<Instant>,
+    /// Whether that run was started here: only such a one can fail.
+    ours: bool,
     /// When to look again at one that is not alive.
     again: Option<Instant>,
     /// Starts in a row that failed or did not last.
@@ -58,6 +60,18 @@ impl Seen {
         eprintln!("{id}: {}; again in {} s", self.why, pause.as_secs());
     }
 
+    /// Its run has ended: why that is a failure, if it is one. A run that lasted, whoever started
+    /// it, ends the failures before it.
+    fn gone(&mut self) -> Option<String> {
+        let lived = self.since.take()?.elapsed();
+        if lived >= LONG {
+            self.failed = 0;
+            return None;
+        }
+        self.ours
+            .then(|| format!("claude ended after {} s", lived.as_secs()))
+    }
+
     fn look(
         &mut self,
         store: &mut Store,
@@ -75,20 +89,23 @@ impl Seen {
         self.alive = false;
         self.again = None;
         match unit_state(&store.unit_name(id)?)? {
-            Unit::Alive => self.alive = true,
+            Unit::Alive => {
+                // another run than the last one known: started by hand, or before this program
+                self.gone();
+                self.alive = true;
+                self.since = Some(Instant::now());
+                self.ours = false;
+            }
             Unit::Ending => self.again = Some(Instant::now() + SOON),
             Unit::Gone => {
-                if let Some(started) = self.started.take() {
-                    let lived = started.elapsed();
-                    if lived < LONG {
-                        self.fail(id, format!("claude ended after {} s", lived.as_secs()));
-                        return Ok(());
-                    }
-                    self.failed = 0;
+                if let Some(why) = self.gone() {
+                    self.fail(id, why);
+                    return Ok(());
                 }
                 if store.start_wanted(id, spec)? {
                     self.alive = true;
-                    self.started = Some(Instant::now());
+                    self.since = Some(Instant::now());
+                    self.ours = true;
                 } else {
                     self.again = Some(Instant::now() + SOON);
                 }
@@ -100,7 +117,7 @@ impl Seen {
 
     /// Its failures are over once a run has lasted.
     fn trouble(&self) -> Option<&str> {
-        let lasts = self.alive && self.started.is_none_or(|at| at.elapsed() >= LONG);
+        let lasts = self.alive && self.since.is_some_and(|at| at.elapsed() >= LONG);
         (self.failed > 0 && !lasts).then_some(&self.why)
     }
 }
@@ -166,5 +183,28 @@ impl Keeper {
                 (id.clone(), seen)
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_that_lasted_ends_the_failures_whoever_started_it() {
+        let after = |ours, lived| {
+            let mut seen = Seen {
+                failed: 2,
+                since: Some(Instant::now().checked_sub(lived).unwrap()),
+                ours,
+                ..Seen::default()
+            };
+            (seen.gone().is_some(), seen.failed)
+        };
+        let short = Duration::from_millis(1);
+        assert_eq!(after(true, LONG), (false, 0));
+        assert_eq!(after(false, LONG), (false, 0));
+        assert_eq!(after(true, short), (true, 2));
+        assert_eq!(after(false, short), (false, 2));
     }
 }
