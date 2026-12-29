@@ -40,6 +40,7 @@ class PollGuard(unittest.TestCase):
             "if true; then sleep 30; fi",
             "timeout 600 tail -f log",
             "LC_ALL=C nice -n 19 sleep 60",
+            "env -C dir sleep 60",
             "nix shell nixpkgs#procps -c watch -n 1 ls",
             "/opt/neomoon/cmd/neomoon-track -- sleep 60",
             'echo "it\'s"; tail -n "$n" -f log',
@@ -66,13 +67,12 @@ class PollGuard(unittest.TestCase):
             'neom-msg send user note "The watch runs daily; watch it, tail -f it; sleep 60"',
             "git commit -m 'the watch runs once; while it waits; sleep 60 passes'",
             "git commit -F - <<'E'\nthe hook\nwatch the log\nsleep 60\nE",
-            "cat > f <<-E\n\tsleep 60\n\tE\necho ok",
+            "cat > f <<-E\n\tsleep 60\n\tE",
             "ls  # then; watch the log; sleep 60",
             "sh container/mechanic/watch once",
             "grep -n watch container/poll-guard",
             'echo "a \\"quoted; watch this\\" word"',
             'cat <<< "sleep 60"',
-            "tail -n 5 log\ngrep -f words log",
         ):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(run(cmd))
@@ -80,14 +80,34 @@ class PollGuard(unittest.TestCase):
     def test_passes_the_rest(self):
         for cmd in (
             "tail -n 20 build.log",
-            "sleep 2 && curl -s localhost",
-            "for f in *.log; do tail -1 $f; done",
+            "sleep 2",
             "git log --oneline -5",
             "grep -n sleep container/poll-guard",
-            "while read l; do echo $l; done < f",
+            "git log --oneline |\n  head -5",
+            "cargo test \\\n  --release > log 2>&1",
+            "# what it does\nls\n",
+            "grep -nE 'a && b; c' f",
+            "find . -name x -exec cat {} \\;",
+            "test -e f || touch f",
+            "env -C dir cargo test",
         ):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(run(cmd))
+
+    def test_denies_chains(self):
+        for cmd in (
+            "cd w && cargo test",
+            "ls; ls",
+            "ls\nls",
+            "sleep 2 && curl -s localhost",
+            "for f in *.log; do tail -1 $f; done",
+            "while read l; do echo $l; done < f",
+            "cat > f <<'E'\ntext\nE\necho ok",
+            "tail -n 5 log\ngrep -f words log",
+        ):
+            for background in (False, True):
+                with self.subTest(cmd=cmd, background=background):
+                    self.assertIn("more than one command", run(cmd, background) or "")
 
     def test_background_and_other_tools_pass(self):
         self.assertIsNone(run("tail -f log", background=True))
