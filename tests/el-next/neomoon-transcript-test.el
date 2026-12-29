@@ -233,6 +233,8 @@
     (pcase-dolist (`(,from ,to ,why) '(("\"Own\"" "\"Mine\"" "text that was not there") ("(arrpc \"arRPC\" \"one more\")" "" "text is missing")
                                        ("(own" "(self" "word that was not there") (" :on t" "" "not as it was")))
       (should (string-match-p why (neomoon-transcript--repair-refused old (string-replace from to good)))))
+    ;; a keyword no widget has goes
+    (should-not (neomoon-transcript--repair-refused "(table t \"T\" :single t (a \"A\" :on t) (b \"B\"))" "(table t \"T\" :pick one (a \"A\" :on t) (b \"B\"))"))
     (let ((old "(button wipe \"Wipe\" :confirm hold) (button keep \"Keep\")"))
       (should-not (neomoon-transcript--repair-refused old "(buttons (wipe \"Wipe\" :confirm hold) (keep \"Keep\"))"))
       (dolist (bad '("(buttons (wipe \"Wipe\") (keep \"Keep\"))" "(buttons (wipe \"Wipe\") (keep \"Keep\" :confirm hold))"))

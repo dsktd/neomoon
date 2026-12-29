@@ -960,8 +960,9 @@ First comes the count of its confirms, for one that is on no single id."
     (while (string-match "\\([A-Za-z0-9_.-]+\\)[ \t\n]+\"\"\\([^()]*\\)" bare pos)
       (setq pos (match-end 0))
       (let ((id (match-string 1 bare)) (rest (match-string 2 bare)))
-        (dolist (set (neomoon-transcript--repair-all ":[a-z]+[ \t\n]+[^ \t\n:]+" rest))
-          (unless (string-prefix-p ":pick" set) (push (concat id " " (string-join (split-string set) " ")) out)))))
+        ;; only what a widget knows: a keyword that does not exist, such as :single, is what a repair takes away
+        (dolist (set (neomoon-transcript--repair-all ":\\(?:confirm\\|on\\|value\\|choice\\|min\\|max\\|until\\)[ \t\n]+[^ \t\n:]+" rest))
+          (push (concat id " " (string-join (split-string set) " ")) out))))
     (cons (length (neomoon-transcript--repair-all ":confirm\\_>" bare)) (sort out #'string<))))
 
 (defun neomoon-transcript--inline-unread (body)
