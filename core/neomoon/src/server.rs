@@ -1,4 +1,4 @@
-//! The long-lived program: follows every session of the store and answers on its socket. And the
+//! The long-lived program: follows every session of the store, keeps the wanted ones running and answers on its socket. And the
 //! checks that say whether it can do its work.
 
 use std::collections::BTreeMap;
@@ -25,6 +25,7 @@ use crate::NEOMOON;
 use crate::Store;
 use crate::Watch;
 use crate::immediate;
+use crate::keep::Keeper;
 use crate::sys;
 
 /// Each check by its name. None of them calls a model or touches a session of the store.
@@ -131,6 +132,7 @@ fn question(mut stream: &UnixStream) -> Result<Value> {
 fn answer(
     dir: &Path,
     failing: &Failing,
+    keeper: &Keeper,
     mut stream: UnixStream,
 ) -> Result<()> {
     let question = question(&stream)?;
@@ -140,6 +142,7 @@ fn answer(
         let sessions = sessions_health(failing);
         reply["ok"] = json!(reply["ok"] == true && sessions["ok"] == true);
         reply["checks"]["sessions"] = sessions;
+        reply["wanted"] = keeper.report();
         reply
     } else {
         json!({"error": "unknown question"})
@@ -194,6 +197,7 @@ pub fn serve(dir: &Path) -> Result<()> {
     // a new session is a new folder here
     let mut watch = Watch::new(&sessions)?;
     let mut failing = Failing::new();
+    let mut keeper = Keeper::default();
     let fds = [signals.as_raw_fd(), watch.as_raw_fd(), listener.as_raw_fd()];
     let mut asked = false;
     loop {
@@ -201,16 +205,19 @@ pub fn serve(dir: &Path) -> Result<()> {
         if let Err(e) = catch_up(&mut store, &watch, &mut failing) {
             eprintln!("{e:#}");
         }
+        if let Err(e) = keeper.look(&mut store) {
+            eprintln!("{e:#}");
+        }
         if asked {
             let answered = listener
                 .accept()
                 .map_err(Into::into)
-                .and_then(|(stream, _)| answer(dir, &failing, stream));
+                .and_then(|(stream, _)| answer(dir, &failing, &keeper, stream));
             if let Err(e) = answered {
                 eprintln!("a question: {e:#}");
             }
         }
-        let ready = sys::poll(&fds, None)?;
+        let ready = sys::poll(&fds, keeper.due())?;
         if ready[0] && !sys::taken(&signals).is_empty() {
             return Ok(());
         }

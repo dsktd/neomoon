@@ -36,11 +36,12 @@ enum Command {
     Follow { dir: PathBuf, session: String },
     /// Sessions and their messages.
     Status { dir: PathBuf },
-    /// Follow every session and answer on the socket, until SIGTERM.
+    /// Follow every session, keep the wanted ones running and answer on the socket, until SIGTERM.
     Serve { dir: PathBuf },
     /// Whether this version can do its work on this state directory.
     Check { dir: PathBuf },
-    /// Start claude in a sandbox on a new run of the session.
+    /// Start claude in a sandbox on a new run of the session. From then on it is wanted: `serve`
+    /// starts it again when it ends, until `stop`.
     Start {
         dir: PathBuf,
         session: String,
@@ -50,7 +51,7 @@ enum Command {
         #[arg(long)]
         plain: bool,
     },
-    /// End the session's run.
+    /// End the session's run, for good.
     Stop { dir: PathBuf, session: String },
     /// Sign the role in, once: `claude auth login` in its sandbox, kept in the spec's `home`.
     Login {

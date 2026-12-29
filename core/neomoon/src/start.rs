@@ -1,6 +1,8 @@
 //! Start and stop claude for a session. At most one run of a session is alive: a plain run holds
-//! the flock of `alive.lock` for as long as it lasts, a unit is asked for by name.
+//! the flock of `alive.lock` for as long as it lasts, a unit is asked for by name. A session started
+//! as a unit is wanted from then on, until it is stopped: `serve` starts it again when it ends.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::fs::File;
 use std::fs::OpenOptions;
@@ -14,6 +16,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::process::Stdio;
+use std::time::Duration;
+use std::time::Instant;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -25,8 +29,17 @@ use crate::check_name;
 use crate::sandbox::Mode;
 use crate::sandbox::Spec;
 
-/// Whether systemd still has something of this unit.
-fn unit_alive(unit: &str) -> Result<bool> {
+/// How long to wait for another program that starts or stops the session just now.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+#[derive(PartialEq)]
+pub(crate) enum Unit {
+    Alive,
+    Ending,
+    Gone,
+}
+
+pub(crate) fn unit_state(unit: &str) -> Result<Unit> {
     let out = Command::new("systemctl")
         .args(["--user", "show", "-p", "ActiveState", "--value", unit])
         .output()
@@ -36,30 +49,83 @@ fn unit_alive(unit: &str) -> Result<bool> {
         "systemctl: {}",
         String::from_utf8_lossy(&out.stderr).trim()
     );
-    let state = String::from_utf8_lossy(&out.stdout);
-    Ok(!["inactive", "failed"].contains(&state.trim()))
+    Ok(match String::from_utf8_lossy(&out.stdout).trim() {
+        "inactive" | "failed" => Unit::Gone,
+        "deactivating" | "maintenance" => Unit::Ending,
+        _ => Unit::Alive,
+    })
 }
 
-/// The session's lock file and, when nobody holds it, the lock.
-fn alive_lock(path: &Path) -> Result<(File, bool, String)> {
+/// Whether systemd still has something of this unit.
+fn unit_alive(unit: &str) -> Result<bool> {
+    Ok(unit_state(unit)? != Unit::Gone)
+}
+
+/// The session's lock file and, when nobody holds it, the lock. Only a plain run holds it for long:
+/// any other holder is waited for, for as long as `patience`.
+fn alive_lock(
+    path: &Path,
+    patience: Duration,
+) -> Result<(File, bool, String)> {
     let mut file = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(path)?;
-    // SAFETY: the descriptor is open for as long as `file` lives
-    let free = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-    if !free {
-        let error = io::Error::last_os_error();
-        ensure!(error.kind() == io::ErrorKind::WouldBlock, error);
+    let until = Instant::now() + patience;
+    loop {
+        // SAFETY: the descriptor is open for as long as `file` lives
+        let free = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+        if !free {
+            let error = io::Error::last_os_error();
+            ensure!(error.kind() == io::ErrorKind::WouldBlock, error);
+        }
+        let mut said = String::new();
+        file.rewind()?;
+        file.read_to_string(&mut said)?;
+        if free || said.starts_with("plain ") || Instant::now() >= until {
+            return Ok((file, free, said));
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
-    let mut said = String::new();
-    file.read_to_string(&mut said)?;
-    Ok((file, free, said))
 }
 
 impl Store {
+    /// Run the command that makes the unit of the session's newest run.
+    fn make_unit(
+        &self,
+        session: &str,
+        args: &[String],
+    ) -> Result<()> {
+        let status = Command::new(&args[0])
+            .args(&args[1..])
+            .stdin(Stdio::null())
+            .status()
+            .with_context(|| args[0].clone());
+        if !status.as_ref().is_ok_and(|s| s.success()) {
+            // claude never ran, so nothing speaks against the conversation it was to go on with
+            self.db.execute(
+                "UPDATE runs SET claude = resume WHERE session = ?1 AND claude IS NULL
+                 AND n = (SELECT max(n) FROM runs WHERE session = ?1)",
+                [session],
+            )?;
+        }
+        ensure!(status?.success(), "systemd-run failed");
+        Ok(())
+    }
+
+    /// The session is not wanted any more; whether it was.
+    fn unwant(
+        &self,
+        session: &str,
+    ) -> Result<bool> {
+        let gone = self
+            .db
+            .execute("DELETE FROM wanted WHERE session = ?1", [session])?;
+        Ok(gone > 0)
+    }
+
     /// The state directory without symlinks, as the sandbox is given it.
     fn real_dir(&self) -> Result<PathBuf> {
         Ok(fs::canonicalize(&self.dir)?)
@@ -95,9 +161,20 @@ impl Store {
     ) -> Result<(i64, File)> {
         self.add_session(session, role)?;
         let unit = self.unit_name(session)?;
-        let (mut lock, free, said) = alive_lock(&self.session_dir(session).join("alive.lock"))?;
+        let (lock, free, said) =
+            alive_lock(&self.session_dir(session).join("alive.lock"), PATIENCE)?;
         ensure!(free, "{session} has a run that is alive");
         ensure!(said != "unit" || !unit_alive(&unit)?, "{unit} is alive");
+        self.next_run(session, mode, lock)
+    }
+
+    /// Make the next run under the session's lock, which says what kind it is.
+    fn next_run(
+        &mut self,
+        session: &str,
+        mode: Mode,
+        mut lock: File,
+    ) -> Result<(i64, File)> {
         lock.set_len(0)?;
         lock.rewind()?;
         match mode {
@@ -105,6 +182,40 @@ impl Store {
             Mode::Plain => write!(lock, "plain {}", std::process::id())?,
         }
         Ok((self.new_run(session)?, lock))
+    }
+
+    /// The sessions that shall run, each with its spec's file.
+    pub fn wanted(&self) -> Result<BTreeMap<String, PathBuf>> {
+        let mut query = self.db.prepare("SELECT session, spec FROM wanted")?;
+        let rows = query.query_map([], |r| {
+            Ok((r.get(0)?, PathBuf::from(r.get::<_, String>(1)?)))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Start a wanted session that has no run. False when another program has it in hand just now,
+    /// or it is not wanted any more.
+    pub(crate) fn start_wanted(
+        &mut self,
+        session: &str,
+        spec_file: &Path,
+    ) -> Result<bool> {
+        let spec = self.load_spec(spec_file)?;
+        let path = self.session_dir(session).join("alive.lock");
+        let (lock, free, said) = alive_lock(&path, Duration::ZERO)?;
+        if free && said.starts_with("plain ") {
+            // over; `stop` must not take this program for that run
+            lock.set_len(0)?;
+        }
+        // Asked again under the lock: `stop` takes the wish back before it waits for the lock.
+        if !free || !self.wanted()?.contains_key(session) || unit_alive(&self.unit_name(session)?)?
+        {
+            return Ok(false);
+        }
+        let (run, _lock) = self.next_run(session, Mode::Unit, lock)?;
+        self.make_unit(session, &self.command(&spec, session, Mode::Unit)?)?;
+        eprintln!("{session}: started run {run}");
+        Ok(true)
     }
 
     /// Read a spec and check it against this state directory and the host's files.
@@ -136,7 +247,9 @@ impl Store {
             let path = dir.join(name);
             path.to_str()
                 .map(str::to_owned)
-                .with_context(|| format!("not UTF-8: {}", path.display()))
+                // it is quoted in a property of the unit
+                .filter(|path| !path.contains(['"', '\\', '$', '%', '\n']))
+                .with_context(|| format!("not a plain path: {}", path.display()))
         };
         Ok(spec.args(
             mode,
@@ -147,7 +260,8 @@ impl Store {
         ))
     }
 
-    /// Start claude on a new run. A unit is left running; a plain run is waited for.
+    /// Start claude on a new run. A unit is left running and is wanted from now on; a plain run is
+    /// waited for.
     pub fn start(
         &mut self,
         session: &str,
@@ -158,13 +272,27 @@ impl Store {
         let (run, lock) = self.claim(session, &spec.role, mode, unit_alive)?;
         let unit = self.unit_name(session)?;
         let args = self.command(&spec, session, mode)?;
-        let mut command = Command::new(&args[0]);
-        command.args(&args[1..]).stdin(Stdio::null());
         if mode == Mode::Unit {
-            ensure!(command.status()?.success(), "systemd-run failed");
+            // a link stays one: a switch of the host's configuration may point it elsewhere
+            let file = std::path::absolute(spec_file)?;
+            let file = file.to_str().context("the spec's path is not UTF-8")?;
+            let was_wanted = self.wanted()?.contains_key(session);
+            // before the unit, whose end wakes `serve` to look for the wish
+            self.db.execute(
+                "INSERT OR REPLACE INTO wanted (session, spec) VALUES (?1, ?2)",
+                (session, file),
+            )?;
+            if let Err(e) = self.make_unit(session, &args) {
+                if !was_wanted {
+                    self.unwant(session)?;
+                }
+                return Err(e);
+            }
             println!("run {run} in {unit}; its errors: journalctl --user -u {unit}");
             return Ok(());
         }
+        let mut command = Command::new(&args[0]);
+        command.args(&args[1..]).stdin(Stdio::null());
         // The sandbox gets no file of the caller's to open again: stderr goes through a pipe.
         command.stdout(Stdio::null()).stderr(Stdio::piped());
         // SAFETY: prctl is async-signal-safe
@@ -187,14 +315,19 @@ impl Store {
         Ok(())
     }
 
-    /// End the session's run.
+    /// End the session's run; it is not wanted any more.
     pub fn stop(
         &self,
         session: &str,
     ) -> Result<()> {
         check_name(session)?;
         self.run(session)?;
-        let (_lock, free, said) = alive_lock(&self.session_dir(session).join("alive.lock"))?;
+        // Before the lock, as `serve` asks under it whether the session is wanted; and under it, as a
+        // `start` that held it has made the wish.
+        let mut was_wanted = self.unwant(session)?;
+        let (_lock, free, said) =
+            alive_lock(&self.session_dir(session).join("alive.lock"), PATIENCE)?;
+        was_wanted |= self.unwant(session)?;
         if let Some(pid) = said.strip_prefix("plain ").filter(|_| !free) {
             let pid: libc::pid_t = pid.parse()?;
             ensure!(pid > 1, "not a process: {pid}");
@@ -204,8 +337,15 @@ impl Store {
             }
             return Ok(());
         }
+        ensure!(
+            free,
+            "another program is starting or stopping {session}: try again"
+        );
         let unit = self.unit_name(session)?;
         if said != "unit" || !unit_alive(&unit)? {
+            if was_wanted {
+                return Ok(());
+            }
             bail!("{session} has no run that is alive");
         }
         let status = Command::new("systemctl")

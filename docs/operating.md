@@ -525,9 +525,18 @@ ends both units and removes the command; `~/.local/state/neomoon-v2` stays, with
 collector's roots, until you delete it.
 
 The socket is `~/.local/state/neomoon-v2/state/neomoon.sock`, and a line `{"ask":"health"}` to it is
-answered with the generation that runs and its checks. Sessions are units of their own, which a
-restart or a stop of the starter leaves running. Check of the whole on a real systemd (needs KVM):
-`nix build .#checks.x86_64-linux.v2-trial`.
+answered with the generation that runs, its checks and the sessions it keeps running. Sessions are
+units of their own, which a restart or a stop of the starter leaves running. Check of the whole on a
+real systemd (needs KVM): `nix build .#checks.x86_64-linux.v2-trial`.
+
+A session is started once by hand, with the program of the running generation (`<n>`) and its role's
+spec. From then on it is wanted: the generation starts it again when it ends and after a boot, at once
+the first time and with pauses of 5 s to 5 min when it does not last ten minutes. `stop` ends that.
+
+```nu
+~/.local/state/neomoon-v2/generations/<n>/bin/neomoon start ~/.local/state/neomoon-v2/state <session> <role.json>
+~/.local/state/neomoon-v2/generations/<n>/bin/neomoon stop ~/.local/state/neomoon-v2/state <session>
+```
 
 ## `neom-report`
 

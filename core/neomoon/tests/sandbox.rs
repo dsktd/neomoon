@@ -68,6 +68,10 @@ fn every_wall_is_there_and_no_other_path() {
         &["-p", "MemorySwapMax=0"],
         &["-p", "TasksMax=512"],
         &["-p", "AllowedCPUs=0-1"],
+        &[
+            "-p",
+            r#"ExecStopPost=/nix/store/s/bin/sh -c 'echo >>"$$1"' sh "/s/ended""#,
+        ],
         &["--unit=u.service"],
         &["--ro-bind", "/s/1.input", "/run/neomoon/input"],
         &["--bind", "/w/home", "/home/role"],

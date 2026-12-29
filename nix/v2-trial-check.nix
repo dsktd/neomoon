@@ -70,7 +70,8 @@ let
     );
   # what a later configuration would change: the starter's unit, then the socket's too
   newService = lib.recursiveUpdate on.systemd.user {
-    services.neomoon-v2-trial.Service.Environment = "SWITCHED=1";
+    services.neomoon-v2-trial.Service.Environment =
+      on.systemd.user.services.neomoon-v2-trial.Service.Environment ++ [ "SWITCHED=1" ];
   };
   newSocket = lib.recursiveUpdate newService { sockets.neomoon-v2-trial.Socket.Backlog = 64; };
 
@@ -80,6 +81,34 @@ let
     ln -s ${package}/bin/neomoon $out/bin/neomoon
   '';
   broken = pkgs.writeShellScriptBin "neomoon" "exit 1";
+
+  # a role whose sandbox is a sleep: the unit around it is the real one
+  tool = name: text: "${pkgs.writeShellScript name text}";
+  role = pkgs.writeText "role.json" (
+    builtins.toJSON {
+      role = "test";
+      model = "haiku";
+      home = "${home}/role";
+      ro = [ ];
+      rw = [ ];
+      ports = [ ];
+      limits = {
+        memory = "1G";
+        tasks = 64;
+        cpus = "0";
+      };
+      env = { };
+      links = { };
+      claude = "/opt/claude";
+      tools = {
+        bwrap = tool "bwrap" "exec ${pkgs.coreutils}/bin/sleep infinity";
+        pasta = tool "pasta" ''while [ "$1" != -- ]; do shift; done; shift; exec "$@"'';
+        sh = "${pkgs.bash}/bin/sh";
+        cat = "${pkgs.coreutils}/bin/cat";
+      };
+      filter = "/dev/null";
+    }
+  );
 in
 assert off.home.packages == [ ] && off.systemd.user.services == { } && off.systemd.user.sockets == { };
 pkgs.testers.runNixOSTest {
@@ -100,6 +129,7 @@ pkgs.testers.runNixOSTest {
       package
       second
       broken
+      role
       (tree { })
       (tree on.systemd.user)
       (tree newService)
@@ -129,7 +159,8 @@ pkgs.testers.runNixOSTest {
     # as home-manager's activation does it: the new files, then sd-switch
     def switch(old, new):
         user("rm -rf ${home}/.config/systemd/user")
-        user(f"cp -rL --no-preserve=mode {new} ${home}/.config/systemd/user")
+        # links stay links, else a boot starts nothing
+        user(f"cp -r --no-preserve=mode {new} ${home}/.config/systemd/user")
         user(f"env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus sd-switch --old-units {old} --new-units {new}")
 
 
@@ -166,6 +197,36 @@ pkgs.testers.runNixOSTest {
 
     def session_lives():
         assert pid("stand-in.service") == session != "0"
+
+    user("mkdir ${home}/role")
+    neomoon = "${package}/bin/neomoon"
+    out = user(f"{neomoon} start ${dir}/state kept ${role}")
+    kept = out.split(" in ")[1].split(";")[0]
+
+    def kept_anew(old):
+        machine.wait_until_succeeds(
+            me + f"systemctl --user show -p MainPID --value {kept} | grep -vxE '0|{old}'", timeout=60
+        )
+        return pid(kept)
+
+    with subtest("a wanted session that is killed is started again"):
+        first = pid(kept)
+        machine.succeed(f"kill -9 {first}")
+        second = kept_anew(first)
+        user(f"systemctl --user kill -s KILL {kept}")
+        kept_anew(second)
+
+    with subtest("it comes back after a boot, and no more once it is stopped"):
+        machine.shutdown()
+        machine.start()
+        machine.wait_for_unit("user@1000.service")
+        runs(2)
+        kept_anew(0)
+        user(f"{neomoon} stop ${dir}/state kept")
+        runs(2)
+        machine.fail(me + f"systemctl --user is-active {kept}")
+        user("systemd-run --user --collect --unit=stand-in -p KillMode=control-group -- ${pkgs.coreutils}/bin/sleep infinity")
+        session = pid("stand-in.service")
 
     with subtest("a restart leaves the session alone"):
         starter = pid(f"{unit}.service")

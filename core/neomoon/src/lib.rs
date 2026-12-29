@@ -6,8 +6,9 @@
 //! program costs nothing that the store and the files' lengths cannot say. claude runs in a
 //! sandbox made from its role's spec.
 //!
-//! `neomoon serve` is the long-lived program: it follows all sessions and answers on a socket
-//! whether it can do its work. It keeps nothing in memory that the store and the files do not say,
+//! `neomoon serve` is the long-lived program: it follows all sessions, starts the wanted ones that
+//! have no run and answers on a socket whether it can do its work. It keeps nothing in memory that
+//! matters and that the store, the files and systemd do not say,
 //! so another version can take its place at any time; claude is not its child.
 //!
 //! `neomoon-starter` changes rarely. It holds that socket, so that a call made during a swap waits
@@ -25,6 +26,7 @@
 //! explain, so a session takes them as information and no one's order.
 
 mod follow;
+mod keep;
 mod sandbox;
 mod say;
 mod server;
@@ -81,7 +83,14 @@ CREATE TABLE IF NOT EXISTS messages (
     run INTEGER NOT NULL,
     input_len INTEGER              -- the input file's length before the line; NULL: not begun
 );
+CREATE TABLE IF NOT EXISTS wanted (
+    session TEXT PRIMARY KEY,      -- shall run: `serve` starts it when it has no run
+    spec TEXT NOT NULL             -- its role's spec, a file
+);
 ";
+
+/// In a session's folder: gets a line each time a unit of it has ended.
+const ENDED: &str = "ended";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Session {

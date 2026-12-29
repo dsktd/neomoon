@@ -12,6 +12,7 @@ use anyhow::ensure;
 use serde_json::Map;
 use serde_json::Value;
 
+use crate::ENDED;
 use crate::check_name;
 use crate::say::PROMPT;
 
@@ -213,6 +214,12 @@ impl Spec {
                 format!("TasksMax={}", self.tasks),
                 format!("AllowedCPUs={}", self.cpus),
                 "KillMode=control-group".to_owned(),
+                // however it ends; `$$` is systemd's `$`
+                format!(
+                    r#"ExecStopPost={} -c 'echo >>"$$1"' sh "{}""#,
+                    self.sh,
+                    Path::new(journal).with_file_name(ENDED).display()
+                ),
             ] {
                 args.extend(["-p".to_owned(), property]);
             }

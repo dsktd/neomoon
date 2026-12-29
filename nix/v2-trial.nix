@@ -66,7 +66,9 @@ in
         X-SwitchMethod = "restart";
       };
       Service = {
-        ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${generations}";
+        # a generation starts sessions with systemd-run; after a boot the manager's own PATH may lack it
+        Environment = [ "PATH=${pkgs.systemd}/bin" ];
+        ExecStartPre ="${pkgs.coreutils}/bin/mkdir -p ${generations}";
         ExecStart = "${package}/bin/neomoon-starter ${generations} ${state}";
         Restart = "always";
         RestartSec = 5;
