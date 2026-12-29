@@ -52,7 +52,7 @@ impl Store {
         &mut self,
         session: &str,
     ) -> Result<i64> {
-        let (old, _old_input) = self.lock_input(session)?;
+        let (old, _old_input, held) = self.lock_input(session)?;
         let run = old + 1;
         let tx = immediate(&self.db)?;
         // the old journal alone says what was confirmed
@@ -83,6 +83,8 @@ impl Store {
         )?;
         tx.commit()?;
         self.touch(session, run)?;
+        // the new run is there for every writer; `flush` takes the lock itself
+        drop(held);
         self.flush(session)?;
         Ok(run)
     }

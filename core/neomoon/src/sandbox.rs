@@ -1,0 +1,407 @@
+//! A role's spec and, from it, the argument list of its sandbox. Pure: nothing here looks at the
+//! host. The walls are those of the experiment with bubblewrap and pasta: an empty root that holds
+//! what the spec names, no capabilities, a cleared environment, a system call filter and, with
+//! pasta, none of the host's loopback.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use anyhow::Context;
+use anyhow::Result;
+use anyhow::ensure;
+use serde_json::Map;
+use serde_json::Value;
+
+use crate::check_name;
+
+/// The role's state folder inside the sandbox.
+const HOME: &str = "/home/role";
+/// The run's input file inside the sandbox, read-only.
+const INPUT: &str = "/run/neomoon/input";
+
+/// Outside the sandbox: claude's stdout is a pipe, and only `cat` holds the journal.
+const JOURNAL: &str = r#"j=$1 c=$2; shift 2; "$@" | "$c" >>"$j""#;
+/// The filter is opened right before bwrap, as pasta and systemd-run hand no open file on.
+const FILTER: &str = r#"f=$1; shift; exec "$@" 9<"$f""#;
+/// claude replaces the shell, so the sandbox ends with it, `tail` too.
+const FEED: &str = r#"mkfifo /tmp/input || exit 1; tail -c +1 -f /run/neomoon/input >/tmp/input & exec "$@" </tmp/input"#;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mode {
+    /// A systemd user unit with limits, and a network of its own through pasta.
+    Unit,
+    /// Inside a container: neither, so the sandbox shares the container's network.
+    Plain,
+}
+
+#[derive(Debug)]
+struct Mount {
+    from: String,
+    to: String,
+    rw: bool,
+}
+
+#[derive(Debug)]
+pub struct Spec {
+    pub role: String,
+    model: String,
+    home: String,
+    mounts: Vec<Mount>,
+    ports: Vec<u16>,
+    memory: String,
+    tasks: u64,
+    cpus: String,
+    env: BTreeMap<String, String>,
+    links: BTreeMap<String, String>,
+    claude: String,
+    bwrap: String,
+    pasta: String,
+    sh: String,
+    cat: String,
+    filter: String,
+}
+
+impl Spec {
+    pub fn parse(json: &str) -> Result<Spec> {
+        let value: Value = serde_json::from_str(json).context("the spec is not JSON")?;
+        let keys = [
+            "role", "model", "home", "ro", "rw", "ports", "limits", "env", "links", "claude",
+            "tools", "filter",
+        ];
+        let top = object(&value, "the spec", &keys)?;
+        let limits = object(
+            &top_value(top, "limits"),
+            "limits",
+            &["memory", "tasks", "cpus"],
+        )?
+        .clone();
+        let tools = object(
+            &top_value(top, "tools"),
+            "tools",
+            &["bwrap", "pasta", "sh", "cat"],
+        )?
+        .clone();
+
+        let mut mounts = Vec::new();
+        for (key, rw) in [("ro", false), ("rw", true)] {
+            for entry in list(top, key)? {
+                let entry = text(entry, key)?;
+                let (from, to) = entry
+                    .split_once(':')
+                    .unwrap_or((entry.as_str(), entry.as_str()));
+                mounts.push(Mount {
+                    from: plain_path(from)?,
+                    to: plain_path(to)?,
+                    rw,
+                });
+            }
+        }
+        let mut ports = Vec::new();
+        for port in list(top, "ports")? {
+            let port = port.as_u64().and_then(|p| u16::try_from(p).ok());
+            ports.push(port.filter(|&p| p > 0).context("ports: not a port")?);
+        }
+        let env = strings(top, "env")?;
+        ensure!(!env.contains_key("HOME"), "env: HOME is {HOME}");
+        let links = strings(top, "links")?;
+        for (link, target) in &links {
+            plain_path(link)?;
+            plain_path(target)?;
+        }
+        let model = field(top, "model")?;
+        check_name(&model)?;
+        let role = field(top, "role")?;
+        check_name(&role)?;
+        Ok(Spec {
+            role,
+            model,
+            home: plain_path(&field(top, "home")?)?,
+            mounts,
+            ports,
+            memory: field(&limits, "memory")?,
+            tasks: limits
+                .get("tasks")
+                .and_then(Value::as_u64)
+                .context("limits: tasks is not a number")?,
+            cpus: field(&limits, "cpus")?,
+            env,
+            links,
+            claude: plain_path(&field(top, "claude")?)?,
+            bwrap: plain_path(&field(&tools, "bwrap")?)?,
+            pasta: plain_path(&field(&tools, "pasta")?)?,
+            sh: plain_path(&field(&tools, "sh")?)?,
+            cat: plain_path(&field(&tools, "cat")?)?,
+            filter: plain_path(&field(top, "filter")?)?,
+        })
+    }
+
+    /// Refuse a spec by which claude could reach Neomoon's state, change what makes its next
+    /// sandbox, or cover the sandbox's own places.
+    pub fn check(
+        &self,
+        state: &Path,
+        spec_file: &Path,
+    ) -> Result<()> {
+        for source in self.sources() {
+            let source = Path::new(source);
+            ensure!(
+                !source.starts_with(state) && !state.starts_with(source),
+                "{} overlaps Neomoon's state in {}",
+                source.display(),
+                state.display()
+            );
+        }
+        let writable = self.mounts.iter().filter(|m| m.rw).map(|m| &m.from);
+        for folder in writable.chain([&self.home]) {
+            let outside = [&self.filter, &self.bwrap, &self.pasta, &self.sh, &self.cat]
+                .map(Path::new)
+                .into_iter()
+                .chain([spec_file]);
+            for file in outside {
+                ensure!(
+                    !file.starts_with(folder),
+                    "{} is in {folder}, which claude can write",
+                    file.display()
+                );
+            }
+        }
+        for mount in &self.mounts {
+            let to = Path::new(&mount.to);
+            ensure!(
+                to != Path::new(HOME)
+                    && !["/proc", "/dev", "/run/neomoon"]
+                        .iter()
+                        .any(|own| to.starts_with(own)),
+                "{} is the sandbox's own place",
+                mount.to
+            );
+        }
+        Ok(())
+    }
+
+    /// The host's folders and files that the sandbox sees.
+    pub fn sources(&self) -> impl Iterator<Item = &str> {
+        self.mounts
+            .iter()
+            .map(|m| m.from.as_str())
+            .chain([self.home.as_str()])
+    }
+
+    /// The whole command that runs claude on a run's two files.
+    pub fn args(
+        &self,
+        mode: Mode,
+        unit: &str,
+        input: &str,
+        journal: &str,
+    ) -> Vec<String> {
+        let mut args = Vec::new();
+        if mode == Mode::Unit {
+            args = strs(&[
+                "systemd-run",
+                "--user",
+                "--collect",
+                "--quiet",
+                "--expand-environment=no",
+            ]);
+            args.push(format!("--unit={unit}"));
+            for property in [
+                format!("MemoryMax={}", self.memory),
+                "MemorySwapMax=0".to_owned(),
+                format!("TasksMax={}", self.tasks),
+                format!("AllowedCPUs={}", self.cpus),
+                "KillMode=control-group".to_owned(),
+            ] {
+                args.extend(["-p".to_owned(), property]);
+            }
+            args.push("--".to_owned());
+        }
+        args.extend(strs(&[&self.sh, "-c", JOURNAL, "sh", journal, &self.cat]));
+        let claude = [
+            "/bin/sh",
+            "-c",
+            FEED,
+            "sh",
+            &self.claude,
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--replay-user-messages",
+            "--model",
+            &self.model,
+            // the sandbox is the boundary; nothing inside it is asked about
+            "--dangerously-skip-permissions",
+        ];
+        args.extend(self.sandbox(mode, Some(input), &self.ports, &claude));
+        args
+    }
+
+    /// The same sandbox for the one sign-in, on the user's terminal.
+    pub fn login_args(
+        &self,
+        mode: Mode,
+    ) -> Vec<String> {
+        self.sandbox(mode, None, &[], &[&self.claude, "auth", "login"])
+    }
+
+    fn sandbox(
+        &self,
+        mode: Mode,
+        input: Option<&str>,
+        ports: &[u16],
+        command: &[&str],
+    ) -> Vec<String> {
+        let mut args = Vec::new();
+        if mode == Mode::Unit {
+            let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
+            let inward = if ports.is_empty() {
+                "none".to_owned()
+            } else {
+                format!("127.0.0.1/{}", ports.join(","))
+            };
+            // -T/-U none: by default pasta hands the host's loopback ports in; --no-map-gw: the
+            // gateway's address would be the host
+            args = strs(&[&self.pasta, "--config-net", "--quiet", "-t", &inward]);
+            args.extend(strs(&["-u", "none", "-T", "none", "-U", "none"]));
+            args.extend(strs(&["--no-map-gw", "--dns-forward", "169.254.1.1", "--"]));
+        }
+        args.extend(strs(&[
+            &self.sh,
+            "-c",
+            FILTER,
+            "sh",
+            &self.filter,
+            &self.bwrap,
+        ]));
+        args.extend(strs(&["--unshare-user", "--uid", "1000", "--gid", "100"]));
+        args.extend(strs(&[
+            "--unshare-pid",
+            "--unshare-ipc",
+            "--unshare-uts",
+            "--unshare-cgroup",
+            "--new-session",
+            "--die-with-parent",
+            "--cap-drop",
+            "ALL",
+            "--clearenv",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+        ]));
+        // parents before what lies in them
+        let mut mounts = vec![
+            (Path::new("/tmp"), strs(&["--tmpfs", "/tmp"])),
+            (Path::new(HOME), strs(&["--bind", &self.home, HOME])),
+        ];
+        for m in &self.mounts {
+            let flag = if m.rw { "--bind" } else { "--ro-bind" };
+            mounts.push((Path::new(&m.to), strs(&[flag, &m.from, &m.to])));
+        }
+        mounts.sort_by(|a, b| a.0.cmp(b.0));
+        args.extend(mounts.into_iter().flat_map(|m| m.1));
+        for (link, target) in &self.links {
+            args.extend(strs(&["--symlink", target, link]));
+        }
+        args.extend(strs(&["--symlink", &self.sh, "/bin/sh"]));
+        if let Some(input) = input {
+            args.extend(strs(&["--ro-bind", input, INPUT]));
+        }
+        args.extend(strs(&["--setenv", "HOME", HOME]));
+        for (name, value) in &self.env {
+            args.extend(strs(&["--setenv", name, value]));
+        }
+        // a container's own filter refuses sethostname
+        if mode == Mode::Unit {
+            args.extend(strs(&["--hostname", "neomoon"]));
+        }
+        args.extend(strs(&["--remount-ro", "/", "--seccomp", "9", "--"]));
+        args.extend(strs(command));
+        args
+    }
+}
+
+fn strs(args: &[&str]) -> Vec<String> {
+    args.iter().map(|&a| a.to_owned()).collect()
+}
+
+fn object<'a>(
+    value: &'a Value,
+    what: &str,
+    keys: &[&str],
+) -> Result<&'a Map<String, Value>> {
+    let map = value
+        .as_object()
+        .with_context(|| format!("{what}: missing or not an object"))?;
+    for key in map.keys() {
+        ensure!(keys.contains(&key.as_str()), "{what}: unknown key {key:?}");
+    }
+    Ok(map)
+}
+
+fn top_value(
+    map: &Map<String, Value>,
+    key: &str,
+) -> Value {
+    map.get(key).cloned().unwrap_or_default()
+}
+
+fn text(
+    value: &Value,
+    what: &str,
+) -> Result<String> {
+    let text = value.as_str().filter(|s| !s.is_empty());
+    Ok(text
+        .with_context(|| format!("{what}: missing or not a string"))?
+        .to_owned())
+}
+
+fn field(
+    map: &Map<String, Value>,
+    key: &str,
+) -> Result<String> {
+    text(&top_value(map, key), key)
+}
+
+/// An absent list is empty.
+fn list<'a>(
+    map: &'a Map<String, Value>,
+    key: &str,
+) -> Result<&'a [Value]> {
+    match map.get(key) {
+        None => Ok(&[]),
+        Some(value) => Ok(value
+            .as_array()
+            .with_context(|| format!("{key}: not a list"))?),
+    }
+}
+
+/// An absent table is empty.
+fn strings(
+    map: &Map<String, Value>,
+    key: &str,
+) -> Result<BTreeMap<String, String>> {
+    let Some(value) = map.get(key) else {
+        return Ok(BTreeMap::new());
+    };
+    let table = value
+        .as_object()
+        .with_context(|| format!("{key}: not an object"))?;
+    table
+        .iter()
+        .map(|(k, v)| Ok((k.clone(), text(v, k)?)))
+        .collect()
+}
+
+/// Absolute, not `/`, and nothing in it that means another place.
+fn plain_path(path: &str) -> Result<String> {
+    let parts = path.strip_prefix('/').map(|rest| rest.split('/'));
+    ensure!(
+        parts.is_some_and(|mut p| p.all(|c| !["", ".", ".."].contains(&c))),
+        "not a plain absolute path: {path:?}"
+    );
+    Ok(path.to_owned())
+}

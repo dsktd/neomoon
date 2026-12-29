@@ -149,7 +149,7 @@ impl Store {
         text: &str,
     ) -> Result<String> {
         check_name(sender)?;
-        let (run, input) = self.lock_input(session)?;
+        let (run, input, _held) = self.lock_input(session)?;
         // an older message first, so that this one's place is behind it
         self.write_stored(session, run, &input)?;
         let len = input.metadata()?.len() as i64;
@@ -161,29 +161,22 @@ impl Store {
         &mut self,
         session: &str,
     ) -> Result<()> {
-        let (run, input) = self.lock_input(session)?;
+        let (run, input, _held) = self.lock_input(session)?;
         self.write_stored(session, run, &input)
     }
 
-    /// The current run's input file, locked.
+    /// The current run's input file and the lock of all who write it or start the next run. The
+    /// lock is a file of its own: claude can read its input file, and who can read a file can lock it.
     pub(crate) fn lock_input(
         &self,
         session: &str,
-    ) -> Result<(i64, File)> {
-        loop {
-            let run = self.run(session)?;
-            let path = self.input_path(session, run);
-            let file = OpenOptions::new()
-                .read(true)
-                .append(true)
-                .create(true)
-                .open(path)?;
-            lock(&file)?;
-            // a new run may have come while this waited
-            if self.run(session)? == run {
-                return Ok((run, file));
-            }
-        }
+    ) -> Result<(i64, File, File)> {
+        let mut open = OpenOptions::new();
+        open.read(true).append(true).create(true);
+        let held = open.open(self.session_dir(session).join("input.lock"))?;
+        lock(&held)?;
+        let run = self.run(session)?;
+        Ok((run, open.open(self.input_path(session, run))?, held))
     }
 
     fn write_stored(

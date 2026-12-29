@@ -1,0 +1,154 @@
+//! Without claude, systemd or bwrap: the argument lists and the refusals.
+
+use std::fs;
+use std::path::Path;
+
+use neomoon::Mode;
+use neomoon::Spec;
+use neomoon::Store;
+use serde_json::Value;
+use serde_json::json;
+
+fn sample() -> Value {
+    json!({
+        "role": "test",
+        "model": "haiku",
+        "home": "/w/home",
+        "ro": ["/w/etc:/etc", "/w/work/docs"],
+        "rw": ["/w/work", "/w/store/nix:/nix"],
+        "ports": [47312, 47313],
+        "limits": {"memory": "4G", "tasks": 512, "cpus": "0-1"},
+        "env": {"PATH": "/nix/store/c/bin"},
+        "links": {"/lib64/ld-linux-x86-64.so.2": "/nix/store/g/lib/ld-linux-x86-64.so.2"},
+        "claude": "/opt/claude",
+        "tools": {"bwrap": "/nix/store/b/bin/bwrap", "pasta": "/nix/store/p/bin/pasta",
+                  "sh": "/nix/store/s/bin/sh", "cat": "/nix/store/c/bin/cat"},
+        "filter": "/w/filter"
+    })
+}
+
+fn has(
+    args: &[String],
+    run: &[&str],
+) -> bool {
+    args.windows(run.len()).any(|w| w == run)
+}
+
+/// The host's side of every mount.
+fn sources(args: &[String]) -> Vec<&str> {
+    let mut sources: Vec<&str> = args
+        .windows(2)
+        .filter(|w| w[0].ends_with("bind") || w[0].ends_with("bind-try"))
+        .map(|w| w[1].as_str())
+        .collect();
+    sources.sort();
+    sources
+}
+
+#[test]
+fn every_wall_is_there_and_no_other_path() {
+    let spec = Spec::parse(&sample().to_string()).unwrap();
+    let args = spec.args(Mode::Unit, "u.service", "/s/1.input", "/s/1.journal");
+    for wall in [
+        &["--unshare-user"][..],
+        &["--unshare-pid"],
+        &["--unshare-ipc"],
+        &["--unshare-uts"],
+        &["--unshare-cgroup"],
+        &["--new-session"],
+        &["--die-with-parent"],
+        &["--cap-drop", "ALL"],
+        &["--clearenv"],
+        &["--remount-ro", "/"],
+        &["--seccomp", "9"],
+        &["-t", "127.0.0.1/47312,47313"],
+        &["-u", "none", "-T", "none", "-U", "none"],
+        &["--no-map-gw"],
+        &["-p", "MemoryMax=4G"],
+        &["-p", "MemorySwapMax=0"],
+        &["-p", "TasksMax=512"],
+        &["-p", "AllowedCPUs=0-1"],
+        &["--unit=u.service"],
+        &["--ro-bind", "/s/1.input", "/run/neomoon/input"],
+        &["--bind", "/w/home", "/home/role"],
+    ] {
+        assert!(has(&args, wall), "{wall:?}");
+    }
+    assert_eq!(
+        sources(&args),
+        [
+            "/s/1.input",
+            "/w/etc",
+            "/w/home",
+            "/w/store/nix",
+            "/w/work",
+            "/w/work/docs"
+        ]
+    );
+    // the journal is named once, to the shell outside bwrap
+    let at = |what: &str| args.iter().position(|a| a == what).unwrap();
+    assert_eq!(args.iter().filter(|a| *a == "/s/1.journal").count(), 1);
+    assert!(at("/s/1.journal") < at("/nix/store/b/bin/bwrap"));
+    // a read-only folder in a writable one is mounted after it
+    assert!(at("/w/work") < at("/w/work/docs"));
+
+    let plain = spec.args(Mode::Plain, "u.service", "/s/1.input", "/s/1.journal");
+    assert!(
+        !plain
+            .iter()
+            .any(|a| a == "systemd-run" || a.ends_with("/pasta"))
+    );
+    assert!(has(&plain, &["--cap-drop", "ALL"]) && has(&plain, &["--seccomp", "9"]));
+    assert_eq!(sources(&plain), sources(&args));
+}
+
+#[test]
+fn a_bad_spec_is_refused() {
+    let check = |key: &str, value: Value| {
+        let mut spec = sample();
+        spec[key] = value;
+        Spec::parse(&spec.to_string())
+            .and_then(|s| s.check(Path::new("/w/state"), Path::new("/w/role.json")))
+    };
+    check("role", json!("test")).unwrap();
+    for (key, value) in [
+        ("surprise", json!(1)),
+        ("home", Value::Null),
+        ("limits", json!({"memory": "4G"})),
+        ("ro", json!(["relative"])),
+        ("ro", json!(["/a/../b"])),
+        ("ro", json!(["/"])),
+        ("ro", json!(["/w"])),
+        ("rw", json!(["/w/state/sessions"])),
+        ("ro", json!(["/a:/proc/x"])),
+        ("rw", json!(["/w"])),
+        ("rw", json!(["/nix/store"])),
+        ("filter", json!("/w/home/filter")),
+        ("ports", json!([0])),
+        ("env", json!({"HOME": "/x"})),
+    ] {
+        assert!(check(key, value.clone()).is_err(), "{key} {value}");
+    }
+}
+
+#[test]
+fn a_start_is_refused_while_a_run_is_alive() {
+    let dir = std::env::temp_dir().join(format!("neomoon-start-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let mut store = Store::open(&dir).unwrap();
+    let dead = |_: &str| Ok(false);
+    let living = |_: &str| Ok(true);
+
+    let plain = store.claim("s1", "test", Mode::Plain, dead).unwrap();
+    assert_eq!(plain.0, 2);
+    assert!(store.claim("s1", "test", Mode::Plain, dead).is_err());
+    assert!(store.claim("s1", "test", Mode::Unit, dead).is_err());
+    assert_eq!(store.run("s1").unwrap(), 2);
+    drop(plain);
+
+    assert_eq!(store.claim("s1", "test", Mode::Unit, dead).unwrap().0, 3);
+    assert!(store.claim("s1", "test", Mode::Unit, living).is_err());
+    assert_eq!(store.run("s1").unwrap(), 3);
+    assert_eq!(store.claim("s1", "test", Mode::Unit, dead).unwrap().0, 4);
+    fs::remove_dir_all(&dir).unwrap();
+}

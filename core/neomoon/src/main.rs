@@ -1,10 +1,14 @@
-//! `neomoon`: say, follow and status on a state directory, to try the library by hand.
+//! `neomoon`: say, follow, status, start and stop on a state directory, to try the library by
+//! hand.
 
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
+use std::process::Command as Process;
 
 use anyhow::Result;
 use clap::Parser;
 use clap::Subcommand;
+use neomoon::Mode;
 use neomoon::Store;
 use neomoon::Watch;
 
@@ -32,6 +36,29 @@ enum Command {
     Follow { dir: PathBuf, session: String },
     /// Sessions and their messages.
     Status { dir: PathBuf },
+    /// Start claude in a sandbox on a new run of the session.
+    Start {
+        dir: PathBuf,
+        session: String,
+        /// The role's spec, a JSON file.
+        spec: PathBuf,
+        /// No systemd and no pasta, for a container: stays until claude ends.
+        #[arg(long)]
+        plain: bool,
+    },
+    /// End the session's run.
+    Stop { dir: PathBuf, session: String },
+    /// Sign the role in, once: `claude auth login` in its sandbox, kept in the spec's `home`.
+    Login {
+        dir: PathBuf,
+        spec: PathBuf,
+        #[arg(long)]
+        plain: bool,
+    },
+}
+
+fn mode(plain: bool) -> Mode {
+    if plain { Mode::Plain } else { Mode::Unit }
 }
 
 fn main() -> Result<()> {
@@ -52,6 +79,17 @@ fn main() -> Result<()> {
             );
         }
         Command::Follow { dir, session } => follow(Store::open(&dir)?, &session)?,
+        Command::Start {
+            dir,
+            session,
+            spec,
+            plain,
+        } => Store::open(&dir)?.start(&session, &spec, mode(plain))?,
+        Command::Stop { dir, session } => Store::open(&dir)?.stop(&session)?,
+        Command::Login { dir, spec, plain } => {
+            let args = Store::open(&dir)?.load_spec(&spec)?.login_args(mode(plain));
+            return Err(Process::new(&args[0]).args(&args[1..]).exec().into());
+        }
         Command::Status { dir } => {
             let store = Store::open(&dir)?;
             for s in store.sessions()? {

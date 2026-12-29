@@ -1,0 +1,71 @@
+#!/bin/sh
+# sh test-role.sh <folder> [plain]: make what the test role needs under <folder> and write its spec,
+# <folder>/role.json. `plain` is for a container (no pasta, no systemd). Neomoon's own state goes to
+# a folder beside these, such as <folder>/state. CLAUDE names the claude binary if not the newest
+# installed one.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd -P)
+mkdir -p "$1"
+w=$(cd "$1" && pwd -P)
+mode=${2:-unit}
+
+claude=${CLAUDE:-}
+if [ -z "$claude" ]; then
+	for c in "$HOME"/.local/share/claude/versions/*; do [ -f "$c" ] && claude=$c; done
+fi
+[ -n "$claude" ] || { echo "no claude binary: set CLAUDE"; exit 2; }
+claude=$(readlink -f "$claude")
+
+mkdir -p "$w/home" "$w/etc/nix" "$w/roots"
+# every store path named below has a GC root
+get() {
+	name=$1
+	shift
+	nix build --out-link "$w/roots/$name" --print-out-paths "$@"
+}
+tools=$(get tool nixpkgs#bash nixpkgs#coreutils nixpkgs#nix nixpkgs#curl.bin nixpkgs#cacert nixpkgs#glibc.out nixpkgs#gitMinimal nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils)
+bwrap=$(get bwrap nixpkgs#bubblewrap)/bin/bwrap
+pasta=$(get pasta nixpkgs#passt | head -n1)/bin/pasta
+libseccomp=$(get seccomp nixpkgs#libseccomp.lib)/lib/libseccomp.so.2
+python=$(get python nixpkgs#python3 | head -n1)/bin/python3
+path= cert= glibc= bash= coreutils=
+for t in $tools; do
+	path=$path${path:+:}$t/bin
+	case $t in
+	*-nss-cacert-*) cert=$t/etc/ssl/certs/ca-bundle.crt ;;
+	*-glibc-*) [ -e "$t/lib/ld-linux-x86-64.so.2" ] && glibc=$t ;;
+	*-bash-*) [ -e "$t/bin/sh" ] && bash=$t ;;
+	*-coreutils-*) [ -e "$t/bin/cat" ] && coreutils=$t ;;
+	esac
+done
+[ -n "$cert" ] && [ -n "$glibc" ] && [ -n "$bash" ] && [ -n "$coreutils" ] || { echo "a tool is missing: $tools"; exit 2; }
+
+# the sandbox's own store
+# shellcheck disable=SC2086
+nix copy --no-check-sigs --to "local?root=$w/store" $tools
+
+echo "role:x:1000:100::/home/role:/bin/sh" >"$w/etc/passwd"
+echo "users:x:100:" >"$w/etc/group"
+echo "127.0.0.1 localhost" >"$w/etc/hosts"
+printf 'experimental-features = nix-command flakes\nbuild-users-group =\n' >"$w/etc/nix/nix.conf"
+# pasta's resolver address, or the container's own file
+if [ "$mode" = plain ]; then cat /etc/resolv.conf >"$w/etc/resolv.conf"; else echo "nameserver 169.254.1.1" >"$w/etc/resolv.conf"; fi
+"$python" -I "$here/bpf.py" "$libseccomp" "$here/../../../seccomp.json" "$w/filter" "$mode"
+
+cat >"$w/role.json" <<EOF
+{
+  "role": "test",
+  "model": "haiku",
+  "home": "$w/home",
+  "ro": ["$w/etc:/etc", "$claude:/opt/claude"],
+  "rw": ["$w/store/nix:/nix"],
+  "ports": [],
+  "limits": {"memory": "4G", "tasks": 512, "cpus": "0-1"},
+  "env": {"PATH": "$path", "SHELL": "$bash/bin/bash", "SSL_CERT_FILE": "$cert", "NIX_SSL_CERT_FILE": "$cert", "CURL_CA_BUNDLE": "$cert"},
+  "links": {"/lib64/ld-linux-x86-64.so.2": "$glibc/lib/ld-linux-x86-64.so.2"},
+  "claude": "/opt/claude",
+  "tools": {"bwrap": "$bwrap", "pasta": "$pasta", "sh": "$bash/bin/sh", "cat": "$coreutils/bin/cat"},
+  "filter": "$w/filter"
+}
+EOF
+echo "spec: $w/role.json"

@@ -3,10 +3,13 @@
 //! A state directory holds `store.sqlite` and, per session, `sessions/<id>/<run>.input` and
 //! `<run>.journal`. A run is one start of claude: it reads its input file (only ever appended to)
 //! and appends its stream-json output to its journal. Both are plain files, so a crash of this
-//! program costs nothing that the store and the files' lengths cannot say.
+//! program costs nothing that the store and the files' lengths cannot say. claude runs in a
+//! sandbox made from its role's spec.
 
 mod follow;
+mod sandbox;
 mod say;
+mod start;
 mod watch;
 
 use std::fs;
@@ -25,6 +28,8 @@ use rusqlite::TransactionBehavior;
 
 pub use follow::CUT;
 pub use follow::Followed;
+pub use sandbox::Mode;
+pub use sandbox::Spec;
 pub use say::NEOMOON;
 pub use say::envelope;
 pub use watch::Watch;
