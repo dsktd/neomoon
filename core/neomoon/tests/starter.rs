@@ -532,6 +532,27 @@ fn one_that_takes_no_call_is_ended_though_its_queue_is_full() {
 }
 
 #[test]
+fn a_byte_now_and_then_does_not_hold_up_an_answer() {
+    let mut world = World::new();
+    let mut command = Command::new(NEOMOON);
+    command.arg("serve").arg(world.state());
+    world.run(&mut command);
+    wait_for("an answer", || World::read(world.connect()?));
+    let mut slow = UnixStream::connect(world.state().join("neomoon.sock")).unwrap();
+    std::thread::spawn(move || {
+        for _ in 0..20 {
+            if slow.write_all(b"a").is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+    let asked = Instant::now();
+    assert!(World::read(world.connect().unwrap()).is_some());
+    assert!(asked.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
 fn a_check_that_does_not_end_counts_as_failed() {
     let mut world = World::new();
     world.generation("1", GOOD);

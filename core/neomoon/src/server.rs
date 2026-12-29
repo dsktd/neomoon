@@ -5,8 +5,6 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::fs::OpenOptions;
-use std::io::BufRead;
-use std::io::BufReader;
 use std::io::Read;
 use std::io::Write;
 use std::os::fd::AsRawFd;
@@ -15,6 +13,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use std::time::Instant;
 
 use anyhow::Result;
 use anyhow::ensure;
@@ -108,18 +107,34 @@ fn sessions_health(failing: &Failing) -> Value {
     json!({"ok": failed.is_empty(), "reason": reason, "failed": failed})
 }
 
+/// The question, all of it within 2 s: whoever says nothing, or a byte now and then, must not
+/// hold up the sessions.
+fn question(mut stream: &UnixStream) -> Result<Value> {
+    let until = Instant::now() + Duration::from_secs(2);
+    let mut line = Vec::new();
+    let mut buffer = [0u8; 256];
+    while !line.contains(&b'\n') && line.len() < 4096 {
+        let left = until.saturating_duration_since(Instant::now());
+        ensure!(!left.is_zero(), "no whole question in time");
+        stream.set_read_timeout(Some(left))?;
+        let n = stream.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        line.extend_from_slice(&buffer[..n]);
+    }
+    let line = line.split(|&b| b == b'\n').next().unwrap_or_default();
+    Ok(serde_json::from_slice(line)?)
+}
+
 /// One question, one answer.
 fn answer(
     dir: &Path,
     failing: &Failing,
     mut stream: UnixStream,
 ) -> Result<()> {
-    // whoever says nothing must not hold up the sessions
-    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    let question = question(&stream)?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-    let mut line = String::new();
-    BufReader::new((&stream).take(4096)).read_line(&mut line)?;
-    let question: Value = serde_json::from_str(&line)?;
     let reply = if question["ask"] == "health" {
         let mut reply = health(dir);
         let sessions = sessions_health(failing);
