@@ -1337,7 +1337,7 @@ One pass over BLOCKS; the first call to name an id wins."
 The texts typed into a widget, `ID: text' lines after its link, are part of it."
   (string-match-p (concat "\\`\\[\\(?:clicked\\|set\\) [^]]* on [^]]*\\]\\(?:\\(?:[ \t\n]\\|neomoon:[^ \t\n]*\\)*"
                           "\\| neomoon:[^ \t\n]+\\(?:\n[A-Za-z0-9_.-]+: [^\n]*\\)+\\)\\'")
-                  (or (alist-get 'text b) "")))
+                  (string-trim (or (alist-get 'text b) ""))))   ; a channel's text comes between newlines
 
 (defconst neomoon-transcript-compacted "Context compacted" "The session's note where its context was compacted.")
 
