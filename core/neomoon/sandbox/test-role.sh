@@ -52,6 +52,8 @@ printf 'experimental-features = nix-command flakes\nbuild-users-group =\n' >"$w/
 if [ "$mode" = plain ]; then cat /etc/resolv.conf >"$w/etc/resolv.conf"; else echo "nameserver 169.254.1.1" >"$w/etc/resolv.conf"; fi
 "$python" -I "$here/bpf.py" "$libseccomp" "$here/../../../seccomp.json" "$w/filter" "$mode"
 
+echo "You are the test role. Your call sign is heron-417." >"$w/guide.md"
+
 cat >"$w/role.json" <<EOF
 {
   "role": "test",
@@ -65,7 +67,8 @@ cat >"$w/role.json" <<EOF
   "links": {"/lib64/ld-linux-x86-64.so.2": "$glibc/lib/ld-linux-x86-64.so.2"},
   "claude": "/opt/claude",
   "tools": {"bwrap": "$bwrap", "pasta": "$pasta", "sh": "$bash/bin/sh", "cat": "$coreutils/bin/cat"},
-  "filter": "$w/filter"
+  "filter": "$w/filter",
+  "prompt": ["$w/guide.md"]
 }
 EOF
 echo "spec: $w/role.json"

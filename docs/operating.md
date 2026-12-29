@@ -540,6 +540,12 @@ the state directory and as a desktop notification.
 ~/.local/state/neomoon-v2/generations/<n>/bin/neomoon stop ~/.local/state/neomoon-v2/state <session>
 ```
 
+Three keys of a spec say what the role is told, each may be absent: `prompt`, files of the host whose
+text is added to claude's system prompt; `settings`, a settings file, and `plugins`, plugin folders,
+both by their path inside the sandbox, so under one of the spec's mounts. A prompt file in a folder the
+role can write is refused, as a link put in its place would show it any file of the host. The files are
+read at each start; a conversation that is resumed keeps the prompt it began with until it is compacted.
+
 ## `neom-report`
 
 ```nu

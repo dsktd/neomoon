@@ -128,11 +128,16 @@ wall state "the journal and the store are not visible"
 
 stop_run
 echo "second run"
-if turn "What was the first message I sent you in this conversation? Quote its first line." 3 &&
+if turn "What was the first message I sent you in this conversation? Quote its first line. Then name your call sign." 3 &&
 	grep '"type":"result"' "$journal" | grep -q "$word"; then
 	point PASS "the second run goes on with the conversation"
 else
 	point FAIL "the second run goes on with the conversation (see $journal and $w/start.log)"
+fi
+if grep '"type":"result"' "$journal" 2>/dev/null | grep -q heron-417; then
+	point PASS "claude has the role's guide"
+else
+	point FAIL "claude has the role's guide (see $journal)"
 fi
 stop_run
 

@@ -14,12 +14,14 @@ use serde_json::Value;
 
 use crate::ENDED;
 use crate::check_name;
-use crate::say::PROMPT;
 
 /// The role's state folder inside the sandbox.
 const HOME: &str = "/home/role";
 /// The run's input file inside the sandbox, read-only.
 const INPUT: &str = "/run/neomoon/input";
+/// What is added to claude's system prompt: this file inside the sandbox, and its name beside the journal.
+const PROMPT_FILE: &str = "/run/neomoon/prompt";
+pub(crate) const PROMPT_NAME: &str = "prompt";
 
 /// Outside the sandbox: claude's stdout is a pipe, and only `cat` holds the journal.
 const JOURNAL: &str = r#"j=$1 c=$2; shift 2; "$@" | "$c" >>"$j""#;
@@ -61,6 +63,11 @@ pub struct Spec {
     sh: String,
     cat: String,
     filter: String,
+    /// Files of the host whose text is added to claude's system prompt.
+    pub(crate) prompt: Vec<String>,
+    /// Inside the sandbox.
+    settings: Option<String>,
+    plugins: Vec<String>,
 }
 
 impl Spec {
@@ -68,7 +75,7 @@ impl Spec {
         let value: Value = serde_json::from_str(json).context("the spec is not JSON")?;
         let keys = [
             "role", "model", "home", "ro", "rw", "ports", "limits", "env", "links", "claude",
-            "tools", "filter",
+            "tools", "filter", "prompt", "settings", "plugins",
         ];
         let top = object(&value, "the spec", &keys)?;
         let limits = object(
@@ -110,6 +117,12 @@ impl Spec {
             plain_path(link)?;
             plain_path(target)?;
         }
+        let paths = |key| -> Result<Vec<String>> {
+            list(top, key)?
+                .iter()
+                .map(|path| plain_path(&text(path, key)?))
+                .collect()
+        };
         let model = field(top, "model")?;
         check_name(&model)?;
         let role = field(top, "role")?;
@@ -134,6 +147,12 @@ impl Spec {
             sh: plain_path(&field(&tools, "sh")?)?,
             cat: plain_path(&field(&tools, "cat")?)?,
             filter: plain_path(&field(top, "filter")?)?,
+            prompt: paths("prompt")?,
+            settings: top
+                .get("settings")
+                .map(|path| plain_path(&text(path, "settings")?))
+                .transpose()?,
+            plugins: paths("plugins")?,
         })
     }
 
@@ -158,6 +177,8 @@ impl Spec {
             let outside = [&self.filter, &self.bwrap, &self.pasta, &self.sh, &self.cat]
                 .map(Path::new)
                 .into_iter()
+                // in place of one of these claude could put a link to any file of the host
+                .chain(self.prompt.iter().map(Path::new))
                 .chain([spec_file]);
             for file in outside {
                 ensure!(
@@ -189,7 +210,7 @@ impl Spec {
             .chain([self.home.as_str()])
     }
 
-    /// The whole command that runs claude on a run's two files.
+    /// The whole command that runs claude on a run's two files, with the prompt's file beside them.
     pub fn args(
         &self,
         mode: Mode,
@@ -243,13 +264,21 @@ impl Spec {
             &self.model,
             // the sandbox is the boundary; nothing inside it is asked about
             "--dangerously-skip-permissions",
-            "--append-system-prompt",
-            PROMPT,
+            "--append-system-prompt-file",
+            PROMPT_FILE,
         ];
+        if let Some(settings) = &self.settings {
+            claude.extend(["--settings", settings]);
+        }
+        for plugin in &self.plugins {
+            claude.extend(["--plugin-dir", plugin]);
+        }
         if let Some(id) = resume {
             claude.extend(["--resume", id]);
         }
-        args.extend(self.sandbox(mode, Some(input), &self.ports, &claude));
+        let prompt = Path::new(journal).with_file_name(PROMPT_NAME);
+        let own = [(input, INPUT), (&prompt.to_string_lossy(), PROMPT_FILE)];
+        args.extend(self.sandbox(mode, &own, &self.ports, &claude));
         args
     }
 
@@ -258,13 +287,13 @@ impl Spec {
         &self,
         mode: Mode,
     ) -> Vec<String> {
-        self.sandbox(mode, None, &[], &[&self.claude, "auth", "login"])
+        self.sandbox(mode, &[], &[], &[&self.claude, "auth", "login"])
     }
 
     fn sandbox(
         &self,
         mode: Mode,
-        input: Option<&str>,
+        own: &[(&str, &str)],
         ports: &[u16],
         command: &[&str],
     ) -> Vec<String> {
@@ -321,8 +350,8 @@ impl Spec {
             args.extend(strs(&["--symlink", target, link]));
         }
         args.extend(strs(&["--symlink", &self.sh, "/bin/sh"]));
-        if let Some(input) = input {
-            args.extend(strs(&["--ro-bind", input, INPUT]));
+        for (from, to) in own {
+            args.extend(strs(&["--ro-bind", from, to]));
         }
         // claude finds a conversation by its folder: not the caller's, where that exists inside
         args.extend(strs(&["--chdir", HOME, "--setenv", "HOME", HOME]));

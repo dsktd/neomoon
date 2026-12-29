@@ -27,7 +27,9 @@ use anyhow::ensure;
 use crate::Store;
 use crate::check_name;
 use crate::sandbox::Mode;
+use crate::sandbox::PROMPT_NAME;
 use crate::sandbox::Spec;
+use crate::say::PROMPT;
 
 /// How long to wait for another program that starts or stops the session just now.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -224,7 +226,11 @@ impl Store {
         file: &Path,
     ) -> Result<Spec> {
         let file = fs::canonicalize(file).with_context(|| format!("{}", file.display()))?;
-        let spec = Spec::parse(&fs::read_to_string(&file)?)?;
+        let mut spec = Spec::parse(&fs::read_to_string(&file)?)?;
+        for path in &mut spec.prompt {
+            let real = fs::canonicalize(&*path).with_context(|| path.clone())?;
+            *path = real.to_str().context("not UTF-8")?.to_owned();
+        }
         spec.check(&self.real_dir()?, &file)?;
         // claude may have put a link where a later run's folder is
         for source in spec.sources() {
@@ -234,7 +240,7 @@ impl Store {
         Ok(spec)
     }
 
-    /// The whole command of the session's newest run.
+    /// The whole command of the session's newest run. Writes the prompt's file for it.
     pub fn command(
         &self,
         spec: &Spec,
@@ -251,6 +257,12 @@ impl Store {
                 .filter(|path| !path.contains(['"', '\\', '$', '%', '\n']))
                 .with_context(|| format!("not a plain path: {}", path.display()))
         };
+        let mut prompt = PROMPT.to_owned();
+        for file in &spec.prompt {
+            prompt += "\n\n";
+            prompt += &fs::read_to_string(file).with_context(|| file.clone())?;
+        }
+        fs::write(dir.join(PROMPT_NAME), prompt)?;
         Ok(spec.args(
             mode,
             &self.unit_name(session)?,

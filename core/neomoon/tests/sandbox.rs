@@ -23,7 +23,9 @@ fn sample() -> Value {
         "claude": "/opt/claude",
         "tools": {"bwrap": "/nix/store/b/bin/bwrap", "pasta": "/nix/store/p/bin/pasta",
                   "sh": "/nix/store/s/bin/sh", "cat": "/nix/store/c/bin/cat"},
-        "filter": "/w/filter"
+        "filter": "/w/filter",
+        "settings": "/opt/settings.json",
+        "plugins": ["/opt/plugin", "/opt/other"]
     })
 }
 
@@ -74,6 +76,10 @@ fn every_wall_is_there_and_no_other_path() {
         ],
         &["--unit=u.service"],
         &["--ro-bind", "/s/1.input", "/run/neomoon/input"],
+        &["--ro-bind", "/s/prompt", "/run/neomoon/prompt"],
+        &["--append-system-prompt-file", "/run/neomoon/prompt"],
+        &["--settings", "/opt/settings.json"],
+        &["--plugin-dir", "/opt/plugin", "--plugin-dir", "/opt/other"],
         &["--bind", "/w/home", "/home/role"],
     ] {
         assert!(has(&args, wall), "{wall:?}");
@@ -82,6 +88,7 @@ fn every_wall_is_there_and_no_other_path() {
         sources(&args),
         [
             "/s/1.input",
+            "/s/prompt",
             "/w/etc",
             "/w/home",
             "/w/store/nix",
@@ -128,6 +135,9 @@ fn a_bad_spec_is_refused() {
         ("rw", json!(["/w"])),
         ("rw", json!(["/nix/store"])),
         ("filter", json!("/w/home/filter")),
+        ("prompt", json!(["/w/work/guide.md"])),
+        ("settings", json!("settings.json")),
+        ("plugins", json!(["/opt/../plugin"])),
         ("ports", json!([0])),
         ("env", json!({"HOME": "/x"})),
     ] {
@@ -141,10 +151,15 @@ fn the_second_run_is_told_to_resume() {
     let _ = fs::remove_dir_all(&dir);
     let mut store = Store::open(&dir).unwrap();
     store.add_session("s1", "test").unwrap();
-    let spec = Spec::parse(&sample().to_string()).unwrap();
+    let guide = dir.join("guide.md");
+    fs::write(&guide, "You are the test role.").unwrap();
+    let mut sample = sample();
+    sample["prompt"] = json!([guide]);
+    let spec = Spec::parse(&sample.to_string()).unwrap();
     let first = store.command(&spec, "s1", Mode::Plain).unwrap();
     assert!(!first.iter().any(|a| a == "--resume"));
-    assert!(first.iter().any(|a| a == "--append-system-prompt"));
+    let prompt = fs::read_to_string(dir.join("sessions/s1/prompt")).unwrap();
+    assert!(prompt.contains("from=\"user\"") && prompt.ends_with("\n\nYou are the test role."));
     assert!(has(&first, &["--chdir", "/home/role"]));
 
     let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
