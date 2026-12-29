@@ -9,6 +9,12 @@
 //! `neomoon serve` is the long-lived program: it follows all sessions and answers on a socket
 //! whether it can do its work. It keeps nothing in memory that the store and the files do not say,
 //! so another version can take its place at any time; claude is not its child.
+//!
+//! `neomoon-starter` changes rarely. It holds that socket, so that a call made during a swap waits
+//! for the next version, and runs the newest generation: an entry `<number>` of a directory that
+//! holds `bin/neomoon`. A number must be renamed or linked into place, complete. One that replaces
+//! a running one must pass `check` first. It is asked for its health for ten minutes after a
+//! start; one that fails then is marked bad in `bad.json` and the newest other one is started.
 
 mod follow;
 mod sandbox;
