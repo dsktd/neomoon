@@ -17,7 +17,6 @@
 ;;; Code:
 
 (require 'subr-x)
-(require 'xml)
 (require 'neomoon-view)
 (require 'neomoon-transcript-tokens)
 
@@ -85,7 +84,9 @@ Its scale is 1: Emacs enlarges images by itself where a character is wider than
          (+ 2 (string-width label))
          (lambda (w h)
            (format "<rect x='1' y='%f' width='%d' height='%f' rx='%f' fill='%s'/><text x='%f' y='%f' font-size='%f' font-family='monospace' text-anchor='middle' fill='%s'>%s</text>"
-                   (* h 0.12) (- w 2) (* h 0.76) (* h 0.38) tint (/ w 2.0) (* h 0.68) (* h 0.6) ink (xml-escape-string label))))
+                   (* h 0.12) (- w 2) (* h 0.76) (* h 0.38) tint (/ w 2.0) (* h 0.68) (* h 0.6) ink
+                   ;; not `xml-escape-string': slow, and this runs at each draw (12-28)
+                   (string-replace "<" "&lt;" (string-replace "&" "&amp;" label)))))
       (propertize (concat " " label " ") 'face `(:foreground ,ink :background ,tint :box (:line-width -1 :color ,tint))))))
 
 (defun neomoon-widget-bar (done total)
