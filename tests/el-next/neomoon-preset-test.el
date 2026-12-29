@@ -146,6 +146,22 @@ one unread reply, scout idle; the manager in focus."
      (should (equal (neomoon-get "ui/focus" 'role) "scout")))
    (let ((tab-bar-mode t)) (should-not (neomoon-preset--role-strip)))))
 
+(ert-deftest neomoon-preset-role-tabs-on-the-phone-a-dead-link-leaves-the-role-its-button ()
+  "Its whole reason stood before the button and pushed it off the screen (12-29)."
+  (neomoon-preset-role-tabs-test--with
+   (let ((tab-bar-mode nil) (neomoon-region-shape 'narrow) (neomoon-region-strip-functions nil)
+         (neomoon-preset-tab-bar nil) (neomoon-preset-step-function nil) (global-mode-string nil) (neomoon-state-flush-hook nil))
+     (dolist (role '("manager" "mechanic"))
+       (neomoon-state-load (concat "ui/shim/" role) '((state . down) (text . "the gateway did not answer in ten seconds"))))
+     (neomoon-region-strip-add #'neomoon-link-strip)
+     (neomoon-region-strip-add #'neomoon-preset--role-strip)      ; as an editor that runs the code before
+     (neomoon-preset-role-tabs-start)
+     (let ((strip (substring-no-properties (mapconcat #'funcall neomoon-region-strip-functions ""))))
+       (should (string-match-p "\\` *Manager" strip))
+       (should (string-match-p "down" strip))
+       (should-not (string-match-p "gateway\\|mechanic" strip))
+       (should (< (string-width strip) 32))))))
+
 
 ;;;; Notes
 

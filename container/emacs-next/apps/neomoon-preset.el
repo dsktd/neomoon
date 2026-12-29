@@ -522,7 +522,7 @@ A frame that has ROLE already is raised."
 (defun neomoon-preset-role-tabs-start ()
   "Take the role keys and the strip piece; show the tabs if the tab bar is on."
   (setq neomoon-preset-step-function #'neomoon-preset-role-step)
-  (neomoon-region-strip-add #'neomoon-preset--role-strip)
+  (neomoon-region-strip-add #'neomoon-preset--role-strip -50)   ; first: no other piece pushes it off the phone
   (when neomoon-preset-tab-bar
     (require 'tab-bar)
     (keymap-set tab-bar-map "<mouse-2>" #'neomoon-preset-role-tab-mouse-2)
