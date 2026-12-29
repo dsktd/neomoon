@@ -68,7 +68,8 @@ fn signal(
 }
 
 /// Not a test of its own: a generation's `serve` that answers as `FAKE_ANSWERS` says, one word
-/// for each question, the last one for all that follow. While `<name>.sick` is there, it says bad.
+/// for each question, the last one for all that follow. While `<name>.sick` is there, it says bad;
+/// while `<name>.hold` is there, it keeps the answer it has.
 #[test]
 fn fake_serve() {
     let Ok(answers) = std::env::var("FAKE_ANSWERS") else {
@@ -85,6 +86,10 @@ fn fake_serve() {
         BufReader::new(&stream).read_line(&mut line).unwrap();
         let sick = std::path::Path::new(&log).with_extension("sick").exists();
         let ok = !sick && words[given.min(words.len() - 1)] == "ok";
+        let hold = std::path::Path::new(&log).with_extension("hold");
+        while hold.exists() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let reply = json!({"ok": ok, "checks": {"store": {"ok": ok, "reason": "fake"}}});
         // one whose asker is gone does not count
         if stream.write_all(format!("{reply}\n").as_bytes()).is_ok() {
@@ -453,6 +458,34 @@ fn a_failed_check_beside_a_sick_old_one_marks_nobody_and_is_tried_again() {
     assert_eq!(world.pids("1").len(), 1);
     fs::remove_file(&sick).unwrap();
     assert!(world.bad("2").starts_with("check failed"));
+}
+
+/// The answer on the way was made before the fault that failed the check.
+#[test]
+fn a_failed_check_is_not_compared_with_an_older_answer() {
+    let mut world = World::new();
+    world.add_session();
+    world.generation("1", &fake("1", "ok"));
+    world.starter(&["--tell", "s"]);
+    wait_for("an answer", || {
+        world.root.join("1.answers").exists().then_some(())
+    });
+    let hold = world.root.join("1.hold");
+    fs::write(&hold, "").unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    world.generation(
+        "2",
+        r#"[ "$1" = check ] && { : >"$root/1.sick"; : >"$root/checked"; exit 1; }"#,
+    );
+    wait_for("the check", || {
+        world.root.join("checked").exists().then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    fs::remove_file(&hold).unwrap();
+    wait_for("the message", || (!world.told().is_empty()).then_some(()));
+    let told = world.told();
+    assert!(told[0].contains("not well either"), "{told:?}");
+    assert!(world.nobody_is_bad());
 }
 
 #[test]

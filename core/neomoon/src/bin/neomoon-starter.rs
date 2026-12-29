@@ -511,6 +511,8 @@ impl Starter {
         self.suspects.insert(n, reason);
         if let Some(run) = &mut self.run {
             self.accused = Some(n);
+            // an answer on the way may have been made before the fault
+            run.ask = None;
             run.next = Instant::now();
         }
     }
