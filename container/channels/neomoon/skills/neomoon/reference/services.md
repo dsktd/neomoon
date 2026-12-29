@@ -58,7 +58,7 @@ The public share hosts go through the `edge` service (its own Caddy on `127.0.0.
 
 - `claude-services send [<path>] [for <duration>] [close grace|confirm|bytes] [force]`: one file, once, nothing copied or stored on the box; prints `https://file.share.<domain>/<token>` and blocks with a status line until it closes (default 1 h, `grace`: closes on the page's confirmation or 10 min after the first complete download, at most 3 attempts). No path: an fzf picker. Only paths under `~/claude` or a mount; obvious secrets need `force`. `send help`, `send list`.
 
-- `claude-services share <name>|port <n> on test [for <duration>] [force]`: `https://test.<domain>/` reaches that loopback port for anyone on the internet (default 1 h, at most 24 h, one at a time, gone on edge restart); `share test stop`. `design` needs `force` while it signs in as the user.
+- `claude-services share <name>|port <n> on test [for <duration>] [force]`: `https://test.<domain>/` reaches that loopback port for anyone on the internet (default 1 h, at most 24 h, one at a time, gone on edge restart); `share test stop`. The edge serves the name, and asks for its certificate, only while something is mapped. `design` needs `force` while it signs in as the user.
 
 - `claude-services publish <dir|html> [for <duration>]` copies a static page to `https://page.share.<domain>/<token>/` (CSP: inline scripts and cdnjs/jsdelivr/unpkg/Google Fonts allowed, no connections elsewhere); `unpublish <token>`, `published`.
 

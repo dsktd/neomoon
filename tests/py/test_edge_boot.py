@@ -51,6 +51,18 @@ class EdgeBoot(unittest.TestCase):
         self.assertTrue(self.wanted())
         self.assertFalse(self.wanted(NEOMOON_EDGE_DOMAIN=""))
 
+    def test_the_test_host_only_while_mapped(self):
+        def config():
+            cmd = ["python3", "-I", str(CONTAINER / "claude-edge"), "config"]
+            subprocess.run(cmd, env=self.env | {"PATH": "/nonexistent"}, executable=shutil.which("python3"), check=True)
+            return (self.edge / "Caddyfile").read_text()
+
+        self.assertNotIn("test.example.org", config())
+        self.write("edge/test-route.json", {"port": 9, "expires": time.time() + 60})
+        self.assertIn("test.example.org:8444 {", config())
+        self.write("edge/test-route.json", {"port": 9, "expires": time.time() - 5})
+        self.assertNotIn("test.example.org", config())
+
     def end(self):
         """The supervisor start-all left, and what it runs."""
         scan = self.env["CLAUDE_SERVICES_SCAN"].encode()
