@@ -1556,8 +1556,10 @@ While the link's channel is up the gateway pushes versions, so nothing is asked.
 
 (defun neomoon-remote--stale-strip ()
   "The strip's piece while any document is drawn from the kept state: one
-word (the user, 12-20).  A session of another host says it on its own tab."
-  (when (seq-some #'neomoon-remote-stale-p (seq-remove #'neomoon-role-host neomoon-remote--cached))
+word (the user, 12-20).  A session of another host says it on its own tab.
+The narrow shape has no room for it beside the word of `neomoon-link-strip'."
+  (when (and (not (and (eq neomoon-region-shape 'narrow) (neomoon-link-down (neomoon-focus-role))))
+             (seq-some #'neomoon-remote-stale-p (seq-remove #'neomoon-role-host neomoon-remote--cached)))
     (propertize " disconnected " 'face 'neomoon-pending)))
 
 (defun neomoon-remote--roles-sync (found)

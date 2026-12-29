@@ -261,7 +261,9 @@ the mode line."
 
 (defun neomoon-region-strip-add (fn &optional depth)
   "Make FN, which returns a string or nil, a piece of the strip, DEPTH as in
-`add-hook' (100 last).  The strip is read again at every flush of the replica."
+`add-hook' (100 last); a repeat, as at a reload, moves it there.  The strip is
+read again at every flush of the replica."
+  (remove-hook 'neomoon-region-strip-functions fn)
   (add-hook 'neomoon-region-strip-functions fn (or depth t))
   (add-hook 'neomoon-state-flush-hook #'neomoon-region--strip-changed)
   (unless (member '(:eval (neomoon-region-strip)) global-mode-string)
