@@ -2915,14 +2915,14 @@ Already there, or off any node, it does nothing: ESC at rest is not an error."
         (goto-char from) (user-error "No more \"%s\"" query)))))
 
 (defun neomoon-transcript-modal-search-next ()
-  "Go to the next match of the last search."
+  "Go to the next match of the last search, the way that search went."
   (interactive)
-  (neomoon-transcript--modal-repeat t))
+  (neomoon-transcript--modal-repeat isearch-forward))
 
 (defun neomoon-transcript-modal-search-previous ()
-  "Go to the previous match of the last search."
+  "Go to the next match of the last search, against the way it went."
   (interactive)
-  (neomoon-transcript--modal-repeat nil))
+  (neomoon-transcript--modal-repeat (not isearch-forward)))
 
 (defun neomoon-transcript-modal-select ()
   "Start a selection at point: the region, by character."
@@ -2972,7 +2972,8 @@ Already there, or off any node, it does nothing: ESC at rest is not an error."
     (keymap-set map "M-k" #'neomoon-transcript-modal-previous-prompt)
     (keymap-set map "<escape>" #'neomoon-transcript-modal-leave)
     (keymap-set map "RET" #'neomoon-transcript-modal-enter)
-    (keymap-set map "/" #'isearch-forward)
+    (keymap-set map "/" #'isearch-backward)   ; up through the chat: point is mostly at its end
+    (keymap-set map "?" #'isearch-forward)
     (keymap-set map "n" #'neomoon-transcript-command-next)
     (keymap-set map "p" #'neomoon-transcript-command-previous)
     (keymap-set map "N" #'neomoon-transcript-modal-search-previous)
@@ -2981,6 +2982,7 @@ Already there, or off any node, it does nothing: ESC at rest is not an error."
     (keymap-set map "y" #'neomoon-transcript-modal-copy)
     (with-eval-after-load 'evil
       (evil-define-key* '(normal motion) map
+        "/" 'evil-search-backward "?" 'evil-search-forward
         [escape] #'neomoon-transcript-modal-leave (kbd "RET") #'neomoon-transcript-modal-enter))))
 
 
