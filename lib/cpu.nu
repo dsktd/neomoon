@@ -54,11 +54,13 @@ export def parse [mode: string, ncpu: int]: nothing -> record {
 # The podman flags of a mode, for `podman create` (only what differs from a container's default)
 # or, with --update, for `podman update` (all three, so that the previous mode is undone).
 # `boot` is the cpuset the container has when no mode pins it ("" for none).
+# "No quota" is all of the host's CPUs in an update: --cpu-quota=-1 left the quota before it in the cgroup.
 export def flags [mode: string, boot: string, --update, --ncpu: int = 0, --online: string = ""]: nothing -> list<string> {
-    let p = parse $mode (if $ncpu > 0 { $ncpu } else { ncpu })
+    let n = if $ncpu > 0 { $ncpu } else { ncpu }
+    let p = parse $mode $n
     let set = if $p.cpuset != "" { $p.cpuset } else { $boot }
     [
-        ...(if $p.cpus > 0 { [$"--cpus=($p.cpus)"] } else if $update { ["--cpu-quota=-1"] } else { [] })
+        ...(if $p.cpus > 0 { [$"--cpus=($p.cpus)"] } else if $update { [$"--cpus=($n)"] } else { [] })
         ...(if $p.shares != $SHARES_DEFAULT or $update { [$"--cpu-shares=($p.shares)"] } else { [] })
         ...(if $set != "" { [$"--cpuset-cpus=($set)"] } else if $update { [$"--cpuset-cpus=(if $online == "" { online-cpus } else { $online })"] } else { [] })
     ]
