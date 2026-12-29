@@ -55,8 +55,8 @@ request.
 
 A session's transcript is read only, in three sections: the chat above (a dense log: time, a dot on the
 timeline gutter, the speaker named once per run), then Live (the role's running agents, commands and builds, each with its purpose, step, progress and estimate,
-what it waits on and what is next, a build folded into the agent that runs it and a wait on you first, a waiting
-permission's card, and, while an agent or a command runs or is queued, a milestone's progress), then
+what it waits on and what is next, a build folded into the agent that runs it and a wait on you first, and a waiting
+permission's card), then
 the commands (tool rows, folded by default). With something in Live it sits between two bars, `chat` above and
 `commands` below; with nothing running or queued and no card they are one plain rule. A command appears as it is written and then gets its layout and colours by settling into place (`neomoon-transcript-effect`, nil for none; Neomacs only). TAB on a command row (or `za`) opens it with the whole command, formatted and coloured (a program of the Nix store by its name, the path as its tooltip); elsewhere TAB, and S-TAB everywhere, go round the buttons on screen, RET presses the one at point; C-TAB all, `^` goes to the bar above
 the commands (the plain rule, or `commands`),

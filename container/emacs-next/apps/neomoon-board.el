@@ -525,7 +525,7 @@ another task follows."
 
 (defun neomoon-board-middle (role)
   "Widgets for the middle of ROLE's transcript: its running agents and
-background jobs, and, while there are any, the milestones being worked on.
+background jobs.
 Its own calls are not here: they run at the top of the commands."
   (let* ((rows (neomoon-board--role-rows role))
          (index (neomoon-board--record-index (neomoon-board-detail-tasks)))
@@ -555,30 +555,7 @@ Its own calls are not here: they run at the top of the commands."
                              (list :kind 'summary :agents (cl-count 'agent items :key (lambda (i) (plist-get (nth 3 i) :kind)))
                                    :cmds (cl-count-if-not (lambda (i) (eq (plist-get (nth 3 i) :kind) 'agent)) items)
                                    :progress (and steps (list (cons 'done (funcall sum 'done)) (cons 'total (funcall sum 'total))))))))
-            (neomoon-board--live-bands
-             (append items
-                     (and items   ; a milestone alone does not keep Live open
-                          (mapcar (lambda (p) (list (concat "live/project/" (car p)) 'widget #'neomoon-board-middle-draw
-                                                    (list :kind 'project :task 'projects :label (car p) :progress `((done . ,(nth 1 p)) (total . ,(nth 2 p))))))
-                                  (neomoon-board--projects))))))))
-
-(defun neomoon-board--projects ()
-  "The tracker's milestones being worked on: each (NAME DONE TOTAL), dropped items
-left out of the count.  Live is a focus aid (the user, 12-18): a milestone shows
-only with an item DOING, STRT or NEXT, or with a running task naming it (its
-train) or one of its items."
-  (let ((running (cl-loop for r in (neomoon-board-detail-tasks) when (equal (alist-get 'state r) "running")
-                          append (list (format "%s" (alist-get 'train r)) (format "%s" (alist-get 'item r)))))
-        ms live)
-    (dolist (e (neomoon-board--tracker))
-      (let ((m (alist-get 'milestone e)) (state (alist-get 'state e)))
-        (when (and m (not (equal state "DROP")))
-          (let ((c (or (assoc m ms) (car (push (list m 0 0) ms)))))
-            (cl-incf (nth 2 c))
-            (when (equal state "DONE") (cl-incf (nth 1 c)))
-            (when (or (member state '("DOING" "STRT" "NEXT")) (member (alist-get 'id e) running) (member m running))
-              (cl-pushnew m live :test #'equal))))))
-    (seq-filter (lambda (c) (member (car c) live)) (nreverse ms))))
+            (neomoon-board--live-bands items))))
 
 (defun neomoon-board--resized (frame)
   "Draw FRAME's transcripts again: their Live rows are cut to the window's width."
@@ -614,12 +591,10 @@ With DETAIL, \"ROLE/ID\", RET or a click opens that agent's detail."
     text))
 
 (defun neomoon-board--live-summary (row)
-  "The line above several live items: how many of each, and their steps together;
-or a project's line: its name and its items done of all."
+  "The line above several live items: how many of each, and their steps together."
   (let ((agents (or (plist-get row :agents) 0)) (cmds (or (plist-get row :cmds) 0)) (progress (plist-get row :progress)))
     (neomoon-board--live-line
-     (concat (propertize (string-join (delq nil (list (and (plist-get row :label) (concat (neomoon-transcript-glyph :project) " " (plist-get row :label)))
-                                                      (and (> agents 0) (format "%s %d agent%s" (neomoon-transcript-glyph :agent) agents (if (= agents 1) "" "s")))
+     (concat (propertize (string-join (delq nil (list (and (> agents 0) (format "%s %d agent%s" (neomoon-transcript-glyph :agent) agents (if (= agents 1) "" "s")))
                                                       (and (> cmds 0) (format "%s %d cmd%s" (neomoon-transcript-glyph :command) cmds (if (= cmds 1) "" "s")))))
                                       " · ")
                          'face 'neomoon-time)
@@ -645,7 +620,7 @@ wait chip; nil with neither."
 a meter where the record reports steps, the elapsed time, the wait and next.
 That it runs is the ring on the timeline (the user, 12-26): a full dot when it
 waits on them, grey while it is queued or has been quiet."
-  (if (memq (plist-get row :kind) '(summary project))
+  (if (eq (plist-get row :kind) 'summary)
       (neomoon-board--live-summary row)
     (let* ((agent (eq (plist-get row :kind) 'agent)) (kind (if agent :agent :command)) (progress (plist-get row :progress))
            (kids (or (plist-get row :kids) 0)) (narrow (eq neomoon-region-shape 'narrow))

@@ -25,7 +25,7 @@
     :cols-narrow (:time 0 :dot 2 :text 2 :speaker 2 :name 16 :sign 3)
     :fold (:long 12 :folded 5)
     :glyph (:dot "●" :gutter "│" :agent "◆" :workflow "◆◆" :step "└" :command "$" :running "⋮"
-            :ask "?" :pending "◌" :queued "∥" :busy "…" :more "⋯" :bar "▰" :bar-off "▱" :project "⚑"
+            :ask "?" :pending "◌" :queued "∥" :busy "…" :more "⋯" :bar "▰" :bar-off "▱"
             :ok "✓" :fail "✗"
             :new-bar "┃" :new-cap "┏" :read "○" :wait "⏸")
     :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait :busy run)
