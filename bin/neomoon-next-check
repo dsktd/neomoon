@@ -165,6 +165,14 @@ def emacs(root):
     return p.stdout.strip() + "/bin/emacs"
 
 
+def cores():
+    """How many Emacs run at once: what a build may use (container/build-cores), as the user's editor is on this machine too."""
+    try:
+        return max(1, int((Path.home() / "claude/.build/cores").read_text()))
+    except (OSError, ValueError):
+        return (len(os.sched_getaffinity(0)) + 1) // 2
+
+
 def compile_all(root, exe):
     base = Path(root) / TREE
 
@@ -178,7 +186,7 @@ def compile_all(root, exe):
         found = [f"{TREE}/{rel}: {line}" for line in p.stderr.splitlines() if re.search(r"(Warning|Error): ", line)]
         return found or ([f"{TREE}/{rel}: does not byte-compile: {p.stderr.strip()[-300:]}"] if p.returncode else [])
 
-    with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
+    with ThreadPoolExecutor(cores()) as pool:
         return [line for lines in pool.map(one, sources(root)) for line in lines]
 
 
@@ -198,7 +206,7 @@ def run_tests(root, exe):
             return [f"tests/el-next/{path.name}: failed: {tail}"]
         return []
 
-    with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
+    with ThreadPoolExecutor(cores()) as pool:
         return [line for lines in pool.map(one, tests) for line in lines]
 
 
