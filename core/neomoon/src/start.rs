@@ -123,6 +123,30 @@ impl Store {
         Ok(spec)
     }
 
+    /// The whole command of the session's newest run.
+    pub fn command(
+        &self,
+        spec: &Spec,
+        session: &str,
+        mode: Mode,
+    ) -> Result<Vec<String>> {
+        let run = self.run(session)?;
+        let dir = self.real_dir()?.join("sessions").join(session);
+        let path = |name: String| {
+            let path = dir.join(name);
+            path.to_str()
+                .map(str::to_owned)
+                .with_context(|| format!("not UTF-8: {}", path.display()))
+        };
+        Ok(spec.args(
+            mode,
+            &self.unit_name(session)?,
+            &path(format!("{run}.input"))?,
+            &path(format!("{run}.journal"))?,
+            self.resume_id(session)?.as_deref(),
+        ))
+    }
+
     /// Start claude on a new run. A unit is left running; a plain run is waited for.
     pub fn start(
         &mut self,
@@ -133,19 +157,7 @@ impl Store {
         let spec = self.load_spec(spec_file)?;
         let (run, lock) = self.claim(session, &spec.role, mode, unit_alive)?;
         let unit = self.unit_name(session)?;
-        let dir = self.real_dir()?.join("sessions").join(session);
-        let path = |name: String| {
-            let path = dir.join(name);
-            path.to_str()
-                .map(str::to_owned)
-                .with_context(|| format!("not UTF-8: {}", path.display()))
-        };
-        let args = spec.args(
-            mode,
-            &unit,
-            &path(format!("{run}.input"))?,
-            &path(format!("{run}.journal"))?,
-        );
+        let args = self.command(&spec, session, mode)?;
         let mut command = Command::new(&args[0]);
         command.args(&args[1..]).stdin(Stdio::null());
         if mode == Mode::Unit {

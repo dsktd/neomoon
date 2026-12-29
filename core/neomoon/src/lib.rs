@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS runs (
     session TEXT NOT NULL,
     n INTEGER NOT NULL,
     journal_read INTEGER NOT NULL, -- bytes of the journal that are in this store
+    resume TEXT,                   -- the claude session id this run was started to go on with
+    claude TEXT,                   -- the one its journal's init line named
     PRIMARY KEY (session, n)
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -110,7 +112,10 @@ impl Store {
             "INSERT OR IGNORE INTO sessions VALUES (?1, ?2, 'idle')",
             (id, role),
         )?;
-        tx.execute("INSERT OR IGNORE INTO runs VALUES (?1, 1, 0)", [id])?;
+        tx.execute(
+            "INSERT OR IGNORE INTO runs (session, n, journal_read) VALUES (?1, 1, 0)",
+            [id],
+        )?;
         tx.commit()?;
         self.touch(id, self.run(id)?)
     }
@@ -121,6 +126,18 @@ impl Store {
         session: &str,
     ) -> Result<i64> {
         run_of(&self.db, session)
+    }
+
+    /// The claude session id that the newest run goes on with.
+    pub fn resume_id(
+        &self,
+        session: &str,
+    ) -> Result<Option<String>> {
+        Ok(self.db.query_row(
+            "SELECT resume FROM runs WHERE session = ?1 ORDER BY n DESC LIMIT 1",
+            [session],
+            |r| r.get(0),
+        )?)
     }
 
     pub fn session_dir(

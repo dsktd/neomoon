@@ -57,7 +57,20 @@ impl Store {
         let tx = immediate(&self.db)?;
         // the old journal alone says what was confirmed
         read_journal(&tx, session, old, &self.journal_path(session, old))?;
-        tx.execute("INSERT INTO runs VALUES (?1, ?2, 0)", (session, run))?;
+        // The newest id a journal named. But a run that was to resume, was said something and
+        // never got to an init line may be one claude cannot resume: the next starts afresh. The
+        // id is kept, so at least every other start is without it until one names a new one.
+        tx.execute(
+            "INSERT INTO runs (session, n, journal_read, resume)
+             SELECT ?1, ?3, 0, CASE WHEN resume IS NOT NULL AND claude IS NULL
+                     AND EXISTS (SELECT 1 FROM messages WHERE session = ?1 AND run = ?2)
+                 THEN NULL
+                 ELSE (SELECT claude FROM runs WHERE session = ?1 AND claude IS NOT NULL
+                       ORDER BY n DESC LIMIT 1)
+                 END
+             FROM runs WHERE session = ?1 AND n = ?2",
+            (session, old, run),
+        )?;
         let state: String =
             tx.query_row("SELECT state FROM sessions WHERE id = ?1", [session], |r| {
                 r.get(0)
@@ -124,7 +137,7 @@ fn read_journal(
         }
         place += line.len() as i64;
         followed.lines += 1;
-        apply(db, session, &line, &mut followed.confirmed)?;
+        apply(db, session, run, &line, &mut followed.confirmed)?;
     }
     db.execute(
         "UPDATE runs SET journal_read = ?3 WHERE session = ?1 AND n = ?2",
@@ -133,10 +146,19 @@ fn read_journal(
     Ok(followed)
 }
 
+fn is_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+}
+
 /// One stream-json line. Lines of subagents and lines claude made up do not count.
 fn apply(
     db: &Connection,
     session: &str,
+    run: i64,
     line: &[u8],
     confirmed: &mut Vec<String>,
 ) -> Result<()> {
@@ -144,6 +166,16 @@ fn apply(
         return Ok(());
     };
     if event["parent_tool_use_id"].is_string() || event["isSynthetic"] == true {
+        return Ok(());
+    }
+    if event["type"] == "system" && event["subtype"] == "init" {
+        // claude's tools can write here, and the id becomes an argument
+        if let Some(id) = event["session_id"].as_str().filter(|id| is_uuid(id)) {
+            db.execute(
+                "UPDATE runs SET claude = ?3 WHERE session = ?1 AND n = ?2",
+                (session, run, id),
+            )?;
+        }
         return Ok(());
     }
     let state = match event["type"].as_str() {

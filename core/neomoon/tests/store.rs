@@ -302,6 +302,55 @@ fn lines_of_a_subagent_open_no_turn() {
     assert_eq!(state(&store), "idle");
 }
 
+const ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+fn init(id: &str) -> String {
+    format!(
+        "{}\n",
+        json!({"type": "system", "subtype": "init", "session_id": id})
+    )
+}
+
+#[test]
+fn the_id_of_the_conversation_is_kept_and_only_a_uuid_is_taken() {
+    let dir = Dir::new();
+    let mut store = dir.open();
+    let journal = store.journal_path(S, 1);
+    add(&journal, init(ID).as_bytes());
+    for forged in ["", "--help", &ID.replace('e', "g"), &ID.replace('-', "0")] {
+        add(&journal, init(forged).as_bytes());
+    }
+    store.new_run(S).unwrap();
+    assert_eq!(store.resume_id(S).unwrap().as_deref(), Some(ID));
+    // a run that was said nothing shows nothing: no reason to give the id up
+    store.new_run(S).unwrap();
+    assert_eq!(store.resume_id(S).unwrap().as_deref(), Some(ID));
+}
+
+#[test]
+fn a_resume_that_fails_does_not_repeat_forever() {
+    let dir = Dir::new();
+    let mut store = dir.open();
+    add(&store.journal_path(S, 1), init(ID).as_bytes());
+    store.new_run(S).unwrap();
+    store.say(S, "user", "hi").unwrap();
+    // claude ends without an init line: the next run starts afresh, with the message
+    let error = json!({"type": "result", "subtype": "error_during_execution", "session_id": ID});
+    add(&store.journal_path(S, 2), format!("{error}\n").as_bytes());
+    store.new_run(S).unwrap();
+    assert_eq!(store.resume_id(S).unwrap(), None);
+    assert_eq!(input(&store, 3), store.messages(S).unwrap()[0].line);
+    // that one fails too, so it was not the id: it is tried again, and given up again
+    store.new_run(S).unwrap();
+    assert_eq!(store.resume_id(S).unwrap().as_deref(), Some(ID));
+    store.new_run(S).unwrap();
+    assert_eq!(store.resume_id(S).unwrap(), None);
+    let other = ID.replace('0', "1");
+    add(&store.journal_path(S, 5), init(&other).as_bytes());
+    store.new_run(S).unwrap();
+    assert_eq!(store.resume_id(S).unwrap(), Some(other));
+}
+
 #[test]
 fn a_watch_keeps_what_changed_before_the_wait() {
     let dir = Dir::new();

@@ -13,6 +13,7 @@ use serde_json::Map;
 use serde_json::Value;
 
 use crate::check_name;
+use crate::say::PROMPT;
 
 /// The role's state folder inside the sandbox.
 const HOME: &str = "/home/role";
@@ -194,6 +195,7 @@ impl Spec {
         unit: &str,
         input: &str,
         journal: &str,
+        resume: Option<&str>,
     ) -> Vec<String> {
         let mut args = Vec::new();
         if mode == Mode::Unit {
@@ -217,7 +219,7 @@ impl Spec {
             args.push("--".to_owned());
         }
         args.extend(strs(&[&self.sh, "-c", JOURNAL, "sh", journal, &self.cat]));
-        let claude = [
+        let mut claude = vec![
             "/bin/sh",
             "-c",
             FEED,
@@ -234,7 +236,12 @@ impl Spec {
             &self.model,
             // the sandbox is the boundary; nothing inside it is asked about
             "--dangerously-skip-permissions",
+            "--append-system-prompt",
+            PROMPT,
         ];
+        if let Some(id) = resume {
+            claude.extend(["--resume", id]);
+        }
         args.extend(self.sandbox(mode, Some(input), &self.ports, &claude));
         args
     }
@@ -310,7 +317,8 @@ impl Spec {
         if let Some(input) = input {
             args.extend(strs(&["--ro-bind", input, INPUT]));
         }
-        args.extend(strs(&["--setenv", "HOME", HOME]));
+        // claude finds a conversation by its folder: not the caller's, where that exists inside
+        args.extend(strs(&["--chdir", HOME, "--setenv", "HOME", HOME]));
         for (name, value) in &self.env {
             args.extend(strs(&["--setenv", name, value]));
         }

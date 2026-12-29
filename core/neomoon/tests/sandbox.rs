@@ -48,7 +48,7 @@ fn sources(args: &[String]) -> Vec<&str> {
 #[test]
 fn every_wall_is_there_and_no_other_path() {
     let spec = Spec::parse(&sample().to_string()).unwrap();
-    let args = spec.args(Mode::Unit, "u.service", "/s/1.input", "/s/1.journal");
+    let args = spec.args(Mode::Unit, "u.service", "/s/1.input", "/s/1.journal", None);
     for wall in [
         &["--unshare-user"][..],
         &["--unshare-pid"],
@@ -92,7 +92,7 @@ fn every_wall_is_there_and_no_other_path() {
     // a read-only folder in a writable one is mounted after it
     assert!(at("/w/work") < at("/w/work/docs"));
 
-    let plain = spec.args(Mode::Plain, "u.service", "/s/1.input", "/s/1.journal");
+    let plain = spec.args(Mode::Plain, "u.service", "/s/1.input", "/s/1.journal", None);
     assert!(
         !plain
             .iter()
@@ -129,6 +129,27 @@ fn a_bad_spec_is_refused() {
     ] {
         assert!(check(key, value.clone()).is_err(), "{key} {value}");
     }
+}
+
+#[test]
+fn the_second_run_is_told_to_resume() {
+    let dir = std::env::temp_dir().join(format!("neomoon-resume-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let mut store = Store::open(&dir).unwrap();
+    store.add_session("s1", "test").unwrap();
+    let spec = Spec::parse(&sample().to_string()).unwrap();
+    let first = store.command(&spec, "s1", Mode::Plain).unwrap();
+    assert!(!first.iter().any(|a| a == "--resume"));
+    assert!(first.iter().any(|a| a == "--append-system-prompt"));
+    assert!(has(&first, &["--chdir", "/home/role"]));
+
+    let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    let init = json!({"type": "system", "subtype": "init", "session_id": id});
+    fs::write(store.journal_path("s1", 1), format!("{init}\n")).unwrap();
+    store.new_run("s1").unwrap();
+    let second = store.command(&spec, "s1", Mode::Plain).unwrap();
+    assert!(has(&second, &["--resume", id]));
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

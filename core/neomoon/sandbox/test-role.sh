@@ -13,7 +13,7 @@ claude=${CLAUDE:-}
 if [ -z "$claude" ]; then
 	for c in "$HOME"/.local/share/claude/versions/*; do [ -f "$c" ] && claude=$c; done
 fi
-[ -n "$claude" ] || { echo "no claude binary: set CLAUDE"; exit 2; }
+[ -n "$claude" ] || { echo "no claude binary: set CLAUDE" >&2; exit 2; }
 claude=$(readlink -f "$claude")
 
 mkdir -p "$w/home" "$w/etc/nix" "$w/roots"
@@ -38,7 +38,7 @@ for t in $tools; do
 	*-coreutils-*) [ -e "$t/bin/cat" ] && coreutils=$t ;;
 	esac
 done
-[ -n "$cert" ] && [ -n "$glibc" ] && [ -n "$bash" ] && [ -n "$coreutils" ] || { echo "a tool is missing: $tools"; exit 2; }
+[ -n "$cert" ] && [ -n "$glibc" ] && [ -n "$bash" ] && [ -n "$coreutils" ] || { echo "a tool is missing: $tools" >&2; exit 2; }
 
 # the sandbox's own store
 # shellcheck disable=SC2086
