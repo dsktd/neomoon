@@ -2680,7 +2680,7 @@ On a Live agent row open the agent's detail; else open or fold the row."
 (put 'transcript 'neomoon-view-bare-title t)
 
 (neomoon-defview transcript
-  :reads (lambda (role) (append (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(blocks older turns agents session permissions usage)) ; not stream
+  :reads (lambda (role) (append (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(blocks older turns agents todos session permissions usage)) ; not stream
                                 (list (list (concat "ui/shim/" role)) (list "ui/shape") (list "ui/ops") (list "ui/widgets") (list "role-colours") (list "widget-repairs") (list "tasks") (list "tracker"))))
   :nodes #'neomoon-transcript--nodes
   :draw #'neomoon-transcript--draw
