@@ -1,6 +1,7 @@
 //! The long-lived program: follows every session of the store and answers on its socket. And the
 //! checks that say whether it can do its work.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::fs::OpenOptions;
@@ -88,9 +89,29 @@ fn health(dir: &Path) -> Value {
     json!({"generation": generation, "ok": all, "checks": list})
 }
 
+/// The sessions whose last flush or follow failed: how often in a row, and why.
+type Failing = BTreeMap<String, (u32, String)>;
+
+/// The check that only `serve` has: it names the sessions that keep failing.
+fn sessions_health(failing: &Failing) -> Value {
+    let kept: Vec<(&String, &String)> = failing
+        .iter()
+        .filter(|(_, (times, _))| *times > 1)
+        .map(|(id, (_, why))| (id, why))
+        .collect();
+    let failed: Vec<&String> = kept.iter().map(|(id, _)| *id).collect();
+    let reason: Vec<String> = kept
+        .iter()
+        .map(|(id, why)| format!("{id}: {why}"))
+        .collect();
+    let reason = (!reason.is_empty()).then(|| reason.join("; "));
+    json!({"ok": failed.is_empty(), "reason": reason, "failed": failed})
+}
+
 /// One question, one answer.
 fn answer(
     dir: &Path,
+    failing: &Failing,
     mut stream: UnixStream,
 ) -> Result<()> {
     // whoever says nothing must not hold up the sessions
@@ -100,7 +121,11 @@ fn answer(
     BufReader::new((&stream).take(4096)).read_line(&mut line)?;
     let question: Value = serde_json::from_str(&line)?;
     let reply = if question["ask"] == "health" {
-        health(dir)
+        let mut reply = health(dir);
+        let sessions = sessions_health(failing);
+        reply["ok"] = json!(reply["ok"] == true && sessions["ok"] == true);
+        reply["checks"]["sessions"] = sessions;
+        reply
     } else {
         json!({"error": "unknown question"})
     };
@@ -112,6 +137,7 @@ fn answer(
 fn catch_up(
     store: &mut Store,
     watch: &Watch,
+    failing: &mut Failing,
 ) -> Result<()> {
     for session in store.sessions()? {
         let id = &session.id;
@@ -120,13 +146,24 @@ fn catch_up(
             // finishes what a killed `say` left
             store.flush(id)?;
             let len = fs::metadata(store.journal_path(id, session.run))?.len();
-            if len > session.journal_read as u64 {
+            // a shorter one is damage, which `follow` says
+            if len != session.journal_read as u64 {
                 store.follow(id)?;
             }
             Ok(())
         });
-        if let Err(e) = done {
-            eprintln!("{id}: {e:#}");
+        match done {
+            Ok(()) => {
+                failing.remove(id);
+            }
+            Err(e) => {
+                let (times, why) = failing.entry(id.clone()).or_default();
+                *times += 1;
+                *why = format!("{e:#}");
+                if *times == 1 {
+                    eprintln!("{id}: {why}");
+                }
+            }
         }
     }
     Ok(())
@@ -141,9 +178,11 @@ pub fn serve(dir: &Path) -> Result<()> {
     fs::create_dir_all(&sessions)?;
     // a new session is a new folder here
     let mut watch = Watch::new(&sessions)?;
-    let mut changed = true;
+    let mut failing = Failing::new();
+    // a question tries every session again, so what it is told is fresh
+    let mut due = true;
     loop {
-        if changed && let Err(e) = catch_up(&mut store, &watch) {
+        if due && let Err(e) = catch_up(&mut store, &watch, &mut failing) {
             eprintln!("{e:#}");
         }
         let fds = [signals.as_raw_fd(), watch.as_raw_fd(), listener.as_raw_fd()];
@@ -151,17 +190,21 @@ pub fn serve(dir: &Path) -> Result<()> {
         if ready[0] && !sys::taken(&signals).is_empty() {
             return Ok(());
         }
-        changed = ready[1];
-        if changed {
+        if ready[1] {
             watch.wait()?;
         }
-        if ready[2]
-            && let Err(e) = listener
+        due = ready[1];
+        if ready[2] {
+            if let Err(e) = catch_up(&mut store, &watch, &mut failing) {
+                eprintln!("{e:#}");
+            }
+            let answered = listener
                 .accept()
                 .map_err(Into::into)
-                .and_then(|(stream, _)| answer(dir, stream))
-        {
-            eprintln!("a question: {e:#}");
+                .and_then(|(stream, _)| answer(dir, &failing, stream));
+            if let Err(e) = answered {
+                eprintln!("a question: {e:#}");
+            }
         }
     }
 }
