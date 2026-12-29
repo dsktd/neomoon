@@ -376,7 +376,7 @@ def --env write-status [started: int] {
     # Error-priority journal lines of the launcher's units in the last hour, for the error watch
     let journal = ^journalctl --user -p err --since "-1h" -u "neomoon*" -u "neom-*" -u "homun*" -u "claude-*" -o short-iso --no-pager -q -n 20 | complete | get stdout | lines
     let units = ^systemctl --user list-units --all --plain --no-legend --type=service,path,timer "neomoon*" "neom-*" "homun*" "claude-*" | complete | get stdout | lines
-        | each {|l| $l | str trim | split row -r '\s+' } | where {|w| ($w | length) >= 3 } | each {|w| {unit: $w.0, active: $w.2} }
+        | each {|l| $l | str trim | split row -r '\s+' } | where {|w| ($w | length) >= 3 } | each {|w| {unit: $w.0, active: $w.2, retired: ($w.0 in $RETIRED)} }
     if ($env.NEOMOON_HOST_STORE? | default "") == "" {
         $env.NEOMOON_HOST_STORE = (^podman info --format "{{.Store.GraphRoot}}" | complete | get stdout | str trim | if $in == "" { "-" } else { $in })
     }
