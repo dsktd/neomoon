@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook for Bash: refuse a foreground wait and a script written into the command.
+"""PreToolUse hook for Bash: refuse a foreground wait, a script in the command and a chain.
 
 The playbook says anything that may take over a minute runs with run_in_background and the
 caller waits for its completion notification. Briefs repeating that did not stop subagents from
@@ -8,7 +8,8 @@ file (tail -f, watch), sleeps 10 s or more, or loops around a sleep is denied wi
 it instead. A short sleep (a retry pause under 10 s) and every background call pass.
 
 The user reads each command, and a program inside one cannot be read: code given to an interpreter
-by -c, -e or a heredoc is denied, in the background too. A script file passes.
+by -c, -e or a heredoc is denied, in the background too. A script file passes. So is more than one
+command in a call, by &&, ; or a new line. A pipe and || pass.
 
 Only commands count, not text: quoted arguments, heredoc bodies and comments are left out, and a
 word counts only where a command can start. What a shell does run is kept: `sh -c '...'`, eval, a
@@ -26,7 +27,7 @@ START = (
     r"(?:^|[;&|(`{\n])[ \t]*"
     r"(?:(?:do|then|else|if|elif|while|until|!)\s+"
     r"|\w+=\S*\s+"
-    r"|(?:timeout|nice|env|exec|time|sudo|nohup|stdbuf|command|setsid)\s+(?:(?:-\S+|\d[\d.]*[smhd]?|\w+=\S*)\s+)*"
+    r"|(?:timeout|nice|env|exec|time|sudo|nohup|stdbuf|command|setsid)\s+(?:(?:-C\s+\S+|-\S+|\d[\d.]*[smhd]?|\w+=\S*)\s+)*"
     r"|nix\s[^;&|\n]*?\s(?:-c|--command)\s+"
     r"|\S*neomoon-track\s+--\s+)*"
 )
@@ -41,6 +42,7 @@ INLINE = re.compile(
     + r"|(?:perl|ruby|node)\s+(?:-\S+\s+)*(?:-\w*[eE](?:Q|\s|$)|-p\s|--(?:eval|print)\b))"
 )
 FED = re.compile(PROGRAM + r"(?:python[\d.]*|(?:ba|da|z)?sh|nu|perl|ruby|node)(?:\s+-\S*)*\s*<<")
+CHAIN = re.compile(r";|&&|(?<!\|)\n")  # a line that ends in a pipe goes on
 UNIT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 
 SHELL = r"(?:^|[\s;&|(`/])(?:ba|da|z)?sh"
@@ -57,6 +59,11 @@ INSTEAD = (
 READABLE = (
     "The user reads every command (playbook): use a plain command, Read or Grep; what needs "
     "more is a Nushell script file, written first and then run with `nu <file>`."
+)
+ONE = (
+    "One command per call (playbook): make independent commands parallel calls, run one in "
+    "another directory as `env -C <dir> <command>` (git has -C), and put steps that belong "
+    "together into a Nushell script file."
 )
 
 
@@ -178,11 +185,14 @@ def main():
     if event.get("tool_name") != "Bash":
         return
     tool_input = event.get("tool_input") or {}
-    command = commands(str(tool_input.get("command") or ""))
+    script = str(tool_input.get("command") or "")
+    command = commands(script)
     if INLINE.search(command) or FED.search(command):
         refusal = f"there is a script inside the command. {READABLE}"
     elif not tool_input.get("run_in_background") and (reason := why(command)):
         refusal = f"{reason}. {INSTEAD}"
+    elif CHAIN.search(scan(script, 0, "", [])[0].strip()):
+        refusal = f"there is more than one command. {ONE}"
     else:
         return
     json.dump(
