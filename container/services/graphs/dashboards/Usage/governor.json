@@ -46,7 +46,7 @@
       "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"}
     },
     {
-      "id": 3, "type": "stat", "title": "How many agents should we add?", "description": "The governor's advice: positive adds agents, negative removes them, 0 holds.",
+      "id": 3, "type": "stat", "title": "How many agents should we add?", "description": "The free agent slots: the forecast's less the agents at work, 0 while it holds.",
       "datasource": {"type": "frser-sqlite-datasource", "uid": "usage"}, "gridPos": {"x": 12, "y": 0, "w": 6, "h": 4},
       "targets": [{"datasource": {"type": "frser-sqlite-datasource", "uid": "usage"}, "refId": "A", "queryType": "table",
         "queryText": "select slots from governor order by ts desc limit 1",
@@ -56,7 +56,7 @@
       "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"}
     },
     {
-      "id": 4, "type": "stat", "title": "How long until the deadline?", "description": "Time left until the deadline in target.json.",
+      "id": 4, "type": "stat", "title": "How long until the deadline?", "description": "Time left until the 7-day limit resets.",
       "datasource": {"type": "frser-sqlite-datasource", "uid": "usage"}, "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
       "targets": [{"datasource": {"type": "frser-sqlite-datasource", "uid": "usage"}, "refId": "A", "queryType": "table",
         "queryText": "select max(deadline - cast(strftime('%s','now') as integer), 0) as left from governor order by ts desc limit 1",
@@ -65,15 +65,15 @@
       "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"}
     },
     {
-      "id": 5, "type": "timeseries", "title": "Are we on the curve to the deadline?", "description": "7-day use (orange) against the target curve (blue, dashed ahead) up to the deadline, the line at the right. The curve is the front-loaded shape, x to the power 0.85.",
+      "id": 5, "type": "timeseries", "title": "Are we on the curve to the deadline?", "description": "7-day use (orange) against the target curve (blue, dashed ahead) up to the deadline, the line at the right. The target is an even pace over the week.",
       "datasource": {"type": "frser-sqlite-datasource", "uid": "usage"}, "gridPos": {"x": 0, "y": 4, "w": 24, "h": 9},
       "targets": [
         {"datasource": {"type": "frser-sqlite-datasource", "uid": "usage"}, "refId": "A", "queryType": "time series", "timeColumns": ["time"],
           "queryText": "select ts as time, actual_used as \"used\" from governor where ts between $__from/1000 and $__to/1000 order by ts",
           "rawQueryText": "select ts as time, actual_used as \"used\" from governor where ts between $__from/1000 and $__to/1000 order by ts"},
         {"datasource": {"type": "frser-sqlite-datasource", "uid": "usage"}, "refId": "B", "queryType": "time series", "timeColumns": ["time"],
-          "queryText": "select ts as time, target_used as \"target\" from governor where ts between $__from/1000 and $__to/1000 union all select * from (with recursive l as (select ts, deadline, origin_ts, origin_pct, end_pct from governor order by ts desc limit 1), n(i) as (select 1 union all select i + 1 from n where i < 48) select cast(l.ts + i * (l.deadline - l.ts) / 48.0 as integer) as time, l.origin_pct + (l.end_pct - l.origin_pct) * pow(min(1.0, (l.ts + i * (l.deadline - l.ts) / 48.0 - l.origin_ts) / (l.deadline - l.origin_ts)), 0.85) as target from l, n where l.deadline > l.ts) order by time",
-          "rawQueryText": "select ts as time, target_used as \"target\" from governor where ts between $__from/1000 and $__to/1000 union all select * from (with recursive l as (select ts, deadline, origin_ts, origin_pct, end_pct from governor order by ts desc limit 1), n(i) as (select 1 union all select i + 1 from n where i < 48) select cast(l.ts + i * (l.deadline - l.ts) / 48.0 as integer) as time, l.origin_pct + (l.end_pct - l.origin_pct) * pow(min(1.0, (l.ts + i * (l.deadline - l.ts) / 48.0 - l.origin_ts) / (l.deadline - l.origin_ts)), 0.85) as target from l, n where l.deadline > l.ts) order by time"}
+          "queryText": "select ts as time, target_used as \"target\" from governor where ts between $__from/1000 and $__to/1000 union all select * from (with recursive l as (select ts, deadline, origin_ts, origin_pct, end_pct from governor order by ts desc limit 1), n(i) as (select 1 union all select i + 1 from n where i < 48) select cast(l.ts + i * (l.deadline - l.ts) / 48.0 as integer) as time, l.origin_pct + (l.end_pct - l.origin_pct) * min(1.0, (l.ts + i * (l.deadline - l.ts) / 48.0 - l.origin_ts) / (l.deadline - l.origin_ts)) as target from l, n where l.deadline > l.ts) order by time",
+          "rawQueryText": "select ts as time, target_used as \"target\" from governor where ts between $__from/1000 and $__to/1000 union all select * from (with recursive l as (select ts, deadline, origin_ts, origin_pct, end_pct from governor order by ts desc limit 1), n(i) as (select 1 union all select i + 1 from n where i < 48) select cast(l.ts + i * (l.deadline - l.ts) / 48.0 as integer) as time, l.origin_pct + (l.end_pct - l.origin_pct) * min(1.0, (l.ts + i * (l.deadline - l.ts) / 48.0 - l.origin_ts) / (l.deadline - l.origin_ts)) as target from l, n where l.deadline > l.ts) order by time"}
       ],
       "fieldConfig": {"defaults": {"unit": "percent", "decimals": 0, "noValue": "no data", "min": 0, "max": 100,
         "custom": {"drawStyle": "line", "lineInterpolation": "linear", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never", "spanNulls": true, "axisBorderShow": false}},
