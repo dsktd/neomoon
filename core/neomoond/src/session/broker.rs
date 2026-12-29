@@ -51,6 +51,10 @@ pub const FIRST_TURN: &str = "Session started. Reply with one word: ready.";
 /// A resumed process drops channel events until its first turn as well (after a container restart
 /// every wake on the bus was marked read and lost), so a resume opens with this short turn.
 pub const RESUME_TURN: &str = "Session resumed after a restart of its process. Reply with one word: ready.";
+/// What follows a compaction the session asked for: without a turn after it, open work stood still
+/// until somebody wrote. The chat does not show it.
+const GO_ON_TURN: &str = "Neomoon: your context was compacted, as you asked. Go on with the work that is open. \
+     If none is, reply only with the line <!-- status -->";
 const METER_EVERY: f64 = 20.0;
 const COMPACT_WAIT: f64 = 20.0;
 const STREAM_FLAGS: [&str; 12] = [
@@ -1074,6 +1078,7 @@ impl Session {
             self.recover();
             if let Some(keep) = event.get("result").and_then(Value::as_str).and_then(compact_wish) {
                 self.say(&format!("/compact {keep}"));
+                self.send(&json!({"type": "user", "message": {"role": "user", "content": GO_ON_TURN}}));
             }
         }
         let notice = {
@@ -1938,6 +1943,20 @@ mod tests {
         assert_eq!(compact_wish("<!-- compact: a -->\nMore."), None, "only the last line asks");
         assert_eq!(compact_wish("`<!-- compact: a -->`"), None);
         assert_eq!(compact_wish("<!-- compact: -->"), None);
+    }
+
+    #[test]
+    fn a_session_goes_on_after_the_compaction_it_asked_for() {
+        let dir = scratch("go-on");
+        let session = unreachable(&dir, || trouble::Kind::Api);
+        session.handle(b"{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"Next: step 2.\\n<!-- compact: step 2 -->\"}\n");
+        let said = || fs::read_to_string(dir.join("said")).unwrap();
+        assert!(until(|| said().lines().count() == 2));
+        assert!(said().find("/compact step 2") < said().find(GO_ON_TURN), "{}", said());
+        let journal = fs::read_to_string(dir.join("stream.jsonl")).unwrap();
+        assert!(!journal.contains(GO_ON_TURN), "the chat does not show it");
+        session.stop();
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

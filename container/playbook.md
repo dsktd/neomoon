@@ -62,7 +62,7 @@ What you read stays in your context, and every later step pays for it again.
   not the text.
 - A role's session is compacted as seldom as possible (the user, 2026-12-28). Only after the line that tells you of
   300k tokens (the hard limit is 400k), and only when a job is finished, never in the middle of one: save your state
-  and end the reply with the line `<!-- compact: what to keep -->`.
+  and end the reply with the line `<!-- compact: what to keep -->`. A turn follows it, to go on with what is open.
 - A state file you load at every start (`notes.md`) holds what is open now, under 40 lines; the history goes elsewhere.
 
 ## Alone or ask
