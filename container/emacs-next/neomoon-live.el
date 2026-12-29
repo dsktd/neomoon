@@ -826,7 +826,7 @@ That one did what the command could not: the error is not reported or shown.")
   "Run ORIG, the flush, and report it when it is slower than allowed.
 One as long as a stall is noted as one, each time: the clock, which ticks once
 a second, sees only the part of it after its tick was due."
-  (let ((start (float-time)))
+  (let ((start (float-time)) (gc gc-elapsed))
     (prog1 (apply orig args)
       (let ((took (- (float-time) start)))
         (neomoon-sched-note "neomoon-state-flush" start)
@@ -835,7 +835,8 @@ a second, sees only the part of it after its tick was due."
                (neomoon-heal--stall neomoon-heal--stall-last took))
               ((> took neomoon-heal-slow-flush)
                (neomoon-heal-report 'slow-flush "neomoon-state-flush"
-                               (format "a flush took %d ms" (round (* 1000 took))))))))))
+                               (format "a flush took %d ms, %d of it gc" (round (* 1000 took))
+                                       (round (* 1000 (- gc-elapsed gc)))))))))))
 
 (defun neomoon-heal--resync (paths)
   "A shim link document in PATHS changed: report a new resync."
