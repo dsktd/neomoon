@@ -354,13 +354,18 @@ A live link, an absent owner, a terminal role or no link says nothing."
 
 (defun neomoon-link-strip ()
   "The strip's piece for each session link not live: why, and Retry now (P4).
-A document's link (doctor, tasks) is said in its own view only (12-14)."
-  (cl-loop for key in (neomoon-state-keys)
+A document's link (doctor, tasks) is said in its own view only (12-14).
+The narrow shape has room for one word, of the role in focus; a tap says why."
+  (cl-loop with narrow = (eq neomoon-region-shape 'narrow)
+           for key in (neomoon-state-keys)
            for name = (and (string-prefix-p "ui/shim/" key) (substring key 8))
-           for why = (and name (neomoon-get (concat "session/" name)) (neomoon-link-down name))
+           for why = (and name (or (not narrow) (equal name (neomoon-focus-role)))
+                          (neomoon-get (concat "session/" name)) (neomoon-link-down name))
            when why
-           concat (concat (propertize (format " %s " why) 'face 'neomoon-pending)
-                          (neomoon-region-tap " Retry now " (let ((n name)) (lambda () (neomoon-shim-retry n)))
+           concat (concat (if narrow
+                              (neomoon-region-tap (format " %s " (neomoon-get key 'state)) (let ((w why)) (lambda () (message "%s" w))) 'neomoon-pending)
+                            (propertize (format " %s " why) 'face 'neomoon-pending))
+                          (neomoon-region-tap (if narrow " Retry " " Retry now ") (let ((n name)) (lambda () (neomoon-shim-retry n)))
                                               'neomoon-button-primary))))
 
 (defun neomoon-stop ()
