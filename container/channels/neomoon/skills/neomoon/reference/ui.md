@@ -42,7 +42,8 @@ row stays blank; at the bottom that row is the bar, and a prompt takes its place
 ## The board
 
 The work region holds the board: per role its container row, the session, the session's running agents (nested
-under the agent that started them), task records with their progress and note (`12/345 syn · <last line>` for a
+under the agent that started them; one whose turn is over while a background command of its runs stays, here and in Live,
+with `⏸`, that command and for how long, for this host's roles only), task records with their progress and note (`12/345 syn · <last line>` for a
 tracked command, `container/cmd/neomoon-track`; an ended one keeps its row 10 minutes with `exit N`), the
 tracker queue and the trains (from `~/claude/.services/manager/trains.json` and the tracker). RET, n and p focus a row and the main
 region follows (a session's transcript, or the detail of an agent, task or queued entry), P pins the focus, `c`

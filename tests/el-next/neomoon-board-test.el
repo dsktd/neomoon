@@ -590,6 +590,38 @@ an agent's step is its record's."
         (should (equal (plist-get row :record) "agent-f1"))
         (should (equal (plist-get row :latest) "Run the tests"))))))
 
+(ert-deftest neomoon-board-an-agent-that-waits-on-its-own-command-keeps-its-row ()
+  "Claude ends an agent whose turn is over while a command of its runs (88)."
+  (let* ((neomoon-root (make-temp-file "jobs" t)) (neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
+         (neomoon-state--subs nil) (file (neomoon-service-file "manager/stream/tasks.json"))
+         (load (lambda (job)
+                 (neomoon-state-load
+                  "session/manager"
+                  `((agents ((id . "u1") (state . "done") (type . "implementer") (parent_block . "gone") (task_id . "a1"))
+                            ((id . "u2") (state . "done") (parent_block . "gone") (task_id . "a2"))
+                            ((id . "u3") (state . "done") (parent_block . "gone") (task_id . "a3")))
+                    (todos ((id . "a1") (text . "Fix it") (state . "completed") (first_seen . 5))
+                           ((id . "b1") (text . "Build it") (state . ,job))
+                           ((id . "a3") (text . "Woken") (state . "running")))))))
+         (rows (lambda () (mapcar (lambda (r) (list (plist-get r :key) (plist-get r :label) (and (plist-get r :wait) t))) (cddr (neomoon-board--role-rows "manager"))))))
+    (unwind-protect
+        (progn
+          (make-directory (file-name-directory file) t)
+          (write-region (format "{\"tasks\":[{\"task_id\":\"b1\",\"description\":\"Build it\",\"start_time\":%d,\"parent_task_id\":\"a1\"},{\"task_id\":\"a3\"}]}"
+                                (* 1000 (- (floor (float-time)) 125)))
+                        nil file nil 'silent)
+          (funcall load "running")
+          (should (equal (funcall rows) '(("manager/u1" "Fix it" t) ("manager/u3" "Woken" nil))))
+          (let ((row (nth 2 (neomoon-board--role-rows "manager"))))
+            (should (equal (plist-get row :latest) "waits on job: Build it, 2m"))
+            (should (string-match-p "implementer" (neomoon-board--status row)))
+            (should-not (string-match-p "●" (neomoon-board--status row))))
+          (should (equal (plist-get (nth 3 (assoc "live/manager/u1" (neomoon-board-middle "manager"))) :wait) "job: Build it, 2m"))
+          ;; the document says that the command ended: an old list keeps no row
+          (funcall load "completed")
+          (should (equal (funcall rows) '(("manager/u3" "Woken" nil)))))
+      (delete-directory neomoon-root t))))
+
 (ert-deftest neomoon-board-an-agent-and-its-record-are-one-row ()
   "A background agent's record is agent-<task id>, a foreground one's carries its description:
 either way the agent has one row, not a second for its record."
