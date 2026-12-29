@@ -134,6 +134,17 @@
         src = ./core/neomoon-run;
         cargoLock.lockFile = ./core/neomoon-run/Cargo.lock;
       };
+      # 2.0's trial (nix/v2-trial.nix): the starter, and the program that one generation of it is
+      neomoon-v2 = pkgs: pkgs.rustPlatform.buildRustPackage {
+        pname = "neomoon-v2";
+        version = "0.1.0";
+        src = ./core/neomoon;
+        cargoLock.lockFile = ./core/neomoon/Cargo.lock;
+        # nixpkgs' cargo hooks link rusqlite against the system's SQLite, not its bundled one
+        buildInputs = [ pkgs.sqlite ];
+        # its tests run from the checkout; adding a generation must not wait for them
+        doCheck = false;
+      };
       # The iroh tunnel's client (docs/iroh-tunnel.md) for a laptop's Neomacs, as the APK ships it;
       # `neom remote open` builds it and puts it on PATH, where nm-boot.el finds it
       neomoon-iroh = pkgs: pkgs.rustPlatform.buildRustPackage {
@@ -305,6 +316,7 @@
         neomoon-sign = neomoon-sign pkgs;
         neomoon-run = neomoon-run pkgs;
         neomoon-iroh = neomoon-iroh pkgs;
+        neomoon-v2 = neomoon-v2 pkgs;
         image = image pkgs;
         runtime = runtime pkgs;
 
