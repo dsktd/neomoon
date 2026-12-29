@@ -152,9 +152,8 @@ impl Ask {
         socket: &Path,
         until: Instant,
     ) -> io::Result<Ask> {
-        let mut stream = UnixStream::connect(socket)?;
+        let mut stream = sys::connect(socket)?;
         stream.write_all(b"{\"ask\":\"health\"}\n")?;
-        stream.set_nonblocking(true)?;
         Ok(Ask {
             stream,
             got: Vec::new(),

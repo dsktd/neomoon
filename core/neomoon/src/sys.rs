@@ -8,6 +8,7 @@ use std::io;
 use std::io::Read;
 use std::os::fd::FromRawFd;
 use std::os::fd::RawFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixListener;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -40,6 +41,36 @@ pub fn listener(dir: &Path) -> Result<UnixListener> {
     );
     let _ = fs::remove_file(&path);
     Ok(UnixListener::bind(&path)?)
+}
+
+/// Connect without ever waiting, and give a non-blocking stream: `UnixStream::connect` waits
+/// while the listener's queue is full.
+pub fn connect(path: &Path) -> io::Result<UnixStream> {
+    let kind = libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
+    // SAFETY: no pointers
+    let fd = unsafe { libc::socket(libc::AF_UNIX, kind, 0) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a new descriptor that nothing else owns
+    let stream = unsafe { UnixStream::from_raw_fd(fd) };
+    // SAFETY: all zero is an address without a name
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    let name = path.as_os_str().as_bytes();
+    // a zero must stay behind it
+    if name.len() >= address.sun_path.len() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    for (to, &from) in address.sun_path.iter_mut().zip(name) {
+        *to = from as libc::c_char;
+    }
+    let size = size_of::<libc::sockaddr_un>() as libc::socklen_t;
+    // SAFETY: the pointer and length are those of `address`
+    if unsafe { libc::connect(fd, (&raw const address).cast(), size) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(stream)
 }
 
 /// Block these signals and give a descriptor to read them from.

@@ -69,7 +69,8 @@ fn signal(
 
 /// Not a test of its own: a generation's `serve` that answers as `FAKE_ANSWERS` says, one word
 /// for each question, the last one for all that follow. While `<name>.sick` is there, it says bad;
-/// while `<name>.hold` is there, it keeps the answer it has. At the word `die` it ends.
+/// while `<name>.hold` is there, it keeps the answer it has. At the word `die` it ends, at `hang`
+/// it takes no call any more.
 #[test]
 fn fake_serve() {
     let Ok(answers) = std::env::var("FAKE_ANSWERS") else {
@@ -86,8 +87,12 @@ fn fake_serve() {
         BufReader::new(&stream).read_line(&mut line).unwrap();
         let sick = std::path::Path::new(&log).with_extension("sick").exists();
         let word = words[given.min(words.len() - 1)];
-        if word == "die" {
-            std::process::exit(3);
+        match word {
+            "die" => std::process::exit(3),
+            "hang" => loop {
+                std::thread::sleep(Duration::from_secs(60));
+            },
+            _ => {}
         }
         let ok = !sick && word == "ok";
         let hold = std::path::Path::new(&log).with_extension("hold");
@@ -502,6 +507,28 @@ fn one_that_answers_once_and_dies_is_told_of_once() {
     let told = world.told();
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(world.nobody_is_bad());
+}
+
+/// A full queue makes a blocking `connect` wait for a place.
+#[test]
+fn one_that_takes_no_call_is_ended_though_its_queue_is_full() {
+    let mut world = World::new();
+    world.generation("1", &fake("1", "ok hang"));
+    world.starter(&[]);
+    wait_for("an answer", || {
+        world.root.join("1.answers").exists().then_some(())
+    });
+    let socket = world.state().join("neomoon.sock");
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopped = stop.clone();
+    // blocks once the queue is full
+    std::thread::spawn(move || {
+        while !stopped.load(Ordering::Relaxed) {
+            let _ = UnixStream::connect(&socket);
+        }
+    });
+    wait_for("a new start", || (world.pids("1").len() >= 2).then_some(()));
+    stop.store(true, Ordering::Relaxed);
 }
 
 #[test]
