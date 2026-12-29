@@ -194,25 +194,14 @@ pub fn serve(dir: &Path) -> Result<()> {
     // a new session is a new folder here
     let mut watch = Watch::new(&sessions)?;
     let mut failing = Failing::new();
-    // a question tries every session again, so what it is told is fresh
-    let mut due = true;
+    let fds = [signals.as_raw_fd(), watch.as_raw_fd(), listener.as_raw_fd()];
+    let mut asked = false;
     loop {
-        if due && let Err(e) = catch_up(&mut store, &watch, &mut failing) {
+        // at each wake: a question tries every session again, so what it is told is fresh
+        if let Err(e) = catch_up(&mut store, &watch, &mut failing) {
             eprintln!("{e:#}");
         }
-        let fds = [signals.as_raw_fd(), watch.as_raw_fd(), listener.as_raw_fd()];
-        let ready = sys::poll(&fds, None)?;
-        if ready[0] && !sys::taken(&signals).is_empty() {
-            return Ok(());
-        }
-        if ready[1] {
-            watch.wait()?;
-        }
-        due = ready[1];
-        if ready[2] {
-            if let Err(e) = catch_up(&mut store, &watch, &mut failing) {
-                eprintln!("{e:#}");
-            }
+        if asked {
             let answered = listener
                 .accept()
                 .map_err(Into::into)
@@ -221,5 +210,13 @@ pub fn serve(dir: &Path) -> Result<()> {
                 eprintln!("a question: {e:#}");
             }
         }
+        let ready = sys::poll(&fds, None)?;
+        if ready[0] && !sys::taken(&signals).is_empty() {
+            return Ok(());
+        }
+        if ready[1] {
+            watch.wait()?;
+        }
+        asked = ready[2];
     }
 }
