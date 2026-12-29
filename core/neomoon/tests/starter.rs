@@ -69,7 +69,7 @@ fn signal(
 
 /// Not a test of its own: a generation's `serve` that answers as `FAKE_ANSWERS` says, one word
 /// for each question, the last one for all that follow. While `<name>.sick` is there, it says bad;
-/// while `<name>.hold` is there, it keeps the answer it has.
+/// while `<name>.hold` is there, it keeps the answer it has. At the word `die` it ends.
 #[test]
 fn fake_serve() {
     let Ok(answers) = std::env::var("FAKE_ANSWERS") else {
@@ -85,7 +85,11 @@ fn fake_serve() {
         let mut line = String::new();
         BufReader::new(&stream).read_line(&mut line).unwrap();
         let sick = std::path::Path::new(&log).with_extension("sick").exists();
-        let ok = !sick && words[given.min(words.len() - 1)] == "ok";
+        let word = words[given.min(words.len() - 1)];
+        if word == "die" {
+            std::process::exit(3);
+        }
+        let ok = !sick && word == "ok";
         let hold = std::path::Path::new(&log).with_extension("hold");
         while hold.exists() {
             std::thread::sleep(Duration::from_millis(10));
@@ -485,6 +489,18 @@ fn a_failed_check_is_not_compared_with_an_older_answer() {
     wait_for("the message", || (!world.told().is_empty()).then_some(()));
     let told = world.told();
     assert!(told[0].contains("not well either"), "{told:?}");
+    assert!(world.nobody_is_bad());
+}
+
+#[test]
+fn one_that_answers_once_and_dies_is_told_of_once() {
+    let mut world = World::new();
+    world.add_session();
+    world.generation("1", &fake("1", "ok die"));
+    world.starter(&["--tell", "s"]);
+    wait_for("retries", || (world.pids("1").len() >= 5).then_some(()));
+    let told = world.told();
+    assert_eq!(told.len(), 1, "{told:?}");
     assert!(world.nobody_is_bad());
 }
 

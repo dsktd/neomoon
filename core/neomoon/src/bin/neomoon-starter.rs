@@ -52,6 +52,9 @@ const KILL_MS: u64 = 10_000;
 /// The first delay before a start is tried again; it doubles each time, up to `LONGEST`.
 const DELAY_MS: u64 = 1_000;
 const LONGEST: Duration = Duration::from_secs(60);
+/// One that is well after so many first delays (`LONGEST`) has held: the delay and what was
+/// told start over.
+const HELD: u64 = 60;
 /// So many bad answers in a row are a failure.
 const ANSWERS: u32 = 3;
 /// So many failures of a proved one within `WINDOW` make it a suspect.
@@ -376,13 +379,17 @@ impl Starter {
     /// The running one is well: a fault that comes after this is a new one, and the suspects
     /// are bad.
     fn accept(&mut self) {
-        self.tries = 0;
-        self.told = false;
         self.failing.clear();
         self.accused = None;
-        let Some(good) = self.run.as_ref().map(|run| run.n) else {
+        let Some(run) = &self.run else {
             return;
         };
+        let good = run.n;
+        // one that answers once and then dies would else be told of at every start
+        if run.since.elapsed() >= ms(self.cli.delay_ms.saturating_mul(HELD)) {
+            self.tries = 0;
+            self.told = false;
+        }
         if self.suspects.is_empty() {
             return;
         }
