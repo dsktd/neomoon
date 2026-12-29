@@ -1,0 +1,167 @@
+//! The long-lived program: follows every session of the store and answers on its socket. And the
+//! checks that say whether it can do its work.
+
+use std::env;
+use std::fs;
+use std::fs::OpenOptions;
+use std::io::BufRead;
+use std::io::BufReader;
+use std::io::Read;
+use std::io::Write;
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use anyhow::Result;
+use anyhow::ensure;
+use serde_json::Map;
+use serde_json::Value;
+use serde_json::json;
+
+use crate::NEOMOON;
+use crate::Store;
+use crate::Watch;
+use crate::immediate;
+use crate::sys;
+
+/// Each check by its name. None of them calls a model or touches a session of the store.
+pub fn checks(dir: &Path) -> [(&'static str, Result<()>); 2] {
+    [("store", store_check(dir)), ("message", message_check())]
+}
+
+/// The store can be read and written.
+fn store_check(dir: &Path) -> Result<()> {
+    let store = Store::open(dir)?;
+    let tx = immediate(&store.db)?;
+    tx.query_row("SELECT count(*) FROM sessions", [], |r| r.get::<_, i64>(0))?;
+    // writes the header page, so the commit reaches the disk
+    tx.execute_batch("PRAGMA user_version = 1")?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// A message makes the whole way, in a state directory of its own.
+fn message_check() -> Result<()> {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let dir = env::temp_dir().join(format!("neomoon-probe-{}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir(&dir)?;
+    let result = probe(&dir);
+    let _ = fs::remove_dir_all(&dir);
+    result
+}
+
+/// Said, in the input file, named by a journal line written here, confirmed.
+fn probe(dir: &Path) -> Result<()> {
+    const S: &str = "probe";
+    let mut store = Store::open(dir)?;
+    store.add_session(S, S)?;
+    let uuid = store.say(S, NEOMOON, S)?;
+    let input = fs::read_to_string(store.input_path(S, 1))?;
+    let line: Value = serde_json::from_str(&input)?;
+    ensure!(line["uuid"] == uuid.as_str(), "not in the input file");
+    let replay = json!({"type": "user", "isReplay": true, "uuid": uuid});
+    OpenOptions::new()
+        .append(true)
+        .open(store.journal_path(S, 1))?
+        .write_all(format!("{replay}\n").as_bytes())?;
+    ensure!(store.follow(S)?.confirmed == [uuid], "not confirmed");
+    Ok(())
+}
+
+fn health(dir: &Path) -> Value {
+    let mut all = true;
+    let mut list = Map::new();
+    for (name, result) in checks(dir) {
+        all &= result.is_ok();
+        let reason = result.err().map(|e| format!("{e:#}"));
+        list.insert(
+            name.to_owned(),
+            json!({"ok": reason.is_none(), "reason": reason}),
+        );
+    }
+    let generation = env::var("NEOMOON_GENERATION").ok();
+    json!({"generation": generation, "ok": all, "checks": list})
+}
+
+/// One question, one answer.
+fn answer(
+    dir: &Path,
+    mut stream: UnixStream,
+) -> Result<()> {
+    // whoever says nothing must not hold up the sessions
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    let mut line = String::new();
+    BufReader::new((&stream).take(4096)).read_line(&mut line)?;
+    let question: Value = serde_json::from_str(&line)?;
+    let reply = if question["ask"] == "health" {
+        health(dir)
+    } else {
+        json!({"error": "unknown question"})
+    };
+    stream.write_all(format!("{reply}\n").as_bytes())?;
+    Ok(())
+}
+
+/// Do for every session what its files ask for. One that fails does not stop the others.
+fn catch_up(
+    store: &mut Store,
+    watch: &Watch,
+) -> Result<()> {
+    for session in store.sessions()? {
+        let id = &session.id;
+        // watched first and read then
+        let done = watch.add(&store.session_dir(id)).and_then(|()| {
+            // finishes what a killed `say` left
+            store.flush(id)?;
+            let len = fs::metadata(store.journal_path(id, session.run))?.len();
+            if len > session.journal_read as u64 {
+                store.follow(id)?;
+            }
+            Ok(())
+        });
+        if let Err(e) = done {
+            eprintln!("{id}: {e:#}");
+        }
+    }
+    Ok(())
+}
+
+/// Run until SIGTERM or SIGINT.
+pub fn serve(dir: &Path) -> Result<()> {
+    let signals = sys::signals(&[libc::SIGTERM, libc::SIGINT])?;
+    let listener = sys::listener(dir)?;
+    let mut store = Store::open(dir)?;
+    let sessions = dir.join("sessions");
+    fs::create_dir_all(&sessions)?;
+    // a new session is a new folder here
+    let mut watch = Watch::new(&sessions)?;
+    let mut changed = true;
+    loop {
+        if changed && let Err(e) = catch_up(&mut store, &watch) {
+            eprintln!("{e:#}");
+        }
+        let fds = [signals.as_raw_fd(), watch.as_raw_fd(), listener.as_raw_fd()];
+        let ready = sys::poll(&fds, None)?;
+        if ready[0] && !sys::taken(&signals).is_empty() {
+            return Ok(());
+        }
+        changed = ready[1];
+        if changed {
+            watch.wait()?;
+        }
+        if ready[2]
+            && let Err(e) = listener
+                .accept()
+                .map_err(Into::into)
+                .and_then(|(stream, _)| answer(dir, stream))
+        {
+            eprintln!("a question: {e:#}");
+        }
+    }
+}

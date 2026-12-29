@@ -1,5 +1,5 @@
 //! `neomoon`: say, follow, status, start and stop on a state directory, to try the library by
-//! hand.
+//! hand; `serve` and `check`, which the starter runs.
 
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -36,6 +36,10 @@ enum Command {
     Follow { dir: PathBuf, session: String },
     /// Sessions and their messages.
     Status { dir: PathBuf },
+    /// Follow every session and answer on the socket, until SIGTERM.
+    Serve { dir: PathBuf },
+    /// Whether this version can do its work on this state directory.
+    Check { dir: PathBuf },
     /// Start claude in a sandbox on a new run of the session.
     Start {
         dir: PathBuf,
@@ -89,6 +93,19 @@ fn main() -> Result<()> {
         Command::Login { dir, spec, plain } => {
             let args = Store::open(&dir)?.load_spec(&spec)?.login_args(mode(plain));
             return Err(Process::new(&args[0]).args(&args[1..]).exec().into());
+        }
+        Command::Serve { dir } => neomoon::serve(&dir)?,
+        Command::Check { dir } => {
+            let mut ok = true;
+            for (name, result) in neomoon::checks(&dir) {
+                if let Err(e) = result {
+                    eprintln!("{name}: {e:#}");
+                    ok = false;
+                }
+            }
+            if !ok {
+                std::process::exit(1);
+            }
         }
         Command::Status { dir } => {
             let store = Store::open(&dir)?;

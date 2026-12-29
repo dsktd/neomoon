@@ -5,11 +5,17 @@
 //! and appends its stream-json output to its journal. Both are plain files, so a crash of this
 //! program costs nothing that the store and the files' lengths cannot say. claude runs in a
 //! sandbox made from its role's spec.
+//!
+//! `neomoon serve` is the long-lived program: it follows all sessions and answers on a socket
+//! whether it can do its work. It keeps nothing in memory that the store and the files do not say,
+//! so another version can take its place at any time; claude is not its child.
 
 mod follow;
 mod sandbox;
 mod say;
+mod server;
 mod start;
+pub mod sys;
 mod watch;
 
 use std::fs;
@@ -32,6 +38,8 @@ pub use sandbox::Mode;
 pub use sandbox::Spec;
 pub use say::NEOMOON;
 pub use say::envelope;
+pub use server::checks;
+pub use server::serve;
 pub use watch::Watch;
 
 const SCHEMA: &str = "
