@@ -14,7 +14,15 @@
 //! for the next version, and runs the newest generation: an entry `<number>` of a directory that
 //! holds `bin/neomoon`. A number must be renamed or linked into place, complete. One that replaces
 //! a running one must pass `check` first. It is asked for its health for ten minutes after a
-//! start; one that fails then is marked bad in `bad.json` and the newest other one is started.
+//! start. One that fails is marked bad only by comparison, when another one then answers well;
+//! when none does, the fault is the host's and they are tried again. `verdicts.json` in that
+//! directory keeps who is bad and who proved good.
+//!
+//! What a later version must keep to: the store's schema and the input format only get additions,
+//! as an old starter still writes both, and `check` of a new version opens the real store before
+//! that version is accepted. A number is taken back only by a higher one; removing it does not
+//! roll back. The starter's messages are `from="starter"`, which the session prompt does not
+//! explain, so a session takes them as information and no one's order.
 
 mod follow;
 mod sandbox;

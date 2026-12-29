@@ -1,5 +1,10 @@
 //! `neomoon-starter`: keeps the newest good generation running. It changes rarely, so of the
 //! library it uses only the socket, a few system calls, and `say` to tell of a failure.
+//!
+//! One generation that fails proves nothing: the host may be at fault. It is a suspect, and the
+//! newest other one is started. When that one answers well, the suspects are marked bad. When
+//! there is none left, nobody is: all are tried again, after a growing delay. A session that no
+//! generation can follow is then tolerated, so that one keeps serving the others.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -44,19 +49,24 @@ const WATCHED_MS: u64 = 600_000;
 const CHECK_MS: u64 = 60_000;
 /// From SIGTERM to SIGKILL.
 const KILL_MS: u64 = 10_000;
-/// The first delay before a proved one is started again; it doubles each time.
+/// The first delay before a start is tried again; it doubles each time, up to `LONGEST`.
 const DELAY_MS: u64 = 1_000;
-/// So many failures of a proved one within `WINDOW_MS` mark it bad.
+const LONGEST: Duration = Duration::from_secs(60);
+/// So many bad answers in a row are a failure.
+const ANSWERS: u32 = 3;
+/// So many failures of a proved one within `WINDOW` make it a suspect.
 const FAILURES: usize = 3;
-const WINDOW_MS: u64 = 600_000;
+const WINDOW: Duration = Duration::from_secs(600);
 /// Before the first good answer: the time to the next question.
 const AGAIN: Duration = Duration::from_millis(200);
+/// In the generations directory: who is bad, with reason and time, and who proved good.
+const VERDICTS: &str = "verdicts.json";
 
 #[derive(Parser)]
 struct Cli {
     generations: PathBuf,
     state: PathBuf,
-    /// The session that is told when a generation is marked bad.
+    /// The session that is told of failures.
     #[arg(long)]
     tell: Option<String>,
     #[arg(long, hide = true, default_value_t = HEALTH_MS)]
@@ -71,12 +81,60 @@ struct Cli {
     kill_ms: u64,
     #[arg(long, hide = true, default_value_t = DELAY_MS)]
     delay_ms: u64,
-    #[arg(long, hide = true, default_value_t = WINDOW_MS)]
-    window_ms: u64,
 }
 
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
+}
+
+/// What a generation said to the health question, or why it said nothing.
+struct Answer {
+    /// Something came back.
+    answered: bool,
+    /// Everything but the sessions is well.
+    core: bool,
+    /// The sessions it cannot follow.
+    sessions: BTreeSet<String>,
+    reason: String,
+}
+
+impl Answer {
+    fn none(reason: impl ToString) -> Answer {
+        Answer {
+            answered: false,
+            core: false,
+            sessions: BTreeSet::new(),
+            reason: reason.to_string(),
+        }
+    }
+
+    fn parse(line: &[u8]) -> Answer {
+        let reply: Value = serde_json::from_slice(line).unwrap_or_default();
+        let failed: Vec<(&String, &Value)> = reply["checks"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, check)| check["ok"] != true)
+            .collect();
+        let sessions: BTreeSet<String> = reply["checks"]["sessions"]["failed"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|id| id.as_str().map(str::to_owned))
+            .collect();
+        let core = reply["ok"] == true
+            || !sessions.is_empty() && failed.iter().all(|(name, _)| *name == "sessions");
+        let why: Vec<String> = failed
+            .iter()
+            .map(|(name, check)| format!("{name}: {}", check["reason"]))
+            .collect();
+        Answer {
+            answered: true,
+            core,
+            sessions,
+            reason: format!("unhealthy {}", why.join(", ")),
+        }
+    }
 }
 
 /// A question on the way.
@@ -86,14 +144,51 @@ struct Ask {
     until: Instant,
 }
 
+impl Ask {
+    fn new(
+        socket: &Path,
+        until: Instant,
+    ) -> io::Result<Ask> {
+        let mut stream = UnixStream::connect(socket)?;
+        stream.write_all(b"{\"ask\":\"health\"}\n")?;
+        stream.set_nonblocking(true)?;
+        Ok(Ask {
+            stream,
+            got: Vec::new(),
+            until,
+        })
+    }
+
+    /// The answer, once it is there or its time is over.
+    fn hear(&mut self) -> Option<Answer> {
+        let mut buffer = [0u8; 1024];
+        loop {
+            match self.stream.read(&mut buffer) {
+                Ok(0) => return Some(Answer::none("closed without an answer")),
+                Ok(n) => self.got.extend_from_slice(&buffer[..n]),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) => return Some(Answer::none(e)),
+            }
+            if self.got.ends_with(b"\n") {
+                return Some(Answer::parse(&self.got));
+            }
+        }
+        (Instant::now() >= self.until).then(|| Answer::none("no answer in time"))
+    }
+}
+
 struct Running {
     n: u64,
     child: Child,
     since: Instant,
     /// It has answered well once.
     good: bool,
-    /// The time of watching is over: no more questions.
+    /// The time of watching is over: no more questions of its own.
     done: bool,
+    /// Bad answers in a row.
+    strikes: u32,
+    /// What it said last while not good yet: the last question may have too little time.
+    said: Option<String>,
     ask: Option<Ask>,
     next: Instant,
 }
@@ -111,14 +206,24 @@ struct Starter {
     socket: PathBuf,
     bad: Map<String, Value>,
     proved: BTreeSet<u64>,
-    /// When each proved one failed.
-    failures: BTreeMap<u64, Vec<Instant>>,
     run: Option<Running>,
     check: Option<Check>,
-    /// Not to be started before that time.
+    /// Failed and not yet compared, with why.
+    suspects: BTreeMap<u64, String>,
+    /// The suspect whose check failed, while the running one is asked.
+    accused: Option<u64>,
+    /// Sessions that one of the suspects could not follow.
+    failing: BTreeSet<String>,
+    /// Sessions that none of them could: not held against anyone.
+    tolerated: BTreeSet<String>,
+    /// When each proved one failed.
+    failures: BTreeMap<u64, Vec<Instant>>,
+    /// Not to be started or checked before that time.
     wait: Option<(u64, Instant)>,
-    /// It was said that there is nothing to run.
-    told_empty: bool,
+    /// How often all failed since the last good answer.
+    tries: u32,
+    /// The fault of the host was told.
+    told: bool,
 }
 
 /// The socket at descriptor 3, where the child gets it, so that nothing else opened here is there.
@@ -177,42 +282,54 @@ fn end(
     let _ = child.wait();
 }
 
-fn ask(socket: &Path) -> io::Result<UnixStream> {
-    let mut stream = UnixStream::connect(socket)?;
-    stream.write_all(b"{\"ask\":\"health\"}\n")?;
-    stream.set_nonblocking(true)?;
-    Ok(stream)
-}
-
-/// What the answer says, once it is there.
-fn answer(ask: &mut Ask) -> Option<Result<(), String>> {
-    let mut buffer = [0u8; 1024];
-    loop {
-        match ask.stream.read(&mut buffer) {
-            Ok(0) => return Some(Err("closed without an answer".into())),
-            Ok(n) => ask.got.extend_from_slice(&buffer[..n]),
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return None,
-            Err(e) => return Some(Err(e.to_string())),
-        }
-        if ask.got.ends_with(b"\n") {
-            let reply: Value = serde_json::from_slice(&ask.got).unwrap_or_default();
-            if reply["ok"] == true {
-                return Some(Ok(()));
-            }
-            let failed: Vec<String> = reply["checks"]
-                .as_object()
+impl Starter {
+    fn new(
+        cli: Cli,
+        socket: PathBuf,
+    ) -> Starter {
+        let verdicts: Value = fs::read(cli.generations.join(VERDICTS))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        Starter {
+            cli,
+            socket,
+            bad: verdicts["bad"].as_object().cloned().unwrap_or_default(),
+            proved: verdicts["good"]
+                .as_array()
                 .into_iter()
                 .flatten()
-                .filter(|(_, check)| check["ok"] != true)
-                .map(|(name, check)| format!("{name}: {}", check["reason"]))
-                .collect();
-            return Some(Err(format!("unhealthy {}", failed.join(", "))));
+                .filter_map(Value::as_u64)
+                .collect(),
+            run: None,
+            check: None,
+            suspects: BTreeMap::new(),
+            accused: None,
+            failing: BTreeSet::new(),
+            tolerated: BTreeSet::new(),
+            failures: BTreeMap::new(),
+            wait: None,
+            tries: 0,
+            told: false,
         }
     }
-}
 
-impl Starter {
-    /// The highest number that is not bad.
+    /// Replace the verdicts file, whole.
+    fn write_verdicts(&self) {
+        let write = || -> io::Result<()> {
+            let new = self.cli.generations.join("verdicts.json.new");
+            let mut file = File::create(&new)?;
+            writeln!(file, "{}", json!({"bad": self.bad, "good": self.proved}))?;
+            file.sync_all()?;
+            fs::rename(&new, self.cli.generations.join(VERDICTS))?;
+            File::open(&self.cli.generations)?.sync_all()
+        };
+        if let Err(e) = write() {
+            eprintln!("{VERDICTS}: {e}");
+        }
+    }
+
+    /// The highest number that is neither bad nor suspected.
     fn newest(&self) -> Option<(u64, PathBuf)> {
         fs::read_dir(&self.cli.generations)
             .ok()?
@@ -223,7 +340,11 @@ impl Starter {
                 let n: u64 = name.parse().ok().filter(|_| digits)?;
                 Some((n, entry.path()))
             })
-            .filter(|(n, path)| !self.bad.contains_key(&n.to_string()) && path.is_dir())
+            .filter(|(n, path)| {
+                !self.bad.contains_key(&n.to_string())
+                    && !self.suspects.contains_key(n)
+                    && path.is_dir()
+            })
             .max()
     }
 
@@ -252,41 +373,67 @@ impl Starter {
         }
     }
 
-    fn write_bad(&self) -> io::Result<()> {
-        let new = self.cli.generations.join("bad.json.new");
-        let mut file = File::create(&new)?;
-        writeln!(file, "{}", Value::Object(self.bad.clone()))?;
-        file.sync_all()?;
-        fs::rename(&new, self.cli.generations.join("bad.json"))?;
-        File::open(&self.cli.generations)?.sync_all()
-    }
-
-    fn mark_bad(
-        &mut self,
-        n: u64,
-        reason: &str,
-    ) {
+    /// The running one is well: a fault that comes after this is a new one, and the suspects
+    /// are bad.
+    fn accept(&mut self) {
+        self.tries = 0;
+        self.told = false;
+        self.failing.clear();
+        self.accused = None;
+        let Some(good) = self.run.as_ref().map(|run| run.n) else {
+            return;
+        };
+        if self.suspects.is_empty() {
+            return;
+        }
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |t| t.as_secs());
-        self.bad
-            .insert(n.to_string(), json!({"reason": reason, "time": time}));
-        if let Err(e) = self.write_bad() {
-            eprintln!("bad.json: {e}");
+        for (n, reason) in std::mem::take(&mut self.suspects) {
+            self.bad
+                .insert(n.to_string(), json!({"reason": reason, "time": time}));
+            self.tell(&format!(
+                "Neomoon generation {n} is marked bad: {reason}. Generation {good} runs."
+            ));
         }
-        let left = self
-            .run
-            .as_ref()
-            .map(|run| run.n)
-            .or_else(|| self.newest().map(|(m, _)| m));
-        self.told_empty = left.is_none();
-        let left = match left {
-            Some(m) => format!("Generation {m} is the one to run."),
-            None => "No generation is left: nothing runs until a new number arrives.".into(),
-        };
-        self.tell(&format!(
-            "Neomoon generation {n} is marked bad: {reason}. {left}"
-        ));
+        self.write_verdicts();
+    }
+
+    /// Nothing to compare with: tell it once, and try `n` again later.
+    fn host_fault(
+        &mut self,
+        n: u64,
+        what: &str,
+    ) {
+        if !self.told {
+            self.told = true;
+            self.tell(&format!(
+                "Neomoon: {what}. This looks like a fault of the host: nobody is marked bad, and \
+                 it is tried again until one answers well."
+            ));
+        }
+        let delay = ms(self.cli.delay_ms).saturating_mul(1 << self.tries.min(16));
+        self.tries += 1;
+        self.wait = Some((n, Instant::now() + delay.min(LONGEST)));
+    }
+
+    /// Every generation is bad or suspected.
+    fn none_left(&mut self) {
+        let why: Vec<String> = std::mem::take(&mut self.suspects)
+            .iter()
+            .map(|(n, reason)| format!("{n}: {reason}"))
+            .collect();
+        self.tolerated = std::mem::take(&mut self.failing);
+        match self.newest() {
+            Some((n, _)) => {
+                self.host_fault(n, &format!("no generation works ({})", why.join("; ")))
+            }
+            None if !self.told => {
+                self.told = true;
+                self.tell("Neomoon has no generation to run.");
+            }
+            None => {}
+        }
     }
 
     fn start(
@@ -294,7 +441,6 @@ impl Starter {
         n: u64,
         path: &Path,
     ) {
-        self.wait = None;
         // LISTEN_PID is the child's own, which a shell knows and `exec` keeps
         let mut command = Command::new("/bin/sh");
         command
@@ -307,18 +453,21 @@ impl Starter {
         match spawn(&mut command, true) {
             Ok(child) => {
                 eprintln!("generation {n} started");
-                self.told_empty = false;
                 self.run = Some(Running {
                     n,
                     child,
                     since: Instant::now(),
                     good: false,
                     done: false,
+                    strikes: 0,
+                    said: None,
                     ask: None,
                     next: Instant::now(),
                 });
             }
-            Err(e) => self.mark_bad(n, &format!("cannot start: {e}")),
+            Err(e) => {
+                self.suspects.insert(n, format!("cannot start: {e}"));
+            }
         }
     }
 
@@ -347,7 +496,20 @@ impl Starter {
                     until: Instant::now() + ms(self.cli.check_ms),
                 })
             }
-            Err(e) => self.mark_bad(n, &format!("check cannot start: {e}")),
+            Err(e) => self.accuse(n, format!("check cannot start: {e}")),
+        }
+    }
+
+    /// A failed check: the running one is asked now, to compare.
+    fn accuse(
+        &mut self,
+        n: u64,
+        reason: String,
+    ) {
+        self.suspects.insert(n, reason);
+        if let Some(run) = &mut self.run {
+            self.accused = Some(n);
+            run.next = Instant::now();
         }
     }
 
@@ -378,129 +540,163 @@ impl Starter {
                 }
                 self.start(check.n, &check.path);
             }
-            Err(reason) => self.mark_bad(check.n, &reason),
+            Err(reason) => self.accuse(check.n, reason),
         }
     }
 
     /// The running one ended or did not answer well.
     fn fail(
         &mut self,
-        reason: &str,
+        mut reason: String,
     ) {
         let Some(mut run) = self.run.take() else {
             return;
         };
         end(&mut run.child, ms(self.cli.kill_ms));
+        self.accused = None;
         eprintln!("generation {}: {reason}", run.n);
-        if !self.proved.contains(&run.n) {
-            return self.mark_bad(run.n, reason);
+        if self.proved.contains(&run.n) {
+            let failures = self.failures.entry(run.n).or_default();
+            failures.retain(|at| at.elapsed() < WINDOW);
+            failures.push(Instant::now());
+            let count = failures.len();
+            if count < FAILURES {
+                let delay = ms(self.cli.delay_ms) * (1 << (count - 1));
+                self.wait = Some((run.n, Instant::now() + delay));
+                return;
+            }
+            reason = format!("failed {count} times, the last: {reason}");
         }
-        let window = ms(self.cli.window_ms);
-        let failures = self.failures.entry(run.n).or_default();
-        failures.retain(|at| at.elapsed() < window);
-        failures.push(Instant::now());
-        let count = failures.len();
-        if count >= FAILURES {
-            return self.mark_bad(run.n, &format!("failed {count} times, the last: {reason}"));
+        self.suspects.insert(run.n, reason);
+    }
+
+    /// Take in what the running one answered.
+    fn heard(
+        &mut self,
+        answer: Answer,
+    ) {
+        let health = ms(self.cli.health_ms);
+        let now = Instant::now();
+        let next = now + ms(self.cli.every_ms);
+        let Some(run) = &mut self.run else {
+            return;
+        };
+        if answer.core && answer.sessions.is_subset(&self.tolerated) {
+            let watched = run.since + ms(self.cli.watched_ms);
+            run.good = true;
+            run.strikes = 0;
+            run.next = if watched > now {
+                next.min(watched)
+            } else {
+                next
+            };
+            if answer.sessions.is_empty() {
+                self.tolerated.clear();
+            }
+            return self.accept();
         }
-        let delay = ms(self.cli.delay_ms) * (1 << (count - 1));
-        self.wait = Some((run.n, Instant::now() + delay));
+        self.failing.extend(answer.sessions);
+        if !run.good {
+            if answer.answered {
+                run.said = Some(answer.reason.clone());
+            }
+            // there may be time to ask again
+            if now + AGAIN < run.since + health {
+                run.next = now + AGAIN;
+                return;
+            }
+            let reason = run.said.take().unwrap_or(answer.reason);
+            return self.fail(reason);
+        }
+        run.next = next;
+        if !run.done {
+            run.strikes += 1;
+            if run.strikes >= ANSWERS {
+                return self.fail(answer.reason);
+            }
+        }
+        if let Some(n) = self.accused.take() {
+            self.suspects.remove(&n);
+            let what = format!(
+                "generation {n} failed its check, and the running one is not well either ({})",
+                answer.reason
+            );
+            self.host_fault(n, &what);
+        }
     }
 
     /// Notice the end of the running one, and ask it while it is watched.
     fn judge(&mut self) {
-        let health = ms(self.cli.health_ms);
-        let every = ms(self.cli.every_ms);
         let watched = ms(self.cli.watched_ms);
+        let health = ms(self.cli.health_ms);
         let Some(run) = &mut self.run else {
             return;
         };
         match run.child.try_wait() {
             Ok(None) => {}
-            Ok(Some(status)) => return self.fail(&format!("ended: {status}")),
-            Err(e) => return self.fail(&e.to_string()),
+            Ok(Some(status)) => return self.fail(format!("ended: {status}")),
+            Err(e) => return self.fail(e.to_string()),
         }
-        let mut verdict = None;
         if let Some(ask) = &mut run.ask {
-            verdict = answer(ask)
-                .or_else(|| (Instant::now() >= ask.until).then(|| Err("no answer in time".into())));
-            if verdict.is_some() {
+            if let Some(answer) = ask.hear() {
                 run.ask = None;
+                self.heard(answer);
             }
+            return;
         }
-        if !run.done && run.ask.is_none() && verdict.is_none() && Instant::now() >= run.next {
-            if run.good && run.since.elapsed() >= watched {
-                run.done = true;
-                self.proved.insert(run.n);
-                return;
-            }
-            let until = if run.good {
-                Instant::now() + health
-            } else {
-                run.since + health
-            };
-            match ask(&self.socket) {
-                Ok(stream) => {
-                    run.ask = Some(Ask {
-                        stream,
-                        got: Vec::new(),
-                        until,
-                    })
-                }
-                Err(e) => verdict = Some(Err(e.to_string())),
-            }
+        if !run.done && run.good && run.strikes == 0 && run.since.elapsed() >= watched {
+            run.done = true;
+            self.proved.insert(run.n);
+            return self.write_verdicts();
         }
-        match verdict {
-            Some(Ok(())) => {
-                run.good = true;
-                run.next = (Instant::now() + every).min(run.since + watched);
-            }
-            // not good yet, and there is time to ask again
-            Some(Err(_)) if !run.good && Instant::now() + AGAIN < run.since + health => {
-                run.next = Instant::now() + AGAIN;
-            }
-            Some(Err(reason)) => self.fail(&reason),
-            None => {}
+        if run.done && self.accused.is_none() || Instant::now() < run.next {
+            return;
+        }
+        let until = if run.good {
+            Instant::now() + health
+        } else {
+            run.since + health
+        };
+        match Ask::new(&self.socket, until) {
+            Ok(ask) => run.ask = Some(ask),
+            Err(e) => self.heard(Answer::none(e)),
         }
     }
 
-    /// Start what there is to start.
+    /// Start or check what there is to start or check.
     fn act(&mut self) {
-        let newest = self.newest();
-        match (&self.run, newest) {
-            _ if self.check.is_some() => {}
+        if self.wait.is_some_and(|(_, at)| Instant::now() >= at) {
+            self.wait = None;
+        }
+        if self.check.is_some() {
+            return;
+        }
+        let waits = |n| self.wait.is_some_and(|(m, _)| m == n);
+        match (&self.run, self.newest()) {
+            (Some(run), Some((n, path))) => {
+                if n > run.n && self.accused.is_none() && !waits(n) {
+                    self.begin_check(n, path);
+                }
+            }
             (None, Some((n, path))) => {
-                if self
-                    .wait
-                    .is_none_or(|(m, at)| m != n || Instant::now() >= at)
-                {
+                if !waits(n) {
                     self.start(n, &path);
                 }
             }
-            (None, None) => {
-                self.wait = None;
-                if !self.told_empty {
-                    self.told_empty = true;
-                    self.tell("Neomoon has no generation to run.");
-                }
-            }
-            (Some(run), Some((n, path))) if n > run.n => self.begin_check(n, path),
-            _ => {}
+            (None, None) => self.none_left(),
+            (Some(_), None) => {}
         }
     }
 
     /// The next time something is due; nothing at rest.
     fn due(&self) -> Option<Instant> {
-        let run = match &self.run {
-            Some(run) if !run.done => Some(run.ask.as_ref().map_or(run.next, |ask| ask.until)),
-            None if self.check.is_none() => self.wait.map(|(_, at)| at),
-            // at rest, or waiting for the check
-            _ => None,
-        };
-        [run, self.check.as_ref().map(|check| check.until)]
-            .into_iter()
-            .flatten()
-            .min()
+        let run = self.run.as_ref().and_then(|run| match &run.ask {
+            Some(ask) => Some(ask.until),
+            None => (!run.done || self.accused.is_some()).then_some(run.next),
+        });
+        let check = self.check.as_ref().map(|check| check.until);
+        let wait = self.wait.map(|(_, at)| at);
+        [run, check, wait].into_iter().flatten().min()
     }
 
     fn keep_running(&mut self) -> Result<()> {
@@ -538,24 +734,7 @@ fn main() -> Result<()> {
         .as_pathname()
         .context("the socket has no path")?
         .to_owned();
-    let bad = match fs::read(cli.generations.join("bad.json")) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
-            eprintln!("bad.json: {e}");
-            Map::new()
-        }),
-        Err(_) => Map::new(),
-    };
-    let mut starter = Starter {
-        cli,
-        socket,
-        bad,
-        proved: BTreeSet::new(),
-        failures: BTreeMap::new(),
-        run: None,
-        check: None,
-        wait: None,
-        told_empty: false,
-    };
+    let mut starter = Starter::new(cli, socket);
     let result = starter.keep_running();
     if let Some(mut check) = starter.check.take() {
         end(&mut check.child, Duration::ZERO);
