@@ -194,8 +194,8 @@ impl Store {
             if let Some(from) = sender.strip_prefix("bus:")
                 && self.is_peer(session, from)?
             {
-                event.insert("peer".into(), json!({"from": from}));
-                event.insert("message".into(), json!({"role": "user", "content": text}));
+                // beside the envelope: a reader that does not know `peer` must not get the bare text
+                event.insert("peer".into(), json!({"from": from, "text": text}));
             } else if sender == "user" {
                 let device = source.as_deref().and_then(|s| s.split('/').nth(1));
                 // the old code ends the message there
