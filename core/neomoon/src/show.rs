@@ -33,6 +33,8 @@ use crate::Store;
 const MARK: &str = "copied";
 /// Bytes after which the file is put aside at the end of a turn, as the old broker does.
 const ROTATE: u64 = 20 * 1024 * 1024;
+/// The roles the launcher ships (`container/roles.json`): they may run outside this store.
+const ROLES: [&str; 3] = ["manager", "mechanic", "runner"];
 
 /// Open what others can replace: no link, and no pipe that would hold up the caller.
 pub(crate) fn open(path: &Path) -> Result<File> {
@@ -139,6 +141,22 @@ impl Store {
         }
     }
 
+    /// Whether a bus message from `from` is another agent's: another role's or another host's.
+    /// The rest are service alarms and the session's own role.
+    fn is_peer(
+        &self,
+        session: &str,
+        from: &str,
+    ) -> Result<bool> {
+        let (own, known): (String, bool) = self.db.query_row(
+            "SELECT role, EXISTS (SELECT 1 FROM sessions WHERE role = ?2)
+             FROM sessions WHERE id = ?1",
+            (session, from),
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(from != own && (from.starts_with("host:") || ROLES.contains(&from) || known))
+    }
+
     /// A line of the journal as the old code knows it, or `None` for one that is not to be shown.
     fn shown(
         &self,
@@ -173,7 +191,9 @@ impl Store {
             let Some((sender, text, source)) = said else {
                 return Ok(Some(event));
             };
-            if let Some(from) = sender.strip_prefix("bus:") {
+            if let Some(from) = sender.strip_prefix("bus:")
+                && self.is_peer(session, from)?
+            {
                 event.insert("peer".into(), json!({"from": from}));
                 event.insert("message".into(), json!({"role": "user", "content": text}));
             } else if sender == "user" {
