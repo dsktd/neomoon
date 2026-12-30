@@ -222,10 +222,12 @@ WATCH
 
 # The role's own Claude sign-in for Neomoon's view (services/signin/broker.py); the primary role's is
 # the service `signin`, and a pane's is that of the container it sits in. The sign-in of a role that
-# 2.0 runs is not in its container.
-if [ "$m_seat" != pane ] && [ "$role" != "$primary" ] && [ "$m_v2" != true ]; then
+# 2.0 runs is not in its container: the broker says so to who asks for one.
+if [ "$m_seat" != pane ] && [ "$role" != "$primary" ]; then
+	signin_no=
+	[ "$m_v2" != true ] || signin_no="2.0 runs this role and does not sign it in from here yet"
 	mkdir -p "$HOME/claude/.services/signin"
-	SIGNIN_ROLE=$role SIGNIN_DIR="$HOME/claude/.services/signin" SIGNIN_SESSION=$state_dir \
+	SIGNIN_UNSUPPORTED=$signin_no SIGNIN_ROLE=$role SIGNIN_DIR="$HOME/claude/.services/signin" SIGNIN_SESSION=$state_dir \
 		python3 -I "$here/services/signin/broker.py" >/dev/null 2>&1 &
 	watch_pids="$watch_pids $!"
 fi

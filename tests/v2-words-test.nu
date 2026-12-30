@@ -87,6 +87,9 @@ def main [] {
     assert equal (glob $"($words)/trial/user/host/*" | length) $before
     print "ok   attach follows it and says what is typed, on the host alone"
 
+    assert ((do $neom role mode trial headless).stderr has "2.0")
+    print "ok   a session mode is refused for it"
+
     # a restart of its container is one of its 2.0 session too, once it is signed in there
     rm $new
     mv $"($new)-moved" $new

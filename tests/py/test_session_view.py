@@ -42,6 +42,13 @@ class SessionViewTest(unittest.TestCase):
         self.assertEqual(2, self.screen.unhandled.count)
         self.assertIn("unhandled system/brand_new_thing (1 this view", self.text)
 
+    def test_no_words_to_a_role_on_2_0(self) -> None:
+        talker = view.Talker(self.dir)
+        (self.dir / "stream.jsonl").write_text('{"type":"result","copied":[1,2]}\n')
+        self.assertIn("2.0", talker.say("hi"))
+        (self.dir / "stream.jsonl").write_text('{"type":"result"}\n')
+        self.assertIn("not reading", talker.say("hi"))
+
     def test_log_is_capped(self) -> None:
         log = view.Unhandled(self.dir / "u.jsonl")
         log.CAP = 100

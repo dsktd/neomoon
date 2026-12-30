@@ -592,6 +592,8 @@ signed in there; a turn it is in is cut, and the conversation goes on.
 
 `neom session attach <role>` for such a role prints what its session does and says each line you type to it as your
 words (C-d leaves). It runs on the host alone.
+2.0 has no session modes and no sign-in from the editor yet, and `session-view` takes no words for such a role:
+`neom role mode`, the sign-in view and `session-view` say so.
 
 Its tab comes with the next start of the editor's and the manager's containers. It can write in `~/claude/trial`
 alone, and reads the launcher's checkout.

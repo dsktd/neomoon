@@ -353,7 +353,19 @@ class Talker:
             os.close(fd)
         return None
 
+    def runs_on_v2(self) -> bool:
+        """2.0 marks each line it copies into the stream, and takes no user turn from the FIFO."""
+        try:
+            with (self.fifo.parent / "stream.jsonl").open("rb") as stream:
+                stream.seek(max(0, stream.seek(0, os.SEEK_END) - 1024 * 1024))
+                whole = stream.read().split(b"\n")[:-1]
+            return "copied" in json.loads(whole[-1])
+        except (OSError, ValueError, IndexError, TypeError):
+            return False
+
     def say(self, text: str) -> str | None:
+        if self.runs_on_v2():
+            return "not sent: 2.0 takes no words from here yet; on the host: neom session attach <role>"
         stamp = datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z")
         turn = f'<channel source="cal" ts="{stamp}">{text}</channel>'
         content = [{"type": "text", "text": turn}]

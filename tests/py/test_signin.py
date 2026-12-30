@@ -29,6 +29,7 @@ echo "Couldn't log in: That code wasn't accepted."; exit 1
 class Signin(unittest.TestCase):
     role = ""
     signed_in = True
+    unsupported = ""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -47,6 +48,7 @@ class Signin(unittest.TestCase):
             SIGNIN_CLAUDE=str(fake),
             SIGNIN_ROLE=self.role,
             SIGNIN_SESSION=str(self.session),
+            SIGNIN_UNSUPPORTED=self.unsupported,
         )
         suffix = f"-{self.role}" if self.role else ""
         self.sock = self.dir / f"sock{suffix}"
@@ -137,6 +139,18 @@ class FirstSignin(Signin):
         self.assertTrue((self.session / "signed-in").exists())
         said = json.loads(self.status.read_text())
         self.assertEqual((said["signed_in"], said["expires"]), (True, 1893456000))
+
+
+class Unsupported(unittest.TestCase):
+    """A role that 2.0 runs: no login, and the reason why."""
+
+    role, signed_in, unsupported = "mechanic", True, "not from here yet"
+    setUp, ask = Signin.setUp, Signin.ask
+
+    def test_a_start_says_why(self):
+        r = self.ask(op="start")
+        self.assertEqual((r["state"], r["message"]), ("failed", self.unsupported))
+        self.assertIsNone(json.loads(self.status.read_text())["signed_in"])
 
 
 if __name__ == "__main__":

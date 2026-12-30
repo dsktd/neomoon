@@ -29,6 +29,7 @@ status` (loggedIn; loginExpiresAt, epoch seconds), refreshed every SIGNIN_STATUS
 A sign-in where there was none leaves the file SIGNIN_SESSION/signed-in, on which start.sh starts
 the role's session again: the one that runs has only said that it is not logged in.
 SIGNIN_CLAUDE overrides the claude binary (tests).
+SIGNIN_UNSUPPORTED is why this role cannot be signed in from here: a start answers with it.
 """
 
 import hmac
@@ -52,6 +53,7 @@ SUFFIX = f"-{ROLE}" if ROLE else ""
 STATUS = DIR / f"status{SUFFIX}.json"
 SESSION = Path(os.environ.get("SIGNIN_SESSION") or DIR.parent / (ROLE or "manager"))
 CLAUDE = os.environ.get("SIGNIN_CLAUDE", "claude")
+UNSUPPORTED = os.environ.get("SIGNIN_UNSUPPORTED", "")
 TIMEOUT = int(os.environ.get("SIGNIN_TIMEOUT", "900"))
 STATUS_EVERY = int(os.environ.get("SIGNIN_STATUS_EVERY", "1800"))
 
@@ -102,6 +104,9 @@ class Login:
 
     def start(self, restart=False):
         with self.lock:
+            if UNSUPPORTED:
+                self.state, self.message = "failed", UNSUPPORTED
+                return self.reply()
             running = self.proc and self.proc.poll() is None
             if running and not restart:
                 return self.reply()
@@ -223,6 +228,9 @@ def refresh_status():
     """Write STATUS from `claude auth status`: whether and until when, never the account."""
     signed_in = expires = None
     try:
+        # this container's sign-in says nothing of a role that is signed in elsewhere
+        if UNSUPPORTED:
+            raise ValueError
         out = subprocess.run(
             [CLAUDE, "auth", "status"],
             capture_output=True,

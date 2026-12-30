@@ -2011,6 +2011,7 @@ def --env "main role mode" [role: string, mode?: string] {
         # shared mount, so this works on the host and in any container, and applies live
         let known = roles load | columns
         if $role not-in $known { error make {msg: $"no role '($role)'; one of: ($known | str join ', ')"} }
+        if $role in (roles on-v2) { error make {msg: $"($role) runs on 2.0, which has no session modes yet"} }
         if $mode != null and $mode not-in [headless terminal] { error make {msg: $"a session mode is headless or terminal, not '($mode)'"} }
         let dir = root | path join .services $role
         if $mode != null { $"($mode)\n" | store ($dir | path join session-mode) }

@@ -277,7 +277,8 @@ Off by default (`programs.neomoon.v2Trial.enable`): the first piece of 2.0 as us
 everything of today. The user adds a generation with `neomoon-v2-add <checkout> [<commit>]`; what it runs
 and the files are in `docs/operating.md`, "Neomoon 2.0, the trial". For a role signed in there, `neom container restart <role>` and the
 phone's recreate also restart its 2.0 session, and `neom session attach <role>` (host only) follows it and says what is
-typed as the user's words.
+typed as the user's words. 2.0 has no
+session modes or sign-in from the editor yet, and says so.
 
 ## Secrets the user types
 
