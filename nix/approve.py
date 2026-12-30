@@ -9,21 +9,20 @@ import fcntl
 import json
 import os
 import re
-import shutil
-import stat
-import subprocess
 import sys
-import termios
-import unicodedata
 from pathlib import Path
 
+# python runs isolated (-I), so it does not look here by itself; last, so that nothing here stands in for its own modules
+sys.path.append(str(Path(__file__).resolve().parent))
+from untrusted import GIT_ENV, Refused, Store, ask, clean, inside, page, read, revs, summary, text  # noqa: E402
+
+GIT_ENV.update(GIT_COMMITTER_NAME="neomoon-approve", GIT_COMMITTER_EMAIL="neomoon-approve@localhost")
 HOME = Path.home()
 CLAUDE = HOME / "claude"
 PROPOSALS = CLAUDE / ".services/mechanic/proposals"
 QUEUE = CLAUDE / ".services/neomoon/merge-queue/.lock"
 STORES = HOME / ".local/state/neomoon-approve"
 REPOS = ("neomoon", "dotfiles")
-MAX_PACK = 200 << 20
 # what a path means outside the sandboxes, the first that fits
 EFFECTS = {
     "neomoon": [
@@ -37,78 +36,16 @@ EFFECTS = {
         (r"", "runs on the host, some of it at once, the rest after a switch"),
     ],
 }
-# no configuration but the repository's own, and of that nothing that runs a program or hides a change
-GIT = [os.path.realpath(shutil.which("git") or sys.exit("no git")), "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.pager=cat"]
-GIT_ENV = {
-    "PATH": os.environ["PATH"],
-    "HOME": "/var/empty",
-    "GIT_CONFIG_NOSYSTEM": "1",
-    "GIT_CONFIG_GLOBAL": "/dev/null",
-    "GIT_NO_REPLACE_OBJECTS": "1",
-    "GIT_TERMINAL_PROMPT": "0",
-    "GIT_COMMITTER_NAME": "neomoon-approve",
-    "GIT_COMMITTER_EMAIL": "neomoon-approve@localhost",
-}
-EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 
-class Refused(Exception):
-    pass
-
-
-def call(cmd, data=None, ok=(0,)):
-    done = subprocess.run([str(c) for c in cmd], input=data, capture_output=True, env=GIT_ENV)
-    if done.returncode not in ok:
-        raise Refused(f"git failed: {clean(done.stderr.decode(errors='replace')).strip()[-600:]}")
-    return done
-
-
-def real(path):
-    """`path`, unless a link is in it: containers can write in ~/claude."""
-    if path.resolve() != path:
-        raise Refused(f"{path} is or is under a link")
-    return path
-
-
-def inside(repo, *args, folders=(), write=False, data=None, ok=(0,)):
-    """git in REPO, in a sandbox that holds REPO and FOLDERS alone: their configuration may name programs."""
-    bind = "--bind" if write else "--ro-bind"
-    mounts = [w for folder in (repo, *folders) for w in (bind, real(folder), folder)]
-    walls = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/nix/store", "/nix/store",
-             "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", *mounts, "--"]  # fmt: skip
-    return call([*walls, *GIT, "-C", repo, *args], data, ok)
-
-
-def text(done):
-    return done.stdout.decode(errors="backslashreplace").strip()
-
-
-def clean(shown):
-    """Nothing that moves the cursor, colours, hides or reorders text."""
-    return "".join(
-        c if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cs", "Zl", "Zp") else f"<U+{ord(c):04X}>"
-        for c in shown
-    )
-
-
-class Repo:
+class Repo(Store):
     def __init__(self, name):
-        self.name = name
+        super().__init__(STORES, name)
         self.checkout = CLAUDE / "_tools" / name
         # neomoon is a worktree of a bare clone, the dotfiles are a clone of their own
         own = self.checkout / ".git"
         self.data = [] if own.is_dir() else [CLAUDE / ".bare" / f"{name}.git"]
         self.clone = CLAUDE / "operator" / f"{name}.git"
-        self.store = STORES / f"{name}.git"
-        if not self.store.exists():
-            STORES.mkdir(parents=True, exist_ok=True, mode=0o700)
-            call([*GIT, "init", "-q", "--bare", "--initial-branch=main", self.store])
-
-    def git(self, *args, data=None, ok=(0,)):
-        return call([*GIT, f"--attr-source={EMPTY_TREE}", "-C", self.store, *args], data, ok)
-
-    def has(self, commit):
-        return self.git("cat-file", "-e", f"{commit}^{{commit}}", ok=(0, 1, 128)).returncode == 0
 
     def in_checkout(self, *args, **more):
         return inside(self.checkout, *args, folders=self.data, **more)
@@ -123,17 +60,6 @@ class Repo:
             self.git("index-pack", "--stdin", data=pack.stdout)
         self.git("update-ref", "refs/heads/main", main)
         return main
-
-    def take(self, commit, main):
-        """COMMIT out of the operator's clone, whole and on top of MAIN."""
-        if inside(self.clone, "cat-file", "-e", main, ok=(0, 1, 128)).returncode != 0:
-            raise Refused("main moved on since: the operator has to propose it again")
-        pack = inside(self.clone, "pack-objects", "-q", "--revs", "--stdout", data=revs(commit, main)).stdout
-        self.git("index-pack", "--stdin", "--strict", f"--max-input-size={MAX_PACK}", data=pack)
-        # every object is there, so nothing is missing from what is shown
-        self.git("rev-list", "--objects", "--quiet", commit, f"^{main}")
-        if self.git("merge-base", "--is-ancestor", main, commit, ok=(0, 1)).returncode != 0:
-            raise Refused("main moved on since: the operator has to propose it again")
 
     def merge(self, commit, main):
         pack = self.git("pack-objects", "-q", "--revs", "--stdout", data=revs(commit, main)).stdout
@@ -153,19 +79,15 @@ class Repo:
                 raise Refused(f"main is not at {commit} after the merge: look at {self.checkout}")
 
 
-def revs(commit, known):
-    return (f"{commit}\n" + (f"^{known}\n" if known else "")).encode()
-
-
 def proposals():
     """[(name, repository, commit)] of the files that say it in the one way they can."""
     found = []
     for path in sorted(PROPOSALS.glob("*.json")):
         try:
-            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
-                if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
-                    continue
-                said = json.loads(file.read(4096))
+            body = read(path, 4096)
+            if body is None:
+                continue
+            said = json.loads(body)
             repo, commit = said["repo"], said["commit"]
         except (OSError, ValueError, KeyError, TypeError):
             print(f"left out, not a proposal: {clean(path.name)}", file=sys.stderr)
@@ -177,38 +99,10 @@ def proposals():
     return found
 
 
-def summary(repo, commit, main):
-    span = f"{main}..{commit}"
-    commits = text(repo.git("log", "--reverse", "--format=%h %an: %s", span))
-    diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv", main, commit)
-    paths = [p for p in repo.git(*diff, "--name-only", "-z").stdout.decode(errors="backslashreplace").split("\0") if p]
-    effects = {}
-    for path in paths:
-        what = next((what for start, what in EFFECTS[repo.name] if re.match(start, path)), "runs nowhere by itself")
-        effects.setdefault(what, []).append(path)
-    lines = [commits, "", text(repo.git(*diff, "--stat=100", "--summary")), ""]
-    for what, which in effects.items():
-        lines.append(f"{what}: {', '.join(which[:6])}{f' and {len(which) - 6} more' if len(which) > 6 else ''}")
-    return clean("\n".join(lines))
-
-
 def show_diff(repo, commit, main):
     log = ("log", "--reverse", "--format=commit %H%nAuthor: %an%n%n%B", f"{main}..{commit}")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--stat=100", "--patch", main, commit)
-    shown = clean(text(repo.git(*log)) + "\n\n" + text(repo.git(*diff)) + "\n")
-    colours = {"+": "32", "-": "31", "@": "36"}
-    lines = [f"\033[{colours[line[0]]}m{line}\033[m" if line[:1] in colours else line for line in shown.split("\n")]
-    env = {"PATH": os.environ["PATH"], "TERM": os.environ.get("TERM", "dumb"), "LESSSECURE": "1", "LESSHISTFILE": "-"}
-    subprocess.run(["less", "-RFX"], input="\n".join(lines).encode(), env=env)
-
-
-def ask():
-    # what was typed or pasted before the question is no answer to it
-    termios.tcflush(sys.stdin, termios.TCIFLUSH)
-    try:
-        return input("\nd shows the diff, merge merges it, anything else leaves it: ").strip()
-    except EOFError:
-        return ""
+    page(text(repo.git(*log)) + "\n\n" + text(repo.git(*diff)) + "\n")
 
 
 def one(name, repo_name, commit):
@@ -218,9 +112,9 @@ def one(name, repo_name, commit):
     if repo.has(commit) and repo.git("merge-base", "--is-ancestor", commit, main, ok=(0, 1)).returncode == 0:
         return False
     print(f"\n{clean(name)}: {repo_name}, commit {commit}\n")
-    repo.take(commit, main)
-    print(summary(repo, commit, main))
-    while (answer := ask()) == "d":
+    repo.take(repo.clone, commit, main, "main moved on since: the operator has to propose it again")
+    print(summary(repo, commit, main, EFFECTS[repo_name]))
+    while (answer := ask("\nd shows the diff, merge merges it, anything else leaves it: ")) == "d":
         show_diff(repo, commit, main)
     if answer == "merge":
         repo.merge(commit, main)

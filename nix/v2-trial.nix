@@ -31,6 +31,11 @@ let
     + builtins.readFile ./v2-add.sh;
   };
   # installed with the host's configuration: what it guards must not be able to change it
+  approveFiles = pkgs.runCommand "neomoon-approve-files" { } ''
+    mkdir $out
+    cp ${./approve.py} $out/approve.py
+    cp ${./untrusted.py} $out/untrusted.py
+  '';
   approve = pkgs.writeShellApplication {
     name = "neomoon-approve";
     runtimeInputs = with pkgs; [
@@ -38,7 +43,7 @@ let
       gitMinimal
       less
     ];
-    text = ''exec ${pkgs.python3}/bin/python3 -I ${./approve.py} "$@"'';
+    text = ''exec ${pkgs.python3}/bin/python3 -I ${approveFiles}/approve.py "$@"'';
   };
   name = "neomoon-v2-trial";
 in
