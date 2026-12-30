@@ -73,14 +73,14 @@
 
 (defun neomoon-health-doctor-probe ()
   "What the daemon says about itself, an alist for `json-encode'."
-  (let ((errors (neomoon-heal-list 50)))
+  (let ((errors (seq-filter (lambda (r) (> (plist-get r :last) (- (float-time) 3600))) (neomoon-heal-list 50))))
     `((pid . ,(emacs-pid)) (version . ,emacs-version) (tree . "emacs-next")
       (slot . ,(or (neomoon-slot) ""))
       (uptime_s . ,(floor (float-time (time-since before-init-time))))
       (frames . ,(length (frame-list))) (buffers . ,(length (buffer-list))) (regions_unset . ,(vconcat (neomoon-region-unset)))
       (roles . ,(vconcat (bound-and-true-p neomoon-roles)))
       (wisps_overflow . ,(or (bound-and-true-p neomoon-presence--overflow) 0))
-      (errors . ,(length errors))
+      (errors_1h . ,(length errors))
       (last_error . ,(truncate-string-to-width
                       (format "%s" (or (plist-get (car errors) :message) "")) 200)))))
 

@@ -38,6 +38,14 @@ below its title."
              ,@body)
          (delete-directory neomoon-root t)))))
 
+(ert-deftest neomoon-health-doctor-probe-counts-the-errors-of-the-last-hour ()
+  (cl-letf (((symbol-function 'neomoon-heal-list)
+             (lambda (&rest _) (list (list :message "new" :last (- (float-time) 60))
+                                     (list :message "old" :last (- (float-time) 7200))))))
+    (let ((facts (neomoon-health-doctor-probe)))
+      (should (= 1 (alist-get 'errors_1h facts)))
+      (should (equal "new" (alist-get 'last_error facts))))))
+
 (ert-deftest neomoon-health-doctor-runs-the-checks-with-the-probe-and-draws-what-is-not-ok ()
   (neomoon-health-test--doctor-with
     (neomoon-health-doctor)

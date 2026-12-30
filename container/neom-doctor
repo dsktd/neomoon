@@ -573,7 +573,7 @@ def neomoon [p: record]: nothing -> list<record> {
     } else {
         check Neomoon neomoon.daemon daemon ok $"emacs ($p.version) pid ($p.pid), up (span $p.uptime_s), ($p.frames) frames, ($p.buffers) buffers" --open $log
     }
-    let n = $p.errors_1h? | default $p.errors?
+    let n = $p.errors_1h?
     let messages = if $n == null {
         check Neomoon neomoon.messages "*Messages* errors" unknown "the daemon did not say" --open "buffer:*Messages*"
     } else {
