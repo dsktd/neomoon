@@ -38,18 +38,23 @@ OPERATOR = """
 # Where you run
 
 Neomoon 2.0 runs you, in a sandbox on the host. No permission is asked and no command is refused: what is not in the
-sandbox is what you may not touch. You can write in ~/claude in: _tools/neomoon and _tools/dotfiles with their git data,
-context, design, .build, operator (your workspaces: operator/<item>/neomoon), and of .services in mechanic, bus,
-neomoon, locks and host/requests. You can read .services/update, manager, usage-db, identities and host/results. niri's files, doom, the
-hooks and the config of the clones, and the user's words on the bus are read-only. Nothing else of ~/claude is here: a
-folder that is missing is missing here, not on the host. So the gauge's findings about other services say nothing.
+sandbox is what you may not touch. You can write in ~/claude in: operator (your clones and workspaces), context, design,
+.build, and of .services in mechanic, bus, locks and host/requests. You can read _tools/neomoon and _tools/dotfiles with their
+git data, and .services/update, neomoon, manager, usage-db, identities and host/results. The user's words on the bus are
+read-only. Nothing else of ~/claude is here: a folder that is missing is missing here, not on the host. So the gauge's
+findings about other services say nothing.
 
-You start in /home/role, not in the checkout: name files by their full path. The programs of _tools/neomoon/bin are on PATH.
-Your own worktree goes to ~/claude/operator/<item>/neomoon. Never run `claude-disk-hygiene clean` or remove or prune a worktree
-from here: those outside operator/ look gone and are not. The daily clean and the daily gauge run in your old container.
+The checkouts in _tools are what the host, the editor and the other machines run, so nothing of yours goes there before
+the user approved it: no commit, no `neom-land`, no lease. You work in clones of your own. Make one once, `git clone --bare
+~/claude/.bare/neomoon.git ~/claude/operator/neomoon.git` (dotfiles: from ~/claude/_tools/dotfiles), take in what is new with
+`git -C ~/claude/operator/neomoon.git fetch origin main:main`, and give each item a worktree of it,
+~/claude/operator/<item>/neomoon. Rebase it on main, run `neom-gate <worktree> fast`, then tell the user the branch and its commits.
+
+You start in /home/role: name files by their full path. The programs of _tools/neomoon/bin are on PATH. Never run
+`claude-disk-hygiene clean` from here: the daily clean and the daily gauge run in your old container.
 
 There is no way from here to the editor, to GitHub, to the desktop (`notify-send`) or to the host's own commands: ask the user
-or the manager (`neom-msg send`). An editor fault is fixed and landed here, and the manager is asked to reload it.
+or the manager (`neom-msg send`). An editor fault is fixed here; once approved, the manager is asked to reload it.
 Where your guide speaks of an allowlist, of prompts or of your container, this section holds instead.
 """
 
@@ -107,34 +112,21 @@ def clone_of(checkout):
 
 
 def mechanic(base):
-    """The folders are the user's choice of 2026-12-30; each has its path of the host, as worktrees name each other by it."""
+    """The folders are the user's choice of 2026-12-30, the checkouts read-only: what is in them runs on the host, in the
+    editor and on the other hosts, so it changes only by what the user approved. Each has its path of the host."""
     tools = CLAUDE / "_tools"
     own = SERVICES / "mechanic"
     bus = SERVICES / "bus"
     requests = SERVICES / "host/requests"
     work = CLAUDE / "operator"
-    clones = [clone_of(tools / name) for name in ("neomoon", "dotfiles")]
-    rw = [tools / "neomoon", tools / "dotfiles", *clones, work]
-    rw += [CLAUDE / name for name in ("context", "design", ".build")]
-    rw += [own, SERVICES / "neomoon", SERVICES / "locks", requests]
-    niri = tools / "dotfiles/modules/wm/niri"
-    if not niri.is_dir():
-        sys.exit(f"{niri} is gone: niri obeys its files at once, so say where they are now")
-    # the host's Emacs loads the other
-    fixed = [(tools / "dotfiles", niri), (tools / "dotfiles", tools / "dotfiles/doom"), (own, own / "stream")]
+    checkouts = [tools / "neomoon", tools / "dotfiles"]
+    rw = [work, *(CLAUDE / name for name in ("context", "design", ".build")), own, SERVICES / "locks", requests]
+    fixed = [(own, own / "stream")]
     # a folder among the requests to the host is for what only the user may ask
     theirs = [(requests, folder) for folder in requests.iterdir() if folder.is_dir()]
     if not theirs:
         sys.exit(f"no folder in {requests}: the launcher makes it, so start the containers first")
     fixed += theirs
-    for clone in clones:
-        (clone / "hooks").mkdir(exist_ok=True)
-        fixed += [(clone, clone / "hooks"), (clone, clone / "config")]
-    # where git looks for its config
-    for checkout in (tools / "neomoon", tools / "dotfiles"):
-        if (checkout / ".git").is_file():
-            gitdir = Path((checkout / ".git").read_text().removeprefix("gitdir:").strip())
-            fixed += [(checkout, checkout / ".git"), (clone_of(checkout), checkout / gitdir / "commondir")]
     # the bus: a message goes into a box that is there; the user's words are read-only, also in the box of a role that
     # has none yet, and no box can be made for a later one
     for box in sorted(bus.iterdir()):
@@ -144,7 +136,8 @@ def mechanic(base):
                 for name in ("user", "user-state"):
                     (box / name).mkdir(exist_ok=True)
                     fixed.append((box, box / name))
-    ro = [bus] + [SERVICES / name for name in ("update", "manager", "usage-db", "identities", "host/results")]
+    ro = [bus, *checkouts, *map(clone_of, checkouts)]
+    ro += [SERVICES / name for name in ("update", "neomoon", "manager", "usage-db", "identities", "host/results")]
     for folder in [work, *rw, *ro, own / "stream"]:
         folder.mkdir(parents=True, exist_ok=True)
     for path in [*rw, *ro, *(path for _, path in fixed)]:
@@ -157,6 +150,10 @@ def mechanic(base):
     masks = [f"{base}/nothing:{f}" for f in hidden]
     # its pipe takes the user's words, and a read-only mount does not keep a pipe from being written to
     masks.append(f"{base}/empty:{SERVICES}/manager/stream")
+    # an executable `run` in a folder of .services is started in the manager's container
+    for folder in (own, SERVICES / "locks"):
+        real(folder / "run").touch()
+        masks.append(f"{base}/nothing:{folder}/run")
     config = CLAUDE / ".build/wow-addons/config"
     if config.is_dir():
         rw += below(CLAUDE / ".build", config)
@@ -190,8 +187,6 @@ def mechanic(base):
     for who in ("AUTHOR", "COMMITTER"):
         env[f"GIT_{who}_NAME"] = called.get("mechanic", {}).get("name") or "mechanic"
         env[f"GIT_{who}_EMAIL"] = "mechanic@claude-mechanic.invalid"
-    # worktrees that are not in the sandbox look gone to git
-    env |= {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "gc.worktreePruneExpire", "GIT_CONFIG_VALUE_0": "never"}
     return {
         "model": "opus",
         "ro": [str(p) for p in ro]

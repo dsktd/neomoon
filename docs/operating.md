@@ -590,7 +590,9 @@ Its tab comes with the next start of the editor's and the manager's containers. 
 alone, and reads the launcher's checkout.
 
 `trial.py mechanic` does the same for the operator, with the folders named in the script (`mechanic()`): the rest of
-`~/claude` is not in its sandbox. Its guide and the plugin are copied at that call, so a later change of them needs
+`~/claude` is not in its sandbox. The checkouts in `_tools` and their git data are read-only there, as the host, the editor
+and the other hosts run them: it works in clones of its own under `~/claude/operator`, and what you approve is merged from
+outside. That step is not built yet, so do not move the operator before it is. Its guide and the plugin are copied at that call, so a later change of them needs
 another one. Set `session.v2` for it and restart its container first, or two sessions answer.
 
 ## `neom-report`
