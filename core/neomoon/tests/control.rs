@@ -27,6 +27,33 @@ fn write(
         .unwrap();
 }
 
+/// By hand, in a small file system of its own:
+/// `bwrap --unshare-user --dev-bind / / --size 4000000 --tmpfs /mnt cargo test --test control -- --ignored`
+#[test]
+#[ignore = "fills the file system at /mnt"]
+fn a_request_on_a_full_disk_leaves_no_half_line() {
+    let root = Path::new("/mnt/state");
+    let mut store = Store::open(root).unwrap();
+    store.add_session(S, "test").unwrap();
+    let mut pipes = Pipes::default();
+    pipes.take(&mut store, S, root).unwrap();
+    // 20 bytes of the last page are left, so a part of the request would still fit
+    let line = format!("{}\n", "x".repeat(4096 - 21));
+    fs::write(store.input_path(S, 1), &line).unwrap();
+    let full = root.join("full");
+    let mut filler = fs::File::create(&full).unwrap();
+    while filler.write_all(&[0; 4096]).is_ok() {}
+
+    let stop =
+        json!({"type": "control_request", "request_id": "x", "request": {"subtype": "interrupt"}});
+    write(root, &format!("{stop}\n"));
+    assert!(pipes.take(&mut store, S, root).is_err());
+    assert_eq!(fs::read_to_string(store.input_path(S, 1)).unwrap(), line);
+    drop(filler);
+    fs::remove_file(&full).unwrap();
+    store.say(S, "user", "go on").unwrap();
+}
+
 #[test]
 fn only_the_three_requests_reach_claude() {
     let root = std::env::temp_dir().join(format!("neomoon-control-{}", std::process::id()));

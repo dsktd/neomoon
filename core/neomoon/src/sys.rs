@@ -7,6 +7,7 @@ use std::fs::File;
 use std::fs::TryLockError;
 use std::io;
 use std::io::Read;
+use std::os::fd::AsRawFd;
 use std::os::fd::FromRawFd;
 use std::os::fd::RawFd;
 use std::os::unix::ffi::OsStrExt;
@@ -81,6 +82,26 @@ pub fn try_lock(file: &File) -> io::Result<bool> {
         Err(TryLockError::WouldBlock) => Ok(false),
         Err(TryLockError::Error(e)) => Err(e),
     }
+}
+
+/// Have the disk hold room for `more` bytes behind the file's end; its length stays. So a write of
+/// them does not stop half way on a full disk.
+pub fn reserve(
+    file: &File,
+    more: usize,
+) -> io::Result<()> {
+    let len = file.metadata()?.len() as libc::off_t;
+    let mode = libc::FALLOC_FL_KEEP_SIZE;
+    // SAFETY: no pointers
+    if unsafe { libc::fallocate(file.as_raw_fd(), mode, len, more as libc::off_t) } == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    // a file system that cannot is written to without
+    if error.raw_os_error() == Some(libc::EOPNOTSUPP) {
+        return Ok(());
+    }
+    Err(error)
 }
 
 /// Block these signals and give a descriptor to read them from.

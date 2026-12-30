@@ -202,7 +202,10 @@ impl Store {
         let (run, mut input, _held) = self.lock_input(session)?;
         self.write_stored(session, run, &input)?;
         let line = json!({"type": "control_request", "request_id": uuid()?, "request": request});
-        input.write_all(format!("{line}\n").as_bytes())?;
+        let line = format!("{line}\n");
+        // nobody could finish a half one, and nothing could be written behind it
+        sys::reserve(&input, line.len())?;
+        input.write_all(line.as_bytes())?;
         Ok(())
     }
 
