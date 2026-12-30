@@ -500,6 +500,14 @@ def bus-dirs []: nothing -> list<path> {
 def bus-user-dirs []: nothing -> list<path> { bus-roles | each {|r| bus-root | path join $r user } }
 def bus-state-dirs []: nothing -> list<path> { bus-roles | each {|r| bus-root | path join $r user-state } }
 
+# The host's folder of a role's Claude state: its container's, or its home in 2.0 once it is signed in there.
+# The role can write in that home, so a link in its place is not followed
+def claude-state [role: record]: nothing -> path {
+    let v2 = $env.HOME | path join .local state neomoon-v2 $role.role home .claude
+    let moved = $role.role in (roles on-v2) and ($v2 | path type) == dir and ($v2 | path join .credentials.json | path exists)
+    if $moved { $v2 } else { $role.state | path join claude }
+}
+
 # Another role's Claude state, read-only, with /dev/null bound over the credentials file so the
 # OAuth secret stays hidden (podman binds a file over a file). Only once that role has one.
 def state-mounts [src: path, dst: path]: nothing -> list<record> {
@@ -556,9 +564,9 @@ def shape [role: record]: nothing -> record {
                 ...(v2-words-mounts)
                 # Every role's Claude state, for their transcripts: the primary's as Neomoon's own
                 # ~/.claude (always), the others' at /mnt/<key>-claude
-                {src: ($others | get $roles.PRIMARY | get state | path join claude), dst: ($home | path join .claude), mode: ro}
+                {src: (claude-state ($others | get $roles.PRIMARY)), dst: ($home | path join .claude), mode: ro}
                 {src: /dev/null, dst: ($home | path join .claude .credentials.json), mode: ro}
-                ...($others | reject $roles.PRIMARY | values | each {|o| state-mounts ($o.state | path join claude) $"/mnt/($o.role)-claude" } | flatten)
+                ...($others | reject $roles.PRIMARY | values | each {|o| state-mounts (claude-state $o) $"/mnt/($o.role)-claude" } | flatten)
             ]
             volumes: $volumes
             seed: null
@@ -588,8 +596,8 @@ def shape [role: record]: nothing -> record {
             ...(if $secrets == null { [] } else { [{src: (secrets-host), dst: $SECRETS_DST, mode: $secrets}] })
             ...($access.read_state_of? | default [] | each {|e|
                 let key = if ($e | describe) == string { $e } else { $e.role }
-                let src = $others | get $key | get state | path join claude
-                state-mounts $src (if ($e | describe) != string and $e.at? == "@host" { $src } else { $"/mnt/($key)-claude" })
+                let other = $others | get $key
+                state-mounts (claude-state $other) (if ($e | describe) != string and $e.at? == "@host" { $other.state | path join claude } else { $"/mnt/($key)-claude" })
             } | flatten)
         ]
         volumes: [...$volumes ...($access.volumes? | default [] | each {|v| $'--volume=($v.name):(do $at $v.at)' })]

@@ -52,5 +52,23 @@ def main [] {
     assert equal (glob $"($words)/*/user/host/*" | length) 1
     assert equal (glob $"($bus)/*/user/host/*" | each { path split | reverse | get 3 }) [mechanic]
     print "ok   `neom in` puts them there, and those to other roles on the bus"
+
+    # a role with a container: the others read its state in 2.0's home once it is signed in there, never through a link
+    let old = $home | path join .local share claude mechanic claude
+    let new = $home | path join .local state neomoon-v2 mechanic home .claude
+    mkdir $old $new
+    {session: {v2: true}} | to json | save ($local | path join mechanic.json)
+    let read = {|src| for r in [manager editor] {
+        let lines = do $plan $r
+        assert ($lines | any {|l| $l has $"($src):/mnt/mechanic-claude:ro" }) $"($r) ($src)"
+        assert ($lines | any {|l| $l has "/dev/null:/mnt/mechanic-claude/.credentials.json:ro" }) $r
+    } }
+    do $read $old
+    touch ($new | path join .credentials.json)
+    do $read $new
+    mv $new $"($new)-moved"
+    ln -s $"($new)-moved" $new
+    do $read $old
+    print "ok   its Claude state is read where 2.0 keeps it"
     rm -rf $dir
 }
