@@ -103,6 +103,7 @@ What you read stays in your context, and every later step pays for it again.
 
 ## Checks
 
+- Before you say that something works, or move or close a path that others use: the skill `trace-paths`.
 - Run targeted tests only: the test file of what you changed, `bin/neom-gate fast`. Never the full
   suite (`nu tests/run.nu`) unless asked.
 - Focused ERT: `bin/neom-ert tests/el-next/<name>-test.el [...]` (optional `SEL='"regexp"'`). It builds
