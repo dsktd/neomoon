@@ -238,6 +238,10 @@ fn catch_up(
                 due.extend(store.take_bus(id, bus, watch)?);
                 if !keeper.is_failing(id) {
                     due.push(rest::beat(Path::new(&bus.heartbeat))?);
+                    // by this another host's sender is told that the bus is read
+                    due.push(rest::beat(
+                        &Path::new(&bus.inbox).with_file_name("reader-ok"),
+                    )?);
                 }
             }
             if rests {

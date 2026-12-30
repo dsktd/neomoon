@@ -62,6 +62,25 @@ impl World {
         world
     }
 
+    /// Give the spec a bus in this folder; `more` are keys of it beside the four.
+    fn bus(
+        &self,
+        more: Value,
+    ) {
+        let file = self.root.join("role.json");
+        let mut spec: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let path = |name: &str| self.root.join(name).to_str().unwrap().to_owned();
+        for folder in ["words/user", "stream"] {
+            fs::create_dir_all(self.root.join(folder)).unwrap();
+        }
+        spec["bus"] = json!({"words": path("words"), "inbox": path("inbox.jsonl"),
+            "stream": path("stream"), "heartbeat": path("heartbeat")});
+        for (key, name) in more.as_object().unwrap() {
+            spec["bus"][key] = json!(path(name.as_str().unwrap()));
+        }
+        fs::write(&file, spec.to_string()).unwrap();
+    }
+
     fn script(
         &self,
         name: &str,
@@ -328,13 +347,9 @@ fn an_idle_session_rests_until_something_is_said_to_it() {
     let file = world.root.join("role.json");
     let mut spec: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     spec["rest"] = json!(true);
-    let path = |name: &str| world.root.join(name).to_str().unwrap().to_owned();
-    fs::create_dir_all(world.root.join("words/user")).unwrap();
-    let beat = world.root.join("heartbeat");
-    spec["bus"] = json!({"words": path("words"), "inbox": path("inbox.jsonl"),
-        "stream": path("stream"), "heartbeat": path("heartbeat")});
-    fs::create_dir(world.root.join("stream")).unwrap();
     fs::write(&file, spec.to_string()).unwrap();
+    world.bus(json!({}));
+    let beat = world.root.join("heartbeat");
 
     assert!(world.by_hand("start"));
     let state = world.root.join("state");
@@ -397,4 +412,22 @@ fn an_idle_session_rests_until_something_is_said_to_it() {
     let input = fs::read_to_string(store.input_path("s", 3)).unwrap();
     assert_eq!(input.lines().count(), 1);
     assert!(input.contains("are you there?"));
+}
+
+/// Another host's notes are answered with "not reading" when this file is old.
+#[test]
+fn a_bus_that_is_read_says_so() {
+    let mut world = World::new("reader");
+    world.bus(json!({}));
+    assert!(world.by_hand("start"));
+    world.serve();
+    world.wanted();
+    let ok = world.root.join("reader-ok");
+    let age = fs::metadata(ok)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .elapsed()
+        .unwrap();
+    assert!(age < Duration::from_secs(180));
 }
