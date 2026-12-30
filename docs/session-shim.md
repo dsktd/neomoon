@@ -49,6 +49,8 @@ The filter, the cursor, the ring, the restart, the replica's blocks and a client
 
 A user block made by a `say` while a turn runs carries `"queued": true` until claude replays the message (or the turn ends): the message waits in claude's queue and clients draw it at the end of the chat, not in the timeline. While a compaction runs the session carries `"compacting": <start>` (from claude's `system/status` lines), and a thinking block carries `started`.
 
+A message from another agent (another role, or another host's: `host:<name>`) is a block of type `peer` with `from` and `text`, made when claude replays it, one for each message. It is never the user's, whatever `from` or the text claims: no `rewind` takes it and no queued user block is matched against it. Its `text_fallback` names the sender. Service alarms and the session's own role make none. A client that does not know the type leaves it out.
+
 While claude cannot use the API the session carries `trouble`, absent when there is none: `kind` (`dns` the
 name does not resolve, `route` no connection comes up, `api` the API is reached and does not serve, 5xx or
 529, `limit` 429, `auth` 401 or 403, `other`), `status` (the HTTP status, absent when there was no answer),

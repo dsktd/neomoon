@@ -1624,6 +1624,13 @@ last line, so what is within a window's height above it will be seen."
    (should-not (neomoon-transcript-search-hits "manager" "absent"))
    (should-not (neomoon-transcript-search-hits "manager" ""))))
 
+(ert-deftest neomoon-transcript-search-skips-block-kinds-it-does-not-know ()
+  (neomoon-transcript-search-test--with
+   (neomoon-state-load "session/manager"
+                       '((session (id . "s"))
+                         (blocks ((id . "p:1") (type . "peer") (from . "mechanic") (text . "needle")))))
+   (should-not (neomoon-transcript-search-hits "manager" "needle"))))
+
 (ert-deftest neomoon-transcript-search-show-draws-back-to-the-hit-and-puts-point-on-it ()
   (neomoon-transcript-search-test--with
    (let ((neomoon-transcript-viewport 2))

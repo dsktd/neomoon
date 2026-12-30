@@ -3019,6 +3019,7 @@ Already there, or off any node, it does nothing: ESC at rest is not an error."
 
 (defun neomoon-transcript--search-blocks (role)
   "The blocks held of ROLE's session, oldest first, subagents' left out.
+So are dividers and blocks of a kind this editor does not know.
 Each is a plist: :key (the node of the transcript), :fold (the tool row to
 open, or nil), :who, :time, :strings (its texts), :size (the characters of a
 result held only in part) and :after (how many come after it)."
@@ -3032,7 +3033,8 @@ result held only in part) and :after (how many come after it)."
       (cl-decf after)
       (let* ((type (alist-get 'type b)) (id (alist-get 'id b)) (tool (gethash id owner))
              (node (or tool id)))
-        (unless (or (alist-get 'agent b) (equal type "divider"))
+        (when (and (not (alist-get 'agent b))
+                   (member type '("user" "text" "thinking" "tool_use" "tool_result" "note")))
           (push (list :key node :fold (and (or tool (equal type "tool_use")) node) :after after :size (alist-get 'size b)
                       :time (alist-get (alist-get 'turn b) started nil nil #'equal)
                       :strings (cons (or (alist-get 'text b) "") (neomoon-transcript--search-strings (alist-get 'input b)))
