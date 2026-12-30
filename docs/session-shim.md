@@ -18,6 +18,10 @@ answers its whole text from the journal (`{"type":"result","id","ok","text"}`, i
 on a one-off connection) needs none either. After the journal lost its oldest file the turn keeps its id and its blocks their
 indices; `"error":"no such turn"` says that the lost file held it, and the editor stops asking.
 
+`{"op":"snapshot"}` asks for a new snapshot at any time; a client that found a gap resyncs with it. `hello` and
+`snapshot` may carry `"window": n` (1 to 20): the snapshot then has the blocks of only the last n turns, without it
+those of all 20.
+
 ## Kinds and clients
 
 What a socket can send is one list in the daemon (`session/caps.rs` of its source, printed as
@@ -237,11 +241,15 @@ serves it, and a remote client applies it at start and on change, the settings t
 does (so `neomoon-preset-evil` turns evil on or off there too); the client has no font, theme or evil of its own, so with
 no document yet it has Emacs's defaults under Neomoon's base faces.
 The `resolved` document (`{sigs: {<sig>: {at}}}`, from `.services/warnings/resolved.json`, written by the API entry `errors resolve`) names the warnings that are handled: the app `neomoon-health-warnings` tags each _Warnings_ entry with its `neomoon-heal` signature and removes the tagged entries that resolve, on the desktop and on a remote client; untagged text is never touched.
+The `doctor` document (`{info, checks: {<id>: <check>}}`) is the output of `neomoon-doctor json`; `widget-repairs`
+(`{<message>/<hash>: {text, error, at}}`, from `.services/emacs/widget-repairs.json`) has the widget blocks that the desktop's transcript had repaired.
+The host terminal's mirror is relayed as `GET /state/host/term/<name>` ([`docs/host-term.md`](host-term.md)).
 The stage is relayed read only as the document `stage`
 (`{scenes: {id: scene}, topics: {topic: value}}`, snapshots, served by the gateway from
 `.services/emacs/next/stage.json`, which the desktop's `neomoon-stage` keeps equal to its scenes and published topics).
 A client that sends `caps=mux` can instead open one channel for all of it:
-`GET /mux?caps=mux` (a stream of NDJSON frames: every subscribed document with its epoch and seq, op acks, the roles
-that run, the bundle version and `upgrade`) and `POST /mux/up?s=<id>` (subscribe with a cursor, ops, telemetry); the
+`GET /mux?caps=mux` (a stream of NDJSON frames: first `hello` with the channel's id, then every subscribed document with
+its epoch and seq, op acks, `lost` when a document's owner closed, the roles that run, the bundle version, `upgrade`,
+`check`, which asks the client to report its state, and a `ping` every 15 s) and `POST /mux/up?s=<id>` (subscribe with a cursor, ops, telemetry); the
 remote client's `neomoon-remote-link` uses it by default (`neomoon-remote-link-mux`) and falls back to the routes above when the
 gateway has none (`design/session-shim` section 6).
