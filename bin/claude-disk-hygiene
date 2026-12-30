@@ -105,9 +105,11 @@ def worktrees():
         if os.path.islink(clone):  # an old name of another clone
             continue
         for line in git(clone, "worktree", "list", "--porcelain")[1].splitlines():
+            if not line.startswith("worktree "):
+                continue
             path = line.removeprefix("worktree ")
-            inside = path != line and path.startswith(root + os.sep)
-            if inside and not path.startswith(os.path.join(root, "_tools", "")) and os.path.isfile(os.path.join(path, ".git")):
+            top = os.path.relpath(path, root).split(os.sep)[0]  # ".." outside
+            if top != "_tools" and not top.startswith(".") and os.path.isfile(os.path.join(path, ".git")):
                 yield path
 
 
