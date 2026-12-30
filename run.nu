@@ -1559,7 +1559,8 @@ def --env "main container restart" [role?: string, --with-editor, --when-changed
         }
         recreate-wave (if $staged { $rest } else { $plans }) (not $no_gate)
         restart-word []
-        for p in $plans { v2-restart $p.role }
+        # a roll and the supervisor (--no-gate) and a restart of all mean the containers: they cut no turn on 2.0
+        if not $no_gate and $only != all { for p in $plans { v2-restart $p.role } }
     }
 }
 

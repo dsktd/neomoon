@@ -97,15 +97,16 @@ def main [] {
     ln -s ($ROOT | path join tests fake) ($bin | path join podman)
     $"#!/bin/sh\ncase \"$*\" in *trial.py*\) echo \"trial $3 $4\" >> \"$FAKE_LOG\" ;; *\) exec (which python3 | get 0.path) \"$@\" ;; esac\n" | save ($bin | path join python3)
     chmod +x ($bin | path join python3)
-    let restarted = {
+    let restarted = {|...how: string|
         "" | save -f ($dir | path join calls.log)
-        let r = do $neom ...[container restart mechanic --force --no-gate]
+        let r = do $neom ...[container restart ...$how --force]
         assert equal $r.exit_code 0 $r.stderr
         open --raw ($dir | path join calls.log) | lines | where $it starts-with "trial " | str trim
     }
-    assert equal (do $restarted) ["trial mechanic stop" "trial mechanic"]
+    assert equal (do $restarted mechanic) ["trial mechanic stop" "trial mechanic"]
+    assert equal (do $restarted mechanic "--no-gate") []
     rm ($new | path join .credentials.json)
-    assert equal (do $restarted) []
-    print "ok   a restart of its container restarts its 2.0 session"
+    assert equal (do $restarted mechanic) []
+    print "ok   a restart asked for by its name restarts its 2.0 session, a roll does not"
     rm -rf $dir
 }
