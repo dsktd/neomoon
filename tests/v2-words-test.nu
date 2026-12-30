@@ -83,6 +83,9 @@ def main [] {
     assert ($lines.0 has $"($moved):/mnt/manager-claude:ro")
     assert ($lines.1 has "/dev/null:/mnt/manager-claude/.credentials.json:ro")
     assert equal (do $mounts mechanic) []
+    # no claude runs in it then: its health is the services' supervisor
+    assert (do $plan manager | any {|l| $l has "--health-cmd" and $l has "[r]unsvdir" })
+    assert not (do $plan mechanic | any {|l| $l has "[r]unsvdir" })
     assert (open --raw ($ROOT | path join container services usage-db run) | str contains ":/mnt/manager-claude}")
     rm ($local | path join manager.json)
     print "ok   the usage database reads a moved manager's new state too"
