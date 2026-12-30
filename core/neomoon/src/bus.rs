@@ -231,6 +231,8 @@ impl Store {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
+        // at the first start: where the reader before this program was
+        let known = known.or_else(|| place_of_reader(folder));
         let file = match open_plain(path) {
             // what comes into a new one is read from its start
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -253,9 +255,8 @@ impl Store {
             }
         };
         let place = self.take_lines(session, &file, place, len)?;
-        if known != Some((inode, place)) {
-            self.set_place(session, inode, place)?;
-        }
+        // not only when it moved: the other reader's place is not read again
+        self.set_place(session, inode, place)?;
         Ok(())
     }
 
@@ -389,6 +390,21 @@ impl Store {
         }
         self.flush(session)
     }
+}
+
+/// Inode and place that 1.0's reader of this inbox stored last. Its file has the reader's name,
+/// which differs from role to role: the newest one.
+fn place_of_reader(folder: &Path) -> Option<(i64, i64)> {
+    let cursors = fs::read_dir(folder.join("cursors")).ok()?;
+    let places = cursors.filter_map(|entry| {
+        let file = open_plain(&entry.ok()?.path()).ok()?;
+        let written = file.metadata().ok()?.modified().ok()?;
+        let cursor: Value = serde_json::from_reader(file.take(LARGEST)).ok()?;
+        Some((written, (cursor["ino"].as_i64()?, cursor["off"].as_i64()?)))
+    });
+    places
+        .max_by_key(|(written, _)| *written)
+        .map(|(_, place)| place)
 }
 
 /// The entry's name, if it is one that `is` takes.

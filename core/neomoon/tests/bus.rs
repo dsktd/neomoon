@@ -3,6 +3,7 @@
 use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -326,6 +327,20 @@ fn a_rotated_inbox_is_read_to_its_end() {
         texts,
         ["repair: read", "repair: b", "repair: c", "repair: d"]
     );
+}
+
+#[test]
+fn what_the_reader_before_had_not_read_is_said() {
+    let mut w = World::new("before");
+    w.post("a", "manager", "read");
+    let read = fs::metadata(&w.bus.inbox).unwrap();
+    w.post("b", "manager", "between");
+    let cursors = w.root.join("role/cursors");
+    fs::create_dir(&cursors).unwrap();
+    let cursor = json!({"off": read.len(), "ino": read.ino(), "ids": ["a"]});
+    fs::write(cursors.join("scheduler"), cursor.to_string()).unwrap();
+    w.take();
+    assert_eq!(w.said(), [pair("bus:manager", "repair: between")]);
 }
 
 #[test]
