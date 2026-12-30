@@ -70,7 +70,10 @@ def neomoon-config []: nothing -> any {
 # root of that role's own Claude state, `notify` and `wayland` say which host sockets it gets;
 # what else its container sees is in `shape`.
 def role-containers []: nothing -> record {
-    roles seated | each {|r| if $r.role == $roles.PRIMARY and not (roles has-manager) { without-session $r } else { $r } } | reduce -f {} {|r, acc|
+    let v2 = roles on-v2
+    roles seated | each {|r|
+        if $r.role == $roles.PRIMARY and not (roles has-manager) { without-session $r } else if $r.role in $v2 and ($r.manifest.access?.services? | default false) { services-health $r } else { $r }
+    } | reduce -f {} {|r, acc|
         let access = $r.manifest.access? | default {}
         $acc | insert $r.role {
             name: $r.name, role: $r.role, kind: $r.kind, state: (if $r.state == "" { state } else { state | path join $r.state })
@@ -80,9 +83,14 @@ def role-containers []: nothing -> record {
 }
 
 # The manager's container on a host that runs it without its session: the same one, with a command that only
-# keeps the services, whose supervisor is then its health
+# keeps the services
 def without-session [seat: record]: nothing -> record {
-    $seat | insert cmd [sh /opt/neomoon/services-container.sh] | upsert manifest.health "grep -qa '[r]unsvdir' /proc/[0-9]*/cmdline"
+    services-health $seat | insert cmd [sh /opt/neomoon/services-container.sh]
+}
+
+# A container that runs the services and no session (none on this host, or 2.0 runs it) is healthy while their supervisor runs
+def services-health [seat: record]: nothing -> record {
+    $seat | upsert manifest.health "grep -qa '[r]unsvdir' /proc/[0-9]*/cmdline"
 }
 
 # The primary role's container: the one a bare `neom` attaches to
