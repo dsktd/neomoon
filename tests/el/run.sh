@@ -18,6 +18,8 @@ HOME=$(mktemp -d /var/tmp/neomoon-test-home-XXXXXX)
 export HOME
 # nor this host's own choice of who stands for the manager
 unset NEOMOON_SPEAKER
+# nor the settings this host has installed: the shipped ones
+export NEOMOON_SCREEN_JSON="$root/container/screen.json"
 trap 'rm -rf "$HOME"' EXIT
 tree=$root/container/emacs-next
 # shellcheck disable=SC2086
