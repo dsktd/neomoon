@@ -792,8 +792,12 @@ One it lets go of may have been its server's last."
 
 (defconst neomoon-edit--git-quiet
   '(("core.fsmonitor" . "false") ("core.hooksPath" . "/dev/null")
-    ("diff.ignoreSubmodules" . "dirty") ("protocol.ext.allow" . "never"))
+    ("diff.ignoreSubmodules" . "dirty") ("diff.submodule" . "short") ("protocol.ext.allow" . "never"))
   "What git is told in an untrusted project, over its repository's config.")
+
+(defconst neomoon-edit--git-lookers '("status" "diff" "diff-files" "diff-index")
+  "The commands of git that look for changes inside a submodule, by its config.
+Only an option stops them: .gitmodules is read over diff.ignoreSubmodules.")
 
 (defconst neomoon-edit--git-commands
   (concat "\\`\\(?:filter\\..*\\.\\(?:clean\\|smudge\\|process\\)\\|diff\\.external\\|diff\\..*\\.\\(?:textconv\\|command\\)"
@@ -814,18 +818,19 @@ One it lets go of may have been its server's last."
                when (and (member scope '("local" "worktree")) (let (case-fold-search) (string-match-p neomoon-edit--git-commands key)))
                collect key))))
 
-(defun neomoon-edit--git-environment (args)
-  "The environment of git run here with ARGS, or nil for the usual one.
-In a project that is not trusted it is told to run no hook and no fsmonitor;
-where its config names other commands, it finds no repository, except to
-answer where it is."
-  (let ((dir default-directory) command)
-    (while (and args (not command))
-      (let ((arg (pop args)))
-        (cond ((equal arg "-C") (setq dir (file-name-as-directory (expand-file-name (pop args) dir))))
-              ((equal arg "-c") (pop args))
+(defun neomoon-edit--git-guarded (args)
+  "How git runs here with ARGS: (ENVIRONMENT . ARGS).
+In a project that is not trusted it is told to run no hook and no fsmonitor
+and to look into no submodule; where its config names other commands, it
+finds no repository, except to answer where it is."
+  (let ((dir default-directory) (rest args) command)
+    (while (and rest (not command))
+      (let ((arg (pop rest)))
+        (cond ((equal arg "-C") (setq dir (file-name-as-directory (expand-file-name (pop rest) dir))))
+              ((equal arg "-c") (pop rest))
               ((not (string-prefix-p "-" arg)) (setq command arg)))))
-    (unless (or (file-remote-p dir) (not (file-directory-p dir)) (neomoon-edit--trusted-p dir))
+    (if (or (file-remote-p dir) (not (file-directory-p dir)) (neomoon-edit--trusted-p dir))
+        (cons process-environment args)
       (let* ((n (string-to-number (or (getenv "GIT_CONFIG_COUNT") "0")))
              (env (cl-loop for (key . value) in neomoon-edit--git-quiet for i from n
                            append (list (format "GIT_CONFIG_KEY_%d=%s" i key) (format "GIT_CONFIG_VALUE_%d=%s" i value))))
@@ -835,9 +840,12 @@ answer where it is."
           (push dir neomoon-edit--git-told)
           (message "Git is off in %s, whose config runs commands (%s): M-x neomoon-edit-trust allows it"
                    (abbreviate-file-name dir) (string-join named ", ")))
-        (append (and named '("GIT_DIR=/dev/null"))
-                (list (format "GIT_CONFIG_COUNT=%d" (+ n (length neomoon-edit--git-quiet))))
-                env process-environment)))))
+        (cons (append (and named '("GIT_DIR=/dev/null"))
+                      (list (format "GIT_CONFIG_COUNT=%d" (+ n (length neomoon-edit--git-quiet))))
+                      env process-environment)
+              (if (member command neomoon-edit--git-lookers)
+                  (append (butlast args (length rest)) '("--ignore-submodules=dirty") rest)
+                args))))))
 
 (defun neomoon-edit--git-program-p (program)
   "Non-nil when PROGRAM is git."
@@ -846,16 +854,16 @@ answer where it is."
 (defun neomoon-edit--git-process-file (fn program &optional infile buffer display &rest args)
   "Call FN, `process-file', with its arguments; guard git.
 They are PROGRAM, INFILE, BUFFER, DISPLAY and ARGS."
-  (let ((process-environment (or (and (neomoon-edit--git-program-p program) (neomoon-edit--git-environment args))
-                                 process-environment)))
-    (apply fn program infile buffer display args)))
+  (let* ((run (if (neomoon-edit--git-program-p program) (neomoon-edit--git-guarded args) (cons process-environment args)))
+         (process-environment (car run)))
+    (apply fn program infile buffer display (cdr run))))
 
 (defun neomoon-edit--git-make-process (fn &rest plist)
   "Call FN, `make-process', with PLIST; guard git."
-  (let* ((command (plist-get plist :command))
-         (process-environment (or (and (neomoon-edit--git-program-p (car command)) (neomoon-edit--git-environment (cdr command)))
-                                  process-environment)))
-    (apply fn plist)))
+  (let ((command (plist-get plist :command)))
+    (if (not (neomoon-edit--git-program-p (car command))) (apply fn plist)
+      (let* ((run (neomoon-edit--git-guarded (cdr command))) (process-environment (car run)))
+        (apply fn (plist-put (copy-sequence plist) :command (cons (car command) (cdr run))))))))
 
 (defun neomoon-edit-trust ()
   "Trust this project: its git config, its build code and its dev shell may run."

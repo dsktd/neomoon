@@ -455,6 +455,42 @@
           (should-not (file-exists-p mark))
           (should (string-match-p (regexp-quote key) (car said))))))))
 
+(ert-deftest neomoon-edit-a-look-runs-nothing-of-a-submodule ()
+  "A repository inside has a config of its own, which git reads on its way through."
+  (pcase-dolist (`(,ignore ,config ,evil-key)
+                 '((".gitmodules" nil "filter.evil.clean") ("config" nil "filter.evil.clean")
+                   (nil ("diff.submodule" "diff") "diff.external")))
+    (neomoon-edit-test--hostile nil
+      (cl-flet ((git (&rest args)
+                  (should (eql 0 (apply #'call-process "git" nil nil nil "-c" "user.name=t" "-c" "user.email=t@example.invalid"
+                                        "-c" "core.fsmonitor=false" "-c" "core.hooksPath=/dev/null" args)))))
+        (git "init" "-q" "sub")
+        (write-region "y = 1\n" nil "sub/b.py" nil 'quiet)
+        (write-region "*.py filter=evil diff=evil\n" nil "sub/.gitattributes" nil 'quiet)
+        (git "-C" "sub" "add" ".")
+        (git "-C" "sub" "commit" "-qm" "one")
+        (git "config" "-f" ".gitmodules" "submodule.a.b.path" "sub")
+        (git "config" "-f" ".gitmodules" "submodule.a.b.url" "./sub")
+        (when ignore (git "config" "-f" (if (equal ignore "config") ".git/config" ignore) "submodule.a.b.ignore" "none"))
+        (when config (apply #'git "config" config))
+        (git "add" ".gitmodules" "sub")
+        (git "commit" "-qm" "sub")
+        (write-region "y = 2\n" nil "sub/b.py" nil 'quiet)
+        (git "-C" "sub" "commit" "-qam" "two")
+        (write-region "y = 3\n" nil "sub/b.py" nil 'quiet)
+        (set-file-times "sub/b.py" (time-add nil 60))
+        (git "-C" "sub" "config" evil-key (if (string-prefix-p "filter." evil-key) (concat evil " filter") evil))
+        (when (file-exists-p mark) (delete-file mark)))
+      (neomoon-edit-test--on
+        (neomoon-edit-test--look)
+        (ert-info ((format "%s %s %s" ignore config evil-key))
+          (should-not (file-exists-p mark))
+          ;; it runs in a trusted one, and not by the outer repository's own monitor and hook
+          (call-process "git" nil nil nil "config" "--unset" "core.fsmonitor")
+          (delete-file ".git/hooks/post-index-change")
+          (let ((neomoon-edit-trusted (list root))) (neomoon-edit-test--look))
+          (should (file-exists-p mark)))))))
+
 
 ;;;; Magit
 
