@@ -27,7 +27,8 @@ neom-land take <host> [wait <seconds>] [as <holder>]
 neom-land propose [<worktree>]
     for a role that cannot write the launcher checkout (2.0's operator): rebase the worktree of its own clone onto
     main, run the gate, bump the version and name the commit in .services/mechanic/proposals. The user looks at it and
-    merges it with neomoon-approve on the host (nix/approve.py). Again after a change, or when main moved on.
+    merges it with neomoon-approve on the host (nix/approve.py). Again after a change; when main moves on
+    the operator's watch does it (neom-land propose stale).
 neom-land queue
     list the entries: state (queued, landing, landed, conflict, gate-failed, failed), branch, holder, node, age,
     and the flags priority and no waiter.
@@ -508,7 +509,6 @@ def propose(wt):
     rebase(wt)
     if not run(["git", "rev-list", "main..HEAD"], wt):
         raise Failed(f"{branch} has nothing that main does not have")
-    PROPOSALS.mkdir(parents=True, exist_ok=True)
     if name == "neomoon":
         if lines := gate_failures(wt):
             raise Failed("the gate failed:\n" + "\n".join(sorted(lines)), "gate-failed")
@@ -519,8 +519,31 @@ def propose(wt):
         if said.get("repo") == name and is_ancestor(str(said.get("commit")), "main", wt):
             old.unlink()
     commit = run(["git", "rev-parse", "HEAD"], wt)
-    write(PROPOSALS / f"{name}-{branch.replace('/', '-')}.json", {"repo": name, "commit": commit})
+    write(PROPOSALS / f"{name}-{branch.replace('/', '-')}.json", {"repo": name, "commit": commit, "worktree": wt})
     return f"proposed {branch} at {commit}: the user approves it with neomoon-approve on the host"
+
+
+def propose_stale():
+    """Propose again what waits for the user and is not on top of the live main any more. One that cannot be is told
+    to the operator, once for each main."""
+    clones = Path.home() / "claude/operator"
+    for path in sorted(PROPOSALS.glob("*.json")):
+        said = read(path) or {}
+        wt = Path(str(said.get("worktree"))).resolve()
+        if clones not in wt.parents or not wt.is_dir():
+            continue
+        live, commit = run(["git", "rev-parse", "main"], Path.home() / "claude/_tools" / wt.name), str(said.get("commit"))
+        if said.get("refused") == live or is_ancestor(live, commit, wt):
+            continue
+        try:
+            print(propose(str(wt)))
+        except Failed as err:
+            if is_ancestor(commit, "main", wt):  # the user merged it
+                path.unlink(missing_ok=True)
+                continue
+            write(path, {**said, "refused": live})
+            why = " ".join(f"proposal {path.stem}: not on top of the new main: {err.state}: {err}".split())
+            run(["python3", HERE / "claude-mechanic-request", "repair", why[:400]])
 
 
 def show_queue():
@@ -536,8 +559,14 @@ def main(argv):
         show_queue()
         return 0
     if argv[:1] == ["propose"] and len(argv) <= 2:
+        PROPOSALS.mkdir(parents=True, exist_ok=True)
         try:
-            print(propose(str(Path(argv[1] if len(argv) > 1 else ".").resolve())))
+            with open(PROPOSALS / ".lock", "w") as lock:  # the operator and its watch may both propose
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if argv[1:] == ["stale"]:
+                    propose_stale()
+                else:
+                    print(propose(str(Path(argv[1] if len(argv) > 1 else ".").resolve())))
         except Failed as err:
             print(f"neom-land: {err.state}: {err}", file=sys.stderr)
             return 1

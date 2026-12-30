@@ -601,8 +601,8 @@ neomoon-approve <proposal>    # only that one
 
 The command comes with `v2Trial.enable` and changes only at a switch, because `neomoon` itself runs from the checkout,
 which containers can write. It shows what it read from the commit itself, runs git on the operator's clone in a sandbox
-without network, and merges the commit it showed or nothing: not when main moved on, not over uncommitted changes. An
-approved commit goes to your other hosts like any other (`docs/host-commits.md`).
+without network, and merges the commit it showed or nothing: not when main moved on, not over uncommitted changes. The
+operator's watch brings a waiting proposal up to a new main within some minutes, through the gate again. An approved commit goes to your other hosts like any other (`docs/host-commits.md`).
 
 The operator's guide and the plugin are copied at the call of `trial.py`, so a later change of them needs another one. Its
 memory is copied from its old container once, at the first call. Set `session.v2` for it and restart its container first, or two sessions answer.

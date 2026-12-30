@@ -40,6 +40,7 @@
 #     green, one `repair` wake when it finds something).
 #   - every $MECHANIC_PROMOTE_INTERVAL seconds (300) runs `neomoon-promote --auto` in the background: what the dev
 #     editor runs reaches the stable one after its soak; a failure is one `repair` wake (promote(), below).
+#   - every minute brings the 2.0 operator's waiting proposals up to main (proposals(), below).
 #   - answers every <dir>/hello/<id> (container/request-update.sh's, before it ends the Manager)
 #     once with <id>.reply {"role","rev","lease","session_age"}: the launcher checkout's commit, the
 #     repair lease's holder (null when free) and the age in seconds of this session's heartbeat
@@ -291,6 +292,18 @@ promote() {
 	nice -n 19 ${MECHANIC_PROMOTE_CMD:-python3 "$tools/neomoon-promote" --auto} >>"$log" 2>&1 9>&- &
 }
 
+# Every minute the operator's proposals that main has moved past (`neom-land propose stale`), in the background, so
+# that what the user approves is on top of main. Nothing runs while none waits; output as promote's.
+proposals() {
+	set -- "$dir"/proposals/*.json
+	[ -f "$1" ] && [ -d "$checkout/bin" ] || return 0
+	last=$(age "$dir/watch-proposals") && [ "$last" -lt 60 ] && return 0
+	touch "$dir/watch-proposals"
+	log="$dir/proposals.log"
+	[ "$(wc -c <"$log" 2>/dev/null || echo 0)" -lt 1048576 ] || mv -f "$log" "$log.1"
+	flock -n "$dir/watch-proposals" nice -n 19 python3 "$tools/neom-land" propose stale >>"$log" 2>&1 9>&- &
+}
+
 # The takeover of the manager's duties and its handback (container/mechanic/takeover tick): urgent.
 takeover() {
 	[ -z "${NEOMOON_SPEAKER:-}" ] || return 0 # no session, no outage of it
@@ -358,6 +371,7 @@ while :; do
 	ert_nightly
 	gauge
 	promote
+	proposals
 	sh /opt/neomoon/role-recycle mechanic "${MECHANIC_IDLE:-600}"
 	if new=$(cksum <"$0" 2>/dev/null) && [ "$new" != "$self" ] && sh -n "$0" 2>/dev/null; then
 		echo "$(date +%s) watch: the script changed on disk, starting again"

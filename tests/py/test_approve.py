@@ -58,8 +58,8 @@ class ApproveTests(unittest.TestCase):
             "NEOMOON_METRICS_DB": str(self.home / "metrics.sqlite"),
         }
 
-    def propose(self):
-        cmd = [sys.executable, ROOT / "bin/neom-land", "propose", self.work]
+    def propose(self, what=None):
+        cmd = [sys.executable, ROOT / "bin/neom-land", "propose", what or self.work]
         return subprocess.run(cmd, env=self.env, capture_output=True, text=True)
 
     def name(self, sha, repo="neomoon"):
@@ -113,6 +113,37 @@ class ApproveTests(unittest.TestCase):
         moved = commit(self.live, "b", "2\n")
         self.assertIn("main moved on", self.approve("merge"))
         self.assertEqual((self.at(), self.code), (moved, 1))
+
+    def test_a_proposal_follows_main(self):
+        self.env["MECHANIC_DIR"] = str(self.home / "claude/.services/mechanic")
+        requests = self.home / "claude/.services/mechanic/requests"
+        file = self.proposals / "neomoon-feature-item.json"
+        first = commit(self.work, "c", "x\n")
+        self.assertEqual(self.propose().returncode, 0)
+        self.propose("stale")
+        self.assertEqual(json.loads(file.read_text())["commit"], first, "main did not move")
+        commit(self.live, "b", "2\n")
+        done = self.propose("stale")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotEqual(json.loads(file.read_text())["commit"], first)
+        # in conflict with main: told once, and left alone until main moves again
+        commit(self.live, "c", "y\n")
+        for _ in range(2):
+            self.propose("stale")
+        told = requests.read_text().splitlines()
+        self.assertEqual(len(told), 1)
+        self.assertIn("conflict", json.loads(told[0])["msg"])
+        self.assertIn("main moved on", self.approve("merge"))
+        # what was merged is forgotten
+        git(self.work, "reset", "--hard", "main")
+        last = commit(self.work, "d", "z\n")
+        self.assertEqual(self.propose().returncode, 0)
+        self.assertIn("merged: ", self.approve("merge"))
+        self.assertEqual(self.at(), last)
+        commit(self.live, "e", "3\n")
+        self.propose("stale")
+        self.assertFalse(file.exists())
+        self.assertEqual(len(requests.read_text().splitlines()), 1)
 
     def test_uncommitted_work_in_the_checkout_stays(self):
         self.name(commit(self.work, "c", "x\n"))
