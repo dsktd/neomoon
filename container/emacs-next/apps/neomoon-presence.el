@@ -9,7 +9,7 @@
 
 ;; Every followed session and every running subagent is a wisp (MISSION 7): a
 ;; small light the frame shader moves.  It roams from the middle of the frame and
-;; lightly beams the row its agent is at (the tool it runs or asks for, the reply
+;; zaps the row its agent turns to (the tool it runs or asks for, the reply
 ;; it writes), where that is on screen; it flickers with the tokens it writes.
 ;; It comes to the user and breathes when it asks, circles while it works, rings once when a
 ;; turn ends well and goes dim red when one failed.  When one agent sends another
@@ -112,8 +112,8 @@
 (defcustom neomoon-presence-ink t
   "Non-nil: the newest words of a reply fade in out of its wisp's light."
   :type 'boolean :group 'neomoon-presence)
-(defcustom neomoon-presence-beam t
-  "Non-nil: a wisp lightly beams the row its agent is at, where that is shown."
+(defcustom neomoon-presence-zap t
+  "Non-nil: a wisp zaps the row its agent turns to, where that is shown."
   :type 'boolean :group 'neomoon-presence)
 (defcustom neomoon-presence-tokens t
   "Non-nil: a wisp flickers with the tokens its agent writes."
@@ -180,7 +180,7 @@ colour: still and breathing.")
   "The wisps on screen, each a plist:
 :id :role :parent :slot :from :to :hop :born :fade :mood :rest :react
 :react-at, and
-:beam ((BLOCK . WHERE) X . Y) with its :beam-at and :beam-end, and :token-at,
+:zap ((BLOCK . WHERE) X . Y) with its :zap-at, and :token-at,
 when it last flickered at what its agent writes.  Places are frame pixels
 (X . Y); times are `float-time'.")
 
@@ -287,17 +287,18 @@ reply has not started."
 
 (defun neomoon-presence--wisp-spot (role mood)
   "Where the wisp of ROLE goes in MOOD: home, whatever its transcript does.
-It does not fly to the row it works at, its beam lights that (the user,
+It does not fly to the row it works at, it zaps that (the user,
 12-29).  One that asks goes where the user looks, so it is seen."
   (if (not (eql mood 2)) (neomoon-presence--wisp-corner)
     (let ((look (neomoon-presence--wisp-look)) (w (neomoon-presence--wisp-find role)))
       (if w (neomoon-presence--wisp-trail (plist-get w :to) look neomoon-presence-wisp-trail) look))))
 
-;;;; Beams
-;; A wisp lights, from where it is, the row its agent is at.  The beam's
-;; start and end are times on the shader's clock, so its fades cost no Lisp.
+;;;; Zaps
+;; When its agent turns to another row, a wisp zaps that from where it is: one
+;; short spark, drawn by the shader from its start time.  No steady light (the
+;; user, 12-29).
 
-(defun neomoon-presence--beam-block (w)
+(defun neomoon-presence--zap-block (w)
   "The block wisp W's agent is at, as (ID . WHERE), or nil.
 Asking, the tool that asks; working, the message just sent until the reply
 starts, else the running tool, else the end of the reply it writes.  A
@@ -316,35 +317,22 @@ subagent at work: the call that started it."
           ((setq id (or (neomoon-presence--wisp-sent key) (neomoon-presence--wisp-open-tool key))) (cons id 'line))
           ((setq id (neomoon-presence--wisp-writing key)) (cons id 'end)))))
 
-(defun neomoon-presence--beam-aim ()
-  "Aim the beam of every wisp at the row its agent is at, where that is on screen.
-A row that moved keeps its beam; another one's fades in, and one gone fades out."
-  (let ((now (float-time)))
+(defun neomoon-presence--zap ()
+  "Have each wisp zap the row its agent turned to, if it is on screen."
+  (when neomoon-presence-zap
     (dolist (w neomoon-presence--wisps)
-      (unless (plist-get w :fade)
-        (let* ((block (and neomoon-presence-beam (neomoon-presence--beam-block w)))
-               (at (and block (neomoon-presence--wisp-row (plist-get w :role) (car block) (cdr block))))
-               (old (and (not (plist-get w :beam-end)) (plist-get w :beam))))
-          (cond (at (unless (equal block (car old)) (plist-put w :beam-at now))
-                    (plist-put w :beam (cons block (cons (- (car at) 14) (cdr at)))) ; the row's text ends 14 px before the place beside it
-                    (plist-put w :beam-end nil))
-                (old (plist-put w :beam-end now))))))))
+      (when-let* (((not (plist-get w :fade))) (block (neomoon-presence--zap-block w))
+                  ((not (equal block (car (plist-get w :zap)))))
+                  (at (neomoon-presence--wisp-row (plist-get w :role) (car block) (cdr block))))
+        (plist-put w :zap (cons block (cons (- (car at) 14) (cdr at)))) ; the row's text ends 14 px before the place beside it
+        (plist-put w :zap-at (float-time))))))
 
-(defun neomoon-presence--beam-follow (&rest _)
-  "The text moved under the beams: aim them again, one job for a whole scroll."
-  (when (and neomoon-presence-beam (cl-some (lambda (w) (memql (plist-get w :mood) '(1 2 5))) neomoon-presence--wisps))
-    (neomoon-defer (lambda () (neomoon-presence--beam-aim) (neomoon-fx-update 'wisp)) 0.1 'neomoon-presence-beam)))
-
-;; at load, so a live reload registers them too; they do nothing without a wisp at work
-(add-hook 'window-buffer-change-functions #'neomoon-presence--beam-follow)
-(add-hook 'neomoon-scroll-functions #'neomoon-presence--beam-follow)
-
-(defun neomoon-presence--beam-uniform (w)
-  "What wisp W's uniform says of its beam, as `neomoon-presence--mail-uniform'.
-CODE is 31, START the start of its fade in, or minus that of its fade out."
-  (let* ((beam (plist-get w :beam)) (end (plist-get w :beam-end)) (out (and end (neomoon-fx-time end))))
-    (if (or (null beam) (and out (<= out 0))) '(0 0 0 0)
-      (list 31 (if out (- out) (max 0.0 (neomoon-fx-time (plist-get w :beam-at)))) (cadr beam) (cddr beam)))))
+(defun neomoon-presence--zap-uniform (w)
+  "What wisp W's uniform says of its zap, as `neomoon-presence--mail-uniform'.
+CODE is 31; none from long before the shader's clock started.  One just
+before, as when the message sent wakes the wisps, starts with it."
+  (let* ((zap (plist-get w :zap)) (at (and zap (neomoon-fx-time (plist-get w :zap-at)))))
+    (if (and at (> at -0.5)) (list 31 (max 0.0 at) (cadr zap) (cddr zap)) '(0 0 0 0))))
 
 (defun neomoon-presence--wisp-mood (key)
   "The mood of the session document KEY, or nil when it has ended.
@@ -447,7 +435,7 @@ Trips that are over are dropped first: one left would keep the wisps awake."
                      (neomoon-defer (lambda () (neomoon-presence--react id 'settle)) 120 (list 'neomoon-presence-settle id)))
                    (setq neomoon-presence--wisps
                          (cons (list :id id :role role :parent parent :slot (plist-get w :slot) :from (neomoon-presence--wisp-hop-from w mood roam) :to spot
-                                     :beam (plist-get w :beam) :beam-at (plist-get w :beam-at) :beam-end (plist-get w :beam-end)
+                                     :zap (plist-get w :zap) :zap-at (plist-get w :zap-at)
                                      :token-at (plist-get w :token-at)
                                      :roam roam :hop now :born (plist-get w :born) :rest (and (eql mood 0) (or (plist-get w :rest) now))
                                      :mood (if (and (eql mood 0) (memq old '(1 2))) 3 mood))
@@ -466,7 +454,7 @@ Trips that are over are dropped first: one left would keep the wisps awake."
         (plist-put w :fade now)
         (neomoon-defer #'neomoon-presence--wisp-free (+ neomoon-presence--wisp-fade 0.2) 'neomoon-presence-wisp-free)))
     (setq neomoon-presence--wisp-put (cl-remove-if-not (lambda (p) (assoc (car p) wanted)) neomoon-presence--wisp-put))
-    (neomoon-presence--beam-aim)
+    (neomoon-presence--zap)
     (neomoon-presence--wisp-show)))
 
 (defun neomoon-presence-wisp-refresh ()
@@ -1450,27 +1438,31 @@ fn wrays(v: vec2<f32>, cz: f32, small: bool, t: f32, seed: f32) -> f32 {
   return sum * smoothstep(0.0, 4.0, r) * (1.0 - smoothstep(len * 1.5, len * 4.5, r));
 }
 
-// the beam to the frame point c.xy, the row the agent is at, when c.z holds 31 where a message has its
-// slot: a cone of faint light that widens from the wisp and ends in a soft pool on the row.  c.w is
-// when it began to fade in, or minus when it began to fade out
-fn wbeam(pl: vec2<f32>, h: vec2<f32>, c: vec4<f32>, t: f32) -> f32 {
-  if (abs(c.z % 64.0 - 62.0) > 0.5) { return 0.0; }
-  var on = smoothstep(0.0, 0.7, t - c.w);
-  if (c.w < 0.0) { on = 1.0 - smoothstep(0.0, 0.7, t + c.w); }
-  if (on <= 0.0) { return 0.0; }
+
+// the zap to the frame point c.xy, the row the agent turned to, when c.z holds 31 where a message has
+// its slot: from c.w a thin crooked spark runs there in a tenth of a second and is gone in half a one
+fn wzig(x: f32, k: f32) -> f32 {
+  let i = floor(x) + k * 17.0;
+  return mix(fract(sin(i * 12.9898) * 43758.5), fract(sin((i + 1.0) * 12.9898) * 43758.5), fract(x)) - 0.5;
+}
+fn wzap(pl: vec2<f32>, h: vec2<f32>, c: vec4<f32>, t: f32) -> f32 {
+  let age = t - c.w;
+  if (abs(c.z % 64.0 - 62.0) > 0.5 || age < 0.0 || age > 0.5) { return 0.0; }
   let ab = c.xy - h;
   let len = max(length(ab), 1.0);
-  let th = wthread(pl, ab);
-  let far = clamp(th.y / len, 0.0, 1.0);
-  let w = 1.5 + 9.0 * far;
-  // it starts in the wisp's own glow, thins out on the way and breathes a little
-  let cone = exp(-(th.x / w) * (th.x / w)) * mix(0.2, 0.06, far) * smoothstep(4.0, 26.0, th.y) * smoothstep(0.0, 24.0, len - th.y);
-  let e = (pl - ab) / vec2<f32>(46.0, 13.0);
-  return (cone + 0.16 * exp(-dot(e, e))) * on * (0.88 + 0.12 * sin(t * 0.9 + h.x * 0.004));
+  let dir = ab / len;
+  let along = dot(pl, dir);
+  let tip = len * min(age / 0.1, 1.0);
+  if (along < 0.0 || along > tip + 12.0) { return 0.0; }
+  // it jumps to another crooked way every 0.06 s, straight at both ends
+  let bend = wzig(along / 26.0, floor(age / 0.06)) * 18.0 * smoothstep(0.0, 40.0, along) * smoothstep(0.0, 40.0, len - along);
+  let d = pl.x * -dir.y + pl.y * dir.x - bend;
+  let gone = exp(-max(age - 0.1, 0.0) * 9.0) * (1.0 - smoothstep(0.35, 0.5, age));
+  return (exp(-d * d / 1.4) * 0.8 + exp(-d * d / 30.0) * 0.18) * (1.0 - smoothstep(tip - 4.0, tip + 4.0, along)) * gone;
 }
 
 // c: the frame point a wisp held at an edit is tied to (xy), when z is odd, else the dots of its message; the message (wmail)
-// or the beam (wbeam); the looks (wrays)
+// or the zap (wzap); the looks (wrays)
 fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<f32> {
   let seed = wseed(a);
   let mood = wmood(b.w);
@@ -1547,7 +1539,7 @@ fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<
     let g = max(t - came, 0.0);
     rg = 0.84 + (0.3 + 0.4 * fract(came * 7.13)) * exp(-g * 9.0) + 0.16 * smoothstep(0.3, 1.2, g);
   }
-  col = col + rgb * wbeam(p / s - h, h, c, t);
+  col = col + rgb * wzap(p / s - h, h, c, t);
   // outside the fade: the report of a subagent that fades out is still seen whole
   return col * fade * rg + wmail(p / s - h, h, rgb, c, t);
 }
@@ -1649,12 +1641,12 @@ speed and the edge excursion (0 or 1)."
                                               (neomoon-presence--react-uniform w)
                                               (neomoon-presence--wisp-pack w))
                                   [0 0 0 0]))
-                          ;; the point a wisp held at an edit is tied to, the message this slot draws, else its beam, and its looks
+                          ;; the point a wisp held at an edit is tied to, the message this slot draws, else its zap, and its looks
                           (cons (intern (format "wc%d" i))
                                 (let* ((id (and w (not (plist-get w :fade)) (plist-get w :id)))
                                        (line (and id (nth 5 (assoc id neomoon-presence--edit-held))))
                                        (mail (if w (neomoon-presence--mail-uniform w) '(0 0 0 0)))
-                                       (mail (if (and w (not line) (eql 0 (car mail))) (neomoon-presence--beam-uniform w) mail)))
+                                       (mail (if (and w (not line) (eql 0 (car mail))) (neomoon-presence--zap-uniform w) mail)))
                                   (vector (if line (car line) (nth 2 mail)) (if line (cdr line) (nth 3 mail))
                                           (+ (if line 1 0) (* 2 (car mail)) (if w (* 64 (neomoon-presence--wisp-looks w)) 0))
                                           (nth 1 mail))))))))
@@ -2723,7 +2715,6 @@ of the tab bar, the borders and the mode lines never open."
   (when neomoon-presence--wisp-sub (neomoon-unsubscribe neomoon-presence--wisp-sub) (setq neomoon-presence--wisp-sub nil))
   (advice-remove 'neomoon-fx--refit #'neomoon-presence--wisp-refit)
   (remove-hook 'window-size-change-functions #'neomoon-presence--wisp-sync)
-  (neomoon-sched-cancel 'neomoon-presence-beam)
   (remove-hook 'pre-command-hook #'neomoon-presence--way-before)
   (remove-hook 'post-command-hook #'neomoon-presence--way-after)
   (when neomoon-presence-game (funcall (plist-get neomoon-presence-game :drop)))
@@ -2864,7 +2855,7 @@ out): to see and tune them without waiting for work."
      (neomoon-presence-lantern "L" "Lantern")
      (neomoon-presence-lantern-strength "s" "Lantern strength" 0.05 0.0 1.5)
      (neomoon-presence-lens "n" "Lens")
-     (neomoon-presence-beam "b" "Beam to its row")
+     (neomoon-presence-zap "z" "Zap its row")
      (neomoon-presence-tokens "T" "Flicker as it writes"))
     ("Text"
      (neomoon-presence-ink "i" "Ink"))
