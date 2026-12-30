@@ -581,6 +581,28 @@ the newest commands at their head; a row stands for the older ones at either end
       (let ((neomoon-transcript-viewport 4)) (neomoon-transcript-more))
       (should-not (string-match-p "earlier nodes" (neomoon-transcript-test--text))))))
 
+(ert-deftest neomoon-transcript-what-is-said-before-a-command-is-in-the-chat ()
+  "Claude gives a longer remark there as thinking, in short; an empty one is no row."
+  (neomoon-transcript-test--with "edits"
+    (neomoon-state-load "session/manager"
+                        '((turns ((id . "t1") (state . "running")))
+                          (blocks ((id . "u") (turn . "t1") (type . "user") (text . "Why?"))
+                                  ((id . "k") (turn . "t1") (type . "thinking") (text . "I look at the log first."))
+                                  ((id . "e") (turn . "t1") (type . "thinking") (text . ""))
+                                  ((id . "r") (turn . "t1") (type . "text") (text . "A full disk.")))))
+    (neomoon-view-render)
+    (should (string-match-p "Why\\?\\(?:.\\|\n\\)*I look at the log first\\.\\(?:.\\|\n\\)*A full disk" (neomoon-transcript-test--section 'chat)))
+    (should-not (neomoon-view-pos "e"))
+    ;; the messages it belongs to are not drawn: nor is it
+    (let ((neomoon-transcript-viewport 1))
+      (neomoon-state-load "session/manager"
+                          '((turns ((id . "t1") (state . "running")))
+                            (blocks ((id . "k") (turn . "t1") (type . "thinking") (text . "I look at the log first."))
+                                    ((id . "r") (turn . "t1") (type . "text") (text . "A full disk."))
+                                    ((id . "s") (turn . "t1") (type . "text") (text . "It is empty now.")))))
+      (neomoon-view-render)
+      (should-not (string-match-p "I look at" (neomoon-transcript-test--section 'chat))))))
+
 (ert-deftest neomoon-transcript-prefetch-widens-when-a-window-starts-near-the-top ()
   (neomoon-transcript-test--with "edits"
     (let ((neomoon-transcript-viewport 1))

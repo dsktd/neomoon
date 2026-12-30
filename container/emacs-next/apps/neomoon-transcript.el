@@ -1375,7 +1375,8 @@ one that is blank.  It is still a reply the read mark can be on."
             blocks)))
 
 (defun neomoon-transcript--kind (b used)
-  "How B is drawn: `user', `text', `tool', `note', `divider', or nil for none.
+  "How B is drawn, or nil when it is not.
+One of `user', `text', `aside', `tool', `note' and `divider'.
 USED is the table of result blocks a tool row took."
   (unless (or (alist-get 'agent b) (gethash (alist-get 'id b) used))
     (pcase (alist-get 'type b)
@@ -1383,7 +1384,9 @@ USED is the table of result blocks a tool row took."
       ("user" (and (not (neomoon-transcript--click-p b)) (not (string-match-p "\\`/compact\\_>" (or (alist-get 'text b) ""))) 'user))
       ("text" 'text) ("tool_use" 'tool) ("divider" 'divider)
       ((and "note" (guard (member (alist-get 'text b) (list neomoon-transcript-compacted neomoon-transcript-restarted)))) 'divider)
-      ((or "note" "thinking" "tool_result")
+      ;; claude gives a longer remark before a command as thinking, in short: it was said to you (the user, 12-30)
+      ("thinking" (and (not (string-blank-p (or (alist-get 'text b) ""))) 'aside))
+      ((or "note" "tool_result")
        (and (not (string-empty-p (or (alist-get 'text b) ""))) 'note)))))
 
 (defun neomoon-transcript--taken (blocks)
@@ -1679,7 +1682,9 @@ and a row for the rest; only those get data, so a flush costs the window."
     (cl-loop
      for b in blocks for kind in kinds unless (memq kind '(nil ready)) do
      (let* ((id (alist-get 'id b)) (talk (memq kind '(user text)))
-            (shown (if talk (> (cl-incf (car seen)) (car hidden)) (> (cl-incf (cdr seen)) (cdr hidden))))
+            (shown (cond (talk (> (cl-incf (car seen)) (car hidden)))
+                         ((eq kind 'aside) (>= (car seen) (car hidden)))   ; with the messages around it
+                         (t (> (cl-incf (cdr seen)) (cdr hidden)))))
             (turn (and shown (gethash (alist-get 'turn b) by-turn))) (started (alist-get 'started turn))
             (time (neomoon-transcript--clock started))   ; a run names its speaker once, and a time only when it changes
             (at (and talk shown time (not (equal time clock)) started)) (lead (and talk (cond ((eq kind prev) 'more) (prev 'gap) (t 'name)))))
@@ -1695,9 +1700,10 @@ and a row for the rest; only those get data, so a flush costs the window."
                              (when (and to (not described))
                                (setq described (neomoon-transcript--agents-described blocks pairs)))
                              `(tool ,b ,(gethash id pairs) ,(alist-get 'state turn) ,(and to (gethash to described)))))
+                          ('aside `(aside ,b ,(and span 'bar)))
                           ('divider `(divider ,b))
                           ('note `(note ,b))))
-               (cond ((alist-get 'queued b) waiting) ((or talk (eq kind 'divider)) chat) (t commands))))
+               (cond ((alist-get 'queued b) waiting) ((or talk (memq kind '(aside divider))) chat) (t commands))))
        (when (and talk shown) (setq prev kind clock (if at time clock)))))
     (append (and-let* ((id (neomoon-shim-earlier-id key))) (list (cons "earlier" `(earlier ,id ,neomoon-transcript--earlier-note))))
             (and (> (car hidden) 0) (list (cons "more" `(more ,(car hidden) chat))))
@@ -1913,6 +1919,12 @@ It is in the node's data, so that another width draws the table again."
     (when new (put-text-property 0 (length text) 'neomoon-unread (alist-get 'id b) text))
     text))
 
+(defun neomoon-transcript--draw-aside (data _role)
+  "What the role said before a command, muted: claude gives only its gist."
+  (let ((neomoon-transcript--bar (and (nth 2 data) (neomoon-transcript-glyph :new-bar))))
+    (neomoon-transcript-logged (propertize (concat (string-trim (alist-get 'text (nth 1 data))) "\n") 'face (neomoon-transcript-face 'note))
+                               (neomoon-transcript-colour :muted) nil nil nil (neomoon-transcript-token :cols :speaker))))
+
 (defun neomoon-transcript--draw-unread (data _role)
   "The marker row of the unread span, on the gutter."
   (let* ((c (neomoon-transcript-colour :new)) (n (nth 1 data)) (narrow (= 0 (neomoon-transcript-token :cols :time)))
@@ -1972,13 +1984,12 @@ buffer, invisible, so a toggle is a property change and not a redraw."
      (neomoon-transcript-colour :muted) nil dot)))   ; the one a running command has: the font's is bigger (the user, 12-26)
 
 (defun neomoon-transcript--note (b)
-  "The row of the note, thinking or orphan result block B.
+  "The row of the note or orphan result block B.
 A sign and its text are in the columns of the commands'."
   (let* ((text (alist-get 'text b)) 
          (signed (lambda (sign) (concat (neomoon-transcript-sign sign (neomoon-transcript-token :cols :text)) (neomoon-transcript-tools-first-line text)))))
     (propertize
      (pcase (alist-get 'type b)
-       ("thinking" (funcall signed "💭"))
        ("tool_result" (funcall signed "↳"))
        (_ (cond ((string-match "<agent-message from=\"\\([^\"]*\\)\"" text)
                  (concat "Hand-off: from " (match-string 1 text)))
@@ -2313,7 +2324,8 @@ While one does, queue the next tick."
   (neomoon-transcript-register 'user 'chat (concat board ": chat entry, user") #'neomoon-transcript--draw-user)
   (neomoon-transcript-register 'unread 'chat (concat board ": new since you looked") #'neomoon-transcript--draw-unread)
   (neomoon-transcript-register 'text 'chat (concat board ": chat entry, role") #'neomoon-transcript--draw-text)
-  (neomoon-transcript-register 'op 'chat (concat board ": chat entry, sending") #'neomoon-transcript--draw-op)
+  (neomoon-transcript-register 'aside 'chat (concat board ": chat entry, said before a command") #'neomoon-transcript--draw-aside)
+  (neomoon-transcript-register 'op 'chat(concat board ": chat entry, sending") #'neomoon-transcript--draw-op)
   (neomoon-transcript-register 'blocked 'chat (concat board ": blocked on") #'neomoon-transcript--draw-blocked)
   (neomoon-transcript-register 'more (lambda (data) (nth 2 data)) (concat board ": earlier nodes") #'neomoon-transcript--draw-more)
   (neomoon-transcript-register 'earlier 'chat (concat board ": earlier turns") #'neomoon-transcript--draw-earlier)
