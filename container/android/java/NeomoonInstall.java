@@ -14,9 +14,9 @@
      {"is": "asking"}                Android wants a confirmation
      {"is": "failed", "text": WHY}   it is not installed
 
-   A success has no message: Android ends the app to replace it.  The new one
-   may not open itself, so a notification does on a tap.  The file "ready"
-   says that this APK has the class.
+   A success has no message: Android ends the app to replace it, and
+   the user opens the new one.  The file "ready" says that this APK has the
+   class.
 
    Emacs compiles its Java with --release 7: no lambdas, and a local that an
    inner class uses must be final.  */
@@ -180,11 +180,6 @@ public final class NeomoonInstall extends BroadcastReceiver
   public void
   onReceive (Context context, Intent intent)
   {
-    if (Intent.ACTION_MY_PACKAGE_REPLACED.equals (intent.getAction ()))
-      {
-	NeomoonPush.post (context, "Updated. Tap to open it again.");
-	return;
-      }
     if (!outcome (context).equals (intent.getAction ()))
       return;
 

@@ -116,7 +116,7 @@ grep -q 'android.permission.RECORD_AUDIO' java/AndroidManifest.xml.in
 # Install: NeomoonInstall replaces this app with the update Lisp fetched; the source's manifest
 # already asks for both permissions it takes.
 cp "$here/java/NeomoonInstall.java" java/org/gnu/emacs/
-sed -i 's|^\( *\)<receiver android:name=".EmacsDesktopNotification.CancellationReceiver"|\1<receiver android:name=".NeomoonInstall" android:exported="false">\n\1  <intent-filter>\n\1    <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n\1  </intent-filter>\n\1</receiver>\n\n&|' \
+sed -i 's|^\( *\)<receiver android:name=".EmacsDesktopNotification.CancellationReceiver"|\1<receiver android:name=".NeomoonInstall" android:exported="false"/>\n\n&|' \
   java/AndroidManifest.xml.in
 grep -q 'android:name=".NeomoonInstall"' java/AndroidManifest.xml.in
 grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' java/AndroidManifest.xml.in
