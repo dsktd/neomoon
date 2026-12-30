@@ -13,6 +13,17 @@ claude=${CLAUDE:-}
 if [ -z "$claude" ]; then
 	for c in "$HOME"/.local/share/claude/versions/*; do [ -f "$c" ] && claude=$c; done
 fi
+# a host without its own has the one of 1.0's containers. A copy, as they update and can write it; find
+# follows no link they may have put there
+if [ -z "$claude" ] && v=$(podman volume inspect --format '{{.Mountpoint}}' claude-code 2>/dev/null); then
+	newest=$(find "$v/versions" -maxdepth 1 -type f | sort -V | tail -n1)
+	if [ -n "$newest" ]; then
+		claude=$w/claude
+		cp "$newest" "$claude.new"
+		chmod 755 "$claude.new"
+		mv "$claude.new" "$claude"
+	fi
+fi
 [ -n "$claude" ] || { echo "no claude binary: set CLAUDE" >&2; exit 2; }
 claude=$(readlink -f "$claude")
 
