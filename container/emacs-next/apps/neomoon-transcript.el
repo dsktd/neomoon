@@ -1413,8 +1413,9 @@ transcript, each (KEY widget DRAW DATA); DRAW is called with DATA and the role."
 Every one counts (the user, 12-18): a read one never follows an unread one.
 A MARKER not in TEXTS is older than all of them, as its owner has it: a reply
 comes before its mark, and the owner's journal drops the oldest."
-  (let ((at (cl-position marker texts :key (lambda (b) (alist-get 'id b)) :test #'equal)))
-    (nthcdr (if at (1+ at) 0) texts)))
+  (let ((at texts))   ; a plain loop, faster than a keyed search: the role tabs ask at every flush
+    (while (and at (not (equal marker (alist-get 'id (car at))))) (setq at (cdr at)))
+    (if at (cdr at) texts)))
 
 (defun neomoon-transcript--new (texts marker)
   "The unread blocks in TEXTS, those after MARKER from the first that is no status.
