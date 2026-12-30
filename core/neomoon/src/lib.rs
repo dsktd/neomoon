@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS messages (
     sender TEXT NOT NULL,
     text TEXT NOT NULL,
     line TEXT NOT NULL,            -- the exact bytes for the input file
-    state TEXT NOT NULL,           -- stored | written | confirmed
+    state TEXT NOT NULL,           -- stored | written | confirmed (or taken back)
     run INTEGER NOT NULL,
     input_len INTEGER              -- the input file's length before the line; NULL: not begun
 );
@@ -119,6 +119,12 @@ CREATE TABLE IF NOT EXISTS taken ( -- what was brought from 1.0's bus
     session TEXT NOT NULL,
     source TEXT NOT NULL,          -- user/<device>/<time> or inbox/<id>
     uuid TEXT NOT NULL,            -- the message it became
+    PRIMARY KEY (session, source)
+);
+CREATE TABLE IF NOT EXISTS unread (    -- the user's words that claude has not taken up: they can be taken back
+    session TEXT NOT NULL,
+    source TEXT NOT NULL,          -- as in taken
+    uuid TEXT NOT NULL,
     PRIMARY KEY (session, source)
 );
 CREATE TABLE IF NOT EXISTS started (   -- the newest run whose claude was really started

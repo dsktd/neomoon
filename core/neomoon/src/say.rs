@@ -17,6 +17,7 @@ use serde_json::json;
 
 use crate::Store;
 use crate::check_name;
+use crate::immediate;
 use crate::sys;
 
 /// How long to wait for the lock. A writer holds it for a write or two to the disk; one that was
@@ -159,6 +160,19 @@ fn append(
     Ok(())
 }
 
+/// Write a request to claude itself. The caller holds the lock.
+fn ask(
+    mut input: &File,
+    request: &Value,
+) -> Result<()> {
+    let line = json!({"type": "control_request", "request_id": uuid()?, "request": request});
+    let line = format!("{line}\n");
+    // nobody could finish a half one, and nothing could be written behind it
+    sys::reserve(input, line.len())?;
+    input.write_all(line.as_bytes())?;
+    Ok(())
+}
+
 impl Store {
     /// Store a message and write it. Returns its uuid.
     pub fn say(
@@ -202,13 +216,36 @@ impl Store {
         session: &str,
         request: &Value,
     ) -> Result<()> {
-        let (run, mut input, _held) = self.lock_input(session)?;
+        let (run, input, _held) = self.lock_input(session)?;
         self.write_stored(session, run, &input)?;
-        let line = json!({"type": "control_request", "request_id": uuid()?, "request": request});
-        let line = format!("{line}\n");
-        // nobody could finish a half one, and nothing could be written behind it
-        sys::reserve(&input, line.len())?;
-        input.write_all(line.as_bytes())?;
+        ask(&input, request)
+    }
+
+    /// Take back a message that claude has not taken up; one that it has goes on.
+    pub(crate) fn withdraw(
+        &mut self,
+        session: &str,
+        uuid: &str,
+    ) -> Result<()> {
+        // held to the end: no new run may take the message over in between
+        let (run, input, _held) = self.lock_input(session)?;
+        self.write_stored(session, run, &input)?;
+        // asked first: a program killed before the commit asks again, which does nothing
+        ask(
+            &input,
+            &json!({"subtype": "cancel_async_message", "message_uuid": uuid}),
+        )?;
+        let tx = immediate(&self.db)?;
+        // so no other run is told it
+        tx.execute(
+            "UPDATE messages SET state = 'confirmed' WHERE session = ?1 AND uuid = ?2",
+            (session, uuid),
+        )?;
+        tx.execute(
+            "DELETE FROM unread WHERE session = ?1 AND uuid = ?2",
+            (session, uuid),
+        )?;
+        tx.commit()?;
         Ok(())
     }
 

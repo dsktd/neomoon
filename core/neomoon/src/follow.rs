@@ -181,6 +181,19 @@ fn is_uuid(id: &str) -> bool {
         })
 }
 
+/// claude has begun with a message: from here on it cannot be taken back.
+fn taken_up(
+    db: &Connection,
+    session: &str,
+    uuid: &str,
+) -> Result<()> {
+    db.execute(
+        "DELETE FROM unread WHERE session = ?1 AND uuid = ?2",
+        (session, uuid),
+    )?;
+    Ok(())
+}
+
 /// One stream-json line. Lines of subagents and lines claude made up do not count.
 fn apply(
     db: &Connection,
@@ -211,9 +224,19 @@ fn apply(
         }
         return Ok(());
     }
+    if event["type"] == "command_lifecycle" {
+        // it comes before the replay, by seconds when claude thinks first
+        if event["state"] == "started"
+            && let Some(uuid) = event["command_uuid"].as_str()
+        {
+            taken_up(db, session, uuid)?;
+        }
+        return Ok(());
+    }
     let state = match event["type"].as_str() {
         Some("user") => {
             if let Some(uuid) = event["uuid"].as_str().filter(|_| event["isReplay"] == true) {
+                taken_up(db, session, uuid)?;
                 let changed = db.execute(
                     "UPDATE messages SET state = 'confirmed' WHERE session = ?1 AND uuid = ?2 AND state != 'confirmed'",
                     (session, uuid),

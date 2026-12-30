@@ -5,6 +5,7 @@
 //! write the inbox, so nothing from there is the user's. The words lie in a folder that only the
 //! editor is given.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fs;
 use std::fs::File;
@@ -15,6 +16,7 @@ use std::os::unix::fs::FileExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -99,15 +101,17 @@ fn inbox_line(line: &[u8]) -> Option<(String, String, String)> {
 }
 
 impl Store {
-    /// Say to the session what is new on its bus, and watch for more.
+    /// Say to the session what is new on its bus, and watch for more. Gives the time until words
+    /// that claude has not taken up are too old.
     pub fn take_bus(
         &mut self,
         session: &str,
         bus: &Bus,
         watch: &Watch,
-    ) -> Result<()> {
-        self.take_words(session, Path::new(&bus.words), watch)?;
-        self.take_inbox(session, Path::new(&bus.inbox), watch)
+    ) -> Result<Option<Duration>> {
+        let due = self.take_words(session, Path::new(&bus.words), watch)?;
+        self.take_inbox(session, Path::new(&bus.inbox), watch)?;
+        Ok(due)
     }
 
     fn take_words(
@@ -115,7 +119,7 @@ impl Store {
         session: &str,
         folder: &Path,
         watch: &Watch,
-    ) -> Result<()> {
+    ) -> Result<Option<Duration>> {
         let user = folder.join("user");
         // watched first and read then
         watch
@@ -139,6 +143,8 @@ impl Store {
                 }
             }
         }
+        let unread = self.unread(session)?;
+        let mut due = None;
         for (time, device) in waiting {
             let marks = folder.join("user-state").join(&device);
             if ["claimed", "failed"]
@@ -150,16 +156,25 @@ impl Store {
             let source = format!("user/{device}/{time}");
             let written: u64 = time[..10].parse()?;
             let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-            // one that was said and not marked, as this program was killed in between
-            let failed = if self.is_taken(session, &source)? {
+            // the oldest is the first one here
+            let left = (written + EXPIRES + 1)
+                .checked_sub(now)
+                .map(Duration::from_secs);
+            let is_unread = unread.contains_key(&source);
+            let failed = if !is_unread && self.is_taken(session, &source)? {
+                // only now, as the editor lets the user take back what has no mark
                 None
             } else if written + EXPIRES < now {
                 Some("expired\n")
+            } else if is_unread {
+                due = due.or(left);
+                continue;
             } else {
                 match words(&user.join(&device).join(&time)) {
                     Ok(Some(text)) => {
                         self.take(session, "user", &text, &source)?;
-                        None
+                        due = due.or(left);
+                        continue;
                     }
                     Ok(None) => Some("not a text of at most 1 MB\n"),
                     // the user took it back
@@ -171,7 +186,31 @@ impl Store {
             fs::create_dir_all(&kind)?;
             fs::write(kind.join(&time), failed.unwrap_or_default())?;
         }
-        Ok(())
+        // after the marks: a program killed in between finds here what is still to be withdrawn
+        for (source, uuid) in self.unread(session)? {
+            let file = folder.join(&source);
+            let (Some(box_of), Some(time)) = (file.parent(), file.file_name()) else {
+                continue;
+            };
+            let gone = box_of.is_dir() && !file.try_exists()?;
+            let marks = folder.join(source.replacen("user/", "user-state/", 1));
+            if gone || marks.with_file_name("failed").join(time).exists() {
+                self.withdraw(session, &uuid)?;
+            }
+        }
+        Ok(due)
+    }
+
+    /// The user's words that claude has not taken up, each source with its message.
+    fn unread(
+        &self,
+        session: &str,
+    ) -> Result<BTreeMap<String, String>> {
+        let mut query = self
+            .db
+            .prepare("SELECT source, uuid FROM unread WHERE session = ?1")?;
+        let rows = query.query_map([session], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     fn take_inbox(
@@ -338,8 +377,14 @@ impl Store {
             let uuid = insert_content(&tx, session, run, sender, text, &content, Some(len))?;
             tx.execute(
                 "INSERT INTO taken (session, source, uuid) VALUES (?1, ?2, ?3)",
-                (session, source, uuid),
+                (session, source, &uuid),
             )?;
+            if device.is_some() {
+                tx.execute(
+                    "INSERT INTO unread (session, source, uuid) VALUES (?1, ?2, ?3)",
+                    (session, source, &uuid),
+                )?;
+            }
             tx.commit()?;
         }
         self.flush(session)

@@ -5,12 +5,14 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 use neomoon::Bus;
 use neomoon::Store;
 use neomoon::Watch;
+use serde_json::Value;
 use serde_json::json;
 
 const S: &str = "s1";
@@ -50,10 +52,42 @@ impl World {
         self.store.take_bus(S, &self.bus, &self.watch).unwrap();
     }
 
+    /// claude prints a line.
+    fn print(
+        &mut self,
+        line: &Value,
+    ) {
+        let journal = self.store.journal_path(S, self.store.run(S).unwrap());
+        let mut file = OpenOptions::new().append(true).open(journal).unwrap();
+        writeln!(file, "{line}").unwrap();
+        self.store.follow(S).unwrap();
+    }
+
+    fn uuid(
+        &self,
+        text: &str,
+    ) -> String {
+        let messages = self.store.messages(S).unwrap();
+        messages.into_iter().find(|m| m.text == text).unwrap().uuid
+    }
+
+    /// The input file of a run: its messages' lines, and what claude itself was asked.
+    fn input(
+        &self,
+        run: i64,
+    ) -> (String, Vec<Value>) {
+        let input = fs::read_to_string(self.store.input_path(S, run)).unwrap();
+        let (asked, said): (Vec<&str>, Vec<&str>) = input
+            .split_inclusive('\n')
+            .partition(|line| line.contains("\"control_request\""));
+        let request = |line: &str| serde_json::from_str::<Value>(line).unwrap()["request"].clone();
+        (said.concat(), asked.into_iter().map(request).collect())
+    }
+
     /// Sender and text of all that was said, each of it in the input file.
     fn said(&self) -> Vec<(String, String)> {
         let messages = self.store.messages(S).unwrap();
-        let input = fs::read_to_string(self.store.input_path(S, 1)).unwrap();
+        let (input, _) = self.input(1);
         let lines: String = messages.iter().map(|m| m.line.as_str()).collect();
         assert_eq!(input, lines);
         messages.into_iter().map(|m| (m.sender, m.text)).collect()
@@ -125,11 +159,75 @@ fn the_users_words_are_said_once_though_the_mark_was_lost() {
         "expired\n"
     );
 
-    // killed after it was said and before it was marked
-    fs::remove_file(w.mark("claimed", &first)).unwrap();
+    // killed after claude took them and before they were marked
+    for text in ["do that", "and this"] {
+        let uuid = w.uuid(text);
+        w.print(&json!({"type": "user", "isReplay": true, "uuid": uuid}));
+    }
     w.take();
     assert_eq!(w.said(), both);
     assert!(w.mark("claimed", &first).exists() && w.mark("claimed", &second).exists());
+}
+
+fn started(uuid: &str) -> Value {
+    json!({"type": "command_lifecycle", "command_uuid": uuid, "state": "started"})
+}
+
+fn cancel(uuid: &str) -> Value {
+    json!({"subtype": "cancel_async_message", "message_uuid": uuid})
+}
+
+#[test]
+fn the_users_words_can_be_taken_back_until_claude_takes_them() {
+    let mut w = World::new("back");
+    let box_of = w.root.join("words/user/desk");
+    let (read, back, stays) = (name(3), name(2), name(1));
+    for (name, text) in [(&read, "read"), (&back, "back"), (&stays, "stays")] {
+        fs::write(box_of.join(name), text).unwrap();
+    }
+    w.take();
+    // claude has them all, in the middle of a turn, and has taken up one
+    assert_eq!(w.said().len(), 3);
+    let [read_id, back_id, stays_id] = ["read", "back", "stays"].map(|text| w.uuid(text));
+    w.print(&started(&read_id));
+    w.take();
+    assert!(w.mark("claimed", &read).exists());
+    assert!(!w.mark("claimed", &back).exists() && !w.mark("claimed", &stays).exists());
+
+    // nothing has changed since the watch began; a file that goes wakes `serve`
+    fs::remove_file(box_of.join(&back)).unwrap();
+    w.watch.wait().unwrap();
+    // one that claude has is not taken back, though its file goes
+    fs::remove_file(box_of.join(&read)).unwrap();
+    w.take();
+    w.take();
+    assert_eq!(w.input(1).1, [cancel(&back_id)]);
+
+    // claude is killed before it named any of them as heard: the next one gets the other two
+    w.store.new_run(S).unwrap();
+    w.take();
+    let (said, asked) = w.input(2);
+    assert!(said.contains(&read_id) && said.contains(&stays_id) && !said.contains(&back_id));
+    assert_eq!(asked, [] as [Value; 0]);
+    assert!(!w.mark("claimed", &back).exists() && !w.mark("claimed", &stays).exists());
+}
+
+#[test]
+fn words_that_claude_did_not_take_in_time_are_not_sent() {
+    let mut w = World::new("expired");
+    let late = name(299);
+    fs::write(w.root.join("words/user/desk").join(&late), "slow").unwrap();
+    let due = w.store.take_bus(S, &w.bus, &w.watch).unwrap().unwrap();
+    assert!(due <= Duration::from_secs(2), "{due:?}");
+    assert!(!w.mark("failed", &late).exists());
+    std::thread::sleep(due);
+    w.take();
+    w.take();
+    assert_eq!(
+        fs::read_to_string(w.mark("failed", &late)).unwrap(),
+        "expired\n"
+    );
+    assert_eq!(w.input(1).1, [cancel(&w.uuid("slow"))]);
 }
 
 #[test]

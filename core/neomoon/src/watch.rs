@@ -41,7 +41,7 @@ impl Watch {
         dir: &Path,
     ) -> Result<()> {
         let path = CString::new(dir.as_os_str().as_bytes())?;
-        let mask = libc::IN_MODIFY | libc::IN_CREATE | libc::IN_MOVED_TO;
+        let mask = libc::IN_MODIFY | libc::IN_CREATE | libc::IN_MOVED_TO | libc::IN_DELETE;
         // SAFETY: `path` is a C string that lives over the call
         if unsafe { libc::inotify_add_watch(self.0.as_raw_fd(), path.as_ptr(), mask) } < 0 {
             return Err(io::Error::last_os_error().into());
