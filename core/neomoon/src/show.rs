@@ -148,6 +148,8 @@ impl Store {
         let Ok(Value::Object(mut event)) = serde_json::from_slice(line) else {
             return Ok(None);
         };
+        // only the store says who another agent is
+        event.remove("peer");
         let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
         // the old broker's own lines: claude has no say in them
         if kind == "broker" || kind.starts_with("shim_") {
@@ -159,16 +161,22 @@ impl Store {
                 event.remove("origin");
             }
             let uuid = event.get("uuid").and_then(Value::as_str).unwrap_or("");
-            let said: Option<(String, Option<String>)> = self
+            let said: Option<(String, String, Option<String>)> = self
                 .db
                 .query_row(
-                    "SELECT text, source FROM messages LEFT JOIN taken USING (session, uuid)
-                     WHERE session = ?1 AND uuid = ?2 AND sender = 'user'",
+                    "SELECT sender, text, source FROM messages LEFT JOIN taken USING (session, uuid)
+                     WHERE session = ?1 AND uuid = ?2",
                     (session, uuid),
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .optional()?;
-            if let Some((text, source)) = said {
+            let Some((sender, text, source)) = said else {
+                return Ok(Some(event));
+            };
+            if let Some(from) = sender.strip_prefix("bus:") {
+                event.insert("peer".into(), json!({"from": from}));
+                event.insert("message".into(), json!({"role": "user", "content": text}));
+            } else if sender == "user" {
                 let device = source.as_deref().and_then(|s| s.split('/').nth(1));
                 // the old code ends the message there
                 let text = text.replace("</channel>", "</channel >");

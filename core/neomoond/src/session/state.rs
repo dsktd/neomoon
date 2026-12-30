@@ -882,7 +882,8 @@ impl Fold<'_> {
         &mut self,
         event: &Value,
     ) {
-        if self.from_channel(event) {
+        // another agent's words are never the user's, even the same ones
+        if event.get("peer").is_some() || self.from_channel(event) {
             return;
         }
         let uuid = str_at(event, "uuid");
@@ -1694,6 +1695,19 @@ mod tests {
         let entry = |id: &str| state.entries.of(id).map(str::to_owned);
         assert_eq!((entry("u0"), entry("u1"), entry("u2")), (Some("e1".into()), Some("e2".into()), Some("e3".into())));
         assert_eq!(entry("u3"), None);
+    }
+
+    #[test]
+    fn a_peers_replay_is_not_taken_for_the_users_message_of_the_same_words() {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        let said = json!({"type": "shim_user", "text": "go on", "device": "host"});
+        fold_in_place(&mut state, &said);
+        fold_in_place(&mut state, &said);
+        let peer = json!({"type": "user", "isReplay": true, "uuid": "p1", "peer": {"from": "mechanic"},
+            "message": {"role": "user", "content": "go on"}});
+        assert!(fold_in_place(&mut state, &peer).is_empty());
+        assert!(matches!(state.blocks[1].kind, Kind::User { queued: true, .. }));
+        assert_eq!(state.entries.of("u0"), None);
     }
 
     #[test]
