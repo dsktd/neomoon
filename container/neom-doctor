@@ -579,36 +579,6 @@ def neomoon [p: record]: nothing -> list<record> {
     } else {
         check Neomoon neomoon.messages "*Messages* errors" (if $n >= 30 { "fail" } else if $n > 0 { "warn" } else { "ok" }) (if $n == 0 { "none in the last hour" } else { $"($n) in the last hour, the last: ($p.last_error? | default '' | str substring 0..<100)" }) "RET opens *Messages*; from a shell: neomoond rpc call messages tail match rror" --open "buffer:*Messages*"
     }
-    let w = $p.errwatch_1h?
-    let f = $p.errwatch_failed? | default 0
-    let watched = if $w == null {
-        check Neomoon neomoon.errors "Emacs errors (1h)" unknown "the error watch did not say" --open ($dir | path join errors.jsonl)
-    } else {
-        check Neomoon neomoon.errors "Emacs errors (1h)" (if $f > 0 or $w >= 50 { "fail" } else if $w > 0 { "warn" } else { "ok" }) (if $w == 0 and $f == 0 { "none caught in the last hour" } else { $"($w) caught in the last hour, ($f) failed auto-repairs" }) "neomoond rpc call errors list" --open ($dir | path join errors.jsonl)
-    }
-    let sock = ($env.DBUS_SESSION_BUS_ADDRESS? | default "" | str replace "unix:path=" "")
-    let fix = "on the host: systemctl --user restart claude-dbus-proxy (then the next link retries by itself)"
-    let portal = if $p.portal? == null {
-        check Neomoon neomoon.portal "host portal (D-Bus)" unknown "the daemon did not say"
-    } else if $sock == "" or not ($sock | path exists) {
-        check Neomoon neomoon.portal "host portal (D-Bus)" fail $"no bus socket ($sock)" $fix
-    } else if $p.portal == true {
-        check Neomoon neomoon.portal "host portal (D-Bus)" ok "the portal answers (gdbus)"
-    } else if ($p.portal_state? | default "") == "reconnecting" {
-        check Neomoon neomoon.portal "host portal (D-Bus)" warn $"reconnecting in the background: ($p.portal_error? | default '')" $fix
-    } else if ($p.portal_state? | default "") == "unknown" {
-        check Neomoon neomoon.portal "host portal (D-Bus)" unknown "the watchdog has not pinged yet"
-    } else {
-        check Neomoon neomoon.portal "host portal (D-Bus)" fail $"self-repair failed: ($p.portal_error? | default 'no answer')" $fix
-    }
-    let gaps = $p.freeze_gaps_1h?
-    let freeze = if $p.freeze_watch? == null {
-        check Neomoon neomoon.freeze "freezes (1h)" unknown "the daemon did not say"
-    } else if $p.freeze_watch == false {
-        check Neomoon neomoon.freeze "freezes (1h)" warn "watch off" "M-x neomoon-freeze-watch-mode in Neomoon" --open ($dir | path join freeze-gaps.log)
-    } else {
-        check Neomoon neomoon.freeze "freezes (1h)" (if $gaps > 0 { "warn" } else { "ok" }) $"($gaps) gaps over 1 s in the last hour" "M-x neomoon-freeze-report" --open ($dir | path join freeze-gaps.log)
-    }
     let cache = $dir | path join api-schema.json
     let cached = file-age $cache
     let source = file-age ($HERE | path join emacs-next neomoon-core.el)
@@ -641,7 +611,7 @@ def neomoon [p: record]: nothing -> list<record> {
     }
     let over = $p.wisps_overflow? | default 0
     let wisps = if $over > 0 { check Neomoon neomoon.wisps "wisps" warn $"($over) agents have no wisp: all four slots are taken" "agents beyond four live ones show as +N in a wisp's label" } else { check Neomoon neomoon.wisps "wisps" ok "every live agent has a wisp" }
-    [$daemon $messages $watched $portal $freeze $schema $which $regions $wisps (rpc-row)]
+    [$daemon $messages $schema $which $regions $wisps (rpc-row)]
 }
 
 # --- Roles ---
