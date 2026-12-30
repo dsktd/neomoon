@@ -40,7 +40,7 @@ OPERATOR = """
 Neomoon 2.0 runs you, in a sandbox on the host. No permission is asked and no command is refused: what is not in the
 sandbox is what you may not touch. You can write in ~/claude in: _tools/neomoon and _tools/dotfiles with their git data,
 context, design, .build, operator (your workspaces: operator/<item>/neomoon), and of .services in mechanic, bus,
-neomoon, locks and host/requests. You can read .services/update, manager, usage-db, identities and host/results. niri's files, the
+neomoon, locks and host/requests. You can read .services/update, manager, usage-db, identities and host/results. niri's files, doom, the
 hooks and the config of the clones, and the user's words on the bus are read-only. Nothing else of ~/claude is here: a
 folder that is missing is missing here, not on the host. So the gauge's findings about other services say nothing.
 
@@ -116,11 +116,12 @@ def mechanic(base):
     clones = [clone_of(tools / name) for name in ("neomoon", "dotfiles")]
     rw = [tools / "neomoon", tools / "dotfiles", *clones, work]
     rw += [CLAUDE / name for name in ("context", "design", ".build")]
-    rw += [own, bus, SERVICES / "neomoon", SERVICES / "locks", requests]
+    rw += [own, SERVICES / "neomoon", SERVICES / "locks", requests]
     niri = tools / "dotfiles/modules/wm/niri"
     if not niri.is_dir():
         sys.exit(f"{niri} is gone: niri obeys its files at once, so say where they are now")
-    fixed = [(tools / "dotfiles", niri), (own, own / "stream")]
+    # the host's Emacs loads the other
+    fixed = [(tools / "dotfiles", niri), (tools / "dotfiles", tools / "dotfiles/doom"), (own, own / "stream")]
     # a folder among the requests to the host is for what only the user may ask
     theirs = [(requests, folder) for folder in requests.iterdir() if folder.is_dir()]
     if not theirs:
@@ -129,10 +130,21 @@ def mechanic(base):
     for clone in clones:
         (clone / "hooks").mkdir(exist_ok=True)
         fixed += [(clone, clone / "hooks"), (clone, clone / "config")]
-    # the user's words to any role
-    for role in bus.iterdir():
-        fixed += [(bus, role / name) for name in ("user", "user-state") if (role / name).is_dir()]
-    ro = [SERVICES / name for name in ("update", "manager", "usage-db", "identities", "host/results")]
+    # where git looks for its config
+    for checkout in (tools / "neomoon", tools / "dotfiles"):
+        if (checkout / ".git").is_file():
+            gitdir = Path((checkout / ".git").read_text().removeprefix("gitdir:").strip())
+            fixed += [(checkout, checkout / ".git"), (clone_of(checkout), checkout / gitdir / "commondir")]
+    # the bus: a message goes into a box that is there; the user's words are read-only, also in the box of a role that
+    # has none yet, and no box can be made for a later one
+    for box in sorted(bus.iterdir()):
+        if (box / "inbox.jsonl").is_file():
+            rw.append(box)
+            if box.name != "user":
+                for name in ("user", "user-state"):
+                    (box / name).mkdir(exist_ok=True)
+                    fixed.append((box, box / name))
+    ro = [bus] + [SERVICES / name for name in ("update", "manager", "usage-db", "identities", "host/results")]
     for folder in [work, *rw, *ro, own / "stream"]:
         folder.mkdir(parents=True, exist_ok=True)
     for path in [*rw, *ro, *(path for _, path in fixed)]:
@@ -143,6 +155,8 @@ def mechanic(base):
     (base / "nothing").touch()
     hidden = [f for f in [SERVICES / "usage-db/env", *own.glob("*-token")] if f.exists()]
     masks = [f"{base}/nothing:{f}" for f in hidden]
+    # its pipe takes the user's words, and a read-only mount does not keep a pipe from being written to
+    masks.append(f"{base}/empty:{SERVICES}/manager/stream")
     config = CLAUDE / ".build/wow-addons/config"
     if config.is_dir():
         rw += below(CLAUDE / ".build", config)
@@ -161,7 +175,7 @@ def mechanic(base):
     # the plugin without the servers that read the bus, as 2.0 does that, and without the editor's
     plugin = base / "plugin"
     shutil.rmtree(plugin, ignore_errors=True)
-    shutil.copytree(LAUNCHER / "container/channels/neomoon", plugin)
+    shutil.copytree(LAUNCHER / "container/channels/neomoon", plugin, symlinks=True)
     servers = json.loads((plugin / ".mcp.json").read_text())["mcpServers"]
     (plugin / ".mcp.json").write_text(json.dumps({"mcpServers": {"git": servers["git"]}}))
 
