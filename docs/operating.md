@@ -571,6 +571,20 @@ A wanted session whose turn ended because the API could not be reached is sent o
 again; one that the API did not serve (a 5xx) after 1, 5 and 15 minutes. After three times without a turn that
 works it is left alone. A usage limit or a refused login is the user's to settle, and nothing is sent then.
 
+A role of 2.0 on a tab of the editor, to talk to for some days (`stop` as the last word ends it for good):
+
+```nix
+programs.neomoon.roleSettings.trial = { name = "Trial"; status = "active"; session.v2 = true; };
+programs.neomoon.screen.slots.dev.roles = [ "manager" "mechanic" "trial" ];
+```
+
+```nu
+python3 -I ~/claude/_tools/neomoon/core/neomoon/sandbox/trial.py   # makes it, signs it in once, starts it
+```
+
+Its tab comes with the next start of the editor's and the manager's containers. It can write in `~/claude/trial`
+alone, and reads the launcher's checkout.
+
 ## `neom-report`
 
 ```nu
