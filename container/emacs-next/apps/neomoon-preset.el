@@ -417,15 +417,57 @@ A load is told with the newest job that runs, so without one it is not."
      (neomoon-focus-set (alist-get 'where job) (alist-get 'id job)) (neomoon-region-show 'main))
     (`(,_ ,help . ,_) (message "%s" help))))
 
+;; What is left of the plan, for the whole host too: a ring, the percentage, the time to the reset
+;; (the user, 12-29).
+(defvar neomoon-preset--usage-now nil "What the tab bar says of the plan, as `neomoon-preset--usage' gives it.")
+
+(defun neomoon-preset--usage ()
+  "What is left of the plan, (RING LEFT TIME SHORT HELP), or nil.
+It is the limit with the least left; one past its reset is not told, as its
+figure is old.  SHORT: it runs out before the reset."
+  (let* ((now (float-time))
+         (limits (cl-loop for (key . name) in '((five_hour . "5 hours") (seven_day . "Week"))
+                          for doc = (neomoon-get "usage" key) for used = (alist-get 'used doc) for reset = (alist-get 'resets_at doc)
+                          when (and (numberp used) (numberp reset) (> reset now))
+                          collect (let ((end (alist-get 'exhausted_at doc)))
+                                    (list (max 0 (- 100 (round used))) reset (and (numberp end) (< end reset)) name)))))
+    (pcase (car (sort (copy-sequence limits) (lambda (a b) (< (car a) (car b)))))
+      (`(,left ,reset ,short . ,_)
+       (let ((minutes (ceiling (- reset now) 60)))
+         (list (string (aref "○◔◑◕●" (round left 25))) (number-to-string left)
+               (cond ((>= minutes 2880) (format "%dd" (round minutes 1440))) ((>= minutes 60) (format "%dh" (round minutes 60)))
+                     (t (format "%dm" minutes)))
+               short
+               (mapconcat (pcase-lambda (`(,left ,reset ,short ,name))
+                            (format "%s: %d%% left, resets %s%s" name left (format-time-string "%a %H:%M" reset)
+                                    (if short ", runs out before" "")))
+                          limits "; ")))))))
+
+(defun neomoon-preset--usage-show ()
+  "Say what is left of each limit and when it resets."
+  (interactive)
+  (message "%s" (nth 4 neomoon-preset--usage-now)))
+
+(defun neomoon-preset--usage-tab ()
+  "What is left of the plan as an item of the tab bar."
+  (pcase neomoon-preset--usage-now
+    (`(,ring ,left ,time ,short ,help)
+     `((neomoon-usage menu-item
+                      ,(concat (propertize (concat ring " " left)
+                                           'face (neomoon-preset--tab-face `((:inherit neomoon-time :foreground ,(neomoon-theme-color (if short 'warn 'text))))))
+                               (propertize (concat " · " time " ") 'face (neomoon-preset--tab-face '(neomoon-time))))
+                      neomoon-preset--usage-show :help ,help)))))
+
 (defun neomoon-preset-slot-tab ()
-  "The end of the tab bar: what presses on the machine, then the slot's name.
+  "The end of the tab bar: what presses on the machine, the plan, the slot's name.
 The name is yellow with live code, else green: the slots look alike
 otherwise, and a glance at the bar tells them apart."
   (append
    (pcase neomoon-preset--machine-now
      (`(,text ,help . ,_)
-      `((neomoon-machine menu-item ,(propertize (concat text " ") 'face (neomoon-preset--tab-face '(neomoon-time)))
+      `((neomoon-machine menu-item ,(propertize (concat text "  ") 'face (neomoon-preset--tab-face '(neomoon-time)))
                          neomoon-preset--machine-show :help ,help))))
+   (neomoon-preset--usage-tab)
    (neomoon-preset--slot-name-tab)))
 
 (defun neomoon-preset--slot-name-tab ()
@@ -492,8 +534,9 @@ A frame that has ROLE already is raised."
 
 (defun neomoon-preset--role-tabs-changed ()
   "Draw the tab bar again when a tab's state is not the one drawn."
-  (setq neomoon-preset--machine-now (neomoon-preset--machine))
-  (let ((sig (list (take 2 neomoon-preset--machine-now) (neomoon-focus-role) (mapcar (lambda (r) (cons r (neomoon-preset--role-tabs-state r)))
+  (setq neomoon-preset--machine-now (neomoon-preset--machine)
+        neomoon-preset--usage-now (neomoon-preset--usage))
+  (let ((sig (list (take 2 neomoon-preset--machine-now) neomoon-preset--usage-now (neomoon-focus-role) (mapcar (lambda (r) (cons r (neomoon-preset--role-tabs-state r)))
                                                       (neomoon-board-session-roles)))))
     (unless (equal sig neomoon-preset--role-tabs-sig)
       (setq neomoon-preset--role-tabs-sig sig)

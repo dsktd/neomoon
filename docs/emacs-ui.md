@@ -30,7 +30,7 @@ the check under each rule; a view that fails one is a bug.
    Example: the board checks `display-graphic-p` before drawing graphics.
    Check: `emacsclient -t` in the editor container shows everything readable; resize to 40 columns and to 4K; no unreadable box drawing or missing image.
 10. **One label per window.** Every view names itself and gives its state in one place: its header line, in its role's colour (`neomoon-frame`'s regions). Besides that a header line holds only a row of controls that must stay in view; no key hints. The phone has no room for labels: the strip names the role in focus and its state, and its header lines are rows of pills under the same rule.
-    The tab bar tells what holds for the whole host (the slot's name), the transcript's header line below it only what holds for its agent (the context meter).
+    The tab bar tells what holds for the whole host (the slot's name, what is left of the plan's usage), the transcript's header line below it only what holds for its agent (the context meter).
     Check: by hand, `neomoond rpc call window get` shows each view's header line naming it, and no window shows two labels.
 
 ## Timers and viewport

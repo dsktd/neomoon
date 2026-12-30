@@ -118,6 +118,23 @@ one unread reply, scout idle; the manager in focus."
                                  (neomoon-state-load "machine" (neomoon-preset--machine-read nil))
                                  collect (neomoon-get "machine" 'load)))))))))
 
+(ert-deftest neomoon-preset-usage-tells-the-limit-with-the-least-left-and-its-reset ()
+  (neomoon-preset-role-tabs-test--with
+   (cl-flet ((says (five week)
+               (neomoon-state-load "usage" `((five_hour . ,five) (seven_day . ,week)))
+               (take 4 (neomoon-preset--usage)))
+             (limit (used hours &optional end)
+               `((used . ,used) (resets_at . ,(+ (float-time) (* 3600 hours))) (exhausted_at . ,(and end (+ (float-time) (* 3600 end)))))))
+     (should-not (says nil nil))
+     (should-not (says nil (limit 74.0 -1)))   ; the figure of the week before
+     (should (equal '("◔" "26" "12h" nil) (says nil (limit 74.0 11.8))))
+     (should (equal '("◑" "42" "40m" nil) (says (limit 58.0 0.66) (limit 10.0 80))))
+     (should (equal '("○" "5" "3d" t) (says (limit 20.0 2) (limit 95.0 72 10))))
+     (neomoon-preset--role-tabs-changed)
+     (let ((item (assq 'neomoon-usage (neomoon-preset-slot-tab))))
+       (should (equal "○ 5 · 3d " (substring-no-properties (nth 2 item))))
+       (should (string-match-p "5 hours: 80% left.*Week: 5% left.*runs out before" (plist-get (nthcdr 4 item) :help)))))))
+
 (ert-deftest neomoon-preset-role-tabs-the-header-names-only-a-role-the-tabs-do-not-point-at ()
   (neomoon-preset-role-tabs-test--with
    (neomoon-state-load "ui/focus" '((role . "mechanic")))
