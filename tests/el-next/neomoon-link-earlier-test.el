@@ -101,11 +101,57 @@
     (should-not got)
     (should-not writes)))
 
+(defun neomoon-earlier-test--want (n)
+  "Have the session want N blocks."
+  (neomoon-state-set-meta "session/t" (plist-put (copy-sequence (neomoon-state-meta "session/t")) :want n)))
+
+(ert-deftest neomoon-earlier-a-refill-goes-on-when-its-link-is-back ()
+  "The other host's containers restarted in the middle of it: that was reported
+as a fault, and the older turns stayed away (12-30)."
+  (neomoon-earlier-test--with
+    (let* ((said nil) (jobs nil) (neomoon-report-functions (list (lambda (_k _s message &rest _) (push message said)))))
+      (cl-letf (((symbol-function 'neomoon-defer) (lambda (fn _s name) (push (cons name fn) jobs))))
+        (cl-flet ((run () (funcall (cdr (assoc '(neomoon-shim-refill "session/t") (prog1 jobs (setq jobs nil)))))))
+          (neomoon-earlier-test--want 4)
+          (neomoon-shim--refill conn)
+          (answer nil)                                   ; the socket closed
+          (setf (neomoon-shim--conn-closer conn) nil)    ; and the link with it
+          (setq writes nil)
+          (run)
+          (should-not (or said writes jobs))
+          (setf (neomoon-shim--conn-closer conn) t)
+          (neomoon-shim-line conn "{\"ok\":true}")
+          (run)
+          (should (equal (car writes) '("turn" "t0")))
+          (answer (neomoon-earlier-test--reply "t0" 0 1))
+          (should (equal (ids) '("b0" "b1" "b2" "b3")))
+          (should-not said))))))
+
+(ert-deftest neomoon-earlier-a-refill-that-fails-twice-on-a-live-link-is-a-fault ()
+  (neomoon-earlier-test--with
+    (let* ((said nil) (jobs nil) (neomoon-report-functions (list (lambda (_k _s message &rest _) (push message said)))))
+      (cl-letf (((symbol-function 'neomoon-defer) (lambda (fn _s _name) (push fn jobs))))
+        (neomoon-earlier-test--want 4)
+        (neomoon-shim--refill conn)
+        (answer nil)
+        (should-not said)
+        (funcall (pop jobs))
+        (answer nil)
+        (should (equal said '("session/t: refilled to 2 of 4 blocks")))
+        (should-not jobs)))))
+
+(ert-deftest neomoon-earlier-a-restart-in-the-middle-of-a-refill-keeps-its-target ()
+  (neomoon-earlier-test--with
+    (neomoon-earlier-test--want 4)
+    (neomoon-shim-line conn (neomoon-earlier-test--snapshot "e2" 2 2))
+    (should (= (plist-get (neomoon-state-meta "session/t") :want) 4))))
+
 (ert-deftest neomoon-earlier-a-turn-the-journal-lost-ends-the-transcript ()
   "The owner lists it but its file was rotated away: no repair, and no more asking."
   (neomoon-earlier-test--with
     (let* ((said nil) (neomoon-report-functions (list (lambda (_k _s message &rest _) (push message said)))))
-      (neomoon-shim--refill conn 99)
+      (neomoon-earlier-test--want 99)
+      (neomoon-shim--refill conn)
       (answer "{\"type\":\"turn\",\"id\":\"t0\",\"error\":\"no such turn\"}")
       (should-not said)
       (should-not (neomoon-shim-earlier-id "session/t"))

@@ -153,7 +153,11 @@ a delta once per op of `neomoon-state-ops'."
   (or (neomoon-shim--conn-doc conn) (format "session/%s" (neomoon-shim--conn-role conn))))
 
 (defun neomoon-shim--note (conn state)
-  "Write the link document of CONN: STATE, the last resync line, the count."
+  "Write the link document of CONN: STATE, the last resync line, the count.
+A link that is live goes on with the refill that its loss had stopped."
+  (let ((key (neomoon-shim-key conn)))
+    (when (and (eq state 'live) (< (length (neomoon-get key 'blocks)) (or (plist-get (neomoon-state-meta key) :want) 0)))
+      (neomoon-defer (lambda () (neomoon-shim--refill conn)) 0.5 (list 'neomoon-shim-refill key))))
   (neomoon-state-load (format "ui/shim/%s" (neomoon-shim--conn-role conn))
                  `((state . ,state) (text . ,(or (neomoon-shim--conn-why conn) ""))
                    (resyncs . ,(neomoon-shim--conn-resyncs conn)))))
@@ -204,15 +208,15 @@ A turn is known by its start: a shorter journal numbers them anew."
 
 (defun neomoon-shim--snapshot (conn msg)
   "Take the snapshot MSG; of the same epoch, the blocks held below its base stay.
-Of a new epoch, held blocks of turns it does not list stay under `older'; the
-others count for `:want', the most of the epoch: fewer blocks start the refill."
+Of a new epoch, held blocks of turns it does not list stay under `older' and
+leave `:want', the most the session had: with fewer blocks the refill starts."
   (let* ((state (alist-get 'state msg)) (key (neomoon-shim-key conn))
          (v (or (alist-get 'v msg) (alist-get 'v (alist-get 'session state))))
          (epoch (alist-get 'epoch msg)) (meta (neomoon-state-meta key)) (was (plist-get meta :epoch))
          (base (or (alist-get 'blocks_base msg) 0)) (lo (or (plist-get meta :base) 0))
          (held (neomoon-get key 'blocks))
          (gone (and was (not (equal was epoch)) (neomoon-shim--gone key (alist-get 'turns state))))
-         (want (max (- (length held) (length gone)) (or (and (equal was epoch) (plist-get meta :want)) 0)))
+         (want (- (max (length held) (or (plist-get meta :want) 0)) (length gone)))
          (kept (and (equal was epoch) (<= lo base (+ lo (length held))) (seq-take held (- base lo)))))
     (if (and (integerp v) (> v neomoon-shim-version))
         (neomoon-shim--refuse conn v)
@@ -229,8 +233,6 @@ others count for `:want', the most of the epoch: fewer blocks start the refill."
                                                        (or (neomoon-shim--conn-why conn) "snapshot"))))
       (neomoon-state-load key state (list :epoch epoch :seq (alist-get 'seq msg)
                                      :base (if kept lo base) :want want))
-      (when (< (length (alist-get 'blocks state)) want)
-        (neomoon-defer (lambda () (neomoon-shim--refill conn want)) 0.5 (list 'neomoon-shim-refill key)))
       (setf (neomoon-shim--conn-backoff conn) 1)
       (neomoon-shim--note conn 'live)
       (when (gethash conn neomoon-shim--windowed) (neomoon-shim--fill conn)))))
@@ -292,12 +294,22 @@ The plain snapshot that comes back holds the older turns (the owner's 20)."
          (i (seq-position turns held (lambda (x id) (equal (alist-get 'id x) id)))))
     (and i (> i 0) (not (plist-get meta :lost)) (> (or (plist-get meta :base) 0) 0) (alist-get 'id (nth (1- i) turns)))))
 
-(defun neomoon-shim--refill (conn want &optional stuck)
-  "Hold CONN's earlier turns until it has WANT; STUCK: the last ask held none."
-  (let* ((key (neomoon-shim-key conn)) (id (neomoon-shim-earlier-id key)) (have (length (neomoon-get key 'blocks))))
-    (cond ((or (>= have want) (plist-get (neomoon-state-meta key) :lost)))
-          ((and id (not stuck)) (neomoon-shim-earlier (neomoon-shim--conn-role conn) id (lambda (held) (neomoon-shim--refill conn want (not (and held (> held 0)))))))
-          (t (neomoon-report 'resync "neomoon-shim" (format "%s: refilled to %d of %d blocks" key have want))))))
+(defun neomoon-shim--refill (conn &optional failed)
+  "Hold CONN's earlier turns until it has `:want'.
+FAILED is the number of asks in a row that held none.  One may fail as the
+link goes, before the link knows: only a second on a live link is a fault."
+  (let* ((key (neomoon-shim-key conn)) (id (neomoon-shim-earlier-id key)) (have (length (neomoon-get key 'blocks)))
+         (meta (neomoon-state-meta key)) (want (or (plist-get meta :want) 0)))
+    (cond ((or (>= have want) (plist-get meta :lost) (eql 0 (plist-get meta :base))
+               (not (and (plist-get meta :seq) (neomoon-shim--conn-closer conn)))))   ; `neomoon-shim--note' goes on
+          ((or (null id) (eql failed 2))
+           (neomoon-report 'resync "neomoon-shim" (format "%s: refilled to %d of %d blocks" key have want)))
+          (t (neomoon-shim-earlier
+              (neomoon-shim--conn-role conn) id
+              (lambda (held)
+                (cond ((and held (> held 0)) (neomoon-shim--refill conn))
+                      (failed (neomoon-shim--refill conn 2))
+                      (t (neomoon-defer (lambda () (neomoon-shim--refill conn 1)) 5 (list 'neomoon-shim-refill key))))))))))
 
 (defun neomoon-shim-earlier (role id callback)
   "Ask ROLE's owner for the turn ID, the newest one not held, and hold it.
