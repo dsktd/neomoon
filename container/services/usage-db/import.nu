@@ -22,10 +22,10 @@
 #
 # Other Claude state directories (a colon-separated USAGE_EXTRA_ROOTS, each laid out like
 # ~/.claude: usage.jsonl and projects/; the mechanic's, mounted read-only) are imported
-# the same way. Their samples resume from `meta` key `lines:<root>`, and each session's
-# name (the transcript's last agent-name record) is added to `agent_runs` as a run in state
-# 'external', since `claude agents` only knows this container's sessions; readers tell the
-# sessions apart by that name.
+# the same way. Their samples resume from `meta` key `lines:<root>`, and each session is added
+# to `agent_runs` as a run in state 'external', named after the role in the directory's name
+# (`<role>-claude`), since `claude agents` only knows this container's sessions; readers tell
+# the sessions apart by that name.
 #
 # Repairs: the mechanic's records (~/claude/.services/mechanic/repairs.jsonl, or
 # USAGE_REPAIRS) are copied into `repairs` on every run, replacing the table's rows (the file
@@ -339,15 +339,11 @@ def transcripts [projects: path]: nothing -> list<path> {
     glob ($projects | path join "*" "*.jsonl") | append (glob ($projects | path join "*" "*" subagents "*.jsonl"))
 }
 
-# Record the session a transcript of another state directory belongs to, under its name
-def note-external-session [file: path, db: path] {
-    let name = ^grep '"type":"agent-name"' $file | complete
-    if $name.exit_code != 0 { return }
-    let r = $name.stdout | lines | last | from json
-    if $r.sessionId? == null or $r.agentName? == null { return }
+# Record the session of a transcript of another state directory under the role the directory is named after
+def note-external-session [file: path, role: string, db: path] {
     sql $db "insert or ignore into agent_runs (session_id, name, kind, started_at, state, last_seen)
-        values (:sid, :name, 'external', (select min(ts) from messages where session_id = :sid), 'external', :now)" -p {
-        sid: $r.sessionId, name: $r.agentName, now: (date now | epoch-secs)
+        select session_id, :role, 'external', min(ts), 'external', :now from messages where session_id = :sid group by session_id" -p {
+        sid: ($file | path parse | get stem), role: $role, now: (date now | epoch-secs)
     } | ignore
 }
 
@@ -408,7 +404,8 @@ def main [
         import-samples ($root | path join usage.jsonl) $db $"lines:($root)"
         let files = transcripts ($root | path join projects)
         report $db $"($files | length) transcripts of ($root)" {
-            for f in $files { import-transcript $f $db; note-external-session $f $db }
+            let role = $root | path basename | str replace -r '-claude$' ""
+            for f in $files { import-transcript $f $db; note-external-session $f $role $db }
         }
     }
     import-agents $db

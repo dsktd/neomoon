@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 USAGE_DB = Path(__file__).resolve().parents[2] / "container/services/usage-db"
@@ -128,6 +129,25 @@ class ImportAgents(unittest.TestCase):
             with self.subTest(answer=answer):
                 self.run_import(answer)
                 self.assertEqual(self.query("select count(*) from agent_runs"), [(1,)])
+
+    def test_another_roles_session_is_named_after_its_folder(self):
+        root = self.dir / "mechanic-claude"
+        folder = root / "projects/-home-role"
+        folder.mkdir(parents=True)
+        record = {
+            "type": "assistant",
+            "timestamp": "2026-12-30T00:00:00Z",
+            "sessionId": "s1",
+            "message": {"id": "m1", "model": "claude-opus-5", "usage": {"output_tokens": 5}},
+        }
+        (folder / "s1.jsonl").write_text(json.dumps(record) + "\n")
+        (folder / "empty.jsonl").write_text("{}\n")
+        with unittest.mock.patch.dict(os.environ, USAGE_EXTRA_ROOTS=str(root)):
+            self.run_import([])
+        self.assertEqual(
+            self.query("select session_id, name, kind, started_at from agent_runs"),
+            [("s1", "mechanic", "external", 1798588800)],
+        )
 
 
 if __name__ == "__main__":
