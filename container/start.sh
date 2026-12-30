@@ -221,8 +221,9 @@ $m_watch
 WATCH
 
 # The role's own Claude sign-in for Neomoon's view (services/signin/broker.py); the primary role's is
-# the service `signin`, and a pane's is that of the container it sits in.
-if [ "$m_seat" != pane ] && [ "$role" != "$primary" ]; then
+# the service `signin`, and a pane's is that of the container it sits in. The sign-in of a role that
+# 2.0 runs is not in its container.
+if [ "$m_seat" != pane ] && [ "$role" != "$primary" ] && [ "$m_v2" != true ]; then
 	mkdir -p "$HOME/claude/.services/signin"
 	SIGNIN_ROLE=$role SIGNIN_DIR="$HOME/claude/.services/signin" SIGNIN_SESSION=$state_dir \
 		python3 -I "$here/services/signin/broker.py" >/dev/null 2>&1 &
@@ -232,7 +233,8 @@ fi
 # `session.v2`: 2.0 runs the session on the host and serves the role's shim socket. This container keeps
 # what runs beside it and never starts one; a session here would answer the user too.
 if [ "$m_v2" = true ]; then
-	rm -f "$state_dir/session-running" # of the last session here: the editor would still go by it
+	# of the last session here: the editor and the phone would still go by them
+	rm -f "$state_dir/session-running" "$HOME/claude/.services/busy/$role.json"
 	trap 'kill $!; exit 0' TERM
 	sleep infinity 9>&- &
 	wait $!
