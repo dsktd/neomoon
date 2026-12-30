@@ -603,11 +603,13 @@ programs.neomoon.screen.slots.dev.roles = [ "manager" "mechanic" "trial" ];
 ```
 
 ```nu
-python3 -I ~/claude/_tools/neomoon/core/neomoon/sandbox/trial.py   # makes it, signs it in once, starts it
+python3 -I ~/claude/_tools/neomoon/core/neomoon/sandbox/trial.py   # makes it, signs it in once, (re)starts it
 ```
 
-`neom container restart <role>` also stops and starts the 2.0 session of a role that is
-signed in there; a turn it is in is cut, and the conversation goes on. An update of the images, the phone's recreate
+`neom container restart <role>` also restarts the 2.0 session of a role that is
+signed in there; a turn it is in is cut, and the conversation goes on. The new spec is made first: if the newest
+generation refuses it, or is too old to take it (`unexpected argument '--new'`: `neomoon-v2-add`), the session runs on
+with its old spec and the command fails. An update of the images, the phone's recreate
 and a restart of all containers leave that session alone.
 
 `neom session attach <role>` for such a role prints what its session does and says each line you type to it as your

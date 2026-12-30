@@ -47,6 +47,10 @@ enum Command {
         session: String,
         /// The role's spec, a JSON file.
         spec: PathBuf,
+        /// A spec that takes the place of `spec` once it is accepted, and of a unit that is alive. A refused one
+        /// changes nothing.
+        #[arg(long)]
+        new: Option<PathBuf>,
         /// No systemd and no pasta, for a container: stays until claude ends.
         #[arg(long)]
         plain: bool,
@@ -88,8 +92,9 @@ fn main() -> Result<()> {
             dir,
             session,
             spec,
+            new,
             plain,
-        } => Store::open(&dir)?.start(&session, &spec, mode(plain))?,
+        } => Store::open(&dir)?.start(&session, &spec, new.as_deref(), mode(plain))?,
         Command::Stop { dir, session } => Store::open(&dir)?.stop(&session)?,
         Command::Login { dir, spec, plain } => {
             let args = Store::open(&dir)?

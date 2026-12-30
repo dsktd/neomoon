@@ -448,6 +448,42 @@ fn an_idle_session_rests_until_something_is_said_to_it() {
     assert!(input.contains("are you there?"));
 }
 
+#[test]
+fn a_refused_new_spec_leaves_the_session_running() {
+    let mut world = World::new("refused");
+    world.serve();
+    assert!(world.by_hand("start"));
+    let file = world.root.join("role.json");
+    let old = fs::read_to_string(&file).unwrap();
+    let new = world.root.join("role.json.new");
+    let replace = |text: &str| {
+        fs::write(&new, text).unwrap();
+        let mut command = world.neomoon();
+        command.arg("start").arg(world.root.join("state")).arg("s");
+        command.arg(&file).arg("--new").arg(&new);
+        command.output().unwrap()
+    };
+    let mut spec: Value = serde_json::from_str(&old).unwrap();
+    spec["ro"] = json!([]);
+    let refused = replace(&spec.to_string());
+    let why = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success() && why.contains("make the spec anew"),
+        "{why}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), old);
+    assert_eq!(world.wanted()["s"]["alive"], true);
+    let unit = fs::read_to_string(world.root.join("unit")).unwrap();
+    assert_eq!((unit.trim(), world.starts()), ("active", 1));
+
+    // an accepted one takes the place of the run
+    spec = serde_json::from_str(&old).unwrap();
+    spec["rest"] = json!(false);
+    assert!(replace(&spec.to_string()).status.success());
+    assert_eq!(fs::read_to_string(&file).unwrap(), spec.to_string());
+    assert_eq!(world.starts(), 2);
+}
+
 /// A new version may ask more of a spec than the one that made it.
 #[test]
 fn a_session_from_an_old_spec_is_served_until_it_ends() {

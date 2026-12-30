@@ -103,7 +103,7 @@ def main [] {
         assert equal $r.exit_code 0 $r.stderr
         open --raw ($dir | path join calls.log) | lines | where $it starts-with "trial " | str trim
     }
-    assert equal (do $restarted mechanic) ["trial mechanic stop" "trial mechanic"]
+    assert equal (do $restarted mechanic) ["trial mechanic"]
     assert equal (do $restarted mechanic "--no-gate") []
     rm ($new | path join .credentials.json)
     assert equal (do $restarted mechanic) []

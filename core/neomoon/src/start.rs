@@ -67,6 +67,17 @@ fn unit_alive(unit: &str) -> Result<bool> {
     Ok(unit_state(unit)? != Unit::Gone)
 }
 
+/// Stop the unit, if it is there: then none is alive.
+fn end_unit(unit: &str) -> Result<bool> {
+    if unit_alive(unit)? {
+        let status = Command::new("systemctl")
+            .args(["--user", "stop", unit])
+            .status()?;
+        ensure!(status.success(), "systemctl stop {unit} failed");
+    }
+    Ok(false)
+}
+
 /// The session's lock file and, when nobody holds it, the lock. Only a plain run holds it for long:
 /// any other holder is waited for, for as long as `patience`.
 fn alive_lock(
@@ -285,16 +296,25 @@ impl Store {
     }
 
     /// Start claude, or the program, on a new run. A unit is left running and is wanted from now on; a plain run is
-    /// waited for.
+    /// waited for. With `new`, that spec is put in `spec_file`'s place if it is accepted, and a unit that is alive is
+    /// ended for it, under the lock and still wanted.
     pub fn start(
         &mut self,
         session: &str,
         spec_file: &Path,
+        new: Option<&Path>,
         mode: Mode,
     ) -> Result<()> {
-        let spec = self.load_spec(spec_file)?;
+        let spec = self.load_spec(new.unwrap_or(spec_file))?;
         spec.startable()?;
-        let (run, lock) = self.claim(session, &spec.role, mode, unit_alive)?;
+        let alive = match new {
+            Some(new) => {
+                fs::rename(new, spec_file)?;
+                end_unit
+            }
+            None => unit_alive,
+        };
+        let (run, lock) = self.claim(session, &spec.role, mode, alive)?;
         let unit = self.unit_name(session)?;
         let args = self.command(&spec, session, mode)?;
         if mode == Mode::Unit {
@@ -383,10 +403,7 @@ impl Store {
             }
             bail!("{session} has no run that is alive");
         }
-        let status = Command::new("systemctl")
-            .args(["--user", "stop", &unit])
-            .status()?;
-        ensure!(status.success(), "systemctl stop {unit} failed");
+        end_unit(&unit)?;
         Ok(())
     }
 }

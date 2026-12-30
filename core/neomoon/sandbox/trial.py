@@ -1,6 +1,6 @@
 # python3 -I trial.py [<role>] [start | stop | spec <folder>]: on the host, a role that 2.0 runs and 1.0's screens show, on a
 # tab of its own. `start` makes what the role needs, signs it in once and starts it; `serve` keeps it running from then on.
-# `stop` ends the session for good, `spec` only makes one for a container (`neomoon start --plain`).
+# `start` restarts one that runs, and only once the newest generation accepts its new spec. `stop` ends the session for good, `spec` only makes one for a container (`neomoon start --plain`).
 #
 # The roles: `trial` when none is named, an ordinary session to talk to, and `mechanic`, the operator. Needs
 # programs.neomoon.v2Trial and `session.v2` for the role (docs/operating.md).
@@ -204,14 +204,14 @@ PACKAGES = {"mechanic": f"{RUNTIME} nixpkgs#gawk nixpkgs#util-linux nixpkgs#diff
 
 
 def spec(role, base, mode):
-    """The test role's spec, with what makes it this role on 1.0's screens."""
-    run("sh", HERE / "test-role.sh", base, mode, PACKAGES=PACKAGES.get(role, ""))
+    """The test role's spec, with what makes it this role on 1.0's screens, beside role.json: one that runs is in use."""
+    file = base / "role.json.new"
+    run("sh", HERE / "test-role.sh", base, mode, PACKAGES=PACKAGES.get(role, ""), SPEC=str(file))
     for folder in (SERVICES / role / "stream", SERVICES / "bus" / role):
         folder.mkdir(parents=True, exist_ok=True)
     words = V2 / "words" / role
     for folder in ("user/host", "user/neomoon-desktop", "user-state"):
         (words / folder).mkdir(parents=True, exist_ok=True)
-    file = base / "role.json"
     made = json.loads(file.read_text())
     more = ROLES[role](base)
     for key in ("ro", "rw"):
@@ -233,7 +233,6 @@ def spec(role, base, mode):
         },
     }
     file.write_text(json.dumps(made, indent=2) + "\n")
-    print(f"spec: {file}")
     return file
 
 
@@ -253,17 +252,18 @@ def main(*args):
     if verb not in ("start", "stop", "spec") or len(args) != (2 if verb == "spec" else min(1, len(args))):
         sys.exit(f"trial.py [{' | '.join(ROLES)}] [start | stop | spec <folder>]")
     if verb == "spec":
-        spec(role, Path(args[1]).absolute(), "plain")
+        new = spec(role, Path(args[1]).absolute(), "plain")
+        print(f"spec: {new.replace(new.with_name('role.json'))}")
     elif verb == "stop":
         run(newest(), "stop", STATE, role)
     else:
         neomoon = newest()
-        file = spec(role, V2 / role, "unit")
+        new = spec(role, V2 / role, "unit")
         follow(role)
-        if not (file.parent / "home/.claude/.credentials.json").exists():
+        if not (new.parent / "home/.claude/.credentials.json").exists():
             print(f"the role {role} is not signed in yet")
-            run(neomoon, "login", STATE, file)
-        run(neomoon, "start", STATE, role, file)
+            run(neomoon, "login", STATE, new)
+        run(neomoon, "start", STATE, role, new.with_name("role.json"), "--new", new)
 
 
 if __name__ == "__main__":

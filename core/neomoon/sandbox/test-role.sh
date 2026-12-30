@@ -2,7 +2,7 @@
 # sh test-role.sh <folder> [plain]: make what the test role needs under <folder> and write its spec,
 # <folder>/role.json. `plain` is for a container (no pasta, no systemd). Neomoon's own state goes to
 # a folder beside these, such as <folder>/state. CLAUDE names the claude binary if not the newest
-# installed one, PACKAGES more flake references for its PATH.
+# installed one, PACKAGES more flake references for its PATH, SPEC another file for the spec.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
 mkdir -p "$1"
@@ -70,7 +70,8 @@ if [ "$mode" = plain ]; then cat /etc/resolv.conf >"$w/etc/resolv.conf"; else ec
 
 echo "You are the test role. Your call sign is heron-417." >"$w/guide.md"
 
-cat >"$w/role.json" <<EOF
+spec=${SPEC:-$w/role.json}
+cat >"$spec" <<EOF
 {
   "role": "test",
   "model": "haiku",
@@ -87,4 +88,4 @@ cat >"$w/role.json" <<EOF
   "prompt": ["$w/guide.md"]
 }
 EOF
-echo "spec: $w/role.json"
+[ -n "${SPEC:-}" ] || echo "spec: $spec"

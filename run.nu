@@ -498,9 +498,6 @@ def v2-restart [role: string] {
     if $role not-in (roles on-v2) or not ($env.HOME | path join .local state neomoon-v2 $role home .claude .credentials.json | path exists) { return }
     let trial = $SCRIPT_DIR | path join core neomoon sandbox trial.py
     log info $"Restarting the 2.0 session of ($role)"
-    # fails for a session that does not run, which the start below mends
-    let stopped = ^python3 -I $trial $role stop | complete
-    if $stopped.exit_code != 0 { log warning $"2.0 did not stop ($role): ($stopped.stderr | str trim)" }
     ^python3 -I $trial $role
 }
 # Those with a session the user can write to
