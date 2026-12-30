@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -342,39 +341,22 @@ func TestFontsServedFramedAndAuthed(t *testing.T) {
 	}
 }
 
-func TestComposeHeadlessGoesToStream(t *testing.T) {
+// 2.0 takes no words from the pipe, and a headless role of 1.0 reads its box too
+func TestComposeToAHeadlessRoleGoesToTheBox(t *testing.T) {
 	s, key, home := setup(t)
 	base := filepath.Join(home, "claude/.services/mechanic")
 	os.MkdirAll(filepath.Join(base, "stream"), 0o700)
 	os.WriteFile(filepath.Join(base, "session-mode"), []byte("headless\n"), 0o600)
-	fifo := filepath.Join(base, "stream", "in")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+	if err := syscall.Mkfifo(filepath.Join(base, "stream", "in"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	act := `{"id":"h1","kind":"compose","args":{"role":"mechanic","text":"to mechanic"}}`
-	if r := do(t, s, key, "POST", "/act", act); !strings.Contains(r.Body.String(), "not reading") {
-		t.Fatalf("no reader must fail: %s", r.Body.String())
+	do(t, s, key, "POST", "/act", `{"id":"h1","kind":"compose","args":{"role":"mechanic","text":"to mechanic"}}`)
+	files, _ := filepath.Glob(filepath.Join(base, "../bus/mechanic/user/neomoon-phone/*"))
+	if len(files) != 1 {
+		t.Fatalf("one message in the box, not %v", files)
 	}
-	got := make(chan string, 1)
-	go func() {
-		f, _ := os.Open(fifo)
-		b, _ := io.ReadAll(f)
-		got <- string(b)
-	}()
-	time.Sleep(100 * time.Millisecond)
-	act = `{"id":"h2","kind":"compose","args":{"role":"mechanic","text":"to mechanic"}}`
-	do(t, s, key, "POST", "/act", act)
-	var turn struct {
-		Message struct{ Content []struct{ Text string } }
-	}
-	if err := json.Unmarshal([]byte(<-got), &turn); err != nil || len(turn.Message.Content) != 1 {
-		t.Fatalf("stream turn: %v %+v", err, turn)
-	}
-	if text := turn.Message.Content[0].Text; !strings.Contains(text, `source="user" device="neomoon-phone"`) || !strings.HasSuffix(text, "to mechanic</channel>") {
-		t.Fatalf("stream turn: %q", text)
-	}
-	if _, err := os.Stat(filepath.Join(base, "../bus/mechanic/user/phone")); err == nil {
-		t.Fatal("a headless role's words must not sit in the bus")
+	if b, _ := os.ReadFile(files[0]); string(b) != "to mechanic" {
+		t.Fatalf("the box holds %q", b)
 	}
 }
 

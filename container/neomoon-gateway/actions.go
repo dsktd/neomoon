@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -185,9 +184,6 @@ func (a *Actor) compose(dev Device, id, role, text string, secret, spoken bool) 
 		return "", err
 	}
 	name := fmt.Sprintf("%d", a.now().UnixNano())
-	if fifo := a.headlessStream(role); fifo != "" {
-		return name, a.streamTurn(fifo, dev.Name, text, spoken)
-	}
 	if socket := boxChats()[role]; socket != "" {
 		a.boxChat(socket, role, dev.Name, text)
 		return name, nil
@@ -201,41 +197,6 @@ func (a *Actor) compose(dev Device, id, role, text string, secret, spoken bool) 
 
 // spokenNote is the value of the attribute `spoken`: it explains itself, no role's guide has to.
 const spokenNote = "dictated, all or in part: speech recognition wrote it, a wrong word may only sound like the right one"
-
-// headlessStream is the stream FIFO of ROLE when it runs headless: its claude reads no bus, only
-// that FIFO. "" for any other role.
-func (a *Actor) headlessStream(role string) string {
-	base := filepath.Join(filepath.Dir(a.bus), role)
-	mode, err := os.ReadFile(filepath.Join(base, "session-mode"))
-	if err != nil || strings.TrimSpace(string(mode)) != "headless" {
-		return ""
-	}
-	fifo := filepath.Join(base, "stream", "in")
-	if fi, err := os.Stat(fifo); err != nil || fi.Mode()&os.ModeNamedPipe == 0 {
-		return ""
-	}
-	return fifo
-}
-
-// streamTurn writes the user's words to FIFO as one stream-json user turn, marked as the user
-// channel marks them. Without a reading broker the open fails at once.
-func (a *Actor) streamTurn(fifo, device, text string, spoken bool) error {
-	attr := ""
-	if spoken {
-		attr = fmt.Sprintf(" spoken=%q", spokenNote)
-	}
-	body, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{
-		"role": "user", "content": []map[string]string{{"type": "text", "text": fmt.Sprintf(
-			"<channel source=\"user\" device=%q ts=%q%s>%s</channel>", device, a.now().Format(time.RFC3339), attr, text)}}}})
-	f, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return errors.New("compose: the stream is not reading")
-	}
-	defer f.Close()
-	syscall.SetNonblock(int(f.Fd()), false)
-	_, err = f.Write(append(body, '\n'))
-	return err
-}
 
 func (a *Actor) alarm(dev Device, to, alarm, msg string) error {
 	if !roleName.MatchString(to) {
