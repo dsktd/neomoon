@@ -46,6 +46,8 @@ pub struct Bus {
     pub inbox: String,
     /// The role's folder `stream`, where the screens read what the session does.
     pub stream: String,
+    /// The role's file `heartbeat`, by which other roles see that it is looked after.
+    pub heartbeat: String,
 }
 
 /// Open a file that others can replace: no link, and no pipe that would hold up the caller.

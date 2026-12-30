@@ -28,6 +28,7 @@ use crate::Store;
 use crate::Watch;
 use crate::immediate;
 use crate::keep::Keeper;
+use crate::rest;
 use crate::sys;
 use crate::trouble::Recovery;
 
@@ -154,19 +155,23 @@ fn answer(
     Ok(())
 }
 
-/// Do for every session what its files ask for. One that fails does not stop the others.
+/// Do for every session what its files ask for. One that fails does not stop the others. Gives the
+/// time until the next look is due, if one is.
 fn catch_up(
     store: &mut Store,
     watch: &Watch,
     pipes: &mut Pipes,
     failing: &mut Failing,
-) -> Result<()> {
+    keeper: &Keeper,
+) -> Result<Option<Duration>> {
+    let mut due = Vec::new();
     let wanted = store.wanted()?;
     pipes.keep(|id| wanted.contains_key(id));
     for session in store.sessions()? {
         let id = &session.id;
         // a spec that cannot be read is told of by the keeper
         let spec = wanted.get(id).and_then(|file| store.load_spec(file).ok());
+        let rests = spec.as_ref().is_some_and(|spec| spec.rest);
         let bus = spec.and_then(|spec| spec.bus);
         // whatever fails below: a pipe that is not read would wake this program without end
         let asked = match &bus {
@@ -185,14 +190,18 @@ fn catch_up(
             }
             // what the journal gave cause to say, and what a killed `say` left
             store.flush(id)?;
-            match &bus {
-                Some(bus) => {
-                    // first what claude did, whatever becomes of what is said to it
-                    store.show(id, Path::new(&bus.stream))?;
-                    store.take_bus(id, bus, watch)
+            if let Some(bus) = &bus {
+                // first what claude did, whatever becomes of what is said to it
+                store.show(id, Path::new(&bus.stream))?;
+                store.take_bus(id, bus, watch)?;
+                if !keeper.is_failing(id) {
+                    due.push(rest::beat(Path::new(&bus.heartbeat))?);
                 }
-                None => Ok(()),
             }
+            if rests {
+                due.extend(store.rest(id)?);
+            }
+            Ok(())
         });
         match done.and(asked) {
             Ok(()) => {
@@ -208,7 +217,7 @@ fn catch_up(
             }
         }
     }
-    Ok(())
+    Ok(due.into_iter().min())
 }
 
 /// Run until SIGTERM or SIGINT.
@@ -227,9 +236,11 @@ pub fn serve(dir: &Path) -> Result<()> {
     let mut asked = false;
     loop {
         // at each wake: a question tries every session again, so what it is told is fresh
-        if let Err(e) = catch_up(&mut store, &watch, &mut pipes, &mut failing) {
+        let caught = catch_up(&mut store, &watch, &mut pipes, &mut failing, &keeper);
+        let due = caught.unwrap_or_else(|e| {
             eprintln!("{e:#}");
-        }
+            None
+        });
         if let Err(e) = keeper.look(&mut store) {
             eprintln!("{e:#}");
         }
@@ -247,7 +258,13 @@ pub fn serve(dir: &Path) -> Result<()> {
         }
         let mut fds = vec![signals.as_raw_fd(), watch.as_raw_fd(), listener.as_raw_fd()];
         fds.extend(pipes.fds());
-        let ready = sys::poll(&fds, keeper.due().into_iter().chain(recovery.due()).min())?;
+        let ready = sys::poll(
+            &fds,
+            [due, keeper.due(), recovery.due()]
+                .into_iter()
+                .flatten()
+                .min(),
+        )?;
         if ready[0] && !sys::taken(&signals).is_empty() {
             return Ok(());
         }

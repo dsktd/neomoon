@@ -546,14 +546,20 @@ both by their path inside the sandbox, so under one of the spec's mounts. A prom
 role can write is refused, as a link put in its place would show it any file of the host. The files are
 read at each start; a conversation that is resumed keeps the prompt it began with until it is compacted.
 
-A fourth, `bus`, gives a wanted session what 1.0 has for its role: `{"words": <folder>, "inbox": <file>, "stream": <folder>}`.
+A fourth, `bus`, gives a wanted session what 1.0 has for its role:
+`{"words": <folder>, "inbox": <file>, "stream": <folder>, "heartbeat": <file>}`.
 `inbox` is the role's `inbox.jsonl`, from its end at the first start on; its lines come as `from="bus:<name>"`,
 as anything in a container can write there. `words` holds the user's words (`user/<device>/<time>`, marks in
 `user-state/`), which come as `from="user"`: it must be a folder outside `~/claude` that only the editor is given.
 `stream` is the role's folder of that name: what the session does is copied into its `stream.jsonl`, which
 `neomoond session follow <role>` serves to the screens. The pipe `in` there takes three requests of the
-screens (end the turn, commands to the background, stop an agent) and nothing else. No broker of 1.0 may
+screens (end the turn, commands to the background, stop an agent) and nothing else. `heartbeat` is the role's
+file of that name, touched every two minutes unless the session cannot be kept running. No broker of 1.0 may
 run for that role then.
+
+With `"rest": true` a wanted session that was idle for ten minutes is ended, and the next message starts it with
+a new conversation, so its role must keep its state in files. One with a job in the background, an unconfirmed
+message or less than 40k tokens of context is left running.
 
 A session is told once when its context reaches 300k tokens. When the last line of a reply is
 `<!-- compact: what to keep -->`, it is compacted after the turn and then told to go on with its work.

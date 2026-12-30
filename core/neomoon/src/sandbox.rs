@@ -70,6 +70,8 @@ pub struct Spec {
     settings: Option<String>,
     plugins: Vec<String>,
     pub(crate) bus: Option<Bus>,
+    /// Whether it is ended when it is idle for long.
+    pub(crate) rest: bool,
 }
 
 impl Spec {
@@ -77,7 +79,7 @@ impl Spec {
         let value: Value = serde_json::from_str(json).context("the spec is not JSON")?;
         let keys = [
             "role", "model", "home", "ro", "rw", "ports", "limits", "env", "links", "claude",
-            "tools", "filter", "prompt", "settings", "plugins", "bus",
+            "tools", "filter", "prompt", "settings", "plugins", "bus", "rest",
         ];
         let top = object(&value, "the spec", &keys)?;
         let limits = object(
@@ -128,11 +130,12 @@ impl Spec {
         let bus = match top.get("bus") {
             None => None,
             Some(bus) => {
-                let bus = object(bus, "bus", &["words", "inbox", "stream"])?;
+                let bus = object(bus, "bus", &["words", "inbox", "stream", "heartbeat"])?;
                 Some(Bus {
                     words: plain_path(&field(bus, "words")?)?,
                     inbox: plain_path(&field(bus, "inbox")?)?,
                     stream: plain_path(&field(bus, "stream")?)?,
+                    heartbeat: plain_path(&field(bus, "heartbeat")?)?,
                 })
             }
         };
@@ -167,6 +170,10 @@ impl Spec {
                 .transpose()?,
             plugins: paths("plugins")?,
             bus,
+            rest: match top.get("rest") {
+                None => false,
+                Some(rest) => rest.as_bool().context("rest: not true or false")?,
+            },
         })
     }
 

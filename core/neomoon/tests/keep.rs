@@ -290,3 +290,68 @@ fn a_wanted_session_is_started_again_until_it_is_stopped() {
     assert_eq!(world.wanted(), json!({}));
     assert_eq!(world.starts(), 5);
 }
+
+#[test]
+fn an_idle_session_rests_until_something_is_said_to_it() {
+    let mut world = World::new("rests");
+    let file = world.root.join("role.json");
+    let mut spec: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    spec["rest"] = json!(true);
+    let path = |name: &str| world.root.join(name).to_str().unwrap().to_owned();
+    fs::create_dir_all(world.root.join("words/user")).unwrap();
+    let beat = world.root.join("heartbeat");
+    spec["bus"] = json!({"words": path("words"), "inbox": path("inbox.jsonl"),
+        "stream": path("stream"), "heartbeat": path("heartbeat")});
+    fs::create_dir(world.root.join("stream")).unwrap();
+    fs::write(&file, spec.to_string()).unwrap();
+
+    assert!(world.by_hand("start"));
+    let state = world.root.join("state");
+    let mut store = Store::open(&state).unwrap();
+    // claude prints these, `ago` seconds ago
+    let print = |run: i64, ago: u64, lines: &[Value]| {
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(state.join(format!("sessions/s/{run}.journal")))
+            .unwrap();
+        for line in lines {
+            writeln!(file, "{line}").unwrap();
+        }
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(ago))
+            .unwrap();
+    };
+    let tasks = |list: Value| json!({"type": "system", "subtype": "background_tasks_changed", "tasks": list});
+    let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    let usage = json!({"input_tokens": 1000, "cache_read_input_tokens": 49_000});
+    print(
+        2,
+        700,
+        &[
+            json!({"type": "system", "subtype": "init", "session_id": id}),
+            json!({"type": "assistant", "message": {"content": [], "usage": usage}}),
+            tasks(json!([{"task_id": "a"}, {"task_id": "b", "status": "completed"}])),
+            json!({"type": "result", "subtype": "success", "result": "ok"}),
+        ],
+    );
+    world.serve();
+    let alive = json!({"alive": true, "rests": false, "failed": 0, "reason": null});
+    assert_eq!(world.wanted()["s"], alive, "it has a job in the background");
+    assert!(beat.exists());
+    print(2, 500, &[tasks(json!([]))]);
+    assert_eq!(world.wanted()["s"], alive, "not idle for long enough");
+    print(2, 700, &[]);
+    let rests = json!({"alive": false, "rests": true, "failed": 0, "reason": null});
+    assert_eq!(world.wanted()["s"], rests);
+    let unit = fs::read_to_string(world.root.join("unit")).unwrap();
+    assert_eq!(unit.trim(), "inactive");
+    world.end("inactive");
+    assert_eq!(world.wanted()["s"], rests);
+    assert_eq!(world.starts(), 1);
+
+    store.say("s", "user", "are you there?").unwrap();
+    world.started(2);
+    assert_eq!(store.resume_id("s").unwrap(), None, "a new conversation");
+    let input = fs::read_to_string(store.input_path("s", 3)).unwrap();
+    assert_eq!(input.lines().count(), 1);
+    assert!(input.contains("are you there?"));
+}

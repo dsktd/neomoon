@@ -31,6 +31,7 @@ mod compact;
 mod control;
 mod follow;
 mod keep;
+mod rest;
 mod sandbox;
 mod say;
 mod server;
@@ -98,6 +99,14 @@ CREATE TABLE IF NOT EXISTS wanted (
     spec TEXT NOT NULL             -- its role's spec, a file
 );
 CREATE TABLE IF NOT EXISTS nearly_full ( -- was told that its context is, until the next compaction
+    session TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS live (      -- what its claude holds
+    session TEXT PRIMARY KEY,
+    tokens INTEGER NOT NULL,       -- read for the last answer
+    tasks INTEGER NOT NULL         -- running in the background
+);
+CREATE TABLE IF NOT EXISTS resting (   -- ended as it was idle: starts when something is said
     session TEXT PRIMARY KEY
 );
 CREATE TABLE IF NOT EXISTS troubles ( -- its last turn ended as the API did not answer

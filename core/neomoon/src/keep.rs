@@ -33,6 +33,8 @@ const TELL: u32 = 3;
 #[derive(Default)]
 struct Seen {
     alive: bool,
+    /// It has no run and needs none until something is said to it.
+    rests: bool,
     /// The length of `ended` when it was seen alive.
     ended: u64,
     /// Since when it is known to live, until its end is seen.
@@ -80,6 +82,16 @@ impl Seen {
     ) -> Result<()> {
         // read before the unit is asked: an end after this makes it longer
         let ended = fs::metadata(store.session_dir(id).join(ENDED)).map_or(0, |m| m.len());
+        // it may still be ending
+        if store.rests(id)? {
+            *self = Seen {
+                ended,
+                rests: true,
+                ..Seen::default()
+            };
+            return Ok(());
+        }
+        self.rests = false;
         if self.alive && self.ended == ended {
             return Ok(());
         }
@@ -160,6 +172,14 @@ impl Keeper {
         Ok(())
     }
 
+    /// Whether it cannot be kept running.
+    pub(crate) fn is_failing(
+        &self,
+        id: &str,
+    ) -> bool {
+        self.0.get(id).is_some_and(|s| s.trouble().is_some())
+    }
+
     /// How long until the next look is due, if one is.
     pub(crate) fn due(&self) -> Option<Duration> {
         let next = self
@@ -179,7 +199,7 @@ impl Keeper {
         self.0
             .iter()
             .map(|(id, s)| {
-                let seen = json!({"alive": s.alive, "failed": s.failed, "reason": s.trouble()});
+                let seen = json!({"alive": s.alive, "rests": s.rests, "failed": s.failed, "reason": s.trouble()});
                 (id.clone(), seen)
             })
             .collect()

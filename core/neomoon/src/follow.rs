@@ -17,6 +17,7 @@ use serde_json::Value;
 use crate::Store;
 use crate::compact;
 use crate::immediate;
+use crate::rest;
 use crate::run_of;
 use crate::say::NEOMOON;
 use crate::say::insert;
@@ -96,6 +97,7 @@ impl Store {
             "UPDATE sessions SET state = 'idle' WHERE id = ?1",
             [session],
         )?;
+        rest::begun(&tx, session)?;
         tx.commit()?;
         self.touch(session, run)?;
         // the new run is there for every writer; `flush` takes the lock itself
@@ -172,6 +174,9 @@ fn apply(
     }
     if event["type"] == "system" && event["subtype"] == "compact_boundary" {
         return compact::done(db, session);
+    }
+    if event["type"] == "system" && event["subtype"] == "background_tasks_changed" {
+        return rest::tasks(db, session, &event);
     }
     if event["type"] == "system" && event["subtype"] == "init" {
         // claude's tools can write here, and the id becomes an argument

@@ -35,6 +35,7 @@ impl World {
             words: path("words"),
             inbox: path("role/inbox.jsonl"),
             stream: path("role"),
+            heartbeat: path("role/heartbeat"),
         };
         let watch = Watch::new(&root).unwrap();
         World {

@@ -6,6 +6,7 @@ use anyhow::Result;
 use rusqlite::Connection;
 use serde_json::Value;
 
+use crate::rest;
 use crate::say::NEOMOON;
 use crate::say::insert;
 use crate::say::insert_content;
@@ -42,6 +43,7 @@ pub(crate) fn notice(
     .iter()
     .filter_map(|key| usage[key].as_u64())
     .sum();
+    rest::holds(db, session, tokens)?;
     if tokens < NOTICE_AT
         || db.execute(
             "INSERT OR IGNORE INTO nearly_full (session) VALUES (?1)",
