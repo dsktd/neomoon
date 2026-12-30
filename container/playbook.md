@@ -35,6 +35,8 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
   sentence and offer to put it on 2.0 in the tracker; build it in 1.0 only when they then say so.
 - Neomoon is an application, and its users do not develop it: a default holds what each of them needs. What only a
   developer or one host needs (rules for our forks and checkouts) goes into that host's dotfiles.
+- The backlog (`tracker next`) is never empty: its last job finds the next ones. When it runs out all the same, look for about
+  ten more useful ones, each with a brief; none that only looks busy.
 - A mistake is answered with better code, not with another guard, hook or check.
 - A file whose language has a formatter goes through it before the commit (`nixfmt`, `rustfmt`, `black`, `shfmt`,
   `prettier --prose-wrap preserve` for Markdown); formatting that was not there before is a commit of its own.
