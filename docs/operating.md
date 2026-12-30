@@ -590,6 +590,9 @@ python3 -I ~/claude/_tools/neomoon/core/neomoon/sandbox/trial.py   # makes it, s
 `neom container restart <role>`, and the phone's recreate, also stop and start the 2.0 session of a role that is
 signed in there; a turn it is in is cut, and the conversation goes on.
 
+`neom session attach <role>` for such a role prints what its session does and says each line you type to it as your
+words (C-d leaves). It runs on the host alone.
+
 Its tab comes with the next start of the editor's and the manager's containers. It can write in `~/claude/trial`
 alone, and reads the launcher's checkout.
 

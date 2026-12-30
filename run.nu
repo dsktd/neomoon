@@ -1573,12 +1573,39 @@ def --env "main container plan" [role?: string] {
 # the terminal of the manager's Claude, over podman: attach
 def --env --wrapped "main session" [...words: string] { group-help session $words }
 
+# What of a line of a 2.0 session's stream is shown, null for nothing. Containers can write that file, so no control
+# character of it reaches the terminal
+def v2-line [line: string]: nothing -> any {
+    let text = try {
+        let e = $line | from json
+        if ($e | get -o parent_tool_use_id) != null { return null }
+        let content = $e | get -o message.content
+        let blocks = if ($content | describe) == string { [{type: text, text: $content}] } else { $content | default [] }
+        let said = $blocks | each {|b| match $b.type { text => $b.text, tool_use => $"[($b.name)]", _ => null } } | compact | str join "\n"
+        match $e.type { assistant => $said, user => (if ($e | get -o isReplay) == true { $said }), result => "---" }
+    }
+    if $text in [null ""] { return null }
+    $text | str replace -ra '[\x00-\x08\x0b-\x1f\x7f-\x{9f}]' ''
+}
+
+# `neom session attach` for a role that 2.0 runs: its stream, and each line typed as the user's word, by the way of
+# `neom in`. On the host alone, as the folder for those words is in no container but the editor's
+def v2-attach [role: string] {
+    host-only
+    let stream = root | path join .services $role stream stream.jsonl
+    print $"($role) runs on 2.0. A line you type goes to it as your words; C-d leaves."
+    let follow = job spawn { ^tail -n 200 -F $stream | lines | each {|l| v2-line $l | if $in != null { print $in } } | ignore }
+    ^cat | lines | each {|l| if ($l | str trim) != "" { user-say $role $l } } | ignore
+    job kill $follow
+}
+
 # attach this terminal to a role's Claude
 #
-# attach this terminal to a role's Claude (the manager's by default; starts the containers first), or with --shell to a plain shell in its container; a role whose seat is a pane has its session started in the container it lives in; detach with C-p C-q
+# attach this terminal to a role's Claude (the manager's by default; starts the containers first), or with --shell to a plain shell in its container; a role whose seat is a pane has its session started in the container it lives in; detach with C-p C-q. A role that 2.0 runs has no terminal of its own: its session is followed, and what you type is said to it (host only, C-d leaves)
 def --env "main session attach" [role?: string, --shell] {
     cli {
         let key = $role | default (roles speaker)
+        if $key in (roles on-v2) and not $shell { v2-attach $key; return }
         if $key == manager and not $shell and not (roles has-manager) {
             error make {msg: "the manager has no session on this host (`manager = false` in its config); a shell in its container: neom session attach manager --shell"}
         }

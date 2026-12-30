@@ -71,6 +71,22 @@ def main [] {
     do $read $old
     print "ok   its Claude state is read where 2.0 keeps it"
 
+    # attach: the stream without control characters, and typed lines as the user's words
+    let stream = $home | path join claude .services trial stream
+    mkdir $stream
+    [{type: assistant, message: {content: [{type: text, text: $"(char -u "1b")]0;x(char -u "7")answer"}]}}] | each { to json -r } | str join "\n" | $"($in)\n" | save ($stream | path join stream.jsonl)
+    let typed = {|vars| "typed\n" | with-env $vars { ^sh -c '(sleep 2; cat) | timeout 60 "$0" "$1" session attach trial' $nu.current-exe ($ROOT | path join run.nu) | complete } }
+    let r = do $typed $env_
+    assert equal $r.exit_code 0 $r.stderr
+    assert ($r.stdout has "]0;xanswer") $r.stdout
+    assert ($r.stdout not-has (char -u "1b"))
+    assert (glob $"($words)/trial/user/host/*" | any {|f| (open --raw $f) == "typed" })
+    let before = glob $"($words)/trial/user/host/*" | length
+    touch ($dir | path join containerenv)
+    assert ((do $typed ($env_ | upsert NEOMOON_CONTAINERENV ($dir | path join containerenv))).exit_code != 0)
+    assert equal (glob $"($words)/trial/user/host/*" | length) $before
+    print "ok   attach follows it and says what is typed, on the host alone"
+
     # a restart of its container is one of its 2.0 session too, once it is signed in there
     rm $new
     mv $"($new)-moved" $new
