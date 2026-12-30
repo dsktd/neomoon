@@ -14,7 +14,7 @@ mkdir -p "$tmp/bin" "$s/host" "$s/update" "$s/mechanic/reports" "$s/manager" "$s
 for n in proxy broken off scheduler report-inbox emacs; do mkdir -p "$s/$n"; printf '#!/bin/sh\n' > "$s/$n/run"; chmod +x "$s/$n/run"; done
 echo editor > "$s/emacs/only"; echo 79 > "$s/emacs/pid"
 echo PORT=8080 > "$s/proxy/env"
-printf 'claude-services: starting 2027-01-15T08:00:00+00:00\nlistening\n' > "$s/proxy/log"
+printf 'claude-services: starting 2027-01-15T08:00:00+00:00\nlistening\n{"time":"2027-01-15T08:00:01Z","level":"WARN","msg":"gateway close received","error":"unexpected EOF"}\n' > "$s/proxy/log"
 printf 'ok\nTraceback (most recent call last):\nValueError: x\n' > "$s/scheduler/log"
 touch "$s/off/disabled"
 # The manager's supervisor: emacs is another container's, so its "stopped" here is not believed

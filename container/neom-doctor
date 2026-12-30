@@ -299,7 +299,7 @@ def service-check [row: record, tail: list<string>]: nothing -> record {
     # Fontconfig's missing-config line is a harmless notice, and a watcher's own `FAILED` report
     # lines are its normal output.
     let run_start = ($tail | enumerate | where {|e| $e.item | str starts-with "claude-services: starting" } | get -o index | last | default 0)
-    let errors = $tail | skip $run_start | where {|l| $l =~ $ERRORS and not ($l | str starts-with "claude-services: ") and not ($l | str starts-with "Fontconfig error: Cannot load default config") and not ($l =~ '^\d{4}-\S+ FAILED ') and not ($l | str starts-with '{"level":"warn"') }
+    let errors = $tail | skip $run_start | where {|l| $l =~ $ERRORS and not ($l | str starts-with "claude-services: ") and not ($l | str starts-with "Fontconfig error: Cannot load default config") and not ($l =~ '^\d{4}-\S+ FAILED ') and not ($l =~ '(?i)^\{.*"level":"warn') }
     let fresh = (file-age $log | default 999999) < 3600
     let base = $"running(if $row.pid == null { '' } else { ' ' + $row.pid })($port)"
     if $crashes > 0 {
