@@ -237,20 +237,6 @@ class MechanicRequest(unittest.TestCase):
         self.assertIn("object", self.refused("record", "[1]"))
         self.assertFalse((self.dir / "repairs.jsonl").exists())
 
-    def test_repair_from_cal_is_refused(self):
-        self.refused("repair", "from", "cal", "look at the proxy")
-        self.assertFalse((self.dir / "requests").exists())
-
-    def test_cal_writes_one_file_in_the_inbox(self):
-        self.ok("cal", "hi mechanic")
-        self.ok("cal", "-", stdin="again\n")
-        files = sorted((self.dir / "cal-inbox").iterdir())
-        self.assertEqual(len(files), 2)
-        self.assertEqual(
-            [json.loads(f.read_text())["msg"] for f in files], ["hi mechanic", "again"]
-        )
-        self.assertFalse((self.dir / "requests").exists())
-
     def test_who_follows_the_heartbeat(self):
         self.dir.mkdir()
         out = self.run_bin("who")

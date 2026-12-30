@@ -8,11 +8,6 @@ claude-mechanic-request [repair] "<msg>"|-|<file> [log <logfile>]
                                               <dir>/logs/<ts>-<name> and the msg ends "(log: <that path>)".
                                               Runs on the host too (from "host"): a failed switch there
                                               hands its log to the mechanic this way
-claude-mechanic-request cal "<msg>"|-|<file>
-                                              write one {"ts","msg"} file into <dir>/cal-inbox/ (temp + rename):
-                                              The user's own words, delivered as alarm "cal" with their authority. Only
-                                              The user's Emacs container mounts that directory writable, so this fails
-                                              (read-only) anywhere else; `repair from cal` is refused
 claude-mechanic-request who                   print the Mechanic's identity as one JSON line ("online": true when its
                                               heartbeat is under 10 minutes old, else false with a "reason"
                                               and exit 1)
@@ -142,18 +137,6 @@ def message(arg):
     if arg.startswith("-"):
         raise RequestError(f"unknown option {arg}; try: help")
     return arg
-
-
-def cal(msg):
-    """The user's message as one file in cal-inbox (atomic: a temp name the watch ignores, then rename)."""
-    body = text(message(msg), "message", MSG_MAX)
-    box = os.path.join(mechanic_dir(), "cal-inbox")
-    name = f"{time.time_ns()}-{secrets.token_hex(2)}"
-    os.makedirs(box, exist_ok=True)
-    tmp = os.path.join(box, f".{name}.tmp")
-    with open(tmp, "w") as f:
-        f.write(json.dumps({"ts": int(time.time()), "msg": body}) + "\n")
-    os.replace(tmp, os.path.join(box, f"{name}.json"))
 
 
 LOG_MAX = 256 * 1024
@@ -548,7 +531,6 @@ def main(argv):
             "rollback",
             "record",
             "who",
-            "cal",
             "report",
         ):
             repair(argv[0])
@@ -556,13 +538,6 @@ def main(argv):
             ident = identity()
             print(json.dumps(ident, ensure_ascii=False))
             return 0 if ident["online"] else 1
-        elif argv[:3] == ["repair", "from", "cal"]:
-            raise RequestError(
-                "only the user's Emacs speaks for the user (claude-mechanic-request cal); "
-                "send an ordinary repair request"
-            )
-        elif len(argv) == 2 and argv[0] == "cal":
-            cal(argv[1])
         elif len(argv) == 2 and argv[0] == "repair":
             repair(argv[1])
         elif len(argv) == 4 and argv[0] == "repair" and argv[2] == "log":

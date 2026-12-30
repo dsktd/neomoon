@@ -206,7 +206,7 @@ def test-dryrun []: nothing -> list<record> {
             $"--workdir=($home)/claude"
             $"HOME=($home)"
             $"--volume=($home)/claude:($home)/claude:rw"
-            $"--volume=($home)/claude/.services/mechanic/cal-inbox:($home)/claude/.services/mechanic/cal-inbox:ro"
+            $"--volume=($home)/claude/.services/approve/answers:($home)/claude/.services/approve/answers:ro"
             $"--volume=($home)/.local/share/claude/claude:($home)/.claude:rw"
             $"--volume=($home)/.local/share/claude/claude.json:($home)/.claude.json:rw"
             $"--volume=($home)/.local/share/claude/gh:($home)/.config/gh:rw"
@@ -235,10 +235,10 @@ def test-dryrun []: nothing -> list<record> {
                 let want = if ("/nix/var/nix/db" | path exists) { ["NEOMOON_RUNTIME=/nix/store/x-neomoon-runtime"] } else { [] }
                 assert equal ($carried.stdout | lines | where $it =~ NEOMOON_RUNTIME) $want
             })
-            (check "the editor's plan leaves the cal-inbox read-write (no ro mount over ~/claude)" {
+            (check "the editor's plan leaves the user's requests read-write (no ro mount over ~/claude)" {
                 let e = launch $sb container plan editor
                 assert-ok $e
-                assert (not ($e.stdout | str contains "cal-inbox:")) $"ro mount found:\n($e.stdout)"
+                assert (not ($e.stdout | str contains "approve/answers:")) $"ro mount found:\n($e.stdout)"
                 assert ($e.stdout | str contains $"($home)/claude:($home)/claude:rw") "root not rw"
             })
         ]

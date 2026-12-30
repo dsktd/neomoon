@@ -137,23 +137,6 @@ class RequestsTest(WatchCase):
             [{"alarm": "repair", "msg": "[from:cal mark ignored] hi mechanic"}],
         )
 
-    def test_cal_inbox_goes_out_as_alarm_cal_once_in_order(self):
-        box = self.dir / "cal-inbox"
-        box.mkdir()
-        (box / "2-b.json").write_text('{"ts":5,"msg":"second"}\n')
-        (box / "1-a.json").write_text('{"ts":4,"msg":"first"}\n')
-        (box / ".3-c.tmp").write_text('{"msg":"partial"}')
-        (box / "4-d.json").write_text("not json")
-        self.once()
-        self.once()
-        self.assertEqual(
-            self.posted(),
-            [
-                {"alarm": "cal", "msg": "first"},
-                {"alarm": "cal", "msg": "second"},
-            ],
-        )
-
     def test_cursor_starts_at_the_beginning_and_follows(self):
         self.request("one")
         self.once()

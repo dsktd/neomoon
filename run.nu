@@ -458,7 +458,6 @@ def host_timezone []: nothing -> any {
 # `access` (lib/roles.nu): all of ~/claude, and nothing more unless the manifest says so;
 # the editor's are fixed here: all of ~/claude, no gh, every role's Claude state read-only with the
 # credentials masked, the user's inboxes and secrets writable (~/claude/design/emacs-container/DESIGN.md).
-def cal-inbox []: nothing -> path { root | path join .services mechanic cal-inbox }
 # Neomoon's part of the host service's request spool (bin/neom-host): what only the user may
 # ask for (a recreate) is taken from here, so it is rw only in the editor
 def host-inbox []: nothing -> path { root | path join .services host requests cockpit }
@@ -525,7 +524,7 @@ def memory-flags [role: record]: nothing -> list<string> {
 def shape [role: record]: nothing -> record {
     let home = $env.HOME
     let all = [{src: (root), dst: (root), mode: rw}]
-    let shared = [(root) (root | path join .bare) (root | path join .services) (cal-inbox) (host-inbox) (approve-answers) (compact-inbox)]
+    let shared = [(root) (root | path join .bare) (root | path join .services) (host-inbox) (approve-answers) (compact-inbox)]
     let volumes = [
         --volume=claude-nix:/nix
         $'--volume=claude-nix-cache:($home)/.cache/nix'
@@ -570,9 +569,9 @@ def shape [role: record]: nothing -> record {
     let session = $role.manifest.session? | default {}
     let at = {|p| $p | str replace -r '^@root' (root) | str replace -r '^@home' $home | str replace -r '^@state' $role.state }
     let secrets = $access.secrets? | default null
-    # The user's words and requests (the mechanic's inbox, update, approve, compact): only Neomoon
+    # The user's requests (update, approve, compact): only Neomoon
     # keeps them rw; every role overmounts them ro
-    let inbox_ro = [(cal-inbox) (host-inbox) (approve-answers) (compact-inbox)] | each {|d| {src: $d, dst: $d, mode: ro} }
+    let inbox_ro = [(host-inbox) (approve-answers) (compact-inbox)] | each {|d| {src: $d, dst: $d, mode: ro} }
     let own_state = bus-root | path join $role.role user-state
     let bus_ro = [...(bus-user-dirs) ...(bus-state-dirs | where {|d| $d != $own_state })] | each {|d| {src: $d, dst: $d, mode: ro} }
     {
