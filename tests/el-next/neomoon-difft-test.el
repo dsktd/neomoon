@@ -7,6 +7,7 @@
 (require 'cl-lib)
 (require 'neomoon-test-util)
 (require 'neomoon-fences)
+(require 'neomoon-command)
 
 (defun neomoon-difft-test--wait (pred)
   "Wait up to 10 s until PRED holds."
@@ -118,6 +119,21 @@
                           (lambda (out) (setq done out)))
       (should-not done)
       (should-not (file-exists-p runs)))))
+
+(ert-deftest neomoon-difft-an-edit-by-sed-is-drawn-at-once-and-marked-later ()
+  (neomoon-difft-test--with (neomoon-difft-test--json "Text"
+                                                      `((lhs . ,(neomoon-difft-test--side 0 '(2 3 "x")))
+                                                        (rhs . ,(neomoon-difft-test--side 0 '(2 3 "y")))))
+    (let* ((neomoon-command--shown (make-hash-table :test #'equal))
+           (command "sed -i 's/a x/a y/' f.el")
+           (marked (lambda (text)
+                     (cl-loop for i from 0 below (length text)
+                              when (cl-intersection '(neomoon-difft-added neomoon-difft-removed) (ensure-list (get-text-property i 'face text)))
+                              concat (string (aref text i))))))
+      (should (equal (funcall marked (neomoon-command-text command)) ""))
+      (should-not (file-exists-p runs))
+      (neomoon-difft-test--wait (lambda () (cl-some #'hash-table-p (hash-table-values neomoon-difft--marks))))
+      (should (equal (funcall marked (neomoon-command-text command)) "xy")))))
 
 (provide 'neomoon-difft-test)
 ;;; neomoon-difft-test.el ends here

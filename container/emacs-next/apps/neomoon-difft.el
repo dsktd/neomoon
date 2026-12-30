@@ -104,7 +104,9 @@ With PLAIN those of a comparison as text too."
       (neomoon-file-write old (plist-get pair :old) #o600)
       (neomoon-file-write new (plist-get pair :new) #o600)
       (let ((default-directory "/")
-            (process-environment (cons "DFT_UNSTABLE=yes" process-environment)))
+            (process-environment (append '("DFT_UNSTABLE=yes")
+                                         (and (plist-get pair :fragment) '("DFT_PARSE_ERROR_LIMIT=20"))   ; it rarely parses whole
+                                         process-environment)))
         (neomoon-proc-run (list neomoon-difft-command "--display" "json" "--graph-limit" "1000000" old new)
                           (lambda (code output)
                             (ignore-errors (delete-directory dir t))
@@ -112,22 +114,10 @@ With PLAIN those of a comparison as text too."
                           neomoon-difft-timeout)))))
 
 (defun neomoon-difft-fragment (name old new)
-  "The marks of the short text OLD against NEW, of a file called NAME.
-A table as in `neomoon-difft--marks', for pair 0, or nil without difft.  It
-waits for the answer, some 6 ms."
-  (when (and (executable-find neomoon-difft-command) (< (+ (length old) (length new)) 4000))
-    (let* ((dir (make-temp-file "neomoon-difft" t)) (table (make-hash-table :test #'equal)) (default-directory "/")
-           (process-environment (append '("DFT_UNSTABLE=yes" "DFT_PARSE_ERROR_LIMIT=20") process-environment))   ; a fragment rarely parses whole
-           (files (mapcar (lambda (side) (expand-file-name (concat side "/" (file-name-nondirectory name)) dir)) '("old" "new"))))
-      (unwind-protect
-          (progn
-            (cl-mapc (lambda (file text) (neomoon-file-write file (concat text "\n") #o600)) files (list old new))
-            (pcase (neomoon-proc-sync (append (list neomoon-difft-command "--display" "json") files) 1)
-              (`(0 . ,output)
-               (neomoon-difft--read table 0 (list :old old :new new :line 0 :column 0 :old-lines (split-string old "\n") :new-lines (split-string new "\n"))
-                               output t)
-               table)))
-        (ignore-errors (delete-directory dir t))))))
+  "The pair of the text OLD against NEW, a piece of a file called NAME.
+It is compared as text too where it does not parse."
+  (list :fragment t :name name :old (concat old "\n") :new (concat new "\n") :line 0 :column 0
+        :old-lines (split-string old "\n") :new-lines (split-string new "\n")))
 
 (defun neomoon-difft--paint (&optional object)
   "Give the changed tokens of OBJECT's diff rows their face.
@@ -167,7 +157,7 @@ property `neomoon-difft-row', (KEY PAIR SIDE LINE), on its marker character."
     (condition-case nil
         (neomoon-difft--run (car pairs)
                             (lambda (output)
-                              (when output (neomoon-difft--read table index (car pairs) output))
+                              (when output (neomoon-difft--read table index (car pairs) output (plist-get (car pairs) :fragment)))
                               (neomoon-difft--step key table (cdr pairs) (1+ index))))
       (error (neomoon-difft--finish key table)))))
 

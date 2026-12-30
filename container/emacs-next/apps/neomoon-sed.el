@@ -17,7 +17,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
-(declare-function neomoon-difft-fragment "neomoon-difft")
+(require 'neomoon-difft)
 
 (defun neomoon-sed--until (delimiter)
   "Move over the text from point to DELIMITER and that; the text, or nil."
@@ -107,26 +107,27 @@ OLD is nil when lines are added, NEW when they go.  EXTENDED is for sed -E."
           (if (and edit (looking-at "[ \t]*\\(?:[;\n]\\|\\'\\)")) (push edit edits) (setq bad t))))
       (and (not bad) (nreverse edits)))))
 
-(defun neomoon-sed--rows (text mark face ranges)
+(defun neomoon-sed--rows (text mark face key n)
   "TEXT as lines of a diff, each after MARK, in FACE.
-RANGES gives the changed columns of a line, by its number."
+Each says which row of pair N of KEY it is, for neomoon-difft; N may be nil."
   (cl-loop for line in (split-string text "\n") for k from 0
-           concat (let ((row (concat (propertize (concat mark line) 'face face) (propertize "\n" 'face face))))
-                    (pcase-dolist (`(,from . ,to) (and ranges (funcall ranges k)))
-                      (add-face-text-property (1+ from) (1+ to) (if (equal mark "-") 'neomoon-difft-removed 'neomoon-difft-added) nil row))
+           concat (let ((row (propertize (concat mark line "\n") 'face face)))
+                    (when n (put-text-property 0 1 'neomoon-difft-row (list key n (if (equal mark "-") 'old 'new) k) row))
                     row)))
 
 (defun neomoon-sed-diff (script file extended)
   "The edits of the sed SCRIPT to FILE as lines of a diff, or nil.
 EXTENDED says that it is run with -E."
-  (cl-loop for (where old new) in (neomoon-sed--edits script extended)
-           concat (let ((marks (and old new (not (equal old "…")) (fboundp 'neomoon-difft-fragment) (neomoon-difft-fragment (or file "a.txt") old new))))
-                    (concat (if (string-empty-p where) "" (propertize (format "@@ %s @@\n" where) 'face 'diff-hunk-header))
-                            (and old (neomoon-sed--rows old "-" 'diff-removed (and marks (lambda (k) (gethash (list 0 'old k) marks)))))
-                            (and new (not (and old (string-empty-p new)))
-                                 (neomoon-sed--rows new "+" 'diff-added (and marks (lambda (k) (gethash (list 0 'new k) marks)))))))
-           into text
-           finally return (and (not (string-empty-p text)) text)))
+  (let ((key (list 'sed file script)) (n -1) pairs)
+    (cl-loop for (where old new) in (neomoon-sed--edits script extended)
+             concat (let ((pair (and old new (not (equal old "…"))
+                                     (progn (push (neomoon-difft-fragment (or file "a.txt") old new) pairs) (cl-incf n)))))
+                      (concat (if (string-empty-p where) "" (propertize (format "@@ %s @@\n" where) 'face 'diff-hunk-header))
+                              (and old (neomoon-sed--rows old "-" 'diff-removed key pair))
+                              (and new (not (and old (string-empty-p new))) (neomoon-sed--rows new "+" 'diff-added key pair))))
+             into text
+             finally return (progn (when pairs (neomoon-difft-want key (lambda () (reverse pairs))))
+                                   (and (not (string-empty-p text)) text)))))
 
 (provide 'neomoon-sed)
 ;;; neomoon-sed.el ends here

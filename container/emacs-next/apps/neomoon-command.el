@@ -483,7 +483,7 @@ The last 500 to 1000 looked at are kept; the others are unlikely to be opened."
 (defun neomoon-command-text (command)
   "The shell COMMAND laid out and coloured, the code inside it too.
 There is no last newline."
-  (neomoon-command--keep command (lambda () (condition-case nil (neomoon-command--shell command t) (error command)))))
+  (neomoon-difft-painted (neomoon-command--keep command (lambda () (condition-case nil (neomoon-command--shell command t) (error command))))))
 
 (defun neomoon-command-title (command)
   "COMMAND as it is written, a `cd' it starts with shown as its folder."

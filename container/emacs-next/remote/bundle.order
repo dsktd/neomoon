@@ -3,6 +3,7 @@ neomoon-link.el
 neomoon-view.el
 neomoon-transcript-tokens.el
 neomoon-widget.el
+neomoon-difft.el
 neomoon-sed.el
 neomoon-command.el
 neomoon-frame.el
@@ -11,7 +12,6 @@ neomoon-live.el
 neomoon.el
 neomoon-transcript.el
 neomoon-board.el
-neomoon-difft.el
 neomoon-fences.el
 neomoon-commit.el
 neomoon-context.el
