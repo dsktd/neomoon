@@ -1159,7 +1159,6 @@ struct FifoActor {
     fifo: PathBuf,
     journal: PathBuf,
     approve: PathBuf,
-    role: String,
 }
 
 /// The answer file id of the permission whose request id is `permission`: the broker journals the
@@ -1263,11 +1262,12 @@ impl Actor for FifoActor {
         super::write_atomic(&file, &answer.to_string()).map_err(|e| e.to_string())
     }
 
+    /// 2.0 has no rewind yet, and nobody reads the role's file for one.
     fn rewind(
         &self,
-        entry: &str,
+        _entry: &str,
     ) -> Result<(), String> {
-        ask_rewind(&rewind_file(&self.role)?, entry)
+        Err("this session cannot be rewound yet".into())
     }
 }
 
@@ -1292,7 +1292,6 @@ pub fn follow(args: &[String]) -> std::process::ExitCode {
     let fifo: Arc<dyn Actor> = Arc::new(FifoActor {
         fifo: dir.join("in"),
         journal: journal.clone(),
-        role: role.clone(),
         approve: std::env::var_os("APPROVE_DIR")
             .filter(|v| !v.is_empty())
             .map_or_else(|| super::home().join("claude/.services/approve"), PathBuf::from),
@@ -2410,7 +2409,7 @@ mod tests {
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         fs::create_dir_all(dir.join("approve/requests")).unwrap();
         fs::create_dir_all(dir.join("approve/answers")).unwrap();
-        (FifoActor { fifo, journal: dir.join("stream.jsonl"), approve: dir.join("approve"), role: String::new() }, dir)
+        (FifoActor { fifo, journal: dir.join("stream.jsonl"), approve: dir.join("approve") }, dir)
     }
 
     #[test]
@@ -2419,6 +2418,7 @@ mod tests {
         let reader = fs::OpenOptions::new().read(true).write(true).open(&actor.fifo).unwrap();
         // the answer that sends the editor to the bus
         assert_eq!(actor.say("hi", "laptop"), Err("input disabled".into()));
+        assert!(actor.rewind("entry-1").is_err());
         actor.stop("task9").unwrap();
         let mut lines = BufReader::new(reader).lines();
         let stop: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
