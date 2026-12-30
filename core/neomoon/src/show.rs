@@ -34,7 +34,7 @@ const MARK: &str = "copied";
 /// Bytes after which the file is put aside at the end of a turn, as the old broker does.
 const ROTATE: u64 = 20 * 1024 * 1024;
 /// The roles the launcher ships (`container/roles.json`): they may run outside this store.
-const ROLES: [&str; 3] = ["manager", "mechanic", "runner"];
+const ROLES: [&str; 4] = ["intake", "manager", "mechanic", "runner"];
 
 /// Open what others can replace: no link, and no pipe that would hold up the caller.
 pub(crate) fn open(path: &Path) -> Result<File> {
