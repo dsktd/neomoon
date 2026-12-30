@@ -152,7 +152,7 @@ A role's session runs in one of two modes:
 - `terminal` (the default): Claude Code's own interface in the role's tab.
 - `headless`: `claude -p` on stream-json behind `neomoond session broker`. Everything it emits
   goes to `~/claude/.services/<role>/stream/stream.jsonl`; the broker also folds the text
-  deltas into `stream/live.json` (`{turn, text, state: idle|streaming|done, tool, thinking, tool_input_partial, tool_started, at}`; the open tool's input JSON as far as it streamed, and the epoch second it began to run; written
+  deltas into `stream/live.json` (`{turn, text, state: idle|streaming|done, tool, thinking, at}`; written
   atomically at most 10 a second; live after the broker restarts, i.e. the next image roll or
   mode flip) and Neomoon, the phone gateway (restart the `neomoon-gateway` service) and the
   tab all read that file instead of folding the stream; Neomoon shows the session's
