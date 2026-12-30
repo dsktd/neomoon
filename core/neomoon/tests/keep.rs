@@ -103,7 +103,7 @@ impl World {
         command.arg("serve").arg(self.root.join("state"));
         command.envs(session.map(|session| ("NEOMOON_TELL", session)));
         self.serve = Some(command.spawn().unwrap());
-        self.wanted();
+        self.health();
     }
 
     fn end_serve(&mut self) {
@@ -146,8 +146,7 @@ impl World {
         assert_eq!(self.starts(), n);
     }
 
-    /// What the health answer says of the sessions that are wanted.
-    fn wanted(&self) -> Value {
+    fn health(&self) -> Value {
         let path = self.root.join("state/neomoon.sock");
         let until = Instant::now() + Duration::from_secs(10);
         let mut stream = loop {
@@ -157,10 +156,17 @@ impl World {
             }
             std::thread::sleep(Duration::from_millis(10));
         };
+        let patience = Some(Duration::from_secs(20));
+        stream.set_read_timeout(patience).unwrap();
         stream.write_all(b"{\"ask\":\"health\"}\n").unwrap();
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line).unwrap();
-        let reply: Value = serde_json::from_str(&line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    /// What the health answer says of the sessions that are wanted.
+    fn wanted(&self) -> Value {
+        let reply = self.health();
         // a session's own fault takes no generation down
         assert_eq!(reply["ok"], true, "{reply}");
         reply["wanted"].clone()
@@ -289,6 +295,31 @@ fn a_wanted_session_is_started_again_until_it_is_stopped() {
     world.serve();
     assert_eq!(world.wanted(), json!({}));
     assert_eq!(world.starts(), 5);
+}
+
+#[test]
+fn a_writer_stopped_under_the_lock_holds_up_its_own_session_alone() {
+    let mut world = World::new("stopped");
+    let mut store = Store::open(&world.root.join("state")).unwrap();
+    store.add_session("s", "test").unwrap();
+    store.add_session("t", "test").unwrap();
+    store.store("s", "user", "left").unwrap();
+    store.store("t", "user", "hi").unwrap();
+    let held = fs::File::open(store.session_dir("s").join("input.lock")).unwrap();
+    held.lock().unwrap();
+    world.serve();
+    let sessions = world.health()["checks"]["sessions"].clone();
+    assert_eq!(sessions["failed"], json!(["s"]), "{sessions}");
+    assert!(store.say("s", "user", "more").is_err());
+    let state = |id| store.messages(id).unwrap()[0].state.clone();
+    assert_eq!((&*state("s"), &*state("t")), ("stored", "written"));
+    // nothing tells `serve` that the lock is free
+    drop(held);
+    let until = Instant::now() + Duration::from_secs(20);
+    while state("s") != "written" {
+        assert!(Instant::now() < until, "never tried again");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]

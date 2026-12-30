@@ -155,6 +155,9 @@ fn answer(
     Ok(())
 }
 
+/// When a session that failed is tried again, if nothing wakes this program before.
+const AGAIN: Duration = Duration::from_secs(5);
+
 /// Do for every session what its files ask for. One that fails does not stop the others. Gives the
 /// time until the next look is due, if one is.
 fn catch_up(
@@ -208,6 +211,7 @@ fn catch_up(
                 failing.remove(id);
             }
             Err(e) => {
+                due.push(AGAIN);
                 let (times, why) = failing.entry(id.clone()).or_default();
                 *times += 1;
                 *why = format!("{e:#}");

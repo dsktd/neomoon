@@ -2,11 +2,11 @@
 
 use std::fs::File;
 use std::fs::OpenOptions;
-use std::io;
 use std::io::Read;
 use std::io::Write;
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
+use std::time::Duration;
+use std::time::Instant;
 
 use anyhow::Result;
 use anyhow::ensure;
@@ -17,6 +17,11 @@ use serde_json::json;
 
 use crate::Store;
 use crate::check_name;
+use crate::sys;
+
+/// How long to wait for the lock. A writer holds it for a write or two to the disk; one that was
+/// stopped in it must not stop `serve`, and with it every other session.
+const PATIENCE: Duration = Duration::from_secs(2);
 
 /// The sender of what Neomoon says of itself.
 pub const NEOMOON: &str = "neomoon";
@@ -97,17 +102,17 @@ fn uuid() -> Result<String> {
 }
 
 /// Held until the file is closed.
-fn lock(file: &File) -> io::Result<()> {
-    loop {
-        // SAFETY: the descriptor is open for as long as `file` is borrowed
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } == 0 {
-            return Ok(());
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted {
-            return Err(error);
-        }
+fn lock(file: &File) -> Result<()> {
+    let until = Instant::now() + PATIENCE;
+    while !sys::try_lock(file)? {
+        ensure!(
+            Instant::now() < until,
+            "another program has held input.lock for {} s",
+            PATIENCE.as_secs()
+        );
+        std::thread::sleep(Duration::from_millis(5));
     }
+    Ok(())
 }
 
 /// Bring `line` whole into the input file. What a killed writer left of it is finished; a line that

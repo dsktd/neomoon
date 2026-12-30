@@ -10,7 +10,6 @@ use std::io;
 use std::io::Read;
 use std::io::Seek;
 use std::io::Write;
-use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::path::PathBuf;
@@ -30,6 +29,7 @@ use crate::sandbox::Mode;
 use crate::sandbox::PROMPT_NAME;
 use crate::sandbox::Spec;
 use crate::say::PROMPT;
+use crate::sys;
 
 /// How long to wait for another program that starts or stops the session just now.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -77,12 +77,7 @@ fn alive_lock(
         .open(path)?;
     let until = Instant::now() + patience;
     loop {
-        // SAFETY: the descriptor is open for as long as `file` lives
-        let free = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-        if !free {
-            let error = io::Error::last_os_error();
-            ensure!(error.kind() == io::ErrorKind::WouldBlock, error);
-        }
+        let free = sys::try_lock(&file)?;
         let mut said = String::new();
         file.rewind()?;
         file.read_to_string(&mut said)?;

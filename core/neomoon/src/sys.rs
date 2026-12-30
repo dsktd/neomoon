@@ -4,6 +4,7 @@
 use std::env;
 use std::fs;
 use std::fs::File;
+use std::fs::TryLockError;
 use std::io;
 use std::io::Read;
 use std::os::fd::FromRawFd;
@@ -71,6 +72,15 @@ pub fn connect(path: &Path) -> io::Result<UnixStream> {
         return Err(io::Error::last_os_error());
     }
     Ok(stream)
+}
+
+/// Take the flock of a file if nobody else holds it. Held until the file is closed.
+pub fn try_lock(file: &File) -> io::Result<bool> {
+    match file.try_lock() {
+        Ok(()) => Ok(true),
+        Err(TryLockError::WouldBlock) => Ok(false),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
 }
 
 /// Block these signals and give a descriptor to read them from.
