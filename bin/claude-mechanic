@@ -17,6 +17,8 @@ links, build/ with CACHEDIR.TAG, CMakeCache.txt or build.ninja, paths listed in 
 mechanic/build-allow; any hit is a finding, and the message says red above 20 GB.
 `secrets` skips each `<repo>/<path>` matching a pattern in mechanic/secrets-allow (`hermes-agent/*`
 skips a whole upstream clone, `neomacs/test/*` its fixtures).
+
+MECHANIC_CHECKS (space separated names) runs only those checks: in a 2.0 sandbox most of what the others read is not there.
 """
 
 import fnmatch
@@ -577,8 +579,9 @@ def runs_path():
 def main(argv):
     source = shared.run_source(argv)
     # The scheduled run is the one `runs` asks for: it must not report its own absence
-    todo = [c for c in CHECKS if not (source == "cron" and c is check_runs)]
-    results = {c.__name__.removeprefix("check_"): c() for c in todo}
+    todo = {c.__name__.removeprefix("check_"): c for c in CHECKS if not (source == "cron" and c is check_runs)}
+    only = os.environ.get("MECHANIC_CHECKS", "").split() or todo
+    results = {name: check() for name, check in todo.items() if name in only}
     found = [line for lines in results.values() for line in lines]
     checks = {name: len(lines) for name, lines in results.items()}
     for line in found:

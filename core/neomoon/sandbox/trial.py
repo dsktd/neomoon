@@ -41,8 +41,9 @@ Neomoon 2.0 runs you, in a sandbox on the host. No permission is asked and no co
 sandbox is what you may not touch. You can write in ~/claude in: operator (your clones and workspaces), context, design,
 .build, and of .services in mechanic, bus, locks and host/requests. You can read _tools/neomoon and _tools/dotfiles with their
 git data, and .services/update, neomoon, manager, usage-db, identities and host/results. The user's words on the bus are
-read-only. Nothing else of ~/claude is here: a folder that is missing is missing here, not on the host. So the gauge's
-findings about other services say nothing.
+read-only. Nothing else of ~/claude is here: a folder that is missing is missing here, not on the host. So the gauge
+here looks only at the manager's heartbeat, the daily gauge's last run, the load, build output and secrets in git; the daily
+gauge, in your old container, looks at everything and sends you what it finds.
 
 The checkouts in _tools are what the host, the editor and the other machines run, so nothing of yours goes there before
 the user approved it: no commit, no landing, no lease. You work in clones of your own. Make one once, `git clone --bare
@@ -185,6 +186,7 @@ def mechanic(base):
     names = SERVICES / "identities/roles.json"
     called = json.loads(real(names).read_text()) if names.exists() else {}
     env = {"CLAUDE_ROLE": "mechanic", "NEOMOON_ROLE": "mechanic"}
+    env["MECHANIC_CHECKS"] = "heartbeat runs load builddirs secrets"  # the gauge's others read what is not in here
     for who in ("AUTHOR", "COMMITTER"):
         env[f"GIT_{who}_NAME"] = called.get("mechanic", {}).get("name") or "mechanic"
         env[f"GIT_{who}_EMAIL"] = "mechanic@claude-mechanic.invalid"

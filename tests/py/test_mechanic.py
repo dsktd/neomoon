@@ -135,6 +135,11 @@ class Mechanic(unittest.TestCase):
             ],
         )
 
+    def test_only_the_named_checks_run(self):
+        self.doctor("down")
+        env = self.files_mode(beat_age=700)
+        self.assertEqual(self.run_m(**env, MECHANIC_CHECKS="heartbeat runs"), ["heartbeat: manager stale 700s"])
+
     def test_an_errwatch_whose_scans_fail_is_found(self):
         self.service("up", pid=1)
         env = self.files_mode()
