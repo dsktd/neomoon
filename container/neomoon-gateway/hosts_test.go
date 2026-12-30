@@ -223,7 +223,7 @@ func TestASessionOfAnotherHostIsOnlyRead(t *testing.T) {
 		rec := do(t, s, k, "POST", "/op", `{"role":"laptop:mechanic","op":"`+name+`","id":"i1","permission":"p1","text":"x","block":"m1:0"}`)
 		return rec.Body.String()
 	}
-	for _, name := range []string{"say", "approve", "deny", "interrupt", "stop"} {
+	for _, name := range []string{"say", "approve", "deny", "interrupt", "background", "stop"} {
 		if said := op(key, name); !strings.Contains(said, "only read") {
 			t.Errorf("%s: %s", name, said)
 		}

@@ -166,7 +166,7 @@ def refusal(line):
     read; else the answer to it."""
     try:
         said = json.loads(line)
-        if said["op"] in ("hello", "get", "read"):
+        if said["op"] in ("hello", "snapshot", "get", "read"):
             return None
         return json.dumps({"type": "ack", "id": said.get("id"), "ok": False, "error": "from another host a session is only read"})
     except (ValueError, KeyError, TypeError):

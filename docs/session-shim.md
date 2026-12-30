@@ -166,7 +166,7 @@ line, `{"you": NAME, "roles": [{"key", "name", "colour"}, ...]}`: what that host
 with a session in the order of its registry.
 
 The unit `neomoon-run` carries the bytes over iroh as an own protocol (docs/iroh-toolbox.md); the service
-`host-commits` on the other host opens the session (`follow` in `link.py`). It passes on `hello`, `get` and
+`host-commits` on the other host opens the session (`follow` in `link.py`). It passes on `hello`, `snapshot`, `get` and
 `read` (the read mark) and refuses every other op, so a session cannot be acted on this way. A quiet connection is kept open by iroh; a host
 that goes off is noticed within about 15 seconds.
 

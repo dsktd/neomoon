@@ -57,13 +57,14 @@ class Sessions(unittest.TestCase):
     def test_it_reads_and_never_acts(self):
         conn, lines = self.follower("mechanic")
         own, _ = self.server.accept()
+        own.settimeout(5)
         with own, own.makefile("rb") as heard:
-            for op in ("hello", "say", "approve", "interrupt", "stop", "rewind", "heard", "get"):
-                conn.sendall(json.dumps({"op": op, **({} if op in ("hello", "get") else {"id": f"{op}-1"})}).encode() + b"\n")
+            for op in ("hello", "say", "approve", "interrupt", "stop", "rewind", "heard", "get", "snapshot"):
+                conn.sendall(json.dumps({"op": op, **({} if op in ("hello", "get", "snapshot")else {"id": f"{op}-1"})}).encode() + b"\n")
             mark = {"op": "read", "id": "r1", "block": "m1:0"}
             conn.sendall(b"no json\n[1]\n" + json.dumps(mark).encode() + b"\n")
-            got = [json.loads(heard.readline()) for _ in range(3)]
-            self.assertEqual(got, [{"op": "hello"}, {"op": "get"}, mark])
+            got = [json.loads(heard.readline()) for _ in range(4)]
+            self.assertEqual(got, [{"op": "hello"}, {"op": "get"}, {"op": "snapshot"}, mark])
             told = [json.loads(lines.readline()) for _ in range(8)]
             self.assertEqual([(t["type"], t.get("ok")) for t in told], [("ack", False)] * 6 + [("error", None)] * 2)
             self.assertEqual((told[0]["id"], told[0]["error"]), ("say-1", "from another host a session is only read"))
