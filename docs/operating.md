@@ -604,6 +604,9 @@ which containers can write. It shows what it read from the commit itself, runs g
 without network, and merges the commit it showed or nothing: not when main moved on, not over uncommitted changes. The
 operator's watch brings a waiting proposal up to a new main within some minutes, through the gate again. An approved commit goes to your other hosts like any other (`docs/host-commits.md`).
 
+It cannot reach the editor. Its old container does two things there for it (`container/mechanic/editor`): `reload` loads
+main's code into the slots that run live code, `errors` hands over each slot's error list. Nothing else can be asked.
+
 The operator's guide and the plugin are copied at the call of `trial.py`, so a later change of them needs another one. Its
 memory is copied from its old container once, at the first call. Set `session.v2` for it and restart its container first, or two sessions answer.
 

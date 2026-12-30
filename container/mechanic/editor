@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""The two things an operator in 2.0's sandbox may have done in the editor (the user's choice, 2026-12-29).
+
+    editor reload     load the live checkout's changed code into DEV; print what the editor says
+    editor errors     print the error list of each editor slot
+
+The sandbox has no way to the editor, so these leave a file of that name in <dir>/editor and wait for <name>.reply,
+which the watch of the operator's old container writes with `editor serve`. A request is its file's name and nothing in it
+is read: neither the slot nor what is loaded can be asked for. The operator can write in <dir>, so `serve` goes through
+no link there: it would write what the operator chose to a place only this container reaches.
+"""
+
+import os
+import subprocess
+import sys
+import time
+from contextlib import suppress
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import editor_slots  # noqa: E402
+
+DIR = Path(os.environ.get("MECHANIC_DIR") or Path.home() / "claude/.services/mechanic") / "editor"
+WAIT = 180  # the watch looks every 10 s, and a call has 60
+
+
+def call(words):
+    """(whether it went well, what was said) of one API call."""
+    try:
+        done = subprocess.run(["neomoond", "rpc", "call", *words], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return False, f"{err}\n"
+    return done.returncode == 0, (done.stdout + done.stderr).strip() + "\n"
+
+
+def reload():
+    return call(["live", "reload"])  # goes to the slots with live code, whichever is in use, and to no other
+
+
+def errors():
+    """Those of each slot, by its id: the target `dev` is the one the user is not in, whatever its name."""
+    said = [(slot["name"], *call(["--target", slot["id"], "errors", "list"])) for slot in editor_slots.load()]
+    return any(ok for _, ok, _ in said), "".join(f"{name}: {text}" for name, _, text in said)
+
+
+CALLS = {"reload": reload, "errors": errors}
+
+
+def serve():
+    folder = os.open(DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    for name, answer in CALLS.items():
+        try:
+            os.unlink(name, dir_fd=folder)  # taken: a second pass finds nothing
+        except FileNotFoundError:
+            continue
+        ok, said = answer()
+        with suppress(FileNotFoundError):
+            os.unlink(f"{name}.tmp", dir_fd=folder)
+        new = os.open(f"{name}.tmp", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+        with os.fdopen(new, "w") as f:
+            f.write(("ok" if ok else "failed") + "\n" + said)
+        os.replace(f"{name}.tmp", f"{name}.reply", src_dir_fd=folder, dst_dir_fd=folder)
+
+
+def ask(name):
+    DIR.mkdir(exist_ok=True)
+    reply = DIR / f"{name}.reply"
+    reply.unlink(missing_ok=True)
+    (DIR / name).touch()
+    end = time.monotonic() + WAIT
+    while time.monotonic() < end:
+        if reply.exists():
+            state, _, said = reply.read_text().partition("\n")
+            print(said, end="")
+            return state != "ok"
+        time.sleep(0.5)
+    (DIR / name).unlink(missing_ok=True)
+    print(f"no answer in {WAIT} s: does the watch of the operator's old container run?", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["serve"]:
+        serve()
+    elif len(sys.argv) == 2 and sys.argv[1] in CALLS:
+        sys.exit(ask(sys.argv[1]))
+    else:
+        sys.exit("usage: editor reload|errors")
