@@ -1311,6 +1311,8 @@ last line, so what is within a window's height above it will be seen."
     (should (equal (funcall kinds start (funcall b "text" "ready")) '(divider ready)))
     (should (equal (funcall kinds start (funcall b "text" "rea" "open")) '(divider ready)))
     (should (equal (funcall kinds start (funcall b "text" "Not yet.")) '(divider text)))
+    ;; nor is a reply of a mark line alone, which left a gap (the user, 12-29)
+    (should (equal (funcall kinds (funcall b "text" "<!-- status -->") (funcall b "text" "<!-- status -->\nFine.")) '(ready text)))
     ;; asked by the user it is a reply like any
     (should (equal (funcall kinds (funcall b "user" "set?") (funcall b "text" "ready")) '(user text)))
     (should (equal (funcall kinds start (funcall b "text" "ready") (funcall b "text" "ready")) '(divider ready text)))

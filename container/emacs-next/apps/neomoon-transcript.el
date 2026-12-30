@@ -1356,13 +1356,20 @@ With HALF its beginning counts too, while it streams."
   (let ((text (downcase (string-trim (or (alist-get 'text b) "") nil "[ \t\n.!]+"))))
     (if (and half (equal (alist-get 'state b) "open")) (string-prefix-p text "ready") (equal text "ready"))))
 
+(defun neomoon-transcript--blank-p (b)
+  "Whether the reply B has nothing to draw, such as a mark line alone.
+One that has just begun is not: its row is there for the first word."
+  (let ((text (or (alist-get 'text b) "")) (open (equal (alist-get 'state b) "open")))
+    (and (not (and open (string-empty-p text))) (string-blank-p (neomoon-transcript--unmarked text open)))))
+
 (defun neomoon-transcript--kinds (blocks used)
   "The kind of each of BLOCKS, USED as in `neomoon-transcript--kind'.
-It is `ready' for the \"ready\" after a start, which is not drawn."
+It is `ready' for a reply that is not drawn: the \"ready\" after a start, and
+one that is blank.  It is still a reply the read mark can be on."
   (let (opened)
     (mapcar (lambda (b)
               (let ((kind (neomoon-transcript--kind b used)))
-                (prog1 (if (and opened (eq kind 'text) (neomoon-transcript--ready-p b t)) 'ready kind)
+                (prog1 (if (and (eq kind 'text) (or (and opened (neomoon-transcript--ready-p b t)) (neomoon-transcript--blank-p b))) 'ready kind)
                   (when (memq kind '(user text divider)) (setq opened (neomoon-transcript--restarted-p b))))))
             blocks)))
 
@@ -1412,9 +1419,10 @@ comes before its mark, and the owner's journal drops the oldest."
 (defun neomoon-transcript--new (texts marker)
   "The unread blocks in TEXTS, those after MARKER from the first that is no status.
 A status reply starts no unread span, but one inside a span stays in it; the
-\"ready\" of a start is never unread."
+\"ready\" of a start and a blank reply are never unread."
   (seq-drop-while #'neomoon-transcript--status-p
-                  (seq-remove #'neomoon-transcript--ready-p (neomoon-transcript--after texts marker))))
+                  (seq-remove (lambda (b) (or (neomoon-transcript--ready-p b) (neomoon-transcript--blank-p b)))
+                              (neomoon-transcript--after texts marker))))
 
 (defun neomoon-transcript--first-mark (role)
   "Give ROLE its first mark, its newest reply, when it has none."
