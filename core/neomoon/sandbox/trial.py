@@ -115,7 +115,7 @@ def mechanic(base):
     # the old container and the host write by name in the folder itself and in these, and a link there would lead them on
     kept = ("hello", "stream", "logs", "handbacks")
     rw += [p for p in sorted(own.iterdir()) if p.is_dir() and not p.is_symlink() and p.name not in kept]
-    files = [own / name for name in ("notes.md", "requests", "repairs.jsonl")]
+    files = [own / name for name in ("notes.md", "requests", "repairs.jsonl", "repairs.jsonl.lock")]
     fixed = []
     # a folder among the requests to the host is for what only the user may ask
     theirs = [(requests, folder) for folder in requests.iterdir() if folder.is_dir()]
