@@ -222,6 +222,18 @@ as a fault, and the older turns stayed away (12-30)."
     (should (equal (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--held "session/t"))
                    '("b2" "b3" "b4")))))
 
+(ert-deftest neomoon-earlier-the-refill-takes-its-blocks-out-of-older-not-a-turn-of-its-number ()
+  "Numbered anew, the turn t0 that comes is t7 under `older', whose t0 is another:
+that one was lost, and t7 stood in the transcript twice (183)."
+  (neomoon-earlier-test--with
+    (neomoon-state-apply "session/t" 'set '("older")
+                         '(((id . "a") (turn . "t0") (type . "text")) ((id . "b0") (turn . "t7") (type . "text"))
+                           ((id . "b1") (turn . "t7") (type . "text"))))
+    (ask)
+    (answer (neomoon-earlier-test--reply "t0" 0 1))
+    (should (equal (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--held "session/t"))
+                   '("a" "divider:now" "b0" "b1" "b2" "b3")))))
+
 (ert-deftest neomoon-earlier-a-shorter-journal-numbers-its-turns-anew-and-holds-no-reply-twice ()
   "The owner's journal lost its oldest file: after its restart the same turns have
 lower ids.  By id t2 looked gone and stayed under `older' too, so the replies

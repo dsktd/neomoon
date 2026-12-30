@@ -334,9 +334,9 @@ blocks taken, or nil."
       (neomoon-state-apply key 'set '("blocks")
                            (append (mapcar (lambda (r) (alist-get 'block r)) rows) (neomoon-get key 'blocks)))
       (neomoon-state-set-meta key (plist-put (copy-sequence meta) :base from))
-      ;; the turns now held are no longer `older'; a divider over nothing goes
-      (let ((kept (seq-remove (lambda (b) (member (alist-get 'turn b) (mapcar (lambda (r) (alist-get 'turn (alist-get 'block r))) rows)))
-                              (neomoon-get key 'older))))
+      ;; the blocks now held are no longer `older' (a turn's id is another one's in the next epoch); a divider over nothing goes
+      (let* ((ids (mapcar (lambda (r) (alist-get 'id (alist-get 'block r))) rows))
+             (kept (seq-remove (lambda (b) (member (alist-get 'id b) ids)) (neomoon-get key 'older))))
         (neomoon-state-apply key 'set '("older") (and (seq-find (lambda (b) (alist-get 'turn b)) kept) kept)))
       (length rows))))
 
