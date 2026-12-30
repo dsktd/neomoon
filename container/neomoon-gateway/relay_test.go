@@ -223,6 +223,7 @@ func TestOpRightsPerOp(t *testing.T) {
 		{"every paired device denies", "talk", opJSON("deny", `,"permission":"p1"`), 200},
 		{"every paired device stops", "talk", opJSON("stop", ``), 200},
 		{"interrupt", key, opJSON("interrupt", ``), 200},
+		{"commands to the background", key, opJSON("background", ``), 200},
 		{"read-only cannot say", "view", opJSON("say", `,"text":"hi"`), 403},
 		{"read-only cannot approve", "view", opJSON("approve", `,"permission":"p1"`), 403},
 		{"unknown op", key, opJSON("rm", ``), 400},
