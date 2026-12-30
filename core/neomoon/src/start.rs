@@ -202,6 +202,7 @@ impl Store {
         spec_file: &Path,
     ) -> Result<bool> {
         let spec = self.load_spec(spec_file)?;
+        spec.startable()?;
         let path = self.session_dir(session).join("alive.lock");
         let (lock, free, said) = alive_lock(&path, Duration::ZERO)?;
         if free && said.starts_with("plain ") {
@@ -292,6 +293,7 @@ impl Store {
         mode: Mode,
     ) -> Result<()> {
         let spec = self.load_spec(spec_file)?;
+        spec.startable()?;
         let (run, lock) = self.claim(session, &spec.role, mode, unit_alive)?;
         let unit = self.unit_name(session)?;
         let args = self.command(&spec, session, mode)?;

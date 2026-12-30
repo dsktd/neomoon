@@ -143,8 +143,10 @@ fn a_bad_spec_is_refused() {
     let check = |key: &str, value: Value| {
         let mut spec = sample();
         spec[key] = value;
-        Spec::parse(&spec.to_string())
-            .and_then(|s| s.check(Path::new("/w/state"), Path::new("/w/role.json")))
+        Spec::parse(&spec.to_string()).and_then(|s| {
+            s.check(Path::new("/w/state"), Path::new("/w/role.json"))?;
+            s.startable()
+        })
     };
     check("role", json!("test")).unwrap();
     for (key, value) in [

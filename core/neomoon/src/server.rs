@@ -214,7 +214,10 @@ fn catch_up(
         let id = &session.id;
         // a spec that cannot be read is told of by the keeper
         let spec = wanted.get(id).and_then(|file| store.load_spec(file).ok());
-        let rests = spec.as_ref().is_some_and(|spec| spec.rest);
+        // one that could not start again stays
+        let rests = spec
+            .as_ref()
+            .is_some_and(|spec| spec.rest && spec.startable().is_ok());
         let (home, bus) = spec.map(|spec| (spec.home, spec.bus)).unzip();
         let bus = bus.flatten();
         // whatever fails below: a pipe that is not read would wake this program without end

@@ -250,6 +250,22 @@ impl Spec {
         })
     }
 
+    /// Refuse to start from a spec that an older version made. No part of `check`: a session that runs from one is
+    /// still to be heard and spoken to.
+    pub fn startable(&self) -> Result<()> {
+        // without it in the sandbox no command of claude's would run
+        ensure!(
+            self.is_program()
+                || self
+                    .mounts
+                    .iter()
+                    .any(|m| !m.rw && Path::new(&self.bwrap).starts_with(&m.to)),
+            "{} is not in the sandbox, read-only: make the spec anew",
+            self.bwrap
+        );
+        Ok(())
+    }
+
     /// Refuse a spec by which claude could reach Neomoon's state, change what makes its next
     /// sandbox, or cover the sandbox's own places.
     pub fn check(
@@ -284,16 +300,6 @@ impl Spec {
                 );
             }
         }
-        // without it in the sandbox no command of claude's would run
-        ensure!(
-            self.is_program()
-                || self
-                    .mounts
-                    .iter()
-                    .any(|m| !m.rw && Path::new(&self.bwrap).starts_with(&m.to)),
-            "{} is not in the sandbox, read-only: make the spec anew",
-            self.bwrap
-        );
         for mount in &self.mounts {
             let to = Path::new(&mount.to);
             ensure!(

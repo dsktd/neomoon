@@ -448,6 +448,42 @@ fn an_idle_session_rests_until_something_is_said_to_it() {
     assert!(input.contains("are you there?"));
 }
 
+/// A new version may ask more of a spec than the one that made it.
+#[test]
+fn a_session_from_an_old_spec_is_served_until_it_ends() {
+    let mut world = World::new("old");
+    world.bus(json!({}));
+    assert!(world.by_hand("start"));
+    let file = world.root.join("role.json");
+    let mut spec: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    spec["ro"] = json!([]);
+    spec["rest"] = json!(true);
+    fs::write(&file, spec.to_string()).unwrap();
+    let journal = world.root.join("state/sessions/s/2.journal");
+    let usage = json!({"input_tokens": 50_000});
+    let lines = [
+        json!({"type": "assistant", "message": {"content": [], "usage": usage}}),
+        json!({"type": "result", "subtype": "success", "result": "ok"}),
+    ];
+    fs::write(&journal, lines.map(|l| format!("{l}\n")).concat()).unwrap();
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(700);
+    let journal = fs::OpenOptions::new().append(true).open(journal).unwrap();
+    journal.set_modified(long_ago).unwrap();
+
+    world.serve();
+    let seen = world.wanted()["s"].clone();
+    assert_eq!(
+        (&seen["alive"], &seen["rests"]),
+        (&json!(true), &json!(false))
+    );
+    assert!(world.root.join("reader-ok").exists(), "its bus is read");
+    world.end("inactive");
+    let seen = world.wanted()["s"].clone();
+    assert_eq!(seen["failed"], 1);
+    let why = seen["reason"].as_str().unwrap();
+    assert!(why.contains("make the spec anew"), "{why}");
+}
+
 /// Another host's notes are answered with "not reading" when this file is old.
 #[test]
 fn a_bus_that_is_read_says_so() {
