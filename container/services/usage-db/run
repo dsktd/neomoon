@@ -9,8 +9,8 @@ set -u
 cd "$(dirname "$0")" || exit
 jsonl=${USAGE_JSONL:-$HOME/.claude/usage.jsonl}
 
-# the Mechanic's Claude state, mounted read-only by run.nu; roots that are not there are skipped
-export USAGE_EXTRA_ROOTS=${USAGE_EXTRA_ROOTS-/mnt/mechanic-claude}
+# the Mechanic's Claude state and, once 2.0 runs it, the Manager's new one, mounted read-only by run.nu; roots that are not there are skipped
+export USAGE_EXTRA_ROOTS=${USAGE_EXTRA_ROOTS-/mnt/mechanic-claude:/mnt/manager-claude}
 # The lock usage-hook.sh takes, so its imports never overlap this one
 import() { flock usage.sqlite.lock nu ./import.nu "$jsonl" usage.sqlite; }
 # Records the resource mode (and its badge file for the status line) between requests

@@ -71,6 +71,22 @@ def main [] {
     do $read $old
     print "ok   its Claude state is read where 2.0 keeps it"
 
+    # the container with the services has the manager's old state as its own, and gets the new one beside it
+    let moved = $home | path join .local state neomoon-v2 manager home .claude
+    mkdir $moved
+    let mounts = {|r| do $plan $r | where {|l| $l has "/mnt/manager-claude" } }
+    touch ($moved | path join .credentials.json)
+    assert equal (do $mounts manager) []
+    {session: {v2: true}} | to json | save ($local | path join manager.json)
+    let lines = do $mounts manager
+    assert equal ($lines | length) 2
+    assert ($lines.0 has $"($moved):/mnt/manager-claude:ro")
+    assert ($lines.1 has "/dev/null:/mnt/manager-claude/.credentials.json:ro")
+    assert equal (do $mounts mechanic) []
+    assert (open --raw ($ROOT | path join container services usage-db run) | str contains ":/mnt/manager-claude}")
+    rm ($local | path join manager.json)
+    print "ok   the usage database reads a moved manager's new state too"
+
     # attach: the stream without control characters, and typed lines as the user's words
     let stream = $home | path join claude .services trial stream
     mkdir $stream

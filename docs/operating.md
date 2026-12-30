@@ -582,7 +582,8 @@ run for that role then.
 A role with `session.v2` and a container of its own keeps the container: its watchers and the other background
 programs run there as before, and it starts no Claude session. This needs the container's next start. Its
 health check must not ask for a `claude` process. Once 2.0 has signed the role in, the other containers that read
-its Claude state (transcripts, usage) get the one in its 2.0 home, from their next recreate on.
+its Claude state (transcripts, usage) get the one in its 2.0 home, from their next recreate on. The manager's own container
+keeps the old one and gets the new one beside it (`/mnt/manager-claude`), for the usage database.
 
 With `"rest": true` a wanted session that was idle for ten minutes is ended, and the next message starts it with
 a new conversation, so its role must keep its state in files. One with a job in the background, an unconfirmed

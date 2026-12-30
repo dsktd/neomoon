@@ -607,6 +607,8 @@ def shape [role: record]: nothing -> record {
                 let other = $others | get $key
                 state-mounts (claude-state $other) (if ($e | describe) != string and $e.at? == "@host" { $other.state | path join claude } else { $"/mnt/($key)-claude" })
             } | flatten)
+            # The services read the state of their own role as this container's ~/.claude: once 2.0 runs it, the new one too
+            ...(if ($access.services? | default false) and (claude-state $role) != ($role.state | path join claude) { state-mounts (claude-state $role) $"/mnt/($role.role)-claude" } else { [] })
         ]
         volumes: [...$volumes ...($access.volumes? | default [] | each {|v| $'--volume=($v.name):(do $at $v.at)' })]
         seed: (if $session.seed? == null { null } else { {src: ($SCRIPT_DIR | path join $session.seed.src), dst: (do $at $session.seed.dst)} })

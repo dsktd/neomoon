@@ -21,7 +21,7 @@
 # existed re-reads every transcript once (`meta` key prompts_backfilled).
 #
 # Other Claude state directories (a colon-separated USAGE_EXTRA_ROOTS, each laid out like
-# ~/.claude: usage.jsonl and projects/; the mechanic's, mounted read-only) are imported
+# ~/.claude: usage.jsonl and projects/; the mechanic's and the manager's of 2.0, mounted read-only) are imported
 # the same way. Their samples resume from `meta` key `lines:<root>`, and each session is added
 # to `agent_runs` as a run in state 'external', named after the role in the directory's name
 # (`<role>-claude`), since `claude agents` only knows this container's sessions; readers tell
