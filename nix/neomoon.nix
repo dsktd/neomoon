@@ -64,7 +64,7 @@ let
   # What the host service runs with; podman and systemd come from the host. The setuid wrappers go before
   # the system's profile: it has a plain newuidmap, with which podman's first call after a boot fails.
   toolPath = lib.concatStringsSep ":" (
-    map (p: "${p}/bin") (with pkgs; [ nushell just git chafa imagemagick xdg-dbus-proxy iproute2 ])
+    map (p: "${p}/bin") (with pkgs; [ nushell just git chafa imagemagick xdg-dbus-proxy iproute2 python3 ])
     ++ [ "${home}/.local/bin" "${home}/.nix-profile/bin" "/run/wrappers/bin" "/run/current-system/sw/bin" "/usr/local/bin" "/usr/bin" "/bin" ]
   );
 

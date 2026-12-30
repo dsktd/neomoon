@@ -587,6 +587,9 @@ programs.neomoon.screen.slots.dev.roles = [ "manager" "mechanic" "trial" ];
 python3 -I ~/claude/_tools/neomoon/core/neomoon/sandbox/trial.py   # makes it, signs it in once, starts it
 ```
 
+`neom container restart <role>`, and the phone's recreate, also stop and start the 2.0 session of a role that is
+signed in there; a turn it is in is cut, and the conversation goes on.
+
 Its tab comes with the next start of the editor's and the manager's containers. It can write in `~/claude/trial`
 alone, and reads the launcher's checkout.
 

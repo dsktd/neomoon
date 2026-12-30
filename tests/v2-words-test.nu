@@ -70,5 +70,23 @@ def main [] {
     ln -s $"($new)-moved" $new
     do $read $old
     print "ok   its Claude state is read where 2.0 keeps it"
+
+    # a restart of its container is one of its 2.0 session too, once it is signed in there
+    rm $new
+    mv $"($new)-moved" $new
+    rm ($bin | path join podman)
+    ln -s ($ROOT | path join tests fake) ($bin | path join podman)
+    $"#!/bin/sh\ncase \"$*\" in *trial.py*\) echo \"trial $3 $4\" >> \"$FAKE_LOG\" ;; *\) exec (which python3 | get 0.path) \"$@\" ;; esac\n" | save ($bin | path join python3)
+    chmod +x ($bin | path join python3)
+    let restarted = {
+        "" | save -f ($dir | path join calls.log)
+        let r = do $neom ...[container restart mechanic --force --no-gate]
+        assert equal $r.exit_code 0 $r.stderr
+        open --raw ($dir | path join calls.log) | lines | where $it starts-with "trial " | str trim
+    }
+    assert equal (do $restarted) ["trial mechanic stop" "trial mechanic"]
+    rm ($new | path join .credentials.json)
+    assert equal (do $restarted) []
+    print "ok   a restart of its container restarts its 2.0 session"
     rm -rf $dir
 }

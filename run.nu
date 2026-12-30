@@ -492,6 +492,17 @@ def v2-words-mounts []: nothing -> list<record> {
 }
 # Where the host finds and leaves the user's words to a role
 def words-dir [role: string]: nothing -> path { if $role in (roles on-v2) { v2-words $role } else { bus-root | path join $role } | path join user }
+# A restart of a role that 2.0 runs is one of its session there too. Only of a signed-in one: the start of another
+# would ask for a sign-in, and nothing may answer (the host service restarts for the phone)
+def v2-restart [role: string] {
+    if $role not-in (roles on-v2) or not ($env.HOME | path join .local state neomoon-v2 $role home .claude .credentials.json | path exists) { return }
+    let trial = $SCRIPT_DIR | path join core neomoon sandbox trial.py
+    log info $"Restarting the 2.0 session of ($role)"
+    # fails for a session that does not run, which the start below mends
+    let stopped = ^python3 -I $trial $role stop | complete
+    if $stopped.exit_code != 0 { log warning $"2.0 did not stop ($role): ($stopped.stderr | str trim)" }
+    ^python3 -I $trial $role
+}
 # Those with a session the user can write to
 def talk-roles []: nothing -> list<string> { bus-roles | where {|r| $r != editor and ($r != $roles.PRIMARY or (roles has-manager)) } }
 def bus-dirs []: nothing -> list<path> {
@@ -1548,6 +1559,7 @@ def --env "main container restart" [role?: string, --with-editor, --when-changed
         }
         recreate-wave (if $staged { $rest } else { $plans }) (not $no_gate)
         restart-word []
+        for p in $plans { v2-restart $p.role }
     }
 }
 
