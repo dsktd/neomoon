@@ -426,6 +426,32 @@
   (dolist (m neomoon-presence--mail-now) (plist-put m :at (- (plist-get m :at) 10)))
   (neomoon-presence--mail-step))
 
+(ert-deftest neomoon-presence-mail-each-dot-is-a-paragraph-sized-by-its-tokens ()
+  (let ((para (lambda (tokens) (make-string (* 4 tokens) ?x))))
+    (should (equal '(1 4 7) (neomoon-presence--mail-sizes (mapconcat para '(5 64 3000) "\n\n"))))
+    ;; one paragraph: its sentences
+    (should (equal '(1 2 1) (neomoon-presence--mail-sizes (concat "Short. " (funcall para 20) ". End."))))
+    (should-not (neomoon-presence--mail-sizes " \n"))
+    (should-not (neomoon-presence--mail-sizes nil))
+    ;; a long text has several paragraphs in a dot
+    (should (<= (length (neomoon-presence--mail-sizes (mapconcat para (make-list 50 5) "\n\n"))) 16)))
+  (should (= (+ 1 (* 8 4) (* 64 7)) (neomoon-presence--mail-pack '(1 4 7))))
+  (should (= #o77777777 (neomoon-presence--mail-pack (make-list 8 7))))
+  ;; what the shader has for a wisp with a line: six plain dots
+  (should (= 112347 (neomoon-presence--mail-pack neomoon-presence--mail-plain))))
+
+(ert-deftest neomoon-presence-mail-the-dots-of-a-message-are-in-its-uniform ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--mail-doc "a" nil)
+   (neomoon-presence-wisp-start)
+   (neomoon-presence-test--mail-doc "a" '(("x0" "running" (parent_block . "p0")))
+                                    `(((id . "p0") (type . "tool_use") (tool . "Agent")
+                                       (input (prompt . ,(concat "Go.\n\n" (make-string 256 ?x)))))))
+   (should (equal '(1 4) (plist-get (car neomoon-presence--mail-now) :dots)))
+   (let ((u (alist-get (intern (format "wc%d" (plist-get (neomoon-presence--wisp-find "a/x0") :slot)))
+                       neomoon-presence-test--wisp-uniforms)))
+     (should (equal '(33 0) (list (aref u 0) (aref u 1)))))))
+
 (ert-deftest neomoon-presence-mail-a-brief-and-a-report-run-between-parent-and-child ()
   (neomoon-presence-test--wisp-with
    (neomoon-presence-test--mail-doc "a" nil)

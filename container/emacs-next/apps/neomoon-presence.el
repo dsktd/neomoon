@@ -683,13 +683,16 @@ With QUIET only learn what is there."
 ;;;; Messages
 ;; One agent tells another something: dots run along the thread between their
 ;; wisps, from the sender's to the receiver's, in the sender's colour, and the
-;; receiver flickers as they arrive.  Two wisps with no thread between them get
-;; a passing one.  Within a session they are found in its document; between
+;; receiver flickers as they arrive.  Each dot is a paragraph of the message (a
+;; sentence, when it has but one), its size the tokens in it, guessed from its
+;; length.  Two wisps with no thread between them get a passing one.  Within a session they are found in its document; between
 ;; roles in the inboxes of the bus, followed as core's sources.  One deferred
 ;; job times the arrivals and the ends; the dots run on the GPU clock.
 
-(defconst neomoon-presence--mail-travel 1.2 "Seconds until the dots reach the receiver.")
-(defconst neomoon-presence--mail-secs 1.5 "Seconds a message is drawn, as the shader has it.")
+(defconst neomoon-presence--mail-travel 1.2 "Seconds a dot takes to the receiver, as the shader has it.")
+(defconst neomoon-presence--mail-gap 0.09 "Seconds between two dots, as the shader has it.")
+(defconst neomoon-presence--mail-dots 16 "Dots of a message at most: two floats hold 8 each, 3 bits a dot.")
+(defconst neomoon-presence--mail-plain '(3 3 3 3 3 3) "The dots of a message whose text is not known.")
 (defconst neomoon-presence--mail-most 3 "Messages drawn at a time; the rest are dropped.")
 (defconst neomoon-presence--mail-burst 2.0 "Seconds within which the same two wisps show one message.")
 (defconst neomoon-presence--mail-lines 60 "Newest lines of an inbox that are looked at.")
@@ -704,6 +707,22 @@ With QUIET only learn what is there."
   "Non-nil when a message under way starts or ends at the wisp ID."
   (cl-some (lambda (m) (or (equal id (plist-get m :from)) (equal id (plist-get m :to)))) neomoon-presence--mail-now))
 
+(defun neomoon-presence--mail-sizes (text)
+  "The dots of a message TEXT: the size of each, 1 to 7, in the order of the text.
+A dot is a paragraph, or a sentence of a text with one paragraph; a long
+text has several in each.  A size more is twice the tokens, 1 is up to 15."
+  (when (and (stringp text) (not (string-blank-p text)))
+    (let* ((parts (split-string text "\n[ \t]*\n" t "[ \t\n]+"))
+           (parts (if (cdr parts) parts (split-string (car parts) "[.!?:;][ \n]+\\|\n" t "[ \t\n]+")))
+           (each (ceiling (length parts) neomoon-presence--mail-dots)))
+      (cl-loop for group in (seq-partition parts each)
+               for tokens = (/ (apply #'+ (mapcar #'length group)) 4.0)
+               collect (max 1 (min 7 (- (floor (log (max tokens 8.0) 2)) 2)))))))
+
+(defun neomoon-presence--mail-secs (m)
+  "Seconds the message M is drawn: until its last dot is there and faded."
+  (+ neomoon-presence--mail-travel 0.3 (* neomoon-presence--mail-gap (1- (length (plist-get m :dots))))))
+
 (defun neomoon-presence--mail-carrier (from to)
   "The wisp whose uniform draws a message from FROM to TO, or nil.
 A subagent's before its parent's, else the sender's, else the receiver's:
@@ -712,8 +731,9 @@ each draws one at a time."
                                         :key (lambda (m) (plist-get m :carrier))))
                   (if (equal (plist-get (neomoon-presence--wisp-find to) :parent) from) (list to from) (list from to))))
 
-(defun neomoon-presence--mail (from to)
+(defun neomoon-presence--mail (from to &optional dots)
   "Show a message from the wisp FROM to the wisp TO; non-nil when shown.
+DOTS are its sizes (`neomoon-presence--mail-sizes'), nil when not known.
 Nothing with the switch off or under reduced motion, without both wisps,
 for a receiver that fades, within a burst, or with enough under way."
   (let* ((a (neomoon-presence--wisp-find from)) (b (neomoon-presence--wisp-find to))
@@ -723,7 +743,8 @@ for a receiver that fades, within a burst, or with enough under way."
                (< (length neomoon-presence--mail-now) neomoon-presence--mail-most)
                (> (- now (gethash pair neomoon-presence--mail-last 0)) neomoon-presence--mail-burst))
       (puthash pair now neomoon-presence--mail-last)
-      (push (list :from from :to to :carrier carrier :partner (if (equal carrier from) to from) :at now)
+      (push (list :from from :to to :carrier carrier :partner (if (equal carrier from) to from) :at now
+                  :dots (or dots neomoon-presence--mail-plain))
             neomoon-presence--mail-now)
       (neomoon-presence--mail-arm)
       (neomoon-presence--wisp-show) ; dozing wisps wake: a message is a change
@@ -734,7 +755,7 @@ for a receiver that fades, within a burst, or with enough under way."
   (when neomoon-presence--mail-now
     (neomoon-defer #'neomoon-presence--mail-step
                    (max 0.01 (- (cl-loop for m in neomoon-presence--mail-now
-                                         minimize (+ (plist-get m :at) (if (plist-get m :done) neomoon-presence--mail-secs
+                                         minimize (+ (plist-get m :at) (if (plist-get m :done) (neomoon-presence--mail-secs m)
                                                                          neomoon-presence--mail-travel)))
                                 (float-time)))
                    'neomoon-presence-mail)))
@@ -747,26 +768,33 @@ for a receiver that fades, within a burst, or with enough under way."
         (plist-put m :done t)
         (when neomoon-presence-mail (neomoon-presence--react (plist-get m :to) 'flicker))))
     (setq neomoon-presence--mail-now
-          (cl-remove-if (lambda (m) (>= now (+ (plist-get m :at) neomoon-presence--mail-secs))) neomoon-presence--mail-now))
+          (cl-remove-if (lambda (m) (>= now (+ (plist-get m :at) (neomoon-presence--mail-secs m)))) neomoon-presence--mail-now))
     (neomoon-presence--mail-arm)
     (neomoon-presence--wisp-show)))
 
 (defun neomoon-presence--mail-uniform (w)
-  "What wisp W's uniform says of the message it draws, as (CODE . START).
+  "What wisp W's uniform says of the message it draws, as (CODE START X Y).
+X and Y hold the sizes of the dots, 8 each, the first in the lowest bits.
 CODE is 0 with none, else 1 plus the other end's slot, 8 when the dots run
 towards W and 16 when a family thread joins the two already."
   (let* ((id (plist-get w :id))
          (m (and neomoon-presence-mail
                  (cl-find id neomoon-presence--mail-now :key (lambda (m) (plist-get m :carrier)) :test #'equal)))
          (o (and m (neomoon-presence--wisp-find (plist-get m :partner)))))
-    (if (not o) '(0 . 0)
-      (cons (+ 1 (plist-get o :slot)
+    (if (not o) '(0 0 0 0)
+      (list (+ 1 (plist-get o :slot)
                (if (equal id (plist-get m :to)) 8 0)
                (if (and (memq 'tether neomoon-presence-wisp-family)
                         (not (plist-get w :fade)) (not (plist-get o :fade))
                         (or (equal (plist-get w :parent) (plist-get o :id)) (equal (plist-get o :parent) id)))
                    16 0))
-            (neomoon-fx-time (plist-get m :at))))))
+            (neomoon-fx-time (plist-get m :at))
+            (neomoon-presence--mail-pack (seq-take (plist-get m :dots) 8))
+            (neomoon-presence--mail-pack (seq-drop (plist-get m :dots) 8))))))
+
+(defun neomoon-presence--mail-pack (sizes)
+  "SIZES as one number, 3 bits each: a float of the shader holds 8 exactly."
+  (cl-reduce (lambda (size rest) (+ size (* 8 rest))) sizes :from-end t :initial-value 0))
 
 (defun neomoon-presence--mail-to (key to)
   "The wisp id the SendMessage address TO names in the session document KEY.
@@ -802,19 +830,28 @@ back to it.  With QUIET, and at the first look, only learn what is there."
           (let ((id (concat role "/" (alist-get 'id a))) (was (cdr (assoc (alist-get 'id a) (car old))))
                 (state (alist-get 'state a)))
             (cond ((and (not was) (member state neomoon-presence--mail-live))
-                   (neomoon-presence--mail (neomoon-presence--wisp-parent key a) id))
+                   (neomoon-presence--mail (neomoon-presence--wisp-parent key a) id
+                                           (neomoon-presence--mail-sizes
+                                            (alist-get 'prompt (alist-get 'input (cl-find (alist-get 'parent_block a) blocks
+                                                                                          :key (lambda (b) (alist-get 'id b)) :test #'equal))))))
                   ((and (member was neomoon-presence--mail-live) (equal state "done"))
-                   (neomoon-presence--mail id (neomoon-presence--wisp-parent key a))))))
+                   (neomoon-presence--mail id (neomoon-presence--wisp-parent key a)
+                                           (neomoon-presence--mail-sizes
+                                            (alist-get 'text (cl-find-if (lambda (b) (and (equal (alist-get 'type b) "text")
+                                                                                          (equal (alist-get 'agent b) (alist-get 'id a))))
+                                                                         blocks :from-end t))))))))
         (dolist (b sends)
           (unless (member (alist-get 'id b) (cdr old))
             (if-let* ((host (neomoon-presence--travel-note b)))
                 (neomoon-presence--travel role host)
               (when-let* ((to (neomoon-presence--mail-to key (alist-get 'to (alist-get 'input b)))))
-                (neomoon-presence--mail (concat role (and (alist-get 'agent b) (concat "/" (alist-get 'agent b)))) to)))))))))
+                (neomoon-presence--mail (concat role (and (alist-get 'agent b) (concat "/" (alist-get 'agent b)))) to
+                                        (neomoon-presence--mail-sizes (alist-get 'message (alist-get 'input b))))))))))))
 
 (defun neomoon-presence--mail-read (file)
-  "Who wrote to another in the newest lines of the inbox FILE: ((id from to)...).
-Nothing else of a line is kept, its text least of all.  A note of another
+  "Who wrote to another in the newest lines of the inbox FILE.
+A list of (id from to dots) alists.
+Of its text only the sizes of the dots are kept.  A note of another
 host is from HOST:ROLE, the role its fixed beginning names."
   (let (rows)
     (dolist (line (last (split-string (neomoon-source-text file) "\n" t) neomoon-presence--mail-lines))
@@ -825,7 +862,7 @@ host is from HOST:ROLE, the role its fixed beginning names."
                           (concat (substring from 5) ":" (match-string 1 msg)))))
         (when (and id (stringp from) (stringp to) (not (equal from to))
                    (not (member from neomoon-presence--mail-nobody)))
-          (push `((id . ,id) (from . ,from) (to . ,to)) rows))))
+          (push `((id . ,id) (from . ,from) (to . ,to) (dots . ,(neomoon-presence--mail-sizes msg))) rows))))
     (nreverse rows)))
 
 (defun neomoon-presence--mail-bus (role &optional quiet)
@@ -837,7 +874,7 @@ host is from HOST:ROLE, the role its fixed beginning names."
       (dolist (r rows)
         (unless (member (alist-get 'id r) old)
           (let ((from (alist-get 'from r)))
-            (if (neomoon-role-host from) (neomoon-presence--travel from role) (neomoon-presence--mail from role))))))))
+            (if (neomoon-role-host from) (neomoon-presence--travel from role) (neomoon-presence--mail from role (alist-get 'dots r)))))))))
 
 (defun neomoon-presence--mail-follow ()
   "Watch the inbox of every role with a wisp, once, where there are host files.
@@ -1266,26 +1303,41 @@ fn wthread(pl: vec2<f32>, ab: vec2<f32>) -> vec2<f32> {
 
 // the message slot i draws, between it and slot m % 8: c.z holds 2 (m + 1) below 64 (above are
 // the looks, `wrays`), c.w its start.  m has 8 when the dots run towards this wisp, 16 when a family
-// thread is there already, else a passing one is drawn.  The dots run from the sender in its colour, their front there in 1.2 s; all of it
-// fades in and out in 1.5 s
+// thread is there already, else a passing one is drawn.  The dots leave the sender 0.09 s apart, in its
+// colour, and take 1.2 s each.  c.xy holds the size of each, 3 bits, 0 after the last; a wisp held at
+// an edit has its line there, so its dots are six plain ones
 fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> vec3<f32> {
   let m = i32(floor(c.z / 2.0) % 32.0) - 1;
   let age = t - c.w;
-  if (m < 0 || age < 0.0 || age > 1.5) { return vec3<f32>(0.0); }
+  if (m < 0 || age < 0.0 || age > 2.85) { return vec3<f32>(0.0); }
   let other = wisp_pos(m % 8, t);
   let ab = other.xy - h;
   let len = max(length(ab), 1.0);
   let th0 = wthread(pl, ab);
+  if (th0.x > 24.0) { return vec3<f32>(0.0); }
   let back = (m / 8) % 2 == 1;
   let along = select(th0.y, len - th0.y, back);
-  var th = 0.0;
-  if (m < 16) { th = exp(-th0.x * th0.x / 1.2) * 0.22; }
-  if (along > 0.0 && along < len && along < len * smoothstep(0.0, 1.0, age / 1.2)) {
-    let ph = fract((along - age * 90.0) / 18.0) - 0.5;
-    th = th + exp(-ph * ph * 108.0) * exp(-th0.x * th0.x / 1.5) * 0.5;
+  let held = c.z % 2.0 > 0.5;
+  var lo = select(i32(c.x), 112347, held);
+  var hi = select(i32(c.y), 0, held);
+  var dots = 0.0;
+  var last = 0.0;
+  for (var j = 0; j < 16; j = j + 1) {
+    let size = f32(select(hi, lo, j < 8) % 8);
+    if (size < 0.5) { break; }
+    if (j < 8) { lo = lo / 8; } else { hi = hi / 8; }
+    last = 0.09 * f32(j);
+    let way = (age - last) / 1.2;
+    if (way > 0.0 && way < 1.0) {
+      let da = along - len * smoothstep(0.0, 1.0, way);
+      let wide = 2.4 + 0.42 * size * size;
+      dots = dots + exp(-(da * da + th0.x * th0.x) / wide) * (0.65 + 0.04 * size) * smoothstep(0.0, 0.08, way) * (1.0 - smoothstep(0.92, 1.0, way));
+    }
   }
+  var th = dots;
+  if (m < 16) { th = th + exp(-th0.x * th0.x / 1.2) * 0.22; }
   let ink = select(rgb, wisp_ink(m % 8), back);
-  return ink * th * other.z * min(1.0, age / 0.15) * (1.0 - smoothstep(1.2, 1.5, age));
+  return ink * th * other.z * min(1.0, age / 0.15) * (1.0 - smoothstep(last + 1.2, last + 1.5, age));
 }
 
 // the light reaching further out of a wisp, v from its middle: c.z / 64 is half the number of ways
@@ -1330,7 +1382,7 @@ fn wrays(v: vec2<f32>, cz: f32, small: bool, t: f32, seed: f32) -> f32 {
   return sum * smoothstep(0.0, 4.0, r) * (1.0 - smoothstep(len * 1.5, len * 4.5, r));
 }
 
-// c: the frame point a wisp held at an edit is tied to (xy), when z is odd; the message (wmail);
+// c: the frame point a wisp held at an edit is tied to (xy), when z is odd, else the dots of its message; the message (wmail);
 // the looks (wrays)
 fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<f32> {
   let seed = wseed(a);
@@ -1505,10 +1557,10 @@ speed and the edge excursion (0 or 1)."
                           (cons (intern (format "wc%d" i))
                                 (let* ((id (and w (not (plist-get w :fade)) (plist-get w :id)))
                                        (line (and id (nth 5 (assoc id neomoon-presence--edit-held))))
-                                       (mail (if w (neomoon-presence--mail-uniform w) '(0 . 0))))
-                                  (vector (if line (car line) 0) (if line (cdr line) 0)
+                                       (mail (if w (neomoon-presence--mail-uniform w) '(0 0 0 0))))
+                                  (vector (if line (car line) (nth 2 mail)) (if line (cdr line) (nth 3 mail))
                                           (+ (if line 1 0) (* 2 (car mail)) (if w (* 64 (neomoon-presence--wisp-looks w)) 0))
-                                          (cdr mail))))))))
+                                          (nth 1 mail))))))))
 
 (defconst neomoon-presence--wisp-pos-wgsl
   (concat "fn wisp_pos(k: i32, t: f32) -> vec3<f32> {\n  var r = vec3<f32>(0.0);\n"
@@ -2697,7 +2749,7 @@ out): to see and tune them without waiting for work."
                      secs (list 'neomoon-presence-demo kind)))
     (when-let* ((w1 (cadr neomoon-presence--wisps)))
       (neomoon-defer (lambda () (clrhash neomoon-presence--mail-last)
-                       (neomoon-presence--mail (plist-get w1 :id) (plist-get w0 :id)))
+                       (neomoon-presence--mail (plist-get w1 :id) (plist-get w0 :id) '(1 3 6 2 7 1 4 2 5 1 6 3)))
                      8.0 '(neomoon-presence-demo mail)))
     (message "Wisps: ink, nibble, spill, message")))
 
