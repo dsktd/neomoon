@@ -431,3 +431,41 @@ fn a_bus_that_is_read_says_so() {
         .unwrap();
     assert!(age < Duration::from_secs(180));
 }
+
+/// The phone's widget lists a role by this file.
+#[test]
+fn a_turn_is_told_in_the_busy_file() {
+    let mut world = World::new("busy");
+    world.bus(json!({"busy": "busy/test.json"}));
+    assert!(world.by_hand("start"));
+    world.serve();
+    let file = world.root.join("busy/test.json");
+    // `serve` may answer before it has read what was printed
+    let state = |want: &str| {
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            world.wanted();
+            let text = fs::read_to_string(&file).unwrap();
+            if serde_json::from_str::<Value>(&text).unwrap()["state"] == want {
+                break;
+            }
+            assert!(Instant::now() < until, "never {want}: {text}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let print = |line: Value| {
+        let journal = world.root.join("state/sessions/s/2.journal");
+        let mut file = fs::OpenOptions::new().append(true).open(journal).unwrap();
+        writeln!(file, "{line}").unwrap();
+    };
+    state("idle");
+    print(json!({"type": "assistant", "message": {"content": []}}));
+    state("busy");
+    print(json!({"type": "result", "subtype": "success", "result": "ok"}));
+    state("idle");
+    print(json!({"type": "assistant", "message": {"content": []}}));
+    state("busy");
+    assert!(world.by_hand("stop"));
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("idle"), "{text}");
+}

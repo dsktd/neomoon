@@ -135,12 +135,20 @@ impl Spec {
         let bus = match top.get("bus") {
             None => None,
             Some(bus) => {
-                let bus = object(bus, "bus", &["words", "inbox", "stream", "heartbeat"])?;
+                let bus = object(
+                    bus,
+                    "bus",
+                    &["words", "inbox", "stream", "heartbeat", "busy"],
+                )?;
                 Some(Bus {
                     words: plain_path(&field(bus, "words")?)?,
                     inbox: plain_path(&field(bus, "inbox")?)?,
                     stream: plain_path(&field(bus, "stream")?)?,
                     heartbeat: plain_path(&field(bus, "heartbeat")?)?,
+                    busy: bus
+                        .get("busy")
+                        .map(|path| plain_path(&text(path, "busy")?))
+                        .transpose()?,
                 })
             }
         };

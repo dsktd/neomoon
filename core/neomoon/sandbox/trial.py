@@ -234,6 +234,7 @@ def spec(role, base, mode):
             "inbox": str(SERVICES / "bus" / role / "inbox.jsonl"),
             "stream": str(SERVICES / role / "stream"),
             "heartbeat": str(SERVICES / role / "heartbeat"),
+            "busy": str(SERVICES / "busy" / f"{role}.json"),
         },
     }
     file.write_text(json.dumps(made, indent=2) + "\n")

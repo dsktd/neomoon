@@ -24,6 +24,7 @@ use anyhow::bail;
 use anyhow::ensure;
 
 use crate::Store;
+use crate::bus;
 use crate::check_name;
 use crate::sandbox::Mode;
 use crate::sandbox::PROMPT_NAME;
@@ -328,6 +329,14 @@ impl Store {
     ) -> Result<()> {
         check_name(session)?;
         self.run(session)?;
+        // `serve` no longer looks at it: a turn that this cuts would stay busy
+        let spec = self
+            .wanted()?
+            .get(session)
+            .and_then(|file| self.load_spec(file).ok());
+        if let Some(file) = spec.and_then(|spec| spec.bus?.busy) {
+            bus::tell_busy(Path::new(&file), false)?;
+        }
         // Before the lock, as `serve` asks under it whether the session is wanted; and under it, as a
         // `start` that held it has made the wish.
         let mut was_wanted = self.unwant(session)?;

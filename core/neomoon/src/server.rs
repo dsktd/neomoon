@@ -29,6 +29,7 @@ use crate::NEOMOON;
 use crate::Pipes;
 use crate::Store;
 use crate::Watch;
+use crate::bus;
 use crate::immediate;
 use crate::keep::Keeper;
 use crate::rest;
@@ -236,6 +237,9 @@ fn catch_up(
                 // first what claude did, whatever becomes of what is said to it
                 store.show(id, Path::new(&bus.stream))?;
                 due.extend(store.take_bus(id, bus, watch)?);
+                if let Some(file) = &bus.busy {
+                    bus::tell_busy(Path::new(file), store.in_turn(id)?)?;
+                }
                 if !keeper.is_failing(id) {
                     due.push(rest::beat(Path::new(&bus.heartbeat))?);
                     // by this another host's sender is told that the bus is read

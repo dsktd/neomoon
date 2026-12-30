@@ -260,6 +260,18 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Whether a turn is open.
+    pub(crate) fn in_turn(
+        &self,
+        session: &str,
+    ) -> Result<bool> {
+        Ok(self.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND state = 'running')",
+            [session],
+            |r| r.get(0),
+        )?)
+    }
+
     /// The session's messages in the order of writing.
     pub fn messages(
         &self,

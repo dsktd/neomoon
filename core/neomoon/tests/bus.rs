@@ -39,6 +39,7 @@ impl World {
             inbox: path("role/inbox.jsonl"),
             stream: path("role"),
             heartbeat: path("role/heartbeat"),
+            busy: None,
         };
         let watch = Watch::new(&root).unwrap();
         World {

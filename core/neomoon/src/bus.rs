@@ -12,6 +12,7 @@ use std::fs::File;
 use std::fs::OpenOptions;
 use std::io;
 use std::io::Read;
+use std::io::Write;
 use std::os::unix::fs::FileExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::OpenOptionsExt;
@@ -51,6 +52,35 @@ pub struct Bus {
     pub stream: String,
     /// The role's file `heartbeat`, by which other roles see that it is looked after.
     pub heartbeat: String,
+    /// `busy/<role>.json` of 1.0, by which the phone's widget lists the role.
+    pub busy: Option<String>,
+}
+
+/// Write the busy file if it says something else. No `pid`: 1.0's reader, which looks for that
+/// process in its own container, then does not go by the file.
+pub(crate) fn tell_busy(
+    file: &Path,
+    busy: bool,
+) -> Result<()> {
+    let state = if busy { "busy" } else { "idle" };
+    let said = open_plain(file)
+        .ok()
+        .and_then(|file| serde_json::from_reader::<_, Value>(file.take(LARGEST)).ok());
+    if said.is_some_and(|said| said["state"] == state) {
+        return Ok(());
+    }
+    let folder = file.parent().context("the busy file is in no folder")?;
+    fs::create_dir_all(folder)?;
+    let new = file.with_extension("neomoon");
+    // others can write there: a new file and a rename follow no link
+    match fs::remove_file(&new) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+    let since = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let line = serde_json::json!({"state": state, "since": since});
+    writeln!(File::create_new(&new)?, "{line}")?;
+    fs::rename(&new, file).with_context(|| file.display().to_string())
 }
 
 /// Open a file that others can replace: no link, and no pipe that would hold up the caller.

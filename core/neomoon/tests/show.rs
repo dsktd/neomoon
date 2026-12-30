@@ -128,6 +128,7 @@ fn only_the_store_knows_what_the_user_said() {
         inbox: path("inbox.jsonl"),
         stream: path("stream"),
         heartbeat: path("heartbeat"),
+        busy: None,
     };
     let watch = Watch::new(&w.root).unwrap();
     w.store.take_bus(S, &bus, &watch).unwrap();
