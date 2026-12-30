@@ -44,7 +44,12 @@ neomoon, locks and host/requests. You can read .services/update, manager, usage-
 hooks and the config of the clones, and the user's words on the bus are read-only. Nothing else of ~/claude is here: a
 folder that is missing is missing here, not on the host. So the gauge's findings about other services say nothing.
 
-There is no way from here to the editor, to GitHub or to the host's own commands: ask the user or the manager.
+You start in /home/role, not in the checkout: name files by their full path. The programs of _tools/neomoon/bin are on PATH.
+Your own worktree goes to ~/claude/operator/<item>/neomoon. Never run `claude-disk-hygiene clean` or remove or prune a worktree
+from here: those outside operator/ look gone and are not. The daily clean and the daily gauge run in your old container.
+
+There is no way from here to the editor, to GitHub, to the desktop (`notify-send`) or to the host's own commands: ask the user
+or the manager (`neom-msg send`). An editor fault is fixed and landed here, and the manager is asked to reload it.
 Where your guide speaks of an allowlist, of prompts or of your container, this section holds instead.
 """
 
@@ -165,6 +170,14 @@ def mechanic(base):
         home.symlink_to(CLAUDE)
     for top, path in fixed:
         rw += below(top, path)
+    names = SERVICES / "identities/roles.json"
+    called = json.loads(real(names).read_text()) if names.exists() else {}
+    env = {"CLAUDE_ROLE": "mechanic", "NEOMOON_ROLE": "mechanic"}
+    for who in ("AUTHOR", "COMMITTER"):
+        env[f"GIT_{who}_NAME"] = called.get("mechanic", {}).get("name") or "mechanic"
+        env[f"GIT_{who}_EMAIL"] = "mechanic@claude-mechanic.invalid"
+    # worktrees that are not in the sandbox look gone to git
+    env |= {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "gc.worktreePruneExpire", "GIT_CONFIG_VALUE_0": "never"}
     return {
         "model": "opus",
         "ro": [str(p) for p in ro]
@@ -173,8 +186,8 @@ def mechanic(base):
         + [f"{LAUNCHER}/container:/opt/neomoon", f"{plugin}:/opt/plugin", f"{base}/settings.json:/opt/settings.json"],
         "rw": list(dict.fromkeys(str(p) for p in rw)),
         "limits": {"memory": "16G", "tasks": 4096, "cpus": f"0-{max(1, os.cpu_count() // 2) - 1}"},
-        "env": {"CLAUDE_ROLE": "mechanic", "NEOMOON_ROLE": "mechanic"},
-        "path": ["/opt/neomoon/shims", "/opt/neomoon/cmd"],
+        "env": env,
+        "path": ["/opt/neomoon/shims", "/opt/neomoon/cmd", str(tools / "neomoon/bin")],
         "settings": "/opt/settings.json",
         "plugins": ["/opt/plugin"],
     }
@@ -200,6 +213,8 @@ def spec(role, base, mode):
     for key in ("ro", "rw"):
         made[key] += more.pop(key)
     made["env"] |= more.pop("env", {})
+    # scripts begin with the one, and the editor's check works in the other
+    made["links"] |= {"/usr/bin/env": str(Path(made["tools"]["cat"]).with_name("env")), "/var/tmp": "/tmp"}
     made["env"]["PATH"] = ":".join([*more.pop("path", []), made["env"]["PATH"]])
     made |= more
     made |= {
