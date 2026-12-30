@@ -9,8 +9,6 @@ use std::thread;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::Instant;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use anyhow::Result;
 use rusqlite::Connection;
@@ -18,6 +16,7 @@ use serde_json::Value;
 
 use crate::Store;
 use crate::immediate;
+use crate::now;
 use crate::run_of;
 use crate::say::NEOMOON;
 use crate::say::insert;
@@ -28,10 +27,6 @@ const PAUSES: [i64; 3] = [60, 300, 900];
 const PROBE_EVERY: Duration = Duration::from_secs(10);
 /// How soon to look whether a probe is done.
 const SOON: Duration = Duration::from_secs(1);
-
-fn now() -> Result<i64> {
-    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64)
-}
 
 /// The end of a turn: a trouble that lasts, or none any more.
 pub(crate) fn turn_ended(

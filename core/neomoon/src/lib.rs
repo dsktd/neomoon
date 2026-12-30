@@ -40,6 +40,7 @@ mod start;
 pub mod sys;
 mod tell;
 mod trouble;
+mod usage;
 mod watch;
 
 use std::fs;
@@ -47,6 +48,8 @@ use std::fs::OpenOptions;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -130,6 +133,10 @@ CREATE TABLE IF NOT EXISTS unread (    -- the user's words that claude has not t
 CREATE TABLE IF NOT EXISTS started (   -- the newest run whose claude was really started
     session TEXT PRIMARY KEY,
     run INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS usage (     -- limits a journal named that are not written to the role's home
+    session TEXT NOT NULL,
+    sample TEXT NOT NULL           -- the line
 );
 CREATE TABLE IF NOT EXISTS inboxes (
     session TEXT PRIMARY KEY,
@@ -309,6 +316,11 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Seconds since 1970.
+fn now() -> Result<i64> {
+    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64)
 }
 
 /// A transaction that takes SQLite's write lock at once, so what it reads stays true until commit.

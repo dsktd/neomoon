@@ -55,7 +55,7 @@ struct Mount {
 pub struct Spec {
     pub role: String,
     model: String,
-    home: String,
+    pub(crate) home: String,
     mounts: Vec<Mount>,
     ports: Vec<u16>,
     memory: String,

@@ -35,7 +35,7 @@ const MARK: &str = "copied";
 const ROTATE: u64 = 20 * 1024 * 1024;
 
 /// Open what others can replace: no link, and no pipe that would hold up the caller.
-fn open(path: &Path) -> Result<File> {
+pub(crate) fn open(path: &Path) -> Result<File> {
     let file = OpenOptions::new()
         .read(true)
         .append(true)

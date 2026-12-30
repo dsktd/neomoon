@@ -215,7 +215,8 @@ fn catch_up(
         // a spec that cannot be read is told of by the keeper
         let spec = wanted.get(id).and_then(|file| store.load_spec(file).ok());
         let rests = spec.as_ref().is_some_and(|spec| spec.rest);
-        let bus = spec.and_then(|spec| spec.bus);
+        let (home, bus) = spec.map(|spec| (spec.home, spec.bus)).unzip();
+        let bus = bus.flatten();
         // whatever fails below: a pipe that is not read would wake this program without end
         let asked = match &bus {
             Some(bus) => pipes.take(store, id, Path::new(&bus.stream)),
@@ -247,6 +248,9 @@ fn catch_up(
                         &Path::new(&bus.inbox).with_file_name("reader-ok"),
                     )?);
                 }
+            }
+            if let Some(home) = &home {
+                store.write_usage(id, Path::new(home))?;
             }
             if rests {
                 due.extend(store.rest(id)?);

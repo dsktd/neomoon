@@ -22,6 +22,7 @@ use crate::run_of;
 use crate::say::NEOMOON;
 use crate::say::insert;
 use crate::trouble;
+use crate::usage;
 
 /// What a new run is told when the turn before it has no result.
 pub const CUT: &str =
@@ -232,6 +233,9 @@ fn apply(
             taken_up(db, session, uuid)?;
         }
         return Ok(());
+    }
+    if event["type"] == "rate_limit_event" {
+        return usage::limits(db, session, &event);
     }
     let state = match event["type"].as_str() {
         Some("user") => {

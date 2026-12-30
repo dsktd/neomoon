@@ -1,5 +1,5 @@
 #!/usr/bin/env nu
-# Load the samples statusline.sh appends to ~/.claude/usage.jsonl into SQLite
+# Load the samples statusline.sh (in 2.0: `neomoon serve`) appends to ~/.claude/usage.jsonl into SQLite
 # (table `samples`, one column per field, unique on ts + session_id with a null
 # session_id counting as ''). Only lines after the count recorded in `meta` are
 # read; a shorter file starts over, and the unique index drops duplicates, so
