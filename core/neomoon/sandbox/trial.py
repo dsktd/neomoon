@@ -45,10 +45,11 @@ read-only. Nothing else of ~/claude is here: a folder that is missing is missing
 findings about other services say nothing.
 
 The checkouts in _tools are what the host, the editor and the other machines run, so nothing of yours goes there before
-the user approved it: no commit, no `neom-land`, no lease. You work in clones of your own. Make one once, `git clone --bare
+the user approved it: no commit, no landing, no lease. You work in clones of your own. Make one once, `git clone --bare
 ~/claude/.bare/neomoon.git ~/claude/operator/neomoon.git` (dotfiles: from ~/claude/_tools/dotfiles), take in what is new with
 `git -C ~/claude/operator/neomoon.git fetch origin main:main`, and give each item a worktree of it,
-~/claude/operator/<item>/neomoon. Rebase it on main, run `neom-gate <worktree> fast`, then tell the user the branch and its commits.
+~/claude/operator/<item>/neomoon. `neom-land propose <worktree>` rebases it on main, runs the gate and names its commit; then
+tell the user what it does and that `neomoon-approve` on the host shows and merges it. Once it is in main, close its tracker entry.
 
 You start in /home/role: name files by their full path. The programs of _tools/neomoon/bin are on PATH. Never run
 `claude-disk-hygiene clean` from here: the daily clean and the daily gauge run in your old container.

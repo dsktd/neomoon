@@ -591,9 +591,20 @@ alone, and reads the launcher's checkout.
 
 `trial.py mechanic` does the same for the operator, with the folders named in the script (`mechanic()`): the rest of
 `~/claude` is not in its sandbox. The checkouts in `_tools` and their git data are read-only there, as the host, the editor
-and the other hosts run them: it works in clones of its own under `~/claude/operator`, and what you approve is merged from
-outside. That step is not built yet, so do not move the operator before it is. Its guide and the plugin are copied at that call, so a later change of them needs
-another one. Set `session.v2` for it and restart its container first, or two sessions answer.
+and the other hosts run them: it works in clones of its own under `~/claude/operator`, proposes a branch with
+`neom-land propose <worktree>`, and you merge it on the host:
+
+```nu
+neomoon-approve               # each proposal in turn: its commits, files and where they run; d shows the diff, merge merges
+neomoon-approve <proposal>    # only that one
+```
+
+The command comes with `v2Trial.enable` and changes only at a switch, because `neomoon` itself runs from the checkout,
+which containers can write. It shows what it read from the commit itself, runs git on the operator's clone in a sandbox
+without network, and merges the commit it showed or nothing: not when main moved on, not over uncommitted changes. An
+approved commit goes to your other hosts like any other (`docs/host-commits.md`).
+
+The operator's guide and the plugin are copied at the call of `trial.py`, so a later change of them needs another one. Set `session.v2` for it and restart its container first, or two sessions answer.
 
 ## `neom-report`
 

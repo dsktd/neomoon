@@ -30,14 +30,27 @@ let
     ''
     + builtins.readFile ./v2-add.sh;
   };
+  # installed with the host's configuration: what it guards must not be able to change it
+  approve = pkgs.writeShellApplication {
+    name = "neomoon-approve";
+    runtimeInputs = with pkgs; [
+      bubblewrap
+      gitMinimal
+      less
+    ];
+    text = ''exec ${pkgs.python3}/bin/python3 -I ${./approve.py} "$@"'';
+  };
   name = "neomoon-v2-trial";
 in
 {
   options.programs.neomoon.v2Trial.enable =
-    lib.mkEnableOption "the trial of Neomoon 2.0, beside everything of today, which it does not touch: the user units neomoon-v2-trial (socket and service: the starter, which runs the newest good generation of ~/.local/state/neomoon-v2/generations) and the command neomoon-v2-add, which builds a generation from a checkout and puts it there";
+    lib.mkEnableOption "the trial of Neomoon 2.0, beside everything of today, which it does not touch: the user units neomoon-v2-trial (socket and service: the starter, which runs the newest good generation of ~/.local/state/neomoon-v2/generations) and the commands neomoon-v2-add, which builds a generation from a checkout and puts it there, and neomoon-approve, which shows what the operator wants merged and merges it on your word";
 
   config = lib.mkIf cfg.enable {
-    home.packages = [ add ];
+    home.packages = [
+      add
+      approve
+    ];
 
     # held by systemd, so that a call made while the starter restarts waits
     systemd.user.sockets.${name} = {
