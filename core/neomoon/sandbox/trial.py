@@ -2,7 +2,8 @@
 # tab of its own. `start` makes what the role needs, signs it in once and starts it; `serve` keeps it running from then on.
 # `start` restarts one that runs, and only once the newest generation accepts its new spec. `stop` ends the session for good, `spec` only makes one for a container (`neomoon start --plain`).
 #
-# The roles: `trial` when none is named, an ordinary session to talk to, and `mechanic`, the operator. Needs
+# The roles: `trial` when none is named, an ordinary session to talk to, `mechanic`, the operator, and `manager`, the
+# assistant, whose folders are only proposed. Needs
 # programs.neomoon.v2Trial and `session.v2` for the role (docs/operating.md).
 
 import json
@@ -18,7 +19,7 @@ LAUNCHER = HERE.parents[2]
 CLAUDE = Path.home() / "claude"
 SERVICES = CLAUDE / ".services"
 OURS = [CLAUDE / "_tools/neomoon", CLAUDE / "_tools/dotfiles"]
-CONTAINERS = Path.home() / ".local/share/claude"  # what the containers of 1.0 keep
+CONTAINERS = Path.home() / ".local/share/claude"  # what the containers of 1.0 keep, the manager's in the folder itself
 V2 = Path.home() / ".local/state/neomoon-v2"
 STATE = V2 / "state"
 
@@ -220,7 +221,72 @@ def mechanic(base):
     )
 
 
-ROLES = {"trial": trial, "mechanic": mechanic}
+# PROPOSED, the user has not chosen them: what the manager's role may write in ~/claude, beside the boxes of the bus and the
+# git data of the user's projects.
+MANAGER_WRITES = [
+    "assistant",  # its worktrees, one folder per task
+    "context",  # the tracker and the decision log
+    "design",  # plans and mock-ups
+    ".build",  # build output
+    ".services/locks",  # one build at a time
+    ".services/ask/pending",  # questions that can wait
+    ".services/sched",  # its schedules, the user's reminders
+    ".services/tasks",  # the board's list of its agents and long commands
+    ".services/reviews",  # results for the user to read
+]
+MANAGER_READS = [
+    *("update", "usage-db", "identities", "host/results", "ask/answered"),
+    *("mechanic/briefs", "mechanic/reports"),  # the queued work, and what the operator found
+]
+
+
+def manager(base):
+    """Neomoon and the dotfiles are read-only, as the operator owns them. The git data of every other project is writable but
+    for its settings and hooks, which the user's own git on the host obeys."""
+    ours = [*OURS, *map(clone_of, OURS)]
+    clones = [real(clone) for clone in sorted((CLAUDE / ".bare").glob("*.git")) if clone not in ours]
+    # its name and pronouns are filled into its voice here, so a change of them needs a new spec
+    ids = SERVICES / "identities"
+    voice = ids / "manager.md" if (ids / "manager.md").exists() else LAUNCHER / "container/identity.md"
+    files = [Path.home() / ".config/claude/agent.json", ids / "agent.json", LAUNCHER / "container/agent.json"]
+    agent = json.loads(next(f for f in files if f.exists()).read_text())
+    text = real(voice).read_text()
+    for key, value in (agent | agent["pronouns"]).items():
+        text = text.replace("{{%s}}" % key, str(value))
+    (base / "voice.md").write_text(text)
+    # commits in the user's projects have the author they have today
+    ask = ["git", "config", "--file", str(CONTAINERS / "git/config")]
+    name, email = (
+        subprocess.run([*ask, key], capture_output=True, text=True).stdout.strip() for key in ("user.name", "user.email")
+    )
+    # a new branch would write its upstream into the settings, and worktrees that are not in here are not gone
+    git = {"branch.autoSetupMerge": "false", "gc.worktreePruneExpire": "never"}
+    env = {"GIT_CONFIG_COUNT": str(len(git))}
+    for n, (key, value) in enumerate(git.items()):
+        env |= {f"GIT_CONFIG_KEY_{n}": key, f"GIT_CONFIG_VALUE_{n}": value}
+    host = CLAUDE / "CLAUDE.md"  # what is true on this host alone
+    return moved(
+        "manager",
+        base,
+        rw=[CLAUDE / name for name in MANAGER_WRITES] + clones,
+        ro=[*ours, *(SERVICES / name for name in MANAGER_READS)],
+        fixed=[(clone, clone / "hooks") for clone in clones],
+        masks=[str(real(clone / "config")) for clone in clones],
+        texts=[
+            base / "voice.md",
+            LAUNCHER / "container/manager/CLAUDE.md",
+            LAUNCHER / "container/playbook.md",
+            *([host] if host.exists() else []),
+            HERE / "manager.md",
+        ],
+        env=env | author(name or agent["name"], email or "manager@claude-manager.invalid"),
+        memory=(CONTAINERS, CLAUDE),
+    ) | {
+        "rest": False
+    }  # it waits for its agents, and a rested session forgets them
+
+
+ROLES = {"trial": trial, "mechanic": mechanic, "manager": manager}
 # what the tools of a role that moved need beside the test role's
 RUNTIME = os.environ.get("NEOMOON_RUNTIME_STORE") or f"path:{LAUNCHER}#runtime"
 PACKAGES = f"{RUNTIME} nixpkgs#gawk nixpkgs#util-linux nixpkgs#diffutils nixpkgs#procps nixpkgs#which"
@@ -243,10 +309,9 @@ def spec(role, base, mode):
     # scripts begin with the one, and the editor's check works in the other
     made["links"] |= {"/usr/bin/env": str(Path(made["tools"]["cat"]).with_name("env")), "/var/tmp": "/tmp"}
     made["env"]["PATH"] = ":".join([*more.pop("path", []), made["env"]["PATH"]])
-    made |= more
+    made |= {"rest": True} | more
     made |= {
         "role": role,
-        "rest": True,
         "bus": {
             "words": str(words),
             "inbox": str(SERVICES / "bus" / role / "inbox.jsonl"),

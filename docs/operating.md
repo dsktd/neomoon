@@ -631,6 +631,11 @@ main's code into the slots that run live code, `errors` hands over each slot's e
 2.0 reads no `managed-settings.json`. Of its hooks a role with work has the one that refuses foreground waits and chains
 (`container/poll-guard`), from the settings file that `trial.py` writes (`settings()`).
 
+`trial.py manager` makes the assistant's sandbox, with the folders in `MANAGER_WRITES` and `MANAGER_READS` of the script. They are
+proposed, not chosen, and no session has run in it yet: use only `trial.py manager spec <folder>` until then. Neomoon and the dotfiles are
+read-only there, the git data of every other clone in `.bare` is writable but for its `config` and `hooks`, and it does not rest.
+Its name and pronouns are filled into its voice when the spec is made.
+
 The operator's guide, the playbook, its voice and the plugin are read from the checkout at each start of its session, so what
 is merged holds from the next one; only a change of `trial.py` itself needs another call of it. Its
 memory is copied from its old container once, at the first call. Set `session.v2` for it and restart its container first, or two sessions answer.
