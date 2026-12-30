@@ -118,6 +118,10 @@
 (defcustom neomoon-presence-tokens t
   "Non-nil: a wisp flickers with the tokens its agent writes."
   :type 'boolean :group 'neomoon-presence)
+(defcustom neomoon-presence-embers t
+  "Non-nil: each token an agent writes leaves its wisp as an ember.
+Only where the renderer has room for them, `neomoon-presence--ember-room-p'."
+  :type 'boolean :group 'neomoon-presence)
 (defcustom neomoon-presence-nibble-spill t
   "Non-nil: an edit's deleted text streams into its wisp, the new out of it."
   :type 'boolean :group 'neomoon-presence)
@@ -180,7 +184,8 @@ colour: still and breathing.")
   "The wisps on screen, each a plist:
 :id :role :parent :slot :from :to :hop :born :fade :mood :rest :react
 :react-at, and
-:zap ((BLOCK . WHERE) X . Y) with its :zap-at, and :token-at,
+:zap ((BLOCK . WHERE) X . Y) with its :zap-at, :written (TIME BLOCK SIZE),
+what its agent had written when its embers were last lit, and :token-at,
 when it last flickered at what its agent writes.  Places are frame pixels
 (X . Y); times are `float-time'.")
 
@@ -436,7 +441,7 @@ Trips that are over are dropped first: one left would keep the wisps awake."
                    (setq neomoon-presence--wisps
                          (cons (list :id id :role role :parent parent :slot (plist-get w :slot) :from (neomoon-presence--wisp-hop-from w mood roam) :to spot
                                      :zap (plist-get w :zap) :zap-at (plist-get w :zap-at)
-                                     :token-at (plist-get w :token-at)
+                                     :token-at (plist-get w :token-at) :written (plist-get w :written)
                                      :roam roam :hop now :born (plist-get w :born) :rest (and (eql mood 0) (or (plist-get w :rest) now))
                                      :mood (if (and (eql mood 0) (memq old '(1 2))) 3 mood))
                                (delq w neomoon-presence--wisps))))))
@@ -636,7 +641,7 @@ before the changed text is displayed lays out the window anew, 5 ms a row."
     (when (string-prefix-p "session/" key) (neomoon-presence--ink-soon (substring key 8))))
   (dolist (p paths) ; what is being written grew: a reply, a thought or a call's input
     (when (and (eq (cadr p) 'blocks) (memq (nth 3 p) '(text input)) (string-prefix-p "session/" (car p)))
-      (neomoon-presence--token (substring (car p) 8))))
+      (neomoon-presence--token (substring (car p) 8) (nth 2 p))))
   (dolist (p (seq-remove #'neomoon-presence--stream-p paths))
     (when (or (string-prefix-p "session/" (car p)) (string-prefix-p "ui/shim/" (car p)) (member (car p) '("ui/regions" "ui/settings")))
       (cl-pushnew (car p) neomoon-presence--wisp-changed :test #'equal)))
@@ -689,13 +694,99 @@ Return non-nil when it reacted."
   "Seconds between two flickers at the tokens an agent writes.
 They come faster than an eye can tell apart: one flicker stands for a few.")
 
-(defun neomoon-presence--token (role)
-  "Tokens of ROLE arrived: its wisp flickers, unless it just did."
+(defun neomoon-presence--token (role block)
+  "Tokens of ROLE arrived in its block number BLOCK.
+Its wisp flickers, unless it just did, and gives off an ember for each."
   (let ((w (neomoon-presence--wisp-find role)) (now (float-time)))
-    (when (and neomoon-presence-tokens w (not (plist-get w :fade))
-               (>= (- now (or (plist-get w :token-at) 0)) neomoon-presence--token-every))
-      (plist-put w :token-at now)
-      (neomoon-fx-update 'wisp))))
+    (when (and w (not (plist-get w :fade)))
+      (let ((flicker (and neomoon-presence-tokens (>= (- now (or (plist-get w :token-at) 0)) neomoon-presence--token-every)))
+            (embers (neomoon-presence--ember-tokens w block now)))
+        (when flicker (plist-put w :token-at now))
+        (when (or flicker embers) (neomoon-fx-update 'wisp))))))
+
+;;;; Embers
+;; Each token an agent writes is an ember: a mote that leaves its wisp, rises,
+;; cools and goes out.  The pool is a ring of `neomoon-presence--embers': a
+;; new one takes the place of the oldest, and is only its start time and a
+;; code; its whole flight is the shader's, so none is ever moved or freed.
+
+(defconst neomoon-presence--ember-uniforms 32 "The uniforms of the pool, two embers in each.")
+(defconst neomoon-presence--ember-every 0.05 "Seconds between two looks at what was written.")
+(defconst neomoon-presence--ember-most 12 "Embers of one look at most.")
+(defvar neomoon-presence--embers (make-vector (* 2 neomoon-presence--ember-uniforms) nil)
+  "The pool, a ring: each (TIME . CODE), or nil.
+CODE is the wisp's slot plus 8 times a number that gives its way.")
+(defvar neomoon-presence--ember-next 0 "How many embers there were: the next goes there in the ring.")
+
+(defvar neomacs-surface-uniform-slots)
+(defun neomoon-presence--ember-room-p ()
+  "Non-nil when the renderer has room for the pool beside the other effects.
+A Neomacs that does not tell its number has 40 uniforms, all but one in use."
+  (and (fboundp 'neomacs-frame-shader) (require 'neomacs-surface nil t)
+       (boundp 'neomacs-surface-uniform-slots)
+       (>= neomacs-surface-uniform-slots (+ 40 neomoon-presence--ember-uniforms))))
+
+(defun neomoon-presence--ember-tokens (w block now)
+  "Light an ember for each token wisp W's agent wrote in BLOCK since the last look.
+NOW is the time; they are spread over the time since then, as the text comes
+in lumps.  A token is guessed as four characters.  Non-nil when one was lit."
+  (pcase-let ((`(,at ,last ,had) (or (plist-get w :written) '(0 nil 0))))
+    (when (and neomoon-presence-embers (>= (- now at) neomoon-presence--ember-every) (neomoon-presence--ember-room-p))
+      (let* ((text (neomoon-get (concat "session/" (plist-get w :role)) 'blocks block 'text)) (size (if (stringp text) (length text) 0))
+             (new (- size (if (eql block last) had 0)))
+             (n (min neomoon-presence--ember-most (max 1 (round new 4)))) (span (min 0.2 (- now at))))
+        (plist-put w :written (list now block size))
+        (dotimes (i n)
+          (aset neomoon-presence--embers (mod neomoon-presence--ember-next (length neomoon-presence--embers))
+                (cons (+ now (/ (* i span) n)) (+ (plist-get w :slot) (* 8 (mod neomoon-presence--ember-next 1024)))))
+          (cl-incf neomoon-presence--ember-next))
+        t))))
+
+(defun neomoon-presence--ember-values ()
+  "The uniforms of the pool: a start and a code for each ember, -100 for none."
+  (cl-loop for i below neomoon-presence--ember-uniforms
+           collect (cons (intern (format "em%d" i))
+                         (cl-loop with v = (make-vector 4 -100) for j below 2 for e = (aref neomoon-presence--embers (+ (* 2 i) j))
+                                  when e do (aset v (* 2 j) (neomoon-fx-time (car e))) (aset v (1+ (* 2 j)) (cdr e))
+                                  finally return v))))
+
+(defconst neomoon-presence--ember-wgsl
+  (concat "fn ember_at(k: i32) -> vec4<f32> {\n  switch (k) {\n"
+          (mapconcat (lambda (i) (format "    case %1$d: { return u_em%1$d(); }\n" i))
+                     (number-sequence 0 (1- neomoon-presence--ember-uniforms)) "")
+          "    default: { return vec4<f32>(-100.0); }\n  }\n}\n"
+          (format "
+// the embers of the wisp in slot i: each leaves the place the wisp had at its start, on a way of its
+// own, slows down, rises, and cools from near white to the wisp's colour until it is out
+fn embers(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, i: f32, s: f32) -> vec3<f32> {
+  let mood = wmood(b.w);
+  if (mood < -0.5) { return vec3<f32>(0.0); }
+  let t = u.iTime;
+  let q = p / s;
+  let seed = wseed(a);
+  if (distance(q, at(a, b, t, seed, mood)) > 100.0) { return vec3<f32>(0.0); }
+  let rgb = wcol(b);
+  var sum = vec3<f32>(0.0);
+  for (var k = 0; k < %d; k = k + 1) {
+    let two = ember_at(k);
+    for (var j = 0; j < 2; j = j + 1) {
+      let e = select(two.zw, two.xy, j == 0);
+      let age = (t - e.x) / 1.3;
+      if (age <= 0.0 || age >= 1.0 || abs(e.y %% 8.0 - i) > 0.5) { continue; }
+      let n = floor(e.y / 8.0);
+      let ang = n * 2.39996;
+      let r = 12.0 + 24.0 * fract(n * 0.618);
+      let out = 1.0 - exp(-3.0 * age);
+      let c = at(a, b, e.x, seed, mood) + vec2<f32>(cos(ang) * r + sin(age * 5.0 + ang) * 3.0, sin(ang) * r * 0.7) * out - vec2<f32>(0.0, 26.0 * age * age);
+      let d = distance(q, c);
+      if (d > 8.0) { continue; }
+      let heat = (1.0 - age) * (1.0 - age) * smoothstep(0.0, 0.06, age);
+      sum = sum + mix(rgb, vec3<f32>(1.0), 0.4 * heat) * (exp(-d * d / 1.3) * 0.75 + exp(-d * d / 9.0) * 0.14) * heat;
+    }
+  }
+  return sum * wfade(b, t);
+}\n" neomoon-presence--ember-uniforms))
+  "WGSL: the embers of a wisp.")
 
 (defun neomoon-presence--react-uniform (w)
   "Wisp W's fade time, or -1 less its reaction, or -8 less its last token's time.
@@ -1617,7 +1708,8 @@ speed and the edge excursion (0 or 1)."
     (cl-loop for i below neomoon-presence-wisp-slots
              for w = (cl-find i neomoon-presence--wisps :key (lambda (w) (plist-get w :slot)))
              append (and (= i 0) (cons (cons 'wk (neomoon-presence--wisp-switches))
-                                         (and neomoon-presence-game (funcall (plist-get neomoon-presence-game :uniforms)))))
+                                         (append (and neomoon-presence-game (funcall (plist-get neomoon-presence-game :uniforms)))
+                                                 (and (neomoon-presence--ember-room-p) (neomoon-presence--ember-values)))))
              append (list (cons (intern (format "wa%d" i))
                                 (if w (let ((ph (neomoon-presence--wisp-phase (plist-get w :id))))
                                         (vector (+ ph (floor (car (plist-get w :from)))) (cdr (plist-get w :from))
@@ -1650,22 +1742,23 @@ speed and the edge excursion (0 or 1)."
           "  return r;\n}\n")
   "WGSL: slot K's place at T and whether it is lit (z), and its colour.")
 
-(defconst neomoon-presence--wisp-layer
-  (concat neomoon-presence--wisp-pos-wgsl neomoon-presence--wisp-wgsl
+(defun neomoon-presence--wisp-layer (embers)
+  "WGSL: the layer of the wisps, with EMBERS that of theirs."
+  (concat neomoon-presence--wisp-pos-wgsl (if embers neomoon-presence--ember-wgsl "") neomoon-presence--wisp-wgsl
           (mapconcat (lambda (i) (format "  { let l = wisp_lamp(p, u_wa%1$d(), u_wb%1$d(), s); off = off + l.xy; lit = lit + wcol(u_wb%1$d()) * l.z; }\n" i))
                      (number-sequence 0 (1- neomoon-presence-wisp-slots)) "")
           ;; the text under the lenses, sampled again, then lit
           "  if (dot(off, off) > 0.01) { rgb = textureSampleLevel(iChannel0, iChannel0Sampler, (p + off) / u.iResolution.xy, 0.0).rgb; }\n"
           "  rgb = rgb + rgb * lit;\n"
-          (mapconcat (lambda (i) (format "  rgb = rgb + wisp(p, u_wa%1$d(), u_wb%1$d(), u_wc%1$d(), s);\n" i))
+          (mapconcat (lambda (i) (format "  rgb = rgb + wisp(p, u_wa%1$d(), u_wb%1$d(), u_wc%1$d(), s)%s;\n" i
+                                         (if embers (format " + embers(p, u_wa%1$d(), u_wb%1$d(), %1$d.0, s)" i) "")))
                      (number-sequence 0 (1- neomoon-presence-wisp-slots)) "")
-          "  return vec4<f32>(rgb, base.a);\n}\n")
-  "WGSL: the layer of the wisps.")
+          "  return vec4<f32>(rgb, base.a);\n}\n"))
 
 (neomoon-deffx wisp
   :layer (lambda ()
            (concat (or (plist-get neomoon-presence-game :wgsl) "fn wplay(t: f32) -> vec2<f32> { return vec2<f32>(0.0); }\n")
-                   neomoon-presence--wisp-layer))
+                   (neomoon-presence--wisp-layer (neomoon-presence--ember-room-p))))
   :uniforms #'neomoon-presence--wisp-uniforms)
 
 (defun neomoon-presence--wisp-at (x y)
@@ -2843,7 +2936,8 @@ out): to see and tune them without waiting for work."
      (neomoon-presence-lantern-strength "s" "Lantern strength" 0.05 0.0 1.5)
      (neomoon-presence-lens "n" "Lens")
      (neomoon-presence-zap "z" "Zap its row")
-     (neomoon-presence-tokens "T" "Flicker as it writes"))
+     (neomoon-presence-tokens "T" "Flicker as it writes")
+     (neomoon-presence-embers "E" "An ember a token"))
     ("Text"
      (neomoon-presence-ink "i" "Ink"))
     ("Edits"

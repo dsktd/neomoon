@@ -157,6 +157,43 @@
          (should-not (zap "a"))
          (home))))))
 
+(ert-deftest neomoon-presence-embers-are-a-ring-one-for-each-token-and-none-without-room ()
+  (neomoon-presence-test--wisp-with
+   (let ((neomoon-presence-embers t) (room nil) (neomoon-presence--ember-next 0)
+         (neomoon-presence--embers (make-vector (* 2 neomoon-presence--ember-uniforms) nil)))
+     (cl-letf (((symbol-function 'neomoon-presence--ember-room-p) (lambda () room)))
+       (neomoon-state-load "session/a" '((session (state . "running")) (permissions)
+                                         (blocks ((id . "t1") (type . "text") (state . "open") (text . "")))))
+       (neomoon-presence-wisp-start)
+       (cl-flet ((write (n) (neomoon-state-apply "session/a" 'append '("blocks" "0" "text") (make-string n ?x)) (neomoon-state-flush))
+                 (later () (let ((at (plist-get (neomoon-presence--wisp-find "a") :written))) (when at (setcar at (- (car at) 1))))))
+         ;; no room: no code, no uniform
+         (write 40)
+         (should (= 0 neomoon-presence--ember-next))
+         (should-not (string-match-p "embers" neomoon-presence-test--wisp-shader))
+         (should-not (alist-get 'em0 neomoon-presence-test--wisp-uniforms))
+         (setq room t)
+         (neomoon-fx--refit)
+         (should (string-match-p "embers(p, u_wa0()" neomoon-presence-test--wisp-shader))
+         (write 0) ; it learns what is there
+         (later)
+         (let ((n neomoon-presence--ember-next))
+           (write 20)
+           (should (= (+ n 5) neomoon-presence--ember-next))
+           (write 20) ; too soon: counted at the next look
+           (should (= (+ n 5) neomoon-presence--ember-next))
+           (later)
+           (write 4)
+           (should (= (+ n 11) neomoon-presence--ember-next)))
+         ;; a full ring: the new take the place of the oldest
+         (dotimes (_ 8) (later) (write 400))
+         (should (> neomoon-presence--ember-next (length neomoon-presence--embers)))
+         (should (= 64 (length neomoon-presence--embers)))
+         (let ((last (aref neomoon-presence--embers (mod (1- neomoon-presence--ember-next) 64))))
+           (should (= (car last) (apply #'max (mapcar #'car (append neomoon-presence--embers nil)))))
+           (should (= (plist-get (neomoon-presence--wisp-find "a") :slot) (mod (cdr last) 8))))
+         (let ((n neomoon-presence--ember-next) (neomoon-presence-embers nil)) (later) (write 40) (should (= n neomoon-presence--ember-next))))))))
+
 (ert-deftest neomoon-presence-tokens-flicker-the-wisp-eight-times-a-second-at-most ()
   (neomoon-presence-test--wisp-with
    (let ((neomoon-presence-tokens t))
