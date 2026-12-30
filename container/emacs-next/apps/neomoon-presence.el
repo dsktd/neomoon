@@ -1516,7 +1516,7 @@ fn wzap(pl: vec2<f32>, h: vec2<f32>, c: vec4<f32>, t: f32) -> f32 {
   let age = t - c.w;
   if (abs(c.z % 64.0 - 62.0) > 0.5 || age < 0.0 || age > 0.5) { return 0.0; }
   let dl = wthread(pl, c.xy - h).x;
-  return exp(-dl * dl / 1.2) * 0.22 * smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.2, 0.5, age));
+  return exp(-dl * dl / 1.2) * 0.13 * smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.2, 0.5, age));
 }
 
 // c: the frame point a wisp held at an edit is tied to (xy), when z is odd, else the dots of its message; the message (wmail)
