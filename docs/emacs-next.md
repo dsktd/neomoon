@@ -280,8 +280,8 @@ flush, late op, block that does not draw and shim resync by signature, and a new
 (`patch apply id path target`, only a `defun` or `advice-add` of the target) is undone with `patch undo`.
 A stall clock (one `neomoon-defer` job of 1 s that re-arms itself) measures how late each tick is: a tick 0.5 s late is a
 stall, written to `errors.jsonl`; one of 2 s, or 3 in a minute, from the slot the user last sent from only (`editor/use` before any send), sends the mechanic a
-`stall:` request (slowest flush, log path), at most once in 10 minutes. A late tick after the host's suspend counter
-(`/sys/power/suspend_stats/success`) changed is the sleep, not a stall.
+`stall:` request (slowest flush, log path), at most once in 10 minutes. A late tick after a sleep of the host
+(`CLOCK_BOOTTIME` has moved away from `CLOCK_MONOTONIC`) is the sleep, not a stall.
 `neomoon-profile` is the CPU profiler as an API pair: `profile start target cpu seconds N` samples every 10 ms for N seconds
 (at most 300), `profile report` returns the call tree and the functions by their own time. While it runs, the stall
 record and the `stall:` request name the stack that was on the CPU most since the last tick (`top:`); without it they

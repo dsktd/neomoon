@@ -415,10 +415,10 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
         (should (= 1 (length seen)))))))
 
 (ert-deftest neomoon-heal-stall-tick-ignores-a-host-suspend ()
-  (let ((neomoon-heal--on t) (neomoon-heal--suspends 4) (seen nil))
+  (let ((neomoon-heal--on t) (neomoon-heal--asleep 0.0) (seen nil))
     (cl-letf (((symbol-function 'neomoon-heal--stall) (lambda (_n gap) (push gap seen)))
               ((symbol-function 'neomoon-defer) #'ignore)
-              ((symbol-function 'neomoon-source-text) (lambda (_f) "5\n")))
+              ((symbol-function 'neomoon-heal--asleep) (lambda () 2000.0)))
       (setq neomoon-heal--stall-last (- (float-time) neomoon-heal-stall-period 2000.0))
       (neomoon-heal--tick)
       (should-not seen)

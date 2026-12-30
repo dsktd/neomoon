@@ -569,7 +569,7 @@ Nil unless the profiler runs and sampled something."
 
 (defvar neomoon-heal--stall-last nil "When the stall clock last ticked, or nil.")
 
-(defvar neomoon-heal--suspends nil "Suspend count at the last late tick.")
+(defvar neomoon-heal--asleep nil "Seconds the host had slept since its boot, at the last late tick.")
 
 (defvar neomoon-heal--stall-gaps nil "Times of the stalls of the last minute.")
 
@@ -757,11 +757,21 @@ Bold on the user's slot, dim on an idle one."
                          (or top "none") (if prof ", profiler on for 60 s (profile report)" "")
                          (neomoon-heal--file)))))))
 
+(defun neomoon-heal--asleep ()
+  "Seconds the host has slept since its boot, or nil when that cannot be read.
+Only the clock of the boot goes on in a sleep.  The kernel's count of suspends
+missed the sleeps of 12-28 and 12-29."
+  (ignore-errors
+    (with-temp-buffer
+      (and (eq 0 (call-process "python3" nil '(t nil) nil "-I" "-c"
+                               "import time; print(time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic())"))
+           (string-to-number (buffer-string))))))
+
 (defun neomoon-heal--suspended-p ()
-  "Non-nil when the host suspended since the last look: that gap is no stall."
-  (let ((n (ignore-errors (string-to-number (neomoon-source-text "/sys/power/suspend_stats/success")))))
-    (prog1 (and n neomoon-heal--suspends (/= n neomoon-heal--suspends))
-      (setq neomoon-heal--suspends (or n neomoon-heal--suspends)))))
+  "Non-nil when the host slept since the last look: that gap is no stall."
+  (let ((s (neomoon-heal--asleep)))
+    (prog1 (and s neomoon-heal--asleep (> (- s neomoon-heal--asleep) 1))
+      (setq neomoon-heal--asleep (or s neomoon-heal--asleep)))))
 
 (defun neomoon-heal--tick ()
   "Measure how late this tick is, note a stall, and arm the next tick."
