@@ -1,25 +1,26 @@
-# python3 -I trial.py [stop | spec <folder>]: on the host, a role `trial` that 2.0 runs and 1.0's screens show,
-# on a tab of its own. It makes what the role needs, signs it in once and starts it; `serve` keeps it running
-# from then on. `stop` ends the session for good, `spec` only makes one for a container (`start --plain`).
+# python3 -I trial.py [<role>] [start | stop | spec <folder>]: on the host, a role that 2.0 runs and 1.0's screens show, on a
+# tab of its own. `start` makes what the role needs, signs it in once and starts it; `serve` keeps it running from then on.
+# `stop` ends the session for good, `spec` only makes one for a container (`neomoon start --plain`).
 #
-# Needs programs.neomoon.v2Trial and a role `trial` with `session.v2` that a slot of the editor follows
-# (docs/operating.md).
+# The roles: `trial` when none is named, an ordinary session to talk to, and `mechanic`, the operator. Needs
+# programs.neomoon.v2Trial and `session.v2` for the role (docs/operating.md).
 
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-HOME = Path.home()
-CLAUDE = HOME / "claude"
-TRIAL = HOME / ".local/state/neomoon-v2"
-STATE = TRIAL / "state"
-BASE = TRIAL / "trial"
-ROLE = "trial"
+LAUNCHER = HERE.parents[2]
+CLAUDE = Path.home() / "claude"
+SERVICES = CLAUDE / ".services"
+V2 = Path.home() / ".local/state/neomoon-v2"
+STATE = V2 / "state"
 
-GUIDE = """
+TRIAL = """
 # The trial role
 
 You are the trial role of Neomoon 2.0: an ordinary session that the user talks to for some days, to find what
@@ -33,76 +34,217 @@ Your session ends when it was idle for ten minutes, and the next message starts 
 nothing: before you end a turn keep what matters in ~/claude/trial/notes.md, and read that file first.
 """
 
+OPERATOR = """
+# Where you run
 
-def run(*args):
-    done = subprocess.run([str(a) for a in args])
+Neomoon 2.0 runs you, in a sandbox on the host. No permission is asked and no command is refused: what is not in the
+sandbox is what you may not touch. You can write in ~/claude in: _tools/neomoon and _tools/dotfiles with their git data,
+context, design, .build, operator (your workspaces: operator/<item>/neomoon), and of .services in mechanic, bus,
+neomoon, locks and host/requests. You can read .services/update, manager, usage-db, identities and host/results. niri's files, the
+hooks and the config of the clones, and the user's words on the bus are read-only. Nothing else of ~/claude is here: a
+folder that is missing is missing here, not on the host. So the gauge's findings about other services say nothing.
+
+There is no way from here to the editor, to GitHub or to the host's own commands: ask the user or the manager.
+Where your guide speaks of an allowlist, of prompts or of your container, this section holds instead.
+"""
+
+
+def run(*args, **env):
+    done = subprocess.run([str(a) for a in args], env=os.environ | env)
     if done.returncode != 0:
         sys.exit(f"{Path(str(args[0])).name} failed")
 
 
 def newest():
     """The program of the newest generation."""
-    all_ = [p for p in (TRIAL / "generations").glob("*") if re.fullmatch("[0-9]+", p.name)]
+    all_ = [p for p in (V2 / "generations").glob("*") if re.fullmatch("[0-9]+", p.name)]
     if not all_:
         sys.exit("no generation yet: run neomoon-v2-add")
     return max(all_, key=lambda p: int(p.name)) / "bin/neomoon"
 
 
-def spec(base, mode):
-    """The test role's spec, with what makes it a role of 1.0's screens."""
-    run("sh", HERE / "test-role.sh", base, mode)
-    services = CLAUDE / ".services"
-    work = CLAUDE / ROLE
-    for folder in (work, services / ROLE / "stream", services / "bus" / ROLE):
+def trial(base):
+    work = CLAUDE / "trial"
+    work.mkdir(parents=True, exist_ok=True)
+    real(work)
+    (base / "guide.md").write_text(TRIAL.lstrip())
+    inside = "/home/role/claude"
+    return {
+        "model": "sonnet",
+        "ro": [f"{CLAUDE}/_tools/neomoon:{inside}/_tools/neomoon"],
+        "rw": [f"{work}:{inside}/trial"],
+    }
+
+
+def below(top, path):
+    """What keeps `path`, under the writable `top`, in its place: each folder between them as a mount of its own.
+    A mount point cannot be renamed from inside, so nothing else can be put where the host looks for `path`."""
+    return [str(p) for p in path.parents if top in p.parents]
+
+
+def real(path):
+    """`path`, unless a link is in it: the containers can write in ~/claude, and a link would show the role any folder."""
+    if path.resolve() != path:
+        sys.exit(f"{path} is or is under a link to {path.resolve()}")
+    return path
+
+
+def clone_of(checkout):
+    """Where a permanent checkout keeps its git data: in itself, or in the bare clone it is a worktree of."""
+    git = real(checkout / ".git")
+    if git.is_dir():
+        return git
+    gitdir = git.read_text().removeprefix("gitdir:").strip()
+    clone = (checkout / gitdir).resolve().parents[1]
+    if clone.parent != CLAUDE / ".bare":
+        sys.exit(f"{checkout} belongs to {clone}, which is not in .bare")
+    return clone
+
+
+def mechanic(base):
+    """The folders are the user's choice of 2026-12-30; each has its path of the host, as worktrees name each other by it."""
+    tools = CLAUDE / "_tools"
+    own = SERVICES / "mechanic"
+    bus = SERVICES / "bus"
+    requests = SERVICES / "host/requests"
+    work = CLAUDE / "operator"
+    clones = [clone_of(tools / name) for name in ("neomoon", "dotfiles")]
+    rw = [tools / "neomoon", tools / "dotfiles", *clones, work]
+    rw += [CLAUDE / name for name in ("context", "design", ".build")]
+    rw += [own, bus, SERVICES / "neomoon", SERVICES / "locks", requests]
+    niri = tools / "dotfiles/modules/wm/niri"
+    if not niri.is_dir():
+        sys.exit(f"{niri} is gone: niri obeys its files at once, so say where they are now")
+    fixed = [(tools / "dotfiles", niri), (own, own / "stream")]
+    # a folder among the requests to the host is for what only the user may ask
+    theirs = [(requests, folder) for folder in requests.iterdir() if folder.is_dir()]
+    if not theirs:
+        sys.exit(f"no folder in {requests}: the launcher makes it, so start the containers first")
+    fixed += theirs
+    for clone in clones:
+        (clone / "hooks").mkdir(exist_ok=True)
+        fixed += [(clone, clone / "hooks"), (clone, clone / "config")]
+    # the user's words to any role
+    for role in bus.iterdir():
+        fixed += [(bus, role / name) for name in ("user", "user-state") if (role / name).is_dir()]
+    ro = [SERVICES / name for name in ("update", "manager", "usage-db", "identities", "host/results")]
+    for folder in [work, *rw, *ro, own / "stream"]:
         folder.mkdir(parents=True, exist_ok=True)
-    words = TRIAL / "words" / ROLE
+    for path in [*rw, *ro, *(path for _, path in fixed)]:
+        real(path)
+
+    # what may hold a key is covered
+    (base / "empty").mkdir(exist_ok=True)
+    (base / "nothing").touch()
+    hidden = [f for f in [SERVICES / "usage-db/env", *own.glob("*-token")] if f.exists()]
+    masks = [f"{base}/nothing:{f}" for f in hidden]
+    config = CLAUDE / ".build/wow-addons/config"
+    if config.is_dir():
+        rw += below(CLAUDE / ".build", config)
+        masks.append(f"{base}/empty:{config}")
+
+    # the texts are copies: a prompt in a folder the role can write is refused
+    voice = SERVICES / "identities/mechanic.md"
+    guide = LAUNCHER / "container/mechanic"
+    texts = [
+        voice if voice.exists() else guide / "identity.md",
+        guide / "CLAUDE.md",
+        LAUNCHER / "container/playbook.md",
+    ]
+    (base / "guide.md").write_text("\n\n".join([real(t).read_text() for t in texts] + [OPERATOR]))
+    (base / "settings.json").write_text('{"effortLevel": "low"}\n')
+    # the plugin without the servers that read the bus, as 2.0 does that, and without the editor's
+    plugin = base / "plugin"
+    shutil.rmtree(plugin, ignore_errors=True)
+    shutil.copytree(LAUNCHER / "container/channels/neomoon", plugin)
+    servers = json.loads((plugin / ".mcp.json").read_text())["mcpServers"]
+    (plugin / ".mcp.json").write_text(json.dumps({"mcpServers": {"git": servers["git"]}}))
+
+    home = base / "home/claude"
+    if not home.is_symlink():
+        home.symlink_to(CLAUDE)
+    for top, path in fixed:
+        rw += below(top, path)
+    return {
+        "model": "opus",
+        "ro": [str(p) for p in ro]
+        + [str(path) for _, path in fixed]
+        + masks
+        + [f"{LAUNCHER}/container:/opt/neomoon", f"{plugin}:/opt/plugin", f"{base}/settings.json:/opt/settings.json"],
+        "rw": list(dict.fromkeys(str(p) for p in rw)),
+        "limits": {"memory": "16G", "tasks": 4096, "cpus": f"0-{max(1, os.cpu_count() // 2) - 1}"},
+        "env": {"CLAUDE_ROLE": "mechanic", "NEOMOON_ROLE": "mechanic"},
+        "path": ["/opt/neomoon/shims", "/opt/neomoon/cmd"],
+        "settings": "/opt/settings.json",
+        "plugins": ["/opt/plugin"],
+    }
+
+
+ROLES = {"trial": trial, "mechanic": mechanic}
+# what the operator's tools need beside the test role's
+RUNTIME = os.environ.get("NEOMOON_RUNTIME_STORE") or f"path:{LAUNCHER}#runtime"
+PACKAGES = {"mechanic": f"{RUNTIME} nixpkgs#gawk nixpkgs#util-linux nixpkgs#diffutils nixpkgs#procps nixpkgs#which"}
+
+
+def spec(role, base, mode):
+    """The test role's spec, with what makes it this role on 1.0's screens."""
+    run("sh", HERE / "test-role.sh", base, mode, PACKAGES=PACKAGES.get(role, ""))
+    for folder in (SERVICES / role / "stream", SERVICES / "bus" / role):
+        folder.mkdir(parents=True, exist_ok=True)
+    words = V2 / "words" / role
     for folder in ("user/host", "user/neomoon-desktop", "user-state"):
         (words / folder).mkdir(parents=True, exist_ok=True)
-    (base / "guide.md").write_text(GUIDE.lstrip())
     file = base / "role.json"
-    role = json.loads(file.read_text())
-    inside = "/home/role/claude"
-    role.update(
-        role=ROLE,
-        model="sonnet",
-        rest=True,
-        prompt=[str(base / "guide.md")],
-        ro=role["ro"] + [f"{CLAUDE}/_tools/neomoon:{inside}/_tools/neomoon"],
-        rw=role["rw"] + [f"{work}:{inside}/{ROLE}"],
-        bus={
+    made = json.loads(file.read_text())
+    more = ROLES[role](base)
+    for key in ("ro", "rw"):
+        made[key] += more.pop(key)
+    made["env"] |= more.pop("env", {})
+    made["env"]["PATH"] = ":".join([*more.pop("path", []), made["env"]["PATH"]])
+    made |= more
+    made |= {
+        "role": role,
+        "rest": True,
+        "prompt": [str(base / "guide.md")],
+        "bus": {
             "words": str(words),
-            "inbox": str(services / "bus" / ROLE / "inbox.jsonl"),
-            "stream": str(services / ROLE / "stream"),
-            "heartbeat": str(services / ROLE / "heartbeat"),
+            "inbox": str(SERVICES / "bus" / role / "inbox.jsonl"),
+            "stream": str(SERVICES / role / "stream"),
+            "heartbeat": str(SERVICES / role / "heartbeat"),
         },
-    )
-    file.write_text(json.dumps(role, indent=2) + "\n")
-    # the screens' socket; it starts with the container that runs the services
-    follow = services / f"{ROLE}-follow" / "run"
-    follow.parent.mkdir(exist_ok=True)
-    follow.write_text(
-        f"#!/bin/sh\n# {ROLE}-follow: shows the screens the session that 2.0 runs\n"
-        f"exec neomoond session follow {ROLE}\n"
-    )
-    follow.chmod(0o755)
+    }
+    file.write_text(json.dumps(made, indent=2) + "\n")
     print(f"spec: {file}")
     return file
 
 
-def main(verb="start", base=None):
-    if verb == "spec" and base:
-        spec(Path(base).absolute(), "plain")
+def follow(role):
+    """The screens' socket; it starts with the container that runs the services."""
+    script = SERVICES / f"{role}-follow" / "run"
+    script.parent.mkdir(exist_ok=True)
+    script.write_text(
+        f"#!/bin/sh\n# {role}-follow: shows the screens the session that 2.0 runs\nexec neomoond session follow {role}\n"
+    )
+    script.chmod(0o755)
+
+
+def main(*args):
+    role, *args = args if args and args[0] in ROLES else ("trial", *args)
+    verb = args[0] if args else "start"
+    if verb not in ("start", "stop", "spec") or len(args) != (2 if verb == "spec" else min(1, len(args))):
+        sys.exit(f"trial.py [{' | '.join(ROLES)}] [start | stop | spec <folder>]")
+    if verb == "spec":
+        spec(role, Path(args[1]).absolute(), "plain")
     elif verb == "stop":
-        run(newest(), "stop", STATE, ROLE)
-    elif verb == "start":
-        neomoon = newest()
-        file = spec(BASE, "unit")
-        if not (BASE / "home/.claude/.credentials.json").exists():
-            print("the trial role is not signed in yet")
-            run(neomoon, "login", STATE, file)
-        run(neomoon, "start", STATE, ROLE, file)
+        run(newest(), "stop", STATE, role)
     else:
-        sys.exit("trial.py [stop | spec <folder>]")
+        neomoon = newest()
+        file = spec(role, V2 / role, "unit")
+        follow(role)
+        if not (file.parent / "home/.claude/.credentials.json").exists():
+            print(f"the role {role} is not signed in yet")
+            run(neomoon, "login", STATE, file)
+        run(neomoon, "start", STATE, role, file)
 
 
 main(*sys.argv[1:])

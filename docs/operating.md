@@ -589,6 +589,10 @@ python3 -I ~/claude/_tools/neomoon/core/neomoon/sandbox/trial.py   # makes it, s
 Its tab comes with the next start of the editor's and the manager's containers. It can write in `~/claude/trial`
 alone, and reads the launcher's checkout.
 
+`trial.py mechanic` does the same for the operator, with the folders named in the script (`mechanic()`): the rest of
+`~/claude` is not in its sandbox. Its guide and the plugin are copied at that call, so a later change of them needs
+another one. Set `session.v2` for it and restart its container first, or two sessions answer.
+
 ## `neom-report`
 
 ```nu
