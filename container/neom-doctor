@@ -246,7 +246,7 @@ def service-rows []: nothing -> list<record> {
     } else if (have podman) {
         {role: manager, out: (^podman exec claude-manager claude-services list | complete)}
     }
-    let names = try { ls (services) | where type == dir | get name | path basename | where {|n| at $n run | path exists } | sort } catch { [] }
+    let names = try { ls (services) | where type == dir | get name | path basename | where {|n| try { (ls -l (at $n run) | first | get mode) =~ x } catch { false } } | sort } catch { [] }
     let listed = if $asked == null or $asked.out.exit_code != 0 { [] } else {
         $asked.out.stdout | lines | each {|l| $l | split row "\t" } | where {|w| ($w | length) == 3 } | each {|w|
             let s = $w.2 | split row " "
