@@ -482,8 +482,17 @@ def compact-inbox []: nothing -> path { root | path join .services compact emacs
 def bus-root []: nothing -> path { root | path join .services bus }
 # The slots' containers are all `editor` on the bus (CLAUDE_ROLE), so only that one has directories of its own
 def bus-roles []: nothing -> list<string> {
-    [$roles.PRIMARY ...(side-roles | reject --optional ...(editor-keys | skip 1) | values | where {|r| (role-enabled $r.role) and ($r.kind? | default container) != box } | get role)] | uniq
+    [$roles.PRIMARY ...(side-roles | reject --optional ...(editor-keys | skip 1) | values | where {|r| (role-enabled $r.role) and ($r.kind? | default container) != box } | get role) ...(roles on-v2)] | uniq
 }
+# The user's words to a role that 2.0 runs, `user/` and `user-state/` as on the bus. Its reader is on the host, where a
+# container's read-only mounts protect nothing: any of them could put another folder in the place of the bus's own.
+# So they lie outside ~/claude, and only the editor's containers get them, over the bus's
+def v2-words [role: string]: nothing -> path { $env.HOME | path join .local state neomoon-v2 words $role }
+def v2-words-mounts []: nothing -> list<record> {
+    roles on-v2 | each {|r| [[dir mode]; [user rw] [user-state ro]] | each {|d| {src: (v2-words $r | path join $d.dir), dst: (bus-root | path join $r $d.dir), mode: $d.mode} } } | flatten
+}
+# Where the host finds and leaves the user's words to a role
+def words-dir [role: string]: nothing -> path { if $role in (roles on-v2) { v2-words $role } else { bus-root | path join $role } | path join user }
 # Those with a session the user can write to
 def talk-roles []: nothing -> list<string> { bus-roles | where {|r| $r != editor and ($r != $roles.PRIMARY or (roles has-manager)) } }
 def bus-dirs []: nothing -> list<path> {
@@ -530,7 +539,8 @@ def shape [role: record]: nothing -> record {
         let config = neomoon-config
         let first = $role.slot == (slots load | first | get id)
         return {
-            workdir: (root), paths: $all, gh: false, mkdirs: [...$shared ...(bus-dirs) (secrets-host) (words-host)], own_claude: false
+            workdir: (root), paths: $all, gh: false, mkdirs: [...$shared ...(bus-dirs) (secrets-host) (words-host)
+                ...(roles on-v2 | each {|r| [(words-dir $r | path join host) (words-dir $r | path join neomoon-desktop) (v2-words $r | path join user-state)] } | flatten)], own_claude: false
             env: [--env CLAUDE_ROLE=editor ...(if $first { [] } else { [--env $'NEOMOON_SLOT=($role.slot)'] }) ...(if $config == null { [] } else { [--env $'NEOMOON_USER_CONFIG=($config)'] })
                 ...[--env $"NEOMOON_NEOMACS=(if (neomoon-key neomacs | default true) == false { 0 } else { 1 })"]
                 # programs.neomoon.neomacsPackage and neomacsCache (container/services/claude-neomacs/run)
@@ -544,6 +554,7 @@ def shape [role: record]: nothing -> record {
                 {src: (secrets-host), dst: $SECRETS_DST, mode: rw}
                 # read-only is enough for a socket, and the unit alone makes it
                 {src: (words-host), dst: "/run/neomoon-words", mode: ro}
+                ...(v2-words-mounts)
                 # Every role's Claude state, for their transcripts: the primary's as Neomoon's own
                 # ~/.claude (always), the others' at /mnt/<key>-claude
                 {src: ($others | get $roles.PRIMARY | get state | path join claude), dst: ($home | path join .claude), mode: ro}
@@ -1244,7 +1255,7 @@ def role-called [word: string]: nothing -> string {
 # The role the user wrote to last, by the names (nanoseconds) of their messages; the primary one without any
 def last-spoken-to []: nothing -> string {
     talk-roles | each {|r|
-        let newest = glob ($"(bus-root)/($r)/user/*/*" | into glob) | path basename | where $it =~ '^\d{19}$' | sort | last 1 | get -o 0
+        let newest = glob ($"(words-dir $r)/*/*" | into glob) | path basename | where $it =~ '^\d{19}$' | sort | last 1 | get -o 0
         {role: $r, at: ($newest | default "")}
     } | where at != "" | sort-by at | last 1 | get -o 0.role | default (roles speaker)
 }
@@ -1252,7 +1263,7 @@ def last-spoken-to []: nothing -> string {
 # One message of the user to a role, as the editor writes it (neomoon-shim--bus-say): a file named by
 # the time in nanoseconds, moved into place whole. Only for a command the user runs on the host
 def user-say [role: string, text: string] {
-    let box = bus-root | path join $role user host
+    let box = words-dir $role | path join host
     mkdir $box
     let tmp = ^mktemp ($box | path join ".in-XXXXXX") | str trim
     $text | save -f $tmp

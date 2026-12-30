@@ -21,7 +21,9 @@
 #            terminal or headless: acceptEdits, auto, manual, dontAsk or plan; unset leaves its
 #            default; a headless session denies every prompt, so it runs only what that mode allows
 #            without one), shim_input (true: clients of the role's shim socket may say, interrupt,
-#            approve and deny; false by default, so the socket only shows state).
+#            approve and deny; false by default, so the socket only shows state), v2 (true: 2.0 runs the
+#            session on the host, and the user's words to it lie where no container but the editor's
+#            sees them, docs/operating.md).
 #   access   what the container reaches beyond ~/claude and its own state, all off by default:
 #            gh (its own gh state), notify (the desktop notification socket), wayland (the host's
 #            Wayland socket), cpuset (pinned to the host config's cpuset), secrets (ro|rw: the
@@ -133,6 +135,9 @@ export def seated []: nothing -> list<record> {
         {role: $r.role, kind: $kind, name: ($seat.name? | default $"homun-($r.role)"), state: ($seat.state? | default $r.role), manifest: $r.manifest}
     } | where kind in [container box]
 }
+
+# The roles whose session 2.0 runs on the host (`session.v2`), with or without a container of their own
+export def on-v2 []: nothing -> list<string> { load | transpose role manifest | where {|r| $r.manifest.session?.v2? == true } | get role }
 
 # The primary role's container: the one the port relays serve
 export def primary-name []: nothing -> string {

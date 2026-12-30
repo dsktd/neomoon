@@ -1,0 +1,56 @@
+#!/usr/bin/env nu
+# A role whose session 2.0 runs (`session.v2`): `nu tests/v2-words-test.nu`, against a fake podman. The user's words to
+# it lie outside ~/claude; the editor's containers alone get them, over the bus's folder, and `neom in` writes there.
+
+use std/assert
+
+const ROOT = path self | path expand | path dirname | path dirname
+
+def main [] {
+    let dir = mktemp -d
+    let bin = $dir | path join bin
+    let home = $dir | path join home
+    let local = $home | path join .config neomoon roles
+    mkdir $bin $local ($dir | path join runtime) ($home | path join .config claude) ($home | path join claude .services)
+    for n in [pgrep pkill systemd-run systemctl git xdg-dbus-proxy claude-ns claude emacsclient] { ln -s ($ROOT | path join tests fake) ($bin | path join $n) }
+    "#!/bin/sh\n[ \"$1\" != inspect ] || exit 125\n" | save ($bin | path join podman)
+    chmod +x ($bin | path join podman)
+    {roles: [mechanic]} | to json | save ($home | path join .config claude config.json)
+    let env_ = {
+        HOME: $home, XDG_CONFIG_HOME: ($home | path join .config), XDG_DATA_HOME: ($home | path join .local share)
+        XDG_CACHE_HOME: ($dir | path join cache), XDG_STATE_HOME: ($dir | path join st), XDG_RUNTIME_DIR: ($dir | path join runtime)
+        NEOMOON_CONTAINERENV: ($dir | path join no), NEOMOON_CONFIG: ($home | path join .config claude config.json), DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus"
+        PATH: ($env.PATH | prepend $bin), FAKE_LOG: ($dir | path join calls.log), FAKE_STATE: $dir, FAKE_PID: ($nu.pid | into string)
+    }
+    let neom = {|...args| with-env $env_ { ^timeout 60 $nu.current-exe ($ROOT | path join run.nu) ...$args | complete } }
+    let plan = {|r| do $neom container plan $r | get stdout | lines }
+    let words = $home | path join .local state neomoon-v2 words
+    let bus = $home | path join claude .services bus
+
+    # one role without a container
+    {name: "Trial", session: {v2: true}} | to json | save ($local | path join trial.json)
+    for r in [editor editor-b] {
+        let lines = do $plan $r
+        assert ($lines | any {|l| $l has $"($words)/trial/user:($bus)/trial/user" }) $r
+        assert ($lines | any {|l| $l has $"($words)/trial/user-state:($bus)/trial/user-state:ro" }) $r
+        assert ($lines | any {|l| $l == $"mkdir ($words)/trial/user/host" }) $r
+        assert ($lines | all {|l| $l not-has $"($words)/mechanic" }) $r
+    }
+    for r in [manager mechanic] {
+        let lines = do $plan $r
+        assert ($lines | is-not-empty)
+        assert ($lines | all {|l| $l not-has $words }) $r
+        assert ($lines | any {|l| $l has $"($bus)/trial/user:($bus)/trial/user:ro" }) $r
+    }
+    print "ok   the words to a role of 2.0 are in the editor's containers alone"
+
+    let said = {|to| "hello" | with-env $env_ { ^$nu.current-exe ($ROOT | path join run.nu) in --to $to | complete } }
+    for to in [trial mechanic] {
+        let r = do $said $to
+        assert equal $r.exit_code 0 $r.stderr
+    }
+    assert equal (glob $"($words)/*/user/host/*" | length) 1
+    assert equal (glob $"($bus)/*/user/host/*" | each { path split | reverse | get 3 }) [mechanic]
+    print "ok   `neom in` puts them there, and those to other roles on the bus"
+    rm -rf $dir
+}
