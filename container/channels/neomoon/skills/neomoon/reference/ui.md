@@ -7,7 +7,7 @@ Neomoon's editor is `container/emacs-next/` of the launcher; `docs/emacs-next.md
 The frame is laid out in regions (work, main, stage, and on a phone a foot) in the shape its size calls for:
 wide, tall, slim (a landscape frame under 110 columns: the transcript first, the board, stage and inbox as tabs)
 or narrow (a phone: one window at a time under a tab line, the compose box below). Each view has a header line in
-its role's colour; the strip names the slot (STABLE or DEV; left of it what is left of the plan's usage and the time to its reset, `◔ 26 · 12h`, yellow when it runs out before, a click says both limits; and, only when it presses, the machine: memory low, disk low, or who is building) and, on a phone, the role in focus. Keys: evil with
+its role's colour; the strip names the slot (STABLE or DEV; left of it what is left of the plan's usage and the time to its reset, `◔ 26 · 12h`, in the colour of the governor's mode (green burn, blue normal, yellow frugal or when it runs out before, red hold), a click says both limits; and, only when it presses, the machine: memory low, disk low, or who is building) and, on a phone, the role in focus. Keys: evil with
 the SPC leader and its menus (the preset app; SPC h help, SPC T tools, SPC r picks a role), `C-c n` the command
 table, `?` a view's menu. Roles are tab-bar tabs (`gt` / `gT`, mouse-8 / mouse-9; a mouse move under 15 pixels is a click, not a drag); a click focuses one, a
 middle click gives it a frame of its own. A busy role wears the activity mark (`…` in the run colour: a turn,

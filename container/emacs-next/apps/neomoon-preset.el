@@ -422,9 +422,10 @@ A load is told with the newest job that runs, so without one it is not."
 (defvar neomoon-preset--usage-now nil "What the tab bar says of the plan, as `neomoon-preset--usage' gives it.")
 
 (defun neomoon-preset--usage ()
-  "What is left of the plan, (RING LEFT TIME SHORT HELP), or nil.
+  "What is left of the plan, (RING LEFT TIME COLOUR HELP), or nil.
 It is the limit with the least left; one past its reset is not told, as its
-figure is old.  SHORT: it runs out before the reset."
+figure is old.  COLOUR is the governor's mode: red hold, yellow frugal (or it
+runs out before the reset), blue normal, green burn."
   (let* ((now (float-time))
          (limits (cl-loop for (key . name) in '((five_hour . "5 hours") (seven_day . "Week"))
                           for doc = (neomoon-get "usage" key) for used = (alist-get 'used doc) for reset = (alist-get 'resets_at doc)
@@ -437,7 +438,8 @@ figure is old.  SHORT: it runs out before the reset."
          (list (string (aref "○◔◑◕●" (round left 25))) (number-to-string left)
                (cond ((>= minutes 2880) (format "%dd" (round minutes 1440))) ((>= minutes 60) (format "%dh" (round minutes 60)))
                      (t (format "%dm" minutes)))
-               short
+               (pcase (neomoon-get "usage" 'mode)
+                 ("hold" 'bad) ("frugal" 'warn) ((guard short) 'warn) ("normal" 'link) ("burn" 'done) (_ 'text))
                (mapconcat (pcase-lambda (`(,left ,reset ,short ,name))
                             (format "%s: %d%% left, resets %s%s" name left (format-time-string "%a %H:%M" reset)
                                     (if short ", runs out before" "")))
@@ -451,10 +453,10 @@ figure is old.  SHORT: it runs out before the reset."
 (defun neomoon-preset--usage-tab ()
   "What is left of the plan as an item of the tab bar."
   (pcase neomoon-preset--usage-now
-    (`(,ring ,left ,time ,short ,help)
+    (`(,ring ,left ,time ,colour ,help)
      `((neomoon-usage menu-item
                       ,(concat (propertize (concat ring " " left)
-                                           'face (neomoon-preset--tab-face `((:inherit neomoon-time :foreground ,(neomoon-theme-color (if short 'warn 'text))))))
+                                           'face (neomoon-preset--tab-face `((:inherit neomoon-time :foreground ,(neomoon-theme-color colour)))))
                                (propertize (concat " · " time " ") 'face (neomoon-preset--tab-face '(neomoon-time))))
                       neomoon-preset--usage-show :help ,help)))))
 

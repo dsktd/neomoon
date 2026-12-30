@@ -120,16 +120,17 @@ one unread reply, scout idle; the manager in focus."
 
 (ert-deftest neomoon-preset-usage-tells-the-limit-with-the-least-left-and-its-reset ()
   (neomoon-preset-role-tabs-test--with
-   (cl-flet ((says (five week)
-               (neomoon-state-load "usage" `((five_hour . ,five) (seven_day . ,week)))
+   (cl-flet ((says (five week &optional mode)
+               (neomoon-state-load "usage" `((mode . ,(or mode "normal")) (five_hour . ,five) (seven_day . ,week)))
                (take 4 (neomoon-preset--usage)))
              (limit (used hours &optional end)
                `((used . ,used) (resets_at . ,(+ (float-time) (* 3600 hours))) (exhausted_at . ,(and end (+ (float-time) (* 3600 end)))))))
      (should-not (says nil nil))
      (should-not (says nil (limit 74.0 -1)))   ; the figure of the week before
-     (should (equal '("◔" "26" "12h" nil) (says nil (limit 74.0 11.8))))
-     (should (equal '("◑" "42" "40m" nil) (says (limit 58.0 0.66) (limit 10.0 80))))
-     (should (equal '("○" "5" "3d" t) (says (limit 20.0 2) (limit 95.0 72 10))))
+     (should (equal '("◔" "26" "12h" link) (says nil (limit 74.0 11.8))))
+     (should (equal '("◑" "42" "40m" done) (says (limit 58.0 0.66) (limit 10.0 80) "burn")))
+     (should (equal '("○" "5" "3d" bad) (says nil (limit 95.0 72 10) "hold")))
+     (should (equal '("○" "5" "3d" warn) (says (limit 20.0 2) (limit 95.0 72 10))))
      (neomoon-preset--role-tabs-changed)
      (let ((item (assq 'neomoon-usage (neomoon-preset-slot-tab))))
        (should (equal "○ 5 · 3d " (substring-no-properties (nth 2 item))))
