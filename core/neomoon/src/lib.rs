@@ -121,6 +121,10 @@ CREATE TABLE IF NOT EXISTS taken ( -- what was brought from 1.0's bus
     uuid TEXT NOT NULL,            -- the message it became
     PRIMARY KEY (session, source)
 );
+CREATE TABLE IF NOT EXISTS started (   -- the newest run whose claude was really started
+    session TEXT PRIMARY KEY,
+    run INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS inboxes (
     session TEXT PRIMARY KEY,
     inode INTEGER NOT NULL,        -- of the file that was read

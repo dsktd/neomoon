@@ -211,6 +211,7 @@ impl Store {
         }
         let (run, _lock) = self.next_run(session, Mode::Unit, lock)?;
         self.make_unit(session, &self.command(&spec, session, Mode::Unit)?)?;
+        self.started(session)?;
         eprintln!("{session}: started run {run}");
         Ok(true)
     }
@@ -295,6 +296,7 @@ impl Store {
                 }
                 return Err(e);
             }
+            self.started(session)?;
             println!("run {run} in {unit}; its errors: journalctl --user -u {unit}");
             return Ok(());
         }
@@ -314,6 +316,7 @@ impl Store {
         };
         println!("run {run}, alive until this command ends");
         let mut child = command.spawn()?;
+        self.started(session)?;
         if let Some(mut errors) = child.stderr.take() {
             io::copy(&mut errors, &mut io::stderr())?;
         }

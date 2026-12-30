@@ -334,6 +334,7 @@ fn a_resume_that_fails_does_not_repeat_forever() {
     add(&store.journal_path(S, 1), init(ID).as_bytes());
     store.new_run(S).unwrap();
     store.say(S, "user", "hi").unwrap();
+    store.started(S).unwrap();
     // claude ends without an init line: the next run starts afresh, with the message
     let error = json!({"type": "result", "subtype": "error_during_execution", "session_id": ID});
     add(&store.journal_path(S, 2), format!("{error}\n").as_bytes());
@@ -343,10 +344,14 @@ fn a_resume_that_fails_does_not_repeat_forever() {
     // that one fails too, so it was not the id: it is tried again, and given up again
     store.new_run(S).unwrap();
     assert_eq!(store.resume_id(S).unwrap().as_deref(), Some(ID));
+    // killed before claude was started: no reason to give the id up
+    store.new_run(S).unwrap();
+    assert_eq!(store.resume_id(S).unwrap().as_deref(), Some(ID));
+    store.started(S).unwrap();
     store.new_run(S).unwrap();
     assert_eq!(store.resume_id(S).unwrap(), None);
     let other = ID.replace('0', "1");
-    add(&store.journal_path(S, 5), init(&other).as_bytes());
+    add(&store.journal_path(S, 6), init(&other).as_bytes());
     store.new_run(S).unwrap();
     assert_eq!(store.resume_id(S).unwrap(), Some(other));
 }

@@ -49,6 +49,19 @@ impl Store {
         Ok(followed)
     }
 
+    /// Remember that the newest run's claude was started. One that never was, as this program was
+    /// killed before it, says nothing about the conversation it was to go on with.
+    pub fn started(
+        &self,
+        session: &str,
+    ) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO started (session, run) VALUES (?1, ?2)",
+            (session, self.run(session)?),
+        )?;
+        Ok(())
+    }
+
     /// Start the next run. The caller has seen to it that the old claude is gone and starts the
     /// new one on the new run's files.
     pub fn new_run(
@@ -60,12 +73,13 @@ impl Store {
         let tx = immediate(&self.db)?;
         // the old journal alone says what was confirmed
         read_journal(&tx, session, old, &self.journal_path(session, old))?;
-        // The newest id a journal named. But a run that was to resume, was said something and
-        // never got to an init line may be one claude cannot resume: the next starts afresh. The
+        // The newest id a journal named. But a run that was to resume, was started, was said something
+        // and never got to an init line may be one claude cannot resume: the next starts afresh. The
         // id is kept, so at least every other start is without it until one names a new one.
         tx.execute(
             "INSERT INTO runs (session, n, journal_read, resume)
              SELECT ?1, ?3, 0, CASE WHEN resume IS NOT NULL AND claude IS NULL
+                     AND EXISTS (SELECT 1 FROM started WHERE session = ?1 AND run = ?2)
                      AND EXISTS (SELECT 1 FROM messages WHERE session = ?1 AND run = ?2)
                  THEN NULL
                  ELSE (SELECT claude FROM runs WHERE session = ?1 AND claude IS NOT NULL
