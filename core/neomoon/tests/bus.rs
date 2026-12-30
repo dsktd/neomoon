@@ -152,6 +152,24 @@ fn dictated_words_are_said_without_their_envelope() {
 }
 
 #[test]
+fn only_the_users_words_name_their_device() {
+    let mut w = World::new("device");
+    w.take();
+    fs::write(w.root.join("words/user/desk").join(name(1)), "hi").unwrap();
+    w.post("a", "user", "hello");
+    w.take();
+    let messages = w.store.messages(S).unwrap();
+    let starts = [
+        r#"<message from=\"user\" device=\"desk\">"#,
+        r#"<message from=\"bus:user\">"#,
+    ];
+    assert_eq!(messages.len(), starts.len());
+    for (message, start) in messages.iter().zip(starts) {
+        assert!(message.line.contains(start), "{}", message.line);
+    }
+}
+
+#[test]
 fn an_inbox_line_is_never_the_user() {
     let mut w = World::new("inbox");
     w.post("old", "manager", "from before");

@@ -550,7 +550,7 @@ A fourth, `bus`, gives a wanted session what 1.0 has for its role:
 `{"words": <folder>, "inbox": <file>, "stream": <folder>, "heartbeat": <file>}`.
 `inbox` is the role's `inbox.jsonl`, from its end at the first start on; its lines come as `from="bus:<name>"`,
 as anything in a container can write there. `words` holds the user's words (`user/<device>/<time>`, marks in
-`user-state/`), which come as `from="user"`: it must be a folder outside `~/claude` that only the editor is given.
+`user-state/`), which come as `from="user" device="<device>"`: it must be a folder outside `~/claude` that only the editor is given.
 For a role with `"session": {"v2": true}` in its manifest (`docs/custom-roles.md`) the launcher makes
 `~/.local/state/neomoon-v2/words/<role>`, mounts it over the role's folders on the bus in the editor's containers
 alone (from their next recreate on), and `neom in --to <role>` writes there; name that folder in the spec.

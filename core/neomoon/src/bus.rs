@@ -27,8 +27,9 @@ use serde_json::Value;
 use crate::Store;
 use crate::Watch;
 use crate::check_name;
+use crate::envelope;
 use crate::immediate;
-use crate::say::insert;
+use crate::say::insert_content;
 
 /// Seconds the user's words may wait. The editor shows older ones as not sent and offers a retry.
 const EXPIRES: u64 = 300;
@@ -329,7 +330,12 @@ impl Store {
             let (run, input, _held) = self.lock_input(session)?;
             let len = input.metadata()?.len() as i64;
             let tx = immediate(&self.db)?;
-            let uuid = insert(&tx, session, run, sender, text, Some(len))?;
+            // the folder the user's words lay in, a checked name
+            let device = source
+                .strip_prefix("user/")
+                .and_then(|s| s.split('/').next());
+            let content = envelope(sender, device, text);
+            let uuid = insert_content(&tx, session, run, sender, text, &content, Some(len))?;
             tx.execute(
                 "INSERT INTO taken (session, source, uuid) VALUES (?1, ?2, ?3)",
                 (session, source, uuid),
