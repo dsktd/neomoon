@@ -27,6 +27,10 @@ const SMALL: u64 = 40_000;
 /// The readers of a heartbeat take one of ten minutes as stale.
 const BEAT: Duration = Duration::from_secs(120);
 
+/// Of the jobs that were lost, how many are named, and how much of each.
+const NAMED: usize = 10;
+const DESCRIPTION: usize = 200;
+
 /// How much claude had read for its last answer.
 pub(crate) fn holds(
     db: &Connection,
@@ -54,7 +58,70 @@ pub(crate) fn tasks(
          ON CONFLICT (session) DO UPDATE SET tasks = excluded.tasks",
         (session, list.iter().filter(runs).count() as i64),
     )?;
+    // A job that is gone from the list stays until a turn ends: on SIGTERM claude empties its
+    // list before it ends, and gives no result.
+    db.execute("UPDATE jobs SET listed = 0 WHERE session = ?1", [session])?;
+    for task in list.iter().filter(runs) {
+        let (Some(id), Some(kind @ ("local_bash" | "local_agent"))) =
+            (task["task_id"].as_str(), task["task_type"].as_str())
+        else {
+            continue;
+        };
+        let what = task["description"].as_str().unwrap_or_default();
+        db.execute(
+            "INSERT INTO jobs VALUES (?1, ?2, ?3, ?4, 1)
+             ON CONFLICT (session, id) DO UPDATE SET listed = 1",
+            (session, id, kind, what),
+        )?;
+    }
     Ok(())
+}
+
+/// A turn has ended, so claude lived on: it knows of the jobs that left its list.
+pub(crate) fn turn_ended(
+    db: &Connection,
+    session: &str,
+) -> Result<()> {
+    db.execute(
+        "DELETE FROM jobs WHERE session = ?1 AND listed = 0",
+        [session],
+    )?;
+    Ok(())
+}
+
+/// What the next run is told of the jobs that ended with the old claude; they are then forgotten.
+pub(crate) fn lost(
+    db: &Connection,
+    session: &str,
+) -> Result<Option<String>> {
+    let jobs = db
+        .prepare("SELECT kind, what FROM jobs WHERE session = ?1 ORDER BY rowid")?
+        .query_map([session], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    db.execute("DELETE FROM jobs WHERE session = ?1", [session])?;
+    if jobs.is_empty() {
+        return Ok(None);
+    }
+    let mut text =
+        "These ran in the background when the last claude ended, and may have been lost:"
+            .to_owned();
+    for (kind, what) in jobs.iter().take(NAMED) {
+        let kind = if kind == "local_agent" {
+            "agent"
+        } else {
+            "command"
+        };
+        let what = what.split_whitespace().collect::<Vec<_>>().join(" ");
+        let what: String = what.chars().take(DESCRIPTION).collect();
+        text += &format!("\n- {kind}: {what}");
+    }
+    if let Some(more) = jobs.len().checked_sub(NAMED).filter(|more| *more > 0) {
+        text += &format!("\n- and {more} more");
+    }
+    text += "\nCheck before you start them again.";
+    Ok(Some(text))
 }
 
 /// A new run has begun: what ran in the background ended with the old one.
@@ -120,6 +187,8 @@ impl Store {
             [session],
         )?;
         tx.execute("DELETE FROM live WHERE session = ?1", [session])?;
+        // none runs: what is left here ended long ago
+        tx.execute("DELETE FROM jobs WHERE session = ?1", [session])?;
         tx.execute("DELETE FROM nearly_full WHERE session = ?1", [session])?;
         let unit = self.unit_name(session)?;
         if unit_state(&unit)? == Unit::Alive {

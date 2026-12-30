@@ -109,6 +109,14 @@ CREATE TABLE IF NOT EXISTS live (      -- what its claude holds
     tokens INTEGER NOT NULL,       -- read for the last answer
     tasks INTEGER NOT NULL         -- running in the background
 );
+CREATE TABLE IF NOT EXISTS jobs (      -- ran in the background: a new run is told of them
+    session TEXT NOT NULL,
+    id TEXT NOT NULL,
+    kind TEXT NOT NULL,            -- local_bash | local_agent
+    what TEXT NOT NULL,            -- claude's description of it
+    listed INTEGER NOT NULL,       -- 0: off claude's list, and no turn has ended since
+    PRIMARY KEY (session, id)
+);
 CREATE TABLE IF NOT EXISTS resting (   -- ended as it was idle: starts when something is said
     session TEXT PRIMARY KEY
 );

@@ -364,3 +364,82 @@ fn a_watch_keeps_what_changed_before_the_wait() {
     add(&store.journal_path(S, 1), b"x\n");
     watch.wait().unwrap();
 }
+
+/// claude's list of what runs in the background.
+fn jobs(list: &[(&str, &str, &str)]) -> String {
+    let list: Vec<Value> = list
+        .iter()
+        .map(|(id, kind, what)| json!({"task_id": id, "task_type": kind, "description": what}))
+        .collect();
+    format!(
+        "{}\n",
+        json!({"type": "system", "subtype": "background_tasks_changed", "tasks": list})
+    )
+}
+
+fn told(store: &Store) -> Vec<String> {
+    let messages = store.messages(S).unwrap().into_iter();
+    messages
+        .filter(|m| m.sender == NEOMOON)
+        .map(|m| m.text)
+        .collect()
+}
+
+#[test]
+fn a_new_run_is_told_of_the_jobs_that_ended_with_claude() {
+    let dir = Dir::new();
+    let mut store = dir.open();
+    let journal = store.journal_path(S, 1);
+    let both = jobs(&[
+        ("a", "local_bash", "build the image"),
+        ("b", "local_agent", "review"),
+    ]);
+    add(&journal, format!("{both}{}", result()).as_bytes());
+    store.follow(S).unwrap();
+    // on SIGTERM claude empties its list before it ends, and gives no result
+    add(&journal, jobs(&[]).as_bytes());
+    store.new_run(S).unwrap();
+    let said = told(&store);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("\n- command: build the image\n- agent: review\n"));
+    assert!(!said[0].contains(CUT), "no turn was open");
+    // once: the next run gets the same message, not another
+    store.new_run(S).unwrap();
+    assert_eq!(told(&store), said);
+}
+
+#[test]
+fn a_job_that_ended_before_a_result_is_not_lost() {
+    let dir = Dir::new();
+    let mut store = dir.open();
+    let one = jobs(&[("a", "local_bash", "build")]);
+    add(
+        &store.journal_path(S, 1),
+        format!("{one}{}{}", jobs(&[]), result()).as_bytes(),
+    );
+    store.new_run(S).unwrap();
+    assert_eq!(told(&store), Vec::<String>::new());
+}
+
+#[test]
+fn the_list_of_lost_jobs_is_short_and_beside_the_cut_turn() {
+    let dir = Dir::new();
+    let mut store = dir.open();
+    let long = "\u{00e9}\n".repeat(500);
+    let ids: Vec<String> = (0..12).map(|n| n.to_string()).collect();
+    let mut list: Vec<_> = ids.iter().map(|id| (&**id, "local_bash", &*long)).collect();
+    list.push(("m", "monitor", "not a job"));
+    add(
+        &store.journal_path(S, 1),
+        format!("{}{}", assistant(), jobs(&list)).as_bytes(),
+    );
+    store.new_run(S).unwrap();
+    let said = told(&store);
+    assert_eq!(said.len(), 1);
+    assert!(said[0].starts_with(CUT));
+    assert_eq!(said[0].matches("\n- command: ").count(), 10);
+    assert!(said[0].contains("\n- and 2 more\n"));
+    assert!(!said[0].contains("not a job"));
+    let length = said[0].chars().count();
+    assert!(length < 2500, "{length}");
+}

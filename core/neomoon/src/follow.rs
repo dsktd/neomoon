@@ -93,8 +93,10 @@ impl Store {
             tx.query_row("SELECT state FROM sessions WHERE id = ?1", [session], |r| {
                 r.get(0)
             })?;
-        if state == "running" {
-            insert(&tx, session, run, NEOMOON, CUT, None)?;
+        let cut = (state == "running").then(|| CUT.to_owned());
+        let notice: Vec<String> = cut.into_iter().chain(rest::lost(&tx, session)?).collect();
+        if !notice.is_empty() {
+            insert(&tx, session, run, NEOMOON, &notice.join("\n\n"), None)?;
             // it goes first: what is still unconfirmed moves right behind it, in its order
             let cut = tx.last_insert_rowid();
             tx.execute(
@@ -258,6 +260,7 @@ fn apply(
         Some("result") => {
             compact::wish(db, session, run, &event)?;
             trouble::turn_ended(db, session, &event)?;
+            rest::turn_ended(db, session)?;
             "idle"
         }
         _ => return Ok(()),
