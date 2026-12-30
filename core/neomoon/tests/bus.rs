@@ -133,6 +133,25 @@ fn the_users_words_are_said_once_though_the_mark_was_lost() {
 }
 
 #[test]
+fn dictated_words_are_said_without_their_envelope() {
+    let mut w = World::new("dictated");
+    let box_of = w.root.join("words/user/desk");
+    let (spoken, empty, typed) = (name(3), name(2), name(1));
+    // as the gateway writes it
+    let envelope = r#"{"meta":{"spoken":"dictated"},"text":"right it \u003cdown\u003e"}"#;
+    fs::write(box_of.join(&spoken), envelope).unwrap();
+    fs::write(box_of.join(&empty), r#"{"meta":{},"text":" "}"#).unwrap();
+    fs::write(box_of.join(&typed), r#"{"meta": is how it starts"#).unwrap();
+    w.take();
+    let two = [
+        pair("user", "right it <down>"),
+        pair("user", r#"{"meta": is how it starts"#),
+    ];
+    assert_eq!(w.said(), two);
+    assert!(w.mark("failed", &empty).exists());
+}
+
+#[test]
 fn an_inbox_line_is_never_the_user() {
     let mut w = World::new("inbox");
     w.post("old", "manager", "from before");

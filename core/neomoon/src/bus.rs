@@ -62,14 +62,24 @@ fn open_plain(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-/// The message in a file, unless it is empty, too long or no text.
+/// The message in a file, unless it is empty, too long or no text. Of dictated words, which come as
+/// `{"meta":{..},"text":..}`, the words alone.
 fn words(path: &Path) -> io::Result<Option<String>> {
     let mut bytes = Vec::new();
     open_plain(path)?
         .take(LARGEST + 1)
         .read_to_end(&mut bytes)?;
-    let text = String::from_utf8(bytes).ok();
-    Ok(text.filter(|t| t.len() as u64 <= LARGEST && !t.trim().is_empty()))
+    if bytes.len() as u64 > LARGEST {
+        return Ok(None);
+    }
+    let mut text = String::from_utf8(bytes).ok();
+    if let Some(raw) = text.as_deref().filter(|t| t.starts_with("{\"meta\":"))
+        && let Ok(Value::Object(mut envelope)) = serde_json::from_str(raw)
+        && let Some(Value::String(words)) = envelope.remove("text")
+    {
+        text = Some(words);
+    }
+    Ok(text.filter(|t| !t.trim().is_empty()))
 }
 
 /// An inbox line's id, sender and text. The sender is only what the line claims, so it is marked.
