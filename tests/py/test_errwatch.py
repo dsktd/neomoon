@@ -40,6 +40,7 @@ class ErrwatchTest(unittest.TestCase):
             "NEOMOON_SERVICES": str(self.root),
             "NEOMOON_MSG": str(self.msg),
             "NEOMOON_REPO": str(self.root / "repo"),
+            "NEOMOON_STATES": str(self.root / "mnt"),
         }
         subprocess.run(["python3", "-I", str(WATCH)], env=env, check=True)
         bus = self.root / "bus.log"
@@ -330,6 +331,28 @@ class ErrwatchTest(unittest.TestCase):
         old += 5
         os.utime(t, (old, old))  # new write, still stalled: a new episode
         self.assertEqual(len([x for x in self.scan() if x.startswith("agent-stall")]), 2)
+
+    def test_a_2_0_agent_stalls_unless_its_command_runs(self):
+        """Its processes are not to be seen from here: the session's stream says which commands run."""
+        sub = self.root / "mnt/manager-claude/projects/p/S/subagents"
+        sub.mkdir(parents=True)
+        t = sub / "agent-a1.jsonl"
+        call = {"type": "tool_use", "id": "x", "name": "Bash", "input": {"command": "cargo test"}}
+        t.write_text(json.dumps({"type": "assistant", "message": {"content": [call]}}) + "\n")
+        now = time.time()
+        os.utime(t, (now - 600, now - 600))
+        started = {"type": "system", "subtype": "task_started", "copied": [1, 0], "at": now - 600}
+        (self.root / "manager/stream").mkdir(parents=True)
+        (self.root / "manager/heartbeat").touch()
+        write = lambda e: self.append("manager/stream/stream.jsonl", json.dumps(e, separators=(",", ":")) + "\n")
+        write({**started, "task_id": "a1", "task_type": "local_agent", "description": "Do x"})
+        write({**started, "task_id": "b1", "task_type": "local_bash", "tool_use_id": "x"})
+        stalls = lambda: [x for x in self.scan() if x.startswith("agent-stall")]
+        self.assertEqual(stalls(), [])
+        write({"type": "system", "subtype": "task_notification", "copied": [1, 0], "task_id": "b1"})
+        out = stalls()
+        self.assertEqual(len(out), 1)
+        self.assertIn("a1 (Do x): pending Bash call", out[0])
 
     def test_an_agent_waiting_to_land_is_not_stalled(self):
         sub = self.root / "proj/p/S/subagents"

@@ -583,7 +583,10 @@ A role with `session.v2` and a container of its own keeps the container: its wat
 programs run there as before, and it starts no Claude session. This needs the container's next start. Its
 health check must not ask for a `claude` process. Once 2.0 has signed the role in, the other containers that read
 its Claude state (transcripts, usage) get the one in its 2.0 home, from their next recreate on. The manager's own container
-keeps the old one and gets the new one beside it (`/mnt/manager-claude`), for the usage database.
+keeps the old one and gets the new one beside it (`/mnt/manager-claude`), for the usage database and the stall alarm.
+
+No hook writes task records for the agents of a 2.0 session. The budget governor and the stall alarm take them from the
+session's stream (`container/session_agents.py`).
 
 With `"rest": true` a wanted session that was idle for ten minutes is ended, and the next message starts it with
 a new conversation, so its role must keep its state in files. One with a job in the background, an unconfirmed

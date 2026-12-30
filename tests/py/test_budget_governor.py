@@ -124,6 +124,37 @@ class CountTest(unittest.TestCase):
             agent("resumed", "done", {"type": "assistant", "message": {"stop_reason": "tool_use"}})
             self.assertEqual(g.count_agents(), {"manager": 2})
 
+    def test_the_agents_of_a_2_0_session_come_from_its_stream_each_once(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(g, "SERVICES", Path(d)):
+            records, stream = Path(d) / "tasks/records", Path(d) / "manager/stream"
+            records.mkdir(parents=True)
+            stream.mkdir(parents=True)
+            beat = Path(d) / "manager/heartbeat"
+            beat.touch()
+
+            def event(sub, i, run=2, kind="local_agent"):
+                mark = {"copied": [run, 0]} if run else {}
+                return {"type": "system", "subtype": sub, "task_id": i, "task_type": kind, "at": 1, **mark}
+
+            def count(*events, file="stream.jsonl"):
+                (stream / file).write_text("".join(json.dumps(e, separators=(",", ":")) + "\n" for e in events))
+                return g.count_agents()
+
+            start, end = "task_started", "task_notification"
+            restart = {"type": "shim_restart", "copied": [2, 0]}
+            # one that the last run left, one that ended, one that a message woke again, and a command
+            self.assertEqual(count(event(start, "left", 1), restart, event(start, "a1"), event(start, "a2"), event(end, "a2"),
+                                   event(start, "a3"), event(end, "a3"), event(start, "a3"), event(start, "b1", kind="local_bash")),
+                             {"manager": 2})
+            (records / "agent-a1.json").write_text(json.dumps({"id": "agent-a1", "state": "running"}))
+            self.assertEqual(g.count_agents(), {"manager": 2})  # a record of one of them
+            (stream / "stream.jsonl").rename(stream / "stream.jsonl.1")
+            self.assertEqual(count(event(end, "a3")), {"manager": 1})  # the stream was rotated
+            os.utime(beat, (1, 1))
+            self.assertEqual(count(event(start, "a4")), {"manager": 1})  # no one keeps the session running
+            beat.touch()
+            self.assertEqual(count(restart, event(start, "a5", None)), {"manager": 1})  # 1.0's: it has a record
+
 
 if __name__ == "__main__":
     unittest.main()

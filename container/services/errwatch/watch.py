@@ -9,7 +9,7 @@ Sources, each read from its last offset or as a whole small file:
 - emacs: emacs/errors.jsonl records whose kind is not a warning.
 
 It also sends one `agent-stall` alarm per stall episode of a running subagent (an agent
-record in tasks/records whose transcript has not been written for STALL seconds, or, when its last entry is a tool call with no result, for WAIT
+record in tasks/records, or one of a session that 2.0 runs, whose transcript has not been written for STALL seconds, or, when its last entry is a tool call with no result, for WAIT
 seconds; one that waits for its own running subagent is not stalled).  A new write starts a new episode.  The
 open stalls are kept in state.json `stalls` for the Work page.
 
@@ -44,12 +44,14 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/neomoon"]  # container/ in the repo, /opt/neomoon deployed
 import editor_slots  # noqa: E402
 import neomoon_findings as shared  # noqa: E402
+import session_agents  # noqa: E402
 
 del sys.path[:2]
 
 
 SERVICES = Path(os.environ.get("NEOMOON_SERVICES", Path.home() / "claude/.services"))
 STATE = SERVICES / "errwatch/state.json"
+STATES = Path(os.environ.get("NEOMOON_STATES", "/mnt"))  # <role>-claude: another role's Claude state
 
 
 def merge_queue():
@@ -642,14 +644,30 @@ def waiting_to_land(path):
 
 
 def running_agents():
-    """The running agent records, as {agent, desc, transcript}."""
+    """The running agents, as {agent, desc, transcript}: those with a task record, then those of the sessions 2.0
+    runs, which also have `commands` (session_agents)."""
+    seen = set()
     for p in sorted((SERVICES / "tasks/records").glob("agent-*.json")):
         try:
             r = json.loads(p.read_text())
             if r.get("state") == "running":
                 yield {"agent": r["resume"]["agent"], "desc": r.get("title"), "transcript": Path(r["resume"]["transcript"])}
+                seen.add(r["resume"]["agent"])
         except (OSError, ValueError, KeyError, TypeError):
             continue
+    for a in session_agents.running(SERVICES):
+        path = next(STATES.glob(f"{a['role']}-claude/projects/*/*/subagents/agent-{a['agent']}.jsonl"), None)
+        if path and a["agent"] not in seen:
+            yield {**a, "transcript": path}
+
+
+def triage_by_stream(call, commands, now):
+    """As `triage`, for an agent whose processes are not to be seen from here: its command runs until its session says it ended."""
+    if call and call.get("id") in commands:
+        secs = now - commands[call["id"]]
+        command = " ".join(str((call.get("input") or {}).get("command", "")).split()[:2])
+        return ("busy", f"running: {command}, {int(secs // 60)} min", secs)
+    return ("dead" if call else "idle", "", 0)
 
 
 def stalls(state, now):
@@ -674,7 +692,10 @@ def stalls(state, now):
         waiting = call is not None
         if idle <= STALL and not waiting:
             continue
-        what, text, secs = triage(call, PROC, NAP, None, background_calls(path))
+        if "commands" in r:
+            what, text, secs = triage_by_stream(call, r["commands"], now)
+        else:
+            what, text, secs = triage(call, PROC, NAP, None, background_calls(path))
         e = old.get(r["agent"])
         after = what == "idle" and after_result(path)
         if after and idle <= GEN:  # the model is writing its next turn: not stalled yet

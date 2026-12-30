@@ -14,7 +14,13 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections import Counter
 from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/neomoon"]  # container/ in the repo, /opt/neomoon deployed
+import session_agents  # noqa: E402
+
+del sys.path[:2]
 
 SERVICES = Path(os.environ.get("CLAUDE_SERVICES_DIR", Path.home() / "claude/.services"))
 DIR = Path(os.environ.get("BUDGET_DIR", Path(__file__).resolve().parent))
@@ -24,7 +30,6 @@ GO_INTERVAL = int(os.environ.get("BUDGET_GO_INTERVAL", "20"))
 MIN_DISK_GB = 100
 STALE = 1800  # seconds after which the newest usage sample no longer describes the week
 WEEK_H = 7 * 24
-LIVE = 120  # seconds a subagent transcript stays "running" after its last write
 RESUMED = 600  # seconds a transcript that has not ended its turn counts as working
 
 
@@ -142,21 +147,13 @@ def handed_back(path):
 
 
 def count_agents():
-    """Agents at work per container: the manager's from the agent task records, other roles' from
-    the subagent transcripts written in the last LIVE seconds under their Claude state."""
-    out = {}
+    """Agents at work per role: from the task records, and those of the sessions 2.0 runs from their streams."""
+    owners = {f"agent-{a['agent']}".lower(): a["role"] for a in session_agents.running(SERVICES)}
     for p in (SERVICES / "tasks/records").glob("agent-*.json"):
         r = read_json(p, {})
         if r.get("state") == "running" or resumed(r):
-            c = r.get("owner") or "manager"
-            out[c] = out.get(c, 0) + 1
-    now = time.time()
-    for root in Path.home().glob(".local/share/claude/*/claude/projects"):
-        name = root.parent.parent.name
-        n = sum(1 for f in root.glob("*/*/subagents/*.jsonl") if now - f.stat().st_mtime < LIVE)
-        if n:
-            out[name] = out.get(name, 0) + n
-    return out
+            owners[p.stem] = r.get("owner") or "manager"
+    return dict(Counter(owners.values()))
 
 
 def queue_top():
