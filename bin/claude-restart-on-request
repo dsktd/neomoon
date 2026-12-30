@@ -70,7 +70,8 @@ def --env judge [req: record]: nothing -> record {
 
 def record [verdict: string, why: string, req: record] {
     let line = $"(date now | format date '%+') ($verdict) ($why) reason=\"($req.reason)\" by=($req.by)"
-    $line + "\n" | save -a (mechanic-dir | path join restart.log)
+    # a container can put a link there
+    $line + "\n" | ^dd oflag=append,nofollow conv=notrunc status=none $"of=(mechanic-dir | path join restart.log)"
     print $line
     if (which notify-send | is-not-empty) {
         let title = match $verdict {

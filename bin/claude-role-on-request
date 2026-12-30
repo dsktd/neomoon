@@ -58,7 +58,8 @@ def over-limit [req: record]: nothing -> any {
 
 def record [verdict: string, why: string, req: record] {
     let line = $"(date now | format date '%+') ($verdict) ($req.action? | default '-') ($req.role? | default '-') ($why) reason=\"($req.reason)\" by=($req.by)"
-    $line + "\n" | save -a (mechanic-dir | path join role-request.log)
+    # a container can put a link there
+    $line + "\n" | ^dd oflag=append,nofollow conv=notrunc status=none $"of=(mechanic-dir | path join role-request.log)"
     print $line
 }
 
