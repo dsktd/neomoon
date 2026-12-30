@@ -33,7 +33,12 @@ COPY ./core/neomoond /src
 # src/slots.rs compiles the shipped slot table in (../../../container from /src/src)
 COPY ./container/screen.json /container/screen.json
 WORKDIR /src
-RUN cargo build --release --target "$(uname -m)-unknown-linux-musl" \
+# What is compiled is kept between builds of the image. cargo tells a changed file by its time, and those of the Nix store
+# all have the same: touched, the daemon's own code is always compiled, its packages only when they change
+RUN --mount=type=cache,id=neomoond-registry,target=/usr/local/cargo/registry \
+	--mount=type=cache,id=neomoond-target,target=/src/target \
+	find src Cargo.toml /container/screen.json -exec touch {} + \
+	&& cargo build --release --target "$(uname -m)-unknown-linux-musl" \
 	&& install -D "target/$(uname -m)-unknown-linux-musl/release/neomoond" /out/neomoond
 
 # neomoon-gateway (container/neomoon-gateway): the remote Neomoon's stream and actions, a static Go binary

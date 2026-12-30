@@ -8,7 +8,10 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = { self, nixpkgs, rust-overlay }:
+  # Builds a Rust program's packages from crates.io apart from its own code
+  inputs.crane.url = "github:ipetkov/crane";
+
+  outputs = { self, nixpkgs, rust-overlay, crane }:
     let
       forAllSystems = f: nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ]
         (system: f nixpkgs.legacyPackages.${system});
@@ -39,20 +42,34 @@
         src = ./container/tracker;
         cargoLock.lockFile = ./container/tracker/Cargo.lock;
       };
-      neomoond = pkgs: pkgs.pkgsStatic.rustPlatform.buildRustPackage {
+      # A Rust program in two derivations: the packages of its Cargo.lock, compiled again only when that or a
+      # Cargo.toml changes, and the program itself. `dir` is the crate in `src`, when that holds more
+      rust = pkgs: { crate, dir ? null, ... }@args:
+        let
+          lib = crane.mkLib pkgs;
+          common = {
+            version = "0.1.0";
+            strictDeps = true;
+            cargoToml = crate + "/Cargo.toml";
+            cargoLock = crate + "/Cargo.lock";
+          } // pkgs.lib.optionalAttrs (dir != null) { sourceRoot = "source/${dir}"; } // removeAttrs args [ "crate" "dir" ];
+        in
+        lib.buildPackage (common // {
+          cargoArtifacts = lib.buildDepsOnly (removeAttrs common [ "preCheck" "postInstall" "env" "nativeCheckInputs" "cargoTestExtraArgs" ]);
+        });
+      neomoond = pkgs: rust pkgs.pkgsStatic {
         pname = "neomoond";
-        version = "0.1.0";
+        crate = ./core/neomoond;
+        dir = "core/neomoond";
         # The unit tests read tests/contract/*.json beside the crate (../../tests/contract), and
         # src/slots.rs compiles the shipped slot table in
         src = pkgs.lib.fileset.toSource {
           root = ./.;
           fileset = pkgs.lib.fileset.unions [ ./core/neomoond ./tests/contract ./container/screen.json ];
         };
-        sourceRoot = "source/core/neomoond";
-        cargoLock.lockFile = ./core/neomoond/Cargo.lock;
         # The integration tests read more of the repo checkout (tests/golden, container/channels);
         # they run as checks.neomoond-parity on the whole repo.
-        cargoTestFlags = [ "--lib" "--bins" ];
+        cargoTestExtraArgs = "--lib --bins";
         # The build directory is too deep for a unix socket path (SUN_LEN)
         preCheck = "export TMPDIR=/tmp";
         # the old name stays as a link (rename step 13 drops it): running containers call homund
@@ -105,53 +122,47 @@
       };
       # The containers' filtered Wayland socket (wp_security_context_v1), run on the host by the
       # user unit neomoon-wayland (run.nu, wayland-relink)
-      neomoon-wayland = pkgs: pkgs.pkgsStatic.rustPlatform.buildRustPackage {
+      neomoon-wayland = pkgs: rust pkgs.pkgsStatic {
         pname = "neomoon-wayland";
-        version = "0.1.0";
+        crate = ./core/neomoon-wayland;
         src = ./core/neomoon-wayland;
-        cargoLock.lockFile = ./core/neomoon-wayland/Cargo.lock;
       };
       # The host signer (docs/ask-sign.md): on the host through deps and the home-manager module,
       # never in the image
-      neomoon-sign = pkgs: pkgs.rustPlatform.buildRustPackage {
+      neomoon-sign = pkgs: rust pkgs {
         pname = "neomoon-sign";
-        version = "0.1.0";
+        crate = ./core/neomoon-sign;
+        dir = "core/neomoon-sign";
         # It uses the ask store of the session daemon's crate beside it, so the source is both crates (and
         # the slot table that crate compiles in)
         src = pkgs.lib.fileset.toSource {
           root = ./.;
           fileset = pkgs.lib.fileset.unions [ ./core/neomoond ./core/neomoon-sign ./container/screen.json ];
         };
-        sourceRoot = "source/core/neomoon-sign";
-        cargoLock.lockFile = ./core/neomoon-sign/Cargo.lock;
         # The popup's font: a store path in the binary, so the package keeps the font alive
         env.NEOMOON_SIGN_FONT_DEFAULT = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSansMono.ttf";
       };
       # Reading commands between the user's hosts (docs/remote-run.md): a user unit on the host
-      neomoon-run = pkgs: pkgs.rustPlatform.buildRustPackage {
+      neomoon-run = pkgs: rust pkgs {
         pname = "neomoon-run";
-        version = "0.1.0";
+        crate = ./core/neomoon-run;
         src = ./core/neomoon-run;
-        cargoLock.lockFile = ./core/neomoon-run/Cargo.lock;
       };
       # 2.0's trial (nix/v2-trial.nix): the starter, and the program that one generation of it is
-      neomoon-v2 = pkgs: pkgs.rustPlatform.buildRustPackage {
+      neomoon-v2 = pkgs: rust pkgs {
         pname = "neomoon-v2";
-        version = "0.1.0";
-        src = ./core/neomoon;
-        cargoLock.lockFile = ./core/neomoon/Cargo.lock;
-        # nixpkgs' cargo hooks link rusqlite against the system's SQLite, not its bundled one
-        buildInputs = [ pkgs.sqlite ];
+        crate = ./core/neomoon;
+        # without the scripts that run on the host from the checkout: a change of them is no other program
+        src = with pkgs.lib.fileset; toSource { root = ./core/neomoon; fileset = difference ./core/neomoon ./core/neomoon/sandbox; };
         # its tests run from the checkout; adding a generation must not wait for them
         doCheck = false;
       };
       # The iroh tunnel's client (docs/iroh-tunnel.md) for a laptop's Neomacs, as the APK ships it;
       # `neom remote open` builds it and puts it on PATH, where nm-boot.el finds it
-      neomoon-iroh = pkgs: pkgs.rustPlatform.buildRustPackage {
+      neomoon-iroh = pkgs: rust pkgs {
         pname = "neomoon-iroh";
-        version = "0.1.0";
+        crate = ./container/services/neomoon-iroh;
         src = ./container/services/neomoon-iroh;
-        cargoLock.lockFile = ./container/services/neomoon-iroh/Cargo.lock;
         # as the gateway's: the service compares it with the source that runs
         postInstall = ''
           install -d $out/share/neomoon
@@ -300,7 +311,7 @@
           pname = "neomoond-parity";
           src = self;
           sourceRoot = "source/core/neomoond";
-          cargoTestFlags = [ ];
+          cargoTestExtraArgs = "";
           nativeCheckInputs = [ pkgs.python3 pkgs.nushell pkgs.git ];
         });
       });
