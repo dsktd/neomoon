@@ -64,14 +64,13 @@ impl Seen {
 
     /// Its run has ended: why that is a failure, if it is one. A run that lasted, whoever started
     /// it, ends the failures before it.
-    fn gone(&mut self) -> Option<String> {
+    fn gone(&mut self) -> Option<Duration> {
         let lived = self.since.take()?.elapsed();
         if lived >= LONG {
             self.failed = 0;
             return None;
         }
-        self.ours
-            .then(|| format!("claude ended after {} s", lived.as_secs()))
+        self.ours.then_some(lived)
     }
 
     fn look(
@@ -110,8 +109,13 @@ impl Seen {
             }
             Unit::Ending => self.again = Some(Instant::now() + SOON),
             Unit::Gone => {
-                if let Some(why) = self.gone() {
-                    self.fail(id, why);
+                if let Some(lived) = self.gone() {
+                    let what = if store.is_program(id)? {
+                        "the program"
+                    } else {
+                        "claude"
+                    };
+                    self.fail(id, format!("{what} ended after {} s", lived.as_secs()));
                     return Ok(());
                 }
                 if store.start_wanted(id, spec)? {

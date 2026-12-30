@@ -81,6 +81,17 @@ impl World {
         fs::write(&file, spec.to_string()).unwrap();
     }
 
+    /// Put a program in claude's place.
+    fn program(&self) {
+        let file = self.root.join("role.json");
+        let mut spec: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let keys = spec.as_object_mut().unwrap();
+        keys.remove("claude");
+        keys.remove("model");
+        spec["program"] = json!(["/opt/service"]);
+        fs::write(&file, spec.to_string()).unwrap();
+    }
+
     fn script(
         &self,
         name: &str,
@@ -231,6 +242,29 @@ fn a_session_that_keeps_ending_is_told_of_once() {
     assert_eq!(world.wanted()["s"]["failed"], 4);
     assert_eq!(store.messages("boss").unwrap().len(), 1);
     assert!(!world.root.join("notified").exists());
+}
+
+#[test]
+fn a_program_is_kept_running_and_named_when_it_keeps_failing() {
+    let mut world = World::new("program");
+    world.program();
+    let mut store = Store::open(&world.root.join("state")).unwrap();
+    store.add_session("boss", "test").unwrap();
+    world.serve_telling(Some("boss"));
+    fail_thrice(&world);
+    let reason = world.wanted()["s"]["reason"].as_str().unwrap().to_owned();
+    assert!(reason.starts_with("the program ended"), "{reason}");
+    assert!(
+        store.messages("boss").unwrap()[0]
+            .text
+            .contains("session s failed 3 times")
+    );
+    // nothing would ever read it
+    let refused = store.say("s", "user", "hi").unwrap_err().to_string();
+    assert!(refused.contains("is a program"), "{refused}");
+    assert!(store.messages("s").unwrap().is_empty());
+    assert!(world.by_hand("stop"));
+    assert_eq!(world.wanted(), json!({}));
 }
 
 #[test]

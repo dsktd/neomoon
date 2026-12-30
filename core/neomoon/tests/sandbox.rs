@@ -156,6 +156,99 @@ fn a_bad_spec_is_refused() {
     }
 }
 
+/// The sample with a program in claude's place, without what only claude has.
+fn program() -> Value {
+    let mut spec = sample();
+    let keys = spec.as_object_mut().unwrap();
+    for key in ["claude", "model", "settings", "plugins"] {
+        keys.remove(key);
+    }
+    spec["program"] = json!(["/opt/service", "--once"]);
+    spec
+}
+
+#[test]
+fn a_program_has_the_same_walls_and_nothing_of_claude() {
+    let spec = Spec::parse(&program().to_string()).unwrap();
+    let claude = Spec::parse(&sample().to_string()).unwrap();
+    let args = |spec: &Spec, mode| spec.args(mode, "u.service", "/s/1.input", "/s/1.journal", None);
+    for mode in [Mode::Unit, Mode::Plain] {
+        let (ours, theirs) = (args(&spec, mode), args(&claude, mode));
+        assert!(ours.ends_with(&["--".into(), "/opt/service".into(), "--once".into()]));
+        // the walls, limits and network are claude's
+        let walls = |args: &[String]| {
+            let from = args.iter().position(|a| a == "--unshare-user").unwrap();
+            let to = args.iter().position(|a| a == "--remount-ro").unwrap();
+            let own = [
+                "--ro-bind /s/1.input /run/neomoon/input",
+                "--ro-bind /s/prompt /run/neomoon/prompt",
+            ];
+            let mut said = args[from..to].join(" ");
+            for own in own {
+                said = said.replace(&format!(" {own}"), "");
+            }
+            said
+        };
+        assert_eq!(walls(&ours), walls(&theirs));
+        assert_eq!(
+            sources(&ours),
+            [
+                "/w/etc",
+                "/w/home",
+                "/w/store/nix",
+                "/w/work",
+                "/w/work/docs"
+            ]
+        );
+        let said = ours.join(" ");
+        for none in [
+            "/s/1.journal",
+            "/s/1.input",
+            "prompt",
+            "stream-json",
+            "/nix/store/c/bin/cat",
+        ] {
+            assert!(!said.contains(none), "{none}: {said}");
+        }
+    }
+    let unit = args(&spec, Mode::Unit);
+    assert!(has(&unit, &["--unit=u.service"]) && has(&unit, &["-p", "MemoryMax=4G"]));
+    assert!(unit.iter().any(|a| a.ends_with(r#"sh "/s/ended""#)));
+    assert!(spec.login_args(Mode::Plain).is_err());
+}
+
+#[test]
+fn a_spec_names_claude_or_a_program() {
+    let parse = |spec: Value| Spec::parse(&spec.to_string());
+    parse(program()).unwrap();
+    let mut both = program();
+    both["claude"] = json!("/opt/claude");
+    assert!(parse(both).is_err());
+    let mut neither = program();
+    neither.as_object_mut().unwrap().remove("program");
+    assert!(parse(neither).is_err());
+    for (key, value) in [
+        ("program", json!([])),
+        ("program", json!("/opt/service")),
+        ("program", json!(["service"])),
+        ("program", json!(["/opt/service", 1])),
+        ("model", json!("haiku")),
+        ("prompt", json!([])),
+        ("settings", json!("/opt/settings.json")),
+        ("plugins", json!([])),
+        (
+            "bus",
+            json!({"words": "/x/words", "inbox": "/x/inbox.jsonl", "stream": "/x/stream",
+                "heartbeat": "/x/heartbeat"}),
+        ),
+        ("rest", json!(true)),
+    ] {
+        let mut spec = program();
+        spec[key] = value.clone();
+        assert!(parse(spec).is_err(), "{key} {value}");
+    }
+}
+
 #[test]
 fn a_prompt_behind_a_link_is_refused() {
     let dir = std::env::temp_dir().join(format!("neomoon-prompt-{}", std::process::id()));

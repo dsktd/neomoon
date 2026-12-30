@@ -540,6 +540,13 @@ the state directory and as a desktop notification.
 ~/.local/state/neomoon-v2/generations/<n>/bin/neomoon stop ~/.local/state/neomoon-v2/state <session>
 ```
 
+A spec names what runs in the sandbox: `claude` (with its `model`), or `program`, a service's command as a list
+(`["/path/inside", "argument"]`), never both. A program gets the same walls, limits and refusals and is started,
+kept running and reported like a session, with its output in the unit's journal (dropped with `--plain`). Nothing
+can be said to it and it has no sign-in, so a spec with `program` takes none of `model`, `prompt`, `settings`,
+`plugins`, `bus` and `rest`; `tools.cat` is still asked for. A program that ends within ten minutes counts as
+failed, whatever its exit status. `health` has its `failed` count and reason under `wanted`.
+
 Three keys of a spec say what the role is told, each may be absent: `prompt`, files of the host whose
 text is added to claude's system prompt; `settings`, a settings file, and `plugins`, plugin folders,
 both by their path inside the sandbox, so under one of the spec's mounts. A prompt file in a folder the

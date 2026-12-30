@@ -194,6 +194,10 @@ impl Store {
         text: &str,
     ) -> Result<String> {
         check_name(sender)?;
+        ensure!(
+            !self.is_program(session)?,
+            "{session} is a program: nothing can be said to it"
+        );
         let (run, input, _held) = self.lock_input(session)?;
         // an older message first, so that this one's place is behind it
         self.write_stored(session, run, &input)?;

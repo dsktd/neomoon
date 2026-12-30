@@ -8,6 +8,7 @@ use std::path::Path;
 
 use anyhow::Context;
 use anyhow::Result;
+use anyhow::bail;
 use anyhow::ensure;
 use serde_json::Map;
 use serde_json::Value;
@@ -51,10 +52,25 @@ struct Mount {
     rw: bool,
 }
 
+/// What runs in the sandbox.
+#[derive(Debug)]
+enum Runs {
+    Claude {
+        path: String,
+        model: String,
+        /// Inside the sandbox.
+        settings: Option<String>,
+        plugins: Vec<String>,
+    },
+    /// A service's command, inside the sandbox. Nothing is said to it and it has no prompt, sign-in
+    /// or `bus`, and does not rest.
+    Program(Vec<String>),
+}
+
 #[derive(Debug)]
 pub struct Spec {
     pub role: String,
-    model: String,
+    runs: Runs,
     pub(crate) home: String,
     mounts: Vec<Mount>,
     ports: Vec<u16>,
@@ -63,7 +79,6 @@ pub struct Spec {
     cpus: String,
     env: BTreeMap<String, String>,
     links: BTreeMap<String, String>,
-    claude: String,
     bwrap: String,
     pasta: String,
     sh: String,
@@ -71,9 +86,6 @@ pub struct Spec {
     filter: String,
     /// Files of the host whose text is added to claude's system prompt.
     pub(crate) prompt: Vec<String>,
-    /// Inside the sandbox.
-    settings: Option<String>,
-    plugins: Vec<String>,
     pub(crate) bus: Option<Bus>,
     /// Whether it is ended when it is idle for long.
     pub(crate) rest: bool,
@@ -84,7 +96,7 @@ impl Spec {
         let value: Value = serde_json::from_str(json).context("the spec is not JSON")?;
         let keys = [
             "role", "model", "home", "ro", "rw", "ports", "limits", "env", "links", "claude",
-            "tools", "filter", "prompt", "settings", "plugins", "bus", "rest",
+            "tools", "filter", "prompt", "settings", "plugins", "bus", "rest", "program",
         ];
         let top = object(&value, "the spec", &keys)?;
         let limits = object(
@@ -152,13 +164,40 @@ impl Spec {
                 })
             }
         };
-        let model = field(top, "model")?;
-        check_name(&model)?;
+        let runs = match (top.get("claude"), top.get("program")) {
+            (Some(_), None) => {
+                let model = field(top, "model")?;
+                check_name(&model)?;
+                Runs::Claude {
+                    path: plain_path(&field(top, "claude")?)?,
+                    model,
+                    settings: top
+                        .get("settings")
+                        .map(|path| plain_path(&text(path, "settings")?))
+                        .transpose()?,
+                    plugins: paths("plugins")?,
+                }
+            }
+            (None, Some(_)) => {
+                for key in ["model", "prompt", "settings", "plugins", "bus", "rest"] {
+                    ensure!(!top.contains_key(key), "{key}: a program has none");
+                }
+                let mut words = list(top, "program")?
+                    .iter()
+                    .map(|word| text(word, "program"));
+                let mut command = vec![plain_path(&words.next().context("program: empty")??)?];
+                for word in words {
+                    command.push(word?);
+                }
+                Runs::Program(command)
+            }
+            _ => bail!("claude or program: one of the two"),
+        };
         let role = field(top, "role")?;
         check_name(&role)?;
         Ok(Spec {
             role,
-            model,
+            runs,
             home: plain_path(&field(top, "home")?)?,
             mounts,
             ports,
@@ -170,18 +209,12 @@ impl Spec {
             cpus: field(&limits, "cpus")?,
             env,
             links,
-            claude: plain_path(&field(top, "claude")?)?,
             bwrap: plain_path(&field(&tools, "bwrap")?)?,
             pasta: plain_path(&field(&tools, "pasta")?)?,
             sh: plain_path(&field(&tools, "sh")?)?,
             cat: plain_path(&field(&tools, "cat")?)?,
             filter: plain_path(&field(top, "filter")?)?,
             prompt: paths("prompt")?,
-            settings: top
-                .get("settings")
-                .map(|path| plain_path(&text(path, "settings")?))
-                .transpose()?,
-            plugins: paths("plugins")?,
             bus,
             rest: match top.get("rest") {
                 None => false,
@@ -219,7 +252,7 @@ impl Spec {
             for file in outside {
                 ensure!(
                     !file.starts_with(folder) && !Path::new(folder).starts_with(file),
-                    "{} is in {folder}, which claude can write",
+                    "{} is in {folder}, which the sandbox can write",
                     file.display()
                 );
             }
@@ -246,7 +279,12 @@ impl Spec {
             .chain([self.home.as_str()])
     }
 
-    /// The whole command that runs claude on a run's two files, with the prompt's file beside them.
+    pub fn is_program(&self) -> bool {
+        matches!(self.runs, Runs::Program(_))
+    }
+
+    /// The whole command of a run: claude on the run's two files, with the prompt's file beside
+    /// them, or the program, which has none of these.
     pub fn args(
         &self,
         mode: Mode,
@@ -282,13 +320,27 @@ impl Spec {
             }
             args.push("--".to_owned());
         }
+        let (path, model, settings, plugins) = match &self.runs {
+            Runs::Claude {
+                path,
+                model,
+                settings,
+                plugins,
+            } => (path, model, settings, plugins),
+            // its output is the unit's
+            Runs::Program(command) => {
+                let command: Vec<&str> = command.iter().map(String::as_str).collect();
+                args.extend(self.sandbox(mode, &[], &self.ports, &command));
+                return args;
+            }
+        };
         args.extend(strs(&[&self.sh, "-c", JOURNAL, "sh", journal, &self.cat]));
         let mut claude = vec![
             "/bin/sh",
             "-c",
             FEED,
             "sh",
-            &self.claude,
+            path,
             "-p",
             "--input-format",
             "stream-json",
@@ -299,7 +351,7 @@ impl Spec {
             // the screens show a reply while it is written
             "--include-partial-messages",
             "--model",
-            &self.model,
+            model,
             // the sandbox is the boundary; nothing inside it is asked about
             "--dangerously-skip-permissions",
             "--disallowedTools",
@@ -307,10 +359,10 @@ impl Spec {
             "--append-system-prompt-file",
             PROMPT_FILE,
         ];
-        if let Some(settings) = &self.settings {
+        if let Some(settings) = settings {
             claude.extend(["--settings", settings]);
         }
-        for plugin in &self.plugins {
+        for plugin in plugins {
             claude.extend(["--plugin-dir", plugin]);
         }
         if let Some(id) = resume {
@@ -326,8 +378,11 @@ impl Spec {
     pub fn login_args(
         &self,
         mode: Mode,
-    ) -> Vec<String> {
-        self.sandbox(mode, &[], &[], &[&self.claude, "auth", "login"])
+    ) -> Result<Vec<String>> {
+        let Runs::Claude { path, .. } = &self.runs else {
+            bail!("a program has no sign-in");
+        };
+        Ok(self.sandbox(mode, &[], &[], &[path, "auth", "login"]))
     }
 
     fn sandbox(

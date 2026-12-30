@@ -250,12 +250,14 @@ impl Store {
                 .filter(|path| !path.contains(['"', '\\', '$', '%', '\n']))
                 .with_context(|| format!("not a plain path: {}", path.display()))
         };
-        let mut prompt = PROMPT.to_owned();
-        for file in &spec.prompt {
-            prompt += "\n\n";
-            prompt += &fs::read_to_string(file).with_context(|| file.clone())?;
+        if !spec.is_program() {
+            let mut prompt = PROMPT.to_owned();
+            for file in &spec.prompt {
+                prompt += "\n\n";
+                prompt += &fs::read_to_string(file).with_context(|| file.clone())?;
+            }
+            fs::write(dir.join(PROMPT_NAME), prompt)?;
         }
-        fs::write(dir.join(PROMPT_NAME), prompt)?;
         Ok(spec.args(
             mode,
             &self.unit_name(session)?,
@@ -265,7 +267,17 @@ impl Store {
         ))
     }
 
-    /// Start claude on a new run. A unit is left running and is wanted from now on; a plain run is
+    /// Whether it is wanted as a program, to which nothing is said.
+    pub(crate) fn is_program(
+        &self,
+        session: &str,
+    ) -> Result<bool> {
+        let spec = self.wanted()?.remove(session);
+        // a spec that cannot be read is told of by the keeper
+        Ok(spec.is_some_and(|file| self.load_spec(&file).is_ok_and(|s| s.is_program())))
+    }
+
+    /// Start claude, or the program, on a new run. A unit is left running and is wanted from now on; a plain run is
     /// waited for.
     pub fn start(
         &mut self,
