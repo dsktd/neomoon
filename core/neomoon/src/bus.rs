@@ -253,7 +253,7 @@ impl Store {
         watch
             .add(folder)
             .with_context(|| folder.display().to_string())?;
-        let known: Option<(i64, i64)> = self
+        let stored: Option<(i64, i64)> = self
             .db
             .query_row(
                 "SELECT inode, place FROM inboxes WHERE session = ?1",
@@ -262,7 +262,7 @@ impl Store {
             )
             .optional()?;
         // at the first start: where the reader before this program was
-        let known = known.or_else(|| place_of_reader(folder));
+        let known = stored.or_else(|| place_of_reader(folder));
         let file = match open_plain(path) {
             // what comes into a new one is read from its start
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -285,8 +285,10 @@ impl Store {
             }
         };
         let place = self.take_lines(session, &file, place, len)?;
-        // not only when it moved: the other reader's place is not read again
-        self.set_place(session, inode, place)?;
+        // `stored` and not `known`: the other reader's place becomes this one's
+        if stored != Some((inode, place)) {
+            self.set_place(session, inode, place)?;
+        }
         Ok(())
     }
 
