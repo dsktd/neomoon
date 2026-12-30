@@ -20,8 +20,8 @@ What the two mains had in common is the newest commit over there whose tree main
 their common ancestor. A publish on GitHub is a squash, so a host that followed one shares no history
 with the others: the first join finds the published tree and needs no preparation.
 
-The mechanic gets one routine wake that names the commits, and loads those of the editor live. Compiled
-programs and host code reach a host at its next switch, as with its own commits.
+When a join brings editor code (`container/emacs-next/`), the mechanic gets one routine wake that names those
+commits, and loads them live. Any other join wakes nobody. Compiled programs and host code reach a host at its next switch, as with its own commits.
 
 ## A conflict
 

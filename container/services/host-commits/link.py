@@ -14,8 +14,8 @@ commits within minutes (docs/host-commits.md), a role can send a role of another
 All go through the socket of the host's unit neomoon-run, which alone reaches the other hosts and lets
 them in. It passes bytes on; git runs only here. A host sees main and no other branch.
 
-The mechanic hears of commits that came in (`join: took in ...`, a routine wake) and of a join that is
-its to resolve (`join: conflict ...`), once per commit of the other host. state.json has the last answer
+The mechanic hears of editor code that came in (`join: took in ...`, a routine wake; other commits need
+nothing of it and wake nobody) and of a join that is its to resolve (`join: conflict ...`), once per commit of the other host. state.json has the last answer
 for each host.
 """
 
@@ -33,6 +33,7 @@ SERVICES = Path(os.environ.get("CLAUDE_SERVICES_DIR") or Path.home() / "claude/.
 REPO = Path(os.environ.get("REPO") or Path.home() / "claude/_tools/neomoon")
 SOCKET = SERVICES / "remote-run/sock"
 EVERY = 120
+EDITOR = "container/emacs-next"  # what the mechanic loads into the running editor
 MAIN_ONLY = ["-c", "transfer.hideRefs=refs/", "-c", "transfer.hideRefs=!refs/heads/main"]
 
 
@@ -271,9 +272,9 @@ def take(host, last):
         return {**last, "fetched": seen["fetched"]}
     p = subprocess.run(["python3", str(REPO / "bin/neom-land"), "take", host, "wait", "600"], capture_output=True, text=True)
     if p.returncode == 0:
-        subjects = git("log", "--no-merges", "--format=%s", f"{mine}..{theirs}").stdout.splitlines()
-        news = [s for s in subjects if not s.startswith("plugin ")]
-        tell(f"join: {p.stdout.strip()}: {' | '.join(news)}")
+        news = git("log", "--no-merges", "--format=%s", f"{mine}..{theirs}", "--", EDITOR).stdout.splitlines()
+        if news:
+            tell(f"join: {p.stdout.strip()}, editor code: {' | '.join(news)}")
         return {**seen, "mine": rev("main"), "state": "joined"}
     state, _, text = p.stderr.strip().removeprefix("neom-land: ").partition(": ")
     if p.returncode == 1 and (last.get("told"), last.get("state")) != (theirs, state):

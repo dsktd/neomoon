@@ -102,9 +102,13 @@ class LinkTests(unittest.TestCase):
             self.assertIn("no container serves", off["fetch"])
         tell.assert_not_called()
 
-    def land(self, code, out="", err=""):
-        """link.take with a neom-land that ends so, and theirs one commit ahead of main; what it tells."""
-        git(self.repo, "commit", "-q", "--allow-empty", "-m", "two")
+    def land(self, code, out="", err="", changes="container/emacs-next/a.el"):
+        """link.take with a neom-land that ends so, and theirs one commit to CHANGES ahead of main; what it tells."""
+        path = self.repo / changes
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("two")
+        git(self.repo, "add", changes)
+        git(self.repo, "commit", "-q", "-m", "two")
         theirs = git(self.repo, "rev-parse", "main")
         git(self.repo, "update-ref", "refs/remotes/hosts/desktop", theirs)
         git(self.repo, "reset", "-q", "--hard", "HEAD~1")
@@ -122,9 +126,13 @@ class LinkTests(unittest.TestCase):
             first = link.take("desktop", {})
             return first, link.take("desktop", first), told
 
-    def test_commits_that_came_in_are_named(self):
+    def test_editor_commits_that_came_in_are_named(self):
         _, _, told = self.land(0, out="took in 1 commit(s) from desktop\n")
-        self.assertEqual(told[0], "join: took in 1 commit(s) from desktop: two")
+        self.assertEqual(told[0], "join: took in 1 commit(s) from desktop, editor code: two")
+
+    def test_other_commits_wake_nobody(self):
+        first, _, told = self.land(0, out="took in 1 commit(s) from desktop\n", changes="core/a.rs")
+        self.assertEqual((first["state"], told), ("joined", []))
 
     def test_a_conflict_is_told_once_and_not_tried_again(self):
         first, second, told = self.land(1, err="neom-land: conflict: conflict in x\nresolve it in y\n")
