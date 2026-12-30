@@ -25,6 +25,7 @@ DISK_FREE_RED (percent).
 
 import fcntl
 import fnmatch
+import glob
 import json
 import os
 import re
@@ -34,7 +35,6 @@ import sys
 import time
 
 CLEAN_NAMES = ("target", "incremental", "node_modules")
-SKIP_DIRS = {".bare", ".build", ".services", "_tools"}
 PRE_RECREATE_KEEP_DAYS = 3
 
 
@@ -98,16 +98,16 @@ def busy(path):
 
 
 def worktrees():
+    """The worktrees that the bare clones name. A `.git` found by looking through the folders may be one that a
+    sandbox of 2.0 wrote, and git runs the programs its configuration names."""
     root = claude_dir()
-    for ws in sorted(os.listdir(root)):
-        if ws in SKIP_DIRS or ws.startswith("."):
+    for clone in sorted(glob.glob(os.path.join(root, ".bare", "*.git"))):
+        if os.path.islink(clone):  # an old name of another clone
             continue
-        wdir = os.path.join(root, ws)
-        if not os.path.isdir(wdir):
-            continue
-        for repo in sorted(os.listdir(wdir)):
-            path = os.path.join(wdir, repo)
-            if os.path.isfile(os.path.join(path, ".git")):  # a linked worktree
+        for line in git(clone, "worktree", "list", "--porcelain")[1].splitlines():
+            path = line.removeprefix("worktree ")
+            inside = path != line and path.startswith(root + os.sep)
+            if inside and not path.startswith(os.path.join(root, "_tools", "")) and os.path.isfile(os.path.join(path, ".git")):
                 yield path
 
 

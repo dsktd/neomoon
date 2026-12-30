@@ -24,8 +24,8 @@ class DiskHygiene(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        main = self.root / ".bare-main"
-        main.mkdir()
+        main = self.root / ".bare/main.git"
+        main.mkdir(parents=True)
         git(main, "init", "-q", "-b", "main")
         (main / ".gitignore").write_text("target/\n")
         (main / "a").write_text("a")
@@ -83,6 +83,17 @@ class DiskHygiene(unittest.TestCase):
         self.run_clean("--apply")
         for p in (dirty, unmerged, recent):
             self.assertTrue((p / "target").exists(), p)
+
+    def test_a_git_file_that_no_clone_names_is_left_alone(self):
+        wt, mark = self.root / "trial/repo", self.root / "ran"
+        (wt / "target").mkdir(parents=True)
+        own = self.root / "trial/own"
+        own.mkdir()
+        git(own, "init", "-q")
+        git(own, "config", "core.fsmonitor", f"touch {mark}; false")
+        (wt / ".git").write_text(f"gitdir: {own}/.git\n")
+        self.run_clean("--apply")
+        self.assertFalse(mark.exists())
 
 
 class CargoBuildDirs(unittest.TestCase):
