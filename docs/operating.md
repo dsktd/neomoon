@@ -639,6 +639,12 @@ main's code into the slots that run live code, `errors` hands over each slot's e
 `trial.py manager` makes the assistant's sandbox, with the folders in `MANAGER_WRITES` and `MANAGER_READS` of the script.
 Neomoon and the dotfiles are read-only there: the operator reads `~/claude/assistant`, takes finished work from it and lands it.
 It can file requests to the host (`neom-report`, a restart) and write scripts in `~/claude/.bin` for `neom cmd`. The git data of every other clone in `.bare` is writable but for its `config` and `hooks`, and it does not rest.
+What one host adds for its role is declared there, and holds from the next `trial.py manager`:
+
+```nix
+programs.neomoon.roleSettings.manager.session.folders = [ { path = "~/claude/my-project"; mode = "rw"; } ];  # `ro` without a mode
+```
+
 Its name and pronouns are filled into its voice when the spec is made. `trial.py manager login` signs it in while its old
 session still works, so that the restart of its container already mounts the new Claude state.
 

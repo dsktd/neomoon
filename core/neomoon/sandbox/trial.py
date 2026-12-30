@@ -105,6 +105,21 @@ def remember(home, state, project):
         shutil.copytree(old, home / ".claude/projects/-home-role/memory", symlinks=True)
 
 
+def declared(role):
+    """The folders this host gives the role beside its own, (`rw`, `ro`): `session.folders` of its file in the host's config,
+    which no sandbox and no container can write. None is made: one that is missing is a wrong path."""
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    file = config / "neomoon/roles" / f"{role}.json"
+    folders = json.loads(file.read_text()).get("session", {}).get("folders", []) if file.exists() else []
+    found = {"rw": [], "ro": []}
+    for folder in folders:
+        path = Path(folder["path"]).expanduser()
+        if not path.is_absolute() or not path.is_dir():
+            sys.exit(f"{file}: no folder {path}")
+        found[folder.get("mode", "ro")].append(real(path))
+    return found["rw"], found["ro"]
+
+
 def settings(base, effort):
     """The settings of a role with work, as a mount: what it needs of 1.0's managed-settings.json. A hook is one command
     line, never `args`: claude would start that outside the cage. Its `env` has the limits of a conversation."""
@@ -120,7 +135,8 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, memory):
     `fixed` are read-only folders with the writable one they lie in, `masks` further read-only mounts, `texts` the prompt
     between its voice and the playbook. Each path is the host's."""
     bus = SERVICES / "bus"
-    rw, ro, fixed, masks = [*rw], [bus, *ro], [*fixed], [*masks]
+    more_rw, more_ro = declared(role)
+    rw, ro, fixed, masks = [*rw, *more_rw], [bus, *ro, *more_ro], [*fixed], [*masks]
     # the bus: a message goes into a box that is there; the user's words are read-only, also in the box of a role that
     # has none yet, and no box can be made for a later one
     for box in sorted(bus.iterdir()):

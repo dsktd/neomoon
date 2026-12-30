@@ -2,10 +2,12 @@
 
 import importlib.util
 import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("trial", ROOT / "core/neomoon/sandbox/trial.py")
@@ -46,6 +48,30 @@ class Settings(unittest.TestCase):
 
         self.assertIn('"deny"', said("sleep 60"))
         self.assertEqual(said("git status"), "")
+
+
+
+class Folders(unittest.TestCase):
+    def test_a_host_adds_folders_that_are_there_and_no_links(self):
+        with tempfile.TemporaryDirectory() as made, mock.patch.dict(os.environ, {"HOME": made, "XDG_CONFIG_HOME": ""}):
+            home = Path(made).resolve()
+            os.environ["HOME"] = str(home)
+            file = home / ".config/neomoon/roles/manager.json"
+            file.parent.mkdir(parents=True)
+            (home / "a game (x86)").mkdir()
+            (home / "b").mkdir()
+            (home / "link").symlink_to(home / "b")
+
+            def declare(*folders):
+                file.write_text(json.dumps({"session": {"v2": True, "folders": folders}}))
+                return trial.declared("manager")
+
+            self.assertEqual(trial.declared("mechanic"), ([], []))
+            both = declare({"path": "~/a game (x86)", "mode": "rw"}, {"path": str(home / "b")})
+            self.assertEqual(both, ([home / "a game (x86)"], [home / "b"]))
+            for wrong in ("~/missing", "~/link", "b"):
+                with self.subTest(wrong), self.assertRaises(SystemExit):
+                    declare({"path": wrong})
 
 
 if __name__ == "__main__":
