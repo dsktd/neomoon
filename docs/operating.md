@@ -604,7 +604,8 @@ which containers can write. It shows what it read from the commit itself, runs g
 without network, and merges the commit it showed or nothing: not when main moved on, not over uncommitted changes. An
 approved commit goes to your other hosts like any other (`docs/host-commits.md`).
 
-The operator's guide and the plugin are copied at the call of `trial.py`, so a later change of them needs another one. Set `session.v2` for it and restart its container first, or two sessions answer.
+The operator's guide and the plugin are copied at the call of `trial.py`, so a later change of them needs another one. Its
+memory is copied from its old container once, at the first call. Set `session.v2` for it and restart its container first, or two sessions answer.
 
 ## `neom-report`
 

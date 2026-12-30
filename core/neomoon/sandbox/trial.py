@@ -113,6 +113,20 @@ def clone_of(checkout):
     return clone
 
 
+def remember(home):
+    """The memory of the operator's old container, copied into a home that no session has used yet: later a link in it
+    could lead the copy elsewhere. claude names a project's folder after its git data, or its folder where it has none."""
+    clone = clone_of(CLAUDE / "_tools/neomoon")
+    projects = Path.home() / ".local/share/claude/mechanic/claude/projects"
+    # an older name of the project may be a link to its folder, but only to one beside it
+    old = (projects / re.sub("[^A-Za-z0-9]", "-", str(clone)) / "memory").resolve()
+    if old.is_dir() and not os.path.lexists(home / ".claude"):
+        if real(projects) not in old.parents:
+            sys.exit(f"the operator's memory is at {old}, outside {projects}")
+        # a link in it stays a link, or it would show the role any file
+        shutil.copytree(old, home / ".claude/projects/-home-role/memory", symlinks=True)
+
+
 def mechanic(base):
     """The folders are the user's choice of 2026-12-30, the checkouts read-only: what is in them runs on the host, in the
     editor and on the other hosts, so it changes only by what the user approved. Each has its path of the host."""
@@ -181,6 +195,7 @@ def mechanic(base):
     home = base / "home/claude"
     if not home.is_symlink():
         home.symlink_to(CLAUDE)
+    remember(base / "home")
     for top, path in fixed:
         rw += below(top, path)
     names = SERVICES / "identities/roles.json"
@@ -274,4 +289,5 @@ def main(*args):
         run(neomoon, "start", STATE, role, file)
 
 
-main(*sys.argv[1:])
+if __name__ == "__main__":
+    main(*sys.argv[1:])
