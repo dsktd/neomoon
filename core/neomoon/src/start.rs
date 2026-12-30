@@ -222,14 +222,10 @@ impl Store {
         file: &Path,
     ) -> Result<Spec> {
         let file = fs::canonicalize(file).with_context(|| format!("{}", file.display()))?;
-        let mut spec = Spec::parse(&fs::read_to_string(&file)?)?;
-        for path in &mut spec.prompt {
-            let real = fs::canonicalize(&*path).with_context(|| path.clone())?;
-            *path = real.to_str().context("not UTF-8")?.to_owned();
-        }
+        let spec = Spec::parse(&fs::read_to_string(&file)?)?;
         spec.check(&self.real_dir()?, &file)?;
-        // claude may have put a link where a later run's folder is
-        for source in spec.sources() {
+        // claude may have put a link where a later run's folder is, a container one where a prompt's text is
+        for source in spec.sources().chain(spec.prompt.iter().map(String::as_str)) {
             let real = fs::canonicalize(source).with_context(|| source.to_owned())?;
             ensure!(real == Path::new(source), "{source} goes through a link");
         }

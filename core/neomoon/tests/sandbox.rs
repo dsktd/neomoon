@@ -157,6 +157,30 @@ fn a_bad_spec_is_refused() {
 }
 
 #[test]
+fn a_prompt_behind_a_link_is_refused() {
+    let dir = std::env::temp_dir().join(format!("neomoon-prompt-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("home")).unwrap();
+    let dir = fs::canonicalize(&dir).unwrap();
+    let store = Store::open(&dir.join("state")).unwrap();
+    fs::write(dir.join("guide.md"), "You are the test role.").unwrap();
+    std::os::unix::fs::symlink("guide.md", dir.join("link.md")).unwrap();
+    let load = |prompt: &str| {
+        let mut spec = sample();
+        spec["home"] = json!(dir.join("home"));
+        spec["ro"] = json!([]);
+        spec["rw"] = json!([]);
+        spec["prompt"] = json!([dir.join(prompt)]);
+        fs::write(dir.join("role.json"), spec.to_string()).unwrap();
+        store.load_spec(&dir.join("role.json"))
+    };
+    load("guide.md").unwrap();
+    let refused = load("link.md").unwrap_err().to_string();
+    assert!(refused.contains("goes through a link"), "{refused}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn the_second_run_is_told_to_resume() {
     let dir = std::env::temp_dir().join(format!("neomoon-resume-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

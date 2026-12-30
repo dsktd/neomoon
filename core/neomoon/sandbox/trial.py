@@ -34,37 +34,6 @@ Your session ends when it was idle for ten minutes, and the next message starts 
 nothing: before you end a turn keep what matters in ~/claude/trial/notes.md, and read that file first.
 """
 
-OPERATOR = """
-# Where you run
-
-Neomoon 2.0 runs you, in a sandbox on the host. No permission is asked and no command is refused: what is not in the
-sandbox is what you may not touch. You can write in ~/claude in: operator (your clones and workspaces), context, design,
-.build, and of .services in bus, locks, host/requests and, in mechanic, notes.md, requests, repairs.jsonl and the folders but
-hello, stream, logs and handbacks: what else you make goes into one of those or into operator. You can read _tools/neomoon and _tools/dotfiles with their
-git data, and .services/update, neomoon, manager, usage-db, identities and host/results. The user's words on the bus are
-read-only. Nothing else of ~/claude is here: a folder that is missing is missing here, not on the host. So the gauge
-here looks only at the manager's heartbeat, the daily gauge's last run, the load, build output and secrets in git; the daily
-gauge, in your old container, looks at everything and sends you what it finds.
-
-The checkouts in _tools are what the host, the editor and the other machines run, so nothing of yours goes there before
-the user approved it: no commit, no landing, no lease. You work in clones of your own. Make one once, `git clone --bare
-~/claude/.bare/neomoon.git ~/claude/operator/neomoon.git` (dotfiles: from ~/claude/_tools/dotfiles), take in what is new with
-`git -C ~/claude/operator/neomoon.git fetch origin main:main`, and give each item a worktree of it,
-~/claude/operator/<item>/neomoon. `neom-land propose <worktree>` rebases it on main, runs the gate and names its commit; then
-tell the user what it does and that `neomoon-approve` on the host shows and merges it. Once it is in main, close its tracker entry.
-A proposal that main has moved past cannot be merged: run `neom-land propose stale` at each start; it is silent when none is.
-
-You start in /home/role: name files by their full path. The programs of _tools/neomoon/bin are on PATH. Never run
-`claude-disk-hygiene clean` or `takeover handback` from here: your old container does the daily clean, the daily gauge and,
-15 minutes after the manager is back, the handback.
-
-There is no way from here to GitHub, to the desktop (`notify-send`) or to the host's own commands: ask the user or the
-manager (`neom-msg send`). Of the editor you have two things, done for you by your old container: `python3
-/opt/neomoon/mechanic/editor reload` loads what is in main into DEV, so only what the user approved, and the same with `errors`
-prints its error list.
-Where your guide speaks of an allowlist, of prompts or of your container, this section holds instead.
-"""
-
 
 def run(*args, **env):
     done = subprocess.run([str(a) for a in args], env=os.environ | env)
@@ -88,6 +57,7 @@ def trial(base):
     inside = "/home/role/claude"
     return {
         "model": "sonnet",
+        "prompt": [f"{base}/guide.md"],
         "ro": [f"{CLAUDE}/_tools/neomoon:{inside}/_tools/neomoon"],
         "rw": [f"{work}:{inside}/trial"],
     }
@@ -187,22 +157,21 @@ def mechanic(base):
         rw += below(CLAUDE / ".build", config)
         masks.append(f"{base}/empty:{config}")
 
-    # the texts are copies: a prompt in a folder the role can write is refused
+    # read anew at each start of the session, as the plugin is, so that a change in main needs no new spec
     voice = SERVICES / "identities/mechanic.md"
     guide = LAUNCHER / "container/mechanic"
     texts = [
         voice if voice.exists() else guide / "identity.md",
         guide / "CLAUDE.md",
         LAUNCHER / "container/playbook.md",
+        HERE / "operator.md",
     ]
-    (base / "guide.md").write_text("\n\n".join([real(t).read_text() for t in texts] + [OPERATOR]))
     (base / "settings.json").write_text('{"effortLevel": "low"}\n')
     # the plugin without the servers that read the bus, as 2.0 does that, and without the editor's
-    plugin = base / "plugin"
-    shutil.rmtree(plugin, ignore_errors=True)
-    shutil.copytree(LAUNCHER / "container/channels/neomoon", plugin, symlinks=True)
-    servers = json.loads((plugin / ".mcp.json").read_text())["mcpServers"]
-    (plugin / ".mcp.json").write_text(json.dumps({"mcpServers": {"git": servers["git"]}}))
+    plugin = "channels/neomoon"
+    servers = json.loads(real(LAUNCHER / "container" / plugin / ".mcp.json").read_text())["mcpServers"]
+    (base / "mcp.json").write_text(json.dumps({"mcpServers": {"git": servers["git"]}}))
+    masks.append(f"{base}/mcp.json:/opt/neomoon/{plugin}/.mcp.json")
 
     home = base / "home/claude"
     if not home.is_symlink():
@@ -222,13 +191,14 @@ def mechanic(base):
         "ro": [str(p) for p in ro]
         + [str(path) for _, path in fixed]
         + masks
-        + [f"{LAUNCHER}/container:/opt/neomoon", f"{plugin}:/opt/plugin", f"{base}/settings.json:/opt/settings.json"],
+        + [f"{LAUNCHER}/container:/opt/neomoon", f"{base}/settings.json:/opt/settings.json"],
         "rw": list(dict.fromkeys(str(p) for p in rw)),
         "limits": {"memory": "16G", "tasks": 4096, "cpus": f"0-{max(1, os.cpu_count() // 2) - 1}"},
         "env": env,
         "path": ["/opt/neomoon/shims", "/opt/neomoon/cmd", str(tools / "neomoon/bin")],
+        "prompt": [str(real(t)) for t in texts],
         "settings": "/opt/settings.json",
-        "plugins": ["/opt/plugin"],
+        "plugins": [f"/opt/neomoon/{plugin}"],
     }
 
 
@@ -259,7 +229,6 @@ def spec(role, base, mode):
     made |= {
         "role": role,
         "rest": True,
-        "prompt": [str(base / "guide.md")],
         "bus": {
             "words": str(words),
             "inbox": str(SERVICES / "bus" / role / "inbox.jsonl"),
