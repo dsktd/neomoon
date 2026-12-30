@@ -24,6 +24,11 @@ const INPUT: &str = "/run/neomoon/input";
 const PROMPT_FILE: &str = "/run/neomoon/prompt";
 pub(crate) const PROMPT_NAME: &str = "prompt";
 
+/// claude's tools that act through the user's account, so past the sandbox, and would ask nobody.
+/// The account's connectors have a switch of their own, `NO_CONNECTORS`.
+const OUTSIDE: &str = "RemoteTrigger,PushNotification,SavePlugin,SendMessage,SendToProject,SendToProjectContext,Artifact,mcp__claude-code-remote";
+const NO_CONNECTORS: [&str; 3] = ["--setenv", "ENABLE_CLAUDEAI_MCP_SERVERS", "false"];
+
 /// Outside the sandbox: claude's stdout is a pipe, and only `cat` holds the journal.
 const JOURNAL: &str = r#"j=$1 c=$2; shift 2; "$@" | "$c" >>"$j""#;
 /// The filter is opened right before bwrap, as pasta and systemd-run hand no open file on.
@@ -289,6 +294,8 @@ impl Spec {
             &self.model,
             // the sandbox is the boundary; nothing inside it is asked about
             "--dangerously-skip-permissions",
+            "--disallowedTools",
+            OUTSIDE,
             "--append-system-prompt-file",
             PROMPT_FILE,
         ];
@@ -383,6 +390,8 @@ impl Spec {
         for (name, value) in &self.env {
             args.extend(strs(&["--setenv", name, value]));
         }
+        // after the spec's, so that it holds
+        args.extend(strs(&NO_CONNECTORS));
         // a container's own filter refuses sethostname
         if mode == Mode::Unit {
             args.extend(strs(&["--hostname", "neomoon"]));

@@ -79,6 +79,7 @@ fn every_wall_is_there_and_no_other_path() {
         &["--ro-bind", "/s/prompt", "/run/neomoon/prompt"],
         &["--append-system-prompt-file", "/run/neomoon/prompt"],
         &["--settings", "/opt/settings.json"],
+        &["--setenv", "ENABLE_CLAUDEAI_MCP_SERVERS", "false"],
         &["--plugin-dir", "/opt/plugin", "--plugin-dir", "/opt/other"],
         &["--bind", "/w/home", "/home/role"],
     ] {
@@ -96,8 +97,11 @@ fn every_wall_is_there_and_no_other_path() {
             "/w/work/docs"
         ]
     );
-    // the journal is named once, to the shell outside bwrap
     let at = |what: &str| args.iter().position(|a| a == what).unwrap();
+    // what acts through the user's account is off
+    let denied = &args[at("--disallowedTools") + 1];
+    assert!(denied.split(',').any(|tool| tool == "RemoteTrigger"));
+    // the journal is named once, to the shell outside bwrap
     assert_eq!(args.iter().filter(|a| *a == "/s/1.journal").count(), 1);
     assert!(at("/s/1.journal") < at("/nix/store/b/bin/bwrap"));
     // a read-only folder in a writable one is mounted after it
