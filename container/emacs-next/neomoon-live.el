@@ -489,7 +489,7 @@ Nil unless the profiler runs and sampled something."
         (maphash (lambda (stack n) (when (> n most) (setq best stack most n))) new))
       (when best
         (format "%s (%d samples)"
-                (mapconcat #'neomoon-profile--name (seq-take (append best nil) (or depth 6)) " < ")
+                (mapconcat #'neomoon-profile--name (seq-take (delq nil (append best nil)) (or depth 6)) " < ")
                 most)))))
 
 (defun neomoon-profile--lines (nodes total depth max-depth floor)

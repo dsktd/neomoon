@@ -490,6 +490,13 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
   (let ((neomoon-profile--report nil))
     (should-not (neomoon-profile-top))))
 
+;; 12-27: "top: redisplay_internal (C function) < nil < nil < nil < nil < nil"
+(ert-deftest neomoon-profile-top-leaves-out-the-padding-of-a-short-stack ()
+  (cl-letf (((symbol-function 'neomoon-profile-running-p) #'always)
+            ((symbol-function 'neomoon-profile--drain)
+             (lambda () (let ((log (make-hash-table :test #'equal))) (puthash [redisplay nil nil nil] 8 log) log))))
+    (should (equal (neomoon-profile-top) "redisplay (8 samples)"))))
+
 (ert-deftest neomoon-profile-names-the-function-that-ran ()
   (let ((neomoon-profile--report nil) (neomoon-profile--base nil))
     (neomoon-profile-start 60)
