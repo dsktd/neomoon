@@ -295,7 +295,7 @@ It does not fly to the row it works at, it zaps that (the user,
 
 ;;;; Zaps
 ;; When its agent turns to another row, a wisp zaps that from where it is: one
-;; short spark, drawn by the shader from its start time.  No steady light (the
+;; short thread, drawn by the shader from its start time.  No steady light (the
 ;; user, 12-29).
 
 (defun neomoon-presence--zap-block (w)
@@ -1440,25 +1440,12 @@ fn wrays(v: vec2<f32>, cz: f32, small: bool, t: f32, seed: f32) -> f32 {
 
 
 // the zap to the frame point c.xy, the row the agent turned to, when c.z holds 31 where a message has
-// its slot: from c.w a thin crooked spark runs there in a tenth of a second and is gone in half a one
-fn wzig(x: f32, k: f32) -> f32 {
-  let i = floor(x) + k * 17.0;
-  return mix(fract(sin(i * 12.9898) * 43758.5), fract(sin((i + 1.0) * 12.9898) * 43758.5), fract(x)) - 0.5;
-}
+// its slot: the same faint thread that ties two wisps, there at once and gone in half a second
 fn wzap(pl: vec2<f32>, h: vec2<f32>, c: vec4<f32>, t: f32) -> f32 {
   let age = t - c.w;
   if (abs(c.z % 64.0 - 62.0) > 0.5 || age < 0.0 || age > 0.5) { return 0.0; }
-  let ab = c.xy - h;
-  let len = max(length(ab), 1.0);
-  let dir = ab / len;
-  let along = dot(pl, dir);
-  let tip = len * min(age / 0.1, 1.0);
-  if (along < 0.0 || along > tip + 12.0) { return 0.0; }
-  // it jumps to another crooked way every 0.06 s, straight at both ends
-  let bend = wzig(along / 26.0, floor(age / 0.06)) * 18.0 * smoothstep(0.0, 40.0, along) * smoothstep(0.0, 40.0, len - along);
-  let d = pl.x * -dir.y + pl.y * dir.x - bend;
-  let gone = exp(-max(age - 0.1, 0.0) * 9.0) * (1.0 - smoothstep(0.35, 0.5, age));
-  return (exp(-d * d / 1.4) * 0.8 + exp(-d * d / 30.0) * 0.18) * (1.0 - smoothstep(tip - 4.0, tip + 4.0, along)) * gone;
+  let dl = wthread(pl, c.xy - h).x;
+  return exp(-dl * dl / 1.2) * 0.22 * smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.2, 0.5, age));
 }
 
 // c: the frame point a wisp held at an edit is tied to (xy), when z is odd, else the dots of its message; the message (wmail)
