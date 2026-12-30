@@ -794,7 +794,7 @@ Both take the name of the editor's host.  The desktop's first."
            (neomoon-presence-test--wisp-session "a" "idle")
            (neomoon-state-flush)
            (neomoon-presence-wisp-start)
-           (write-region "{\"id\":\"2\",\"from\":\"host:desktop\",\"to\":\"a\",\"msg\":\"from a role that calls itself b (unproven): secret\"}\n"
+           (write-region "{\"id\":\"2\",\"from\":\"host:desktop\",\"to\":\"a\",\"msg\":\"from a role that calls itself b (unproven): secret. Two. Three\"}\n"
                          nil file t 'quiet)
            (neomoon-source-read "mail/a")
            (should-not (string-match-p "secret" (format "%S" (neomoon-get "mail/a"))))
@@ -806,6 +806,8 @@ Both take the name of the editor's host.  The desktop's first."
            (should-not neomoon-presence--mail-now)
            (neomoon-presence-test--travel-at 7)
            (should (equal '(("desktop:b" . "a")) (neomoon-presence-test--mail-pairs)))
+           ;; the dots are the note's own, without its fixed beginning
+           (should (equal '(1 1 1) (plist-get (car neomoon-presence--mail-now) :dots)))
            (neomoon-presence-test--travel-at 10)
            (should (< (car (plist-get (neomoon-presence--wisp-find "desktop:b") :to)) 0))
            (neomoon-presence-test--travel-at 13)

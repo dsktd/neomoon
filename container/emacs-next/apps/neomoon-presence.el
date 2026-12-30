@@ -1005,8 +1005,10 @@ host is from HOST:ROLE, the role its fixed beginning names."
       (let* ((r (ignore-errors (neomoon-state-decode line)))
              (id (alist-get 'id r)) (from (alist-get 'from r)) (to (alist-get 'to r)) (msg (alist-get 'msg r)))
         (when (and (stringp from) (string-prefix-p "host:" from))
-          (setq from (and (stringp msg) (string-match "\\`from a role that calls itself \\([a-z0-9_-]+\\) " msg)
-                          (concat (substring from 5) ":" (match-string 1 msg)))))
+          (setq from (and (stringp msg)
+                          (string-match "\\`from a role that calls itself \\([a-z0-9_-]+\\) (unproven): " msg)
+                          (concat (substring from 5) ":" (match-string 1 msg)))
+                msg (and from (substring msg (match-end 0)))))
         (when (and id (stringp from) (stringp to) (not (equal from to))
                    (not (member from neomoon-presence--mail-nobody)))
           (push `((id . ,id) (from . ,from) (to . ,to) (dots . ,(neomoon-presence--mail-sizes msg))) rows))))
@@ -1021,7 +1023,8 @@ host is from HOST:ROLE, the role its fixed beginning names."
       (dolist (r rows)
         (unless (member (alist-get 'id r) old)
           (let ((from (alist-get 'from r)))
-            (if (neomoon-role-host from) (neomoon-presence--travel from role) (neomoon-presence--mail from role (alist-get 'dots r)))))))))
+            (if (neomoon-role-host from) (neomoon-presence--travel from role nil (alist-get 'dots r))
+              (neomoon-presence--mail from role (alist-get 'dots r)))))))))
 
 (defun neomoon-presence--mail-follow ()
   "Watch the inbox of every role with a wisp, once, where there are host files.
@@ -1057,9 +1060,9 @@ What is in it then fires nothing."
 (defconst neomoon-presence--travel-stay 6 "Seconds a wisp stays with who it visits.")
 (defconst neomoon-presence--travel-back 14 "Seconds from the note until a wisp is home again.")
 (defvar neomoon-presence--travels nil
-  "Travels under way: plists :id :host :to :at :told.
+  "Travels under way: plists :id :host :to :at :told :dots.
 :to is the role a wisp of another host visits, nil for one of ours that is
-away; :host is the other host, :at when the note was seen.")
+away; :host is the other host, :at when the note was seen, :dots its sizes.")
 
 (defun neomoon-presence--travel-of (id)
   "The travel of the wisp ID, or nil."
@@ -1109,17 +1112,18 @@ the other is entered from the far side of."
   "A place beside where the wisp of ROLE is or goes, or nil without one."
   (and-let* ((w (neomoon-presence--wisp-find role)) (to (plist-get w :to))) (cons (+ (car to) 55) (- (cdr to) 25))))
 
-(defun neomoon-presence--travel (id to &optional why)
+(defun neomoon-presence--travel (id to &optional why dots)
   "Let the wisp ID travel on account of a note, or of a visit (WHY).
 TO is the role here that a wisp of another host visits, or the host that one
-of ours goes to.  Nothing with the messages (for a visit, whimsy) off, under
-reduced motion, or while it travels already."
+of ours goes to.  DOTS are the sizes of the note it tells.  Nothing with
+the messages (for a visit, whimsy) off, under reduced motion, or while it
+travels already."
   (when (and (if why neomoon-presence-whimsy neomoon-presence-mail) (not neomoon-reduced-motion)
              (not (neomoon-presence--travel-of id)) (or (neomoon-role-host id) (neomoon-presence--wisp-find id)))
     (let* ((host (neomoon-role-host id)) (out (and host (neomoon-presence--travel-of to))))
       (when (equal host (plist-get out :host)) ; the host it is at answers
         (plist-put out :at (- (float-time) neomoon-presence--travel-back)))
-      (push (list :id id :host (or host to) :to (and host to) :at (float-time) :why why)
+      (push (list :id id :host (or host to) :to (and host to) :at (float-time) :why why :dots dots)
             neomoon-presence--travels))
     (neomoon-presence--travel-step)))
 
@@ -1167,7 +1171,7 @@ SECONDS from its hop on, X the edge, OUT non-nil when it leaves; else nil."
       (when (and (plist-get v :to) (not (plist-get v :told)) (>= now (nth 1 (neomoon-presence--travel-ends v))))
         (plist-put v :told t)
         (pcase (plist-get v :why) ; dots are a message's alone
-          ('nil (neomoon-presence--mail (plist-get v :id) (plist-get v :to)))
+          ('nil (neomoon-presence--mail (plist-get v :id) (plist-get v :to) (plist-get v :dots)))
           ('show (neomoon-presence--react (plist-get v :id) 'lift)))))
     ;; dropped after the sync: one that comes home starts at the edge
     (setq neomoon-presence--travels
