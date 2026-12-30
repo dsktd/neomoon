@@ -17,6 +17,8 @@ HERE = Path(__file__).resolve().parent
 LAUNCHER = HERE.parents[2]
 CLAUDE = Path.home() / "claude"
 SERVICES = CLAUDE / ".services"
+OURS = [CLAUDE / "_tools/neomoon", CLAUDE / "_tools/dotfiles"]
+CONTAINERS = Path.home() / ".local/share/claude"  # what the containers of 1.0 keep
 V2 = Path.home() / ".local/state/neomoon-v2"
 STATE = V2 / "state"
 
@@ -88,16 +90,16 @@ def clone_of(checkout):
     return clone
 
 
-def remember(home):
-    """The memory of the operator's old container, copied into a home that no session has used yet: later a link in it
-    could lead the copy elsewhere. claude names a project's folder after its git data, or its folder where it has none."""
-    clone = clone_of(CLAUDE / "_tools/neomoon")
-    projects = Path.home() / ".local/share/claude/mechanic/claude/projects"
+def remember(home, state, project):
+    """The memory of the role's old container, whose claude had its files in `state`, copied into a home that no session has
+    used yet: later a link in it could lead the copy elsewhere. claude names a project's folder after its git data, or its
+    folder where it has none."""
+    projects = state / "claude/projects"
     # an older name of the project may be a link to its folder, but only to one beside it
-    old = (projects / re.sub("[^A-Za-z0-9]", "-", str(clone)) / "memory").resolve()
+    old = (projects / re.sub("[^A-Za-z0-9]", "-", str(project)) / "memory").resolve()
     if old.is_dir() and not os.path.lexists(home / ".claude"):
         if real(projects) not in old.parents:
-            sys.exit(f"the operator's memory is at {old}, outside {projects}")
+            sys.exit(f"the role's memory is at {old}, outside {projects}")
         # a link in it stays a link, or it would show the role any file
         shutil.copytree(old, home / ".claude/projects/-home-role/memory", symlinks=True)
 
@@ -111,24 +113,12 @@ def settings(base, effort):
     return f"{base}/settings.json:/opt/settings.json"
 
 
-def mechanic(base):
-    """The folders are the user's choice of 2026-12-30. The checkouts are writable, as the operator owns Neomoon: what it
-    lands runs on the host, in the editor and on the other hosts, and no one is asked. Each has its path of the host."""
-    tools = CLAUDE / "_tools"
-    own = SERVICES / "mechanic"
+def moved(role, base, *, rw, ro, fixed, masks, texts, env, memory):
+    """What the roles that had a container of 1.0 have in common, around the folders each may write (`rw`) and read (`ro`).
+    `fixed` are read-only folders with the writable one they lie in, `masks` further read-only mounts, `texts` the prompt
+    between its voice and the playbook. Each path is the host's."""
     bus = SERVICES / "bus"
-    requests = SERVICES / "host/requests"
-    work = CLAUDE / "operator"
-    checkouts = [tools / "neomoon", tools / "dotfiles"]
-    rw = [work, *(CLAUDE / name for name in ("context", "design", ".build")), SERVICES / "locks", requests]
-    rw += [own, SERVICES / "neomoon/merge-queue", *checkouts, *map(clone_of, checkouts)]
-    # the old container and the host write by name in these, and a link there would lead them on
-    fixed = [(own, own / name) for name in ("hello", "stream", "logs", "handbacks")]
-    # a folder among the requests to the host is for what only the user may ask
-    theirs = [(requests, folder) for folder in requests.iterdir() if folder.is_dir()]
-    if not theirs:
-        sys.exit(f"no folder in {requests}: the launcher makes it, so start the containers first")
-    fixed += theirs
+    rw, ro, fixed, masks = [*rw], [bus, *ro], [*fixed], [*masks]
     # the bus: a message goes into a box that is there; the user's words are read-only, also in the box of a role that
     # has none yet, and no box can be made for a later one
     for box in sorted(bus.iterdir()):
@@ -138,8 +128,6 @@ def mechanic(base):
                 for name in ("user", "user-state"):
                     (box / name).mkdir(exist_ok=True)
                     fixed.append((box, box / name))
-    ro = [bus]
-    ro += [SERVICES / name for name in ("update", "neomoon", "manager", "usage-db", "identities", "host/results")]
     for folder in [*rw, *ro, *(path for _, path in fixed)]:
         folder.mkdir(parents=True, exist_ok=True)
     for path in [*rw, *ro, *(path for _, path in fixed)]:
@@ -148,12 +136,10 @@ def mechanic(base):
     # what may hold a key is covered
     (base / "empty").mkdir(exist_ok=True)
     (base / "nothing").touch()
-    hidden = [f for f in [SERVICES / "usage-db/env", *own.glob("*-token")] if f.exists()]
-    masks = [f"{base}/nothing:{f}" for f in hidden]
-    # its pipe takes the user's words, and a read-only mount does not keep a pipe from being written to
-    masks.append(f"{base}/empty:{SERVICES}/manager/stream")
+    if (SERVICES / "usage-db/env").exists():
+        masks.append(f"{base}/nothing:{SERVICES}/usage-db/env")
     # an executable `run` in a folder of .services is started in the manager's container
-    for folder in (own, SERVICES / "locks"):
+    for folder in [path for path in rw if path.parent == SERVICES]:
         real(folder / "run").touch()
         masks.append(f"{base}/nothing:{folder}/run")
     config = CLAUDE / ".build/wow-addons/config"
@@ -161,15 +147,6 @@ def mechanic(base):
         rw += below(CLAUDE / ".build", config)
         masks.append(f"{base}/empty:{config}")
 
-    # read anew at each start of the session, as the plugin is, so that a change in main needs no new spec
-    voice = SERVICES / "identities/mechanic.md"
-    guide = LAUNCHER / "container/mechanic"
-    texts = [
-        voice if voice.exists() else guide / "identity.md",
-        guide / "CLAUDE.md",
-        LAUNCHER / "container/playbook.md",
-        HERE / "operator.md",
-    ]
     # the plugin without the servers that read the bus, as 2.0 does that, and without the editor's
     plugin = "channels/neomoon"
     servers = json.loads(real(LAUNCHER / "container" / plugin / ".mcp.json").read_text())["mcpServers"]
@@ -179,16 +156,9 @@ def mechanic(base):
     home = base / "home/claude"
     if not home.is_symlink():
         home.symlink_to(CLAUDE)
-    remember(base / "home")
+    remember(base / "home", *memory)
     for top, path in fixed:
         rw += below(top, path)
-    names = SERVICES / "identities/roles.json"
-    called = json.loads(real(names).read_text()) if names.exists() else {}
-    env = {"CLAUDE_ROLE": "mechanic", "NEOMOON_ROLE": "mechanic"}
-    env["MECHANIC_CHECKS"] = "heartbeat runs load builddirs secrets"  # the gauge's others read what is not in here
-    for who in ("AUTHOR", "COMMITTER"):
-        env[f"GIT_{who}_NAME"] = called.get("mechanic", {}).get("name") or "mechanic"
-        env[f"GIT_{who}_EMAIL"] = "mechanic@claude-mechanic.invalid"
     return {
         "model": "opus",
         "ro": [str(p) for p in ro]
@@ -197,24 +167,69 @@ def mechanic(base):
         + [f"{LAUNCHER}/container:/opt/neomoon", settings(base, "low")],
         "rw": list(dict.fromkeys(str(p) for p in rw)),
         "limits": {"memory": "16G", "tasks": 4096, "cpus": f"0-{max(1, os.cpu_count() // 2) - 1}"},
-        "env": env,
-        "path": ["/opt/neomoon/shims", "/opt/neomoon/cmd", str(tools / "neomoon/bin")],
+        "env": {"CLAUDE_ROLE": role, "NEOMOON_ROLE": role} | env,
+        "path": ["/opt/neomoon/shims", "/opt/neomoon/cmd", str(CLAUDE / "_tools/neomoon/bin")],
+        # read anew at each start of the session, as the plugin is, so that a change in main needs no new spec
         "prompt": [str(real(t)) for t in texts],
         "settings": "/opt/settings.json",
         "plugins": [f"/opt/neomoon/{plugin}"],
     }
 
 
+def author(name, email):
+    return {f"GIT_{who}_{key}": value for who in ("AUTHOR", "COMMITTER") for key, value in (("NAME", name), ("EMAIL", email))}
+
+
+def mechanic(base):
+    """The folders are the user's choice of 2026-12-30. The checkouts are writable, as the operator owns Neomoon: what it
+    lands runs on the host, in the editor and on the other hosts, and no one is asked."""
+    own = SERVICES / "mechanic"
+    requests = SERVICES / "host/requests"
+    rw = [CLAUDE / name for name in ("operator", "context", "design", ".build")] + [SERVICES / "locks", requests]
+    rw += [own, SERVICES / "neomoon/merge-queue", *OURS, *map(clone_of, OURS)]
+    # the old container and the host write by name in these, and a link there would lead them on
+    fixed = [(own, own / name) for name in ("hello", "stream", "logs", "handbacks")]
+    # a folder among the requests to the host is for what only the user may ask
+    theirs = [(requests, folder) for folder in requests.iterdir() if folder.is_dir()]
+    if not theirs:
+        sys.exit(f"no folder in {requests}: the launcher makes it, so start the containers first")
+    masks = [f"{base}/nothing:{f}" for f in own.glob("*-token")]
+    # its pipe takes the user's words, and a read-only mount does not keep a pipe from being written to
+    masks.append(f"{base}/empty:{SERVICES}/manager/stream")
+    voice = SERVICES / "identities/mechanic.md"
+    guide = LAUNCHER / "container/mechanic"
+    names = SERVICES / "identities/roles.json"
+    called = json.loads(real(names).read_text()) if names.exists() else {}
+    return moved(
+        "mechanic",
+        base,
+        rw=rw,
+        ro=[SERVICES / name for name in ("update", "neomoon", "manager", "usage-db", "identities", "host/results")],
+        fixed=fixed + theirs,
+        masks=masks,
+        texts=[
+            voice if voice.exists() else guide / "identity.md",
+            guide / "CLAUDE.md",
+            LAUNCHER / "container/playbook.md",
+            HERE / "operator.md",
+        ],
+        # the gauge's other checks read what is not in here
+        env={"MECHANIC_CHECKS": "heartbeat runs load builddirs secrets"}
+        | author(called.get("mechanic", {}).get("name") or "mechanic", "mechanic@claude-mechanic.invalid"),
+        memory=(CONTAINERS / "mechanic", clone_of(CLAUDE / "_tools/neomoon")),
+    )
+
+
 ROLES = {"trial": trial, "mechanic": mechanic}
-# what the operator's tools need beside the test role's
+# what the tools of a role that moved need beside the test role's
 RUNTIME = os.environ.get("NEOMOON_RUNTIME_STORE") or f"path:{LAUNCHER}#runtime"
-PACKAGES = {"mechanic": f"{RUNTIME} nixpkgs#gawk nixpkgs#util-linux nixpkgs#diffutils nixpkgs#procps nixpkgs#which"}
+PACKAGES = f"{RUNTIME} nixpkgs#gawk nixpkgs#util-linux nixpkgs#diffutils nixpkgs#procps nixpkgs#which"
 
 
 def spec(role, base, mode):
     """The test role's spec, with what makes it this role on 1.0's screens, beside role.json: one that runs is in use."""
     file = base / "role.json.new"
-    run("sh", HERE / "test-role.sh", base, mode, PACKAGES=PACKAGES.get(role, ""), SPEC=str(file))
+    run("sh", HERE / "test-role.sh", base, mode, PACKAGES="" if role == "trial" else PACKAGES, SPEC=str(file))
     for folder in (SERVICES / role / "stream", SERVICES / "bus" / role):
         folder.mkdir(parents=True, exist_ok=True)
     words = V2 / "words" / role
