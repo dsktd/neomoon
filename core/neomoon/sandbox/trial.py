@@ -1,9 +1,9 @@
-# python3 -I trial.py [<role>] [start | stop | spec <folder>]: on the host, a role that 2.0 runs and 1.0's screens show, on a
+# python3 -I trial.py [<role>] [login | start | stop | spec <folder>]: on the host, a role that 2.0 runs and 1.0's screens show, on a
 # tab of its own. `start` makes what the role needs, signs it in once and starts it; `serve` keeps it running from then on.
-# `start` restarts one that runs, and only once the newest generation accepts its new spec. `stop` ends the session for good, `spec` only makes one for a container (`neomoon start --plain`).
+# `start` restarts one that runs, and only once the newest generation accepts its new spec. `login` only signs it in, `stop` ends the session for good, `spec` only makes one for a container (`neomoon start --plain`).
 #
 # The roles: `trial` when none is named, an ordinary session to talk to, `mechanic`, the operator, and `manager`, the
-# assistant, whose folders are only proposed. Needs
+# assistant. Needs
 # programs.neomoon.v2Trial and `session.v2` for the role (docs/operating.md).
 
 import json
@@ -107,9 +107,10 @@ def remember(home, state, project):
 
 def settings(base, effort):
     """The settings of a role with work, as a mount: what it needs of 1.0's managed-settings.json. A hook is one command
-    line, never `args`: claude would start that outside the cage."""
+    line, never `args`: claude would start that outside the cage. Its `env` has the limits of a conversation."""
+    managed = json.loads(real(LAUNCHER / "managed-settings.json").read_text())
     guard = {"type": "command", "command": "python3 -I /opt/neomoon/poll-guard"}
-    made = {"effortLevel": effort, "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [guard]}]}}
+    made = {"effortLevel": effort, "env": managed["env"], "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [guard]}]}}
     (base / "settings.json").write_text(json.dumps(made, indent=2) + "\n")
     return f"{base}/settings.json:/opt/settings.json"
 
@@ -181,19 +182,24 @@ def author(name, email):
     return {f"GIT_{who}_{key}": value for who in ("AUTHOR", "COMMITTER") for key, value in (("NAME", name), ("EMAIL", email))}
 
 
+def asked():
+    """The folder of the requests to the host, and in it the folders for what only the user may ask."""
+    requests = SERVICES / "host/requests"
+    theirs = [(requests, folder) for folder in requests.iterdir() if folder.is_dir()]
+    if not theirs:
+        sys.exit(f"no folder in {requests}: the launcher makes it, so start the containers first")
+    return requests, theirs
+
+
 def mechanic(base):
     """The folders are the user's choice of 2026-12-30. The checkouts are writable, as the operator owns Neomoon: what it
     lands runs on the host, in the editor and on the other hosts, and no one is asked."""
     own = SERVICES / "mechanic"
-    requests = SERVICES / "host/requests"
+    requests, theirs = asked()
     rw = [CLAUDE / name for name in ("operator", "context", "design", ".build")] + [SERVICES / "locks", requests]
     rw += [own, SERVICES / "neomoon/merge-queue", *OURS, *map(clone_of, OURS)]
     # the old container and the host write by name in these, and a link there would lead them on
     fixed = [(own, own / name) for name in ("hello", "stream", "logs", "handbacks")]
-    # a folder among the requests to the host is for what only the user may ask
-    theirs = [(requests, folder) for folder in requests.iterdir() if folder.is_dir()]
-    if not theirs:
-        sys.exit(f"no folder in {requests}: the launcher makes it, so start the containers first")
     masks = [f"{base}/nothing:{f}" for f in own.glob("*-token")]
     # its pipe takes the user's words, and a read-only mount does not keep a pipe from being written to
     masks.append(f"{base}/empty:{SERVICES}/manager/stream")
@@ -205,7 +211,9 @@ def mechanic(base):
         "mechanic",
         base,
         rw=rw,
-        ro=[SERVICES / name for name in ("update", "neomoon", "manager", "usage-db", "identities", "host/results")],
+        # what the manager hands over lies in its workspaces
+        ro=[CLAUDE / "assistant"]
+        + [SERVICES / name for name in ("update", "neomoon", "manager", "usage-db", "identities", "host/results")],
         fixed=fixed + theirs,
         masks=masks,
         texts=[
@@ -221,13 +229,14 @@ def mechanic(base):
     )
 
 
-# PROPOSED, the user has not chosen them: what the manager's role may write in ~/claude, beside the boxes of the bus and the
-# git data of the user's projects.
+# The user's choice of 2026-12-30: what the manager's role may write in ~/claude, beside the boxes of the bus, the requests to
+# the host and the git data of the user's projects.
 MANAGER_WRITES = [
     "assistant",  # its worktrees, one folder per task
     "context",  # the tracker and the decision log
     "design",  # plans and mock-ups
     ".build",  # build output
+    ".bin",  # scripts for the host: `neom cmd` shows the user one and asks before it runs
     ".services/locks",  # one build at a time
     ".services/ask/pending",  # questions that can wait
     ".services/sched",  # its schedules, the user's reminders
@@ -244,6 +253,7 @@ def manager(base):
     """Neomoon and the dotfiles are read-only, as the operator owns them. The git data of every other project is writable but
     for its settings and hooks, which the user's own git on the host obeys."""
     ours = [*OURS, *map(clone_of, OURS)]
+    requests, theirs = asked()
     clones = [real(clone) for clone in sorted((CLAUDE / ".bare").glob("*.git")) if clone not in ours]
     # its name and pronouns are filled into its voice here, so a change of them needs a new spec
     ids = SERVICES / "identities"
@@ -268,9 +278,9 @@ def manager(base):
     return moved(
         "manager",
         base,
-        rw=[CLAUDE / name for name in MANAGER_WRITES] + clones,
+        rw=[CLAUDE / name for name in MANAGER_WRITES] + [requests] + clones,
         ro=[*ours, *(SERVICES / name for name in MANAGER_READS)],
-        fixed=[(clone, clone / "hooks") for clone in clones],
+        fixed=[(clone, clone / "hooks") for clone in clones] + theirs,
         masks=[str(real(clone / "config")) for clone in clones],
         texts=[
             base / "voice.md",
@@ -337,8 +347,8 @@ def follow(role):
 def main(*args):
     role, *args = args if args and args[0] in ROLES else ("trial", *args)
     verb = args[0] if args else "start"
-    if verb not in ("start", "stop", "spec") or len(args) != (2 if verb == "spec" else min(1, len(args))):
-        sys.exit(f"trial.py [{' | '.join(ROLES)}] [start | stop | spec <folder>]")
+    if verb not in ("login", "start", "stop", "spec") or len(args) != (2 if verb == "spec" else min(1, len(args))):
+        sys.exit(f"trial.py [{' | '.join(ROLES)}] [login | start | stop | spec <folder>]")
     if verb == "spec":
         new = spec(role, Path(args[1]).absolute(), "plain")
         print(f"spec: {new.replace(new.with_name('role.json'))}")
@@ -347,10 +357,12 @@ def main(*args):
     else:
         neomoon = newest()
         new = spec(role, V2 / role, "unit")
-        follow(role)
         if not (new.parent / "home/.claude/.credentials.json").exists():
             print(f"the role {role} is not signed in yet")
             run(neomoon, "login", STATE, new)
+        if verb == "login":
+            return
+        follow(role)
         run(neomoon, "start", STATE, role, new.with_name("role.json"), "--new", new)
 
 

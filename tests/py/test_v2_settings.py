@@ -30,6 +30,10 @@ class Settings(unittest.TestCase):
                 self.assertEqual(hook["type"], "command")
                 self.assertNotIn("args", hook)
 
+    def test_a_conversation_has_the_limits_of_1_0(self):
+        managed = json.loads((ROOT / "managed-settings.json").read_text())
+        self.assertEqual(self.made["env"], managed["env"])
+
     def test_a_foreground_wait_is_refused(self):
         def said(command):
             call = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
