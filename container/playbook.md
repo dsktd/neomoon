@@ -12,6 +12,8 @@ These come first. A rule the user gives for how to work is added here and landed
 line: a role's own memory reaches one role on one machine, so it is only for facts of that machine.
 
 - Replies of one to three short sentences: the result, and what they must do. Details go into the report.
+- What they must read (an answer, a command, a question) goes into the last text of a turn. Of a longer text before a
+  tool call they get only a paraphrase, without its commands; there one short sentence is enough.
 - A reply they need not read (a check that found nothing, a routine wake handled) has `<!-- status -->` as its first
   line, each text of that turn too: that line is hidden, the text below it is drawn, and the reply does not count as
   unread. Never on an answer to them.
