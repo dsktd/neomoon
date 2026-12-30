@@ -497,19 +497,25 @@
   (dolist (m neomoon-presence--mail-now) (plist-put m :at (- (plist-get m :at) 10)))
   (neomoon-presence--mail-step))
 
-(ert-deftest neomoon-presence-mail-each-dot-is-a-paragraph-sized-by-its-tokens ()
+(ert-deftest neomoon-presence-mail-each-dot-is-a-token-with-a-pause-between-the-parts ()
   (let ((para (lambda (tokens) (make-string (* 4 tokens) ?x))))
-    (should (equal '(1 4 7) (neomoon-presence--mail-sizes (mapconcat para '(5 64 3000) "\n\n"))))
+    (should (equal '(105 1 3 7) (neomoon-presence--mail-sizes (mapconcat para '(5 30 70) "\n\n"))))
     ;; one paragraph: its sentences
-    (should (equal '(1 2 1) (neomoon-presence--mail-sizes (concat "Short. " (funcall para 20) ". End."))))
+    (should (equal '(22 1 7 1) (neomoon-presence--mail-sizes (concat "Short. " (funcall para 20) ". End."))))
     (should-not (neomoon-presence--mail-sizes " \n"))
     (should-not (neomoon-presence--mail-sizes nil))
-    ;; a long text has several paragraphs in a dot
-    (should (<= (length (neomoon-presence--mail-sizes (mapconcat para (make-list 50 5) "\n\n"))) 16)))
-  (should (= (+ 1 (* 8 4) (* 64 7)) (neomoon-presence--mail-pack '(1 4 7))))
-  (should (= #o77777777 (neomoon-presence--mail-pack (make-list 8 7))))
-  ;; what the shader has for a wisp with a line: six plain dots
-  (should (= 112347 (neomoon-presence--mail-pack neomoon-presence--mail-plain))))
+    ;; a long text has several paragraphs in a part, and no more dots than can be told apart
+    (let ((dots (neomoon-presence--mail-sizes (mapconcat para (make-list 50 50) "\n\n"))))
+      (should (= 600 (car dots)))
+      (should (<= (length (cdr dots)) 12))))
+  (should (equal (list (+ 105 (* 4096 (+ 1 (* 8 3) (* 64 7)))) 0) (neomoon-presence--mail-pack '(105 1 3 7))))
+  ;; the most there can be is exact in a float of the shader
+  (should (equal (list (+ 600 (* 4096 #o7777)) #o77777777) (neomoon-presence--mail-pack (cons 600 (make-list 12 7)))))
+  ;; what the shader has for a wisp with a line
+  (should (equal '(4120 0) (neomoon-presence--mail-pack neomoon-presence--mail-plain)))
+  ;; the longest is over before a guest that tells it leaves
+  (should (< (neomoon-presence--mail-secs (list :dots (cons 87 (make-list 12 7))))
+             (- neomoon-presence--travel-stay neomoon-presence--travel-flight))))
 
 (ert-deftest neomoon-presence-mail-the-dots-of-a-message-are-in-its-uniform ()
   (neomoon-presence-test--wisp-with
@@ -518,10 +524,10 @@
    (neomoon-presence-test--mail-doc "a" '(("x0" "running" (parent_block . "p0")))
                                     `(((id . "p0") (type . "tool_use") (tool . "Agent")
                                        (input (prompt . ,(concat "Go.\n\n" (make-string 256 ?x)))))))
-   (should (equal '(1 4) (plist-get (car neomoon-presence--mail-now) :dots)))
+   (should (equal '(65 1 7) (plist-get (car neomoon-presence--mail-now) :dots)))
    (let ((u (alist-get (intern (format "wc%d" (plist-get (neomoon-presence--wisp-find "a/x0") :slot)))
                        neomoon-presence-test--wisp-uniforms)))
-     (should (equal '(33 0) (list (aref u 0) (aref u 1)))))))
+     (should (equal (list (+ 65 (* 4096 57)) 0) (list (aref u 0) (aref u 1)))))))
 
 (ert-deftest neomoon-presence-mail-a-brief-and-a-report-run-between-parent-and-child ()
   (neomoon-presence-test--wisp-with
@@ -764,7 +770,7 @@ Both take the name of the editor's host.  The desktop's first."
    (neomoon-presence-test--travel-at 4)
    (should-not (neomoon-presence-test--wisp-out-p "a"))
    (setq neomoon-presence--wisps nil) ; faded
-   (neomoon-presence-test--travel-at 15)
+   (neomoon-presence-test--travel-at 18)
    (should (neomoon-presence-test--wisp-out-p "a"))
    (should (< (car (plist-get (neomoon-presence--wisp-find "a") :from)) 0))
    (should-not neomoon-presence--travels)))
@@ -807,10 +813,10 @@ Both take the name of the editor's host.  The desktop's first."
            (neomoon-presence-test--travel-at 7)
            (should (equal '(("desktop:b" . "a")) (neomoon-presence-test--mail-pairs)))
            ;; the dots are the note's own, without its fixed beginning
-           (should (equal '(1 1 1) (plist-get (car neomoon-presence--mail-now) :dots)))
-           (neomoon-presence-test--travel-at 10)
-           (should (< (car (plist-get (neomoon-presence--wisp-find "desktop:b") :to)) 0))
+           (should (equal '(3 7 7 7) (plist-get (car neomoon-presence--mail-now) :dots)))
            (neomoon-presence-test--travel-at 13)
+           (should (< (car (plist-get (neomoon-presence--wisp-find "desktop:b") :to)) 0))
+           (neomoon-presence-test--travel-at 16)
            (should-not (neomoon-presence-test--wisp-out-p "desktop:b"))
            (should-not neomoon-presence--travels)
            (should-not (gethash 'neomoon-presence-travel neomoon-sched--pending)))
