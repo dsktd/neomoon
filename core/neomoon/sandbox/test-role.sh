@@ -34,8 +34,9 @@ get() {
 	shift
 	nix build --out-link "$w/roots/$name" --print-out-paths "$@"
 }
-tools=$(get tool nixpkgs#bash nixpkgs#coreutils nixpkgs#nix nixpkgs#curl.bin nixpkgs#cacert nixpkgs#glibc.out nixpkgs#gitMinimal nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils ${PACKAGES:-})
-bwrap=$(get bwrap nixpkgs#bubblewrap)/bin/bwrap
+tools=$(get tool nixpkgs#bash nixpkgs#coreutils nixpkgs#nix nixpkgs#curl.bin nixpkgs#cacert nixpkgs#glibc.out nixpkgs#gitMinimal nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils ${PACKAGES:-} | xargs readlink -f) # some outputs are links, which the role could turn elsewhere
+bubblewrap=$(get bwrap nixpkgs#bubblewrap)
+bwrap=$bubblewrap/bin/bwrap
 pasta=$(get pasta nixpkgs#passt | head -n1)/bin/pasta
 libseccomp=$(get seccomp nixpkgs#libseccomp.lib)/lib/libseccomp.so.2
 python=$(get python nixpkgs#python3 | head -n1)/bin/python3
@@ -53,7 +54,11 @@ done
 
 # the sandbox's own store
 # shellcheck disable=SC2086
-nix copy --no-check-sigs --to "local?root=$w/store" $tools
+nix copy --no-check-sigs --to "local?root=$w/store" $tools "$bubblewrap"
+# the host's own files over those claude and its cage run: the role can write its store, and claude runs outside the cage. The
+# folder is a mount too, as one that is none could be moved away with all in it
+# shellcheck disable=SC2086
+own=$(nix path-info -r $tools "$bubblewrap" | sort -u | sed 's/.*/, "&"/' | tr -d '\n')
 
 echo "role:x:1000:100::/home/role:/bin/sh" >"$w/etc/passwd"
 echo "users:x:100:" >"$w/etc/group"
@@ -70,8 +75,8 @@ cat >"$w/role.json" <<EOF
   "role": "test",
   "model": "haiku",
   "home": "$w/home",
-  "ro": ["$w/etc:/etc", "$claude:/opt/claude"],
-  "rw": ["$w/store/nix:/nix"],
+  "ro": ["$w/etc:/etc", "$claude:/opt/claude"$own],
+  "rw": ["$w/store/nix:/nix", "$w/store/nix/store:/nix/store"],
   "ports": [],
   "limits": {"memory": "4G", "tasks": 512, "cpus": "0-1"},
   "env": {"PATH": "$path", "SHELL": "$bash/bin/bash", "SSL_CERT_FILE": "$cert", "NIX_SSL_CERT_FILE": "$cert", "CURL_CA_BUNDLE": "$cert"},
