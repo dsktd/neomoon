@@ -238,7 +238,7 @@ if [ "$m_v2" = true ]; then
 	trap 'kill $!; exit 0' TERM
 	sleep infinity 9>&- &
 	wait $!
-	exit
+	exit "${want:-$?}" # 75 when a recreate was asked for
 fi
 
 # PID 1 gets no default signal actions, so without a trap podman's SIGTERM on a stop
