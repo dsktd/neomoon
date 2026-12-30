@@ -5,9 +5,11 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::fs::OpenOptions;
+use std::io::ErrorKind;
 use std::io::Read;
 use std::io::Write;
 use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixListener;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::AtomicUsize;
@@ -17,6 +19,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use anyhow::Result;
+use anyhow::anyhow;
 use anyhow::ensure;
 use serde_json::Map;
 use serde_json::Value;
@@ -112,24 +115,59 @@ fn sessions_health(failing: &Failing) -> Value {
     json!({"ok": failed.is_empty(), "reason": reason, "failed": failed})
 }
 
-/// The question, all of it within 2 s: whoever says nothing, or a byte now and then, must not
-/// hold up the sessions.
-fn question(mut stream: &UnixStream) -> Result<Value> {
-    let until = Instant::now() + Duration::from_secs(2);
-    let mut line = Vec::new();
-    let mut buffer = [0u8; 256];
-    while !line.contains(&b'\n') && line.len() < 4096 {
-        let left = until.saturating_duration_since(Instant::now());
-        ensure!(!left.is_zero(), "no whole question in time");
-        stream.set_read_timeout(Some(left))?;
-        let n = stream.read(&mut buffer)?;
-        if n == 0 {
+/// One who connected and whose question is not whole yet.
+struct Asker {
+    stream: UnixStream,
+    line: Vec<u8>,
+    /// All of the question by then, or none of it counts.
+    until: Instant,
+}
+
+impl Asker {
+    /// Take what has come, without waiting for more: the question once it is whole, or why
+    /// there will be none.
+    fn hear(&mut self) -> Option<Result<Value>> {
+        let mut buffer = [0u8; 256];
+        while !self.line.contains(&b'\n') && self.line.len() < 4096 {
+            match (&self.stream).read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => self.line.extend_from_slice(&buffer[..n]),
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    let late = Instant::now() >= self.until;
+                    return late.then(|| Err(anyhow!("no whole question in time")));
+                }
+                Err(e) => return Some(Err(e.into())),
+            }
+        }
+        let line = self.line.split(|&b| b == b'\n').next().unwrap_or_default();
+        Some(serde_json::from_slice(line).map_err(Into::into))
+    }
+}
+
+/// How many are taken from the socket at once, and how many may still owe their question. Of more
+/// than that the oldest are let go.
+const ASKERS: usize = 64;
+
+/// Take in who has connected. None of them is waited for: one that says nothing, or a byte now
+/// and then, holds up neither the sessions nor another's answer.
+fn welcome(
+    listener: &UnixListener,
+    askers: &mut Vec<Asker>,
+) -> Result<()> {
+    for _ in 0..ASKERS {
+        // the listener blocks, and stays so: the starter and the next generation share it
+        if !sys::poll(&[listener.as_raw_fd()], Some(Duration::ZERO))?[0] {
             break;
         }
-        line.extend_from_slice(&buffer[..n]);
+        let (stream, _) = listener.accept()?;
+        stream.set_nonblocking(true)?;
+        askers.push(Asker {
+            stream,
+            line: Vec::new(),
+            until: Instant::now() + Duration::from_secs(2),
+        });
     }
-    let line = line.split(|&b| b == b'\n').next().unwrap_or_default();
-    Ok(serde_json::from_slice(line)?)
+    Ok(())
 }
 
 /// One question, one answer.
@@ -137,9 +175,10 @@ fn answer(
     dir: &Path,
     failing: &Failing,
     keeper: &Keeper,
-    mut stream: UnixStream,
+    mut stream: &UnixStream,
+    question: &Value,
 ) -> Result<()> {
-    let question = question(&stream)?;
+    stream.set_nonblocking(false)?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
     let reply = if question["ask"] == "health" {
         let mut reply = health(dir);
@@ -237,6 +276,7 @@ pub fn serve(dir: &Path) -> Result<()> {
     let mut keeper = Keeper::default();
     let mut recovery = Recovery::default();
     let mut pipes = Pipes::default();
+    let mut askers: Vec<Asker> = Vec::new();
     let mut asked = false;
     loop {
         // at each wake: a question tries every session again, so what it is told is fresh
@@ -251,20 +291,34 @@ pub fn serve(dir: &Path) -> Result<()> {
         if let Err(e) = recovery.look(&mut store) {
             eprintln!("{e:#}");
         }
-        if asked {
-            let answered = listener
-                .accept()
-                .map_err(Into::into)
-                .and_then(|(stream, _)| answer(dir, &failing, &keeper, stream));
+        if asked && let Err(e) = welcome(&listener, &mut askers) {
+            eprintln!("a question: {e:#}");
+        }
+        askers.retain_mut(|asker| {
+            let Some(question) = asker.hear() else {
+                return true;
+            };
+            let answered = question
+                .and_then(|question| answer(dir, &failing, &keeper, &asker.stream, &question));
             if let Err(e) = answered {
                 eprintln!("a question: {e:#}");
             }
-        }
+            false
+        });
+        // only now: whoever had said it all is answered
+        askers.drain(..askers.len().saturating_sub(ASKERS));
         let mut fds = vec![signals.as_raw_fd(), watch.as_raw_fd(), listener.as_raw_fd()];
         fds.extend(pipes.fds());
+        let after_pipes = fds.len();
+        fds.extend(askers.iter().map(|asker| asker.stream.as_raw_fd()));
+        let now = Instant::now();
+        let late = askers
+            .iter()
+            .map(|asker| asker.until.saturating_duration_since(now))
+            .min();
         let ready = sys::poll(
             &fds,
-            [due, keeper.due(), recovery.due()]
+            [due, keeper.due(), recovery.due(), late]
                 .into_iter()
                 .flatten()
                 .min(),
@@ -272,7 +326,7 @@ pub fn serve(dir: &Path) -> Result<()> {
         if ready[0] && !sys::taken(&signals).is_empty() {
             return Ok(());
         }
-        if ready[1] || ready[3..].contains(&true) {
+        if ready[1] || ready[3..after_pipes].contains(&true) {
             // claude writes a reply in many small pieces: some at a time, not a commit for each
             thread::sleep(Duration::from_millis(100));
         }

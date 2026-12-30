@@ -554,6 +554,35 @@ fn a_byte_now_and_then_does_not_hold_up_an_answer() {
     assert!(asked.elapsed() < Duration::from_secs(5));
 }
 
+/// The first number is below what `serve` holds at once, the second far above it.
+#[test]
+fn silent_clients_do_not_hold_up_an_answer() {
+    let mut world = World::new();
+    let mut command = Command::new(NEOMOON);
+    command.arg("serve").arg(world.state());
+    world.run(&mut command);
+    wait_for("an answer", || World::read(world.connect()?));
+    let socket = world.state().join("neomoon.sock");
+    for count in [4, 200] {
+        let silent: Vec<UnixStream> = (0..count)
+            .map(|_| UnixStream::connect(&socket).unwrap())
+            .collect();
+        let asked = Instant::now();
+        let reply = World::read(world.connect().unwrap());
+        let waited = asked.elapsed();
+        eprintln!("{count} silent clients: {waited:?}");
+        assert!(
+            reply.is_some(),
+            "{count} silent clients: none in {waited:?}"
+        );
+        assert!(
+            waited < Duration::from_secs(1),
+            "{count} silent clients: {waited:?}"
+        );
+        drop(silent);
+    }
+}
+
 #[test]
 fn a_check_that_does_not_end_counts_as_failed() {
     let mut world = World::new();
