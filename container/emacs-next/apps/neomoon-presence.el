@@ -1496,7 +1496,6 @@ fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> v
   }
   let last = gap * f32(tokens - 1 + 3 * (parts - 1));
   // when the dot that is here now left: the eased flight, turned round
-  let side = (pl.x * ab.y - pl.y * ab.x) / len;
   let left = age - 1.2 * (0.5 - sin(asin(1.0 - 2.0 * clamp(along / len, 0.0, 1.0)) / 3.0));
   var dots = 0.0;
   var sum = 0;
@@ -1509,10 +1508,8 @@ fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> v
       let way = (age - gap * f32(k + 3 * j)) / 1.2;
       if (way <= 0.0 || way >= 1.0) { continue; }
       let r = fract(sin(f32(k) * 12.9898) * 43758.5453);
-      let r2 = fract(r * 57.31);
-      // each on a way of its own, all together again at both ends
-      let d = vec2<f32>(along - len * smoothstep(0.0, 1.0, way), side - (r - 0.5) * 13.0 * sin(3.14159 * way));
-      dots = dots + exp(-dot(d, d) / (3.2 + 3.0 * r2)) * (0.6 + 0.4 * r2) * smoothstep(0.0, 0.08, way) * (1.0 - smoothstep(0.92, 1.0, way));
+      let d = vec2<f32>(along - len * smoothstep(0.0, 1.0, way), th0.x);
+      dots = dots + exp(-dot(d, d) / (3.2 + 3.0 * r)) * (0.6 + 0.4 * r) * smoothstep(0.0, 0.08, way) * (1.0 - smoothstep(0.92, 1.0, way));
     }
     first = next;
   }
