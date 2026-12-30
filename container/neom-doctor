@@ -610,7 +610,7 @@ def neomoon [p: record]: nothing -> list<record> {
         check Neomoon neomoon.regions "regions" fail $"no view for ($unset | str join ', '): an app's start point did not run" "neomoond rpc call errors list; a restart of the editor runs every start point"
     }
     let over = $p.wisps_overflow? | default 0
-    let wisps = if $over > 0 { check Neomoon neomoon.wisps "wisps" warn $"($over) agents have no wisp: all four slots are taken" "agents beyond four live ones show as +N in a wisp's label" } else { check Neomoon neomoon.wisps "wisps" ok "every live agent has a wisp" }
+    let wisps = if $over > 0 { check Neomoon neomoon.wisps "wisps" warn $"($over) agents have no wisp: every slot is taken" "agents beyond the slots show as +N in a wisp's label" } else { check Neomoon neomoon.wisps "wisps" ok "every live agent has a wisp" }
     [$daemon $messages $schema $which $regions $wisps (rpc-row)]
 }
 
