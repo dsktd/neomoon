@@ -57,7 +57,7 @@
 
 (defconst neomoon-talk-compose-emoji "🗂️" "The emoji in the working status.")
 (defconst neomoon-talk-compose-history-size 100 "How many sent messages M-p reaches.")
-(defcustom neomoon-talk-compose-tuck t "Non-nil: the foot's box folds to its bar and one line
+(defcustom neomoon-talk-compose-tuck t "Non-nil: the foot's box folds to its bar and two lines
 while another window is selected, and opens to its shape's size when selected."
   :type 'boolean :group 'neomoon-talk)
 
@@ -517,14 +517,14 @@ They come before the box in the foot.")
         (pop-to-buffer (neomoon-talk-compose-open role)))))
 
 (defun neomoon-talk--tuck (frame)
-  "Fold the foot window of FRAME to its bar and one line while another window
+  "Fold the foot window of FRAME to its bar and two lines while another window
 is selected; open it to its shape's size when it is.  A minibuffer leaves it be."
   (when-let* ((neomoon-talk-compose-tuck)
               (selected (frame-selected-window frame)) ((not (window-minibuffer-p selected)))
               (w (with-selected-frame frame (neomoon-region-window 'foot)))
               (size (nth 2 (assq 'foot (car (neomoon-region--layout)))))
               (want (if (eq w selected) (if (floatp size) (round (* size (frame-height frame))) size)
-                      (1+ (- (window-total-height w) (window-body-height w))))))
+                      (+ 2 (- (window-total-height w) (window-body-height w))))))
     (ignore-errors (window-resize w (- want (window-total-height w)) nil t))))
 
 (add-hook 'window-selection-change-functions #'neomoon-talk--tuck)
