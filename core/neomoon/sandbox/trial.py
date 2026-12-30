@@ -102,6 +102,15 @@ def remember(home):
         shutil.copytree(old, home / ".claude/projects/-home-role/memory", symlinks=True)
 
 
+def settings(base, effort):
+    """The settings of a role with work, as a mount: what it needs of 1.0's managed-settings.json. A hook is one command
+    line, never `args`: claude would start that outside the cage."""
+    guard = {"type": "command", "command": "python3 -I /opt/neomoon/poll-guard"}
+    made = {"effortLevel": effort, "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [guard]}]}}
+    (base / "settings.json").write_text(json.dumps(made, indent=2) + "\n")
+    return f"{base}/settings.json:/opt/settings.json"
+
+
 def mechanic(base):
     """The folders are the user's choice of 2026-12-30. The checkouts are writable, as the operator owns Neomoon: what it
     lands runs on the host, in the editor and on the other hosts, and no one is asked. Each has its path of the host."""
@@ -161,7 +170,6 @@ def mechanic(base):
         LAUNCHER / "container/playbook.md",
         HERE / "operator.md",
     ]
-    (base / "settings.json").write_text('{"effortLevel": "low"}\n')
     # the plugin without the servers that read the bus, as 2.0 does that, and without the editor's
     plugin = "channels/neomoon"
     servers = json.loads(real(LAUNCHER / "container" / plugin / ".mcp.json").read_text())["mcpServers"]
@@ -186,7 +194,7 @@ def mechanic(base):
         "ro": [str(p) for p in ro]
         + [str(path) for _, path in fixed]
         + masks
-        + [f"{LAUNCHER}/container:/opt/neomoon", f"{base}/settings.json:/opt/settings.json"],
+        + [f"{LAUNCHER}/container:/opt/neomoon", settings(base, "low")],
         "rw": list(dict.fromkeys(str(p) for p in rw)),
         "limits": {"memory": "16G", "tasks": 4096, "cpus": f"0-{max(1, os.cpu_count() // 2) - 1}"},
         "env": env,

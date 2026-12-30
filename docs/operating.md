@@ -628,6 +628,9 @@ the editor and on your other hosts, so its sandbox does not protect the host fro
 It cannot reach the editor. Its old container does two things there for it (`container/mechanic/editor`): `reload` loads
 main's code into the slots that run live code, `errors` hands over each slot's error list. Nothing else can be asked.
 
+2.0 reads no `managed-settings.json`. Of its hooks a role with work has the one that refuses foreground waits and chains
+(`container/poll-guard`), from the settings file that `trial.py` writes (`settings()`).
+
 The operator's guide, the playbook, its voice and the plugin are read from the checkout at each start of its session, so what
 is merged holds from the next one; only a change of `trial.py` itself needs another call of it. Its
 memory is copied from its old container once, at the first call. Set `session.v2` for it and restart its container first, or two sessions answer.

@@ -1,0 +1,48 @@
+"""The settings file of a role on 2.0 (core/neomoon/sandbox/trial.py)."""
+
+import importlib.util
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("trial", ROOT / "core/neomoon/sandbox/trial.py")
+trial = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(trial)
+
+
+class Settings(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        base = Path(folder.name)
+        trial.settings(base, "low")
+        self.made = json.loads((base / "settings.json").read_text())
+
+    def hooks(self):
+        return [(event, group, hook) for event, groups in self.made["hooks"].items() for group in groups for hook in group["hooks"]]
+
+    def test_every_hook_runs_in_the_cage(self):
+        for event, _, hook in self.hooks():
+            with self.subTest(event=event, hook=hook):
+                self.assertEqual(hook["type"], "command")
+                self.assertNotIn("args", hook)
+
+    def test_a_foreground_wait_is_refused(self):
+        def said(command):
+            call = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+            out = ""
+            for event, group, hook in self.hooks():
+                if event == "PreToolUse" and group["matcher"] == "Bash":
+                    line = hook["command"].replace("/opt/neomoon/", f"{ROOT}/container/")
+                    out += subprocess.run(["sh", "-c", line], input=call, capture_output=True, text=True, check=True).stdout
+            return out
+
+        self.assertIn('"deny"', said("sleep 60"))
+        self.assertEqual(said("git status"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,7 +1,8 @@
 # Where you run
 
-Neomoon 2.0 runs you, in a sandbox on the host. No permission is asked and no command is refused: what is not in the
-sandbox is what you may not touch. You can write in ~/claude in: operator (your workspaces), context, design, .build,
+Neomoon 2.0 runs you, in a sandbox on the host. No permission is asked: what is not in the
+sandbox is what you may not touch. Refused are only the commands the playbook names (a foreground wait, a chain, code inside
+a command) and an `rm` that claude cannot check. You can write in ~/claude in: operator (your workspaces), context, design, .build,
 _tools/neomoon and _tools/dotfiles with their git data, and of .services in bus, locks, host/requests, the merge queue and
 mechanic (but its hello, stream, logs and handbacks). You can read .services/update, neomoon, manager, usage-db, identities
 and host/results. The user's words on the bus are
