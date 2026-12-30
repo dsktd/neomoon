@@ -1152,20 +1152,8 @@ fn exchange(path: &Path, line: &Value) -> Result<bool, String> {
     }
 }
 
-/// The time as the phone writes it: ISO-8601 with the UTC offset.
-fn iso_now() -> String {
-    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%:z").to_string()
-}
-
-/// A device name as a tag attribute: plain characters only, `op-client` when nothing is left.
-fn device_name(device: &str) -> String {
-    let name: String = device.chars().filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).collect();
-    if name.is_empty() { "op-client".into() } else { name }
-}
-
-/// Input for a broker this process does not own, through the paths the Emacs clients use: one line
-/// on its FIFO `in` (a user turn wrapping a `<channel source="user" device=..>` tag, or a control request:
-/// `interrupt`, `background_tasks`, `stop_task`) and `approve/answers/<id>` for a permission prompt, which the
+/// Input for a session this process does not own, through the paths the Emacs clients use: one line
+/// on its FIFO `in` (a control request: `interrupt`, `background_tasks`, `stop_task`) and `approve/answers/<id>` for a permission prompt, which the
 /// broker reads for a deny (and an AskUserQuestion's answers) only.
 struct FifoActor {
     fifo: PathBuf,
@@ -1228,13 +1216,14 @@ impl FifoActor {
 }
 
 impl Actor for FifoActor {
+    /// Anyone can write the FIFO, so the user's words do not go there: a client told this puts them
+    /// into the role's box on the bus.
     fn say(
         &self,
-        text: &str,
-        device: &str,
+        _text: &str,
+        _device: &str,
     ) -> Result<(), String> {
-        let tag = format!("<channel source=\"user\" device=\"{}\" ts=\"{}\">{text}</channel>", device_name(device), iso_now());
-        self.line(&json!({"type": "user", "message": {"role": "user", "content": tag}}).to_string())
+        Err("input disabled".into())
     }
 
     fn interrupt(&self) -> Result<(), String> {
@@ -1283,8 +1272,8 @@ impl Actor for FifoActor {
 }
 
 /// `session follow <role> [<stream dir>]`: serve a role's document read only from its journal, for a
-/// broker whose own binary does not serve `shim.sock`. Input ops (`say`, `interrupt`) go onto the
-/// broker's own FIFO `<stream dir>/in`, the line the Emacs clients write; the broker is not touched.
+/// session that 2.0 runs. `interrupt`, `background` and `stop` go onto its FIFO `<stream dir>/in`, the
+/// line the Emacs clients write.
 pub fn follow(args: &[String]) -> std::process::ExitCode {
     use std::io::Read;
     use std::io::Seek;
@@ -2425,26 +2414,16 @@ mod tests {
     }
 
     #[test]
-    fn the_time_and_device_of_a_forwarded_say() {
-        assert_eq!(device_name(""), "op-client");
-        assert_eq!(device_name("lap top!"), "laptop");
-        let ts = iso_now();
-        assert!(chrono::DateTime::parse_from_rfc3339(&ts).is_ok(), "{ts}");
-    }
-
-    #[test]
-    fn follow_stop_and_say_write_lines_to_the_fifo() {
+    fn follow_writes_a_stop_to_the_fifo_but_no_words() {
         let (actor, _dir) = fifo_actor("fifostop");
         let reader = fs::OpenOptions::new().read(true).write(true).open(&actor.fifo).unwrap();
+        // the answer that sends the editor to the bus
+        assert_eq!(actor.say("hi", "laptop"), Err("input disabled".into()));
         actor.stop("task9").unwrap();
-        actor.say("hi", "laptop").unwrap();
         let mut lines = BufReader::new(reader).lines();
         let stop: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
         assert_eq!(stop["request"], json!({"subtype": "stop_task", "task_id": "task9"}));
         assert!(stop["request_id"].as_str().is_some_and(|i| !i.is_empty()));
-        let say: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-        let tag = say["message"]["content"].as_str().unwrap();
-        assert!(tag.contains("device=\"laptop\" ts=\"20"), "{tag}");
     }
 
     #[test]

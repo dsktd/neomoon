@@ -1447,8 +1447,7 @@ const SAY_MAX: usize = 64 << 10;
 /// `text` without terminal escape sequences and control characters (a newline and a tab stay):
 /// the words reach claude's stdin and its screen as typed text, never as a command to a terminal.
 /// The messages of a user message written to the FIFO, each as (text, device): its content is a
-/// string, or a list of text blocks. A say that `session follow` forwards, or several channel
-/// messages that reach claude in one turn, are one or more
+/// string, or a list of text blocks. Channel messages that reach claude in one turn are one or more
 /// `<channel source="user" device=".." ts="..">text</channel>`, each unwrapped here into a message
 /// of its own, so the transcript shows the words under the device that typed them. Anything else
 /// is one message with no device. Never empty.
