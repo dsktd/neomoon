@@ -164,6 +164,36 @@ fn an_inbox_line_is_never_the_user() {
 }
 
 #[test]
+fn a_rotated_inbox_is_read_to_its_end() {
+    let mut w = World::new("rotated");
+    w.post("old", "manager", "from before");
+    let role = w.root.join("role");
+    // an inbox that was put aside before the session had this bus is not for it
+    fs::rename(&w.bus.inbox, role.join("inbox.20260101.jsonl")).unwrap();
+    w.post("older", "manager", "from before too");
+    w.take();
+    w.post("a", "manager", "read");
+    w.take();
+    // twice while nobody read
+    for (id, name) in [
+        ("b", "inbox.20260102.jsonl"),
+        ("c", "inbox.20260102-1.jsonl"),
+    ] {
+        w.post(id, "manager", id);
+        fs::rename(&w.bus.inbox, role.join(name)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    w.post("d", "manager", "d");
+    w.take();
+    w.take();
+    let texts: Vec<String> = w.said().into_iter().map(|(_, text)| text).collect();
+    assert_eq!(
+        texts,
+        ["repair: read", "repair: b", "repair: c", "repair: d"]
+    );
+}
+
+#[test]
 fn an_inbox_that_comes_later_is_read_from_its_start_and_a_link_is_refused() {
     let mut w = World::new("later");
     w.take();

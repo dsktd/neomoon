@@ -190,13 +190,68 @@ impl Store {
         };
         let meta = file.metadata()?;
         let (inode, len) = (meta.ino() as i64, meta.len() as i64);
-        let mut place = match known {
+        let place = match known {
             // what was there before the session was given this bus is not for it
             None => len,
             Some((old, place)) if old == inode && place <= len => place,
             // another file, or a shorter one: the ids keep it from saying a line twice
-            Some(_) => 0,
+            Some((old, place)) => {
+                if old != inode {
+                    self.take_rotated(session, folder, inode, old, place)?;
+                }
+                0
+            }
         };
+        let place = self.take_lines(session, &file, place, len)?;
+        if known != Some((inode, place)) {
+            self.set_place(session, inode, place)?;
+        }
+        Ok(())
+    }
+
+    /// Say what was not read of the inbox `old` before it got another name, and of those after it.
+    /// `current` is the one that has the name now.
+    fn take_rotated(
+        &mut self,
+        session: &str,
+        folder: &Path,
+        current: i64,
+        old: i64,
+        place: i64,
+    ) -> Result<()> {
+        let mut files = Vec::new();
+        for entry in fs::read_dir(folder)? {
+            let is_inbox = |n: &str| n.starts_with("inbox.") && n.ends_with(".jsonl");
+            let entry = entry?;
+            if plain_name(&entry, is_inbox).is_none() {
+                continue;
+            }
+            // a link, or gone by now
+            let Ok(file) = open_plain(&entry.path()) else {
+                continue;
+            };
+            let meta = file.metadata()?;
+            if meta.ino() as i64 != current {
+                files.push((meta.modified()?, meta.ino() as i64, meta.len() as i64, file));
+            }
+        }
+        files.sort_by_key(|(written, ..)| *written);
+        let unread = files.iter().position(|(_, inode, ..)| *inode == old);
+        for (_, inode, len, file) in files.drain(unread.unwrap_or(files.len())..) {
+            let from = if inode == old { place } else { 0 };
+            self.take_lines(session, &file, from, len)?;
+        }
+        Ok(())
+    }
+
+    /// Say the whole lines of an inbox from `place` on; returns how far that was.
+    fn take_lines(
+        &mut self,
+        session: &str,
+        file: &File,
+        mut place: i64,
+        len: i64,
+    ) -> Result<i64> {
         while place < len {
             let mut bytes = vec![0; (len - place).min(LARGEST as i64) as usize];
             file.read_exact_at(&mut bytes, place as u64)?;
@@ -214,10 +269,7 @@ impl Store {
             }
             place += read as i64;
         }
-        if known != Some((inode, place)) {
-            self.set_place(session, inode, place)?;
-        }
-        Ok(())
+        Ok(place)
     }
 
     fn set_place(
