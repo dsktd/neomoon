@@ -136,6 +136,17 @@
    (should (eq neomoon-fx-test--shader 'off))
    (should-not neomoon-fx--origin)))
 
+;; 12-29: every uniform again behind a new shader filled the renderer's queue, a stall of 2 s.
+(ert-deftest neomoon-fx-a-new-shader-is-not-told-again-what-it-came-with ()
+  (neomoon-fx-test--with
+   (neomoon-fx-mark 'l 'led '(1 2 3 4) [1.0 1.0 1.0])
+   (setq neomoon-fx-test--written nil)
+   (neomoon-fx--refit)
+   (should (equal '(:fps) (mapcar #'car neomoon-fx-test--written)))
+   (setf (plist-get (alist-get 'l neomoon-fx--marks) :rect) '(5 6 7 8))
+   (neomoon-fx-update 'marks)
+   (should (equal '(ma0 :fps) (mapcar #'car neomoon-fx-test--written)))))
+
 (ert-deftest neomoon-fx-every-shader-is-held-to-the-rate ()
   "Uncapped, the wisps redrew the whole frame at the display's rate: 60 to 70 % GPU."
   (neomoon-fx-test--with

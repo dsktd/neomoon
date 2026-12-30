@@ -604,6 +604,9 @@ The layer is its WGSL, or a function that returns it."
         (let* ((src (neomoon-fx--compose))
                (epoch (neomacs-frame-shader (car src) nil (cdr src))))
           (neomoon-fx--reset)
+          ;; the renderer reads its queue of 64 again only once this shader is compiled, 1 to 2 s for
+          ;; a new one: written again, what it was just given would fill it, and the editor waits (12-29)
+          (pcase-dolist (`(,name . ,value) (cdr src)) (puthash name value neomoon-fx--sent))
           (setq neomoon-fx--origin (if (floatp epoch) epoch (float-time)))
           (neomoon-fx--cap)   ; a new shader has none
           (mapc #'neomoon-fx-update neomoon-fx--on)))
