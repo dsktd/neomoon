@@ -294,8 +294,10 @@ promote() {
 }
 
 # Every minute the operator's proposals that main has moved past (`neom-land propose stale`), in the background, so
-# that what the user approves is on top of main. Nothing runs while none waits; output as promote's.
+# that what the user approves is on top of main. Nothing runs while none waits; output as promote's. Not with 2.0: its
+# sandbox writes the clone, whose git configuration and gate would run here, so the operator does it in there.
 proposals() {
+	[ -z "${NEOMOON_V2:-}" ] || return 0
 	set -- "$dir"/proposals/*.json
 	[ -f "$1" ] && [ -d "$checkout/bin" ] || return 0
 	last=$(age "$dir/watch-proposals") && [ "$last" -lt 60 ] && return 0

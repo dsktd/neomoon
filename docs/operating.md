@@ -602,7 +602,8 @@ neomoon-approve <proposal>    # only that one
 The command comes with `v2Trial.enable` and changes only at a switch, because `neomoon` itself runs from the checkout,
 which containers can write. It shows what it read from the commit itself, runs git on the operator's clone in a sandbox
 without network, and merges the commit it showed or nothing: not when main moved on, not over uncommitted changes. The
-operator's watch brings a waiting proposal up to a new main within some minutes, through the gate again. An approved commit goes to your other hosts like any other (`docs/host-commits.md`).
+operator brings a waiting proposal up to a new main, through the gate again: its watch within some minutes, and with
+`session.v2` the operator itself at its next start, as nothing outside the sandbox runs what was written in it. An approved commit goes to your other hosts like any other (`docs/host-commits.md`).
 
 It cannot reach the editor. Its old container does two things there for it (`container/mechanic/editor`): `reload` loads
 main's code into the slots that run live code, `errors` hands over each slot's error list. Nothing else can be asked.

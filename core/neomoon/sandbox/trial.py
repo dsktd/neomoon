@@ -39,7 +39,8 @@ OPERATOR = """
 
 Neomoon 2.0 runs you, in a sandbox on the host. No permission is asked and no command is refused: what is not in the
 sandbox is what you may not touch. You can write in ~/claude in: operator (your clones and workspaces), context, design,
-.build, and of .services in mechanic, bus, locks and host/requests. You can read _tools/neomoon and _tools/dotfiles with their
+.build, and of .services in bus, locks, host/requests and, in mechanic, notes.md, requests, repairs.jsonl and the folders but
+hello, stream, logs and handbacks: what else you make goes into one of those or into operator. You can read _tools/neomoon and _tools/dotfiles with their
 git data, and .services/update, neomoon, manager, usage-db, identities and host/results. The user's words on the bus are
 read-only. Nothing else of ~/claude is here: a folder that is missing is missing here, not on the host. So the gauge
 here looks only at the manager's heartbeat, the daily gauge's last run, the load, build output and secrets in git; the daily
@@ -51,9 +52,11 @@ the user approved it: no commit, no landing, no lease. You work in clones of you
 `git -C ~/claude/operator/neomoon.git fetch origin main:main`, and give each item a worktree of it,
 ~/claude/operator/<item>/neomoon. `neom-land propose <worktree>` rebases it on main, runs the gate and names its commit; then
 tell the user what it does and that `neomoon-approve` on the host shows and merges it. Once it is in main, close its tracker entry.
+A proposal that main has moved past cannot be merged: run `neom-land propose stale` at each start; it is silent when none is.
 
 You start in /home/role: name files by their full path. The programs of _tools/neomoon/bin are on PATH. Never run
-`claude-disk-hygiene clean` from here: the daily clean and the daily gauge run in your old container.
+`claude-disk-hygiene clean` or `takeover handback` from here: your old container does the daily clean, the daily gauge and,
+15 minutes after the manager is back, the handback.
 
 There is no way from here to GitHub, to the desktop (`notify-send`) or to the host's own commands: ask the user or the
 manager (`neom-msg send`). Of the editor you have two things, done for you by your old container: `python3
@@ -138,8 +141,12 @@ def mechanic(base):
     requests = SERVICES / "host/requests"
     work = CLAUDE / "operator"
     checkouts = [tools / "neomoon", tools / "dotfiles"]
-    rw = [work, *(CLAUDE / name for name in ("context", "design", ".build")), own, SERVICES / "locks", requests]
-    fixed = [(own, own / "stream")]
+    rw = [work, *(CLAUDE / name for name in ("context", "design", ".build")), SERVICES / "locks", requests]
+    # the old container and the host write by name in the folder itself and in these, and a link there would lead them on
+    kept = ("hello", "stream", "logs", "handbacks")
+    rw += [p for p in sorted(own.iterdir()) if p.is_dir() and not p.is_symlink() and p.name not in kept]
+    files = [own / name for name in ("notes.md", "requests", "repairs.jsonl")]
+    fixed = []
     # a folder among the requests to the host is for what only the user may ask
     theirs = [(requests, folder) for folder in requests.iterdir() if folder.is_dir()]
     if not theirs:
@@ -154,10 +161,13 @@ def mechanic(base):
                 for name in ("user", "user-state"):
                     (box / name).mkdir(exist_ok=True)
                     fixed.append((box, box / name))
-    ro = [bus, *checkouts, *map(clone_of, checkouts)]
+    ro = [own, bus, *checkouts, *map(clone_of, checkouts)]
     ro += [SERVICES / name for name in ("update", "neomoon", "manager", "usage-db", "identities", "host/results")]
     for folder in [work, *rw, *ro, own / "stream"]:
         folder.mkdir(parents=True, exist_ok=True)
+    for file in files:
+        real(file).touch()
+    rw += files
     for path in [*rw, *ro, *(path for _, path in fixed)]:
         real(path)
 
@@ -169,9 +179,9 @@ def mechanic(base):
     # its pipe takes the user's words, and a read-only mount does not keep a pipe from being written to
     masks.append(f"{base}/empty:{SERVICES}/manager/stream")
     # an executable `run` in a folder of .services is started in the manager's container
-    for folder in (own, SERVICES / "locks"):
-        real(folder / "run").touch()
-        masks.append(f"{base}/nothing:{folder}/run")
+    locks = SERVICES / "locks"
+    real(locks / "run").touch()
+    masks.append(f"{base}/nothing:{locks}/run")
     config = CLAUDE / ".build/wow-addons/config"
     if config.is_dir():
         rw += below(CLAUDE / ".build", config)
