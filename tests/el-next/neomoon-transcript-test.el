@@ -163,7 +163,8 @@
   (alist-get 'text (car neomoon-stub-acts)))
 
 (ert-deftest neomoon-transcript-inline-a-table-lines-up-its-columns-and-can-ask-for-one ()
-  (dolist (form '((table d "Which?" :pick one ("Name") (a "A") (b "B")) (table d "Which?" ("Name") (a "A") (b "B") :pick one)))
+  (dolist (form '((table d "Which?" :pick one ("Name") (a "A") (b "B")) (table d "Which?" ("Name") (a "A") (b "B") :pick one)
+                  (table d "Which?" ("Name") (row a "A") (row b "B") :pick one)))
     (should (equal (neomoon-transcript--inline-form-spec '(table d "Which?" ("Name") :pick one (a "A") (b "B")))
                    (neomoon-transcript--inline-form-spec form))))
   (neomoon-transcript-inline-test--with "Pick:\n```widgetry\n(table niri \"Get it?\" :pick one (pin \"Pin it\" \"now\") (wait \"Wait\" \"a few days\"))\n```"

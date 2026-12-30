@@ -539,6 +539,7 @@ why.  Without a message it only shows.  CONFIRM, `hold' or
   (unless rows (error "a %s needs rows" type))
   (let ((items (mapcar (lambda (row)
                          (let* ((cell (lambda (x) (or (stringp x) (numberp x))))
+                                (row (pcase row (`(row ,(and (pred symbolp) (pred (not keywordp))) . ,_) (cdr row)) (_ row)))   ; (row ID "Title")
                                 (cells (and (proper-list-p row) (seq-take-while cell (cdr row)))))
                            (unless cells (error "a %s row is (ID \"Title\" \"detail\" :on t), not %S" type row))
                            (list (neomoon-transcript--inline-id (car row)) (mapcar (lambda (c) (format "%s" c)) cells)
