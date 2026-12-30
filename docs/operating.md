@@ -547,6 +547,18 @@ can be said to it and it has no sign-in, so a spec with `program` takes none of 
 `plugins`, `bus` and `rest`; `tools.cat` is still asked for. A program that ends within ten minutes counts as
 failed, whatever its exit status. `health` has its `failed` count and reason under `wanted`.
 
+What claude's tools start runs in a _cage_ inside the sandbox: namespaces of its own with the same uid, so files keep their owner and
+jobs in the background live on. From there nothing can be written into claude's input, its transcript, `~/.claude`
+(but for the memory, `projects/*/memory`) or its sockets, nor read from its memory and open files. It holds for Bash, Monitor,
+hooks given as one command line and MCP servers. Hooks with `args` and language servers are started by claude itself, outside
+the cage: a role's plugins and settings must have neither. claude's own Write and Edit can still write in `~/.claude`, and a
+tool can end claude and read its sign-in. `~/.bashrc`, `~/.bash_profile` and `~/.claude/settings.json` (`settings.local.json`) are
+empty and read-only, as claude reads them outside the cage: a role's settings are the spec's. `.claude.json` is in
+`~/.claude`; an older home's is copied there at the first start.
+
+The programs that claude runs itself must not be writable either, so the spec has them read-only, `tools.bwrap` among them; a spec
+without it is refused with `make the spec anew`: call `test-role.sh` or `trial.py` again.
+
 Three keys of a spec say what the role is told, each may be absent: `prompt`, files of the host whose
 text is added to claude's system prompt; `settings`, a settings file, and `plugins`, plugin folders,
 both by their path inside the sandbox, so under one of the spec's mounts. A prompt file in a folder the

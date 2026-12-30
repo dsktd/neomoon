@@ -90,12 +90,13 @@ let
 
   # a role whose sandbox is a sleep: the unit around it is the real one
   tool = name: text: "${pkgs.writeShellScript name text}";
+  bwrap = tool "bwrap" "exec ${pkgs.coreutils}/bin/sleep infinity";
   role = pkgs.writeText "role.json" (
     builtins.toJSON {
       role = "test";
       model = "haiku";
       home = "${home}/role";
-      ro = [ ];
+      ro = [ bwrap ];
       rw = [ ];
       ports = [ ];
       limits = {
@@ -107,7 +108,7 @@ let
       links = { };
       claude = "/opt/claude";
       tools = {
-        bwrap = tool "bwrap" "exec ${pkgs.coreutils}/bin/sleep infinity";
+        inherit bwrap;
         pasta = tool "pasta" ''while [ "$1" != -- ]; do shift; done; shift; exec "$@"'';
         sh = "${pkgs.bash}/bin/sh";
         cat = "${pkgs.coreutils}/bin/cat";

@@ -14,7 +14,7 @@ fn sample() -> Value {
         "role": "test",
         "model": "haiku",
         "home": "/w/home",
-        "ro": ["/w/etc:/etc", "/w/work/docs"],
+        "ro": ["/w/etc:/etc", "/w/work/docs", "/nix/store/b"],
         "rw": ["/w/work", "/w/store/nix:/nix"],
         "ports": [47312, 47313],
         "limits": {"memory": "4G", "tasks": 512, "cpus": "0-1"},
@@ -82,13 +82,31 @@ fn every_wall_is_there_and_no_other_path() {
         &["--setenv", "ENABLE_CLAUDEAI_MCP_SERVERS", "false"],
         &["--plugin-dir", "/opt/plugin", "--plugin-dir", "/opt/other"],
         &["--bind", "/w/home", "/home/role"],
+        // claude's tools run in the cage, and what its own shell reads is empty
+        &["--ro-bind", "/s/cage", "/run/neomoon/cage"],
+        &["--setenv", "CLAUDE_CODE_SHELL_PREFIX", "/run/neomoon/cage"],
+        &["--setenv", "CLAUDE_CONFIG_DIR", "/home/role/.claude"],
+        &["--ro-bind", "/s/empty", "/home/role/.bashrc"],
+        &["--ro-bind", "/s/empty", "/home/role/.bash_profile"],
+        &["--ro-bind", "/s/empty", "/home/role/.claude/settings.json"],
+        &[
+            "--ro-bind",
+            "/s/empty",
+            "/home/role/.claude/settings.local.json",
+        ],
     ] {
         assert!(has(&args, wall), "{wall:?}");
     }
     assert_eq!(
         sources(&args),
         [
+            "/nix/store/b",
             "/s/1.input",
+            "/s/cage",
+            "/s/empty",
+            "/s/empty",
+            "/s/empty",
+            "/s/empty",
             "/s/prompt",
             "/w/etc",
             "/w/home",
@@ -101,6 +119,9 @@ fn every_wall_is_there_and_no_other_path() {
     // what acts through the user's account is off
     let denied = &args[at("--disallowedTools") + 1];
     assert!(denied.split(',').any(|tool| tool == "RemoteTrigger"));
+    // the pipe has lost its name before claude runs
+    let feed = args.iter().find(|a| a.contains("mkfifo")).unwrap();
+    assert!(feed.find("rm /tmp/input").unwrap() < feed.find(r#"exec "$@""#).unwrap());
     // the journal is named once, to the shell outside bwrap
     assert_eq!(args.iter().filter(|a| *a == "/s/1.journal").count(), 1);
     assert!(at("/s/1.journal") < at("/nix/store/b/bin/bwrap"));
@@ -140,6 +161,7 @@ fn a_bad_spec_is_refused() {
         ("rw", json!(["/nix/store"])),
         ("filter", json!("/w/home/filter")),
         ("prompt", json!(["/w/work/guide.md"])),
+        ("ro", json!(["/w/etc:/etc"])), // no bwrap for the cage
         ("settings", json!("settings.json")),
         (
             "bus",
@@ -182,6 +204,13 @@ fn a_program_has_the_same_walls_and_nothing_of_claude() {
             let own = [
                 "--ro-bind /s/1.input /run/neomoon/input",
                 "--ro-bind /s/prompt /run/neomoon/prompt",
+                "--ro-bind /s/cage /run/neomoon/cage",
+                "--ro-bind /s/empty /home/role/.bashrc",
+                "--ro-bind /s/empty /home/role/.bash_profile",
+                "--ro-bind /s/empty /home/role/.claude/settings.json",
+                "--ro-bind /s/empty /home/role/.claude/settings.local.json",
+                "--setenv CLAUDE_CODE_SHELL_PREFIX /run/neomoon/cage",
+                "--setenv CLAUDE_CONFIG_DIR /home/role/.claude",
             ];
             let mut said = args[from..to].join(" ");
             for own in own {
@@ -193,6 +222,7 @@ fn a_program_has_the_same_walls_and_nothing_of_claude() {
         assert_eq!(
             sources(&ours),
             [
+                "/nix/store/b",
                 "/w/etc",
                 "/w/home",
                 "/w/store/nix",
@@ -206,6 +236,7 @@ fn a_program_has_the_same_walls_and_nothing_of_claude() {
             "/s/1.input",
             "prompt",
             "stream-json",
+            "/run/neomoon/cage",
             "/nix/store/c/bin/cat",
         ] {
             assert!(!said.contains(none), "{none}: {said}");
@@ -254,6 +285,7 @@ fn a_prompt_behind_a_link_is_refused() {
     let dir = std::env::temp_dir().join(format!("neomoon-prompt-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("home")).unwrap();
+    fs::create_dir(dir.join("bwrap")).unwrap();
     let dir = fs::canonicalize(&dir).unwrap();
     let store = Store::open(&dir.join("state")).unwrap();
     fs::write(dir.join("guide.md"), "You are the test role.").unwrap();
@@ -261,7 +293,7 @@ fn a_prompt_behind_a_link_is_refused() {
     let load = |prompt: &str| {
         let mut spec = sample();
         spec["home"] = json!(dir.join("home"));
-        spec["ro"] = json!([]);
+        spec["ro"] = json!([format!("{}/bwrap:/nix/store/b", dir.display())]);
         spec["rw"] = json!([]);
         spec["prompt"] = json!([dir.join(prompt)]);
         fs::write(dir.join("role.json"), spec.to_string()).unwrap();
@@ -289,6 +321,17 @@ fn the_second_run_is_told_to_resume() {
     let prompt = fs::read_to_string(dir.join("sessions/s1/prompt")).unwrap();
     assert!(prompt.contains("from=\"user\"") && prompt.ends_with("\n\nYou are the test role."));
     assert!(has(&first, &["--chdir", "/home/role"]));
+    let cage = dir.join("sessions/s1/cage");
+    let text = fs::read_to_string(&cage).unwrap();
+    for wall in [
+        "/nix/store/b/bin/bwrap --unshare-user",
+        "--ro-bind \"$CLAUDE_CONFIG_DIR\"",
+        "--tmpfs /tmp/cc-socks",
+    ] {
+        assert!(text.contains(wall), "{wall}: {text}");
+    }
+    let mode = std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&cage).unwrap().permissions());
+    assert_eq!(mode & 0o777, 0o755);
 
     let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
     let init = json!({"type": "system", "subtype": "init", "session_id": id});

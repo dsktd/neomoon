@@ -17,7 +17,7 @@ the user approved it: no commit, no landing, no lease. You work in clones of you
 tell the user what it does and that `neomoon-approve` on the host shows and merges it. Once it is in main, close its tracker entry.
 A proposal that main has moved past cannot be merged: run `neom-land propose stale` at each start; it is silent when none is.
 
-You start in /home/role: name files by their full path. The programs of _tools/neomoon/bin are on PATH. Never run
+You start in /home/role: name files by their full path. For Bash and other programs ~/.claude is read-only, but for your memory files. The programs of _tools/neomoon/bin are on PATH. Never run
 `claude-disk-hygiene clean` or `takeover handback` from here: your old container does the daily clean, the daily gauge and,
 15 minutes after the manager is back, the handback.
 

@@ -24,6 +24,20 @@ const INPUT: &str = "/run/neomoon/input";
 /// What is added to claude's system prompt: this file inside the sandbox, and its name beside the journal.
 const PROMPT_FILE: &str = "/run/neomoon/prompt";
 pub(crate) const PROMPT_NAME: &str = "prompt";
+/// What runs each command of claude's tools, likewise: claude puts it before them (`CLAUDE_CODE_SHELL_PREFIX`).
+const CAGE_FILE: &str = "/run/neomoon/cage";
+pub(crate) const CAGE_NAME: &str = "cage";
+/// Empty for claude, and not to be written even by it: a shell of its own outside the cage runs the first two, and an `env`
+/// in the others can take the cage away. A role's settings are the spec's.
+const EMPTIED: [&str; 4] = [
+    "/home/role/.bashrc",
+    "/home/role/.bash_profile",
+    "/home/role/.claude/settings.json",
+    "/home/role/.claude/settings.local.json",
+];
+pub(crate) const EMPTY_NAME: &str = "empty";
+/// claude's state, in one folder: a file mounted read-only is writable again once claude has put a new one in its place.
+const STATE: &str = "/home/role/.claude";
 
 /// claude's tools that act through the user's account, so past the sandbox, and would ask nobody.
 /// The account's connectors have a switch of their own, `NO_CONNECTORS`.
@@ -34,8 +48,21 @@ const NO_CONNECTORS: [&str; 3] = ["--setenv", "ENABLE_CLAUDEAI_MCP_SERVERS", "fa
 const JOURNAL: &str = r#"j=$1 c=$2; shift 2; "$@" | "$c" >>"$j""#;
 /// The filter is opened right before bwrap, as pasta and systemd-run hand no open file on.
 const FILTER: &str = r#"f=$1; shift; exec "$@" 9<"$f""#;
-/// claude replaces the shell, so the sandbox ends with it, `tail` too.
-const FEED: &str = r#"mkfifo /tmp/input || exit 1; tail -c +1 -f /run/neomoon/input >/tmp/input & exec "$@" </tmp/input"#;
+/// claude replaces the shell, so the sandbox ends with it, `tail` too. The pipe has no name once both hold it, claude's
+/// sockets have a folder for the cage to cover, and a home from before the cage has its `.claude.json` in the new place.
+const FEED: &str = r#"mkfifo /tmp/input || exit 1; tail -c +1 -f /run/neomoon/input >/tmp/input &
+exec </tmp/input; rm /tmp/input; mkdir -m 700 /tmp/cc-socks
+s=$CLAUDE_CONFIG_DIR/.claude.json; [ -e "$s" ] || [ ! -f "$HOME/.claude.json" ] || { mkdir -p "$CLAUDE_CONFIG_DIR"; cp "$HOME/.claude.json" "$s"; }
+exec "$@""#;
+/// Namespaces of their own for what a tool runs, with the same uid: from there the kernel refuses claude's memory and open
+/// files, and its state is read-only but for the memory, which is text. No new process namespace: a job in the background
+/// lives on when its command ends.
+const CAGE: &str = r#"#!/bin/sh
+c=$1; shift
+for m in "$CLAUDE_CONFIG_DIR"/projects/*/memory; do [ ! -d "$m" ] || set -- "$@" --bind "$m" "$m"; done
+exec BWRAP --unshare-user --uid 1000 --gid 100 --die-with-parent --dev-bind / / \
+  --ro-bind "$CLAUDE_CONFIG_DIR" "$CLAUDE_CONFIG_DIR" "$@" --tmpfs /tmp/cc-socks -- "${SHELL:-/bin/sh}" -c "$c"
+"#;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -257,6 +284,16 @@ impl Spec {
                 );
             }
         }
+        // without it in the sandbox no command of claude's would run
+        ensure!(
+            self.is_program()
+                || self
+                    .mounts
+                    .iter()
+                    .any(|m| !m.rw && Path::new(&self.bwrap).starts_with(&m.to)),
+            "{} is not in the sandbox, read-only: make the spec anew",
+            self.bwrap
+        );
         for mount in &self.mounts {
             let to = Path::new(&mount.to);
             ensure!(
@@ -368,10 +405,20 @@ impl Spec {
         if let Some(id) = resume {
             claude.extend(["--resume", id]);
         }
-        let prompt = Path::new(journal).with_file_name(PROMPT_NAME);
-        let own = [(input, INPUT), (&prompt.to_string_lossy(), PROMPT_FILE)];
+        let beside = |name| {
+            let path = Path::new(journal).with_file_name(name);
+            path.to_string_lossy().into_owned()
+        };
+        let (prompt, cage, empty) = (beside(PROMPT_NAME), beside(CAGE_NAME), beside(EMPTY_NAME));
+        let mut own = vec![(input, INPUT), (&prompt, PROMPT_FILE), (&cage, CAGE_FILE)];
+        own.extend(EMPTIED.map(|file| (empty.as_str(), file)));
         args.extend(self.sandbox(mode, &own, &self.ports, &claude));
         args
+    }
+
+    /// The text of the file that runs the commands of claude's tools.
+    pub(crate) fn cage(&self) -> String {
+        CAGE.replace("BWRAP", &self.bwrap)
     }
 
     /// The same sandbox for the one sign-in, on the user's terminal.
@@ -455,6 +502,10 @@ impl Spec {
         }
         // after the spec's, so that it holds
         args.extend(strs(&NO_CONNECTORS));
+        if !self.is_program() {
+            args.extend(strs(&["--setenv", "CLAUDE_CONFIG_DIR", STATE]));
+            args.extend(strs(&["--setenv", "CLAUDE_CODE_SHELL_PREFIX", CAGE_FILE]));
+        }
         // a container's own filter refuses sethostname
         if mode == Mode::Unit {
             args.extend(strs(&["--hostname", "neomoon"]));

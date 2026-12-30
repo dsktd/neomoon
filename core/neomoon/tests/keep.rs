@@ -52,7 +52,7 @@ impl World {
         world.end("inactive");
         let spec = json!({
             "role": "test", "model": "haiku", "home": format!("{root}/home"),
-            "ro": [], "rw": [], "ports": [],
+            "ro": [format!("{root}/bin:/t")], "rw": [], "ports": [],
             "limits": {"memory": "4G", "tasks": 512, "cpus": "0"},
             "env": {}, "links": {}, "claude": "/opt/claude",
             "tools": {"bwrap": "/t/bwrap", "pasta": "/t/pasta", "sh": "/t/sh", "cat": "/t/cat"},

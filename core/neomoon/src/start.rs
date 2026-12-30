@@ -10,6 +10,7 @@ use std::io;
 use std::io::Read;
 use std::io::Seek;
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::path::PathBuf;
@@ -26,6 +27,8 @@ use anyhow::ensure;
 use crate::Store;
 use crate::bus;
 use crate::check_name;
+use crate::sandbox::CAGE_NAME;
+use crate::sandbox::EMPTY_NAME;
 use crate::sandbox::Mode;
 use crate::sandbox::PROMPT_NAME;
 use crate::sandbox::Spec;
@@ -233,7 +236,7 @@ impl Store {
         Ok(spec)
     }
 
-    /// The whole command of the session's newest run. Writes the prompt's file for it.
+    /// The whole command of the session's newest run. Writes the files beside its journal that it needs.
     pub fn command(
         &self,
         spec: &Spec,
@@ -257,6 +260,9 @@ impl Store {
                 prompt += &fs::read_to_string(file).with_context(|| file.clone())?;
             }
             fs::write(dir.join(PROMPT_NAME), prompt)?;
+            fs::write(dir.join(EMPTY_NAME), "")?;
+            fs::write(dir.join(CAGE_NAME), spec.cage())?;
+            fs::set_permissions(dir.join(CAGE_NAME), fs::Permissions::from_mode(0o755))?;
         }
         Ok(spec.args(
             mode,
