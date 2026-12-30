@@ -71,7 +71,7 @@ var (
 var ops = map[string]bool{"say": true, "approve": true, "deny": true, "interrupt": true, "background": true, "stop": true, "read": true}
 
 // opFields are the only fields of an op that reach the owner.
-var opFields = []string{"id", "text", "permission", "updated_input", "message", "agent", "block"}
+var opFields = []string{"id", "text", "permission", "updated_input", "message", "agent", "block", "replay"}
 
 func (s *Server) servicesDir() string {
 	if s.services != "" {

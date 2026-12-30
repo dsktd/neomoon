@@ -255,12 +255,12 @@ func TestOpRightsPerOp(t *testing.T) {
 func TestOpSetsTheDeviceAndForwardsOnlyItsFields(t *testing.T) {
 	s, _, _ := relaySetup(t)
 	owner := startOwner(t, s.sock("session/manager"), true)
-	rec := do(t, s, "talk", "POST", "/op", opJSON("say", `,"text":"hi","agent":"a1","device":"neomoon-desktop","admin":true`))
+	rec := do(t, s, "talk", "POST", "/op", opJSON("say", `,"text":"hi","agent":"a1","replay":true,"device":"neomoon-desktop","admin":true`))
 	if rec.Code != 200 {
 		t.Fatal(rec.Body.String())
 	}
 	got := owner.last()
-	if got["device"] != "talker" || got["admin"] != nil || got["role"] != nil || got["text"] != "hi" || got["agent"] != "a1" {
+	if got["device"] != "talker" || got["admin"] != nil || got["role"] != nil || got["text"] != "hi" || got["agent"] != "a1" || got["replay"] != true {
 		t.Fatalf("forwarded %v", got)
 	}
 }
