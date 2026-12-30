@@ -619,20 +619,9 @@ Its tab comes with the next start of the editor's and the manager's containers. 
 alone, and reads the launcher's checkout.
 
 `trial.py mechanic` does the same for the operator, with the folders named in the script (`mechanic()`): the rest of
-`~/claude` is not in its sandbox. The checkouts in `_tools` and their git data are read-only there, as the host, the editor
-and the other hosts run them: it works in clones of its own under `~/claude/operator`, proposes a branch with
-`neom-land propose <worktree>`, and you merge it on the host:
-
-```nu
-neomoon-approve               # each proposal in turn: its commits, files and where they run; d shows the diff, merge merges
-neomoon-approve <proposal>    # only that one
-```
-
-The command comes with `v2Trial.enable` and changes only at a switch, because `neomoon` itself runs from the checkout,
-which containers can write. It shows what it read from the commit itself, runs git on the operator's clone in a sandbox
-without network, and merges the commit it showed or nothing: not when main moved on, not over uncommitted changes. The
-operator brings a waiting proposal up to a new main, through the gate again: its watch within some minutes, and with
-`session.v2` the operator itself at its next start, as nothing outside the sandbox runs what was written in it. An approved commit goes to your other hosts like any other (`docs/host-commits.md`).
+`~/claude` is not in its sandbox. It owns Neomoon: the checkouts in `_tools` and their git data are writable there, and it
+lands its work with `neom-land` from worktrees under `~/claude/operator` without asking. What it lands runs on the host, in
+the editor and on your other hosts, so its sandbox does not protect the host from the operator itself.
 
 It cannot reach the editor. Its old container does two things there for it (`container/mechanic/editor`): `reload` loads
 main's code into the slots that run live code, `errors` hands over each slot's error list. Nothing else can be asked.

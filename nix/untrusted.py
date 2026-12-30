@@ -1,4 +1,4 @@
-# What neomoon-approve and neomoon-guard share: git objects out of a clone that a sandbox can write, checked in a store
+# What neomoon-guard reads with: git objects out of a clone that a sandbox can write, checked in a store
 # of our own, shown on a terminal, and a question there. Installed beside the program that uses it.
 
 import os

@@ -14,10 +14,21 @@ import termios
 import unittest
 from pathlib import Path
 
-from test_approve import commit, git
-
 GUARD = Path(__file__).resolve().parents[2] / "nix/guard.py"
 QUESTION = b"leaves it: "
+
+
+def git(cwd, *a):
+    cmd = ["git", "-c", "user.name=t", "-c", "user.email=t@t", *map(str, a)]
+    return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit(where, name, text, message="change"):
+    (where / name).parent.mkdir(parents=True, exist_ok=True)
+    (where / name).write_text(text)
+    git(where, "add", name)
+    git(where, "commit", "-m", message)
+    return git(where, "rev-parse", "HEAD")
 
 
 @unittest.skipUnless(shutil.which("bwrap"), "no bwrap")

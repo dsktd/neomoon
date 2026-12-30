@@ -24,11 +24,6 @@ neom-land take <host> [wait <seconds>] [as <holder>]
     leaves main alone; on the host that landed last the half-done join stays in ~/claude/join-<host>/neomoon on
     the branch join/<host>: resolve, commit, and land it as any branch. The other host waits for that.
     Exit: 0 taken in or nothing new, 1 failed, 3 the other host resolves it, 4 a join is being resolved here.
-neom-land propose [<worktree>]
-    for a role that cannot write the launcher checkout (2.0's operator): rebase the worktree of its own clone onto
-    main, run the gate, bump the version and name the commit in .services/mechanic/proposals. The user looks at it and
-    merges it with neomoon-approve on the host (nix/approve.py). Again after a change; when main moves on
-    the operator's watch does it (neom-land propose stale).
 neom-land queue
     list the entries: state (queued, landing, landed, conflict, gate-failed, failed), branch, holder, node, age,
     and the flags priority and no waiter.
@@ -71,7 +66,6 @@ def state(rel):
 
 
 SPOOL = Path(os.environ.get("NEOMOON_MERGE_QUEUE") or state("merge-queue"))
-PROPOSALS = SERVICES / "mechanic/proposals"
 GATE = os.environ.get("NEOMOON_GATE") or HERE / "neom-gate"  # NEOMOON_GATE: a fake gate (tests)
 JOINS = Path(os.environ.get("NEOMOON_JOINS") or Path.home() / "claude")  # a half-done join is <JOINS>/join-<host>/neomoon
 FINAL = ("landed", "conflict", "gate-failed", "failed")
@@ -495,57 +489,6 @@ def submit(branch, worktree, holder, wait, tree, priority=False):
             time.sleep(0.2)
 
 
-def propose(wt):
-    """Make the branch at WT ready for main and name its commit for neomoon-approve; return what to say."""
-    global REPO, SPOOL
-    # nothing of the live checkout is written: main is the clone's own, and its gate result is kept beside the proposals
-    REPO, SPOOL = Path(wt), PROPOSALS
-    name, branch = Path(wt).name, run(["git", "rev-parse", "--abbrev-ref", "HEAD"], wt)
-    if name not in ("neomoon", "dotfiles") or branch in ("main", "HEAD"):
-        raise Failed(f"{wt} is not a worktree of neomoon or dotfiles on a branch of its own")
-    if run(["git", "status", "--porcelain", "--untracked-files=no"], wt):
-        raise Failed(f"{wt} has uncommitted changes")
-    run(["git", "fetch", "-q", "origin", "main:main"], wt)
-    rebase(wt)
-    if not run(["git", "rev-list", "main..HEAD"], wt):
-        raise Failed(f"{branch} has nothing that main does not have")
-    if name == "neomoon":
-        if lines := gate_failures(wt):
-            raise Failed("the gate failed:\n" + "\n".join(sorted(lines)), "gate-failed")
-        if git_ok(["diff", "--quiet", "main", "HEAD", "--", PLUGINS[0]], wt).returncode == 0:
-            bump(wt)
-    for old in PROPOSALS.glob("*.json"):
-        said = read(old) or {}
-        if said.get("repo") == name and is_ancestor(str(said.get("commit")), "main", wt):
-            old.unlink()
-    commit = run(["git", "rev-parse", "HEAD"], wt)
-    write(PROPOSALS / f"{name}-{branch.replace('/', '-')}.json", {"repo": name, "commit": commit, "worktree": wt})
-    return f"proposed {branch} at {commit}: the user approves it with neomoon-approve on the host"
-
-
-def propose_stale():
-    """Propose again what waits for the user and is not on top of the live main any more. One that cannot be is told
-    to the operator, once for each main."""
-    clones = Path.home() / "claude/operator"
-    for path in sorted(PROPOSALS.glob("*.json")):
-        said = read(path) or {}
-        wt = Path(str(said.get("worktree"))).resolve()
-        if clones not in wt.parents or not wt.is_dir():
-            continue
-        live, commit = run(["git", "rev-parse", "main"], Path.home() / "claude/_tools" / wt.name), str(said.get("commit"))
-        if said.get("refused") == live or is_ancestor(live, commit, wt):
-            continue
-        try:
-            print(propose(str(wt)))
-        except Failed as err:
-            if is_ancestor(commit, "main", wt):  # the user merged it
-                path.unlink(missing_ok=True)
-                continue
-            write(path, {**said, "refused": live})
-            why = " ".join(f"proposal {path.stem}: not on top of the new main: {err.state}: {err}".split())
-            run(["python3", HERE / "claude-mechanic-request", "repair", why[:400]])
-
-
 def show_queue():
     now = time.time()
     for _, e in entries() if SPOOL.is_dir() else []:
@@ -557,19 +500,6 @@ def show_queue():
 def main(argv):
     if argv == ["queue"]:
         show_queue()
-        return 0
-    if argv[:1] == ["propose"] and len(argv) <= 2:
-        PROPOSALS.mkdir(parents=True, exist_ok=True)
-        try:
-            with open(PROPOSALS / ".lock", "w") as lock:  # the operator and its watch may both propose
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                if argv[1:] == ["stale"]:
-                    propose_stale()
-                else:
-                    print(propose(str(Path(argv[1] if len(argv) > 1 else ".").resolve())))
-        except Failed as err:
-            print(f"neom-land: {err.state}: {err}", file=sys.stderr)
-            return 1
         return 0
     args, opts = list(argv), {"wait": "7200", "as": os.environ.get("NEOMOON_ROLE") or "manager"}
     tree = None

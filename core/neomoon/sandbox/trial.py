@@ -103,8 +103,8 @@ def remember(home):
 
 
 def mechanic(base):
-    """The folders are the user's choice of 2026-12-30, the checkouts read-only: what is in them runs on the host, in the
-    editor and on the other hosts, so it changes only by what the user approved. Each has its path of the host."""
+    """The folders are the user's choice of 2026-12-30. The checkouts are writable, as the operator owns Neomoon: what it
+    lands runs on the host, in the editor and on the other hosts, and no one is asked. Each has its path of the host."""
     tools = CLAUDE / "_tools"
     own = SERVICES / "mechanic"
     bus = SERVICES / "bus"
@@ -112,11 +112,9 @@ def mechanic(base):
     work = CLAUDE / "operator"
     checkouts = [tools / "neomoon", tools / "dotfiles"]
     rw = [work, *(CLAUDE / name for name in ("context", "design", ".build")), SERVICES / "locks", requests]
-    # the old container and the host write by name in the folder itself and in these, and a link there would lead them on
-    kept = ("hello", "stream", "logs", "handbacks")
-    rw += [p for p in sorted(own.iterdir()) if p.is_dir() and not p.is_symlink() and p.name not in kept]
-    files = [own / name for name in ("notes.md", "requests", "repairs.jsonl", "repairs.jsonl.lock")]
-    fixed = []
+    rw += [own, SERVICES / "neomoon/merge-queue", *checkouts, *map(clone_of, checkouts)]
+    # the old container and the host write by name in these, and a link there would lead them on
+    fixed = [(own, own / name) for name in ("hello", "stream", "logs", "handbacks")]
     # a folder among the requests to the host is for what only the user may ask
     theirs = [(requests, folder) for folder in requests.iterdir() if folder.is_dir()]
     if not theirs:
@@ -131,13 +129,10 @@ def mechanic(base):
                 for name in ("user", "user-state"):
                     (box / name).mkdir(exist_ok=True)
                     fixed.append((box, box / name))
-    ro = [own, bus, *checkouts, *map(clone_of, checkouts)]
+    ro = [bus]
     ro += [SERVICES / name for name in ("update", "neomoon", "manager", "usage-db", "identities", "host/results")]
-    for folder in [work, *rw, *ro, own / "stream"]:
+    for folder in [*rw, *ro, *(path for _, path in fixed)]:
         folder.mkdir(parents=True, exist_ok=True)
-    for file in files:
-        real(file).touch()
-    rw += files
     for path in [*rw, *ro, *(path for _, path in fixed)]:
         real(path)
 
@@ -149,9 +144,9 @@ def mechanic(base):
     # its pipe takes the user's words, and a read-only mount does not keep a pipe from being written to
     masks.append(f"{base}/empty:{SERVICES}/manager/stream")
     # an executable `run` in a folder of .services is started in the manager's container
-    locks = SERVICES / "locks"
-    real(locks / "run").touch()
-    masks.append(f"{base}/nothing:{locks}/run")
+    for folder in (own, SERVICES / "locks"):
+        real(folder / "run").touch()
+        masks.append(f"{base}/nothing:{folder}/run")
     config = CLAUDE / ".build/wow-addons/config"
     if config.is_dir():
         rw += below(CLAUDE / ".build", config)

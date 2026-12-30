@@ -3,8 +3,8 @@
 #
 # A request is a file that a sandbox writes: {"kind": "push", "repo": ..., "commit": ..., "to": ...}. `to` is a name in
 # <targets>, a JSON file of the host: {"<name>": {"repo": ..., "url": ..., "branch": ..., "has": <the commit it is at>}}.
-# So no request can say where something goes, and what is shown is all that the target would get. The commit is read as
-# neomoon-approve reads one (./untrusted.py). An answer counts only in the terminal this runs in.
+# So no request can say where something goes, and what is shown is all that the target would get. The commit is read by
+# ./untrusted.py. An answer counts only in the terminal this runs in.
 # Not installed anywhere yet.
 
 import json

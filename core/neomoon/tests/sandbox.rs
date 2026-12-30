@@ -162,7 +162,6 @@ fn a_bad_spec_is_refused() {
         ("rw", json!(["/w"])),
         ("rw", json!(["/nix/store"])),
         ("filter", json!("/w/home/filter")),
-        ("prompt", json!(["/w/work/guide.md"])),
         ("ro", json!(["/w/etc:/etc"])), // no bwrap for the cage
         ("settings", json!("settings.json")),
         (

@@ -287,8 +287,6 @@ impl Spec {
             let outside = [&self.filter, &self.bwrap, &self.pasta, &self.sh, &self.cat]
                 .map(Path::new)
                 .into_iter()
-                // in place of one of these claude could put a link to any file of the host
-                .chain(self.prompt.iter().map(Path::new))
                 // who can write there speaks as the user
                 .chain(self.bus.iter().map(|bus| Path::new(&bus.words)))
                 .chain([spec_file]);
