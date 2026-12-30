@@ -112,7 +112,7 @@
 (defcustom neomoon-presence-ink t
   "Non-nil: the newest words of a reply fade in out of its wisp's light."
   :type 'boolean :group 'neomoon-presence)
-(defcustom neomoon-presence-zap t
+(defcustom neomoon-presence-zap nil
   "Non-nil: a wisp zaps the row its agent turns to, where that is shown."
   :type 'boolean :group 'neomoon-presence)
 (defcustom neomoon-presence-tokens t
