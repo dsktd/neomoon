@@ -145,6 +145,13 @@ fn read_journal(
     );
     let mut reader = BufReader::new(file);
     reader.seek(SeekFrom::Start(place as u64))?;
+    // A run that was ended to rest may still begin with a message. It counts for nothing: the next
+    // run has a new conversation and is to get that message.
+    let over: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM resting WHERE session = ?1)",
+        [session],
+        |r| r.get(0),
+    )?;
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -155,7 +162,9 @@ fn read_journal(
         }
         place += line.len() as i64;
         followed.lines += 1;
-        apply(db, session, run, &line, &mut followed.confirmed)?;
+        if !over {
+            apply(db, session, run, &line, &mut followed.confirmed)?;
+        }
     }
     db.execute(
         "UPDATE runs SET journal_read = ?3 WHERE session = ?1 AND n = ?2",

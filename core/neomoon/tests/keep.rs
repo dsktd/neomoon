@@ -379,7 +379,19 @@ fn an_idle_session_rests_until_something_is_said_to_it() {
     assert_eq!(world.wanted()["s"], rests);
     assert_eq!(world.starts(), 1);
 
-    store.say("s", "user", "are you there?").unwrap();
+    // the old claude is still ending: it gets the message, begins with it and is gone
+    world.end("deactivating");
+    let uuid = store.say("s", "user", "are you there?").unwrap();
+    print(
+        2,
+        0,
+        &[
+            json!({"type": "user", "isReplay": true, "uuid": uuid}),
+            json!({"type": "system", "subtype": "init", "session_id": id}),
+        ],
+    );
+    assert_eq!(world.starts(), 1);
+    world.end("inactive");
     world.started(2);
     assert_eq!(store.resume_id("s").unwrap(), None, "a new conversation");
     let input = fs::read_to_string(store.input_path("s", 3)).unwrap();
