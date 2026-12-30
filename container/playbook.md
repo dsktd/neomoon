@@ -38,6 +38,10 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
 - The backlog (`tracker next`) is never empty: its last job finds the next ones. When it runs out all the same, look for about
   ten more useful ones, each with a brief; none that only looks busy.
 - A mistake is answered with better code, not with another guard, hook or check.
+- Few tests, each scoped and with a purpose you can name; old ones that have none are trimmed.
+- Before the user chooses a UI design they see a picture of it: a mock-up first, then the question.
+- A setting is declared in the Nix configuration, not made by a script or a manual step.
+- Text in the UI is as short as a reply: labels and status lines without extra detail.
 - A file whose language has a formatter goes through it before the commit (`nixfmt`, `rustfmt`, `black`, `shfmt`,
   `prettier --prose-wrap preserve` for Markdown); formatting that was not there before is a commit of its own.
 
