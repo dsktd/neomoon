@@ -13,7 +13,8 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
 
 - Replies of one to three short sentences: the result, and what they must do. Details go into the report.
 - A reply they need not read (a check that found nothing, a routine wake handled) has `<!-- status -->` as its first
-  line, each text of that turn too: it is not drawn, and the reply does not count as unread. Never on an answer to them.
+  line, each text of that turn too: that line is hidden, the text below it is drawn, and the reply does not count as
+  unread. Never on an answer to them.
 - A question to the user is a widget, a single one too (skill `transcript-widgets`: read it before you write one).
 - Agree or disagree with the user only on a basis you can name: what you read or measured now, or knowledge you are
   sure of. Without one, say that you do not know. Pushback without a new fact does not change a checked answer.
