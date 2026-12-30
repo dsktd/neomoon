@@ -10,6 +10,7 @@
 #   relay rotate recycle boot                          of `session`, true or false (recycle: true)
 #   permission_mode  of `session`: Claude Code's --permission-mode for every start, terminal or headless
 #   shim_input  of `session`: true lets clients of the shim socket say, interrupt, approve and deny (false)
+#   v2          of `session`: true when 2.0 runs the session on the host (false)
 #   services update                                    of `access`, true or false
 #   chan_plugin chan_state chan_prompt       of `wake.channel`
 #   chan_env    its env, one KEY=value a line
@@ -31,7 +32,7 @@ def at: sub("^@root"; $home + "/claude") | sub("^@home"; $home);
     workdir: ($s.workdir // "" | at), identity: ($s.identity // ""), mode: ($s.mode // ""),
     prompt: ($s.first_prompt // ""),
     relay: ($s.relay // false), rotate: ($s.rotate // false), recycle: ($s.recycle != false),
-    boot: ($s.boot_record // false), shim_input: ($s.shim_input // false),
+    boot: ($s.boot_record // false), shim_input: ($s.shim_input // false), v2: ($s.v2 // false),
     permission_mode: ($s.permission_mode // ""),
     services: ($a.services // false), update: ($a.update // false),
     chan_plugin: ($c.plugin // ""), chan_state: ($c.state // "" | at),
@@ -50,7 +51,7 @@ else
 	m_out=
 fi
 m_seat=container m_name=$role m_model='' m_settings='' m_seed_settings='' m_workdir='' m_identity='' m_mode='' m_prompt=''
-m_relay=false m_rotate=false m_recycle=true m_boot=false m_shim_input=false m_permission_mode= m_services=false m_update=false
+m_relay=false m_rotate=false m_recycle=true m_boot=false m_shim_input=false m_v2=false m_permission_mode= m_services=false m_update=false
 m_chan_plugin='' m_chan_state='' m_chan_prompt='' m_chan_env='' m_watch='' m_local_identity=''
 eval "$m_out"
 unset m_jq m_out

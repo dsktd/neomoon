@@ -37,3 +37,27 @@ mkdir -p "$tmp/opt/scout" && : >"$tmp/opt/scout/CLAUDE.md"
 out=$(cd / && HOME="$tmp/home" here="$tmp/opt" role=$role m_prompt='' m_workdir='' m_seat=container sh "$tmp/block.sh")
 echo "$out" | grep -q "read your guide's wake protocol" || fail "guided prompt: $out"
 ok "a role with a guide of its own is pointed at it"
+
+# `session.v2`: the whole of start.sh, from a copy that looks for /opt/neomoon in the temp dir
+for f in start.sh role-manifest.sh role-settings; do
+	sed "s|/opt/neomoon|$tmp/opt|g" "$here/container/$f" >"$tmp/opt/$f"
+done
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\necho "$@" >>"%s/claude.calls"\n' "$tmp" >"$tmp/bin/claude" && chmod +x "$tmp/bin/claude"
+printf 'echo "$NEOMOON_V2" >"%s/watching"\nexec sleep 60\n' "$tmp" >"$tmp/opt/w.sh"
+printf '%s\n' '{"session":{"v2":true},"wake":{"channel":{"plugin":"neomoon"},"watch":[{"kind":"script","cmd":"w.sh","needs":"channel"}]}}' >"$tmp/loc/$role.json"
+HOME="$tmp/home" PATH="$tmp/bin:$PATH" CLAUDE_ROLE=$role ROLES_FILE="$here/container/roles.json" NEOMOON_ROLES_DIR="$tmp/loc" \
+	sh "$tmp/opt/start.sh" >"$tmp/start.log" 2>&1 &
+pid=$!
+i=0
+while [ ! -s "$tmp/watching" ] && [ "$i" -lt 100 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+[ "$(cat "$tmp/watching" 2>/dev/null)" = 1 ] || fail "v2: the watcher did not start: $(cat "$tmp/start.log")"
+sleep 1
+kill -0 "$pid" 2>/dev/null || fail "v2: start.sh ended: $(cat "$tmp/start.log")"
+kill -TERM "$pid"
+wait "$pid" || fail "v2: exit $? on SIGTERM"
+[ ! -e "$tmp/claude.calls" ] || fail "v2: ran claude $(cat "$tmp/claude.calls")"
+ok "session.v2: the watchers run, claude never does, SIGTERM ends it cleanly"

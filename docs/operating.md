@@ -560,6 +560,10 @@ screens (end the turn, commands to the background, stop an agent) and nothing el
 file of that name, touched every two minutes unless the session cannot be kept running. No broker of 1.0 may
 run for that role then.
 
+A role with `session.v2` and a container of its own keeps the container: its watchers and the other background
+programs run there as before, and it starts no Claude session. This needs the container's next start. Its
+health check must not ask for a `claude` process.
+
 With `"rest": true` a wanted session that was idle for ten minutes is ended, and the next message starts it with
 a new conversation, so its role must keep its state in files. One with a job in the background, an unconfirmed
 message or less than 40k tokens of context is left running.

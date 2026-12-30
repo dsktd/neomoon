@@ -233,17 +233,16 @@ boot_failed() {
 
 # Idle with queued items (its NEXT tracker entries, `claude-mechanic-request queue show`): one `queue-next` wake
 # naming the next item (ids only, a fixed template), at most every $MECHANIC_QUEUE_INTERVAL seconds (1800). Idle
-# = the pinned session's transcript has not changed for $MECHANIC_QUEUE_IDLE seconds (300), or there is no
-# session; the tracker is asked at most that often too (watch-queue-asked). The stamp watch-queue is set only
-# once the post went out, and only this one locked watch writes it: no duplicate wakes.
+# = the pinned session's transcript (`session.v2`: <dir>/stream/stream.jsonl) has not changed for
+# $MECHANIC_QUEUE_IDLE seconds (300), or there is no session; the tracker is asked at most that often too
+# (watch-queue-asked). The stamp watch-queue is set only once the post went out, and only this one locked watch writes it: no duplicate wakes.
 queue_next() {
 	last=$(age "$dir/watch-queue") && [ "$last" -lt "${MECHANIC_QUEUE_INTERVAL:-1800}" ] && return 0
+	t=
 	id=$(cat "$HOME/.claude/mechanic-session" 2>/dev/null)
-	case $id in '' | */* | .*) ;; *)
-		t=$(ls "$HOME"/.claude/projects/*/"$id.jsonl" 2>/dev/null | head -n 1)
-		[ -z "$t" ] || { a=$(age "$t") && [ "$a" -lt "${MECHANIC_QUEUE_IDLE:-300}" ] && return 0; }
-		;;
-	esac
+	case $id in '' | */* | .*) ;; *) t=$(ls "$HOME"/.claude/projects/*/"$id.jsonl" 2>/dev/null | head -n 1) ;; esac
+	[ -z "${NEOMOON_V2:-}" ] || t=$dir/stream/stream.jsonl # 2.0 runs the session: what it does lands there
+	[ -z "$t" ] || { a=$(age "$t") && [ "$a" -lt "${MECHANIC_QUEUE_IDLE:-300}" ] && return 0; }
 	last=$(age "$dir/watch-queue-asked") && [ "$last" -lt "${MECHANIC_QUEUE_IDLE:-300}" ] && return 0
 	touch "$dir/watch-queue-asked"
 	next=$(python3 "${MECHANIC_REQUEST:-$tools/claude-mechanic-request}" queue show 2>/dev/null |

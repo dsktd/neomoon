@@ -180,7 +180,11 @@ chan_flag=""
 # --channels needs no confirmation dialog. Once it is installed the first prompt is the channel's;
 # any failure leaves the prompt above and a session that only hears the user.
 chan_up=""
-if [ -n "$m_chan_plugin" ]; then
+if [ "$m_v2" = true ]; then
+	# `session.v2`: 2.0 reads the role's inbox itself, so the watchers wait for no channel here
+	chan_up=1
+	export NEOMOON_V2=1
+elif [ -n "$m_chan_plugin" ]; then
 	if [ ! -s "$m_chan_state/channel-token" ]; then
 		(umask 077 && mkdir -p "$m_chan_state" && head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$m_chan_state/channel-token")
 	fi
@@ -223,6 +227,16 @@ if [ "$m_seat" != pane ] && [ "$role" != "$primary" ]; then
 	SIGNIN_ROLE=$role SIGNIN_DIR="$HOME/claude/.services/signin" SIGNIN_SESSION=$state_dir \
 		python3 -I "$here/services/signin/broker.py" >/dev/null 2>&1 &
 	watch_pids="$watch_pids $!"
+fi
+
+# `session.v2`: 2.0 runs the session on the host and serves the role's shim socket. This container keeps
+# what runs beside it and never starts one; a session here would answer the user too.
+if [ "$m_v2" = true ]; then
+	rm -f "$state_dir/session-running" # of the last session here: the editor would still go by it
+	trap 'kill $!; exit 0' TERM
+	sleep infinity 9>&- &
+	wait $!
+	exit
 fi
 
 # PID 1 gets no default signal actions, so without a trap podman's SIGTERM on a stop

@@ -609,6 +609,20 @@ class QueueWakeTest(WatchCase):
         self.once()
         self.assertEqual(self.wakes(), [])
 
+    def test_with_2_0_idle_is_read_from_its_stream_not_the_old_transcript(self):
+        self.env["NEOMOON_V2"] = "1"
+        (self.tmp / ".claude/projects/p").mkdir(parents=True)
+        (self.tmp / ".claude/mechanic-session").write_text("sid")
+        self.touch(self.tmp / ".claude/projects/p/sid.jsonl", age=900)
+        (self.dir / "stream").mkdir()
+        self.touch(self.dir / "stream/stream.jsonl")
+        self.queue(self.row(1, "C"))
+        self.once()
+        self.assertEqual(self.wakes(), [])
+        self.touch(self.dir / "stream/stream.jsonl", age=900)
+        self.once()
+        self.assertEqual(len(self.wakes()), 1)
+
     def test_failed_post_retries_and_interval_holds(self):
         self.queue(self.row(1, "C"))
         self.chan.close()
