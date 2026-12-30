@@ -221,6 +221,17 @@ next draw took them for empty nodes and the transcript lost its older chat (12-1
            (should (equal (with-current-buffer buf (substring-no-properties (buffer-string))) "uno\ntwo\nthree\n")))
        (kill-buffer buf)))))
 
+;; 12-29: a stall of 0.9 s named the flush of every view.
+(ert-deftest neomoon-view-a-slow-draw-is-noted-under-its-view ()
+  (let ((now 0.0) (neomoon-sched-slowest nil))
+    (cl-letf (((symbol-function 'float-time) (lambda (&rest _) now))
+              ((symbol-function 'neomoon-view-render) (lambda (&rest _) (cl-incf now 0.9))))
+      (with-temp-buffer
+        (rename-buffer "*nm:slow*" t)
+        (neomoon-view--render-safe)
+        (neomoon-sched-note 'neomoon-view-flush 0.0)
+        (should (equal neomoon-sched-slowest (list (buffer-name) 0.9)))))))
+
 (neomoon-defview neomoon-view-test-anchor
   :reads (lambda (_) '(("d/x"))) :anchor "b"
   :nodes (lambda (_) (mapcar (lambda (b) (cons (alist-get 'id b) (alist-get 'text b)))

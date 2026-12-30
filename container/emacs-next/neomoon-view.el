@@ -757,7 +757,8 @@ A hidden view is drawn when it is shown; windows keep their places."
 
 (defun neomoon-view--render-safe ()
   "Draw this buffer; one that cannot draw is a warning, not a failed flush or open."
-  (neomoon-guard 'neomoon-view (buffer-name) #'neomoon-view-render))
+  (let ((start (float-time))) (neomoon-guard 'neomoon-view (buffer-name) #'neomoon-view-render)
+    (neomoon-sched-note (buffer-name) start)))   ; a stall names the view, not the flush of all
 
 (defun neomoon-view-flush ()
   "Draw every dirty view that is on screen: once per `neomoon-state-flush'."
@@ -765,8 +766,7 @@ A hidden view is drawn when it is shown; windows keep their places."
     (if (not (buffer-live-p buf)) (setq neomoon-view--live (delq buf neomoon-view--live))
       (with-current-buffer buf
         (when (and neomoon-view--dirty (get-buffer-window buf t))
-          ;; a view with :every that drew less than that ago stays dirty until then, unless
-          ;; the user's own ui/ state changed ('now)
+          ;; a view with :every waits until that has passed, unless the user's own ui/ state changed ('now)
           (if-let* (((not (eq neomoon-view--dirty 'now))) (every (get (neomoon-view--def-name neomoon-view--def) 'neomoon-view-every))
                     (wait (- (+ neomoon-view--at every) (float-time))) ((> wait 0)))
               (neomoon-defer #'neomoon-view-flush wait 'neomoon-view-flush)
