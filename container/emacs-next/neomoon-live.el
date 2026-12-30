@@ -836,16 +836,18 @@ That one did what the command could not: the error is not reported or shown.")
   "Run ORIG, the flush, and report it when it is slower than allowed.
 One as long as a stall is noted as one, each time: the clock, which ticks once
 a second, sees only the part of it after its tick was due.
-A shorter one is judged by its own time: a collection falls into it by chance."
-  (let ((start (float-time)) (gc gc-elapsed))
-    (prog1 (apply orig args)
+A shorter one is judged by its own time: a collection falls into it by chance.
+Its source is the slowest part of it, a view or a subscriber."
+  (let ((start (float-time)) (gc gc-elapsed) part)
+    (prog1 (let ((neomoon-sched-slowest nil)) (prog1 (apply orig args) (setq part neomoon-sched-slowest)))
+      (when (> (or (cadr part) 0) (or (cadr neomoon-sched-slowest) 0)) (setq neomoon-sched-slowest part))
       (let* ((took (- (float-time) start)) (own (- took (- gc-elapsed gc))))
         (neomoon-sched-note "neomoon-state-flush" start)
         (cond ((>= took neomoon-heal-stall-min)
                (setq neomoon-heal--stall-last (float-time))   ; the clock does not count it again
                (neomoon-heal--stall neomoon-heal--stall-last took))
               ((> own neomoon-heal-slow-flush)
-               (neomoon-heal-report 'slow-flush "neomoon-state-flush"
+               (neomoon-heal-report 'slow-flush (or (car part) "neomoon-state-flush")
                                (format "a flush took %d ms without gc" (round (* 1000 own))))))))))
 
 (defun neomoon-heal--resync (paths)

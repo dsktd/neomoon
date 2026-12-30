@@ -393,6 +393,14 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
       (neomoon-heal--flush (lambda () (cl-incf now 0.2) (cl-incf gc-elapsed 0.05)))
       (should (equal seen '("a flush took 150 ms without gc"))))))
 
+(ert-deftest neomoon-heal-a-slow-flush-names-its-slow-part ()
+  (let ((now 1000.0) (neomoon-sched-slowest '("an older job" 0.15)) seen)
+    (cl-letf (((symbol-function 'float-time) (lambda (&rest _) now))
+              ((symbol-function 'neomoon-heal-report) (lambda (_kind source &rest _) (push source seen))))
+      (neomoon-heal--flush (lambda () (let ((start now)) (cl-incf now 0.12) (neomoon-sched-note "*nm:board*" start))))
+      (should (equal seen '("*nm:board*")))
+      (should (equal (car neomoon-sched-slowest) "an older job")))))
+
 (ert-deftest neomoon-heal-stall-burst-and-idle-slot ()
   (should-not (neomoon-heal-test-stalls t
                 (neomoon-heal--stall 1000.0 0.6) (neomoon-heal--stall 1070.0 0.6)
