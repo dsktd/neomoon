@@ -335,6 +335,10 @@ A row that moved keeps its beam; another one's fades in, and one gone fades out.
   (when (and neomoon-presence-beam (cl-some (lambda (w) (memql (plist-get w :mood) '(1 2 5))) neomoon-presence--wisps))
     (neomoon-defer (lambda () (neomoon-presence--beam-aim) (neomoon-fx-update 'wisp)) 0.1 'neomoon-presence-beam)))
 
+;; at load, so a live reload registers them too; they do nothing without a wisp at work
+(add-hook 'window-buffer-change-functions #'neomoon-presence--beam-follow)
+(add-hook 'neomoon-scroll-functions #'neomoon-presence--beam-follow)
+
 (defun neomoon-presence--beam-uniform (w)
   "What wisp W's uniform says of its beam, as `neomoon-presence--mail-uniform'.
 CODE is 31, START the start of its fade in, or minus that of its fade out."
@@ -2708,8 +2712,6 @@ of the tab bar, the borders and the mode lines never open."
   (add-hook 'neomoon-presence-wisp-shape-functions #'neomoon-presence--trip-shape 90)
   (advice-add 'neomoon-fx--refit :around #'neomoon-presence--wisp-refit)
   (add-hook 'window-size-change-functions #'neomoon-presence--wisp-sync)
-  (add-hook 'window-buffer-change-functions #'neomoon-presence--beam-follow)
-  (add-hook 'neomoon-scroll-functions #'neomoon-presence--beam-follow)
   (add-hook 'pre-command-hook #'neomoon-presence--way-before)
   (add-hook 'post-command-hook #'neomoon-presence--way-after)
   (setq neomoon-presence--wisp-asleep nil)
@@ -2721,8 +2723,6 @@ of the tab bar, the borders and the mode lines never open."
   (when neomoon-presence--wisp-sub (neomoon-unsubscribe neomoon-presence--wisp-sub) (setq neomoon-presence--wisp-sub nil))
   (advice-remove 'neomoon-fx--refit #'neomoon-presence--wisp-refit)
   (remove-hook 'window-size-change-functions #'neomoon-presence--wisp-sync)
-  (remove-hook 'window-buffer-change-functions #'neomoon-presence--beam-follow)
-  (remove-hook 'neomoon-scroll-functions #'neomoon-presence--beam-follow)
   (neomoon-sched-cancel 'neomoon-presence-beam)
   (remove-hook 'pre-command-hook #'neomoon-presence--way-before)
   (remove-hook 'post-command-hook #'neomoon-presence--way-after)
