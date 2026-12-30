@@ -270,7 +270,8 @@ def manager(base):
     for its settings and hooks, which the user's own git on the host obeys."""
     ours = [*OURS, *map(clone_of, OURS)]
     requests, theirs = asked()
-    clones = [real(clone) for clone in sorted((CLAUDE / ".bare").glob("*.git")) if clone not in ours]
+    # a link there is an older name of a clone, not one more
+    clones = [real(c) for c in sorted((CLAUDE / ".bare").glob("*.git")) if c not in ours and not c.is_symlink()]
     # its name and pronouns are filled into its voice here, so a change of them needs a new spec
     ids = SERVICES / "identities"
     voice = ids / "manager.md" if (ids / "manager.md").exists() else LAUNCHER / "container/identity.md"
