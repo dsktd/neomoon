@@ -1533,12 +1533,34 @@ A status reply starts no unread span, but one inside a span stays in it; the
   (unless (neomoon-transcript--catchup-marker role)
     (neomoon-transcript--catchup-mark role)))
 
-(defun neomoon-transcript--unread (role texts)
-  "(MARKER . UNREAD) for ROLE: the last read reply and the ids of the replies after it in TEXTS.
+(defun neomoon-transcript--unread (role)
+  "(MARKER . UNREAD) for ROLE: the last read reply and the ids of the replies after it.
 With no marker none is unread."
   (neomoon-transcript--first-mark role)
-  (let ((marker (neomoon-transcript--catchup-marker role)))
-    (cons marker (and marker (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript--new texts marker))))))
+  (cons (neomoon-transcript--catchup-marker role) (mapcar (lambda (b) (alist-get 'id b)) (neomoon-transcript-catchup-unread role))))
+
+;; A view of several agents is read as a chat is, each agent for itself.  Its name has the properties
+;; `neomoon-transcript-talks', a function that gives its agents, those that are off too, and
+;; `neomoon-transcript-unread-more', one that shows the next that has unread replies and gives the
+;; key of its first.  A reply's node there is ROLE/ID.
+(defun neomoon-transcript--talks ()
+  "The agents whose replies are read in this view, nil in one that has none."
+  (if (eq (neomoon-view-name) 'transcript) (list (car (split-string neomoon-view-arg)))
+    (and-let* ((talks (get (neomoon-view-name) 'neomoon-transcript-talks))) (funcall talks))))
+
+(defun neomoon-transcript--reply-key (role id)
+  "The key here of the node of ROLE's reply ID."
+  (if (eq (neomoon-view-name) 'transcript) id (concat role "/" id)))
+
+(defun neomoon-transcript--reply (key)
+  "(ROLE . ID) of the reply whose node here is KEY."
+  (if (eq (neomoon-view-name) 'transcript) (cons (car (neomoon-transcript--talks)) key)
+    (let ((i (string-search "/" key))) (cons (substring key 0 i) (substring key (1+ i))))))
+
+(defun neomoon-transcript--unread-keys (&optional role)
+  "The keys of the unread replies of this view, or of ROLE's in it, oldest first."
+  (let ((keys (nth 2 (neomoon-transcript--bare (nth 1 (cl-find 'unread neomoon-view--cells :key (lambda (c) (car-safe (neomoon-transcript--bare (nth 1 c))))))))))
+    (if role (seq-filter (lambda (key) (equal role (car (neomoon-transcript--reply key)))) keys) keys)))
 
 (defun neomoon-transcript--shown (window)
   "Unread replies in a buffer switched to in the selected WINDOW: point goes to
@@ -1557,27 +1579,32 @@ What came while it was hidden is drawn first: the view's own hook runs later."
 (defun neomoon-transcript--read ()
   "After a command: point on the first unread chat reply, not in Live, reads it.
 One at a time (the user, 12-18): a reply is read only when the one before it
-is, so point far ahead marks nothing."
+is, so point far ahead marks nothing.  Of several agents it is the first of the
+one whose message point is on."
   (unless (equal neomoon-transcript--left (neomoon-view-key-at (point))) (setq neomoon-transcript--left nil))
-  (when-let* (((not neomoon-transcript--left)) (cell (neomoon-view-cell "unread")) ((eq (window-buffer) (current-buffer)))
-              (ids (nth 2 (nth 1 cell))) (at (neomoon-view-pos (car ids)))
-              ((<= at (point) (1- (or (and (cdr ids) (neomoon-view-pos (cadr ids))) (neomoon-view-pos "rule:chat") (neomoon-transcript--middle))))))
-    (neomoon-transcript--catchup-mark (car (split-string neomoon-view-arg)) (car ids))))
+  (when-let* (((not neomoon-transcript--left)) ((eq (window-buffer) (current-buffer)))
+              (keys (neomoon-transcript--unread-keys (neomoon-transcript--role (neomoon-view-key-at (point))))) (at (neomoon-view-pos (car keys)))
+              ((<= at (point) (1- (or (and (cdr keys) (neomoon-view-pos (cadr keys))) (neomoon-view-pos "rule:chat") (neomoon-transcript--middle))))))
+    (neomoon-transcript--mark-to (car keys))))
 
-(defvar-local neomoon-transcript--judged nil "The newest complete reply `neomoon-transcript--arrived' has seen.")
-(defvar-local neomoon-transcript--judged-texts nil "The text blocks it saw last.")
+(defun neomoon-transcript--mark-to (key)
+  "Mark the reply whose node here is KEY read, and those of its agent before it."
+  (pcase-let ((`(,role . ,id) (neomoon-transcript--reply key))) (neomoon-transcript--catchup-mark role id)))
+
+(defvar-local neomoon-transcript--judgements nil
+  "Per agent (ROLE TEXTS . ID): the text blocks seen last by
+`neomoon-transcript--arrived', and the newest complete reply in them.")
 
 (declare-function neomoon-talk-compose-role "neomoon-talk" (buffer))
 
 (defun neomoon-transcript--arrivals (role)
   "The ids of the replies of ROLE completed since the last call, never an open one.
 None at the first ones held: what a session loads with did not just arrive."
-  (let ((texts (neomoon-transcript--catchup-texts role)))
-    (unless (eq texts neomoon-transcript--judged-texts)
+  (let ((texts (neomoon-transcript--catchup-texts role)) (was (cdr (assoc role neomoon-transcript--judgements))))
+    (unless (eq texts (car was))
       (let* ((done (cl-loop for b in texts unless (equal (alist-get 'state b) "open") collect (alist-get 'id b)))
-             (new (and neomoon-transcript--judged (cdr (member neomoon-transcript--judged done)))))
-        (setq neomoon-transcript--judged-texts texts
-              neomoon-transcript--judged (or (car (last done)) neomoon-transcript--judged))
+             (new (and (cdr was) (cdr (member (cdr was) done)))))
+        (setf (alist-get role neomoon-transcript--judgements nil nil #'equal) (cons texts (or (car (last done)) (cdr was))))
         new))))
 
 (defun neomoon-transcript--watched (role)
@@ -1601,28 +1628,27 @@ then puts it on the last line (`scroll-conservatively')."
            (and (<= pos point) (< (count-screen-lines pos point nil window) (1- (window-body-height window))))))))
 
 (defun neomoon-transcript--end-visible-p (id window)
-  "Whether the last line of the reply ID is visible in WINDOW."
+  "Whether the last line of the reply whose node is ID is visible in WINDOW."
   (when-let* ((beg (neomoon-view-pos id)))
     (neomoon-transcript--visible-p (1- (next-single-property-change beg 'neomoon-node nil (point-max))) window)))
 
 (defun neomoon-transcript--arrived ()
   "After a flush drew: replies that came complete under the user's eyes are read.
 Each is judged once, when it completes, also in a hidden buffer: one missed
-stays unread.  As with point, none is read before the one before it."
+stays unread, as does one of an agent that is off.  As with point, none is read
+before the one before it."
   (dolist (buf (neomoon-view-buffers))
     (with-current-buffer buf
       (when (and (eq (neomoon-view-name) 'transcript) (neomoon-transcript--wide-p))
         (neomoon-defer #'neomoon-transcript--shrink-all 1 'neomoon-transcript-shrink))
-      (when (and (eq (neomoon-view-name) 'transcript)
-                 (not (and neomoon-view--dirty (get-buffer-window buf t))))   ; not drawn yet
-        (let ((role (car (split-string neomoon-view-arg))))
+      (unless (and neomoon-view--dirty (get-buffer-window buf t))   ; not drawn yet
+        (dolist (role (neomoon-transcript--talks))
           (when-let* ((new (neomoon-transcript--arrivals role))
-                      (window (neomoon-transcript--watched role))
-                      (marker (neomoon-transcript--catchup-marker role)))
+                      (window (neomoon-transcript--watched role)))
             (let (read)
-              (cl-loop for b in (neomoon-transcript--new (neomoon-transcript--catchup-texts role) marker)
+              (cl-loop for b in (neomoon-transcript-catchup-unread role)
                        for id = (alist-get 'id b)
-                       while (and (member id new) (neomoon-transcript--end-visible-p id window))
+                       while (and (member id new) (neomoon-transcript--end-visible-p (neomoon-transcript--reply-key role id) window))
                        do (setq read id))
               (when read (neomoon-transcript--catchup-mark role read)))))))))
 
@@ -1638,25 +1664,29 @@ stays unread.  As with point, none is read before the one before it."
         (goto-char to)))))
 
 (defun neomoon-transcript--unread-drawn ()
-  "The unread replies drawn here, oldest first, each (POS . ID)."
-  (cl-loop for id in (nth 2 (nth 1 (neomoon-view-cell "unread"))) for pos = (neomoon-view-pos id) when pos collect (cons pos id)))
+  "The unread replies drawn here, oldest first, each (POS . KEY)."
+  (cl-loop for key in (neomoon-transcript--unread-keys) for pos = (neomoon-view-pos key) when pos collect (cons pos key)))
 
 (defun neomoon-transcript-unread-next ()
-  "gu: go to the next unread reply, after the last to the first."
+  "gu: go to the next unread reply, after the last to the first.
+Of several agents the next one that is off and has some is shown before that."
   (interactive)
   (let ((all (neomoon-transcript--unread-drawn)))
-    (unless all (user-error "Nothing unread"))
-    (goto-char (car (or (seq-find (lambda (u) (> (car u) (point))) all) (car all))))))
+    (goto-char (or (car (seq-find (lambda (u) (> (car u) (point))) all))
+                   (and-let* ((more (get (neomoon-view-name) 'neomoon-transcript-unread-more)) (key (funcall more))) (neomoon-view-pos key))
+                   (caar all) (user-error "Nothing unread")))))
 
 (defun neomoon-transcript-unread-clear ()
-  "gU: mark the replies above the one at point read.
+  "gU: mark the replies above the one at point read, of each agent that shows.
 From the message you write it is all of them."
   (interactive)
   (let* ((here (neomoon-view-key-at (point)))
          (above (seq-take-while (lambda (u) (and (<= (car u) (point)) (not (equal (cdr u) here)))) (neomoon-transcript--unread-drawn))))
     (unless above (user-error "Nothing unread above"))
     (setq neomoon-transcript--left here)
-    (neomoon-transcript--catchup-mark (car (split-string neomoon-view-arg)) (cdar (last above)))))
+    ;; the last of each agent, which marks those before it
+    (mapc #'neomoon-transcript--mark-to
+          (seq-uniq (nreverse (mapcar #'cdr above)) (lambda (a b) (equal (car (neomoon-transcript--reply a)) (car (neomoon-transcript--reply b))))))))
 
 (defun neomoon-transcript--held (key)
   "The blocks of session KEY: those of earlier epochs, a divider, the current."
@@ -1785,7 +1815,7 @@ and a row for the rest; only those get data, so a flush costs the window."
          (limit (or neomoon-transcript-limit neomoon-transcript-viewport))
          (talks (cl-count-if (lambda (k) (memq k '(user text))) kinds))
          (rows (cl-count-if (lambda (k) (memq k '(tool note))) kinds))
-         (unread (neomoon-transcript--unread role (cl-loop for b in blocks for k in kinds when (memq k '(text ready)) collect b)))
+         (unread (neomoon-transcript--unread role))
          (marker (car unread)) (unread (cdr unread)) span
          ;; what arrives does not push out the messages of a window that reads above, nor the first
          ;; unread one: without its row point can read none (task 20)
@@ -2914,10 +2944,14 @@ Point is at the middle when it is at the start, as in a new one."
       (add-hook 'post-command-hook #'neomoon-transcript--leave nil t)
       (add-hook 'window-buffer-change-functions #'neomoon-transcript--shown nil t)
       (when (bobp) (goto-char (neomoon-transcript--middle)))
-      (unless neomoon-transcript--judged-texts (neomoon-transcript--arrivals (car (split-string role))))
-      (add-hook 'after-make-frame-functions #'neomoon-transcript-icons-look)
-      (add-hook 'neomoon-state-flush-hook #'neomoon-transcript--arrived 50))   ; after the views drew
+      (neomoon-transcript--judge)
+      (add-hook 'after-make-frame-functions #'neomoon-transcript-icons-look))
     buf))
+
+(defun neomoon-transcript--judge ()
+  "From now on judge the replies that come into this view."
+  (unless neomoon-transcript--judgements (mapc #'neomoon-transcript--arrivals (neomoon-transcript--talks)))
+  (add-hook 'neomoon-state-flush-hook #'neomoon-transcript--arrived 50))   ; after the views drew
 
 (neomoon-api-define "transcript refresh" "Draw a transcript buffer again from nothing (the first one, or BUFFER)."
     ((buffer string) (turns int))
@@ -2966,10 +3000,18 @@ Nor does one not held."
     (when (and at (> at (or (cl-position (neomoon-transcript--catchup-marker role) ids :test #'equal) -1)))
       (neomoon-shim-read role id))))
 
+(defvar neomoon-transcript--unreads nil
+  "Per role (ROLE TEXTS MARKER . UNREAD).
+It is kept while its texts and its mark are the same.")
+
 (defun neomoon-transcript-catchup-unread (role)
   "The unread replies of ROLE, oldest first; none unmarked."
   (when-let* ((marker (neomoon-transcript--catchup-marker role)))
-    (neomoon-transcript--new (neomoon-transcript--catchup-texts role) marker)))
+    (let ((texts (neomoon-transcript--catchup-texts role)) (memo (cdr (assoc role neomoon-transcript--unreads))))
+      (if (and memo (eq texts (car memo)) (equal marker (cadr memo))) (cddr memo)
+        (let ((unread (neomoon-transcript--new texts marker)))
+          (setf (alist-get role neomoon-transcript--unreads nil nil #'equal) (cl-list* texts marker unread))
+          unread)))))
 
 (defun neomoon-transcript-catchup-count (role)
   "How many replies of ROLE are unread."

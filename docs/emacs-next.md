@@ -92,8 +92,10 @@ draw keeps point and the undo (`neomoon-view-draw-function`). An app adds such a
 the box" with `neomoon-talk-goto-functions` and keeps a region out of every shape with `neomoon-region-away`.
 
 `M-x neomoon-timeline` (`C-c n m`) opens the messages and the work of all agents of this host in one flow, right of the chat: drawn by the
-transcript's functions, a message of yours with whom it is for (`You › NAME`). What is read there stays unread
-in the agent's own chat; a widget in a reply works and answers its agent. One line under the messages has each busy agent that shows, its time, a
+transcript's functions, a message of yours with whom it is for (`You › NAME`). Unread replies are as in a chat: the bar on each and one marker row above the first
+of all, which is always drawn. The mark is each agent's own (`session.read`), so what is read here is read in its chat too: point reads the first unread reply of the agent
+whose message it is on, and one that ends under your eyes is read. `g u` goes to the next, and after the last switches on the next agent that is off and has some;
+`g U` marks those above point, of the agents that show. A widget in a reply works and answers its agent. One line under the messages has each busy agent that shows, its time, a
 chip when it waits for you or cannot reach the API, and `Stop NAME` (held, or RET twice, as in the chat); it is blank when nobody works, and where they
 do not fit the last are `+N`, never one that waits for you. What you sent to a busy agent waits below it. Then come the permission cards of all agents, those that
 are off too, oldest first, each with its agent's name; `C-c d` takes the oldest and asks before it denies ("Deny Bee's Bash: ..."). Card and key
@@ -109,7 +111,8 @@ the last message; `C-c C-c` sends and closes. With an empty draft it is for who 
 it stays for who it names. The draft (`timeline/main` in `ui/draft`, with its receiver) is the timeline's, not that of the agent's chat, and closing keeps it. When the
 message is not that agent's latest, a line before your words says which one is meant (`[about NAME, TIME: "first words"]`), small in your message. To an
 agent that is off here or not reachable nothing is sent: the card says so and keeps the text. What no session has yet is at the end, with Retry and Edit.
-No line above the card moves; a view has one by the property `neomoon-embed-card` of its name and `neomoon-embed-card-nodes`.
+No line above the card moves, and it stays where it is when the agent it is under goes off. Without a card on screen the line of point is held so
+(`neomoon-embed--hold`), unless the window rests at the end. A view has a card by the property `neomoon-embed-card` of its name and `neomoon-embed-card-nodes`.
 `t` asks for an agent to leave out or show again; the header says who is left out. The list is `on` in the document
 `ui/timeline/ID` (ID `main`; no list: all, a new agent too), kept until the editor restarts. Where an agent's earlier turns are not
 held a row says so, and its button asks for one. The window rests on the rule above the commands (`G`); as many messages are drawn as in a chat, more

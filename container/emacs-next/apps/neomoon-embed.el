@@ -30,7 +30,7 @@
 ;; two rows high.  `compose:room' is free rows at the view's end, which a card there takes.
 ;; Its compose buffer is the view's, for one receiver at a time.  Only the lines below the
 ;; card may move: point in it does not ask for the scroll margin, and what is drawn above
-;; it moves up (`neomoon-embed--hold').
+;; it moves up (`neomoon-embed--hold').  Without a card on screen the line of point is held so.
 
 ;;; Code:
 
@@ -262,8 +262,9 @@ that mends it."
 
 (defun neomoon-embed--said-p (node) "Whether NODE, (KEY ROLE KIND ...), is a message." (memq (nth 2 node) '(user text op)))
 
-(defun neomoon-embed-card-nodes (nodes note)
+(defun neomoon-embed-card-nodes (nodes note &optional place)
   "NODES with the card in them where it is open, and the free rows.
+It is under PLACE where the message it was opened on is not among them.
 NOTE gives for the receiver why a message would not go, as
 `neomoon-embed--draw-edge' has it, or nil.  A phone has no card."
   (if (not neomoon-embed-on) nodes
@@ -271,7 +272,7 @@ NOTE gives for the receiver why a message would not go, as
     (add-hook 'post-command-hook #'neomoon-embed--track nil t)
     (let* ((last (or (cl-find-if #'neomoon-embed--said-p nodes :from-end t) (car (last nodes)))) (role (and neomoon-embed--place (neomoon-embed--role)))
            ;; the message can be gone, with its agent or its session: the draft is then written at the end
-           (under (and role (or (assoc neomoon-embed--place nodes) last)))
+           (under (and role (or (assoc neomoon-embed--place nodes) (assoc place nodes) last)))
            (card (and role `(("compose:head" ,role compose-edge top) ("compose" ,role compose card)
                              ("compose:foot" ,role compose-edge bottom ,(funcall note role))))))
       (append (cl-loop for n in nodes
@@ -305,8 +306,6 @@ It is for ROLE, unless there is text for another."
   (setq neomoon-embed--back (and-let* ((key (neomoon-view-key-at))) (cons key (- (point) (neomoon-view-pos key)))))
   (neomoon-talk-compose-address role (neomoon-embed--key))
   (setq neomoon-embed--place place)
-  (add-hook 'neomoon-state-flush-hook #'neomoon-embed--stand -60)   ; round the draw of the views
-  (add-hook 'neomoon-state-flush-hook #'neomoon-embed--hold 60)
   (neomoon-view-render)
   (goto-char (cdr (neomoon-embed--bounds)))   ; to go on with the draft: ESC had stepped back into it
   (neomoon-embed--track)
@@ -353,29 +352,47 @@ An open card stays where it is; r then answers the last message."
   (neomoon-transcript-middle)
   (recenter -1))
 
-(defvar neomoon-embed--stood nil "((WINDOW . ROWS) ...): where cards on screen are while the views are drawn.")
+(defvar neomoon-embed--stood nil
+  "((WINDOW CARD . ROWS) ...): where the card on screen, else point's line, is
+while the views are drawn.")
 
-(defun neomoon-embed--card-row (window)
-  "The rows above the text of the card in WINDOW, nil when it is not on screen."
-  (when-let* ((pos (neomoon-view-pos "compose")) ((>= pos (window-start window))) ((pos-visible-in-window-p pos window)))
-    (count-screen-lines (window-start window) pos nil window)))
+(defun neomoon-embed--row (window pos)
+  "The rows above the line of POS in WINDOW, nil when it is not on screen."
+  (when (and pos (>= pos (window-start window)) (pos-visible-in-window-p pos window))
+    (count-screen-lines (window-start window) (neomoon-embed--line window pos) nil window)))
+
+(defun neomoon-embed--line (window pos)
+  "Where the screen line of POS in WINDOW starts."
+  (save-excursion (goto-char pos) (vertical-motion 0 window) (point)))
+
+(defun neomoon-embed--holds ()
+  "Keep what the reader of a view with a card looks at in its place.
+It is so while the views are drawn."
+  (dolist (f '(neomoon-embed--stand neomoon-embed--hold)) (remove-hook 'neomoon-state-flush-hook f))   ; a reload changes their places
+  (add-hook 'neomoon-state-flush-hook #'neomoon-embed--stand -60)   ; round the draw of the views
+  (add-hook 'neomoon-state-flush-hook #'neomoon-embed--hold 40))    ; what arrived is judged after, which flushes again
 
 (defun neomoon-embed--stand ()
-  "Before the views draw: note where the cards on screen are."
+  "Before the views draw: note where the cards, or the readers' lines, are.
+Not in a window that rests at the end: it follows what comes."
   (setq neomoon-embed--stood nil)
   (dolist (buf (neomoon-view-buffers))
     (with-current-buffer buf
-      (when neomoon-embed--place
+      (when (neomoon-embed--card-p)
         (dolist (w (get-buffer-window-list nil nil t))
-          (when-let* ((rows (neomoon-embed--card-row w))) (push (cons w rows) neomoon-embed--stood)))))))
+          (if-let* ((rows (neomoon-embed--row w (neomoon-view-pos "compose")))) (push (cl-list* w t rows) neomoon-embed--stood)
+            (when-let* (((< (window-point w) (neomoon-transcript--middle))) (rows (neomoon-embed--row w (window-point w))))
+              (push (cl-list* w nil rows) neomoon-embed--stood))))))))
 
 (defun neomoon-embed--hold ()
-  "After the views drew: a card is where it was, what came above it moved up."
-  (pcase-dolist (`(,w . ,rows) neomoon-embed--stood)
+  "After the views drew: put what was noted where it was.
+What came above it moves up."
+  (pcase-dolist (`(,w ,card . ,rows) neomoon-embed--stood)
     (when (window-live-p w)
       (with-current-buffer (window-buffer w)
-        (when-let* ((pos (neomoon-view-pos "compose")) ((/= rows (count-screen-lines (window-start w) pos nil w))))
-          (save-excursion (goto-char pos) (vertical-motion (- rows) w) (set-window-start w (point) t)))))))
+        (when-let* ((pos (if card (neomoon-view-pos "compose") (window-point w))) (line (neomoon-embed--line w pos))
+                    ((or (< line (window-start w)) (/= rows (count-screen-lines (window-start w) line nil w)))))
+          (save-excursion (goto-char line) (vertical-motion (- rows) w) (set-window-start w (point) t)))))))
 
 (defun neomoon-embed--shift (list delta)
   "Move every position of the undo LIST by DELTA, in place.
@@ -522,7 +539,7 @@ A range that starts in the text ends in it."
   ;; the unread replies are reached from here too (the user, 12-27); a selection keeps evil's change of case
   (evil-define-key* 'normal neomoon-embed-map "gu" #'neomoon-transcript-unread-next "gU" #'neomoon-transcript-unread-clear)
   (evil-define-key* 'visual neomoon-embed-map "gu" #'evil-downcase "gU" #'evil-upcase)   ; visual has normal's keys too
-  (evil-define-key* 'normal neomoon-embed-card-map "r" #'neomoon-embed-card "gu" #'evil-downcase "gU" #'evil-upcase)   ; no unread ones there
+  (evil-define-key* 'normal neomoon-embed-card-map "r" #'neomoon-embed-card "gu" #'neomoon-transcript-unread-next "gU" #'neomoon-transcript-unread-clear)
   (evil-define-key* 'visual neomoon-embed-card-map "r" #'evil-replace "gu" #'evil-downcase "gU" #'evil-upcase)
   (dolist (command '(evil-delete evil-change evil-upcase evil-downcase)) (advice-add command :around #'neomoon-embed--within-range))
   (dolist (command '(evil-paste-after evil-paste-before)) (advice-add command :around #'neomoon-embed--within)))

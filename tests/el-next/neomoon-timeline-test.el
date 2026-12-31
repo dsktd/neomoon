@@ -12,7 +12,7 @@
 (defun neomoon-timeline-test--session (role &rest messages)
   "Give ROLE a session of MESSAGES, each (ID TYPE STARTED TEXT), in one turn that began at 100."
   (neomoon-state-load (concat "session/" role)
-                      `((session (state . "running") (read . "none")) (turns ((id . "t1") (state . "running") (started . 100.0)))
+                      `((session (state . "running") (read . ,(or (neomoon-get (concat "session/" role) 'session 'read) "none"))) (turns ((id . "t1") (state . "running") (started . 100.0)))
                         (blocks ,@(mapcar (pcase-lambda (`(,id ,type ,started ,text))
                                             `((id . ,id) (turn . "t1") (type . ,type) (text . ,text) ,@(and started `((started . ,started)))))
                                           messages))))
@@ -39,7 +39,8 @@
 
 (defun neomoon-timeline-test--keys ()
   "The nodes of the flow, without the rows between its parts."
-  (seq-difference (mapcar #'car neomoon-view--cells) '("blocked" "compose:room" "rule:chat" "rule")))
+  (seq-remove (lambda (key) (string-prefix-p "unread/" key))
+              (seq-difference (mapcar #'car neomoon-view--cells) '("blocked" "compose:room" "rule:chat" "rule"))))
 
 (defun neomoon-timeline-test--node (key)
   "What the node KEY shows."
@@ -101,8 +102,9 @@
     (neomoon-timeline-test--session "host:dog" '("u0" "user" 500.0 "elsewhere"))
     (should (= 7 (length (neomoon-timeline-test--keys))))))
 
-(ert-deftest neomoon-timeline-a-draw-keeps-the-readers-place-and-reads-nothing ()
+(ert-deftest neomoon-timeline-a-draw-keeps-the-readers-place-and-asks-for-nothing ()
   (neomoon-timeline-test--with
+    (pcase-dolist (`(,role . ,id) '(("ant" . "a2") ("bee" . "b1"))) (neomoon-state-apply (concat "session/" role) 'set '("session" "read") id))
     (let ((neomoon-transcript-viewport 3) sent)
       (cl-letf (((symbol-function 'neomoon-shim-send) (lambda (&rest args) (push args sent))))
         (neomoon-view-render)
@@ -129,6 +131,125 @@
         (cl-letf (((symbol-function 'neomoon-shim-earlier) (lambda (role turn _) (setq asked (list role turn)))))
           (goto-char (neomoon-view-pos "bee/earlier")) (search-forward "earlier") (neomoon-widget-press))
         (should (equal asked '("bee" "t0")))))))
+
+;; Unread
+
+(defmacro neomoon-timeline-test--unread (&rest body)
+  "Run BODY in the timeline, all agents read up to their question; marks move.
+\(mark ROLE) is where ROLE's is, (bars) the replies that have the bar, (row KEY)
+where that node is on the screen."
+  (declare (indent 0))
+  `(neomoon-timeline-test--with
+     (cl-letf (((symbol-function 'neomoon-shim-send) (lambda (&rest _) "o"))
+               ;; the frame of a batch Emacs shows nothing: counted
+               ((symbol-function 'pos-visible-in-window-p)
+                (lambda (&optional pos window _)
+                  (let ((window (or window (selected-window))))
+                    (and (>= pos (window-start window)) (<= (count-screen-lines (window-start window) pos t window) (window-body-height window)))))))
+       (cl-flet ((mark (role) (neomoon-get (concat "session/" role) 'session 'read))
+                 (bars () (cl-loop for (key data) in neomoon-view--cells when (eq (car (last data)) 'bar) collect key))
+                 (row (key) (count-screen-lines (window-start) (neomoon-view-pos key) nil (selected-window))))
+         (ignore #'mark #'bars #'row)
+         ,@body))))
+
+(defun neomoon-timeline-test--marker ()
+  "The keys of the marker row and of what is below it, and what the row says."
+  (when-let* ((cells (cl-member-if (lambda (c) (string-prefix-p "unread" (car c))) neomoon-view--cells)))
+    (list (car (nth 1 cells)) (neomoon-timeline-test--node (caar cells)))))
+
+(defun neomoon-timeline-test--go (key)
+  "Put point on the node KEY, as a command does."
+  (goto-char (neomoon-view-pos key)) (set-window-point nil (point))
+  (run-hooks 'post-command-hook))
+
+(ert-deftest neomoon-timeline-point-reads-the-first-unread-reply-of-that-agent-alone ()
+  (neomoon-timeline-test--unread
+    (should (equal (bars) '("ant/a1" "bee/b1" "ant/a2")))
+    (should (equal (car (neomoon-timeline-test--marker)) "ant/a1"))
+    (should (string-search "3 new" (cadr (neomoon-timeline-test--marker))))
+    ;; not its first, nor below the messages, nor a message of another
+    (dolist (key '("ant/a2" "blocked" "rule" "bee/u0")) (neomoon-timeline-test--go key))
+    (should (equal (list (mark "ant") (mark "bee")) '("none" "none")))
+    ;; one in the middle: the other agent's before it stay
+    (neomoon-timeline-test--go "bee/b1")
+    (should (equal (list (mark "ant") (mark "bee")) '("none" "b1")))
+    (should (equal (bars) '("ant/a1" "ant/a2")))
+    (neomoon-timeline-test--go "ant/a1")
+    (should (equal (car (neomoon-timeline-test--marker)) "ant/a2"))
+    (neomoon-timeline-test--go "ant/a2")
+    (should-not (neomoon-timeline-test--marker))
+    ;; read on another screen
+    (neomoon-timeline-test--session "bee" '("b2" "text" 400.0 "bee two"))
+    (should (equal (bars) '("bee/b2")))
+    (neomoon-state-apply "session/bee" 'set '("session" "read") "b2") (neomoon-state-flush)
+    (should-not (bars))))
+
+(ert-deftest neomoon-timeline-gu-goes-on-to-an-agent-that-is-off-and-gU-marks-each-agents-above ()
+  (neomoon-timeline-test--unread
+    (evil-local-mode 1)
+    (neomoon-timeline-toggle "bee")
+    (goto-char (point-min))
+    (dolist (key '("ant/a1" "ant/a2" "bee/b1"))
+      (neomoon-timeline-test--type "g u")
+      (should (equal (neomoon-view-key-at) key)))
+    (should (equal (sort (copy-sequence (neomoon-timeline--on nil)) #'string<) '("ant" "bee")))
+    (should-error (neomoon-transcript-unread-next) :type 'user-error)
+    (should (equal (list (mark "ant") (mark "bee")) '("a2" "b1"))))
+  (neomoon-timeline-test--unread
+    (evil-local-mode 1)
+    (neomoon-timeline-test--session "cat" '("c1" "text" 90.0 "cat one"))
+    (neomoon-timeline-toggle "cat")
+    (goto-char (neomoon-view-pos "ant/a2"))
+    (neomoon-timeline-test--type "g U")
+    (should (equal (list (mark "ant") (mark "bee") (mark "cat")) '("a1" "b1" "none")))
+    (should (equal (bars) '("ant/a2")))))
+
+(ert-deftest neomoon-timeline-the-first-unread-reply-is-drawn-however-many-follow ()
+  (neomoon-timeline-test--unread
+    (let ((neomoon-transcript-viewport 1))
+      (neomoon-view-render)
+      (should (equal (neomoon-timeline-test--keys) '("more" "ant/a1" "bee/b1" "ant/a2"))))))
+
+(ert-deftest neomoon-timeline-a-reply-that-ends-under-your-eyes-is-read-but-not-of-one-that-is-off ()
+  (neomoon-timeline-test--unread
+    (cl-letf (((symbol-function 'frame-focus-state) #'always) ((symbol-function 'neomoon-widget-nobodys-p) #'ignore))
+      (neomoon-timeline-toggle "bee")
+      (dolist (role '("ant" "bee")) (neomoon-transcript--catchup-mark role)
+              (neomoon-timeline-test--session role '("x1" "text" 400.0 "one"))
+              (neomoon-state-apply (concat "session/" role) 'set '("session" "read") "x1"))
+      (neomoon-state-flush)
+      (dolist (role '("ant" "bee"))
+        (neomoon-state-apply (concat "session/" role) 'set '("blocks")
+                             '(((id . "x1") (type . "text") (text . "one") (started . 400.0)) ((id . "x2") (type . "text") (text . "two") (started . 500.0)))))
+      (neomoon-state-flush)
+      (should (equal (list (mark "ant") (mark "bee")) '("x2" "x1")))
+      (neomoon-timeline-toggle "bee")
+      (should (equal (list (mark "bee") (bars)) '("x1" ("bee/x2")))))))
+
+(ert-deftest neomoon-timeline-an-agent-on-or-off-moves-no-line-you-read-nor-the-card ()
+  (neomoon-timeline-test--unread
+    (evil-local-mode 1)
+    (apply #'neomoon-timeline-test--session "ant" (cl-loop for i from 1 to 60 collect (list (format "a%d" i) "text" (+ 1000.0 (* 10 i)) (format "Reply %d." i))))
+    (apply #'neomoon-timeline-test--session "bee" (cl-loop for i from 1 to 60 collect (list (format "b%d" i) "text" (+ 1005.0 (* 10 i)) (format "Answer %d." i))))
+    (neomoon-state-flush)
+    (set-window-start nil (neomoon-view-pos "ant/a30") t)
+    (goto-char (neomoon-view-pos "ant/a33")) (set-window-point nil (point))
+    (cl-flet ((stays (key)
+                (let ((at (row key)))
+                  (dotimes (_ 2)
+                    (neomoon-timeline-toggle "bee")
+                    (should (= at (row key)))))))
+      (stays "ant/a33")
+      ;; the card, its message going away with its agent
+      (goto-char (neomoon-view-pos "bee/b33")) (set-window-point nil (point))
+      (neomoon-timeline-test--type "r x")
+      (stays "compose")
+      (neomoon-timeline-toggle "bee")
+      (should (equal (cadr (member "ant/a33" (neomoon-timeline-test--keys))) "compose:head"))
+      (should (equal (neomoon-timeline-test--card) '("Bee" "x")))
+      (neomoon-timeline-toggle "bee")
+      (should (equal (cadr (member "bee/b33" (neomoon-timeline-test--keys))) "compose:head"))
+      (should (equal (neomoon-timeline-test--card) '("Bee" "x"))))))
 
 ;; Who is busy
 
