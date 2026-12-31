@@ -616,7 +616,7 @@ class Alarms(Row):
 
     def test_the_scheduler_reads_its_table_and_no_token(self):
         ro, rw = self.made(service.scheduler)
-        self.assertEqual(rw, ["bus/events", "bus/manager", "scheduler"])
+        self.assertEqual(rw, ["bus/events", "bus/manager", "sched/fire", "scheduler"])
         for path in ("sched", "usage-db", "budgets", "manager/heartbeat", "scheduler/run"):
             self.assertIn(str(self.svc / path), ro)
         self.assertIn(f"{self.base}/nothing:{self.svc}/scheduler/channel-token", ro)
