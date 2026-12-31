@@ -254,6 +254,13 @@ class SlotHandover(Handover):
                 self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, "editor"))
                 self.assertFalse(self.answers())
 
+    def test_an_interrupt_while_it_waits_gives_the_slot_back(self):
+        (self.own / "mode").write_text("hangs")
+        with mock.patch.object(service.start_watch, "answers", side_effect=KeyboardInterrupt):
+            code, _, err = self.said()
+        self.assertEqual((code, self.in_container(), self.text("only")), (1, True, "editor"))
+        self.assertIn("interrupted", err)
+
     def test_one_that_dies_at_a_restart_gives_it_back_too(self):
         self.said()
         (self.own / "mode").write_text("dies")

@@ -380,32 +380,40 @@ def start(name):
     def answers():
         return start_watch.answers(str(own / "socket"), start_watch.ASK)
 
-    with open(own / "turn", "a") as turn:
-        # the new copy waits for this lock, so that both are never at work
-        theirs = said(only) != SIDE or said(pid) not in ("", SIDE)
-        if theirs and not locked(turn):
-            sys.exit(f"2.0 runs {name}, though its files say otherwise: `service.py {name} stop` first")
-        ready.unlink(missing_ok=True)
-        if not theirs:
-            frames(name)
-        run(neomoon, "start", STATE, name, new.with_name("role.json"), "--new", new)
-        failed = None if wait(ready.exists, PATIENCE) else "it cannot work there"
-        if theirs and not failed:
-            frames(name)
-            belongs(name, SIDE)
-            if container("stop", name):
+    def hand_over():
+        """Why it failed, if it did."""
+        with open(own / "turn", "a") as turn:
+            # the new copy waits for this lock, so that both are never at work
+            theirs = said(only) != SIDE or said(pid) not in ("", SIDE)
+            if theirs and not locked(turn):
+                sys.exit(f"2.0 runs {name}, though its files say otherwise: `service.py {name} stop` first")
+            ready.unlink(missing_ok=True)
+            if not theirs:
+                frames(name)
+            run(neomoon, "start", STATE, name, new.with_name("role.json"), "--new", new)
+            if not wait(ready.exists, PATIENCE):
+                return "it cannot work there"
+            if theirs:
+                frames(name)
+                belongs(name, SIDE)
+                if not container("stop", name):
+                    belongs(name, home(name)[1])
+                    return "the container's copy does not stop"
                 pid.unlink(missing_ok=True)
-            else:
-                belongs(name, home(name)[1])
-                failed = "the container's copy does not stop"
-    if not failed and not wait(lambda: said(pid) == SIDE or ended(), PATIENCE):
-        failed = "it did not take its turn"
-    if not failed and name in SLOTS:
-        wait(lambda: answers() or ended(), ANSWER)
-        if ended():
-            failed = "its daemon ended before it answered"
-        elif not answers():
-            failed = f"its daemon does not answer on its socket after {ANSWER} s"
+        if not wait(lambda: said(pid) == SIDE or ended(), PATIENCE):
+            return "it did not take its turn"
+        if name in SLOTS:
+            wait(lambda: answers() or ended(), ANSWER)
+            if ended():
+                return "its daemon ended before it answered"
+            if not answers():
+                return f"its daemon does not answer on its socket after {ANSWER} s"
+        return None
+
+    try:
+        failed = hand_over()
+    except KeyboardInterrupt:  # else a daemon that hangs would keep the slot
+        failed = "interrupted"
     if failed:
         print(f"{name}: {failed}; back to the container (why: journalctl --user -u 'neomoon-{name}-*' -n 20)", file=sys.stderr)
         for line in log_from(log, size).splitlines()[-5:]:
