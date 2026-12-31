@@ -387,6 +387,7 @@ def test-mounts []: nothing -> list<record> {
             (check "mount <path> binds read-only and saves it" {
                 assert-ok (launch $sb mount add $ro)
                 assert-called $sb $"podman unshare claude-ns mount ($pid) ($ro) ($ro) --ro"
+                assert-called $sb $"neomoond msg send manager watch The user mounted ($ro) \(ro\)."
                 let got = saved $sb mount
                 assert equal ($got | reject until) [{path: $ro, mode: ro}]
                 let left = $got.0.until - (date now | format date "%s" | into int)
@@ -487,7 +488,26 @@ def test-mounts []: nothing -> list<record> {
                 assert ((try { saved $sb mount } catch { [] }) | is-empty) "declared mount saved"
             })
         ]
-    })
+    }) | append ([v2 manager-false] | each {|case| with-sandbox {|sb|
+        let shared = $sb.dir | path join shared
+        let moved = $sb.home | path join .local state neomoon-v2 moved
+        mkdir $shared $moved ($sb.home | path join .config claude)
+        if $case == v2 { touch ($moved | path join manager) } else { {manager: false} | to json | save ($sb.home | path join .config claude config.json) }
+        touch ($sb.env.FAKE_STATE | path join running)
+
+        [
+            (check $"mount add refuses and del tells no role: ($case)" {
+                let r = launch $sb mount add $shared
+                assert-fails $r
+                assert ("Nothing was mounted" in $r.stderr) $r.stderr
+                assert (not (toml $sb | path exists)) "saved"
+                toml $sb {mount: [{path: $shared, mode: ro}]} | ignore
+                assert-ok (launch $sb mount del $shared)
+                assert equal (saved $sb mount) []
+                assert equal (calls $sb | where ($it | str starts-with "neomoond msg") or ($it | str contains $"claude-ns mount ($sb.env.FAKE_PID)")) []
+            })
+        ]
+    } } | flatten)
 }
 
 # --- 5. port open / close / ports ---------------------------------------------

@@ -1805,6 +1805,9 @@ def bus-notice [text: string] {
     try { ^sh ($SCRIPT_DIR | path join bin neom-msg) send (roles speaker) watch $text out+err> /dev/null }
 }
 
+# A mount reaches only the manager's container: whether a role reads that (a session here, not on 2.0)
+def mounts-seen []: nothing -> bool { (roles has-manager) and $roles.PRIMARY not-in (roles on-v2) }
+
 # host paths bound into the container
 def --env --wrapped "main mount" [...words: string] { if ($words | is-empty) { cli { main mount show } } else { group-help mount $words } }
 
@@ -1814,12 +1817,18 @@ def --env --wrapped "main mount" [...words: string] { if ($words | is-empty) { c
 def --env "main mount add" [path: string, mode?: string, --for: string, --forever] {
     cli {
         host-only
+        if not (mounts-seen) {
+            error make {msg: r#'Nothing was mounted: no role on this host would see it. A file: `cp <path> ~/claude/operator/` (manager: `~/claude/assistant/`) and tell the role.
+Text: `open --raw <path> | neom in "<note>" --to <role>` tells it too.
+A folder for good: `session.folders` of the role (docs/operating.md), `just home`, `neom container restart <role>`.'#}
+        }
         let mode = $mode | default "ro"
         if $mode not-in $mounts.MODES { error make {msg: $"mount mode must be one of ($mounts.MODES | str join '|'), not '($mode)'"} }
         if $for != null and $forever { error make {msg: "--for and --forever exclude each other"} }
         let words = if $forever { [forever] } else if $for != null { [for $for] } else { [] }
         let until = mounts parse-expiry $words (request now)
         mounts add $NAME ($path | path expand) $mode $until
+        print "in the manager's container; no other role sees it"
         bus-notice $"The user mounted ($path | path expand) \(($mode)\)."
     }
 }
@@ -1832,7 +1841,7 @@ def --env "main mount del" [path: string, --force] {
         host-only
         busy guard $force $NAME $"neom mount del ($path)"
         mounts remove $NAME ($path | path expand)
-        bus-notice $"The user unmounted ($path | path expand)."
+        if (mounts-seen) { bus-notice $"The user unmounted ($path | path expand)." }
     }
 }
 
