@@ -31,7 +31,8 @@ def merged(repo, base, branch):
 
 
 def divergence(repo, base, branch):
-    counts = git(repo, "rev-list", "--left-right", "--count", f"{base}...{branch}")
+    # base may be what a role wrote in HEAD: `--output=<file>` would write there
+    counts = git(repo, "rev-list", "--left-right", "--count", "--end-of-options", f"{base}...{branch}")
     behind, ahead = counts.split()
     return {"base": base, "ahead": int(ahead), "behind": int(behind)}
 
