@@ -1005,9 +1005,9 @@ def plan-changed [plan: record]: nothing -> bool {
 def ensure-image [] {
     if (^podman image exists $IMAGE | complete).exit_code == 0 { return }
     print $"image ($IMAGE) does not exist yet; building it, or waiting for the build that runs"
-    need just
+    need just python3
     let build = 'podman image exists "$1" || exec just -f "$2" build'
-    ^flock --close (store build-lock) sh -c $build sh $IMAGE ($SCRIPT_DIR | path join justfile)
+    ^python3 -I ($SCRIPT_DIR | path join container shims neom-turn) -- sh -c $build sh $IMAGE ($SCRIPT_DIR | path join justfile)
 }
 
 def --env ensure-container [plan: record] {

@@ -5,7 +5,6 @@
 # Needs programs.neomoon.v2Trial (docs/operating.md) and the signed-in role that try.sh makes. The new
 # generation is the running one's program under the next number, so nothing is built.
 
-import fcntl
 import json
 import os
 import random
@@ -170,18 +169,17 @@ def restart():
 
 
 def main():
+    # neomoon-v2-add would wait for another build, longer than claude's turn lasts: so all of this is one build
+    if "NEOMOON_TURN" not in os.environ:
+        turn = Path(__file__).resolve().parents[3] / "container/shims/neom-turn"
+        python = [sys.executable, "-I"]
+        os.execv(sys.executable, [*python, str(turn), "--", *python, __file__])
     if not SPEC.exists():
         sys.exit(f"no {SPEC}: run try.sh first")
     answer, _ = health()
     if not answer.get("ok"):
         sys.exit(f"the trial is not well: {answer}")
     old = answer["generation"]
-    # neomoon-v2-add waits for a build that has this lock, longer than the turn lasts
-    with open(HOME / "claude/.services/locks/build.lock", "a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            sys.exit("a build runs: try again when it is over")
     session = Session((GENERATIONS / old).resolve() / "bin/neomoon")
     print(f"generation {old} runs; session {SESSION}", flush=True)
     try:

@@ -1,5 +1,5 @@
 # v2-stage.py <clone>: build 2.0 at the main of CLONE and run its tests, and keep what passed for the user's yes
-# (docs/operating.md). Run by the unit neomoon-v2-stage (./v2-trial.nix) under the build lock and a time limit.
+# (docs/operating.md). Run by the unit neomoon-v2-stage (./v2-trial.nix) when it is its turn (neom-turn), with a time limit.
 #
 # Sandboxes can write CLONE, so git reads it behind walls (./untrusted.py), and the commit is any sandbox's: Nix
 # evaluates it where nothing of the user's is mounted, and builds and tests it in its own build sandbox, without which

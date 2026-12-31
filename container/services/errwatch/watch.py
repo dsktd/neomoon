@@ -477,7 +477,7 @@ def after_result(path):
 
 GEN = int(os.environ.get("NEOMOON_STALL_GEN", 12)) * 60  # the model may write a long reply this long
 POLL = re.compile(r"\bsleep\b|\btail\s+-\w*f|\bwatch\b|\b(?:while|for)\b.*\bdo\b", re.S)
-LOCK = re.compile(r"\bflock\b")  # queued on a lock: no CPU, but nothing is asking the user
+LOCK = re.compile(r"\b(?:flock|neom-turn)\b")  # queued on a lock: no CPU, but nothing is asking the user
 PROC = Path("/proc")
 LONG = int(os.environ.get("NEOMOON_STALL_LONG", 45)) * 60  # busy this long: wake once
 NAP = 1.0  # seconds between the two CPU readings

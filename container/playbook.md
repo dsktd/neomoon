@@ -123,8 +123,8 @@ What you read stays in your context, and every later step pays for it again.
 
 ## Builds and models
 
-- Read MemAvailable before a build: at least 5 GB, one build at a time, with a limit on memory and not only on
-  jobs. Large Rust projects (Neomacs) are not built on a laptop without the user's word.
+- Every build runs as `neom-turn -- <command...>`, which lets one run at a time. Before it read MemAvailable: at least
+  5 GB, with a limit on memory and not only on jobs. Large Rust projects (Neomacs) are not built on a laptop without the user's word.
 - Read `~/claude/.services/usage-db/forecast.json` before starting an agent. Sonnet for most work, Haiku for a
   lookup, Opus where the cause is unclear.
 

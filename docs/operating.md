@@ -547,8 +547,8 @@ neomoon-v2-add ~/claude/_tools/neomoon <commit>   # or one commit of it
 systemctl --user status neomoon-v2-trial          # which one runs, and why one was refused
 ```
 
-The command builds the checkout's package (niced, under the build lock
-`~/claude/.services/locks/build.lock`; the nice level does not reach builds of a Nix daemon) and
+The command builds the checkout's package (niced, when it is its turn: "The queue"
+below; the nice level does not reach builds of a Nix daemon) and
 puts it under the next number into `~/.local/state/neomoon-v2/generations/`, with a garbage
 collector's root in `roots/`; what the newest one already is gets no new number. A checkout under `~/claude` can be
 written by sessions, and what you add from it runs on the host, outside any sandbox. It keeps the newest five, the
@@ -564,7 +564,7 @@ real systemd (needs KVM): `nix build .#checks.x86_64-linux.v2-trial`.
 
 On a host where Neomoon is developed, `programs.neomoon.v2Trial.stageFrom` names the bare clone whose `main` is built
 and tested at each landing, for example `"/home/me/claude/.bare/neomoon.git"`. `neomoon-v2-landed.path` sees `main`
-move, and `neomoon-v2-stage.service` builds the newest commit and runs its tests, under the build lock and for 30 minutes
+move, and `neomoon-v2-stage.service` builds the newest commit and runs its tests, when it is its turn and for 30 minutes
 at most. It activates nothing: what passed waits in `~/.local/state/neomoon-v2/staging/`, and `result.json` there has the
 last commit tried with its result, and under `staged` the last one that passed with its package, which a garbage
 collector's root keeps. A failed commit is tried again when `main` or the clone's packed refs next change, or at the next
@@ -710,13 +710,30 @@ holds after `neomoon-v2-add` and a restart of the role; its voice in `.services/
 
 ### The queue
 
-`neomoon-pueue.service`, on with the starter, runs a [Pueue](https://github.com/Nukesor/pueue) daemon that is to hold the places
-of agents and builds; nothing adds to it yet. `neomoon-pueue` on the host is `pueue` with its configuration (`neomoon-pueue status`),
+`neomoon-pueue.service`, on with the starter, runs a [Pueue](https://github.com/Nukesor/pueue) daemon that holds the places
+of builds, and is to hold those of agents. `neomoon-pueue` on the host is `pueue` with its configuration (`neomoon-pueue status`),
 and your own Pueue is not touched. Group `builds` has one place, set at each start; `agents` is made with one place and paused, as
 nothing counts the agents yet. After a restart, a crash or a boot the waiting tasks are still there and a group is paused only if it
 was before; what ran is ended and not run again. Who reaches the socket runs any command as you: it lies with the state and the log
 of tasks in `~/.local/state/neomoon-v2/state/pueue` (0700, no network port), and a 2.0 sandbox with a mount that overlaps that `state`
 folder does not start. The containers of 1.0 see it only if you mount a folder that holds it (`neom mount add`): do not.
+
+Every build runs as `neom-turn -- <command>` (`container/shims/neom-turn`), on the host, in a container and in a 2.0 sandbox: the
+image's, `neomoon-v2-add`, the build of each landing and what the roles build. It waits for its place in `builds`, says in one line for
+what, and then is the command itself: output, exit code and signals are the command's. Inside another turn it runs at once.
+
+```nu
+neomoon-pueue status --group builds           # who builds and who waits: <role or host>-<number>
+neomoon-pueue pause --wait --group builds     # what builds goes on, nothing new starts
+neomoon-pueue start --group builds
+```
+
+A task there is a place, never the build: killing one stops no build, and a place that is lost is asked for again within 5 minutes.
+To stop a build, stop its command. What lets one build run is the lock `~/claude/.services/locks/build.lock`, which `neom-turn` takes
+once its place has come. When the queue is down or has 50 builds in it, or the host has not answered for 5 minutes, it says so and
+goes by the lock alone, also during a pause; on a host without 2.0 it always goes by the lock. From a container or a sandbox the place is asked
+for by a request of kind `build` to the host service, which carries a ticket's name and no command. A role can keep the place, or the
+lock, for as long as it likes: the queue orders those who ask, it does not stop one who does not.
 
 ### A service in 2.0
 

@@ -148,6 +148,8 @@
         crate = ./core/neomoon-run;
         src = ./core/neomoon-run;
       };
+      # What every build of the host runs under: one at a time, in the order of the queue
+      neom-turn = pkgs: pkgs.writeShellScriptBin "neom-turn" ''exec ${pkgs.python3}/bin/python3 -I ${./container/shims/neom-turn} "$@"'';
       # 2.0's program, and the starter that runs it (nix/v2-trial.nix)
       neomoon-v2-program = pkgs: rust pkgs {
         pname = "neomoon-v2";
@@ -362,10 +364,11 @@
         neomoon-iroh = neomoon-iroh pkgs;
         neomoon-v2 = neomoon-v2 pkgs;
         neomoon-v2-program = neomoon-v2-program pkgs;
+        neom-turn = neom-turn pkgs;
         # Adds a generation of 2.0 (nix/v2-add.sh); nix is the host's
         neomoon-v2-add = pkgs.writeShellApplication {
           name = "neomoon-v2-add";
-          runtimeInputs = with pkgs; [ coreutils util-linux gnugrep gitMinimal jq sqlite ];
+          runtimeInputs = with pkgs; [ coreutils util-linux gnugrep gitMinimal jq sqlite (neom-turn pkgs) ];
           text = builtins.readFile ./nix/v2-add.sh;
         };
         image = image pkgs;

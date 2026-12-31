@@ -27,7 +27,7 @@ case $1 in
 	;;
 esac
 
-mkdir -p "$gen/roots" "$HOME/claude/.services/locks"
+mkdir -p "$gen/roots"
 # one at a time: a number is taken once
 exec 9>"$gen/.add.lock"
 flock 9
@@ -51,7 +51,7 @@ n=$({
 n=$((n + 1))
 
 # the link that nix makes is the garbage collector's root, so it stays where it is made
-flock "$HOME/claude/.services/locks/build.lock" nice -n 19 \
+neom-turn -- nice -n 19 \
 	nix --extra-experimental-features 'nix-command flakes' build --out-link "$gen/roots/$n" "$installable"
 store=$(readlink -f "$gen/roots/$n")
 if [ ! -x "$store/bin/neomoon" ]; then

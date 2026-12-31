@@ -287,6 +287,10 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the queue has its groups, and a kill keeps them and what waits"):
         groups = {"agents": ("Paused", 1), "builds": ("Running", 1)}
+        # the build of main, which there is none of yet, had its turn at the start
+        machine.wait_until_succeeds(me + "systemctl --user is-failed neomoon-v2-stage.service", timeout=120)
+        machine.wait_until_succeeds(me + "neomoon-pueue status --json | jq -e '.tasks | all(.status | has(\"Done\"))'", timeout=60)
+        user("neomoon-pueue clean --group builds")
         assert queue() == (groups, []), queue()
         for _ in range(4):
             user("neomoon-pueue add --group builds 'sleep infinity'")
@@ -299,6 +303,10 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(me + "systemctl --user is-active neomoon-pueue.service", timeout=60)
         machine.wait_until_succeeds("test $(pgrep -cxf 'sleep infinity') = 1", timeout=60)
         assert queue() == (groups, ["Done", "Running", "Queued", "Queued"]), queue()
+        # what follows builds, and waits for its turn
+        user("neomoon-pueue reset --force --groups builds")
+        machine.wait_until_fails("pgrep -xf 'sleep infinity'", timeout=60)
+        user("neomoon-pueue start --group builds")
 
     with subtest("a sound generation runs and answers"):
         user("neomoon-v2-add ${package}")
@@ -415,11 +423,12 @@ pkgs.testers.runNixOSTest {
         assert f"staging/roots/{first}" in user(f"nix-store --query --roots {package}")
 
     with subtest("of two quick landings the last is staged, also when git had packed main away"):
-        user("systemd-run --user --collect --unit=busy -- ${pkgs.util-linux}/bin/flock ${home}/claude/.services/locks/build.lock ${pkgs.coreutils}/bin/sleep infinity")
+        user("systemd-run --user --collect --unit=busy --setenv=PATH=/run/current-system/sw/bin -- /run/current-system/sw/bin/neom-turn -- ${pkgs.coreutils}/bin/sleep infinity")
         user("git -C ${clone} pack-refs --all")
         skipped = land(good)
         last = land(good)
         machine.wait_until_succeeds(me + "systemctl --user show -p ActiveState --value neomoon-v2-stage.service | grep -qx activating", timeout=60)
+        machine.wait_until_succeeds(me + "neomoon-pueue status --json | jq -e '[.tasks[] | select(.status | has(\"Queued\"))] | length == 1'", timeout=60)
         user("systemctl --user stop busy.service")
         result(f'.staged.commit == "{last}"')
         machine.fail(f"journalctl _UID=1000 | grep -F '{skipped}: '")

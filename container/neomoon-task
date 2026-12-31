@@ -318,7 +318,7 @@ def agent_hook(stdin):
 # --- the step hook --------------------------------------------------------------------------------
 
 QUICK = ("Read", "Grep", "Glob", "Edit")
-LOCKS = re.compile(r"\s*(\S*/)?(neom-land|neom-lease\s+take|flock)\b")
+LOCKS = re.compile(r"\s*(\S*/)?(neom-land|neom-lease\s+take|neom-turn|flock)\b")
 
 
 def step_text(name, args):

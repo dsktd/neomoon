@@ -18,7 +18,7 @@ let
   name = "neomoon-v2-trial";
   # a landing makes this file, and it starts the build that removes it
   wanted = "${dir}/staging/wanted";
-  locks = "${config.home.homeDirectory}/claude/.services/locks";
+  turn = self.packages.${pkgs.stdenv.hostPlatform.system}.neom-turn;
   # In the state folder, as no sandbox starts with a mount that overlaps it (Spec::check in
   # core/neomoon/src/sandbox.rs): who reaches the socket runs any command as the user
   queue = "${state}/pueue";
@@ -110,6 +110,7 @@ in
     home.packages = [
       self.packages.${pkgs.stdenv.hostPlatform.system}.neomoon-v2-add
       pueue
+      turn
     ];
 
     # The places of agents and builds. What it runs ends with it
@@ -228,16 +229,14 @@ in
               pkgs.bubblewrap
               pkgs.gitMinimal
               pkgs.nix
+              pueue
             ]
           }"
         ];
         # main is read after this, so what lands from here on makes the file again
-        ExecStartPre = [
-          "${pkgs.coreutils}/bin/rm -f ${wanted}"
-          "${pkgs.coreutils}/bin/mkdir -p ${locks}"
-        ];
-        # the limit counts from when the lock is had: a hung test must not keep it, and waiting is no fault
-        ExecStart = "${pkgs.util-linux}/bin/flock -o ${locks}/build.lock ${pkgs.coreutils}/bin/timeout -k 10 30m ${pkgs.python3}/bin/python3 -I ${stager}/v2-stage.py ${cfg.stageFrom}";
+        ExecStartPre = "${pkgs.coreutils}/bin/rm -f ${wanted}";
+        # the limit counts from when its turn comes: a hung test must not keep it, and waiting is no fault
+        ExecStart = "${turn}/bin/neom-turn -- ${pkgs.coreutils}/bin/timeout -k 10 30m ${pkgs.python3}/bin/python3 -I ${stager}/v2-stage.py ${cfg.stageFrom}";
       };
     };
   };

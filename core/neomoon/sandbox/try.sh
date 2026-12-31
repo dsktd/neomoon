@@ -39,8 +39,7 @@ point() {
 }
 
 # a generation of this checkout as it is, which has the tools the role gets
-mkdir -p "$HOME/claude/.services/locks"
-flock "$HOME/claude/.services/locks/build.lock" nice -n 19 nix build --out-link "$generation" "$launcher#neomoon-v2"
+python3 -I "$launcher/container/shims/neom-turn" -- nice -n 19 nix build --out-link "$generation" "$launcher#neomoon-v2"
 sh "$generation/share/neomoon/core/neomoon/sandbox/test-role.sh" "$w" "$mode" >/dev/null
 
 signed_in=$w/home/.claude/.credentials.json

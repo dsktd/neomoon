@@ -546,7 +546,7 @@ class ErrwatchTest(unittest.TestCase):
     def test_a_call_queued_on_a_lock_is_not_a_permission_prompt(self):
         w = self.load_watch()
         w.time.sleep = lambda _: None
-        cmd = "flock build.lock cargo test"
+        cmd = "neom-turn -- cargo test"
         kind, text, _ = w.triage({"name": "Bash", "input": {"command": cmd}}, self.fake_proc(cmd, 5), 0)
         self.assertEqual(kind, "busy")
         self.assertIn("lock", text)
