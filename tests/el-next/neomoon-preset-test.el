@@ -134,7 +134,13 @@ one unread reply, scout idle; the manager in focus."
      (neomoon-preset--role-tabs-changed)
      (let ((item (assq 'neomoon-usage (neomoon-preset-slot-tab))))
        (should (equal "○ 5 · 3d " (substring-no-properties (nth 2 item))))
-       (should (string-match-p "5 hours: 80% left.*Week: 5% left.*runs out before" (plist-get (nthcdr 4 item) :help)))))))
+       (should (string-match-p "5 hours: 80% left.*Week: 5% left.*runs out before" (plist-get (nthcdr 4 item) :help))))
+     ;; a click changes it to the estimate at the reset
+     (says nil `((projected_at_reset . 81.6) ,@(limit 7.0 152)))
+     (cl-letf (((symbol-function 'neomoon-settings-set) #'set) (neomoon-preset-usage-estimate nil))
+       (should (equal '("●" "93") (take 2 (neomoon-preset--usage))))
+       (call-interactively (nth 3 (assq 'neomoon-usage (neomoon-preset-slot-tab))))
+       (should (equal "◔ ≈18 · 6d " (substring-no-properties (nth 2 (assq 'neomoon-usage (neomoon-preset-slot-tab))))))))))
 
 (ert-deftest neomoon-preset-role-tabs-the-header-names-only-a-role-the-tabs-do-not-point-at ()
   (neomoon-preset-role-tabs-test--with

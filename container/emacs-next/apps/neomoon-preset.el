@@ -419,6 +419,10 @@ A load is told with the newest job that runs, so without one it is not."
 
 ;; What is left of the plan, for the whole host too: a ring, the percentage, the time to the reset
 ;; (the user, 12-29).
+(defcustom neomoon-preset-usage-estimate nil
+  "Non-nil: the tab bar says what will be left of the plan at its reset."
+  :type 'boolean :group 'neomoon-preset)
+
 (defvar neomoon-preset--usage-now nil "What the tab bar says of the plan, as `neomoon-preset--usage' gives it.")
 
 (defun neomoon-preset--usage ()
@@ -431,24 +435,26 @@ runs out before the reset), blue normal, green burn."
                           for doc = (neomoon-get "usage" key) for used = (alist-get 'used doc) for reset = (alist-get 'resets_at doc)
                           when (and (numberp used) (numberp reset) (> reset now))
                           collect (let ((end (alist-get 'exhausted_at doc)))
-                                    (list (max 0 (- 100 (round used))) reset (and (numberp end) (< end reset)) name)))))
+                                    (list (max 0 (- 100 (round used))) reset (and (numberp end) (< end reset)) name
+                                          (let ((use (alist-get 'projected_at_reset doc))) (and (numberp use) (max 0 (- 100 (round use))))))))))
     (pcase (car (sort (copy-sequence limits) (lambda (a b) (< (car a) (car b)))))
-      (`(,left ,reset ,short . ,_)
-       (let ((minutes (ceiling (- reset now) 60)))
-         (list (string (aref "○◔◑◕●" (round left 25))) (number-to-string left)
+      (`(,left ,reset ,short ,_ ,then)
+       (let* ((minutes (ceiling (- reset now) 60)) (then (and neomoon-preset-usage-estimate then)) (shown (or then left)))
+         (list (string (aref "○◔◑◕●" (round shown 25))) (format (if then "≈%d" "%d") shown)
                (cond ((>= minutes 2880) (format "%dd" (round minutes 1440))) ((>= minutes 60) (format "%dh" (round minutes 60)))
                      (t (format "%dm" minutes)))
                (pcase (neomoon-get "usage" 'mode)
                  ("hold" 'bad) ("frugal" 'warn) ((guard short) 'warn) ("normal" 'link) ("burn" 'done) (_ 'text))
-               (mapconcat (pcase-lambda (`(,left ,reset ,short ,name))
+               (mapconcat (pcase-lambda (`(,left ,reset ,short ,name ,then))
                             (format "%s: %d%% left, resets %s%s" name left (format-time-string "%a %H:%M" reset)
-                                    (if short ", runs out before" "")))
+                                    (cond (short ", runs out before") (then (format " with about %d%% left" then)) (t ""))))
                           limits "; ")))))))
 
-(defun neomoon-preset--usage-show ()
-  "Say what is left of each limit and when it resets."
+(defun neomoon-preset-usage-toggle ()
+  "Show what will be left of the plan at its reset, or what is left now."
   (interactive)
-  (message "%s" (nth 4 neomoon-preset--usage-now)))
+  (neomoon-settings-set 'neomoon-preset-usage-estimate (not neomoon-preset-usage-estimate))
+  (neomoon-preset--role-tabs-changed))
 
 (defun neomoon-preset--usage-tab ()
   "What is left of the plan as an item of the tab bar."
@@ -458,7 +464,7 @@ runs out before the reset), blue normal, green burn."
                       ,(concat (propertize (concat ring " " left)
                                            'face (neomoon-preset--tab-face `((:inherit neomoon-time :foreground ,(neomoon-theme-color colour)))))
                                (propertize (concat " · " time " ") 'face (neomoon-preset--tab-face '(neomoon-time))))
-                      neomoon-preset--usage-show :help ,help)))))
+                      neomoon-preset-usage-toggle :help ,help)))))
 
 (defun neomoon-preset-slot-tab ()
   "The end of the tab bar: what presses on the machine, the plan, the slot's name.
