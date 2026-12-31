@@ -13,13 +13,14 @@ from unittest import mock
 
 SRC = Path(__file__).resolve().parents[2] / "container/services/budget-governor/governor.py"
 g = load("governor", SRC)
+f = load("forecast", SRC.parents[1] / "usage-db/forecast.py")
 
 NOW = 1_000_000
 TOP = {"id": 7, "title": "Fix it", "agent": "implementer", "brief": "Do it", "go": False}
 
 
 def forecast(slots=3, **kw):
-    return {"slots": slots, "series": [{"ts": NOW - 60}], "five_hour": None,
+    return {"slots": slots, "series": [{"ts": NOW - 60}], "tokens_ts": NOW - 60, "five_hour": None,
             "agent_slot": {"seven_day_per_hour": 0.27},
             "seven_day": {"used": 66.0, "resets_at": NOW + 42 * 3600, "hours_left": 42.0,
                           "projected_at_reset": 77.4}, **kw}
@@ -80,11 +81,17 @@ class GovernorTest(unittest.TestCase):
     def test_no_usable_forecast_is_quiet_and_keeps_what_was_told(self):
         self.run_once()
         week = forecast()["seven_day"]
-        for fc in (None, {"error": "no samples"}, forecast(series=[{"ts": NOW - 3 * 3600}]),
+        for fc in (None, {"error": "no samples"}, forecast(series=[{"ts": NOW - 3 * 3600}]),  # tokens counted since
                    forecast(seven_day={**week, "hours_left": 0.0})):
             self.assertEqual(self.run_once(read_forecast=fc), [])
             self.assertIsNone(self.out)
         self.assertEqual(self.run_once(read_forecast=forecast()), [])
+
+    def test_an_old_sample_holds_while_no_tokens_were_counted_after_it(self):
+        ts = NOW - 3 * 3600
+        for tokens in (None, ts - 60, ts + 600):
+            fc = forecast(series=[{"ts": ts}], tokens_ts=tokens)
+            self.assertIsNone(g.unusable(fc, NOW), tokens)
 
     def test_a_live_5h_window_is_told_once(self):
         fc = forecast(slots=0, five_hour={"resets_at": 2000})
@@ -103,6 +110,21 @@ class GovernorTest(unittest.TestCase):
             self.world["queue_top"] = top
             g.go_check()
             self.assertEqual(len(self.sent), n)
+
+
+class ForecastTest(unittest.TestCase):
+    def test_tokens_ts_is_the_newest_message_that_used_tokens(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = f"{d}/usage.sqlite"
+            with sqlite3.connect(db) as c:
+                c.execute("create table samples (ts, five_hour_used, five_hour_resets_at, seven_day_used, seven_day_resets_at)")
+                c.execute("create table message_costs (ts, agent_id, cost_usd, input_tokens, output_tokens, "
+                          "cache_creation_input_tokens, cache_read_input_tokens)")
+                c.execute("insert into samples values (?, null, null, 10, ?)", (NOW - 7200, NOW + 3600))
+                # the last one is claude's note of an API error: no tokens
+                c.executemany("insert into message_costs values (?, null, null, 0, ?, 0, 0)",
+                              [(NOW - 7000, 5), (NOW - 60, 0)])
+            self.assertEqual(f.forecast(db, history=f"{d}/none", now=NOW)["tokens_ts"], NOW - 7000)
 
 
 class CountTest(unittest.TestCase):

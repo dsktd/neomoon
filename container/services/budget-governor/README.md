@@ -19,7 +19,11 @@ Every 10 minutes (`BUDGET_INTERVAL`) `governor.py`:
    an empty queue wakes it again.
 
 An entry the user marked go-now (S on the board, `tracker go ID`) alarms within `BUDGET_GO_INTERVAL` (20 s), slots
-or not, once (`go.json`). One `usage-limit` alarm says when the plan has a 5-hour window again. Without a fresh
-forecast it is quiet, and `state.json` says why (`quiet`).
+or not, once (`go.json`). One `usage-limit` alarm says when the plan has a 5-hour window again.
+
+An old usage sample stays good while no tokens were counted after it, as nothing was used. The governor is quiet, and
+`state.json` says why (`quiet`), when there is no forecast, when the transcripts count tokens more than 30 minutes
+after the newest sample, or when the week ended. Use of the same account that leaves no transcript here (another host,
+claude.ai) is not seen until the next sample.
 
 `python3 governor.py once` runs one pass.

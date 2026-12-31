@@ -28,7 +28,7 @@ FORECAST = "http://127.0.0.1:8420/forecast.json"
 INTERVAL = int(os.environ.get("BUDGET_INTERVAL", "600"))
 GO_INTERVAL = int(os.environ.get("BUDGET_GO_INTERVAL", "20"))
 MIN_DISK_GB = 100
-STALE = 1800  # seconds after which the newest usage sample no longer describes the week
+STALE = 1800  # seconds of counted tokens after the newest usage sample until it no longer describes the week
 WEEK_H = 7 * 24
 RESUMED = 600  # seconds a transcript that has not ended its turn counts as working
 
@@ -53,7 +53,7 @@ def unusable(fc, now):
     """Why the forecast FC says nothing about now, or None."""
     if not fc or not fc.get("series"):
         return "no usage forecast"
-    if now - fc["series"][-1]["ts"] > STALE:
+    if (fc["tokens_ts"] or 0) - fc["series"][-1]["ts"] > STALE:
         return "usage data is stale"
     if not fc["seven_day"]["hours_left"]:
         return "the week ended and no newer usage data"

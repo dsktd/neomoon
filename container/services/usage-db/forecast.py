@@ -286,7 +286,8 @@ def forecast(
             (now - 8 * 86400, now),
         ).fetchall()
         msgs = con.execute(
-            "select ts, agent_id, cost_usd from message_costs where ts >= ? and ts <= ?",
+            "select ts, agent_id, cost_usd, input_tokens + output_tokens + cache_creation_input_tokens"
+            " + cache_read_input_tokens as tokens from message_costs where ts >= ? and ts <= ?",
             (now - 8 * 86400, now),
         ).fetchall()
     finally:
@@ -458,6 +459,8 @@ def forecast(
     series = list(thin.values())
     result = {
         "now": now,
+        # the newest message that used tokens: a sample older than it no longer says what is used
+        "tokens_ts": max((m["ts"] for m in msgs if m["tokens"]), default=None),
         "since_hours": since_hours,
         "mode": mode,
         "mode_proposed": proposed,

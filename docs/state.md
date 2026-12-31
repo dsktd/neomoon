@@ -56,4 +56,4 @@ moves older done or failed records, with their briefs, to `tasks/records/archive
 
 ## Budget governor
 
-The `budget-governor` service looks every 10 minutes whether the usage forecast has a free agent slot (`~/claude/.services/budget-governor/state.json`) and wakes the manager with a `budget` alarm when there is also queued work. The manager starts the agents: `container/services/budget-governor/README.md`.
+The `budget-governor` service looks every 10 minutes whether the usage forecast has a free agent slot (`~/claude/.services/budget-governor/state.json`) and wakes the manager with a `budget` alarm when there is also queued work. An idle account does not stop it: an old usage sample holds until the transcripts count tokens well after it. The manager starts the agents: `container/services/budget-governor/README.md`.
