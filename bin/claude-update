@@ -26,7 +26,7 @@
 # A recreate is a roll (lib/roll.nu): the manager first, then the other roles one at a time, the
 # mechanic last, each checked against the health gate. The first role that fails stops the roll:
 # the roles after it keep running on the old image, and the mechanic is asked to repair it (or,
-# when the mechanic is the one that failed or there is none, the role goes back to its previous
+# when the mechanic is the one that failed or cannot be asked, the role goes back to its previous
 # image once). Each gate is the container's own podman health check.
 #
 # A recreate asks y/N first when work is running (lib/busy.nu) and refuses without a terminal.

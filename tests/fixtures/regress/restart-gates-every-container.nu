@@ -79,5 +79,12 @@ def main [root: path] {
     ^touch -t 202001010000 $beat
     let g = do $go editor-b [claude-emacs-b] ""
     do $want ($g.runs == ["claude-emacs-b new" "claude-emacs-b old"] and (do $asked) == 3) "a session that is down is not asked" $g
+
+    touch $beat
+    rm ($bin | path join neomoond)
+    "#!/bin/sh\necho 'neom-msg: could not deliver to mechanic' >&2\n" | save ($bin | path join neomoond)
+    chmod +x ($bin | path join neomoond)
+    let h = do $go manager [claude-manager] ""
+    do $want ($h.runs == ["claude-manager new" "claude-manager old"] and ($h.out | str contains "could not be asked")) "a mechanic that the message does not reach" $h
     rm -rf $dir
 }
