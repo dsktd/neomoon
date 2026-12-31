@@ -45,7 +45,8 @@ pub struct Schedule {
     #[arg(long, value_enum, default_value_t)]
     #[serde(default)]
     pub target: Target,
-    /// `once` fires at the next start what was missed while the service was down
+    /// `once` fires at the next start what was missed while the service was down, `skip` only
+    /// what is less than ten minutes late
     #[arg(long, value_enum, default_value_t)]
     #[serde(default)]
     pub catchup: Catchup,

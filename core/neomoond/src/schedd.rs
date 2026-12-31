@@ -1,5 +1,5 @@
 //! The scheduler as a running service (what `Scheduler`, `Table`, `Ledger` and `main` of
-//! container/services/scheduler/serve.py do): reload the table, fire what is due, keep the
+//! container/services/schedules/serve.py do): reload the table, fire what is due, keep the
 //! forecast alarms, record each fire in a ledger. The org files and the HTTP page stay in serve.py.
 
 use std::collections::HashMap;
@@ -177,12 +177,13 @@ impl Ledger {
         alarm: &str,
         msg: &str,
     ) {
-        let sent = std::env::current_exe().and_then(|me| {
-            Command::new(me)
-                .args(["msg", "send", "manager", alarm, msg])
-                .output()
+        // in this process: a child would get the signal of a stop too, and end before it wrote
+        let sent = crate::msg::run(crate::msg::Cmd::Send {
+            to: "manager".into(),
+            alarm: alarm.into(),
+            msg: msg.into(),
         });
-        if !sent.is_ok_and(|o| o.status.success()) {
+        if sent != std::process::ExitCode::SUCCESS {
             log(&format!("bus send {alarm} failed"));
         }
     }
@@ -256,8 +257,9 @@ impl<W: World> Scheduler<W> {
     }
 
     /// Re-read the table. Enabled entries with an unchanged cron keep their handled time; new,
-    /// changed and just re-enabled ones start now (no replay of what a disabled entry missed), or,
-    /// with catchup `once` at the first load, at the time the service was last seen.
+    /// changed and just re-enabled ones start now (no replay of what a disabled entry missed). At the
+    /// first load an entry starts at the time the service was last seen: a restart or a handover to
+    /// another copy only delays a fire. After more than `LATE` that holds for catchup `once` alone.
     pub fn reload(
         &mut self,
         now: i64,
@@ -276,12 +278,14 @@ impl<W: World> Scheduler<W> {
         let count = fresh.len();
         for entry in fresh {
             let kept = old.remove(&entry.name);
-            let handled = match (kept, self.seen) {
+            let handled = match (kept, self.seen.filter(|_| self.first_load)) {
                 (Some(k), _) if k.entry.expr == entry.expr && k.entry.enabled => k.handled,
-                (_, Some(seen)) if self.first_load && entry.catchup == "once" => seen.min(now),
+                (_, Some(seen)) if entry.catchup == "once" || now - seen <= alarms::LATE => {
+                    seen.min(now)
+                }
                 (_, seen) => {
                     let missed = seen
-                        .filter(|_| self.first_load && entry.enabled)
+                        .filter(|_| entry.enabled)
                         .and_then(|s| entry.cron.next_after(s))
                         .filter(|m| *m <= now);
                     if missed.is_some() {
@@ -367,6 +371,7 @@ impl<W: World> Scheduler<W> {
                 continue;
             }
             self.slots[i].handled = now;
+            self.last_save = 0; // the next copy starts at `seen`: not before this fire
             let (name, role, budget, msg) = {
                 let e = &self.slots[i].entry;
                 (e.name.clone(), e.role.clone(), e.budget, e.message())

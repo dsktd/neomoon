@@ -50,8 +50,17 @@ fn make(
     forecast: Value,
 ) -> (Scheduler<Fake>, PathBuf) {
     let d = dir(tag);
+    (over(&d, table, forecast), d)
+}
+
+/// The service started over what another run of it left in `d`.
+fn over(
+    d: &Path,
+    table: Value,
+    forecast: Value,
+) -> Scheduler<Fake> {
     let ledger = Ledger {
-        dir: d.clone(),
+        dir: d.into(),
         live: false,
         db: d.join("none"),
     };
@@ -60,7 +69,7 @@ fn make(
         forecast,
         state: "ok",
     };
-    (Scheduler::new(world, ledger, d.join("state.json")), d)
+    Scheduler::new(world, ledger, d.join("state.json"))
 }
 
 fn history(d: &Path) -> Vec<Value> {
@@ -109,20 +118,7 @@ fn catchup_once_replays_one_fire_and_skip_none() {
     let table = json!([
         {"name": "once", "cron": "* * * * *", "prompt": "x", "catchup": "once"},
         {"name": "skip", "cron": "* * * * *", "prompt": "y"}]);
-    let ledger = Ledger {
-        dir: d.clone(),
-        live: false,
-        db: d.join("none"),
-    };
-    let mut s = Scheduler::new(
-        Fake {
-            table,
-            forecast: forecast(1_000_000),
-            state: "ok",
-        },
-        ledger,
-        d.join("state.json"),
-    );
+    let mut s = over(&d, table, forecast(1_000_000));
     s.reload(5000);
     s.run_due(5000);
     let names: Vec<_> = history(&d)
@@ -130,6 +126,27 @@ fn catchup_once_replays_one_fire_and_skip_none() {
         .map(|r| r["name"].as_str().unwrap().to_owned())
         .collect();
     assert_eq!(names, ["once"]);
+}
+
+#[test]
+fn a_handover_neither_loses_nor_doubles_a_fire() {
+    let d = dir("handover");
+    let table = json!([
+        {"name": "once", "cron": "* * * * *", "prompt": "x", "catchup": "once"},
+        {"name": "skip", "cron": "* * * * *", "prompt": "y"}]);
+    let start = |now| {
+        let mut s = over(&d, table.clone(), forecast(1_000_000));
+        s.reload(now);
+        s.run_due(now);
+        s
+    };
+    let mut first = start(1070);
+    first.run_due(1080); // killed right after
+    let mut second = start(1085);
+    assert_eq!(history(&d).len(), 2, "the minute 1080 once each");
+    second.run_due(1139); // nothing to save
+    start(1150);
+    assert_eq!(history(&d).len(), 4, "the minute 1140, due while none ran");
 }
 
 #[test]
