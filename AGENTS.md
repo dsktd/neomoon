@@ -8,7 +8,7 @@ where each topic is documented. The topic docs were checked against `run.nu`, `l
 Two other documents carry what the topic docs leave out:
 
 - [`container/channels/neomoon/skills/neomoon/SKILL.md`](container/channels/neomoon/skills/neomoon/SKILL.md):
-  how the environment _inside_ a Neomoon container works (its directories, mounts, ports, services). Every session gets it as the `neomoon` skill. It is an index:
+  how the environment of a session works (its sandbox or container, directories, paths, services). Every session gets it as the `neomoon` skill. It is an index:
   the reference for each topic is in the `reference/` directory beside it. Read it before acting
   in a container; it is not repeated here.
 - [`docs/development.md`](docs/development.md): the development reference of this repository (architecture, every
