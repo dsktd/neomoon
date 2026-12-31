@@ -92,6 +92,13 @@ class ImportAgents(unittest.TestCase):
         (self.dir / "projects").mkdir()
         self.agents = self.dir / "agents.json"
 
+    def test_no_samples_file_keeps_the_count_of_its_lines(self):
+        (self.dir / "usage.jsonl").write_text('{"ts": 1000}\n')
+        self.run_import([])
+        (self.dir / "usage.jsonl").unlink()  # 2.0's sandbox has none; the container goes on from the count
+        self.run_import([])
+        self.assertEqual(self.query("select value from meta where key = 'lines'"), [(1,)])
+
     def run_import(self, runs):
         self.agents.write_text(runs if isinstance(runs, str) else json.dumps(runs))
         done = subprocess.run(

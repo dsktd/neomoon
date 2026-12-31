@@ -196,7 +196,8 @@ def refresh-prices [db: path] {
 }
 
 def import-samples [jsonl: path, db: path, key: string = lines] {
-    let lines = if ($jsonl | path exists) { open --raw $jsonl | lines } else { [] }
+    if not ($jsonl | path exists) { return } # the count stays, for a side that has the file
+    let lines = open --raw $jsonl | lines
     let done = sql $db "select max(value) value from meta where key = :key" -p {key: $key} | get -o 0.value | default 0
     let start = if ($lines | length) < $done { 0 } else { $done }
     let rows = $lines
