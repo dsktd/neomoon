@@ -119,13 +119,12 @@ out=$(ev 'claudeSettings.mechanic.permissions.allow = [ "Read" ]; roleSettings.m
 [ "$(echo "$out" | tail -n 1 | jq -r '.s, .r' | tr '\n' ' ')" = '{"permissions":{"allow":["Read"]}} {"name":"M"} ' ] || fail "claudeSettings: $out"
 ok "claudeSettings writes a role's settings file beside its role file"
 
-out=$(ev 'localModel = { enable = true; keyFile = "/k/key"; };' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "localModel: $out"
-echo "$out" | grep -q '"local_model":{"endpoint":"http://127.0.0.1:8081/v1","key_file":"/k/key","port":8081}' || fail "host config lacks local_model: $out"
-echo "$out" | grep -q '"ports":\[{"container":8081,"from":"host","host":8081' || fail "the local model port is not a relay from the host: $out"
+out=$(ev 'localModel.enable = true;' 'map (a: a.message) (lib.filter (a: !a.assertion) eval.config.assertions)') || fail "localModel: $out"
+echo "$out" | grep -q 'localModel.*programs.neomoon.hostServices' || fail "the removed localModel does not say what to use: $out"
+ok "the removed localModel option says to use hostServices"
+
 out=$(ev '' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text') || fail "default config: $out"
-echo "$out" | grep -q local_model && fail "local_model written while off: $out"
 echo "$out" | grep -q '"games"' && fail "games written while off: $out"
-ok "localModel.enable writes the local_model key and a relay from the host; off leaves both out"
 
 out=$(ev 'games = { enable = true; deny = [ "a.exe" ]; };' 'builtins.fromJSON (builtins.unsafeDiscardStringContext eval.config.xdg.configFile."claude/config.json".text)') || fail "games: $out"
 echo "$out" | grep -q '"games":{"allow":\[\],"arrpc":"/nix/store/[^"]*/src","deny":\["a.exe"\],"node":"/nix/store/[^"]*/bin/node"}' || fail "host config lacks games: $out"

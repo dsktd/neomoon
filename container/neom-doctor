@@ -495,33 +495,6 @@ def allow-rows []: nothing -> list<record> {
     })]
 }
 
-# The local model backend (host config key `local_model`, docs/operating.md): no row while it is
-# not declared. ok when /models answers within 3 s and lists the configured model (any model when
-# none is set), as a container reaches it (the relay on its loopback) or the host does. The key
-# file is read for the request and never shown.
-def local-model-row []: nothing -> list<record> {
-    let cfg = host-config | get -o local_model
-    if $cfg == null { return [] }
-    let name = "Local model"
-    let url = $cfg.endpoint? | default "http://127.0.0.1:8081/v1" | url parse
-    let path = $url.path | str trim -r -c "/"
-    let base = if (in-container) { $"http://127.0.0.1:($cfg.port? | default 8081)($path)" } else { $"($url.scheme)://($url.host):($url.port | default 8081)($path)" }
-    let key = if $cfg.key_file? == null { null } else { read-text $cfg.key_file }
-    let headers = if $key == null { [] } else { [Authorization $"Bearer ($key)"] }
-    let hint = "on the host: systemctl --user status llama-server (the unit that serves the model), and see that the module's localModel.port is its port; in a container the relay must be open (neom port show)"
-    let r = try { http get --max-time 3sec --headers $headers $"($base)/models" } catch { return [(check Neomoon neomoon.local-model $name fail $"($base)/models does not answer within 3 s" $hint)] }
-    let reply = if ($r | describe) == string { try { $r | from json } catch { {} } } else { $r }
-    let ids = $reply | get -o data | default [] | get -o id | default []
-    let want = $cfg.model?
-    if $want != null and $want not-in $ids {
-        [(check Neomoon neomoon.local-model $name fail $"the server does not list the model ($want) \(it lists: ($ids | str join ', '))" "set programs.neomoon.localModel.model to one of those, or null for the first")]
-    } else if ($ids | is-empty) {
-        [(check Neomoon neomoon.local-model $name fail "the server lists no model" $hint)]
-    } else {
-        [(check Neomoon neomoon.local-model $name ok $"answers at ($base), model ($want | default ($ids | first))")]
-    }
-}
-
 # Every /nix/store path in the Neomacs service's env, gpu.env and fonts.conf (and ~/claude/neomacs/fonts.conf)
 # must exist where Neomacs runs: the editor container, or this shell's store inside a container
 def store-paths-row []: nothing -> record {
@@ -754,7 +727,6 @@ def gather []: nothing -> record {
         (guard Neomoon wayland {|| wayland-rows })
         (guard Neomoon render {|| render-rows })
         (guard Neomoon allow {|| allow-rows })
-        (guard Neomoon local-model {|| local-model-row })
         (guard Neomoon tasks {|| [(tasks-row)] })
         (guard Roles roles {|| roles $rows })
         (guard Roles primary {|| [(primary-row)] })

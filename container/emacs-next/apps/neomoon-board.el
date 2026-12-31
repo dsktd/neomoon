@@ -24,22 +24,20 @@
 ;;;; Structure:
 
 ;; The package holds the documents the board reads (the sources "queue",
-;; "usage", "trains" and "tracker"; "tasks" comes through the link), the
+;; detail view, the board and two apps that act on its rows: queue (move, go
 ;; detail view, the board and three apps that act on its rows: queue (move, go
-;; now, drop, brief, and DONE TODAY), next (the same keys on a view of the NEXT
-;; entries) and local-model (one row for the local model).  One `neomoon-app'
-;; form each, so each switches off alone; :was names the id the app had (`nm-queue', `nm-next', `nm-local-model') and
-;; :needs what it asks of the transport.  The board offers two points,
-;; `neomoon-board-row-functions' (a key on a row, taken by the first function
-;; that acts) and `neomoon-board-rows-functions' (rows listed after the queue).
+;; entries).  One `neomoon-app' form each, so each switches off alone; :was
+;; names the id the app had (`nm-queue', `nm-next') and :needs what it asks of
+;; the transport.  The board offers one point, `neomoon-board-row-functions' (a
+;; key on a row, taken by the first function that acts).
 ;; Its regions, its focus subscription and its sources go on at `neomoon-start-hook';
 ;; stopping an agent or messaging it goes straight to the op layer.
 
 ;;;; Configuration:
 
 ;; `neomoon-board-context-window', `-linger' (600 s an ended task stays),
-;; `-peek-lines', `-hidden-columns', `-queue-tracker', `-queue-agent' and
-;; `-local-model' (nil writes local-model/off).  The old nm- names still work.
+;; `-peek-lines', `-hidden-columns', `-queue-tracker' and `-queue-agent'.
+;; The old nm- names still work.
 
 ;;;; Usage:
 
@@ -86,10 +84,6 @@ An agent whose parent was stopped goes without a word, so its record stays.")
   :type '(repeat symbol) :group 'neomoon-board)
 (defconst neomoon-board-queue-tracker "tracker" "The tracker's command.")
 (defconst neomoon-board-queue-agent "implementer" "The agent type a new brief sets.")
-(defcustom neomoon-board-local-model t
-  "Non-nil: roles and jobs may use the local model.
-Nil writes local-model/off under the services."
-  :type 'boolean :group 'neomoon-board)
 
 ;;;; Sources
 ;; The files the board reads: the trains and the plan's use, and the tracker
@@ -701,9 +695,6 @@ the rest."
                             for r = (and (string-prefix-p "session/" k) (substring k 8))
                             when (and r (not (member r known))) collect r)))))
 
-(defvar neomoon-board-rows-functions nil
-  "A point: functions of no argument that return rows to list after the queue.")
-
 (defun neomoon-board-rows ()
   "Every row of the board, each a plist with :key, :depth, :kind and :label."
   (let* ((roles (neomoon-board-session-roles))
@@ -712,8 +703,7 @@ the rest."
             (mapcan #'neomoon-board--role-rows roles)
             (and loose (cons (list :key "role/other" :depth 0 :kind 'container :label "other")
                              (mapcar (lambda (tk) (neomoon-board--task-row "other" tk 1)) loose)))
-            (neomoon-board--queue-rows)
-            (mapcan #'funcall neomoon-board-rows-functions))))
+            (neomoon-board--queue-rows))))
 
 (defun neomoon-board--model (name)
   "The model NAME short: claude-opus-5-5 reads opus 5.5."
@@ -962,7 +952,7 @@ With SHOW, also bring the main region forward where it is a tab."
   (neomoon-board-select))
 
 (neomoon-defview board
-  :reads (lambda (_) (append '(("tasks") ("queue") ("usage") ("trains") ("tracker") ("local-model") ("ui/focus") ("ui/shape") ("ui/peeks") ("role-colours") ("ui/shim/tasks"))
+  :reads (lambda (_) (append '(("tasks") ("queue") ("usage") ("trains") ("tracker") ("ui/focus") ("ui/shape") ("ui/peeks") ("role-colours") ("ui/shim/tasks"))
                              (mapcan (lambda (r) (mapcar (lambda (seg) (list (concat "session/" r) seg)) '(blocks agents todos session permissions usage))) neomoon-roles))) ; not stream
   :every 1 :nodes #'neomoon-board--nodes
   :draw #'neomoon-board--draw
@@ -1201,35 +1191,6 @@ Each has id, title, repo, state and closed, the day as YYYY-MM-DD."
   (interactive)
   (neomoon-region-pin 'stage 'next))
 
-;;;; Local model
-;; One row for the local model, and its switch.
-
-(defvar neomoon-board-local-model-stale 60 "Seconds after which a status no longer counts.")
-
-(defun neomoon-board--local-model-apply (_symbol value operation _where)
-  "Write or delete the off file as VALUE says (a variable watcher)."
-  (unless (memq operation '(makunbound let unlet))
-    (let ((off (neomoon-service-file "local-model/off")))
-      (if value
-          (when (file-exists-p off) (delete-file off))
-        (neomoon-file-write off "")))))
-
-(add-variable-watcher 'neomoon-board-local-model #'neomoon-board--local-model-apply)
-
-(defun neomoon-board-local-model-rows ()
-  "One row while the service reports the model, else nil."
-  (when-let* ((s (neomoon-get "local-model"))
-              ((< (- (float-time) (or (alist-get 'at s) 0)) neomoon-board-local-model-stale)))
-    (let* ((up (eq (alist-get 'up s) t)) (caller (alist-get 'caller s)) (tps (alist-get 'tps s))
-           (busy (or caller (eq (alist-get 'busy s) t))))
-      (list (list :key "local-model" :depth 0 :kind 'local :label "local model" :type "" :model ""
-                  :state (cond ((not up) "failed") (busy "running") (t "done"))
-                  :latest (if (not up) "server down"
-                            (string-join (delq nil (list (cond (caller (format "busy: %s" caller)) (busy "busy") (t "idle"))
-                                                         (alist-get 'model s)
-                                                         (and (numberp tps) (format "%.1f tok/s" tps))))
-                                         " · ")))))))
-
 ;;;; Start
 ;; The board's region and its sources go on at start, not by core.
 
@@ -1244,7 +1205,7 @@ The documents the board reads are followed unless the transport relays them."
 ;; One form per feature; :was is its id before the rename, :aliases its old variables.
 
 (neomoon-app neomoon-board
-  :offers (neomoon-board-row-functions neomoon-board-rows-functions)
+  :offers (neomoon-board-row-functions)
   :sources (("usage" (lambda () (neomoon-service-file "usage-db/forecast.json")) neomoon-board--read-usage)
             ("trains" (lambda () (neomoon-service-file "manager/trains.json")) neomoon-board--read-trains))
   :aliases ((nm-board-context-window . neomoon-board-context-window)
@@ -1262,10 +1223,5 @@ The documents the board reads are followed unless the transport relays them."
 (neomoon-app neomoon-board-next :was nm-next
   :needs (cli "moves entries with the tracker CLI")
   :commands ((neomoon-board-next "n" "view" stage)))
-(neomoon-app neomoon-board-local-model :was nm-local-model
-  :needs (files "reads the local model's status and writes its off file")
-  :sources (("local-model" (lambda () (neomoon-service-file "local-model/status.json")) neomoon-source-json))
-  :aliases ((nm-local-model . neomoon-board-local-model))
-  :points ((neomoon-board-rows-functions . neomoon-board-local-model-rows)))
 (provide 'neomoon-board)
 ;;; neomoon-board.el ends here

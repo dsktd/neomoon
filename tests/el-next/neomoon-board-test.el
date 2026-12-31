@@ -1,9 +1,8 @@
 ;;; neomoon-board-test.el --- the board, its detail and sources, and the apps that act on its rows -*- lexical-binding: t -*-
 
 ;; Five apps of one file: the board with its detail view and the sources it
-;; reads, the queue, the NEXT view, a command's stop and the local model's
-;; row.
-
+;; Four apps of one file: the board with its detail view and the sources it
+;; reads, the queue, the NEXT view and a command's stop.
 (require 'ert)
 (require 'cl-lib)
 (require 'neomoon-frame)
@@ -504,19 +503,6 @@ answers, `on' puts point on a row and `asked' collects the confirms."
             (goto-char (neomoon-view-pos "main/manager"))
             (should-error (neomoon-board-row-key "x") :type 'user-error))
         (kill-buffer "*nm:board*")))))
-
-;;;; Local model
-
-(ert-deftest neomoon-board-local-model-setting-writes-the-off-file ()
-  (let* ((neomoon-root (make-temp-file "lm" t)) (off (neomoon-service-file "local-model/off")))
-    (unwind-protect
-        (progn (set-default 'neomoon-board-local-model nil)
-               (should (file-exists-p off))
-               (set-default 'neomoon-board-local-model t)
-               (should-not (file-exists-p off)))
-      (set-default 'neomoon-board-local-model t)
-      (delete-directory neomoon-root t))))
-
 
 ;;;; Start
 

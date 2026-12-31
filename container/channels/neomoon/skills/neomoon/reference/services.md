@@ -121,10 +121,6 @@ every 30 min, every minute while signed out, and after a sign-in) and warns when
 role's row is `signin.<role>`. Never run a sign-in for the
 user: they approve it in their browser.
 
-## The local model (`neomoon-ask-local`)
-
-When the host declares `programs.neomoon.localModel` (host config key `local_model`, docs/operating.md), a model served on the host is a backend any role or job can ask, at no usage cost: `/opt/neomoon/cmd/neomoon-ask-local [--system T] [--max-tokens N] [--timeout S] [--gpu-wait S] [--json] [PROMPT]` (prompt as the argument or on stdin; plain text out, the reply object with `--json`). It reaches the server through a relay from the host on the container's own `127.0.0.1:<port>`. Exit codes, each refusal one line on stderr: 3 not declared, switched off (the Settings switch `neomoon-board-local-model` writes `.services/local-model/off`) or key file unreadable; 4 a game runs on the host (`game.running` in `.services/host/status.json`, looked for only where the host sets `programs.neomoon.games`); 5 the GPU is busy (`locks/gpu.lock` not free within `--gpu-wait`, default 30 s; the command holds the lock for its request, so never call it from inside a `flock` of that lock); 6 unreachable, timed out (`--timeout`, default 120 s) or an error answer. Treat 3 to 6 as "no local model now": fall back or skip, never retry in a loop. The answer is a smaller model's: use it for drafts, summaries and triage, not for decisions. The doctor row `neomoon.local-model` shows whether the server answers. The board shows it as one row (up/down, idle/busy with the asking role, model, tok/s) fed by the `local-model` service (`neomoon-ask-local --status`, `.services/local-model/status.json`); no row while it is undeclared or off.
-
 ## Quick Haiku calls (the `haiku` service)
 
 Quick model calls go

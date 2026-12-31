@@ -47,7 +47,7 @@ let
         else
           lib.mapAttrs (_: lib.filterAttrs (_: v: v != null)) cfg.hostServices;
       role_services = if cfg.roleServices == [ ] then null else cfg.roleServices;
-      # a host service's port and the local model's are relays from the host (lib/ports.nu), declared like the others
+      # a host service's port is a relay from the host (lib/ports.nu), declared like the others
       ports = map (p: lib.filterAttrs (_: v: v != null) p) (
         cfg.ports
         ++ map (s: {
@@ -55,11 +55,6 @@ let
           container = s.port;
           from = "host";
         }) (lib.filter (s: s.port != null) (lib.attrValues cfg.hostServices))
-        ++ lib.optional cfg.localModel.enable {
-          host = cfg.localModel.port;
-          container = cfg.localModel.port;
-          from = "host";
-        }
       );
       # what the host service looks for games with (lib/games.nu)
       games =
@@ -70,14 +65,6 @@ let
             inherit (cfg.games) allow deny;
             node = "${pkgs.nodejs}/bin/node";
             arrpc = "${pkgs.arrpc}/lib/node_modules/arrpc/src";
-          };
-      local_model =
-        if !cfg.localModel.enable then
-          null
-        else
-          lib.filterAttrs (_: v: v != null) {
-            inherit (cfg.localModel) endpoint model port;
-            key_file = cfg.localModel.keyFile;
           };
       inherit (cfg) mounts;
       edge = if cfg.edgeDomain == null then null else { domain = cfg.edgeDomain; };
@@ -336,6 +323,14 @@ in
       "neomoon"
       "slots"
     ] "Declare a slot as programs.neomoon.screen.slots.<name>.")
+    (lib.mkRemovedOptionModule
+      [
+        "programs"
+        "neomoon"
+        "localModel"
+      ]
+      "The local model support is gone. Run a model server as a host service: programs.neomoon.hostServices.<name> = { unit; port; }."
+    )
     (lib.mkRemovedOptionModule [
       "programs"
       "neomoon"
@@ -443,32 +438,8 @@ in
       default = [ ];
       description = "Port relays that are always open, next to those added with `neom port add`; `neom port del` refuses them.";
     };
-    localModel = {
-      enable = lib.mkEnableOption "the local model backend: an OpenAI-compatible server on the host (llama-server) that roles and jobs reach with `neomoon-ask-local`. Its port is relayed from the host into every container";
-      endpoint = lib.mkOption {
-        type = lib.types.str;
-        default = "http://127.0.0.1:8081/v1";
-        description = "The server's OpenAI-compatible base URL on the host. Inside a container the same path is reached at 127.0.0.1:<port>, through the relay.";
-      };
-      port = lib.mkOption {
-        type = lib.types.port;
-        default = 8081;
-        description = "The server's port on the host; relayed to the same port on the containers' loopback.";
-      };
-      model = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = null;
-        example = "qwen3-30b-a3b";
-        description = "Model name sent with each request; null takes the first one the server lists at /models.";
-      };
-      keyFile = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = null;
-        description = "File holding the server's API key, read at each call (never copied or logged). It must sit under a path mounted into the containers (`mounts`); null sends no key.";
-      };
-    };
     games = {
-      enable = lib.mkEnableOption "looking for running games on this host: once a minute the host service compares the running programs with the list of games that comes with arRPC (its process scan only: no server, no port, nothing is sent). While one runs the containers are held at the CPU mode `low`, and the budget governor and the local model wait";
+      enable = lib.mkEnableOption "looking for running games on this host: once a minute the host service compares the running programs with the list of games that comes with arRPC (its process scan only: no server, no port, nothing is sent). While one runs the containers are held at the CPU mode `low`, and the budget governor waits";
       allow = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = [ ];

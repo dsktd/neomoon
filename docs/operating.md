@@ -61,7 +61,7 @@ Once a minute (every second tick) the host service then compares the programs ru
 games that comes with arRPC (`bin/neom-games.mjs`, `lib/games.nu`). Only arRPC's process scan is used: its server, which would open ports and
 take Discord's socket, never runs, and nothing leaves the host. The answer is `game` in
 `~/claude/.services/host/status.json` (`{running, name, ts}`; null where it is off), the one signal that the CPU limit,
-the budget governor and `neomoon-ask-local` read. A look that fails counts as no game, and the row `host.cpu` warns.
+the budget governor reads. A look that fails counts as no game, and the row `host.cpu` warns.
 
 Each role's container (not the editors') may take at most 60 % of the machine's memory, and 2 GB of
 swap: a build that wants more is killed inside it, and the desktop goes on. The module's option
@@ -310,24 +310,6 @@ Elisp and JSON wider than the window are shown formatted (`neomoon-fences-format
 block of the manager's reply gets Run on host (`neomoon-services-term`, see [`docs/host-term.md`](host-term.md)).
 Details: [`docs/emacs-next.md`](emacs-next.md), Apps.
 
-## The local model
-
-A model served on the host (llama-server, OpenAI-compatible, for example a Qwen mixture-of-experts model) can be a backend for roles and jobs. Declare it in the home-manager module:
-
-```nix
-programs.neomoon.localModel = {
-  enable = true;
-  # endpoint = "http://127.0.0.1:8081/v1";  # the defaults
-  # port = 8081;
-  # model = "qwen3-30b-a3b";                 # null takes the server's first model
-  # keyFile = "/path/under/a/mount/key";     # read at each call, never copied or logged
-};
-```
-
-The module writes the host config key `local_model` and adds the port to `ports` as a relay from the host, so every container reaches the server at `http://127.0.0.1:<port>/v1` on its own loopback (the same relay as any `from host` port). A `keyFile` must sit under a mounted path (`mounts`). Without the module, set the key and the relay by hand (`neom port add <port>:<port> from host`).
-
-`neomoon-ask-local` (the exit codes, the Settings switch `neomoon-board-local-model`, the doctor row and the board row) is described in the skill's `reference/services.md`, "The local model".
-
 ## Services on the host
 
 A session can start and stop systemd user units of the host that the user declares, for tools whose containers run there:
@@ -337,7 +319,7 @@ programs.neomoon.hostServices.penpot = { unit = "penpot.target"; port = 9001; };
 ```
 
 Each is a service of the Manager's container under that name (`claude-services start penpot`), disabled until started, and
-its port answers at `127.0.0.1:<port>` in every role's container: one tool, shared by all of them. The unit itself (a quadlet, a target over several) is the user's own configuration.
+its port answers at `127.0.0.1:<port>` in every role's container: one tool, shared by all of them. The unit itself (a quadlet, a target over several) is the user's own configuration. A model server comes back the same way, as a host service.
 The service's run is `container/host-service`: it sends the host service a `unit` request that carries only the name;
 `bin/neom-host` looks the unit up in the host config, so a session cannot choose what runs. `claude-services stop` stops
 the unit, a recreate of the container does not, and a unit stopped on the host stops the service.

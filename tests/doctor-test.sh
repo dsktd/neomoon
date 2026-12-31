@@ -214,33 +214,6 @@ is neomoon.editor ok "using gnu"
 rm -r "$s/editor"
 ok "the editor daemon: a record from before is not believed, in either direction"
 
-# The local model: no row undeclared; ok when /models lists the model; fail without it or without an answer
-[ "$(jq '[.checks[] | select(.id == "neomoon.local-model")] | length' "$tmp/out")" = 0 ] || fail "a local-model row while undeclared"
-mkfifo "$tmp/lm.fifo"
-python3 - "$tmp/lm.fifo" <<'EOP' &
-import http.server, json, sys
-class H(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
-    def do_GET(self):
-        d = json.dumps({"data": [{"id": "fake-moe"}]}).encode()
-        self.send_response(200); self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
-s = http.server.HTTPServer(("127.0.0.1", 0), H)
-open(sys.argv[1], "w").write(str(s.server_port) + "\n")
-s.serve_forever()
-EOP
-pids="$pids $!"; read -r lm < "$tmp/lm.fifo"
-echo '{"local_model":{"port":'$lm',"endpoint":"http://127.0.0.1:'$lm'/v1"}}' > "$tmp/config.json"
-doctor json > "$tmp/out" 2> "$tmp/err" || true
-is neomoon.local-model ok "model fake-moe"
-echo '{"local_model":{"port":'$lm',"model":"other"}}' > "$tmp/config.json"
-doctor json > "$tmp/out" 2> "$tmp/err" || true
-is neomoon.local-model fail "does not list the model other"
-echo '{"local_model":{"port":1}}' > "$tmp/config.json"
-doctor json > "$tmp/out" 2> "$tmp/err" || true
-is neomoon.local-model fail "does not answer within 3 s"
-echo '{"wayland_unfiltered":true}' > "$tmp/config.json"
-ok "the local model: no row undeclared, ok when it lists the model, fail otherwise"
-
 # The allow verifier: askd's socket directory with its verdicts mounted at ask/ inside it
 is neomoon.allow unknown "off: permission requests are allowed at the terminal prompt only"
 echo '{"allow":true}' > "$tmp/config.json"
