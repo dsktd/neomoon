@@ -11,7 +11,7 @@ Two services of the manager's container do it on every host:
 - `host-commits`, the link, has the socket of the host's unit. It serves this main to the others, and every 2 minutes it
   fetches theirs into a bare repository of its own, `~/claude/.services/host-commits/hosts.git` (`refs/heads/<host>`),
   which it makes anew at each start. Of the checkout it only reads the objects and the commit of main: git never runs in
-  it, so nothing that its config or hooks name is run.
+  it, so nothing that its config or hooks name is run. 2.0 can run it (`docs/operating.md`, "A service in 2.0").
 - `take-in` has no part in the link. After each fetch it brings what is new into `refs/remotes/hosts/<host>` of the
   checkout and takes it in with `bin/neom-land take <host>`, through the lease and the gate of any landing. The gate runs
   code of the other host, which is why this is a service of its own.

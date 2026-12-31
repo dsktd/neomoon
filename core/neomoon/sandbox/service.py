@@ -9,6 +9,7 @@
 # only once its daemon answers on its socket; its open frames close. Needs
 # programs.neomoon.v2Trial (docs/operating.md), and runs from a generation as trial.py does.
 
+import contextlib
 import fcntl
 import functools
 import importlib.machinery
@@ -37,6 +38,7 @@ _loader.exec_module(start_watch)
 
 SIDE = "2.0"
 PATIENCE = 60  # seconds for the new copy to say that it can work
+NOTE = 45  # for what a service has under way to end: a note of host-commits takes less
 ANSWER = 90  # for an editor's daemon to answer: more than start-watch gives it, which then has written down what it waits for
 
 
@@ -174,6 +176,16 @@ def scheduler(base):
     }
 
 
+def host_roles(base):
+    """This host's role files, for container/roles-merge.sh: the mount and the variable that names it."""
+    roles = base / "host/neomoon-roles"
+    shutil.rmtree(roles, ignore_errors=True)
+    roles.mkdir(parents=True)
+    for file in (trial.config() / "roles").glob("*.json"):  # a copy: its generation may be collected
+        shutil.copyfile(file, roles / file.name)
+    return f"{roles}:/run/neomoon-roles", {"NEOMOON_ROLES_DIR": "/run/neomoon-roles"}
+
+
 def docs(base):
     """It reads what its documents are made from (core/neomoond/src/session/docs.rs); it writes its own folder, where its
     sockets are."""
@@ -182,20 +194,46 @@ def docs(base):
     folders = ours("tasks/records", "reviews", "approve/requests", "ask/pending", "look", "warnings", "emacs")
     names = SERVICES / "identities/roles.json"  # for the roles' colours, with the host's role files
     ro = [context, *folders, *shipped("docs"), *([names] if names.exists() else [])]
-    masks = [f"{LAUNCHER}/container:/opt/neomoon"]
-    roles = base / "host/neomoon-roles"
-    shutil.rmtree(roles, ignore_errors=True)
-    roles.mkdir(parents=True)
-    for file in (trial.config() / "roles").glob("*.json"):  # a copy: its generation may be collected
-        shutil.copyfile(file, roles / file.name)
+    roles, env = host_roles(base)
     (base / "nothing").touch()
     # the document `doctor` stays empty: in here the doctor would report on the sandbox
-    masks += [f"{roles}:/run/neomoon-roles", f"{base}/nothing:/opt/neomoon/shims/neomoon-doctor"]
+    masks = [f"{LAUNCHER}/container:/opt/neomoon", roles, f"{base}/nothing:/opt/neomoon/shims/neomoon-doctor"]
     return {
         "ro": masks + [str(real(path)) for path in ro],
         "rw": [str(real(path)) for path in ours("docs")],
-        "env": {"NEOMOON_ROLES_DIR": "/run/neomoon-roles"},
+        "env": env,
         "limits": {"memory": "512M", "tasks": 256, "cpus": "0-1"},
+    }
+
+
+def host_commits(base):
+    """The link between the user's hosts. It reads the clone, the roles' names and who reads the bus; it writes its own folder
+    and the roles' boxes. Wider than any role: the socket of neomoon-run, by which it reads the other hosts and sends them notes
+    under any role's name, and the socket of every session here, which would take more than the reading it passes on."""
+    if not (SERVICES / "take-in/run").exists():  # handed over before that, nothing would take in what it fetches
+        sys.exit("the manager's container has no service `take-in` yet: neom container restart, then this again")
+    (own, bus, *read) = ours("host-commits", "bus", "remote-run", "identities")
+    (base / "nothing").touch()
+    (base / "empty").mkdir(exist_ok=True)
+    roles, env = host_roles(base)
+    ro, rw = [bus, *read, *shipped("host-commits")], [own]
+    # a call into the editor runs code there, and a socket can be reached through a read-only mount too
+    masks = [f"{LAUNCHER}/container:/opt/neomoon", roles, f"{base}/empty:{ours('bus/editor/rpc')[0]}"]
+    for box in sorted(inbox.parent for inbox in bus.glob("*/inbox.jsonl")):
+        rw.append(box)
+        ro += ours(f"bus/{box.name}/user", f"bus/{box.name}/user-state")
+    streams = [path for path in sorted(SERVICES.glob("*/stream")) if path.is_dir() and path.resolve() == path]
+    for stream in streams:
+        if (stream / "in").exists():  # a pipe too
+            masks.append(f"{base}/nothing:{stream}/in")
+    checkout = CLAUDE / "_tools/neomoon"
+    if (checkout / ".git").exists():
+        ro += dict.fromkeys((checkout / ".git", clone_of(checkout)))
+    return {
+        "ro": [str(real(path)) for path in ro] + [str(path) for path in streams] + masks,
+        "rw": [str(real(path)) for path in rw],
+        "env": env | trial.stand_in(),
+        "limits": {"memory": "1G", "tasks": 256, "cpus": "0-1"},
     }
 
 
@@ -301,6 +339,7 @@ def editor(slot, base):
 
 
 ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler, "docs": docs}
+ROWS |= {"host-commits": host_commits}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
 ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()}
 
@@ -374,6 +413,18 @@ def container(verb, name):
     return is_down(name) or subprocess.run(["podman", "exec", home(name)[0], "claude-services", verb, name]).returncode == 0
 
 
+@contextlib.contextmanager
+def between(own):
+    """Once what the service has under way is done, and while it can begin nothing: a copy that ends in here cuts no note. It
+    holds its file `busy` for as long as it works on one. One that never lets go is ended all the same."""
+    if not (own / "busy").exists():
+        yield
+        return
+    with open(own / "busy", "a") as busy:
+        wait(lambda: locked(busy), NOTE)
+        yield
+
+
 def belongs(name, side):
     """Write whose the service is; None is the manager's container."""
     only = real(SERVICES / name) / "only"
@@ -423,13 +474,17 @@ def start(name):
             ready.unlink(missing_ok=True)
             if not theirs:
                 frames(name)
-            run(neomoon, "start", STATE, name, new.with_name("role.json"), "--new", new)
+            # it ends 2.0's copy, where that runs
+            with contextlib.nullcontext() if theirs else between(own):
+                run(neomoon, "start", STATE, name, new.with_name("role.json"), "--new", new)
             if not wait(ready.exists, PATIENCE):
                 return "it cannot work there"
             if theirs:
                 frames(name)
                 belongs(name, SIDE)
-                if not container("stop", name):
+                with between(own):
+                    stopped = container("stop", name)
+                if not stopped:
                     belongs(name, home(name)[1])
                     return "the container's copy does not stop"
                 pid.unlink(missing_ok=True)
@@ -459,7 +514,8 @@ def start(name):
 def stop(name):
     own, (its, side) = real(SERVICES / name), home(name)
     # one that has no run is refused, which the lock then says better
-    subprocess.run([str(program()), "stop", str(STATE), name])
+    with between(own):
+        subprocess.run([str(program()), "stop", str(STATE), name])
     with open(own / "turn", "a") as turn:
         if not wait(lambda: locked(turn), PATIENCE):
             sys.exit(f"2.0's copy of {name} still runs: nothing is changed")

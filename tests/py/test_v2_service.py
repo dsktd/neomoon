@@ -8,11 +8,13 @@ import importlib.util
 import io
 import json
 import os
+import select
 import shutil
 import signal
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -673,6 +675,153 @@ class DocsHandover(unittest.TestCase):
             return self.ask(name) == name
         except OSError:
             return False
+
+
+class HostCommits(Row):
+    """The folders of the link's sandbox."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("take-in", "host-commits", "mechanic/stream", "bus/mechanic", "bus/editor", "bus/events"):
+            (self.svc / name).mkdir(parents=True)
+        for name in ("take-in/run", "host-commits/run", "bus/mechanic/inbox.jsonl"):
+            (self.svc / name).touch()
+        os.mkfifo(self.svc / "mechanic/stream/in")
+        patch = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.home / ".config")})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def made(self):
+        made = service.host_commits(self.base)
+        self.mounted(made["ro"] + made["rw"])
+        return made
+
+    def test_it_writes_its_folder_and_the_boxes_but_no_word_of_the_users(self):
+        made = self.made()
+        self.assertEqual(made["rw"], [str(self.svc / "host-commits"), str(self.svc / "bus/mechanic")])
+        for path in ("bus", "bus/mechanic/user", "bus/mechanic/user-state", "remote-run", "mechanic/stream", "host-commits/run"):
+            self.assertIn(str(self.svc / path), made["ro"])
+        self.assertIn(f"{self.base}/nothing:{self.svc}/mechanic/stream/in", made["ro"])
+        self.assertIn(f"{self.base}/empty:{self.svc}/bus/editor/rpc", made["ro"])
+
+    def test_of_the_checkout_it_has_the_git_data_alone_and_only_to_read(self):
+        ro = self.made()["ro"]
+        checkout = self.claude / "_tools/neomoon"
+        self.assertIn(str(checkout / ".git"), ro)
+        self.assertIn(str(self.claude / ".bare/neomoon.git"), ro)
+        for none in (checkout, self.claude, self.svc, self.svc / "take-in", self.svc / "mechanic"):
+            self.assertNotIn(str(none), ro)
+
+    def test_a_host_without_a_checkout_has_the_notes_all_the_same(self):
+        shutil.rmtree(self.claude / "_tools")
+        self.assertNotIn(".bare", " ".join(self.made()["ro"]))
+
+    def test_without_the_managers_session_its_notes_go_to_the_mechanic(self):
+        self.assertNotIn("NEOMOON_SPEAKER", self.made()["env"])
+        (self.home / "host.json").write_text('{"manager": false}')
+        (self.v2 / "manager/role.json").unlink()
+        self.assertEqual(self.made()["env"]["NEOMOON_SPEAKER"], "mechanic")
+
+    def test_it_waits_for_a_container_that_takes_in_by_itself(self):
+        (self.svc / "take-in/run").unlink()  # not restarted since that became a service of its own
+        with self.assertRaises(SystemExit):
+            service.host_commits(self.base)
+
+
+# the container's copy is a process here, as the link's threads are what a handover may cut
+LINK_PODMAN = """#!/bin/sh
+[ "$1" != ps ] || { echo "$BOX"; exit 0; }
+case $4 in
+start) cd "$W/svc/$NAME"; setsid sh ./run >>log 2>&1 9>&- & echo $! >"$W/copy" ;;
+stop) p=$(cat "$W/copy"); kill -- "-$p" || exit 1; while kill -0 -- "-$p" 2>/dev/null; do sleep 0.05; done; rm "$W/copy" ;;
+esac
+"""
+
+
+class HostCommitsHandover(unittest.TestCase):
+    """The link itself, handed over and back with notes in a box and on their way. The unit is a stand-in."""
+
+    name, box, side = "host-commits", "claude-manager", None
+    run_text = (ROOT / "container/services/host-commits/run").read_text()
+    text, in_2_0 = Handover.text, Handover.in_2_0
+
+    def setUp(self):
+        Handover.setUp(self)
+        shutil.copy(ROOT / "container/services/host-commits/link.py", self.own)
+        (self.w / "bin/podman").write_text(LINK_PODMAN)
+        (self.w / "bin/neom-msg").write_text("#!/bin/sh\n")
+        (self.w / "bin/neom-msg").chmod(0o755)
+        self.notes = self.w / "svc/bus/mechanic/hosts"
+        self.notes.mkdir(parents=True)
+        (self.notes.parent / "inbox.jsonl").touch()
+        (self.w / "roles.json").write_text("{}")
+        (self.w / "svc/remote-run").mkdir()
+        env = {"HOME": str(self.w), "ROLES_FILE": str(self.w / "roles.json"), "NEOMOON_BUS": str(self.w / "svc/bus")}
+        patch = mock.patch.dict(os.environ, env)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.sent, self.cut = [], []
+        self.unit = socket.socket(socket.AF_UNIX)
+        self.addCleanup(self.unit.close)
+        self.addCleanup(self.unit.shutdown, socket.SHUT_RDWR)
+        self.unit.bind(str(self.w / "svc/remote-run/sock"))
+        self.unit.listen(20)
+        threading.Thread(target=self.serve, daemon=True).start()
+        (self.own / "pid").unlink()
+        self.podman("start")
+        self.addCleanup(lambda: (self.w / "copy").exists() and self.podman("stop"))
+
+    def podman(self, verb):
+        subprocess.run([str(self.w / "bin/podman"), "exec", self.box, "claude-services", verb, self.name], check=True)
+
+    def serve(self):
+        """A note takes the unit a second. Whoever waits to serve is kept waiting."""
+        kept = []
+        self.addCleanup(lambda: [conn.close() for conn in kept])
+
+        def one(conn, note):
+            self.sent.append(note["text"])
+            time.sleep(1)
+            with conn, contextlib.suppress(OSError):
+                if select.select([conn], [], [], 0)[0]:  # the sender is gone
+                    self.cut.append(note)
+                conn.sendall(b'{"ok": "delivered"}\n')
+
+        while True:
+            try:
+                conn, _ = self.unit.accept()
+            except OSError:
+                return
+            asked = json.loads(conn.makefile().readline() or "{}")
+            if isinstance(asked.get("note"), dict):
+                threading.Thread(target=one, args=(conn, asked["note"]), daemon=True).start()
+            elif asked.get("serve"):
+                kept.append(conn)
+            else:
+                conn.close()
+
+    def leave(self, *texts):
+        for text in texts:
+            name = self.notes / (f"{len(list(self.notes.iterdir())):x}" * 32)[:32]
+            name.with_suffix(".new").write_text(json.dumps({"to": "manager@laptop", "text": text}))
+            name.with_suffix(".new").rename(name.with_suffix(".json"))
+
+    def answers(self):
+        return [json.loads(file.read_text()) for file in self.notes.glob("*.reply")]
+
+    def test_each_note_is_sent_once_there_and_back(self):
+        self.leave("a", "b", "c")
+        self.assertTrue(service.wait(lambda: self.sent, 10))
+        service.main(self.name)  # while the first is on its way
+        self.assertEqual((self.in_2_0(), self.text("only")), (True, "2.0"))
+        self.assertTrue(service.wait(lambda: len(self.answers()) == 3, 20))
+        self.leave("d", "e")
+        self.assertTrue(service.wait(lambda: len(self.sent) == 4, 10))
+        service.main(self.name, "stop")
+        self.assertEqual((self.in_2_0(), self.text("only"), (self.w / "copy").exists()), (False, None, True))
+        self.assertTrue(service.wait(lambda: len(self.answers()) == 5, 20))
+        self.assertEqual(sorted(self.sent), ["a", "b", "c", "d", "e"])
+        self.assertEqual((self.answers(), self.cut), ([{"ok": "delivered"}] * 5, []))
 
 
 class Alarms(Row):

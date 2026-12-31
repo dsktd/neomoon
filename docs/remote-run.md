@@ -56,7 +56,7 @@ The receiving unit checks the key, the flag, the text and the rate, and hands th
 `host-commits` (`container/services/host-commits/link.py`), which waits on the socket and puts it on
 the bus with `neomoond msg`. The unit itself writes no file for a note: containers write `~/claude`, so
 a host program writing there could be led elsewhere by a link. That service runs in the manager's
-container: while it is down, notes to any role of that host are refused.
+container, or in a sandbox of 2.0 (`docs/operating.md`, "A service in 2.0"): while it is down, notes to any role of that host are refused.
 
 A role in a 2.0 sandbox has no socket, and gets none: it serves far more than notes. `neom-msg` there leaves the
 note (only whom it is for and its text) in `hosts/` of the role's own box of the bus, and waits up to 30 s for the

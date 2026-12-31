@@ -767,7 +767,8 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 ### A service in 2.0
 
 A service of the manager's container moves by one command on the host, and back by another. `errwatch`, `usage-db`,
-`budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs` can at any time.
+`budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs` and
+`host-commits` can at any time.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
@@ -830,6 +831,23 @@ the answers), the pending questions, `~/claude/context`, the `look`, `warnings` 
 host's role files. It writes its folder, where its sockets stay, so the gateway in the editor's container connects as
 before. Its `neomoond` is the running generation's. The role colours are merged at each start. The document `doctor` is
 empty there, so the phone shows no checks: the doctor would report on the sandbox.
+
+```nu
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py host-commits        # hand it to 2.0
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py host-commits stop   # and back
+```
+
+`host-commits` is the link alone: `take-in`, which takes in what it fetched, stays in the container, and until that has been restarted once
+with `take-in` in it the command is refused. A note is sent once: while one is on its way the service holds its file `busy`, for which the
+command waits (45 s at most), and one that was not begun stays in its box for the next copy. A note that another host sends
+in the seconds without a copy is refused there, and its sender is told.
+
+Its sandbox (`host_commits()`) reads the clone, `identities`, the bus and the sessions' `stream` folders, and writes its folder and the
+boxes of the roles that have an inbox, not the user's words in them. It is wider than a role's in two things: the socket of `neomoon-run`,
+through which it reads the other hosts (`on`), follows their sessions and sends notes under any role's name, and `shim.sock` of every session
+here, which would also take words, approvals and a stop: that only reading is passed on is the program's doing, not the
+sandbox's. A role that is new since then has no session or notes over the link until another call of the command.
+`claude-mechanic-request link restart host-commits` does not reach it in 2.0: give the command again.
 
 To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
 
