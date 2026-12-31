@@ -1,9 +1,18 @@
 #!/usr/bin/env sh
 # haiku: one short Claude Haiku call for Neomoon (serve.py: a Unix socket `sock` here, HTTP,
-# POST / only). Runs in the manager's container, the one with a Claude Code sign-in, and asks
-# through `claude -p`; Neomoon's container and the Neomoon gateway reach the socket over the
+# POST / only). Runs where a Claude Code sign-in is, in the manager's container or in 2.0's sandbox for it, and
+# asks through `claude -p`; Neomoon's container and the Neomoon gateway reach the socket over the
 # shared ~/claude and never see a credential.
+# Started in this folder by claude-services, or by 2.0 with the code elsewhere (core/neomoon/sandbox/service.sh).
+# `run check` only names what is missing. Not the sign-in: 2.0 gets that once the container's copy has ended.
 set -u
-cd "$(dirname "$0")" || exit
+check() {
+	missing=
+	[ -w . ] || missing="$missing; $PWD, writable"
+	command -v python3 >/dev/null || missing="$missing; python3"
+	timeout 30 "${HAIKU_CLAUDE:-claude}" --version >/dev/null 2>&1 || missing="$missing; a claude that starts"
+	[ -z "$missing" ] || { echo "haiku: missing: ${missing#; }" >&2; return 1; }
+}
+[ "${1:-}" != check ] || { check; exit; }
 command -v python3 >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#python3 || exit
-exec python3 -I ./serve.py
+HAIKU_DIR=$PWD exec python3 -I "$(dirname "$0")/serve.py"

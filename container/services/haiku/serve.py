@@ -1,6 +1,7 @@
-"""haiku: one short Claude Haiku call for Neomoon, made with this container's Claude sign-in.
+"""haiku: one short Claude Haiku call for Neomoon, made with the Claude sign-in of the manager's container.
 
-Neomoon's container has no Claude sign-in, so this runs in the manager's container and the
+Neomoon's container has no Claude sign-in, so this runs in the manager's, or in a sandbox of 2.0 that has
+taken over that sign-in (core/neomoon/sandbox/service.py), and the
 Neomoon (and the Neomoon gateway, for a phone) asks it over the Unix socket HAIKU_DIR/sock,
 HTTP, one request:
 
@@ -12,23 +13,25 @@ Nothing else is answered: another method, path, key or type is refused, as is a 
 HAIKU_RATE (default 30) a minute. The model is fixed.
 
 The call is made by Claude Code (`claude -p`, HAIKU_CLAUDE names the program), so with the
-sign-in of this container and nothing of it in here. The turns of one process share their
+sign-in it finds in its home and nothing of it in here. The turns of one process share their
 context, so each request gets a process of its own, which answers it and ends: no request sees
 another's text. It runs without tools, customizations or a stored session, in the empty
 directory HAIKU_DIR/empty, and Neomoon's hooks skip it (NEOMOON_ASK); the request goes in on
 stdin, never in the arguments. The request's `system` leads the user turn as an <instructions> block. The model
 thinks before it answers and Claude Code caps thinking and answer together (CLI_TOKENS);
 an answer cut at that cap is returned as far as it got. A process that has not answered in
-HAIKU_TIMEOUT (default 20) seconds is killed.
+HAIKU_TIMEOUT (default 20) seconds is killed. While one runs the file HAIKU_DIR/busy is locked: it may be
+renewing the sign-in, and whoever stops this waits for it.
 
 Of an answer only the text leaves; of an error only its status.
 
 Every container of the user shares ~/claude and the uid, so any role can ask: the limits above
 are what a caller gets. The log has one line per request: size, status and
-milliseconds; never a prompt or a reply.
+milliseconds; never a prompt or a reply. One more says that the sign-in has ended.
 """
 
 import collections
+import fcntl
 import json
 import os
 import socketserver
@@ -155,6 +158,8 @@ def ask(system, prompt):
         return "".join(said)
     if result is None or result.get("is_error") or not isinstance(result.get("result"), str):
         status = result.get("api_error_status") if result else None
+        if status == 401:
+            print('haiku: error: the Claude sign-in has ended (docs/operating.md, "A service in 2.0")', flush=True)
         raise Reject(502, line(f"Claude Code gave an error {status if type(status) is int else ''}"))
     if not result["result"]:
         raise Reject(502, "Claude Code gave no text")
@@ -206,7 +211,9 @@ class Handler(BaseHTTPRequestHandler):
             system, prompt = validate(self.rfile.read(size))
             if not self.server.rate.take():
                 raise Reject(429, f"over {self.server.rate.limit} requests a minute")
-            text = ask(system, prompt)
+            with open(DIR / "busy", "a") as busy:
+                fcntl.flock(busy, fcntl.LOCK_SH)
+                text = ask(system, prompt)
             self.answer(200, {"text": text, "latency_ms": round((time.monotonic() - t0) * 1000)})
         except Reject as no:
             status = no.status
