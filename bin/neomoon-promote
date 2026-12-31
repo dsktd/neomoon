@@ -171,7 +171,8 @@ def red_main(svc, sha, repo=ROOT):
         known = json.loads((svc / "neomoon/merge-queue/baseline.cache").read_text())
     except (OSError, ValueError):
         return None
-    return f"it fails its gate since {known['sha'][:12]}: {known['lines'][0]}" if known["lines"] and has(sha, known["sha"], repo) else None
+    since = known.get("since") or known["sha"]
+    return f"it fails its gate since {since[:12]}: {known['lines'][0]}" if known["lines"] and has(sha, since, repo) else None
 
 
 def check(sha, soak, repo=ROOT, svc=None):

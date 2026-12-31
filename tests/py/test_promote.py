@@ -82,13 +82,15 @@ class PromoteTests(unittest.TestCase):
         """What neom-land knows of main's gate."""
         cache = self.svc / "neomoon/merge-queue/baseline.cache"
         cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps({"sha": sha, "lines": lines}))
+        head = git(self.repo, "rev-parse", "main")  # looked at again there
+        cache.write_text(json.dumps({"sha": head, "lines": lines, "since": sha}))
 
     def test_a_main_known_to_be_red_is_refused_until_a_landing_passes(self):
         self.red(self.shas[1], "a.sh: sh -n: bad")
         code, msg = pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="hotfix")
         self.assertEqual((code, self.good()), (1, None))
         self.assertIn("a.sh: sh -n: bad", msg)
+        self.assertEqual(self.run_promote(self.shas[1])[0], 1)
         self.assertEqual(self.run_promote(self.shas[0])[0], 0)  # from before it
         self.red(self.shas[2])
         self.assertEqual(self.run_promote()[0], 0)

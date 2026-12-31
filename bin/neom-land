@@ -374,7 +374,10 @@ def baseline():
     if got and got.get("sha") == sha:
         return set(got["lines"])
     lines = gate_failures(str(REPO))
-    write(cache, {"sha": sha, "lines": sorted(lines)})
+    # a promote may ask for a commit between the first red main and this one
+    since = got.get("since") if got else None
+    since = since if since and is_ancestor(since, sha, REPO) else sha
+    write(cache, {"sha": sha, "lines": sorted(lines), **({"since": since} if lines else {})})
     if lines:
         main_red(sha, lines)
     return lines

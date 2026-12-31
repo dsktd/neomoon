@@ -142,12 +142,14 @@ class QueueTests(unittest.TestCase):
 
     def test_main_is_gated_once_per_sha(self):
         (self.repo / "fail").write_text("old.el:1: broken\n")
+        first = git(self.repo, "rev-parse", "main")
         for name in ("b", "c"):
             wt = self.branch(name)
             (wt / "fail").write_text("old.el:1: broken\n")
             self.assertEqual(self.land(name, wt, "wait", "60").returncode, 0)
         # b: branch + main; c: branch only (main moved with b, so main again once); a third gate of main would show here
         self.assertEqual(self.runs().count("repo"), 2)
+        self.assertEqual(json.loads((self.mq / "baseline.cache").read_text())["since"], first)
         self.assertEqual(self.excused(), [("old.el:1", "excused")] * 2)
 
     def test_a_failure_that_passes_on_one_retry_is_flaky_and_logged(self):
