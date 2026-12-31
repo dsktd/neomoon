@@ -1452,11 +1452,15 @@ What came while it was hidden is drawn first: the view's own hook runs later."
     (with-current-buffer buf (goto-char (window-point window)) (push-mark) (goto-char at))
     (set-window-point window at)))
 
+(defvar-local neomoon-transcript--left nil
+  "The reply that gU left unread: point reads it only once it has been elsewhere.")
+
 (defun neomoon-transcript--read ()
   "After a command: point on the first unread chat reply, not in Live, reads it.
 One at a time (the user, 12-18): a reply is read only when the one before it
 is, so point far ahead marks nothing."
-  (when-let* ((cell (neomoon-view-cell "unread")) ((eq (window-buffer) (current-buffer)))
+  (unless (equal neomoon-transcript--left (neomoon-view-key-at (point))) (setq neomoon-transcript--left nil))
+  (when-let* (((not neomoon-transcript--left)) (cell (neomoon-view-cell "unread")) ((eq (window-buffer) (current-buffer)))
               (ids (nth 2 (nth 1 cell))) (at (neomoon-view-pos (car ids)))
               ((<= at (point) (1- (or (and (cdr ids) (neomoon-view-pos (cadr ids))) (neomoon-view-pos "rule:chat") (neomoon-transcript--middle))))))
     (neomoon-transcript--catchup-mark (car (split-string neomoon-view-arg)) (car ids))))
@@ -1546,10 +1550,13 @@ stays unread.  As with point, none is read before the one before it."
     (goto-char (car (or (seq-find (lambda (u) (> (car u) (point))) all) (car all))))))
 
 (defun neomoon-transcript-unread-clear ()
-  "gU: mark the replies up to point read, all of them from the message you write."
+  "gU: mark the replies above the one at point read.
+From the message you write it is all of them."
   (interactive)
-  (let ((above (seq-take-while (lambda (u) (<= (car u) (point))) (neomoon-transcript--unread-drawn))))
+  (let* ((here (neomoon-view-key-at (point)))
+         (above (seq-take-while (lambda (u) (and (<= (car u) (point)) (not (equal (cdr u) here)))) (neomoon-transcript--unread-drawn))))
     (unless above (user-error "Nothing unread above"))
+    (setq neomoon-transcript--left here)
     (neomoon-transcript--catchup-mark (car (split-string neomoon-view-arg)) (cdar (last above)))))
 
 (defun neomoon-transcript--held (key)

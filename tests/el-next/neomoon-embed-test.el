@@ -192,12 +192,14 @@
     (neomoon-view-render)
     (neomoon-embed-test--keys "g u")
     (should (= (point) (neomoon-view-pos "a3")))
-    ;; g U there reads all, and the message is as it was
+    ;; g U reads those above point's, which stays unread while point is on it; from the message all, and that is as it was
     (neomoon-embed-test--load "Done." "Two." "Three." "Four." "Five." "Six.")
-    (goto-char (neomoon-view-pos "a4"))
+    (goto-char (neomoon-view-pos "a5"))
     (neomoon-transcript-unread-clear)
     (should (equal (neomoon-transcript--catchup-marker "r") "a4"))
     (neomoon-view-render)
+    (forward-char) (neomoon-transcript--read)
+    (should (equal (neomoon-transcript--catchup-marker "r") "a4"))
     (neomoon-talk-reply)
     (neomoon-embed-test--keys "<escape>")
     (should (equal (neomoon-transcript--catchup-marker "r") "a4"))   ; two are left: the box reads neither
