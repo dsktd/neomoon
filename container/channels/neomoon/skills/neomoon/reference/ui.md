@@ -31,7 +31,7 @@ A transcript's header says how full the session's context is, first in the line 
 name), at the right end after the name for another one (`15% · 150k` with a bar; from 70 % of the way to a
 compaction in the warning colour, from 90 % `compacts soon`, after a compaction its time until the next reply; a phone has the
 percentage only). A session is compacted at 60 % of its window, of which at most 666k tokens count: at 400k with a
-window of 1M, at 120k with one of 200k (`managed-settings.json`). Before that a headless role chooses: at 300k
+window of 1M, at 120k with one of 200k (`managed-settings.json`). Before that a headless or 2.0 role chooses: at 300k
 a line tells it once how full it is, and a reply that ends with the line `<!-- compact: what to keep -->`
 (not drawn) has it compacted once the turn has ended, and then goes on with the work that is open. A click there, or `C-c n %`, shows in the stage region what takes the space, the largest first; a button goes to each
 piece. The total is exact, the parts are estimates. In the text a line says where the session was compacted (the `/compact` message that asked for it is not drawn), and one where its process started or restarted (in place of the opening message and its "ready"); what is

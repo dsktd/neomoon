@@ -12,7 +12,7 @@ One check per container, host fact, service and component, in the areas Containe
 Services, Neomoon, Roles and Data. A status is `ok`, `warn`, `fail` or `unknown` (cannot tell
 from here, or off on purpose); a check that is not ok carries one line of what to do, and
 `open` names the log or state file behind it. Start here when something seems off, before
-reading logs by hand. On the host the same is `neom doctor [--all] [--json]` (any failure on the host sends the Manager a `doctor-ask` bus alarm naming a report file: failed checks, the last `neom emacs ping`, the Neomacs log tail); through the emacs MCP tools
+reading logs by hand. In a 2.0 sandbox it reports on the sandbox, not the machine. On the host the same is `neom doctor [--all] [--json]` (any failure on the host sends the Manager a `doctor-ask` bus alarm naming a report file: failed checks, the last `neom emacs ping`, the Neomacs log tail); through the emacs MCP tools
 it is `doctor_get` (`problems yes` leaves out what is ok), and Neomoon's view `neomoon-health-doctor` shows the checks that are not ok as the stage scene `doctor`.
 
 The Wayland socket of a container with a display (`/run/claude-wayland.d/wayland-0`) is a filtered
@@ -46,66 +46,30 @@ within the hour.
 
 ## Updating
 
-The update is the user's home-manager switch or the host's pin (`docs/updates.md` has pin, auto-follow, `fromStore` and the roll in full). New launcher code arrives as a staged image: a role that uses nothing of what changed (only the editor's elisp, docs or host code) keeps its container for good, one that works (a turn, an agent, a command of a minute or more) keeps its container while the others go ahead, and the host recreates it once it has been quiet for 5 minutes (the manager gets an `update-ready` alarm instead and recreates itself when it is ready); a failed build arrives as `update-failed` (`~/claude/.services/update/stage.log`). The host commands, for the user:
+The update is the user's home-manager switch or the host's pin. What it does to running roles, the
+health gate, rollbacks, `failed-<role>.log` and the `update-*` alarms are in `docs/updates.md`. A 1.0
+mechanic woken for a failed roll may fix code under `container/`, then asks the host with
+`claude-mechanic-request retry|rollback <role> "<reason>"`.
 
-```nu
-neom internal image show              # staged and running image, each role's current and previous image
-neom internal image retry <role>      # recreate one role on the current image and gate it
-neom internal image rollback <role>   # recreate one role on its previous image
-neom container restart       # recreate the containers on the current image (--force when busy)
-```
+A session asks the host through request files in `~/claude/.services/host/requests/`, written only
+by the tools (`claude-mechanic-request`, `neom-report`, `neom-turn`), and reads the answer in
+`host/results/<id>.json`. No answer within seconds: the host service is not running, ask the user
+for `neom host show`.
 
-What a session asks of the host goes through one place: a request file in
-`~/claude/.services/host/requests/` (`{"id", "kind", "from", "ts", "args"}`), answered by the host
-service in `~/claude/.services/host/results/<id>.json` (`state`, `ok`, `text`). Do not write
-these by hand; the tools do: `claude-mechanic-request restart|retry|rollback` (kinds `restart`,
-`role`), `neom-report` (`report`) and `neom-turn` (`build`). Each kind
-keeps its checks and rate limits. No answer within a few seconds means the host service is not
-running: ask the user for `neom host show` on the host.
-
-From inside the container:
-`sh /opt/neomoon/request-update.sh [force]` asks the host to recreate this container on the
-current image (a staged one is taken then). It brings no new code and builds nothing. The
-container and everything in it end at once (background jobs included); you resume with
-`--continue`. Save your work and tell the user before you run it. It refuses while the
-container is still starting. When the build queue runs a job, it first waits up to 10 minutes for
-that job (`claude-services drain`), so run it in the background.
-
-A recreate is a roll: the manager's container first, then the other role containers one at a
-time, the mechanic's last, each checked against a health gate (running and passing its own health
-check within `update.gate_seconds` of the host config, 180 by default). A role that fails is
-tried once more after 30 s (roles already up on the new image are left alone); failing again
-stops the roll; the roles after it keep running on the old image. What the failed container left
-behind is in `~/claude/.services/update/failed-<role>.log`, `update/state` reads
-`failed <time> <role> <outcome>`, and the mechanic is woken to repair it: it may fix code under
-`container/`, then ask the host to `retry` that role (twice at most) or to `rollback` it to its
-previous image (`claude-mechanic-request retry|rollback <role> "<reason>"`; the host checks the
-role, the checkout and a rate limit). When the mechanic is the role that failed, or the host has
-none, the role goes back to its previous image by itself, once. The supervisor hands a role it
-gave up on to the same path. When nothing is left to try, the manager gets an `update-failed`
-alarm, or the user a desktop notification when the manager is down; a rollback arrives as
-`update-rolled-back`. Each role's previous image is kept as `claude:previous-<role>`.
-
-A recreate asked from inside (`request-update.sh`) waits for the mechanic's watch to answer a
-hello first; `--force` overrides. The host side gates on the containers' podman health checks only.
-
-Recreating several roles is staggered so an agent always answers: the manager alone first, until it
-passes its health gate (`update.gate_seconds`); only then the other roles, the mechanic
-among them. Every recreated container, the editors' too, must pass its gate. A manager that does not come back
-healthy leaves the mechanic and the other roles running untouched. A failure in a
-`neom container restart` takes the same way out as one in a roll: `failed-<role>.log`, the mechanic woken,
-else the previous image. A good restart wakes nobody. Before recreating one agent's
-container alone (`neom container restart <role>`), the host waits for every other running
-agent's container to pass its gate, so the manager and the mechanic are never down at once. This
-holds for `neom container restart`, the update roll and a retry.
+In a 1.0 container `sh /opt/neomoon/request-update.sh [force]` recreates it on the current image. It
+brings no new code. Everything in the container ends, background jobs too, and you resume with
+`--continue`: save your work and tell the user first. It waits up to 10 minutes for a running build
+job, so run it in the background.
 
 ### Live reload
 
-Landed Elisp reaches a running daemon through `live reload` (`neomoon-reload` of `container/emacs-next/neomoon-live.el`:
-the changed files in dependency order, then every view drawn again): call `live_reload`, read `live_result` (state,
-files loaded, errors, milliseconds). It always goes to DEV, whichever slot the user is in; the
-stable slot takes a promoted commit by `good apply` (`bin/neomoon-promote`, `docs/emacs-next.md`). Do not reload
-landed files one by one with `load_file`.
+Landed Elisp reaches a running daemon through `live reload` (`neomoon-reload` of
+`container/emacs-next/neomoon-live.el`: the changed files in dependency order, then every view drawn
+again): in a 1.0 container call `live_reload`, then read `live_result` (state, files loaded, errors,
+milliseconds). The 2.0 operator runs `python3 /opt/neomoon/mechanic/editor reload` (`errors` prints
+the error list); the 2.0 manager asks the operator. It goes to the slots with live code; the stable
+slot takes a promoted commit by `good apply` (`bin/neomoon-promote`, `docs/emacs-next.md`). Do not
+load landed files one by one.
 
 ## Landing gate and release check
 
@@ -115,8 +79,8 @@ landed files one by one with `load_file`.
 
 ## The repair lease (editing the launcher checkout)
 
-The launcher checkout is edited by at most one session at a time (the manager and the
-mechanic both commit to its `main`). Before editing it, run
+The launcher checkout is edited by at most one session at a time (in 1.0 the manager and the
+mechanic both commit to its `main`; on 2.0 the manager only reads it). Before editing it, run
 `python3 ~/claude/_tools/neomoon/bin/neom-lease take <role> "<what you change>" [wait <seconds>]`: it
 creates `~/claude/.services/mechanic/lease` (`{"holder","since","scope"}`) atomically and fails
 if another holder has it under 2 hours old (`wait` polls). When your change is committed run
@@ -137,15 +101,11 @@ You cannot push, so say what needs pushing (the user pushes from the host).
 
 ## Routines for any session
 
-How each is done; the rules themselves are the playbook's.
+The rules themselves are the playbook's. Never take `locks/build.lock` yourself.
 
-- **Live reload.** Call the Emacs MCP tool `live_reload` (`{from_rev?, to_rev?, files?}`, returns at once), then read `live_result` until it shows the files and any error. Do not `load_file` landed files one by one.
 - **Editor bugs.** Every Neomoon Emacs bug gets a tracker entry: `tracker add repo <repo> title "<title>" tags editor-bug,errorwatch` (`errorwatch` for those the error watch caught). When the fix lands, add a note with the commit (`tracker note <id> "<commit>: <what>"`). Close it (`tracker state <id> DONE`) only after a live check: `live_result` clean and the behaviour seen, or the focused test run in the live daemon.
-- **Builds take turns.** Run every build as `neom-turn -- <cmd>`, in the background: one runs at a time on the host, in the order of the queue, and the user can pause them. It says on stderr what it waits for; output and exit code are the command's. The board shows the build and its wait, as with `neomoon-track`, so it needs no tracker of its own. Never take `locks/build.lock` yourself.
-- **Long commands on the board.** `/opt/neomoon/cmd/neomoon-track [--title "<title>"] -- <cmd>` shows a command as a `cmd` task with its elapsed time, last output line, progress and exit code. `x` on the row stops one that runs in the background.
 - **The work queue.** A queued item is a prepared agent: a tracker NEXT entry with `:AGENT:` (type: implementer, researcher, triforce-lab, ...), `:BRIEF:` (the brief text, or the path of `~/claude/briefs/<id>.md`) and optional `:MODEL:`. The tracker is the one source of waiting work: Neomoon's Next view (`neomoon-board-next`) shows every NEXT entry, each with its owner (`:OWNER:`, else the manager), one line each until an agent takes one (`task: <id>` in its brief) or it turns DOING. The user opens a queued agent's brief with B (P pins the focus), orders with M-k/M-j or M-up/M-down, S marks one go-now (top of the queue and the flag `:GO:`), x drops (`docs/emacs-ui.md` and the skill's `ui.md` have the keys). They go as soon as they can: the budget governor's `budget` alarm with `+N slots` ends its first line with `next: #ID title` and its second line is that entry as JSON (the `tracker next` entry, brief included); an entry marked go-now alarms within 20 s (`go now (the user asked for it); next: #ID title`), slots or not. The `budget` alarm comes when more slots are free than the manager was told of (the usage forecast's slots less the agents at work), and again every 15 minutes while they stay free and work is queued. `tracker next` prints the manager's queue in order as JSON (entries another role owns, the mechanic's, are left out) (each entry has `agent`, `brief` (the text; `brief-file` names the file), `model`, `go`); `tracker go <id>` flags go-now and moves it to the top; `tracker move <id> up|down|top|bottom` reorders; `tracker state <id> next` puts an entry last and any other state clears its order.
   **Your routine on a slots (or go now) alarm naming a queued item:** take the JSON of the alarm (or run `tracker next` and use its first entry), launch a subagent of the entry's `agent` type (with its `model` when set) whose prompt is the `brief` text plus a line `task: <id>`; the agent hook sets the entry DOING (it leaves the queue and the live agent row, with its wisp, takes its place). Launch one item per slot advised; with no `agent` use implementer.
-- **Decisions.** The user's decisions go into the decision log, `~/claude/context/decisions.org`, one entry each; read it before asking the user something already answered. Never put secrets or security details in it.
 
 ### What the user runs without a Claude in the loop
 
@@ -216,7 +176,8 @@ A role stays inside its job: read its guide (`container/<role>/CLAUDE.md`, the `
 Report from where you are: `neom-report ...` (`bin/neom-report`) writes
 a `report` request for the host service and the host files it with its own token,
 which never enters the container. You get the answer (the issue number, or why it was refused)
-within about a minute; at most 20 filings or replies an hour.
+within about a minute; at most 20 filings or replies an hour. On 2.0 the manager and the operator
+can; another role tells the user.
 
 ```nu
 neom-report [file] <title> [with logs]   # body from stdin
@@ -247,19 +208,17 @@ manager gets one alarm line when a report opens or closes.
 
 ## Neomoon 2.0
 
-The user moves a host with `neom move` (`check` first, `back` to undo), on the host alone, its custom roles too (what one sees there and how
-folders and tools are declared: `docs/custom-roles.md`, "On 2.0"); what it does, the
-starter's units, `neomoon-v2-add`, the queue (`neomoon-pueue`, on the host alone) and the build of each landing (`v2Trial.stageFrom`) are in `docs/operating.md`, "Neomoon 2.0". For a role signed in there, `neom container restart <role>`
-also restarts its 2.0 session (the phone's recreate does not), and `neom session attach <role>` (host only) follows it and says what is
-typed as the user's words. 2.0 has no
-session modes or sign-in from the editor yet, and says so.
+The user moves a host with `neom move` (**host**; `check` first, `back` to undo). What it does, the
+generations (`neomoon-v2-add`), the build queue and the services and editor slots that 2.0 runs are
+in `docs/operating.md`, "Neomoon 2.0"; a custom role there is in `docs/custom-roles.md`, "On 2.0".
 
 ## Secrets the user types
 
-Never ask for a secret in chat. Draw the secret widget: the link `[Cachix write token](neomoon:secret/cachix-token)`, or `(secret cachix-token "Cachix write token")` in a `widgetry` block. Its button asks in the minibuffer, hidden; the text goes only into the inbox `/run/claude-secrets/<slot>` (0600), and the role gets `[set <slot>=saved on <uuid>]`, never the text. Only the desktop's editor can write the inbox and only the Manager can read it: another role asks the Manager to place it, and on a phone the button is off. Then place it with `python3 ~/claude/_tools/neomoon/bin/claude-secret take <slot> to <slot>` (`list` shows names, sizes, ages, never contents). Slots are an allowlist, each with one destination, e.g. `cachix-token` goes to `~/.config/cachix/token`; a slot not in `ALLOW` of `bin/claude-secret` is refused, so add it there first.
+Never ask for a secret in chat. This works in 1.0 containers only: no 2.0 sandbox has the inbox. Draw the secret widget: the link `[Cachix write token](neomoon:secret/cachix-token)`, or `(secret cachix-token "Cachix write token")` in a `widgetry` block. Its button asks in the minibuffer, hidden; the text goes only into the inbox `/run/claude-secrets/<slot>` (0600), and the role gets `[set <slot>=saved on <uuid>]`, never the text. Only the desktop's editor can write the inbox and only the Manager can read it: another role asks the Manager to place it, and on a phone the button is off. Then place it with `python3 ~/claude/_tools/neomoon/bin/claude-secret take <slot> to <slot>` (`list` shows names, sizes, ages, never contents). Slots are an allowlist, each with one destination, e.g. `cachix-token` goes to `~/.config/cachix/token`; a slot not in `ALLOW` of `bin/claude-secret` is refused, so add it there first.
 
 ## The mechanic's queue and restart protocol
 
 The mechanic is also the standing Neomoon improver. Add work with `claude-mechanic-request queue add bugfix|feature|chore "<title>" ["<detail>"]` (`queue show [all]`, `queue next`, `queue done <id> "<note>"`): each item is a tracker entry under neomoon with `:OWNER: mechanic`, priority A, B or C for bugfix, feature, chore, state NEXT (DOING while it works on it, DONE with the note), so it shows in Next with the rest of the waiting work, and its id is the tracker id. The old `~/claude/.services/mechanic/queue.jsonl` is history: `queue import` copied its open items once (the entry's `:QUEUE:` names the old id; a rerun skips them); it takes the top item when idle, works in its own worktree, lands with `neom-land <branch> <worktree> as mechanic` and sends one report per item. Repairs preempt it. A host script whose run failed (a switch, for one) hands its log over as a repair with `python3 ~/claude/_tools/neomoon/bin/claude-mechanic-request repair "<what failed>" log <logfile>` (the log's tail is kept under `mechanic/logs/`, `from` is `host`). Before any restart or Neomacs restart it sends a `restart-wanted` alarm (id, what, why, what it cuts) and waits: answer `claude-mechanic-request restart go <id>` (or `go any`, also usable unasked) or `restart wait <id>` (it asks again later).
 
-The mechanic covers for the manager during an outage. Its watch runs `container/mechanic/takeover tick`: after a stale or missing manager heartbeat for 20 minutes (`MECHANIC_TAKEOVER_SECONDS`), outside an update or a fresh boot, it opens a takeover (`mechanic/takeover.json`) and wakes the mechanic with `takeover`. The mechanic reads `takeover brief` (running agents, open task records, session todos, pending questions, and the user's bus lines to the manager, these only while the takeover is open), tells the user in plain text and does safe work only (no release, push, destructive host request or lease taken from a live holder). When the heartbeat is fresh again it gets `handback` and runs `takeover handback "<note>"`. If it has not done so 15 minutes later, the watch runs it itself. As the manager you then get a `handback` bus line naming `mechanic/handbacks/<UTC>.md` (what it did and what is open), and any lease it held is released. During the takeover the mechanic is the user's stand-in: it reads the decision log (`~/claude/context/decisions.org`) and the open tracker before answering, and the user's channel messages and widget clicks that land on the manager's bus line are its to answer. A manager that still beats but hangs (its channel listener keeps the heartbeat fresh) is caught by a second, conservative signal: for `MECHANIC_STUCK_SECONDS` (1800) the busy count `manager/busy` is above 0, `manager/stream/stream.jsonl` has not grown and the user's bus line to the manager has no line back. The mechanic then gets one `takeover-suspect` alarm per unanswered line, tells the user and offers the restart (the doctor page's held Restart, or `neom`); it does not take over or act on the user's messages.
+The mechanic covers for the manager during an outage (a 2.0 operator leaves `takeover handback`
+to its old container). Its watch runs `container/mechanic/takeover tick`: after a stale or missing manager heartbeat for 20 minutes (`MECHANIC_TAKEOVER_SECONDS`), outside an update or a fresh boot, it opens a takeover (`mechanic/takeover.json`) and wakes the mechanic with `takeover`. The mechanic reads `takeover brief` (running agents, open task records, session todos, pending questions, and the user's bus lines to the manager, these only while the takeover is open), tells the user in plain text and does safe work only (no release, push, destructive host request or lease taken from a live holder). When the heartbeat is fresh again it gets `handback` and runs `takeover handback "<note>"`. If it has not done so 15 minutes later, the watch runs it itself. As the manager you then get a `handback` bus line naming `mechanic/handbacks/<UTC>.md` (what it did and what is open), and any lease it held is released. During the takeover the mechanic is the user's stand-in: it reads the decision log (`~/claude/context/decisions.org`) and the open tracker before answering, and the user's channel messages and widget clicks that land on the manager's bus line are its to answer. A manager that still beats but hangs (its channel listener keeps the heartbeat fresh) is caught by a second, conservative signal: for `MECHANIC_STUCK_SECONDS` (1800) the busy count `manager/busy` is above 0, `manager/stream/stream.jsonl` has not grown and the user's bus line to the manager has no line back. The mechanic then gets one `takeover-suspect` alarm per unanswered line, tells the user and offers the restart (the doctor page's held Restart, or `neom`); it does not take over or act on the user's messages.

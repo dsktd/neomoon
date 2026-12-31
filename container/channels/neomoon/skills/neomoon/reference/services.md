@@ -1,5 +1,7 @@
 # Services, the proxy, the edge and the small helper services
 
+A 2.0 role has no `claude-services` and reaches only the host services at the end of this file.
+
 ## Services and the proxy
 
 A service is a directory `~/claude/.services/<name>/` with an executable `run` that stays in
@@ -162,8 +164,10 @@ Its port answers at `127.0.0.1:<port>` in every role's container (one tool, shar
 wait for the port in the background. Stop it when the work is done. A recreate of this container leaves it running, and
 a stop on the host stops it here too. You cannot add one: tell the user which unit and port to declare.
 
-On 2.0 the port answers at the same address in the manager's and the mechanic's sandbox, from their next start after it was declared. There
-it accepts a connection even while the service is down and then closes it: only an answer means that it runs. Without
-`claude-services` there, those two start and stop it with `python3 -I /opt/neomoon/host-service ask <name> start` (or `stop`): exit 0 when the host took
-it, which is before the service answers. With `ask <name> start|stop|restart` they also change a service of the manager's container
-that the user listed in `programs.neomoon.roleServices`; any other is refused.
+On 2.0 the port answers at the same address in the sandbox of the manager, the operator and a role
+whose `session.host_services` names it, from its next start after it was declared. It accepts a
+connection even while the service is down and then closes it: only an answer means that it runs. The
+manager and the operator start and stop it with
+`python3 -I /opt/neomoon/host-service ask <name> start|stop` (exit 0 when the host took it, which is
+before the service answers), and with `ask <name> start|stop|restart` change a service of the
+manager's container that the user listed in `programs.neomoon.roleServices`.

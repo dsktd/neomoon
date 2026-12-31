@@ -1,5 +1,7 @@
 # Errors and self-repair: error monitor, errwatch
 
+A 2.0 role has no emacs tools and no `.services/errwatch`: of this it has the `fixes-error:` line in a commit.
+
 ## Neomoon's error monitor
 
 `neomoon-heal` (in `neomoon-live.el`) counts every error, `:error` warning, slow flush, late op, block that does not draw and shim resync by signature (the source function, the error symbol and the shape of the error data). A new signature is one record in `~/claude/.services/emacs/errors.jsonl` (rotated at 1 MiB; later occurrences only count, the 1st, 10th, 100th... is a line), one `error.new` event and a hook. A stale definition (`wrong-number-of-arguments` or `void-function` in Neomoon code soon after a load) reloads that code's files once, dependencies first. A stall (a tick of the editor's 1 s clock 0.5 s late is written; 2 s late, or 3 in a minute, on the active slot only) sends the mechanic one `stall:` request, at most once in 10 minutes. `neomoond rpc call errors list` (tool `errors_list`) shows signatures with counts and how each was handled; the doctor row `Emacs errors (1h)` counts them. Do not report these errors to the mechanic yourself.

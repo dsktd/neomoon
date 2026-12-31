@@ -8,7 +8,7 @@ most 500 printable characters, line under 4 KiB; the file rotates to `inbox.<dat
 1 MiB). `from` is `$NEOMOON_ROLE`, else `$CLAUDE_ROLE`, else `host`. A delivery problem prints one
 line on stderr and exits 0; a usage error exits 2. `neom-msg tail <to> [n]` shows the last lines.
 The user's own words to a role are files under `bus/<role>/user/<device>/`, written only by
-Neomoon (and by `neom in` on the host): every container, the role's own included, sees those directories read-only. The role's
+Neomoon (and by `neom in` on the host): a role that sees those directories, its own too, has them read-only. The role's
 reader marks what it did with each in `bus/<role>/user-state/<device>/{sending,claimed,failed}/`
 (rw for that role only); Neomoon prunes delivered messages from the box.
 Neomoon's own requests to the manager (question asks, `agent-message`) go only over the bus. A message no Neomoon consumer can use is appended to `bus/unhandled.jsonl` (`{ts,inbox,id,alarm,why,msg}`; only `container/session-view` writes it).
@@ -146,61 +146,21 @@ from=... id=...>`; `reader-ok` is touched every minute while it reads. Everythin
   in its `wake.env` (default `scheduler`). A custom role's key, which no named server has, is
   served by the generic `role` server: its events arrive as `<channel source="role">`.
 
-## Session mode: terminal or headless (experimental)
+## Session mode: terminal or headless (experimental, 1.0 only)
 
-A role's session runs in one of two modes:
+A role's session runs as `terminal` (Claude Code's own interface in its tab, the default) or
+`headless` (`claude -p` behind `neomoond session broker`): `neom role mode <key> [headless|terminal]`
+on the host, `sh /opt/neomoon/session-mode <key> <mode>` in a container. Do not flip a role without
+the user's say-so; flipping your own ends your turn. A headless call outside the allowlist is denied
+at once. Files, keys and recovery: `docs/operating.md`, "Session mode".
 
-- `terminal` (the default): Claude Code's own interface in the role's tab.
-- `headless`: `claude -p` on stream-json behind `neomoond session broker`. Everything it emits
-  goes to `~/claude/.services/<role>/stream/stream.jsonl`; the broker also folds the text
-  deltas into `stream/live.json` (`{turn, text, state: idle|streaming|done, tool, thinking, at}`; written
-  atomically at most 10 a second; live after the broker restarts, i.e. the next image roll or
-  mode flip) and Neomoon, the phone gateway (restart the `neomoon-gateway` service) and the
-  tab all read that file instead of folding the stream; Neomoon shows the session's
-  transcript as before plus the turn in progress, token by token; the role's tab shows a
-  read-only rendering of the stream (`container/session-view`). The user's messages arrive
-  through the channels as before, permission prompts never wait: nothing can allow one in headless
-  mode, so a tool call outside the role's allowlist is denied at once with a message that names
-  the allowlist and `neom role mode <role> terminal` (only an AskUserQuestion waits for its
-  answers, 5 minutes at most). A headless role needs every tool it uses in `permissions.allow`,
-  or a permission mode that allows it without a prompt: `session.permission_mode` in the role's
-  host-local file (home-manager `roleSettings.<key>.session.permission_mode = "auto"`) is passed
-  as `--permission-mode` at every start, terminal and headless; a project settings file's
-  `defaultMode` is not honoured for that. The broker lists the session's background tasks, its subagents' included, for the board.
-  An idle-session recycle (`role-recycle`) makes the next start fresh, the Manager's compact
-  request (the relay's) sends `/compact` as a turn when none runs, the broker also compacts by itself at a quiet moment (manager only), and an AskUserQuestion
-  shows on the approve card as one button per option (several questions or multi-select: pick,
-  then Send); Decline denies it.
-
-The mode is the first line of `~/claude/.services/<role>/session-mode` when that file exists,
-else `session.mode` of the role's manifest (its host-local file first). Flip it live, on the
-host or in a container:
-
-```nu
-neom role mode <key>                      # the mode asked for and the one running
-neom role mode <key> headless             # or terminal
-sh /opt/neomoon/session-mode <key> headless  # the same inside a container, waits for the flip
-```
-
-The role's `start.sh` notices within a few seconds, ends its claude on its own terms and
-resumes the same session id in the other mode: no recreate, the turn in progress is
-interrupted, and the first prompt is sent only to a new session, never on a resume or a claude
-respawn. Do not flip a role
-without the user's say-so; flipping your own session ends your turn.
-
-Reaching a headless role: its tab runs `session-view <role>` (also usable in any container
-shell), a plain-text follow of its stream. On a terminal you talk through it: type a line and RET
-sends it as the user's words, C-g interrupts the running turn, C-u clears the line, C-d on an empty
-line leaves. ESC c is the escape: it writes
-`terminal` to the role's session-mode and the container restarts in Claude Code's own interface.
-A bare ^C does nothing. Neomoon's compose buffer routes
-to a headless role, the Manager included, through its stream FIFO. Schedules take a `role` column
-(`neomoond sched add <name> --cron ... --prompt ... --role <key>`); a fire is skipped, with a logged
-reason, when that role is quiet or over its budget (its share of the 7-day rate-limit window: `share_7d` in `~/claude/.services/budgets/<role>.json`, see `claude-usage db budgets`).
+Schedules take a `role` column (`neomoond sched add <name> --cron ... --prompt ... --role <key>`); a
+fire is skipped, with a logged reason, when that role is quiet or over its budget (`share_7d` in
+`~/claude/.services/budgets/<role>.json`, see `claude-usage db budgets`).
 
 ## Host terminal and session shim
 
-- **Host terminal** (`neomoon-term run|off|private`, host only): the user's own shell under a pty. **The rule for a host command:** when the user has to run one, propose it with the emacs tool `term_propose` (`text` one line, `why` a short reason) instead of only writing it out, then read what happened with `term_read`. Still write the command in your reply as a one-line ` ```nu ` block: it is the fallback, and it gets a Run on host button that proposes the same line. You never press RET and no button does: the user reads the command in the terminal and runs it. Send one line (`;` between commands); read `last_proposal` in `state.json` before proposing again. Private mode pauses the mirror; do not ask to bypass it. Limits and the mirror: `docs/host-term.md`.
+- **Host terminal** (`neomoon-term run|off|private`, host only): the user's own shell under a pty. **The rule for a host command** (a 1.0 container, which has the tool): when the user has to run one, propose it with the emacs tool `term_propose` (`text` one line, `why` a short reason) instead of only writing it out, then read what happened with `term_read`. Still write the command in your reply as a one-line ` ```nu ` block: it is the fallback, and it gets a Run on host button that proposes the same line. You never press RET and no button does: the user reads the command in the terminal and runs it. Send one line (`;` between commands); read `last_proposal` in `state.json` before proposing again. Private mode pauses the mirror; do not ask to bypass it. Limits and the mirror: `docs/host-term.md`.
 - **Host signer** (`neom sign [<ask-id>]`, host only): the only way to allow a permission request from the desktop. No session can answer for the user: there is no answer verb, argument or file, and you never propose a command that would answer. An input too large to show whole cannot be allowed there, so keep commands and written files short when an allow is needed. Never ask for askd's mounts read-write. The doctor row `neomoon.allow` says whether the path holds; otherwise the terminal prompt is the only way to allow. Threat model and limits: `docs/ask-sign.md`.
 - **Session shim**: each role's broker serves `~/claude/.services/<role>/stream/shim.sock`
   (JSON lines, 0600). the session daemon's `session tap <role> [verify [<secs>]]` follows it; `verify` fails

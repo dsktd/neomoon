@@ -2,6 +2,9 @@
 
 ## Neomoon's Emacs
 
+A 2.0 role cannot reach the editor: the MCP emacs tools, `neomoond rpc call`, sockets and the Stage
+below are for 1.0 containers. The git tools work in both.
+
 UI rules for any Emacs view: `docs/emacs-ui.md` in the launcher repository; the editor itself:
 `docs/emacs-next.md`.
 
