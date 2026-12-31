@@ -25,7 +25,7 @@ HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # as neom-land has it
 
 
 def git(*args, **kw):
-    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, **kw)
+    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, errors="replace", **kw)
 
 
 def rev(ref):
