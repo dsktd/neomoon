@@ -61,7 +61,6 @@ use std::fs::File;
 use std::io::BufRead;
 use std::io::BufReader;
 use std::io::Seek;
-use std::io::SeekFrom;
 use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::fs::MetadataExt;
@@ -531,12 +530,16 @@ fn no_such_turn(id: &str) -> Value {
 
 /// The journal's lines in order: the rotated `<name>.1` (when there is one), then the file itself.
 fn journal_lines(path: &Path) -> impl Iterator<Item = Vec<u8>> {
-    let mut rotated = path.as_os_str().to_owned();
-    rotated.push(".1");
-    [PathBuf::from(rotated), path.to_owned()]
+    [rotated(path), path.to_owned()]
         .into_iter()
         .filter_map(|p| safe::open_read(&p).ok())
         .flat_map(|f| raw_lines(BufReader::new(f), JOURNAL_LINE))
+}
+
+fn rotated(path: &Path) -> PathBuf {
+    let mut rotated = path.as_os_str().to_owned();
+    rotated.push(".1");
+    PathBuf::from(rotated)
 }
 
 impl Hub {
@@ -571,14 +574,31 @@ impl Hub {
         role: &str,
         path: &Path,
     ) -> Arc<Hub> {
+        Self::restore_tail(role, path).0
+    }
+
+    /// `restore`, and the tail that goes on where its fold ended.
+    fn restore_tail(
+        role: &str,
+        path: &Path,
+    ) -> (Arc<Hub>, Tail) {
         let hub = Self::with_ring(role, RING);
         hub.lock().journal = Some(path.to_owned());
         hub.load_acks(&path.with_file_name("acks.jsonl"));
-        for line in journal_lines(path) {
-            if let Ok(event) = serde_json::from_slice::<Value>(&line) {
+        let feed = |line: &[u8]| {
+            if let Ok(event) = serde_json::from_slice::<Value>(line) {
                 hub.feed(&event);
             }
+        };
+        // the file is held before the older one is read, which takes a while
+        let mut tail = Tail::new(path);
+        let ino = |f: &File| f.metadata().map(|m| m.ino()).ok();
+        // after a rotation just now, the older one is the file held
+        let older = safe::open_read(&rotated(path)).ok().filter(|f| tail.file.as_ref().and_then(|t| ino(t.get_ref())) != ino(f));
+        for line in older.into_iter().flat_map(|f| raw_lines(BufReader::new(f), JOURNAL_LINE)) {
+            feed(&line);
         }
+        tail.read(feed);
         if let Some(block) = safe::read_bounded(&path.with_file_name(READ), 256).ok().and_then(|b| String::from_utf8(b).ok()) {
             hub.feed(&json!({"type": "shim_read", "block": block}));
         }
@@ -586,7 +606,7 @@ impl Hub {
         inner.log.reset();
         inner.restored = !inner.state.turns.is_empty();
         drop(inner);
-        hub
+        (hub, tail)
     }
 
     /// Read back the acks kept across a restart (the last `ACKS`) and keep writing to `file`.
@@ -1284,13 +1304,9 @@ struct Tail {
 }
 
 impl Tail {
-    /// From the end of the file as it is now.
+    /// From the start of the file that is there now.
     fn new(path: &Path) -> Tail {
-        let file = safe::open_read(path).ok().map(|mut f| {
-            let _ = f.seek(SeekFrom::End(0));
-            BufReader::new(f)
-        });
-        Tail { path: path.to_owned(), file, line: Vec::new() }
+        Tail { path: path.to_owned(), file: safe::open_read(path).ok().map(BufReader::new), line: Vec::new() }
     }
 
     /// Give every whole line that is new to `take`.
@@ -1336,7 +1352,7 @@ pub fn follow(args: &[String]) -> std::process::ExitCode {
         .get(1)
         .map_or_else(|| super::home().join("claude/.services").join(role).join("stream"), PathBuf::from);
     let journal = dir.join("stream.jsonl");
-    let hub = Hub::restore(role, &journal);
+    let (hub, mut tail) = Hub::restore_tail(role, &journal);
     let sock = dir.join("shim.sock");
     let fifo: Arc<dyn Actor> = Arc::new(FifoActor {
         fifo: dir.join("in"),
@@ -1351,7 +1367,6 @@ pub fn follow(args: &[String]) -> std::process::ExitCode {
         eprintln!("session follow:{}: {e}", sock.display());
         return ExitCode::FAILURE;
     }
-    let mut tail = Tail::new(&journal);
     loop {
         thread::sleep(Duration::from_millis(200));
         tail.read(|line| {
@@ -1784,12 +1799,26 @@ mod tests {
         let mut got = Vec::new();
         append("a\nb");
         tail.read(|l| got.push(String::from_utf8_lossy(l).into_owned()));
-        assert_eq!(got, ["a\n"]);
+        assert_eq!(got, ["old\n", "a\n"]);
         append("b\nc\n");
         fs::rename(&journal, dir.join("stream.jsonl.1")).unwrap();
         fs::write(&journal, "d\n").unwrap();
         tail.read(|l| got.push(String::from_utf8_lossy(l).into_owned()));
-        assert_eq!(got, ["a\n", "bb\n", "c\n", "d\n"]);
+        assert_eq!(got, ["old\n", "a\n", "bb\n", "c\n", "d\n"]);
+    }
+
+    #[test]
+    fn a_line_half_written_at_the_restore_is_taken_when_it_is_whole() {
+        let dir = scratch("half");
+        let journal = dir.join("stream.jsonl");
+        let turns = synthetic(2);
+        let (last, before) = turns.split_last().unwrap();
+        fs::write(&journal, before.join("\n") + "\n" + &last[..9]).unwrap();
+        let (_, mut tail) = Hub::restore_tail("manager", &journal);
+        fs::OpenOptions::new().append(true).open(&journal).unwrap().write_all(format!("{}\n", &last[9..]).as_bytes()).unwrap();
+        let mut got = Vec::new();
+        tail.read(|l| got.push(String::from_utf8_lossy(l).into_owned()));
+        assert_eq!(got, [format!("{last}\n")]);
     }
 
     #[test]
