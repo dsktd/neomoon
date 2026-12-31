@@ -1,4 +1,4 @@
-//! The scheduler's forecast alarms (`ResetAlarms` in container/services/scheduler/serve.py): the
+//! The scheduler's forecast alarms (`ResetAlarms` in container/services/schedules/serve.py): the
 //! burn-7d alarm of every 7d reset the forecast shows, decided once, when its reset is first seen, and kept in the state file as `{"<reset epoch>": {"<alarm>": at|null}}`.
 
 use std::collections::BTreeMap;

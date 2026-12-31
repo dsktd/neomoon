@@ -1,7 +1,7 @@
 //! `neomoond sched add|del|list|show|enable|disable|fire`: the persistent schedules, the table the
 //! scheduler fires (`~/claude/.services/sched/schedules.json`; `CLAUDE_SCHED_DIR` is another
-//! directory, `SCHEDULER_TABLE` another file). Every change is made under a lock and written whole,
-//! then the scheduler service gets a SIGHUP, so its page follows at once.
+//! directory, `SCHEDULER_TABLE` another file). Every change is made under a lock and written whole;
+//! the scheduler and its page, which may be in another sandbox, go by the file's time.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -88,8 +88,8 @@ fn cron(expr: &str) -> Result<String, String> {
 
 pub struct Table {
     pub path: PathBuf,
-    services: PathBuf,
 }
+
 impl Table {
     pub fn from_env() -> Self {
         let env = |key| crate::env(key).map(PathBuf::from);
@@ -100,7 +100,7 @@ impl Table {
                 .unwrap_or_else(|| services.join("sched"))
                 .join("schedules.json")
         });
-        Self { path, services }
+        Self { path }
     }
 
     /// The rows as they are written, `[]` without a file.
@@ -144,7 +144,7 @@ impl Table {
         crate::session::safe::write_atomic(&self.path, &(text + "\n")).map_err(|e| format!("{}: {e}", self.path.display()))
     }
 
-    /// Read, change and write the table as one step to every other writer, then tell the service.
+    /// Read, change and write the table as one step to every other writer.
     fn change(
         &self,
         edit: impl FnOnce(&mut Vec<Schedule>) -> Result<(), String>,
@@ -154,21 +154,7 @@ impl Table {
         let _lock = crate::journal::lock_bounded(&dir.join("schedules.lock")).map_err(|e| e.to_string())?;
         let mut rows = self.load()?;
         edit(&mut rows)?;
-        self.write(&rows)?;
-        self.notify();
-        Ok(())
-    }
-
-    /// The supervisor makes the service a process group leader.
-    fn notify(&self) {
-        let Ok(text) = std::fs::read_to_string(self.services.join("scheduler/pid")) else {
-            return;
-        };
-        let Some(pid) = text.trim().parse::<i32>().ok().filter(|p| *p > 1) else {
-            return;
-        };
-        // SAFETY: a plain signal to a process group
-        unsafe { libc::kill(-pid, libc::SIGHUP) };
+        self.write(&rows)
     }
 }
 
@@ -248,10 +234,8 @@ mod test {
     use super::*;
 
     fn table(tag: &str) -> Table {
-        let dir = crate::session::safe::tests::scratch(tag);
         Table {
-            path: dir.join("sched/schedules.json"),
-            services: dir,
+            path: crate::session::safe::tests::scratch(tag).join("sched/schedules.json"),
         }
     }
 

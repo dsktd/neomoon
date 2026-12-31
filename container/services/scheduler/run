@@ -1,26 +1,11 @@
 #!/usr/bin/env sh
-# scheduler: `neomoond sched run live` fires the persistent schedules and the forecast alarms (bus,
-# ./history.jsonl, usage.sqlite, ./state.json); serve.py beside it keeps the
-# page on 127.0.0.1:PORT, schedule.org, agenda.org and `neomoond sched fire`, and fires nothing on time.
+# scheduler: `neomoond sched run` fires the persistent schedules and the forecast alarms (bus,
+# ./history.jsonl, ./state.json). Their page and `neomoond sched fire` are the service `schedules`,
+# which fires nothing on time. No port.
 set -u
-cd "$(dirname "$0")" || exit
-# Installed once into the persistent profile, like usage-db does
-command -v python3 >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#python3 || exit
-# Without the manager's session the mechanic takes the alarms: its beat on the shared mount
-[ -z "${NEOMOON_SPEAKER:-}" ] || export SCHEDULER_HEARTBEAT="$HOME/claude/.services/$NEOMOON_SPEAKER/heartbeat"
-# A table in the format of before 2026-12-25 is converted by the first read, so before the page starts
-neomoond sched list >/dev/null
-python3 ./serve.py "${PORT:-8424}" &
-web=$!
-# `neomoond sched add` and its kin HUP the process group after a table change: serve.py reloads on it, neomoond would die
-# of it (it looks at the table every 5 s instead), so it ignores it
-trap '' HUP
+services=${CLAUDE_SERVICES_DIR:-$HOME/claude/.services}
+# The beat on the shared mount, which each side sees; without the manager's session the mechanic takes the alarms
+export SCHEDULER_HEARTBEAT="$services/${NEOMOON_SPEAKER:-manager}/heartbeat"
+
 # `live` stays for the neomoond of an older image, which still needs it (a newer one ignores it).
-# Not exec: serve.py must end with the service, or it outlives a stop and holds PORT against the next start.
-neomoond sched run live &
-sched=$!
-trap 'kill "$web" "$sched" 2>/dev/null' TERM INT
-wait "$sched"
-rc=$?
-kill "$web" "$sched" 2>/dev/null
-exit "$rc"
+exec neomoond sched run live

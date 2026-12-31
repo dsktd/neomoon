@@ -1,5 +1,5 @@
 //! `neomoond sched next <cron> <epoch> | fires <table.json> <from> <to>`: the scheduler's cron
-//! arithmetic (what `Cron` in container/services/scheduler/serve.py does), in local time.
+//! arithmetic (what `Cron` in container/services/schedules/serve.py does), in local time.
 //! `fires` lists, one `epoch name` line each, every fire of the enabled rows of a table between
 //! two instants, as a scheduler that never went down would deliver them.
 

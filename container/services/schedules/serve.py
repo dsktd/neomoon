@@ -3,9 +3,9 @@
 
     serve.py [port]
 
-`neomoond sched run live` does the timed fires and writes state.json (see ./run). This service only shows what it
-plans and fires on request: it reads the schedule table (schedules.json, edited by `neomoond sched`, which sends SIGHUP
-after every change), computes every next fire time and serves the page, the org files and POST /fire/....
+`neomoond sched run live` does the timed fires and writes state.json (the service scheduler). This service only shows what it
+plans and fires on request: it reads the schedule table (schedules.json, edited by `neomoond sched`) again when the file
+has changed, computes every next fire time and serves the page, the org files and POST /fire/....
 A fire on request is delivered to a Ledger: the bus inbox of the Manager, a record in <state>/history.jsonl
 (missed=true when the channel heartbeat was stale) and an `events` row in usage.sqlite.
 The forecast alarm comes from usage-db's forecast.json: burn-7d (75 min before the 7d reset, only if the reset
@@ -248,6 +248,14 @@ class Table:
     def __init__(self, path):
         self._path = path
 
+    def stamp(self):
+        """Another one after each change of the file, whoever made it; None without a file."""
+        try:
+            st = os.stat(self._path)
+        except OSError:
+            return None
+        return st.st_mtime_ns, st.st_ino
+
     def load(self):
         """The valid entries (a bad row is skipped with a log line). Raises TableError."""
         if not os.path.exists(self._path):
@@ -483,15 +491,20 @@ class Scheduler:
         self._clock, self._heartbeat, self._table = clock, heartbeat, table
         self._forecast, self._ledger = forecast, ledger
         self._book = book
+        self._stamp = ()  # the table's when it was last read
         self._busy = (
             threading.RLock()
         )  # one action at a time; slow fetches happen here, not under book.lock
 
     # -- loading
     def reload(self):
-        """Re-read the table. Enabled entries with an unchanged cron keep their `handled` time; new, changed and
-        just re-enabled ones start now."""
+        """Re-read the table if it changed. Enabled entries with an unchanged cron keep their `handled` time; new,
+        changed and just re-enabled ones start now."""
         with self._busy:
+            stamp = self._table.stamp()
+            if stamp == self._stamp:
+                return
+            self._stamp = stamp
             try:
                 fresh = self._table.load()
             except TableError as e:
@@ -550,6 +563,7 @@ class Scheduler:
     def advance(self):
         """Mark what is due as handled (neomoond fired it), so the next fires shown are the coming ones."""
         with self._busy:
+            self.reload()
             self._observe_forecast()
             now = self._clock.now()
             with self._book.lock:
@@ -575,6 +589,7 @@ class Scheduler:
     def fire_table(self, name):
         """Fire a table entry on request, ignoring its time, enabled flag and budget; returns the message."""
         with self._busy:
+            self.reload()
             entry = next((e for e in self._book.entries if e.name == name), None)
             if entry is None:
                 raise UnknownAlarm(f"table/{name}")
@@ -886,6 +901,7 @@ def make_handler(sched, report, agenda):
 
         def do_GET(self):
             route = self.path.split("?")[0]
+            sched.reload()
             if route == "/":
                 page = render_page(
                     report.health(), report.next()["alarms"], report.recent()
@@ -984,14 +1000,6 @@ def main():
         os.environ.get("SCHEDULER_AGENDA") or os.path.join(state, "agenda.org"),
         agenda,
     )
-    wake, reload = threading.Event(), threading.Event()
-    reload.set()
-
-    def on_hup(*_):
-        reload.set()
-        wake.set()
-
-    signal.signal(signal.SIGHUP, on_hup)
     signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
     server = ThreadingHTTPServer(
         ("127.0.0.1", port), make_handler(sched, report, agenda)
@@ -999,9 +1007,6 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log(f"listening on 127.0.0.1:{port}, state in {state}")
     while True:
-        if reload.is_set():
-            reload.clear()
-            sched.reload()
         sched.advance()
         try:
             schedule_file.write()
@@ -1011,8 +1016,7 @@ def main():
             agenda_file.write()
         except OSError as e:
             log(f"agenda.org not written: {e}")
-        wake.wait(sched.sleep_seconds() + 0.05)
-        wake.clear()
+        time.sleep(sched.sleep_seconds() + 0.05)
 
 
 if __name__ == "__main__":

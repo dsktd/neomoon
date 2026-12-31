@@ -144,7 +144,7 @@ def load_scheduler():
         "scheduler_serve",
         os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "container/services/scheduler/serve.py",
+            "container/services/schedules/serve.py",
         ),
     )
     module = importlib.util.module_from_spec(spec)

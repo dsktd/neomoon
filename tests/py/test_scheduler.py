@@ -1,4 +1,4 @@
-"""Tests of container/services/scheduler/serve.py: Cron, ResetAlarms, Table, Agenda, Ledger and History."""
+"""Tests of container/services/schedules/serve.py: Cron, ResetAlarms, Table, Agenda, Ledger and History."""
 
 # First: the bus goes to a temp dir (tests/py/isolate.py).
 import isolate  # noqa: F401, I001
@@ -14,7 +14,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-SERVE = Path(__file__).resolve().parents[2] / "container/services/scheduler/serve.py"
+SERVE = Path(__file__).resolve().parents[2] / "container/services/schedules/serve.py"
 serve = load("scheduler_serve", SERVE)
 
 HOUR = 3600
@@ -271,11 +271,6 @@ class ForecastFileTest(unittest.TestCase):
                 forecast.get()
 
 
-class FakeTable:
-    def load(self):
-        return []
-
-
 class SchedulerTest(TimezoneCase):
     """Fires on request and the marking of due fires through Scheduler, with files in a temp dir."""
 
@@ -287,7 +282,7 @@ class SchedulerTest(TimezoneCase):
         sched = serve.Scheduler(
             clock,
             serve.Heartbeat(str(self.tmp / "listener")),
-            FakeTable(),
+            serve.Table(str(self.tmp / "schedules.json")),
             forecast,
             serve.Ledger(
                 str(self.tmp / "history.jsonl"),
@@ -319,6 +314,18 @@ class SchedulerTest(TimezoneCase):
         sched.fire_alarm("burn-7d")
         self.assertEqual(self.fired(), ["burn-7d"])
         self.assertFalse((self.tmp / "state.json").exists())
+
+    def test_a_table_that_another_process_changed_is_taken_up(self):
+        sched = self.make(FakeClock(self.NOW), FakeForecast(self.RESET))
+        with self.assertRaises(serve.UnknownAlarm):
+            sched.fire_table("daily")
+        new = self.tmp / "new"  # written whole, as neomoond does
+        new.write_text('[{"name": "daily", "cron": "0 9 * * *", "prompt": "go"}]')
+        new.replace(self.tmp / "schedules.json")
+        self.assertEqual(sched.fire_table("daily"), "[schedule daily] go")
+        (self.tmp / "schedules.json").unlink()
+        sched.advance()
+        self.assertEqual(sched._book.entries, [])
 
     def test_saved_resets_are_loaded(self):
         sched = self.make(
