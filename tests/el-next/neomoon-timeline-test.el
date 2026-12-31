@@ -20,7 +20,7 @@
   (neomoon-state-flush))
 
 (defmacro neomoon-timeline-test--with (&rest body)
-  "Run BODY in the timeline of the agents ant and bee, in the selected window."
+  "Run BODY in the timeline of the agents ant and bee, in the selected window, at its end."
   (declare (indent 0))
   `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
          (neomoon-root (make-temp-file "nmtimeline" t)) (neomoon-embed-on t)
@@ -31,6 +31,7 @@
      (save-window-excursion
        (delete-other-windows)
        (neomoon-timeline)
+       (neomoon-transcript-middle)
        (unwind-protect (progn ,@body)
          (dolist (b '("*nm:timeline*" "*nm:compose timeline/main*"))
            (when (get-buffer b) (let ((kill-buffer-hook nil)) (kill-buffer b))))
@@ -255,6 +256,28 @@ where that node is on the screen."
     (neomoon-timeline-test--type "g U")
     (should (equal (list (mark "ant") (mark "bee") (mark "cat")) '("a1" "b1" "none")))
     (should (equal (bars) '("ant/a2")))))
+
+(ert-deftest neomoon-timeline-opens-at-the-first-unread-reply-of-those-on-else-at-the-end ()
+  (neomoon-timeline-test--unread
+    (cl-flet ((again () (let ((timeline (selected-window)))
+                          (split-window) (other-window 1) (switch-to-buffer "*scratch*") (delete-window timeline)
+                          (neomoon-timeline) (run-hooks 'post-command-hook))))
+      (again)
+      (should (equal (neomoon-view-key-at) "unread/ant/a1"))
+      (should (= (window-start) (point) (window-point)))
+      (should (equal (mark "ant") "none"))   ; seen, not read
+      ;; on screen it stays where it is read, whatever comes
+      (goto-char (neomoon-view-pos "ant/u0")) (set-window-point nil (point))
+      (neomoon-timeline)
+      (neomoon-timeline-test--session "bee" '("b0" "text" 90.0 "older") '("b1" "text" 200.0 "bee one"))
+      (should (equal (neomoon-view-key-at (window-point)) "ant/u0"))
+      ;; not that of one that is off, also when it was read while hidden
+      (neomoon-timeline-toggle "bee")
+      (again)
+      (should (equal (neomoon-view-key-at) "unread/ant/a1"))
+      (neomoon-state-apply "session/ant" 'set '("session" "read") "a2") (neomoon-state-flush)
+      (again)
+      (should (= (point) (window-point) (neomoon-transcript--middle))))))
 
 (ert-deftest neomoon-timeline-the-first-unread-reply-is-drawn-however-many-follow ()
   (neomoon-timeline-test--unread

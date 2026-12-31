@@ -382,16 +382,23 @@ Draw it when one that is off got a message: it does not read that session."
                     (and (seq-difference (neomoon-timeline--roles) new) `((on . ,new))))))
 
 (defun neomoon-timeline ()
-  "Read what all agents say in one flow, beside the chat, and answer there (r)."
+  "Read what all agents say in one flow, beside the chat, and answer there (r).
+It opens at the first unread reply, else at the end.
+One on screen stays as it is."
   (interactive)
   (add-hook 'neomoon-state-flush-hook #'neomoon-timeline--follow -50)
-  (let ((buf (neomoon-view-open 'timeline)))
-    (select-window (or (get-buffer-window buf)
-                       (display-buffer buf '((display-buffer-in-direction) (direction . right) (window . main)))))
+  (let* ((buf (neomoon-view-open 'timeline)) (window (get-buffer-window buf)))
+    (select-window (or window (display-buffer buf '((display-buffer-in-direction) (direction . right) (window . main)))))
     (neomoon-timeline--look)
-    (when (bobp) (neomoon-transcript-middle))
     (neomoon-timeline--follow)
-    (neomoon-view-flush)))
+    (neomoon-view-flush)
+    (unless window (neomoon-timeline--start))))
+
+(defun neomoon-timeline--start ()
+  "Go to the row above the first unread reply, which reads none, else to the end."
+  (if-let* ((first (car (neomoon-transcript--unread-keys))) (at (neomoon-view-pos (concat "unread/" first))))
+      (progn (goto-char at) (set-window-start nil at t))   ; `neomoon-scroll-margin-keep' puts some lines above it
+    (neomoon-transcript-middle)))
 
 (defun neomoon-timeline--look ()
   "Make this buffer look like a transcript, its commands folded."

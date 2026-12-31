@@ -125,7 +125,7 @@ a toggle for each agent in the order of the tabs, with its colour, name, state (
 `t` in the timeline asks for one. Where the toggles do not fit, agents that are off and have nothing to say are `+N`, then names are cut to two letters, then others that
 do not wait for you are in `+N` too, those that are off first. On a phone the foot is the compose box, and there is no such line. The list is `on` in the document
 `ui/timeline/ID` (ID `main`; no list: all, a new agent too), kept over a reload, until the editor restarts. Where an agent's earlier turns are not
-held a row says so, and its button asks for one. The window rests on the rule above the commands (`G`); as many messages are drawn as in a chat, more
+held a row says so, and its button asks for one. It opens at the marker row above the first unread reply of the agents that are on, which reads none, else at the end; one that is on screen stays where it is. At the end the window rests on the rule above the commands (`G`); as many messages are drawn as in a chat, more
 as you scroll up. A node is `ROLE/ID`, as block ids repeat between sessions.
 
 ## Apps
