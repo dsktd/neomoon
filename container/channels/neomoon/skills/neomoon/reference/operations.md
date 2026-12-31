@@ -271,11 +271,10 @@ what was published ("Published in <sha>; it reaches a host on its next switch.")
 won't-fix or duplicate. An inbox issue is never closed before its fix is on the published main. A new report or comment wakes the mechanic; the
 manager gets one alarm line when a report opens or closes.
 
-## 2.0's trial
+## Neomoon 2.0
 
-Off by default (`programs.neomoon.v2Trial.enable`): the first piece of 2.0 as user units on the host, beside
-everything of today. The user adds a generation with `neomoon-v2-add <checkout> [<commit>]`; what it runs
-and the files are in `docs/operating.md`, "Neomoon 2.0, the trial". For a role signed in there, `neom container restart <role>`
+The user moves a host with `neom move` (`check` first, `back` to undo), on the host alone; what it does, the
+starter's units and `neomoon-v2-add` are in `docs/operating.md`, "Neomoon 2.0". For a role signed in there, `neom container restart <role>`
 also restarts its 2.0 session (the phone's recreate does not), and `neom session attach <role>` (host only) follows it and says what is
 typed as the user's words. 2.0 has no
 session modes or sign-in from the editor yet, and says so.

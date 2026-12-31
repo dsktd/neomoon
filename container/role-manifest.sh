@@ -54,4 +54,6 @@ m_seat=container m_name=$role m_model='' m_settings='' m_seed_settings='' m_work
 m_relay=false m_rotate=false m_recycle=true m_boot=false m_shim_input=false m_v2=false m_permission_mode= m_services=false m_update=false
 m_chan_plugin='' m_chan_state='' m_chan_prompt='' m_chan_env='' m_watch='' m_local_identity=''
 eval "$m_out"
+# moved to 2.0 by `neom move` on the host
+case " ${NEOMOON_ON_V2:-} " in *" $role "*) m_v2=true ;; esac
 unset m_jq m_out

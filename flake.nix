@@ -24,7 +24,7 @@
         meta.mainProgram = "claude-ns";
       };
 
-      deps = pkgs: with pkgs; [ nushell wl-clipboard xdg-dbus-proxy just git gh (claude-ns pkgs) (neomoond pkgs) (neomoon-term pkgs) (neomoon-wayland pkgs) (neomoon-sign pkgs) ];
+      deps = pkgs: with pkgs; [ python3 nushell wl-clipboard xdg-dbus-proxy just git gh (claude-ns pkgs) (neomoond pkgs) (neomoon-term pkgs) (neomoon-wayland pkgs) (neomoon-sign pkgs) ];
 
       # The compiled tools of container/, as the Containerfile builds them: Rust as static
       # musl binaries, Go with cgo off, so they run from /usr/local/bin without the store

@@ -2,6 +2,26 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## Moving to 2.0
+
+`neom move` comes with the Neomoon that has it, so a host is first brought to that, from any version. On the host:
+
+1. Update the launcher as this host does it: with the home-manager module `nix flake update neomoon` in your
+   configuration's flake; a launcher built from a local checkout needs only the new commits there.
+2. Switch (`just home`, or `home-manager switch`). This installs `neom`, the starter's units
+   (`docs/operating.md`, "Neomoon 2.0") and builds them, some minutes the first time. An option a switch no longer
+   knows or warns about is in an entry below.
+3. `neom host show` until the images are built and the containers recreated; then `neom doctor`.
+4. `neom move check`, do what it lists, then `neom move`.
+
+A version from before the names `neomoon` (files and units named `homun` or `claude-wrapper`) takes the same steps: the
+switch keeps the old option names with a warning, and the renames below are not a condition of the move. It was not
+tried on such a host.
+
+Not on NixOS: the sandbox needs user namespaces. Where the distribution restricts them
+(`kernel.apparmor_restrict_unprivileged_userns`, Ubuntu 23.10 on), `neom move check` says so; allow them for this
+host before moving.
+
 ## Root's builds fetch from the other hosts too
 
 Only for NixOS hosts with `programs.neomoon.hosts.<name>.packages`, and only if `nixos-rebuild` should use it: import

@@ -137,8 +137,21 @@ export def seated []: nothing -> list<record> {
     } | where kind in [container box]
 }
 
-# The roles whose session 2.0 runs on the host (`session.v2`), with or without a container of their own
-export def on-v2 []: nothing -> list<string> { load | transpose role manifest | where {|r| $r.manifest.session?.v2? == true } | get role }
+# Where `neom move` keeps that 2.0 runs a role here: a file per role, `moving`, `switched` or `done`, outside
+# ~/claude, so that no container and no role can write it
+def v2-moved []: nothing -> path { $env.HOME | path join .local state neomoon-v2 moved }
+
+export def v2-mark [key: string]: nothing -> path { v2-moved | path join $key }
+
+export def v2-marked []: nothing -> list<string> {
+    if (v2-moved | path exists) { ls (v2-moved) | get name | path basename } else { [] }
+}
+
+# The roles whose session 2.0 runs on the host (the host config's `session.v2`, or moved by `neom move`), with or
+# without a container of their own
+export def on-v2 []: nothing -> list<string> {
+    load | transpose role manifest | where {|r| $r.manifest.session?.v2? == true } | get role | append (v2-marked) | uniq
+}
 
 # The primary role's container: the one the port relays serve
 export def primary-name []: nothing -> string {

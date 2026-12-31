@@ -496,18 +496,37 @@ recipes, run in the launcher checkout (details and the sudoers rule they need:
 build output on disk. bcachefs frees the space in the background, so `df` catches up a little
 later.
 
-## Neomoon 2.0, the trial
+## Neomoon 2.0
 
-Off by default. It runs the first piece of 2.0 (`core/neomoon`) beside everything of today, which it
-does not touch. Nothing uses it yet: no role is moved.
+### Moving a host
 
-```nix
-programs.neomoon.v2Trial.enable = true;
+```nu
+neom move check        # every check, all faults at once; changes nothing
+neom move              # or `neom move mechanic`, `neom move manager`
+neom move back         # or one role
 ```
 
-adds the user units `neomoon-v2-trial.socket` and `.service`: the _starter_ (`neomoon-starter`), which
-runs the newest good _generation_ and takes a bad one back. The starter comes with the host's
-configuration, so it changes only at a switch. Generations are added by hand:
+`neom move` moves the operator (`mechanic`) and the assistant (`manager`, where the host has its session) from their 1.0
+containers to 2.0. In order: all checks; 2.0 is built from the launcher `neom` itself runs from and added as a
+generation; each role is signed in, while its old session still works; then for one role after the other the old
+session ends, the new one starts with the old conversation and memory, and the move waits for its heartbeat, the init
+line of its stream and its first answer. A role that does not answer goes back by itself, and the reason is printed.
+At the end the editor's containers restart, which gives them the folders for your words. Running it again goes on where
+it stopped. It refuses a role that is busy (`--force` moves it all the same). Nothing in the host's configuration changes.
+
+The host notes that a role runs on 2.0 in `~/.local/state/neomoon-v2/moved/<role>`; `session.v2 = true` in the config
+does the same and `neom move back` cannot take that back. `back` returns the role to its container and its 1.0
+conversation as it was at the move: what was said on 2.0 is not in it.
+
+A moved role runs in a sandbox. Folders of `~/claude` and `neom mount`s it no longer sees are listed by the checks; add
+one with `programs.neomoon.roleSettings.<role>.session.folders` (below). Other roles, custom ones too, stay on 1.0.
+
+### The starter
+
+`programs.neomoon.v2Trial.enable`, on wherever `programs.neomoon.enable` is, adds the user units
+`neomoon-v2-trial.socket` and `.service`: the _starter_ (`neomoon-starter`), which runs the newest good _generation_ and
+takes a bad one back, and idles while there is none. The starter comes with the host's configuration, so it changes only
+at a switch. `neom move` adds a generation; after that they are added by hand:
 
 ```nu
 neomoon-v2-add ~/claude/_tools/neomoon            # the checkout as it is (what git tracks)
@@ -518,9 +537,9 @@ systemctl --user status neomoon-v2-trial          # which one runs, and why one 
 The command builds the checkout's package (niced, under the build lock
 `~/claude/.services/locks/build.lock`; the nice level does not reach builds of a Nix daemon) and
 puts it under the next number into `~/.local/state/neomoon-v2/generations/`, with a garbage
-collector's root in `roots/`. A checkout under `~/claude` can be written by sessions, and what you
-add from it runs on the host, outside any sandbox. It keeps the newest five, the newest that proved
-good and any that runs. `verdicts.json` there says which are bad and why. Switching the option off
+collector's root in `roots/`; what the newest one already is gets no new number. A checkout under `~/claude` can be
+written by sessions, and what you add from it runs on the host, outside any sandbox. It keeps the newest five, the
+newest that proved good and any that runs. `verdicts.json` there says which are bad and why. Switching the option off
 ends both units and removes the command; `~/.local/state/neomoon-v2` stays, with its garbage
 collector's roots, until you delete it.
 
@@ -624,7 +643,7 @@ words (C-d leaves). It runs on the host alone.
 Its tab comes with the next start of the editor's and the manager's containers. It can write in `~/claude/trial`
 alone, and reads the launcher's checkout.
 
-`trial.py mechanic` does the same for the operator, with the folders named in the script (`mechanic()`): the rest of
+`trial.py` also makes the operator's sandbox (`neom move` calls it), with the folders named in the script (`mechanic()`): the rest of
 `~/claude` is not in its sandbox. It owns Neomoon: the checkouts in `_tools` and their git data are writable there, and it
 lands its work with `neom-land` from worktrees under `~/claude/operator` without asking. What it lands runs on the host, in
 the editor and on your other hosts, so its sandbox does not protect the host from the operator itself.
@@ -636,21 +655,19 @@ main's code into the slots that run live code, `errors` hands over each slot's e
 (`container/poll-guard`), and its `env`, the limits at which a conversation is compacted, from the settings file that
 `trial.py` writes (`settings()`).
 
-`trial.py manager` makes the assistant's sandbox, with the folders in `MANAGER_WRITES` and `MANAGER_READS` of the script.
+For the assistant it makes a sandbox too, with the folders in `MANAGER_WRITES` and `MANAGER_READS` of the script.
 Neomoon and the dotfiles are read-only there: the operator reads `~/claude/assistant`, takes finished work from it and lands it.
 It can file requests to the host (`neom-report`, a restart) and write scripts in `~/claude/.bin` for `neom cmd`. The git data of every other clone in `.bare` is writable but for its `config` and `hooks`, and it does not rest.
-What one host adds for its role is declared there, and holds from the next `trial.py manager`:
+What one host adds for its role is declared there, and holds from the next start of its 2.0 session (`neom container restart manager`):
 
 ```nix
 programs.neomoon.roleSettings.manager.session.folders = [ { path = "~/claude/my-project"; mode = "rw"; } ];  # `ro` without a mode
 ```
 
-Its name and pronouns are filled into its voice when the spec is made. `trial.py manager login` signs it in while its old
-session still works, so that the restart of its container already mounts the new Claude state.
+Its name and pronouns are filled into its voice when the spec is made.
 
 The operator's guide, the playbook, its voice and the plugin are read from the checkout at each start of its session, so what
-is merged holds from the next one; only a change of `trial.py` itself needs another call of it. Its
-memory is copied from its old container once, at the first call. Set `session.v2` for it and restart its container first, or two sessions answer.
+is merged holds from the next one; only a change of `trial.py` itself needs a restart of the role.
 
 ### A service in 2.0
 

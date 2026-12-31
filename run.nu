@@ -17,6 +17,7 @@ use ($LIB | path join homuncfg.nu)
 use ($LIB | path join lan.nu)
 use ($LIB | path join linger.nu)
 use ($LIB | path join mounts.nu)
+use ($LIB | path join move.nu)
 use ($LIB | path join need.nu)
 use ($LIB | path join pin.nu)
 use ($LIB | path join rev.nu)
@@ -831,6 +832,8 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         ...(if $runtime == null { [] } else { [--env $"NEOMOON_RUNTIME=($runtime)"] })
         # Only without the manager's session: who takes what is addressed to it (core/neomoond/src/msg.rs)
         ...(if (roles has-manager) { [] } else { [--env $"NEOMOON_SPEAKER=(roles speaker)"] })
+        # Moved by `neom move`, which no role file says (container/role-manifest.sh)
+        ...(roles v2-marked | if ($in | is-empty) { [] } else { [--env $"NEOMOON_ON_V2=($in | str join ' ')"] })
         ...$shape.env
         ...(host_timezone | if $in == null { [] } else { [--env $'TZ=($in)'] })
         ...(if $notify_socket == null { [] } else { [--env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/homun-bus/bus] })
@@ -1363,7 +1366,8 @@ def top-usage [group?: string]: nothing -> string {
         if $group != null { $c.name starts-with $"main ($group) " } else { not ($c.name starts-with "main internal") and $c.name not-in ["main host run" "main service run"] }
     }
     let names = $all | get name
-    let rows = $all | where {|c| not ($names | any {|n| $n starts-with $"($c.name) " }) } | sort-by name | each {|c|
+    # an object word is left out for its commands; `move` is a command beside its own
+    let rows = $all | where {|c| $c.name == "main move" or not ($names | any {|n| $n starts-with $"($c.name) " }) } | sort-by name | each {|c|
         {cmd: ($"($c.name | str replace 'main ' '') (sig-text $c)" | str trim), what: ($c.description | lines | first | str trim | str replace -r '\.$' '')}
     }
     let width = $rows.cmd | each { str length } | math max
@@ -2126,6 +2130,21 @@ def --env "main emacs" [slot?: string, file?: string, line?: string] {
         with-env $env_sock { nu ($SCRIPT_DIR | path join bin claude-emacs) frame ...$target }
     }
 }
+
+# move this host's roles to Neomoon 2.0
+#
+# move this host's roles to Neomoon 2.0 (docs/operating.md), or one: check everything, build 2.0 from this launcher, sign each in, then end each old session and start the new one, going back by itself if that one does not answer. Run it again to go on. --force: also a role that is busy
+def --env "main move" [role?: string, --force] { cli { host-only; move $role $force } }
+
+# check whether this host can move, changing nothing
+#
+# every check of `neom move`, all faults at once; nothing is changed
+def --env "main move check" [role?: string] { cli { host-only; move check $role } }
+
+# give the moved roles back to Neomoon 1.0
+#
+# give the roles `neom move` moved, or one, back to their 1.0 containers
+def --env "main move back" [role?: string] { cli { host-only; move back $role } }
 
 # run a script of ~/claude/.bin on the host
 #
