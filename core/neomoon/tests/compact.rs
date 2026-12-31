@@ -87,7 +87,8 @@ fn a_full_context_is_told_once_until_the_next_compaction() {
     let store = w.print(&[answer(330_000)]);
     assert_eq!(given(&store, 1).len(), 1);
 
-    let done = json!({"type": "system", "subtype": "compact_boundary"});
+    let done = json!({"type": "system", "subtype": "compact_boundary",
+        "compact_metadata": {"trigger": "auto"}});
     let store = w.print(&[done, answer(300_000)]);
     assert_eq!(given(&store, 1).len(), 2);
 }
@@ -98,20 +99,38 @@ fn a_session_that_asks_is_compacted_and_goes_on() {
     let ask = "Done.\n<!-- compact: step 2 -->";
     let store = w.print(&[ends(ask), ends(ask)]);
     let said = given(&store, 1);
+    // a command, so in no envelope
+    assert_eq!(said, ["/compact step 2"]);
+
+    let done = json!({"type": "system", "subtype": "compact_boundary",
+        "compact_metadata": {"trigger": "manual"}});
+    let store = w.print(&[done]);
+    let said = given(&store, 1);
     assert_eq!(said.len(), 2);
-    assert_eq!(
-        said[0], "/compact step 2",
-        "in no envelope: it is a command"
-    );
     assert!(said[1].starts_with("<message from=\"neomoon\">\nYour context was compacted"));
 
-    // compacted, and claude names only the second one
+    // claude names only the second one
     let go_on = store.messages(S).unwrap()[1].uuid.clone();
-    let done = json!({"type": "system", "subtype": "compact_boundary"});
     let heard = json!({"type": "user", "isReplay": true, "uuid": go_on});
-    let mut store = w.print(&[done, heard, ends("ok")]);
+    let mut store = w.print(&[heard, ends("ok")]);
     store.new_run(S).unwrap();
     assert_eq!(given(&store, 2).len(), 0, "nothing is said again");
+}
+
+#[test]
+fn a_cancelled_compaction_says_nothing_and_can_be_asked_for_again() {
+    let w = World::new("cancelled");
+    let begins = json!({"type": "system", "subtype": "status", "status": "compacting"});
+    let ask = ends("<!-- compact: all -->");
+    w.print(&[ask.clone()]);
+    let store = w.print(&[begins.clone(), ends("")]);
+    assert_eq!(given(&store, 1), ["/compact all"]);
+
+    w.print(&[ask]);
+    let mut store = w.print(&[begins, ends("")]);
+    assert_eq!(given(&store, 1), ["/compact all", "/compact all"]);
+    store.new_run(S).unwrap();
+    assert_eq!(given(&store, 2).len(), 0, "the next run is not compacted");
 }
 
 #[test]
@@ -119,8 +138,7 @@ fn one_that_ended_before_it_was_compacted_is_compacted_in_the_next_run() {
     let w = World::new("ended");
     let mut store = w.print(&[ends("<!-- compact: all -->")]);
     store.new_run(S).unwrap();
-    assert_eq!(given(&store, 2)[0], "/compact all");
-    assert_eq!(given(&store, 2).len(), 2);
+    assert_eq!(given(&store, 2), ["/compact all"]);
 }
 
 #[test]

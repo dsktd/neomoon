@@ -229,7 +229,11 @@ fn apply(
         return Ok(());
     }
     if event["type"] == "system" && event["subtype"] == "compact_boundary" {
-        return compact::done(db, session);
+        return compact::done(db, session, run, &event);
+    }
+    if event["type"] == "system" && event["subtype"] == "status" && event["status"] == "compacting"
+    {
+        return compact::begun(db, session);
     }
     if event["type"] == "system" && event["subtype"] == "background_tasks_changed" {
         return rest::tasks(db, session, &event);

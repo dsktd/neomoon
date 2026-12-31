@@ -54,7 +54,7 @@ pub(crate) fn notice(
     }
     let text = format!(
         "Your context holds {}k tokens. Go on with the job you are at. Once it is finished, never in \
-         the middle of it, save your state and end your reply with the line \
+         the middle of it, tidy up what you leave behind, save your state and end your reply with the line \
          <!-- compact: what to keep -->: you are compacted when the turn has ended.",
         tokens / 1000
     );
@@ -62,7 +62,7 @@ pub(crate) fn notice(
     Ok(())
 }
 
-/// The end of a turn: a compaction, if the reply asks for one, and what follows it.
+/// The end of a turn: a compaction, if the reply asks for one.
 pub(crate) fn wish(
     db: &Connection,
     session: &str,
@@ -81,23 +81,37 @@ pub(crate) fn wish(
     if !waiting {
         let command = format!("/compact {keep}");
         insert_content(db, session, run, NEOMOON, &command, &command, None)?;
-        insert(db, session, run, NEOMOON, GO_ON, None)?;
     }
     Ok(())
 }
 
-/// The context was compacted. claude need not name the command's uuid, and one that counts as not
-/// heard would be said again to the next run.
-pub(crate) fn done(
+/// claude has begun to compact. It need not name the command's uuid, and one that counts as not heard
+/// would be said again to the next run, also when the user has cancelled it.
+pub(crate) fn begun(
     db: &Connection,
     session: &str,
 ) -> Result<()> {
     db.execute(
         "UPDATE messages SET state = 'confirmed'
-         WHERE session = ?1 AND sender = ?2 AND text LIKE '/compact %'",
+         WHERE session = ?1 AND sender = ?2 AND text LIKE '/compact %' AND state = 'written'",
         (session, NEOMOON),
     )?;
+    Ok(())
+}
+
+/// The context was compacted. Only now is the session told to go on, so a compaction that was
+/// cancelled says nothing. One that claude did by itself is inside a turn, which goes on.
+pub(crate) fn done(
+    db: &Connection,
+    session: &str,
+    run: i64,
+    event: &Value,
+) -> Result<()> {
+    begun(db, session)?;
     db.execute("DELETE FROM nearly_full WHERE session = ?1", [session])?;
+    if event["compact_metadata"]["trigger"] != "auto" {
+        insert(db, session, run, NEOMOON, GO_ON, None)?;
+    }
     Ok(())
 }
 
