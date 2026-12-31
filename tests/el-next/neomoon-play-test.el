@@ -169,8 +169,7 @@
         (should (near (plist-get w :from) (place hop)))
         (should (near (car points) (place (+ hop neomoon-play--entry))))
         (should (near (car (last points)) (place (+ hop 1000)))))
-      ;; the clock of the shader starts again and a tool call flickers: neither touches the game
-      (neomoon-presence--wisp-rebase 'before) (neomoon-presence--wisp-rebase 'after)
+      ;; a tool call flickers: it does not touch the game
       (should-not (neomoon-presence--react "a" 'flicker))
       (should (eq play (plist-get w :play)))
       (should (= hop (plist-get w :hop)))

@@ -1205,17 +1205,20 @@ Both take the name of the editor's host.  The desktop's first."
        (should (< (abs (- (cdr mid) (cdr after))) 2.5))
        (should (> (car from) 100))))))
 
-(ert-deftest neomoon-presence-wisp-a-shader-clock-restart-keeps-the-wisp-where-it-is-drawn ()
+;; 12-31: each new shader sent every wisp flying at once, as their paths began again.
+(ert-deftest neomoon-presence-wisp-a-shader-clock-restart-leaves-the-wisp-on-its-path ()
   (neomoon-presence-test--wisp-with
    (neomoon-presence-test--wisp-session "a" "running")
    (neomoon-presence-wisp-start)
-   (let* ((w (neomoon-presence--wisp-find "a")) (neomoon-fx--origin (- (float-time) 500.0))
-          (at (progn (neomoon-presence--wisp-rebase 'before) (cdar neomoon-presence--wisp-drawn))))
-     (setq neomoon-fx--origin (float-time))
-     (neomoon-presence--wisp-rebase 'after)
-     (let ((now (neomoon-presence--wisp-drawn-at w)))
-       (should (< (abs (- (car now) (car at))) 2.5))
-       (should (< (abs (- (cdr now) (cdr at))) 2.5))))))
+   (let* ((w (neomoon-presence--wisp-find "a")) (start (float-time)) (neomoon-fx--origin (- start 500.0)))
+     (plist-put w :hop (- start 400)) (plist-put w :roam t)
+     (cl-flet ((path () (cl-loop for s in '(0 3 60)
+                                 collect (cl-letf (((symbol-function 'float-time) (lambda (&rest _) (+ start s))))
+                                           (neomoon-presence--wisp-drawn-at w)))))
+       (let ((before (path)))
+         (setq neomoon-fx--origin start)
+         (cl-loop for (x . y) in before for (x1 . y1) in (path)
+                  do (should (< (abs (- x x1)) 0.1)) (should (< (abs (- y y1)) 0.1))))))))
 
 (ert-deftest neomoon-presence-wisp-a-fading-wisp-wanted-again-is-kept-and-retargeted ()
   (neomoon-presence-test--wisp-with
@@ -1464,7 +1467,8 @@ Both take the name of the editor's host.  The desktop's first."
      (neomoon-presence-test--wisp-session "a" "idle")
      (neomoon-presence-wisp-start)
      (cl-flet ((wk () (alist-get 'wk neomoon-presence-test--wisp-uniforms)))
-       (should (equal [1 0.55 1.0 1] (wk)))
+       (should (equal [1 0.55 1.0] (seq-take (wk) 3)))
+       (should (>= (aref (wk) 3) 1))
        ;; the look of the dots goes the same way, held in its range
        (let ((neomoon-presence-mail-dot-size 2) (neomoon-presence-mail-clump 5) (neomoon-presence-mail-clump-tokens 0) (neomoon-presence-mail-spread 4))
          (neomoon-presence-wisp-refresh)
@@ -1474,7 +1478,8 @@ Both take the name of the editor's host.  The desktop's first."
        (setq neomoon-presence-roam nil neomoon-presence-lantern nil neomoon-presence-lens nil
              neomoon-presence-edge-excursion nil neomoon-presence-flight-speed 2.0)
        (neomoon-presence-wisp-refresh)
-       (should (equal [0 0 2.0 0] (wk)))
+       (should (equal [0 0 2.0] (seq-take (wk) 3)))
+       (should (<= (aref (wk) 3) -1))
        (should-not (plist-get (neomoon-presence--wisp-find "a") :roam))
        (should (= 0 (/ (truncate (neomoon-presence--wisp-pack (neomoon-presence--wisp-find "a"))) 8388608))))
      ;; the twin: a faster flight is further along, and without the excursion the roam is smaller

@@ -1411,24 +1411,26 @@ fn at(a: vec4<f32>, b: vec4<f32>, t: f32, seed: f32, mood: f32) -> vec2<f32> {
   // a wisp ambling back in (b.w bit 22) eases over 2.4 s instead
   if (floor(b.w / 4194304.0) % 2.0 > 0.5) { y = smoothstep(0.0, 1.0, s / 2.4); }
   let ph = seed * 3.7;
+  // the drift runs on the wall clock (wk.w), so a new shader, whose t starts at 0, does not move it
+  let d = t + abs(u_wk().w) - 1.0;
   // on the way it swoops along an arc of its own and flutters, both gone once it arrives
   let dv = a.zw - a.xy;
   let arc = sin(3.14159 * y) * (0.15 * (seed - 2.0) + 0.04) + 0.16 * y * (1.0 - y) * sin(s * 7.0 + ph);
   let fly = vec2<f32>(-dv.y, dv.x) * arc;
   let still = mood > 4.5;
   // rest: Lissajous terms at irrational ratios; work: a small circle; ask: a bob
-  var o = vec2<f32>(sin(t * 0.37 + ph) * 30.0 + sin(t * 0.52 + ph * 1.7) * 16.0,
-                    cos(t * 0.29 + ph * 2.3) * 20.0 + sin(t * 0.47 + ph) * 10.0);
-  if (mood > 0.5 && mood < 1.5) { o = vec2<f32>(cos(t * 1.6 + ph), sin(t * 1.6 + ph) * 0.7) * 20.0; }
+  var o = vec2<f32>(sin(d * 0.37 + ph) * 30.0 + sin(d * 0.52 + ph * 1.7) * 16.0,
+                    cos(d * 0.29 + ph * 2.3) * 20.0 + sin(d * 0.47 + ph) * 10.0);
+  if (mood > 0.5 && mood < 1.5) { o = vec2<f32>(cos(d * 1.6 + ph), sin(d * 1.6 + ph) * 0.7) * 20.0; }
   // asking: a bob that grows from 3 to 8 px over three minutes of waiting
-  if (mood > 1.5 && mood < 2.5) { o = vec2<f32>(0.0, sin(t * 2.6 + ph) * (3.0 + 5.0 * clamp((t - b.x) / 180.0, 0.0, 1.0))); }
+  if (mood > 1.5 && mood < 2.5) { o = vec2<f32>(0.0, sin(d * 2.6 + ph) * (3.0 + 5.0 * clamp((t - b.x) / 180.0, 0.0, 1.0))); }
   // at home (b.w bit 23) it roams the screen, slowly, on a path of its own; when its waves line
   // up it strays past an edge for a while (there is no wall), and they always bring it back;
-  // without the excursion (wk.w 0) the path is a fifth smaller and stays inside
+  // without the excursion (wk.w below 0) the path is a fifth smaller and stays inside
   if (floor(b.w / 8388608.0) > 0.5) {
-    let fr = u.iResolution.xy / max(u.iResolution.z, 1.0) * mix(0.8, 1.0, u_wk().w);
-    o = o + vec2<f32>(fr.x * (0.22 * sin(t * 0.07 + ph) + 0.12 * sin(t * 0.031 + ph * 2.1) + 0.2 * sin(t * 0.017 + ph * 3.1)),
-                      fr.y * (0.2 * cos(t * 0.053 + ph * 1.3) + 0.1 * sin(t * 0.023 + ph * 0.7) + 0.22 * sin(t * 0.013 + ph * 1.9)));
+    let fr = u.iResolution.xy / max(u.iResolution.z, 1.0) * select(0.8, 1.0, u_wk().w > 0.0);
+    o = o + vec2<f32>(fr.x * (0.22 * sin(d * 0.07 + ph) + 0.12 * sin(d * 0.031 + ph * 2.1) + 0.2 * sin(d * 0.017 + ph * 3.1)),
+                      fr.y * (0.2 * cos(d * 0.053 + ph * 1.3) + 0.1 * sin(d * 0.023 + ph * 0.7) + 0.22 * sin(d * 0.013 + ph * 1.9)));
   }
   return mix(a.xy, a.zw, y) + fly + select(o, vec2<f32>(0.0), still);
 }
@@ -1454,7 +1456,7 @@ fn wfade(b: vec4<f32>, t: f32) -> f32 {
 }
 
 // the switches, one uniform for all wisps: wk = (lens 0 or 1, the lantern's strength or 0, the
-// flight's speed, the edge excursion 0 or 1)
+// flight's speed, 1 + what the drift's clock is ahead of t, below 0 without the edge excursion)
 // what a wisp does to the text near it: a lens (xy, the offset to sample the frame at, so the
 // glyphs under it bulge and ripple as under water) and a lantern (z, how much it lights them)
 fn wisp_lamp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, s: f32) -> vec3<f32> {
@@ -1749,14 +1751,21 @@ roam: below 2^24, exact in f32."
   "A phase of 0 to 0.49 from a hash of the wisp ID: its own seed in the shader."
   (* 0.49 (/ (string-to-number (substring (secure-hash 'md5 id) 0 6) 16) 16777215.0)))
 
+(defun neomoon-presence--wisp-clock ()
+  "Seconds the clock of the wisps' drift is ahead of the shader's.
+It is the wall clock, so a new shader does not move them, within 2000 pi:
+every rate of the drift is a multiple of 0.001, so there it comes round."
+  (if neomoon-fx--origin (mod neomoon-fx--origin (* 2000 float-pi)) 0.0))
+
 (defun neomoon-presence--wisp-switches ()
   "The switches of the wisp layer as its one uniform `wk'.
 The lens (0 or 1), the lantern's strength (0 when off), the flight's
-speed and the edge excursion (0 or 1)."
+speed, and 1 + `neomoon-presence--wisp-clock', negative without the edge
+excursion."
   (vector (if neomoon-presence-lens 1 0)
           (if neomoon-presence-lantern (float (max 0.0 (min 1.5 neomoon-presence-lantern-strength))) 0)
           (float (max 0.1 neomoon-presence-flight-speed))
-          (if neomoon-presence-edge-excursion 1 0)))
+          (* (if neomoon-presence-edge-excursion 1 -1) (1+ (neomoon-presence--wisp-clock)))))
 
 (defun neomoon-presence--mail-look ()
   "How the dots of a message look, as the uniform `wd'.
@@ -1890,7 +1899,7 @@ from home with ROAM."
 (defun neomoon-presence--wisp-bob (mood ph now t0 &optional roam)
   "The offset (X . Y) the shader adds in MOOD at shader time NOW, hopped at T0.
 With ROAM also the slow wander over the frame of a wisp at home."
-  (let ((o (neomoon-presence--wisp-drift mood ph now t0)))
+  (let ((o (neomoon-presence--wisp-drift mood ph now t0)) (now (+ now (neomoon-presence--wisp-clock))))
     (if (or (not roam) (eql mood 5)) o
       (let* ((in (if neomoon-presence-edge-excursion 1.0 0.8)) ; without the excursion the path stays inside
              (fw (* in (frame-pixel-width (neomoon-presence--wisp-frame)))) (fh (* in (frame-pixel-height (neomoon-presence--wisp-frame)))))
@@ -1901,11 +1910,12 @@ With ROAM also the slow wander over the frame of a wisp at home."
 
 (defun neomoon-presence--wisp-drift (mood ph now t0)
   "The small motion of MOOD at shader time NOW, hopped at T0: swarm, circle or bob."
-  (cond ((eql mood 5) '(0.0 . 0.0))
-        ((eql mood 1) (cons (* 20 (cos (+ (* now 1.6) ph))) (* 14 (sin (+ (* now 1.6) ph)))))
-        ((eql mood 2) (cons 0.0 (* (sin (+ (* now 2.6) ph)) (+ 3.0 (* 5.0 (max 0.0 (min 1.0 (/ (- now t0) 180.0))))))))
-        (t (cons (+ (* 30 (sin (+ (* now 0.37) ph))) (* 16 (sin (+ (* now 0.52) (* ph 1.7)))))
-                 (+ (* 20 (cos (+ (* now 0.29) (* ph 2.3)))) (* 10 (sin (+ (* now 0.47) ph))))))))
+  (let ((d (+ now (neomoon-presence--wisp-clock))))
+    (cond ((eql mood 5) '(0.0 . 0.0))
+          ((eql mood 1) (cons (* 20 (cos (+ (* d 1.6) ph))) (* 14 (sin (+ (* d 1.6) ph)))))
+          ((eql mood 2) (cons 0.0 (* (sin (+ (* d 2.6) ph)) (+ 3.0 (* 5.0 (max 0.0 (min 1.0 (/ (- now t0) 180.0))))))))
+          (t (cons (+ (* 30 (sin (+ (* d 0.37) ph))) (* 16 (sin (+ (* d 0.52) (* ph 1.7)))))
+                   (+ (* 20 (cos (+ (* d 0.29) (* ph 2.3)))) (* 10 (sin (+ (* d 0.47) ph)))))))))
 
 (defun neomoon-presence--wisp-drawn-at (w)
   "The place wisp W is drawn at now."
@@ -1923,31 +1933,6 @@ ROAM, else as W does) adds from now on."
          (bob (neomoon-presence--wisp-bob mood (* 3.7 8 (neomoon-presence--wisp-phase id)) tn tn
                                           (if (eq roam 'keep) (plist-get w :roam) roam))))
     (cons (round (- (car here) (car bob))) (round (- (cdr here) (cdr bob))))))
-
-(defvar neomoon-presence--wisp-drawn nil "Each wisp's drawn place just before the shader's clock restarts.")
-
-(defun neomoon-presence--wisp-rebase (when)
-  "Keep every wisp where it is drawn across a restart of the shader's clock.
-WHEN is `before' (note the places under the old clock) or `after' (hop
-from them, as a new hop starts the drift again).  A wisp that plays has no
-drift: its place follows from the wall clock, so it is left alone."
-  (if (eq when 'before)
-      (setq neomoon-presence--wisp-drawn
-            (cl-loop for w in neomoon-presence--wisps unless (plist-get w :play)
-                     collect (cons w (neomoon-presence--wisp-drawn-at w))))
-    (pcase-dolist (`(,w . ,at) neomoon-presence--wisp-drawn)
-      (let ((bob (neomoon-presence--wisp-bob (plist-get w :mood) (* 3.7 8 (neomoon-presence--wisp-phase (plist-get w :id)))
-                                             (neomoon-fx-time (float-time)) (neomoon-fx-time (float-time)) (plist-get w :roam))))
-        (plist-put w :from (cons (round (- (car at) (car bob))) (round (- (cdr at) (cdr bob)))))
-        (plist-put w :hop (float-time))))
-    (setq neomoon-presence--wisp-drawn nil)
-    (neomoon-fx-update 'wisp)))
-
-(defun neomoon-presence--wisp-refit (refit)
-  "Around advice of `neomoon-fx--refit', which restarts the shader clock.
-Keep each wisp where it is drawn across REFIT."
-  (neomoon-presence--wisp-rebase 'before)
-  (unwind-protect (funcall refit) (neomoon-presence--wisp-rebase 'after)))
 
 (defun neomoon-presence--wisp-hold (w pos &optional to)
   "Put wisp W at POS at once, or send it from POS to TO on the shader's clock."
@@ -2846,7 +2831,6 @@ of the tab bar, the borders and the mode lines never open."
   "Follow the sessions: one subscription, one resize hook, no timer."
   (unless neomoon-presence--wisp-sub (setq neomoon-presence--wisp-sub (neomoon-subscribe nil #'neomoon-presence--wisp-event)))
   (add-hook 'neomoon-presence-wisp-shape-functions #'neomoon-presence--trip-shape 90)
-  (advice-add 'neomoon-fx--refit :around #'neomoon-presence--wisp-refit)
   (add-hook 'window-size-change-functions #'neomoon-presence--wisp-sync)
   (add-hook 'pre-command-hook #'neomoon-presence--way-before)
   (add-hook 'post-command-hook #'neomoon-presence--way-after)
@@ -2857,7 +2841,6 @@ of the tab bar, the borders and the mode lines never open."
 (defun neomoon-presence-wisp-stop ()
   "Put every wisp away."
   (when neomoon-presence--wisp-sub (neomoon-unsubscribe neomoon-presence--wisp-sub) (setq neomoon-presence--wisp-sub nil))
-  (advice-remove 'neomoon-fx--refit #'neomoon-presence--wisp-refit)
   (remove-hook 'window-size-change-functions #'neomoon-presence--wisp-sync)
   (remove-hook 'pre-command-hook #'neomoon-presence--way-before)
   (remove-hook 'post-command-hook #'neomoon-presence--way-after)
