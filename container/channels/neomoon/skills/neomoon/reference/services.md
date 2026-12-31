@@ -148,6 +148,8 @@ back as far as it got, and one that takes over 20 s (`HAIKU_TIMEOUT`) is a 504. 
 a prompt or an answer. Every container that sees `~/claude` can ask, so use it only for short
 suggestions shown to the user; it spends the subscription's usage. The desktop's daemon talks to
 the socket itself, async. Without the socket the callers stay quiet.
+On a host where 2.0 runs it (`only` in its folder says `2.0`) it is a sandbox with that sign-in, which the manager's container then has not
+(`docs/operating.md`, "A service in 2.0"): the user gives it back with `service.py haiku stop` before a new sign-in.
 "Claude Code gave an error 401" means the manager's sign-in ended: the user renews it (Sign in, `I`
 in the Neomoon menu); "Claude Code cannot be started here" that `claude` is not on the service's PATH.
 

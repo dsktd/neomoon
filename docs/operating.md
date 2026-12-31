@@ -229,7 +229,7 @@ programs.neomoon.manager = false;
 - The mechanic always runs. It gets what is sent to the manager (alarms, notes from other hosts, a
   device's messages): every container has `NEOMOON_SPEAKER=mechanic`, which the bus door reads. The editor's slots show it
   in the manager's place, `neom session attach` and `neom in` go to it, and its watch looks for no manager's heartbeat.
-- The manager's sign-in stays in use: the service `haiku` needs it.
+- The manager's sign-in stays in use: the service `haiku` needs it, in the container or in 2.0 ("A service in 2.0").
 - The secrets inbox and the popup that allows permission requests (`allow`) belong to the manager's container:
   no session uses them while the manager's is off.
 - The session's transcripts and state are not touched. Without the setting it goes on where it ended.
@@ -750,7 +750,7 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 
 A service of the manager's container moves by one command on the host, and back by another. `errwatch`, `usage-db`,
 `budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs`,
-`host-commits` and `take-in` can at any time.
+`host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
@@ -847,6 +847,23 @@ That code writes the join's worktree, the sandbox's Nix store, a home that only 
 clone and the other joins, nothing of `.services`, and it has the network. The store lies beside the spec, in
 `~/.local/state/neomoon-v2/services/take-in/store`, and grows; with the service given back it can be deleted.
 `claude-mechanic-request link restart take-in` does not reach it in 2.0 either.
+
+```nu
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py haiku        # hand it to 2.0
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py haiku stop   # and back
+```
+
+`haiku` (`haiku()`) has its own folder, a home, the claude binary (read-only) and the network, nothing else of `~/claude`. It takes over the
+Claude sign-in of the manager's container; the sign-ins of MCP servers in the same file stay there. claude renews a sign-in with a key that works
+once, so two copies would end each other: once the container's copy has ended, the command writes the sign-in into the sandbox's home
+(mode 600) and takes it out of the container's file, and `stop` does the reverse after the sandbox has ended. Both wait up to 45 s for a call under way.
+A sandbox that is killed keeps the sign-in in its home, `~/.local/state/neomoon-v2/services/haiku/home`: do not delete that before `stop`. A command that was cut off is
+given again; where both sides have a sign-in then, the later one is kept.
+
+The command ends with one short call of the model, as only that shows whether the sign-in still holds. Without an answer the service and
+the sign-in go back to the container. When the sign-in ends later, repairs stop and the service's `log` says so: `stop`, sign the manager in (S in Neomoon's
+menu), then the command again. While 2.0 has the sign-in, a sign-in for the manager's container is refused with that hint. Before `neom move back manager`
+give `haiku stop`, or the 1.0 session finds no sign-in.
 
 To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
 

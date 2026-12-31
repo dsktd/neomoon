@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -306,6 +307,101 @@ def take_in(base):
     }
 
 
+# where the sign-in of the manager's container lies in claude's file; beside it are those of its MCP servers, which stay
+SIGN_IN = "claudeAiOauth"
+SIGN_IN_AGAIN = "sign the manager in again (S in Neomoon's menu, or `podman exec -it claude-manager claude auth login`)"
+
+
+def sign_in_files():
+    """In the manager's container, and in the sandbox of haiku."""
+    return CONTAINERS / "claude/.credentials.json", V2 / "services/haiku/home/.claude/.credentials.json"
+
+
+def sign_in_file(file):
+    """What is in it; empty for one that is missing or cut off. Whoever has the folder can write there, so no link is followed."""
+    try:
+        with open(os.open(real(file), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as opened:
+            found = json.load(opened)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def sign_in(file):
+    """The sign-in in it, None where there is none that could be renewed. Never to be printed."""
+    found = sign_in_file(file).get(SIGN_IN)
+    return found if isinstance(found, dict) and found.get("refreshToken") else None
+
+
+def write_sign_in(file, text):
+    """In place: the containers that hide this file have a mount over it, which a new file in its place would take away."""
+    real(file.parent).mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(os.open(real(file), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600), "w") as opened:
+        os.fchmod(opened.fileno(), 0o600)
+        opened.truncate()
+        opened.write(text)
+        opened.flush()
+        os.fsync(opened.fileno())
+
+
+def pass_sign_in(name, to_sandbox):
+    """haiku's sign-in goes to the side that runs it. claude renews it with a key that works once, so only one side may have
+    it: it is taken away here once it is there. Cut off between the two, both have it, and the later one is right."""
+    if name != "haiku":
+        return
+    giver, taker = sign_in_files() if to_sandbox else reversed(sign_in_files())
+    given = sign_in(giver)
+    if not given:
+        return
+    if not sign_in(taker) or giver.stat().st_mtime_ns > taker.stat().st_mtime_ns:
+        write_sign_in(taker, json.dumps(sign_in_file(taker) | {SIGN_IN: given}))
+    write_sign_in(giver, json.dumps({key: value for key, value in sign_in_file(giver).items() if key != SIGN_IN}))
+
+
+def haiku(_):
+    """It has its own folder, claude and the network, and nothing else of ~/claude. Its sign-in is that of the manager's
+    container, which `start` brings once the copy there has ended (pass_sign_in)."""
+    if trial.host_config().get("manager") is not False:
+        session = trial.manifest("manager").get("session", {})
+        if not session.get("v2") and not (V2 / "moved/manager").exists():
+            sys.exit("the manager's session is in 1.0 and uses the sign-in that haiku would take: haiku follows it to 2.0")
+    if not any(map(sign_in, sign_in_files())):
+        sys.exit(f"claude-manager has no Claude sign-in for haiku: {SIGN_IN_AGAIN}, then this again")
+    own = ours("haiku")
+    return {
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(file)) for file in shipped("haiku"))],
+        "rw": [str(real(path)) for path in own],
+        "with_claude": True,
+        "env": {"HAIKU_CLAUDE": "/opt/claude"},
+        "limits": {"memory": "4G", "tasks": 512, "cpus": "0-1"},
+    }
+
+
+def haiku_fails(own):
+    """Why it does not answer, None if it does: whether a sign-in still holds is known only by a call of the model."""
+    body, replies = b'{"prompt": "Answer with the word yes."}', []
+
+    def ask():
+        with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as conn:
+            conn.settimeout(PATIENCE)
+            conn.connect(str(own / "sock"))
+            conn.sendall(b"POST / HTTP/1.0\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
+            replies.append(conn.makefile("rb").read())
+        return replies
+
+    if not wait(ask, PATIENCE):
+        return "it does not answer on its socket"
+    try:
+        answer = json.loads(replies[-1].partition(b"\r\n\r\n")[2])
+        if answer.get("text"):
+            return None
+        why = "".join(c for c in str(answer.get("error")) if c.isprintable())[:200]
+    except (ValueError, AttributeError):
+        why = "no answer that can be read"
+    ended = re.fullmatch("Claude Code gave an error( 401)?", why)
+    return why + (f". The sign-in may have ended: {SIGN_IN_AGAIN}, then this again" if ended else "")
+
+
 def gpu():
     """The device nodes that this host has of what an editor draws with, and what mesa reads about them."""
     nodes = [str(path) for path in (Path("/dev/dri"), Path("/dev/udmabuf")) if path.exists()]
@@ -408,7 +504,7 @@ def editor(slot, base):
 
 
 ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler, "docs": docs}
-ROWS |= {"host-commits": host_commits, "take-in": take_in}
+ROWS |= {"host-commits": host_commits, "take-in": take_in, "haiku": haiku}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
 ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()}
 
@@ -421,12 +517,14 @@ def spec(name, base, mode):
     # a row that builds has a Nix store of its own, and in its PATH the tools that `store` names
     store = more.pop("store", "")
     tools = f"runtime util-linux gawk procps {store}"
-    run("sh", HERE / "test-role.sh", base, mode, PROGRAM="1", STORE=store, PACKAGES=tools, SPEC=str(file))
+    inside = "claude" if more.pop("with_claude", False) else "1"
+    run("sh", HERE / "test-role.sh", base, mode, PROGRAM=inside, STORE=store, PACKAGES=tools, SPEC=str(file))
     made = json.loads(file.read_text())
     for key in ("claude", "model", "prompt"):
         made.pop(key, None)
     # its programs are the host's, read-only, also where it has a store
-    made["ro"] = [entry for entry in made["ro"] if not entry.endswith(":/opt/claude")]
+    if inside != "claude":
+        made["ro"] = [entry for entry in made["ro"] if not entry.endswith(":/opt/claude")]
     made["ro"] += more.pop("ro") + [f"{real(HERE / 'service.sh')}:/opt/service.sh"]
     program = f"/opt/neomoon/services/{name}/run"
     if "run" in more:  # one of its own
@@ -549,6 +647,8 @@ def start(name):
                 frames(name)
             # it ends 2.0's copy, where that runs
             with contextlib.nullcontext() if theirs else between(own):
+                if not theirs:  # what a handover that was cut off left in the container, or a later sign-in there
+                    pass_sign_in(name, True)
                 run(neomoon, "start", STATE, name, new.with_name("role.json"), "--new", new)
             if not wait(ready.exists, PATIENCE):
                 return "it cannot work there"
@@ -560,6 +660,7 @@ def start(name):
                 if not stopped:
                     belongs(name, home(name)[1])
                     return "the container's copy does not stop"
+                pass_sign_in(name, True)
                 pid.unlink(missing_ok=True)
         if not wait(lambda: said(pid) == SIDE or ended(), PATIENCE):
             return "it did not take its turn"
@@ -569,12 +670,14 @@ def start(name):
                 return "its daemon ended before it answered"
             if not answers():
                 return f"its daemon does not answer on its socket after {ANSWER} s"
-        return None
+        return haiku_fails(own) if name == "haiku" else None
 
     try:
         failed = hand_over()
     except KeyboardInterrupt:  # else a daemon that hangs would keep the slot
         failed = "interrupted"
+    except OSError as error:
+        failed = str(error)
     if failed:
         print(f"{name}: {failed}; back to the container (why: journalctl --user -u 'neomoon-{name}-*' -n 20)", file=sys.stderr)
         for line in log_from(log, size).splitlines()[-5:]:
@@ -592,6 +695,7 @@ def stop(name):
     with open(own / "turn", "a") as turn:
         if not wait(lambda: locked(turn), PATIENCE):
             sys.exit(f"2.0's copy of {name} still runs: nothing is changed")
+        pass_sign_in(name, False)
         belongs(name, side)
         if said(own / "pid") == SIDE:
             (own / "pid").unlink()

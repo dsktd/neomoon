@@ -3,7 +3,8 @@
 # <folder>/role.json. `plain` is for a container (no pasta, no systemd). Neomoon's own state goes to
 # a folder beside these, such as <folder>/state. CLAUDE names the claude binary if not the newest
 # installed one, PACKAGES more tools for its PATH, SPEC another file for the spec. PROGRAM=1
-# is for service.py, which puts a program in claude's place: no claude is looked for, and no store made unless STORE is set.
+# is for service.py, which puts a program in claude's place: no claude is looked for (PROGRAM=claude does look: that program
+# starts it), and no store made unless STORE is set.
 #
 # The tools are those of the generation that this file is in (flake.nix, neomoon-v2-tools), and stay as long as it does.
 set -eu
@@ -13,7 +14,7 @@ w=$(cd "$1" && pwd -P)
 mode=${2:-unit}
 
 claude=${CLAUDE:-}
-[ -z "${PROGRAM:-}" ] || claude=/dev/null
+[ "${PROGRAM:-}" != 1 ] || claude=/dev/null
 if [ -z "$claude" ]; then
 	for c in "$HOME"/.local/share/claude/versions/*; do [ -f "$c" ] && claude=$c; done
 fi

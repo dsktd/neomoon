@@ -1071,6 +1071,228 @@ class TakeInHandover(unittest.TestCase):
         self.assertIn("merge-queue, to write", (self.w / "unit.log").read_text())
 
 
+# claude and the server that keeps its sign-ins: each call renews the one in the home, and the key that did it is no good any
+# more. `keys` has the one that is
+ROTATING_CLAUDE = """#!/usr/bin/env python3
+import json, os, sys, time
+if "--version" in sys.argv:
+    sys.exit(0)
+sys.stdin.readline()
+w, file = os.environ["W"], os.environ["HOME"] + "/.claude/.credentials.json"
+found = json.load(open(file))
+key = found.get("claudeAiOauth", {}).get("refreshToken")
+if key != open(w + "/keys").read():
+    print(json.dumps({"type": "result", "is_error": True, "api_error_status": 401, "result": f"bad {key}"}), flush=True)
+    sys.exit(1)
+found["claudeAiOauth"]["refreshToken"] = key + "+"
+open(w + "/keys", "w").write(key + "+")
+if os.path.exists(w + "/slow"):
+    open(w + "/renewing", "w")
+    time.sleep(1)
+json.dump(found, open(file, "w"))
+print(json.dumps({"type": "result", "result": os.environ["HOME"]}), flush=True)
+"""
+
+
+class HaikuHandover(unittest.TestCase):
+    """haiku with its own `run` and one sign-in, handed over and back. The sign-in is made up."""
+
+    name, box, side = "haiku", "claude-manager", None
+    run_text = (ROOT / "container/services/haiku/run").read_text()
+    text, in_2_0 = Handover.text, Handover.in_2_0
+
+    def setUp(self):
+        Handover.setUp(self)
+        w = self.w
+        shutil.copy(ROOT / "container/services/haiku/serve.py", self.own)
+        self.sandbox = w / "v2/services/haiku/home"
+        self.sandbox.mkdir(parents=True)
+        for file, text in {
+            w / "bin/podman": LINK_PODMAN,
+            w / "bin/claude": ROTATING_CLAUDE,
+            # a restart ends the copy that runs, as the real one does
+            w / "neomoon": NEOMOON.replace("start) ", 'start) "$0" stop; ').replace("setsid", f'HOME="{self.sandbox}" setsid'),
+        }.items():
+            file.write_text(text)
+            file.chmod(0o755)
+        (w / "containers/claude").mkdir(parents=True)
+        (w / "home").mkdir()
+        (w / "home/.claude").symlink_to(w / "containers/claude")
+        (w / "host.json").write_text('{"manager": false}')
+        for patch in (
+            mock.patch.dict(os.environ, {"HOME": str(w / "home")}),
+            mock.patch.object(service, "CONTAINERS", w / "containers"),
+            mock.patch.object(service, "V2", w / "v2"),
+            mock.patch.object(service, "spec", lambda *_: service.haiku(None) and w / "role.json.new"),
+            mock.patch.object(service.trial, "HOST_CONFIG", w / "host.json"),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.theirs, self.ours = service.sign_in_files()
+        self.write(self.theirs, "SECRET")
+        (w / "keys").write_text("SECRET")
+        (self.own / "pid").unlink()
+        HostCommitsHandover.podman(self, "start")
+        self.addCleanup(lambda: (w / "copy").exists() and HostCommitsHandover.podman(self, "stop"))
+        self.assertTrue(service.wait((self.own / "sock").exists, 10))
+
+    def write(self, file, key):
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(json.dumps({"claudeAiOauth": {"refreshToken": key}, "mcpOAuth": {"other": "MCP-SECRET"}}))
+        file.chmod(0o600)
+
+    def said(self, *args):
+        """What the command prints and how it ends; never a key."""
+        out, code = io.StringIO(), 0
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                service.main(self.name, *args)
+            except SystemExit as end:
+                code = end.code
+        for text in (out.getvalue(), str(code), self.text("log") or ""):
+            self.assertNotIn("SECRET", text)
+        return code, out.getvalue()
+
+    def keys(self):
+        """The one in the container and the one in the sandbox."""
+        return tuple((service.sign_in(file) or {}).get("refreshToken") for file in (self.theirs, self.ours))
+
+    def valid(self):
+        return (self.w / "keys").read_text()
+
+    def test_one_sign_in_goes_there_and_back(self):
+        inode = self.theirs.stat().st_ino
+        for _ in range(2):
+            self.assertEqual(self.said()[0], 0)
+            self.assertTrue(self.in_2_0())
+            self.assertIsNone(service.haiku_fails(self.own))
+            self.assertEqual(self.keys(), (None, self.valid()))
+            self.assertEqual(self.ours.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn("MCP-SECRET", self.ours.read_text())
+            self.assertEqual(self.said()[0], 0)  # a restart brings nothing
+            self.assertEqual(self.keys(), (None, self.valid()))
+            self.assertEqual(self.said("stop")[0], 0)
+            self.assertFalse(self.in_2_0())
+            self.assertEqual(self.keys(), (self.valid(), None))
+            self.assertTrue(service.wait(lambda: service.haiku_fails(self.own) is None, 10))
+        self.assertIn("MCP-SECRET", self.theirs.read_text())
+        # the same file still: the containers that must not see it have a mount over it
+        self.assertEqual((self.theirs.stat().st_ino, self.theirs.stat().st_mode & 0o777), (inode, 0o600))
+
+    def test_a_missing_one_is_refused_before_anything_is_stopped(self):
+        for text in ("", '{"claudeAiOauth": {"refreshTok', '{"claudeAiOauth": {"accessToken": "x"}}'):
+            with self.subTest(text):
+                self.theirs.write_text(text)
+                self.assertIn("sign the manager in again", self.said()[0])
+                self.assertTrue((self.w / "copy").exists())
+                self.assertFalse(self.ours.exists())
+
+    def test_one_that_has_ended_goes_back_with_the_service(self):
+        (self.w / "keys").write_text("another")
+        code, out = self.said()
+        self.assertEqual(code, 1)
+        self.assertIn("sign the manager in again", out)
+        self.assertEqual((self.in_2_0(), self.text("only"), (self.w / "copy").exists()), (False, None, True))
+        self.assertEqual(self.keys(), ("SECRET", None))
+
+    def test_a_sandbox_that_is_killed_keeps_it(self):
+        self.said()
+        subprocess.run([str(self.w / "neomoon"), "stop"], check=True)
+        self.assertEqual(self.keys(), (None, self.valid()))
+        self.assertEqual(self.said("stop")[0], 0)
+        self.assertEqual(self.keys(), (self.valid(), None))
+
+    def test_a_handover_that_was_cut_off_loses_none(self):
+        # before the sign-in went: 2.0's copy runs without one
+        with mock.patch.object(service, "pass_sign_in", side_effect=SystemExit):
+            self.said()
+        self.assertTrue(service.wait(self.in_2_0, 10))
+        self.assertEqual(self.said()[0], 0)
+        self.assertEqual(self.keys(), (None, self.valid()))
+        # between the two, and the sandbox has renewed its own since
+        self.write(self.theirs, "SECRET")
+        os.utime(self.theirs, (1, 1))
+        self.said("stop")
+        self.assertEqual(self.keys(), (self.valid(), None))
+
+    def test_a_later_sign_in_in_the_container_is_kept(self):
+        self.said()
+        (self.w / "keys").write_text("NEW-SECRET")
+        self.write(self.theirs, "NEW-SECRET")
+        self.said("stop")
+        self.assertEqual(self.keys(), ("NEW-SECRET", None))
+
+    def test_a_call_that_renews_it_is_not_cut(self):
+        self.said()
+        (self.w / "slow").touch()
+        asking = threading.Thread(target=service.haiku_fails, args=(self.own,))
+        asking.start()
+        self.assertTrue(service.wait((self.w / "renewing").exists, 10))
+        self.said("stop")
+        asking.join()
+        self.assertEqual(self.keys(), (self.valid(), None))
+
+    def test_no_link_is_followed(self):
+        other = self.w / "other.json"
+        self.write(other, "SECRET")
+        for file in (self.theirs, self.ours):
+            with self.subTest(file):
+                file.parent.mkdir(exist_ok=True)
+                file.unlink(missing_ok=True)
+                file.symlink_to(other)
+                self.assertIn("link", self.said()[0])
+                file.unlink()
+                self.write(self.theirs, "SECRET")
+        self.assertIn("SECRET", other.read_text())
+
+
+class Haiku(Row):
+    """The folders of its sandbox."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(ROOT / "container/services/haiku", self.svc / "haiku")
+        (self.v2 / "moved").mkdir()
+        (self.v2 / "moved/manager").touch()
+        (self.old / "claude").mkdir(parents=True)
+        (self.old / "claude/.credentials.json").write_text('{"claudeAiOauth": {"refreshToken": "made up"}}')
+        patch = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.home / ".config")})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_it_has_its_own_folder_and_no_other(self):
+        made = service.haiku(self.base)
+        self.mounted(made["ro"] + made["rw"])
+        own = self.svc / "haiku"
+        self.assertEqual(made["rw"], [str(own)])
+        code = [str(own / name) for name in ("hidden", "run", "serve.py")]
+        self.assertEqual(made["ro"], [f"{service.LAUNCHER}/container:/opt/neomoon", *code])
+        self.assertFalse((self.v2 / "services/haiku").exists())  # a spec alone takes no sign-in
+
+    def test_its_spec_has_claude_as_a_file_that_its_program_starts(self):
+        given = {}
+
+        def test_role(*_, SPEC, **more):
+            given.update(more)
+            made = {"claude": "/opt/claude", "model": "haiku", "prompt": ["/g"], "rw": [], "links": {}}
+            made |= {"ro": ["/s/claude:/opt/claude"], "env": {"PATH": "/s/bin"}, "tools": {"cat": "/s/bin/cat"}}
+            Path(SPEC).write_text(json.dumps(made))
+
+        with mock.patch.object(service, "run", test_role):
+            made = json.loads(service.spec("haiku", self.base, "plain").read_text())
+        self.assertEqual(given["PROGRAM"], "claude")
+        self.assertIn("/s/claude:/opt/claude", made["ro"])
+        self.assertEqual(made["env"]["HAIKU_CLAUDE"], "/opt/claude")
+        self.assertFalse({"claude", "model", "prompt", "with_claude"} & set(made))
+
+    def test_a_manager_in_1_0_keeps_its_sign_in(self):
+        (self.v2 / "moved/manager").unlink()  # moved back: its role.json stays
+        with self.assertRaises(SystemExit):
+            service.haiku(self.base)
+        (self.home / "host.json").write_text('{"manager": false}')  # and where it has no session nothing else uses it
+        service.haiku(self.base)
+
+
 class Alarms(Row):
     """The two that wake the manager: the folders of their sandboxes, and their `run` there."""
 
