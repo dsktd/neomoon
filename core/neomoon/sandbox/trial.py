@@ -1,10 +1,13 @@
-# python3 -I trial.py [<role>] [login | start | stop | spec <folder>]: on the host, a role that 2.0 runs and 1.0's screens show, on a
-# tab of its own. `start` makes what the role needs, signs it in once and starts it; `serve` keeps it running from then on.
-# `start` restarts one that runs, and only once the newest generation accepts its new spec. `login` only signs it in, `stop` ends the session for good, `spec` only makes one for a container (`neomoon start --plain`).
+# python3 -I trial.py [<role>] [login | start | stop | check | carry | spec <folder>]: on the host, a role that 2.0 runs
+# and 1.0's screens show, on a tab of its own. `start` makes what the role needs, signs it in once and starts it; `serve`
+# keeps it running from then on. `start` restarts one that runs, and only once the newest generation accepts its new
+# spec. `login` only signs it in, `stop` ends the session for good, `spec` only makes one for a container
+# (`neomoon start --plain`). For `neom move` (docs/operating.md): `check` names everything on this host that would stop
+# a spec from being made and changes nothing; `carry` brings the memory and the running conversation of the role's 1.0
+# session, which must have ended, and prints the conversation's id.
 #
 # The roles: `trial` when none is named, an ordinary session to talk to, `mechanic`, the operator, and `manager`, the
-# assistant. Needs
-# programs.neomoon.v2Trial and `session.v2` for the role (docs/operating.md).
+# assistant. Needs programs.neomoon.v2Trial.
 
 import json
 import os
@@ -12,13 +15,15 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LAUNCHER = HERE.parents[2]
 CLAUDE = Path.home() / "claude"
 SERVICES = CLAUDE / ".services"
-OURS = [CLAUDE / "_tools/neomoon", CLAUDE / "_tools/dotfiles"]
+# the permanent checkouts that this host has; one that is a link would show the role another folder
+OURS = [p for p in (CLAUDE / "_tools/neomoon", CLAUDE / "_tools/dotfiles") if (p / ".git").exists() and not p.is_symlink()]
 CONTAINERS = Path.home() / ".local/share/claude"  # what the containers of 1.0 keep, the manager's in the folder itself
 V2 = Path.home() / ".local/state/neomoon-v2"
 STATE = V2 / "state"
@@ -36,6 +41,23 @@ You run in a sandbox on the host, without the containers of 1.0 and their tools.
 Your session ends when it was idle for ten minutes, and the next message starts a new one that remembers
 nothing: before you end a turn keep what matters in ~/claude/trial/notes.md, and read that file first.
 """
+
+
+# what `check` has found so far; None outside it, where the first fault ends the program
+FAULTS = None
+
+
+def fault(message):
+    if FAULTS is None:
+        sys.exit(message)
+    FAULTS.append(message)
+
+
+def made(folder):
+    """The folder, made unless this is a check."""
+    if FAULTS is None:
+        folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def run(*args, **env):
@@ -75,7 +97,7 @@ def below(top, path):
 def real(path):
     """`path`, unless a link is in it: the containers can write in ~/claude, and a link would show the role any folder."""
     if path.resolve() != path:
-        sys.exit(f"{path} is or is under a link to {path.resolve()}")
+        fault(f"{path} is or is under a link to {path.resolve()}: put the folder itself there")
     return path
 
 
@@ -87,7 +109,7 @@ def clone_of(checkout):
     gitdir = git.read_text().removeprefix("gitdir:").strip()
     clone = (checkout / gitdir).resolve().parents[1]
     if clone.parent != CLAUDE / ".bare":
-        sys.exit(f"{checkout} belongs to {clone}, which is not in .bare")
+        fault(f"{checkout} belongs to {clone}, which is not in {CLAUDE}/.bare: make it a worktree of a clone there")
     return clone
 
 
@@ -98,11 +120,57 @@ def remember(home, state, project):
     projects = state / "claude/projects"
     # an older name of the project may be a link to its folder, but only to one beside it
     old = (projects / re.sub("[^A-Za-z0-9]", "-", str(project)) / "memory").resolve()
-    if old.is_dir() and not os.path.lexists(home / ".claude"):
+    new = home / ".claude/projects/-home-role"
+    if old.is_dir() and not os.path.lexists(new / "memory"):
+        no_links(home, new)
         if real(projects) not in old.parents:
             sys.exit(f"the role's memory is at {old}, outside {projects}")
         # a link in it stays a link, or it would show the role any file
-        shutil.copytree(old, home / ".claude/projects/-home-role/memory", symlinks=True)
+        shutil.copytree(old, new / "memory", symlinks=True)
+
+
+def no_links(home, path):
+    """A role writes in its home: nothing is copied through a link it left there."""
+    for folder in (path, *path.parents):
+        if folder == home:
+            return
+        if folder.is_symlink():
+            sys.exit(f"{folder} is a link: remove it")
+
+
+def kept(role):
+    """Where the role's 1.0 container keeps claude's files, and the folder claude's memory is named after."""
+    checkout = CLAUDE / "_tools/neomoon"
+    if role == "manager":
+        return CONTAINERS, CLAUDE
+    project = clone_of(checkout) if checkout in OURS else CLAUDE
+    # a plain clone's memory is named after the checkout, a bare clone's worktree after the clone
+    return CONTAINERS / role, project.parent if project.name == ".git" else project
+
+
+def carry(role):
+    """The memory and the pinned conversation of the role's 1.0 session, into its 2.0 home; no other transcript and no
+    credential. The conversation's id, None where there is none to go on with."""
+    state, project = kept(role)
+    home = V2 / role / "home"
+    remember(home, state, project)
+    pin = state / "claude" / f"{role}-session"
+    conversation = pin.read_text().strip() if pin.is_file() else ""
+    if not re.fullmatch("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", conversation):
+        return None
+    # claude names a project's folder after the working directory, which the container's was not the sandbox's
+    found = [p for p in (state / "claude/projects").glob(f"*/{conversation}.jsonl") if p.resolve() == p and p.is_file()]
+    if not found:
+        return None
+    new = home / ".claude/projects/-home-role"
+    no_links(home, new)
+    new.mkdir(parents=True, exist_ok=True)
+    part = new / f".{conversation}.new"
+    part.unlink(missing_ok=True)
+    shutil.copyfile(max(found, key=lambda p: p.stat().st_mtime), part)
+    part.replace(new / f"{conversation}.jsonl")
+    run(newest(), "adopt", STATE, role, conversation, "--role", role)
+    return conversation
 
 
 def declared(role):
@@ -115,7 +183,8 @@ def declared(role):
     for folder in folders:
         path = Path(folder["path"]).expanduser()
         if not path.is_absolute() or not path.is_dir():
-            sys.exit(f"{file}: no folder {path}")
+            fault(f"{file}: no folder {path}: make it, or take it out of session.folders")
+            continue
         found[folder.get("mode", "ro")].append(real(path))
     return found["rw"], found["ro"]
 
@@ -130,7 +199,7 @@ def settings(base, effort):
     return f"{base}/settings.json:/opt/settings.json"
 
 
-def moved(role, base, *, rw, ro, fixed, masks, texts, env, memory):
+def moved(role, base, *, rw, ro, fixed, masks, texts, env):
     """What the roles that had a container of 1.0 have in common, around the folders each may write (`rw`) and read (`ro`).
     `fixed` are read-only folders with the writable one they lie in, `masks` further read-only mounts, `texts` the prompt
     between its voice and the playbook. Each path is the host's."""
@@ -144,10 +213,10 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, memory):
             rw.append(box)
             if box.name != "user":
                 for name in ("user", "user-state"):
-                    (box / name).mkdir(exist_ok=True)
+                    made(box / name)
                     fixed.append((box, box / name))
     for folder in [*rw, *ro, *(path for _, path in fixed)]:
-        folder.mkdir(parents=True, exist_ok=True)
+        made(folder)
     for path in [*rw, *ro, *(path for _, path in fixed)]:
         real(path)
 
@@ -158,7 +227,9 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, memory):
         masks.append(f"{base}/nothing:{SERVICES}/usage-db/env")
     # an executable `run` in a folder of .services is started in the manager's container
     for folder in [path for path in rw if path.parent == SERVICES]:
-        real(folder / "run").touch()
+        real(folder / "run")
+        if FAULTS is None:
+            (folder / "run").touch()
         masks.append(f"{base}/nothing:{folder}/run")
     config = CLAUDE / ".build/wow-addons/config"
     if config.is_dir():
@@ -174,7 +245,6 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, memory):
     home = base / "home/claude"
     if not home.is_symlink():
         home.symlink_to(CLAUDE)
-    remember(base / "home", *memory)
     for top, path in fixed:
         rw += below(top, path)
     return {
@@ -186,7 +256,7 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, memory):
         "rw": list(dict.fromkeys(str(p) for p in rw)),
         "limits": {"memory": "16G", "tasks": 4096, "cpus": f"0-{max(1, os.cpu_count() // 2) - 1}"},
         "env": {"CLAUDE_ROLE": role, "NEOMOON_ROLE": role} | env,
-        "path": ["/opt/neomoon/shims", "/opt/neomoon/cmd", str(CLAUDE / "_tools/neomoon/bin")],
+        "path": ["/opt/neomoon/shims", "/opt/neomoon/cmd", *(str(c / "bin") for c in OURS if c.name == "neomoon")],
         # read anew at each start of the session, as the plugin is, so that a change in main needs no new spec
         "prompt": [str(real(t)) for t in texts],
         "settings": "/opt/settings.json",
@@ -201,10 +271,15 @@ def author(name, email):
 def asked():
     """The folder of the requests to the host, and in it the folders for what only the user may ask."""
     requests = SERVICES / "host/requests"
-    theirs = [(requests, folder) for folder in requests.iterdir() if folder.is_dir()]
+    theirs = [(requests, folder) for folder in requests.glob("*") if folder.is_dir()]
     if not theirs:
-        sys.exit(f"no folder in {requests}: the launcher makes it, so start the containers first")
+        fault(f"no folder in {requests}: the launcher makes it, so start the containers first (`neom container start`)")
     return requests, theirs
+
+
+def there(*folders):
+    """Those of the folders that this host has: none is made that it has no use for."""
+    return [folder for folder in folders if folder.is_dir()]
 
 
 def mechanic(base):
@@ -212,13 +287,15 @@ def mechanic(base):
     lands runs on the host, in the editor and on the other hosts, and no one is asked."""
     own = SERVICES / "mechanic"
     requests, theirs = asked()
-    rw = [CLAUDE / name for name in ("operator", "context", "design", ".build")] + [SERVICES / "locks", requests]
+    rw = [CLAUDE / name for name in ("operator", "context")] + there(CLAUDE / "design", CLAUDE / ".build")
+    rw += [SERVICES / "locks", requests]
     rw += [own, SERVICES / "neomoon/merge-queue", *OURS, *map(clone_of, OURS)]
     # the old container and the host write by name in these, and a link there would lead them on
     fixed = [(own, own / name) for name in ("hello", "stream", "logs", "handbacks")]
     masks = [f"{base}/nothing:{f}" for f in own.glob("*-token")]
     # its pipe takes the user's words, and a read-only mount does not keep a pipe from being written to
-    masks.append(f"{base}/empty:{SERVICES}/manager/stream")
+    if (SERVICES / "manager/stream").is_dir():
+        masks.append(f"{base}/empty:{SERVICES}/manager/stream")
     voice = SERVICES / "identities/mechanic.md"
     guide = LAUNCHER / "container/mechanic"
     names = SERVICES / "identities/roles.json"
@@ -228,8 +305,8 @@ def mechanic(base):
         base,
         rw=rw,
         # what the manager hands over lies in its workspaces
-        ro=[CLAUDE / "assistant"]
-        + [SERVICES / name for name in ("update", "neomoon", "manager", "usage-db", "identities", "host/results")],
+        ro=there(CLAUDE / "assistant")
+        + there(*(SERVICES / name for name in ("update", "neomoon", "manager", "usage-db", "identities", "host/results"))),
         fixed=fixed + theirs,
         masks=masks,
         texts=[
@@ -241,7 +318,6 @@ def mechanic(base):
         # the gauge's other checks read what is not in here
         env={"MECHANIC_CHECKS": "heartbeat runs load builddirs secrets"}
         | author(called.get("mechanic", {}).get("name") or "mechanic", "mechanic@claude-mechanic.invalid"),
-        memory=(CONTAINERS / "mechanic", clone_of(CLAUDE / "_tools/neomoon")),
     )
 
 
@@ -259,6 +335,7 @@ MANAGER_WRITES = [
     ".services/tasks",  # the board's list of its agents and long commands
     ".services/reviews",  # results for the user to read
 ]
+OPTIONAL = ["design", ".build"]  # of MANAGER_WRITES: only where the host has them
 MANAGER_READS = [
     *("update", "usage-db", "identities", "host/results", "ask/answered"),
     *("mechanic/briefs", "mechanic/reports"),  # the queued work, and what the operator found
@@ -295,8 +372,11 @@ def manager(base):
     return moved(
         "manager",
         base,
-        rw=[CLAUDE / name for name in MANAGER_WRITES] + [requests] + clones,
-        ro=[*ours, *(SERVICES / name for name in MANAGER_READS)],
+        rw=[CLAUDE / name for name in MANAGER_WRITES if name not in OPTIONAL]
+        + there(*(CLAUDE / name for name in OPTIONAL))
+        + [requests]
+        + clones,
+        ro=[*ours, *there(*(SERVICES / name for name in MANAGER_READS))],
         fixed=[(clone, clone / "hooks") for clone in clones] + theirs,
         masks=[str(real(clone / "config")) for clone in clones],
         texts=[
@@ -307,7 +387,6 @@ def manager(base):
             HERE / "manager.md",
         ],
         env=env | author(name or agent["name"], email or "manager@claude-manager.invalid"),
-        memory=(CONTAINERS, CLAUDE),
     ) | {
         "rest": False
     }  # it waits for its agents, and a rested session forgets them
@@ -322,6 +401,10 @@ PACKAGES = f"{RUNTIME} nixpkgs#gawk nixpkgs#util-linux nixpkgs#diffutils nixpkgs
 def spec(role, base, mode):
     """The test role's spec, with what makes it this role on 1.0's screens, beside role.json: one that runs is in use."""
     file = base / "role.json.new"
+    # the spec names the launcher's files: one in the store must outlive the next switch
+    if str(LAUNCHER).startswith("/nix/store/"):
+        base.mkdir(parents=True, exist_ok=True)
+        run("nix-store", "--realise", LAUNCHER, "--add-root", base / "roots/launcher")
     run("sh", HERE / "test-role.sh", base, mode, PACKAGES="" if role == "trial" else PACKAGES, SPEC=str(file))
     for folder in (SERVICES / role / "stream", SERVICES / "bus" / role):
         folder.mkdir(parents=True, exist_ok=True)
@@ -361,14 +444,36 @@ def follow(role):
     script.chmod(0o755)
 
 
+def check(role):
+    """Everything that would stop this role's spec, made as `start` makes it but in a folder of its own."""
+    global FAULTS
+    FAULTS = []
+    with tempfile.TemporaryDirectory() as folder:
+        base = Path(folder).resolve()
+        (base / "home").mkdir()
+        try:
+            ROLES[role](base)
+            kept(role)
+        except (OSError, ValueError, KeyError, StopIteration) as error:
+            FAULTS.append(f"{type(error).__name__}: {error}")
+    for found in dict.fromkeys(FAULTS):
+        print(found)
+    sys.exit(1 if FAULTS else 0)
+
+
 def main(*args):
     role, *args = args if args and args[0] in ROLES else ("trial", *args)
     verb = args[0] if args else "start"
-    if verb not in ("login", "start", "stop", "spec") or len(args) != (2 if verb == "spec" else min(1, len(args))):
-        sys.exit(f"trial.py [{' | '.join(ROLES)}] [login | start | stop | spec <folder>]")
+    verbs = ("login", "start", "stop", "check", "carry", "spec")
+    if verb not in verbs or len(args) != (2 if verb == "spec" else min(1, len(args))):
+        sys.exit(f"trial.py [{' | '.join(ROLES)}] [{' | '.join(verbs)} <folder for spec>]")
     if verb == "spec":
         new = spec(role, Path(args[1]).absolute(), "plain")
         print(f"spec: {new.replace(new.with_name('role.json'))}")
+    elif verb == "check":
+        check(role)
+    elif verb == "carry":
+        print(carry(role) or "")
     elif verb == "stop":
         run(newest(), "stop", STATE, role)
     else:
