@@ -60,6 +60,8 @@ own=$(nix path-info -r $tools "$bubblewrap" | sort -u | sed 's/.*/, "&"/' | tr -
 echo "role:x:1000:100::/home/role:/bin/sh" >"$w/etc/passwd"
 echo "users:x:100:" >"$w/etc/group"
 echo "127.0.0.1 localhost" >"$w/etc/hosts"
+# the host's time zone: a copy of the file, which the link there leads to; there is no zoneinfo inside for a TZ name
+[ ! -e /etc/localtime ] || cat /etc/localtime >"$w/etc/localtime"
 printf 'experimental-features = nix-command flakes\nbuild-users-group =\n' >"$w/etc/nix/nix.conf"
 # pasta's resolver address, or the container's own file
 if [ "$mode" = plain ]; then cat /etc/resolv.conf >"$w/etc/resolv.conf"; else echo "nameserver 169.254.1.1" >"$w/etc/resolv.conf"; fi

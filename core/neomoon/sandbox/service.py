@@ -124,10 +124,6 @@ def spec(name, base, mode):
     if not home.is_symlink():
         home.parent.mkdir(exist_ok=True)
         home.symlink_to(CLAUDE)
-    zone = Path("/etc/localtime")  # the times in its log are the host's
-    if zone.exists():
-        (base / "etc").mkdir(exist_ok=True)
-        shutil.copyfile(zone, base / "etc/localtime")
     made |= {
         "role": name,
         "program": ["/bin/sh", "/opt/service.sh", str(SERVICES / name), f"/opt/neomoon/services/{name}/run"],
