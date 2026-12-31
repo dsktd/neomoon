@@ -193,12 +193,14 @@ def check_usage_lag():
     )
     if not os.path.exists(db):
         return ["usage-db: usage.sqlite is missing"]
-    # In files mode ~/.claude is the mechanic's own, which the importer reads as an
-    # extra root and counts under that root's key (import.nu)
-    key = "lines:/mnt/mechanic-claude" if FILES else "lines"
+    # In files mode ~/.claude need not be the state the importer reads (2.0 gives a role a new one), so
+    # its counts say nothing here; each pass writes the database (import.nu), new lines or not
+    if FILES:
+        age = int((time.time() - os.path.getmtime(db)) // 60)
+        return [f"usage-db: no import for {age} min (over 30)"] if age > 30 else []
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
-        row = con.execute("select value from meta where key = ?", (key,)).fetchone()
+        row = con.execute("select value from meta where key = 'lines'").fetchone()
     except sqlite3.OperationalError:
         row = None
     finally:
