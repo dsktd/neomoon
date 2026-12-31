@@ -57,10 +57,14 @@
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::fs;
+use std::fs::File;
 use std::io::BufRead;
 use std::io::BufReader;
+use std::io::Seek;
+use std::io::SeekFrom;
 use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::os::unix::net::UnixStream;
@@ -1271,13 +1275,58 @@ impl Actor for FifoActor {
     }
 }
 
+/// The journal's lines as they are written. The file is held open, so what it got before a rotation
+/// is read to its end, and `line` keeps the start of a line until the rest of it is there.
+struct Tail {
+    path: PathBuf,
+    file: Option<BufReader<File>>,
+    line: Vec<u8>,
+}
+
+impl Tail {
+    /// From the end of the file as it is now.
+    fn new(path: &Path) -> Tail {
+        let file = safe::open_read(path).ok().map(|mut f| {
+            let _ = f.seek(SeekFrom::End(0));
+            BufReader::new(f)
+        });
+        Tail { path: path.to_owned(), file, line: Vec::new() }
+    }
+
+    /// Give every whole line that is new to `take`.
+    fn read(
+        &mut self,
+        mut take: impl FnMut(&[u8]),
+    ) {
+        loop {
+            // looked for before the old one is read: all it got before the rename is then in it
+            let next = self.replaced();
+            while self.file.as_mut().and_then(|f| f.read_until(b'\n', &mut self.line).ok()).is_some_and(|n| n > 0)
+                && self.line.ends_with(b"\n")
+            {
+                take(&self.line);
+                self.line.clear();
+            }
+            let Some(next) = next else { return };
+            self.file = Some(BufReader::new(next));
+            self.line.clear();
+        }
+    }
+
+    /// The file now at the path, when it is not the one held or that one became shorter.
+    fn replaced(&mut self) -> Option<File> {
+        let now = fs::metadata(&self.path).ok()?;
+        let held = self.file.as_mut().is_some_and(|f| {
+            f.get_ref().metadata().is_ok_and(|m| m.ino() == now.ino()) && f.stream_position().is_ok_and(|at| at <= now.len())
+        });
+        if held { None } else { safe::open_read(&self.path).ok() }
+    }
+}
+
 /// `session follow <role> [<stream dir>]`: serve a role's document read only from its journal, for a
 /// session that 2.0 runs. `interrupt`, `background` and `stop` go onto its FIFO `<stream dir>/in`, the
 /// line the Emacs clients write.
 pub fn follow(args: &[String]) -> std::process::ExitCode {
-    use std::io::Read;
-    use std::io::Seek;
-    use std::os::unix::fs::MetadataExt;
     use std::process::ExitCode;
     let Some(role) = args.first() else {
         eprintln!("session follow <role> [<stream dir>]");
@@ -1302,35 +1351,14 @@ pub fn follow(args: &[String]) -> std::process::ExitCode {
         eprintln!("session follow:{}: {e}", sock.display());
         return ExitCode::FAILURE;
     }
-    let mut pos = fs::metadata(&journal).map_or(0, |m| m.len());
-    let mut inode = fs::metadata(&journal).map_or(0, |m| m.ino());
-    let mut partial = Vec::new();
+    let mut tail = Tail::new(&journal);
     loop {
         thread::sleep(Duration::from_millis(200));
-        let Ok(meta) = fs::metadata(&journal) else { continue };
-        if meta.ino() != inode || meta.len() < pos {
-            // Rotated: read the new file from its start.
-            inode = meta.ino();
-            pos = 0;
-            partial.clear();
-        }
-        if meta.len() == pos {
-            continue;
-        }
-        let Ok(mut file) = safe::open_read(&journal) else { continue };
-        if file.seek(std::io::SeekFrom::Start(pos)).is_err() {
-            continue;
-        }
-        let mut chunk = Vec::new();
-        let Ok(n) = file.take(meta.len() - pos).read_to_end(&mut chunk) else { continue };
-        pos += n as u64;
-        partial.extend(chunk);
-        while let Some(i) = partial.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = partial.drain(..=i).collect();
-            if let Ok(event) = serde_json::from_slice::<Value>(&line) {
+        tail.read(|line| {
+            if let Ok(event) = serde_json::from_slice::<Value>(line) {
                 hub.feed(&event);
             }
-        }
+        });
     }
 }
 
@@ -1744,6 +1772,24 @@ mod tests {
         assert_eq!(first["turn"]["id"], "t1");
         assert_eq!(first["blocks"].as_array().unwrap().len(), 2);
         assert_eq!(first["blocks"][0]["i"], 0);
+    }
+
+    #[test]
+    fn the_tail_reads_a_file_to_its_end_before_the_one_that_replaced_it() {
+        let dir = scratch("tail");
+        let journal = dir.join("stream.jsonl");
+        fs::write(&journal, "old\n").unwrap();
+        let mut tail = Tail::new(&journal);
+        let append = |text: &str| fs::OpenOptions::new().append(true).open(&journal).unwrap().write_all(text.as_bytes()).unwrap();
+        let mut got = Vec::new();
+        append("a\nb");
+        tail.read(|l| got.push(String::from_utf8_lossy(l).into_owned()));
+        assert_eq!(got, ["a\n"]);
+        append("b\nc\n");
+        fs::rename(&journal, dir.join("stream.jsonl.1")).unwrap();
+        fs::write(&journal, "d\n").unwrap();
+        tail.read(|l| got.push(String::from_utf8_lossy(l).into_owned()));
+        assert_eq!(got, ["a\n", "bb\n", "c\n", "d\n"]);
     }
 
     #[test]
