@@ -1,7 +1,7 @@
 //! A role's spec and, from it, the argument list of its sandbox. Pure: nothing here looks at the
 //! host. The walls are those of the experiment with bubblewrap and pasta: an empty root that holds
 //! what the spec names, no capabilities, a cleared environment, a system call filter and, with
-//! pasta, none of the host's loopback.
+//! pasta, none of the host's loopback but the ports in `host_ports`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -106,6 +106,8 @@ pub struct Spec {
     pub(crate) home: String,
     mounts: Vec<Mount>,
     ports: Vec<u16>,
+    /// Ports on the host's loopback that answer on the sandbox's own.
+    host_ports: Vec<u16>,
     memory: String,
     tasks: u64,
     cpus: String,
@@ -127,8 +129,25 @@ impl Spec {
     pub fn parse(json: &str) -> Result<Spec> {
         let value: Value = serde_json::from_str(json).context("the spec is not JSON")?;
         let keys = [
-            "role", "model", "home", "ro", "rw", "ports", "limits", "env", "links", "claude",
-            "tools", "filter", "prompt", "settings", "plugins", "bus", "rest", "program",
+            "role",
+            "model",
+            "home",
+            "ro",
+            "rw",
+            "ports",
+            "limits",
+            "env",
+            "links",
+            "claude",
+            "tools",
+            "filter",
+            "prompt",
+            "settings",
+            "plugins",
+            "bus",
+            "rest",
+            "program",
+            "host_ports",
         ];
         let top = object(&value, "the spec", &keys)?;
         let limits = object(
@@ -158,10 +177,14 @@ impl Spec {
                 });
             }
         }
-        let mut ports = Vec::new();
-        for port in list(top, "ports")? {
-            let port = port.as_u64().and_then(|p| u16::try_from(p).ok());
-            ports.push(port.filter(|&p| p > 0).context("ports: not a port")?);
+        let ports = port_list(top, "ports")?;
+        let host_ports = port_list(top, "host_ports")?;
+        for (n, port) in host_ports.iter().enumerate() {
+            // pasta refuses the one, and forwards the other in a circle
+            ensure!(
+                !host_ports[..n].contains(port) && !ports.contains(port),
+                "host_ports: {port} is named twice, or in ports too"
+            );
         }
         let env = strings(top, "env")?;
         ensure!(!env.contains_key("HOME"), "env: HOME is {HOME}");
@@ -233,6 +256,7 @@ impl Spec {
             home: plain_path(&field(top, "home")?)?,
             mounts,
             ports,
+            host_ports,
             memory: field(&limits, "memory")?,
             tasks: limits
                 .get("tasks")
@@ -376,7 +400,7 @@ impl Spec {
             // its output is the unit's
             Runs::Program(command) => {
                 let command: Vec<&str> = command.iter().map(String::as_str).collect();
-                args.extend(self.sandbox(mode, &[], &self.ports, &command));
+                args.extend(self.sandbox(mode, &[], &self.ports, &self.host_ports, &command));
                 return args;
             }
         };
@@ -421,7 +445,7 @@ impl Spec {
         let (prompt, cage, empty) = (beside(PROMPT_NAME), beside(CAGE_NAME), beside(EMPTY_NAME));
         let mut own = vec![(input, INPUT), (&prompt, PROMPT_FILE), (&cage, CAGE_FILE)];
         own.extend(masks(&empty));
-        args.extend(self.sandbox(mode, &own, &self.ports, &claude));
+        args.extend(self.sandbox(mode, &own, &self.ports, &self.host_ports, &claude));
         args
     }
 
@@ -440,7 +464,7 @@ impl Spec {
             bail!("a program has no sign-in");
         };
         let command = [path, "auth", "login", "--claudeai"];
-        Ok(self.sandbox(mode, &masks(empty), &[], &command))
+        Ok(self.sandbox(mode, &masks(empty), &[], &[], &command))
     }
 
     fn sandbox(
@@ -448,20 +472,24 @@ impl Spec {
         mode: Mode,
         own: &[(&str, &str)],
         ports: &[u16],
+        host_ports: &[u16],
         command: &[&str],
     ) -> Vec<String> {
         let mut args = Vec::new();
         if mode == Mode::Unit {
-            let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
-            let inward = if ports.is_empty() {
-                "none".to_owned()
-            } else {
-                format!("127.0.0.1/{}", ports.join(","))
+            let forward = |address: &str, ports: &[u16]| {
+                let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
+                if ports.is_empty() {
+                    "none".to_owned()
+                } else {
+                    format!("{address}{}", ports.join(","))
+                }
             };
-            // -T/-U none: by default pasta hands the host's loopback ports in; --no-map-gw: the
+            let (inward, outward) = (forward("127.0.0.1/", ports), forward("", host_ports));
+            // without -T and -U pasta hands all of the host's loopback ports in; --no-map-gw: the
             // gateway's address would be the host
             args = strs(&[&self.pasta, "--config-net", "--quiet", "-t", &inward]);
-            args.extend(strs(&["-u", "none", "-T", "none", "-U", "none"]));
+            args.extend(strs(&["-u", "none", "-T", &outward, "-U", "none"]));
             args.extend(strs(&["--no-map-gw", "--dns-forward", "169.254.1.1", "--"]));
         }
         args.extend(strs(&[
@@ -585,6 +613,21 @@ fn list<'a>(
             .as_array()
             .with_context(|| format!("{key}: not a list"))?),
     }
+}
+
+/// Plain numbers: no range and no word of pasta's.
+fn port_list(
+    map: &Map<String, Value>,
+    key: &str,
+) -> Result<Vec<u16>> {
+    list(map, key)?
+        .iter()
+        .map(|port| {
+            let port = port.as_u64().and_then(|p| u16::try_from(p).ok());
+            port.filter(|&p| p > 0)
+                .with_context(|| format!("{key}: not a port"))
+        })
+        .collect()
 }
 
 /// An absent table is empty.

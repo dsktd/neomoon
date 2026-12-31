@@ -179,6 +179,54 @@ fn a_bad_spec_is_refused() {
     }
 }
 
+#[test]
+fn only_the_host_ports_a_spec_names_are_opened() {
+    let parse = |ports: Value| {
+        let mut spec = sample();
+        spec["host_ports"] = ports;
+        Spec::parse(&spec.to_string())
+    };
+    let outward = |spec: &Spec, mode| {
+        let args = spec.args(mode, "u.service", "/s/1.input", "/s/1.journal", None);
+        let at = args.iter().position(|a| a == "-T");
+        at.map(|at| args[at..at + 4].join(" "))
+    };
+    // no list, no opening, and never UDP
+    let none = Spec::parse(&sample().to_string()).unwrap();
+    assert_eq!(outward(&none, Mode::Unit).unwrap(), "-T none -U none");
+    let none = parse(json!([])).unwrap();
+    assert_eq!(outward(&none, Mode::Unit).unwrap(), "-T none -U none");
+    let two = parse(json!([9001, 80])).unwrap();
+    assert_eq!(outward(&two, Mode::Unit).unwrap(), "-T 9001,80 -U none");
+    assert_eq!(outward(&two, Mode::Plain), None);
+
+    for wrong in [
+        json!(9001),
+        json!("all"),
+        json!(["9001"]),
+        json!(["9001-9002"]),
+        json!(["auto"]),
+        json!([0]),
+        json!([-1]),
+        json!([65536]),
+        json!([9001.5]),
+        json!([null]),
+        json!([[9001, 9002]]),
+        // pasta does not start with the first, and forwards the second in a circle
+        json!([9001, 9001]),
+        json!([47312]),
+    ] {
+        assert!(parse(wrong.clone()).is_err(), "{wrong}");
+    }
+
+    // the sign-in needs none
+    let dir = std::env::temp_dir().join(format!("neomoon-host-ports-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let login = Store::open(&dir).unwrap().login_command(&two, Mode::Unit);
+    assert!(has(&login.unwrap(), &["-T", "none", "-U", "none"]));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The sample with a program in claude's place, without what only claude has.
 fn program() -> Value {
     let mut spec = sample();

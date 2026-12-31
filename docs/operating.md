@@ -585,6 +585,10 @@ can be said to it and it has no sign-in, so a spec with `program` takes none of 
 `plugins`, `bus` and `rest`; `tools.cat` is still asked for. A program that ends within ten minutes counts as
 failed, whatever its exit status. `health` has its `failed` count and reason under `wanted`.
 
+Of the host's `127.0.0.1` a sandbox reaches nothing but the TCP ports in the spec's `host_ports`, a list of plain numbers (no
+range, no word such as `all`), each at the same number on its own loopback. One that is also in `ports` is refused. A port
+that nothing listens on yet opens a connection that closes at once, and answers as soon as something does.
+
 What claude's tools start runs in a _cage_ inside the sandbox: namespaces of its own with the same uid, so files keep their owner and
 jobs in the background live on. From there nothing can be written into claude's input, its transcript, `~/.claude` (the memory
 too: only claude's own Write and Edit change it) or its sockets, nor read from its memory and open files. Of `~/.claude` only the
