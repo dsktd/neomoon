@@ -33,6 +33,7 @@ MODE_RULES = {
     "frugal": {"proj7": 90},  # any value at or above its threshold
     "burn": {"proj7": 60},  # all values at or below their threshold
 }  # normal: none of the above
+LINE_END = 95  # the pace line: an even use of the week that ends here, not at 100, at the reset
 MODE_TOLERANCE = (
     5  # points: a mode is kept until its thresholds are crossed by this much
 )
@@ -162,8 +163,14 @@ def project(used, recent, day, hours):
     return end, (100 - used) / fast if top >= 100 else near + (100 - top) / day
 
 
+def pace_line(hours):
+    """Percent used now, `hours` before the reset, at an even pace."""
+    return LINE_END * (1 - hours / (7 * 24))
+
+
 def propose_mode(v, current, since, now):
-    """Mode from the values `v` (used7, proj7, h7). `current` and `since` (when it
+    """Mode from the values `v` (used7, proj7, h7). A projection alone is no `hold` while less is used
+    than the pace line has: 7% used, line 9.5%, projected 210% was one. `current` and `since` (when it
     began) give the hysteresis: a mode needs MODE_TOLERANCE more to be left than to be entered,
     and a loosening waits MODE_MIN_DWELL."""
     cur = MODES.index(current) if current in MODES else MODES.index("normal")
@@ -172,7 +179,11 @@ def propose_mode(v, current, since, now):
     )  # staying in, or stricter
 
     def hit(mode):
-        return any(v[k] >= t - tol(mode) for k, t in MODE_RULES[mode].items())
+        return any(
+            v[k] >= t - tol(mode)
+            for k, t in MODE_RULES[mode].items()
+            if not (mode == "hold" and k == "proj7" and v["used7"] < pace_line(v["h7"]))
+        )
 
     if hit("hold"):
         mode = "hold"
@@ -479,6 +490,8 @@ def forecast(
         } if reset5 and reset5 > now else None,
         "seven_day": {
             "used": used7,
+            "line": pace_line(h7),
+            "line_end": LINE_END,
             "resets_at": reset7,
             "hours_left": h7,
             "rate_per_hour": rate7,

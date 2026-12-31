@@ -32,6 +32,19 @@ class Project(unittest.TestCase):
         self.assertEqual(forecast.project(100, 0, 0, 5), (100, 0))
 
 
+class ProposeMode(unittest.TestCase):
+    def mode(self, used, proj, hours, current="normal"):
+        return forecast.propose_mode({"used7": used, "proj7": proj, "h7": hours}, current, 0, HOUR)
+
+    def test_a_projection_holds_only_over_the_pace_line(self):
+        self.assertEqual(self.mode(7, 210, 151), "frugal")  # 12-31: the line is at 9.6
+        self.assertEqual(self.mode(7, 210, 151, "hold"), "frugal")
+        self.assertEqual(self.mode(12, 210, 151), "hold")
+
+    def test_a_week_nearly_used_up_holds(self):
+        self.assertEqual(self.mode(95, 95, 0.1), "hold")
+
+
 class RecordMode(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

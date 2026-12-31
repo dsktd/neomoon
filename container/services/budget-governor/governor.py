@@ -38,7 +38,8 @@ def advise(week, slots, agents, hold):
     free = 0 if hold else max(0, slots - agents)
     ends = f"the week ends at {week['projected_at_reset']:.0f}% as is"
     return {
-        "target_used": round(100 * (1 - week["hours_left"] / WEEK_H), 2),  # an even pace to the reset
+        "target_used": round(week["line"], 2),  # an even pace to the reset
+        "line_end": week["line_end"],
         "actual_used": week["used"],
         "projected": round(week["projected_at_reset"], 1),
         "agents": agents,
@@ -97,7 +98,7 @@ def record_tick(path, out, rate, reset):
     dashboard reads it).  A busy or missing database costs the row, never the pass."""
     row = (
         out["ts"], out["actual_used"], out["target_used"], out["projected"], out["slots"],
-        out["agents"], rate, reset, out["advice"], reset - WEEK_H * 3600, 0, 100,
+        out["agents"], rate, reset, out["advice"], reset - WEEK_H * 3600, 0, out["line_end"],
     )
     try:
         c = sqlite3.connect(path, timeout=5)

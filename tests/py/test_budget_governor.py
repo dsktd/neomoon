@@ -22,7 +22,7 @@ TOP = {"id": 7, "title": "Fix it", "agent": "implementer", "brief": "Do it", "go
 def forecast(slots=3, **kw):
     return {"slots": slots, "series": [{"ts": NOW - 60}], "tokens_ts": NOW - 60, "five_hour": None,
             "agent_slot": {"seven_day_per_hour": 0.27},
-            "seven_day": {"used": 66.0, "resets_at": NOW + 42 * 3600, "hours_left": 42.0,
+            "seven_day": {"used": 66.0, "resets_at": NOW + 42 * 3600, "hours_left": 42.0, "line": 71.25, "line_end": 95,
                           "projected_at_reset": 77.4}, **kw}
 
 
@@ -53,7 +53,7 @@ class GovernorTest(unittest.TestCase):
         head, body = text.split("\n", 1)
         self.assertEqual((kind, head), ("budget", "+2 slots (the week ends at 77% as is); next: #7 Fix it"))
         self.assertEqual(json.loads(body)["brief"], "Do it")
-        self.assertEqual((self.out["slots"], self.out["target_agents"], self.out["target_used"]), (2, 3, 75.0))
+        self.assertEqual((self.out["slots"], self.out["target_agents"], self.out["target_used"]), (2, 3, 71.25))
 
     def test_more_agents_than_slots_is_steady(self):
         self.assertEqual(self.run_once(count_agents={"manager": 4, "mechanic": 1}), [])
@@ -103,7 +103,7 @@ class GovernorTest(unittest.TestCase):
         with sqlite3.connect(self.dir / "usage-db/usage.sqlite") as c:
             row = c.execute("select ts, slots, agents, rate, deadline, origin_ts, end_pct from governor").fetchall()
         reset = NOW + 42 * 3600
-        self.assertEqual(row, [(NOW, 2, 1, 0.27, reset, reset - 7 * 86400, 100.0)])
+        self.assertEqual(row, [(NOW, 2, 1, 0.27, reset, reset - 7 * 86400, 95.0)])
 
     def test_go_now_once_per_entry(self):
         for top, n in ((TOP, 0), ({**TOP, "go": True}, 1), ({**TOP, "go": True}, 1), (None, 1), ({**TOP, "go": True}, 2)):
