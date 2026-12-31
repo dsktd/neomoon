@@ -4,4 +4,4 @@
 # or the Emacs daemon (emacs/errors.jsonl). State for the Work page: errwatch/state.json. No port.
 set -u
 cd "$(dirname "$0")" || exit
-exec python3 -I ./watch.py loop
+exec python3 -I ./watch.py "${1:-loop}"

@@ -84,6 +84,27 @@ class ErrwatchTest(unittest.TestCase):
         self.append("emacs/errors.jsonl", self.rec("timer", "g", "other"))
         self.assertIn("other", self.scan()[-1])
 
+    def test_check_names_what_a_pass_would_take_as_quiet(self):
+        def check():
+            env = {**os.environ, "NEOMOON_SERVICES": str(self.root), "NEOMOON_MSG": str(self.msg), "NEOMOON_REPO": str(repo)}
+            run = WATCH.with_name("run")
+            return subprocess.run(["sh", str(run), "check"], env=env, capture_output=True, text=True, check=False)
+
+        repo = self.root / "repo"
+        for d in ("errwatch", "bus/manager", "metrics", "mechanic"):
+            (self.root / d).mkdir(parents=True)
+        (self.root / "mechanic/requests").touch()
+        (self.root / "host/status.json").write_text("{}")
+        said = check()
+        self.assertEqual((said.returncode, said.stderr.count("git: ")), (1, 1), said.stderr)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        me = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(["git", "-C", str(repo), *me, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        self.assertEqual(check().returncode, 0, check().stderr)
+        self.assertFalse((self.root / "errwatch/state.json").exists())  # it only looks
+        (self.root / "host/status.json").unlink()
+        self.assertIn("host/status.json", check().stderr)
+
     def test_first_pass_takes_backlog_as_seen(self):
         (self.root / "host/status.json").write_text(json.dumps({"journal": ["old boom"]}))
         self.assertEqual(self.scan(), [])

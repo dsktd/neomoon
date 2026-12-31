@@ -852,6 +852,24 @@ def scan(now=None):
     save(state)
 
 
+def missing():
+    """What the watch lacks here, by name.  A pass takes a source it cannot read as one without
+    errors, so only this tells an empty sandbox from a quiet day."""
+    msg = os.environ.get("NEOMOON_MSG", "neom-msg")
+    writes = (STATE.parent, SERVICES / "bus/manager", SERVICES / "mechanic/requests", SERVICES / "metrics")
+    found = [str(p) for p in writes if not os.access(p, os.W_OK)]
+    found += [str(p) for p in (SERVICES / "host/status.json", SERVICES / "emacs/errors.jsonl") if not os.access(p, os.R_OK)]
+    found += [] if any(SERVICES.glob("*/log")) else ["the services' logs"]
+    for command in (["git", "-C", str(REPO), "rev-parse", "HEAD"], [msg, "--help"]):
+        try:
+            done = subprocess.run(command, capture_output=True, text=True, check=False)
+            why = done.returncode and (done.stderr.strip() or f"exit {done.returncode}")
+        except OSError as e:
+            why = str(e)
+        found += [f"{command[0]}: {why}"] if why else []
+    return found
+
+
 def save(state):
     STATE.parent.mkdir(parents=True, exist_ok=True)
     tmp = STATE.with_suffix(".tmp")
@@ -860,6 +878,9 @@ def save(state):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["check"]:  # watch.py check: exits 1 and names what is not there
+        lacks = missing()
+        sys.exit("errwatch: missing: " + "; ".join(lacks) if lacks else 0)
     if sys.argv[1:2] == ["resolve"] and len(sys.argv) == 4:  # watch.py resolve <id> <commit>
         state = json.loads(STATE.read_text())
         resolve(state, sys.argv[2], sys.argv[3], time.time())
