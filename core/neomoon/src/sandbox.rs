@@ -55,13 +55,15 @@ exec </tmp/input; rm /tmp/input; mkdir -m 700 /tmp/cc-socks
 s=$CLAUDE_CONFIG_DIR/.claude.json; [ -e "$s" ] || [ ! -f "$HOME/.claude.json" ] || { mkdir -p "$CLAUDE_CONFIG_DIR"; cp "$HOME/.claude.json" "$s"; }
 exec "$@""#;
 /// Namespaces of their own for what a tool runs, with the same uid: from there the kernel refuses claude's memory and open
-/// files, and its state is read-only but for the memory, which is text. No new process namespace: a job in the background
-/// lives on when its command ends.
+/// files. Of its state only the folders are there, read-only but for the memory, which is text: the sign-in is a file beside
+/// them, and claude puts a new one in its place under other names, which a mount over that file would not hide. No new
+/// process namespace: a job in the background lives on when its command ends.
 const CAGE: &str = r#"#!/bin/sh
-c=$1; shift
-for m in "$CLAUDE_CONFIG_DIR"/projects/*/memory; do [ ! -d "$m" ] || set -- "$@" --bind "$m" "$m"; done
+c=$1 s=$CLAUDE_CONFIG_DIR; shift
+for d in "$s"/*; do [ -L "$d" ] || [ ! -d "$d" ] || set -- "$@" --ro-bind-try "$d" "$d"; done
+for m in "$s"/projects/*/memory; do [ -L "$m" ] || [ ! -d "$m" ] || set -- "$@" --bind "$m" "$m"; done
 exec BWRAP --unshare-user --uid 1000 --gid 100 --die-with-parent --dev-bind / / \
-  --ro-bind "$CLAUDE_CONFIG_DIR" "$CLAUDE_CONFIG_DIR" "$@" --tmpfs /tmp/cc-socks -- "${SHELL:-/bin/sh}" -c "$c"
+  --tmpfs "$s" "$@" --remount-ro "$s" --tmpfs /tmp/cc-socks -- "${SHELL:-/bin/sh}" -c "$c"
 "#;
 
 #[derive(Debug, Clone, Copy, PartialEq)]

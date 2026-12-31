@@ -568,11 +568,13 @@ failed, whatever its exit status. `health` has its `failed` count and reason und
 
 What claude's tools start runs in a _cage_ inside the sandbox: namespaces of its own with the same uid, so files keep their owner and
 jobs in the background live on. From there nothing can be written into claude's input, its transcript, `~/.claude`
-(but for the memory, `projects/*/memory`) or its sockets, nor read from its memory and open files. It holds for Bash, Monitor,
+(but for the memory, `projects/*/memory`) or its sockets, nor read from its memory and open files. Of `~/.claude` only the
+folders are there, not the files beside them: so not claude's sign-in, whatever name it has while claude renews it, and a
+`claude` that a tool starts is not signed in. A folder that claude makes later is there for the next command. It holds for Bash, Monitor,
 hooks given as one command line and MCP servers. Hooks with `args` and language servers are started by claude itself, outside
 the cage: a role's plugins and settings must have neither. claude's own Write, Edit and NotebookEdit run outside it too: deny rules in
 the settings that `trial.py` writes (`DENIED`) keep them from the transcripts, claude's state, plugins, skills and agents. A
-tool can still end claude and read its sign-in. `~/.bashrc`, `~/.bash_profile` and `~/.claude/settings.json` (`settings.local.json`) are
+tool can still end claude. `~/.bashrc`, `~/.bash_profile` and `~/.claude/settings.json` (`settings.local.json`) are
 empty and read-only, as claude reads them outside the cage: a role's settings are the spec's. `.claude.json` is in
 `~/.claude`; an older home's is copied there at the first start.
 

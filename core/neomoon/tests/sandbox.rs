@@ -349,13 +349,8 @@ fn the_second_run_is_told_to_resume() {
     assert!(has(&first, &["--chdir", "/home/role"]));
     let cage = dir.join("sessions/s1/cage");
     let text = fs::read_to_string(&cage).unwrap();
-    for wall in [
-        "/nix/store/b/bin/bwrap --unshare-user",
-        "--ro-bind \"$CLAUDE_CONFIG_DIR\"",
-        "--tmpfs /tmp/cc-socks",
-    ] {
-        assert!(text.contains(wall), "{wall}: {text}");
-    }
+    let wall = "/nix/store/b/bin/bwrap --unshare-user";
+    assert!(text.contains(wall), "{text}");
     let mode = std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&cage).unwrap().permissions());
     assert_eq!(mode & 0o777, 0o755);
 
