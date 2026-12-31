@@ -97,6 +97,9 @@ one unread reply, scout idle; the manager in focus."
    (cl-flet ((says (machine)
                (neomoon-state-load "machine" machine)
                (car (neomoon-preset--machine))))
+     ;; looked at when the host writes, which needs no container
+     (should (string-suffix-p ".services/host/status.json"
+                              (funcall (car (alist-get "machine" neomoon-source--defs nil nil #'equal)))))
      (neomoon-state-load "tasks" nil)
      (should-not (says nil))
      (should-not (says '((load . t))))   ; nobody to name

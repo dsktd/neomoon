@@ -827,8 +827,8 @@ A note that cannot be filed stays in the buffer (P4)."
 (neomoon-app neomoon-preset-history
   :points ((neomoon-start-hook . neomoon-preset-history-start)))
 (neomoon-app neomoon-preset-role-tabs :was nm-role-tabs
-  ;; the file only says when to look: the status service writes it every few seconds
-  :sources (("machine" (lambda () (neomoon-service-file "status/status.json")) neomoon-preset--machine-read))
+  ;; the file only says when to look: the host service writes it every 30 s, without any container
+  :sources (("machine" (lambda () (neomoon-service-file "host/status.json")) neomoon-preset--machine-read))
   :points ((neomoon-start-hook . neomoon-preset-role-tabs-start)
            (neomoon-setup-hook . neomoon-preset--side-buttons)
            (neomoon-state-flush-hook . neomoon-preset--role-tabs-changed)))
