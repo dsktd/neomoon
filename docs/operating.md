@@ -766,7 +766,7 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 ### A service in 2.0
 
 A service of the manager's container moves by one command on the host, and back by another. `errwatch`, `usage-db`,
-`budget-governor` and `scheduler` can, once the manager's session has.
+`budget-governor` and `scheduler` can, once the manager's session has; `docs` can at any time.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
@@ -818,6 +818,17 @@ it writes its folder, `usage-db` (its table in `usage.sqlite`) and the manager's
 table, the forecast, the manager's heartbeat, the budgets and the checkout; it writes its folder, without the channel token in it, the event log and the
 manager's box. It takes up a changed table within 5 s, whoever changed it. Its page is the service
 `schedules`, which stays in the container and fires nothing on time.
+
+```nu
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py docs        # hand it to 2.0
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py docs stop   # and back
+```
+
+`docs` (`docs()`) reads what its documents are made from: the task records, the reviews, the open permission requests (not
+the answers), the pending questions, `~/claude/context`, the `look`, `warnings` and `emacs` folders, the role names and the
+host's role files. It writes its folder, where its sockets stay, so the gateway in the editor's container connects as
+before. Its `neomoond` is the running generation's. The role colours are merged at each start. The document `doctor` is
+empty there, so the phone shows no checks: the doctor would report on the sandbox.
 
 To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
 

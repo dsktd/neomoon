@@ -1,6 +1,23 @@
 #!/usr/bin/env sh
-# docs: serves the `tasks` and `inbox` documents in the session shim's socket form, read only, on
-# ~/claude/.services/docs/<name>.sock (mode 0600). The gateway relays them to a device as
-# GET /state/tasks and /state/inbox. No port.
+# docs: `neomoond session docs` serves the documents that belong to no one session (`tasks`, `inbox`
+# and the others, core/neomoond/src/session/docs.rs) in the session shim's socket form, read only, on
+# <name>.sock (mode 0600) in this folder. The gateway relays them to a device as GET /state/<name>.
+# Started in this folder by claude-services, or by 2.0 with the code elsewhere
+# (core/neomoon/sandbox/service.sh). No port.
+# `run check` only names what is missing: without it a document is empty and says nothing.
 set -u
-exec "neomoond" session docs "$(dirname "$0")"
+services=${CLAUDE_SERVICES_DIR:-$HOME/claude/.services}
+
+check() {
+	missing=
+	[ -w . ] || missing="$missing; $PWD, writable"
+	for dir in "$services/tasks/records" "$services/reviews" "$services/approve/requests" "$services/ask/pending" "$HOME/claude/context"; do
+		[ -r "$dir" ] || missing="$missing; $dir"
+	done
+	neomoond session --help >/dev/null 2>&1 || missing="$missing; neomoond"
+	[ -z "$missing" ] || { echo "docs: missing: ${missing#; }" >&2; return 1; }
+}
+[ "${1:-}" != check ] || { check; exit; }
+# the roles' colours, merged as a container's start does it, where nothing has done so
+[ -n "${ROLES_FILE:-}" ] || [ ! -e /opt/neomoon/roles-merge.sh ] || . /opt/neomoon/roles-merge.sh
+exec neomoond session docs "$PWD"

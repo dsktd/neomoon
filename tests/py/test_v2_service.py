@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import time
@@ -542,6 +543,133 @@ class UsageDb(Row):
         said = check()
         self.assertEqual((said.returncode, said.stderr), (0, ""))
         self.assertEqual(sorted(self.own.iterdir()), before)  # it only looks
+
+
+class Docs(Row):
+    """The folders of its sandbox, and its `run` there."""
+
+    def setUp(self):
+        super().setUp()
+        (self.svc / "docs").mkdir()
+        (self.svc / "docs/run").touch()
+        roles = self.home / ".config/neomoon/roles"
+        roles.mkdir(parents=True)
+        (roles / "extra.json").write_text("{}")
+        patch = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.home / ".config")})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_it_reads_the_sources_of_the_documents_and_writes_its_sockets_folder(self):
+        for name in ("approve/answers", "ask/answered", "identities"):
+            (self.svc / name).mkdir(parents=True)
+        (self.svc / "identities/roles.json").write_text("{}")
+        made = service.docs(self.base)
+        ro = made["ro"]
+        self.mounted([entry for entry in ro + made["rw"] if not entry.endswith("shims/neomoon-doctor")])
+        self.assertEqual(made["rw"], [str(self.svc / "docs")])
+        sources = "tasks/records reviews approve/requests ask/pending look warnings emacs identities/roles.json"
+        for path in [*(self.svc / name for name in sources.split()), self.claude / "context", self.svc / "docs/run"]:
+            self.assertIn(str(path), ro)
+        every = " ".join(ro + made["rw"])
+        for none in (self.svc / "approve/answers", self.svc / "ask/answered", self.svc / "proxy", self.v2 / "manager"):
+            self.assertNotIn(str(none), every)
+        self.assertIn(f"{self.base}/host/neomoon-roles:/run/neomoon-roles", ro)
+        self.assertEqual(made["env"]["NEOMOON_ROLES_DIR"], "/run/neomoon-roles")
+        # the doctor would look at the sandbox, not at the manager
+        self.assertIn(f"{self.base}/nothing:/opt/neomoon/shims/neomoon-doctor", ro)
+
+    def test_the_program_serves_the_folder_it_is_started_in_wherever_its_code_is(self):
+        stubs = self.home / "stubs"
+        stubs.mkdir()
+        (stubs / "neomoond").write_text('#!/bin/sh\necho "$@"\n')
+        (stubs / "neomoond").chmod(0o755)
+        env = {**os.environ, "HOME": str(self.home), "PATH": f"{stubs}:{os.environ['PATH']}", "ROLES_FILE": "/none"}
+        run = ["sh", str(ROOT / "container/services/docs/run")]
+
+        def said(*args):
+            return subprocess.run(
+                [*run, *args], cwd=self.svc / "docs", env=env, capture_output=True, text=True, timeout=30, check=False
+            )
+
+        done = said("check")
+        self.assertEqual(done.returncode, 1)
+        for lack in ("tasks/records", "context"):
+            self.assertIn(lack, done.stderr)
+        service.docs(self.base)
+        self.assertEqual(said("check").returncode, 0)
+        self.assertEqual(said().stdout, f"session docs {self.svc / 'docs'}\n")
+
+
+# stands in for `neomoond session docs <folder>`; `both` is written when another copy is at work beside it
+SESSION_DOCS = """#!/usr/bin/env python3
+import os, socket, sys, threading, time
+if "--help" in sys.argv:
+    sys.exit(0)
+w, own = os.environ["W"], sys.argv[-1]
+if os.path.exists(f"{w}/scan/docs/up") and not os.path.exists(f"{w}/down"):
+    open(f"{w}/both", "w")
+def serve(name):
+    path = f"{own}/{name}.sock"
+    try:
+        socket.socket(socket.AF_UNIX).connect(path)
+        open(f"{w}/both", "w")
+    except OSError:
+        pass
+    if os.path.lexists(path):
+        os.remove(path)
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(path)
+    s.listen()
+    while True:
+        c, _ = s.accept()
+        c.sendall(name.encode())
+        c.close()
+for name in ("tasks", "inbox"):
+    threading.Thread(target=serve, args=(name,), daemon=True).start()
+time.sleep(60)
+"""
+
+
+class DocsHandover(unittest.TestCase):
+    """`docs` with its own `run`, handed over and back."""
+
+    name, box, side = "docs", "claude-manager", None
+    run_text = (ROOT / "container/services/docs/run").read_text()
+    text, in_container, in_2_0 = Handover.text, Handover.in_container, Handover.in_2_0
+
+    def setUp(self):
+        Handover.setUp(self)
+        (self.w / "bin/neomoond").write_text(SESSION_DOCS)
+        (self.w / "bin/neomoond").chmod(0o755)
+        for folder in ("tasks/records", "reviews", "approve/requests", "ask/pending"):
+            (self.w / "svc" / folder).mkdir(parents=True)
+        (self.w / "claude/context").mkdir(parents=True)
+        patch = mock.patch.dict(os.environ, {"HOME": str(self.w), "ROLES_FILE": "/none"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def ask(self, name):
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(str(self.own / f"{name}.sock"))
+            return s.recv(100).decode()
+
+    def test_there_and_back_and_never_two_copies_on_a_socket(self):
+        for _ in range(2):  # the second time on top of the sockets that the first left
+            service.main(self.name)
+            self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (False, True, "2.0"))
+            self.assertTrue(service.wait(lambda: (self.own / "inbox.sock").exists(), 10))
+            self.assertTrue(service.wait(lambda: self.accepts("inbox") and self.accepts("tasks"), 10))
+            self.assertEqual((self.ask("tasks"), self.ask("inbox")), ("tasks", "inbox"))
+            service.main(self.name, "stop")
+            self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, None))
+            self.assertFalse(self.accepts("tasks"))
+        self.assertFalse((self.w / "both").exists(), "two copies were at work")
+
+    def accepts(self, name):
+        try:
+            return self.ask(name) == name
+        except OSError:
+            return False
 
 
 class Alarms(Row):

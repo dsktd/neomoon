@@ -165,6 +165,31 @@ def scheduler(base):
     }
 
 
+def docs(base):
+    """It reads what its documents are made from (core/neomoond/src/session/docs.rs); it writes its own folder, where its
+    sockets are."""
+    context = CLAUDE / "context"  # the tracker is replaced whole, as the files of these folders are
+    context.mkdir(exist_ok=True)
+    folders = ours("tasks/records", "reviews", "approve/requests", "ask/pending", "look", "warnings", "emacs")
+    names = SERVICES / "identities/roles.json"  # for the roles' colours, with the host's role files
+    ro = [context, *folders, *shipped("docs"), *([names] if names.exists() else [])]
+    masks = [f"{LAUNCHER}/container:/opt/neomoon"]
+    roles = base / "host/neomoon-roles"
+    shutil.rmtree(roles, ignore_errors=True)
+    roles.mkdir(parents=True)
+    for file in (trial.config() / "roles").glob("*.json"):  # a copy: its generation may be collected
+        shutil.copyfile(file, roles / file.name)
+    (base / "nothing").touch()
+    # the document `doctor` stays empty: in here the doctor would report on the sandbox
+    masks += [f"{roles}:/run/neomoon-roles", f"{base}/nothing:/opt/neomoon/shims/neomoon-doctor"]
+    return {
+        "ro": masks + [str(real(path)) for path in ro],
+        "rw": [str(real(path)) for path in ours("docs")],
+        "env": {"NEOMOON_ROLES_DIR": "/run/neomoon-roles"},
+        "limits": {"memory": "512M", "tasks": 256, "cpus": "0-1"},
+    }
+
+
 def gpu():
     """The device nodes that this host has of what an editor draws with, and what mesa reads about them."""
     nodes = [str(path) for path in (Path("/dev/dri"), Path("/dev/udmabuf")) if path.exists()]
@@ -267,7 +292,7 @@ def editor(slot, base):
     }
 
 
-ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler}
+ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler, "docs": docs}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
 ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()}
 
