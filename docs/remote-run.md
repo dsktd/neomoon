@@ -58,6 +58,11 @@ the bus with `neomoond msg`. The unit itself writes no file for a note: containe
 a host program writing there could be led elsewhere by a link. That service runs in the manager's
 container: while it is down, notes to any role of that host are refused.
 
+A role in a 2.0 sandbox has no socket, and gets none: it serves far more than notes. `neom-msg` there leaves the
+note (only whom it is for and its text) in `hosts/` of the role's own box of the bus, and waits up to 30 s for the
+answer. `host-commits` looks there, sends it as above, with the box's name as the claimed role, and writes what the
+unit said. Nothing else can be asked this way. With the service down the sender is told that it was not sent.
+
 Any container of a host may send, as it may ask with `on`; and any container could wait on the socket
 and take notes meant for another, as with commits. Both are inside one host, where containers can write
 each other's bus anyway.

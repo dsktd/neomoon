@@ -9,7 +9,9 @@ commits within minutes (docs/host-commits.md), a role can send a role of another
   link.py pipe <host>   the transport of that fetch: stdin and stdout are joined to <host>'s git
   link.py note <role>@<host> <message>
                         send a note (what `neom-msg send <role>@<host> <message>` runs): exit 0
-                        delivered, 1 refused or unreachable, with the reason
+                        delivered, 1 refused or unreachable, with the reason. Where the socket is
+                        not (a 2.0 sandbox) the note is left in the role's box of the bus, and `loop`
+                        sends it.
 
 All go through the socket of the host's unit neomoon-run, which alone reaches the other hosts and lets
 them in. It passes bytes on; git runs only here. A host sees main and no other branch.
@@ -21,11 +23,15 @@ for each host.
 
 import json
 import os
+import re
+import secrets
 import socket
+import stat
 import subprocess
 import sys
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -34,6 +40,12 @@ REPO = Path(os.environ.get("REPO") or Path.home() / "claude/_tools/neomoon")
 SOCKET = SERVICES / "remote-run/sock"
 EVERY = 120
 EDITOR = "container/emacs-next"  # what the mechanic loads into the running editor
+ANSWERED = 25  # how long `loop` waits for the unit's answer to a note from a folder
+WAIT = 30  # how long the sender waits for `loop`
+STALE = 300  # what is left in such a folder this long is removed, unsent
+LONGEST = 4096  # bytes of a request or a reply
+REQUEST = re.compile(r"([0-9a-f]{32})\.json")
+UNREACHABLE = "no other host can be reached from here: the user sets it up (docs/remote-run.md)"
 MAIN_ONLY = ["-c", "transfer.hideRefs=refs/", "-c", "transfer.hideRefs=!refs/heads/main"]
 
 
@@ -109,10 +121,14 @@ def serve(one):
             time.sleep(15)
 
 
+def bus_dir():
+    return Path(os.environ.get("NEOMOON_BUS") or SERVICES / "bus")
+
+
 def put(note):
     """Put NOTE, `{"from": HOST, "to": ROLE, "msg": TEXT}` of the unit, on the role's bus. The answer
     for the sender. The unit has checked the note; only here are the roles known."""
-    bus = Path(os.environ.get("NEOMOON_BUS") or SERVICES / "bus")
+    bus = bus_dir()
     roles = sorted(p.parent.name for p in bus.glob("*/reader-ok"))
     to = note["to"]
     if to == "manager":  # without its session the role in its place reads it
@@ -226,21 +242,150 @@ def serve_session():
     threading.Thread(target=follow, args=(s, told["session"], told["from"]), daemon=True).start()
 
 
+def through(host, note, wait=None):
+    """Hand NOTE to the unit for HOST; what it said. OSError when the unit cannot be reached."""
+    s = unit({"host": host, "note": note})
+    with s:
+        s.settimeout(wait)
+        try:
+            return answer(s) or {"refused": "the connection ended: it may or may not have arrived"}
+        except (OSError, ValueError):
+            return {"refused": "no answer: it may or may not have arrived"}
+
+
+def notes(box):
+    """The folder in the box BOX of the bus where notes wait for `loop`, open. No link is gone through:
+    others can write there."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    top = os.open(box, flags)
+    try:
+        return os.open("hosts", flags, dir_fd=top)
+    finally:
+        os.close(top)
+
+
+def read(folder, name):
+    """What the plain file NAME in FOLDER says, or ValueError. It never waits, as on a pipe."""
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("no plain file")
+        data = os.read(fd, LONGEST + 1)
+    finally:
+        os.close(fd)
+    if len(data) > LONGEST:
+        raise ValueError("too long")
+    return json.loads(data)
+
+
+def write(folder, name, value):
+    """Make the new file NAME in FOLDER with VALUE; it is there whole or not at all."""
+    tmp = f"{name}.tmp"
+    with suppress(FileNotFoundError):
+        os.unlink(tmp, dir_fd=folder)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+    with os.fdopen(fd, "w") as f:
+        json.dump(value, f)
+    os.replace(tmp, name, src_dir_fd=folder, dst_dir_fd=folder)
+
+
+def leave(role, note):
+    """Leave NOTE in ROLE's box for `loop`, and wait for what it says."""
+    name = secrets.token_hex(16)
+    request, reply = f"{name}.json", f"{name}.reply"
+    try:
+        box = bus_dir() / role
+        (box / "hosts").mkdir(exist_ok=True)
+        folder = notes(box)
+    except OSError:
+        return {"refused": UNREACHABLE}
+    try:
+        write(folder, request, note)
+        end = time.monotonic() + WAIT
+        while time.monotonic() < end:
+            with suppress(FileNotFoundError):
+                return read(folder, reply)
+            time.sleep(0.2)
+        try:
+            os.unlink(request, dir_fd=folder)
+        except FileNotFoundError:
+            return {"refused": f"no answer in {WAIT} s: it may or may not have arrived"}
+        return {"refused": f"no answer in {WAIT} s, so it was not sent: does host-commits run?"}
+    except (OSError, ValueError) as err:
+        return {"refused": f"the note's folder failed, it may or may not have arrived: {err}"}
+    finally:
+        for left in (request, reply):
+            with suppress(OSError):
+                os.unlink(left, dir_fd=folder)
+        os.close(folder)
+
+
 def send(address, text):
     """Send TEXT to ADDRESS, `<role>@<host>`."""
     role, _, host = address.partition("@")
     mine = os.environ.get("NEOMOON_ROLE") or os.environ.get("CLAUDE_ROLE") or "host"
     try:
-        with unit({"host": host, "note": {"to": role, "role": mine, "text": text}}) as s:
-            said = answer(s) or {"refused": "the connection ended: it may or may not have arrived"}
-    except (OSError, ValueError):
-        said = {"refused": "no other host can be reached from here: the user sets it up (docs/remote-run.md)"}
+        said = through(host, {"to": role, "role": mine, "text": text})
+    except OSError:
+        said = leave(mine, {"to": address, "text": text})
+    if not isinstance(said, dict):
+        said = {"refused": "the answer was none: it may or may not have arrived"}
     told = "".join(c if c.isprintable() else " " for c in str(said.get("ok") or said.get("refused")))
     if "ok" in said:
         print(f"{host}: {told}")
         return 0
     print(f"neom-msg: not delivered: {told}", file=sys.stderr)
     return 1
+
+
+def forward(role, folder, request):
+    """Send the note that REQUEST holds, as ROLE's. Only its `to` and `text` are taken over."""
+    try:
+        said = read(folder, request)
+    except (OSError, ValueError, RecursionError):
+        said = None
+    os.unlink(request, dir_fd=folder)  # before it is sent: never twice. Gone: the sender took it back
+    to, text = (said.get("to"), said.get("text")) if isinstance(said, dict) else (None, None)
+    if not (isinstance(to, str) and isinstance(text, str) and "@" in to):
+        return {"refused": "that is no note"}
+    to, _, host = to.partition("@")
+    try:
+        return through(host, {"to": to, "role": role, "text": text}, ANSWERED)
+    except OSError:
+        return {"refused": UNREACHABLE}
+
+
+def carry():
+    """Send the notes left in the roles' boxes, one of each box, and remove what is old there."""
+    with os.scandir(bus_dir()) as boxes:
+        roles = [box.name for box in boxes]
+    for role in roles:
+        try:
+            folder = notes(bus_dir() / role)
+        except OSError:
+            continue  # no folder of notes, or not a real one
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    try:
+                        if time.time() - entry.stat(follow_symlinks=False).st_mtime > STALE:
+                            os.unlink(entry.name, dir_fd=folder)
+                        elif found := REQUEST.fullmatch(entry.name):
+                            write(folder, f"{found[1]}.reply", forward(role, folder, entry.name))
+                            break
+                    except OSError:
+                        pass  # gone meanwhile, or a folder, or one that cannot be written
+        finally:
+            os.close(folder)
+
+
+def post():
+    while True:
+        try:
+            carry()
+        except Exception as err:  # what is in those folders never ends this thread
+            print(time.strftime("%F %T"), "notes:", repr(err)[:300], flush=True)
+        time.sleep(1)
 
 
 def hosts():
@@ -289,6 +434,7 @@ def loop():
     # an editor asks for all its sessions at once: several wait
     for one in (serve_one, take_note, serve_session, serve_session, serve_session):
         threading.Thread(target=serve, args=(one,), daemon=True).start()
+    threading.Thread(target=post, daemon=True).start()
     path = HERE / "state.json"
     try:
         state = json.loads(path.read_text())

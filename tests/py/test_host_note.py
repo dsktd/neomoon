@@ -10,6 +10,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -110,6 +111,67 @@ class Notes(unittest.TestCase):
         done, asked = self.send("manager@laptop", "hi there", answer={"ok": "delivered to manager"})
         self.assertEqual(asked, [{"host": "laptop", "note": {"to": "manager", "role": "mechanic", "text": "hi there"}}])
         self.assertEqual((done.returncode, done.stdout), (0, "laptop: delivered to manager\n"), done.stderr)
+
+    def unit_stub(self):
+        """A unit that takes one note: a list that gets the request."""
+        server = socket.socket(socket.AF_UNIX)
+        self.addCleanup(server.close)
+        server.bind(str(self.top / "unit"))
+        server.listen()
+        asked = []
+
+        def serve():
+            conn, _ = server.accept()
+            with conn:
+                asked.append(json.loads(conn.makefile().readline()))
+                conn.sendall(b'{"ok": "delivered to manager"}\n')
+
+        threading.Thread(target=serve, daemon=True).start()
+        p = mock.patch.object(link, "SOCKET", self.top / "unit")
+        p.start()
+        self.addCleanup(p.stop)
+        return asked
+
+    def test_without_the_socket_a_note_goes_through_the_box_and_the_answer_comes_back(self):
+        asked = self.unit_stub()
+        sender = subprocess.Popen(["sh", CONTAINER / "neom-msg", "send", "manager@laptop", "hi"], stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True,
+                                  env={**os.environ, "CLAUDE_SERVICES_DIR": str(self.top / "none"), "NEOMOON_ROLE": "mechanic"})
+        self.addCleanup(sender.kill)
+        end = time.monotonic() + 20
+        while sender.poll() is None and time.monotonic() < end:
+            link.carry()
+            time.sleep(0.1)
+        out, err = sender.communicate(timeout=20)
+        self.assertEqual((sender.returncode, out), (0, "laptop: delivered to manager\n"), err)
+        self.assertEqual(asked, [{"host": "laptop", "note": {"to": "manager", "role": "mechanic", "text": "hi"}}])
+        self.assertEqual(os.listdir(self.bus / "mechanic/hosts"), [])
+
+    def test_a_link_or_a_pipe_there_is_neither_followed_nor_waited_for(self):
+        folder = self.bus / "mechanic/hosts"
+        folder.mkdir()
+        secret = self.top / "secret"
+        secret.write_text(json.dumps({"to": "manager@laptop", "text": "secret"}))
+        (folder / f"{'a' * 32}.json").symlink_to(secret)
+        os.mkfifo(folder / f"{'b' * 32}.json")
+        (folder / f"{'a' * 32}.reply.tmp").symlink_to(secret)
+        (self.bus / "manager/hosts").symlink_to(folder)  # a folder that is a link is left alone
+        with mock.patch.object(link, "through") as through:
+            link.carry()
+            link.carry()
+        through.assert_not_called()
+        self.assertIn("secret", secret.read_text())
+        for name in "ab":
+            self.assertEqual(json.loads((folder / f"{name * 32}.reply").read_text()), {"refused": "that is no note"})
+
+    def test_only_whom_and_what_reach_the_unit(self):
+        asked = self.unit_stub()
+        folder = self.bus / "mechanic/hosts"
+        folder.mkdir()
+        (folder / f"{'c' * 32}.json").write_text(json.dumps(
+            {"to": "manager@laptop", "text": "hi", "commits": True, "serve": True, "role": "cal"}))
+        link.carry()
+        self.assertEqual(asked, [{"host": "laptop", "note": {"to": "manager", "role": "mechanic", "text": "hi"}}])
 
     def test_a_refusal_says_why_without_its_escapes(self):
         done, _ = self.send("manager@laptop", "hi", answer={"refused": "laptop: \x1b[31mno"})
