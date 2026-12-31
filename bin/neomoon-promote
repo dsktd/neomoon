@@ -7,9 +7,10 @@ neomoon-promote --first
 
 <rev> (default: local main) becomes the ref refs/heads/nm-good and the checkout
 ~/claude/.services/editor/good only when every check passes:
-  next-check   bin/neomoon-next-check on a clean checkout of <rev> (size, timers, compile, and every
-               tests/el-next test, among them neomoon-remote-test.el)
-  remote-say   the gateway's TestRemoteSay (go test), the contract the remote client's say rests on
+  main         main's own gate is not known to fail since a commit that <rev> has (neom-land's baseline.cache)
+  next-check   only for a <rev> that is not on main, which passed no gate: bin/neomoon-next-check on a clean
+               checkout of it (size, timers, compile, and every tests/el-next test)
+  remote-say   for such a <rev> too: the gateway's TestRemoteSay (go test)
   soak         the development slot (a slot with live code, editor/dev's when it is one) took main by a start or
                a `live reload` once main had <rev> on this host (its reflog), has run it for
                --soak minutes (default 10; 0 skips the wait), and wrote no `stall` or `unhandled`
@@ -18,7 +19,7 @@ neomoon-promote --first
 cherry-picks superseded by main): every check still runs, the reason goes into the log, and from then on
 the ratchet is forward-only from <rev> again.
 --no-soak <reason> skips the soak (a hotfix the dev slot cannot have run yet) and writes the reason to the log;
-next-check and remote-say still run.
+the other checks still run.
 The ref only moves forward (<rev> a descendant of the old good); an older or unrelated <rev> is refused. A failed
 check prints which one and changes nothing. A pass moves the ref, updates the good checkout (created on the first
 promote) and appends a line to editor/good.log. Then every running stable slot (a file `stable` in its service
@@ -26,7 +27,7 @@ directory) takes it live: its entry `good apply` loads the files the checkout ch
 the setup (neomoon-setup); `live reload` would stage on the dev slot and never touch a promoted one. Files of the tree or apps/ removed or
 renamed cannot be taken live (remote/ and phone/ are not loaded there): then the stable slot needs a restart,
 which is said, not done.
---auto is the timer's form (container/mechanic/watch): it promotes the commit main was at when the dev
+--auto is the timer's form (container/mechanic/editor): it promotes the commit main was at when the dev
 slot last took it, once that has soaked, and prints nothing while there is nothing to do (already good, no change
 in container/emacs-next, still soaking, another promote running). A failed check, or a stable slot that needs a
 restart, wakes the mechanic with one `repair` alarm (`promote: ...`); a failure is not tried again until the dev
@@ -160,12 +161,29 @@ def tree_failure(tree):
     return None
 
 
+def has(sha, older, repo):
+    return git("merge-base", "--is-ancestor", older, sha, repo=repo, check=False) is not None
+
+
+def red_main(svc, sha, repo=ROOT):
+    """Why main, as SHA has it, is known to fail its own gate, else None."""
+    try:
+        known = json.loads((svc / "neomoon/merge-queue/baseline.cache").read_text())
+    except (OSError, ValueError):
+        return None
+    return f"it fails its gate since {known['sha'][:12]}: {known['lines'][0]}" if known["lines"] and has(sha, known["sha"], repo) else None
+
+
 def check(sha, soak, repo=ROOT, svc=None):
-    """The first failing check as a line, else None. The tree checks run in a throwaway checkout of SHA."""
+    """The first failing check as a line, else None. What is on main passed the gate when it landed; the tree checks of
+    another SHA run in a throwaway checkout of it."""
     svc = svc or services()
-    why = soak is not None and soak_failure(svc, sha, soak, repo)
-    if why:
+    if why := red_main(svc, sha, repo):
+        return "main: " + why
+    if soak is not None and (why := soak_failure(svc, sha, soak, repo)):
         return "soak: " + why
+    if has("main", sha, repo):
+        return None
     with tempfile.TemporaryDirectory(prefix="nm-promote-") as tmp:
         tree = Path(tmp) / "tree"
         git("worktree", "add", "--detach", str(tree), sha, repo=repo)
@@ -176,16 +194,17 @@ def check(sha, soak, repo=ROOT, svc=None):
 
 
 def move(sha, old, repo=ROOT, svc=None, reason=None, replaced=None):
-    """Move the ref (compare and swap against OLD) and the good checkout to SHA; log it."""
+    """Move the good checkout and the ref (compare and swap against OLD) to SHA; log it. The ref comes last: cut off
+    before it, the next promote does it all again."""
     svc = svc or services()
     good = svc / "editor/good"
-    git("update-ref", REF, sha, old or "", repo=repo)
     if (good / ".git").exists():
         git("checkout", "--detach", "--force", sha, repo=good)
     else:
         good.parent.mkdir(parents=True, exist_ok=True)
         # forced: a checkout that was deleted is still registered
         git("worktree", "add", "--force", "--detach", str(good), sha, repo=repo)
+    git("update-ref", REF, sha, old or "", repo=repo)
     with open(svc / "editor/good.log", "a") as f:
         f.write(f"{time.strftime('%FT%T%z')} {(old or '-')[:12]} -> {sha[:12]}"
                 + (f" no soak: {reason}" if reason else "") + (f" replaces: {replaced}" if replaced else "") + "\n")
@@ -291,7 +310,10 @@ def auto(soak=10.0, repo=ROOT, svc=None):
     failed, key = svc / "editor/promote-failed", f"{sha} {started:.0f}"
     if failed.exists() and failed.read_text() == key:
         return 0, ""
-    code, msg = promote(sha, soak, repo=repo, svc=svc, replace="a new publish" if publish else None)
+    try:
+        code, msg = promote(sha, soak, repo=repo, svc=svc, replace="a new publish" if publish else None)
+    except RuntimeError as err:  # git, as after a promote that was killed at its checkout
+        code, msg = 1, str(err)
     if code:
         if alarm(f"promote: {sha[:12]}: " + " ".join(msg.split())):
             failed.write_text(key)

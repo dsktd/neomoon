@@ -29,7 +29,7 @@ neom-land queue
     and the flags priority and no waiter.
 
 The gate fails a branch only on failures main does not have: main's own gate result is run once per
-main sha (spool/baseline.cache); a failure line main has is reported "pre-existing" and does not block,
+main sha (spool/baseline.cache, which a landing without a failure sets to none, and by which neomoon-promote knows a red main); a failure line main has is reported "pre-existing" and does not block,
 (main's red gate is alarmed to the manager, without a bus to the mechanic, as gate-main-red, once per main sha),
 and a new failure is retried once, one that is gone on the retry is flaky (both recorded as gate_excused).
 Into the metrics store (container/neomoon_findings.py) go, per landing, land_wait_s, land_s and land_outcome (label
@@ -308,7 +308,7 @@ def take(host, holder, wait):
         try:
             if not is_ancestor(mine, theirs, REPO):
                 join(wt, mine, theirs)
-            gate_branch(str(wt))
+            failing = gate_branch(str(wt))
         except Failed as err:
             # one host resolves it: the one that landed last, which both can tell from the two commits
             last = max((run(["git", "log", "-1", "--format=%ct", c], REPO), c) for c in (mine, theirs))[1]
@@ -317,6 +317,8 @@ def take(host, holder, wait):
             raise Failed(f"{err}\n{where}", err.state if keep else "theirs") from None
         n = run(["git", "rev-list", "--count", f"{mine}..{theirs}"], REPO)
         run(["git", "merge", "-q", "--ff-only", branch], REPO)
+        if not failing:
+            main_green()
         return f"took in {n} commit(s) from {host}: main was {mine[:12]}, is {run(['git', 'rev-parse', '--short=12', 'main'], REPO)}"
     finally:
         if keep:
@@ -336,6 +338,8 @@ def land_one(e):
         bump(wt)
         before = run(["git", "rev-parse", "main"], REPO)
         run(["git", "merge", "--ff-only", branch], REPO)
+        if not pre_existing:
+            main_green()
     finally:
         subprocess.run(["python3", LEASE, "release", e["holder"]], capture_output=True)
     if not branch.startswith("join/"):  # the ids in another host's commits are of its own tracker
@@ -374,6 +378,11 @@ def baseline():
     if lines:
         main_red(sha, lines)
     return lines
+
+
+def main_green():
+    """What just landed passed the gate, whose checks hold those that main's own gate has: main is known to be good."""
+    write(SPOOL / "baseline.cache", {"sha": run(["git", "rev-parse", "main"], REPO), "lines": []})
 
 
 def main_red(sha, lines):

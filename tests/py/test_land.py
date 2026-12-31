@@ -50,6 +50,8 @@ class LandTests(unittest.TestCase):
         self.assertTrue((self.repo / "f").exists() and (self.repo / "b").exists())
         self.assertEqual(git(self.repo, "log", "--format=%s", "-1"), "f")
         self.assertTrue(self.free())
+        known = json.loads((self.tmp / "mq/baseline.cache").read_text())  # a main that was red is not any more
+        self.assertEqual(known, {"sha": git(self.repo, "rev-parse", "main"), "lines": []})
         import sqlite3
 
         db = sqlite3.connect(self.tmp / "metrics.sqlite")

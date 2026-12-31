@@ -78,9 +78,26 @@ class PromoteTests(unittest.TestCase):
         self.assertEqual(pr.first(self.repo, self.svc)[0], 0)
         self.assertEqual(git(self.svc / "editor/good", "rev-parse", "HEAD"), self.shas[2])
 
-    def test_a_failed_tree_check_changes_nothing(self):
+    def red(self, sha, *lines):
+        """What neom-land knows of main's gate."""
+        cache = self.svc / "neomoon/merge-queue/baseline.cache"
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"sha": sha, "lines": lines}))
+
+    def test_a_main_known_to_be_red_is_refused_until_a_landing_passes(self):
+        self.red(self.shas[1], "a.sh: sh -n: bad")
+        code, msg = pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="hotfix")
+        self.assertEqual((code, self.good()), (1, None))
+        self.assertIn("a.sh: sh -n: bad", msg)
+        self.assertEqual(self.run_promote(self.shas[0])[0], 0)  # from before it
+        self.red(self.shas[2])
+        self.assertEqual(self.run_promote()[0], 0)
+
+    def test_what_is_not_on_main_has_its_own_checks(self):
         self.tree_result = "next-check: size"
-        code, msg = self.run_promote()
+        git(self.repo, "checkout", "-q", "-b", "side")
+        self.commit("side")
+        code, msg = pr.promote("side", 0, repo=self.repo, svc=self.svc, reason="hotfix")
         self.assertEqual((code, self.good()), (1, None))
         self.assertIn("next-check", msg)
         self.assertFalse((self.svc / "editor/good").exists())
@@ -233,6 +250,7 @@ class AutoTests(unittest.TestCase):
 
     commit = PromoteTests.commit
     good = PromoteTests.good
+    red = PromoteTests.red
 
     def edit(self, text):
         """Commit a change of the editor tree."""
@@ -341,19 +359,28 @@ class AutoTests(unittest.TestCase):
         self.assertEqual(self.good(), was)
 
     def test_a_failure_alarms_once_until_the_dev_slot_restarts(self):
-        self.tree_result = "next-check: size"
+        self.red(self.sha, "size")
         self.assertEqual(self.auto()[0], 1)
         self.assertEqual(self.again(), (0, ""))
         self.assertEqual(len(self.alarms), 1)
-        self.assertIn("next-check: size", self.alarms[0])
-        self.tree_result = None
+        self.assertIn("size", self.alarms[0])
+        self.red(self.sha)
         self.at += 60
         os.utime(self.sock, (self.at, self.at))
         self.assertEqual(self.again()[0], 0)
         self.assertEqual(self.good(), self.sha)
 
+    def test_a_lock_that_a_killed_promote_left_alarms(self):
+        self.auto()
+        two = self.edit("two")
+        (self.repo / ".git/worktrees/good/index.lock").touch()
+        self.assertEqual(self.auto()[0], 1)
+        self.assertIn("index.lock", self.alarms[0])
+        self.assertNotEqual(self.good(), two)
+
     def test_an_alarm_that_did_not_go_out_is_sent_again(self):
-        self.tree_result, self.taken = "next-check: size", False
+        self.red(self.sha, "size")
+        self.taken = False
         self.auto()
         self.again()
         self.assertEqual(len(self.alarms), 2)
@@ -364,3 +391,7 @@ class AutoTests(unittest.TestCase):
         pr.rpc = lambda target, words: (1, "refused")
         self.assertEqual(self.auto()[0], 0)
         self.assertIn("needs a restart", self.alarms[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

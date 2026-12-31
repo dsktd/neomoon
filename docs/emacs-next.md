@@ -420,9 +420,10 @@ only when all of these pass, and otherwise names the failing check and changes n
 1. `soak`: a slot with live code (`editor/dev`'s when it is one) took main when it had the commit on this host (main's
    reflog, not the commit's date), by a start or a whole `live reload`, at least `--soak` minutes ago, and `emacs/errors.jsonl` holds no `stall` or `unhandled` record of
    that slot since then. An `unhandled` one whose signature was logged before that too is not the commit's and does not count.
-2. `next-check`: `bin/neomoon-next-check` on a clean checkout of `<rev>` (size caps, timers, readers, compile,
-   every `tests/el-next` test, among them `neomoon-remote-test.el`).
-3. `remote-say`: the gateway's `go test -run ^TestRemoteSay`.
+2. `main`: main's own gate is not known to fail since a commit that `<rev>` has. `neom-land` keeps what it knows of that
+   in `merge-queue/baseline.cache`; a landing that passes the gate clears it.
+3. `next-check` and `remote-say`, only for a `<rev>` that is not on main and so passed no gate: `bin/neomoon-next-check`
+   on a clean checkout of it, and the gateway's `go test -run ^TestRemoteSay`.
 
 `--replace <reason>` lets a candidate that is not a descendant replace the good commit (a cherry-pick line
 superseded by main); the checks still run and the reason is logged. `--no-soak <reason>` skips check 1 for a hotfix the dev slot cannot have run yet; the reason goes into the log.
