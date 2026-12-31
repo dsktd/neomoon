@@ -346,14 +346,20 @@ def write_sign_in(file, text):
 
 def pass_sign_in(name, to_sandbox):
     """haiku's sign-in goes to the side that runs it. claude renews it with a key that works once, so only one side may have
-    it: it is taken away here once it is there. Cut off between the two, both have it, and the later one is right."""
+    it: it is taken away here once it is there. Cut off between the two, both have it, and the one renewed last is right: that
+    ends last. The file's time says less, as claude writes the sign-ins of MCP servers there too."""
     if name != "haiku":
         return
     giver, taker = sign_in_files() if to_sandbox else reversed(sign_in_files())
-    given = sign_in(giver)
+    given, there = sign_in(giver), sign_in(taker)
     if not given:
         return
-    if not sign_in(taker) or giver.stat().st_mtime_ns > taker.stat().st_mtime_ns:
+
+    def age(found, file):
+        ends = found.get("expiresAt")
+        return ends if isinstance(ends, int) else 0, file.stat().st_mtime_ns
+
+    if not there or age(given, giver) > age(there, taker):
         write_sign_in(taker, json.dumps(sign_in_file(taker) | {SIGN_IN: given}))
     write_sign_in(giver, json.dumps({key: value for key, value in sign_in_file(giver).items() if key != SIGN_IN}))
 

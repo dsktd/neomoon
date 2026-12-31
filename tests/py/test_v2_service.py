@@ -1084,7 +1084,7 @@ key = found.get("claudeAiOauth", {}).get("refreshToken")
 if key != open(w + "/keys").read():
     print(json.dumps({"type": "result", "is_error": True, "api_error_status": 401, "result": f"bad {key}"}), flush=True)
     sys.exit(1)
-found["claudeAiOauth"]["refreshToken"] = key + "+"
+found["claudeAiOauth"].update(refreshToken=key + "+", expiresAt=time.time_ns())
 open(w + "/keys", "w").write(key + "+")
 if os.path.exists(w + "/slow"):
     open(w + "/renewing", "w")
@@ -1136,9 +1136,10 @@ class HaikuHandover(unittest.TestCase):
         self.addCleanup(lambda: (w / "copy").exists() and HostCommitsHandover.podman(self, "stop"))
         self.assertTrue(service.wait((self.own / "sock").exists, 10))
 
-    def write(self, file, key):
+    def write(self, file, key, ends=None):
         file.parent.mkdir(exist_ok=True)
-        file.write_text(json.dumps({"claudeAiOauth": {"refreshToken": key}, "mcpOAuth": {"other": "MCP-SECRET"}}))
+        found = {"refreshToken": key, "expiresAt": ends or time.time_ns()}
+        file.write_text(json.dumps({"claudeAiOauth": found, "mcpOAuth": {"other": "MCP-SECRET"}}))
         file.chmod(0o600)
 
     def said(self, *args):
@@ -1209,9 +1210,8 @@ class HaikuHandover(unittest.TestCase):
         self.assertTrue(service.wait(self.in_2_0, 10))
         self.assertEqual(self.said()[0], 0)
         self.assertEqual(self.keys(), (None, self.valid()))
-        # between the two, and the sandbox has renewed its own since
-        self.write(self.theirs, "SECRET")
-        os.utime(self.theirs, (1, 1))
+        # between the two, and the sandbox has renewed its own since; the container's file is newer by an MCP server's sign-in
+        self.write(self.theirs, "SECRET", 1)
         self.said("stop")
         self.assertEqual(self.keys(), (self.valid(), None))
 
