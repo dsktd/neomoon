@@ -12,6 +12,7 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[2] / "container/services/errwatch/watch.py"
 watch = load("errwatch_watch", SCRIPT)
+collect = load("agentstats_collect", SCRIPT.parents[1] / "agentstats/collect.py")
 
 
 class Metrics(unittest.TestCase):
@@ -49,6 +50,20 @@ class Metrics(unittest.TestCase):
         self.assertEqual(self.series("emacs_max_freeze_s", "stable"), {1000: 0.0, 1060: 1.5})
         self.assertEqual(self.series("emacs_freezes", "dev"), {1000: 0.0, 1060: 1.0})
         self.assertEqual([self.series("errwatch_errors", k)[1060] for k in ("alarmed", "warning", "held")], [1.0, 1.0, 1.0])
+
+    def test_collected_states_are_the_watchs(self):
+        now = 10 * 86400
+        watch.REPO = self.tmp  # no repository: no fix commit
+        seen = {k: {"id": k, "source": "journal", "line": k, "first": 0, "last": last}
+                for k, last in (("old", now - 25 * 3600), ("new", now - 7 * 3600))}
+        watch.heal(self.state, seen, now)
+        (self.tmp / "errwatch").mkdir()
+        (self.tmp / "errwatch/state.json").write_text(json.dumps({"seen": seen}))
+        collect.SERVICES = self.tmp
+        con = sqlite3.connect(":memory:")
+        con.executescript(collect.SCHEMA)
+        collect.errors(con, now)
+        self.assertEqual(dict(con.execute("select state, n from error_states")), {"open": 1, "resolved": 1})
 
     def test_once_a_minute(self):
         watch.metrics(self.state, 1000, {})

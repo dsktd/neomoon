@@ -7,9 +7,9 @@
 
 Tables (times are epoch seconds):
   commits(hash, ts, added, removed, fixes, node, stream)  main of the launcher checkout, whole history
-  errors(id, source, first, last, count, resolved, commit, commit_ts)  errwatch signatures, kept after
-      errwatch drops them; lines are not copied (they may carry anything)
-  error_states(ts, state, n)  open|quiet|resolved|reopened as errwatch's reader defines them, per pass
+  errors(id, source, first, last, count)  errwatch signatures, kept after errwatch drops them; lines are
+      not copied (they may carry anything)
+  error_states(ts, state, n)  open|resolved per pass, of the signatures errwatch keeps, by its own state
   runs(agent, kind, start, end, status)  tasks/records (agents), over tasks/links.jsonl history
   issues(id, state, created, closed)  `tracker list`
   stalls(ts, agent, waiting)  agent-stall alarms, from errwatch's log
@@ -55,11 +55,10 @@ WINDOWS = {"7d": (3, 7 * 86400, ("3h", "24h", "profile")), "5h": (1, 5 * 3600, (
 LOOKBACK = {"3h": 3, "24h": 24}  # hours
 FIXES = re.compile(r"^fixes-error: ([0-9a-f]{6})\s*$", re.M)
 STALL = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) agent (\S+) \(.*?\):? (pending|truly idle|has produced nothing|is polling)")
-OPEN, REOPEN = 6 * 3600, 300  # errwatch's: open while seen within 6 h; reopened when seen 5 min after the fix
 
 SCHEMA = """
 create table if not exists commits (hash text primary key, ts integer, added integer, removed integer, fixes integer, node text, stream text);
-create table if not exists errors (id text primary key, source text, first integer, last integer, count integer, resolved integer, "commit" text, commit_ts integer);
+create table if not exists errors (id text primary key, source text, first integer, last integer, count integer);
 create table if not exists error_states (ts integer, state text, n integer);
 create table if not exists runs (agent text primary key, kind text, start integer, "end" integer, status text);
 create table if not exists issues (id integer primary key, state text, created integer, closed integer);
@@ -110,26 +109,13 @@ def errors(con, now):
         st = json.loads((SERVICES / "errwatch/state.json").read_text())
     except (OSError, ValueError):
         return
-    resolved = st.get("resolved", {})
+    counts = {"open": 0, "resolved": 0}
     for e in st.get("seen", {}).values():
         if e.get("warning") or "id" not in e:
             continue
-        r = resolved.get(e["id"], {})
-        con.execute("insert or replace into errors values (?,?,?,?,?,?,?,?)",
-                    (e["id"], e["source"], int(e["first"]), int(e["last"]), e.get("count", 1),
-                     int(r["at"]) if r else None, r.get("commit"), None))
-    for ident, r in resolved.items():  # a fix of a signature errwatch no longer keeps
-        con.execute("update errors set resolved=?, \"commit\"=? where id=?", (int(r["at"]), r["commit"], ident))
-    con.execute("update errors set commit_ts=(select ts from commits where hash like errors.\"commit\" || '%')"
-                " where \"commit\" is not null")
-    counts = dict.fromkeys(("open", "quiet", "resolved", "reopened"), 0)
-    for last, fix in con.execute("select last, resolved from errors where last > ?", (now - 30 * 86400,)):
-        if fix is not None and last > fix + REOPEN:
-            counts["reopened"] += 1
-        elif fix is not None:
-            counts["resolved"] += 1
-        else:
-            counts["open" if now - last < OPEN else "quiet"] += 1
+        con.execute("insert or replace into errors (id, source, first, last, count) values (?,?,?,?,?)",
+                    (e["id"], e["source"], int(e["first"]), int(e["last"]), e.get("count", 1)))
+        counts["resolved" if e.get("state") == "resolved" else "open"] += 1
     con.executemany("insert into error_states values (?,?,?)", [(int(now), k, v) for k, v in counts.items()])
 
 

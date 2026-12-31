@@ -68,6 +68,7 @@ def agents_db(path):
     con.executescript(collect.SCHEMA)
     con.execute("insert into runs values ('a', 'agent', ?, ?, 'done')", (now - 600, now))
     con.execute("insert into error_states values (?, 'open', 1)", (now,))
+    con.execute("insert into errors values ('e', 'service', ?, ?, 1)", (now, now))
     con.commit()
     con.close()
 

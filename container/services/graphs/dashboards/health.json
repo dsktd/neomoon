@@ -147,7 +147,7 @@
     {
       "type": "stat",
       "title": "Open errors",
-      "description": "Errors seen in the last 6 hours without a fix, or seen again after one.",
+      "description": "Errors not resolved yet.",
       "datasource": {
         "type": "frser-sqlite-datasource",
         "uid": "agents"
@@ -362,7 +362,7 @@
     {
       "type": "timeseries",
       "title": "Errors",
-      "description": "Open: seen in the last 6 hours without a fix, or again after one. Quiet: no fix, not seen for 6 hours.",
+      "description": "Open: not resolved yet. New: first seen that day.",
       "datasource": {
         "type": "frser-sqlite-datasource",
         "uid": "agents"
@@ -375,8 +375,21 @@
             "uid": "agents"
           },
           "queryType": "time series",
-          "queryText": "select ts as time, sum(case when state in ('open','reopened') then n end) as open, sum(case when state = 'quiet' then n end) as quiet from error_states where ts between $__from/1000 and $__to/1000 group by ts order by ts",
-          "rawQueryText": "select ts as time, sum(case when state in ('open','reopened') then n end) as open, sum(case when state = 'quiet' then n end) as quiet from error_states where ts between $__from/1000 and $__to/1000 group by ts order by ts",
+          "queryText": "select ts as time, sum(case when state in ('open','reopened') then n end) as open from error_states where ts between $__from/1000 and $__to/1000 group by ts order by ts",
+          "rawQueryText": "select ts as time, sum(case when state in ('open','reopened') then n end) as open from error_states where ts between $__from/1000 and $__to/1000 group by ts order by ts",
+          "timeColumns": [
+            "time"
+          ]
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "agents"
+          },
+          "queryType": "time series",
+          "queryText": "select (first - 18000)/86400*86400 + 18000 as time, count(*) as new from errors where first between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select (first - 18000)/86400*86400 + 18000 as time, count(*) as new from errors where first between $__from/1000 and $__to/1000 group by 1 order by 1",
           "timeColumns": [
             "time"
           ]
@@ -434,12 +447,20 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "quiet"
+              "options": "new"
             },
             "properties": [
               {
                 "id": "displayName",
-                "value": "Quiet"
+                "value": "New"
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "bars"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 85
               },
               {
                 "id": "color",

@@ -232,7 +232,7 @@
     {
       "type": "stat",
       "title": "Open errors",
-      "description": "Errors seen in the last 6 hours without a fix, or seen again after one.",
+      "description": "Errors not resolved yet.",
       "datasource": {
         "type": "frser-sqlite-datasource",
         "uid": "agents"

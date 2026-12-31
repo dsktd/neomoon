@@ -1,6 +1,6 @@
 apiVersion: 1
 datasources:
-  # What agents improved (commits, fixed errors, runs, issues, merge queue), written every 5 minutes by agentstats.
+  # What agents improved (commits, errors, runs, issues, merge queue), written every 5 minutes by agentstats.
   - name: agents
     uid: agents
     type: frser-sqlite-datasource
