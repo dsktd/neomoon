@@ -194,7 +194,7 @@ def once(now=None):
             print(f"budget-governor: {why}; no advice", flush=True)
             write_json(DIR / "state.json", {**state, "quiet": why, "ts": int(now)})
         return None
-    disk = shutil.disk_usage(SERVICES).free / 1e9
+    disk = shutil.disk_usage(DIR).free / 1e9  # in a sandbox SERVICES itself is not on the disk
     hold = gaming() or (f"disk {disk:.0f} GB free" if disk < MIN_DISK_GB else None)
     by_container = count_agents()
     out = {"ts": int(now), "by_container": by_container,
@@ -228,7 +228,26 @@ def go_check():
         write_json(DIR / "go.json", {"sent": go})
 
 
+def missing():
+    """What the governor lacks here, by name: a pass takes a source it cannot read as nothing to say."""
+    writes = (DIR, SERVICES / "usage-db", SERVICES / "bus/manager")
+    found = [f"{p}, writable" for p in writes if not os.access(p, os.W_OK)]
+    reads = (SERVICES / "tasks/records", SERVICES / "host/status.json", Path.home() / "claude/context/tracker.org")
+    found += [str(p) for p in reads if not os.access(p, os.R_OK)]
+    for command in (["tracker", "next"], [os.environ.get("NEOMOON_MSG", "neom-msg"), "--help"]):
+        try:
+            done = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+            why = done.returncode and (done.stderr.strip() or f"exit {done.returncode}")
+        except (OSError, subprocess.SubprocessError) as e:
+            why = str(e)
+        found += [f"{' '.join(command)}: {why}"] if why else []
+    return found
+
+
 def main():
+    if sys.argv[1:] == ["check"]:
+        lacks = missing()
+        sys.exit("budget-governor: missing: " + "; ".join(lacks) if lacks else 0)
     if sys.argv[1:] == ["once"]:
         print(json.dumps(once(), indent=1))
         return

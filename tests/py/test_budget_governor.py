@@ -42,14 +42,19 @@ class GovernorTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir, self.sent = Path(tmp.name), []
         (self.dir / "usage-db").mkdir()
+        (self.dir / "own").mkdir()
         self.world = {"read_forecast": forecast(), "count_agents": {"manager": 1}, "queue_top": TOP, "gaming": None}
-        patches = [mock.patch.object(g, "DIR", self.dir), mock.patch.object(g, "SERVICES", self.dir),
+        patches = [mock.patch.object(g, "DIR", self.dir / "own"), mock.patch.object(g, "SERVICES", self.dir),
                    mock.patch.object(g, "alarm", lambda text, kind="budget": self.sent.append((kind, text))),
-                   mock.patch.object(g.shutil, "disk_usage", lambda _: mock.Mock(free=self.world.get("free", 5e11)))]
+                   mock.patch.object(g.shutil, "disk_usage", self.disk)]
         patches += [mock.patch.object(g, k, lambda k=k: self.world[k]) for k in list(self.world)]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
+
+    def disk(self, path):
+        """In a sandbox only the folders that are mounted are on the disk, not the one that holds them."""
+        return mock.Mock(free=self.world.get("free", 5e11) if path == g.DIR else 3e10)
 
     def run_once(self, now=NOW, **world):
         """The alarms of one pass at NOW in the world changed by WORLD."""

@@ -1,8 +1,8 @@
 #!/usr/bin/env sh
-# budget-governor: every 10 min, wake the manager when the usage forecast has a free agent slot and
-# the tracker an agent to start (governor.py). State is on disk (state.json), so a restart
-# resumes; `claude-services start-all` brings it back. No port.
+# budget-governor: every minute, wake the manager when the usage forecast has a free agent slot and
+# the tracker an agent to start (governor.py). Started in the folder of its state by claude-services,
+# or by 2.0 with the code elsewhere (core/neomoon/sandbox/service.sh): a restart resumes. No port.
+# `run check` only names what is missing: without it a pass wakes no one and says nothing.
 set -u
-cd "$(dirname "$0")" || exit
-command -v python3 >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#python3 || exit
-exec python3 -I ./governor.py loop
+export BUDGET_DIR="$PWD"
+exec python3 -I "$(dirname "$0")/governor.py" "${1:-loop}"
