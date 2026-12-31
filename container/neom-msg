@@ -1,7 +1,8 @@
 #!/bin/sh
 # neom-msg: the bus door, `neomoond msg`. `send <role>@<host> <message>` sends a note to a role on
-# another host of the user's (docs/remote-run.md).
+# another host of the user's, `who` lists the agents here and there (docs/remote-run.md).
 case "${1-} ${2-}" in
 "send "*@*) shift && exec python3 -I "$(dirname "$0")/services/host-commits/link.py" note "$@" ;;
+"who ") exec python3 -I "$(dirname "$0")/services/host-commits/link.py" who ;;
 esac
 exec "${NEOMOOND:-neomoond}" msg "$@"
