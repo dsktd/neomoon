@@ -2,7 +2,7 @@
 """neomacs-metrics <pid> <port> <service dir>: one editor's numbers into the metrics store, once a minute.
 
 Neomacs answers `/metrics` on 127.0.0.1:<port> when NEOMACS_DIAGNOSTICS_PORT is set (its diagnostics server:
-counters since its start, read without stopping Lisp). claude-neomacs/run starts this beside the daemon PID and it
+counters since its start, read without stopping Lisp). claude-neomacs/daemon.sh starts this beside the daemon PID and it
 ends with it. Each row has the label `daemon`, the slot's name (stable, dev):
 
     emacs_cpu_pct, emacs_rss_mb     of the process (/proc)

@@ -409,7 +409,7 @@ main:
 
 - **live**: reads `container/emacs-next` of `~/claude/_tools/neomoon`, the checkout that landings move, so a landing is
   one `live reload` away and needs no image. A host without that checkout has the image's copy.
-- **good code** (`code = "good"`: stable): `claude-neomacs/run` points it at `~/claude/.services/editor/good`, a
+- **good code** (`code = "good"`: stable): `claude-neomacs/daemon.sh` points it at `~/claude/.services/editor/good`, a
   detached git worktree of the launcher's repository, instead. Without that checkout it says so on stderr and runs
   the live tree.
 - **nm-good**: the ref `refs/heads/nm-good`, the last promoted commit. It only moves forward.

@@ -40,8 +40,8 @@ def screen(tmp, **slots):
 
 
 def roles(followed, **more):
-    """The NM_ROLES and NEOMOON_SLOT slot a's run exports for a stable slot declared to follow FOLLOWED."""
-    text = (SERVICES / "claude-neomacs/run").read_text()
+    """The NM_ROLES and NEOMOON_SLOT a slot's start exports for a stable slot declared to follow FOLLOWED."""
+    text = (SERVICES / "claude-neomacs/daemon.sh").read_text()
     snip = text[text.index('NM_ROLES=$(python3'):text.index("conf=${conf%/*}/emacs-next")]
     with tempfile.TemporaryDirectory() as tmp:
         env = {k: v for k, v in os.environ.items() if k not in ("NEOMOON_SLOT", "NEOMOON_SPEAKER")} | more
@@ -52,9 +52,9 @@ def roles(followed, **more):
 
 
 def tree_of(service, checkout=True, **declared):
-    """"good", "main" (the launcher's checkout) or "image": the tree slot a's run takes for the slot directory SERVICE."""
-    text = (SERVICES / "claude-neomacs/run").read_text()
-    snip = text[text.index("# A slot with live code runs"):text.index("export NEOMOON_SITE_LISP")]
+    """"good", "main" (the launcher's checkout) or "image": the tree a start takes for the slot directory SERVICE."""
+    text = (SERVICES / "claude-neomacs/daemon.sh").read_text()
+    snip = text[text.index("# A slot with live code runs"):text.index("export NEOMOON_CONF")]
     with tempfile.TemporaryDirectory() as home:
         tmp = Path(home, ".services")
         for d in (service, "editor/good/container/emacs-next", "claude-neomacs", "../_tools/neomoon/container/emacs-next"):
@@ -64,7 +64,7 @@ def tree_of(service, checkout=True, **declared):
             Path(home, "_tools/neomoon/container/emacs-next/init.el").write_text("")
         container = SERVICES.parent
         env = os.environ | {"NEOMOON_SCREEN_JSON": screen(home, **declared)}
-        p = subprocess.run(["sh", "-c", f'slot={tmp}/{service}\nhere={tmp}/claude-neomacs\nconf={container}/emacs-next\n{snip}\necho "$conf"'],
+        p = subprocess.run(["sh", "-c", f'slot={tmp}/{service}\nconf={container}/emacs-next\n{snip}\necho "$conf"'],
                            capture_output=True, text=True, env=env)
         return "good" if "editor/good" in p.stdout else "main" if "_tools/neomoon" in p.stdout.replace(str(container), "") else "image"
 

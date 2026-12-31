@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """start-watch <pid> <socket> <dir>: is the editor's daemon PID up, that is, does it answer on SOCKET?
 
-container/services/claude-neomacs/run starts it beside the daemon. The daemon can hang at its start, before
+container/services/claude-neomacs/daemon.sh starts it beside the daemon. The daemon can hang at its start, before
 its socket exists or just after, and nothing said so (tracker #74, #76). Then this writes what the daemon waits for to
 <dir>/hung-<time>.txt (the last 5 are kept), says so on stderr (the service's log), asks the mechanic for a
 repair and kills the daemon, so that runit starts it again.
