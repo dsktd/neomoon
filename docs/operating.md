@@ -652,6 +652,34 @@ The operator's guide, the playbook, its voice and the plugin are read from the c
 is merged holds from the next one; only a change of `trial.py` itself needs another call of it. Its
 memory is copied from its old container once, at the first call. Set `session.v2` for it and restart its container first, or two sessions answer.
 
+### A service in 2.0
+
+A service of the manager's container moves by one command on the host, and back by another. `errwatch` is the first; it can
+move once the manager's session has.
+
+```nu
+python3 -I ~/claude/_tools/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
+python3 -I ~/claude/_tools/neomoon/core/neomoon/sandbox/service.py errwatch stop   # give it back to the container
+```
+
+It needs a generation that knows `program` and `--new`, and no restart of the container. The new copy starts first and says whether
+it can work (`run check`); only then the container's copy is stopped. If it cannot, or the old copy does not stop,
+the container keeps the service and the command fails.
+
+Which side has it is said by the file `only` in the service's folder: `2.0`, or none for the container, whose
+`claude-services` goes by the same file, at its next start too. 2.0's copy starts nothing while the file says otherwise or
+the container's copy runs, and holds a lock (`turn`) while it works, by which `claude-services start` is refused even when `only` is lost. When
+`only` says `2.0` and nothing runs there, the service stands still: 2.0 tries again with its pauses and tells of the third failure,
+and for `errwatch` the mechanic's gauge finds that no scan worked.
+
+Its sandbox (`errwatch()` in the script) has the logs of the services one by one, never their folders, which hold keys. A
+service that is new since then is watched after another call of the command. One that was retired since then keeps
+errwatch from starting again until that call. Its own output goes to its `log` as before, with the lines
+`claude-services: starting` and `claude-services: exit <n>`, so the error watch and the doctor read a service of 2.0 as any
+other. A sandbox that is killed whole or never starts writes no such line; that is told of by 2.0.
+
+To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
+
 ## `neom-report`
 
 ```nu

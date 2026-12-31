@@ -30,6 +30,7 @@
 # container alone: start-all skips it elsewhere and `start` refuses. Without it: the Manager's.
 # Such a service with SOCKET=<file> in its env gets a proxy route to that Unix socket in its
 # directory (shared ~/claude), unless it has a `disabled` marker.
+# `2.0` in it: no container's, 2.0 runs the service on the host (core/neomoon/sandbox/service.py writes it).
 # One with an `own-auth` marker authenticates every request itself, so its route skips the proxy login.
 #
 # A service with work that should end at a safe point has an executable `drain`: `drain <seconds>` starts
@@ -155,6 +156,8 @@ host_active() { [ -e "$1/.from-host-config" ] && python3 -I "$(dirname "$0")/hos
 start() {
 	d=$(dir "$1") || return 1
 	here "$d" || { echo "claude-services: $1: runs in the $(cat "$d/only") container, not this one" >&2; return 1; }
+	# 2.0's copy holds this lock while it runs, also when `only` is lost (core/neomoon/sandbox/service.sh)
+	[ ! -e "$d/turn" ] || flock -n "$d/turn" true || { echo "claude-services: $1: 2.0 runs it" >&2; return 1; }
 	[ -x "$d/run" ] || { echo "claude-services: $1: no executable run script in $d" >&2; return 1; }
 	command -v sv >/dev/null && command -v runsvdir >/dev/null && command -v chpst >/dev/null \
 		|| { echo "claude-services: runit (sv, runsvdir, chpst) is not on PATH" >&2; return 1; }

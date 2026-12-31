@@ -1,0 +1,260 @@
+"""A service that 2.0 runs instead of the manager's container (core/neomoon/sandbox/service.py, service.sh): one copy of it
+runs, whatever its files say. systemd, podman and the sandbox are scripts here; service.sh and claude-services are the real ones.
+"""
+
+import isolate  # noqa: F401, I001
+import importlib.util
+import json
+import os
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from test_services_refresh import SH, SV
+
+ROOT = Path(__file__).resolve().parents[2]
+SANDBOX = ROOT / "core/neomoon/sandbox"
+SPEC = importlib.util.spec_from_file_location("service", SANDBOX / "service.py")
+service = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(service)
+RUN = """#!/bin/sh
+[ "${1:-}" != check ] || exec [ ! -e broken ]
+echo $$ >>runs
+exec sleep 60
+"""
+# `start <state> <name> <spec> --new <new>` and `stop <state> <name>`, as 2.0's program with its keeper off
+NEOMOON = """#!/bin/sh
+echo "neomoon $1" >>"$W/calls"
+case $1 in
+start) [ ! -e "$W/refused" ] || exit 1
+	setsid sh "$SERVICE" "$W/svc/demo" "$W/svc/demo/run" >"$W/unit.log" 2>&1 & echo $! >"$W/unit" ;;
+stop) p=$(cat "$W/unit" 2>/dev/null) || exit 1; rm "$W/unit"; kill -- "-$p" 2>/dev/null
+	while kill -0 -- "-$p" 2>/dev/null; do sleep 0.05; done ;;
+esac
+"""
+PODMAN = """#!/bin/sh
+echo "podman $*" >>"$W/calls"
+[ ! -e "$W/unknown" ] || exit 125
+[ "$1" != ps ] || { [ -e "$W/down" ] || echo claude-manager; exit 0; }
+[ ! -e "$W/stuck" ] || [ "$4" = start ] || exit 1
+[ "$4" != start ] || exec touch "$W/scan/demo/up"
+shift 3; exec sh "$CS" "$@"
+"""
+
+
+class Handover(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        w = self.w = Path(tmp.name).resolve()
+        self.own = w / "svc/demo"
+        scan = w / "scan/demo/supervise"
+        for folder in (w / "bin", self.own, scan):
+            folder.mkdir(parents=True)
+        os.mkfifo(scan / "ok")
+        for path, text in {
+            w / "bin/podman": PODMAN,
+            w / "neomoon": NEOMOON,
+            w / "bin/sv": SV,
+            w / "bin/runsvdir": "#!/bin/sh\n",
+            w / "bin/chpst": "#!/bin/sh\n",
+            self.own / "run": RUN,
+        }.items():
+            path.write_text(text)
+            path.chmod(0o755)
+        env = {
+            **{"W": str(w), "CS": str(SH), "SERVICE": str(SANDBOX / "service.sh"), "SVLOG": str(w / "sv.log")},
+            **{"CLAUDE_SERVICES_DIR": str(w / "svc"), "CLAUDE_SERVICES_SCAN": str(w / "scan"), "CLAUDE_SERVICES_TASKS": ""},
+            **{"PATH": f"{w}/bin:{os.environ['PATH']}", "CLAUDE_ROLE": "manager"},
+        }
+        for patch in (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(service, "SERVICES", w / "svc"),
+            mock.patch.object(service, "newest", lambda: w / "neomoon"),
+            mock.patch.object(service, "spec", lambda *_: w / "role.json.new"),
+            mock.patch.object(service, "PATIENCE", 5),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(subprocess.run, [str(w / "neomoon"), "stop"], check=False)
+        # the container's copy runs
+        (w / "scan/demo/up").touch()
+        (self.own / "pid").write_text("1234567\n")
+
+    def started_in_container(self):
+        done = subprocess.run(["sh", str(SH), "start", "demo"], capture_output=True, text=True, timeout=30, check=False)
+        return done.returncode == 0
+
+    def text(self, name):
+        path = self.own / name
+        return path.read_text().strip() if path.exists() else None
+
+    def in_container(self):
+        return (self.w / "scan/demo/up").exists()
+
+    def in_2_0(self):
+        return self.text("pid") == "2.0"
+
+    def calls(self):
+        return (self.w / "calls").read_text().splitlines()
+
+    def test_there_and_back(self):
+        service.main("demo")
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (False, True, "2.0"))
+        # it was known to start before the old copy was stopped
+        self.assertLess(
+            self.calls().index("neomoon start"), self.calls().index("podman exec claude-manager claude-services stop demo")
+        )
+        # a start of the container's copy is refused, by the file and, were that gone, by the lock
+        self.assertFalse(self.started_in_container())
+        (self.own / "only").unlink()
+        self.assertFalse(self.started_in_container())
+        self.assertFalse(self.in_container())
+        service.main("demo", "stop")
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, None))
+
+    def test_a_second_start_is_a_restart(self):
+        service.main("demo")
+        (self.w / "calls").unlink()
+        subprocess.run([str(self.w / "neomoon"), "stop"], check=True)  # `start --new` ends the unit itself
+        service.main("demo")
+        self.assertTrue(self.in_2_0())
+        self.assertNotIn("claude-services", " ".join(self.calls()))
+
+    def test_one_that_cannot_start_leaves_the_old_copy_alone(self):
+        for why in ("refused", "svc/demo/broken"):
+            with self.subTest(why):
+                (self.w / why).touch()
+                with self.assertRaises(SystemExit):
+                    service.main("demo")
+                (self.w / why).unlink()
+                self.assertEqual((self.in_container(), self.text("pid"), self.text("only")), (True, "1234567", None))
+                self.assertFalse((self.own / "runs").exists())
+
+    def test_an_old_copy_that_does_not_stop_keeps_the_service(self):
+        for why in ("stuck", "unknown"):  # podman's failure is no container that is down
+            with self.subTest(why):
+                (self.w / why).touch()
+                with self.assertRaises(SystemExit):
+                    service.main("demo")
+                (self.w / why).unlink()
+                self.assertEqual((self.in_container(), self.text("pid"), self.text("only")), (True, "1234567", None))
+                self.assertFalse((self.own / "runs").exists())
+
+    def test_the_container_may_be_down(self):
+        (self.w / "down").touch()
+        service.main("demo")  # its pid file is what the container left behind
+        self.assertTrue(self.in_2_0())
+        service.main("demo", "stop")
+        self.assertIsNone(self.text("only"))
+
+    def test_2_0_starts_nothing_that_is_not_its_own(self):
+        def started():
+            args = ["sh", str(SANDBOX / "service.sh"), str(self.own), str(self.own / "run")]
+            return subprocess.run(args, capture_output=True, text=True, timeout=30, check=False)
+
+        (self.own / "pid").unlink()
+        self.assertIn("names the manager's container", started().stderr)
+        (self.own / "only").write_text("2.0\n")
+        (self.own / "pid").write_text("1234567\n")
+        self.assertIn("container's copy runs", started().stderr)
+        self.assertFalse((self.own / "runs").exists())
+
+    def test_its_end_is_in_the_log_as_the_containers_is(self):
+        (self.own / "run").write_text('[ "${1:-}" != check ] || exit 0\necho Traceback; exit 3\n')
+        (self.own / "pid").unlink()
+        (self.own / "only").write_text("2.0\n")
+        done = subprocess.run(
+            ["sh", str(SANDBOX / "service.sh"), str(self.own), str(self.own / "run")], timeout=30, check=False
+        )
+        self.assertEqual(done.returncode, 3)
+        self.assertRegex(self.text("log"), r"^claude-services: starting \S+\nTraceback\nclaude-services: exit 3 \S+$")
+        self.assertIsNone(self.text("pid"))
+
+
+class Errwatch(unittest.TestCase):
+    """The folders of its sandbox."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = self.home = Path(tmp.name).resolve()
+        self.claude, self.v2, self.base = home / "claude", home / "v2", home / "v2/services/errwatch"
+        self.svc = self.claude / ".services"
+        for folder in (
+            "claude/.services/errwatch",
+            "claude/.services/mechanic",
+            "claude/.bare",
+            "v2/manager/home/.claude/projects",
+        ):
+            (home / folder).mkdir(parents=True)
+        self.base.mkdir(parents=True)
+        (self.v2 / "manager/role.json").touch()
+        for name in ("status", "proxy"):
+            (self.svc / name).mkdir()
+            (self.svc / name / "run").touch(0o755)
+        (self.svc / "old-status").symlink_to("status")
+        (self.svc / "proxy/users").write_text("a secret")
+        clone = self.claude / ".bare/neomoon.git"
+        checkout = self.claude / "_tools/neomoon"
+        subprocess.run(["git", "init", "-q", "--bare", str(clone)], check=True)
+        checkout.mkdir(parents=True)
+        (clone / "worktrees/neomoon").mkdir(parents=True)
+        (checkout / ".git").write_text(f"gitdir: {clone}/worktrees/neomoon\n")
+        for where, values in ((service, {"SERVICES": self.svc}), (service.trial, {"SERVICES": self.svc})):
+            for key, value in {**values, "CLAUDE": self.claude, "V2": self.v2}.items():
+                patch = mock.patch.object(where, key, value)
+                patch.start()
+                self.addCleanup(patch.stop)
+
+    def seen(self):
+        made = service.errwatch(self.base)
+        return made["ro"], made["rw"]
+
+    def test_it_reads_every_services_log_and_no_secret(self):
+        ro, rw = self.seen()
+        self.assertIn(str(self.svc / "status/log"), ro)
+        self.assertIn(str(self.svc / "proxy/log"), ro)
+        every = [entry.split(":")[0] for entry in ro + rw]
+        for hidden in (self.svc, self.svc / "proxy", self.svc / "proxy/users", self.v2 / "manager/home/.claude"):
+            self.assertNotIn(str(hidden), every)
+        self.assertNotIn("old-status", " ".join(every))
+        for path in every:  # else 2.0 refuses the spec
+            self.assertEqual(Path(path).resolve(), Path(path))
+            self.assertTrue(Path(path).exists(), path)
+
+    def test_it_writes_its_own_folder_and_where_it_alarms(self):
+        _, rw = self.seen()
+        self.assertEqual(
+            sorted(rw), sorted(str(self.svc / name) for name in ("errwatch", "bus/manager", "metrics", "mechanic/requests"))
+        )
+
+    def test_a_manager_in_1_0_has_agents_only_the_container_sees(self):
+        (self.v2 / "manager/role.json").unlink()
+        with self.assertRaises(SystemExit):
+            self.seen()
+
+    def test_the_spec_has_a_program_and_nothing_of_claude(self):
+        base = self.v2 / "made"
+
+        def test_role(*_, SPEC, **__):
+            tools = {"sh": "/s/sh", "cat": "/s/bin/cat"}
+            made = {"role": "test", "model": "haiku", "prompt": ["/g"], "claude": "/opt/claude", "rw": ["/w/nix:/nix"]}
+            made |= {"ro": ["/w/etc:/etc", "/s/claude:/opt/claude"], "env": {"PATH": "/s/bin"}, "links": {}, "tools": tools}
+            Path(SPEC).write_text(json.dumps(made))
+
+        with mock.patch.object(service, "run", test_role):
+            made = json.loads(service.spec("errwatch", base, "plain").read_text())
+        self.assertEqual(made["program"][0], "/bin/sh")
+        self.assertEqual(made["role"], "errwatch")
+        for none in ("claude", "model", "prompt"):
+            self.assertNotIn(none, made)
+        self.assertNotIn("/opt/claude", " ".join(made["ro"]))
+        self.assertNotIn("/w/nix:/nix", made["rw"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -29,6 +29,10 @@ is about to be cut, `drain off` goes on. Every restart of the container asks for
 0 with `--force`), and so does a stop of the service (0). The build queue (`pueue`) has one: its
 running job ends before the restart, or runs again once after it.
 
+A service whose `only` file says `2.0` runs on the host in a sandbox of its own, not in a container: `claude-services
+start` refuses it and `list` says stopped. Its `log` is in its folder as before. Moving it there and back is
+the user's, on the host (`docs/operating.md`, "A service in 2.0"); never write or delete `only` by hand.
+
 `retire` is how a service goes away for good: it stops it, moves the directory to
 `.services/.retired/<name>-<date>` (saving the registry info there), removes the registry entry and
 any proxy route and regenerates the proxy config. Moving the directory by hand leaves the registry
