@@ -25,7 +25,8 @@
 //! Both ends speak JSON lines: `{"host": H, "argv": [...]}` (the socket) or `{"argv": [...]}` (a
 //! host), answered by `{"out": TEXT}` and `{"err": TEXT}` as they come, then `{"exit": CODE}`, or
 //! by `{"refused": WHY}`. Without a host it is told their names, as `"words"` those the user's
-//! words may go to, and as `"ids"` the id of each, which stays when a host gets another name.
+//! words may go to, as `"agents"` those whose agents it may list (`sessions` and `messages`), and as
+//! `"ids"` the id of each, which stays when a host gets another name.
 //!
 //! A note for a role on another host is checked here and passed to a container there, which puts it
 //! on that role's bus; this program writes nothing that a container could redirect:
@@ -46,8 +47,9 @@
 //! A session is followed the same way, for as long as both ends stay (docs/session-shim.md). The
 //! container that serves it passes on what reads and nothing that acts:
 //!
-//!   {"session": true, "serve": true}   a container waits; told `{"from": HOST, "session": ROLE}`, it
-//!                                      speaks that role's session protocol; "" asks for the roles
+//!   {"session": true, "serve": true}   a container waits; told `{"from": HOST, "session": ROLE,
+//!                                      "messages": BOOL}`, it speaks that role's session protocol; ""
+//!                                      asks for the roles, with their profiles where notes travel too
 //!   {"session": ROLE, "host": H}       a container is joined to the one that waits on H, after
 //!                                      `{"ok": true}`
 //!
@@ -517,7 +519,7 @@ async fn serve(conn: Connection, unit: Arc<Unit>) -> Result<()> {
                 }
                 if let Some((of, by)) = session(&request["session"]) {
                     let no = match by {
-                        None if !host.sessions => Some(refused("that host does not show its sessions to this one")),
+                        None if !host.sessions => Some(json!({"refused": "that host does not show its sessions to this one", "sessions": false})),
                         Some(by) if !device(by) => Some(refused("that is no device's name")),
                         Some(_) if !host.sessions || !host.devices => {
                             Some(json!({"refused": "that host does not show its sessions to the devices paired with this one", "devices": false}))
@@ -531,7 +533,8 @@ async fn serve(conn: Connection, unit: Arc<Unit>) -> Result<()> {
                         "refused".into()
                     } else {
                         eprintln!("neomoon-run: {who}: session {of:?}: asked for");
-                        hand(json!({"from": name, "session": of}), &mut join(recv, &mut send), &unit.sitters, Duration::MAX).await?
+                        let told = json!({"from": name, "session": of, "messages": host.messages});
+                        hand(told, &mut join(recv, &mut send), &unit.sitters, Duration::MAX).await?
                     };
                     eprintln!("neomoon-run: {who}: session {of:?}: {how}");
                     let _ = send.finish();
@@ -716,8 +719,9 @@ async fn local(stream: UnixStream, endpoint: Endpoint, unit: Arc<Unit>, editor: 
     if name.is_empty() && !note && !session && !words && (commits || !hosts.is_empty()) {
         let names: String = hosts.iter().filter(|(_, h)| h.commits || !commits).map(|(name, _)| format!("{name}\n")).collect();
         let writable: Vec<_> = hosts.iter().filter(|(_, h)| h.words).map(|(name, _)| name).collect();
+        let agents: Vec<_> = hosts.iter().filter(|(_, h)| h.sessions && h.messages).map(|(name, _)| name).collect();
         let ids: BTreeMap<_, _> = hosts.iter().map(|(name, h)| (name, h.id.to_string())).collect();
-        say(&mut w, json!({"out": names, "words": writable, "ids": ids})).await?;
+        say(&mut w, json!({"out": names, "words": writable, "agents": agents, "ids": ids})).await?;
         return say(&mut w, json!({"exit": 0})).await;
     }
     let done = match hosts.get(name) {
@@ -1011,7 +1015,7 @@ mod tests {
         let (first, mut serves) = container();
         let (gone, _) = container();
         let mut own = followed(true, vec![first, gone], "mechanic").await;
-        assert_eq!(line(&mut serves).await.unwrap().0, json!({"from": "laptop", "session": "mechanic"}));
+        assert_eq!(line(&mut serves).await.unwrap().0, json!({"from": "laptop", "session": "mechanic", "messages": true}));
         assert_eq!(line(&mut own).await.unwrap().0, json!({"ok": true}));
         for n in 0..3 {
             say(&mut own, json!({"op": n})).await.unwrap();
@@ -1034,6 +1038,7 @@ mod tests {
         ] {
             let said = line(followed(sessions, waiting, of).await).await.unwrap().0;
             assert!(said["refused"].as_str().unwrap().contains(why), "{said}");
+            assert_eq!(said["sessions"] == json!(false), !sessions, "the asker forgets the agents of such a host: {said}");
         }
     }
 
@@ -1042,7 +1047,7 @@ mod tests {
         let asks = |of: &str, device: &str| json!({"of": of, "device": device});
         let (ours, mut serves) = container();
         let own = joined(true, true, vec![ours], asks("mechanic", "phone")).await;
-        assert_eq!(line(&mut serves).await.unwrap().0, json!({"from": "laptop", "session": "mechanic"}));
+        assert_eq!(line(&mut serves).await.unwrap().0, json!({"from": "laptop", "session": "mechanic", "messages": true}));
         assert_eq!(line(own).await.unwrap().0, json!({"ok": true}));
         // `devices` is false in the answer that the gateway forgets the host for
         for (sessions, devices, session, why, shut) in [
@@ -1193,10 +1198,12 @@ mod tests {
         let unit = Unit::new(hosts.clone());
         let said = asked(&unit, json!({"host": "laptop", "words": words}), true).await;
         assert!(said["refused"].as_str().unwrap().contains("sends it no words"), "{said}");
-        assert_eq!(asked(&unit, json!({"host": ""}), false).await, json!({"out": "laptop\n", "words": [], "ids": ids}));
-        hosts.get_mut("laptop").unwrap().words = true;
+        assert_eq!(asked(&unit, json!({"host": ""}), false).await, json!({"out": "laptop\n", "words": [], "agents": [], "ids": ids}));
+        let laptop = hosts.get_mut("laptop").unwrap();
+        (laptop.words, laptop.sessions, laptop.messages) = (true, true, true);
         let unit = Unit::new(hosts);
-        assert_eq!(asked(&unit, json!({"host": ""}), false).await, json!({"out": "laptop\n", "words": ["laptop"], "ids": ids}));
+        let names = json!({"out": "laptop\n", "words": ["laptop"], "agents": ["laptop"], "ids": ids});
+        assert_eq!(asked(&unit, json!({"host": ""}), false).await, names);
         for request in [json!({"host": "laptop", "words": words}), json!({"words": true, "serve": true})] {
             let said = asked(&unit, request, false).await;
             assert_eq!(said, json!({"refused": "only the user's editor sends their words"}));

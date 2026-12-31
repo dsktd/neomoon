@@ -169,7 +169,8 @@ and says one line first:
 `{"ok": true}` answers, and from then on the connection is that role's session socket: `hello`, snapshot,
 deltas. `{"refused": WHY}` answers instead when the host is off or does not allow it. `"session": ""` answers one
 line, `{"you": NAME, "roles": [{"key", "name", "colour"}, ...]}`: what that host calls this one, and the roles there
-with a session in the order of its registry.
+with a session in the order of its registry. Between hosts with `messages` too it also has `"messages": true` and for each
+role `reads` and `profile`, for the list of the agents (`docs/remote-run.md`, "Who is there").
 
 The unit `neomoon-run` carries the bytes over iroh as an own protocol (docs/iroh-toolbox.md); the service
 `host-commits` on the other host opens the session (`follow` in `link.py`). It passes on `hello`, `snapshot`, `get` and
