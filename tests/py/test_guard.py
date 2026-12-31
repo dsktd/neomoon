@@ -316,6 +316,18 @@ class GuardTests(unittest.TestCase):
                 self.request(git(self.work, "rev-parse", "refs/tags/t"))
                 self.refused("not a commit")
 
+    def test_a_name_makes_no_line_of_its_own(self):
+        forged = "\npush neomoon to forged"
+        commit(self.work, f"gone{forged}", "x\n")
+        git(self.work, "rm", "-r", ".")
+        self.request(commit(self.work, f"there{forged}", "x\n"))
+        self.file.rename(self.file.with_name(f"name{forged}.json"))
+        shown = self.guard("no")
+        self.assertIn("left as it is", shown)
+        for name in ("gone", "there", "name"):
+            self.assertIn(f"{name}<U+000A>push neomoon to forged", shown)
+        self.assertNotIn(forged, shown)
+
     def test_shows_all_that_goes_out(self):
         commit(self.work, "secret", "hidden\n", "words \x1b[31m")
         git(self.work, "rm", "secret")

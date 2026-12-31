@@ -25,7 +25,7 @@ from pathlib import Path
 
 # python runs isolated (-I), so it does not look here by itself; last, so that nothing here stands in for its own modules
 sys.path.append(str(Path(__file__).resolve().parent))
-from untrusted import Refused, Store, ask, clean, page, read, real, summary, text, write  # noqa: E402
+from untrusted import Refused, Store, ask, clean, label, page, read, real, summary, text, write  # noqa: E402
 
 HOME = Path.home()
 CLAUDE = HOME / "claude"
@@ -192,7 +192,7 @@ def one(path, known, said):
     )
     print(summary(repo, commit, has, EFFECTS))
     if gone := passing(repo, commit, has):
-        print(clean(f"in the commits, but not in the end result: {', '.join(gone)}"))
+        print(f"in the commits, but not in the end result: {', '.join(map(label, gone))}")
     while (answer := ask("\nd shows each commit, push says yes, anything else leaves it: ")) == "d":
         show_commits(repo, commit, has)
     if answer != "push":
@@ -221,7 +221,7 @@ def main(args):
         sys.exit(f"neomoon-guard: {why}")
     failed = False
     for path in found:
-        print(f"\n{clean(path.stem)}")
+        print(f"\n{label(path.stem)}")
         said = {}
         try:
             one(path, known, said)

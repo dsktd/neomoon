@@ -72,6 +72,11 @@ def clean(shown):
     )
 
 
+def label(name):
+    """The name of a file, clean and in one line: it may hold a line end, and so what looks like words of ours."""
+    return clean(name).replace("\n", "<U+000A>")
+
+
 def read(path, most):
     """The first MOST bytes of a file; a link is an OSError, a pipe or a device is None."""
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
@@ -133,7 +138,7 @@ def summary(repo, commit, base, effects):
     found = {}
     for path in paths:
         what = next((what for start, what in effects if re.match(start, path)), "runs nowhere by itself")
-        found.setdefault(what, []).append(path)
+        found.setdefault(what, []).append(label(path))
     lines = [commits, "", text(repo.git(*diff, "--stat=100", "--summary")), ""]
     for what, which in found.items():
         lines.append(f"{what}: {', '.join(which[:6])}{f' and {len(which) - 6} more' if len(which) > 6 else ''}")
