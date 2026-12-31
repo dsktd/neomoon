@@ -347,6 +347,9 @@ names (`session.host_services = [ "penpot" ]`, `docs/custom-roles.md`), a servic
 read from the host config when the spec is made, so a new service holds from the role's next `neom container restart`. Without
 `claude-services` there, the manager and the mechanic start and stop one with `python3 -I /opt/neomoon/host-service ask <name> start|stop`.
 
+A project's own service in the Manager's container they can start, stop and restart the same way when the user lists it:
+`programs.neomoon.roleServices = [ "my-project" ];`. It runs outside their sandbox, so a restart runs the code they last wrote for it.
+
 ## Remote access
 
 The remote Neomoon (a paired phone or laptop, [`docs/neomoon.md`](neomoon.md)) needs the

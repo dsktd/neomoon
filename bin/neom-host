@@ -34,7 +34,8 @@
 #   report    {op, ...}              bin/claude-report-spool one     file, reply to or show a report
 #   sync      {}                     follow the pin and sync the image, as at a start
 #   unit      {action, name}         start or stop a unit of this host that its config declares as a
-#                                    service (host_services, programs.neomoon.hostServices)
+#                                    service (host_services, programs.neomoon.hostServices), or start, stop or
+#                                    restart a service of the manager's container that it names (role_services)
 #   service   {action, name}         restart one service of the manager's container
 #   link      {name}                 restart one of the services that carry the links between machines
 #                                    (LINKS below), in the container it runs in: the mechanic's, its operator
@@ -168,7 +169,7 @@ def --env dispatch [req: record, file: path]: nothing -> record {
             {ok: ($r.exit_code == 0), text: ($r.stdout | str trim | if $in == "" { last-line $r.stderr } else { $in })}
         }
         unit => { change-unit ($a.action? | default "") ($a.name? | default "") }
-        service => { restart-service ($a.action? | default "") ($a.name? | default "") }
+        service => { own-service ($a.action? | default "") ($a.name? | default "") [restart] }
         side => { restart-side ($a.action? | default "") ($a.role? | default "") }
         link => {
             let name = $a.name? | default ""
@@ -176,7 +177,7 @@ def --env dispatch [req: record, file: path]: nothing -> record {
             if $req.from != mechanic { return {ok: false, text: "refused: only the mechanic restarts a link"} }
             if $name not-in $LINKS { return {ok: false, text: $"refused: the links are ($LINKS | str join ', ')"} }
             let only = services | path join $name only
-            restart-in (if ($only | path exists) { open --raw $only | str trim } else { $roles.PRIMARY }) $name
+            service-in (if ($only | path exists) { open --raw $only | str trim } else { $roles.PRIMARY }) restart $name
         }
         sync => {
             $env.NEOMOON_HOST_SYNCED = ""
@@ -186,8 +187,10 @@ def --env dispatch [req: record, file: path]: nothing -> record {
     }
 }
 
-# Start or stop the unit the host config declares as the service `name`: the request only names it
+# Start or stop the unit the host config declares as the service `name`, or change the service of the
+# manager's container that it lists: the request only names it, and the list, not the sender, bounds this
 def change-unit [action: any, name: any]: nothing -> record {
+    if $name in (hostcfg value role_services []) { return (own-service $action $name [start stop restart]) }
     if $action not-in [start stop] { return {ok: false, text: "refused: the actions are start and stop"} }
     let unit = hostcfg value host_services {} | transpose name service | where name == $name | get -o 0.service.unit
     if $unit == null { return {ok: false, text: "refused: no such service in the host config"} }
@@ -201,25 +204,26 @@ def unit-states []: nothing -> record {
     hostcfg value host_services {} | items {|name, s| {$name: (^systemctl --user is-active $s.unit | complete | get stdout | str trim)} } | into record
 }
 
-# Restart one service of the manager's container (`claude-services restart <name>` in it). A
+# Do one of `actions` to a service of the manager's container (`claude-services <action> <name>` in it). A
 # service that runs in another container (its `only` file) is not touched from here.
-def restart-service [action: any, name: any]: nothing -> record {
-    if $action != restart { return {ok: false, text: "refused: the only action is restart"} }
+def own-service [action: any, name: any, actions: list<string>]: nothing -> record {
+    if $action not-in $actions { return {ok: false, text: $"refused: the actions are ($actions | str join ', ')"} }
     if ($name | describe) != string or not ($name =~ '^[A-Za-z0-9_-]{1,40}$') { return {ok: false, text: "refused: not a service name"} }
     let dir = services | path join $name
     if not ($dir | path join run | path exists) { return {ok: false, text: $"refused: no service ($name)"} }
     if ($dir | path join only | path exists) { return {ok: false, text: $"refused: ($name) does not run in the manager's container"} }
-    restart-in $roles.PRIMARY $name
+    service-in $roles.PRIMARY $action $name
 }
 
-# Restart the service `name` in the container of `role`
-def restart-in [role: string, name: string]: nothing -> record {
+# Start, stop or restart the service `name` in the container of `role`
+def service-in [role: string, action: string, name: string]: nothing -> record {
     if not (services | path join $name run | path exists) { return {ok: false, text: $"refused: no service ($name)"} }
     let container = kept-containers | where role == $role | get -o 0.name
     if $container == null { return {ok: false, text: $"refused: ($role) has no container"} }
-    let r = ^podman exec $container claude-services restart $name | complete
+    let r = ^podman exec $container claude-services $action $name | complete
     let said = last-line $"($r.stdout)\n($r.stderr)"
-    {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"restarted ($name)" } else { $"restart of ($name) failed: ($said)" })}
+    let did = {start: started, stop: stopped, restart: restarted} | get $action
+    {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"($did) ($name)" } else { $"($action) of ($name) failed: ($said)" })}
 }
 
 # Take one request file out of the spool and answer it

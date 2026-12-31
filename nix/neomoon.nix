@@ -24,6 +24,7 @@ let
         neomacs_cache = lib.mapNullable (c: { inherit (c) url; key = c.publicKey; }) cfg.neomacsCache;
       });
     host_services = if cfg.hostServices == { } then null else lib.mapAttrs (_: lib.filterAttrs (_: v: v != null)) cfg.hostServices;
+    role_services = if cfg.roleServices == [ ] then null else cfg.roleServices;
     # a host service's port and the local model's are relays from the host (lib/ports.nu), declared like the others
     ports = map (p: lib.filterAttrs (_: v: v != null) p)
       (cfg.ports ++ map (s: { host = s.port; container = s.port; from = "host"; }) (lib.filter (s: s.port != null) (lib.attrValues cfg.hostServices))
@@ -360,6 +361,12 @@ in
       default = { };
       example = { penpot = { unit = "penpot.target"; port = 9001; }; };
       description = "Systemd user units of this host that a session may start and stop, each as the service of that name (`claude-services start <name>`), for tools whose containers run on the host. Declared here only: a session names one, it cannot say what runs. Off until started.";
+    };
+    roleServices = lib.mkOption {
+      type = lib.types.listOf (lib.types.strMatching "[A-Za-z0-9_-]{1,40}");
+      default = [ ];
+      example = [ "my-project" ];
+      description = "Services of the Manager's container that the manager and the mechanic may start, stop and restart on 2.0, by name. Such a service runs outside their sandbox: a restart runs the code they last wrote for it.";
     };
     mounts = lib.mkOption {
       type = lib.types.listOf mountType;
