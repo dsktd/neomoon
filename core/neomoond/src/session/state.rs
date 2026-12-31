@@ -200,6 +200,9 @@ pub struct Agent {
     pub model: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub effort: String,
+    /// The tokens it used, as its task events count them; none before the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -794,6 +797,7 @@ impl Fold<'_> {
                         task_id: String::new(),
                         model: String::new(),
                         effort: String::new(),
+                        tokens: None,
                     };
                     self.emit(Op::Add, "/agents".into(), json!(agent));
                 }
@@ -969,6 +973,13 @@ impl Fold<'_> {
                     }
                 }
                 "background_tasks_changed" => self.tasks(event),
+                "task_progress" | "task_notification" => {
+                    let tokens = event.pointer("/usage/total_tokens").and_then(Value::as_u64);
+                    let i = self.state.agents.iter().position(|a| a.id == str_at(event, "tool_use_id"));
+                    if let (Some(n), Some(i)) = (tokens, i) {
+                        self.set(&format!("/agents/{i}/tokens"), n);
+                    }
+                }
                 "api_retry" if agent.is_none() => self.trouble(event, false),
                 _ => {}
             },
@@ -1264,7 +1275,7 @@ pub fn schema() -> Value {
             "permission": object(json!({"id": s, "block": s, "tool": s, "input": {},
                 "state": {"enum": ["asked", "allowed", "denied", "expired"]}, "by": s, "at": n})),
             "todo": object(json!({"id": s, "text": s, "state": s, "first_seen": n})),
-            "agent": object(json!({"id": s, "parent_block": s, "type": s, "state": s, "task_id": s, "model": s, "effort": s})),
+            "agent": object(json!({"id": s, "parent_block": s, "type": s, "state": s, "task_id": s, "model": s, "effort": s, "tokens": {"type": "integer"}})),
             "usage": object(json!({"context_tokens": {"type": "integer"}, "context_window": {"type": "integer"}, "compacted": n, "cost_usd": n,
                 "rate_limits": {"type": "object"}, "at": n})),
         },
@@ -1580,6 +1591,19 @@ mod tests {
         let end = feed(json!({"type": "shim_effort", "effort": "low", "agent": null}));
         assert_eq!((end.agents[0].model.as_str(), end.agents[0].effort.as_str()), ("claude-haiku-4-5", "max"));
         assert_eq!(end.session.effort, "low");
+    }
+
+    #[test]
+    fn an_agents_task_events_count_its_tokens() {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        let call = json!([{"type": "tool_use", "id": "toolu_1", "name": "Agent", "input": {}}]);
+        fold_in_place(&mut state, &json!({"type": "assistant", "message": {"id": "m1", "content": call}}));
+        assert_eq!(state.agents[0].tokens, None);
+        for (subtype, id, n) in [("task_progress", "toolu_1", 23097), ("task_notification", "toolu_1", 29591), ("task_progress", "toolu_2", 5)] {
+            let usage = json!({"total_tokens": n});
+            fold_in_place(&mut state, &json!({"type": "system", "subtype": subtype, "tool_use_id": id, "usage": usage}));
+        }
+        assert_eq!(state.agents[0].tokens, Some(29591));
     }
 
     #[test]
