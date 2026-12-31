@@ -1,4 +1,5 @@
 __pycache__/
 *.pyc
 /container/neomoon-gateway/neomoon-gateway
+/container/channels/scheduler-go/scheduler-channel
 /container/android/out/

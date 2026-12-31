@@ -8,10 +8,6 @@
     {
       "marketplace": "homun",
       "plugin": "neomoon"
-    },
-    {
-      "marketplace": "homun",
-      "plugin": "mechanic"
     }
   ],
   "hooks": {
@@ -382,12 +378,10 @@
     ],
     "allow": [
       "mcp__plugin_homun_emacs__*",
-      "mcp__plugin_homun_cockpit__*",
       "mcp__plugin_homun_git__git_status",
       "mcp__plugin_homun_git__git_log",
       "mcp__plugin_homun_git__git_diff",
       "mcp__plugin_neomoon_emacs__*",
-      "mcp__plugin_neomoon_cockpit__*",
       "mcp__plugin_neomoon_git__git_status",
       "mcp__plugin_neomoon_git__git_log",
       "mcp__plugin_neomoon_git__git_diff"
