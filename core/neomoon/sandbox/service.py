@@ -164,7 +164,7 @@ def scheduler(base):
         sys.exit("the manager's container has no service `schedules` yet: neom container restart, then this again")
     token = SERVICES / "scheduler/channel-token"  # lies in its folder, and is the 1.0 channel's
     rw = ours("scheduler", "bus/events", f"bus/{speaker()}", "sched/fire")  # fire: the requests to fire one now
-    token.touch(0o600)
+    os.close(os.open(token, os.O_CREAT | os.O_NOFOLLOW, 0o600))
     (base / "nothing").touch()
     checkout = CLAUDE / "_tools/neomoon"
     ro = [*ours("sched", "usage-db", "budgets", *words()), SERVICES / speaker() / "heartbeat", *shipped("scheduler")]
@@ -380,7 +380,7 @@ def haiku(base):
     # service.sh runs what is in `env`, which any role can write: that could read the sign-in
     env = real(own / "env")
     for file in (base / "nothing", env):
-        file.touch()
+        os.close(os.open(file, os.O_CREAT | os.O_NOFOLLOW, 0o666))
     return {
         "ro": [f"{LAUNCHER}/container:/opt/neomoon", f"{base}/nothing:{env}", *(str(real(file)) for file in shipped("haiku"))],
         "rw": [str(own)],
@@ -560,6 +560,11 @@ def spec(name, base, mode):
     return file
 
 
+def no_link(path, flags):
+    """For `open` in a service's folder, where any role can put a link: it is not followed."""
+    return os.open(path, flags | os.O_NOFOLLOW, 0o666)
+
+
 def said(file):
     return file.read_text().strip() if file.exists() else ""
 
@@ -604,7 +609,7 @@ def between(own):
     if not (own / "busy").exists():
         yield
         return
-    with open(own / "busy", "a") as busy:
+    with open(own / "busy", "a", opener=no_link) as busy:
         wait(lambda: locked(busy), NOTE)
         yield
 
@@ -615,8 +620,11 @@ def belongs(name, side):
     if side is None:
         only.unlink(missing_ok=True)
         return
-    only.with_name("only.new").write_text(f"{side}\n")
-    only.with_name("only.new").replace(only)
+    new = only.with_name("only.new")
+    new.unlink(missing_ok=True)
+    with open(new, "x") as made:  # O_EXCL: not through a link either
+        made.write(f"{side}\n")
+    new.replace(only)
 
 
 def frames(name):
@@ -650,7 +658,7 @@ def start(name):
 
     def hand_over():
         """Why it failed, if it did."""
-        with open(own / "turn", "a") as turn:
+        with open(own / "turn", "a", opener=no_link) as turn:
             # the new copy waits for this lock, so that both are never at work
             theirs = said(only) != SIDE or said(pid) not in ("", SIDE)
             if theirs and not locked(turn):
@@ -705,7 +713,7 @@ def stop(name):
     # one that has no run is refused, which the lock then says better
     with between(own):
         subprocess.run([str(program()), "stop", str(STATE), name])
-    with open(own / "turn", "a") as turn:
+    with open(own / "turn", "a", opener=no_link) as turn:
         if not wait(lambda: locked(turn), PATIENCE):
             sys.exit(f"2.0's copy of {name} still runs: nothing is changed")
         pass_sign_in(name, False)

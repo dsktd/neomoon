@@ -116,7 +116,9 @@ class Handover(unittest.TestCase):
         return (self.w / "calls").read_text().splitlines()
 
     def test_there_and_back(self):
+        (self.own / "only.new").symlink_to(self.w / "none")
         service.main(self.name)
+        self.assertFalse((self.w / "none").exists())
         self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (False, True, "2.0"))
         # it was known to start before the old copy was stopped
         self.assertLess(
@@ -181,12 +183,31 @@ class Handover(unittest.TestCase):
         (self.own / "run").write_text('[ "${1:-}" != check ] || exit 0\necho Traceback; exit 3\n')
         (self.own / "pid").unlink()
         (self.own / "only").write_text("2.0\n")
-        done = subprocess.run(
-            ["sh", str(SANDBOX / "service.sh"), str(self.own), str(self.own / "run")], timeout=30, check=False
-        )
-        self.assertEqual(done.returncode, 3)
-        self.assertRegex(self.text("log"), r"^claude-services: starting \S+\nTraceback\nclaude-services: exit 3 \S+$")
+        # any role can put links here: nothing is written through one
+        other = self.w / "other"
+        other.write_text("SECRET\n")
+        (self.w / "empty").touch()  # what `pid` names is read, and must not look like the container's copy
+        for name, target in (("ready", other), ("pid", self.w / "empty"), ("log", other)):
+            (self.own / name).symlink_to(target)
+        args = ["sh", str(SANDBOX / "service.sh"), str(self.own), str(self.own / "run")]
+        ran = r"claude-services: starting \S+\nTraceback\nclaude-services: exit 3 \S+"
+        self.assertEqual(subprocess.run(args, timeout=30, check=False).returncode, 3)
+        self.assertRegex(self.text("log"), f"^{ran}$")
         self.assertIsNone(self.text("pid"))
+        # what a run left behind: the log goes on in the same file, and a full one is cut there
+        kept = (self.own / "log").stat().st_ino
+        self.assertEqual(subprocess.run(args, timeout=30, check=False).returncode, 3)
+        self.assertRegex(self.text("log"), f"^{ran}\n{ran}$")
+        (self.own / "log").write_bytes(b"x" * 8388609)
+        self.assertEqual(subprocess.run(args, timeout=30, check=False).returncode, 3)
+        self.assertRegex(self.text("log"), f"^{ran}$")
+        self.assertEqual((self.own / "log").stat().st_ino, kept)
+        # the lock's file is not replaced, and none is made at the end of a link
+        (self.own / "turn").unlink()
+        (self.own / "turn").symlink_to(self.w / "none")
+        self.assertNotEqual(subprocess.run(args, capture_output=True, timeout=30, check=False).returncode, 3)
+        self.assertEqual((other.read_text(), (self.w / "empty").read_text()), ("SECRET\n", ""))
+        self.assertFalse((self.w / "none").exists())
 
 
 DAEMON = """
