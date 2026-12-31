@@ -653,6 +653,84 @@ class Docs(Row):
         self.assertEqual(said().stdout, f"session docs {self.svc / 'docs'}\n")
 
 
+class Schedules(Row):
+    """The folders of the page's sandbox, and the page in them."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("schedules", "scheduler", "manager"):
+            (self.svc / name).mkdir()
+        shutil.copytree(ROOT / "container/services/schedules", self.svc / "schedules", dirs_exist_ok=True)
+        (self.svc / "scheduler/run").touch()
+        (self.svc / "manager/heartbeat").touch()
+
+    def test_it_waits_for_a_container_that_can_route_to_it(self):
+        (self.svc / "schedules/serve.py").write_text("# of before")
+        with self.assertRaises(SystemExit):
+            service.schedules(self.base)
+
+    def test_it_writes_where_the_scheduler_does_and_reads_no_token(self):
+        made = service.schedules(self.base)
+        self.mounted(made["ro"] + made["rw"])
+        self.assertEqual(made["rw"], [str(self.svc / name) for name in ("schedules", "scheduler", "sched/fire")])
+        self.assertIs(made["network"], False)
+        for path in ("sched", "usage-db", "manager/heartbeat", "scheduler/run", "schedules/run"):
+            self.assertIn(str(self.svc / path), made["ro"])
+        self.assertIn(f"{self.base}/nothing:{self.svc}/scheduler/channel-token", made["ro"])
+
+    @unittest.skipUnless(shutil.which("bwrap"), "no bwrap")
+    def test_in_those_mounts_it_serves_its_socket_and_replaces_the_org_file(self):
+        made = service.schedules(self.base)
+        made["env"]["SCHEDULER_NOW"] = "0"
+        stubs = self.home / "role/stubs"
+        stubs.mkdir(parents=True)
+        (stubs / "neomoond").write_text("#!/bin/sh\n")
+        (stubs / "neomoond").chmod(0o755)
+        (self.svc / "scheduler/schedule.org").write_text("old")
+        code = """
+import socket, subprocess, sys, time
+page = subprocess.Popen(["sh", "run"])
+org = sys.argv[1] + "/scheduler/schedule.org"
+try:
+    for _ in range(100):
+        if open(org).read() != "old":
+            break
+        time.sleep(0.1)
+    conn = socket.socket(socket.AF_UNIX)
+    conn.connect("sock")
+    conn.sendall(b"GET / HTTP/1.0\\r\\n\\r\\n")
+    print(conn.makefile("rb").read().decode())
+    print(open(org).read())
+finally:
+    page.kill()
+"""
+        own = self.svc / "schedules"
+        command = ["sh", "-c", 'cd "$1" && sh run check && exec "$2" -I -c "$3" "$4"', "sh", str(own), sys.executable]
+        done = self.inside(made, *command, code, str(self.svc), PATH=f"{stubs}:{os.environ['PATH']}")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("<h1>Scheduler</h1>", done.stdout)
+        self.assertIn("#+TITLE: schedule", done.stdout)
+
+    def test_the_proxy_reaches_the_socket_while_2_0_has_it(self):
+        (self.svc / "proxy/open").touch()
+        stubs = self.home / "stubs"
+        stubs.mkdir()
+        (stubs / "sv").write_text("#!/bin/sh\nexit 1\n")
+        (stubs / "sv").chmod(0o755)
+        env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"}
+        env |= {"CLAUDE_SERVICES_DIR": str(self.svc), "CLAUDE_SERVICES_SCAN": str(stubs)}
+        env.pop("CLAUDE_ROLE", None)
+
+        def routes():
+            run = ["sh", str(ROOT / "container/services.sh"), "proxy-config"]
+            subprocess.run(run, env=env, check=True, capture_output=True, timeout=30)
+            return (self.svc / "proxy/Caddyfile").read_text()
+
+        self.assertNotIn(f"unix/{self.svc}/schedules/sock", routes())
+        (self.svc / "schedules/only").write_text("2.0\n")
+        self.assertIn(f"reverse_proxy unix/{self.svc}/schedules/sock", routes())
+
+
 # stands in for `neomoond session docs <folder>`; `both` is written when another copy is at work beside it
 SESSION_DOCS = """#!/usr/bin/env python3
 import os, socket, sys, threading, time

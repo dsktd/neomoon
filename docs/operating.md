@@ -757,7 +757,7 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 
 A service of the manager's container moves by one command on the host, and back by another. `errwatch`, `usage-db`,
 `budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs`,
-`agentstats`, `host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
+`schedules`, `agentstats`, `host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
@@ -821,7 +821,17 @@ The governor (`budget_governor()`) reads the forecast, `host/status.json`, the t
 it writes its folder, `usage-db` (its table in `usage.sqlite`) and the manager's box. The scheduler (`scheduler()`) reads the schedule
 table, the forecast, the manager's heartbeat, the budgets and the checkout; it writes its folder, without the channel token in it, the event log and the
 manager's box. It takes up a changed table within 5 s, whoever changed it. Its page is the service
-`schedules`, which stays in the container and fires nothing on time.
+`schedules`, which fires nothing on time.
+
+```nu
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py schedules        # hand it to 2.0
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py schedules stop   # and back
+```
+
+`schedules` (`schedules()`) reads the schedule table, the forecast and the heartbeat; it writes its folder, the requests in
+`sched/fire` and the scheduler's folder (not the channel token), where `schedule.org` is replaced. In 2.0 it serves its page on
+the socket `sock` in its folder, to which the manager's proxy routes `/schedules/`. The manager's container must have been
+restarted once with that in it, or the command is refused.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py docs        # hand it to 2.0

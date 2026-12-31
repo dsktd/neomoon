@@ -183,25 +183,50 @@ def budget_governor(base):
     }
 
 
+def no_token(base):
+    """The mask over the 1.0 channel's token, which lies in the scheduler's folder."""
+    token = SERVICES / "scheduler/channel-token"
+    os.close(os.open(token, os.O_CREAT | os.O_NOFOLLOW, 0o600))
+    (base / "nothing").touch()
+    return f"{base}/nothing:{real(token)}"
+
+
 def scheduler(base):
     """It reads the schedules, the forecast and the manager's beat, and for a schedule with a `role` that role's budget by
     bin/claude-usage of the checkout; it writes its own folder, the event log and the manager's box."""
     follows("scheduler")  # a fire is `missed` by the beat that 2.0 keeps
     if not (SERVICES / "schedules/run").exists():  # handed over before that, the page would be gone
         sys.exit("the manager's container has no service `schedules` yet: neom container restart, then this again")
-    token = SERVICES / "scheduler/channel-token"  # lies in its folder, and is the 1.0 channel's
     rw = ours("scheduler", "bus/events", f"bus/{speaker()}", "sched/fire")  # fire: the requests to fire one now
-    os.close(os.open(token, os.O_CREAT | os.O_NOFOLLOW, 0o600))
-    (base / "nothing").touch()
+    token = no_token(base)
     checkout = CLAUDE / "_tools/neomoon"
     ro = [*ours("sched", "usage-db", "budgets", *words()), SERVICES / speaker() / "heartbeat", *shipped("scheduler")]
     ro += [checkout] if checkout.is_dir() else []
     return {
-        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro), f"{base}/nothing:{real(token)}"],
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro), token],
         "rw": [str(real(path)) for path in rw],
         "network": False,
         "env": trial.stand_in(),
         "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
+    }
+
+
+def schedules(base):
+    """The scheduler's page. It reads the schedules, the forecast and the beat; it writes its own folder, where its socket
+    is, the scheduler's, for schedule.org is replaced whole there, and the requests to fire."""
+    installed = SERVICES / "schedules/serve.py"  # the container's start brings it, with the proxy's route to the socket
+    if not installed.is_file() or "SCHEDULES_SOCKET" not in installed.read_text():
+        sys.exit("the manager's container has no page for 2.0 yet: neom container restart, then this again")
+    own, state, fire = ours("schedules", "scheduler", "sched/fire")
+    beat = SERVICES / speaker() / "heartbeat"
+    ro = [*ours("sched", "usage-db"), *([beat] if beat.exists() else [])]
+    ro += [*shipped("schedules"), *shipped("scheduler")]
+    return {
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro), no_token(base)],
+        "rw": [str(real(path)) for path in (own, state, fire)],
+        "network": False,  # the proxy reaches its socket by the path
+        "env": trial.stand_in() | {"SCHEDULES_SOCKET": str(real(own) / "sock")},
+        "limits": {"memory": "512M", "tasks": 128, "cpus": "0-1"},
     }
 
 
@@ -549,7 +574,7 @@ def editor(slot, base):
 
 
 ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler, "docs": docs}
-ROWS |= {"agentstats": agentstats, "host-commits": host_commits, "take-in": take_in, "haiku": haiku}
+ROWS |= {"agentstats": agentstats, "host-commits": host_commits, "take-in": take_in, "haiku": haiku, "schedules": schedules}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
 ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()}
 

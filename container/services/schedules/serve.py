@@ -11,7 +11,8 @@ was more than 80 min away when first seen). The resets neomoond planned are read
 burn-5h and window-open of older state files are dropped on load.
 The heartbeat is the mtime of HEARTBEAT_PATH, touched by the channel server; the page shows its age.
 
-Binds 127.0.0.1 only. GET / is the page, /health.json and /next.json the data; POST /fire/alarm/<name> and
+Binds 127.0.0.1 only, or with SCHEDULES_SOCKET a Unix socket (mode 0600) in its place: 2.0's copy has no network,
+and the proxy reaches that one. GET / is the page, /health.json and /next.json the data; POST /fire/alarm/<name> and
 /fire/table/<name> (header X-Fire: 1) fire one now. Links are relative, so it also works behind the proxy.
 
 Objects, each with one job: Clock, Cron, Heartbeat, Table (+ Entry), Forecast, ResetAlarms,
@@ -28,6 +29,7 @@ import json
 import os
 import re
 import signal
+import socketserver
 import subprocess
 import sys
 import threading
@@ -747,6 +749,22 @@ def make_handler(sched, report):
     return Handler
 
 
+class UnixServer(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+
+
+def listen(sock, port, handler):
+    if not sock:
+        return ThreadingHTTPServer(("127.0.0.1", port), handler)
+    if os.path.lexists(sock):  # of the copy before; only one is at work
+        os.remove(sock)
+    old = os.umask(0o177)
+    try:
+        return UnixServer(sock, handler)
+    finally:
+        os.umask(old)
+
+
 def main():
     port = (
         int(sys.argv[1]) if len(sys.argv) > 1 else int(os.environ.get("PORT") or 8424)
@@ -778,11 +796,9 @@ def main():
         book,
     )
     signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
-    server = ThreadingHTTPServer(
-        ("127.0.0.1", port), make_handler(sched, report)
-    )
+    server = listen(os.environ.get("SCHEDULES_SOCKET"), port, make_handler(sched, report))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    log(f"listening on 127.0.0.1:{port}, state in {state}")
+    log(f"listening on {server.server_address}, state in {state}")
     while True:
         sched.advance()
         try:

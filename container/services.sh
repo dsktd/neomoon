@@ -30,7 +30,8 @@
 # container alone: start-all skips it elsewhere and `start` refuses. Without it: the Manager's.
 # Such a service with SOCKET=<file> in its env gets a proxy route to that Unix socket in its
 # directory (shared ~/claude), unless it has a `disabled` marker.
-# `2.0` in it: no container's, 2.0 runs the service on the host (core/neomoon/sandbox/service.py writes it).
+# `2.0` in it: no container's, 2.0 runs the service on the host (core/neomoon/sandbox/service.py writes it). A
+# port it has there is not this container's: its route goes to the socket `sock` in its directory.
 # One with an `own-auth` marker authenticates every request itself, so its route skips the proxy login.
 #
 # A service with work that should end at a safe point has an executable `drain`: `drain <seconds>` starts
@@ -340,6 +341,7 @@ service_route() {
 	# is reached over that Unix socket on the shared ~/claude, disabled or not: that container
 	# enables and starts it (a pairing) without telling this one; a dead socket answers 502
 	sock=$(sed -n 's/^SOCKET=//p' "$d/env" 2>/dev/null | tail -n 1)
+	[ -n "$sock" ] || [ "$(cat "$d/only" 2>/dev/null)" != 2.0 ] || [ -z "$(port_of "$d")" ] || sock=sock
 	if [ -n "$sock" ] && ! here "$d"; then
 		case $sock in */* | .* | '') echo "claude-services: proxy: skipping $name, SOCKET must be a file name" >&2; return 0 ;; esac
 		case $name in *[!a-z0-9_-]*) return 0 ;; esac

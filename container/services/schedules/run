@@ -1,6 +1,18 @@
 #!/usr/bin/env sh
 # schedules: the scheduler's page on 127.0.0.1:PORT, and its schedule.org (serve.py).
-# It fires nothing: the service `scheduler` does, whose folder has the state.
+# It fires nothing: the service `scheduler` does, whose folder has the state. Started in this folder by
+# claude-services, or by 2.0 with the code elsewhere (core/neomoon/sandbox/service.sh).
+# `run check` only names what is missing: without it the page is empty or a fire goes nowhere.
 set -u
-export SCHEDULER_HEARTBEAT="${CLAUDE_SERVICES_DIR:-$HOME/claude/.services}/${NEOMOON_SPEAKER:-manager}/heartbeat"
+services=${CLAUDE_SERVICES_DIR:-$HOME/claude/.services}
+export SCHEDULER_HEARTBEAT="$services/${NEOMOON_SPEAKER:-manager}/heartbeat"
+
+check() {
+	missing=
+	for dir in . "$services/scheduler" "$services/sched/fire"; do [ -w "$dir" ] || missing="$missing; $dir, writable"; done
+	[ -r "$services/usage-db" ] || missing="$missing; $services/usage-db"
+	why=$(neomoond sched list 2>&1 >/dev/null) || missing="$missing; the table: $why"
+	[ -z "$missing" ] || { echo "schedules: missing: ${missing#; }" >&2; return 1; }
+}
+[ "${1:-}" != check ] || { check; exit; }
 exec python3 -I "$(dirname "$0")/serve.py" "${PORT:-8424}"
