@@ -14,6 +14,9 @@ def main [] {
     mkdir $bin $local ($dir | path join runtime) ($home | path join .config claude) ($home | path join claude .services)
     for n in [pgrep pkill systemd-run systemctl git xdg-dbus-proxy claude-ns claude emacsclient] { ln -s ($ROOT | path join tests fake) ($bin | path join $n) }
     "#!/bin/sh\n[ \"$1\" != inspect ] || exit 125\n" | save ($bin | path join podman)
+    # a restart builds the containers' programs first, which is not tried here
+    "#!/bin/sh\n" | save ($bin | path join nix)
+    chmod +x ($bin | path join nix)
     chmod +x ($bin | path join podman)
     {roles: [mechanic]} | to json | save ($home | path join .config claude config.json)
     let env_ = {
