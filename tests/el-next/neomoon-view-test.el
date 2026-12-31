@@ -524,9 +524,14 @@ its offset in it; the start was looked up by key, the first one's, nil."
       (cl-letf (((symbol-function 'display-warning) (lambda (_ text &rest _) (push text warned))))
         (neomoon-widget-press))
       (should (string-match-p "boom" (car warned)))
-      ;; a press while another runs is refused out loud
+      ;; a press of the button that runs is refused out loud; another one works, as Copy beside an open prompt (12-31)
       (cl-letf (((symbol-function 'message) (lambda (f &rest a) (push (apply #'format f a) msgs))))
-        (let ((neomoon-widget--running t)) (neomoon-widget-press)))
+        (let (again copied)
+          (setq again (lambda ()
+                        (neomoon-widget-run again)
+                        (neomoon-widget-run (lambda () (setq copied t)))))
+          (neomoon-widget-run again)
+          (should copied)))
       (should (equal msgs '("Already pressed"))))))
 
 (ert-deftest neomoon-widget-a-mouse-click-presses-the-widget-under-the-pointer ()

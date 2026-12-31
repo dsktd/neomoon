@@ -876,7 +876,7 @@ nil: every click presses.  A phone's taps always do.")
 (defvar neomoon-widget-confirm-maps nil
   "Alist of a confirm kind (`hold', `drag') and the keymap of its gesture.")
 
-(defvar neomoon-widget--running nil "Non-nil while a widget's action runs.")
+(defvar neomoon-widget--actions nil "The actions of the widgets that run now: one may wait at a prompt.")
 
 (defun neomoon-widget-at (&optional pos)
   "The action of the widget at POS (default point), or nil."
@@ -936,10 +936,10 @@ six interrupts (12-26)."
     (when key (setq neomoon-widget--key-time (float-time)))))
 
 (defun neomoon-widget-run (action)
-  "Run ACTION, a widget's, unless one runs; say why when it does not or fails."
-  (cond (neomoon-widget--running (message "Already pressed"))
+  "Run ACTION, a widget's, unless it runs now; say why it did not or failed."
+  (cond ((and action (memq action neomoon-widget--actions)) (message "Already pressed"))
         ((null action) (message "Nothing to press here"))
-        (t (let ((neomoon-widget--running t))
+        (t (let ((neomoon-widget--actions (cons action neomoon-widget--actions)))
              (condition-case err (funcall action)
                (error (display-warning 'neomoon-widget (format "a press failed: %s"
                                                           (error-message-string err))
