@@ -9,17 +9,23 @@ nothing of it and wake nobody) and of a join that is its to resolve (`join: conf
 other host. state.json has the last answer for each host.
 """
 
+import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 SERVICES = Path(os.environ.get("CLAUDE_SERVICES_DIR") or Path.home() / "claude/.services")
 REPO = Path(os.environ.get("REPO") or Path.home() / "claude/_tools/neomoon")
+# neom-land and what it runs: the checkout's, or where 2.0 has them, those of its generation
+BIN = Path(os.environ.get("NEOMOON_LAND_BIN") or REPO / "bin")
 LINK = SERVICES / "host-commits"
 STATE = SERVICES / "take-in/state.json"
+BUSY = SERVICES / "take-in/busy"  # held while it takes in: a handover waits for that
 EDITOR = "container/emacs-next"  # what the mechanic loads into the running editor
 HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # as neom-land has it
 
@@ -41,7 +47,7 @@ def stored(file):
 
 def tell(msg):
     msg = "".join(c if c.isprintable() else " " for c in msg)[:480]
-    subprocess.run(["python3", str(REPO / "bin/claude-mechanic-request"), "repair", msg], check=False)
+    subprocess.run(["python3", str(BIN / "claude-mechanic-request"), "repair", msg], check=False)
 
 
 def take(host, last):
@@ -57,7 +63,7 @@ def take(host, last):
         return {**seen, "state": "same" if mine == theirs else "ahead"}
     if last.get("state") in ("theirs", "conflict", "gate-failed") and (last["mine"], last["theirs"]) == (mine, theirs):
         return last
-    p = subprocess.run(["python3", str(REPO / "bin/neom-land"), "take", host, "wait", "600"], capture_output=True, text=True)
+    p = subprocess.run(["python3", str(BIN / "neom-land"), "take", host, "wait", "600"], capture_output=True, text=True)
     if p.returncode == 0:
         news = git("log", "--no-merges", "--format=%s", f"{mine}..{theirs}", "--", EDITOR).stdout.splitlines()
         if news:
@@ -90,20 +96,42 @@ def pass_over(state):
     return state
 
 
+def missing():
+    """What would keep the other hosts' commits away, in silence or join by join."""
+    lacks = [f"the program {name}" for name in ("git", "neomoond", "nix", "nu") if not shutil.which(name)]
+    if not rev("main"):
+        lacks.append(f"main in {REPO}")
+    for folder in (REPO, SERVICES / "take-in", SERVICES / "mechanic", SERVICES / "neomoon/merge-queue"):
+        if not os.access(folder, os.W_OK):
+            lacks.append(f"{folder}, to write")
+    if not LINK.is_dir():
+        lacks.append(str(LINK))
+    if gate := os.environ.get("NEOMOON_GATE"):
+        said = subprocess.run(["python3", gate, "help"], capture_output=True, text=True)
+        if said.returncode:
+            lacks.append(f"the gate: {said.stderr.strip()[-300:]}")
+    return lacks
+
+
 def loop():
     state, seen = stored(STATE), None
+    BUSY.touch()  # a handover looks for it before the first join is under way
     while True:
         try:
             came = (LINK / "state.json").stat().st_mtime_ns
         except OSError:
             came = None
         if came != seen and REPO.is_dir():
-            state, seen = pass_over(state), came
-            tmp = STATE.with_suffix(".tmp")
-            tmp.write_text(json.dumps(state, indent=1))
-            tmp.replace(STATE)
+            with open(BUSY, "a") as busy:
+                fcntl.flock(busy, fcntl.LOCK_SH)
+                state, seen = pass_over(state), came
+                tmp = STATE.with_suffix(".tmp")
+                tmp.write_text(json.dumps(state, indent=1))
+                tmp.replace(STATE)
         time.sleep(2)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["check"]:
+        sys.exit(f"take-in: missing: {'; '.join(lacks)}" if (lacks := missing()) else 0)
     loop()

@@ -89,7 +89,7 @@ class TakeIn(unittest.TestCase):
         self.assertEqual(take.pass_over({"desktop": {"state": "same"}}), {"desktop": {"state": "same"}})
 
     def test_a_request_line_is_what_the_mechanics_watch_takes(self):
-        with mock.patch.object(take, "REPO", TAKE.parents[3]), mock.patch.dict(os.environ, MECHANIC_DIR=str(self.top / "mechanic")):
+        with mock.patch.object(take, "BIN", TAKE.parents[3] / "bin"), mock.patch.dict(os.environ, MECHANIC_DIR=str(self.top / "mechanic")):
             take.tell("join: took in 1:\n" + "x" * 900)
         row = json.loads((self.top / "mechanic/requests").read_text())
         self.assertEqual((row["alarm"], len(row["msg"])), ("repair", 480))
