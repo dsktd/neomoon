@@ -538,6 +538,9 @@
    (should (equal '(("a" . "a/x0")) (neomoon-presence-test--mail-pairs)))
    ;; drawn in the child's slot: the parent's slot, dots towards it, the family thread there
    (should (= (car (neomoon-presence-test--mail-code "a/x0")) (+ 1 0 8 16)))
+   ;; the child gathers out of them: its light waits for the first
+   (should (>= (aref (alist-get (intern (format "wc%d" (plist-get (neomoon-presence--wisp-find "a/x0") :slot))) neomoon-presence-test--wisp-uniforms) 2) 4096))
+   (should (> (plist-get (neomoon-presence--wisp-find "a/x0") :born) (+ (float-time) 1)))
    (should (gethash 'neomoon-presence-mail neomoon-sched--pending))
    (neomoon-presence-test--mail-end)
    (should-not neomoon-presence--mail-now)
@@ -554,6 +557,26 @@
    (neomoon-presence-test--mail-end)
    (neomoon-presence--wisp-free)
    (should-not (neomoon-presence--wisp-find "a/x0"))))
+
+(ert-deftest neomoon-presence-a-subagent-disperses-into-the-tokens-it-used ()
+  (neomoon-presence-test--wisp-with
+   (neomoon-presence-test--mail-doc "a" '(("x0" "running" (tokens . 11000)) ("x1" "running")))
+   (neomoon-presence-wisp-start)
+   (neomoon-presence-test--mail-doc "a" '(("x0" "done" (tokens . 12400)) ("x1" "done")))
+   (let* ((w (neomoon-presence--wisp-find "a/x0")) (plain (neomoon-presence--wisp-find "a/x1"))
+          (born (lambda (w) (aref (alist-get (intern (format "wb%d" (plist-get w :slot))) neomoon-presence-test--wisp-uniforms) 1))))
+     (should (= -10000012 (funcall born w)))
+     (should (> (funcall born plain) -1e6))
+     (should-not (plist-get plain :spent))
+     ;; it is drawn until the last mote is out, the plain one only for its fade
+     (neomoon-presence-test--mail-end)
+     (dolist (x (list w plain)) (plist-put x :fade (- (float-time) 2)))
+     (neomoon-presence--wisp-free)
+     (should (neomoon-presence--wisp-find "a/x0"))
+     (should-not (neomoon-presence--wisp-find "a/x1"))
+     (plist-put w :fade (- (float-time) 3))
+     (neomoon-presence--wisp-free)
+     (should-not (neomoon-presence--wisp-find "a/x0")))))
 
 (ert-deftest neomoon-presence-mail-a-send-message-finds-its-agent-and-main ()
   (neomoon-presence-test--wisp-with

@@ -11,7 +11,7 @@
     "talk-compose-tuck", "play", "presence-roam", "presence-edge-excursion", "presence-flight-speed",
     "presence-make-way", "presence-whimsy", "presence-mail", "presence-mail-dot-size", "presence-mail-clump",
     "presence-mail-clump-tokens", "presence-mail-spread", "presence-lantern", "presence-lantern-strength",
-    "presence-lens", "presence-zap", "presence-tokens", "presence-embers", "presence-ink", "presence-nibble-spill", "presence-fishing-line", "presence-vibe",
+    "presence-lens", "presence-zap", "presence-tokens", "presence-embers", "presence-swarm", "presence-ink", "presence-nibble-spill", "presence-fishing-line", "presence-vibe",
     "presence-vibe-dim", "presence-wisp-doze", "presence-wisp-trail", "presence-persona-enabled",
     "presence-persona-per-hour", "presence-wisp-mode", "preset-tab-padding", "preset-tab-height", "preset-tab-icons",
     "theme-palette"

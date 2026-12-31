@@ -136,6 +136,10 @@ Only where the renderer has room for them, `neomoon-presence--ember-room-p'."
 A brief to a subagent, a SendMessage, a subagent's report and a line one
 role writes to another on the bus; never the text of one."
   :type 'boolean :group 'neomoon-presence)
+(defcustom neomoon-presence-swarm t
+  "Non-nil: a subagent's wisp gathers out of the tokens of its brief.
+At its end it disperses into those it used, a mote for each thousand."
+  :type 'boolean :group 'neomoon-presence)
 (defcustom neomoon-presence-mail-dot-size 0.75
   "How big a dot of a message is, 0.1 to 10."
   :type 'number :group 'neomoon-presence)
@@ -200,7 +204,8 @@ colour: still and breathing.")
 :react-at, and
 :zap ((BLOCK . WHERE) X . Y) with its :zap-at, :written (TIME BLOCK SIZE),
 what its agent had written when its embers were last lit, and :token-at,
-when it last flickered at what its agent writes.  Places are frame pixels
+when it last flickered at what its agent writes, and :spent, the motes a
+fading one disperses into.  Places are frame pixels
 (X . Y); times are `float-time'.")
 
 (defvar neomoon-presence--wisp-sub nil "The subscription of the app.")
@@ -471,6 +476,7 @@ Trips that are over are dropped first: one left would keep the wisps awake."
     (dolist (w neomoon-presence--wisps)
       (unless (or (plist-get w :fade) (assoc (plist-get w :id) wanted))
         (plist-put w :fade now)
+        (plist-put w :spent (neomoon-presence--spent w))
         (neomoon-defer #'neomoon-presence--wisp-free (+ neomoon-presence--wisp-fade 0.2) 'neomoon-presence-wisp-free)))
     (setq neomoon-presence--wisp-put (cl-remove-if-not (lambda (p) (assoc (car p) wanted)) neomoon-presence--wisp-put))
     (neomoon-presence--zap)
@@ -484,11 +490,31 @@ Trips that are over are dropped first: one left would keep the wisps awake."
   "Free the slots of the wisps that finished fading.
 Re-arm while one is still fading."
   (let ((now (float-time)))
-    (setq neomoon-presence--wisps (cl-remove-if (lambda (w) (and (plist-get w :fade) (> now (+ (plist-get w :fade) neomoon-presence--wisp-fade))
+    (setq neomoon-presence--wisps (cl-remove-if (lambda (w) (and (plist-get w :fade) (> now (+ (plist-get w :fade) (neomoon-presence--fade-secs w)))
                                                      (not (neomoon-presence--mail-tied-p (plist-get w :id)))))
                                        neomoon-presence--wisps))
     (when (cl-find-if (lambda (w) (plist-get w :fade)) neomoon-presence--wisps) (neomoon-defer #'neomoon-presence--wisp-free 0.5 'neomoon-presence-wisp-free))
     (neomoon-presence--wisp-show)))
+
+;;;; Dispersal
+
+(defvar neomoon-presence--mail-live)
+(defconst neomoon-presence--spent-most 200 "Motes a wisp disperses into at most.")
+
+(defun neomoon-presence--spent (w)
+  "The motes wisp W disperses into, one for each 1000 tokens its agent used.
+Nil for a session, an agent still at work and one whose tokens are not known."
+  (when-let* (((and neomoon-presence-swarm (neomoon-presence--wisp-small-p w) (not (neomoon-presence--wisp-undrawn-p))))
+              (role (plist-get w :role))
+              (a (cl-find (substring (plist-get w :id) (1+ (length role))) (neomoon-get (concat "session/" role) 'agents)
+                          :key (lambda (a) (alist-get 'id a)) :test #'equal))
+              ((not (member (alist-get 'state a) neomoon-presence--mail-live)))
+              (tokens (alist-get 'tokens a)) ((> tokens 0)))
+    (max 1 (min neomoon-presence--spent-most (round tokens 1000)))))
+
+(defun neomoon-presence--fade-secs (w)
+  "Seconds the fading wisp W is drawn, as the shader has it."
+  (if-let* ((n (plist-get w :spent))) (+ (min 2.4 (* 0.05 n)) 1.9) neomoon-presence--wisp-fade))
 
 ;;;; Pace
 ;; While the wisps are drawn the renderer owes `neomoon-fx-fps' frames a second.  Its own count of
@@ -884,12 +910,19 @@ several."
       (cons (min neomoon-presence--mail-tokens (apply #'+ sizes))
             (mapcar (lambda (n) (max 1 (round (* 7.0 n) most))) sizes)))))
 
+(defconst neomoon-presence--swarm-travel 1.6 "Seconds a dot of a brief takes into the wisp it makes, as the shader has it.")
+
 (defun neomoon-presence--mail-secs (m)
   "Seconds the message M is drawn: until its last dot is there and faded."
-  (pcase-let ((`(,tokens . ,weights) (plist-get m :dots)))
-    (+ neomoon-presence--mail-travel 0.3
-       (* (min neomoon-presence--mail-gap (/ neomoon-presence--mail-span tokens))
-          (+ tokens -1 (* 3 (1- (length weights))))))))
+  (pcase-let* ((`(,tokens . ,weights) (plist-get m :dots))
+               (gap (min neomoon-presence--mail-gap (/ neomoon-presence--mail-span tokens))))
+    (if (plist-get m :birth) (+ neomoon-presence--swarm-travel 0.3 (* gap tokens))
+      (+ neomoon-presence--mail-travel 0.3 (* gap (+ tokens -1 (* 3 (1- (length weights)))))))))
+
+(defun neomoon-presence--mail-lands (m)
+  "Seconds until the receiver of the message M flickers.
+That is at the first dot, or at the last of those it is made of."
+  (if (plist-get m :birth) (- (neomoon-presence--mail-secs m) 0.3) neomoon-presence--mail-travel))
 
 (defun neomoon-presence--mail-carrier (from to)
   "The wisp whose uniform draws a message from FROM to TO, or nil.
@@ -899,9 +932,10 @@ each draws one at a time."
                                         :key (lambda (m) (plist-get m :carrier))))
                   (if (equal (plist-get (neomoon-presence--wisp-find to) :parent) from) (list to from) (list from to))))
 
-(defun neomoon-presence--mail (from to &optional dots)
+(defun neomoon-presence--mail (from to &optional dots birth)
   "Show a message from the wisp FROM to the wisp TO; non-nil when shown.
 DOTS are its sizes (`neomoon-presence--mail-sizes'), nil when not known.
+With BIRTH it is the brief TO starts with: TO gathers out of its dots.
 Nothing with the switch off or under reduced motion, without both wisps,
 for a receiver that fades, within a burst, or with enough under way."
   (let* ((a (neomoon-presence--wisp-find from)) (b (neomoon-presence--wisp-find to))
@@ -912,8 +946,9 @@ for a receiver that fades, within a burst, or with enough under way."
                (> (- now (gethash pair neomoon-presence--mail-last 0)) neomoon-presence--mail-burst))
       (puthash pair now neomoon-presence--mail-last)
       (push (list :from from :to to :carrier carrier :partner (if (equal carrier from) to from) :at now
-                  :dots (or dots neomoon-presence--mail-plain))
+                  :dots (or dots neomoon-presence--mail-plain) :birth (and birth neomoon-presence-swarm (equal carrier to)))
             neomoon-presence--mail-now)
+      (when (plist-get (car neomoon-presence--mail-now) :birth) (plist-put b :born (+ now neomoon-presence--swarm-travel)))
       (neomoon-presence--mail-arm)
       (neomoon-presence--wisp-show) ; dozing wisps wake: a message is a change
       t)))
@@ -924,7 +959,7 @@ for a receiver that fades, within a burst, or with enough under way."
     (neomoon-defer #'neomoon-presence--mail-step
                    (max 0.01 (- (cl-loop for m in neomoon-presence--mail-now
                                          minimize (+ (plist-get m :at) (if (plist-get m :done) (neomoon-presence--mail-secs m)
-                                                                         neomoon-presence--mail-travel)))
+                                                                         (neomoon-presence--mail-lands m))))
                                 (float-time)))
                    'neomoon-presence-mail)))
 
@@ -932,7 +967,7 @@ for a receiver that fades, within a burst, or with enough under way."
   "Flicker the receivers the dots have reached, and drop the messages over."
   (let ((now (float-time)))
     (dolist (m neomoon-presence--mail-now)
-      (when (and (not (plist-get m :done)) (>= now (+ (plist-get m :at) neomoon-presence--mail-travel)))
+      (when (and (not (plist-get m :done)) (>= now (+ (plist-get m :at) (neomoon-presence--mail-lands m))))
         (plist-put m :done t)
         (when neomoon-presence-mail (neomoon-presence--react (plist-get m :to) 'flicker))))
     (setq neomoon-presence--mail-now
@@ -944,7 +979,8 @@ for a receiver that fades, within a burst, or with enough under way."
   "What wisp W's uniform says of the message it draws, as (CODE START X Y).
 X and Y hold its :dots, see `neomoon-presence--mail-pack'.
 CODE is 0 with none, else 1 plus the other end's slot, 8 when the dots run
-towards W and 16 when a family thread joins the two already."
+towards W, 16 when a family thread joins the two already and 2048 when W
+gathers out of them."
   (let* ((id (plist-get w :id))
          (m (and neomoon-presence-mail
                  (cl-find id neomoon-presence--mail-now :key (lambda (m) (plist-get m :carrier)) :test #'equal)))
@@ -952,6 +988,7 @@ towards W and 16 when a family thread joins the two already."
     (if (not o) '(0 0 0 0)
       (cl-list* (+ 1 (plist-get o :slot)
                     (if (equal id (plist-get m :to)) 8 0)
+                    (if (plist-get m :birth) 2048 0)
                     (if (and (memq 'tether neomoon-presence-wisp-family)
                              (not (plist-get w :fade)) (not (plist-get o :fade))
                              (or (equal (plist-get w :parent) (plist-get o :id)) (equal (plist-get o :parent) id)))
@@ -1004,7 +1041,8 @@ back to it.  With QUIET, and at the first look, only learn what is there."
                    (neomoon-presence--mail (neomoon-presence--wisp-parent key a) id
                                            (neomoon-presence--mail-sizes
                                             (alist-get 'prompt (alist-get 'input (cl-find (alist-get 'parent_block a) blocks
-                                                                                          :key (lambda (b) (alist-get 'id b)) :test #'equal))))))
+                                                                                          :key (lambda (b) (alist-get 'id b)) :test #'equal))))
+                                           t))
                   ((and (member was neomoon-presence--mail-live) (equal state "done"))
                    (neomoon-presence--mail id (neomoon-presence--wisp-parent key a)
                                            (neomoon-presence--mail-sizes
@@ -1448,8 +1486,9 @@ fn wcol(b: vec4<f32>) -> vec3<f32> {
   return pow(vec3<f32>(code % 32.0, floor(code / 32.0) % 32.0, floor(code / 1024.0)) / 31.0, vec3<f32>(2.2));
 }
 
-// in from its birth at b.y, out from its fade at b.z
+// in from its birth at b.y, out from its fade at b.z; one that disperses has -1e7 less its motes in b.y
 fn wfade(b: vec4<f32>, t: f32) -> f32 {
+  if (b.y < -9999999.5) { return 1.0 - clamp((t - b.z) / 1.2, 0.0, 1.0); }
   var fade = clamp((t - b.y) / 0.8, 0.0, 1.0);
   if (b.z >= 0.0) { fade = fade * (1.0 - clamp((t - b.z) / 1.2, 0.0, 1.0)); }
   return fade;
@@ -1478,6 +1517,56 @@ fn wthread(pl: vec2<f32>, ab: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(distance(pl, ab * clamp(along / len, 0.0, 1.0)), along);
 }
 
+// a swarm: mote k is on a spiral of its own round the wisp, far from its middle
+fn wrand(k: f32, salt: f32) -> f32 { return fract(sin(k * 12.9898 + salt * 78.233) * 43758.5453); }
+fn wring(k: f32, turn: f32, far: f32) -> vec2<f32> {
+  let a = 6.28318 * wrand(k, 1.0) + turn;
+  return vec2<f32>(cos(a), sin(a) * 0.8) * far;
+}
+// when, 0 to 1, a mote is y of its way along the thread: smoothstep turned round
+fn wwhen(y: f32) -> f32 { return 0.5 - sin(asin(1.0 - 2.0 * clamp(y, 0.0, 1.0)) / 3.0); }
+
+// the birth of a wisp (c.z has 4096): the tokens of its brief come from its parent at ab in 0.9 s, circle it and are in
+// it after 0.7 s more.  Only the motes that can be near pl now are looked at
+fn wborn(pl: vec2<f32>, ab: vec2<f32>, tokens: i32, age: f32) -> f32 {
+  let size = u_wd().x;
+  let room = 43.0 + 4.5 * size;
+  let len = max(length(ab), 1.0);
+  let along = dot(pl, ab) / len;
+  if (along < -room || along > len + room || abs(pl.x * ab.y - pl.y * ab.x) / len > room) { return 0.0; }
+  let gap = min(0.03, 2.6 / f32(tokens));
+  let from_s = 0.9 * wwhen(1.0 - (along + room) / len);
+  let to_s = select(0.9 * wwhen(1.0 - (along - room) / len), 1.6, along < room);
+  var sum = 0.0;
+  for (var k = max(i32(ceil((age - to_s) / gap)), 0); k <= min(i32(floor((age - from_s) / gap)), tokens - 1); k = k + 1) {
+    let i = f32(k);
+    let s = age - i * gap;
+    if (s <= 0.0 || s >= 1.6) { continue; }
+    let e = smoothstep(0.0, 0.9, s);
+    let turn = clamp((s - 0.9) / 0.7, 0.0, 1.0);
+    let far = (16.0 + 26.0 * wrand(i, 2.0)) * (1.0 - smoothstep(0.0, 1.0, turn));
+    let d = pl - ab * (1.0 - e) - wring(i, 5.0 * turn, far) * e;
+    sum = sum + exp(-dot(d, d) / (4.6 * size * size)) * 0.75 * min(s / 0.1, 1.0);
+  }
+  return min(sum, 1.1);
+}
+
+// the end of a subagent's wisp: it unwinds into n motes, one for each 1000 tokens it used, that circle out and rise
+fn wspent(pl: vec2<f32>, n: i32, age: f32) -> f32 {
+  let size = u_wd().x;
+  if (age < 0.0 || length(pl) > 106.0 + 4.5 * size) { return 0.0; }
+  let gap = min(0.05, 2.4 / f32(n));
+  var sum = 0.0;
+  for (var k = max(i32(ceil((age - 1.8) / gap)), 0); k <= min(i32(floor(age / gap)), n - 1); k = k + 1) {
+    let i = f32(k);
+    let way = clamp((age - i * gap) / 1.8, 0.0, 1.0);
+    let far = (18.0 + 60.0 * wrand(i, 2.0)) * smoothstep(0.0, 1.0, way);
+    let d = pl - wring(i, -4.0 * way, far) + vec2<f32>(0.0, 26.0 * way * way);
+    sum = sum + exp(-dot(d, d) / (4.6 * size * size)) * 0.8 * pow(1.0 - way, 0.8);
+  }
+  return min(sum, 1.1);
+}
+
 // the message slot i draws, between it and slot m % 8: c.z holds 2 (m + 1) below 64 (above are
 // the looks, `wrays`), c.w its start.  m has 8 when the dots run towards this wisp, 16 when a family
 // thread is there already, else a passing one is drawn.  The dots, one a token, leave the sender in
@@ -1490,6 +1579,9 @@ fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> v
   if (m < 0 || m > 29 || age < 0.0 || age > 6.0) { return vec3<f32>(0.0); }
   let other = wisp_pos(m % 8, t);
   let ab = other.xy - h;
+  if (c.z > 4095.5) {
+    return wisp_ink(m % 8) * wborn(pl, ab, select(max(i32(c.x) % 4096, 1), 24, c.z % 2.0 > 0.5), age) * other.z;
+  }
   let len = max(length(ab), 1.0);
   let th0 = wthread(pl, ab);
   let look = u_wd();
@@ -1550,7 +1642,7 @@ fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> v
 // drifting corona).  Each way is the glow itself, widening and fading with no end; it sways, bends
 // and breathes on a slow phase of its own.  The first points up, so two never lie flat like failed
 fn wrays(v: vec2<f32>, cz: f32, small: bool, t: f32, seed: f32) -> f32 {
-  let looks = floor(cz / 64.0);
+  let looks = floor(cz / 64.0) % 64.0; // above is the birth
   let n = 2.0 * (looks % 8.0);
   if (n < 0.5) { return 0.0; }
   let e = floor(looks / 8.0);
@@ -1608,10 +1700,11 @@ fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<
   let small = floor(b.w / 2097152.0) % 2.0 > 0.5;
   let sz = select(1.0, 1.55, small);
   let t = u.iTime;
+  let motes = i32(-10000000.0 - b.y); // above 0 while it disperses, b.z the time since
   // b.z below -1 is a reaction, -1 minus its kind (1 flicker, 2 shiver, 3 lift, 4 settle), from b.x
   // below -8 it is a token's, -8 minus the time it came
-  let written = b.z < -7.5;
-  let rk = select(max(floor(0.5 - b.z) - 1.0, 0.0), 0.0, written);
+  let written = b.z < -7.5 && motes < 1;
+  let rk = select(max(floor(0.5 - b.z) - 1.0, 0.0), 0.0, written || motes > 0);
   let r = max(t - b.x, 0.0);
   var h = at(a, b, t, seed, mood);
   if (abs(rk - 2.0) < 0.5) { h.x = h.x + sin(r * 70.0) * 3.0 * exp(-r * 4.5); }
@@ -1631,7 +1724,13 @@ fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<
     let gd = distance(p, g * s) / s;
     tail = tail + rgb * exp(-gd * gd / 8.0) * 0.22 * (1.0 - f32(j) / 7.0) * smoothstep(1.0, 6.0, distance(g, h));
   }
-  let fade = wfade(b, t);
+  var fade = wfade(b, t);
+  // it grows by each token that is in it, and shrinks by each mote that left
+  if (c.z > 4095.5) {
+    let tokens = select(max(f32(i32(c.x) % 4096), 1.0), 24.0, c.z % 2.0 > 0.5);
+    fade = clamp((t - c.w - 1.6) / min(0.03 * tokens, 2.6), 0.0, 1.0);
+  }
+  if (motes > 0) { fade = 1.0 - clamp((t - b.z) / min(0.05 * f32(motes), 2.4), 0.0, 1.0); }
   var core = exp(-(d / 7.5) * (d / 7.5) * 4.0);
   let ask = mood > 1.5 && mood < 2.5;
   if (ask) { core = exp(-((d - 7.0) / 3.5) * ((d - 7.0) / 3.5)); }
@@ -1677,7 +1776,9 @@ fn wisp(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, s: f32) -> vec3<
   }
   col = col + rgb * wzap(p / s - h, h, c, t);
   // outside the fade: the report of a subagent that fades out is still seen whole
-  return col * fade * rg + wmail(p / s - h, h, rgb, c, t);
+  col = col * fade * rg + wmail(p / s - h, h, rgb, c, t);
+  if (motes > 0) { col = col + rgb * wspent(p / s - h, motes, t - b.z); }
+  return col;
 }
 
 fn layer_wisp(p: vec2<f32>, base: vec4<f32>) -> vec4<f32> {
@@ -1789,7 +1890,9 @@ Their size, how much they bunch, the dots in a clump and their spread."
                                                 (+ ph (floor (car (plist-get w :to)))) (cdr (plist-get w :to))))
                                   [0 0 0 0]))
                           (cons (intern (format "wb%d" i))
-                                (if w (vector (neomoon-fx-time (plist-get w :hop)) (neomoon-fx-time (plist-get w :born))
+                                (if w (vector (neomoon-fx-time (plist-get w :hop))
+                                              (if (and (plist-get w :fade) (plist-get w :spent)) (- -1e7 (plist-get w :spent))
+                                                (neomoon-fx-time (plist-get w :born)))
                                               (neomoon-presence--react-uniform w)
                                               (neomoon-presence--wisp-pack w))
                                   [0 0 0 0]))
@@ -2977,7 +3080,8 @@ out): to see and tune them without waiting for work."
      (neomoon-presence-make-way "m" "Make way while I type")
      (neomoon-presence-whimsy "y" "Whimsy")
      (neomoon-play "G" "Games in the white space")
-     (neomoon-presence-mail "a" "Messages between agents"))
+     (neomoon-presence-mail "a" "Messages between agents")
+     (neomoon-presence-swarm "b" "Born of tokens, ends in them"))
     ("Light"
      (neomoon-presence-lantern "L" "Lantern")
      (neomoon-presence-lantern-strength "s" "Lantern strength" 0.05 0.0 1.5)
