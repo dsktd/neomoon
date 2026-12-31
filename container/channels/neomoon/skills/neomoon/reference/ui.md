@@ -120,7 +120,7 @@ review inbox (a decision runs `bin/neom-review decide` and tells the manager `[d
   An Edit, MultiEdit or Write row's fold is a diff by itself. In both, difftastic marks the changed tokens once
   the diff is open (the line diff stays for a language it does not know, a parse error, no `difft`, or a file
   over 200 kB).
-- Images: `![caption](FILE)` with FILE under the root is drawn inline, at most 60 % of the window high; it scrolls line by line, as text does.
+- Images: `![caption](FILE)` with FILE under the root is drawn inline, at most 60 % of the window high; it scrolls line by line, as text does. A phone fetches it (8 MB at most).
 
 ## The phone
 

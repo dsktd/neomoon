@@ -236,6 +236,7 @@ came; `kinds` and `schema` are the client's hello, passed to the owner as they a
 `deny`, `interrupt`, `background`, `stop` and `read`). The device key is checked on every request,
 the gateway names the device itself, and a role with input off answers `input disabled` as above.
 `GET /result?role=<role>&id=<tool_use id>` (read access is enough) is the owner's one answer to `get result`, as it is; `GET /turn?role=<role>&id=<tN>` the same for `get turn` (an older turn's blocks, which the snapshot holds only for the last 20).
+`GET /picture?role=<role>&id=<tN>.<sha256>` is a picture that a reply of that turn shows, found by the hash of its target: the device sends no path (`picture.go`: under the root, 8 MB at most, not for a role of another host).
 Recorded in `tests/contract/relay*.json`. The `look` document is the desktop's look for a remote client: the
 app `neomoon-devices-look` writes themes (with the source of one that is not built in), nm- and base face specs, the font and
 the user's settings (not the host-specific or secret ones) to `~/claude/.services/look/look.json`, `session docs`

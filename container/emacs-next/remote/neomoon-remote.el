@@ -758,17 +758,62 @@ a gateway action (`neomoon-remote-link--acts'), else POST OP."
       (neomoon-remote-link--mux-forget conn)
       (remhash conn neomoon-remote-link--via))))
 
+(defun neomoon-remote-link--ask (role what id seconds callback)
+  "GET WHAT of ID at ROLE's gateway, within SECONDS; CALLBACK gets the reply."
+  (let ((peer (neomoon-remote-link--of-role role)))
+    (neomoon-remote-link--request "GET" (format "%s?role=%s&id=%s" what
+                                                (url-hexify-string (if (neomoon-remote-peer-host peer) (neomoon-role-key role) role))
+                                                (url-hexify-string id))
+                                  nil seconds callback peer)))
+
 (defun neomoon-remote-link--get (role what id callback)
   "FETCH of the remote transport: the gateway's GET WHAT (result or turn).
 CALLBACK gets the answer's line, or nil."
-  (neomoon-remote-link--request "GET" (format "%s?role=%s&id=%s" what (url-hexify-string (if (neomoon-remote-peer-host (neomoon-remote-link--of-role role))
-                                                                                          (neomoon-role-key role) role))
-                                  (url-hexify-string id)) nil 30
+  (neomoon-remote-link--ask role what id 30
            (lambda (reply)
-             (funcall callback (and (eql (car reply) 200) (if (consp (cdr reply)) (cadr reply) (cdr reply)))))
-           (neomoon-remote-link--of-role role)))
+             (funcall callback (and (eql (car reply) 200) (if (consp (cdr reply)) (cadr reply) (cdr reply)))))))
 
 (neomoon-transport-register 'remote #'neomoon-remote-link--open #'neomoon-remote-link--send #'neomoon-remote-link--get)
+
+;;; Pictures
+;;
+;; A picture in a reply is a file of the host: it is fetched once and kept.
+
+(defvar neomoon-transcript-picture-function)
+
+(defconst neomoon-remote-pictures-keep 100 "The most pictures kept on the device.")
+
+(defun neomoon-remote--picture-keep (file reply)
+  "Write the picture of REPLY to FILE and return FILE, or nil if it is not whole.
+The newest `neomoon-remote-pictures-keep' stay."
+  (when-let* (((eql (car reply) 200)) ((consp (cdr reply)))
+              (bytes (encode-coding-string (cadr reply) 'utf-8 t)) (case-fold-search t)
+              ((string-match "^content-length: *\\([0-9]+\\)" (cddr reply)))
+              ((= (length bytes) (string-to-number (match-string 1 (cddr reply))))))
+    (with-demoted-errors "Picture not kept: %S"
+      (neomoon-file-write file bytes #o600 'no-conversion)
+      (dolist (old (nthcdr neomoon-remote-pictures-keep
+                           (sort (directory-files-and-attributes (file-name-directory file) t "\\`[0-9a-f]+\\.[a-z]+\\'")
+                                 (lambda (a b) (time-less-p (file-attribute-modification-time (cdr b))
+                                                            (file-attribute-modification-time (cdr a)))))))
+        (delete-file (car old)))
+      file)))
+
+(defun neomoon-remote-picture (role block target ext done)
+  "The file of the picture TARGET, an EXT, in BLOCK of ROLE, when it is held.
+Else it is fetched and DONE called with the file or nil
+\(`neomoon-transcript-picture-function').  The gateway gets no path: it finds
+the target in the turn by its hash."
+  (let ((file (expand-file-name (format "pictures/%s.%s" (secure-hash 'sha256 (encode-coding-string (format "%s %s %s" role (alist-get 'id block) target) 'utf-8)) ext)
+                                neomoon-remote-dir)))
+    (if (file-exists-p file) file
+      (neomoon-defer (lambda ()
+                       (neomoon-remote-link--ask role "picture" (format "%s.%s" (alist-get 'turn block) (secure-hash 'sha256 (encode-coding-string target 'utf-8))) 120
+                                                 (lambda (reply) (funcall done (neomoon-remote--picture-keep file reply)))))
+                     0 (list 'neomoon-remote-picture file))
+      nil)))
+
+(setq neomoon-transcript-picture-function #'neomoon-remote-picture)
 
 
 ;;;; Telemetry

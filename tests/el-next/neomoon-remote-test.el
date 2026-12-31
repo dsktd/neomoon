@@ -5,6 +5,8 @@
 (require 'neomoon)
 (require 'neomoon-link)
 (require 'neomoon-talk)
+(require 'neomoon-transcript)
+(require 'text-property-search)
 (require 'neomoon-board)
 (require 'neomoon-hosts)
 (require 'neomoon-remote)
@@ -1316,6 +1318,60 @@ APK that does not know its own id, keeps the old offer."
                                                (buffer-string))))))
         (neomoon-shim-disconnect "m")
         (delete-directory neomoon-root t)))))
+
+
+;;;; Pictures
+
+(ert-deftest neomoon-remote-a-picture-in-a-reply-is-fetched-and-drawn ()
+  "The chat says it loads, then draws it; a failure is the dim line, asked again after 60 s."
+  (let* ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+         (neomoon-view--live nil) (neomoon-transport 'remote)
+         (neomoon-transcript--pictures (make-hash-table :test #'equal))
+         (neomoon-remote-dir (file-name-as-directory (make-temp-file "nmpic" t)))
+         (bytes (unibyte-string #x89 ?P ?N ?G ?\r ?\n 0 #xff #xc3)) (target "/home/u/claude/a.png")
+         (now 1000.0) jobs asked
+         (neomoon-remote-link-request-function (lambda (_method path _body _secs callback) (push (cons path callback) asked))))
+    (cl-letf (((symbol-function 'neomoon-defer)
+               (lambda (fn &optional _secs name) (when (eq (car-safe name) 'neomoon-remote-picture) (push fn jobs))))
+              ((symbol-function 'image-type-available-p) (lambda (_) t))
+              ((symbol-function 'float-time) (lambda (&rest _) now)))
+      (neomoon-state-load "roles" '((m . "M")))
+      (neomoon-state-load "session/m" `((turns ((id . "t3") (started . 1.0)))
+                                        (blocks ((id . "a1") (turn . "t3") (type . "text") (state . "closed")
+                                                 (text . ,(format "look\n![the login](%s)" target))))))
+      (let ((buf (neomoon-transcript-open "m")))
+        (cl-flet ((text () (with-current-buffer buf (buffer-substring-no-properties (point-min) (point-max))))
+                  (answer (length)
+                    (mapc #'funcall (prog1 jobs (setq jobs nil)))
+                    (funcall (cdr (pop asked)) (cons 200 (cons (decode-coding-string bytes 'utf-8-unix)
+                                                               (format "HTTP/1.0 200 OK\r\nContent-Length: %d\r\n\r\n" length)))))
+                  (again () (with-current-buffer buf (neomoon-view-clear) (neomoon-view-render))))
+          (unwind-protect
+              (progn
+                (should (string-search "the login (loading picture)" (text)))
+                (mapc #'funcall (prog1 jobs (setq jobs nil)))
+                (should (equal (car (car asked)) (format "picture?role=m&id=t3.%s" (secure-hash 'sha256 target))))
+                (answer 99)           ; cut short
+                (should (string-search (format "the login (image not reachable: %s)" target) (text)))
+                (again)
+                (should-not jobs)
+                (setq now 1061.0)
+                (again)
+                (should (string-search "the login (loading picture)" (text)))
+                (answer (length bytes))
+                (should-not (string-search "(loading" (text)))
+                (with-current-buffer buf
+                  (goto-char (point-min))
+                  (let ((file (get-text-property (prop-match-beginning (text-property-search-forward 'neomoon-image)) 'neomoon-image)))
+                    (should (string-prefix-p neomoon-remote-dir file))
+                    (should (equal bytes (with-temp-buffer (set-buffer-multibyte nil) (insert-file-contents-literally file) (buffer-string))))))
+                ;; held: another start draws it at once
+                (clrhash neomoon-transcript--pictures)
+                (again)
+                (should-not jobs)
+                (should-not (string-search "(loading" (text))))
+            (kill-buffer buf)
+            (delete-directory neomoon-remote-dir t)))))))
 
 
 ;;;; Upload

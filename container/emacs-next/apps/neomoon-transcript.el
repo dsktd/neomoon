@@ -1065,13 +1065,18 @@ Only the slot the user uses asks, one block at a time."
          (neomoon-defer (lambda () (neomoon-transcript--repair-start key body why)) 1 (list 'neomoon-transcript-repair key)))
         (t (neomoon-transcript--repair-state key 'run) (neomoon-transcript--repair-ask key body why))))
 
+(defun neomoon-transcript--drawn-block ()
+  "The block of the message being drawn, or nil."
+  (pcase-let ((`(,role . ,uuid) neomoon-widget-context))
+    (seq-find (lambda (b) (equal (alist-get 'id b) uuid)) (neomoon-get (concat "session/" role) 'blocks))))
+
 (defun neomoon-transcript--repair-draw (body)
   "What stands for the `widgetry' BODY that failed in the message being drawn.
 Its stored repair, or a dim line while one is made; nil when there is none.
 A remote client draws what the desktop stored and never asks."
   (when-let* ((uuid (cdr neomoon-widget-context)) (why (neomoon-transcript--inline-unread body)))
     (let* ((key (format "%s/%s" uuid (substring (md5 body) 0 10))) (state (neomoon-transcript--repair-state key))
-           (block (seq-find (lambda (b) (equal (alist-get 'id b) uuid)) (neomoon-get (concat "session/" (car neomoon-widget-context)) 'blocks)))
+           (block (neomoon-transcript--drawn-block))
            (repair (neomoon-get "widget-repairs" (intern key) 'text)))
       (cond (repair (neomoon-transcript--inline-form repair))
             ((or (not (neomoon-can 'files)) (eq state 'failed)) nil)
@@ -1133,20 +1138,54 @@ Without a message it is the text, dim."
   '(("png" . png) ("jpg" . jpeg) ("jpeg" . jpeg) ("webp" . webp) ("gif" . gif) ("svg" . svg))
   "The file extensions drawn inline, with their image types.")
 
-(defun neomoon-transcript--inline-image-file (target)
-  "The true name of the image file TARGET names, else nil.
-TARGET is an absolute path or an open?path= link; only a readable file of
-a known type under `neomoon-root' counts, and only where the host's files are."
-  (when-let* (((neomoon-can 'files))
-              (path (cond ((string-prefix-p "/" target) target)
+(defun neomoon-transcript--inline-image-type (path)
+  "The image type of the file PATH by its extension, or nil."
+  (cdr (assoc (downcase (or (file-name-extension path) "")) neomoon-transcript--inline-image-types)))
+
+(defun neomoon-transcript--inline-image-path (target)
+  "The path of the image TARGET names, else nil.
+TARGET is an absolute path or an open?path= link, to a file of a known type."
+  (when-let* ((path (cond ((string-prefix-p "/" target) target)
                           ((string-match "\\`[a-z]+:open\\?\\(?:[^#]*&\\)?path=\\([^&#]+\\)" target)
                            (url-unhex-string (match-string 1 target)))))
               ((string-prefix-p "/" path))
-              ((assoc (downcase (or (file-name-extension path) "")) neomoon-transcript--inline-image-types))
-              ((file-regular-p path)) ((file-readable-p path))
-              (file (file-truename path))
-              ((file-in-directory-p file (file-truename neomoon-root))))
-    file))
+              ((neomoon-transcript--inline-image-type path)))
+    path))
+
+(defvar neomoon-transcript-picture-function nil
+  "What gets a reply's picture where the host's files are not here.
+A function of (ROLE BLOCK TARGET EXT DONE), TARGET as BLOCK has it and EXT
+its file's extension: it returns the file when it is held here; else nil, and
+calls DONE later, never before it returns, with the file or nil.")
+
+(defvar neomoon-transcript--pictures (make-hash-table :test #'equal)
+  "By (UUID . TARGET), a fetched picture: its file, `loading' or when it failed.")
+
+(defun neomoon-transcript--picture (target path)
+  "The picture TARGET, the host's PATH, of the message being drawn.
+Its file, `loading', or nil: it failed, and a draw after 60 s asks again."
+  (when-let* ((neomoon-transcript-picture-function) ((image-type-available-p (neomoon-transcript--inline-image-type path)))
+              (block (neomoon-transcript--drawn-block)))
+    (let* ((uuid (cdr neomoon-widget-context)) (key (cons uuid target)) (state (gethash key neomoon-transcript--pictures)))
+      (unless (pcase state ('loading t) ((pred stringp) (file-exists-p state)) ((pred numberp) (< (- (float-time) state) 60)))
+        (setq state (or (funcall neomoon-transcript-picture-function (car neomoon-widget-context) block target (downcase (file-name-extension path))
+                                 (lambda (file)
+                                   (puthash key (or file (float-time)) neomoon-transcript--pictures)
+                                   (neomoon-transcript--fold-redraw (intern (concat uuid "/picture")))))
+                        'loading))
+        (puthash key state neomoon-transcript--pictures))
+      (and (not (numberp state)) state))))
+
+(defun neomoon-transcript--inline-image-file (target)
+  "The file of the image TARGET names, `loading' while it is fetched, else nil.
+Where the host's files are it is a readable one under `neomoon-root', by its
+true name."
+  (when-let* ((path (neomoon-transcript--inline-image-path target)))
+    (if (not (neomoon-can 'files)) (neomoon-transcript--picture target path)
+      (when-let* (((file-regular-p path)) ((file-readable-p path))
+                  (file (file-truename path))
+                  ((file-in-directory-p file (file-truename neomoon-root))))
+        file))))
 
 (defun neomoon-transcript--image-rows (image frame)
   "IMAGE as text lines on FRAME, each a slice of it about a line high.
@@ -1169,22 +1208,27 @@ size is not known here is no higher than a line."
 (defun neomoon-transcript-inline-image (caption target)
   "The picture TARGET over CAPTION, in a reply; nil when it is not drawn."
   (when-let* (((car neomoon-widget-context)) (file (neomoon-transcript--inline-image-file target)))
-    (let* ((windows (neomoon-widget-readers))
-           (frame (if windows (window-frame (car windows)) (or (seq-find #'display-graphic-p (frame-list)) (selected-frame))))
-           (size (lambda (of-window of-frame)
-                   (if windows (apply #'min (mapcar (lambda (w) (funcall of-window w t)) windows))
-                     (funcall of-frame frame))))
-           (margin (* (neomoon-transcript-token :cols :text) (frame-char-width frame))))
-      (concat (propertize
-               (neomoon-transcript--image-rows
-                (list 'image :file file
-                      :type (cdr (assoc (downcase (file-name-extension file)) neomoon-transcript--inline-image-types))
-                      :max-width (max 50 (- (funcall size #'window-body-width #'frame-pixel-width) margin 16))
-                      :max-height (max 50 (round (* neomoon-transcript-inline-image-max-height
-                                                    (funcall size #'window-body-height #'frame-pixel-height)))))
-                frame)
-               'neomoon-image file 'help-echo file)
-              "\n" (propertize caption 'face 'neomoon-time)))))
+    (if (eq file 'loading) (propertize (string-trim-left (concat caption " (loading picture)")) 'face 'neomoon-time)
+      (neomoon-transcript--image-over caption file))))
+
+(defun neomoon-transcript--image-over (caption file)
+  "The picture FILE over CAPTION, no larger than the windows that show it."
+  (let* ((windows (neomoon-widget-readers))
+         (frame (if windows (window-frame (car windows)) (or (seq-find #'display-graphic-p (frame-list)) (selected-frame))))
+         (size (lambda (of-window of-frame)
+                 (if windows (apply #'min (mapcar (lambda (w) (funcall of-window w t)) windows))
+                   (funcall of-frame frame))))
+         (margin (* (neomoon-transcript-token :cols :text) (frame-char-width frame))))
+    (concat (propertize
+             (neomoon-transcript--image-rows
+              (list 'image :file file
+                    :type (neomoon-transcript--inline-image-type file)
+                    :max-width (max 50 (- (funcall size #'window-body-width #'frame-pixel-width) margin 16))
+                    :max-height (max 50 (round (* neomoon-transcript-inline-image-max-height
+                                                  (funcall size #'window-body-height #'frame-pixel-height)))))
+              frame)
+             'neomoon-image file 'help-echo file)
+            "\n" (propertize caption 'face 'neomoon-time))))
 
 (defun neomoon-transcript-inline-image-open ()
   "Open the file of the inline image at point, full size.
@@ -1206,15 +1250,15 @@ It draws a message component, a widget block, a fold, or code in its colours."
                                 (if (eq (car err) 'neomoon-transcript-blocks-bad) (format "%s" (cdr err)) (error-message-string err)))))))
 
 (defvar neomoon-transcript--inline-widget-text (make-hash-table :test #'eq :weakness 'key)
-  "Whether a text string holds a widget or a fenced block, by the string itself.
+  "Whether a text string holds a widget, an image or a fenced block, by itself.
 A delta rebuilds only the path it changes, so the other blocks' strings are the
 same objects at the next flush and are not scanned again.")
 
 (defun neomoon-transcript--inline-widget-text-p (text)
-  "Non-nil when TEXT holds a widget link or a fenced block."
+  "Non-nil when TEXT holds a widget link, an image or a fenced block."
   (let ((hit (gethash text neomoon-transcript--inline-widget-text 'unseen)))
     (if (not (eq hit 'unseen)) hit
-      (puthash text (and (string-match-p "[a-z]+:\\(?:click\\|meter\\|slider\\|toggle\\|selector\\|chips\\|checks\\|link\\)\\|^[ \t]*```[a-z]" text) t)
+      (puthash text (and (string-match-p "!\\[\\|[a-z]+:\\(?:click\\|meter\\|slider\\|toggle\\|selector\\|chips\\|checks\\|link\\)\\|^[ \t]*```[a-z]" text) t)
                neomoon-transcript--inline-widget-text))))
 
 (defun neomoon-transcript--clicks (uuid)
@@ -1232,7 +1276,8 @@ refused or taken."
 
 (defun neomoon-transcript-inline-state (role block)
   "What the drawing of BLOCK depends on beyond itself, or nil.
-That is its answers, its clicks on their way, its set values, folds and repairs.
+That is its answers, its clicks on their way, its set values, folds, repairs
+and fetched pictures.
 The transcript keeps it in the node's data, so an answer redraws the node (P9)."
   (let ((text (alist-get 'text block)))
     (when (and (stringp text) (neomoon-transcript--inline-widget-text-p text))
@@ -1241,7 +1286,9 @@ The transcript keeps it in the node's data, so an answer redraws the node (P9)."
               (seq-filter (lambda (c) (equal (car (car c)) uuid)) (neomoon-get "ui/widgets"))
               (seq-filter (lambda (c) (string-prefix-p (concat uuid "/") (symbol-name (car c))))
                           (neomoon-get "ui/folds"))
-              (neomoon-transcript--repair-of uuid))))))
+              (neomoon-transcript--repair-of uuid)
+              (cl-loop for key being the hash-keys of neomoon-transcript--pictures using (hash-values state)
+                       when (equal (car key) uuid) collect state))))))
 
 ;; The base of the drawing: the wrappers other packages add at start go around these, so they
 ;; are set when the file loads.
