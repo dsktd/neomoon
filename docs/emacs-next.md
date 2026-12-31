@@ -25,6 +25,7 @@ glue). The core files are held to the caps of `caps.json` by `bin/neomoon-next-c
 | `neomoon-trial.el`                                                                                           | a worktree's version of a view beside today's, for a developer (see "A trial")                                               |
 | `apps/neomoon-board.el`                                                                                      | the work tree: sessions, agents, tasks, the queue                                                                            |
 | `apps/neomoon-transcript.el`, `-transcript-tokens.el`, `-widget.el`, `-fences.el`, `-difft.el`, `-commit.el` | reading a session: rows, folds, search, the look tokens, Live widgets, fence renderers, the diff tokens and the commit fence |
+| `apps/neomoon-timeline.el`                                                                                   | the messages of all agents in one flow by time, to read                                                                      |
 | `apps/neomoon-card.el`                                                                                       | the profile of the role in focus, the stage region's default ([`custom-roles.md`](custom-roles.md), "Profile")               |
 | `apps/neomoon-context.el`                                                                                    | how full a session's context is, and of what: the header's meter, the view, the dim above a compaction                       |
 | `apps/neomoon-edge.el`                                                                                       | tabs, messages and prompts on one edge: the top, the bottom, or off                                                          |
@@ -89,6 +90,17 @@ Edit, which takes it back into the box, then the message you write, on a tint of
 is the one truth in both. While point is in the entry the transcript is writable and has the compose keys, its head and end are read-only text, and a
 draw keeps point and the undo (`neomoon-view-draw-function`). An app adds such an entry with `neomoon-transcript-input-functions`, takes over "go to
 the box" with `neomoon-talk-goto-functions` and keeps a region out of every shape with `neomoon-region-away`.
+
+`M-x neomoon-timeline` (`C-c n m`) opens the messages of all agents of this host in one flow, right of the chat, to read: drawn by the
+transcript's functions, a message of yours with whom it is for (`You › NAME`). It has no box, and what is read there stays unread
+in the agent's own chat; a widget in a reply works and answers its agent. Commands, Live and permission cards are not in it, nor
+what an agent said only before a command, restarts and compactions: look for a waiting permission in the chat or on the board. A
+message is placed by its `started` ([`docs/session-shim.md`](session-shim.md)), then its agent, then its place in the session, never by
+when it came, so one that lands late goes above what started after it. A session daemon from before that field gives its turn's
+start. `t` asks for an agent to leave out or show again; the header says who is left out. The list is `on` in the document
+`ui/timeline/ID` (ID `main`; no list: all, a new agent too), kept until the editor restarts. Where an agent's earlier turns are not
+held a row says so, and its button asks for one. The window rests at the end (`G`); as many messages are drawn as in a chat, more
+as you scroll up. A node is `ROLE/ID`, as block ids repeat between sessions.
 
 ## Apps
 

@@ -30,6 +30,7 @@ neomoon-presence.el
 neomoon-play.el
 neomoon-preload.el
 neomoon-services.el
+neomoon-timeline.el
 neomoon-elc.el
 neomoon-trial.el
 neomoon-voice.el

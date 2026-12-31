@@ -445,9 +445,9 @@ column, and then a rule parts all rows."
 (declare-function evil-set-initial-state "evil-core")
 
 (defun neomoon-view-hide ()
-  "Hide the region this view is in; the buffer stays."
+  "Hide the region this view is in, or close its window; the buffer stays."
   (interactive)
-  (neomoon-region-hide))
+  (if (window-parameter nil 'neomoon-region) (neomoon-region-hide) (quit-window)))
 
 (defvar-keymap neomoon-view-mode-map :parent special-mode-map
   :doc "Keys of a view."

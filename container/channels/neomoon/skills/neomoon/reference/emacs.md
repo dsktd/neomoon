@@ -67,6 +67,8 @@ background by `neomoon-elc.el` at start and after each reload; never an `.elc` b
 file runs from source for the seconds its copy takes, and a tree that does not compile is a `neomoon-elc` warning
 and runs from source (`docs/emacs-next.md`, "The compiled copy").
 
+`M-x neomoon-timeline` is the user's view of all agents' messages in one flow by time, to read; `t` in it leaves an agent out.
+
 Builds and tests: `compile_start` runs one as a job in the editor daemon, `compile_result` gives its exit status and the tail of its output.
 
 ### Two versions side by side (a trial)
