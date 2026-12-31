@@ -22,6 +22,7 @@ glue). The core files are held to the caps of `caps.json` by `bin/neomoon-next-c
 | `neomoon-frame.el`                                                                                           | the room, regions and shapes, the strip, GPU effects, confirm gestures                                                       |
 | `neomoon-live.el`                                                                                            | the API door, live reload, `neomoon-heal`, the profiler, the inspector                                                       |
 | `neomoon-elc.el`                                                                                             | the tree byte-compiled into a directory beside the slot (see "The compiled copy")                                            |
+| `neomoon-trial.el`                                                                                           | a worktree's version of a view beside today's, for a developer (see "A trial")                                               |
 | `apps/neomoon-board.el`                                                                                      | the work tree: sessions, agents, tasks, the queue                                                                            |
 | `apps/neomoon-transcript.el`, `-transcript-tokens.el`, `-widget.el`, `-fences.el`, `-difft.el`, `-commit.el` | reading a session: rows, folds, search, the look tokens, Live widgets, fence renderers, the diff tokens and the commit fence |
 | `apps/neomoon-context.el`                                                                                    | how full a session's context is, and of what: the header's meter, the view, the dim above a compaction                       |
@@ -151,6 +152,17 @@ loaded files after a start without a copy, the reloaded ones after a reload), re
 `neomoon-reload-functions`, as a reload does. A file that does not compile means no copy: the sources stay in use and a
 warning (`neomoon-elc`) says so with the compiler's last lines. The two newest copies are kept. To see what runs:
 `(byte-code-function-p (symbol-function 'neomoon-view-render))`; to start over, delete `tree-elc/`.
+
+## A trial: two versions side by side
+
+`M-x neomoon-trial` (developer's tool, the user's alone: no API entry) loads the files of a view from a worktree with
+`read-symbol-shorthands`, so that all they define is named `trial-...`, and opens it right of the main window on the same
+session; `neomoon-trial-reload` and `neomoon-trial-remove` do what they say, and the stable slot refuses.
+What the files register by a string or under core's names (API entries, the Markdown functions, the source
+`widget-repairs`, app forms, shader kinds, evil's after-load forms) goes into copies of those tables, bound while they load, and the Markdown functions
+are bound again while the trial draws. What other apps add to today's transcript (`neomoon-transcript-middle-functions` and
+its kin, `neomoon-transcript-kinds`) is given to the trial. Removing it is one walk over the hooks, advice, jobs and symbols
+with the prefix. Its limits are in the skill (`reference/emacs.md`, "Two versions side by side").
 
 ## The gate
 

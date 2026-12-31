@@ -69,25 +69,22 @@ and runs from source (`docs/emacs-next.md`, "The compiled copy").
 
 Builds and tests: `compile_start` runs one as a job in the editor daemon, `compile_result` gives its exit status and the tail of its output.
 
-### Two versions side by side (shorthands)
+### Two versions side by side (a trial)
 
-To compare a changed app with today's in one Emacs, load the changed files under a second name. Emacs renames the symbols
-as it reads the file; the code stays as it is, and only this goes at the end of a copy of each file:
+`M-x neomoon-trial` opens the chat as a worktree has it beside today's, in the same Emacs and on the same session. It is
+the user's command: there is no API entry or tool for it, and an agent can only offer it. It asks for a worktree of
+`~/claude/operator` (or a directory). `M-x neomoon-trial-reload` loads the files again after a change, `M-x neomoon-trial-remove`
+takes everything out. Not on the stable slot.
 
-```elisp
-;; Local Variables:
-;; read-symbol-shorthands: (("neomoon-transcript" . "trial-neomoon-transcript") ("transcript" . "trial-transcript") ("catchup" . "trial-catchup"))
-;; End:
-```
-
-- Name every prefix the files define, also the short names of views and commands (`transcript`): one left out
-  overwrites the original. All files of the app get the same line, and are loaded together.
-- Load with `load`, which reads that line. Then `trial-neomoon-transcript-open` opens the second one.
-- Only symbols are renamed. A name in a string, one built at run time, or a view another file asks for by name (the message
-  box asks for `transcript`) still means the original: bring that file along or change it in the copy.
-- Hooks, timers and advice that the files add run for both. Check that the original kept its functions, view and keys.
-- Tried on the transcript in batch GNU Emacs only (2026-12-31), not in Neomacs. Until there is a command for it (tracker 241),
-  do it in a test Emacs (`bin/neom-ert`), never in a slot.
+- `neomoon-trial.el` reads the files with `read-symbol-shorthands`: each name they define gets `trial-` in front, in the
+  editor only; the worktree is not written. The buffer is `*nm:trial-transcript ROLE*`.
+- The draft is one: what you type or send in either box is in both, and is sent once. Folds, the read mark and widget
+  answers are shared too. Messages sent and buttons pressed in the trial are real.
+- Not tried by it: effects of the GPU, the pill of unread replies, `SPC SPC` (goes to today's box), `R` (rewind), `C-c d`
+  (deny), the context meter and the dim above a compaction. Live rows and permission cards are drawn by today's code.
+- The files run on today's core: a worktree that also changes another file needs that file live first.
+- Another view is a row of `neomoon-trial-apps`: its files, every prefix they define, how it opens. A short prefix
+  (`live`) would rename other symbols too. Name nothing from a string (`intern`): that means today's function.
 
 ### Code editing
 
