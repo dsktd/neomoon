@@ -27,13 +27,20 @@ host before moving.
 ## A role on 2.0 gets its guides and tools from the generation
 
 Only for a host with a role on 2.0. The scripts, guides, plugin and tools of its session come from the newest generation, no
-longer from the launcher, and one that was added before has none: until step 1 `neom container restart <role>` fails for
-such a role, and its session runs on. On the host, after the switch:
+longer from the launcher, and one that was added before has none: after the switch and without step 1,
+`neom container restart <role>` fails for such a role once its container is recreated, and its session runs on. On the host:
 
-1. `neomoon-v2-add <launcher>`: its checkout, or the folder that the failed restart names.
-2. `neom container restart <role>` for each role on 2.0.
-3. The links in `~/.local/state/neomoon-v2/<role>/roots` keep the old tools from the garbage collector and are used no more:
-   delete that folder of each role (never `generations/roots`).
+1. `neomoon-v2-add <launcher>`: its checkout, best before the switch, as the command that is there does it too. Without a
+   checkout after the switch, with the folder that the failed restart names.
+2. Switch.
+3. `neom container restart <role>` for each role on 2.0, and `service.py` (`docs/operating.md`, "A service in 2.0") for each
+   service there.
+4. The links in `~/.local/state/neomoon-v2/<role>/roots` (`services/<name>/roots` for a service) keep the old tools from the
+   garbage collector. Delete that folder only where step 3 went through: a session with its old spec cannot start without
+   them. Never delete `generations/roots`.
+
+Back to an older Neomoon: after the switch restart these roles before you add a generation. The older `neomoon-v2-add` does
+not know what a session mounts, and after five more it removes the generation that the spec needs.
 
 ## Root's builds fetch from the other hosts too
 
