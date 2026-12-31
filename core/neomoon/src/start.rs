@@ -10,6 +10,7 @@ use std::io;
 use std::io::Read;
 use std::io::Seek;
 use std::io::Write;
+use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -28,6 +29,7 @@ use crate::Store;
 use crate::bus;
 use crate::check_name;
 use crate::sandbox::CAGE_NAME;
+use crate::sandbox::DRI;
 use crate::sandbox::EMPTY_NAME;
 use crate::sandbox::Mode;
 use crate::sandbox::PROMPT_NAME;
@@ -117,6 +119,27 @@ fn alive_lock(
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Refuse a device that this host does not have as it is named: a folder, or a character device.
+pub fn host_device(
+    path: &Path,
+    folder: bool,
+) -> Result<()> {
+    let name = path.display();
+    let real = fs::canonicalize(path)
+        .with_context(|| format!("devices: this host does not have {name}"))?;
+    ensure!(real == path, "devices: {name} goes through a link");
+    let kind = fs::metadata(path)?.file_type();
+    if folder {
+        ensure!(kind.is_dir(), "devices: {name} is no folder");
+    } else {
+        ensure!(
+            kind.is_char_device(),
+            "devices: {name} is no character device"
+        );
+    }
+    Ok(())
 }
 
 impl Store {
@@ -260,6 +283,9 @@ impl Store {
         for source in spec.sources().chain(spec.prompt.iter().map(String::as_str)) {
             let real = fs::canonicalize(source).with_context(|| source.to_owned())?;
             ensure!(real == Path::new(source), "{source} goes through a link");
+        }
+        for device in &spec.devices {
+            host_device(Path::new(device), device == DRI)?;
         }
         Ok(spec)
     }

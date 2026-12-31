@@ -6,6 +6,7 @@ use std::path::Path;
 use neomoon::Mode;
 use neomoon::Spec;
 use neomoon::Store;
+use neomoon::host_device;
 use serde_json::Value;
 use serde_json::json;
 
@@ -430,5 +431,112 @@ fn a_start_is_refused_while_a_run_is_alive() {
     assert!(store.claim("s1", "test", Mode::Unit, living).is_err());
     assert_eq!(store.run("s1").unwrap(), 3);
     assert_eq!(store.claim("s1", "test", Mode::Unit, dead).unwrap().0, 4);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_program_is_given_the_devices_it_names_and_no_other() {
+    let parse = |mut spec: Value, devices: Value| {
+        spec["devices"] = devices;
+        Spec::parse(&spec.to_string())
+    };
+    let args = |spec: &Spec, mode| spec.args(mode, "u.service", "/s/1.input", "/s/1.journal", None);
+    let named = [
+        "/dev/dri",
+        "/dev/dri/renderD128",
+        "/dev/dri/card0",
+        "/dev/udmabuf",
+    ];
+    let given = parse(program(), json!(named)).unwrap();
+    let plain = Spec::parse(&program().to_string()).unwrap();
+    for mode in [Mode::Unit, Mode::Plain] {
+        let mut with = args(&given, mode);
+        let dev = with.iter().position(|a| a == "--dev").unwrap();
+        for device in named {
+            let bind = ["--dev-bind", device, device];
+            let at = with.windows(3).position(|w| w == bind).expect(device);
+            // over the sandbox's own /dev
+            assert!(at > dev, "{device}");
+            with.drain(at..at + 3);
+        }
+        // and nothing else changes
+        assert_eq!(with, args(&plain, mode));
+    }
+    let empty = parse(program(), json!([])).unwrap();
+    assert_eq!(args(&empty, Mode::Unit), args(&plain, Mode::Unit));
+
+    let refused = |spec: Value, devices: Value| {
+        let why = parse(spec, devices.clone()).unwrap_err().to_string();
+        assert!(
+            why.contains("devices: ") || why.contains("plain absolute path"),
+            "{devices}: {why}"
+        );
+    };
+    for wrong in [
+        json!("/dev/dri"),
+        json!([1]),
+        json!(["dri"]),
+        json!(["/dev"]),
+        json!(["/dev/kvm"]),
+        json!(["/dev/null"]),
+        json!(["/dev/udmabuf/x"]),
+        json!(["/dev/dri/by-path/x"]),
+        json!(["/dev/dri/../kvm"]),
+        json!(["/dev/dri/.."]),
+        json!(["/dev/dri/"]),
+        json!(["/dev/dri2"]),
+        json!(["/sys"]),
+    ] {
+        let why = parse(program(), wrong.clone()).unwrap_err().to_string();
+        assert!(!why.contains("unknown key"), "{wrong}: {why}");
+        if wrong != json!([1]) {
+            refused(program(), wrong);
+        }
+    }
+    // an agent's role gets none
+    refused(sample(), json!(["/dev/dri"]));
+    refused(sample(), json!([]));
+}
+
+#[test]
+fn a_device_that_the_host_does_not_have_as_named_is_refused() {
+    let dir = std::env::temp_dir().join(format!("neomoon-device-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("home")).unwrap();
+    fs::create_dir(dir.join("bwrap")).unwrap();
+    let dir = fs::canonicalize(&dir).unwrap();
+    fs::write(dir.join("file"), "").unwrap();
+    std::os::unix::fs::symlink("/dev/null", dir.join("link")).unwrap();
+
+    host_device(Path::new("/dev/null"), false).unwrap();
+    host_device(&dir, true).unwrap();
+    for (path, folder, why) in [
+        (dir.join("none"), false, "does not have"),
+        (dir.join("link"), false, "goes through a link"),
+        (dir.join("file"), false, "no character device"),
+        (dir.clone(), false, "no character device"),
+        (dir.join("file"), true, "no folder"),
+        (Path::new("/dev/null").into(), true, "no folder"),
+    ] {
+        let said = host_device(&path, folder).map_err(|e| e.to_string());
+        assert!(
+            said.as_ref().is_err_and(|e| e.contains(why)),
+            "{}: {said:?}",
+            path.display()
+        );
+    }
+
+    let mut spec = program();
+    spec["home"] = json!(dir.join("home"));
+    spec["ro"] = json!([format!("{}/bwrap:/nix/store/b", dir.display())]);
+    spec["rw"] = json!([]);
+    spec["devices"] = json!(["/dev/dri/neomoon-none"]);
+    fs::write(dir.join("role.json"), spec.to_string()).unwrap();
+    let store = Store::open(&dir.join("state")).unwrap();
+    let why = store
+        .load_spec(&dir.join("role.json"))
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("does not have /dev/dri/neomoon-none"), "{why}");
     fs::remove_dir_all(&dir).unwrap();
 }

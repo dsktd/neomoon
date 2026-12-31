@@ -17,6 +17,8 @@ use crate::Bus;
 use crate::ENDED;
 use crate::check_name;
 
+/// The folder of the GPU's nodes, the one device folder a spec may name.
+pub(crate) const DRI: &str = "/dev/dri";
 /// The role's state folder inside the sandbox.
 const HOME: &str = "/home/role";
 /// The run's input file inside the sandbox, read-only.
@@ -113,6 +115,8 @@ pub struct Spec {
     cpus: String,
     env: BTreeMap<String, String>,
     links: BTreeMap<String, String>,
+    /// The host's device nodes that a program is given.
+    pub(crate) devices: Vec<String>,
     bwrap: String,
     pasta: String,
     sh: String,
@@ -148,6 +152,7 @@ impl Spec {
             "rest",
             "program",
             "host_ports",
+            "devices",
         ];
         let top = object(&value, "the spec", &keys)?;
         let limits = object(
@@ -199,6 +204,14 @@ impl Spec {
                 .map(|path| plain_path(&text(path, key)?))
                 .collect()
         };
+        let devices = paths("devices")?;
+        for device in &devices {
+            ensure!(
+                [DRI, "/dev/udmabuf"].contains(&device.as_str())
+                    || Path::new(device).parent() == Some(Path::new(DRI)),
+                "devices: {device} is not {DRI}, a node in it or /dev/udmabuf"
+            );
+        }
         let bus = match top.get("bus") {
             None => None,
             Some(bus) => {
@@ -221,6 +234,10 @@ impl Spec {
         };
         let runs = match (top.get("claude"), top.get("program")) {
             (Some(_), None) => {
+                ensure!(
+                    !top.contains_key("devices"),
+                    "devices: only a program is given one"
+                );
                 let model = field(top, "model")?;
                 check_name(&model)?;
                 Runs::Claude {
@@ -265,6 +282,7 @@ impl Spec {
             cpus: field(&limits, "cpus")?,
             env,
             links,
+            devices,
             bwrap: plain_path(&field(&tools, "bwrap")?)?,
             pasta: plain_path(&field(&tools, "pasta")?)?,
             sh: plain_path(&field(&tools, "sh")?)?,
@@ -524,6 +542,9 @@ impl Spec {
         for m in &self.mounts {
             let flag = if m.rw { "--bind" } else { "--ro-bind" };
             mounts.push((Path::new(&m.to), strs(&[flag, &m.from, &m.to])));
+        }
+        for device in &self.devices {
+            mounts.push((Path::new(device), strs(&["--dev-bind", device, device])));
         }
         mounts.sort_by(|a, b| a.0.cmp(b.0));
         args.extend(mounts.into_iter().flat_map(|m| m.1));

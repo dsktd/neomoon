@@ -596,6 +596,9 @@ can be said to it and it has no sign-in, so a spec with `program` takes none of 
 `plugins`, `bus` and `rest`; `tools.cat` is still asked for. A program that ends within ten minutes counts as
 failed, whatever its exit status. `health` has its `failed` count and reason under `wanted`.
 
+A spec with `program` may also name `devices`, a list of `/dev/dri`, nodes directly in it and `/dev/udmabuf`, each of which
+the host must have (no link); they are bound over the sandbox's own `/dev`, and nothing else of the host's `/dev` is.
+
 Of the host's loopback a sandbox reaches nothing but the TCP ports in the spec's `host_ports`, a list of plain numbers (no
 range, no word such as `all`), each at the same number on its own loopback. One that is also in `ports` is refused. A port
 that nothing listens on yet opens a connection that closes at once, and answers as soon as something does. pasta keeps the address
