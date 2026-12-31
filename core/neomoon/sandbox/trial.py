@@ -222,14 +222,21 @@ def declared(role):
     return found["rw"], found["ro"], tools
 
 
+HOST_CONFIG = Path(os.environ.get("NEOMOON_CONFIG") or Path.home() / ".config/claude/config.json")
+
+
+def host_config():
+    """The host's own config, which lib/hostcfg.nu reads too; empty without one."""
+    return json.loads(HOST_CONFIG.read_text()) if HOST_CONFIG.exists() else {}
+
+
 def host_ports(names=None):
-    """The ports of the services on the host that the user declared (programs.neomoon.hostServices, in the host's own config
-    that lib/hostcfg.nu reads), of those `names` alone where they are given. No config, no port."""
-    file = Path(os.environ.get("NEOMOON_CONFIG") or Path.home() / ".config/claude/config.json")
-    services = json.loads(file.read_text()).get("host_services", {}) if file.exists() else {}
+    """The ports of the services on the host that the user declared (programs.neomoon.hostServices), of those `names` alone
+    where they are given. No config, no port."""
+    services = host_config().get("host_services", {})
     for name in names or []:
         if "port" not in services.get(name, {}):
-            fault(f"session.host_services: {file} declares no service {name} with a port")
+            fault(f"session.host_services: {HOST_CONFIG} declares no service {name} with a port")
     return sorted({s["port"] for name, s in services.items() if "port" in s and (names is None or name in names)})
 
 
@@ -365,6 +372,8 @@ def mechanic(base):
     guide = LAUNCHER / "container/mechanic"
     names = SERVICES / "identities/roles.json"
     called = json.loads(real(names).read_text()) if names.exists() else {}
+    # as in the containers (run.nu): set on a host without the manager's session, which then has no heartbeat to miss
+    speaker = {"NEOMOON_SPEAKER": "mechanic"} if host_config().get("manager") is False else {}
     return moved(
         "mechanic",
         base,
@@ -382,6 +391,7 @@ def mechanic(base):
         ],
         # the gauge's other checks read what is not in here
         env={"MECHANIC_CHECKS": "heartbeat runs load builddirs secrets"}
+        | speaker
         | author(called.get("mechanic", {}).get("name") or "mechanic", "mechanic@claude-mechanic.invalid"),
     )
 
