@@ -434,7 +434,7 @@ def mechanic(base):
             HERE / "operator.md",
         ],
         # the gauge's other checks read what is not in here
-        env={"MECHANIC_CHECKS": "heartbeat runs load builddirs secrets"}
+        env={"MECHANIC_CHECKS": "heartbeat load builddirs secrets"}
         | stand_in()
         | author(called.get("mechanic", {}).get("name") or "mechanic", "mechanic@claude-mechanic.invalid"),
     )

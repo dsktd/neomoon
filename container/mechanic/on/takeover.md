@@ -1,4 +1,10 @@
-# Takeover and handback
+# The alarms of a 1.0 container's watch
+
+Only the watch in the container `claude-mechanic` sends these; a host that switched the container off has none of them.
+
+A repair request `gauge: ...` is its daily gauge: run the gauge yourself and work the findings as any repair; the user hears of it only when something stays wrong.
+
+## Takeover and handback
 
 Your watch runs `container/mechanic/takeover tick`. When the manager has been confirmed down for 20 minutes (its heartbeat is stale or missing, no update is running and there was no fresh boot), you get one `alarm="takeover"`. Then:
 
