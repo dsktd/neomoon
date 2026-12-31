@@ -22,6 +22,7 @@ ev() {
 	      home.activation = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
 	      xdg.configFile = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
 	      systemd.user.services = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
+	      systemd.user.paths = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
 	      systemd.user.sockets = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
 	      nix.settings = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
 	      systemd.user.timers = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
@@ -83,7 +84,7 @@ echo "$out" | grep -q '"PATH=[^"]*:/run/wrappers/bin:[^"]*/run/current-system/sw
 ok "the host service finds the setuid wrappers before the system's profile"
 echo "$out" | grep -q '"conflicts":\[\["homun-host.service"\],\["homun-follow.service"\],\["homun-follow.timer"\]\]' \
 	|| fail "the units do not conflict with their old names: $out"
-echo "$out" | grep -q '"units":\["neom-follow","neomoon-host","neom-follow"\]' || fail "units other than neomoon-host and neom-follow: $out"
+echo "$out" | grep -q '"units":\["neom-follow","neomoon-host","neomoon-pueue","neomoon-v2-trial","neom-follow"\]' || fail "units other than neomoon-host, neom-follow and 2.0's: $out"
 echo "$out" | grep -q '"allow"' && fail "the host config says allow without the option: $out"
 ok "neomoon-host and neom-follow conflict with the units' old names"
 
