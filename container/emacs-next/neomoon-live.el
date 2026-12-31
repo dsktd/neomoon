@@ -1030,11 +1030,19 @@ Its source is the slowest part of it, a view or a subscriber."
       (puthash path (if (neomoon-inspect--open-p path) 'closed t) neomoon-inspect--open)
       (neomoon-view-render))))
 
+(declare-function neomoon-region-pin "neomoon-frame")
+(declare-function neomoon-region-show "neomoon-frame")
+(declare-function neomoon-region-window "neomoon-frame")
 ;;;###autoload
 (defun neomoon-state-inspect ()
-  "Show the replica as a foldable tree, kept up to date on change."
+  "Show the replica as a foldable tree in the stage region; again, put it away.
+A shape without that region shows it as any buffer."
   (interactive)
-  (pop-to-buffer (neomoon-view-open 'inspect)))
+  (if (and (equal (neomoon-get "ui/regions" 'stage) "inspect") (neomoon-region-window 'stage))
+      (neomoon-region-pin 'stage nil)
+    (neomoon-region-pin 'stage 'inspect)
+    (if (neomoon-region-show 'stage) (select-window (neomoon-region-window 'stage))
+      (pop-to-buffer (neomoon-view-open 'inspect)))))
 
 (provide 'neomoon-live)
 ;;; neomoon-live.el ends here

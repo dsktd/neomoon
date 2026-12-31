@@ -541,6 +541,7 @@ Its :every is off: these test what a flush draws, not when."
      (put 'inspect 'neomoon-view-every nil)
      (unwind-protect
          (cl-letf (((symbol-function 'get-buffer-window) (lambda (&rest _) t))
+                   ((symbol-function 'neomoon-region-pin) #'ignore) ((symbol-function 'neomoon-region-show) #'ignore)
                    ((symbol-function 'pop-to-buffer) #'ignore))
            (neomoon-state-inspect)
            ,@body)
