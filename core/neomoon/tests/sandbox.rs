@@ -509,10 +509,18 @@ fn a_program_is_given_the_devices_it_names_and_no_other() {
         "/dev/dri/card0",
         "/dev/udmabuf",
     ];
-    let given = parse(program(), json!(named)).unwrap();
-    let plain = Spec::parse(&program().to_string()).unwrap();
+    // what mesa reads about a card has colons in its name
+    let card = "/sys/devices/pci0000:00/0000:00:03.1/0000:0e:00.0";
+    let mut drawn = program();
+    let ro = drawn["ro"].as_array_mut().unwrap();
+    ro.extend([json!(card), json!(format!("{card}:/w/card"))]);
+    let given = parse(drawn.clone(), json!(named)).unwrap();
+    let plain = Spec::parse(&drawn.to_string()).unwrap();
     for mode in [Mode::Unit, Mode::Plain] {
         let mut with = args(&given, mode);
+        for to in [card, "/w/card"] {
+            assert!(with.windows(3).any(|w| w == ["--ro-bind", card, to]));
+        }
         let dev = with.iter().position(|a| a == "--dev").unwrap();
         for device in named {
             let bind = ["--dev-bind", device, device];
@@ -524,7 +532,7 @@ fn a_program_is_given_the_devices_it_names_and_no_other() {
         // and nothing else changes
         assert_eq!(with, args(&plain, mode));
     }
-    let empty = parse(program(), json!([])).unwrap();
+    let empty = parse(drawn, json!([])).unwrap();
     assert_eq!(args(&empty, Mode::Unit), args(&plain, Mode::Unit));
 
     let refused = |spec: Value, devices: Value| {

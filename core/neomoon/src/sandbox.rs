@@ -178,9 +178,10 @@ impl Spec {
         for (key, rw) in [("ro", false), ("rw", true)] {
             for entry in list(top, key)? {
                 let entry = text(entry, key)?;
+                // a colon in a name is none of ours: a graphics card is /sys/devices/pci0000:00/0000:00:03.1
                 let (from, to) = entry
-                    .split_once(':')
-                    .unwrap_or((entry.as_str(), entry.as_str()));
+                    .find(":/")
+                    .map_or((&entry[..], &entry[..]), |n| (&entry[..n], &entry[n + 1..]));
                 mounts.push(Mount {
                     from: plain_path(from)?,
                     to: plain_path(to)?,
