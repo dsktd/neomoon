@@ -6,16 +6,16 @@ editor, and `neom editor back`.
                       was said
     editor errors     print the error list of each editor slot
     editor back       STABLE to the good commit before (`neomoon-promote --back`)
-    editor loop <pid> beside the editor's daemon PID, until that ends (container/services/claude-neomacs/daemon.sh, for a
-                      slot with good code): answer those every 10 s, `neomoon-promote --auto` every 5 minutes
-                      (<dir>/promote.log), `claude-disk-hygiene clean --apply` once a day (<dir>/hygiene.log)
+    editor loop <pid> beside a slot's daemon PID, until that ends (container/services/claude-neomacs/daemon.sh): answer those
+                      every 10 s, `neomoon-promote --auto` every 5 minutes (<dir>/promote.log), `claude-disk-hygiene
+                      clean --apply` once a day (<dir>/hygiene.log)
+    editor serve      one look for a request (tests)
 
 Neither the sandbox nor the host has a way to the editor, so the first three leave a file of that name in <dir>/editor
-and wait for <name>.reply, which the loop writes, or the watch of the operator's old container with `editor serve`. Both
-may run: a request is answered by the one that takes it, and <dir>/watch-promote and watch-hygiene say when a loop last
-began the others. A request is its file's name and nothing in it is read: neither the slot nor what is loaded can be asked
-for. The operator can write in <dir>, so nothing here goes through a link there: it would write what the operator chose to
-a place only the editor or the host reaches.
+and wait for <name>.reply, which a loop writes. Each slot has one: a request is answered by the one that takes it, and
+<dir>/watch-promote and watch-hygiene say when a loop last began the others. A request is its file's name and nothing in
+it is read: neither the slot nor what is loaded can be asked for. The operator can write in <dir>, so nothing here goes
+through a link there: it would write what the operator chose to a place only the editor or the host reaches.
 """
 
 import fcntl
@@ -190,7 +190,7 @@ def ask(name):
             time.sleep(0.5)
         with suppress(FileNotFoundError):
             os.unlink(name, dir_fd=folder)
-    print(f"no answer in {WAIT} s: does the STABLE editor run?", file=sys.stderr)
+    print(f"no answer in {WAIT} s: does an editor run?", file=sys.stderr)
     return 1
 
 

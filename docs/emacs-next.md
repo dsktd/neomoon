@@ -415,7 +415,7 @@ main:
 - **nm-good**: the ref `refs/heads/nm-good`, the last commit that loaded there without an error. `refs/neomoon/before` is the
   one that was good before it.
 
-What lands on main reaches the slots with good code by itself. The loop beside such a slot (`container/mechanic/editor loop`,
+What lands on main reaches the slots with good code by itself. The loop beside each slot (`container/mechanic/editor loop`,
 started by `claude-neomacs/daemon.sh`) runs `bin/neomoon-promote --auto` every 5 minutes, and `editor reload` does it at once.
 When main has other code in `container/emacs-next` than nm-good, and its gate is not known to fail (`neom-land` keeps that in
 `merge-queue/baseline.cache`), a pass goes:

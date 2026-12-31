@@ -49,9 +49,10 @@ editor_daemon() {
 	# The daemon can hang at its start: the watch records it and starts it again
 	tools=$(dirname "${CLAUDE_EMACS_CONF:-/opt/neomoon/emacs}")
 	python3 -I "$tools/start-watch" $$ "$slot/socket" "$slot" &
-	# Beside the slot with good code: what the operator asks of the editor, main's code into it, the disk clean
+	# What the operator asks of the editor, main's code into the slots with good code, the disk clean. Beside every slot:
+	# they share their times and locks, and one of them may still run a start from before it had this
 	export NEOMACS_BIN
-	[ "$code" != good ] || python3 -I "$tools/mechanic/editor" loop $$ &
+	python3 -I "$tools/mechanic/editor" loop $$ &
 	# Its own numbers, on a free port of the loopback (kept in the file for a look by hand), into the metrics store
 	port=$(python3 -Ic 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 	if [ -n "$port" ]; then

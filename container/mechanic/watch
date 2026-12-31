@@ -39,7 +39,6 @@
 #     the nightly ERT sweep (bin/neom-ert-nightly: every test file singly, nice, metrics, one alarm per
 #     file that passed the night before; ert_nightly(), below) and the gauge (gauge(), below: silent when
 #     green, one `repair` wake when it finds something).
-#   - does what the 2.0 operator asks of the editor in <dir>/editor (editor(), below).
 #   - answers every <dir>/hello/<id> (container/request-update.sh's, before it ends the Manager)
 #     once with <id>.reply {"role","rev","lease","session_age"}: the launcher checkout's commit, the
 #     repair lease's holder (null when free) and the age in seconds of this session's heartbeat
@@ -250,12 +249,6 @@ gauge() {
 	) >>"$log" 2>&1 9>&- &
 }
 
-# What the operator in 2.0's sandbox asks of the editor (container/mechanic/editor), in the background.
-editor() {
-	[ -e "$dir/editor/reload" ] || [ -e "$dir/editor/errors" ] || return 0
-	python3 "$(dirname "$0")/editor" serve 9>&- &
-}
-
 # The takeover of the manager's duties and its handback (container/mechanic/takeover tick): urgent.
 takeover() {
 	[ -z "${NEOMOON_SPEAKER:-}" ] || return 0 # no session, no outage of it
@@ -316,7 +309,6 @@ while :; do
 	hygiene
 	ert_nightly
 	gauge
-	editor
 	sh /opt/neomoon/role-recycle mechanic "${MECHANIC_IDLE:-600}"
 	if new=$(cksum <"$0" 2>/dev/null) && [ "$new" != "$self" ] && sh -n "$0" 2>/dev/null; then
 		echo "$(date +%s) watch: the script changed on disk, starting again"

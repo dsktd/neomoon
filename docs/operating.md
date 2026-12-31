@@ -688,8 +688,9 @@ lands its work with `neom-land` from worktrees under `~/claude/operator` without
 the editor and on your other hosts, so its sandbox does not protect the host from the operator itself.
 
 It cannot reach the editor, nor can any other role of 2.0: the folder with the editor's sockets is empty in their sandboxes.
-The loop beside the DEV editor, or its old container, does two things there for it (`container/mechanic/editor`): `reload` loads main's code into the slots that
-run live code, `errors` hands over each slot's error list. Nothing else can be asked.
+The loop beside each editor does three things there for it (`container/mechanic/editor`): `reload` loads main's code into the
+slots, checked where they run good code, `errors` hands over each slot's error list, `back` takes the stable one to the commit
+before. Nothing else can be asked.
 
 2.0 reads no `managed-settings.json`. Of its hooks a role with work has the one that refuses foreground waits and chains
 (`container/poll-guard`), and its `env`, the limits at which a conversation is compacted, from the settings file that
