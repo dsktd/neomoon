@@ -1,5 +1,5 @@
 #!/bin/sh
-# The in-container role registry the entrypoint writes (container/entrypoint.sh, the merge into
+# The in-container role registry (container/roles-merge.sh, the merge into
 # /dev/shm/neomoon/roles.json), run alone with its paths in a temp dir: identities and host-local
 # files rename built-in roles, and a host-local file with a new key adds a role like a built-in one.
 # Run it alone: sh tests/roles-merge-test.sh
@@ -9,10 +9,8 @@ tmp=$(mktemp -d --suffix -roles-merge-test); trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok   $*"; }
 
-# the merge block of the entrypoint, from the identities path to the ROLES_FILE export
-sed -n '/^ids="\$HOME\/claude\/.services\/identities\/roles.json"/,/export ROLES_FILE=/p' "$here/container/entrypoint.sh" \
-	| sed -e "s#/opt/neomoon/#$tmp/opt/#g" -e "s#/dev/shm/neomoon#$tmp/shm#g" -e "s#/tmp/roles\.#$tmp/roles.#g" >"$tmp/merge.sh"
-[ -s "$tmp/merge.sh" ] || fail "merge block not found in entrypoint.sh"
+sed -e "s#/opt/neomoon/#$tmp/opt/#g" -e "s#/dev/shm/neomoon#$tmp/shm#g" -e "s#/tmp/roles\.#$tmp/roles.#g" \
+	"$here/container/roles-merge.sh" >"$tmp/merge.sh"
 
 mkdir -p "$tmp/opt" "$tmp/home/claude/.services/identities" "$tmp/local"
 echo '{"manager": {"name": "Manager", "status": "active", "emoji": "", "colour": [1, 2, 3], "job": "j"}}' >"$tmp/opt/roles.json"
