@@ -139,11 +139,9 @@ curl -s --unix-socket ~/claude/.services/haiku/sock http://haiku/ \
 `kind` is `actions`, `complete` or `explain`; `system` is optional; the body is at most 8 KB; any
 other field, method or path is refused. The model is
 fixed (`claude-haiku-5-5`) and the cap is 30 requests a minute (`HAIKU_RATE` in the service's `env`).
-Each request gets a Claude Code process of its own, so none sees another's text: `HAIKU_POOL`
-(default 1, about 210 MB each) processes wait started ahead, one answers and ends, and its
-replacement starts at once; a waiting one is replaced after 30 minutes. They have no tools, no
-customizations and no stored session, and get the request on stdin (`system` leads the user turn
-as an `<instructions>` block). The model thinks first
+Each request gets a Claude Code process of its own, so none sees another's text: it answers and
+ends. It has no tools, no customizations and no stored session, and gets the request on stdin
+(`system` leads the user turn as an `<instructions>` block). The model thinks first
 and Claude Code caps thinking and answer together at 3000 tokens; an answer cut at that cap comes
 back as far as it got, and one that takes over 20 s (`HAIKU_TIMEOUT`) is a 504. Its log
 (`claude-services logs haiku`) has one line per request (kind, bytes, status, milliseconds), never

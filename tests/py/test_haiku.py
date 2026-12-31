@@ -22,7 +22,7 @@ TOKEN = "sk-ant-oat-SECRET"
 
 # Claude Code as the service runs it, faked: like the real one it answers every turn it reads
 # with all it heard so far, so a process used twice shows. The file `mode` beside it picks what
-# a turn does; `started` gets a pid per process, `seen.jsonl` a line per turn.
+# a turn does; `seen.jsonl` a line per turn.
 FAKE_CLAUDE = r"""
 import json, os, sys, time
 from pathlib import Path
@@ -39,8 +39,6 @@ def says(kind, text):
     out({"type": "assistant", "message": {"model": "m", "content": [{"type": kind, kind: text}]}})
 
 
-with (here / "started").open("a") as f:
-    f.write(f"{os.getpid()}\n")
 heard = []
 for raw in sys.stdin:
     heard.append(json.loads(raw)["message"]["content"])
@@ -214,17 +212,8 @@ class WithClaude(Service):
     def claude(self):
         return fake_claude(self.dir)
 
-    def setUp(self):
-        super().setUp()
-        # the waiting process is up before the first request, as in a running service
-        self.assertTrue(until(self.started, 30), "no Claude Code process was started")
-
     def mode(self, mode):
         (self.dir / "mode").write_text(mode)
-
-    def started(self):
-        path = self.dir / "started"
-        return [int(pid) for pid in path.read_text().split()] if path.exists() else []
 
     def seen(self):
         path = self.dir / "seen.jsonl"
@@ -242,17 +231,16 @@ class WithClaude(Service):
         one, two = self.seen()
         self.assertNotEqual(one["pid"], two["pid"])
         self.assertEqual([len(one["heard"]), len(two["heard"])], [1, 1])
+        self.assertTrue(until(lambda: not (alive(one["pid"]) or alive(two["pid"]))))
         log = self.log()
         self.assertEqual([entry.split()[-2] for entry in log.splitlines()[1:]], ["200", "200"])
         for text in ("alpha-secret", "sys-a", "beta"):
             self.assertNotIn(text, log)
 
     def test_claude_gets_the_request_on_stdin_and_nothing_to_work_with(self):
-        # twice: the second process was started while the first request was at hand
-        for _ in range(2):
-            self.assertEqual(self.call({"kind": "actions", "system": "sys-a", "prompt": "alpha-secret"})[0], 200)
-        for seen in self.seen():
-            self.assertFalse([arg for arg in seen["argv"] if "alpha-secret" in arg or "sys-a" in arg])
+        self.assertEqual(self.call({"kind": "actions", "system": "sys-a", "prompt": "alpha-secret"})[0], 200)
+        (seen,) = self.seen()
+        self.assertFalse([arg for arg in seen["argv"] if "alpha-secret" in arg or "sys-a" in arg])
         argv = seen["argv"]
         self.assertEqual(argv[argv.index("--model") + 1], "claude-haiku-5-5")
         self.assertEqual(argv[argv.index("--tools") + 1], "")
@@ -263,15 +251,6 @@ class WithClaude(Service):
         self.assertEqual(seen["env"]["NEOMOON_ASK"], "1")
         self.assertFalse([name for name in seen["env"] if name.startswith("ANTHROPIC_")])
         self.assertEqual((seen["cwd"], os.listdir(seen["cwd"])), (str(self.dir / "empty"), []))
-
-    def test_a_process_answers_once_and_another_waits(self):
-        for _ in range(2):
-            self.assertEqual(self.call({"kind": "explain", "prompt": "p"})[0], 200)
-        used = [seen["pid"] for seen in self.seen()]
-        self.assertTrue(until(lambda: len(self.started()) == 3))
-        self.assertTrue(until(lambda: not any(alive(pid) for pid in used)))
-        (waiting,) = set(self.started()) - set(used)
-        self.assertTrue(alive(waiting))
 
     def test_an_answer_cut_at_the_cap_comes_as_far_as_it_got(self):
         self.mode("cut")
@@ -311,46 +290,6 @@ class WithClaude(Service):
         self.assertEqual(self.call({"kind": "explain", "prompt": "p"}, path="/v1/messages")[0], 404)
         self.assertEqual(self.call(b"", method="GET")[0], 501)
         self.assertEqual(self.seen(), [])
-
-
-class Pool(unittest.TestCase):
-    """The waiting processes of `Cli`, in this process."""
-
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory(dir="/tmp")
-        self.addCleanup(tmp.cleanup)
-        self.cli = serve.Cli(str(fake_claude(Path(tmp.name))), 2, 5, Path(tmp.name) / "empty")
-        self.addCleanup(lambda: [serve.end(proc) for proc, _ in self.cli.spare])
-        self.addCleanup(setattr, serve, "SPARE_AGE", serve.SPARE_AGE)
-
-    def waiting(self):
-        return [proc.pid for proc, _ in self.cli.spare]
-
-    def test_keeps_as_many_waiting_as_asked(self):
-        first = self.waiting()
-        self.assertEqual(len(first), 2)
-        self.assertEqual(self.cli.ask("", "p"), "heard: p")
-        self.assertEqual(len(self.waiting()), 2)
-        self.assertEqual(self.waiting()[0], first[1])
-        self.assertNotIn(first[0], self.waiting())
-
-    def test_a_waiting_process_that_ended_is_not_used(self):
-        dead = self.cli.spare[0][0]
-        dead.kill()
-        dead.wait()
-        self.assertEqual(self.cli.ask("", "p"), "heard: p")
-        self.assertNotIn(dead.pid, self.waiting())
-        self.assertEqual(len(self.waiting()), 2)
-
-    def test_an_old_waiting_process_is_replaced(self):
-        old = self.waiting()
-        self.cli.renew()
-        self.assertEqual(self.waiting(), old)
-        serve.SPARE_AGE = -1
-        self.cli.renew()
-        self.assertEqual(len(self.waiting()), 2)
-        self.assertFalse(set(old) & set(self.waiting()))
-        self.assertFalse(any(alive(pid) for pid in old))
 
 
 if __name__ == "__main__":
