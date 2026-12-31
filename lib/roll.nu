@@ -159,7 +159,7 @@ def dump [r: record, why: string] {
 # ROLE_DIRS: the directories in container/ that only the role of that name uses
 const USES = [container core bin managed-settings.json Containerfile seccomp.json]
 const EDITOR_SKIPS = [container/channels/ container/mechanic/]
-const ROLE_DIRS = [mechanic runner]
+const ROLE_DIRS = [mechanic]
 
 def is-editor [r: record]: nothing -> bool { $r.role | str starts-with editor }
 

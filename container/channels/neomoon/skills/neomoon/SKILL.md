@@ -8,7 +8,7 @@ description: How to work under Neomoon, the launcher that runs Claude Code sessi
 Neomoon is a launcher (a Nushell script, `neom` on the host) that runs one long-lived
 Claude Code session, the manager, in a rootless Podman container `claude-manager`,
 in front of the user in Neomoon's Emacs (its own container, `claude-emacs`). Other roles
-(mechanic, runner, intake) are further sessions with narrow jobs.
+(mechanic, intake) are further sessions with narrow jobs.
 
 Commands marked **host** run on the host in Nushell, by the user. You cannot run them from
 inside the container; say the exact line and why.
@@ -122,7 +122,7 @@ services: [`reference/services.md`](reference/services.md).
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
 | Services and the proxy, the edge, build logs and progress, the model check, `neomoon-ask`, the sign-in broker, the `haiku` service, the local model                                                          | [`reference/services.md`](reference/services.md)     |
 | The bus (`neom-msg`), the event log, the task list and `neomoon-task`, cmd API, wake events and the user's words, remote Neomoons and pairing, session mode, host terminal (`term_propose`), session shim    | [`reference/bus.md`](reference/bus.md)               |
-| Doctor, updating and rolls, the runner, the landing gate, the repair lease, routines for any session, what the user runs, roles, `neom-report`, secrets, host CLI changes, the mechanic's queue and takeover | [`reference/operations.md`](reference/operations.md) |
+| Doctor, updating and rolls, the landing gate, the repair lease, routines for any session, what the user runs, roles, `neom-report`, secrets, host CLI changes, the mechanic's queue and takeover | [`reference/operations.md`](reference/operations.md) |
 | Neomoon's Emacs (`container/emacs-next`): stable and dev slots, the roles a slot follows, apps, git and emacs MCP tools, two versions of an app side by side, Emacs flavours, the Stage, the eval log        | [`reference/emacs.md`](reference/emacs.md)           |
 | What Neomoon shows: the frame, the board, the transcript, compose and ops, the inbox, fences and widgets in a reply, the phone                                                                               | [`reference/ui.md`](reference/ui.md)                 |
 | Error monitor, hotfix agent, errwatch, live patches and the repair wisps                                                                                                                                     | [`reference/repair.md`](reference/repair.md)         |

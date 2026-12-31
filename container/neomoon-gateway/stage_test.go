@@ -68,7 +68,7 @@ func TestStageDocServesTheMirrorAndAnswers204WhenQuiet(t *testing.T) {
 func TestRolesDocServesTheRegistrysDisplayNames(t *testing.T) {
 	s, key, dir := relaySetup(t)
 	reg := filepath.Join(dir, "roles.json")
-	os.WriteFile(reg, []byte(`{"manager":{"name":"Ada"},"mechanic":{"name":"Bo","colour":[1,2,3]},"runner":{}}`), 0o600)
+	os.WriteFile(reg, []byte(`{"manager":{"name":"Ada"},"mechanic":{"name":"Bo","colour":[1,2,3]},"intake":{}}`), 0o600)
 	t.Setenv("ROLES_FILE", reg)
 	rec := do(t, s, key, "GET", "/state/roles", "")
 	var snap struct {

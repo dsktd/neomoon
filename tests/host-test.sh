@@ -235,7 +235,7 @@ mkdir -p "$s/neomoon-iroh" "$s/neomoon-gateway"; touch "$s/neomoon-iroh/run" "$s
 run env MECHANIC_DIR="$s/mechanic" CLAUDE_ROLE=mechanic python3 "$here/bin/claude-mechanic-request" link restart neomoon-iroh
 ask "$host/requests" k1 "\"kind\":\"link\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"name\":\"neomoon-gateway\"}"
 ask "$host/requests" k2 "\"kind\":\"link\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"name\":\"proxy\"}"
-ask "$host/requests" k3 "\"kind\":\"link\",\"from\":\"runner\",\"ts\":$(now),\"args\":{\"name\":\"neomoon-iroh\"}"
+ask "$host/requests" k3 "\"kind\":\"link\",\"from\":\"reviewer\",\"ts\":$(now),\"args\":{\"name\":\"neomoon-iroh\"}"
 once
 grep -q "podman exec claude-manager claude-services restart neomoon-iroh" "$tmp/log" || fail "link: the iroh node was not restarted: $(grep 'podman exec' "$tmp/log")"
 has k1 'restarted neomoon-gateway' "link: the gateway was not restarted"

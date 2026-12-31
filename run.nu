@@ -1094,14 +1094,14 @@ def pane-role [key: any]: nothing -> any {
     roles seated | where role == ($seat.in? | default $roles.PRIMARY) | get -o 0.name
 }
 
-# A role whose session is an agent woken on a channel (the manager, the mechanic, the runner)
+# A role whose session is an agent woken on a channel (the manager, the mechanic)
 def agent-role [key: string]: nothing -> bool {
     (roles load | get -o $key | get -o wake | get -o channel) != null
 }
 
 # Before recreating PLANS that hold an agent: wait (lib/roll.nu's gate, `update.gate_seconds`) for
 # every other agent's container that runs to be healthy, so two agents are never down at once (the
-# runner keeps the manager's jobs going while the manager is recreated, and the other way round). One
+# mechanic is up to repair while the manager is recreated, and the other way round). One
 # that does not come up healthy is noted and not waited for again: it is not up to be protected.
 def await-agents [plans: list<record>] {
     if not ($plans | any {|p| agent-role $p.role }) { return }
@@ -1544,7 +1544,7 @@ def --env "main container restart" [role?: string, --with-editor, --when-changed
         if ($plans | any {|p| $p.role in (editor-keys) }) { wayland-await }
         $plans | each {|p| preflight $p }
         snapshot-before-recreate
-        # Staggered, so that an agent always answers: with another agent (the mechanic, the runner)
+        # Staggered, so that an agent always answers: with another agent (the mechanic)
         # among them, the manager alone first, and only once it is healthy the rest. A manager that does
         # not come back leaves the others running. Before the first wave every agent outside it must be
         # healthy (await-agents): one that is up to repair what does not come back. Every container is
@@ -2035,7 +2035,7 @@ def --env "main role mode" [role: string, mode?: string] {
 
 # start a role's container with the Manager's
 #
-# start that role's container with the Manager's and recreate it with every `container restart` (the runner's, for example)
+# start that role's container with the Manager's and recreate it with every `container restart` (the mechanic's, for example)
 def --env "main role enable" [role: string] {
     cli {
         host-only

@@ -55,12 +55,12 @@ rm "$live"; run "$tmp/shipped" ""
 [ "$(q .model)" = '"opus"' ] || fail "first start"
 ok "no live file yet: the shipped one"
 
-for r in manager: mechanic:mechanic/settings.json runner:runner/settings.json; do
+for r in manager: mechanic:mechanic/settings.json; do
 	(role=${r%%:*} ROLES_FILE="$here/container/roles.json" NEOMOON_ROLES_DIR="$tmp/none" . "$here/container/role-manifest.sh"
 		[ "$m_seed_settings" = "${r#*:}" ] || fail "$r: $m_seed_settings"
 		[ -z "$m_seed_settings" ] || [ -r "$here/container/$m_seed_settings" ] || fail "$r: not in container/") || exit 1
 done
-ok "the manifest names the shipped settings of the mechanic and the runner, none for the manager"
+ok "the manifest names the shipped settings of the mechanic, none for the manager"
 
 mkdir -p "$HOME/.config/neomoon/claude/mechanic"
 ln -s "$tmp/shipped" "$HOME/.config/neomoon/claude/mechanic/settings.json"

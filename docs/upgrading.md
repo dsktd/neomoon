@@ -2,6 +2,13 @@
 
 Steps a host takes when an update changes how it is configured. Newest first.
 
+## The runner is gone
+
+The role `runner`, its container `claude-runner` and `claude-runner-request` no longer exist. If this host had it
+switched on, remove the container with `podman rm -f claude-runner`, and take `"runner"` out of
+`programs.neomoon.roles` and any `roleSettings.runner`. What it wrote stays in `~/claude/.services/runner`; hand jobs
+still in its `inbox/` to another session or delete them.
+
 ## Moving to 2.0
 
 `neom move` comes with the Neomoon that has it, so a host is first brought to that, from any version. On the host:
@@ -129,8 +136,8 @@ too; it was ignored there before. Check that text if you set one for the manager
 
 ## A role's permissions follow the launcher
 
-The mechanic's and the runner's `~/.claude/settings.json` were copied once and never refreshed.
-Now each container start rebuilds their permissions from the shipped file and, when there is one,
+The mechanic's `~/.claude/settings.json` was copied once and never refreshed.
+Now each container start rebuilds its permissions from the shipped file and, when there is one,
 yours. If you edited the live file on the host by hand, put those rules in
 `~/.config/neomoon/claude/<role>/settings.json` or the module's `claudeSettings.<role>` before the
 update (docs/operating.md, "A role's Claude settings"); what was there is kept once as

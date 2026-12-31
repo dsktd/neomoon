@@ -14,13 +14,6 @@
         "CHANNEL_SERVER": "mechanic"
       }
     },
-    "runner": {
-      "command": "/usr/local/bin/scheduler-channel",
-      "args": [],
-      "env": {
-        "CHANNEL_SERVER": "runner"
-      }
-    },
     "role": {
       "command": "/usr/local/bin/scheduler-channel",
       "args": [],

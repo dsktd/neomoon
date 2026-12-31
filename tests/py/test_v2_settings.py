@@ -130,7 +130,7 @@ class Custom(unittest.TestCase):
         self.declare("looks", name="Looks")
         self.declare("fetcher", seat={"kind": "box"})
         self.declare("side", seat={"kind": "pane", "in": "manager"})
-        self.declare("runner", container=True)
+        self.declare("mechanic", container=True)
         self.assertEqual(list(self.declare(seat={"kind": "container"})), ["tester"])
 
     def test_it_has_its_workspace_its_box_and_what_is_declared(self):

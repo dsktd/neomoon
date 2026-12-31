@@ -59,7 +59,7 @@ class RolesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             reg = Path(d, "registry")
             (reg / "role/gone").mkdir(parents=True)
-            (reg / "role/runner").mkdir(parents=True)
+            (reg / "role/intake").mkdir(parents=True)
             subprocess.run(
                 [str(TOOL), "build"],
                 check=True,
@@ -69,7 +69,7 @@ class RolesTest(unittest.TestCase):
                     "REGISTRY_DIR": str(reg),
                 },
             )
-            self.assertEqual([p.name for p in (reg / "role").iterdir()], ["runner"])
+            self.assertEqual([p.name for p in (reg / "role").iterdir()], ["intake"])
 
     def test_registry_is_complete_and_distinct(self):
         roles = json.loads((ROOT / "container/roles.json").read_text())

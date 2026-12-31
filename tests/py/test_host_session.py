@@ -23,7 +23,7 @@ class Sessions(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.top = Path(tmp.name)
-        roles = {"manager": {"name": "Manager", "colour": [1, 2, 3]}, "mechanic": {"name": "Operator"}, "runner": {"name": "Runner"}}
+        roles = {"manager": {"name": "Manager", "colour": [1, 2, 3]}, "mechanic": {"name": "Operator"}, "reviewer": {"name": "Reviewer"}}
         (self.top / "roles.json").write_text(json.dumps(roles))
         self.server = self.listen("mechanic/stream/shim.sock")
         self.listen("manager/stream/shim.sock")
@@ -81,7 +81,7 @@ class Sessions(unittest.TestCase):
             self.assertEqual(own.recv(1), b"")
 
     def test_a_role_without_a_session_ends_at_once(self):
-        _, lines = self.follower("runner")
+        _, lines = self.follower("reviewer")
         self.assertEqual(lines.readline(), b"")
 
     def test_the_roles_with_a_session_in_the_registrys_order(self):

@@ -49,7 +49,7 @@ func source() string {
 }
 
 // named are the servers container/channels/neomoon/.mcp.json declares besides `role`.
-var named = map[string]bool{"scheduler": true, "mechanic": true, "runner": true, "user": true, "cal": true}
+var named = map[string]bool{"scheduler": true, "mechanic": true, "user": true, "cal": true}
 
 // awake says whether this server is the session's wake source (always for the old plugins).
 // The `role` server wakes for a source no named server has (a custom role's key), so every

@@ -239,7 +239,6 @@ fn only_other_roles_and_other_hosts_are_peers() {
     let senders = [
         "bus:manager",
         "bus:mechanic",
-        "bus:runner",
         "bus:intake",
         "bus:reviewer",
         "bus:host:laptop",
@@ -264,7 +263,6 @@ fn only_other_roles_and_other_hosts_are_peers() {
         [
             Some("manager"),
             Some("mechanic"),
-            Some("runner"),
             Some("intake"),
             Some("reviewer"),
             Some("host:laptop"),

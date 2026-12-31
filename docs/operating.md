@@ -155,7 +155,7 @@ restart`.
 
 Built-in roles are neutral role words, one table each in `roles/roles.toml` (described in
 `manager/ROLES.md`; `container/roles.json` is built from it with
-`bin/claude-roles build`, never edited by hand): `manager`, `mechanic`, `runner`, and the planned
+`bin/claude-roles build`, never edited by hand): `manager`, `mechanic`, and the planned
 `intake`. `neom role show` lists them. A manifest also says what the role's
 container is built from (`seat`, `session`, `access`, `health`, `restart`; the fields are described
 at the top of `lib/roles.nu`): the launcher and the host supervisor read every container from
@@ -527,7 +527,7 @@ does the same and `neom move back` cannot take that back. `back` returns the rol
 conversation as it was at the move: what was said on 2.0 is not in it.
 
 A moved role runs in a sandbox. Folders of `~/claude` and `neom mount`s it no longer sees are listed by the checks; add
-one with `programs.neomoon.roleSettings.<role>.session.folders` (below). The runner, panes and boxes stay on 1.0.
+one with `programs.neomoon.roleSettings.<role>.session.folders` (below). Panes and boxes stay on 1.0.
 
 ### The starter
 

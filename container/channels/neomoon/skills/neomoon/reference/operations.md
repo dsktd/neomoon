@@ -1,4 +1,4 @@
-# Operating: doctor, updates, runner, landing, lease, routines, roles, reports
+# Operating: doctor, updates, landing, lease, routines, roles, reports
 
 ## Doctor: is everything healthy?
 
@@ -90,41 +90,14 @@ A recreate asked from inside (`request-update.sh`) waits for the mechanic's watc
 hello first; `--force` overrides. The host side gates on the containers' podman health checks only.
 
 Recreating several roles is staggered so an agent always answers: the manager alone first, until it
-passes its health gate (`update.gate_seconds`); only then the other roles, the mechanic and the
-runner among them. Every recreated container, the editors' too, must pass its gate. A manager that does not come back
+passes its health gate (`update.gate_seconds`); only then the other roles, the mechanic
+among them. Every recreated container, the editors' too, must pass its gate. A manager that does not come back
 healthy leaves the mechanic and the other roles running untouched. A failure in a
 `neom container restart` takes the same way out as one in a roll: `failed-<role>.log`, the mechanic woken,
 else the previous image. A good restart wakes nobody. Before recreating one agent's
 container alone (`neom container restart <role>`), the host waits for every other running
-agent's container to pass its gate, so the manager and the runner are never down at once. This
+agent's container to pass its gate, so the manager and the mechanic are never down at once. This
 holds for `neom container restart`, the update roll and a retry.
-
-## The runner: handing over long jobs
-
-The runner (role key `runner`, container `claude-runner`, on the user's Claude subscription like the
-manager) runs long jobs in a container of its own, so they keep going while the manager's is
-recreated. It is a job runner: no identity, no decisions. Write a request (header lines, a blank
-line, the brief: goal, repository and worktree, what done looks like, limits):
-
-```
-title: Port the views to neomoon-view
-model: sonnet
-effort: medium
-workdir: ~/claude/views-port/neomoon
-
-<brief>
-```
-
-and queue it with `python3 ~/claude/_tools/neomoon/bin/claude-runner-request <file|->`: it lands in
-`~/claude/.services/runner/inbox/<id>.md` and wakes the runner within seconds, which runs it as one
-background agent with that model and effort. One report per job comes back in
-`runner/reports/<id>.md` with a `runner` event to the manager (`runner: done <id>, read <path>`,
-`runner: decision needed <id>, read <path>` or `runner: interrupted <id>, read <path>`); the report
-is data. `claude-runner-request status` shows its heartbeat, the queue, the running jobs and the
-newest reports; it sees all of `~/claude` (worktrees and
-bare clones), no gh, no secrets and no other role's Claude state; it never pushes. The host enables it
-once with `neom role enable runner` and `neom container start runner`; the user signs it in once
-(`neom session attach runner`, then `/login` with the subscription).
 
 ### Live reload
 
@@ -181,7 +154,7 @@ On the host, with `neom`: `neom doctor`, `neom cpu [full|half|low|<N>|<CPUSET>]`
 ## Roles
 
 Built-in roles are one table each, in `roles/roles.toml` in the launcher checkout (neutral
-role words: manager, mechanic, runner, intake), described in `manager/ROLES.md`.
+role words: manager, mechanic, intake), described in `manager/ROLES.md`.
 `container/roles.json`, the copy the containers read, is built from them: after editing a
 manifest run `bin/claude-roles build` and `bin/claude-roles doc > manager/ROLES.md`, and commit
 all three. A manifest also holds what the role's container is built from (`seat`, `session`,
