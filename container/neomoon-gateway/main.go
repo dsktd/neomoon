@@ -71,7 +71,7 @@ type Server struct {
 	uploads     string   // where /upload saves (uploadsDir): <dir>/<device>/<timestamp>-<name>
 	uploadMax   int64    // the byte cap of one upload; 0 is 25 MB
 	downloads   string   // where /download serves from, read-only
-	fileRoot    string   // the tree /file serves from, read-only (files.go): ~/claude
+	fileRoot    string   // the tree /picture serves from, read-only (picture.go): ~/claude
 	downloadMax int64    // the byte cap of one download; 0 is 200 MB
 	services    string   // the owners' sockets live under it (relay.go); empty is ~/claude/.services
 	termMirror  string   // the host terminal's mirror (term.go); empty is $NEOMOON_TERM_MIRROR or its default
@@ -183,7 +183,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/download", s.download)
 	mux.HandleFunc("/speed", s.speed)
 	mux.HandleFunc("/speed/log", s.speed)
-	mux.HandleFunc("/file", s.fileRoute)
 	mux.HandleFunc("/state/", s.stateRoute)
 	mux.HandleFunc("/roles", s.rolesRoute)
 	mux.HandleFunc("/op", s.opRoute)

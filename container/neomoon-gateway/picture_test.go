@@ -31,12 +31,14 @@ func TestPictureServesOnlyWhatAReplyShows(t *testing.T) {
 	link := "neomoon:open?path=" + url.PathEscape(shot)
 	text, git, svg, big := put("text.png", "words"), put("r/.git/a.png", png), put("a.svg", "<?xml version=\"1.0\"?>\n<svg/>"), put("big.png", png+string(make([]byte, pictureMax)))
 	user := put("user.png", png)
+	secret := filepath.Join(root, "secret.png")
+	os.Symlink(put("x/api.token", png), secret)
 	const sandboxed, climbs = "/home/role/claude/.services/shots/s.png", "/home/role/claude/../o.png"
 	put(".services/shots/s.png", png)
 	os.WriteFile(filepath.Join(filepath.Dir(root), "o.png"), []byte(png), 0o644)
 
 	reply := "see"
-	for _, p := range []string{link, text, esc, git, svg, big, "rel.png", sandboxed, climbs} {
+	for _, p := range []string{link, text, esc, git, svg, big, "rel.png", sandboxed, climbs, secret} {
 		reply += fmt.Sprintf("\n![c](%s)", p)
 	}
 	block := func(kind, text string) any {
@@ -78,6 +80,7 @@ func TestPictureServesOnlyWhatAReplyShows(t *testing.T) {
 		"text named .png":       {key, "manager", text, 415, ""},
 		"symlink out":           {key, "manager", esc, 403, ""},
 		"git":                   {key, "manager", git, 403, ""},
+		"a link to a secret":    {key, "manager", secret, 403, ""},
 		"too big":               {key, "manager", big, 413, ""},
 		"another host's role":   {key, "laptop:manager", link, 400, ""},
 	} {

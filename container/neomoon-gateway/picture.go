@@ -20,8 +20,9 @@ import (
 
 // GET /picture?role=<role>&id=<turn>.<sha256>: a picture that a reply of that turn shows, as
 // ![caption](target). The device sends no path, only the hash of the target as the reply has it: the
-// session's owner is asked for the turn, and what no reply names is not found. So a picture under
-// .services, which /file refuses, can be served here.
+// session's owner is asked for the turn, and what no reply names is not found. The named path is
+// resolved through symlinks before it is checked, so nothing outside the claude root (~/claude) and
+// nothing private below it can be reached.
 
 const (
 	pictureMax  = 8 << 20
@@ -32,10 +33,54 @@ var (
 	pictureIDRe     = regexp.MustCompile(`\A(t[0-9]{1,9})\.([0-9a-f]{64})\z`)
 	pictureTargetRe = regexp.MustCompile(`!\[[^\]\n]*\]\(([^) \t\n]+)\)`) // as neomoon-md--inline-re
 	pictureOpenRe   = regexp.MustCompile(`\A[a-z]+:open\?(?:[^#]*&)?path=([^&#]+)`)
-	pictureAllowed  = []string{".services"}
 	pictureTypes    = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 		".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml"}
 )
+
+// pictureDeniedDirs are path components that are never served; .services itself, directly below the
+// root, is no reason.
+var pictureDeniedDirs = map[string]bool{".bare": true, ".services": true, ".git": true, ".config": true, ".claude": true}
+
+// pictureRefusal says why rel (a cleaned, symlink-free path below the root) may not be served, or "".
+func pictureRefusal(rel string) string {
+	if rel == "." {
+		return "not a file"
+	}
+	parts := strings.Split(strings.TrimPrefix(rel, ".services/"), "/")
+	for _, p := range parts {
+		if pictureDeniedDirs[p] {
+			return "private path"
+		}
+	}
+	base := parts[len(parts)-1]
+	if strings.HasSuffix(base, ".token") || strings.HasSuffix(base, ".key") || base == ".env" || strings.HasPrefix(base, ".env.") {
+		return "secret file"
+	}
+	return ""
+}
+
+// resolvePicture maps the absolute PATH to a real file under root, or returns the refusal status.
+func resolvePicture(root, path string) (string, int, string) {
+	if strings.ContainsRune(path, 0) {
+		return "", http.StatusBadRequest, "picture: bad path"
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", http.StatusNotFound, "picture: no root"
+	}
+	real, err := filepath.EvalSymlinks(filepath.Clean(path))
+	if err != nil {
+		return "", http.StatusNotFound, "picture: no such file"
+	}
+	rel, err := filepath.Rel(realRoot, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", http.StatusForbidden, "picture: outside the claude directory"
+	}
+	if why := pictureRefusal(filepath.ToSlash(rel)); why != "" {
+		return "", http.StatusForbidden, "picture: " + why
+	}
+	return real, 0, ""
+}
 
 // pictureTarget is the target with the sha256 HASH in the text blocks of the owner's answer TURN, or "".
 func pictureTarget(turn []byte, hash string) string {
@@ -98,7 +143,7 @@ func pictureKind(ext string, body []byte) string {
 
 // readPicture reads the picture at PATH, or returns the refusal status.
 func (s *Server) readPicture(path string) (body []byte, kind string, code int, msg string) {
-	real, code, msg := resolveFile(s.fileRoot, path, pictureAllowed)
+	real, code, msg := resolvePicture(s.fileRoot, path)
 	if code != 0 {
 		return nil, "", code, msg
 	}
