@@ -1530,7 +1530,7 @@ fn wwhen(y: f32) -> f32 { return 0.5 - sin(asin(1.0 - 2.0 * clamp(y, 0.0, 1.0)) 
 // it after 0.7 s more.  Only the motes that can be near pl now are looked at
 fn wborn(pl: vec2<f32>, ab: vec2<f32>, tokens: i32, age: f32) -> f32 {
   let size = u_wd().x;
-  let room = 43.0 + 4.5 * size;
+  let room = 25.0 + 4.5 * size;
   let len = max(length(ab), 1.0);
   let along = dot(pl, ab) / len;
   if (along < -room || along > len + room || abs(pl.x * ab.y - pl.y * ab.x) / len > room) { return 0.0; }
@@ -1544,11 +1544,11 @@ fn wborn(pl: vec2<f32>, ab: vec2<f32>, tokens: i32, age: f32) -> f32 {
     if (s <= 0.0 || s >= 1.6) { continue; }
     let e = smoothstep(0.0, 0.9, s);
     let turn = clamp((s - 0.9) / 0.7, 0.0, 1.0);
-    let far = (16.0 + 26.0 * wrand(i, 2.0)) * (1.0 - smoothstep(0.0, 1.0, turn));
-    let d = pl - ab * (1.0 - e) - wring(i, 5.0 * turn, far) * e;
-    sum = sum + exp(-dot(d, d) / (4.6 * size * size)) * 0.75 * min(s / 0.1, 1.0);
+    let far = (10.0 + 14.0 * wrand(i, 2.0)) * (1.0 - smoothstep(0.0, 1.0, turn));
+    let d = pl - ab * (1.0 - e) - wring(i, 2.5 * turn, far) * e;
+    sum = sum + exp(-dot(d, d) / (4.6 * size * size)) * 0.4 * min(s / 0.1, 1.0);
   }
-  return min(sum, 1.1);
+  return min(sum, 0.6);
 }
 
 // the end of a subagent's wisp: it unwinds into n motes, one for each 1000 tokens it used, that circle out and rise
