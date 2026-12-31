@@ -364,6 +364,7 @@ class Row(unittest.TestCase):
         if not (role / "claude").is_symlink():
             (role / "claude").symlink_to(self.claude)
         args = ["bwrap", "--unshare-user", "--uid", "1000", "--gid", "100", "--die-with-parent", "--tmpfs", "/"]
+        args += [] if made.get("network", True) else ["--unshare-net"]
         for top in sorted(Path("/").iterdir()):
             if top.is_symlink():
                 args += ["--symlink", os.readlink(top), str(top)]
@@ -425,6 +426,7 @@ class Errwatch(Row):
             made = json.loads(service.spec("errwatch", base, "plain").read_text())
         self.assertEqual(made["program"][0], "/bin/sh")
         self.assertEqual(made["role"], "errwatch")
+        self.assertIs(made["network"], False)
         for none in ("claude", "model", "prompt"):
             self.assertNotIn(none, made)
         self.assertNotIn("/opt/claude", " ".join(made["ro"]))
@@ -529,7 +531,7 @@ class UsageDb(Row):
         made = service.usage_db(self.base)
         self.mounted(made["ro"] + made["rw"])
         self.assertEqual(made["rw"], [str(self.own)])
-        self.assertNotIn("ports", made)
+        self.assertIs(made["network"], False)
         manager, mechanic = self.v2 / "manager/home/.claude", self.old / "mechanic/claude"
         self.assertEqual(
             sorted(made["ro"]),
@@ -617,6 +619,7 @@ class Docs(Row):
         ro = made["ro"]
         self.mounted([entry for entry in ro + made["rw"] if not entry.endswith("shims/neomoon-doctor")])
         self.assertEqual(made["rw"], [str(self.svc / "docs")])
+        self.assertIs(made["network"], False)
         sources = "tasks/records reviews approve/requests ask/pending look warnings emacs identities/roles.json"
         for path in [*(self.svc / name for name in sources.split()), self.claude / "context", self.svc / "docs/run"]:
             self.assertIn(str(path), ro)
@@ -748,6 +751,26 @@ class HostCommits(Row):
             self.assertIn(str(self.svc / path), made["ro"])
         self.assertIn(f"{self.base}/nothing:{self.svc}/mechanic/stream/in", made["ro"])
         self.assertIn(f"{self.base}/empty:{self.svc}/bus/editor/rpc", made["ro"])
+        self.assertIs(made["network"], False)
+
+    @unittest.skipUnless(shutil.which("bwrap"), "no bwrap")
+    def test_without_a_network_it_reaches_the_units_socket(self):
+        made = self.made()
+        made["ro"] = [entry for entry in made["ro"] if ":/run/" not in entry]  # `inside` has the machine's /run
+        path = str(self.svc / "remote-run/sock")
+        with socket.socket(socket.AF_UNIX) as unit, socket.socket() as port:
+            for server, address in ((unit, path), (port, ("127.0.0.1", 0))):
+                server.bind(address)
+                server.listen()
+
+            def reached(family, address):
+                code = f"import socket; socket.socket(socket.{family}).connect({address!r})"
+                return self.inside(made, sys.executable, "-I", "-c", code)
+
+            done = reached("AF_UNIX", path)
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            # its loopback is its own
+            self.assertIn("ConnectionRefusedError", reached("AF_INET", port.getsockname()).stderr)
 
     def test_of_the_checkout_it_has_the_git_data_alone_and_only_to_read(self):
         ro = self.made()["ro"]
@@ -1306,6 +1329,7 @@ class Haiku(Row):
         self.assertEqual(made["rw"], [str(own)])
         code = [str(own / name) for name in ("hidden", "run", "serve.py")]
         self.assertEqual(made["ro"], [f"{service.LAUNCHER}/container:/opt/neomoon", f"{self.base}/nothing:{own}/env", *code])
+        self.assertNotIn("network", made)  # claude needs it
         self.assertFalse((self.v2 / "services/haiku").exists())  # a spec alone takes no sign-in
 
     def test_its_spec_has_claude_as_a_file_that_its_program_starts(self):
@@ -1355,6 +1379,7 @@ class Agentstats(Row):
         made = service.agentstats(self.base)
         self.mounted(made["ro"] + made["rw"])
         self.assertEqual(made["rw"], [str(self.svc / "agentstats")])
+        self.assertIs(made["network"], False)
         read = "errwatch tasks/records neomoon/merge-queue usage-db agentstats/collect.py agentstats/run"
         self.assertEqual(
             sorted(made["ro"]),
@@ -1429,6 +1454,7 @@ class Alarms(Row):
     def made(self, row):
         made = row(self.base)
         self.mounted(made["ro"] + made["rw"])
+        self.assertIs(made["network"], False)
         return made["ro"], sorted(str(Path(p).relative_to(self.svc)) for p in made["rw"])
 
     def check(self, name, **stubs):

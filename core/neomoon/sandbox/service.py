@@ -113,6 +113,7 @@ def errwatch(base):
     return {
         "ro": [str(real(path)) for path in dict.fromkeys(ro)] + masks,
         "rw": [str(real(path)) for path in rw],
+        "network": False,
         "env": trial.stand_in(),
         "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
     }
@@ -135,6 +136,7 @@ def usage_db(_):
     return {
         "ro": ro,
         "rw": [str(real(SERVICES / "usage-db"))],
+        "network": False,
         "limits": {"memory": "2G", "tasks": 128, "cpus": "0-1"},
     }
 
@@ -156,6 +158,7 @@ def agentstats(base):
         "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro)]
         + bare_of_settings(base, clone, ("objects", "refs")),
         "rw": [str(real(path)) for path in ours("agentstats")],
+        "network": False,
         # git is asked at the clone, where only our settings are
         "env": {"NEOMOON_REPO": str(clone), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"},
         "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
@@ -174,6 +177,7 @@ def budget_governor(base):
     return {
         "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro), *sessions(base)],
         "rw": [str(real(path)) for path in ours("budget-governor", "usage-db", f"bus/{speaker()}")],
+        "network": False,
         "env": trial.stand_in(),
         "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
     }
@@ -195,6 +199,7 @@ def scheduler(base):
     return {
         "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro), f"{base}/nothing:{real(token)}"],
         "rw": [str(real(path)) for path in rw],
+        "network": False,
         "env": trial.stand_in(),
         "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
     }
@@ -225,6 +230,7 @@ def docs(base):
     return {
         "ro": masks + [str(real(path)) for path in ro],
         "rw": [str(real(path)) for path in ours("docs")],
+        "network": False,  # its sockets have a path, by which the gateway reaches them all the same
         "env": env,
         "limits": {"memory": "512M", "tasks": 256, "cpus": "0-1"},
     }
@@ -256,6 +262,7 @@ def host_commits(base):
     return {
         "ro": [str(real(path)) for path in ro] + [str(path) for path in streams] + masks,
         "rw": [str(real(path)) for path in rw],
+        "network": False,  # neomoon-run reaches the other hosts for it
         "env": env | trial.stand_in(),
         "limits": {"memory": "1G", "tasks": 256, "cpus": "0-1"},
     }

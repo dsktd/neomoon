@@ -774,6 +774,9 @@ the container's copy runs, and holds a lock (`turn`) while it works, by which `c
 `only` says `2.0` and nothing runs there, the service stands still: 2.0 tries again with its pauses and tells of the third failure,
 and for `errwatch` the mechanic's gauge finds that no scan worked.
 
+None of them but `take-in` and `haiku` has a network there. `host-commits` still reaches the other hosts, through the socket of
+`neomoon-run`.
+
 Its sandbox (`errwatch()` in the script) has the logs of the services one by one, never their folders, which hold keys. A
 service that is new since then is watched after another call of the command. One that was retired since then keeps
 errwatch from starting again until that call. Its own output goes to its `log` as before, with the lines
