@@ -120,8 +120,9 @@ agent that is off here or not reachable nothing is sent: the card says so and ke
 No line above the card moves, and it stays where it is when the agent it is under goes off. Without a card on screen the line of point is held so
 (`neomoon-embed--hold`), unless the window rests at the end. A view has a card by the property `neomoon-embed-card` of its name and `neomoon-embed-card-nodes`.
 While a frame shows the timeline, one line is at its foot (`neomoon-timeline-foot`, in the foot region; `q` in it closes it until the timeline is opened again):
-a toggle for each agent in the order of the tabs, with its colour, name, state (`!` waits for you, `…` works) and unread count, dimmed when it is off; then the notice
-(what presses on the machine, else the last message) and what is left of the plan, both as the tab bar has them. A click, or RET on it, switches the agent on or off;
+a toggle for each agent in the order of the tabs, with its colour, name, state (`!` waits for you, `…` works) and unread count, dimmed when it is off; then the notices
+(what presses on the machine, the last message) and what is left of the plan, as the tab bar has them, which leaves them out while a view in its frame says them
+(the property `neomoon-preset-tells` of the view's name). A click, or RET on it, switches the agent on or off;
 `t` in the timeline asks for one. Where the toggles do not fit, agents that are off and have nothing to say are `+N`, then names are cut to two letters, then others that
 do not wait for you are in `+N` too, those that are off first. On a phone the foot is the compose box, and there is no such line. The list is `on` in the document
 `ui/timeline/ID` (ID `main`; no list: all, a new agent too), kept over a reload, until the editor restarts. Where an agent's earlier turns are not

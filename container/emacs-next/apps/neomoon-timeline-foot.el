@@ -8,10 +8,11 @@
 ;;; Commentary:
 
 ;; One line in the foot region, only while its frame shows a timeline (`neomoon-timeline'): a
-;; toggle for each agent, the notice, and what is left of the plan, the last two as the tab bar
-;; has them.  A toggle has the agent's colour and name, its state and its unread replies; that of
-;; an agent that is off is dimmed.  Where they do not fit, those that are off and have nothing to
-;; say are a number, then names are cut; never is one that waits for the user a number.
+;; toggle for each agent, the notices, and what is left of the plan, the last two as the tab bar
+;; has them; that leaves them out while this line is there.  A toggle has the agent's colour and
+;; name, its state and its unread replies; that of an agent that is off is dimmed.  Where they do
+;; not fit, those that are off and have nothing to say are a number, then names are cut; never is
+;; one that waits for the user a number.
 ;;
 ;; The line is a view, drawn after each flush: what it says comes from many documents, and only a
 ;; difference draws.  Its window comes and goes by `neomoon-region-buffer-functions'.  Where the
@@ -32,14 +33,14 @@
   (seq-find (lambda (w) (eq (neomoon-view-name (window-buffer w)) 'timeline)) (window-list nil 'no-minibuf)))
 
 (defun neomoon-timeline-foot--nodes (id)
-  "The one node of the line of the timeline ID: (ROOM AGENTS NOTICE USAGE).
+  "The one node of the line of the timeline ID: (ROOM AGENTS NOTICES USAGE).
 An agent is (ROLE NAME COLOUR ON MARK UNREAD WAITS), in the order of the tabs."
   (let ((on (neomoon-timeline--on id)) (roles (neomoon-timeline--roles)))
     `(("foot" ,(neomoon-widget-room)
        ,(cl-loop for role in (neomoon-board-session-roles) when (member role roles)
                  collect (pcase-let ((`(,mark ,unread ,waits . ,_) (neomoon-preset--role-tabs-state role)))
                            (list role (neomoon-role-name role) (neomoon-role-colour role) (and (member role on) t) mark unread waits)))
-       ,(car (append (neomoon-preset--machine-tab) (neomoon-edge-message-tab)))
+       ,(append (neomoon-preset--machine-tab) (neomoon-edge-message-item))
        ,neomoon-preset--usage-now))))
 
 (defun neomoon-timeline-foot--run (action)
@@ -91,14 +92,20 @@ the names, others that are off, others that do not wait for the user."
                            text))
     text))
 
+(defconst neomoon-timeline-foot-notice 10
+  "The columns the toggles leave to the notices: a warning's.
+More is cut to what is free.")
+
 (defun neomoon-timeline-foot--draw (data _id)
   "The line of DATA, as `neomoon-timeline-foot--nodes' has it."
-  (pcase-let* ((`(,room ,agents ,notice ,_) data)
+  (pcase-let* ((`(,room ,agents ,notices ,_) data)
                (usage (mapconcat #'neomoon-timeline-foot--piece (neomoon-preset--usage-tab) ""))
-               (toggles (neomoon-timeline-foot--toggles agents (- room (string-width usage) 1)))
-               (left (- room (string-width toggles) (string-width usage) 4)))
+               (notice (mapconcat #'neomoon-timeline-foot--piece notices "  "))
+               (room (- room (string-width usage) 1))
+               (toggles (neomoon-timeline-foot--toggles agents (if notices (- room 3 (min (string-width notice) neomoon-timeline-foot-notice)) room)))
+               (left (- room (string-width toggles) 3)))
     (concat toggles
-            (and notice (> left 8) (concat "  " (truncate-string-to-width (neomoon-timeline-foot--piece notice) left nil nil "…")))
+            (and notices (> left 0) (concat "  " (truncate-string-to-width notice left nil nil "…")))
             (propertize " " 'display `(space :align-to (- right ,(1+ (string-width usage)))))
             usage)))
 
@@ -108,6 +115,8 @@ the names, others that are off, others that do not wait for the user."
   :draw #'neomoon-timeline-foot--draw
   :keys (define-keymap "RET" #'neomoon-widget-press "TAB" #'neomoon-transcript-button-next "<backtab>" #'neomoon-transcript-button-previous
           "t" #'neomoon-timeline-toggle))
+
+(put 'timeline-foot 'neomoon-preset-tells t)
 
 (declare-function evil-define-key* "evil-core")
 (with-eval-after-load 'evil
@@ -142,7 +151,7 @@ timeline is opened again."
         (unless shown (setq neomoon-region--hidden (delq 'foot neomoon-region--hidden)))
         (unless (eq (and shown t) (and window t))
           (neomoon-region-place 'foot)
-          (neomoon-timeline-foot--update))))))
+          (neomoon-edge--draw))))))   ; the tab bar too: it says less or more now
 
 (defun neomoon-timeline-foot--start ()
   "Watch for a timeline, and give one that is open its line.

@@ -465,11 +465,18 @@ runs out before the reset), blue normal, green burn."
                                (propertize (concat " · " time " ") 'face (neomoon-preset--tab-face '(neomoon-time))))
                       neomoon-preset-usage-toggle :help ,help)))))
 
+(defun neomoon-preset-told-p ()
+  "Whether a view in this frame has the bar's notices and the plan itself.
+The name of such a view has the property `neomoon-preset-tells'."
+  (seq-some (lambda (w) (get (neomoon-view-name (window-buffer w)) 'neomoon-preset-tells)) (window-list nil 'no-minibuf)))
+
 (defun neomoon-preset-slot-tab ()
   "The end of the tab bar: what presses on the machine, the plan, the slot's name.
+The first two are not said twice in a frame (`neomoon-preset-told-p').
 The name is yellow with live code, else green: the slots look alike
 otherwise, and a glance at the bar tells them apart."
-  (append (neomoon-preset--machine-tab) (neomoon-preset--usage-tab) (neomoon-preset--slot-name-tab)))
+  (append (unless (neomoon-preset-told-p) (append (neomoon-preset--machine-tab) (neomoon-preset--usage-tab)))
+          (neomoon-preset--slot-name-tab)))
 
 (defun neomoon-preset--machine-tab ()
   "What presses on the machine as an item of the tab bar."

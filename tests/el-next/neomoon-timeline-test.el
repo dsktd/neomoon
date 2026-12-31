@@ -431,10 +431,16 @@ where that node is on the screen."
     (should (string-match-p "Ant.*Saved.*74" (line)))
     (setq neomoon-preset--machine-now '("disk low" "9 GB of disk left" nil))
     (neomoon-state-flush)
-    (should (string-match-p "disk low" (line)))
-    (setq room 40)
+    (should (string-match-p "Ant.*disk low  Saved.*74" (line)))
+    ;; the names give way, not the warning
+    (setq room 44)
     (neomoon-state-flush)
-    (should (string-match-p "Ant.*74 · 3d\\'" (line)))))
+    (should (string-match-p "Be .*An .*disk low.*74 · 3d\\'" (line)))
+    ;; the tab bar has them when this line does not
+    (cl-flet ((bar () (mapcar #'car (append (neomoon-edge-message-tab) (neomoon-preset-slot-tab)))))
+      (should-not (seq-intersection (bar) '(neomoon-edge-message neomoon-machine neomoon-usage)))
+      (with-selected-window (shown) (neomoon-view-hide))
+      (should (equal (take 3 (bar)) '(neomoon-edge-message neomoon-machine neomoon-usage))))))
 
 (ert-deftest neomoon-timeline-foot-too-narrow-folds-the-quiet-that-are-off-never-one-that-waits ()
   (neomoon-timeline-test--foot

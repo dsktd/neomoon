@@ -58,7 +58,11 @@
     t))
 
 (defun neomoon-edge-message-tab ()
-  "The tab bar's message."
+  "The tab bar's message, unless this frame says it elsewhere."
+  (unless (neomoon-preset-told-p) (neomoon-edge-message-item)))
+
+(defun neomoon-edge-message-item ()
+  "The message as an item of the tab bar."
   (and neomoon-edge--message
        `((neomoon-edge-message menu-item ,(concat "   " (propertize neomoon-edge--message 'face 'neomoon-time)) ignore))))
 
@@ -93,8 +97,8 @@
 (defun neomoon-edge--draw ()
   "Draw the bar again where it is."
   (pcase (neomoon-edge-side)
-    ('top (force-mode-line-update t))
-    ('bottom (neomoon-edge--row (neomoon-edge-line))))
+    ('bottom (neomoon-edge--row (neomoon-edge-line)))
+    (_ (force-mode-line-update t)))
   (run-hooks 'neomoon-edge-draw-hook))
 
 
