@@ -24,7 +24,7 @@
   '(:cols (:time 7 :dot 9 :text 9 :speaker 19 :name 9 :sign 3)
     :cols-narrow (:time 0 :dot 2 :text 2 :speaker 2 :name 16 :sign 3)
     :fold (:long 12 :folded 5)
-    :glyph (:dot "●" :gutter "│" :agent "◆" :workflow "◆◆" :step "└" :command "$" :running "⋮"
+    :glyph (:dot "●" :to "‹" :gutter "│" :agent "◆" :workflow "◆◆" :step "└" :command "$" :running "⋮"
             :ask "?" :pending "◌" :queued "∥" :busy "…" :more "⋯" :bar "▰" :bar-off "▱"
             :ok "✓" :fail "✗"
             :new-bar "┃" :new-cap "┏" :read "○" :wait "⏸")
@@ -35,8 +35,9 @@ A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.
 :receiver is the RATIO of a role's own colour, which no palette has.")
 
 (defconst neomoon-transcript-tokens-several
-  (plist-put (copy-sequence neomoon-transcript-tokens) :cols '(:time 7 :dot 9 :text 9 :speaker 22 :name 14 :sign 3))
-  "The tokens where several agents are read together: room for `NAME ‹ NAME'.")
+  (plist-put (copy-sequence neomoon-transcript-tokens) :cols '(:time 15 :dot 17 :text 17 :speaker 27 :name 9 :sign 3))
+  "The tokens where several agents are read together: left of the line has room
+for who got a message.")
 
 (defvar neomoon-region-shape)
 
@@ -46,6 +47,11 @@ In the narrow shape (a phone) the columns are :cols-narrow: text to the edge."
   (plist-get (plist-get neomoon-transcript-tokens
                         (if (and (eq group :cols) (eq (bound-and-true-p neomoon-region-shape) 'narrow)) :cols-narrow group))
              key))
+
+(defun neomoon-transcript--name-width (name)
+  "The columns NAME takes: names can be larger than the text."
+  (let ((scale (if (display-graphic-p) (face-attribute 'neomoon-name :height) 1)))
+    (ceiling (* (if (floatp scale) scale 1) (string-width name)))))
 
 (defun neomoon-transcript-glyph (key) "The glyph KEY." (neomoon-transcript-token :glyph key))
 

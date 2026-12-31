@@ -678,7 +678,7 @@ where that node is on the screen."
 (defun neomoon-timeline-test--card ()
   "What the open card names and says, (NAME TEXT), or nil when it is closed."
   (when-let* ((bounds (neomoon-embed--bounds)) (margin (neomoon-test-visible (get-text-property (car bounds) 'line-prefix))))
-    (list (and (string-match "\\(\\w+\\) ‹ You" margin) (match-string 1 margin)) (neomoon-embed--text))))
+    (list (and (string-match "\\(\\w+\\) ● +You" margin) (match-string 1 margin)) (neomoon-embed--text))))
 
 (defmacro neomoon-timeline-test--saying (&rest body)
   "Run BODY in the timeline with evil on; `said' has what was sent, (ROLE . TEXT), the last first."
@@ -760,7 +760,7 @@ where that node is on the screen."
     (neomoon-ui-set "ops" '(((id . "q") (role . "bee") (op . "say") (text . "wait") (state . failed) (error . "refused"))))
     (should (equal (last (neomoon-timeline-test--keys)) '("op:q")))
     (should (string-match-p "wait\n.*not sent: refused" (neomoon-test-visible (buffer-string))))
-    (should (string-search "Bee ‹ You" (neomoon-test-visible (get-text-property (neomoon-view-pos "op:q") 'line-prefix))))
+    (should (string-search "Bee ◌ You" (neomoon-test-visible (get-text-property (neomoon-view-pos "op:q") 'line-prefix))))
     ;; answered before it has arrived: the card goes with it
     (goto-char (point-max)) (neomoon-embed-card)
     (should (equal neomoon-embed--place "op:q"))
