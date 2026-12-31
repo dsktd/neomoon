@@ -526,6 +526,20 @@
         (run ?\d 'delete-backward-char)
         (should (equal counts (list m m)))))))
 
+(ert-deftest neomoon-scroll-margin-moves-through-a-picture-a-line-at-a-time ()
+  "A picture as one line moved the window by all of it at once (the user, 12-31)."
+  (neomoon-frame-test--margin 200
+    (at 100)
+    (cl-letf (((symbol-function 'image-size) (lambda (&rest _) '(300 . 400))) ((symbol-function 'frame-char-height) (lambda (&rest _) 20)))
+      (insert (neomoon-transcript--image-rows '(image :type png :file "/a.png") nil) "\n"))
+    (at 90) (set-window-start nil (point)) (run ?j)
+    (dolist (step '(1 -1))
+      (dotimes (_ 40)                     ; the picture's 19 rows and lines on both sides
+        (let ((start (top)) (line (line-number-at-pos)))
+          (forward-line step) (run ?j)
+          (should (= (line-number-at-pos) (+ line step)))
+          (should (<= 0 (* step (- (top) start)) 1)))))))
+
 (ert-deftest neomoon-scroll-margin-leaves-the-wheel-and-scroll-commands-alone ()
   (neomoon-frame-test--margin 200
     (at 100) (set-window-start nil (point))

@@ -67,8 +67,8 @@ That is an overlay's string, or an image or a string in place of blanks."
                (overlays-in beg end))
       (cl-loop with p = beg while (< p end)
                for d = (get-char-property p 'display) for q = (next-single-char-property-change p 'display nil end)
-               thereis (and (or (stringp d) (memq (car-safe d) '(image slice)))
-                            (string-blank-p (buffer-substring-no-properties p q)))
+               thereis (and (or (stringp d) (eq (car-safe d) 'image) (eq (car-safe (car-safe d)) 'slice))
+                            (string-match-p "\\`[ \t\n\u00a0]*\\'" (buffer-substring-no-properties p q)))
                do (setq p q))))
 
 (defun neomoon-play--spans (beg end)

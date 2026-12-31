@@ -1147,20 +1147,42 @@ a known type under `neomoon-root' counts, and only where the host's files are."
               ((file-in-directory-p file (file-truename neomoon-root))))
     file))
 
+(defun neomoon-transcript--image-rows (image frame)
+  "IMAGE as text lines on FRAME, each a slice of it about a line high.
+Point and the window so move through a picture as through text.  One whose
+size is not known here is no higher than a line."
+  (let* ((line (frame-char-height frame))
+         (up (or (ignore-errors (aref (font-info (face-font 'default frame) frame) 8)) (* 0.8 line)))
+         ;; A row is a pixel or more higher than its margin's text, which so never makes it higher
+         ;; than its slice (a gap), whatever way the ascent, a whole percentage, is rounded.
+         (image (append image (list :ascent (round (* 100 (+ up 0.5)) (1+ line)))))
+         (size (ignore-errors (image-size image t frame)))
+         (rows (max 1 (/ (or (cdr size) 0) (1+ line))))
+         (edge (lambda (row) (/ (* row (cdr size)) rows))))
+    (mapconcat (lambda (row)      ; not a space: a message's blank ends are dropped
+                 (propertize "\u00a0" 'display
+                             (if size `((slice 0 ,(funcall edge row) ,(car size) ,(- (funcall edge (1+ row)) (funcall edge row))) ,image)
+                               (cons 'image (plist-put (copy-sequence (cdr image)) :max-height line)))))
+               (number-sequence 0 (1- rows)) (propertize "\n" 'line-height t))))
+
 (defun neomoon-transcript-inline-image (caption target)
   "The picture TARGET over CAPTION, in a reply; nil when it is not drawn."
   (when-let* (((car neomoon-widget-context)) (file (neomoon-transcript--inline-image-file target)))
     (let* ((windows (neomoon-widget-readers))
+           (frame (if windows (window-frame (car windows)) (or (seq-find #'display-graphic-p (frame-list)) (selected-frame))))
            (size (lambda (of-window of-frame)
                    (if windows (apply #'min (mapcar (lambda (w) (funcall of-window w t)) windows))
-                     (funcall of-frame)))))
+                     (funcall of-frame frame))))
+           (margin (* (neomoon-transcript-token :cols :text) (frame-char-width frame))))
       (concat (propertize
-               " " 'neomoon-image file 'help-echo file
-               'display (list 'image :file file :ascent 'center
-                              :type (cdr (assoc (downcase (file-name-extension file)) neomoon-transcript--inline-image-types))
-                              :max-width (max 50 (- (funcall size #'window-body-width #'frame-pixel-width) 16))
-                              :max-height (max 50 (round (* neomoon-transcript-inline-image-max-height
-                                                            (funcall size #'window-body-height #'frame-pixel-height))))))
+               (neomoon-transcript--image-rows
+                (list 'image :file file
+                      :type (cdr (assoc (downcase (file-name-extension file)) neomoon-transcript--inline-image-types))
+                      :max-width (max 50 (- (funcall size #'window-body-width #'frame-pixel-width) margin 16))
+                      :max-height (max 50 (round (* neomoon-transcript-inline-image-max-height
+                                                    (funcall size #'window-body-height #'frame-pixel-height)))))
+                frame)
+               'neomoon-image file 'help-echo file)
               "\n" (propertize caption 'face 'neomoon-time)))))
 
 (defun neomoon-transcript-inline-image-open ()

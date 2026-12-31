@@ -254,7 +254,7 @@ LABEL of the drawn string TEXT; `seen' is TEXT as a reader sees it."
   (neomoon-fences-test--mermaid-with '("sh" "-c" "cp \"$4\" \"$6\"" "x")
     (should (string-match-p "graph TD" (neomoon-md-render neomoon-fences-test--mermaid-text)))
     (neomoon-fences-test--mermaid-wait (lambda () (> neomoon-fences-test--mermaid-draws 0)))
-    (let* ((s (neomoon-md-render neomoon-fences-test--mermaid-text)) (at (string-match " \nmermaid" s)))
+    (let* ((s (neomoon-md-render neomoon-fences-test--mermaid-text)) (at (string-match "\u00a0\nmermaid" s)))
       (should at)
       (should (eq (car (get-text-property at 'display s)) 'image))
       (should (eq (plist-get (cdr (get-text-property at 'display s)) :type) 'svg)))))

@@ -403,8 +403,8 @@
           (write-region "x" nil (expand-file-name "shots/a.txt" neomoon-root) nil 'silent)
           (let* ((neomoon-widget-context '("r" . "m1"))
                  (s (neomoon-md-render (format "look\n![the login](%s)" file)))
-                 (at (string-match " \nthe login" s)) (spec (get-text-property at 'display s)))
-            (should (equal (substring-no-properties s) "look\n \nthe login"))
+                 (at (string-match "\u00a0\nthe login" s)) (spec (get-text-property at 'display s)))
+            (should (equal (substring-no-properties s) "look\n\u00a0\nthe login"))
             (should (eq (car spec) 'image))
             (should (equal (plist-get (cdr spec) :file) (file-truename file)))
             (should (eq (plist-get (cdr spec) :type) 'png))
@@ -424,6 +424,49 @@
           ;; text that is not a reply draws no picture
           (should (string-match-p "image not reachable" (neomoon-md-render (format "![c](%s)" file)))))
       (delete-directory neomoon-root t) (delete-file out))))
+
+
+;; Batch Emacs measures no image: SIZE stands for `image-size', nil for one that fails.
+(defmacro neomoon-transcript-test--picture (size caption &rest body)
+  "Run BODY with `s' the drawing of a picture of SIZE over CAPTION, in lines 20 pixels high."
+  (declare (indent 2))
+  `(let* ((neomoon-root (make-temp-file "nmimage" t)) (neomoon-transport 'local) (neomoon-widget-context '("r" . "m1"))
+          (file (expand-file-name "a.png" neomoon-root)))
+     (unwind-protect
+         (cl-letf (((symbol-function 'image-size) (lambda (&rest _) (or ,size (error "No window system"))))
+                   ((symbol-function 'frame-char-height) (lambda (&rest _) 20)))
+           (write-region "x" nil file nil 'silent)
+           (let ((s (neomoon-transcript-inline-image ,caption file))) ,@body))
+       (delete-directory neomoon-root t))))
+
+(defun neomoon-transcript-test--rows (s)
+  "The display of each row of the picture in S."
+  (cl-loop for line in (split-string s "\n") for d = (and (not (string-empty-p line)) (get-text-property 0 'display line)) when d collect d))
+
+(ert-deftest neomoon-transcript-inline-a-tall-picture-is-rows-of-a-line-each ()
+  "One line of 60 % of the window locked the scrolling to it (the user, 12-31)."
+  (neomoon-transcript-test--picture '(300 . 407) "cap"
+    (let* ((rows (neomoon-transcript-test--rows s)) (slices (mapcar #'car rows)) (y 0))
+      (should (= (length rows) 19))
+      (dolist (slice slices)              ; whole pixels, each row from where the last ended
+        (pcase-let ((`(slice 0 ,top 300 ,height) slice))
+          (should (eql top y)) (should (<= 21 height 22)) (setq y (+ top height))))
+      (should (= y 407))
+      (should (cl-every (lambda (r) (eq (cadr r) (cadr (car rows)))) rows))   ; one image, loaded once
+      (dotimes (i (string-search "\ncap" s))
+        (should (equal (get-text-property i 'neomoon-image s) (file-truename file)))))))
+
+(ert-deftest neomoon-transcript-inline-a-picture-of-unknown-size-is-no-taller-than-a-line ()
+  (neomoon-transcript-test--picture nil "cap"
+    (let ((rows (neomoon-transcript-test--rows s)))
+      (should (= (length rows) 1))
+      (should (eq (caar rows) 'image))
+      (should (= (plist-get (cdar rows) :max-height) 20)))))
+
+(ert-deftest neomoon-transcript-inline-a-reply-keeps-the-picture-at-its-ends ()
+  "The blank ends of a message are dropped; a picture's rows are not blank."
+  (neomoon-transcript-test--picture '(300 . 407) ""
+    (should (= (length (neomoon-transcript-test--rows (neomoon-transcript-logged (concat s "\n") nil "12:00" "o" "x"))) 19))))
 
 
 ;;;; Transcript
