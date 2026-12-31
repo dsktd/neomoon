@@ -22,6 +22,7 @@ back, a session or screen that is gone, something false shown as true). Those ge
 | something else that used what you changed         | the skill `trace-paths`                                                            |
 | settings, packages, permissions, paths            | the same thing on the real machine or in a copy with its settings                  |
 | what the user sees                                | look at it: the live editor, a picture, the phone                                  |
+| whether a new version of a view beats today's     | both in one Emacs: skill `neomoon`, `reference/emacs.md`, "Two versions"           |
 | a switch, migration or script that runs only once | stand-ins for its commands, for each step that can fail, then the real run watched |
 
 ## 3. Make the test able to fail

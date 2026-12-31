@@ -69,6 +69,26 @@ and runs from source (`docs/emacs-next.md`, "The compiled copy").
 
 Builds and tests: `compile_start` runs one as a job in the editor daemon, `compile_result` gives its exit status and the tail of its output.
 
+### Two versions side by side (shorthands)
+
+To compare a changed app with today's in one Emacs, load the changed files under a second name. Emacs renames the symbols
+as it reads the file; the code stays as it is, and only this goes at the end of a copy of each file:
+
+```elisp
+;; Local Variables:
+;; read-symbol-shorthands: (("neomoon-transcript" . "trial-neomoon-transcript") ("transcript" . "trial-transcript") ("catchup" . "trial-catchup"))
+;; End:
+```
+
+- Name every prefix the files define, also the short names of views and commands (`transcript`): one left out
+  overwrites the original. All files of the app get the same line, and are loaded together.
+- Load with `load`, which reads that line. Then `trial-neomoon-transcript-open` opens the second one.
+- Only symbols are renamed. A name in a string, one built at run time, or a view another file asks for by name (the message
+  box asks for `transcript`) still means the original: bring that file along or change it in the copy.
+- Hooks, timers and advice that the files add run for both. Check that the original kept its functions, view and keys.
+- Tried on the transcript in batch GNU Emacs only (2026-12-31), not in Neomacs. Until there is a command for it (tracker 241),
+  do it in a test Emacs (`bin/neom-ert`), never in a slot.
+
 ### Code editing
 
 The app `neomoon-edit` (on by default; `C-c n E` or the setting `neomoon-edit`, at once, no restart) gives the user code
