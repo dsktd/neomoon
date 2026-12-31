@@ -398,6 +398,21 @@ answers, `on' puts point on a row and `asked' collects the confirms."
           (should (looking-at-p "\\*\\* DROP Not this"))
           (kill-buffer))))))
 
+(ert-deftest neomoon-board-queue-a-link-or-a-pipe-is-not-the-tracker ()
+  (neomoon-board-queue-test--with
+    (let ((file (neomoon-root-file "context/tracker.org"))
+          (other (neomoon-root-file "other"))
+          (today (format-time-string "%Y-%m-%d")))
+      (make-directory (file-name-directory file) t)
+      (write-region (neomoon-board-queue-test--org today today) nil other nil 'silent)
+      (make-symbolic-link other file)
+      (should-not (neomoon-board--queue-closed file))
+      (should-error (neomoon-board-queue-visit-entry "43") :type 'user-error)
+      (delete-file file)
+      (should (eq 0 (call-process "mkfifo" nil nil nil file)))
+      (should-not (neomoon-board--queue-closed file))
+      (should-error (neomoon-board-queue-visit-entry "43") :type 'user-error))))
+
 (ert-deftest neomoon-board-queue-a-remote-client-reads-the-served-map-and-changes-nothing ()
   (neomoon-board-queue-test--with
     (let ((neomoon-transport 'remote))

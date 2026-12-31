@@ -1039,6 +1039,11 @@ default agent type when the entry has none."
 
 ;; DONE TODAY
 
+(defun neomoon-board--queue-plain-p (file)
+  "Non-nil when FILE is a regular file and no link.
+Agents can write the tracker: a pipe there would block the editor."
+  (and (file-regular-p file) (not (file-symlink-p file))))
+
 (defun neomoon-board--queue-closed (file)
   "The DONE and DROP entries of the Org FILE closed today or yesterday.
 Each has id, title, repo, state and closed, the day as YYYY-MM-DD."
@@ -1046,7 +1051,7 @@ Each has id, title, repo, state and closed, the day as YYYY-MM-DD."
                     (format-time-string "%Y-%m-%d" (time-subtract nil 86400))))
         repo entries)
     (with-temp-buffer
-      (insert (neomoon-source-text file))
+      (when (neomoon-board--queue-plain-p file) (insert (neomoon-source-text file)))
       (goto-char (point-min))
       (while (re-search-forward
               "^\\(?:\\* +\\(.*\\)\\|\\*\\* \\(DONE\\|DROP\\) +\\(?:\\[#.\\] +\\)?\\(.*?\\)\\(?: +:[[:alnum:]_@:]+:\\)?\\)$"
@@ -1109,8 +1114,9 @@ Each has id, title, repo, state and closed, the day as YYYY-MM-DD."
 
 (defun neomoon-board-queue-visit-entry (id)
   "Visit the entry ID in the tracker file."
-  (let ()
-    (pop-to-buffer (find-file-noselect (neomoon-root-file "context/tracker.org")))
+  (let ((file (neomoon-root-file "context/tracker.org")))
+    (unless (neomoon-board--queue-plain-p file) (user-error "%s is not a plain file" file))
+    (pop-to-buffer (find-file-noselect file))
     (widen)
     (goto-char (point-min))
     (if (re-search-forward (format "^ *:ID:[ \t]*%s[ \t]*$" (regexp-quote id)) nil t)
