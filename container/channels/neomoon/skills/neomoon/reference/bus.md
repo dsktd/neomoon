@@ -75,7 +75,7 @@ A GitHub Actions run you started or wait for is a row in Live through `bin/neom-
 host the same file run by path with python3): the command runs as alone (same output, a terminal when it
 has one, same exit code) and its task `cmd-<name>-<epoch>-<pid>` holds the start (so the elapsed
 time), the last output line as the note, the progress and at the end `{exit, last}`. The progress
-comes from small parsers of the output, one per tool: cargo's build bar, nix's `[3/10 built]` and
+comes from small parsers of the output, one per tool: cargo's build bar (asked for, and kept out of the output, where there is no terminal), nix's `[3/10 built]` and
 its derivation count, test runners (cargo test, ERT, pytest), rsync and pv; a tool that prints no
 total has no progress. A command shorter than `--after` seconds (default 5) leaves no task. An
 agent wraps the long commands it starts in the background this way (`NEOMOON_TASK_ITEM=<n>` files

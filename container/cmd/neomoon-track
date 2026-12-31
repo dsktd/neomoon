@@ -7,12 +7,14 @@ The command runs as it would alone: same input, output, colours (a pty when this
 and exit code. While it runs, the task `cmd-<name>-<epoch>-<pid>` holds its start (so its elapsed
 time), its last output line as the note, and its progress when a line of a known tool says one:
 cargo's build bar, nix's `[3/10 built]` and derivation count, test runners (cargo test, ERT,
-pytest), rsync and pv. It ends done or failed with `{exit, last}`.
+pytest), rsync and pv. It ends done or failed with `{exit, last}`. The background command of claude
+that it runs in is its owner, else the role: by it the board shows it under its agent and stops it.
 
 A command shorter than --after seconds (default 5) leaves no task. NEOMOON_TASK_ITEM files the
 task under a tracker item. Never fails the command: a missing door only loses the report.
 """
 
+import ctypes
 import fcntl
 import json
 import os
@@ -28,6 +30,7 @@ from pathlib import Path
 
 DOOR = Path(__file__).resolve().parent.parent / "neomoon-task"
 EVERY = 3.0  # seconds between two updates of the task
+BEAT = 60  # seconds until a silent command says that it still runs; after three of them a sweep has it lost
 NOTE_MAX = 200
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[=>]")
 
@@ -153,7 +156,41 @@ class Output:
                 return
 
 
+class Cargo:
+    """Without a terminal cargo says how many crates there are only when told to draw its bar: it is told, and the
+    bar is read here and taken out of what is passed on."""
+
+    BAR = re.compile(rb" +Building \[[=> ]*\] \d+/\d+[^\r\n]*\r")
+
+    def __init__(self):
+        os.environ.update(CARGO_TERM_PROGRESS_WHEN="always", CARGO_TERM_PROGRESS_WIDTH="100")
+        self.held = {}  # fd -> what may be the start of a bar
+
+    def strip(self, data, fd):
+        lines = re.match(rb"(?s)(.*[\r\n])?(.*)", self.held.pop(fd, b"") + data)
+        whole, rest = self.BAR.sub(b"", lines[1] or b""), lines[2]
+        start = b"    Building ["
+        if data and rest and (rest.startswith(start) or start.startswith(rest)):
+            self.held[fd], rest = rest, b""
+        return whole + rest
+
+
 # --- the task -------------------------------------------------------------------------------------
+
+
+def job():
+    """The id of claude's background command this runs in, by the file its output goes to: the command's own, or that of
+    the shell around it when the command writes elsewhere. None outside of claude."""
+    pid = os.getpid()
+    for _ in range(4):
+        try:
+            found = re.search(r"/tasks/(\w+)\.output$", os.readlink(f"/proc/{pid}/fd/1"))
+            if found:
+                return found[1]
+            pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return None
 
 
 def slug(text):
@@ -167,7 +204,7 @@ class Task:
         self.argv, self.log = argv, log
         self.id = f"cmd-{slug(Path(argv[0]).name)}-{int(time.time())}-{os.getpid()}"
         self.title = title or " ".join(argv)[:80]
-        self.started, self.wrote, self.proc = False, {}, None
+        self.started, self.wrote, self.proc, self.said = False, {}, None, 0.0
 
     def door(self, *args, wait=True):
         try:
@@ -190,10 +227,10 @@ class Task:
 
     def start(self):
         resume = json.dumps({"kind": "cmd", "argv": self.argv, "cwd": os.getcwd()})
-        owner = os.environ.get("CLAUDE_ROLE")
-        self.door("start", self.id, "cmd", self.title, "pid", str(os.getpid()), *(["owner", owner] if owner else []),
+        owner = job() or os.environ.get("CLAUDE_ROLE")
+        self.door("start", self.id, "cmd", self.title, "pid", str(os.getpid()), "beat", str(BEAT), *(["owner", owner] if owner else []),
                   *(["log", self.log] if self.log else []), "resume", resume)
-        self.started = True
+        self.started, self.said = True, time.monotonic()
 
     def update(self, output):
         if not self.started or (self.proc and self.proc.poll() is None):
@@ -204,7 +241,8 @@ class Task:
             if value is not None and value != self.wrote.get(field):
                 self.wrote[field] = dict(value) if isinstance(value, dict) else value
                 fields += [field, value if isinstance(value, str) else json.dumps(value, separators=(",", ":"))]
-        if fields:
+        if fields or time.monotonic() - self.said >= BEAT:
+            self.said = time.monotonic()
             self.door("update", self.id, *fields, wait=False)
 
     def end(self, code, output):
@@ -232,6 +270,11 @@ def exit_code(status):
     return 128 + os.WTERMSIG(status) if os.WIFSIGNALED(status) else os.WEXITSTATUS(status)
 
 
+def end_with_parent():
+    """A command never outlives its tracker: killed, that could not say so, and a build would keep its turn."""
+    ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+
+
 def spawn(argv):
     """Start ARGV; (pid, {fd to read: fd to copy to}, the terminal state to restore or None)."""
     if os.isatty(0) and os.isatty(1):
@@ -249,7 +292,7 @@ def spawn(argv):
         tty.setraw(0)
         return pid, {master: 1, 0: master}, saved
     try:
-        child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=end_with_parent)
     except OSError as err:
         sys.stderr.write(f"neomoon-track: {argv[0]}: {err.strerror}\n")
         sys.exit(127)
@@ -259,6 +302,8 @@ def spawn(argv):
 def run(argv, task, after=5.0, log=None):
     began = time.monotonic()
     output, mark = Output(), 0.0
+    os.environ["NEOMOON_TRACK"] = task.id  # neom-turn inside it makes no second task
+    cargo = Cargo() if "cargo" in argv and not (os.isatty(0) and os.isatty(1)) else None
     pid, copies, saved = spawn(argv)
     keep = copies.pop("keep", None)  # the pipes close with the Popen object
     sinks = [log] if log else []
@@ -278,20 +323,22 @@ def run(argv, task, after=5.0, log=None):
                     data = os.read(fd, 65536)
                 except OSError:  # a pty's master fails with EIO when the command has ended
                     data = b""
+                if data and fd in outputs:
+                    output.feed(data, fd)
+                passed = cargo.strip(data, fd) if cargo else data
+                write_all(copies[fd], passed)
+                if fd in outputs:
+                    for sink in sinks:
+                        sink.write(passed)
+                        sink.flush()
                 if not data:
                     del copies[fd]
                     if fd in outputs:
                         outputs.remove(fd)
-                    continue
-                write_all(copies[fd], data)
-                if fd in outputs:
-                    output.feed(data, fd)
-                    for sink in sinks:
-                        sink.write(data)
-                        sink.flush()
             now = time.monotonic()
             if not task.started and now - began >= after:
                 task.start()
+                mark = 0.0
             if now - mark >= EVERY:
                 mark = now
                 task.update(output)

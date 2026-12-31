@@ -110,7 +110,7 @@ class Runs(unittest.TestCase):
         self.assertEqual(out.stdout, "running 2 tests\ntest a ... ok\nbye\n")
         self.assertEqual(out.stderr, "oops\n")
         calls = self.calls()
-        self.assertRegex(calls[0], r'^task start cmd-sh-\d+-\d+ cmd demo pid \d+ resume \{"kind": "cmd", "argv": \["sh"')
+        self.assertRegex(calls[0], r'^task start cmd-sh-\d+-\d+ cmd demo pid \d+ beat 60 (owner \w+ )?resume \{"kind": "cmd", "argv": \["sh"')
         updates = " ".join(c for c in calls if c.startswith("task update "))
         self.assertIn('progress {"done":1,"total":2,"current":"a"}', updates)
         self.assertIn("note bye", updates)
@@ -133,6 +133,27 @@ class Runs(unittest.TestCase):
         out = self.track("--after", "0", "sh", "-c", "kill -TERM $$")
         self.assertEqual(out.returncode, 143)
         self.assertRegex(self.calls()[-1], r'failed \{"exit": 143, "cancelled": true\}$')
+
+    def test_cargos_bar_is_read_and_not_passed_on(self):
+        (self.dir / "cargo").write_text("""#!/bin/sh
+[ "$CARGO_TERM_PROGRESS_WHEN" = always ] || exit 9
+printf '   Compiling' >&2; sleep 0.1; printf ' syn v2.0.1\\n    Buil' >&2; sleep 0.1
+printf 'ding [==>   ] 12/345: syn   ' >&2; sleep 0.1; printf '\\rwarning: x\\n    Building [===>  ] 13/345: syn\\r    Finished' >&2
+""")
+        (self.dir / "cargo").chmod(0o755)
+        self.env["PATH"] = f"{self.dir}:{self.env['PATH']}"
+        out = self.track("--after", "0", "cargo", "build")
+        self.assertEqual((out.returncode, out.stderr), (0, "   Compiling syn v2.0.1\nwarning: x\n    Finished"))
+        self.assertIn('"done":13,"total":345', " ".join(self.calls()))
+
+    def test_the_task_names_the_job_of_claude_it_runs_in(self):
+        """Its output goes to the job's file, or the shell's around it does (`> build.log` in the command)."""
+        (self.dir / "tasks").mkdir()
+        for more in ("", f" >{self.dir}/build.log"):
+            with open(self.dir / "tasks/b1x.output", "wb") as file:
+                subprocess.run(["sh", "-c", f'"$@"{more}; exit $?', "sh", sys.executable, SCRIPT, "--after", "0", "echo", "hi"],
+                               env=self.env, stdout=file, check=True)
+        self.assertEqual([c.count(" owner b1x ") for c in self.calls() if " start " in c], [1, 1])
 
     def test_missing_command(self):
         out = self.track("--after", "0", "no-such-command-xyz")
