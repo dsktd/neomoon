@@ -119,6 +119,8 @@ in
       };
       Service = {
         Type = "oneshot";
+        # a path unit started 200 times in 2 s stops watching, and sessions can write main that often
+        ExecStartPre = "${pkgs.coreutils}/bin/sleep 1";
         ExecStart = "${pkgs.coreutils}/bin/install -D -m 600 /dev/null ${wanted}";
       };
     };
@@ -132,6 +134,9 @@ in
       Service = {
         Type = "oneshot";
         Nice = 19;
+        # git's pack and the evaluation are as large as a landing makes them; the builds are the daemon's
+        MemoryMax = "4G";
+        MemorySwapMax = 0;
         Environment = [
           "PATH=${
             lib.makeBinPath [
