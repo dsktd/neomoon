@@ -788,8 +788,8 @@ there) is not imported any more, but for the transcripts its hook brings at the 
 `claude agents`, nor the runs of its subagents. What was imported stays, and on the way back the import goes on where it was.
 
 `budget-governor` and `scheduler` wake the manager. Both go on from the state in their folder, so a handover only delays a wake:
-of a schedule due meanwhile the fire comes a few seconds later, once. A copy that is killed in the few milliseconds between the line on the bus
-and its state sends that one again.
+of a schedule due meanwhile the fire comes a few seconds later, once. A copy that is killed between the line on the bus
+and its state, at the end of that pass, sends that one again.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py scheduler             # hand it to 2.0
