@@ -426,36 +426,40 @@ Signals `neomoon-transcript-blocks-bad' when the block does not read."
 ;;;; Inline
 ;; Widget links, fenced widget blocks, folds and images in a reply.
 
+(defvar neomoon-transcript--answer-tables nil
+  "Per role (ROLE BLOCKS . TABLE).
+It is kept while its blocks are the same list.  A view of several agents asks
+for one and then another, message by message.")
+
 (defun neomoon-transcript--answers (role uuid)
   "What the user answered for the widgets of message UUID.
 An alist of id and value.
 It is read from the user blocks of ROLE's session, `[clicked ID on UUID]'
 and `[set A=1 B=2 on UUID]', so the answered state outlives a redraw (P1)."
-  (let ((blocks (neomoon-get (concat "session/" role) 'blocks)))
-    (and blocks (gethash uuid (neomoon-transcript--answer-table blocks)))))
-
-(defvar neomoon-transcript--answer-cache nil "(BLOCKS . TABLE) of the last `neomoon-transcript--answer-table'.")
+  (when-let* ((blocks (neomoon-get (concat "session/" role) 'blocks)))
+    (let ((memo (cdr (assoc role neomoon-transcript--answer-tables))))
+      (unless (eq blocks (car memo))
+        (setq memo (cons blocks (neomoon-transcript--answer-table blocks)))
+        (setf (alist-get role neomoon-transcript--answer-tables nil nil #'equal) memo))
+      (gethash uuid (cdr memo)))))
 
 (defun neomoon-transcript--answer-table (blocks)
-  "A table from message uuid to its answers, read from the user blocks BLOCKS.
-One pass, kept while BLOCKS is the same list."
-  (if (and blocks (eq (car neomoon-transcript--answer-cache) blocks))
-      (cdr neomoon-transcript--answer-cache)
-    (let ((table (make-hash-table :test #'equal)))
-      (dolist (b blocks)
-        (when (equal (alist-get 'type b) "user")
-          (let ((text (or (alist-get 'text b) "")) (pos 0))
-            (while (string-match "\\[\\(clicked\\|set\\) \\([^]]*?\\) on \\([^] ]+\\)\\]" text pos)
-              (let ((set (equal (match-string 1 text) "set")) (body (match-string 2 text))
-                    (uuid (match-string 3 text)))
-                (setq pos (match-end 0))
-                (if (not set) (push (cons body t) (gethash uuid table))
-                  (dolist (kv (split-string body " " t))
-                    (when (string-match "\\`\\([^=]+\\)=\\(.*\\)" kv)
-                      (push (cons (match-string 1 kv) (match-string 2 kv))
-                            (gethash uuid table))))))))))
-      (maphash (lambda (k v) (puthash k (nreverse v) table)) table)
-      (cdr (setq neomoon-transcript--answer-cache (cons blocks table))))))
+  "A table from message uuid to its answers, read from the user blocks BLOCKS."
+  (let ((table (make-hash-table :test #'equal)))
+    (dolist (b blocks)
+      (when (equal (alist-get 'type b) "user")
+        (let ((text (or (alist-get 'text b) "")) (pos 0))
+          (while (string-match "\\[\\(clicked\\|set\\) \\([^]]*?\\) on \\([^] ]+\\)\\]" text pos)
+            (let ((set (equal (match-string 1 text) "set")) (body (match-string 2 text))
+                  (uuid (match-string 3 text)))
+              (setq pos (match-end 0))
+              (if (not set) (push (cons body t) (gethash uuid table))
+                (dolist (kv (split-string body " " t))
+                  (when (string-match "\\`\\([^=]+\\)=\\(.*\\)" kv)
+                    (push (cons (match-string 1 kv) (match-string 2 kv))
+                          (gethash uuid table))))))))))
+    (maphash (lambda (k v) (puthash k (nreverse v) table)) table)
+    table))
 
 (defun neomoon-transcript--click-sent-p (uuid id)
   "Non-nil when the click ID on message UUID was taken in the last 10 minutes.

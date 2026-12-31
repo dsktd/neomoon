@@ -85,6 +85,21 @@
       (should (eql last (nth 2 (neomoon-view-cell "ant/a2"))))   ; what is below it was not drawn again
       (should (= (window-point) (neomoon-transcript--middle))))))
 
+(ert-deftest neomoon-timeline-a-delta-has-only-its-own-session-read-for-answers ()
+  "With one table for all, each message by another agent than the last read a session (12-31)."
+  (neomoon-timeline-test--with
+    (cl-loop for role in '("ant" "bee") for at in '(100.0 101.0)
+             do (apply #'neomoon-timeline-test--session role
+                       (cl-loop for i below 5 collect (list (format "m%d" i) "text" (+ at (* 10 i)) "[Yes](neomoon:click/yes)"))))
+    (let* (read (build (symbol-function 'neomoon-transcript--answer-table)))
+      (cl-letf (((symbol-function 'neomoon-transcript--answer-table) (lambda (blocks) (push blocks read) (funcall build blocks))))
+        (neomoon-state-apply "session/bee" 'append '("blocks" "4" "text") " or not")
+        (neomoon-state-flush)
+        (should (equal read (list (neomoon-get "session/bee" 'blocks))))
+        (neomoon-state-apply "ui/shim/ant" 'set '("seq") 2)
+        (neomoon-state-flush)
+        (should (= 1 (length read)))))))
+
 (ert-deftest neomoon-timeline-an-agent-goes-off-and-on-and-a-new-one-shows ()
   (neomoon-timeline-test--with
     (neomoon-timeline-toggle "bee")
