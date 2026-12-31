@@ -463,9 +463,10 @@ fn a_failed_check_beside_a_sick_old_one_marks_nobody_and_is_tried_again() {
         (checks.lines().count() >= 3).then_some(())
     });
     assert!(world.nobody_is_bad());
+    // that 1 proved good, then the fault
     let told = world.told();
-    assert_eq!(told.len(), 1, "{told:?}");
-    assert!(told[0].contains("not well either"));
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told[1].contains("not well either"), "{told:?}");
     assert_eq!(world.pids("1").len(), 1);
     fs::remove_file(&sick).unwrap();
     assert!(world.bad("2").starts_with("check failed"));
@@ -650,7 +651,9 @@ fn one_that_always_fails_alone_is_retried_and_a_later_number_is_started() {
     assert!(world.nobody_is_bad());
     world.generation("2", GOOD);
     world.serving("2");
-    assert!(!world.state().join("starter-failure").exists());
+    // the session may be down with it, so it is kept outside too
+    let kept = fs::read_to_string(world.state().join("starter-failure")).unwrap();
+    assert!(kept.contains("fault of the host"));
 }
 
 #[test]
@@ -728,6 +731,35 @@ fn a_damaged_session_is_told_and_takes_nobody_down() {
             .any(|m| m.uuid == uuid && m.state == "confirmed")
             .then_some(())
     });
+}
+
+#[test]
+fn proving_good_is_told_once() {
+    let mut world = World::new();
+    world.add_session();
+    world.generation("1", GOOD);
+    world.starter(&["--tell", "s", "--watched-ms", "200"]);
+    wait_for("the message", || (!world.told().is_empty()).then_some(()));
+    assert!(world.stop().unwrap().success());
+    world.starter(&["--tell", "s", "--watched-ms", "200"]);
+    world.serving("1");
+    // well past the time of watching
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(world.told(), ["Neomoon generation 1 proved good."]);
+}
+
+/// A host where no role has moved: good news is no failure.
+#[test]
+fn proving_good_with_no_session_to_tell_is_no_failure() {
+    let mut world = World::new();
+    world.generation("1", GOOD);
+    world.starter(&["--tell", "s", "--watched-ms", "200"]);
+    wait_for("1 to prove good", || {
+        (world.verdicts()["good"] == json!([1])).then_some(())
+    });
+    // it ends only after what it was doing is done
+    assert!(world.stop().unwrap().success());
+    assert!(!world.state().join("starter-failure").exists());
 }
 
 #[test]

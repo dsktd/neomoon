@@ -1,5 +1,4 @@
-//! What Neomoon itself has to report: to the session that is told of failures, else to a file and
-//! the desktop.
+//! What Neomoon itself has to report: to the session that is told, and a failure to a file and the desktop too.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -11,22 +10,30 @@ use anyhow::Context;
 
 use crate::Store;
 
-/// Say `text` to `session` of the state directory `dir`; when there is none or that fails, keep it
-/// in `starter-failure` there and show a desktop notification. Never waits for the desktop.
+/// Say `text` to `session` of the state directory `dir`, or not at all: for what is no failure.
+pub fn mention(
+    dir: &Path,
+    session: Option<&str>,
+    sender: &str,
+    text: &str,
+) -> anyhow::Result<()> {
+    eprintln!("{text}");
+    let session = session.context("no session to tell")?;
+    Store::open(dir)?.say(session, sender, text)?;
+    Ok(())
+}
+
+/// As `mention`, for a failure: also kept in `starter-failure` there and shown as a desktop notification, as the
+/// session may be what the failure stopped. Never waits for the desktop.
 pub fn tell(
     dir: &Path,
     session: Option<&str>,
     sender: &str,
     text: &str,
 ) {
-    eprintln!("{text}");
-    let said = session
-        .context("no session to tell")
-        .and_then(|session| Store::open(dir)?.say(session, sender, text));
-    let Err(e) = said else {
-        return;
-    };
-    eprintln!("not told: {e:#}");
+    if let Err(e) = mention(dir, session, sender, text) {
+        eprintln!("not told: {e:#}");
+    }
     let written = OpenOptions::new()
         .append(true)
         .create(true)

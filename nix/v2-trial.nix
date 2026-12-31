@@ -59,7 +59,8 @@ in
         # a generation starts sessions with systemd-run; after a boot the manager's own PATH may lack it
         Environment = [ "PATH=${pkgs.systemd}/bin" ];
         ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${generations}";
-        ExecStart = "${package}/bin/neomoon-starter ${generations} ${state}";
+        # the mechanic, once it has moved, hears what became of a generation
+        ExecStart = "${package}/bin/neomoon-starter ${generations} ${state} --tell mechanic";
         Restart = "always";
         RestartSec = 5;
         # the starter ends its generation itself (10 s at most); what is left then is killed

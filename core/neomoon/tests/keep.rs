@@ -241,7 +241,13 @@ fn a_session_that_keeps_ending_is_told_of_once() {
     world.end("failed");
     assert_eq!(world.wanted()["s"]["failed"], 4);
     assert_eq!(store.messages("boss").unwrap().len(), 1);
-    assert!(!world.root.join("notified").exists());
+    // and once outside: that session may be down too
+    let kept = fs::read_to_string(world.root.join("state/starter-failure")).unwrap();
+    assert_eq!(
+        kept.matches("session s failed 3 times").count(),
+        1,
+        "{kept}"
+    );
 }
 
 #[test]

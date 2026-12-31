@@ -69,6 +69,7 @@ pub use say::NEOMOON;
 pub use say::envelope;
 pub use server::checks;
 pub use server::serve;
+pub use tell::mention;
 pub use tell::tell;
 pub use watch::Watch;
 

@@ -1,5 +1,5 @@
 //! `neomoon-starter`: keeps the newest good generation running. It changes rarely, so of the
-//! library it uses only the socket, a few system calls, and `tell` for a failure.
+//! library it uses only the socket, a few system calls, and `tell` for what it has to report.
 //!
 //! One generation that fails proves nothing: the host may be at fault. It is a suspect, and the
 //! newest other one is started. When that one answers well, the suspects are marked bad. When
@@ -67,7 +67,7 @@ const VERDICTS: &str = "verdicts.json";
 struct Cli {
     generations: PathBuf,
     state: PathBuf,
-    /// The session that is told of failures.
+    /// The session that is told of failures, and of a generation that proved good.
     #[arg(long)]
     tell: Option<String>,
     #[arg(long, hide = true, default_value_t = HEALTH_MS)]
@@ -355,6 +355,17 @@ impl Starter {
         neomoon::tell(&self.cli.state, self.cli.tell.as_deref(), "starter", text);
     }
 
+    /// Said to the session or not at all: a host where no role has moved has nothing to hear.
+    fn good_news(
+        &self,
+        text: &str,
+    ) {
+        if let Err(e) = neomoon::mention(&self.cli.state, self.cli.tell.as_deref(), "starter", text)
+        {
+            eprintln!("not told: {e:#}");
+        }
+    }
+
     /// The running one is well: a fault that comes after this is a new one, and the suspects
     /// are bad.
     fn accept(&mut self) {
@@ -638,8 +649,13 @@ impl Starter {
         }
         if !run.done && run.good && run.strikes == 0 && run.since.elapsed() >= watched {
             run.done = true;
-            self.proved.insert(run.n);
-            return self.write_verdicts();
+            let n = run.n;
+            let first = self.proved.insert(n);
+            self.write_verdicts();
+            if first {
+                self.good_news(&format!("Neomoon generation {n} proved good."));
+            }
+            return;
         }
         if run.done && self.accused.is_none() || Instant::now() < run.next {
             return;

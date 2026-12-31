@@ -526,7 +526,10 @@ one with `programs.neomoon.roleSettings.<role>.session.folders` (below). The run
 `programs.neomoon.v2Trial.enable`, on wherever `programs.neomoon.enable` is, adds the user units
 `neomoon-v2-trial.socket` and `.service`: the _starter_ (`neomoon-starter`), which runs the newest good _generation_ and
 takes a bad one back, and idles while there is none. The starter comes with the host's configuration, so it changes only
-at a switch. `neom move` adds a generation; after that they are added by hand:
+at a switch. It tells the mechanic's session (`--tell mechanic`) when a generation is refused and, once for each, when
+one has proved good by running well for ten minutes. A failure also goes to `starter-failure` in the state directory and
+a desktop notification, as that session may be down with it. `neom move`
+adds a generation; after that they are added by hand:
 
 ```nu
 neomoon-v2-add ~/claude/_tools/neomoon            # the checkout as it is (what git tracks)
@@ -551,7 +554,7 @@ real systemd (needs KVM): `nix build .#checks.x86_64-linux.v2-trial`.
 A session is started once by hand, with the program of the running generation (`<n>`) and its role's
 spec. From then on it is wanted: the generation starts it again when it ends and after a boot, at once
 the first time and with pauses of 5 s to 5 min when it does not last ten minutes. `stop` ends that.
-The third such failure in a row is told once, to the starter's `--tell` session, else to `starter-failure` in
+The third such failure in a row is told once, to the starter's `--tell` session, to `starter-failure` in
 the state directory and as a desktop notification.
 
 ```nu
