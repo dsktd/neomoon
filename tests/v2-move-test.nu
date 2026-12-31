@@ -124,7 +124,8 @@ def moved-to-2 [h: record, role: string, r: record] {
     assert ($new | path join $"($ID).jsonl" | path exists)
     assert equal (open --raw ($new | path join memory MEMORY.md)) kept
     assert ($r.stdout has "goes on with its conversation") $r.stdout
-    assert ((plan $h $role) has $"NEOMOON_ON_V2=($role)")
+    let on_v2 = plan $h $role | lines | where {|l| $l has NEOMOON_ON_V2= } | str join
+    assert ($on_v2 has $role) $on_v2
     assert ($h.claude | path join .services $"($role)-follow" run | path exists)
 }
 
@@ -161,13 +162,18 @@ def main [] {
         print $"ok   a failure at ($step): the old session can run, and a second run finishes"
     }
 
-    # an old host: the manager alone, no checkouts, old names and a link among the clones, a custom role
-    let h = host {roles: [lab-runner]} {lab-runner: {name: "Lab Runner", status: active, container: true}}
+    # an old host: the manager alone, no checkouts, old names and a link among the clones, a role of its own and one
+    # that is a pane
+    let h = host {roles: [tester]} {
+        tester: {name: "Tester", status: active, container: true, access: {notify: true}}
+        side: {name: "Side", status: active, seat: {kind: pane, in: manager}}
+    }
     mkdir ($h.claude | path join _tools claude-wrapper) ($h.claude | path join .bare claude-wrapper.git hooks) ($h.claude | path join spike)
     "[core]\n" | save ($h.claude | path join .bare claude-wrapper.git config)
     ln -s claude-wrapper.git ($h.claude | path join .bare neomoon.git)
     "gitdir: x\n" | save ($h.claude | path join spike .git)
     old-session $h "" manager $h.claude
+    old-session $h tester tester ($h.claude | path join tester)
     ln -s ($h.claude | path join spike) ($h.claude | path join assistant)
     let faults = do $h.neom move
     assert ($faults.exit_code != 0)
@@ -178,12 +184,17 @@ def main [] {
     rm ($h.claude | path join assistant)
     let r = do $h.neom move
     moved-to-2 $h manager $r
-    assert ($r.stdout has "lab-runner stays on 1.0") $r.stdout
+    moved-to-2 $h tester $r
+    assert ($r.stdout has "note: tester: access.notify") $r.stdout
+    assert ($r.stdout has "side stays on 1.0") $r.stdout
     assert ($r.stdout has "spike") $r.stdout
     assert not ($h.claude | path join _tools neomoon | path exists)
-    assert ((plan $h lab-runner) has "NEOMOON_ON_V2=manager")
+    let back = do $h.neom move back tester
+    assert equal $back.exit_code 0 $"($back.stdout)($back.stderr)"
+    assert equal (mark $h tester) null
+    assert ((plan $h tester) has "NEOMOON_ON_V2=manager")
     rm -rf $h.dir
-    print "ok   an old host: all faults first, then the manager moves and the custom role stays"
+    print "ok   an old host: all faults first, then the manager and its own role move, the pane stays, and the role goes back"
 
     # a host whose config declares it, as bolttop: nothing changes
     let h = host {roles: [mechanic]} {manager: {session: {v2: true}}, mechanic: {session: {v2: true}}}

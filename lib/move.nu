@@ -10,7 +10,7 @@ use roles.nu
 
 const ROOT = path self | path dirname | path dirname
 const TRIAL = $ROOT | path join core neomoon sandbox trial.py
-# the roles trial.py can make a sandbox for, in the order they move
+# the built-in roles trial.py can make a sandbox for, in the order they move; the host's own follow
 const MOVABLE = [mechanic manager]
 const HELLO = "You were just moved to Neomoon 2.0. Answer with one short line."
 const NIX = [--extra-experimental-features "nix-command flakes"]
@@ -41,12 +41,15 @@ def container [role: string]: nothing -> string { roles seated | where role == $
 
 # The roles of this host that 2.0 can run, and those with a session that it cannot
 def mine []: nothing -> list<string> {
+    let shipped = roles shipped | columns
     $MOVABLE | where {|r| if $r == manager { roles has-manager } else { roles enabled $r } }
+    | append (roles seated | where {|r| $r.kind == container and $r.role not-in $shipped and $r.manifest.status? != planned } | get role)
 }
 
 def stay []: nothing -> list<string> {
+    let mine = mine
     roles load | transpose role m
-    | where {|r| $r.role not-in $MOVABLE and $r.m.status? != planned and $r.m.seat?.kind? != none and $r.m.seat?.kind? != box and $r.m.session?.v2? != true and (roles enabled $r.role) }
+    | where {|r| $r.role not-in [...$MOVABLE ...$mine] and $r.m.status? != planned and $r.m.seat?.kind? != none and $r.m.seat?.kind? != box and $r.m.session?.v2? != true and (roles enabled $r.role) }
     | get role
 }
 
@@ -95,17 +98,16 @@ def examine [pending: list<string>]: nothing -> record {
     }
     for role in $pending {
         let r = trial $role check | complete
-        if $r.exit_code != 0 {
-            let said = $"($r.stdout)($r.stderr)" | lines | where {|l| $l != "" }
-            $faults ++= ($said | each {|l| $"($role): ($l)" })
-        }
+        let said = $"($r.stdout)($r.stderr)" | lines | where {|l| $l != "" } | group-by {|l| if ($l starts-with "note: ") { "notes" } else { "faults" } }
+        $notes ++= ($said.notes? | default [] | each {|l| $"($role): ($l | str replace 'note: ' '')" })
+        if $r.exit_code != 0 { $faults ++= ($said.faults? | default ["its check failed"] | each {|l| $"($role): ($l)" }) }
         let work = busy ongoing (container $role) --own=($role != manager)
         if ($work | is-not-empty) { $notes ++= [$"($role) is busy \(($work | str join ', ')\): it is moved only once that ends, or with --force"] }
     }
     for role in (stay) { $notes ++= [$"($role) stays on 1.0: 2.0 cannot run it yet. It goes on as before"] }
     let root = claude-dir
     let trees = ls $root | where type == dir | get name
-        | where {|d| ($d | path join .git | path exists) and ($d | path basename) not-in [assistant operator context design] }
+        | where {|d| ($d | path join .git | path exists) and ($d | path basename) not-in [assistant operator context design ...$pending] }
     if ($trees | is-not-empty) {
         $notes ++= [$"not in the sandbox of a moved role: ($trees | str join ', '). Move a worktree below ($root)/assistant \(`git worktree move`\), or add it as below"]
     }

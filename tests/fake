@@ -18,7 +18,7 @@ case "$name" in
             case "$a" in
                 --name=*) cn=${a#--name=} ;;
                 name=*) cn=$(printf '%s' "${a#name=}" | tr -d '^$') ;;
-                claude-manager|claude-emacs|claude-emacs-b|claude-mechanic) cn=$a ;;
+                claude-manager|claude-emacs|claude-emacs-b|claude-mechanic|homun-*) cn=$a ;;
             esac
         done
         case "${cn:-}" in
