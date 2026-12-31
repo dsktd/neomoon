@@ -694,6 +694,7 @@ def missing():
 
 
 def loop():
+    (SERVICES / "host-commits/busy").touch()  # a handover looks for it before the first note is under way
     # an editor asks for all its sessions at once: several wait
     for one in (serve_one, take_note, serve_session, serve_session, serve_session):
         threading.Thread(target=serve, args=(one,), daemon=True).start()
