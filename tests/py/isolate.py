@@ -19,6 +19,7 @@ BUS = os.path.join(HOME, "bus")
 os.makedirs(BUS)
 os.environ["NEOMOON_BUS"] = os.environ["NEOMOON_BUS_DIR"] = BUS
 os.environ.pop("NEOMOON_SPEAKER", None)  # this host's own choice, not the shipped default
+os.environ.pop("MECHANIC_CHECKS", None)  # the operator's 2.0 sandbox sets it
 atexit.register(shutil.rmtree, HOME, ignore_errors=True)
 
 
