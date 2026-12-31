@@ -48,12 +48,6 @@
       "wayland": true,
       "cpuset": true,
       "secrets": "ro",
-      "volumes": [
-        {
-          "name": "claude-anthropic",
-          "at": "@home/.config/anthropic"
-        }
-      ],
       "read_state_of": [
         "mechanic"
       ],
