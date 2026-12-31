@@ -130,9 +130,9 @@ def passing(repo, commit, has):
 
 
 def show_commits(repo, commit, has):
-    """Each commit with its own patch: all that a push sends."""
-    form = "--format=commit %H%nAuthor: %an <%ae>%nCommitter: %cn <%ce>%n%n%B"
+    """Each commit with its own patch: all that a push sends, so also the headers that git shows in no other format."""
     how = (
+        "--format=raw",
         "--reverse",
         "--diff-merges=first-parent",
         "--no-renames",
@@ -141,7 +141,7 @@ def show_commits(repo, commit, has):
         "--stat=100",
         "--patch",
     )
-    page(text(repo.git("log", *how, form, f"{has}..{commit}")) + "\n")
+    page(text(repo.git("log", *how, f"{has}..{commit}")) + "\n")
 
 
 def helper(token):

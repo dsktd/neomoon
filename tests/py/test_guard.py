@@ -328,6 +328,14 @@ class GuardTests(unittest.TestCase):
             self.assertIn(f"{name}<U+000A>push neomoon to forged", shown)
         self.assertNotIn(forged, shown)
 
+    def test_shows_what_else_a_commit_holds(self):
+        commit(self.work, "c", "x\n")
+        head, words = git(self.work, "cat-file", "commit", "HEAD").split("\n\n", 1)
+        made = self.home / "made"
+        made.write_text(f"{head}\nextra smuggled\n\n{words}\n")
+        self.request(git(self.work, "hash-object", "-t", "commit", "-w", made))
+        self.assertIn("extra smuggled", self.guard("d", "no"))
+
     def test_shows_all_that_goes_out(self):
         commit(self.work, "secret", "hidden\n", "words \x1b[31m")
         git(self.work, "rm", "secret")
@@ -344,7 +352,7 @@ class GuardTests(unittest.TestCase):
             "runs at GitHub as soon as it is pushed: .github/workflows/ci.yml",
             "in the commits, but not in the end result: secret",
             "+hidden",
-            git(self.work, "log", "-1", "--format=Author: %an <%ae>"),
+            git(self.work, "log", "-1", "--format=author %an <%ae>"),
             f"pushed {sha} to origin",
         ):
             self.assertIn(part, shown)
