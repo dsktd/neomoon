@@ -180,6 +180,13 @@ grep -q '"services":{"tool":' "$host/status.json" || fail "status.json lacks the
 rm "$home/.config/claude/config.json"
 ok "unit: only what the host config declares, start and stop only"
 
+mkfifo "$host/requests/pipe.json"
+printf '{"kind":"sync","from":"manager","ts":1}' > "$tmp/elsewhere"; ln -s "$tmp/elsewhere" "$host/requests/link.json"
+once
+has pipe 'not a plain file' "a pipe was read"
+has link 'not a plain file' "a link was followed"
+ok "a request that is no plain file is refused, and the service goes on"
+
 ask "$host/requests" s1 "\"kind\":\"sync\",\"from\":\"manager\",\"ts\":$(now),\"args\":{}"
 ask "$host/requests" x1 "\"kind\":\"shell\",\"from\":\"manager\",\"ts\":$(now),\"args\":{}"
 ask "$host/requests" x2 "\"kind\":\"restart\",\"from\":\"Not A Role\",\"ts\":$(now),\"args\":{}"

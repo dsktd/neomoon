@@ -109,6 +109,8 @@ def last-line [text: string]: nothing -> string {
 def parse-request [file: path, cockpit: bool]: nothing -> record {
     let id = $file | path basename | str replace -r '\.json$' ''
     if not ($id =~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') { error make {msg: "the file name is not an id"} }
+    # a pipe would hold this service for good, and a link lead it to another file
+    if ($file | path type) != file { error make {msg: "not a plain file"} }
     if (ls -D $file | get 0.size | into int) > $MAX_BYTES { error make {msg: "over 256 KB"} }
     let row = try { open --raw $file | from json } catch { error make {msg: "not JSON"} }
     if ($row | describe -d | get type) != record { error make {msg: "not a JSON object"} }
