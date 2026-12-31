@@ -589,6 +589,13 @@ range, no word such as `all`), each at the same number on its own loopback. One 
 that nothing listens on yet opens a connection that closes at once, and answers as soon as something does. pasta keeps the address
 that was asked for: `::1` and the rest of `127.0.0.0/8` lead to the host's own at that number, where another program may listen.
 
+A spec with `program` may say `"network": false`: the program then has a loopback of its own and nothing else, with `--plain` too.
+Unix sockets that have a path go on working where their folder is a mount; abstract ones do not. With `ports` or `host_ports`
+that name any it is refused. A generation from before this key refuses such a spec. When the starter goes back to one, what
+runs runs on, but a service that ends then, or after a boot, is not started again until `service.py <service>` of the running
+generation makes its spec anew, or `service.py <service> stop` gives it back. The other way round, a spec without the key keeps its network under
+a newer generation, until it is made anew.
+
 What claude's tools start runs in a _cage_ inside the sandbox: namespaces of its own with the same uid, so files keep their owner and
 jobs in the background live on. From there nothing can be written into claude's input, its transcript, `~/.claude` (the memory
 too: only claude's own Write and Edit change it) or its sockets, nor read from its memory and open files. Of `~/.claude` only the

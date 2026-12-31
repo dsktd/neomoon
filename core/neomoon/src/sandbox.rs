@@ -1,7 +1,7 @@
 //! A role's spec and, from it, the argument list of its sandbox. Pure: nothing here looks at the
 //! host. The walls are those of the experiment with bubblewrap and pasta: an empty root that holds
 //! what the spec names, no capabilities, a cleared environment, a system call filter and, with
-//! pasta, none of the host's loopback but the ports in `host_ports`.
+//! pasta, none of the host's loopback but the ports in `host_ports`. A program may have no network.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -112,6 +112,8 @@ pub struct Spec {
     ports: Vec<u16>,
     /// Ports on the host's loopback that answer on the sandbox's own.
     host_ports: Vec<u16>,
+    /// Without it a program has a loopback of its own and nothing else, in a container too.
+    network: bool,
     memory: String,
     tasks: u64,
     cpus: String,
@@ -154,6 +156,7 @@ impl Spec {
             "rest",
             "program",
             "host_ports",
+            "network",
             "devices",
             "optional",
         ];
@@ -194,6 +197,14 @@ impl Spec {
                 "host_ports: {port} is named twice, or in ports too"
             );
         }
+        let network = match top.get("network") {
+            None => true,
+            Some(network) => network.as_bool().context("network: not true or false")?,
+        };
+        ensure!(
+            network || (ports.is_empty() && host_ports.is_empty()),
+            "network: false, but ports or host_ports name some"
+        );
         let env = strings(top, "env")?;
         ensure!(!env.contains_key("HOME"), "env: HOME is {HOME}");
         let links = strings(top, "links")?;
@@ -241,6 +252,7 @@ impl Spec {
                     !top.contains_key("devices"),
                     "devices: only a program is given one"
                 );
+                ensure!(!top.contains_key("network"), "network: claude has one");
                 let model = field(top, "model")?;
                 check_name(&model)?;
                 Runs::Claude {
@@ -278,6 +290,7 @@ impl Spec {
             optional: paths("optional")?,
             ports,
             host_ports,
+            network,
             memory: field(&limits, "memory")?,
             tasks: limits
                 .get("tasks")
@@ -508,7 +521,7 @@ impl Spec {
         command: &[&str],
     ) -> Vec<String> {
         let mut args = Vec::new();
-        if mode == Mode::Unit {
+        if mode == Mode::Unit && self.network {
             let forward = |address: &str, ports: &[u16]| {
                 let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
                 if ports.is_empty() {
@@ -533,6 +546,9 @@ impl Spec {
             &self.bwrap,
         ]));
         args.extend(strs(&["--unshare-user", "--uid", "1000", "--gid", "100"]));
+        if !self.network {
+            args.push("--unshare-net".to_owned());
+        }
         args.extend(strs(&[
             "--unshare-pid",
             "--unshare-ipc",

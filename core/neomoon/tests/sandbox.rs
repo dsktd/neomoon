@@ -295,6 +295,37 @@ fn a_program_has_the_same_walls_and_nothing_of_claude() {
     let unit = args(&spec, Mode::Unit);
     assert!(has(&unit, &["--unit=u.service"]) && has(&unit, &["-p", "MemoryMax=4G"]));
     assert!(unit.iter().any(|a| a.ends_with(r#"sh "/s/ended""#)));
+
+    // the one wall that is a program's own: no network
+    let parse = |mut spec: Value, network: Value| {
+        spec["network"] = network;
+        Spec::parse(&spec.to_string())
+    };
+    let mut alone = program();
+    alone["ports"] = json!([]); // as service.py has it
+    let with = parse(alone.clone(), json!(true)).unwrap();
+    let without = parse(alone.clone(), json!(false)).unwrap();
+    for mode in [Mode::Unit, Mode::Plain] {
+        let mut with = args(&with, mode);
+        if let Some(pasta) = with.iter().position(|a| a.ends_with("/pasta")) {
+            let end = pasta + with[pasta..].iter().position(|a| a == "--").unwrap();
+            with.drain(pasta..=end);
+        }
+        let mut without = args(&without, mode);
+        let net = without.iter().position(|a| a == "--unshare-net").unwrap();
+        without.remove(net);
+        assert_eq!(without, with);
+    }
+    assert!(!unit.iter().any(|a| a == "--unshare-net"));
+    assert!(parse(alone.clone(), json!("no")).is_err());
+    assert!(parse(program(), json!(false)).is_err()); // it has ports
+    alone["host_ports"] = json!([9001]);
+    assert!(parse(alone, json!(false)).is_err());
+    let mut claude = sample();
+    claude["ports"] = json!([]);
+    for network in [true, false] {
+        assert!(parse(claude.clone(), json!(network)).is_err());
+    }
 }
 
 #[test]
