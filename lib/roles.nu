@@ -23,8 +23,8 @@
 #            without one), shim_input (true: clients of the role's shim socket may say, interrupt,
 #            approve and deny; false by default, so the socket only shows state), v2 (true: 2.0 runs the
 #            session on the host, and the user's words to it lie where no container but the editor's
-#            sees them, docs/operating.md), folders ([{path, mode}], ro by default: what 2.0's sandbox of the
-#            role has beside its own folders; read by core/neomoon/sandbox/trial.py, only from the host-local file).
+#            sees them, docs/operating.md), folders ([{path, mode, tools}], ro by default, `tools` puts it on PATH: what
+#            2.0's sandbox of the role has beside its own folders; read by core/neomoon/sandbox/trial.py, only from the host-local file).
 #   access   what the container reaches beyond ~/claude and its own state, all off by default:
 #            gh (its own gh state), notify (the desktop notification socket), wayland (the host's
 #            Wayland socket), cpuset (pinned to the host config's cpuset), secrets (ro|rw: the

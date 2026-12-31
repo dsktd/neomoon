@@ -75,6 +75,72 @@ A new role, for example:
 }
 ```
 
+## On 2.0
+
+For the agent of a host with a role of its own that moves to 2.0 (`docs/upgrading.md`, "Moving to 2.0"). `neom move` takes
+along every role that has a container with a session (`"container": true` or `"seat": {"kind": "container"}`), after the
+built-in ones. Its Claude then runs in a sandbox on the host; the old container stays, without a session. What the
+sandbox has is what the role's manifest says, and there is no permission prompt: what is not in it cannot be touched.
+
+| In the sandbox                                                                         | Not in it                                                              |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| its workspace, read-write: `session.workdir`, else `~/claude/<key>`                    | the rest of `~/claude`, `neom mount`s, your home                       |
+| the folders of `session.folders`, at the path they have on the host                    | devices, sockets, Podman, systemd, the host's `127.0.0.1`, the desktop |
+| its own box of the bus; the user's words and messages of other roles arrive as before  | the boxes of other roles, so it can answer the user but not a role     |
+| the internet, git, Python, Nushell and the usual shell tools, a Nix store of its own   | the host's `/usr`, `/nix/store` and programs                           |
+| its `identity`, `session.first_prompt`, `session.model` (default `opus`), the playbook | what `access` and `wake` gave it, its `claudeSettings`, GitHub         |
+
+A `session.workdir` that is all of `~/claude`, or in `_tools` or a dotted folder, is not given: the workspace is then
+`~/claude/<key>`. The session starts in `/home/role`, so nothing loads a `CLAUDE.md`, skills or `.mcp.json` of the workspace; the role is told to
+read the `CLAUDE.md` first. It ends when idle for ten minutes and the next message starts a new one, unless
+`session.recycle` is `false`.
+
+### Folders and tools
+
+```nix
+programs.neomoon.roleSettings.tester = {
+  name = "Tester";
+  container = true;
+  identity = "You are the tester. You run the bench and write down what it measured.";
+  session = {
+    model = "sonnet";
+    first_prompt = "Read plan.md in your workspace.";
+    folders = [
+      { path = "~/bench/data"; mode = "rw"; }
+      { path = "~/bench/bin"; tools = true; }                          # read-only without a mode, and on its PATH
+      { path = "~/claude/.services/bus/manager"; mode = "rw"; }        # it may write to the manager
+    ];
+  };
+};
+```
+
+Without home-manager the same goes as JSON into `~/.config/neomoon/roles/tester.json`. Each folder must exist and have no
+link in its path. Name the smallest that does: never your home, `~/claude` or `~/claude/.services`. In its texts and scripts
+use full paths, as `~` is `/home/role` there (`~/claude` works).
+
+A folder with `tools` puts the programs directly in it on PATH. Scripts for `sh`, `bash`, Python or Nushell
+(`#!/usr/bin/env ...`) and static binaries run. A program that Nix built, or a link into `/nix/store` as home-manager makes them,
+does not: its libraries are not there. The role gets such a one with `nix shell` or `nix run`, from nixpkgs or from a flake in a
+folder it can read.
+
+A tool that needs more than files (a device, a socket, Podman, a service on `127.0.0.1`) does not work in there, and
+nothing in the manifest changes that. Either let something on the host run it (a unit or a timer of your own) that takes
+its orders from and leaves its results in a declared folder; what the role writes there is then input from a sandbox, so take
+data from it and never a command. Or leave the role on 1.0.
+
+### Moving it
+
+1. `neom move check tester`: a `FAULT` stops the move; a `note` names what the role had and will not have. Declare what
+   it needs, switch, check again.
+2. `neom move tester`. `neom move` without a name moves every role that can; to leave one on 1.0, name the others one by one.
+3. Test: `neom session attach tester`, and let it list its workspace, write a file there and run each of its tools.
+4. A folder is missing: declare it, switch, `neom container restart tester`.
+5. Back: `neom move back tester`. It has its container, all of `~/claude` and its old conversation again; what was said on 2.0
+   is not in it, the files are.
+
+On 1.0 stay for now: boxes (below), panes, and scripts for humans, which have nothing to do with a role and need no
+change. A manifest's `health` that looks for a `claude` process fails after the move: take it out.
+
 ## A box: one program in an isolated container
 
 `"seat": {"kind": "box"}` (optionally `"name"`, the container's name) makes the role a box: a

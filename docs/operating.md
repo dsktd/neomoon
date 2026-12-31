@@ -502,12 +502,12 @@ later.
 
 ```nu
 neom move check        # every check, all faults at once; changes nothing
-neom move              # or `neom move mechanic`, `neom move manager`
+neom move              # or one role: `neom move mechanic`
 neom move back         # or one role
 ```
 
 `neom move` moves the operator (`mechanic`) and the assistant (`manager`, where the host has its session) from their 1.0
-containers to 2.0. In order: all checks; 2.0 is built from the launcher `neom` itself runs from and added as a
+containers to 2.0, then the host's own roles that have a session container (`docs/custom-roles.md`, "On 2.0"). In order: all checks; 2.0 is built from the launcher `neom` itself runs from and added as a
 generation; each role is signed in, while its old session still works; then for one role after the other the old
 session ends, the new one starts with the old conversation and memory, and the move waits for its heartbeat, the init
 line of its stream and its first answer. A role that does not answer goes back by itself, and the reason is printed.
@@ -519,7 +519,7 @@ does the same and `neom move back` cannot take that back. `back` returns the rol
 conversation as it was at the move: what was said on 2.0 is not in it.
 
 A moved role runs in a sandbox. Folders of `~/claude` and `neom mount`s it no longer sees are listed by the checks; add
-one with `programs.neomoon.roleSettings.<role>.session.folders` (below). Other roles, custom ones too, stay on 1.0.
+one with `programs.neomoon.roleSettings.<role>.session.folders` (below). The runner, panes and boxes stay on 1.0.
 
 ### The starter
 

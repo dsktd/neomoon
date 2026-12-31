@@ -18,6 +18,8 @@ A version from before the names `neomoon` (files and units named `homun` or `cla
 switch keeps the old option names with a warning, and the renames below are not a condition of the move. It was not
 tried on such a host.
 
+A role of the host's own moves too, and sees less than before: read `docs/custom-roles.md`, "On 2.0", before step 4.
+
 Not on NixOS: the sandbox needs user namespaces. Where the distribution restricts them
 (`kernel.apparmor_restrict_unprivileged_userns`, Ubuntu 23.10 on), `neom move check` says so; allow them for this
 host before moving.

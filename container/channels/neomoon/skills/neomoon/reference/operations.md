@@ -273,7 +273,8 @@ manager gets one alarm line when a report opens or closes.
 
 ## Neomoon 2.0
 
-The user moves a host with `neom move` (`check` first, `back` to undo), on the host alone; what it does, the
+The user moves a host with `neom move` (`check` first, `back` to undo), on the host alone, its custom roles too (what one sees there and how
+folders and tools are declared: `docs/custom-roles.md`, "On 2.0"); what it does, the
 starter's units and `neomoon-v2-add` are in `docs/operating.md`, "Neomoon 2.0". For a role signed in there, `neom container restart <role>`
 also restarts its 2.0 session (the phone's recreate does not), and `neom session attach <role>` (host only) follows it and says what is
 typed as the user's words. 2.0 has no
