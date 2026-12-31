@@ -5,4 +5,6 @@ case "${1-} ${2-}" in
 "send "*@*) shift && exec python3 -I "$(dirname "$0")/services/host-commits/link.py" note "$@" ;;
 "who ") exec python3 -I "$(dirname "$0")/services/host-commits/link.py" who ;;
 esac
+# on a host it may be only among the launcher's own tools (lib/need.nu)
+PATH=$PATH:${XDG_CACHE_HOME:-$HOME/.cache}/neomoon/deps/bin
 exec "${NEOMOOND:-neomoond}" msg "$@"
