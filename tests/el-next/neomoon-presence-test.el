@@ -25,6 +25,9 @@
     (cancel-timer timer)
     (funcall (timer--function timer))))
 
+(defconst neomoon-presence-test--wisp-clock (symbol-function 'neomoon-presence--wisp-clock)
+  "The real clock of the drift: the tests hold it still, else they hang on the time of day.")
+
 (defmacro neomoon-presence-test--wisp-with (&rest body)
   "Run BODY with the renderer stubbed and fresh state, effects and wisps."
   `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
@@ -41,6 +44,7 @@
          (neomoon-presence-test--temper-file (make-temp-name (expand-file-name "neomoon-temper" temporary-file-directory)))
          (neomoon-presence-test--wisp-shader nil) (neomoon-presence-test--wisp-uniforms nil))
      (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () (null neomoon-fx--refused)))
+               ((symbol-function 'neomoon-presence--wisp-clock) (lambda () 0.0))
                ((symbol-function 'neomoon-presence--temper-file) (lambda () neomoon-presence-test--temper-file))
                ((symbol-function 'neomacs-frame-shader)
                 (lambda (src &optional _ uniforms)
@@ -1235,6 +1239,7 @@ Both take the name of the editor's host.  The desktop's first."
    (neomoon-presence-wisp-start)
    (let* ((w (neomoon-presence--wisp-find "a")) (start (float-time)) (neomoon-fx--origin (- start 500.0)))
      (plist-put w :hop (- start 400)) (plist-put w :roam t)
+     (fset 'neomoon-presence--wisp-clock neomoon-presence-test--wisp-clock)
      (cl-flet ((path () (cl-loop for s in '(0 3 60)
                                  collect (cl-letf (((symbol-function 'float-time) (lambda (&rest _) (+ start s))))
                                            (neomoon-presence--wisp-drawn-at w)))))
