@@ -157,6 +157,16 @@ echo "$out" | grep -q '"neomacs_cache":{"key":"c-1:K","url":"https://c.example"}
 echo "$out" | grep -q '"neomacs_store":"/nix/store/[a-z0-9]*-hello-' || fail "neomacsPackage does not reach the host config as a store path: $out"
 ok "neomacsPackage and neomacsCache reach the host config"
 
+# The packages of 2.0's editor (nix/editor.nix): a switch builds the Neomacs in them, unlike the path in the host config
+out=$(ev 'neomacsPackage = pkgs.hello;' 'let set = eval.config.xdg.configFile."neomoon/editor".source; in
+	builtins.hasAttr (builtins.unsafeDiscardStringContext pkgs.hello.drvPath) (builtins.getContext set.buildCommand)') || fail "neomoon/editor: $out"
+[ "$(echo "$out" | tail -n 1)" = true ] || fail "the editor's packages do not depend on neomacsPackage: $out"
+for off in 'neomacs = false;' 'v2Trial.enable = false;'; do
+	out=$(ev "$off" 'eval.config.xdg.configFile ? "neomoon/editor"') || fail "$off $out"
+	[ "$(echo "$out" | tail -n 1)" = false ] || fail "$off still links the editor's packages: $out"
+done
+ok "neomoon/editor depends on neomacsPackage, and is there only with neomacs and v2Trial on"
+
 out=$(ev 'cockpit.config = "/y/doom";' 'builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text' homun) || fail "old cockpit option: $out"
 echo "$out" | grep -q '"neomoon":{"config":"/y/doom","neomacs":true}' || fail "the old cockpit.config option no longer reaches the host config: $out"
 ok "the old programs.homun.cockpit.config option still works"

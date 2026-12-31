@@ -712,6 +712,14 @@ Its name and pronouns are filled into its voice when the spec is made.
 The operator's guide, the playbook, the hooks and the plugin are those of the generation that made its spec, so what is merged
 holds after `neomoon-v2-add` and a restart of the role; its voice in `.services/identities` is read at each start of its session.
 
+### The editor's packages
+
+With `v2Trial.enable` and `neomacs` both on, a switch also builds what 2.0's editor will run with and links it at
+`~/.config/neomoon/editor`; nothing runs from it yet. In it are `neomacs` (`neomacsPackage`, else the built-in pin, which
+compiles), `packages` (the Emacs packages, grammars, fonts and tools of `container/emacs/flake.nix`, by its own lock),
+`mesa` and `vulkan-loader` (of the host's nixpkgs) and `fonts.conf`. The home generation keeps it from the garbage
+collector, and going back a generation goes back with it.
+
 ### The queue
 
 `neomoon-pueue.service`, on with the starter, runs a [Pueue](https://github.com/Nukesor/pueue) daemon that holds the places

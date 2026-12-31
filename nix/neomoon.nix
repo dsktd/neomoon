@@ -730,6 +730,14 @@ in
 
         xdg.configFile."claude/config.json".text = builtins.toJSON hostConfig;
 
+        # The packages of 2.0's editor. The link keeps them, so they go back with a home generation
+        xdg.configFile."neomoon/editor" = lib.mkIf (cfg.v2Trial.enable && cfg.neomacs) {
+          source = import ./editor.nix self {
+            inherit pkgs;
+            neomacs = cfg.neomacsPackage;
+          };
+        };
+
         # The editor's slots and settings, mounted into the containers (lib/slots.nu)
         xdg.configFile."neomoon/screen.json".text = screen.render cfg.screen;
 
