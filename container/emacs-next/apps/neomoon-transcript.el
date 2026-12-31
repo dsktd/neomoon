@@ -1015,7 +1015,7 @@ Never waits; no answer within 25 seconds is none."
                                 (alist-get 'text (neomoon-state-decode (substring reply (+ 4 (string-search "\r\n\r\n" reply))))))))
                    (when proc (delete-process proc))))))
     (condition-case nil
-        (let ((body (encode-coding-string (json-serialize `((kind . "complete") (system . ,system) (prompt . ,prompt))) 'utf-8))
+        (let ((body (encode-coding-string (json-serialize `((system . ,system) (prompt . ,prompt))) 'utf-8))
               (proc (make-network-process
                      :name "neomoon-haiku" :family 'local :service (neomoon-service-file "haiku/sock") :coding 'binary :noquery t
                      :filter (lambda (_ s) (push s parts))

@@ -4,8 +4,7 @@ Neomoon's container has no Claude sign-in, so this runs in the manager's contain
 Neomoon (and the Neomoon gateway, for a phone) asks it over the Unix socket HAIKU_DIR/sock,
 HTTP, one request:
 
-    POST /   {"kind": "actions"|"complete"|"explain", "prompt": "...", "system": "..."}
-                                             (system optional; body at most 8 KB)
+    POST /   {"prompt": "...", "system": "..."}    (system optional; body at most 8 KB)
     200      {"text": "...", "latency_ms": n}
     4xx/5xx  {"error": "one printable line"}
 
@@ -25,7 +24,7 @@ HAIKU_TIMEOUT (default 20) seconds is killed.
 Of an answer only the text leaves; of an error only its status.
 
 Every container of the user shares ~/claude and the uid, so any role can ask: the limits above
-are what a caller gets. The log has one line per request: kind, sizes, status and
+are what a caller gets. The log has one line per request: size, status and
 milliseconds; never a prompt or a reply.
 """
 
@@ -51,13 +50,12 @@ CLI_SYSTEM = (
     "<instructions> block, follow it exactly. Give the answer only: no preamble, no questions."
 )
 MODEL = "claude-haiku-5-5"
-KINDS = ("actions", "complete", "explain")
 MAX_BODY = 8192
-FIELDS = {"kind", "system", "prompt"}
+FIELDS = {"system", "prompt"}
 
 
 def validate(raw):
-    """The request in the bytes RAW as (kind, system, prompt), or Reject."""
+    """The request in the bytes RAW as (system, prompt), or Reject."""
     if len(raw) > MAX_BODY:
         raise Reject(413, f"request over {MAX_BODY} bytes")
     try:
@@ -68,14 +66,12 @@ def validate(raw):
         raise Reject(400, "request is not an object")
     if extra := sorted(set(req) - FIELDS):
         raise Reject(400, f"unknown field {extra[0]!r:.40}")
-    kind, prompt, system = req.get("kind"), req.get("prompt"), req.get("system", "")
-    if not isinstance(kind, str) or kind not in KINDS:
-        raise Reject(400, "kind is actions, complete or explain")
+    prompt, system = req.get("prompt"), req.get("system", "")
     if not isinstance(prompt, str) or not prompt.strip():
         raise Reject(400, "prompt is a non-empty string")
     if not isinstance(system, str):
         raise Reject(400, "system is a string")
-    return kind, system, prompt
+    return system, prompt
 
 
 class Rate:
@@ -180,9 +176,7 @@ def main():
 
     def handle(raw, tags):
         t0 = time.monotonic()
-        tags["pre"] = "- "
-        kind, system, prompt = validate(raw)
-        tags["pre"] = f"{kind} "
+        system, prompt = validate(raw)
         if not rate.take():
             raise Reject(429, f"over {rate.limit} requests a minute")
         text = ask(system, prompt)

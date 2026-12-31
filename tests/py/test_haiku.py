@@ -98,20 +98,17 @@ class Validate(unittest.TestCase):
             serve.validate(raw)
         self.assertEqual(no.exception.status, status)
 
-    def test_accepts_the_three_kinds_with_defaults(self):
-        for kind in ("actions", "complete", "explain"):
-            self.assertEqual(serve.validate(json.dumps({"kind": kind, "prompt": "p"}).encode()), (kind, "", "p"))
-        req = {"kind": "explain", "prompt": "p", "system": "s"}
-        self.assertEqual(serve.validate(json.dumps(req).encode()), ("explain", "s", "p"))
+    def test_accepts_a_prompt_with_or_without_system(self):
+        self.assertEqual(serve.validate(b'{"prompt": "p"}'), ("", "p"))
+        self.assertEqual(serve.validate(b'{"prompt": "p", "system": "s"}'), ("s", "p"))
 
     def test_refuses_everything_else(self):
-        ok = {"kind": "explain", "prompt": "p"}
+        ok = {"prompt": "p"}
         self.reject(b"not json")
         self.reject(b"\xff\xfe")
         self.reject([ok])
-        self.reject({"prompt": "p"})
-        self.reject(ok | {"kind": "chat"})
-        self.reject(ok | {"kind": ["explain"]})
+        self.reject({"system": "s"})
+        self.reject(ok | {"kind": "explain"})
         self.reject(ok | {"prompt": "  "})
         self.reject(ok | {"prompt": 3})
         self.reject(ok | {"system": ["s"]})
@@ -196,7 +193,7 @@ class WithoutClaude(Service):
     """No Claude Code here."""
 
     def test_says_so(self):
-        status, raw = self.call({"kind": "explain", "prompt": "hello"})
+        status, raw = self.call({"prompt": "hello"})
         self.assertEqual((status, json.loads(raw)), (503, {"error": "Claude Code cannot be started here"}))
         self.assertEqual(oct((self.dir / "sock").stat().st_mode & 0o777), "0o600")
         self.assertNotIn("hello", self.log())
@@ -220,12 +217,12 @@ class WithClaude(Service):
         return [json.loads(entry) for entry in path.read_text().splitlines()] if path.exists() else []
 
     def test_no_request_sees_another_requests_text(self):
-        status, first = self.call({"kind": "actions", "system": "sys-a", "prompt": "alpha-secret"})
+        status, first = self.call({"system": "sys-a", "prompt": "alpha-secret"})
         self.assertEqual(status, 200)
         reply = json.loads(first)
         self.assertEqual(sorted(reply), ["latency_ms", "text"])
         self.assertEqual(reply["text"], "heard: <instructions>\nsys-a\n</instructions>\n\nalpha-secret")
-        status, second = self.call({"kind": "explain", "prompt": "beta"})
+        status, second = self.call({"prompt": "beta"})
         self.assertEqual((status, json.loads(second)["text"]), (200, "heard: beta"))
         self.assertNotIn("alpha-secret", second)
         one, two = self.seen()
@@ -238,7 +235,7 @@ class WithClaude(Service):
             self.assertNotIn(text, log)
 
     def test_claude_gets_the_request_on_stdin_and_nothing_to_work_with(self):
-        self.assertEqual(self.call({"kind": "actions", "system": "sys-a", "prompt": "alpha-secret"})[0], 200)
+        self.assertEqual(self.call({"system": "sys-a", "prompt": "alpha-secret"})[0], 200)
         (seen,) = self.seen()
         self.assertFalse([arg for arg in seen["argv"] if "alpha-secret" in arg or "sys-a" in arg])
         argv = seen["argv"]
@@ -255,7 +252,7 @@ class WithClaude(Service):
     def test_an_answer_cut_at_the_cap_comes_as_far_as_it_got(self):
         self.mode("cut")
         t0 = time.monotonic()
-        status, raw = self.call({"kind": "explain", "prompt": "p"})
+        status, raw = self.call({"prompt": "p"})
         self.assertEqual((status, json.loads(raw)["text"]), (200, "half an ans"))
         # at once, not at the timeout (the fake sleeps 6 s after the cut)
         self.assertLess(time.monotonic() - t0, float(self.timeout) - 0.5)
@@ -263,7 +260,7 @@ class WithClaude(Service):
 
     def test_an_error_leaks_no_prompt_and_no_credential(self):
         self.mode("error")
-        status, raw = self.call({"kind": "explain", "system": "sys-a", "prompt": "alpha-secret"})
+        status, raw = self.call({"system": "sys-a", "prompt": "alpha-secret"})
         self.assertEqual((status, json.loads(raw)), (502, {"error": "Claude Code gave an error 401"}))
         log = self.log()
         for text in (TOKEN, "SECRET", "alpha-secret", "sys-a", "Invalid"):
@@ -273,21 +270,21 @@ class WithClaude(Service):
     def test_a_slow_claude_is_given_up_and_killed(self):
         self.mode("slow")
         t0 = time.monotonic()
-        status, raw = self.call({"kind": "explain", "prompt": "alpha-secret"})
+        status, raw = self.call({"prompt": "alpha-secret"})
         self.assertEqual((status, json.loads(raw)), (504, {"error": "Claude Code gave no answer in 3 s"}))
         self.assertLess(time.monotonic() - t0, 5.5)  # before the fake's 6 s were over
         self.assertTrue(until(lambda: self.seen() and not alive(self.seen()[0]["pid"])))
         self.assertNotIn("alpha-secret", self.log())
 
     def test_rate_cap(self):
-        answers = [self.call({"kind": "explain", "prompt": "p"})[0] for _ in range(7)]
+        answers = [self.call({"prompt": "p"})[0] for _ in range(7)]
         self.assertEqual(answers, [200] * 5 + [429] * 2)
         self.assertEqual(len(self.seen()), 5)
 
     def test_refuses_other_requests_before_claude(self):
-        self.assertEqual(self.call({"kind": "chat", "prompt": "p"})[0], 400)
-        self.assertEqual(self.call({"kind": "explain", "prompt": "x" * 9000})[0], 413)
-        self.assertEqual(self.call({"kind": "explain", "prompt": "p"}, path="/v1/messages")[0], 404)
+        self.assertEqual(self.call({"prompt": " "})[0], 400)
+        self.assertEqual(self.call({"prompt": "x" * 9000})[0], 413)
+        self.assertEqual(self.call({"prompt": "p"}, path="/v1/messages")[0], 404)
         self.assertEqual(self.call(b"", method="GET")[0], 501)
         self.assertEqual(self.seen(), [])
 

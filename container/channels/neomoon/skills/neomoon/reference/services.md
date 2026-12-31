@@ -132,11 +132,11 @@ one request:
 
 ```sh
 curl -s --unix-socket ~/claude/.services/haiku/sock http://haiku/ \
-  -d '{"kind":"explain","system":"One sentence.","prompt":"What is a socket?"}'
+  -d '{"system":"One sentence.","prompt":"What is a socket?"}'
 # {"text": "...", "latency_ms": 640}     or     {"error": "one line"} with a 4xx/5xx status
 ```
 
-`kind` is `actions`, `complete` or `explain`; `system` is optional; the body is at most 8 KB; any
+`system` is optional; the body is at most 8 KB; any
 other field, method or path is refused. The model is
 fixed (`claude-haiku-5-5`) and the cap is 30 requests a minute (`HAIKU_RATE` in the service's `env`).
 Each request gets a Claude Code process of its own, so none sees another's text: it answers and
@@ -144,7 +144,7 @@ ends. It has no tools, no customizations and no stored session, and gets the req
 (`system` leads the user turn as an `<instructions>` block). The model thinks first
 and Claude Code caps thinking and answer together at 3000 tokens; an answer cut at that cap comes
 back as far as it got, and one that takes over 20 s (`HAIKU_TIMEOUT`) is a 504. Its log
-(`claude-services logs haiku`) has one line per request (kind, bytes, status, milliseconds), never
+(`claude-services logs haiku`) has one line per request (bytes, status, milliseconds), never
 a prompt or an answer. Every container that sees `~/claude` can ask, so use it only for short
 suggestions shown to the user; it spends the subscription's usage. The desktop's daemon talks to
 the socket itself, async. Without the socket the callers stay quiet.
