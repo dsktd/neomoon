@@ -36,6 +36,17 @@ class Settings(unittest.TestCase):
         managed = json.loads((ROOT / "managed-settings.json").read_text())
         self.assertEqual(self.made["env"], managed["env"])
 
+    def test_claudes_own_file_tools_cannot_forge_a_turn_or_change_its_settings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            trial.settings(Path(folder))
+            plain = json.loads((Path(folder) / "settings.json").read_text())
+        for made in (self.made, plain):
+            denied = made["permissions"]["deny"]
+            # claude heeds a path in a rule for Edit alone, for Write and NotebookEdit too
+            for path in ("**/*.json*", "plugins/**"):
+                self.assertIn(f"Edit(//home/role/.claude/{path})", denied)
+            self.assertFalse([rule for rule in denied if not rule.startswith("Edit(//home/role/.claude")])
+
     def test_a_foreground_wait_is_refused(self):
         def said(command):
             call = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})

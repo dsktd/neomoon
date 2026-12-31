@@ -87,8 +87,9 @@ def trial(base):
     return {
         "model": "sonnet",
         "prompt": [f"{base}/guide.md"],
-        "ro": [f"{CLAUDE}/_tools/neomoon:{inside}/_tools/neomoon"],
+        "ro": [f"{CLAUDE}/_tools/neomoon:{inside}/_tools/neomoon", settings(base)],
         "rw": [f"{work}:{inside}/trial"],
+        "settings": "/opt/settings.json",
     }
 
 
@@ -221,12 +222,23 @@ def declared(role):
     return found["rw"], found["ro"], tools
 
 
-def settings(base, effort):
-    """The settings of a role with work, as a mount: what it needs of 1.0's managed-settings.json. A hook is one command
-    line, never `args`: claude would start that outside the cage. Its `env` has the limits of a conversation."""
-    managed = json.loads(real(LAUNCHER / "managed-settings.json").read_text())
-    guard = {"type": "command", "command": "python3 -I /opt/neomoon/poll-guard"}
-    made = {"effortLevel": effort, "env": managed["env"], "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [guard]}]}}
+# claude's own Write, Edit and NotebookEdit run outside the cage: not in its transcripts, which a resume reads as the user's
+# words, not in its state, nor where a hook could come from. Its memory and plans stay writable. claude heeds these in every
+# mode and for the target of a link too, and for what it can tell a Bash command writes: `proc/**` would refuse `>/dev/stderr`.
+# `[!x]` in one does not mean what it does in a .gitignore.
+DENIED = ["home/role/.claude.json", "home/role/.claude/**/*.json*"]
+DENIED += [f"home/role/.claude/{name}/**" for name in ("plugins", "skills", "agents", "commands", "hooks")]
+
+
+def settings(base, effort=None):
+    """The settings of a role, as a mount. One with work has an `effort` and what it needs of 1.0's managed-settings.json. A
+    hook is one command line, never `args`: claude would start that outside the cage. Its `env` has the limits of a
+    conversation."""
+    made = {"permissions": {"deny": [f"Edit(//{path})" for path in DENIED]}}
+    if effort:
+        managed = json.loads(real(LAUNCHER / "managed-settings.json").read_text())
+        guard = {"type": "command", "command": "python3 -I /opt/neomoon/poll-guard"}
+        made |= {"effortLevel": effort, "env": managed["env"], "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [guard]}]}}
     (base / "settings.json").write_text(json.dumps(made, indent=2) + "\n")
     return f"{base}/settings.json:/opt/settings.json"
 

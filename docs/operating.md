@@ -570,8 +570,9 @@ What claude's tools start runs in a _cage_ inside the sandbox: namespaces of its
 jobs in the background live on. From there nothing can be written into claude's input, its transcript, `~/.claude`
 (but for the memory, `projects/*/memory`) or its sockets, nor read from its memory and open files. It holds for Bash, Monitor,
 hooks given as one command line and MCP servers. Hooks with `args` and language servers are started by claude itself, outside
-the cage: a role's plugins and settings must have neither. claude's own Write and Edit can still write in `~/.claude`, and a
-tool can end claude and read its sign-in. `~/.bashrc`, `~/.bash_profile` and `~/.claude/settings.json` (`settings.local.json`) are
+the cage: a role's plugins and settings must have neither. claude's own Write, Edit and NotebookEdit run outside it too: deny rules in
+the settings that `trial.py` writes (`DENIED`) keep them from the transcripts, claude's state, plugins, skills and agents. A
+tool can still end claude and read its sign-in. `~/.bashrc`, `~/.bash_profile` and `~/.claude/settings.json` (`settings.local.json`) are
 empty and read-only, as claude reads them outside the cage: a role's settings are the spec's. `.claude.json` is in
 `~/.claude`; an older home's is copied there at the first start.
 
