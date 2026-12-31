@@ -137,11 +137,11 @@ def verdict [r: record]: nothing -> record {
     {ok: ($r.exit_code == 0 and $word in [granted done]), text: (if $line == "" { last-line $r.stderr } else { $line | split row " " | skip 1 | str join " " })}
 }
 
-# Recreate one side role's container (never the manager's), as `neom container restart <role>`
+# Recreate one side role's container, or the 2.0 session of one without (never the manager's), as `neom container restart <role>`
 def restart-side [action: any, role: any]: nothing -> record {
     if $action != restart { return {ok: false, text: "refused: the only action is restart"} }
     if ($role | describe) != string or not ($role =~ '^[a-z][a-z0-9-]{0,19}$') { return {ok: false, text: "refused: not a role name"} }
-    if ($role == $roles.PRIMARY or (roles seated | where role == $role | is-empty)) { return {ok: false, text: $"refused: ($role) is not a side role with a container"} }
+    if $role == $roles.PRIMARY or $role not-in [...(roles seated | get role) ...(roles on-v2)] { return {ok: false, text: $"refused: ($role) is not a side role with a container or a session on 2.0"} }
     let r = ^nu ($ROOT | path join run.nu) ...($env.NEOMOON_ARGS? | default "[]" | from json) container restart $role --force | complete
     let said = last-line $"($r.stdout)\n($r.stderr)"
     {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"restarted ($role)" } else { $"restart of ($role) failed: ($said)" })}

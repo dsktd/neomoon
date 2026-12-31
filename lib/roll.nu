@@ -415,6 +415,11 @@ def pass [again: bool, wait: bool, keep: bool]: nothing -> any {
     let image = current-image
     mut held = []
     hold []
+    # a container that the host config switched off leaves no record, and its previous image can go
+    for r in (roles seated --off | where kind == none and role in (load | columns)) {
+        save-record (load | reject $r.role)
+        tag $r.role {}
+    }
     for r in (roles) {
         if $again and $image != "" {
             let s = state $r.name

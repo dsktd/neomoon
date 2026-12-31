@@ -637,7 +637,21 @@ screens (end the turn, commands to the background, stop an agent) and nothing el
 file of that name, touched every two minutes unless the session cannot be kept running. No broker of 1.0 may
 run for that role then.
 
-A role with `session.v2` and a container of its own keeps the container: its watchers and the other background
+The operator needs no container then. This line on a host where 2.0 runs it and it is signed in there:
+
+```nix
+programs.neomoon.roleSettings.mechanic.seat.kind = "none";  # beside session.v2 or a finished `neom move`
+```
+
+From the switch on its container is not made, supervised, rolled or missed; `neom container stop mechanic` ends one that still
+runs. `neom container restart mechanic` restarts the session alone, and `roles` keeps the `mechanic`. What only the container did
+ends: the daily gauge and the takeover of the manager's duties. The rest is done elsewhere: the loop beside each editor promotes,
+serves the operator's requests and cleans, and the budget governor names the next job. A session of 2.0 that failed to start three
+times in a row, the operator's too, is told of on the desktop and in `~/.local/state/neomoon-v2/state/starter-failure`, and is tried
+again; for the operator's own nobody else is told, and you repair it from the host (`journalctl --user -u 'neomoon-mechanic-*'`).
+Back: take the line out, switch, `neom container start mechanic`.
+
+Without that line a role with `session.v2` and a container of its own keeps the container: its watchers and the other background
 programs run there as before, and it starts no Claude session. This needs the container's next start. Its
 health check must not ask for a `claude` process. Once 2.0 has signed the role in, the other containers that read
 its Claude state (transcripts, usage) get the one in its 2.0 home, from their next recreate on. The manager's own container

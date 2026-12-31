@@ -200,10 +200,11 @@ has x3 'not JSON' "a malformed request passed"
 ok "sync with the pin set; unknown kind, bad sender and malformed JSON refused with a result"
 
 mkdir -p "$s/proxy" "$s/emacs"; touch "$s/proxy/run" "$s/emacs/run"; echo editor > "$s/emacs/only"
-ask "$host/requests/cockpit" s1 "\"kind\":\"service\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"name\":\"proxy\"}"
-ask "$host/requests/cockpit" s2 "\"kind\":\"service\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"name\":\"emacs\"}"
-ask "$host/requests/cockpit" s3 "\"kind\":\"service\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"name\":\"x; id\"}"
-ask "$host/requests/cockpit" s4 "\"kind\":\"service\",\"ts\":$(now),\"args\":{\"action\":\"stop\",\"name\":\"proxy\"}"
+ui=$host/requests/cockpit
+ask "$ui" s1 "\"kind\":\"service\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"name\":\"proxy\"}"
+ask "$ui" s2 "\"kind\":\"service\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"name\":\"emacs\"}"
+ask "$ui" s3 "\"kind\":\"service\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"name\":\"x; id\"}"
+ask "$ui" s4 "\"kind\":\"service\",\"ts\":$(now),\"args\":{\"action\":\"stop\",\"name\":\"proxy\"}"
 ask "$host/requests" s5 "\"kind\":\"service\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"name\":\"proxy\"}"
 once
 has s1 'restarted proxy' "the service was not restarted"
@@ -214,6 +215,20 @@ has s4 'the actions are restart' "another action passed"
 has s5 'only taken from the cockpit' "a service restart from the shared spool was taken"
 [ "$(grep -c "claude-services restart" "$tmp/log")" = 1 ] || fail "more than one restart ran"
 ok "service: one restart in the manager's container, only from the cockpit, names and action checked"
+
+grep -q '"name":"claude-mechanic"' "$host/status.json" && fail "a mechanic that is not enabled is in the status"
+echo '{"roles": ["mechanic"]}' > "$home/.config/claude/config.json"; once
+grep -q '"name":"claude-mechanic"' "$host/status.json" || fail "the mechanic's container is not watched: $(cat "$host/status.json")"
+mkdir -p "$home/.config/neomoon/roles"
+echo '{"session": {"v2": true}, "seat": {"kind": "none"}}' > "$home/.config/neomoon/roles/mechanic.json"
+ask "$ui" d1 "\"kind\":\"side\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"role\":\"mechanic\"}"
+ask "$ui" d2 "\"kind\":\"side\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"role\":\"intake\"}"
+once
+has d1 'not signed in on 2.0' "side: the restart did not go to the session"
+has d2 'refused: intake' "side: a role without a container or a session was restarted"
+grep -q '"name":"claude-mechanic"' "$host/status.json" && fail "a container that is switched off is missed"
+rm -r "$home/.config/neomoon/roles" "$home/.config/claude/config.json"
+ok "a container that the host config switched off is not in the status, and a restart is one of its session"
 
 mkdir -p "$s/wow"; touch "$s/wow/run"
 echo '{"role_services": ["wow"]}' > "$home/.config/claude/config.json"

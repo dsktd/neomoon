@@ -7,6 +7,7 @@
 #            state root (default <key>; "" is the root itself). A `pane` is a session started in
 #            the container of the role `in` names (container/start.sh with CLAUDE_ROLE=<key>).
 #            A `box` seat is a container that runs one program and nothing of Neomoon's (see `box`).
+#            `none` in a host's file switches off the container of a role whose session 2.0 runs.
 #   session  how the session is launched (container/start.sh, through container/role-manifest.sh):
 #            workdir (default @root), seed ({src, dst}: a file of the checkout copied to `dst`
 #            once, when nothing is there yet; a role's Claude settings, `@state/claude/settings.json`,
@@ -131,13 +132,14 @@ export def has-manager []: nothing -> bool { (hostcfg value manager true) != fal
 export def speaker []: nothing -> string { if (has-manager) { $PRIMARY } else { "mechanic" } }
 
 # The roles with a container of their own (kind container or box), in the manifests' order:
-# [{role, kind, name, state (under the state root), manifest}]
-export def seated []: nothing -> list<record> {
+# [{role, kind, name, state (under the state root), manifest}]. `--off` adds those whose container the host config
+# switched off (`seat.kind = "none"` over a manifest that names one): their session, on 2.0, still has its Claude state
+export def seated [--off]: nothing -> list<record> {
     load | transpose role manifest | each {|r|
         let seat = $r.manifest.seat? | default {}
         let kind = $seat.kind? | default (if ($r.manifest.container? | default false) { "container" } else { "none" })
         {role: $r.role, kind: $kind, name: ($seat.name? | default $"homun-($r.role)"), state: ($seat.state? | default $r.role), manifest: $r.manifest}
-    } | where kind in [container box]
+    } | where {|r| $r.kind in [container box] or ($off and $r.kind == none and $r.manifest.seat?.name? != null) }
 }
 
 # Where `neom move` keeps that 2.0 runs a role here: a file per role, `moving`, `switched` or `done`, outside

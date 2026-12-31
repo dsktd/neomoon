@@ -38,7 +38,8 @@ def signed-in [role: string]: nothing -> bool { v2 | path join $role home .claud
 # 2.0 runs it and it can: there is nothing to do for it
 def moved [role: string]: nothing -> bool { ((declared $role) or (mark $role) in [switched done]) and (signed-in $role) }
 
-def container [role: string]: nothing -> string { roles seated | where role == $role | get 0.name }
+# null once the host config has switched the container off
+def container [role: string]: nothing -> any { roles seated | where role == $role | get -o 0.name }
 
 # The roles of this host that 2.0 can run, and those with a session that it cannot
 def mine []: nothing -> list<string> {
@@ -120,6 +121,7 @@ def examine [pending: list<string>]: nothing -> record {
         $faults ++= [$"the container ($services) is not running, or its image is too old: `neom host show`, then `neom container start manager`"]
     }
     for role in $pending {
+        if (container $role) == null { $faults ++= [$"($role): its container is off \(`seat.kind` in the host config), so there is nothing to move: take that out, or sign it in with trial.py"]; continue }
         # by this launcher's copy, of which the generation is then built
         let r = ^python3 -I ($ROOT | path join ...$TRIAL) $role check | complete
         let said = $"($r.stdout)($r.stderr)" | lines | where {|l| $l != "" } | group-by {|l| if ($l starts-with "note: ") { "notes" } else { "faults" } }
@@ -324,8 +326,8 @@ export def main [role: any, force: bool] {
 # `neom move back`
 export def back [role: any] {
     let asked = if $role == null { roles v2-marked } else { [$role] }
-    let fixed = $asked | where {|r| declared $r }
-    for r in $fixed { print $"($r): the host config declares `session.v2`: take it out and switch, then `neom container restart ($r)`" }
+    let fixed = $asked | where {|r| (declared $r) or ((mark $r) != null and (container $r) == null) }
+    for r in $fixed { print $"($r): the host config declares `session.v2` or switched its container off: take that out and switch, then `neom container restart ($r)`" }
     let back_ = $asked | where {|r| $r not-in $fixed and (mark $r) != null }
     if ($back_ | is-empty) { print "Nothing to move back."; return }
     for r in $back_ {

@@ -69,10 +69,10 @@ def neomoon-config []: nothing -> any {
 
 # The containers, one role each, built from the role manifests (lib/roles.nu): `state` is the
 # root of that role's own Claude state, `notify` and `wayland` say which host sockets it gets;
-# what else its container sees is in `shape`.
-def role-containers []: nothing -> record {
+# what else its container sees is in `shape`. `--off`: also those the host switched off (`roles seated`).
+def role-containers [--off]: nothing -> record {
     let v2 = roles on-v2
-    roles seated | each {|r|
+    roles seated --off=$off | each {|r|
         if $r.role == $roles.PRIMARY and not (roles has-manager) { without-session $r } else if $r.role in $v2 and ($r.manifest.access?.services? | default false) { services-health $r } else { $r }
     } | reduce -f {} {|r, acc|
         let access = $r.manifest.access? | default {}
@@ -113,10 +113,13 @@ def editor [slot?: record]: nothing -> record {
 def editor-keys []: nothing -> list<string> { slots load | each {|s| slots role-key $s } }
 
 # The containers next to the primary's, by their `neom <object>`: the editor's (the slots in their order), then every other role's
-def side-roles []: nothing -> record {
+def side-roles [--off]: nothing -> record {
     let editors = slots load | reduce -f {} {|s, acc| $acc | insert (slots role-key $s) (editor $s) }
-    $editors | merge (role-containers | reject $roles.PRIMARY)
+    $editors | merge (role-containers --off=$off | reject $roles.PRIMARY)
 }
+
+# The roles that 2.0 runs and that have no container: a restart of one is a restart of its session
+def session-only []: nothing -> list<string> { roles on-v2 | where {|r| $r not-in (role-containers | columns) } }
 
 # Left by `neom role enable <role>` (host-only config, never mounted): while it exists a bare
 # `neom` and `container restart` also take care of that role's container
@@ -506,7 +509,11 @@ def words-dir [role: string]: nothing -> path { if $role in (roles on-v2) { v2-w
 # A restart of a role that 2.0 runs is one of its session there too. Only of a signed-in one: the start of another
 # would ask for a sign-in, and nothing may answer (the host service restarts for the phone)
 def v2-restart [role: string] {
-    if $role not-in (roles on-v2) or not ($env.HOME | path join .local state neomoon-v2 $role home .claude .credentials.json | path exists) { return }
+    if $role not-in (roles on-v2) { return }
+    if not ($env.HOME | path join .local state neomoon-v2 $role home .claude .credentials.json | path exists) {
+        if $role not-in (session-only) { return }
+        error make {msg: $"($role) is not signed in on 2.0, so there is no session to restart; sign it in: python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/trial.py ($role)"}
+    }
     log info $"Restarting the 2.0 session of ($role)"
     move trial $role start
 }
@@ -557,7 +564,7 @@ def shape [role: record]: nothing -> record {
         $'--volume=claude-code:($home)/.local/share/claude'
         $'--volume=claude-code-bin:($home)/.local/bin'
     ]
-    let others = role-containers
+    let others = role-containers --off
     if ($role.editor? | default false) {
         # The host's own Emacs configuration, Neomoon's flavour (container/services/emacs/run): at
         # the same path inside, mounted read-only when it is not under ~/claude already
@@ -1447,13 +1454,14 @@ def --env --wrapped "main container" [...words: string] { group-help container $
 
 # The containers a role word names: `manager`, `editor` (every slot's), `editor-<slot>` (one), the
 # mechanic and any local role with a container
-def role-targets [word: string]: nothing -> list<record> {
+def role-targets [word: string, --off]: nothing -> list<record> {
     let key = editor-word $word
     if $key == manager { return [(manager)] }
     if $key == editor { return (editors) }
     if $key == (first-key) { return [(editor)] }
-    let seated = side-roles | reject editor
+    let seated = side-roles --off=$off | reject editor
     if $key not-in ($seated | columns) {
+        if $key in (session-only) { error make {msg: $"2.0 runs ($key), and it has no container; its session: neom container restart ($key)"} }
         let slot_words = slots names | each {|n| $"editor-($n)" }
         error make {msg: $"no container for '($word)'; one of: manager, editor, ($slot_words | str join ', '), (side-roles | reject ...(editor-keys) | columns | str join ', ')"}
     }
@@ -1515,7 +1523,7 @@ def --env "main container start" [role?: string] {
 def --env "main container stop" [role?: string, --force] {
     cli {
         let key = $role | default manager
-        let targets = role-targets $key
+        let targets = role-targets --off $key # one that still runs after the host config switched it off
         for r in $targets { busy-guard $r $force $"neom container stop ($key)" }
         for r in $targets { side-verb $r stop }
     }
@@ -1528,8 +1536,12 @@ def --env "main container restart" [role?: string, --with-editor, --when-changed
     cli {
         let only = editor-word ($role | default all)
         if $only not-in [all (first-key)] and ($only | str starts-with "editor-") { role-targets $only | ignore }
-        let valid = [all manager editor (first-key) ...(enabled-roles | get role)] | uniq
+        let valid = [all manager editor (first-key) ...(enabled-roles | get role) ...(session-only)] | uniq
         if $only not-in $valid { error make {msg: $"'($only)' is not a container to restart; one of: ($valid | str join ', ')"} }
+        if $only in (session-only) {
+            if not $no_gate { bus-notice $"The user restarted the session of ($only)."; v2-restart $only }
+            return
+        }
         let line = $"neom container restart ($only | if $in == all { '' } else { $in })" | str trim
         if $only in [all manager] { busy guard $force $NAME $line }
         for r in (side-roles | reject ...(editor-keys) | values | where {|r| ($only in [all $r.role]) and (role-enabled $r.role) }) { busy guard --own $force $r.name $line }

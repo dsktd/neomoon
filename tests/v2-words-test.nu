@@ -141,5 +141,30 @@ def main [] {
     rm ($new | path join .credentials.json)
     assert equal (do $restarted mechanic) []
     print "ok   one that is not signed in is left alone"
+
+    # its container switched off in the host's config: only the container goes, the rest of the plans is as before
+    touch ($new | path join .credentials.json)
+    let plans = {|| [manager editor editor-b] | each {|r| do $plan $r } }
+    let before = do $plans
+    {session: {v2: true}, seat: {kind: none}} | to json | save -f ($local | path join mechanic.json)
+    assert equal (do $plans) $before
+    assert equal (do $neom internal roles | get stdout | lines | where $it has mechanic) []
+    assert equal (with-env $env_ { ^$nu.current-exe ($ROOT | path join bin claude-supervise) show } | lines | where $it has mechanic) []
+    assert equal (do $restarted mechanic) ["trial mechanic start"]
+    assert (open --raw ($dir | path join calls.log) | lines | all {|l| $l not-has claude-mechanic })
+    assert equal (do $restarted) []
+    assert (open --raw ($dir | path join calls.log) | lines | all {|l| $l not-has claude-mechanic })
+    assert ((do $neom container start mechanic).stderr has "neom container restart mechanic")
+    touch ($dir | path join running)
+    let stopped = do $neom container stop mechanic "--force"
+    assert equal $stopped.exit_code 0 $stopped.stderr
+    assert ((open --raw ($dir | path join calls.log)) has "podman stop claude-mechanic")
+    let hello = do $said mechanic
+    assert equal $hello.exit_code 0 $hello.stderr
+    assert equal (glob $"($words)/mechanic/user/host/*" | length) 1
+    rm ($new | path join .credentials.json)
+    let refused = do $neom container restart mechanic
+    assert ($refused.exit_code != 0 and $refused.stderr has "not signed in") $refused.stderr
+    print "ok   without its container it is restarted, spoken to and read as before, and nothing makes or misses the container"
     rm -rf $dir
 }

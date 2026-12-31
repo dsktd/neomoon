@@ -224,6 +224,16 @@ def main [] {
     assert ($r.stdout has "Nothing to move") $r.stdout
     assert not ($h.home | path join .local state neomoon-v2 moved | path exists)
     assert not (($h.dir | path join calls.log | path exists) and (open --raw ($h.dir | path join calls.log)) has "nix ")
+    # and one with its container switched off has nothing to go back to
+    {seat: {kind: none}} | to json | save -f ($h.home | path join .config neomoon roles mechanic.json)
+    mkdir ($h.home | path join .local state neomoon-v2 moved)
+    "done" | save ($h.home | path join .local state neomoon-v2 moved mechanic)
+    assert ((do $h.neom move).stdout has "Nothing to move")
+    let back = do $h.neom move back mechanic
+    assert ($back.stdout has "switched its container off") $"($back.stdout)($back.stderr)"
+    assert equal (mark $h mechanic) done
+    rm ($h.home | path join .local state neomoon-v2 mechanic home .claude .credentials.json)
+    assert ((do $h.neom move check).stdout has "its container is off")
     rm -rf $h.dir
     print "ok   a moved host is left alone"
 }

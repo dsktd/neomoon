@@ -127,5 +127,10 @@ def main [root: path] {
     do $want ($s.code == 0 and claude-emacs not-in $s.runs and claude-emacs-b in $s.runs and (do $waiting) == [claude-emacs]) "a switch must leave a running stable editor and say that it waits" $s
     let t = do $go
     do $want ($t.code == 0 and claude-emacs in $t.runs and (do $waiting | is-empty)) "a recreate someone asked for must end the wait" $t
+    # its container switched off: the roll goes on without it, and keeps no image for it
+    mkdir ($home | path join .config neomoon roles)
+    {session: {v2: true}, seat: {kind: none}} | to json | save ($home | path join .config neomoon roles mechanic.json)
+    let h = do $go
+    do $want ($h.code == 0 and claude-manager in $h.runs and claude-mechanic not-in $h.runs and mechanic not-in (open $record)) "a container that is switched off must be neither rolled nor recorded" $h
     rm -rf $dir
 }
