@@ -779,7 +779,7 @@ None of them but `take-in` and `haiku` has a network there. `host-commits` still
 
 Its sandbox (`errwatch()` in the script) has the logs of the services one by one, never their folders, which hold keys. A
 service that is new since then is watched after another call of the command. One that was retired since then keeps
-errwatch from starting again until that call. Its own output goes to its `log` as before, with the lines
+errwatch from starting again until that call. It writes the manager's and the mechanic's box, not the user's words in them. Its own output goes to its `log` as before, with the lines
 `claude-services: starting` and `claude-services: exit <n>`, so the error watch and the doctor read a service of 2.0 as any
 other. A sandbox that is killed whole or never starts writes no such line; that is told of by 2.0.
 
@@ -866,8 +866,8 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py take-in stop   # and back
 ```
 
-`take-in` (`take_in()`) writes the checkout, its clone, the merge queue, the metrics, `~/claude/operator/joins` and the mechanic's folder, where the lease and
-its requests are; it has no bus, no stream and no socket. `neom-land` and what it runs are the generation's: a change of them reaches it
+`take-in` (`take_in()`) writes the checkout, its clone, the merge queue, the metrics, `~/claude/operator/joins`, the mechanic's folder, where the lease
+is, and its box of the bus, not the user's words in it; it has no stream and no socket. `neom-land` and what it runs are the generation's: a change of them reaches it
 with a new generation and another call of the command. Its git sees the clone without the clone's config, hooks and attributes, so nothing
 that they name runs. The checkout has to be a worktree of a clone in `~/claude/.bare`. A join that is under way is waited for 45 s,
 then cut off, and the next copy makes it again.

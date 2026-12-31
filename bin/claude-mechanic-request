@@ -3,7 +3,7 @@
 formats and limits checked in code; no model, stdlib only.
 
 claude-mechanic-request [repair] "<msg>"|-|<file> [log <logfile>]
-                                              append {"ts","from","alarm":"repair","msg"} to <dir>/requests;
+                                              a `repair` alarm on the mechanic's bus (neom-msg send mechanic);
                                               with log, the last 256 KiB of <logfile> are kept as
                                               <dir>/logs/<ts>-<name> and the msg ends "(log: <that path>)".
                                               Runs on the host too (from "host"): a failed switch there
@@ -41,9 +41,9 @@ claude-mechanic-request restart want "<what>" "<why>" "<cuts>"
                                               a `restart-wanted` alarm on the manager's bus; prints the id
 claude-mechanic-request report <path>          announce a report file to the manager: a `mechanic-report: <path>`
                                               alarm on its bus (neom-msg send manager)
-claude-mechanic-request restart go|wait <id>  the manager's answer, a `restart-go` or `restart-wait` line in
-                                              <dir>/requests (wait: the mechanic asks again later); id `any` is
-                                              a standing go for the next restart wanted
+claude-mechanic-request restart go|wait <id>  the manager's answer, a `restart-go` or `restart-wait` alarm on
+                                              the mechanic's bus (wait: the mechanic asks again later); id `any`
+                                              is a standing go for the next restart wanted
 claude-mechanic-request record '<json>' | -    append one validated repair record to <dir>/repairs.jsonl
                                               and print its id
 
@@ -165,19 +165,13 @@ def repair(msg, log=None):
     now = int(time.time())
     if log is not None:
         msg = f"{text(msg, 'message', MSG_MAX)} (log: {keep_log(log, now)})"
-    row = {
-        "ts": now,
-        "from": who("manager" if os.path.exists("/run/.containerenv") else "host"),
-        "alarm": "repair",
-        "msg": text(msg, "message", MSG_MAX),
-    }
-    append(os.path.join(mechanic_dir(), "requests"), row)
+    sender = who("manager" if os.path.exists("/run/.containerenv") else "host")
+    send("mechanic", "repair", text(msg, "message", MSG_MAX), sender)
 
 
 HEARTBEAT_FRESH = 600
-ROLES = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "container", "roles.json"
-)
+CONTAINER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "container")
+ROLES = os.path.join(CONTAINER, "roles.json")
 
 
 def identity():
@@ -338,24 +332,24 @@ def queue(args):
     return usage()
 
 
-def to_manager(alarm, msg):
-    """One alarm to the manager: its bus inbox (neom-msg send manager), the only path its session reads."""
+def send(to, alarm, msg, sender):
+    """One alarm to a role: its bus inbox, the only path its session reads."""
+    door = ["sh", os.path.join(CONTAINER, "neom-msg"), "send", to, alarm, msg]
+    env = {**os.environ, "NEOMOON_ROLE": sender}
     try:
-        subprocess.run(
-            ["neom-msg", "send", "manager", alarm, msg],
-            check=True,
-            capture_output=True,
-            timeout=10,
-        )
+        done = subprocess.run(door, env=env, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError) as err:
-        raise RequestError(f"neom-msg send manager {alarm} failed: {err}") from err
+        raise RequestError(f"neom-msg send {to} {alarm} failed: {err}") from err
+    # it exits 0 when it could not deliver, and says so
+    if done.returncode or "neom-msg: " in done.stderr:
+        raise RequestError(f"neom-msg send {to} {alarm} failed: {done.stderr.strip()}")
 
 
 def restart_wanted(what, why, cuts):
     """The mechanic's ask, as a `restart-wanted` alarm on the manager's bus."""
     rid = f"r{int(time.time())}-{secrets.token_hex(2)}"
     body = text(f"{rid}: {what} | why: {why} | cuts: {cuts}", "request", MSG_MAX)
-    to_manager("restart-wanted", body)
+    send("manager", "restart-wanted", body, who("mechanic"))
     print(rid)
 
 
@@ -364,19 +358,13 @@ def report(path):
     path = os.path.abspath(path)
     if not os.path.isfile(path):
         raise RequestError(f"no report file {path}")
-    to_manager("mechanic-report", text(f"mechanic-report: {path}", "report", MSG_MAX))
+    send("manager", "mechanic-report", text(f"mechanic-report: {path}", "report", MSG_MAX), who("mechanic"))
 
 
 def restart_answer(answer, rid):
     if not re.fullmatch(r"r[0-9]+-[0-9a-f]{4}|any", rid):
         raise RequestError("id must be a restart id or any")
-    row = {
-        "ts": int(time.time()),
-        "from": who("manager"),
-        "alarm": f"restart-{answer}",
-        "msg": rid,
-    }
-    append(os.path.join(mechanic_dir(), "requests"), row)
+    send("mechanic", f"restart-{answer}", rid, who("manager"))
 
 
 def restart(reason, force):

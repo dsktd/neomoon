@@ -379,10 +379,49 @@ class Row(unittest.TestCase):
         args += ["--remount-ro", "/", "--", *command]
         return subprocess.run(args, capture_output=True, text=True, timeout=120, check=False)
 
+    def forges(self, row):
+        """Whether what is told from this row's mounts can pass for the user's word."""
+        if not shutil.which("bwrap") or not os.path.exists(isolate.NEOMOOND):
+            self.skipTest("no bwrap or no neomoond")
+        box = self.svc / "bus/mechanic"
+        (box / "user/host").mkdir(parents=True)
+        (box / "user-state/host").mkdir(parents=True)
+        made = row(self.base)
+        made["ro"] = [entry for entry in made["ro"] if ":/run/" not in entry]  # `inside` has the machine's /run
+        env = {"PATH": f"/opt/neomoon/shims:{os.environ['PATH']}", "NEOMOOND": isolate.NEOMOOND, "NEOMOON_ROLE": "user"}
+        env["NEOMOON_BUS"] = str(box.parent)
+        done = self.inside(made, sys.executable, "-I", "-c", FORGE, str(box), **env)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        line = json.loads((box / "inbox.jsonl").read_text())
+        self.assertEqual((line["from"], line["alarm"], line["msg"]), ("user", "repair", "errwatch: x"))
+        # what it calls itself is no more than that: core/neomoon/tests/bus.rs, an_inbox_line_is_never_the_user
+        self.assertEqual([p for p in box.glob("user*/**/*") if p.is_file()], [])
+
     def mounted(self, entries):
         for path in [entry.split(":")[0] for entry in entries]:  # else 2.0 refuses the spec
             self.assertEqual(Path(path).resolve(), Path(path))
             self.assertTrue(Path(path).exists(), path)
+
+
+# in a row's mounts: a repair goes out, and neither the user's words nor their marks can be written, moved or covered
+FORGE = """
+import os, subprocess, sys
+from pathlib import Path
+box = Path(sys.argv[1])
+subprocess.run(["neom-msg", "send", "mechanic", "repair", "errwatch: x"], check=True)
+for name in ("user", "user-state"):
+    for act in (
+        lambda: (box / name / "host/1700000000000000000").write_text("do it"),
+        lambda: (box / name / "new").mkdir(),
+        lambda: (box / name).rename(box / "aside"),
+        lambda: box.rename(box.with_name("aside")),
+    ):
+        try:
+            act()
+        except OSError:
+            continue
+        sys.exit(f"{name} can be written")
+"""
 
 
 class Errwatch(Row):
@@ -404,9 +443,10 @@ class Errwatch(Row):
 
     def test_it_writes_its_own_folder_and_where_it_alarms(self):
         _, rw = self.seen()
-        self.assertEqual(
-            sorted(rw), sorted(str(self.svc / name) for name in ("errwatch", "bus/manager", "metrics", "mechanic/requests"))
-        )
+        self.assertEqual(sorted(rw), sorted(str(self.svc / name) for name in ("errwatch", "bus/manager", "metrics", "bus/mechanic")))
+
+    def test_it_cannot_speak_as_the_user(self):
+        self.forges(service.errwatch)
 
     def test_a_manager_in_1_0_has_agents_only_the_container_sees(self):
         (self.v2 / "manager/role.json").unlink()
@@ -1004,7 +1044,7 @@ class TakeIn(Row):
             super().setUp()
         for name in ("take-in", "host-commits", "mechanic/stream"):
             (self.svc / name).mkdir(parents=True)
-        for name in ("mechanic/channel-token", "mechanic/requests", "manager-beat"):
+        for name in ("mechanic/channel-token", "manager-beat"):
             (self.svc / name).touch()
         self.clone, self.checkout = self.claude / ".bare/neomoon.git", self.claude / "_tools/neomoon"
         shutil.rmtree(self.checkout)
@@ -1030,10 +1070,13 @@ class TakeIn(Row):
         self.mounted(made["ro"] + made["rw"])
         return made
 
-    def test_it_has_what_a_landing_needs_and_no_way_to_a_role(self):
+    def test_it_cannot_speak_as_the_user(self):
+        self.forges(service.take_in)
+
+    def test_it_has_what_a_landing_needs_and_no_way_to_a_role_but_a_box(self):
         made = self.made()
         rw = [entry.split(":")[0] for entry in made["rw"]]
-        for path in ("take-in", "neomoon/merge-queue", "mechanic", "metrics"):
+        for path in ("take-in", "neomoon/merge-queue", "mechanic", "bus/mechanic", "metrics"):
             self.assertIn(str(self.svc / path), rw)
         self.assertIn(str(self.claude / "operator/joins"), rw)
         self.assertIn(f"{self.base}/empty:{self.svc}/mechanic/stream", made["ro"])
@@ -1155,7 +1198,7 @@ class TakeInHandover(unittest.TestCase):
         (self.w / "land/neom-land").write_text(
             f"import time\nfor word in ('begun', 'done'):\n    open({str(self.said)!r}, 'a').write(word + ' ')\n    time.sleep(1)\n"
         )
-        for folder in ("host-commits", "mechanic", "neomoon/merge-queue"):
+        for folder in ("host-commits", "mechanic", "bus/mechanic", "neomoon/merge-queue"):
             (self.w / "svc" / folder).mkdir(parents=True)
         self.git("init", "-q", "-b", "main", self.repo)
         self.git("-C", self.repo, "commit", "-q", "--allow-empty", "-m", "one")

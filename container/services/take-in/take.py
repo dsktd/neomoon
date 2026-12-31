@@ -4,7 +4,7 @@ The service host-commits fetches their mains into a repository of its own, host-
 state.json after each. Each time it has, this fetches them on into refs/remotes/hosts/<host> of the checkout and takes
 them in with bin/neom-land take. It reaches no other host: it has no part in the link.
 
-The mechanic hears of editor code that came in (`join: took in ...`, a routine wake; other commits need
+The mechanic hears of editor code that came in (`join: took in ...`; other commits need
 nothing of it and wake nobody) and of a join that is its to resolve (`join: conflict ...`), once per commit of the
 other host. state.json has the last answer for each host.
 """
@@ -101,7 +101,7 @@ def missing():
     lacks = [f"the program {name}" for name in ("git", "neomoond", "nix", "nu") if not shutil.which(name)]
     if not rev("main"):
         lacks.append(f"main in {REPO}")
-    for folder in (REPO, SERVICES / "take-in", SERVICES / "mechanic", SERVICES / "neomoon/merge-queue"):
+    for folder in (REPO, SERVICES / "take-in", SERVICES / "mechanic", SERVICES / "bus/mechanic", SERVICES / "neomoon/merge-queue"):
         if not os.access(folder, os.W_OK):
             lacks.append(f"{folder}, to write")
     if not LINK.is_dir():

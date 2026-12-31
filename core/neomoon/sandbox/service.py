@@ -68,9 +68,10 @@ def ours(*names):
     return folders
 
 
-def words():
-    """The user's, in the box that a service writes its alarms to."""
-    return f"bus/{speaker()}/user", f"bus/{speaker()}/user-state"
+def words(role=None):
+    """The user's, in the box that a service writes its alarms to: this role's, else the speaker's."""
+    role = role or speaker()
+    return f"bus/{role}/user", f"bus/{role}/user-state"
 
 
 def sessions(base):
@@ -89,17 +90,15 @@ def errwatch(base):
     writes its own folder, the metrics, and its alarms to the manager and the operator."""
     # whether an agent of a 1.0 session is stuck is seen by its processes, which only the container has
     follows("errwatch")
-    requests = SERVICES / "mechanic/requests"
-    rw = ours("errwatch", "metrics", f"bus/{speaker()}")
-    ro = ours("host", "tasks/records", "neomoon/merge-queue", *words())
+    rw = ours("errwatch", "metrics", *dict.fromkeys((f"bus/{speaker()}", "bus/mechanic")))
+    ro = ours("host", "tasks/records", "neomoon/merge-queue", *words(), *words("mechanic"))
     # a file by itself where its folder holds more: these are only ever appended to or cut in place
     errors = SERVICES / "emacs/errors.jsonl"
     logs = [run.with_name("log") for run in sorted(SERVICES.glob("*/run")) if os.access(run, os.X_OK)]
     logs = [log for log in logs if not log.parent.is_symlink() and log.parent.name != "errwatch"]
-    for file in (requests, errors, *logs):
+    for file in (errors, *logs):
         file.parent.mkdir(exist_ok=True)
         real(file).touch()
-    rw.append(requests)
     ro += [errors, *logs]
     checkout = CLAUDE / "_tools/neomoon"
     ro += [checkout, clone_of(checkout), *shipped("errwatch")]
@@ -329,27 +328,27 @@ def bare_of_settings(base, clone, folders=("objects", "refs", "logs", "worktrees
 
 def take_in(base):
     """It takes in what the link has fetched, by neom-land of this generation, and has what a landing needs: the checkout,
-    the clone, the merge queue, the metrics, and the mechanic's folder for the lease and the requests. No bus, no stream, no
-    socket. The gate runs code of another host, in walls of its own (gate.py) that show it none of .services."""
+    the clone, the merge queue, the metrics, the mechanic's folder for the lease, and its box of the bus without the user's words. No
+    stream, no socket. The gate runs code of another host, in walls of its own (gate.py) that show it none of .services."""
     checkout = CLAUDE / "_tools/neomoon"
     if not (checkout / ".git").exists():
         sys.exit(f"no checkout in {checkout}: there is nothing to take in to")
     clone = clone_of(checkout)
     joins = CLAUDE / "operator/joins"  # where the operator's sandbox has them
     joins.mkdir(parents=True, exist_ok=True)
-    own, queue, metrics, mechanic = ours("take-in", "neomoon/merge-queue", "metrics", "mechanic")
+    own, queue, metrics, mechanic, box = ours("take-in", "neomoon/merge-queue", "metrics", "mechanic", "bus/mechanic")
     (base / "nothing").touch()
     (base / "empty").mkdir(exist_ok=True)
     (mechanic / "run").touch()  # an executable one is started in the manager's container
     masks = [f"{base}/nothing:{file}" for file in (mechanic / "run", *mechanic.glob("*-token"))]
     if (mechanic / "stream").is_dir():  # a pipe takes requests through a read-only mount too
         masks.append(f"{base}/empty:{mechanic}/stream")
-    ro = [*ours("host-commits"), *shipped("take-in")]
+    ro = [*ours("host-commits", *words("mechanic")), *shipped("take-in")]
     beat = SERVICES / "manager/heartbeat"  # a lease that is old is void unless its holder lives
     ro += [beat] if beat.exists() else []
     return {
         "ro": [f"{LAUNCHER}/container:/opt/neomoon", f"{LAUNCHER}:/opt/launcher", *(str(real(path)) for path in ro), *masks],
-        "rw": [str(real(path)) for path in (own, queue, metrics, mechanic, joins, checkout)]
+        "rw": [str(real(path)) for path in (own, queue, metrics, mechanic, box, joins, checkout)]
         + bare_of_settings(base, clone),
         "store": "bubblewrap diffutils which",
         "links": {"/var/tmp": "/tmp"},  # where the editor's check works

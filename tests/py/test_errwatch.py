@@ -19,7 +19,7 @@ class ErrwatchTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.addCleanup(self.tmp.cleanup)
         self.msg = self.root / "msg"
-        self.msg.write_text(f'#!/bin/sh\nprintf "%s|%s\\n" "$3" "$4" >>"{self.root}/bus.log"\n')
+        self.msg.write_text(f'#!/bin/sh\n[ "$2" = manager ] || set -- "$1" "$2" "$2 $3" "$4"\nprintf "%s|%s\\n" "$3" "$4" >>"{self.root}/bus.log"\n')
         self.msg.chmod(0o755)
         for d in ("host", "emacs", "svc"):
             (self.root / d).mkdir()
@@ -72,17 +72,19 @@ class ErrwatchTest(unittest.TestCase):
         (self.root / "mechanic").mkdir()
         beat = self.root / "mechanic/heartbeat"
         beat.write_text("")
-        self.append("emacs/errors.jsonl", self.rec("fallback", "f", "no font\nhere"))
+        self.append("emacs/errors.jsonl", self.rec("fallback", "f", "no font\nhere") + self.rec("timer", "h", "late"))
         self.append("svc/log", "claude-services: exit 1 now\n")
         out = self.scan()
-        self.assertEqual(len(out), 1)  # the service's stays the manager's
-        self.assertNotIn("no font", out[0])
-        request = json.loads((self.root / "mechanic/requests").read_text())
-        self.assertEqual((request["alarm"], request["from"]), ("repair", "errwatch"))
-        self.assertRegex(request["msg"], r"^errwatch: \[error: \w+\] fallback f: no font here$")
+        self.assertEqual(len(out), 2)  # one wake for both of the editor's; the service's stays the manager's
+        self.assertRegex(out[0], r"^mechanic repair\|errwatch: \[error: \w+\] fallback f: no font here \| \[error: \w+\] timer h: late$")
+        self.assertRegex(out[1], r"^error\|1 new error: service: ")
         os.utime(beat, (1, 1))  # it is down: the manager hears it
         self.append("emacs/errors.jsonl", self.rec("timer", "g", "other"))
-        self.assertIn("other", self.scan()[-1])
+        self.assertRegex(self.scan()[-1], r"^error\|.*other")
+        beat.touch()  # up, but its box takes nothing
+        self.msg.write_text(self.msg.read_text() + '[ "$2" != mechanic ] || echo "neom-msg: could not deliver" >&2\n')
+        self.append("emacs/errors.jsonl", self.rec("timer", "i", "third"))
+        self.assertRegex(self.scan()[-1], r"^error\|.*third")
 
     def test_check_names_what_a_pass_would_take_as_quiet(self):
         def check():
@@ -91,9 +93,8 @@ class ErrwatchTest(unittest.TestCase):
             return subprocess.run(["sh", str(run), "check"], env=env, capture_output=True, text=True, check=False)
 
         repo = self.root / "repo"
-        for d in ("errwatch", "bus/manager", "metrics", "mechanic"):
+        for d in ("errwatch", "bus/manager", "bus/mechanic", "metrics"):
             (self.root / d).mkdir(parents=True)
-        (self.root / "mechanic/requests").touch()
         (self.root / "host/status.json").write_text("{}")
         said = check()
         self.assertEqual((said.returncode, said.stderr.count("git: ")), (1, 1), said.stderr)
@@ -621,7 +622,7 @@ class ErrwatchTest(unittest.TestCase):
         for i in range(8):
             self.append("svc/log", "claude-services: exit 1 x\n")
             self.append("emacs/errors.jsonl", self.rec("timer", f"f{chr(97 + i)}", "m"))
-            self.assertEqual(len(self.scan()), min(i + 1, 6))
+            self.assertEqual(len(self.scan()), min(i + 1, 4))
 
 
 if __name__ == "__main__":

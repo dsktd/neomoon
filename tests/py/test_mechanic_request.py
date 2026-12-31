@@ -34,6 +34,10 @@ class MechanicRequest(unittest.TestCase):
         self.bin.mkdir()
         (self.bin / "tracker").symlink_to(Path(__file__).resolve().parent / "faketracker.py")
         self.db = Path(tmp.name) / "tracker.json"
+        # and what is sent to a daemon that only notes it: sender, then `msg send <to> <alarm> <msg>`
+        self.log = Path(tmp.name) / "sent"
+        (self.bin / "neomoond").write_text(f'#!/bin/sh\nprintf "%s|" "$NEOMOON_ROLE" "$@" >>{self.log}\necho >>{self.log}\n')
+        (self.bin / "neomoond").chmod(0o755)
 
     def run_bin(self, *args, stdin=None, role=None):
         env = {
@@ -42,6 +46,7 @@ class MechanicRequest(unittest.TestCase):
             "IDENTITIES_DIR": str(self.dir),
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "FAKE_TRACKER_DB": str(self.db),
+            "NEOMOOND": str(self.bin / "neomoond"),
         }
         env.pop("CLAUDE_ROLE", None)
         if role:
@@ -69,23 +74,32 @@ class MechanicRequest(unittest.TestCase):
     def lines(self, name):
         return [json.loads(x) for x in (self.dir / name).read_text().splitlines()]
 
-    def test_repair_appends_a_request_line(self):
-        self.ok("look at the proxy")
-        self.ok("repair", "again", role="cal")
-        rows = self.lines("requests")
+    def sent(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def test_a_repair_and_the_answers_reach_the_mechanics_bus(self):
+        self.ok("look at the proxy", role="manager")
+        self.ok("repair", "again", role="editor")
+        self.ok("restart", "go", "any", role="manager")
         self.assertEqual(
-            [(r["from"], r["alarm"], r["msg"]) for r in rows],
-            [("manager", "repair", "look at the proxy"), ("cal", "repair", "again")],
+            self.sent(),
+            [
+                "manager|msg|send|mechanic|repair|look at the proxy|",
+                "editor|msg|send|mechanic|repair|again|",
+                "manager|msg|send|mechanic|restart-go|any|",
+            ],
         )
-        self.assertIsInstance(rows[0]["ts"], int)
-        self.assertEqual(oct(self.dir.stat().st_mode)[-3:], "700")
+
+    def test_what_the_bus_did_not_take_is_refused(self):
+        (self.bin / "neomoond").write_text('#!/bin/sh\necho "neom-msg: could not deliver to $3" >&2\n')
+        self.assertIn("could not deliver to mechanic", self.refused("look"))
 
     def test_repair_with_log_keeps_its_tail(self):
         log = self.dir.parent / "switch 1.log"
         log.write_bytes(b"x" * 300_000 + b"\nerror: build failed\n")
         self.ok("repair", "switch-failed: nixos", "log", str(log))
-        (row,) = self.lines("requests")
-        kept = Path(row["msg"].split("(log: ")[1].rstrip(")"))
+        (line,) = self.sent()
+        kept = Path(line.split("(log: ")[1].rstrip(")|"))
         self.assertEqual(kept.parent, self.dir / "logs")
         self.assertTrue(kept.name.endswith("-switch_1.log"))
         self.assertEqual(len(kept.read_bytes()), 256 * 1024)
@@ -165,7 +179,7 @@ class MechanicRequest(unittest.TestCase):
         self.assertIn("over 500", self.refused("x" * 501))
         self.assertIn("control", self.refused("two\nlines"))
         self.assertIn("control", self.refused("\x1b[31mred"))
-        self.assertFalse((self.dir / "requests").exists())
+        self.assertEqual(self.sent(), [])
         self.ok("x" * 500)
 
     def test_restart_writes_the_request_file_atomically(self):
@@ -255,20 +269,12 @@ class MechanicRequest(unittest.TestCase):
         self.refused("repair", "a", "b", code=2)
 
     def test_report_and_restart_want_reach_the_manager_bus(self):
-        fake = Path(self.dir.parent) / "fakebin"
-        fake.mkdir()
-        sent = Path(self.dir.parent) / "sent"
-        (fake / "neom-msg").write_text(f'#!/bin/sh\nprintf "%s|" "$@" >>{sent}\necho >>{sent}\n')
-        (fake / "neom-msg").chmod(0o755)
-        path = os.environ["PATH"]
-        os.environ["PATH"] = f"{fake}:{path}"
-        self.addCleanup(os.environ.__setitem__, "PATH", path)
         self.dir.mkdir()
         rep = self.dir / "r.md"
         rep.write_text("ok\n")
         self.ok("report", str(rep))
         rid = self.ok("restart", "want", "live advance", "a fix", "nothing")
-        lines = sent.read_text().splitlines()
-        self.assertEqual(lines[0], f"send|manager|mechanic-report|mechanic-report: {rep}|")
-        self.assertTrue(lines[1].startswith(f"send|manager|restart-wanted|{rid}: live advance"))
+        lines = self.sent()
+        self.assertEqual(lines[0], f"mechanic|msg|send|manager|mechanic-report|mechanic-report: {rep}|")
+        self.assertTrue(lines[1].startswith(f"mechanic|msg|send|manager|restart-wanted|{rid}: live advance"))
         self.refused("report", str(self.dir / "missing.md"))

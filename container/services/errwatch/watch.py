@@ -1,7 +1,7 @@
 """Turn new errors from three sources into one `error` alarm each to the manager.
 
-An error of the editor goes to the mechanic instead, as an `errwatch:` repair request, while its
-heartbeat is fresh.
+The errors of the editor go to the mechanic instead, as one `errwatch:` repair request a pass, while
+its heartbeat is fresh.
 
 Sources, each read from its last offset or as a whole small file:
 - journal: host/status.json `journal`, the host units' error lines of the last hour;
@@ -56,7 +56,7 @@ STATES = Path(os.environ.get("NEOMOON_STATES", "/mnt"))  # <role>-claude: anothe
 
 def merge_queue():
     return SERVICES / "neomoon/merge-queue"
-RATE = 6
+RATE = 4  # passes an hour that alarm; each sends the mechanic and the manager one message at most
 KEEP = 30 * 86400
 # Noise: what only the user's own input causes (motions at an edge, quit, a failed search, an
 # unbound key, a non-character event read as a character).  Never recorded; old records dropped.
@@ -379,33 +379,39 @@ def emacs(offsets):
     return found
 
 
-def alarm(kind, text):
-    """Send one alarm to the manager; a missing or failing neom-msg is logged, never fatal
+def alarm(kind, text, to="manager"):
+    """Send one alarm; a missing or failing neom-msg is logged, never fatal
     (an exception here ends the watch before the state is saved, and a restart re-sends).
-    Control characters go: byte code in an error's text holds NULs, which no argument can."""
-    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", " ", text)
+    Control characters go: byte code in an error's text holds NULs, which no argument can.
+    False when it was not delivered: neom-msg exits 0 then too, and says so."""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
     try:
-        subprocess.run([os.environ.get("NEOMOON_MSG", "neom-msg"), "send", "manager", kind, text], check=False)
+        done = subprocess.run([os.environ.get("NEOMOON_MSG", "neom-msg"), "send", to, kind, text],
+                              stderr=subprocess.PIPE, text=True, check=False)
+        if not done.returncode and "neom-msg: " not in done.stderr:
+            return True
+        why = done.stderr.strip()
     except OSError as e:
-        print(f"errwatch: {kind} alarm not sent: {e}", file=sys.stderr, flush=True)
+        why = e
+    print(f"errwatch: {kind} alarm not sent: {why}", file=sys.stderr, flush=True)
+    return False
 
 
-def ask_mechanic(entry):
-    """Ask the mechanic to repair an editor's error; False when it is not up to take it."""
-    mechanic = SERVICES / "mechanic"
-    text = re.sub(r"[\x00-\x1f\x7f]", " ", f"errwatch: [{entry['lines'][-1]}] {entry['line']}")
+def ask_mechanic(entries):
+    """Ask the mechanic to repair an editor's errors, in one message; False when it is not up to take it."""
     try:
-        if time.time() - (mechanic / "heartbeat").stat().st_mtime > 600:
+        if time.time() - (SERVICES / "mechanic/heartbeat").stat().st_mtime > 600:
             return False
-        with (mechanic / "requests").open("a") as f:
-            f.write(json.dumps({"ts": int(time.time()), "from": "errwatch", "alarm": "repair", "msg": text[:500]}) + "\n")
     except OSError:
         return False
-    return True
+    room = 480 // len(entries) - 3
+    return alarm("repair", "errwatch: " + " | ".join(f"[{e['lines'][-1]}] {e['line']}"[:room] for e in entries), "mechanic")
 
 
 def send(entries):
-    entries = [e for e in entries if not (e["source"] == "emacs" and ask_mechanic(e))]
+    editors = [e for e in entries if e["source"] == "emacs"]
+    if editors and ask_mechanic(editors):
+        entries = [e for e in entries if e["source"] != "emacs"]
     if not entries:
         return
     one = [f"{e['source']}: {e['line']} | " + " / ".join(e["lines"][-3:])[:400] for e in entries]
@@ -857,7 +863,7 @@ def missing():
     errors, so only this tells an empty sandbox from a quiet day."""
     msg = os.environ.get("NEOMOON_MSG", "neom-msg")
     box = SERVICES / "bus" / (os.environ.get("NEOMOON_SPEAKER") or "manager")
-    writes = (STATE.parent, box, SERVICES / "mechanic/requests", SERVICES / "metrics")
+    writes = (STATE.parent, box, SERVICES / "bus/mechanic", SERVICES / "metrics")
     found = [str(p) for p in writes if not os.access(p, os.W_OK)]
     found += [str(p) for p in (SERVICES / "host/status.json", SERVICES / "emacs/errors.jsonl") if not os.access(p, os.R_OK)]
     found += [] if any(SERVICES.glob("*/log")) else ["the services' logs"]

@@ -88,11 +88,14 @@ class TakeIn(unittest.TestCase):
     def test_without_the_links_repository_there_is_nothing_to_do(self):
         self.assertEqual(take.pass_over({"desktop": {"state": "same"}}), {"desktop": {"state": "same"}})
 
-    def test_a_request_line_is_what_the_mechanics_watch_takes(self):
-        with mock.patch.object(take, "BIN", TAKE.parents[3] / "bin"), mock.patch.dict(os.environ, MECHANIC_DIR=str(self.top / "mechanic")):
+    def test_a_long_join_is_told_cut(self):
+        door = self.top / "neomoond"
+        door.write_text(f'#!/bin/sh\nprintf "%s\\n" "$3" "$4" "$5" >{self.top}/sent\n')
+        door.chmod(0o755)
+        with mock.patch.object(take, "BIN", TAKE.parents[3] / "bin"), mock.patch.dict(os.environ, NEOMOOND=str(door)):
             take.tell("join: took in 1:\n" + "x" * 900)
-        row = json.loads((self.top / "mechanic/requests").read_text())
-        self.assertEqual((row["alarm"], len(row["msg"])), ("repair", 480))
+        to, alarm, msg = (self.top / "sent").read_text().splitlines()
+        self.assertEqual((to, alarm, len(msg)), ("mechanic", "repair", 480))
 
 
 if __name__ == "__main__":
