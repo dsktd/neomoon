@@ -132,14 +132,15 @@ spaces: a message's blank ends are cut."
   "A warning-colour chip for WHAT a run waits on: build, lock, user or agent."
   (neomoon-widget-chip (if (equal what "user") "you" (format "%s" what)) :pending))
 
-(defun neomoon-widget-gutter (&optional colour full px)
+(defun neomoon-widget-gutter (&optional colour full px join)
   "One cell of the timeline, unbroken, PX pixels or a line high.
-With COLOUR (`:agent', ...) it has the mark of running work: a ring, FULL a dot."
+With COLOUR (`:agent', ...) it has the mark of running work: a ring, FULL a dot.
+JOIN, a hex colour, is that of a line that joins two entries."
   (if (neomoon-widget-svg-p)
       (neomoon-widget--svg
        1 (lambda (w h)
            (let ((x (/ w 2.0)) (y (/ h 2.0)) (r (if colour (* 0.32 (min w h)) 0)) (ink (neomoon-widget--hex (or colour :gutter))))
-             (concat (format "<path d='M%f 0V%fM%f %fV%d' stroke='%s'/>" x (- y r) x (+ y r) h (neomoon-widget--hex :gutter))
+             (concat (format "<path d='M%f 0V%fM%f %fV%d' stroke='%s'%s/>" x (- y r) x (+ y r) h (or join (neomoon-widget--hex :gutter)) (if join " stroke-width='2'" ""))
                      (and colour (format "<circle cx='%f' cy='%f' r='%f' fill='%s' stroke='%s' stroke-width='1.5'/>" x y r (if full ink "none") ink)))))
        px (if px (neomoon-widget--low-ascent px) (neomoon-widget--ascent)))
     (propertize (neomoon-transcript-glyph (if colour (if full :dot :read) :gutter)) 'face `(:foreground ,(neomoon-widget--hex (or colour :gutter))))))

@@ -29,9 +29,10 @@
             :ok "✓" :fail "✗"
             :new-bar "┃" :new-cap "┏" :read "○" :wait "⏸")
     :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait :busy run :trait text)
-    :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :card (err bg 0.14) :compose (you bg 0.12)))
+    :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :card (err bg 0.14) :compose (you bg 0.12) :receiver 0.16))
   "The tokens of option 7: columns, folds, glyphs, palette roles, tints.
-A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.")
+A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.
+:receiver is the RATIO of a role's own colour, which no palette has.")
 
 (defconst neomoon-transcript-tokens-several
   (plist-put (copy-sequence neomoon-transcript-tokens) :cols '(:time 7 :dot 9 :text 9 :speaker 22 :name 14 :sign 3))
@@ -53,9 +54,10 @@ In the narrow shape (a phone) the columns are :cols-narrow: text to the edge."
   (neomoon-theme-color (neomoon-transcript-token :colour key)))
 
 (defun neomoon-transcript-mix (a b ratio)
-  "The palette colour A mixed with B, RATIO of A, as a hex colour.
-The palette's hex is read here: `color-name-to-rgb' needs a display."
-  (let ((ha (neomoon-theme-color a)) (hb (neomoon-theme-color b)))
+  "The colour A, a role of the palette or a hex, mixed with the palette's B.
+RATIO is of A; the result is hex.
+The hex is read here: `color-name-to-rgb' needs a display."
+  (let ((ha (if (stringp a) a (neomoon-theme-color a))) (hb (neomoon-theme-color b)))
     (apply #'format "#%02x%02x%02x"
            (mapcar (lambda (i) (round (+ (* ratio (string-to-number (substring ha i (+ i 2)) 16))
                                          (* (- 1 ratio) (string-to-number (substring hb i (+ i 2)) 16)))))
@@ -78,6 +80,10 @@ KEY is `live', `live-alt' (every other task there), `card' or
 `compose'."
   (pcase-let ((`(,a ,b ,ratio) (neomoon-transcript-token :tint (intern (format ":%s" key)))))
     (and a `(:extend t :background ,(neomoon-transcript-mix a b ratio)))))
+
+(defun neomoon-transcript-tint-in (colour)
+  "The face of the card where you write to who has COLOUR, a hex."
+  `(:extend t :background ,(neomoon-transcript-mix colour 'bg (neomoon-transcript-token :tint :receiver))))
 
 (defvar neomoon-transcript-tint nil
   "The tint face of the section being drawn, or nil: it goes under every piece.")

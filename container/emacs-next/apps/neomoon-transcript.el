@@ -1831,6 +1831,8 @@ and a row for the rest; only those get data, so a flush costs the window."
   "A gap to column COL."
   (propertize " " 'display `(space :align-to (,col . width)) 'face (neomoon-transcript-face 'gap nil t)))
 
+(defvar neomoon-transcript--joined nil "The colour of the gutter line of a message that has the card under it.")
+
 ;; the new-since-you-looked bar (B1, 12-14): the gutter glyph of an unread message's lines
 (defvar neomoon-transcript--bar nil "The glyph that replaces the gutter line while an unread message is drawn.")
 
@@ -1841,7 +1843,7 @@ without one), then NAME, and the text from column COL."
           (neomoon-transcript--at (neomoon-transcript-token :cols :time))
           (cond (mark (if (get-text-property 0 'face mark) mark (propertize mark 'face (neomoon-transcript-face 'dot colour t))))
                 (neomoon-transcript--bar (propertize neomoon-transcript--bar 'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :new) t)))
-                (t (propertize (neomoon-transcript-glyph :gutter) 'face (neomoon-transcript-face 'gutter nil t))))
+                (t (propertize (neomoon-transcript-glyph :gutter) 'face (neomoon-transcript-face (if neomoon-transcript--joined 'dot 'gutter) neomoon-transcript--joined t))))
           (neomoon-transcript--at (neomoon-transcript-token :cols :dot))
           (cond ((and name (get-text-property 0 'face (concat name " "))) name)   ; one with its own colours
                 (name (propertize (truncate-string-to-width name (neomoon-transcript-token :cols :name) nil nil "…")
@@ -1861,10 +1863,11 @@ Those start after its indentation and its bullet, number or quote bar."
 
 (defun neomoon-transcript--low-margin (col &optional px)
   "The margin of a plate's end, up to column COL: the timeline goes through it.
-It is PX pixels high, `neomoon-transcript--cap' by default."
+It is PX pixels high, `neomoon-transcript--cap' by default.  Its line has the
+colour of what joins a message to the card under it, if any."
   (let* ((bare (neomoon-transcript-cap-face)) (gap (lambda (col) (propertize " " 'display `(space :align-to ,col) 'face bare))))
     (concat (funcall gap (neomoon-transcript-token :cols :time))
-            (propertize (neomoon-widget-gutter nil nil (or px neomoon-transcript--cap)) 'face bare) (funcall gap col))))
+            (propertize (neomoon-widget-gutter nil nil (or px neomoon-transcript--cap) neomoon-transcript--joined) 'face bare) (funcall gap col))))
 
 (defun neomoon-transcript--plates (text col)
   "Give the ends of the plates in TEXT, at column COL, their margin and newline.
@@ -1950,22 +1953,37 @@ LEAD is `name' for the first message, `gap' where the speaker changes and
 have a blank line before them.
 SPAN is `read' (the last read message, a hollow dot) or `bar' (new); MARK,
 when given, is the gutter's instead."
-  (concat (and (memq lead '(gap more)) (propertize "\n" 'line-prefix (neomoon-transcript--prefix nil (neomoon-transcript-token :cols :text))))
+  (concat (and (memq lead '(gap more))
+               (propertize "\n" 'line-prefix (let (neomoon-transcript--joined) (neomoon-transcript--prefix nil (neomoon-transcript-token :cols :text)))))
           (neomoon-transcript-logged text colour (neomoon-transcript--clock at)
                                      (cond (mark) ((eq span 'read) (neomoon-transcript-glyph :read)) ((or at (memq lead '(name gap))) (neomoon-transcript-glyph :dot)))
                                      (if (memq lead '(name gap)) name "") (neomoon-transcript-token :cols :speaker))))
 
-(defun neomoon-transcript--you-to (role)
-  "The name on your message to ROLE where several agents are read together."
-  (truncate-string-to-width
-   (concat (propertize "You › " 'face (neomoon-transcript-face 'speaker (neomoon-transcript-colour :you) t))
-           (propertize (neomoon-role-name role) 'face (neomoon-transcript-face 'speaker (neomoon-role-colour role) t)))
-   (neomoon-transcript-token :cols :name) nil nil t))
+(defun neomoon-transcript--you-to (role &optional whole)
+  "The name on your message to ROLE where several agents are read together.
+It is cut to its column unless WHOLE."
+  (let ((name (concat (propertize "You › " 'face (neomoon-transcript-face 'speaker (neomoon-transcript-colour :you) t))
+                      (propertize (neomoon-role-name role) 'face (neomoon-transcript-face 'speaker (neomoon-role-colour role) t)))))
+    (if whole name (truncate-string-to-width name (neomoon-transcript-token :cols :name) nil nil t))))
+
+(defconst neomoon-transcript--about-re "^\\[about [^\n]+: \"[^\"\n]*\"\\]$" "A line of `neomoon-transcript-about'.")
+
+(defun neomoon-transcript-about (whose at text)
+  "The line before your words that says which message they are about.
+It is WHOSE, was said AT (an epoch or nil) and begins as TEXT does."
+  (let* ((text (replace-regexp-in-string neomoon-transcript--about-re "" (neomoon-transcript--unmarked text nil)))
+         (words (string-replace "\"" "'" (string-join (split-string text) " ")))
+         (day (if (and at (equal (format-time-string "%F" at) (format-time-string "%F"))) "%H:%M" "%F %H:%M")))
+    (format "[about %s%s: \"%s\"]" whose (if at (format-time-string (concat ", " day) at) "") (truncate-string-to-width words 60 nil nil "…"))))
+
+(defun neomoon-transcript--you-said (text)
+  "TEXT of yours, small where it says which message it is about."
+  (replace-regexp-in-string neomoon-transcript--about-re (lambda (s) (propertize s 'face (neomoon-transcript-face 'note))) (or text "") t t))
 
 (defun neomoon-transcript--draw-user (data role)
   "Your message to ROLE, whose name is said when the last of DATA is `to'."
   (pcase-let ((`(,_ ,b ,at ,lead ,span ,to) data))
-    (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar)))) (neomoon-transcript--said (or (alist-get 'text b) "")
+    (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar)))) (neomoon-transcript--said (neomoon-transcript--you-said (alist-get 'text b))
                               (neomoon-transcript-colour :you) at lead (if to (neomoon-transcript--you-to role) "You") nil
                               (and (alist-get 'queued b) (neomoon-transcript-busy-mark))))))
 
@@ -2189,13 +2207,14 @@ The record is kept for `neomoon-transcript-uncancel'."
 
 (declare-function neomoon-talk-edit "neomoon-talk")
 
-(defun neomoon-transcript--draw-op (data _role)
+(defun neomoon-transcript--draw-op (data role)
   "The entry of the op record: what the user sent and has not seen arrive (P4).
 Each offers Edit, which takes it back into the message you write (an op that is
 no message: Discard); a failed one says why and offers Retry.  One the session
 is taking (a late Edit) offers nothing and no longer waits.  A message
 for a busy role wears the activity mark, DATA's third element; what it
-waits for is the busy row above (`neomoon-transcript--draw-blocked')."
+waits for is the busy row above (`neomoon-transcript--draw-blocked').  ROLE is
+named when the fourth is `to'."
   (let* ((r (nth 1 data)) (id (alist-get 'id r)) (err (alist-get 'error r)) (failed (eq (alist-get 'state r) 'failed))
          (taken (and (alist-get 'taken r) (not failed))) (queued (eq (alist-get 'state r) 'queued)) (say (equal (alist-get 'op r) "say"))
          (note (cond (failed (format "✗ not sent: %s" err))
@@ -2215,7 +2234,7 @@ waits for is the busy row above (`neomoon-transcript--draw-blocked')."
                    (t (neomoon-widget-button "Discard" 'danger (lambda () (neomoon-op-discard id)))))
              "\n")
      (neomoon-transcript-colour :you) nil
-     (if taken (neomoon-transcript-glyph :dot) (neomoon-transcript--cancel-mark id (if queued :queued :pending) (nth 2 data))) "You"
+     (if taken (neomoon-transcript-glyph :dot) (neomoon-transcript--cancel-mark id (if queued :queued :pending) (nth 2 data))) (if (nth 3 data) (neomoon-transcript--you-to role) "You")
      (neomoon-transcript-token :cols :speaker))
      id)))
 
@@ -2454,12 +2473,14 @@ Its corners are round.  DATA is the item's plist: a task's first item has
 (defun neomoon-transcript--draw (data role)
   "The text of the node DATA of ROLE's transcript, on its section's tint.
 In Live each task is a plate, :alt ones in the other tint, and the counts
-above them have none; on a phone, or without images, they are bands."
+above them have none; on a phone, or without images, they are bands.
+A message whose data ends in (joined . ROLE) has the card to ROLE under it."
   (let* ((entry (neomoon-transcript--kind-of data)) (item (and (eq (car data) 'widget) (nth 2 data)))
          (plates (and item (not (eq neomoon-region-shape 'narrow)) (neomoon-widget-svg-p)))
          (neomoon-transcript-tint (unless (and plates (eq (plist-get item :kind) 'summary))
                                     (neomoon-transcript-tint-of (if (plist-get item :alt) 'live-alt (neomoon-transcript--section data)))))
          (neomoon-transcript--plated (and plates (plist-get item :task)))
+         (neomoon-transcript--joined (pcase (car (last data)) (`(joined . ,to) (neomoon-role-colour to))))
          (text (funcall (plist-get (cdr entry) :draw) (or item data) role)))
     (when (and (eq (car data) 'blocked) (plist-get (nth 1 data) :secs)) (neomoon-transcript--blocked-arm))
     (when neomoon-transcript-tint (add-face-text-property 0 (length text) neomoon-transcript-tint t text))
