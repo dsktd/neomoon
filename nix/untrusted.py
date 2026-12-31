@@ -115,6 +115,9 @@ class Store:
             raise Refused(behind)
         pack = inside(clone, "pack-objects", "-q", "--revs", "--stdout", data=revs(commit, base)).stdout
         self.git("index-pack", "--stdin", "--strict", f"--max-input-size={MAX_PACK}", data=pack)
+        # git takes a tag for the commit it names, and would send the tag's own words too
+        if text(self.git("cat-file", "-t", commit)) != "commit":
+            raise Refused("not a commit")
         # every object is there, so nothing is missing from what is shown
         self.git("rev-list", "--objects", "--quiet", commit, *([f"^{base}"] if base else []))
         if base and self.git("merge-base", "--is-ancestor", base, commit, ok=(0, 1)).returncode != 0:

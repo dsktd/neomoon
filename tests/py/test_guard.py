@@ -307,6 +307,15 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(file.stat().st_mode & 0o777, 0o600)
             self.assertNotIn(TOKEN, file.read_text())
 
+    def test_a_tag_is_no_commit(self):
+        # its own words would go out unseen
+        sha = commit(self.work, "c", "x\n")
+        for of in (sha, self.has):
+            with self.subTest(of):
+                git(self.work, "tag", "-f", "-a", "-m", "hidden", "t", of)
+                self.request(git(self.work, "rev-parse", "refs/tags/t"))
+                self.refused("not a commit")
+
     def test_shows_all_that_goes_out(self):
         commit(self.work, "secret", "hidden\n", "words \x1b[31m")
         git(self.work, "rm", "secret")
