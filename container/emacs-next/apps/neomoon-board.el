@@ -24,8 +24,9 @@
 ;;;; Structure:
 
 ;; The package holds the documents the board reads (the sources "queue",
+;; "usage", "trains" and "tracker"; "tasks" comes through the link), the
 ;; detail view, the board and two apps that act on its rows: queue (move, go
-;; detail view, the board and three apps that act on its rows: queue (move, go
+;; now, drop, brief, and DONE TODAY) and next (the same keys on a view of the NEXT
 ;; entries).  One `neomoon-app' form each, so each switches off alone; :was
 ;; names the id the app had (`nm-queue', `nm-next') and :needs what it asks of
 ;; the transport.  The board offers one point, `neomoon-board-row-functions' (a

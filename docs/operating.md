@@ -60,8 +60,8 @@ programs.neomoon.games = {
 Once a minute (every second tick) the host service then compares the programs running on this host with the list of
 games that comes with arRPC (`bin/neom-games.mjs`, `lib/games.nu`). Only arRPC's process scan is used: its server, which would open ports and
 take Discord's socket, never runs, and nothing leaves the host. The answer is `game` in
-`~/claude/.services/host/status.json` (`{running, name, ts}`; null where it is off), the one signal that the CPU limit,
-the budget governor reads. A look that fails counts as no game, and the row `host.cpu` warns.
+`~/claude/.services/host/status.json` (`{running, name, ts}`; null where it is off), the one signal that the CPU limit and
+the budget governor read. A look that fails counts as no game, and the row `host.cpu` warns.
 
 Each role's container (not the editors') may take at most 60 % of the machine's memory, and 2 GB of
 swap: a build that wants more is killed inside it, and the desktop goes on. The module's option
