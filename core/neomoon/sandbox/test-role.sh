@@ -2,8 +2,10 @@
 # sh test-role.sh <folder> [plain]: make what the test role needs under <folder> and write its spec,
 # <folder>/role.json. `plain` is for a container (no pasta, no systemd). Neomoon's own state goes to
 # a folder beside these, such as <folder>/state. CLAUDE names the claude binary if not the newest
-# installed one, PACKAGES more flake references for its PATH, SPEC another file for the spec. PROGRAM=1
+# installed one, PACKAGES more tools for its PATH, SPEC another file for the spec. PROGRAM=1
 # is for service.py, which puts a program in claude's place: no claude is looked for and no store made.
+#
+# The tools are those of the generation that this file is in (flake.nix, neomoon-v2-tools), and stay as long as it does.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
 mkdir -p "$1"
@@ -29,30 +31,23 @@ fi
 [ -n "$claude" ] || { echo "no claude binary: set CLAUDE" >&2; exit 2; }
 claude=$(readlink -f "$claude")
 
-mkdir -p "$w/home" "$w/etc/nix" "$w/roots"
-# every store path named below has a GC root
-get() {
-	name=$1
-	shift
-	nix build --out-link "$w/roots/$name" --print-out-paths "$@"
-}
-tools=$(get tool nixpkgs#bash nixpkgs#coreutils nixpkgs#nix nixpkgs#curl.bin nixpkgs#cacert nixpkgs#glibc.out nixpkgs#gitMinimal nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils ${PACKAGES:-} | xargs readlink -f) # some outputs are links, which the role could turn elsewhere
-bubblewrap=$(get bwrap nixpkgs#bubblewrap)
+mkdir -p "$w/home" "$w/etc/nix"
+tool() { readlink -e "$here/../../../tools/$1" || { echo "no tool $1 beside $here: run the copy in a generation" >&2; exit 2; }; }
+bash=$(tool bash)
+coreutils=$(tool coreutils)
+glibc=$(tool glibc)
+cert=$(tool cacert)/etc/ssl/certs/ca-bundle.crt
+bubblewrap=$(tool bubblewrap)
 bwrap=$bubblewrap/bin/bwrap
-pasta=$(get pasta nixpkgs#passt | head -n1)/bin/pasta
-libseccomp=$(get seccomp nixpkgs#libseccomp.lib)/lib/libseccomp.so.2
-python=$(get python nixpkgs#python3 | head -n1)/bin/python3
-path= cert= glibc= bash= coreutils=
-for t in $tools; do
+pasta=$(tool passt)/bin/pasta
+libseccomp=$(tool libseccomp)/lib/libseccomp.so.2
+python=$(tool python3)/bin/python3
+tools= path=
+for name in bash coreutils nix curl cacert glibc gitMinimal gnugrep gnused findutils ${PACKAGES:-}; do
+	t=$(tool "$name") # what the name leads to: the role could turn a link elsewhere
+	tools="$tools $t"
 	path=$path${path:+:}$t/bin
-	case $t in
-	*-nss-cacert-*) cert=$t/etc/ssl/certs/ca-bundle.crt ;;
-	*-glibc-*) [ -e "$t/lib/ld-linux-x86-64.so.2" ] && glibc=$t ;;
-	*-bash-*) [ -e "$t/bin/sh" ] && bash=$t ;;
-	*-coreutils-*) [ -e "$t/bin/cat" ] && coreutils=$t ;;
-	esac
 done
-[ -n "$cert" ] && [ -n "$glibc" ] && [ -n "$bash" ] && [ -n "$coreutils" ] || { echo "a tool is missing: $tools" >&2; exit 2; }
 
 # the sandbox's own store
 # shellcheck disable=SC2086

@@ -14,7 +14,7 @@ let
   dir = "${config.home.homeDirectory}/.local/state/neomoon-v2";
   state = "${dir}/state";
   generations = "${dir}/generations";
-  package = self.packages.${pkgs.stdenv.hostPlatform.system}.neomoon-v2;
+  program = self.packages.${pkgs.stdenv.hostPlatform.system}.neomoon-v2-program;
   name = "neomoon-v2-trial";
   # a landing makes this file, and it starts the build that removes it
   wanted = "${dir}/staging/wanted";
@@ -78,7 +78,7 @@ in
         Environment = [ "PATH=${pkgs.systemd}/bin" ];
         ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${generations}";
         # the mechanic, once it has moved, hears what became of a generation
-        ExecStart = "${package}/bin/neomoon-starter ${generations} ${state} --tell mechanic";
+        ExecStart = "${program}/bin/neomoon-starter ${generations} ${state} --tell mechanic";
         Restart = "always";
         RestartSec = 5;
         # the starter ends its generation itself (10 s at most); what is left then is killed

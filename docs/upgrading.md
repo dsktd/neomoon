@@ -24,6 +24,17 @@ Not on NixOS: the sandbox needs user namespaces. Where the distribution restrict
 (`kernel.apparmor_restrict_unprivileged_userns`, Ubuntu 23.10 on), `neom move check` says so; allow them for this
 host before moving.
 
+## A role on 2.0 gets its guides and tools from the generation
+
+Only for a host with a role on 2.0. The scripts, guides, plugin and tools of its session come from the newest generation, no
+longer from the launcher, and one that was added before has none: until step 1 `neom container restart <role>` fails for
+such a role, and its session runs on. On the host, after the switch:
+
+1. `neomoon-v2-add <launcher>`: its checkout, or the folder that the failed restart names.
+2. `neom container restart <role>` for each role on 2.0.
+3. The links in `~/.local/state/neomoon-v2/<role>/roots` keep the old tools from the garbage collector and are used no more:
+   delete that folder of each role (never `generations/roots`).
+
 ## Root's builds fetch from the other hosts too
 
 Only for NixOS hosts with `programs.neomoon.hosts.<name>.packages`, and only if `nixos-rebuild` should use it: import

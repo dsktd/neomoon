@@ -148,15 +148,36 @@
         crate = ./core/neomoon-run;
         src = ./core/neomoon-run;
       };
-      # 2.0's trial (nix/v2-trial.nix): the starter, and the program that one generation of it is
-      neomoon-v2 = pkgs: rust pkgs {
+      # 2.0's program, and the starter that runs it (nix/v2-trial.nix)
+      neomoon-v2-program = pkgs: rust pkgs {
         pname = "neomoon-v2";
         crate = ./core/neomoon;
-        # without the scripts that run on the host from the checkout: a change of them is no other program
+        # without the scripts that a generation has beside it: a change of them is no other program
         src = with pkgs.lib.fileset; toSource { root = ./core/neomoon; fileset = difference ./core/neomoon ./core/neomoon/sandbox; };
         # its tests run from the checkout; adding a generation must not wait for them
         doCheck = false;
       };
+      # The tools of 2.0's sandboxes, each under the name that core/neomoon/sandbox/test-role.sh knows
+      neomoon-v2-tools = pkgs: pkgs.linkFarm "neomoon-v2-tools" (builtins.mapAttrs (_: pkgs.lib.getBin) {
+        inherit (pkgs) bash coreutils nix curl cacert gitMinimal gnugrep gnused findutils gawk util-linux diffutils procps which
+          bubblewrap passt python3;
+      } // {
+        glibc = pkgs.glibc.out;
+        libseccomp = pkgs.libseccomp.lib;
+        runtime = runtime pkgs;
+      });
+      # One generation of 2.0: the program and what its sessions are made of, which are the scripts that make their
+      # sandboxes, with the tools, and the guides, the plugin and the hooks in container/
+      neomoon-v2 = pkgs: pkgs.runCommand "neomoon-v2" { } ''
+        mkdir -p $out/bin $out/share
+        ln -s ${neomoon-v2-program pkgs}/bin/neomoon $out/bin/neomoon
+        cp -r ${with pkgs.lib.fileset; toSource {
+          root = ./.;
+          fileset = unions [ ./container ./core/neomoon/sandbox ./managed-settings.json ./seccomp.json ];
+        }} $out/share/neomoon
+        chmod u+w $out/share/neomoon
+        ln -s ${neomoon-v2-tools pkgs} $out/share/neomoon/tools
+      '';
       # The iroh tunnel's client (docs/iroh-tunnel.md) for a laptop's Neomacs, as the APK ships it;
       # `neom remote open` builds it and puts it on PATH, where nm-boot.el finds it
       neomoon-iroh = pkgs: rust pkgs {
@@ -311,7 +332,7 @@
         # stays #[ignore]d: it fills a small file system mounted at /mnt, which the sandbox cannot give it
         neomoon-v2-tests = (crane.mkLib pkgs).cargoTest {
           # the package's name, source and the crates.io packages its build keeps; nothing builds on this check
-          inherit (neomoon-v2 pkgs) pname version src cargoArtifacts;
+          inherit (neomoon-v2-program pkgs) pname version src cargoArtifacts;
           doInstallCargoArtifacts = false;
           strictDeps = true;
           cargoTestExtraArgs = "--no-fail-fast";
@@ -340,6 +361,7 @@
         neomoon-run = neomoon-run pkgs;
         neomoon-iroh = neomoon-iroh pkgs;
         neomoon-v2 = neomoon-v2 pkgs;
+        neomoon-v2-program = neomoon-v2-program pkgs;
         # Adds a generation of 2.0 (nix/v2-add.sh); nix is the host's
         neomoon-v2-add = pkgs.writeShellApplication {
           name = "neomoon-v2-add";

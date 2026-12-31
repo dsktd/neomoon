@@ -73,7 +73,7 @@ class Handover(unittest.TestCase):
         for patch in (
             mock.patch.dict(os.environ, env),
             mock.patch.object(service, "SERVICES", w / "svc"),
-            mock.patch.object(service, "newest", lambda: w / "neomoon"),
+            mock.patch.object(service, "program", lambda: w / "neomoon"),
             mock.patch.object(service, "spec", lambda *_: w / "role.json.new"),
             mock.patch.object(service, "PATIENCE", 5),
         ):

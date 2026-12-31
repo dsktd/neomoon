@@ -278,6 +278,14 @@ pkgs.testers.runNixOSTest {
         runs(1)
         assert "roots/1" in user("nix-store --query --roots ${package}")
 
+    with subtest("it makes a role's spec with nothing but what is in it"):
+        launcher = f"{generations}/1/share/neomoon"
+        made = "${home}/made"
+        flakes = "NIX_CONFIG='experimental-features = nix-command flakes'"
+        user(f"env {flakes} CLAUDE=/bin/sh {launcher}/tools/python3/bin/python3 -I {launcher}/core/neomoon/sandbox/trial.py spec {made}")
+        # by this it is known that the role needs the generation
+        machine.succeed(f"grep -F ${package}/share/ {made}/role.json")
+
     with subtest("a second one takes over"):
         user("neomoon-v2-add ${second}")
         runs(2)

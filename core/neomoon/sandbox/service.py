@@ -5,7 +5,7 @@
 #
 # Which side has it is said by the service's `only` file, and service.sh keeps a second copy from running. A service that
 # moves needs a function here that names its folders, and a `run` that knows the word `check`. Needs
-# programs.neomoon.v2Trial (docs/operating.md).
+# programs.neomoon.v2Trial (docs/operating.md), and runs from a generation as trial.py does.
 
 import fcntl
 import json
@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[2] / "container")]
 import editor_slots  # noqa: E402
 import trial  # noqa: E402
-from trial import CLAUDE, LAUNCHER, RUNTIME, SERVICES, STATE, V2, clone_of, newest, real, run  # noqa: E402
+from trial import CLAUDE, LAUNCHER, SERVICES, STATE, V2, clone_of, program, real, run  # noqa: E402
 
 del sys.path[:2]
 
@@ -79,8 +79,7 @@ def spec(name, base, mode):
     """The test role's spec with the service in claude's place, beside role.json: one that runs is in use."""
     base.mkdir(parents=True, exist_ok=True)
     file = base / "role.json.new"
-    packages = f"{RUNTIME} nixpkgs#util-linux"
-    run("sh", HERE / "test-role.sh", base, mode, PROGRAM="1", PACKAGES=packages, SPEC=str(file))
+    run("sh", HERE / "test-role.sh", base, mode, PROGRAM="1", PACKAGES="runtime util-linux", SPEC=str(file))
     made = json.loads(file.read_text())
     for key in ("claude", "model", "prompt"):
         made.pop(key, None)
@@ -142,7 +141,7 @@ def start(name):
     if not own.is_dir():
         sys.exit(f"no {own}: the manager's container makes it")
     only, pid, ready = own / "only", own / "pid", own / "ready"
-    neomoon, base = newest(), V2 / "services" / name
+    neomoon, base = program(), V2 / "services" / name
     new = spec(name, base, "unit")
     with open(own / "turn", "a") as turn:
         # the new copy waits for this lock, so that both are never at work
@@ -172,7 +171,7 @@ def start(name):
 def stop(name):
     own = real(SERVICES / name)
     # one that has no run is refused, which the lock then says better
-    subprocess.run([str(newest()), "stop", str(STATE), name])
+    subprocess.run([str(program()), "stop", str(STATE), name])
     with open(own / "turn", "a") as turn:
         if not wait(lambda: locked(turn), PATIENCE):
             sys.exit(f"2.0's copy of {name} still runs: nothing is changed")

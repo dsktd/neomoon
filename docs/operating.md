@@ -530,7 +530,9 @@ one with `programs.neomoon.roleSettings.<role>.session.folders` (below). The run
 
 `programs.neomoon.v2Trial.enable`, on wherever `programs.neomoon.enable` is, adds the user units
 `neomoon-v2-trial.socket` and `.service`: the _starter_ (`neomoon-starter`), which runs the newest good _generation_ and
-takes a bad one back, and idles while there is none. The starter comes with the host's configuration, so it changes only
+takes a bad one back, and idles while there is none. A generation has the program and what its sessions are made of: in
+`share/neomoon` the scripts that make their sandboxes, with the tools as the flake pins them, and all of `container/` (guides,
+plugin, hooks). A change of any of these is a new generation. The starter comes with the host's configuration, so it changes only
 at a switch. It tells the mechanic's session (`--tell mechanic`) when a generation is refused and, once for each, when
 one has proved good by running well for ten minutes. A failure also goes to `starter-failure` in the state directory and
 a desktop notification, as that session may be down with it. `neom move`
@@ -610,7 +612,7 @@ empty and read-only, as claude reads them outside the cage: a role's settings ar
 `~/.claude`; an older home's is copied there at the first start.
 
 The programs that claude runs itself must not be writable either, so the spec has them read-only, `tools.bwrap` among them; a spec
-without it is refused with `make the spec anew`: call `test-role.sh` or `trial.py` again.
+without it is refused with `make the spec anew`: restart the role.
 
 Three keys of a spec say what the role is told, each may be absent: `prompt`, files of the host whose
 text is added to claude's system prompt; `settings`, a settings file, and `plugins`, plugin folders,
@@ -660,13 +662,13 @@ programs.neomoon.screen.slots.dev.roles = [ "manager" "mechanic" "trial" ];
 ```
 
 ```nu
-python3 -I ~/claude/_tools/neomoon/core/neomoon/sandbox/trial.py   # makes it, signs it in once, (re)starts it
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/trial.py   # of the running generation: makes it, signs it in once, (re)starts it
 ```
 
 `neom container restart <role>` also restarts the 2.0 session of a role that is
-signed in there; a turn it is in is cut, and the conversation goes on. The new spec is made first: if the newest
-generation refuses it, or is too old to take it (`unexpected argument '--new'`: `neomoon-v2-add`), the session runs on
-with its old spec and the command fails. An update of the images, the phone's recreate
+signed in there; a turn it is in is cut, and the conversation goes on. The new spec is made first, by the newest
+generation: if that refuses it, or is one from before generations had the scripts (the message names the `neomoon-v2-add`
+that helps), the session runs on with its old spec and the command fails. An update of the images, the phone's recreate
 and a restart of all containers leave that session alone.
 
 `neom session attach <role>` for such a role prints what its session does and says each line you type to it as your
@@ -700,8 +702,8 @@ programs.neomoon.roleSettings.manager.session.folders = [ { path = "~/claude/my-
 
 Its name and pronouns are filled into its voice when the spec is made.
 
-The operator's guide, the playbook, its voice and the plugin are read from the checkout at each start of its session, so what
-is merged holds from the next one; only a change of `trial.py` itself needs a restart of the role.
+The operator's guide, the playbook, the hooks and the plugin are those of the generation that made its spec, so what is merged
+holds after `neomoon-v2-add` and a restart of the role; its voice in `.services/identities` is read at each start of its session.
 
 ### A service in 2.0
 
@@ -709,11 +711,11 @@ A service of the manager's container moves by one command on the host, and back 
 move once the manager's session has.
 
 ```nu
-python3 -I ~/claude/_tools/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
-python3 -I ~/claude/_tools/neomoon/core/neomoon/sandbox/service.py errwatch stop   # give it back to the container
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch stop   # give it back to the container
 ```
 
-It needs a generation that knows `program` and `--new`, and no restart of the container. The new copy starts first and says whether
+`<n>` is the running generation. It needs no restart of the container. The new copy starts first and says whether
 it can work (`run check`); only then the container's copy is stopped. If it cannot, or the old copy does not stop,
 the container keeps the service and the command fails.
 

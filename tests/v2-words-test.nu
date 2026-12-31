@@ -117,15 +117,19 @@ def main [] {
     mv $"($new)-moved" $new
     rm ($bin | path join podman)
     ln -s ($ROOT | path join tests fake) ($bin | path join podman)
-    $"#!/bin/sh\ncase \"$*\" in *trial.py*\) echo \"trial $3 $4\" >> \"$FAKE_LOG\" ;; *\) exec (which python3 | get 0.path) \"$@\" ;; esac\n" | save ($bin | path join python3)
+    $"#!/bin/sh\ncase \"$*\" in */generations/1/*/trial.py*\) echo \"trial $3 $4\" >> \"$FAKE_LOG\" ;; *\) exec (which python3 | get 0.path) \"$@\" ;; esac\n" | save ($bin | path join python3)
     chmod +x ($bin | path join python3)
+    # of the generation's copy
+    let sandbox = $home | path join .local state neomoon-v2 generations 1 share neomoon core neomoon sandbox
+    mkdir $sandbox
+    touch ($sandbox | path join trial.py)
     let restarted = {|...how: string|
         "" | save -f ($dir | path join calls.log)
         let r = do $neom ...[container restart ...$how --force]
         assert equal $r.exit_code 0 $r.stderr
         open --raw ($dir | path join calls.log) | lines | where $it starts-with "trial " | str trim
     }
-    assert equal (do $restarted mechanic) ["trial mechanic"]
+    assert equal (do $restarted mechanic) ["trial mechanic start"]
     assert equal (do $restarted mechanic "--no-gate") []
     rm ($new | path join .credentials.json)
     assert equal (do $restarted mechanic) []

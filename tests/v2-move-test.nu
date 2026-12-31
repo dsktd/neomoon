@@ -35,13 +35,18 @@ echo "nix $*" >>"$FAKE_LOG"
 case "$*" in
 *neomoon-v2-add*)
 	[ "$(cat "$FAKE_STATE/fail" 2>/dev/null)" != build ] || exit 1
-	bin=$HOME/.local/state/neomoon-v2/generations/1/bin
-	mkdir -p "$bin" && cp "$FAKE_STATE/neomoon" "$bin/neomoon" ;;
+	gen=$HOME/.local/state/neomoon-v2/generations/1
+	[ ! -d "$gen" ] || exit 0
+	# as flake.nix makes one, but for the tools
+	mkdir -p "$gen/bin" "$gen/share/neomoon/core/neomoon"
+	cp "$FAKE_STATE/neomoon" "$gen/bin/neomoon"
+	cp -r "$FAKE_ROOT/container" "$FAKE_ROOT/managed-settings.json" "$gen/share/neomoon"
+	cp -r "$FAKE_ROOT/core/neomoon/sandbox" "$gen/share/neomoon/core/neomoon" ;;
 esac
 '#
     sh: r#'
 case ${1:-} in
-*/test-role.sh)
+*/generations/1/*/test-role.sh)
 	mkdir -p "$2/home"
 	printf '{"home":"%s/home","ro":[],"rw":[],"env":{"PATH":""},"links":{},"tools":{"cat":"/bin/cat"},"prompt":[]}' "$2" >"$SPEC" ;;
 *) exec /bin/sh "$@" ;;
@@ -77,7 +82,7 @@ def host [config: record, roles_: record]: nothing -> record {
         HOME: $home, XDG_CONFIG_HOME: ($home | path join .config), XDG_DATA_HOME: ($home | path join .local share)
         XDG_CACHE_HOME: ($dir | path join cache), XDG_STATE_HOME: ($dir | path join st), XDG_RUNTIME_DIR: ($dir | path join runtime)
         NEOMOON_CONTAINERENV: ($dir | path join no), NEOMOON_CONFIG: ($home | path join .config claude config.json), DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus"
-        PATH: ($env.PATH | prepend $bin), FAKE_LOG: ($dir | path join calls.log), FAKE_STATE: $dir, FAKE_PID: ($nu.pid | into string)
+        PATH: ($env.PATH | prepend $bin), FAKE_LOG: ($dir | path join calls.log), FAKE_STATE: $dir, FAKE_ROOT: $ROOT, FAKE_PID: ($nu.pid | into string)
         NEOMOON_MOVE_WAIT: "3", NEOMOON_GATE_POLL: "0.1", NEOMOON_ROLES_DIR: ($dir | path join none)
     }
     {

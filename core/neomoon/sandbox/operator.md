@@ -15,6 +15,8 @@ the host, the editor and the other machines run, so what you land is live there.
 ~/claude/_tools/neomoon worktree add ~/claude/operator/<item>/neomoon -b feature/<item> main`, and land it with `neom-land
 <branch> <worktree> as mechanic`, in the background: it rebases, runs the gate and merges. The dotfiles you change and commit
 in their checkout. Pushing stays the user's, and so do `just home` and `neomoon-v2-add`: say when one is needed and why.
+Your own guides, hooks and plugin come from the generation that made your sandbox: a change of them holds after a
+`neomoon-v2-add` and a restart of the role.
 
 You start in /home/role: name files by their full path. For Bash and other programs ~/.claude is read-only, your memory too: change it with Write and Edit, and empty a file that should go. The programs of _tools/neomoon/bin are on PATH. Never run
 `claude-disk-hygiene clean` or `takeover handback` from here: your old container does the daily clean, the daily gauge and,

@@ -505,9 +505,8 @@ def words-dir [role: string]: nothing -> path { if $role in (roles on-v2) { v2-w
 # would ask for a sign-in, and nothing may answer (the host service restarts for the phone)
 def v2-restart [role: string] {
     if $role not-in (roles on-v2) or not ($env.HOME | path join .local state neomoon-v2 $role home .claude .credentials.json | path exists) { return }
-    let trial = $SCRIPT_DIR | path join core neomoon sandbox trial.py
     log info $"Restarting the 2.0 session of ($role)"
-    ^python3 -I $trial $role
+    move trial $role start
 }
 # Those with a session the user can write to
 def talk-roles []: nothing -> list<string> { bus-roles | where {|r| $r != editor and ($r != $roles.PRIMARY or (roles has-manager)) } }

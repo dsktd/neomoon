@@ -4,7 +4,7 @@
 # Everything is kept under NEOMOON_TRY, by default ~/.local/state/neomoon-try; the sign-in too.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
-crate=$(dirname "$here")
+launcher=$(cd "$here/../../.." && pwd -P)
 mode=unit plain=
 if [ "${1:-}" = plain ]; then mode=plain plain=--plain; fi
 base=${NEOMOON_TRY:-$HOME/.local/state/neomoon-try}/$mode
@@ -12,7 +12,8 @@ mkdir -p "$base/www" "$base/roots"
 w=$(cd "$base" && pwd -P)
 state=$w/state
 session=try-$(date +%s)-$$
-neomoon=$w/target/release/neomoon
+generation=$w/roots/generation
+neomoon=$generation/bin/neomoon
 started= server= run_pid= unit= failed=0
 
 stop_run() {
@@ -37,20 +38,10 @@ point() {
 	if [ "$1" = FAIL ]; then failed=1; fi
 }
 
-sh "$here/test-role.sh" "$w" "$mode" >/dev/null
-
-if [ ! -x "$neomoon" ] || [ -n "$(find "$crate/src" "$crate/Cargo.toml" -newer "$neomoon")" ]; then
-	echo "building neomoon"
-	mkdir -p "$HOME/claude/.services/locks"
-	tools="nixpkgs#cargo nixpkgs#rustc nixpkgs#gcc"
-	# the binary names what is in the store: keep it
-	# shellcheck disable=SC2086
-	nix build --out-link "$w/roots/rust" $tools
-	# shellcheck disable=SC2086
-	CARGO_TARGET_DIR=$w/target CARGO_BUILD_JOBS=4 flock "$HOME/claude/.services/locks/build.lock" \
-		nice -n 19 nix shell $tools -c cargo build --release --manifest-path "$crate/Cargo.toml"
-	touch "$neomoon"
-fi
+# a generation of this checkout as it is, which has the tools the role gets
+mkdir -p "$HOME/claude/.services/locks"
+flock "$HOME/claude/.services/locks/build.lock" nice -n 19 nix build --out-link "$generation" "$launcher#neomoon-v2"
+sh "$generation/share/neomoon/core/neomoon/sandbox/test-role.sh" "$w" "$mode" >/dev/null
 
 signed_in=$w/home/.claude/.credentials.json
 if [ ! -s "$signed_in" ]; then
@@ -61,7 +52,7 @@ if [ ! -s "$signed_in" ]; then
 fi
 
 # something on this side's loopback, serving an empty folder
-"$w/roots/python/bin/python3" -I -u -m http.server 0 --bind 127.0.0.1 --directory "$w/www" >"$w/server.log" 2>&1 &
+"$generation/share/neomoon/tools/python3/bin/python3" -I -u -m http.server 0 --bind 127.0.0.1 --directory "$w/www" >"$w/server.log" 2>&1 &
 server=$!
 port= n=0
 while [ -z "$port" ] && [ $n -lt 10 ]; do

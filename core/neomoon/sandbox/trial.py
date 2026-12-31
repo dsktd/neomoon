@@ -9,6 +9,9 @@
 # The roles: `trial` when none is named, an ordinary session to talk to, `mechanic`, the operator, and `manager`, the
 # assistant, and each role of the host's own that has a session container (docs/custom-roles.md, "On 2.0"). Needs
 # programs.neomoon.v2Trial.
+#
+# It runs from a generation, whose program, tools, guides and plugin the role gets: `move trial` in lib/move.nu takes the
+# newest. Only `check` runs from any launcher, as there may be no generation yet.
 
 import functools
 import json
@@ -29,20 +32,6 @@ OURS = [p for p in (CLAUDE / "_tools/neomoon", CLAUDE / "_tools/dotfiles") if (p
 CONTAINERS = Path.home() / ".local/share/claude"  # what the containers of 1.0 keep, the manager's in the folder itself
 V2 = Path.home() / ".local/state/neomoon-v2"
 STATE = V2 / "state"
-
-TRIAL = """
-# The trial role
-
-You are the trial role of Neomoon 2.0: an ordinary session that the user talks to for some days, to find what
-2.0 still does wrong before a role that has work moves there. You have no standing work. Do what the user asks,
-answer briefly, and say it plainly when a tool, a file or a command is missing or behaves oddly here.
-
-You run in a sandbox on the host, without the containers of 1.0 and their tools. Neomoon's code is in
-~/claude/_tools/neomoon, read-only. You can write in ~/claude/trial.
-
-Your session ends when it was idle for ten minutes, and the next message starts a new one that remembers
-nothing: before you end a turn keep what matters in ~/claude/trial/notes.md, and read that file first.
-"""
 
 
 # what `check` has found so far; None outside it, where the first fault ends the program
@@ -70,23 +59,22 @@ def run(*args, **env):
         sys.exit(f"{Path(str(args[0])).name} failed")
 
 
-def newest():
-    """The program of the newest generation."""
-    all_ = [p for p in (V2 / "generations").glob("*") if re.fullmatch("[0-9]+", p.name)]
-    if not all_:
-        sys.exit("no generation yet: run neomoon-v2-add")
-    return max(all_, key=lambda p: int(p.name)) / "bin/neomoon"
+def program():
+    """2.0's program in the generation that this file is in."""
+    found = LAUNCHER.parents[1] / "bin/neomoon"
+    if not found.exists():
+        sys.exit(f"{HERE} is in no generation: run the copy in {V2}/generations/<n>/share/neomoon")
+    return found
 
 
 def trial(base):
     work = CLAUDE / "trial"
     work.mkdir(parents=True, exist_ok=True)
     real(work)
-    (base / "guide.md").write_text(TRIAL.lstrip())
     inside = "/home/role/claude"
     return {
         "model": "sonnet",
-        "prompt": [f"{base}/guide.md"],
+        "prompt": [str(HERE / "trial.md")],
         "ro": [f"{CLAUDE}/_tools/neomoon:{inside}/_tools/neomoon", settings(base)],
         "rw": [f"{work}:{inside}/trial"],
         "settings": "/opt/settings.json",
@@ -184,7 +172,7 @@ def carry(role):
     part.unlink(missing_ok=True)
     shutil.copyfile(max(found, key=lambda p: p.stat().st_mtime), part)
     part.replace(new / f"{conversation}.jsonl")
-    run(newest(), "adopt", STATE, role, conversation, "--role", role)
+    run(program(), "adopt", STATE, role, conversation, "--role", role)
     return conversation
 
 
@@ -329,7 +317,6 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, alone=False):
             *(str(c / "bin") for c in OURS if c.name == "neomoon" and within(c, seen)),
             *map(str, tools),
         ],
-        # read anew at each start of the session, as the plugin is, so that a change in main needs no new spec
         "prompt": [str(real(t)) for t in texts],
         "settings": "/opt/settings.json",
         "plugins": [f"/opt/neomoon/{plugin}"],
@@ -558,18 +545,14 @@ def customs():
 
 
 ROLES = {"trial": trial, "mechanic": mechanic, "manager": manager}
-# what the tools of a role that moved need beside the test role's
-RUNTIME = os.environ.get("NEOMOON_RUNTIME_STORE") or f"path:{LAUNCHER}#runtime"
-PACKAGES = f"{RUNTIME} nixpkgs#gawk nixpkgs#util-linux nixpkgs#diffutils nixpkgs#procps nixpkgs#which"
+# the tools of a role that moved beside the test role's
+PACKAGES = "runtime gawk util-linux diffutils procps which"
 
 
 def spec(role, base, mode):
-    """The test role's spec, with what makes it this role on 1.0's screens, beside role.json: one that runs is in use."""
+    """The test role's spec, with what makes it this role on 1.0's screens, beside role.json: one that runs is in use. It
+    names files of this generation, by which nix/v2-add.sh knows that the role needs it."""
     file = base / "role.json.new"
-    # the spec names the launcher's files: one in the store must outlive the next switch
-    if str(LAUNCHER).startswith("/nix/store/"):
-        base.mkdir(parents=True, exist_ok=True)
-        run("nix-store", "--realise", LAUNCHER, "--add-root", base / "roots/launcher")
     run("sh", HERE / "test-role.sh", base, mode, PACKAGES="" if role == "trial" else PACKAGES, SPEC=str(file))
     for folder in (SERVICES / role / "stream", SERVICES / "bus" / role):
         folder.mkdir(parents=True, exist_ok=True)
@@ -641,9 +624,9 @@ def main(*args):
     elif verb == "carry":
         print(carry(role) or "")
     elif verb == "stop":
-        run(newest(), "stop", STATE, role)
+        run(program(), "stop", STATE, role)
     else:
-        neomoon = newest()
+        neomoon = program()
         new = spec(role, V2 / role, "unit")
         if not (new.parent / "home/.claude/.credentials.json").exists():
             print(f"the role {role} is not signed in yet")

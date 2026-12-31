@@ -1,6 +1,6 @@
 # `neom move` (docs/operating.md): a host from 1.0 to 2.0, role by role, and back. Nothing is stopped before every
 # check has passed, 2.0 is built from this launcher and the role is signed in there. Each step can be done again, so a
-# run that was cut off goes on where it stopped. Specs are trial.py's.
+# run that was cut off goes on where it stopped. Specs are trial.py's, in the newest generation.
 
 use busy.nu
 use homuncfg.nu
@@ -9,7 +9,7 @@ use linger.nu
 use roles.nu
 
 const ROOT = path self | path dirname | path dirname
-const TRIAL = $ROOT | path join core neomoon sandbox trial.py
+const TRIAL = [core neomoon sandbox trial.py]
 # the built-in roles trial.py can make a sandbox for, in the order they move; the host's own follow
 const MOVABLE = [mechanic manager]
 const HELLO = "You were just moved to Neomoon 2.0. Answer with one short line."
@@ -64,11 +64,24 @@ def chosen [role: any]: nothing -> list<string> {
 
 def --wrapped neom [...args: string] { ^$nu.current-exe ($ROOT | path join run.nu) ...$args }
 
-def trial [role: string, verb: string] { ^python3 -I $TRIAL $role $verb }
-
+# The folder of the newest generation
 def newest []: nothing -> path {
-    let gens = ls (v2 | path join generations) | get name | where {|f| ($f | path basename) =~ '^[0-9]+$' }
-    $gens | sort-by {|f| $f | path basename | into int } | last | path join bin neomoon
+    let gens = glob (v2 | path join generations "*") | where {|f| ($f | path basename) =~ '^[0-9]+$' }
+    if ($gens | is-empty) { error make {msg: $"2.0 has no generation yet: `neomoon-v2-add ($ROOT)`"} }
+    $gens | sort-by {|f| $f | path basename | into int } | last
+}
+
+# 2.0's program
+def --wrapped neomoon [...args: string] { ^(newest | path join bin neomoon) ...$args }
+
+# The newest generation's trial.py, which makes the role's session of what is in that generation
+export def trial [role: string, verb: string] {
+    let gen = newest
+    let script = $gen | path join share neomoon ...$TRIAL
+    if not ($script | path exists) {
+        error make {msg: $"generation ($gen | path basename) of 2.0 has only the program and cannot make a sandbox: `neomoon-v2-add ($ROOT)`, then again"}
+    }
+    ^python3 -I $script $role $verb
 }
 
 def --wrapped ok [...cmd: string]: nothing -> bool { try { (run-external ($cmd | first) ...($cmd | skip 1) | complete).exit_code == 0 } catch { false } }
@@ -97,7 +110,8 @@ def examine [pending: list<string>]: nothing -> record {
         $faults ++= [$"the container ($services) is not running, or its image is too old: `neom host show`, then `neom container start manager`"]
     }
     for role in $pending {
-        let r = trial $role check | complete
+        # by this launcher's copy, of which the generation is then built
+        let r = ^python3 -I ($ROOT | path join ...$TRIAL) $role check | complete
         let said = $"($r.stdout)($r.stderr)" | lines | where {|l| $l != "" } | group-by {|l| if ($l starts-with "note: ") { "notes" } else { "faults" } }
         $notes ++= ($said.notes? | default [] | each {|l| $"($role): ($l | str replace 'note: ' '')" })
         if $r.exit_code != 0 { $faults ++= ($said.faults? | default ["its check failed"] | each {|l| $"($role): ($l)" }) }
@@ -209,7 +223,7 @@ def switch [role: string, force: bool] {
         rm -f (claude-dir | path join .services $role heartbeat)
         let before = journals $role
         print $"($role): starting on 2.0"
-        ^(newest) say (v2 | path join state) $role $HELLO --from neomoon --role $role
+        neomoon say (v2 | path join state) $role $HELLO --from neomoon --role $role
         trial $role start
         follow-start $role
         let id = await-answer $role $before
@@ -231,7 +245,7 @@ def back-out [role: string, why: string, force: bool] {
 # Give a role back to its 1.0 container. `force` for one whose old session is known to have ended: what runs in its
 # container then is no conversation
 def undo [role: string, force: bool] {
-    try { trial $role stop } catch { print $"($role): no 2.0 session to stop" }
+    try { neomoon stop (v2 | path join state) $role } catch { print $"($role): no 2.0 session to stop" }
     # it holds the socket that the old session shows itself on, and would start again with its container
     let follow = claude-dir | path join .services $"($role)-follow" run
     if ($follow | path exists) {
