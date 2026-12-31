@@ -152,7 +152,7 @@ def scheduler(base):
     if not (SERVICES / "schedules/run").exists():  # handed over before that, the page would be gone
         sys.exit("the manager's container has no service `schedules` yet: neom container restart, then this again")
     token = SERVICES / "scheduler/channel-token"  # lies in its folder, and is the 1.0 channel's
-    rw = ours("scheduler", "bus/events", "bus/manager")
+    rw = ours("scheduler", "bus/events", "bus/manager", "sched/fire")  # fire: the requests to fire one now
     token.touch(0o600)
     (base / "nothing").touch()
     checkout = CLAUDE / "_tools/neomoon"

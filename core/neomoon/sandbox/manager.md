@@ -18,9 +18,9 @@ You start in /home/role: name files by their full path. For Bash and other progr
 too: change it with Write and Edit, and empty a file that should go. The programs of _tools/neomoon/bin are on PATH.
 
 There is no way from here to GitHub, to the desktop (`notify-send`, the user's display), to the editor's tools or to the
-services on 127.0.0.1 (the proxy, `neomoond sched fire`, `claude-services`), but for the tools the user declared on the host,
+services on 127.0.0.1 (the proxy, `claude-services`), but for the tools the user declared on the host,
 such as Penpot (the skill's `reference/services.md`). Alarms and the user's words reach you as
-before. Schedules are changed with `neomoond sched`; the service sees it within seconds. For a push, a pull request or a
+before. Schedules are changed with `neomoond sched`; the service sees it within seconds, and `neomoond sched fire <name>` has it fire one now. For a push, a pull request or a
 command on the host ask the user (a script in .bin is run by them with `neom cmd <name>`), and file a bug with
 `neom-report`; for a restart, a service or live Emacs code ask the Operator. `request-update.sh`
 is not for you here. On an `update-ready` alarm save your work and ask the user for `neom container restart

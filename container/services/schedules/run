@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
-# schedules: the scheduler's page on 127.0.0.1:PORT, its schedule.org, and `neomoond sched fire`
-# (serve.py). It fires on request alone: what is due is fired by the service `scheduler`, whose folder has the state.
+# schedules: the scheduler's page on 127.0.0.1:PORT, and its schedule.org (serve.py).
+# It fires nothing: the service `scheduler` does, whose folder has the state.
 set -u
 export SCHEDULER_HEARTBEAT="${CLAUDE_SERVICES_DIR:-$HOME/claude/.services}/${NEOMOON_SPEAKER:-manager}/heartbeat"
 exec python3 -I "$(dirname "$0")/serve.py" "${PORT:-8424}"

@@ -3,27 +3,24 @@
 
     serve.py [port]
 
-`neomoond sched run live` does the timed fires and writes state.json (the service scheduler). This service only shows what it
-plans and fires on request: it reads the schedule table (schedules.json, edited by `neomoond sched`) again when the file
-has changed, computes every next fire time and serves the page, the org files and POST /fire/....
-A fire on request is delivered to a Ledger: the bus inbox of the Manager, a record in <state>/history.jsonl
-(missed=true when the channel heartbeat was stale) and an `events` row in usage.sqlite.
+`neomoond sched run` does every fire and writes state.json and history.jsonl (the service scheduler). This service only shows
+what it plans: it reads the schedule table (schedules.json, edited by `neomoond sched`) again when the file
+has changed, computes every next fire time and serves the page, the org files and POST /fire/..., which asks that service (`neomoond sched fire`).
 The forecast alarm comes from usage-db's forecast.json: burn-7d (75 min before the 7d reset, only if the reset
 was more than 80 min away when first seen). The resets neomoond planned are read from state.json once at start;
 burn-5h and window-open of older state files are dropped on load.
-The heartbeat is the mtime of HEARTBEAT_PATH, touched by the channel server and never by this service.
+The heartbeat is the mtime of HEARTBEAT_PATH, touched by the channel server; the page shows its age.
 
 Binds 127.0.0.1 only. GET / is the page, /health.json and /next.json the data; POST /fire/alarm/<name> and
 /fire/table/<name> (header X-Fire: 1) fire one now. Links are relative, so it also works behind the proxy.
 
-Objects, each with one job: Clock, Cron, Heartbeat, Table (+ Entry), Forecast, ResetAlarms, Ledger (writes),
-History (reads), Book (what the Scheduler knows), Scheduler (acts: reload, advance, fire_alarm, fire_table,
+Objects, each with one job: Clock, Cron, Heartbeat, Table (+ Entry), Forecast, ResetAlarms,
+History (reads), Book (what the Scheduler knows), Scheduler (reload, advance,
 sleep_seconds), Report (read-only: next, health, recent), ScheduleFile (writes schedule.org: the next fire
 of each entry) and the HTTP layer (render_page + Handler), which only renders.
 
 Environment: CLAUDE_SERVICES_DIR (default ~/claude/.services), SCHEDULER_DIR (state; default <services>/scheduler),
-SCHEDULER_TABLE (default <CLAUDE_SCHED_DIR or <services>/sched>/schedules.json), SCHEDULER_DB (default
-<services>/usage-db/usage.sqlite), <services>/usage-db/forecast.json,
+SCHEDULER_TABLE (default <CLAUDE_SCHED_DIR or <services>/sched>/schedules.json), <services>/usage-db/forecast.json,
 SCHEDULER_ORG (default <state>/schedule.org), SCHEDULER_NOW (epoch the clock starts at) and SCHEDULER_SPEED (clock speed factor), both for tests.
 """
 
@@ -31,7 +28,6 @@ import json
 import os
 import re
 import signal
-import sqlite3
 import subprocess
 import sys
 import threading
@@ -52,18 +48,6 @@ FORECAST_OLD_S = 600  # a forecast file this old: usage-db is down
 SAME_RESET_S = 600  # resets this close are one reset
 ALARMS = ("burn-7d",)
 STARTED = time.time()
-
-try:  # the Neomoon event log (a fire on request); no helper, no events
-    sys.path[:0] = [
-        "/opt/neomoon",
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."),
-    ]
-    from neom_events import emit
-except ImportError:
-
-    def emit(*_event):
-        pass
-
 
 def log(*parts):
     print("scheduler:", *parts, flush=True)
@@ -319,13 +303,6 @@ class Forecast:
         return data
 
 
-def burn_message(points, slots):
-    return (
-        "burn-7d: about 75 minutes to the 7d reset: pick items from "
-        f"`tracker list tag burn` by their properties, within {points} points and {slots} slots"
-    )
-
-
 class ResetAlarms:
     """The burn-7d alarm of every 7d reset seen, keyed by the reset's epoch: decided once, when the reset is
     first seen. Alarm names retired since (burn-5h, window-open) in a saved state are dropped."""
@@ -372,74 +349,6 @@ def load_state(path):
         return {}
 
 
-class Bus:
-    """A fire into the bus inbox of the Manager through `neom-msg send`; a failure is logged, not raised.
-    """
-
-    def __init__(self, to="manager", cmd="neom-msg"):
-        self._to, self._cmd = to, cmd
-
-    def send(self, alarm, msg):
-        try:
-            subprocess.run(
-                [self._cmd, "send", self._to, alarm, msg],
-                check=True,
-                capture_output=True,
-                timeout=10,
-            )
-        except (OSError, subprocess.SubprocessError) as e:
-            log(f"bus send {alarm} failed: {e}")
-
-
-class Ledger:
-    """Where a fire is written: the bus inbox, the history and an events row in usage.sqlite."""
-
-    def __init__(self, history, db, bus=None):
-        self._history, self._db = history, db
-        self._bus = bus
-
-    def record(self, ts, alarm, msg, missed, listener_age, manual):
-        if self._bus:
-            self._bus.send(alarm, msg)
-        fire = f"{alarm}@{int(ts)}"
-        emit("scheduler", "alarm.fire", fire,
-             {"alarm": alarm, "id": fire, "missed": missed, "manual": manual})  # fmt: skip
-        rec = {
-            "ts": ts,
-            "name": alarm,
-            "msg": msg,
-            "missed": missed,
-            "listener_age_s": listener_age,
-            "manual": manual,
-        }
-        try:
-            with open(self._history, "a") as f:
-                f.write(json.dumps(rec, separators=(",", ":")) + "\n")
-        except OSError as e:  # a lost record must not stop the pass
-            log(f"history record not written: {e}")
-        self._insert_row(ts, "missed" if missed else "fire", alarm)
-
-    def _insert_row(self, ts, kind, detail):
-        """The row is a bonus on top of the history: its failure is logged, not raised."""
-        if not os.path.exists(self._db):
-            log(f"no usage db at {self._db}, no events row")
-            return
-        ddl = "create table if not exists events (ts integer not null, source text, kind text, detail text, session_id text)"
-        try:
-            con = sqlite3.connect(self._db, timeout=2)
-            try:
-                con.execute(ddl)
-                con.execute(
-                    "insert into events (ts, source, kind, detail, session_id) values (?, 'scheduler', ?, ?, null)",
-                    (ts, kind, detail),
-                )
-                con.commit()
-            finally:
-                con.close()
-        except sqlite3.Error as e:
-            log(f"events row not written: {e}")
-
-
 class History:
     """The history file, read back for the page."""
 
@@ -476,18 +385,12 @@ class Book:
         self.lock = threading.Lock()
 
 
-class UnknownAlarm(LookupError):
-    """A fire on request was asked for an alarm or table entry that does not exist."""
-
-
 class Scheduler:
-    """Knows what is planned, fires on request, and says when to look again."""
+    """Knows what is planned and says when to look again."""
 
-    def __init__(self, clock, heartbeat, table, forecast, ledger, book):
-        """`neomoond sched run live` owns the timed fires and state.json: due fires are only marked handled here,
-        and only fires on request are delivered."""
-        self._clock, self._heartbeat, self._table = clock, heartbeat, table
-        self._forecast, self._ledger = forecast, ledger
+    def __init__(self, clock, table, forecast, book):
+        """`neomoond sched run` does every fire and owns state.json: due fires are only marked handled here."""
+        self._clock, self._table, self._forecast = clock, table, forecast
         self._book = book
         self._stamp = ()  # the table's when it was last read
         self._busy = (
@@ -537,27 +440,6 @@ class Scheduler:
             if reset is not None:
                 self._book.resets.observe(reset, self._clock.now())
 
-    # -- firing on request
-    def _deliver(self, name, msg):
-        age, missed = self._heartbeat.read()
-        self._ledger.record(int(self._clock.now()), name, msg, missed, age, True)
-        log(f"{'MISSED ' if missed else ''}fired {name} (manual): {msg}")
-
-    def _forecast_or_none(self):
-        """The forecast, or None (the error is kept for the health data)."""
-        try:
-            return self._forecast.get()
-        except ForecastError as e:
-            with self._book.lock:
-                self._book.forecast_error = str(e)
-            return None
-
-    @staticmethod
-    def _alarm_message(fc):
-        """The message of the burn-7d alarm."""
-        burn = (fc or {}).get("burn") or {}
-        return burn_message(burn.get("points", "?"), burn.get("slots", "?"))
-
     def advance(self):
         """Mark what is due as handled (neomoond fired it), so the next fires shown are the coming ones."""
         with self._busy:
@@ -572,28 +454,6 @@ class Scheduler:
                 for name, at, reset in self._book.resets.pending():
                     if at <= now:
                         self._book.resets.finish(name, reset)
-
-    def fire_alarm(self, name):
-        """Fire a forecast alarm on request, ignoring its time and conditions; returns the message."""
-        with self._busy:
-            if name not in ALARMS:
-                raise UnknownAlarm(f"alarm/{name}")
-            msg = self._alarm_message(self._forecast_or_none())
-            if msg is None:
-                raise ForecastError("no forecast available")
-            self._deliver(name, msg)
-            return msg
-
-    def fire_table(self, name):
-        """Fire a table entry on request, ignoring its time, enabled flag and budget; returns the message."""
-        with self._busy:
-            self.reload()
-            entry = next((e for e in self._book.entries if e.name == name), None)
-            if entry is None:
-                raise UnknownAlarm(f"table/{name}")
-            msg = entry.message()
-            self._deliver(name, msg)
-            return msg
 
     def sleep_seconds(self):
         """Real seconds until the nearest fire, at most TICK_S."""
@@ -826,6 +686,19 @@ def render_page(health, upcoming, recent):
     )
 
 
+def fire(name):
+    """(whether it went out, what was said) of `neomoond sched fire`: the scheduler does every fire."""
+    # a neomoond of an older image posts to this page instead of asking: "none" is no url to it, so it fails at once
+    env = os.environ | {"SCHEDULER_URL": "none"}
+    try:
+        run = subprocess.run(
+            ["neomoond", "sched", "fire", name], capture_output=True, text=True, timeout=40, env=env
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, str(e)
+    return run.returncode == 0, (run.stdout + run.stderr).strip()
+
+
 def make_handler(sched, report):
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code, body, ctype):
@@ -858,26 +731,15 @@ def make_handler(sched, report):
                 self.headers.get("X-Fire") != "1"
                 or len(parts) != 3
                 or parts[0] != "fire"
+                or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", parts[2])
             ):
                 return self._send(
                     400,
                     "POST /fire/alarm|table/<name> with header X-Fire: 1",
                     "text/plain",
                 )
-            fire = {"alarm": sched.fire_alarm, "table": sched.fire_table}.get(parts[1])
-            try:
-                if fire is None:
-                    raise UnknownAlarm(f"{parts[1]}/{parts[2]}")
-                msg = fire(parts[2])
-            except UnknownAlarm as e:
-                return self._send(404, f"unknown: {e}", "text/plain")
-            except ForecastError as e:
-                return self._send(502, str(e), "text/plain")
-            return self._send(
-                200,
-                json.dumps({"ok": True, "alarm": parts[2], "msg": msg}),
-                "application/json",
-            )
+            ok, said = fire(parts[2])
+            return self._send(200 if ok else 502, said, "text/plain")
 
         def log_message(self, fmt, *args):
             pass
@@ -897,9 +759,6 @@ def main():
     table = os.environ.get("SCHEDULER_TABLE") or os.path.join(
         sched_dir, "schedules.json"
     )
-    db = os.environ.get("SCHEDULER_DB") or os.path.join(
-        services, "usage-db", "usage.sqlite"
-    )
     clock = Clock(
         float(os.environ.get("SCHEDULER_NOW") or 0) or None,
         float(os.environ.get("SCHEDULER_SPEED") or 1),
@@ -910,14 +769,7 @@ def main():
     heartbeat = Heartbeat(HEARTBEAT_PATH)
     book = Book(load_state(os.path.join(state, "state.json")))
     forecast = Forecast(os.path.join(services, "usage-db", "forecast.json"))
-    sched = Scheduler(
-        clock,
-        heartbeat,
-        Table(table),
-        forecast,
-        Ledger(history_path, db, Bus()),
-        book,
-    )
+    sched = Scheduler(clock, Table(table), forecast, book)
     report = Report(clock, heartbeat, history, book)
     schedule_file = ScheduleFile(
         os.environ.get("SCHEDULER_ORG") or os.path.join(state, "schedule.org"),

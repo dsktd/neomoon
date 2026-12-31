@@ -6,6 +6,8 @@
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::Duration;
+use std::time::Instant;
 
 use serde::Deserialize;
 use serde::Serialize;
@@ -102,6 +104,11 @@ impl Table {
                 .join("schedules.json")
         });
         Self { path }
+    }
+
+    /// Where fires are asked for: a folder of its own, the one the service may write.
+    pub fn asks(&self) -> PathBuf {
+        self.path.with_file_name("fire")
     }
 
     /// The rows as they are written, `[]` without a file.
@@ -223,11 +230,49 @@ pub fn show(name: &str) -> Result<String, String> {
 
 /// Have the service fire it now, whatever its cron, its budget and whether it is enabled.
 pub fn fire(name: &str) -> Result<String, String> {
-    find(&mut Table::from_env().load()?, name)?;
-    let base = crate::env("SCHEDULER_URL").unwrap_or_else(|| "http://127.0.0.1:8424".into());
-    crate::schedd::http("POST", &format!("{base}/fire/table/{name}"), "X-Fire: 1\r\nContent-Length: 0\r\n")
-        .map_err(|e| format!("the scheduler service at {base}: {e}"))?;
-    Ok(format!("fired {name}"))
+    let table = Table::from_env();
+    if !crate::alarms::NAMES.contains(&name) {
+        find(&mut table.load()?, name)?;
+    }
+    ask(&table.asks(), name, ASK_WAIT)
+}
+
+/// How long a request waits for the service, which looks every few seconds; an older one is dropped.
+pub const ASK_WAIT: Duration = Duration::from_secs(15);
+
+/// Leave a request for the service as `<dir>/<name>.ask` and wait for its `<name>.answer`. The
+/// service takes a request by removing it, so that it is either fired once or given up here.
+pub fn ask(
+    dir: &Path,
+    name: &str,
+    wait: Duration,
+) -> Result<String, String> {
+    let [request, answer] = ["ask", "answer"].map(|kind| dir.join(format!("{name}.{kind}")));
+    let failed = |e: std::io::Error| format!("{}: {e}", dir.display());
+    std::fs::create_dir_all(dir).map_err(failed)?;
+    match std::fs::remove_file(&answer) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed(e)),
+        _ => {}
+    }
+    std::fs::write(&request, "").map_err(failed)?;
+    let mut until = Instant::now() + wait;
+    let mut taken = false;
+    loop {
+        if let Ok(text) = std::fs::read_to_string(&answer) {
+            return Ok(text);
+        }
+        if Instant::now() >= until {
+            if taken {
+                return Err(format!("the service scheduler took the request for {name} and did not answer"));
+            }
+            if std::fs::remove_file(&request).is_ok() {
+                return Err(format!("nobody took it, {name} is not fired: is the service scheduler up?"));
+            }
+            taken = true;
+            until += wait;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use neomoond::alarms::ResetAlarms;
 use neomoond::alarms::allowed;
@@ -10,6 +11,7 @@ use neomoond::alarms::message;
 use neomoond::schedd::Ledger;
 use neomoond::schedd::Scheduler;
 use neomoond::schedd::World;
+use neomoond::schedules::ask;
 use serde_json::Value;
 use serde_json::json;
 
@@ -237,4 +239,26 @@ fn retired_alarm_names_in_a_saved_state_are_dropped() {
         ResetAlarms::from_json(Some(&saved)).to_json(),
         json!({"5": {"burn-7d": 2}})
     );
+}
+
+#[test]
+fn a_fire_asked_for_by_file_happens_once_and_is_answered() {
+    let table = json!([{"name": "tick", "cron": "0 0 1 1 *", "prompt": "go"}]);
+    let (mut s, d) = make("ask", table, forecast(1_000_000));
+    s.reload(1000);
+    let asks = d.join("fire");
+    let asked = std::thread::spawn({
+        let asks = asks.clone();
+        move || ask(&asks, "tick", Duration::from_secs(5))
+    });
+    while !asks.join("tick.ask").exists() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    s.answer_asks(&asks, 1000);
+    s.answer_asks(&asks, 1000);
+    assert_eq!(asked.join().unwrap(), Ok("fired tick".into()));
+    assert_eq!(history(&d).len(), 1);
+    assert_eq!(history(&d)[0]["manual"], true);
+    assert!(ask(&asks, "tick", Duration::ZERO).unwrap_err().contains("nobody"));
+    assert!(!asks.join("tick.ask").exists(), "a request given up must not fire later");
 }

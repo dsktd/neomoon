@@ -1,11 +1,10 @@
 //! The scheduler as a running service (what `Scheduler`, `Table`, `Ledger` and `main` of
 //! container/services/schedules/serve.py do): reload the table, fire what is due, keep the
-//! forecast alarms, record each fire in a ledger. The org files and the HTTP page stay in serve.py.
+//! forecast alarms, fire on request, record each fire in a ledger. The org files and the HTTP page
+//! stay in serve.py.
 
 use std::collections::HashMap;
-use std::io::Read;
 use std::io::Write;
-use std::net::TcpStream;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -19,6 +18,7 @@ use crate::alarms;
 use crate::alarms::ResetAlarms;
 use crate::clock::secs as epoch;
 use crate::sched::Cron;
+use crate::schedules::ASK_WAIT;
 use crate::schedules::Table;
 use crate::session::write_atomic_mode;
 
@@ -292,7 +292,7 @@ impl<W: World> Scheduler<W> {
         name: &str,
         msg: &str,
         manual: bool,
-    ) {
+    ) -> bool {
         let (age, missed) = self.world.heartbeat();
         self.ledger.record(now, name, msg, (missed, age, manual));
         let (flag, how) = (
@@ -300,6 +300,51 @@ impl<W: World> Scheduler<W> {
             if manual { " (manual)" } else { "" },
         );
         log(&format!("{flag}fired {name}{how}: {msg}"));
+        missed
+    }
+
+    /// Fire what `neomoond sched fire` and the page asked for in `dir` (`schedules::ask`), whatever
+    /// its cron, budget and whether it is enabled. A request that cannot be removed is not fired.
+    pub fn answer_asks(
+        &mut self,
+        dir: &Path,
+        now: i64,
+    ) {
+        for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = file.path();
+            let Some(name) = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_suffix(".ask"))
+            else {
+                continue;
+            };
+            let age = file.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+            if std::fs::remove_file(&path).is_err() {
+                continue; // given up by who asked, or not ours to take
+            }
+            if age.is_some_and(|a| a > ASK_WAIT) {
+                log(&format!("request to fire {name} dropped: nobody waits for it any more"));
+                continue;
+            }
+            let row = self.slots.iter().find(|s| s.entry.name == name);
+            let msg = match row {
+                Some(slot) => Some(slot.entry.message()),
+                None => alarms::NAMES.contains(&name).then(|| {
+                    alarms::message(&self.world.forecast().unwrap_or_default())
+                }),
+            };
+            let answer = match msg {
+                None => format!("not fired: the service has no schedule named {name}"),
+                Some(msg) if self.deliver(now, name, &msg, true) => {
+                    format!("missed {name}: no listener took it")
+                }
+                Some(_) => format!("fired {name}"),
+            };
+            if let Err(err) = write_atomic_mode(&path.with_extension("answer"), &answer, 0o666) {
+                log(&format!("answer for {name} not written: {err}"));
+            }
+        }
     }
 
     fn within_budget(
@@ -374,7 +419,9 @@ impl<W: World> Scheduler<W> {
                 self.due_message()
             };
             match msg {
-                Some(msg) => self.deliver(now, &name, &msg, false),
+                Some(msg) => {
+                    self.deliver(now, &name, &msg, false);
+                }
                 None => log(&format!("{name} for reset {reset} not sent")),
             }
         }
@@ -475,33 +522,6 @@ fn read_forecast(
     Ok(fc)
 }
 
-/// The body of a bare HTTP/1.0 request to an address on this machine; `headers` end with CRLF each.
-pub(crate) fn http(
-    method: &str,
-    url: &str,
-    headers: &str,
-) -> Result<String, String> {
-    let rest = url
-        .strip_prefix("http://")
-        .ok_or("only http:// urls")?;
-    let (host, path) = rest.split_once('/').map_or((rest, ""), |(h, p)| (h, p));
-    let timeout = Some(Duration::from_secs(3));
-    let addr = host
-        .parse()
-        .map_err(|_| "the host must be an ip:port".to_owned())?;
-    let mut s =
-        TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|e| e.to_string())?;
-    s.set_read_timeout(timeout).map_err(|e| e.to_string())?;
-    write!(s, "{method} /{path} HTTP/1.0\r\nHost: {host}\r\n{headers}\r\n").map_err(|e| e.to_string())?;
-    let mut reply = String::new();
-    s.read_to_string(&mut reply).map_err(|e| e.to_string())?;
-    let (head, body) = reply.split_once("\r\n\r\n").ok_or("no http reply")?;
-    if !head.starts_with("HTTP/1.0 200") && !head.starts_with("HTTP/1.1 200") {
-        return Err(format!("{} {}", head.lines().next().unwrap_or(""), body.trim()));
-    }
-    Ok(body.to_owned())
-}
-
 impl World for Host {
     fn table(&mut self) -> Result<Value, String> {
         self.table.rows()
@@ -578,6 +598,7 @@ pub fn serve() -> Result<(), String> {
             loaded = Some(stamp);
         }
         sched.run_due(now);
+        sched.answer_asks(&sched.world.table.asks(), now);
         std::thread::sleep(Duration::from_secs(
             sched.sleep_seconds(epoch()).max(1) as u64
         ));

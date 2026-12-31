@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # scheduler: `neomoond sched run` fires the persistent schedules and the forecast alarms (bus,
-# ./history.jsonl, ./state.json). Their page and `neomoond sched fire` are the service `schedules`,
-# which fires nothing on time. Started in this folder by claude-services, or by 2.0 with the code
+# ./history.jsonl, ./state.json), and what `neomoond sched fire` asks for in sched/fire. Their page is
+# the service `schedules`. Started in this folder by claude-services, or by 2.0 with the code
 # elsewhere (core/neomoon/sandbox/service.sh). No port.
 # `run check` only names what is missing: without it a fire goes nowhere and says nothing.
 set -u
@@ -10,8 +10,9 @@ services=${CLAUDE_SERVICES_DIR:-$HOME/claude/.services}
 export SCHEDULER_HEARTBEAT="$services/${NEOMOON_SPEAKER:-manager}/heartbeat"
 
 check() {
+	mkdir -p "$services/sched/fire" 2>/dev/null
 	missing=
-	for dir in "$services/scheduler" "$services/bus/manager" "$services/bus/events"; do [ -w "$dir" ] || missing="$missing; $dir, writable"; done
+	for dir in "$services/scheduler" "$services/bus/manager" "$services/bus/events" "$services/sched/fire"; do [ -w "$dir" ] || missing="$missing; $dir, writable"; done
 	[ -r "$services/usage-db" ] || missing="$missing; $services/usage-db"
 	why=$(neomoond sched list 2>&1 >/dev/null) || missing="$missing; the table: $why"
 	command -v nu >/dev/null || missing="$missing; nu" # for the budget of a schedule's `role`

@@ -816,7 +816,7 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 The governor (`budget_governor()`) reads the forecast, `host/status.json`, the task records and streams, `~/claude/context` and the briefs;
 it writes its folder, `usage-db` (its table in `usage.sqlite`) and the manager's box. The scheduler (`scheduler()`) reads the schedule
 table, the forecast, the manager's heartbeat, the budgets and the checkout; it writes its folder, without the channel token in it, the event log and the
-manager's box. It takes up a changed table within 5 s, whoever changed it. Its page and `neomoond sched fire` are the service
+manager's box. It takes up a changed table within 5 s, whoever changed it. Its page is the service
 `schedules`, which stays in the container and fires nothing on time.
 
 To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.

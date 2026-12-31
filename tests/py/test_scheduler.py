@@ -1,4 +1,4 @@
-"""Tests of container/services/schedules/serve.py: Cron, ResetAlarms, Table, Ledger and History."""
+"""Tests of container/services/schedules/serve.py: Cron, ResetAlarms, Table and History."""
 
 # First: the bus goes to a temp dir (tests/py/isolate.py).
 import isolate  # noqa: F401, I001
@@ -272,7 +272,7 @@ class ForecastFileTest(unittest.TestCase):
 
 
 class SchedulerTest(TimezoneCase):
-    """Fires on request and the marking of due fires through Scheduler, with files in a temp dir."""
+    """The table and the marking of due fires through Scheduler, with files in a temp dir."""
 
     NOW = 2_000_000
     RESET = NOW + 2 * HOUR
@@ -281,48 +281,29 @@ class SchedulerTest(TimezoneCase):
         """A Scheduler over self.tmp, its Book starting from the saved state."""
         sched = serve.Scheduler(
             clock,
-            serve.Heartbeat(str(self.tmp / "listener")),
             serve.Table(str(self.tmp / "schedules.json")),
             forecast,
-            serve.Ledger(
-                str(self.tmp / "history.jsonl"),
-                str(self.tmp / "no.sqlite"),
-            ),
             serve.Book(saved or {}),
         )
         sched.reload()
         return sched
 
-    def fired(self):
-        history = self.tmp / "history.jsonl"
-        if not history.exists():
-            return []
-        return [json.loads(x)["name"] for x in history.read_text().splitlines()]
-
-    def test_a_due_alarm_is_marked_handled_and_fires_nothing(self):
+    def test_a_due_alarm_is_marked_handled(self):
         clock = FakeClock(self.NOW)
         sched = self.make(clock, FakeForecast(self.RESET))
         sched.advance()
         clock.t = self.RESET - 4500 + 1
         sched.advance()
-        self.assertEqual(self.fired(), [])
         # the due alarm is handled, so the loop does not spin on it
         self.assertGreater(sched.sleep_seconds(), 0)
 
-    def test_fires_on_request(self):
-        sched = self.make(FakeClock(self.NOW), FakeForecast(self.RESET))
-        sched.fire_alarm("burn-7d")
-        self.assertEqual(self.fired(), ["burn-7d"])
-        self.assertFalse((self.tmp / "state.json").exists())
-
     def test_a_table_that_another_process_changed_is_taken_up(self):
         sched = self.make(FakeClock(self.NOW), FakeForecast(self.RESET))
-        with self.assertRaises(serve.UnknownAlarm):
-            sched.fire_table("daily")
         new = self.tmp / "new"  # written whole, as neomoond does
         new.write_text('[{"name": "daily", "cron": "0 9 * * *", "prompt": "go"}]')
         new.replace(self.tmp / "schedules.json")
-        self.assertEqual(sched.fire_table("daily"), "[schedule daily] go")
+        sched.reload()
+        self.assertEqual([e.name for e in sched._book.entries], ["daily"])
         (self.tmp / "schedules.json").unlink()
         sched.advance()
         self.assertEqual(sched._book.entries, [])
@@ -418,74 +399,6 @@ class ScheduleFileTest(TimezoneCase):
         self.path.unlink()
         out.write()
         self.assertFalse(self.path.exists())
-
-
-class LedgerTest(TimezoneCase):
-    def make(self, history=None):
-        return serve.Ledger(
-            str(history or self.tmp / "history.jsonl"),
-            str(self.tmp / "no.sqlite"),
-        )
-
-    def test_record_appends_one_history_line(self):
-        self.make().record(100, "daily", "hello", True, 700, True)
-        lines = (self.tmp / "history.jsonl").read_text().splitlines()
-        self.assertEqual(
-            [json.loads(x) for x in lines],
-            [
-                {
-                    "ts": 100,
-                    "name": "daily",
-                    "msg": "hello",
-                    "missed": True,
-                    "listener_age_s": 700,
-                    "manual": True,
-                }
-            ],
-        )
-
-    def test_an_unwritable_history_does_not_stop_the_pass(self):
-        history = self.tmp / "history-is-a-dir"
-        history.mkdir()
-        self.make(history).record(100, "daily", "hello", False, 5, False)
-
-    def test_an_events_row_is_inserted_when_the_db_exists(self):
-        import sqlite3
-
-        db = self.tmp / "usage.sqlite"
-        sqlite3.connect(db).close()
-        serve.Ledger(str(self.tmp / "h"), str(db)).record(
-            100, "daily", "m", True, None, False
-        )
-        con = sqlite3.connect(db)
-        self.addCleanup(con.close)
-        self.assertEqual(
-            con.execute("select ts, source, kind, detail from events").fetchall(),
-            [(100, "scheduler", "missed", "daily")],
-        )
-
-
-class BusTest(TimezoneCase):
-    def test_fire_gives_history_row_and_inbox_line(self):
-        import stubbus
-
-        env = stubbus.install(self.tmp)
-        old, os.environ["PATH"] = os.environ["PATH"], env["PATH"]
-        self.addCleanup(os.environ.__setitem__, "PATH", old)
-        history = self.tmp / "h"
-        serve.Ledger(
-            str(history),
-            str(self.tmp / "none"),
-            bus=serve.Bus(),
-        ).record(100, "daily", "m", False, 5, False)
-        self.assertEqual(
-            stubbus.sent(self.tmp),
-            [{"to": "manager", "alarm": "daily", "msg": "m"}],
-        )
-        self.assertEqual(json.loads(history.read_text())["name"], "daily")
-
-    def test_missing_homun_msg_is_logged_not_raised(self):
-        serve.Bus(cmd="/nonexistent/neom-msg").send("daily", "m")
 
 
 class HistoryTest(TimezoneCase):
