@@ -68,7 +68,8 @@ file runs from source for the seconds its copy takes, and a tree that does not c
 and runs from source (`docs/emacs-next.md`, "The compiled copy").
 
 `M-x neomoon-timeline` is the user's view of all agents' messages in one flow by time; `t` in it leaves an agent out,
-`r` opens and closes a card to answer the message at point, `SPC SPC` goes to the end and `C-c C-c` sends to who the card names. A message
+`r` opens and closes a card to answer the message at point, `SPC SPC` goes to the end and `C-c C-c` sends to who the card names. The
+permission requests of all agents are below the messages, those of agents that are off too; `C-c d` denies the oldest once the user agreed. A message
 that begins with `[about NAME, TIME: "..."]` came from there: the user means that older message.
 
 Builds and tests: `compile_start` runs one as a job in the editor daemon, `compile_result` gives its exit status and the tail of its output.

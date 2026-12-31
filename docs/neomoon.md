@@ -31,7 +31,7 @@ container `claude-manager`.
   moment, now (which containers, and whether this one is among them), or once the roles that work are quiet. It is
   filled when the restart is seconds away; a click opens the view Update. `neom container restart` names what it
   is about to recreate in `~/claude/.services/update/restarting.json`.
-  `M-x neomoon-timeline` shows what you and all agents of this host said in one flow by time, to read only (`t` leaves an agent out).
+  `M-x neomoon-timeline` shows what you and all agents of this host said in one flow by time, and what they ask; `r` answers a message, `t` leaves an agent out.
   When claude cannot use the API the row says so before anything but a permission: a chip (`offline`, `API down`,
   `limit`, `signed out`, `API error`), what fails and which retry runs ("no DNS, retry 4 of 10"), and the time
   since the first failure. Once the turn gave up, the row stays in the idle session, with what happens next ("sends

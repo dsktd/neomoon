@@ -9,7 +9,8 @@
 
 ;; What you and the agents of this host said, in one order, drawn as in a transcript
 ;; (`neomoon-transcript'), your own messages with whom they are for.  You answer one on the
-;; card of `neomoon-embed'.  Commands, Live and permission cards are not here, and reading
+;; card of `neomoon-embed'.  Below them is what every agent asks, the ones that are off too,
+;; oldest first (`neomoon-inbox--middle-several').  Commands and Live are not here, and reading
 ;; here moves no read mark.
 ;;
 ;; A message is placed by when it started, then by its agent, then by its place in the session,
@@ -76,7 +77,7 @@ begin that are not held."
 
 (defun neomoon-timeline--reader-first ()
   "The key of the first message drawn here when a window reads above the end."
-  (when (seq-some (lambda (w) (< (window-point w) (point-max))) (get-buffer-window-list nil nil t))
+  (when (let ((end (neomoon-transcript--middle))) (seq-some (lambda (w) (< (window-point w) end)) (get-buffer-window-list nil nil t)))
     (car (seq-find (lambda (c) (not (equal (car c) "more"))) neomoon-view--cells))))
 
 ;;;; The card
@@ -117,10 +118,21 @@ One just sent is a message of ITEMS once its session has it."
 
 (defun neomoon-timeline--nodes (id)
   "The nodes (KEY ROLE . DATA) of the timeline ID, DATA as in a transcript.
+Its parts are in the order of a transcript's."
+  (setq-local neomoon-transcript-tokens neomoon-transcript-tokens-several)   ; what is typed is dressed outside a draw too
+  (append (neomoon-timeline--chat id) (neomoon-timeline--live id)))
+
+(defun neomoon-timeline--live (id)
+  "The nodes below the messages of the timeline ID, up to where a window rests."
+  (let ((live (neomoon-transcript--several (neomoon-timeline--on id) (neomoon-timeline--roles))))
+    (append (and live '(("rule:chat" nil rule "chat"))) live
+            (list (if live '("rule" nil rule "commands") '("rule" nil rule))))))
+
+(defun neomoon-timeline--chat (id)
+  "The nodes of the messages of the timeline ID, with the card and its room.
 The newest are drawn, as many as in a transcript's chat, and a row for the
 rest; what arrives does not push out what a window reads.  What you sent and no
 session has yet comes last."
-  (setq-local neomoon-transcript-tokens neomoon-transcript-tokens-several)   ; what is typed is dressed outside a draw too
   (let* ((items (sort (mapcan (lambda (r) (copy-sequence (neomoon-timeline--items r))) (neomoon-timeline--on id)) #'car-less-than-car))   ; stable
          (hidden (max 0 (- (length items) (or neomoon-transcript-limit neomoon-transcript-viewport))))
          (keep (list (and (> hidden 0) (neomoon-timeline--reader-first)) (neomoon-timeline--answered items)))
@@ -160,28 +172,30 @@ session has yet comes last."
                                      (lambda () (neomoon-timeline--earlier role turn)))
               "\n")
       (neomoon-role-colour role) nil 'gap (neomoon-role-name role)))
-    (`(,role . ,data) (neomoon-transcript--draw data role))))
+    (`(,role . ,data)
+     (let ((neomoon-transcript-owner (and role (propertize (neomoon-role-name role) 'face (neomoon-transcript-face 'speaker (neomoon-role-colour role))))))
+       (neomoon-transcript--draw data role)))))
 
 ;;;; View
 
 (defun neomoon-timeline--reads (id)
   "What the timeline ID reads.
-The agents it shows, who is there, and what a widget shows."
+The agents it shows, who is there, what all of them ask, and what a widget shows."
   (append (list (list (neomoon-timeline--key id)))
           (mapcar #'list '("ui/folds" "ui/ops" "ui/widgets" "ui/shape" "widget-repairs"))
-          (mapcar (lambda (role) (list (concat "ui/shim/" role))) (neomoon-timeline--roles))
+          (mapcan (lambda (role) (list (list (concat "ui/shim/" role)) (list (concat "session/" role) 'permissions))) (neomoon-timeline--roles))
           (mapcan (lambda (role) (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(older blocks))) (neomoon-timeline--on id))))
 
-(defvar-local neomoon-timeline--followed nil "The agents this buffer is drawn again for.")
+(defvar-local neomoon-timeline--followed nil "(ON . ALL): the agents this buffer is drawn again for.")
 
 (defun neomoon-timeline--follow ()
   "Before the views draw: read what a timeline shows since an agent came or went."
   (dolist (buf (neomoon-view-buffers))
     (with-current-buffer buf
       (when (eq (neomoon-view-name) 'timeline)
-        (let ((on (neomoon-timeline--on neomoon-view-arg)))
-          (unless (equal on neomoon-timeline--followed)
-            (setq neomoon-timeline--followed on)
+        (let ((agents (cons (neomoon-timeline--on neomoon-view-arg) (neomoon-timeline--roles))))
+          (unless (equal agents neomoon-timeline--followed)
+            (setq neomoon-timeline--followed agents)
             (neomoon-view--subscribe)
             (neomoon-view-mark-dirty)))))))
 
@@ -192,22 +206,21 @@ The agents it shows, who is there, and what a widget shows."
 
 (put 'timeline 'neomoon-view-note #'neomoon-timeline--note)
 
-(defun neomoon-timeline-end () "Go to the newest message." (interactive) (goto-char (point-max)))
-
 (neomoon-defview timeline
   :reads #'neomoon-timeline--reads
   :nodes #'neomoon-timeline--nodes
   :draw #'neomoon-timeline--draw
   :keys (define-keymap "TAB" #'neomoon-transcript-button-next "<backtab>" #'neomoon-transcript-button-previous
           "M-n" #'neomoon-view-node-next "M-p" #'neomoon-view-node-prev "<" #'neomoon-transcript-more
-          "g g" #'beginning-of-buffer "G" #'neomoon-timeline-end "t" #'neomoon-timeline-toggle
-          "r" #'neomoon-embed-card "<neomoon-space>" #'neomoon-embed-end))
+          "g g" #'neomoon-transcript-top "G" #'neomoon-transcript-bottom "t" #'neomoon-timeline-toggle
+          "z a" #'neomoon-transcript-fold "r" #'neomoon-embed-card "<neomoon-space>" #'neomoon-embed-end)
+  :anchor "rule")
 
 (declare-function evil-define-key* "evil-core")
 (with-eval-after-load 'evil
   (evil-define-key* '(normal motion) (neomoon-view-keymap 'timeline)
-    (kbd "TAB") #'neomoon-transcript-button-next "G" #'neomoon-timeline-end "t" #'neomoon-timeline-toggle
-    "r" #'neomoon-embed-card))
+    (kbd "TAB") #'neomoon-transcript-button-next "gg" #'neomoon-transcript-top "G" #'neomoon-transcript-bottom
+    "za" #'neomoon-transcript-fold "t" #'neomoon-timeline-toggle "r" #'neomoon-embed-card))
 
 (defun neomoon-timeline-toggle (role)
   "Show the agent ROLE in the timeline, or leave it out."
@@ -228,7 +241,7 @@ The agents it shows, who is there, and what a widget shows."
     (select-window (or (get-buffer-window buf)
                        (display-buffer buf '((display-buffer-in-direction) (direction . right) (window . main)))))
     (neomoon-transcript--look)
-    (when (bobp) (goto-char (point-max)))
+    (when (bobp) (neomoon-transcript-middle))
     (neomoon-timeline--follow)
     (neomoon-view-flush)))
 

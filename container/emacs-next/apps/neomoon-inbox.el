@@ -94,14 +94,14 @@ headless ROLE the mode that has an allow, else the terminal."
   (seq-filter (lambda (p) (equal (alist-get 'state p) "asked"))
               (neomoon-get (concat "session/" role) 'permissions)))
 
-(defun neomoon-inbox--approve-card (role p)
+(defun neomoon-inbox--approve-card (role p &optional fold)
   "The card (perm ID TOOL SUMMARY ANSWERS ASK WHY FOLDED) of ROLE's permission P.
-FOLDED says whether TAB folded a long command (ui/folds, perm/ID)."
+FOLDED says whether TAB folded a long command (ui/folds, FOLD or perm/ID)."
   (let ((id (alist-get 'id p)))
     (list 'perm id (alist-get 'tool p) (neomoon-inbox-approve-summary (alist-get 'input p))
           (neomoon-inbox-approve-answers role id) (alist-get 'ask p)
           (neomoon-transcript-tools-str (alist-get 'input p) 'description)
-          (and (alist-get (intern (concat "perm/" id)) (neomoon-get "ui/folds")) t))))
+          (and (alist-get (intern (or fold (concat "perm/" id))) (neomoon-get "ui/folds")) t))))
 
 (defun neomoon-inbox--approve-nodes (role)
   "The cards of ROLE's asked permissions, each (ID . CARD)."
@@ -134,7 +134,9 @@ of ui/ops for permission ID of ROLE, ASK its askd id."
                   (long (> n (neomoon-transcript-token :fold :long)))
                   (shown (if (and long folded) (seq-take lines (neomoon-transcript-token :fold :folded)) lines))
                   (card (concat
-                         (propertize (format "%s %s wants to %s" (neomoon-transcript-glyph :ask) (or tool "tool") (if (equal tool "Bash") "run" "use"))
+                         (propertize (concat (neomoon-transcript-glyph :ask) " ") 'face (neomoon-transcript-face 'ask))
+                         neomoon-transcript-owner
+                         (propertize (format "%s%s wants to %s" (if neomoon-transcript-owner ": " "") (or tool "tool") (if (equal tool "Bash") "run" "use"))
                                      'face (neomoon-transcript-face 'ask))
                          (neomoon-transcript-tools-right
                           (propertize (if long (format "%d lines · za %s" n (if folded "open" "fold")) (format "%d line%s" n (if (= n 1) "" "s"))) 'face 'neomoon-time))
@@ -170,6 +172,38 @@ of ui/ops for permission ID of ROLE, ASK its askd id."
                          (neomoon-inbox--approve-card role p))))
 
 (define-key (neomoon-view-keymap 'transcript) (kbd "C-c d") #'neomoon-inbox-approve-deny-first)
+
+;; Where several agents are read together each card says whose it is, and only the card's node says
+;; who gets the answer: permission ids are counted per session.
+(defun neomoon-inbox--middle-several (_on all)
+  "The cards of what the agents ALL ask, oldest first, each (KEY ROLE . DATA)."
+  (cl-loop for (role . p) in (seq-sort-by (lambda (ask) (or (alist-get 'at (cdr ask)) 0)) #'<
+                                          (cl-loop for r in all append (mapcar (apply-partially #'cons r) (neomoon-inbox--asked r))))
+           for key = (format "%s/perm/%s" role (alist-get 'id p))
+           collect (list key role 'widget #'neomoon-inbox-approve-draw (neomoon-inbox--approve-card role p key))))
+
+(put 'neomoon-inbox-middle 'neomoon-transcript-several #'neomoon-inbox--middle-several)
+
+(defun neomoon-inbox-approve-deny-oldest ()
+  "Deny the oldest request on the cards of several agents, once you agreed.
+One whose answer is on its way is passed over."
+  (interactive)
+  (neomoon-view-render)
+  (pcase-let ((`(,role ,id ,tool ,summary)
+               (or (cl-loop for (_ data) in neomoon-view--cells
+                            do (pcase data
+                                 (`(,role widget neomoon-inbox-approve-draw (perm ,id ,tool ,summary ,answers . ,_))
+                                  (when (cl-every (lambda (r) (eq (alist-get 'state r) 'failed)) answers)
+                                    (cl-return (list role id tool summary))))))
+                   (user-error "No permission waits"))))
+    (when (y-or-n-p (format "Deny %s's %s: %s? " (neomoon-role-name role) (or tool "tool") (neomoon-transcript-tools-first-line summary 60)))
+      ;; it can have been answered elsewhere while this asked
+      (unless (seq-some (lambda (p) (equal (alist-get 'id p) id)) (neomoon-inbox--asked role))
+        (user-error "%s's request no longer waits" (neomoon-role-name role)))
+      (neomoon-inbox-approve-deny role id))))
+
+(with-eval-after-load 'neomoon-timeline
+  (define-key (neomoon-view-keymap 'timeline) (kbd "C-c d") #'neomoon-inbox-approve-deny-oldest))
 
 (neomoon-defview approve
   :reads (lambda (role) (list (list (concat "session/" role) 'permissions) (list "ui/ops")))

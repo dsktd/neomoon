@@ -148,6 +148,11 @@ without it is a fault to repair, so it is reported; a phone never has it."
                      (list buf (car cell)))))
             (neomoon-view-buffers)))
 
+(defvar neomoon-transcript-owner nil
+  "The name of whose work is being drawn, in its colour, or nil.
+Bound where several agents are read together: below the messages no margin
+names them.")
+
 (defun neomoon-transcript-sign-gap (at &optional face)
   "What follows a sign that starts at column AT, up to its text, in FACE.
 A sign has :sign columns however wide its glyph is, so the texts of all rows

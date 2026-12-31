@@ -1352,8 +1352,9 @@ The end of a folded row is drawn on the arrow of the next one."
   (goto-char (neomoon-transcript--middle)))
 
 (defun neomoon-transcript--input ()
-  "The text of the message you write in this chat, (BEG . END), or nil."
-  (when-let* ((beg (neomoon-view-pos "compose")))
+  "The text of the message you write in this chat, (BEG . END), or nil.
+A card, under any message, is no place that gg and G stop at."
+  (when-let* (((not (neomoon-view-cell "compose:foot"))) (beg (neomoon-view-pos "compose")))
     (cons beg (1- (next-single-property-change beg 'neomoon-node nil (point-max))))))
 
 (defun neomoon-transcript-top ()
@@ -1474,7 +1475,16 @@ USED is the table of result blocks a tool row took."
 
 (defvar neomoon-transcript-middle-functions nil
   "A point: functions of a role that return widgets for the middle of its
-transcript, each (KEY widget DRAW DATA); DRAW is called with DATA and the role.")
+transcript, each (KEY widget DRAW DATA); DRAW is called with DATA and the role.
+One whose symbol has the property `neomoon-transcript-several' can do so for
+several agents at once: that is a function of those that show and of all, and
+returns (KEY ROLE widget DRAW DATA), a KEY no two of them share.")
+
+(defun neomoon-transcript--several (on all)
+  "The widgets for the middle of a view of the agents ON, of ALL there are."
+  (cl-loop for f in neomoon-transcript-middle-functions
+           for several = (and (symbolp f) (get f 'neomoon-transcript-several))
+           when several append (funcall several on all)))
 
 (defvar neomoon-transcript-input-functions nil
   "Functions of a role that give the nodes to write in, the last of the chat.")
@@ -2566,9 +2576,17 @@ Else let go of what was drawn for a reader who has come back."
       (neomoon-shim-earlier neomoon-view-arg id (lambda (held) (when (buffer-live-p buf)
                                                             (with-current-buffer buf (neomoon-transcript--earlier-done held id))))))))
 
+(defun neomoon-transcript--bare (data)
+  "DATA of a node without the role that a view of several agents has before it."
+  (if (or (null (car-safe data)) (stringp (car data))) (cdr-safe data) data))
+
+(defun neomoon-transcript--data (id)
+  "The data of the node ID here, as in a transcript of one agent, or nil."
+  (neomoon-transcript--bare (nth 1 (neomoon-view-cell id))))
+
 (defun neomoon-transcript--more-p (id)
   "Whether the node ID is a row for the blocks a section does not draw."
-  (eq (car-safe (nth 1 (neomoon-view-cell id))) 'more))
+  (eq (car (neomoon-transcript--data id)) 'more))
 
 (defun neomoon-transcript--spans (prop)
   "The runs of the text property PROP in this buffer: (ID BEG END)."
@@ -2617,7 +2635,7 @@ RET on the earlier row shows more."
     (cond ((neomoon-transcript--more-p id) (neomoon-transcript-more))
           ((equal id "earlier") (neomoon-transcript-earlier))
           (fold (neomoon-transcript-inline-fold-toggle fold))
-          ((eq (car-safe (nth 1 (neomoon-view-cell id))) 'tool)
+          ((eq (car (neomoon-transcript--data id)) 'tool)
            (neomoon-transcript-fold-set (list (intern id)) (not (alist-get (intern id) (neomoon-get "ui/folds")))))
           (id (neomoon-transcript-inline-fold-toggle (intern id))))))
 

@@ -6,6 +6,7 @@
 (require 'neomoon-test-util)
 (require 'neomoon-test-stub)
 (require 'neomoon-timeline)
+(require 'neomoon-inbox)
 
 (defun neomoon-timeline-test--session (role &rest messages)
   "Give ROLE a session of MESSAGES, each (ID TYPE STARTED TEXT), in one turn that began at 100."
@@ -34,7 +35,29 @@
          (neomoon-sched-cancel '(neomoon-talk-compose "timeline/main"))
          (delete-directory neomoon-root t)))))
 
-(defun neomoon-timeline-test--keys () (remove "compose:room" (mapcar #'car neomoon-view--cells)))
+(defun neomoon-timeline-test--keys ()
+  "The nodes of the flow, without the rows between its parts."
+  (seq-difference (mapcar #'car neomoon-view--cells) '("compose:room" "rule:chat" "rule")))
+
+(defun neomoon-timeline-test--node (key)
+  "What the node KEY shows."
+  (let ((beg (neomoon-view-pos key)))
+    (neomoon-test-visible (buffer-substring beg (next-single-property-change beg 'neomoon-node nil (point-max))))))
+
+(defun neomoon-timeline-test--asks (role &rest asks)
+  "Have ROLE ask for ASKS, each (ID AT COMMAND)."
+  (neomoon-state-apply (concat "session/" role) 'set '("permissions")
+                       (mapcar (pcase-lambda (`(,id ,at ,command))
+                                 `((id . ,id) (at . ,at) (state . "asked") (tool . "Bash") (input (command . ,command))))
+                               asks))
+  (neomoon-state-flush))
+
+(defmacro neomoon-timeline-test--answering (&rest body)
+  "Run BODY in the timeline; `denied' has what was denied, (ROLE ID), the last first."
+  (declare (indent 0))
+  `(let (denied)
+     (cl-letf (((symbol-function 'neomoon-op-deny) (lambda (role id &rest _) (push (list role id) denied))))
+       (neomoon-timeline-test--with ,@body))))
 
 (ert-deftest neomoon-timeline-order-is-by-start-over-sessions-with-the-same-ids ()
   (neomoon-timeline-test--with
@@ -52,11 +75,11 @@
 (ert-deftest neomoon-timeline-a-late-whole-reply-goes-above-what-started-after-it ()
   (neomoon-timeline-test--with
     (let ((last (nth 2 (neomoon-view-cell "ant/a2"))))
-      (should (= (point) (window-point) (point-max)))
+      (should (= (point) (window-point) (neomoon-transcript--middle)))
       (neomoon-timeline-test--session "bee" '("u0" "user" 120.0 "to bee") '("b1" "text" 200.0 "bee one") '("b2" "text" 250.0 "late"))
       (should (equal (neomoon-timeline-test--keys) '("ant/u0" "bee/u0" "ant/a1" "bee/b1" "bee/b2" "ant/a2")))
       (should (eql last (nth 2 (neomoon-view-cell "ant/a2"))))   ; what is below it was not drawn again
-      (should (= (window-point) (point-max))))))
+      (should (= (window-point) (neomoon-transcript--middle))))))
 
 (ert-deftest neomoon-timeline-an-agent-goes-off-and-on-and-a-new-one-shows ()
   (neomoon-timeline-test--with
@@ -89,7 +112,7 @@
           (should (= (window-point) (1+ (neomoon-view-pos "ant/a1"))))
           (should (equal (neomoon-view-key-at (window-start)) "ant/a1")))
         ;; at the end again, the limit counts
-        (neomoon-timeline-end) (set-window-point nil (point))
+        (neomoon-transcript-middle) (set-window-point nil (point))
         (neomoon-view-render)
         (should (equal (neomoon-timeline-test--keys) '("more" "ant/a2" "bee/b2" "bee/b3")))
         (should-not sent)))))
@@ -104,6 +127,70 @@
         (cl-letf (((symbol-function 'neomoon-shim-earlier) (lambda (role turn _) (setq asked (list role turn)))))
           (goto-char (neomoon-view-pos "bee/earlier")) (search-forward "earlier") (neomoon-widget-press))
         (should (equal asked '("bee" "t0")))))))
+
+;; What waits on you
+
+(ert-deftest neomoon-timeline-a-request-is-answered-for-the-agent-that-made-it ()
+  "Three ask at once, with the same id; one of them is switched off, one is new."
+  (neomoon-timeline-test--answering
+    (neomoon-timeline-toggle "bee")
+    (neomoon-timeline-test--session "cat" '("u0" "user" 90.0 "to cat"))
+    (neomoon-timeline-test--asks "ant" '("p1" 300.0 "rm ants"))
+    (neomoon-timeline-test--asks "bee" '("p1" 200.0 "rm bees"))
+    (neomoon-timeline-test--asks "cat" '("p1" 250.0 "rm cats"))   ; the list of who is on has no cat: off too
+    (should (equal (last (neomoon-timeline-test--keys) 3) '("bee/perm/p1" "cat/perm/p1" "ant/perm/p1")))
+    (should (equal (car (last neomoon-view--cells)) (neomoon-view-cell "rule")))
+    (let ((text (neomoon-test-visible (buffer-string))) (at 0))
+      (dolist (s '("Bee: Bash wants to run" "rm bees" "Deny" "Cat: Bash" "rm cats" "Deny" "Ant: Bash" "rm ants" "Deny"))
+        (should (setq at (string-search s text at)))))
+    ;; the card to write on is for another
+    (goto-char (neomoon-view-pos "ant/a1"))
+    (neomoon-embed-card)
+    (dolist (role '("bee" "ant" "cat"))
+      (goto-char (neomoon-view-pos (concat role "/perm/p1")))
+      (search-forward "Deny") (backward-char)
+      (neomoon-widget-press)
+      (should (equal (car denied) (list role "p1"))))
+    (should (= 3 (length denied)))
+    ;; one that is answered goes, the others stay
+    (neomoon-timeline-test--asks "cat")
+    (should (equal (last (neomoon-timeline-test--keys) 2) '("bee/perm/p1" "ant/perm/p1")))))
+
+(ert-deftest neomoon-timeline-the-key-denies-the-oldest-and-says-whose-it-is-first ()
+  (neomoon-timeline-test--answering
+    (should (eq (lookup-key (neomoon-view-keymap 'timeline) (kbd "C-c d")) #'neomoon-inbox-approve-deny-oldest))
+    (should-error (neomoon-inbox-approve-deny-oldest) :type 'user-error)
+    (neomoon-timeline-test--asks "ant" '("p1" 300.0 "rm ants"))
+    (neomoon-timeline-test--asks "bee" '("p1" 200.0 "rm bees"))
+    (goto-char (neomoon-view-pos "ant/perm/p1"))
+    (let (asked answer)
+      (cl-letf (((symbol-function 'y-or-n-p) (lambda (prompt) (push prompt asked) (if (functionp answer) (funcall answer) answer))))
+        (neomoon-inbox-approve-deny-oldest)
+        (should (string-match-p "Bee.*rm bees" (car asked)))
+        (should-not denied)
+        (setq answer #'always)
+        (neomoon-inbox-approve-deny-oldest)
+        (should (equal denied '(("bee" "p1"))))
+        ;; that answer is on its way: the next press is about the next one
+        (neomoon-ui-set "ops" '(((id . "o") (role . "bee") (op . "deny") (permission . "p1") (state . pending))))
+        (neomoon-inbox-approve-deny-oldest)
+        (should (string-match-p "Ant.*rm ants" (car asked)))
+        (should (equal denied '(("ant" "p1") ("bee" "p1"))))
+        (neomoon-ui-set "ops" nil)
+        ;; answered elsewhere while the key asks: nobody else gets the answer
+        (setq answer (lambda () (neomoon-timeline-test--asks "bee") t))
+        (should-error (neomoon-inbox-approve-deny-oldest) :type 'user-error)
+        (should (= 2 (length denied)))))))
+
+(ert-deftest neomoon-timeline-a-long-request-folds-for-its-agent-alone ()
+  (neomoon-timeline-test--with
+    (let ((long (mapconcat (lambda (i) (format "step %d" i)) (number-sequence 1 20) "\n")))
+      (neomoon-timeline-test--asks "ant" `("p1" 300.0 ,long))
+      (neomoon-timeline-test--asks "bee" `("p1" 200.0 ,long))
+      (goto-char (neomoon-view-pos "bee/perm/p1"))
+      (neomoon-transcript-fold)
+      (should-not (string-search "step 20" (neomoon-timeline-test--node "bee/perm/p1")))
+      (should (string-search "step 20" (neomoon-timeline-test--node "ant/perm/p1"))))))
 
 ;; The card you answer on
 
@@ -171,7 +258,7 @@
     (should (equal (neomoon-view-key-at) "bee/b1"))
     ;; SPC SPC goes to the end, where r answers the last message
     (call-interactively (key-binding [neomoon-space]))
-    (should (= (point) (point-max)))
+    (should (= (point) (neomoon-transcript--middle)))
     (neomoon-timeline-test--type "r")
     (should (equal (neomoon-timeline-test--card) '("Ant" "")))))
 
