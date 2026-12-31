@@ -95,10 +95,6 @@ v2) on the connection it forwards, and `edge/proxy-protocol` (an empty file) mus
 reads it (only loopback may send one; a connection without the header is then refused), then
 restart the edge service.
 
-## Builds on the board
-
-A cargo run is a `heavy` task of the service `heavy`: one row in Live, a line per crate it compiles now, and a bar `~34/120`. That total is an estimate, the crate count of the newest earlier run of the same command in the same directory that was as large (`heavy/crates.json`); a first run has no bar.
-
 ## Quick questions in Neomoon
 
 The `ask` service answers one throwaway question outside every session through the `ask` service of the manager's container (`container/services/ask/`, Unix socket `sock`, POST `{question, model}`, at most 3 at once): `claude -p --model sonnet` run in `~/claude` (so with its CLAUDE.md and memory, no session history), one allowed tool (`container/neomoon-ask-search`, a read-only fixed-string search of the Manager's past chat, user and assistant text), no hooks, `NEOMOON_ASK=1` (`is-role.sh`, the usage and follow hooks skip it), `--no-session-persistence`, a timeout (90 s), async. The editor has no client for it; the phone's "Ask a quick question" pill uses it. The phone's question runs in the daemon through the gateway entries `aside start` and `aside get`. Never use it for work that must reach the session.
