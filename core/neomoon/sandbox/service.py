@@ -333,13 +333,16 @@ def sign_in(file):
     return found if isinstance(found, dict) and found.get("refreshToken") else None
 
 
-def write_sign_in(file, text):
-    """In place: the containers that hide this file have a mount over it, which a new file in its place would take away."""
+def write_sign_in(file, found):
+    """In place: the containers that hide this file have a mount over it, which a new file in its place would take away. What is
+    there goes only once there is room for the new text: it may hold the one copy of an MCP sign-in."""
     real(file.parent).mkdir(mode=0o700, parents=True, exist_ok=True)
-    with open(os.open(real(file), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600), "w") as opened:
+    text = json.dumps(found).encode()
+    with open(os.open(real(file), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600), "wb") as opened:
         os.fchmod(opened.fileno(), 0o600)
-        opened.truncate()
+        os.posix_fallocate(opened.fileno(), 0, len(text))
         opened.write(text)
+        opened.truncate()
         opened.flush()
         os.fsync(opened.fileno())
 
@@ -360,8 +363,8 @@ def pass_sign_in(name, to_sandbox):
         return ends if isinstance(ends, int) else 0, file.stat().st_mtime_ns
 
     if not there or age(given, giver) > age(there, taker):
-        write_sign_in(taker, json.dumps(sign_in_file(taker) | {SIGN_IN: given}))
-    write_sign_in(giver, json.dumps({key: value for key, value in sign_in_file(giver).items() if key != SIGN_IN}))
+        write_sign_in(taker, sign_in_file(taker) | {SIGN_IN: given})
+    write_sign_in(giver, {key: value for key, value in sign_in_file(giver).items() if key != SIGN_IN})
 
 
 def haiku(_):

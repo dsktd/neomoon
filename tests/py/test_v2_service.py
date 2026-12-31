@@ -4,6 +4,7 @@ runs, whatever its files say. systemd, podman and the sandbox are scripts here; 
 
 import isolate  # noqa: I001
 import contextlib
+import errno
 import importlib.util
 import io
 import json
@@ -1212,6 +1213,16 @@ class HaikuHandover(unittest.TestCase):
         self.assertEqual(self.keys(), (None, self.valid()))
         # between the two, and the sandbox has renewed its own since; the container's file is newer by an MCP server's sign-in
         self.write(self.theirs, "SECRET", 1)
+        self.said("stop")
+        self.assertEqual(self.keys(), (self.valid(), None))
+
+    def test_a_full_disk_loses_none(self):
+        self.said()
+        full = OSError(errno.ENOSPC, "no space")
+        with mock.patch.object(service.os, "posix_fallocate", side_effect=full), self.assertRaises(OSError):
+            self.said("stop")
+        self.assertEqual(self.keys(), (None, self.valid()))
+        self.assertIn("MCP-SECRET", self.theirs.read_text())
         self.said("stop")
         self.assertEqual(self.keys(), (self.valid(), None))
 
