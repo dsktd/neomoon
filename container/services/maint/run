@@ -26,7 +26,7 @@ while :; do
 		tasks=--auto
 	fi
 	for repo in "$bare"/*.git; do
-		[ -d "$repo" ] || continue
+		[ -d "$repo" ] && [ ! -L "$repo" ] || continue # a link is an old name of another clone
 		start=$(date +%s%3N)
 		if out=$(git -C "$repo" maintenance run $tasks 2>&1); then
 			ok=1
