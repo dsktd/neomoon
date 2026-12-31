@@ -806,7 +806,7 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 `agents.sqlite`. It has no work tree (`~/claude/.services/worktree/tree`), so there its commits have no `node` or
 `stream`. The checkout must be a worktree of a clone in `~/claude/.bare`.
 
-`budget-governor` and `scheduler` wake the manager. Both go on from the state in their folder, so a handover only delays a wake:
+`budget-governor` and `scheduler` wake the manager, the governor also the operator (`queue-next`). Both go on from the state in their folder, so a handover only delays a wake:
 of a schedule due meanwhile the fire comes a few seconds later, once. A copy that is killed between the line on the bus
 and its state, at the end of that pass, sends that one again.
 
@@ -818,7 +818,8 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 ```
 
 The governor (`budget_governor()`) reads the forecast, `host/status.json`, the task records and streams, `~/claude/context` and the briefs;
-it writes its folder, `usage-db` (its table in `usage.sqlite`) and the manager's box. The scheduler (`scheduler()`) reads the schedule
+it also reads the old watch's stamp `mechanic/watch-queue`; it writes its folder, `usage-db` (its table in `usage.sqlite`) and the
+boxes of the manager and the operator, without the user's words in them. The scheduler (`scheduler()`) reads the schedule
 table, the forecast, the manager's heartbeat, the budgets and the checkout; it writes its folder, without the channel token in it, the event log and the
 manager's box. It takes up a changed table within 5 s, whoever changed it. Its page is the service
 `schedules`, which fires nothing on time.

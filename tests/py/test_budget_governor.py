@@ -45,7 +45,7 @@ class GovernorTest(unittest.TestCase):
         (self.dir / "own").mkdir()
         self.world = {"read_forecast": forecast(), "count_agents": {"manager": 1}, "queue_top": TOP, "gaming": None}
         patches = [mock.patch.object(g, "DIR", self.dir / "own"), mock.patch.object(g, "SERVICES", self.dir),
-                   mock.patch.object(g, "alarm", lambda text, kind="budget": self.sent.append((kind, text))),
+                   mock.patch.object(g, "alarm", lambda text, kind="budget", to="manager": self.sent.append((kind, text)) or True),
                    mock.patch.object(g.shutil, "disk_usage", self.disk)]
         patches += [mock.patch.object(g, k, lambda k=k: self.world[k]) for k in list(self.world)]
         for p in patches:
@@ -130,6 +130,45 @@ class GovernorTest(unittest.TestCase):
         reset = NOW + 42 * 3600
         self.assertEqual(row, [(NOW, 2, 1, 0.27, reset, reset - 7 * 86400, 95.0)])
 
+    def test_an_idle_operator_is_told_its_top_entry_once_and_again_after_4h(self):
+        home = self.dir / "mechanic"
+        (home / "stream").mkdir(parents=True)
+
+        def touch(name, ago, at):
+            (home / name).touch()
+            os.utime(home / name, (at - ago, at - ago))
+
+        def entry(i, **kw):
+            return {"id": i, "owner": "mechanic", "priority": "C", "order": i, **kw}
+
+        rows = {"next": [entry(1, owner=None), entry(3), entry(4)], "doing": [entry(9)]}
+        working = []
+
+        def told(after, quiet=400, stamp=None, **world):
+            at = NOW + after
+            touch("heartbeat", 0, at)
+            touch("stream/stream.jsonl", quiet, at)
+            (home / "watch-queue").unlink(missing_ok=True)
+            if stamp is not None:
+                touch("watch-queue", stamp, at)
+            with mock.patch.object(g, "listed", lambda *a: rows.get(a[-1], [])), \
+                    mock.patch.object(g.session_agents, "running", lambda _: [{"item": i} for i in working]):
+                sent = self.run_once(at, read_forecast=forecast(now=at), **world)
+            return [text for kind, text in sent if kind == "queue-next"]
+
+        self.world["queue_top"] = None
+        self.assertEqual(told(0, quiet=200), [])
+        self.assertEqual(told(0, stamp=1800), [])  # the old watch names
+        self.assertEqual(told(0, count_agents={"manager": 3}), [])  # no slot
+        working.append(9)
+        self.assertEqual(told(0, count_agents={"manager": 1}), [])  # at work on a DOING entry
+        working[:] = [None]
+        self.assertEqual(told(0, stamp=7200), ["queue-next: 3 (chore), 2 queued; run claude-mechanic-request queue next"])
+        self.assertEqual(told(3600), [])
+        self.assertEqual(len(told(4 * 3600)), 1)  # as an entry that is refilled: not before
+        rows["next"] = []
+        self.assertEqual(told(9 * 3600), [])
+
     def test_go_now_once_per_entry(self):
         for top, n in ((TOP, 0), ({**TOP, "go": True}, 1), ({**TOP, "go": True}, 1), (None, 1), ({**TOP, "go": True}, 2)):
             self.world["queue_top"] = top
@@ -206,6 +245,9 @@ class CountTest(unittest.TestCase):
                 return g.count_agents()
 
             start, end = "task_started", "task_notification"
+            told = {**event(start, "a0"), "prompt": "task: 317\n\nDo it"}
+            count(told, event(start, "a0"), file="stream.jsonl")  # woken: no brief
+            self.assertEqual([a["item"] for a in g.session_agents.running(Path(d))], [317])
             restart = {"type": "shim_restart", "copied": [2, 0]}
             # one that the last run left, one that ended, one that a message woke again, and a command
             self.assertEqual(count(event(start, "left", 1), restart, event(start, "a1"), event(start, "a2"), event(end, "a2"),

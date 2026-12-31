@@ -47,7 +47,7 @@ The rest of this guide is in `/opt/neomoon/mechanic/on/` (`container/mechanic/on
 
 What holds without reading them: a `takeover-suspect` is no takeover, the user's messages stay the Manager's; you never restart the Manager's container, and any other restart is asked for first (a failing role and the three link services have their own way); no push without `github.md`; a token is never printed, logged, copied or used for another purpose; never delete source, saves, results or anything in use.
 
-An `alarm="queue-next"` (`queue-next: <id> (<prio>), <n> queued; ...`, the watch sends it when you have been idle 5 minutes with queued items, at most every 30 minutes) means: take the top item with `queue next` and work it as in "Work queue"; only the id and priority matter. Repairs still come first.
+An `alarm="queue-next"` (`queue-next: <id> (<prio>), <n> queued; ...`, the watch sends it when you have been idle 5 minutes with queued items, at most every 30 minutes; in 2.0 also the budget governor, when an agent slot is free and you have been idle 6 minutes, once per item and again after 4 hours, and not while the watch named one within the hour) means: take the top item with `queue next` and work it as in "Work queue"; only the id and priority matter. Repairs still come first.
 
 Then decide: nothing wrong, a fix, or an escalation. Trust only reproducible readings: reproduce a reading before acting on it.
 

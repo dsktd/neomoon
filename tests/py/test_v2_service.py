@@ -1607,9 +1607,9 @@ class Alarms(Row):
         with self.assertRaises(subprocess.TimeoutExpired):
             process.wait(0.5)
 
-    def test_the_governor_writes_its_folder_its_table_and_the_managers_box(self):
+    def test_the_governor_writes_its_folder_its_table_and_the_two_boxes(self):
         ro, rw = self.made(service.budget_governor)
-        self.assertEqual(rw, ["budget-governor", "bus/manager", "usage-db"])
+        self.assertEqual(rw, ["budget-governor", "bus/manager", "bus/mechanic", "usage-db"])
         for path in (
             "tasks/records",
             "host",
@@ -1617,11 +1617,16 @@ class Alarms(Row):
             "manager/stream",
             "manager/heartbeat",
             "bus/manager/user",
+            "bus/mechanic/user",
+            "mechanic/watch-queue",
             "usage-db/run",
         ):
             self.assertIn(str(self.svc / path), ro)
         self.assertIn(str(self.claude / "context"), ro)  # the tracker is replaced whole
         self.assertIn(f"{self.base}/nothing:{self.svc}/manager/stream/in", ro)
+
+    def test_the_governor_cannot_write_the_operators_user_words(self):
+        self.forges(service.budget_governor)
 
     def test_the_scheduler_reads_its_table_and_no_token(self):
         ro, rw = self.made(service.scheduler)

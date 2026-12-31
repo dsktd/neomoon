@@ -165,17 +165,25 @@ def agentstats(base):
 
 
 def budget_governor(base):
-    """It reads the forecast, the host's status, the tracker and who is at work; it writes its own folder, its table in
-    usage.sqlite, for which SQLite needs the folder, and the manager's box."""
+    """It reads the forecast, the host's status, the tracker, who is at work and when the old watch named the operator's
+    next job; it writes its own folder, its table in usage.sqlite, for which SQLite needs the folder, and the boxes of the
+    manager and the operator."""
     follows("budget-governor")  # the agents of a 1.0 session are seen by their transcripts too, which only the container has
     context = CLAUDE / "context"  # the tracker is replaced whole
     context.mkdir(exist_ok=True)
     briefs = CLAUDE / "briefs"  # `tracker next` gives the text of the file that an entry names
-    ro = [*ours("host", "tasks/records", "mechanic/briefs", *words()), context, *([briefs] if briefs.is_dir() else [])]
+    boxes = dict.fromkeys((f"bus/{speaker()}", "bus/mechanic"))
+    ro = [*ours("host", "tasks/records", "mechanic/briefs", *words(), *words("mechanic")), context]
+    ro += [briefs] if briefs.is_dir() else []
+    stamp = SERVICES / "mechanic/watch-queue"  # touched in place; where it is missing it is made as one long past
+    if not stamp.exists():
+        stamp.touch()
+        os.utime(stamp, (0, 0))
+    ro.append(stamp)
     ro += [*shipped("budget-governor"), *shipped("usage-db")]
     return {
-        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro), *sessions(base)],
-        "rw": [str(real(path)) for path in ours("budget-governor", "usage-db", f"bus/{speaker()}")],
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in dict.fromkeys(ro)), *sessions(base)],
+        "rw": [str(real(path)) for path in ours("budget-governor", "usage-db", *boxes)],
         "network": False,
         "env": trial.stand_in(),
         "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},

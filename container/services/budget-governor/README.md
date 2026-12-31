@@ -1,6 +1,7 @@
 # budget-governor
 
-Wakes the manager when it may start another agent and has one to start. It starts nothing itself. No port.
+Wakes the manager when it may start another agent and has one to start, and tells an idle operator of 2.0 its next
+job. It starts nothing itself. No port.
 
 Every minute (`BUDGET_INTERVAL`) `governor.py`:
 
@@ -17,6 +18,13 @@ Every minute (`BUDGET_INTERVAL`) `governor.py`:
 
    It is sent again every 15 minutes (`ASK_AGAIN`) while slots stay free and work is queued; an agent that starts
    gives the manager that time anew to fill the rest.
+
+The operator gets the alarm `queue-next` (`queue-next: <id> (<prio>), <n> queued; ...`) with its top NEXT entry
+(`:OWNER: mechanic`, which `tracker next` leaves out) when a slot is free, its session of 2.0 beats and its stream has
+been quiet for 5 minutes and one `BUDGET_INTERVAL`, and no agent works on an entry it has DOING (`#<id>` or `task: <id>`).
+An entry is named once and again after 4 hours (`named` in `state.json`). While the old container's watch names jobs
+(its stamp `mechanic/watch-queue` is under an hour old) the governor does not. A session of 1.0 has no stream, so there
+the watch alone names them.
 
 An entry the user marked go-now (S on the board, `tracker go ID`) alarms within `BUDGET_GO_INTERVAL` (20 s), slots
 or not, once (`go.json`). One `usage-limit` alarm says when the plan has a 5-hour window again.

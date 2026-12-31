@@ -3,7 +3,8 @@
 The usage forecast (usage-db) is the one adviser: its `slots` is how many agents may run at once so
 the week lands under its limit.  Every INTERVAL seconds: free = slots - agents at work, 0 while a
 game runs or the disk is low -> state.json -> a `budget` alarm when more is free than was told, and
-again every ASK_AGAIN seconds while it stays free and the tracker has a startable entry.
+again every ASK_AGAIN seconds while it stays free and the tracker has a startable entry.  An idle
+operator of 2.0 is told its next job (`queue-next`), which `tracker next` leaves out.
 """
 
 import json
@@ -32,6 +33,9 @@ MIN_DISK_GB = 100
 STALE = 1800  # seconds of counted tokens after the newest usage sample until it no longer describes the week
 WEEK_H = 7 * 24
 RESUMED = 600  # seconds a transcript that has not ended its turn counts as working
+OPERATOR = "mechanic"  # the role whose tracker entries are its queue
+QUIET = 300 + INTERVAL  # seconds of a quiet stream; over the old watch's 300, so that it names first where both look
+NAME_AGAIN = 4 * 3600
 
 
 def advise(week, slots, agents, hold):
@@ -159,15 +163,55 @@ def count_agents():
     return dict(Counter(owners.values()))
 
 
+def listed(*args):
+    """The entries that `tracker ARGS` prints, none when the tracker does not answer."""
+    try:
+        p = subprocess.run(["tracker", *args], capture_output=True, text=True, timeout=30)
+        rows = json.loads(p.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    return rows if isinstance(rows, list) else []
+
+
 def queue_top():
     """The first queued agent (`tracker next`: a NEXT entry with its AGENT, BRIEF, MODEL, GO), or
     None when the queue is empty or the tracker does not answer."""
+    rows = listed("next")
+    return rows[0] if rows else None
+
+
+def age(path, now):
     try:
-        p = subprocess.run(["tracker", "next"], capture_output=True, text=True, timeout=30)
-        rows = json.loads(p.stdout)
-    except (OSError, ValueError, subprocess.SubprocessError):
+        return now - path.stat().st_mtime
+    except OSError:
         return None
-    return rows[0] if isinstance(rows, list) and rows else None
+
+
+def queue_next(now, named):
+    """Tell the operator its top NEXT entry when it is idle: its session of 2.0 beats, its stream is quiet, and no agent
+    works on an entry it has DOING.  The old container's watch names while its stamp `watch-queue` is under an hour old.
+    NAMED (id -> when) keeps an entry from being told again within NAME_AGAIN; returns it anew."""
+    named = {i: t for i, t in named.items() if now - t < NAME_AGAIN}
+    home = SERVICES / OPERATOR
+    beat, quiet = age(home / "heartbeat", now), age(home / "stream/stream.jsonl", now)
+    stamp = age(home / "watch-queue", now)
+    if beat is None or beat > session_agents.STALE or quiet is None or quiet < QUIET or (stamp is not None and stamp < 3600):
+        return named
+    todo = [e for e in listed("list", "state", "next") if e.get("owner") == OPERATOR]
+    if not todo:
+        return named
+    # priority, then the tracker's queue order, as `claude-mechanic-request queue next` picks
+    top = min(todo, key=lambda e: (e.get("priority") or "C", e["order"] if e.get("order") is not None else 10**9, e["id"]))
+    if str(top["id"]) in named:
+        return named
+    doing = {e["id"] for e in listed("list", "state", "doing") if e.get("owner") == OPERATOR}
+    if doing & {a["item"] for a in session_agents.running(SERVICES)}:
+        return named
+    kind = {"A": "bugfix", "B": "feature"}.get(top.get("priority"), "chore")
+    text = f"queue-next: {top['id']} ({kind}), {len(todo)} queued; run claude-mechanic-request queue next"
+    if alarm(text, "queue-next", OPERATOR):
+        named[str(top["id"])] = int(now)
+    return named
 
 
 def launch_alarm(text, top):
@@ -176,12 +220,18 @@ def launch_alarm(text, top):
     return f"{text}; next: #{top['id']} {top['title']}\n{json.dumps(top, ensure_ascii=False)}"
 
 
-def alarm(text, kind="budget"):
+def alarm(text, kind="budget", to="manager"):
+    """False when it was not delivered: neom-msg exits 0 then too, and says so."""
     msg = os.environ.get("NEOMOON_MSG") or shutil.which("neom-msg") or "neom-msg"
     try:
-        subprocess.run([msg, "send", "manager", kind, text], check=False)
+        done = subprocess.run([msg, "send", to, kind, text], stderr=subprocess.PIPE, text=True, check=False)
+        if not done.returncode and "neom-msg: " not in done.stderr:
+            return True
+        why = done.stderr.strip()
     except OSError as e:
-        print(f"budget-governor: alarm not sent: {e}", file=sys.stderr, flush=True)
+        why = e
+    print(f"budget-governor: {kind} alarm not sent: {why}", file=sys.stderr, flush=True)
+    return False
 
 
 def once(now=None):
@@ -212,6 +262,7 @@ def once(now=None):
     out["five_back"] = bool(fc["five_hour"])
     if out["five_back"] and not state.get("five_back"):
         alarm(f"5h window is back, resets {fc['five_hour']['resets_at']}; pacing ignores it", "usage-limit")
+    out["named"] = queue_next(now, state.get("named", {})) if out["slots"] else state.get("named", {})
     write_json(DIR / "state.json", out)
     record_tick(SERVICES / "usage-db/usage.sqlite", out, fc["agent_slot"]["seven_day_per_hour"],
                 fc["seven_day"]["resets_at"])
@@ -230,7 +281,8 @@ def go_check():
 
 def missing():
     """What the governor lacks here, by name: a pass takes a source it cannot read as nothing to say."""
-    writes = (DIR, SERVICES / "usage-db", SERVICES / "bus" / (os.environ.get("NEOMOON_SPEAKER") or "manager"))
+    boxes = dict.fromkeys((os.environ.get("NEOMOON_SPEAKER") or "manager", OPERATOR))
+    writes = (DIR, SERVICES / "usage-db", *(SERVICES / "bus" / box for box in boxes))
     found = [f"{p}, writable" for p in writes if not os.access(p, os.W_OK)]
     reads = (SERVICES / "tasks/records", SERVICES / "host/status.json", Path.home() / "claude/context/tracker.org")
     found += [str(p) for p in reads if not os.access(p, os.R_OK)]

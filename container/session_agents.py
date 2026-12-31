@@ -4,6 +4,7 @@ No hook writes their task record there, and their processes are not to be seen f
 """
 
 import json
+import re
 import time
 from pathlib import Path
 
@@ -25,7 +26,8 @@ def last_run(stream):
 
 
 def running(services):
-    """Each agent at work, as {agent, role, desc, commands}: `commands` has the call id of each command that runs in
+    """Each agent at work, as {agent, role, desc, item, commands}: `item` is the tracker id it works on, if it names one
+    (`#<n>` opening its description, else a `task: <n>` line of its brief, as neomoon-task reads it), `commands` has the call id of each command that runs in
     its session, with the time it began. An agent whose turn is over until its own command ends is not at work."""
     for stream in sorted(services.glob("*/stream")):
         try:
@@ -33,7 +35,7 @@ def running(services):
                 continue
         except OSError:
             continue
-        tasks = {}
+        tasks, items = {}, {}  # a start by a message has no brief: the item is kept from the first
         for line in last_run(stream):
             if b'"subtype":"task_started"' not in line and b'"subtype":"task_notification"' not in line:
                 continue
@@ -46,12 +48,17 @@ def running(services):
                 continue
             if event["subtype"] == "task_started":
                 tasks[event.get("task_id")] = event
+                item = re.match(r"\s*#(\d+)", event.get("description") or "")
+                item = item or re.search(r"(?m)^\s*task:\s*#?(\d+)\s*$", event.get("prompt") or "")
+                if item:
+                    items[event.get("task_id")] = int(item[1])
             else:
                 tasks.pop(event.get("task_id"), None)
         kinds = {kind: [t for t in tasks.values() if t.get("task_type") == kind] for kind in ("local_agent", "local_bash")}
         commands = {t.get("tool_use_id"): t.get("at", 0) for t in kinds["local_bash"]}
         for t in kinds["local_agent"]:
-            yield {"agent": t["task_id"], "role": stream.parent.name, "desc": t.get("description"), "commands": commands}
+            yield {"agent": t["task_id"], "role": stream.parent.name, "desc": t.get("description"),
+                   "item": items.get(t["task_id"]), "commands": commands}
 
 
 if __name__ == "__main__":
