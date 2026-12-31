@@ -389,11 +389,10 @@ def main(argv):
         code, said = first(svc, *argv[1:]) if argv[:1] == ["--first"] else back(svc) if argv == ["--back"] else take(svc)
     except (RuntimeError, OSError) as err:
         code, said = 1, str(err)
-    if argv in ([], ["--auto"]) and code == 0:
-        if not argv and not said:
-            said = "nothing to load" if neomacs(svc) else "no Neomacs here: the loop beside the editor takes it within 5 minutes"
-        elif argv and "is loaded" not in said:
-            said = ""
+    if not argv and not said:
+        said = "nothing to load" if neomacs(svc) else "no Neomacs here: the loop beside the editor takes it within 5 minutes"
+    if argv == ["--auto"] and code == 0 and "is loaded" not in said:
+        said = ""
     if said:
         print(said)
     return code
