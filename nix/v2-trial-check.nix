@@ -98,6 +98,12 @@ let
     ln -s ${package}/bin/neomoon $out/bin/neomoon
   '';
   broken = pkgs.writeShellScriptBin "neomoon" "exit 1";
+  # one that a session has a file of
+  held = pkgs.runCommand "neomoon-v2-held" { } ''
+    mkdir -p $out/bin
+    ln -s ${package}/bin/neomoon $out/bin/neomoon
+    echo held > $out/guide
+  '';
 
   # a stand-in for this repository, with the tests that a landing brings
   flake = pkgs.writeText "flake.nix" ''
@@ -153,6 +159,18 @@ let
   };
   role = pkgs.writeText "role.json" (builtins.toJSON spec);
 
+  holds = pkgs.writeText "holds.json" (
+    builtins.toJSON (
+      spec
+      // {
+        ro = [
+          bwrap
+          "${held}/guide:/opt/guide"
+        ];
+      }
+    )
+  );
+
   # one in the real pasta, which asks three ports of the host's loopback and writes down what answers
   asks = tool "asks" ''
     for port in 9001 9002 9003; do
@@ -206,6 +224,7 @@ pkgs.testers.runNixOSTest {
       broken
       role
       reach
+      holds
       (tree { })
       (tree on.systemd.user)
       (tree newService)
@@ -430,5 +449,16 @@ pkgs.testers.runNixOSTest {
         for n, there in [(1, True), (2, False), (21, False), (22, True), (26, True)]:
             for path in [f"{generations}/{n}", f"{generations}/roots/{n}"]:
                 machine.succeed(f"test {"" if there else "! "}-L {path}")
+
+    with subtest("one that a session mounts is kept until the session is stopped"):
+        user("neomoon-v2-add ${held}")
+        user(f"{neomoon} start ${dir}/state holds ${holds}")
+        for store in ["${second}", "${package}"] * 2 + ["${second}"]:
+            user(f"neomoon-v2-add {store}")
+        assert "roots/27" in user("nix-store --query --roots ${held}")
+        machine.succeed(f"test -L {generations}/27")
+        user(f"{neomoon} stop ${dir}/state holds")
+        user(add)
+        machine.fail(f"test -L {generations}/27")
   '';
 }

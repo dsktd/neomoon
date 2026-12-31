@@ -547,7 +547,8 @@ The command builds the checkout's package (niced, under the build lock
 puts it under the next number into `~/.local/state/neomoon-v2/generations/`, with a garbage
 collector's root in `roots/`; what the newest one already is gets no new number. A checkout under `~/claude` can be
 written by sessions, and what you add from it runs on the host, outside any sandbox. It keeps the newest five, the
-newest that proved good and any that runs. `verdicts.json` there says which are bad and why. Switching the option off
+newest that proved good, any that runs and any that a session or service mounts, until that is stopped or has a newer
+spec. `verdicts.json` there says which are bad and why. Switching the option off
 ends both units and removes the command; `~/.local/state/neomoon-v2` stays, with its garbage
 collector's roots, until you delete it.
 

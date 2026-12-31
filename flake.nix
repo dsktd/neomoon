@@ -343,7 +343,7 @@
         # Adds a generation of 2.0 (nix/v2-add.sh); nix is the host's
         neomoon-v2-add = pkgs.writeShellApplication {
           name = "neomoon-v2-add";
-          runtimeInputs = with pkgs; [ coreutils util-linux gnugrep gitMinimal jq ];
+          runtimeInputs = with pkgs; [ coreutils util-linux gnugrep gitMinimal jq sqlite ];
           text = builtins.readFile ./nix/v2-add.sh;
         };
         image = image pkgs;

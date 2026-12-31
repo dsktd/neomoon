@@ -72,7 +72,7 @@ mv -T "$gen/.new" "$gen/$n"
 echo "generation $n: $store"
 
 # Remove old ones. Kept: the newest five, the newest that proved good and is not bad since (the
-# starter's way back) and any that a process runs.
+# starter's way back), any that a process runs and any that a session or service of 2.0 mounts.
 proved=
 if [ -f "$gen/verdicts.json" ]; then
 	for m in $(jq -r '((.good // []) - [.bad // {} | keys[] | tonumber]) | sort | reverse | .[]' "$gen/verdicts.json"); do
@@ -82,12 +82,18 @@ if [ -f "$gen/verdicts.json" ]; then
 		fi
 	done
 fi
+# the specs of those that are to run, one that rests just now too: it starts from the same spec again
+db=$HOME/.local/state/neomoon-v2/state/store.sqlite
+wanted=
+if [ -f "$db" ]; then wanted=$(sqlite3 -cmd '.timeout 5000' "$db" 'SELECT spec FROM wanted'); fi
+mapfile -t specs <<<"$wanted"
 i=0
 for m in $(numbers "$gen"); do
 	i=$((i + 1))
 	if [ "$i" -le 5 ] || [ "$m" = "$proved" ]; then continue; fi
 	# a word of some command line; -s, as a process may end while it is read
 	if grep -qszxF -- "$gen/$m/bin/neomoon" /proc/[0-9]*/cmdline; then continue; fi
+	if grep -qsF -- "$(readlink "$gen/$m")/" "${specs[@]}"; then continue; fi
 	rm -f -- "$gen/$m" "$gen/roots/$m"
 	echo "generation $m removed"
 done
