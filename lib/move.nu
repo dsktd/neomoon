@@ -275,8 +275,13 @@ def undo [role: string, force: bool] {
 def screens [changed: list<string>] {
     print "screens: the editor closes and comes back; a phone drops out for a moment"
     neom container restart editor
-    # one that 2.0 has already gets them with a new sandbox
-    for s in (slots load | where {|s| slots on-v2 $s }) { sandbox service.py $s.service start }
+    # one that 2.0 has already gets them with a new sandbox. Its idle container has not got them: a slot given back gets a new one
+    for s in (slots load | where {|s| slots on-v2 $s }) {
+        if (slots role-key $s) != editor { ^podman rm --force --ignore $s.container | complete | ignore }
+        try { sandbox service.py $s.service start } catch {
+            print $"the editor ($s.name) has no new sandbox \(why: above): what you say there to a moved role is lost until `service.py ($s.service)` works"
+        }
+    }
     if "manager" not-in $changed and (not (roles has-manager) or "manager" in (roles on-v2)) {
         neom container restart manager --no-gate
     }

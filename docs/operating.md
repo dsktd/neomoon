@@ -850,9 +850,9 @@ nodes and the host's whole Nix store, read-only. It has no limit on memory. It h
 daemon: `nix develop`, `nix build` and language servers that are not in the packages do not work in it. Pairing a device and the
 list of the services ask `claude-services`, which it has not: do that in a slot that a container runs.
 
-Give the command again when a service was removed for good, or a role was declared for 2.0: the sandbox holds the folders
-that there were. `neom move` does it by itself. After a boot the slot starts once the containers' start has made the folders of the display
-and the session bus; 2.0 tries again until then.
+Give the command again when a role was declared for 2.0 or the host's configuration changed: the sandbox holds the folders
+and settings that there were. `neom move` does it by itself. After a role was declared so, a slot that is given back also needs
+`neom container restart editor-dev`: its old container has not got the folder for the words to that role.
 
 ## `neom-report`
 

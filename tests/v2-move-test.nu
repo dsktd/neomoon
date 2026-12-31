@@ -136,11 +136,19 @@ def moved-to-2 [h: record, role: string, r: record] {
 
 def main [] {
     let h = rivettop
+    # 2.0 has the editor dev, and cannot make its sandbox anew: the move goes on, and says so
+    mkdir ($h.claude | path join .services claude-neomacs-b)
+    "2.0\n" | save ($h.claude | path join .services claude-neomacs-b only)
     let checked = do $h.neom move check
     assert equal $checked.exit_code 0 $"($checked.stdout)($checked.stderr)"
     assert equal (mark $h mechanic) null
     assert not ($h.claude | path join operator | path exists) "a check makes nothing"
-    moved-to-2 $h mechanic (do $h.neom move)
+    let r = do $h.neom move
+    moved-to-2 $h mechanic $r
+    assert ($r.stderr has "from which 2.0 runs an editor") $r.stderr
+    assert ($r.stdout has "the editor dev has no new sandbox") $r.stdout
+    let calls = open --raw ($h.dir | path join calls.log) | lines
+    assert ($calls | any {|l| ($l has "rm --force") and ($l has claude-emacs-b) }) "a slot given back would run in a container without the folders"
     assert not ($h.claude | path join design | path exists) "no folder the host has no use for"
     let again = do $h.neom move
     assert ($again.stdout has "Nothing to move") $again.stdout
