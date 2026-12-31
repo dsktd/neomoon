@@ -274,6 +274,8 @@ pkgs.testers.runNixOSTest {
         switch(off, on)
         active(f"{unit}.socket")
         active(f"{unit}.service")
+        # after a boot nothing else has made them when an editor's sandbox starts
+        user("test -d /run/user/1000/claude-wayland.d -a -d /run/user/1000/homun-bus")
 
     def queue():
         active("neomoon-pueue.service")

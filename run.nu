@@ -392,7 +392,7 @@ def --env ensure-notify-proxy []: nothing -> any {
 
     # The socket lives in a directory of its own, and the container mounts the
     # directory: a mounted socket file would pin the inode of a proxy that died.
-    let dir = $runtime_dir | path join homun-bus
+    let dir = $runtime_dir | path join ($NOTIFY_DST | path basename)
     let socket = $dir | path join bus
 
     # Notifications: talk. The portal: see the name and call exactly
@@ -969,7 +969,7 @@ def plan-hash [plan: record]: nothing -> string {
 
 # The notification socket's directory a start would mount, without starting its proxy (ensure-notify-proxy does that)
 def planned-notify-socket []: nothing -> any {
-    if $env.XDG_RUNTIME_DIR? == null or (host-bus) == null { null } else { $env.XDG_RUNTIME_DIR | path join homun-bus }
+    if $env.XDG_RUNTIME_DIR? == null or (host-bus) == null { null } else { $env.XDG_RUNTIME_DIR | path join ($NOTIFY_DST | path basename) }
 }
 
 # `neom container plan [<key>]`: one role's plan as plain lines in a fixed order, to keep and diff

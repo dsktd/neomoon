@@ -170,7 +170,8 @@ in
             ]
           }"
         ];
-        ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${generations}";
+        # the last two are of the containers' start, and after a boot an editor slot waited for that (service.py)
+        ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${generations} %t/claude-wayland.d %t/homun-bus";
         # the mechanic, once it has moved, hears what became of a generation
         ExecStart = "${program}/bin/neomoon-starter ${generations} ${state} --tell mechanic";
         Restart = "always";
