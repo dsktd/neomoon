@@ -1059,12 +1059,27 @@ impl Fold<'_> {
             },
             "shim_restart" => {
                 self.end_turn("interrupted");
+                self.end_background();
                 self.compacting(false);
                 self.clear_trouble();
                 self.set("/session/epoch", str_at(event, "epoch"));
                 self.note("Session restarted");
             }
             _ => {}
+        }
+    }
+
+    /// Agents and commands end with the claude that ran them, and no event says so.
+    fn end_background(&mut self) {
+        for i in 0..self.state.agents.len() {
+            if self.state.agents[i].state == "running" {
+                self.set(&format!("/agents/{i}/state"), "failed");
+            }
+        }
+        for i in 0..self.state.todos.len() {
+            if matches!(self.state.todos[i].state.as_str(), "running" | "") {
+                self.set(&format!("/todos/{i}/state"), "killed");
+            }
         }
     }
 
@@ -1722,6 +1737,7 @@ mod tests {
         assert_eq!(r.session.epoch, "e2");
         assert_eq!(r.turns[0].state, T::Interrupted);
         assert_eq!(r.turns.len(), 2);
+        assert_eq!((r.agents[0].state.as_str(), r.todos[0].state.as_str(), r.todos[1].state.as_str()), ("failed", "killed", "killed"));
         assert_eq!(end("subagent").agents[0].state, "done");
         assert!(end("subagent").blocks.iter().any(|b| b.agent.as_deref() == Some("tu1")));
         assert_eq!(end("tools").todos[0].state, "completed");

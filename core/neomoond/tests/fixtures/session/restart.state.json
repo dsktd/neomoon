@@ -41,6 +41,31 @@
       "text_fallback": "c"
     },
     {
+      "id": "m2:0",
+      "turn": "t1",
+      "type": "tool_use",
+      "use_id": "tu1",
+      "tool": "Agent",
+      "input": {
+        "prompt": "x",
+        "run_in_background": true
+      },
+      "started": 3.0,
+      "state": "closed",
+      "text_fallback": "[Agent] x"
+    },
+    {
+      "id": "r:tu1",
+      "turn": "t1",
+      "type": "tool_result",
+      "tool_use": "tu1",
+      "ok": true,
+      "text": "Async agent launched",
+      "truncated": false,
+      "state": "closed",
+      "text_fallback": "ok Async agent launched"
+    },
+    {
       "id": "m1:0",
       "turn": "t1",
       "type": "text",
@@ -50,7 +75,7 @@
       "text_fallback": "half"
     },
     {
-      "id": "n2",
+      "id": "n4",
       "turn": "t2",
       "type": "note",
       "text": "Session restarted",
@@ -58,7 +83,7 @@
       "text_fallback": "Session restarted"
     },
     {
-      "id": "u3",
+      "id": "u5",
       "turn": "t2",
       "type": "user",
       "text": "again",
@@ -84,8 +109,31 @@
     "at": 0.0
   },
   "permissions": [],
-  "todos": [],
-  "agents": [],
+  "todos": [
+    {
+      "id": "a7f3",
+      "text": "x",
+      "state": "killed",
+      "first_seen": 3.0,
+      "kind": "local_agent"
+    },
+    {
+      "id": "b9",
+      "text": "build",
+      "state": "killed",
+      "first_seen": 3.0,
+      "kind": "local_bash"
+    }
+  ],
+  "agents": [
+    {
+      "id": "tu1",
+      "parent_block": "m2:0",
+      "type": "",
+      "state": "failed",
+      "task_id": "a7f3"
+    }
+  ],
   "usage": {
     "context_tokens": 0,
     "cost_usd": 0.0,
