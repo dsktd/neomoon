@@ -40,6 +40,7 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
   developer or one host needs (rules for our forks and checkouts) goes into that host's dotfiles.
 - The backlog (`tracker next`) is never empty: its last job finds the next ones. When it runs out all the same, look for about
   ten more useful ones, each with a brief; none that only looks busy.
+- Before a bugfix, consider the refactor that removes its cause; this always applies (the user, 2026-12-30).
 - A mistake is answered with better code, not with another guard, hook or check.
 - Few tests, each scoped and with a purpose you can name; old ones that have none are trimmed.
 - Before the user chooses a UI design they see a picture of it: a mock-up first, then the question.
