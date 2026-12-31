@@ -5,9 +5,11 @@ exit code, the log and a terminal."""
 import isolate  # noqa: F401, I001
 import loadbin
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -154,6 +156,23 @@ printf 'ding [==>   ] 12/345: syn   ' >&2; sleep 0.1; printf '\\rwarning: x\\n  
                 subprocess.run(["sh", "-c", f'"$@"{more}; exit $?', "sh", sys.executable, SCRIPT, "--after", "0", "echo", "hi"],
                                env=self.env, stdout=file, check=True)
         self.assertEqual([c.count(" owner b1x ") for c in self.calls() if " start " in c], [1, 1])
+
+    def test_the_run_ends_with_its_command(self):
+        """Not with what the command leaves running, which has its output open, nor when the output is closed."""
+        began = time.monotonic()
+        self.assertEqual(self.track("sh", "-c", "sleep 20 >&2 2>/dev/null & exit 3").returncode, 3)
+        self.assertLess(time.monotonic() - began, 10)
+        self.track("--after", "0", "sh", "-c", "exec >/dev/null 2>&1; sleep 1.5; exit 5")
+        self.assertRegex(self.calls()[0], "^task start ")
+        self.assertRegex(self.calls()[-1], r'failed \{"exit": 5\}$')
+
+    def test_a_reader_that_goes_ends_the_command(self):
+        """As alone: `yes | head -n 1` would never end otherwise."""
+        proc = subprocess.Popen([sys.executable, str(SCRIPT), "yes"], env=self.env, stdout=subprocess.PIPE)
+        self.addCleanup(proc.kill)
+        proc.stdout.readline()
+        proc.stdout.close()
+        self.assertEqual(proc.wait(timeout=10), 128 + signal.SIGPIPE)
 
     def test_missing_command(self):
         out = self.track("--after", "0", "no-such-command-xyz")

@@ -259,11 +259,15 @@ class Task:
 
 
 def write_all(fd, data):
+    """Whether FD still has a reader."""
     while data:
         try:
             data = data[os.write(fd, data):]
+        except BrokenPipeError:
+            return False
         except OSError:
-            return
+            break
+    return True
 
 
 def exit_code(status):
@@ -275,9 +279,14 @@ def end_with_parent():
     ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
 
 
+def on_terminal():
+    """Whether the command gets a terminal: it has one output, so none that was sent elsewhere (`2>log`)."""
+    return all(map(os.isatty, (0, 1, 2)))
+
+
 def spawn(argv):
     """Start ARGV; (pid, {fd to read: fd to copy to}, the terminal state to restore or None)."""
-    if os.isatty(0) and os.isatty(1):
+    if on_terminal():
         import pty
         size = fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0" * 8)
         pid, master = pty.fork()
@@ -303,7 +312,7 @@ def run(argv, task, after=5.0, log=None):
     began = time.monotonic()
     output, mark = Output(), 0.0
     os.environ["NEOMOON_TRACK"] = task.id  # neom-turn inside it makes no second task
-    cargo = Cargo() if "cargo" in argv and not (os.isatty(0) and os.isatty(1)) else None
+    cargo = Cargo() if "cargo" in argv and not on_terminal() else None
     pid, copies, saved = spawn(argv)
     keep = copies.pop("keep", None)  # the pipes close with the Popen object
     sinks = [log] if log else []
@@ -312,11 +321,15 @@ def run(argv, task, after=5.0, log=None):
     if saved is None:
         signal.signal(signal.SIGINT, signal.SIG_IGN)  # the terminal sends Ctrl-C to the command too
     outputs = [fd for fd, to in copies.items() if to in (1, 2)]
+    # the end of the command, not of its output: what it leaves running may have that open, or it closed it itself
+    alive, ended = os.pidfd_open(pid), False
     try:
-        while outputs:
-            try:
-                ready, _, _ = select.select(list(copies), [], [], 1.0)
-            except InterruptedError:
+        while True:
+            ready, _, _ = select.select(outputs if ended else [alive, *copies], [], [], 0 if ended else 1.0)
+            if ended and not ready:
+                break
+            if alive in ready:
+                ended = True
                 continue
             for fd in ready:
                 try:
@@ -326,7 +339,9 @@ def run(argv, task, after=5.0, log=None):
                 if data and fd in outputs:
                     output.feed(data, fd)
                 passed = cargo.strip(data, fd) if cargo else data
-                write_all(copies[fd], passed)
+                if not write_all(copies[fd], passed) and fd in outputs:
+                    os.dup2(os.open(os.devnull, os.O_RDONLY), fd)  # closed: the command hears of it, as alone
+                    data = b""
                 if fd in outputs:
                     for sink in sinks:
                         sink.write(passed)
