@@ -150,7 +150,7 @@ suggestions shown to the user; it spends the subscription's usage. The desktop's
 the socket itself, async. Without the socket the callers stay quiet.
 On a host where 2.0 runs it (`only` in its folder says `2.0`) it is a sandbox with that sign-in, which the manager's container then has not
 (`docs/operating.md`, "A service in 2.0"): the user gives it back with `service.py haiku stop` before a new sign-in.
-"Claude Code gave an error 401" means the manager's sign-in ended: the user renews it (Sign in, `I`
+"Claude Code gave an error 401" means the manager's sign-in ended: the user renews it (Sign in, `S`
 in the Neomoon menu); "Claude Code cannot be started here" that `claude` is not on the service's PATH.
 
 ## Services that run on the host
