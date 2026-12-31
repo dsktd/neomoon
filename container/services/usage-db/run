@@ -3,24 +3,35 @@
 # INTERVAL seconds) and serve its forecast as JSON on 127.0.0.1:8420 (serve.py)
 # for the scheduler, the budget governor and stage-feed. The charts
 # are Grafana's (the graphs service): there is no page, and no PORT in env, so
-# the proxy has no route to it. Started by claude-services; stays in the
+# the proxy has no route to it. Started in the folder of its database by
+# claude-services, or by 2.0 with the code elsewhere (core/neomoon/sandbox/service.sh); stays in the
 # foreground, which exits if the server dies so the supervisor restarts both.
+# `run check` only names what is missing: without it a pass counts nothing and says nothing.
 set -u
-cd "$(dirname "$0")" || exit
+code=$(dirname "$0")
 jsonl=${USAGE_JSONL:-$HOME/.claude/usage.jsonl}
 
 # the Mechanic's Claude state and, once 2.0 runs it, the Manager's new one, mounted read-only by run.nu; roots that are not there are skipped
 export USAGE_EXTRA_ROOTS=${USAGE_EXTRA_ROOTS-/mnt/mechanic-claude:/mnt/manager-claude}
 # The lock usage-hook.sh takes, so its imports never overlap this one
-import() { flock usage.sqlite.lock nu ./import.nu "$jsonl" usage.sqlite; }
-# Records the resource mode (and its badge file for the status line) between requests
-refresh() { python3 -I ./forecast.py usage.sqlite --persist >/dev/null 2>&1; }
+import() { flock usage.sqlite.lock nu "$code/import.nu" "$jsonl" usage.sqlite; }
+# Records the resource mode (and its badge file for the status line) between requests, and the
+# forecast for those who read the file
+refresh() { python3 -I "$code/forecast.py" usage.sqlite --persist >forecast.json.new 2>/dev/null && mv forecast.json.new forecast.json; }
+
+check() {
+	missing=
+	for file in . usage.sqlite; do [ -w "$file" ] || missing="$missing; $PWD/$file, writable"; done
+	for tool in flock nu python3; do command -v "$tool" >/dev/null || missing="$missing; $tool"; done
+	found=$(IFS=:; for root in $USAGE_EXTRA_ROOTS; do [ ! -r "$root/projects" ] || echo "$root"; done)
+	[ -n "$found" ] || missing="$missing; the transcripts in $USAGE_EXTRA_ROOTS"
+	[ -z "$missing" ] || { echo "usage-db: missing: ${missing#; }" >&2; return 1; }
+	nu "$code/import.nu" --help >/dev/null && python3 -I "$code/forecast.py" usage.sqlite >/dev/null
+}
+[ "${1:-}" != check ] || { check; exit; }
 
 import
-# Installed once into the persistent profile rather than `nix shell` on every
-# start (instant and offline, but pinned until `nix profile upgrade --profile /nix/var/nix/profiles/default python3`)
-command -v python3 >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#python3 || exit
-python3 -I ./serve.py usage.sqlite 8420 &
+python3 -I "$code/serve.py" usage.sqlite 8420 &
 server=$!
 refresh
 
