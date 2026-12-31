@@ -95,13 +95,6 @@ v2) on the connection it forwards, and `edge/proxy-protocol` (an empty file) mus
 reads it (only loopback may send one; a connection without the header is then refused), then
 restart the edge service.
 
-The `discordstats` service (no port) writes `~/claude/.services/discordstats/discord.sqlite` every
-minute from `discord-cleanroom/audit.jsonl` (event, time and the author as a keyed hash, key in `discord.key`, for unique visitors per day) and the "cleanroom: done" lines of
-`ping-groups/log` (outcome, chime or mention, took, since the message; no text, drafts or ids). Rows
-are keyed by their own timestamp and only added, so re-reads, rotation and truncation lose or double
-nothing. No page shows it now. `python3
-~/claude/.services/discordstats/collect.py once` runs one pass.
-
 ## Builds on the board
 
 A cargo run is a `heavy` task of the service `heavy`: one row in Live, a line per crate it compiles now, and a bar `~34/120`. That total is an estimate, the crate count of the newest earlier run of the same command in the same directory that was as large (`heavy/crates.json`); a first run has no bar.

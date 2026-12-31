@@ -1,7 +1,0 @@
-#!/usr/bin/env sh
-# discordstats: the Discord cleanroom's outcomes and response times as discord.sqlite. Every minute
-# it reads discord-cleanroom's audit.jsonl
-# and ping-groups' log. No port.
-set -u
-cd "$(dirname "$0")" || exit
-exec python3 -I ./collect.py loop
