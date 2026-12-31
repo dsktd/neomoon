@@ -33,6 +33,10 @@
   "The tokens of option 7: columns, folds, glyphs, palette roles, tints.
 A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.")
 
+(defconst neomoon-transcript-tokens-several
+  (plist-put (copy-sequence neomoon-transcript-tokens) :cols '(:time 7 :dot 9 :text 9 :speaker 22 :name 14 :sign 3))
+  "The tokens where several agents are read together: room for `You › NAME'.")
+
 (defvar neomoon-region-shape)
 
 (defun neomoon-transcript-token (group key)

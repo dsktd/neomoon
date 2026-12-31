@@ -1681,6 +1681,11 @@ ASKS are the session's permissions."
   "The fold of the command ID while it runs: done, it is folded again."
   (intern (concat id "/running")))
 
+(defun neomoon-transcript--text-data (role b at lead &optional span)
+  "The data of the node of ROLE's reply B; AT, LEAD and SPAN as drawn.
+What the drawing reads elsewhere is in it, so that a change draws it again."
+  `(text ,b ,at ,(cons (neomoon-transcript--table-room b) (neomoon-transcript-inline-state role b)) ,lead ,span))
+
 (defun neomoon-transcript--nodes (role)
   "The nodes (KEY . DATA) of ROLE's transcript, in three sections: the chat,
 oldest first, queued ops; Live, the widgets of
@@ -1723,8 +1728,7 @@ and a row for the rest; only those get data, so a flush costs the window."
          (when (equal id (car (last unread))) (setq span nil))   ; your messages in the span are barred too (12-15)
          (push (cons id (pcase kind
                           ('user `(user ,b ,at ,lead ,(and span 'bar)))
-                          ('text `(text ,b ,at ,(cons (neomoon-transcript--table-room b) (neomoon-transcript-inline-state role b)) ,lead
-                                      ,(cond ((equal id marker) (and unread 'read)) ((member id unread) 'bar))))
+                          ('text (neomoon-transcript--text-data role b at lead (cond ((equal id marker) (and unread 'read)) ((member id unread) 'bar))))
                           ('tool
                            (let ((to (neomoon-transcript-tools-str (alist-get 'input b) 'to)))
                              (when (and to (not described))
@@ -1788,8 +1792,9 @@ without one), then NAME, and the text from column COL."
                 (neomoon-transcript--bar (propertize neomoon-transcript--bar 'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :new) t)))
                 (t (propertize (neomoon-transcript-glyph :gutter) 'face (neomoon-transcript-face 'gutter nil t))))
           (neomoon-transcript--at (neomoon-transcript-token :cols :dot))
-          (and name (propertize (truncate-string-to-width name (neomoon-transcript-token :cols :name) nil nil "…")
-                                'face (neomoon-transcript-face 'speaker colour t)))
+          (cond ((and name (get-text-property 0 'face (concat name " "))) name)   ; one with its own colours
+                (name (propertize (truncate-string-to-width name (neomoon-transcript-token :cols :name) nil nil "…")
+                                  'face (neomoon-transcript-face 'speaker colour t))))
           (neomoon-transcript--at col)))
 
 (defun neomoon-transcript--hang (text colour col)
@@ -1899,10 +1904,18 @@ when given, is the gutter's instead."
                                      (cond (mark) ((eq span 'read) (neomoon-transcript-glyph :read)) ((or at (memq lead '(name gap))) (neomoon-transcript-glyph :dot)))
                                      (if (memq lead '(name gap)) name "") (neomoon-transcript-token :cols :speaker))))
 
-(defun neomoon-transcript--draw-user (data _role)
-  (pcase-let ((`(,_ ,b ,at ,lead ,span) data))
+(defun neomoon-transcript--you-to (role)
+  "The name on your message to ROLE where several agents are read together."
+  (truncate-string-to-width
+   (concat (propertize "You › " 'face (neomoon-transcript-face 'speaker (neomoon-transcript-colour :you) t))
+           (propertize (neomoon-role-name role) 'face (neomoon-transcript-face 'speaker (neomoon-role-colour role) t)))
+   (neomoon-transcript-token :cols :name) nil nil t))
+
+(defun neomoon-transcript--draw-user (data role)
+  "Your message to ROLE, whose name is said when the last of DATA is `to'."
+  (pcase-let ((`(,_ ,b ,at ,lead ,span ,to) data))
     (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar)))) (neomoon-transcript--said (or (alist-get 'text b) "")
-                              (neomoon-transcript-colour :you) at lead "You" nil
+                              (neomoon-transcript-colour :you) at lead (if to (neomoon-transcript--you-to role) "You") nil
                               (and (alist-get 'queued b) (neomoon-transcript-busy-mark))))))
 
 (defun neomoon-transcript-hold (text)
@@ -2418,9 +2431,10 @@ on its node, `neomoon-view-render')."
 ;; The reader never meets a hard top edge: a window that scrolls within two screens of the
 ;; buffer's start widens the limit, or once all held blocks are drawn asks for the older turn.
 (defun neomoon-transcript--near-p (window)
-  "Whether WINDOW starts within `neomoon-transcript-viewport' nodes of the middle."
+  "Whether WINDOW starts within `neomoon-transcript-viewport' nodes of the middle.
+A view without one rests at its end."
   (let ((at (lambda (key) (cl-position key neomoon-view--cells :key #'car :test #'equal))))
-    (when-let* ((start (funcall at (neomoon-view-key-at (window-start window)))) (rule (funcall at "rule")))
+    (when-let* ((start (funcall at (neomoon-view-key-at (window-start window)))) (rule (or (funcall at "rule") (length neomoon-view--cells))))
       (<= (abs (- start rule)) neomoon-transcript-viewport))))
 
 (defconst neomoon-transcript-hidden-keep 600
@@ -2754,26 +2768,30 @@ On a Live agent row open the agent's detail; else open or fold the row."
     (kbd "M-n") #'neomoon-view-node-next (kbd "M-p") #'neomoon-view-node-prev
     "x" #'neomoon-transcript-cancel "dd" #'neomoon-transcript-cancel "u" #'neomoon-transcript-uncancel))
 
+(defun neomoon-transcript--look ()
+  "Make this view's buffer look and scroll like a transcript.
+No mode line; its tints and rules reach the window's edges."
+  (let ((fringe (if (eq neomoon-region-shape 'narrow) 0 1)))   ; without one Neomacs puts a `\\' on wrapped rows
+    ;; no `scroll-margin', here or anywhere: see `neomoon-scroll-margin' (12-13)
+    (setq-local mode-line-format nil left-margin-width 0 right-margin-width 0 left-fringe-width fringe right-fringe-width fringe word-wrap t truncate-lines nil
+                fringe-indicator-alist (cons '(continuation nil nil) fringe-indicator-alist)) ; no wrap arrows (12-13)
+    (add-hook 'neomoon-scroll-functions #'neomoon-transcript--scrolled nil t)
+    ;; Neomacs scrolls natively only with this hook empty; evil's jump list and the pointer fix
+    ;; are not needed to read (12-17)
+    (setq-local pre-command-hook nil)
+    (dolist (w (get-buffer-window-list nil nil t)) (set-window-margins w 0 0) (set-window-fringes w fringe fringe))))
+
 (defun neomoon-transcript-open (role)
-  "The buffer showing ROLE's transcript, without a mode line.
-Its tints and rules reach the window's edges.  Point is at the middle when
-it is at the start, as in a new one."
-  (let* ((buf (neomoon-view-open 'transcript role))
-         (fringe (if (eq neomoon-region-shape 'narrow) 0 1)))   ; without one Neomacs puts a `\\' on wrapped rows
+  "The buffer showing ROLE's transcript.
+Point is at the middle when it is at the start, as in a new one."
+  (let ((buf (neomoon-view-open 'transcript role)))
     (with-current-buffer buf
-      ;; no `scroll-margin', here or anywhere: see `neomoon-scroll-margin' (12-13)
-      (setq-local mode-line-format nil left-margin-width 0 right-margin-width 0 left-fringe-width fringe right-fringe-width fringe word-wrap t truncate-lines nil
-                  fringe-indicator-alist (cons '(continuation nil nil) fringe-indicator-alist)) ; no wrap arrows (12-13)
+      (neomoon-transcript--look)
       (add-to-invisibility-spec 'neomoon-transcript-fold)
       (add-hook 'post-command-hook #'neomoon-transcript--read nil t)
       (add-hook 'post-command-hook #'neomoon-transcript--cross nil t)
       (add-hook 'post-command-hook #'neomoon-transcript--leave nil t)
       (add-hook 'window-buffer-change-functions #'neomoon-transcript--shown nil t)
-      (add-hook 'neomoon-scroll-functions #'neomoon-transcript--scrolled nil t)
-      ;; Neomacs scrolls natively only with this hook empty; evil's jump list and the pointer fix
-      ;; are not needed to read (12-17)
-      (setq-local pre-command-hook nil)
-      (dolist (w (get-buffer-window-list buf nil t)) (set-window-margins w 0 0) (set-window-fringes w fringe fringe))
       (when (bobp) (goto-char (neomoon-transcript--middle)))
       (unless neomoon-transcript--judged-texts (neomoon-transcript--arrivals (car (split-string role))))
       (add-hook 'after-make-frame-functions #'neomoon-transcript-icons-look)
