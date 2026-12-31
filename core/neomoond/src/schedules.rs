@@ -254,12 +254,13 @@ pub fn ask(
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed(e)),
         _ => {}
     }
-    std::fs::write(&request, "").map_err(failed)?;
+    // renamed into place: a link that lies there is replaced, not followed
+    crate::session::write_atomic_mode(&request, "", 0o666).map_err(failed)?;
     let mut until = Instant::now() + wait;
     let mut taken = false;
     loop {
         if let Ok(text) = std::fs::read_to_string(&answer) {
-            return Ok(text);
+            return if text.starts_with("not fired") { Err(text) } else { Ok(text) };
         }
         if Instant::now() >= until {
             if taken {
