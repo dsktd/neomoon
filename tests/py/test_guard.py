@@ -1,5 +1,5 @@
 """neomoon-guard (nix/guard.py): what it refuses, what it shows of a push, and that a yes pushes that and no more. In a
-home of its own, to a bare repository there, with a made-up token.
+home of its own, to a bare repository there, with a made-up token. And what it writes down.
 Needs bwrap and less: nix shell nixpkgs#bubblewrap nixpkgs#less nixpkgs#git -c python3 tests/py/test_guard.py"""
 
 # First: the bus goes to a temp dir (tests/py/isolate.py).
@@ -60,6 +60,7 @@ class GuardTests(unittest.TestCase):
         git(self.clone, "worktree", "add", self.work, "-b", "feature/item", "main")
         self.file = self.home / "claude/.services/guard/requests/x.json"
         self.file.parent.mkdir(parents=True)
+        self.state = self.home / ".local/state/neomoon-guard"
         self.token = self.home / "token"
         self.token.write_text(TOKEN + "\n")
         self.token.chmod(0o600)
@@ -112,6 +113,9 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(self.refs(), after)
         self.assertNotIn(TOKEN, shown.decode())
         return shown.decode()
+
+    def audit(self):
+        return [json.loads(line) for line in (self.state / "audit.jsonl").read_text().splitlines()]
 
     def refused(self, why, asked=False):
         shown = self.guard("push")
@@ -255,6 +259,53 @@ class GuardTests(unittest.TestCase):
         want = "protocol=https\nhost=example.invalid\n\n"
         got = subprocess.run(ask, input=want, env=env, check=True, capture_output=True, text=True).stdout
         self.assertIn(f"password={TOKEN}\n", got)
+
+    def test_nothing_is_pushed_that_cannot_be_recorded(self):
+        self.request(commit(self.work, "c", "x\n"))
+        other = self.home / "other"
+        for name in ("audit.jsonl", "results", "results/x.json"):
+            for there in (True, False):
+                with self.subTest(name, there=there):
+                    shutil.rmtree(self.state, ignore_errors=True)
+                    (self.state / name).parent.mkdir(parents=True)
+                    if there:
+                        other.mkdir() if name == "results" else other.write_text("mine")
+                    (self.state / name).symlink_to(other)
+                    self.assertIn("cannot be recorded", self.guard("push"))
+                    self.assertEqual(self.code, 1)
+                    self.assertEqual(other.exists(), there)
+                    if other.is_dir():
+                        self.assertEqual(list(other.iterdir()), [])
+                        other.rmdir()
+                    elif there:
+                        self.assertEqual(other.read_text(), "mine")
+                        other.unlink()
+
+    def test_records_what_became_of_each_request(self):
+        sha = commit(self.work, "c", "x\n")
+        self.request(sha, to="elsewhere")
+        self.guard()
+        self.request(sha)
+        self.guard("no")
+        hook = self.target / "hooks/pre-receive"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        self.assertIn("failed: git failed", self.guard("push"))
+        hook.unlink()
+        self.guard("push", pushed=sha)
+        lines = self.audit()
+        self.assertEqual(
+            [line["outcome"] for line in lines], ["refused", "left", "pushing", "failed", "pushing", "pushed"]
+        )
+        self.assertIn("no such target", lines[0]["why"])
+        last = lines[-1]
+        want = {"request": "x.json", "commit": sha, "to": "origin", "url": f"file://{self.target}", "branch": "main"}
+        self.assertEqual(last | want | {"over": self.has}, last)
+        self.assertEqual(json.loads((self.state / "results/x.json").read_text()), last)
+        for file in (self.state / "audit.jsonl", self.state / "results/x.json"):
+            self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn(TOKEN, file.read_text())
 
     def test_shows_all_that_goes_out(self):
         commit(self.work, "secret", "hidden\n", "words \x1b[31m")

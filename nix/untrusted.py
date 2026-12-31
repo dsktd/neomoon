@@ -1,5 +1,6 @@
 # What neomoon-guard reads with: git objects out of a clone that a sandbox can write, checked in a store
-# of our own, shown on a terminal, and a question there. Installed beside the program that uses it.
+# of our own, shown on a terminal, and a question there; and how it writes a file. Installed beside the program
+# that uses it.
 
 import os
 import re
@@ -77,6 +78,15 @@ def read(path, most):
         if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
             return None
         return file.read(most)
+
+
+def write(path, line, how):
+    """LINE into the file at PATH, ours alone, HOW is os.O_APPEND or os.O_TRUNC; anything but a file is an OSError."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    real(path.parent)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | how
+    with os.fdopen(os.open(path, flags, 0o600), "wb") as file:
+        file.write(line)
 
 
 def revs(commit, known):

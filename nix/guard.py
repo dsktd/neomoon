@@ -8,23 +8,31 @@
 #
 # A push moves a branch that is there forward from `has` to the commit that was shown, never with force. Only the
 # credential helper reads the token, only when git asks for one, and that is after the yes.
+#
+# What became of a request is a line in AUDIT, and alone in RESULTS under the request's file name: "refused", "left",
+# "pushing" just before a push, then "pushed" or "failed". No container has that folder, and what cannot be recorded is
+# not pushed. A "pushing" with nothing after it was stopped: only the target knows whether it came through.
 # Not installed anywhere yet.
 
 import json
+import os
 import re
 import shlex
 import stat
 import sys
+from datetime import datetime
 from pathlib import Path
 
 # python runs isolated (-I), so it does not look here by itself; last, so that nothing here stands in for its own modules
 sys.path.append(str(Path(__file__).resolve().parent))
-from untrusted import Refused, Store, ask, clean, page, read, real, summary, text  # noqa: E402
+from untrusted import Refused, Store, ask, clean, page, read, real, summary, text, write  # noqa: E402
 
 HOME = Path.home()
 CLAUDE = HOME / "claude"
 REQUESTS = CLAUDE / ".services/guard/requests"
 STORES = HOME / ".local/state/neomoon-guard"
+AUDIT = STORES / "audit.jsonl"
+RESULTS = STORES / "results"
 MAX_BODY = 4096
 COMMIT = "[0-9a-f]{40}"
 EFFECTS = [
@@ -142,8 +150,19 @@ def helper(token):
     return f'!f() {{ test "$1" = get || return 0; read -r token < {shlex.quote(token)}; {say}; }}; f'
 
 
-def push(repo, target, commit):
-    """Move the target's branch from what it has to COMMIT, which take() found to be on top of that."""
+def record(name, said):
+    """Write down what became of the request NAME; without that nothing goes on."""
+    line = json.dumps({"time": datetime.now().astimezone().isoformat(timespec="seconds"), "request": name, **said})
+    try:
+        write(AUDIT, f"{line}\n".encode(), os.O_APPEND)
+        write(RESULTS / name, f"{line}\n".encode(), os.O_TRUNC)
+    except (OSError, Refused) as why:
+        sys.exit(f"neomoon-guard: {clean(name)} cannot be recorded: {clean(str(why))}")
+
+
+def push(repo, target, commit, starts):
+    """Move the target's branch from what it has to COMMIT, which take() found to be on top of that. STARTS is called
+    just before."""
     git = (*REMOTE, "-c", f"credential.helper={helper(target['token'])}")
     ref = f"refs/heads/{target['branch']}"
     lines = text(repo.git(*git, "ls-remote", target["url"], ref)).splitlines()
@@ -153,14 +172,16 @@ def push(repo, target, commit):
         raise Refused(f"the target has no branch {target['branch']}, and none is made")
     if now != target["has"]:
         raise Refused(f"the target moved, its {target['branch']} is at {now}")
+    starts()
     repo.git(*git, "push", "--porcelain", target["url"], f"{commit}:{ref}")
 
 
-def one(path, known):
-    """Show a request, ask, and do it after a yes."""
+def one(path, known, said):
+    """Show a request, ask, and do it after a yes. SAID gets what is to be recorded of it."""
     commit, to = request(path, known)
     target = known[to]
     has = target["has"]
+    said |= {"commit": commit, "to": to, "url": target["url"], "branch": target["branch"], "over": has}
     if commit == has:
         raise Refused(f"{to} is at that commit already")
     repo = take(target, commit)
@@ -175,9 +196,16 @@ def one(path, known):
     while (answer := ask("\nd shows each commit, push says yes, anything else leaves it: ")) == "d":
         show_commits(repo, commit, has)
     if answer != "push":
+        said["outcome"] = "left"
         print("left as it is")
         return
-    push(repo, target, commit)
+
+    def starts():
+        said["outcome"] = "pushing"
+        record(path.name, said)
+
+    push(repo, target, commit, starts)
+    said["outcome"] = "pushed"
     print(clean(f"pushed {commit} to {to}"))
 
 
@@ -194,11 +222,14 @@ def main(args):
     failed = False
     for path in found:
         print(f"\n{clean(path.stem)}")
+        said = {}
         try:
-            one(path, known)
+            one(path, known, said)
         except Refused as why:
             failed = True
-            print(f"refused: {clean(str(why))}", file=sys.stderr)
+            said |= {"outcome": "failed" if "outcome" in said else "refused", "why": str(why)}
+            print(f"{said['outcome']}: {clean(str(why))}", file=sys.stderr)
+        record(path.name, said)
     if not found:
         print("nothing asked for")
     return 1 if failed else 0
