@@ -8,7 +8,9 @@ conf=${CLAUDE_EMACS_CONF:-/opt/neomoon/emacs}
 editor_env() {
 	# bin/emacs is a shell wrapper or a compiled one whose store paths are in bin/.emacs-wrapped
 	NEOMOON_SITE_LISP=$(grep -aho '/nix/store/[a-z0-9]*-emacs-packages-deps/share/emacs/site-lisp' "$1/bin/emacs" "$1/bin/.emacs-wrapped" 2>/dev/null | head -1)
-	[ -n "$NEOMOON_SITE_LISP" ] || { echo "claude-neomacs: no emacs-packages-deps site-lisp in $1/bin; a link there is built again once it is removed" >&2; return 1; }
+	[ -n "$NEOMOON_SITE_LISP" ] || {
+		echo "claude-neomacs: no emacs-packages-deps site-lisp in $1/bin; a link there is built again once it is removed" >&2; return 1
+	}
 	icd=$(printf '%s:' "$2"/share/vulkan/icd.d/*.json)
 	export NEOMOON_SITE_LISP NEOMOON_GRAMMARS="$1/lib" VK_ICD_FILENAMES="${icd%:}" LIBGL_DRIVERS_PATH="$2/lib/dri" \
 		LD_LIBRARY_PATH="$3/lib:$2/lib" PATH="$1/bin:$PATH"
