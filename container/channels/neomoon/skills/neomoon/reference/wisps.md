@@ -62,6 +62,8 @@ What moves marks text on the screen, never a row that stands for work elsewhere:
 
 `neomoon-presence-flight-speed` (1.0: about 3 s a flight; 2 is twice as fast) is how fast a wisp flies to a new place.
 
+The look of a message's dots is four variables, not on the panel: `neomoon-presence-mail-dot-size` (0.75, 0.3 to 3), `neomoon-presence-mail-clump` (0.6: how much they bunch up, 0 is evenly spaced, at most 0.95), `neomoon-presence-mail-clump-tokens` (9: about how many dots make a clump) and `neomoon-presence-mail-spread` (0: the pixels they stray off the thread). A `setq` holds from the next message on, until the editor restarts; `settings set` keeps it.
+
 **The wisps panel** (C-c n W, SPC t W, `M-x neomoon-presence-wisps`; the same key closes it) has every one of
 these switches. It is the view `wisps`, pinned to the stage region (a window of its own where the shape has no
 stage region), in the manner of a Magit buffer: sections (Motion, Light, Text, Edits, All) that TAB folds, one

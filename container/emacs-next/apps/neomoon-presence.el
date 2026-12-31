@@ -136,6 +136,18 @@ Only where the renderer has room for them, `neomoon-presence--ember-room-p'."
 A brief to a subagent, a SendMessage, a subagent's report and a line one
 role writes to another on the bus; never the text of one."
   :type 'boolean :group 'neomoon-presence)
+(defcustom neomoon-presence-mail-dot-size 0.75
+  "How big a dot of a message is, 0.3 to 3."
+  :type 'number :group 'neomoon-presence)
+(defcustom neomoon-presence-mail-clump 0.6
+  "How much the dots of a message bunch up, 0 (evenly spaced) to 0.95."
+  :type 'number :group 'neomoon-presence)
+(defcustom neomoon-presence-mail-clump-tokens 9
+  "About how many dots of a message make one clump, 2 to 24."
+  :type 'number :group 'neomoon-presence)
+(defcustom neomoon-presence-mail-spread 0
+  "How many pixels the dots of a message stray off its thread, 0 to 20."
+  :type 'number :group 'neomoon-presence)
 (defcustom neomoon-presence-vibe-dim 0.45
   "How bright a dimmed region stays under Vibe, 0 to 1."
   :type 'number :group 'neomoon-presence)
@@ -171,8 +183,9 @@ reads; :place says where the wisp W is drawn now, :drop forgets the game.")
 
 (defconst neomoon-presence-wisp-slots 6
   "Wisps at a time, of every session and subagent together.
-Each takes three of the renderer's 40 vec4 uniforms.  The layer has one
-more for its switches, `wk', and a game's own.")
+Each takes three of the renderer's 40 vec4 uniforms.  The layer has two
+more, `wk' for its switches and `wd' for the dots of a message, and a
+game's own.")
 (defconst neomoon-presence--wisp-fade 1.3 "Seconds a wisp takes to fade out, as the shader has it.")
 (defconst neomoon-presence--wisp-reach 56.0 "Pixels from a wisp's place within which a right-click is its.")
 (defconst neomoon-presence--wisp-moods '(calm accent warn done bad)
@@ -721,7 +734,7 @@ CODE is the wisp's slot plus 8 times a number that gives its way.")
 (defvar neomacs-surface-uniform-slots)
 (defun neomoon-presence--ember-room-p ()
   "Non-nil when the renderer has room for the pool beside the other effects.
-A Neomacs that does not tell its number has 40 uniforms, all but one in use."
+A Neomacs that does not tell its number has 40 uniforms, all in use."
   (and (fboundp 'neomacs-frame-shader) (require 'neomacs-surface nil t)
        (boundp 'neomacs-surface-uniform-slots)
        (>= neomacs-surface-uniform-slots (+ 40 neomoon-presence--ember-uniforms))))
@@ -1465,7 +1478,7 @@ fn wthread(pl: vec2<f32>, ab: vec2<f32>) -> vec2<f32> {
 // the message slot i draws, between it and slot m % 8: c.z holds 2 (m + 1) below 64 (above are
 // the looks, `wrays`), c.w its start.  m has 8 when the dots run towards this wisp, 16 when a family
 // thread is there already, else a passing one is drawn.  The dots, one a token, leave the sender in
-// its colour, all within 2.6 s and the pauses between the parts, and take 1.2 s each.  c.xy holds the
+// its colour, a little bunched (wd: size, bunching, dots in a clump, pixels off the thread), all within 2.6 s and the pauses between the parts, and take 1.2 s each.  c.xy holds the
 // tokens and the weights of the parts (neomoon-presence--mail-pack); a wisp held at an edit has its line
 // there, so its dots are plain ones.  No dot is kept anywhere: which one is here follows from the time
 fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> vec3<f32> {
@@ -1496,6 +1509,12 @@ fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> v
   }
   let last = gap * f32(tokens - 1 + 3 * (parts - 1));
   // when the dot that is here now left: the eased flight, turned round
+  let side = (pl.x * ab.y - pl.y * ab.x) / len;
+  // a dot leaves up to `pull' places early or late, towards the middle of its clump
+  let look = u_wd();
+  let turn = 6.28318 / look.z;
+  let pull = look.y / turn;
+  let reach = 2 + i32(ceil(pull));
   let left = age - 1.2 * (0.5 - sin(asin(1.0 - 2.0 * clamp(along / len, 0.0, 1.0)) / 3.0));
   var dots = 0.0;
   var sum = 0;
@@ -1504,12 +1523,14 @@ fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> v
     sum = sum + weights[j];
     let next = (tokens * sum) / all;
     let near = i32(round(left / gap)) - 3 * j;
-    for (var k = max(near - 2, first); k <= min(near + 2, next - 1); k = k + 1) {
-      let way = (age - gap * f32(k + 3 * j)) / 1.2;
+    for (var k = max(near - reach, first); k <= min(near + reach, next - 1); k = k + 1) {
+      // no two clumps bunch alike
+      let shift = pull * (0.7 + 0.3 * sin(f32(k) * turn * 0.37)) * sin(f32(k) * turn);
+      let way = (age - gap * (f32(k + 3 * j) - shift)) / 1.2;
       if (way <= 0.0 || way >= 1.0) { continue; }
       let r = fract(sin(f32(k) * 12.9898) * 43758.5453);
-      let d = vec2<f32>(along - len * smoothstep(0.0, 1.0, way), th0.x);
-      dots = dots + exp(-dot(d, d) / (3.2 + 3.0 * r)) * (0.6 + 0.4 * r) * smoothstep(0.0, 0.08, way) * (1.0 - smoothstep(0.92, 1.0, way));
+      let d = vec2<f32>(along - len * smoothstep(0.0, 1.0, way), side - (r - 0.5) * 2.0 * look.w * sin(3.14159 * way));
+      dots = dots + exp(-dot(d, d) / ((3.2 + 3.0 * r) * look.x * look.x)) * (0.6 + 0.4 * r) * smoothstep(0.0, 0.08, way) * (1.0 - smoothstep(0.92, 1.0, way));
     }
     first = next;
   }
@@ -1735,12 +1756,20 @@ speed and the edge excursion (0 or 1)."
           (float (max 0.1 neomoon-presence-flight-speed))
           (if neomoon-presence-edge-excursion 1 0)))
 
+(defun neomoon-presence--mail-look ()
+  "How the dots of a message look, as the uniform `wd'.
+Their size, how much they bunch, the dots in a clump and their spread."
+  (vector (float (max 0.3 (min 3 neomoon-presence-mail-dot-size)))
+          (float (max 0 (min 0.95 neomoon-presence-mail-clump)))
+          (float (max 2 (min 24 neomoon-presence-mail-clump-tokens)))
+          (float (max 0 (min 20 neomoon-presence-mail-spread)))))
+
 (defun neomoon-presence--wisp-uniforms ()
   "The uniforms of every slot, or `:idle' with no wisp out."
   (if (null neomoon-presence--wisps) :idle
     (cl-loop for i below neomoon-presence-wisp-slots
              for w = (cl-find i neomoon-presence--wisps :key (lambda (w) (plist-get w :slot)))
-             append (and (= i 0) (cons (cons 'wk (neomoon-presence--wisp-switches))
+             append (and (= i 0) (cl-list* (cons 'wk (neomoon-presence--wisp-switches)) (cons 'wd (neomoon-presence--mail-look))
                                          (append (and neomoon-presence-game (funcall (plist-get neomoon-presence-game :uniforms)))
                                                  (and (neomoon-presence--ember-room-p) (neomoon-presence--ember-values)))))
              append (list (cons (intern (format "wa%d" i))

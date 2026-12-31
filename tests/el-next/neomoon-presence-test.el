@@ -1465,6 +1465,10 @@ Both take the name of the editor's host.  The desktop's first."
      (neomoon-presence-wisp-start)
      (cl-flet ((wk () (alist-get 'wk neomoon-presence-test--wisp-uniforms)))
        (should (equal [1 0.55 1.0 1] (wk)))
+       ;; the look of the dots goes the same way, held in its range
+       (let ((neomoon-presence-mail-dot-size 2) (neomoon-presence-mail-clump 5) (neomoon-presence-mail-clump-tokens 0) (neomoon-presence-mail-spread 4))
+         (neomoon-presence-wisp-refresh)
+         (should (equal [2.0 0.95 2.0 4.0] (alist-get (quote wd) neomoon-presence-test--wisp-uniforms))))
        (should (plist-get (neomoon-presence--wisp-find "a") :roam))
        ;; a switch flipped: the next sync tells the shader, and a wisp at home stops roaming
        (setq neomoon-presence-roam nil neomoon-presence-lantern nil neomoon-presence-lens nil
