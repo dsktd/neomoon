@@ -76,10 +76,16 @@ open, propose the command to it (`term_propose`, `reference/bus.md`). Keys are w
 
 ## Mounts and ports (ask the user)
 
-Only the user can change them. Ask for the exact **host** line:
+Only the user can change them. To get a path, ask for one of these **host** steps:
+
+- A file: `cp <path> ~/claude/operator/` (manager: `~/claude/assistant/`), then they tell you.
+- Text: `open --raw <path> | neom in "<note>" --to <role>`, which tells you.
+- A folder for good: `session.folders` of the role (`docs/operating.md`), `just home`, `neom container restart <role>`.
+
+`mount add` is 1.0 only: it reaches the manager's container and refuses where no role would see it.
 
 ```nu
-neom mount add <path> [ro|rw] [--for 7d | --forever]   # bind a host path at the same path, live; the expiry keeps it across recreates
+neom mount add <path> [ro|rw] [--for 7d | --forever]   # 8 hours without --for or --forever
 neom mount del <path>
 neom mount show
 neom port add <host>:<container>[/udp]          # host 127.0.0.1:<host> reaches your 127.0.0.1:<container>
@@ -91,22 +97,12 @@ neom port show
 ```
 
 Ask for `--lan` only in front of something that authenticates, never a bare dev server.
-Ad-hoc ports are forgotten when the container is recreated; a mount comes back until it expires,
-8 hours after the `mount add` unless it had `--for` or `--forever` (`mount show` has the
-time left), so ask for a longer one when you need a path over several days. Declared ones (the
+Ad-hoc ports are forgotten when the container is recreated. Declared mounts and ports (the
 host's Nix config, the module's options `mounts` and `ports`) are permanent: `show` marks
-them `(nix)`, and `del` refuses them. The host service checks every relay each 30 s and starts
-again one that died, lost its listener or was left behind by a restart of your container;
-A relay from the host runs for every live container (each with its own unit `claude-port-<container>-...`), one of a declared host service for every role's; one from the container holds a host port and serves the manager's container only. `port show` has a `state` column (`listening`, `active` for a relay from the host, `down: <why>`)
-and the doctor a row `ports.<spec>` per relay. A port that does not answer needs no `port del`:
-read that row first. A mount that is not live (its host path was missing at the start, or a
-restart lost it) is mounted again on the same 30 s check; the doctor has a row `mounts.<path>`
-per mount. A role that needs a container engine has none inside: the host runs a rootless
-podman or docker:dind as a home-manager user unit, declares its socket directory in `mounts`
-(`rw`) and the lab's ports in `ports` (`from = "host"`); the doctor row `engine.<socket>` for a
-`docker.sock` or `podman.sock` in a live mount says whether `/_ping` answers (recipe:
-`docs/operating.md`, "A container engine for a role"). For access you need for good, suggest the user declare it
-there instead of a `forever` mount. The host config keys `gpu` and `kvm` pass /dev/dri and /dev/kvm in.
+them `(nix)`, and `del` refuses them. A port that does not answer: read its doctor row
+`ports.<spec>` first. A role that needs a container engine has none inside: the host runs a
+rootless one and declares its socket and ports (`docs/operating.md`, "A container engine for a
+role"). The host config keys `gpu` and `kvm` pass /dev/dri and /dev/kvm in.
 
 ## Services in short
 

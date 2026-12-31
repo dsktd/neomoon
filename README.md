@@ -40,7 +40,7 @@ menu.
 | `neom role show\|mode\|enable\|disable`                  | the roles and how their session runs                                      |
 | `neom editor use [stable\|dev\|gnu]`                     | which daemon is active (slots and their roles are declared in Nix)        |
 | `neom host show\|sync\|pin\|systemd`                     | the host service that follows the pin and keeps the containers up         |
-| `neom mount`, `neom port`                                | host paths and ports into the manager's container                         |
+| `neom mount`, `neom port`                                | host paths and ports into the manager's container (1.0)                   |
 | `neom device add\|del\|show`                             | the keys of paired devices                                                |
 | `<command> \| neom in [<note>] [--to <role>]`            | a command's output, however large, to a role as a file                    |
 | `neom cmd`, `neom sign`, `neom version`, `neom release`  | host scripts, the permission popup, the version, the maintainer's publish |
