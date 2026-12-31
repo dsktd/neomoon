@@ -159,8 +159,8 @@ in `neomoon-apps-unavailable'."
              (dolist (point (plist-get props :offers)) (add-to-list 'neomoon-apps-points point))
              (pcase-dolist (`(,source ,path ,reader) (plist-get props :sources)) ; first: a late start point reads them
                (neomoon-source-define source path reader)
-               (when (and neomoon--started (not (assoc source neomoon-source--watches)) (not (neomoon-source-relayed-p source)))
-                 (neomoon-source-watch source)))   ; new with a reload
+               (when (and neomoon--started (not (neomoon-source-relayed-p source)))
+                 (neomoon-source-watch source)))   ; a reload: new, or its path moved
              (pcase-dolist (`(,hook . ,fn) (plist-get props :points))
                (if (not (memq hook neomoon-apps-points))
                    (display-warning 'neomoon-apps (format "%s: no point %s" name hook) :error)

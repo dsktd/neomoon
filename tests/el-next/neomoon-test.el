@@ -71,9 +71,10 @@ one already in the hook does not run again."
         (should (memq #'neomoon-apps-test--start neomoon-start-hook))))))
 
 (ert-deftest neomoon-apps-a-late-start-point-finds-its-sources ()
-  "The sign-in app got its first source and start point in one reload (2026-12-26)."
+  "The sign-in app got its first source and start point in one reload (2026-12-26).
+A source that is watched already is watched again: its path may have moved."
   (neomoon-apps-test--with
-    (let ((neomoon--started t) (neomoon-source--defs nil) (neomoon-source--watches nil) watched found)
+    (let ((neomoon--started t) (neomoon-source--defs nil) (neomoon-source--watches '(("apt" . old))) watched found)
       (cl-letf (((symbol-function 'neomoon-apps-test--start) (lambda () (setq found (equal watched "apt"))))
                 ((symbol-function 'neomoon-source-watch) (lambda (name) (setq watched name)))
                 ((symbol-function 'display-warning) #'ignore))
