@@ -307,6 +307,17 @@
       checks = forAllSystems (pkgs: {
         games = import ./nix/games-check.nix pkgs;
         v2-trial = import ./nix/v2-trial-check.nix pkgs { module = import ./nix/v2-trial.nix self; package = neomoon-v2 pkgs; };
+        # The tests of 2.0's crate, which its package leaves out. control.rs's "a full disk loses no line"
+        # stays #[ignore]d: it fills a small file system mounted at /mnt, which the sandbox cannot give it
+        neomoon-v2-tests = (crane.mkLib pkgs).cargoTest {
+          # the package's name, source and the crates.io packages its build keeps; nothing builds on this check
+          inherit (neomoon-v2 pkgs) pname version src cargoArtifacts;
+          doInstallCargoArtifacts = false;
+          strictDeps = true;
+          cargoTestExtraArgs = "--no-fail-fast";
+          # The build directory is too deep for a unix socket path (SUN_LEN)
+          preCheck = "export TMPDIR=/tmp";
+        };
         neomoond-parity = (neomoond pkgs).overrideAttrs (old: {
           pname = "neomoond-parity";
           src = self;
