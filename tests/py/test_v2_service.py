@@ -419,6 +419,12 @@ class Editor(Row):
         self.assertIn(str(self.svc / "status/run"), made["ro"])
         self.assertNotIn("old-status", " ".join(made["ro"] + made["rw"]))
 
+    def test_a_service_that_is_removed_later_keeps_it_from_no_start(self):
+        optional = self.made()["optional"]
+        self.assertIn(str(self.svc / "status"), optional)
+        self.assertIn(str(self.svc / "status/run"), optional)
+        self.assertNotIn(str(self.svc), optional)
+
     def test_it_has_neither_the_roles_state_nor_the_nix_daemon(self):
         (self.old / "mechanic/claude").mkdir(parents=True)
         made = self.made()

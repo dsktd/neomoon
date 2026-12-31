@@ -599,6 +599,9 @@ failed, whatever its exit status. `health` has its `failed` count and reason und
 A spec with `program` may also name `devices`, a list of `/dev/dri`, nodes directly in it and `/dev/udmabuf`, each of which
 the host must have (no link); they are bound over the sandbox's own `/dev`, and nothing else of the host's `/dev` is.
 
+`optional` is a list of host paths from `ro` and `rw`: a mount of one that is gone at a start, or has become a link, is left out
+of the sandbox. Any other such path is an error, and the session does not start.
+
 Of the host's loopback a sandbox reaches nothing but the TCP ports in the spec's `host_ports`, a list of plain numbers (no
 range, no word such as `all`), each at the same number on its own loopback. One that is also in `ports` is refused. A port
 that nothing listens on yet opens a connection that closes at once, and answers as soon as something does. pasta keeps the address

@@ -277,7 +277,9 @@ impl Store {
         file: &Path,
     ) -> Result<Spec> {
         let file = fs::canonicalize(file).with_context(|| format!("{}", file.display()))?;
-        let spec = Spec::parse(&fs::read_to_string(&file)?)?;
+        let mut spec = Spec::parse(&fs::read_to_string(&file)?)?;
+        // one that a link has replaced is left out too: it would be followed
+        spec.leave_out(|path| fs::canonicalize(path).is_ok_and(|real| real == Path::new(path)));
         spec.check(&self.real_dir()?, &file)?;
         // claude may have put a link where a later run's folder is, a container one where a prompt's text is
         for source in spec.sources().chain(spec.prompt.iter().map(String::as_str)) {

@@ -381,6 +381,37 @@ fn a_prompt_behind_a_link_is_refused() {
 }
 
 #[test]
+fn an_optional_mount_that_is_gone_or_a_link_is_left_out() {
+    let dir = std::env::temp_dir().join(format!("neomoon-optional-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    for name in ["home", "here", "other"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    let dir = fs::canonicalize(&dir).unwrap();
+    std::os::unix::fs::symlink("other", dir.join("link")).unwrap();
+    let store = Store::open(&dir.join("state")).unwrap();
+    let load = |optional: &[&str]| {
+        let mut spec = program();
+        spec["home"] = json!(dir.join("home"));
+        spec["ro"] = json!([dir.join("here"), dir.join("gone")]);
+        spec["rw"] = json!([dir.join("link")]);
+        spec["optional"] = json!(optional.iter().map(|n| dir.join(n)).collect::<Vec<_>>());
+        fs::write(dir.join("role.json"), spec.to_string()).unwrap();
+        store.load_spec(&dir.join("role.json"))
+    };
+    let spec = load(&["here", "gone", "link"]).unwrap();
+    let left: Vec<&str> = spec.sources().collect();
+    assert_eq!(
+        left,
+        [dir.join("here"), dir.join("home")].map(|p| p.to_str().unwrap().to_owned())
+    );
+    // only those that are named so
+    assert!(load(&["here", "link"]).is_err());
+    assert!(load(&["here", "gone"]).is_err());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn the_second_run_is_told_to_resume() {
     let dir = std::env::temp_dir().join(format!("neomoon-resume-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

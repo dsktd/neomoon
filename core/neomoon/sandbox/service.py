@@ -240,6 +240,8 @@ def editor(slot, base):
         "ro": [str(entry) for entry in ro + about],
         "rw": [str(entry) for entry in dict.fromkeys(rw)],
         "devices": devices,
+        # a service that was removed or a card that was unplugged since then keeps no editor from starting
+        "optional": [str(path) for path in (*runs, *(file.parent for file in runs), *about)],
         # it had none in its container
         "limits": {"memory": "infinity", "tasks": 4096, "cpus": f"0-{os.cpu_count() - 1}"},
         "run": HERE / "editor.sh",

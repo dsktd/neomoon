@@ -107,6 +107,8 @@ pub struct Spec {
     runs: Runs,
     pub(crate) home: String,
     mounts: Vec<Mount>,
+    /// Sources of mounts that a start does without once the host has them no more.
+    optional: Vec<String>,
     ports: Vec<u16>,
     /// Ports on the host's loopback that answer on the sandbox's own.
     host_ports: Vec<u16>,
@@ -153,6 +155,7 @@ impl Spec {
             "program",
             "host_ports",
             "devices",
+            "optional",
         ];
         let top = object(&value, "the spec", &keys)?;
         let limits = object(
@@ -272,6 +275,7 @@ impl Spec {
             runs,
             home: plain_path(&field(top, "home")?)?,
             mounts,
+            optional: paths("optional")?,
             ports,
             host_ports,
             memory: field(&limits, "memory")?,
@@ -357,6 +361,16 @@ impl Spec {
             );
         }
         Ok(())
+    }
+
+    /// Leave out the optional mounts whose source is not `there`.
+    pub(crate) fn leave_out(
+        &mut self,
+        there: impl Fn(&str) -> bool,
+    ) {
+        let optional = &self.optional;
+        self.mounts
+            .retain(|m| !optional.contains(&m.from) || there(&m.from));
     }
 
     /// The host's folders and files that the sandbox sees.
