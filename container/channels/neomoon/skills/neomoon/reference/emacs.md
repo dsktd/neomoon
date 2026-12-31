@@ -83,6 +83,9 @@ takes everything out. Not on the stable slot.
 - Not tried by it: effects of the GPU, the pill of unread replies, `SPC SPC` (goes to today's box), `R` (rewind), `C-c d`
   (deny), the context meter and the dim above a compaction. Live rows and permission cards are drawn by today's code.
 - The files run on today's core: a worktree that also changes another file needs that file live first.
+- The technique by itself, for other Elisp in a test Emacs: end a copy of each file with a `Local Variables:` block that has
+  `read-symbol-shorthands: (("my-app" . "trial-my-app"))`, a pair for every prefix the files define (one left out overwrites
+  the original), and `load` the copies. Only symbols are renamed, not names in strings; hooks and advice run for both.
 - Another view is a row of `neomoon-trial-apps`: its files, every prefix they define, how it opens. A short prefix
   (`live`) would rename other symbols too. Name nothing from a string (`intern`): that means today's function.
 
