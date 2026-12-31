@@ -2,7 +2,7 @@
 
 Wakes the manager when it may start another agent and has one to start. It starts nothing itself. No port.
 
-Every 10 minutes (`BUDGET_INTERVAL`) `governor.py`:
+Every minute (`BUDGET_INTERVAL`) `governor.py`:
 
 1. asks usage-db's forecast (`forecast.py`, the one place that judges the week) for `slots`, how many agents may
    run at once, and for the projection and the real reset of the 7-day limit;
@@ -15,8 +15,8 @@ Every 10 minutes (`BUDGET_INTERVAL`) `governor.py`:
        +2 slots (the week ends at 77% as is); next: #7 Fix it
        {the `tracker next` entry as JSON, brief included}
 
-   It is not repeated when the manager starts nothing; an agent that ends, a higher forecast or the first entry of
-   an empty queue wakes it again.
+   It is sent again every 15 minutes (`ASK_AGAIN`) while slots stay free and work is queued; an agent that starts
+   gives the manager that time anew to fill the rest.
 
 An entry the user marked go-now (S on the board, `tracker go ID`) alarms within `BUDGET_GO_INTERVAL` (20 s), slots
 or not, once (`go.json`). One `usage-limit` alarm says when the plan has a 5-hour window again.

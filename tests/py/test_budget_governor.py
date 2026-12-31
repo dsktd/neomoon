@@ -41,11 +41,11 @@ class GovernorTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def run_once(self, **world):
-        """The alarms of one pass in the world changed by WORLD."""
+    def run_once(self, now=NOW, **world):
+        """The alarms of one pass at NOW in the world changed by WORLD."""
         self.world.update(world)
         self.sent.clear()
-        self.out = g.once(NOW)
+        self.out = g.once(now)
         return list(self.sent)
 
     def test_free_slots_are_the_forecasts_less_the_agents(self):
@@ -62,10 +62,19 @@ class GovernorTest(unittest.TestCase):
 
     def test_wakes_only_when_more_is_free_than_was_told(self):
         self.assertEqual(len(self.run_once()), 1)
-        self.assertEqual(self.run_once(), [])  # declined: not asked again
+        self.assertEqual(self.run_once(), [])  # told a moment ago
         self.assertEqual(self.run_once(count_agents={"manager": 2}, queue_top={**TOP, "id": 8}), [])  # it started one
         self.assertEqual(self.run_once(count_agents={"manager": 3}), [])
         self.assertEqual(len(self.run_once(count_agents={"manager": 2})), 1)  # one ended
+
+    def test_asks_again_while_free_slots_stay_unfilled(self):
+        def asked(after, **world):
+            return len(self.run_once(NOW + after, **world))
+
+        self.assertEqual([asked(0), asked(840), asked(900), asked(960), asked(1800)], [1, 0, 1, 0, 1])
+        self.assertEqual(asked(2640, count_agents={"manager": 2}), 0)  # it started one: time anew for the rest
+        self.assertEqual([asked(2700), asked(3540)], [0, 1])
+        self.assertEqual(asked(9000, count_agents={"manager": 3}), 0)  # all filled
 
     def test_an_empty_queue_is_quiet_until_it_has_an_entry(self):
         self.assertEqual(self.run_once(queue_top=None), [])

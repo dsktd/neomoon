@@ -2,8 +2,8 @@
 
 The usage forecast (usage-db) is the one adviser: its `slots` is how many agents may run at once so
 the week lands under its limit.  Every INTERVAL seconds: free = slots - agents at work, 0 while a
-game runs or the disk is low -> state.json -> one `budget` alarm when more is free than was told and
-the tracker has a startable entry.
+game runs or the disk is low -> state.json -> a `budget` alarm when more is free than was told, and
+again every ASK_AGAIN seconds while it stays free and the tracker has a startable entry.
 """
 
 import json
@@ -25,8 +25,9 @@ del sys.path[:2]
 SERVICES = Path(os.environ.get("CLAUDE_SERVICES_DIR", Path.home() / "claude/.services"))
 DIR = Path(os.environ.get("BUDGET_DIR", Path(__file__).resolve().parent))
 FORECAST = "http://127.0.0.1:8420/forecast.json"
-INTERVAL = int(os.environ.get("BUDGET_INTERVAL", "600"))
+INTERVAL = int(os.environ.get("BUDGET_INTERVAL", "60"))
 GO_INTERVAL = int(os.environ.get("BUDGET_GO_INTERVAL", "20"))
+ASK_AGAIN = 900  # seconds free slots stay unfilled until the manager is asked again
 MIN_DISK_GB = 100
 STALE = 1800  # seconds of counted tokens after the newest usage sample until it no longer describes the week
 WEEK_H = 7 * 24
@@ -199,10 +200,12 @@ def once(now=None):
            **advise(fc["seven_day"], fc["slots"], sum(by_container.values()), hold)}
     top = queue_top() if out["slots"] else None
     out["next"] = top and {"id": top["id"], "title": top["title"]}
-    # told: the slots the manager knows of.  It falls as agents start, so only one that ends, a
-    # higher forecast or the first entry of an empty queue wakes the manager again.
-    out["told"] = out["slots"] if top else 0
-    if out["told"] > state.get("told", 0):
+    # told: the slots the manager knows of, since told_at.  It falls as agents start, which gives the
+    # manager the time anew to fill the rest.
+    told, before = out["slots"] if top else 0, state.get("told", 0)
+    ask = told > before or (told and now - state.get("told_at", 0) >= ASK_AGAIN)
+    out["told"], out["told_at"] = told, int(now) if ask or told != before else state.get("told_at", 0)
+    if ask:
         alarm(launch_alarm(out["advice"], top))
     # the plan has no 5h window now; the forecast shows one only while it is live
     out["five_back"] = bool(fc["five_hour"])
