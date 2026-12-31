@@ -1230,7 +1230,7 @@ size is not known here is no higher than a line."
          (size (lambda (of-window of-frame)
                  (if windows (apply #'min (mapcar (lambda (w) (funcall of-window w t)) windows))
                    (funcall of-frame frame))))
-         (margin (* (neomoon-transcript-token :cols :text) (frame-char-width frame))))
+         (margin (* (neomoon-transcript-token :cols :speaker) (frame-char-width frame))))
     (concat (propertize
              (neomoon-transcript--image-rows
               (list 'image :file file

@@ -471,6 +471,13 @@
   (neomoon-transcript-test--picture '(300 . 407) ""
     (should (= (length (neomoon-transcript-test--rows (neomoon-transcript-logged (concat s "\n") nil "12:00" "o" "x"))) 19))))
 
+(ert-deftest neomoon-transcript-inline-a-picture-fits-beside-the-margin-of-a-reply ()
+  "Neomacs draws nothing of a slice that is too wide for its line (12-31)."
+  (cl-letf (((symbol-function 'frame-pixel-width) (lambda (&rest _) 1000)) ((symbol-function 'frame-char-width) (lambda (&rest _) 10)))
+    (neomoon-transcript-test--picture '(300 . 407) "cap"
+      (let ((image (cadr (car (neomoon-transcript-test--rows s)))))
+        (should (<= (+ (* 10 (neomoon-transcript-token :cols :speaker)) (plist-get (cdr image) :max-width)) 1000))))))
+
 
 ;;;; Transcript
 
