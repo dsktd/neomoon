@@ -169,13 +169,14 @@
         runtime = runtime pkgs;
       });
       # One generation of 2.0: the program and what its sessions are made of, which are the scripts that make their
-      # sandboxes, with the tools, and the guides, the plugin and the hooks in container/
+      # sandboxes, with the tools, the guides, the plugin and the hooks in container/, and what the service take-in lands with
       neomoon-v2 = pkgs: pkgs.runCommand "neomoon-v2" { } ''
         mkdir -p $out/bin $out/share
         ln -s ${neomoon-v2-program pkgs}/bin/neomoon $out/bin/neomoon
         cp -r ${with pkgs.lib.fileset; toSource {
           root = ./.;
-          fileset = unions [ ./container ./core/neomoon/sandbox ./managed-settings.json ./seccomp.json ];
+          fileset = unions [ ./container ./core/neomoon/sandbox ./managed-settings.json ./seccomp.json ./roles/roles.toml
+            ./bin/neom-land ./bin/neom-gate ./bin/neom-lease ./bin/claude-mechanic-request ];
         }} $out/share/neomoon
         chmod u+w $out/share/neomoon
         ln -s ${neomoon-v2-tools pkgs} $out/share/neomoon/tools
