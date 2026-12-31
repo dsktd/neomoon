@@ -43,7 +43,7 @@
 ;;;; Usage:
 
 ;; `neomoon-live-reload' (the API entry `live reload', leader r) loads the
-;; changed files; `good apply' takes a promote live on a stable slot.
+;; changed files; `good apply' loads the good checkout on a stable slot.
 ;; `neomoon-state-inspect' shows the replica.  `neomoon-heal-list' lists the
 ;; signals, `neomoon-heal-patch-apply' and `-undo' a guard patch.
 
@@ -431,11 +431,11 @@ document ui/reload, and is returned."
   (string-match-p "/editor/good/" (file-truename (file-name-as-directory neomoon-dir))))
 
 (neomoon-api-define "good apply"
-    "On a stable slot: load the files the promoted good checkout changed, then the setup again.
-Live code never reaches the active slot this way: it refuses on a slot that runs the live tree."
+    "On a stable slot: load what changed in the good checkout, then the setup again; it fails when a file had an error."
     ()
-  (if (neomoon-reload-stable-p) (neomoon-reload)
-    (neomoon-api-fail 'refused "not a stable slot: live code goes through live reload")))
+  (unless (neomoon-reload-stable-p) (neomoon-api-fail 'refused "not a stable slot: live code goes through live reload"))
+  (let ((result (neomoon-reload)))
+    (if-let* ((errors (alist-get 'errors result))) (neomoon-api-fail 'failed "%s" errors) result)))
 
 (neomoon-api-define "live result" "The last live reload as JSON: state, files, errors, ms, verify.
 The session daemon's stage gate reads it.  There is no check apart from

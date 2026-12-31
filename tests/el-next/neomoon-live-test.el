@@ -82,13 +82,17 @@ neomoon-rlt-a requires neomoon-rlt-b, which requires neomoon-rlt-c."
     (run-hook-with-args 'neomoon-reload-functions nil)
     (should (= gc-cons-threshold (* 64 1024 1024)))))
 
-(ert-deftest neomoon-good-apply-refuses-live-code ()
-  "Only a slot on the good checkout takes a promote live; live code goes through the dev slot (12-12)."
-  (let ((neomoon-dir (make-temp-file "neomoon-live" t)))
-    (should-not (neomoon-reload-stable-p)))
-  (let* ((root (make-temp-file "neomoon-svc" t)) (neomoon-dir (expand-file-name "editor/good/container/emacs-next/" root)))
-    (make-directory neomoon-dir t)
-    (should (neomoon-reload-stable-p))))
+(ert-deftest neomoon-good-apply-refuses-live-code-and-fails-on-an-error ()
+  "Only a slot on the good checkout takes it (12-12), and the caller goes back when a file did not load."
+  (neomoon-reload-test--with
+    (should (string-prefix-p "err refused" (neomoon-api-call '("good" "apply"))))
+    (let ((neomoon-dir (expand-file-name "editor/good/container/emacs-next/" dir)))
+      (make-directory neomoon-dir t)
+      (neomoon-reload-test--write neomoon-dir "neomoon-rlt-f" "")
+      (should (string-prefix-p "ok" (neomoon-api-call '("good" "apply"))))
+      (neomoon-reload-test--write neomoon-dir "neomoon-rlt-g" "(error \"boom\")")
+      (cl-letf (((symbol-function 'display-warning) #'ignore))
+        (should (equal (neomoon-api-call '("good" "apply")) "err failed\n((neomoon-rlt-g.el . boom))"))))))
 
 (ert-deftest neomoon-reload-takes-the-package-file-itself ()
   "The package file (neomoon.el, today nm.el) is a file of the tree and its feature a dependency (12-12)."
