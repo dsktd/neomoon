@@ -50,9 +50,11 @@ const JOURNAL: &str = r#"j=$1 c=$2; shift 2; "$@" | "$c" >>"$j""#;
 const FILTER: &str = r#"f=$1; shift; exec "$@" 9<"$f""#;
 /// claude replaces the shell, so the sandbox ends with it, `tail` too. The pipe has no name once both hold it, claude's
 /// sockets have a folder for the cage to cover, and a home from before the cage has its `.claude.json` in the new place.
+/// claude loads the memory by itself, past its deny rules, and would follow a link that a tool put there to the sign-in.
 const FEED: &str = r#"mkfifo /tmp/input || exit 1; tail -c +1 -f /run/neomoon/input >/tmp/input &
 exec </tmp/input; rm /tmp/input; mkdir -m 700 /tmp/cc-socks
-s=$CLAUDE_CONFIG_DIR/.claude.json; [ -e "$s" ] || [ ! -f "$HOME/.claude.json" ] || { mkdir -p "$CLAUDE_CONFIG_DIR"; cp "$HOME/.claude.json" "$s"; }
+s=$CLAUDE_CONFIG_DIR; [ -e "$s/.claude.json" ] || [ ! -f "$HOME/.claude.json" ] || { mkdir -p "$s"; cp "$HOME/.claude.json" "$s"; }
+for l in "$s"/projects/*/memory/*; do [ ! -L "$l" ] || case $(readlink -f "$l") in "$s"/.*) rm "$l" ;; esac; done
 exec "$@""#;
 /// Namespaces of their own for what a tool runs, with the same uid: from there the kernel refuses claude's memory and open
 /// files. Of its state only the folders are there, read-only but for the memory, which is text: the sign-in is a file beside
