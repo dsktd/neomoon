@@ -31,14 +31,12 @@ milliseconds; never a prompt or a reply.
 import collections
 import json
 import os
+import socketserver
 import subprocess
 import threading
-import sys
 import time
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-
-sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/neomoon"]  # container/ in the repo, /opt/neomoon deployed
-from unixhttp import Reject, serve  # noqa: E402
 
 DIR = Path(os.environ.get("HAIKU_DIR") or Path(__file__).resolve().parent)
 RATE = int(os.environ.get("HAIKU_RATE", "30"))
@@ -54,10 +52,14 @@ MAX_BODY = 8192
 FIELDS = {"system", "prompt"}
 
 
+class Reject(Exception):
+    def __init__(self, status, reason):
+        super().__init__(reason)
+        self.status, self.reason = status, reason
+
+
 def validate(raw):
     """The request in the bytes RAW as (system, prompt), or Reject."""
-    if len(raw) > MAX_BODY:
-        raise Reject(413, f"request over {MAX_BODY} bytes")
     try:
         req = json.loads(raw)
     except ValueError:  # bad JSON, or not UTF-8
@@ -170,19 +172,66 @@ def end(proc):
             pass
 
 
+class Handler(BaseHTTPRequestHandler):
+    """POST / only; each POST is one line of the log: size, status and milliseconds."""
+
+    timeout = 10  # a caller that sends nothing
+    server_version, sys_version = "haiku", ""
+
+    def log_message(self, *_):
+        pass
+
+    def address_string(self):
+        return "unix"
+
+    def answer(self, status, body):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        t0, size, status = time.monotonic(), 0, 200
+        try:
+            if self.path != "/":
+                raise Reject(404, "the one endpoint is POST /")
+            try:
+                size = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                raise Reject(411, "Content-Length is needed") from None
+            if not 0 <= size <= MAX_BODY:
+                raise Reject(413, f"request over {MAX_BODY} bytes")
+            system, prompt = validate(self.rfile.read(size))
+            if not self.server.rate.take():
+                raise Reject(429, f"over {self.server.rate.limit} requests a minute")
+            text = ask(system, prompt)
+            self.answer(200, {"text": text, "latency_ms": round((time.monotonic() - t0) * 1000)})
+        except Reject as no:
+            status = no.status
+            self.close_connection = True
+            self.answer(status, {"error": no.reason})
+        finally:
+            print(f"{size}b {status} {round((time.monotonic() - t0) * 1000)}ms", flush=True)
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
 def main():
     (DIR / "empty").mkdir(exist_ok=True)
-    rate = Rate(RATE)
-
-    def handle(raw, tags):
-        t0 = time.monotonic()
-        system, prompt = validate(raw)
-        if not rate.take():
-            raise Reject(429, f"over {rate.limit} requests a minute")
-        text = ask(system, prompt)
-        return {"text": text, "latency_ms": round((time.monotonic() - t0) * 1000)}
-
-    serve("haiku", DIR / "sock", MAX_BODY, handle)
+    path = DIR / "sock"
+    path.unlink(missing_ok=True)
+    old = os.umask(0o177)  # the socket is its owner's only
+    try:
+        server = Server(str(path), Handler)
+    finally:
+        os.umask(old)
+    server.rate = Rate(RATE)
+    print(f"haiku: listening on {path}", flush=True)
+    server.serve_forever()
 
 
 if __name__ == "__main__":

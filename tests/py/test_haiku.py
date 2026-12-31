@@ -115,7 +115,6 @@ class Validate(unittest.TestCase):
         self.reject(ok | {"max_tokens": 40})
         self.reject(ok | {"model": "claude-opus"})
         self.reject(ok | {"messages": []})
-        self.reject(ok | {"prompt": "x" * 9000}, 413)
 
     def test_rate_is_a_sliding_minute(self):
         now = [0.0]
