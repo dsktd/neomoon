@@ -1,6 +1,6 @@
 //! `neomoond busy`: the work an update would kill, one line each; exit 1 when there is any. What
 //! `container/claude-busy` did, with the same lines. Sources: background agents
-//! (`claude agents --json --all`), claude-worker runs in flight, and the session's own subagents,
+//! (`claude agents --json --all`) and the session's own subagents,
 //! whose state is read from their transcript stream: a subagent is finished when its meta file
 //! says so, when its last message is the harness's interrupt marker (a stopped one writes no
 //! `finished`), or when its last message is an assistant `end_turn` (it ended its turn and no
@@ -29,7 +29,6 @@ const TICKS: u64 = 100;
 pub struct Env {
     pub claude: String,
     pub proc: PathBuf,
-    pub workers: PathBuf,
     pub projects: PathBuf,
     pub sessions: PathBuf,
 }
@@ -45,7 +44,6 @@ impl Env {
         Self {
             claude: std::env::var("CLAUDE_BUSY_CLAUDE").unwrap_or("claude".into()),
             proc: std::env::var_os("CLAUDE_BUSY_PROC").map_or("/proc".into(), PathBuf::from),
-            workers: var("CLAUDE_WORKER_DIR", "claude/.services/workers"),
             projects: var("CLAUDE_BUSY_PROJECTS", ".claude/projects"),
             sessions: var("CLAUDE_BUSY_SESSIONS", ".claude/sessions"),
         }
@@ -82,50 +80,6 @@ impl Env {
             }
         }
         Ok(lines)
-    }
-
-    /// Run names of the `claude-worker run <name> ...` processes alive now.
-    fn live_workers(&self) -> HashSet<String> {
-        let mut names = HashSet::new();
-        let Ok(dir) = fs::read_dir(&self.proc) else {
-            return names;
-        };
-        for entry in dir.flatten() {
-            let Ok(raw) = fs::read(entry.path().join("cmdline")) else {
-                continue;
-            };
-            let argv: Vec<&[u8]> = raw.split(|b| *b == 0).collect();
-            for w in argv.windows(3) {
-                let tool = w[0].rsplit(|b| *b == b'/').next().unwrap_or(w[0]);
-                if tool == b"claude-worker" && w[1] == b"run" {
-                    names.insert(String::from_utf8_lossy(w[2]).into_owned());
-                }
-            }
-        }
-        names
-    }
-
-    fn workers(&self) -> Result<Vec<String>, String> {
-        let ledger = self.workers.join("ledger.jsonl");
-        if !ledger.exists() {
-            return Ok(vec![]);
-        }
-        let failed = || format!("could not read {}", ledger.display());
-        let text = fs::read_to_string(&ledger).map_err(|_| failed())?;
-        let mut open = vec![];
-        for line in text.lines().filter(|l| !l.is_empty()) {
-            let row: Value = serde_json::from_str(line).map_err(|_| failed())?;
-            let name = row["name"].as_str().ok_or_else(failed)?;
-            if row.get("exit").ok_or_else(failed)?.is_null() {
-                open.push(name.to_owned());
-            }
-        }
-        let live = self.live_workers();
-        Ok(open
-            .into_iter()
-            .filter(|n| live.contains(n))
-            .map(|n| format!("worker {n} (claude-worker run)"))
-            .collect())
     }
 
     /// The commands live sessions run for `COMMAND_S` or longer, by age only: a command line may
@@ -330,7 +284,6 @@ pub fn run(turns: bool) -> ExitCode {
     let mut lines = vec![];
     for probe in [
         env.background(turns),
-        env.workers(),
         Ok(env.subagents()),
         Ok(env.commands()),
     ] {

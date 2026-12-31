@@ -1,5 +1,4 @@
-"""Tests of container/claude-busy (the shim over `neomoond busy`), with a stub `claude`, a fake /proc
-and a temp workers dir."""
+"""Tests of container/claude-busy (the shim over `neomoond busy`), with a stub `claude` and a fake /proc."""
 
 # First: the bus goes to a temp dir (tests/py/isolate.py).
 import isolate  # noqa: I001
@@ -31,8 +30,6 @@ class BusyTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
-        self.workers = self.dir / "workers"
-        self.workers.mkdir()
         self.proc = self.dir / "proc"
         self.proc.mkdir()
         self.claude = self.dir / "claude"
@@ -42,7 +39,6 @@ class BusyTest(unittest.TestCase):
             "NEOMOOND": NEOMOOND,
             "CLAUDE_BUSY_CLAUDE": str(self.claude),
             "CLAUDE_BUSY_PROC": str(self.proc),
-            "CLAUDE_WORKER_DIR": str(self.workers),
             "CLAUDE_BUSY_PROJECTS": str(self.dir / "projects"),
             "CLAUDE_BUSY_SESSIONS": str(self.dir / "sessions"),
         }
@@ -51,10 +47,6 @@ class BusyTest(unittest.TestCase):
         body = raw if raw is not None else json.dumps(agents)
         self.claude.write_text(f"#!/bin/sh\ncat <<'EOF'\n{body}\nEOF\n")
         self.claude.chmod(0o755)
-
-    def ledger(self, *rows):
-        text = "".join(json.dumps(r) + "\n" for r in rows)
-        (self.workers / "ledger.jsonl").write_text(text)
 
     def process(self, pid, *argv):
         d = self.proc / str(pid)
@@ -131,25 +123,6 @@ class BusyTest(unittest.TestCase):
         rc, out, err = self.run_main()
         self.assertEqual((rc, out, err), (1, "agent builder (running)\n", ""))
 
-    def test_worker_needs_unfinished_row_and_live_process(self):
-        self.ledger(
-            {"name": "live", "exit": None},
-            {"name": "crashed", "exit": None},
-            {"name": "settled", "exit": 0},
-        )
-        self.process(7, "python3", "/x/bin/claude-worker", "run", "live", "impl")
-        self.process(8, "python3", "/x/bin/claude-worker", "run", "settled", "impl")
-        rc, out, err = self.run_main()
-        self.assertEqual((rc, out, err), (1, "worker live (claude-worker run)\n", ""))
-
-    def test_both_kinds_listed(self):
-        self.set_agents(AGENTS)
-        self.ledger({"name": "w", "exit": None})
-        self.process(7, "claude-worker", "run", "w")
-        rc, out, _ = self.run_main()
-        self.assertEqual(rc, 1)
-        self.assertEqual(len(out.splitlines()), 2)
-
     def test_missing_claude_is_noted_and_does_not_block(self):
         self.claude.unlink()
         rc, out, err = self.run_main()
@@ -161,13 +134,6 @@ class BusyTest(unittest.TestCase):
         rc, out, err = self.run_main()
         self.assertEqual((rc, out), (0, ""))
         self.assertIn("claude agents", err)
-
-    def test_bad_ledger_is_noted_and_agents_still_listed(self):
-        self.set_agents(AGENTS)
-        (self.workers / "ledger.jsonl").write_text("{broken\n")
-        rc, out, err = self.run_main()
-        self.assertEqual((rc, out), (1, "agent builder (running)\n"))
-        self.assertIn("ledger.jsonl", err)
 
     def test_unfinished_recent_subagent_is_busy(self):
         self.subagent("a", description="Fix the thing")

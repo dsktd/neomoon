@@ -11,7 +11,7 @@
 # service (neom-host) builds the image and rolls the containers itself. Only an image such a switch
 # built while work was running here (an `update-ready` alarm) is taken by this recreate.
 #
-# Work in progress (claude-busy: running background agents, commands, claude-worker runs)
+# Work in progress (claude-busy: running background agents, commands)
 # stops it unless called with --force, which skips that check.
 #
 # The mechanic must answer a hello first (below), unless --force.

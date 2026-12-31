@@ -22,5 +22,5 @@ check python3 'python3 -V'
 check gh 'gh --version'
 check runsv 'command -v runsv && command -v runsvdir'
 check jq 'jq --version'
-check commands 'for s in claude-digest tracker mmdr mermaid-text neomoond neomoon-gateway claude-services claude-busy neom-msg neom-push homun-msg homun-push claude-question claude-worker claude-registry microcad emacsclient claude-shot wayland-run scheduler-channel nu; do test -x /usr/local/bin/$s || { echo missing $s; exit 1; }; done; echo all present'
+check commands 'for s in claude-digest tracker mmdr mermaid-text neomoond neomoon-gateway claude-services claude-busy neom-msg neom-push homun-msg homun-push claude-question claude-registry microcad emacsclient claude-shot wayland-run scheduler-channel nu; do test -x /usr/local/bin/$s || { echo missing $s; exit 1; }; done; echo all present'
 exit $fail

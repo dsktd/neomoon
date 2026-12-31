@@ -1,12 +1,9 @@
-"""The Python producers (claude-worker, the scheduler's ledger) put their
-events on the log through a fake `neomoond`, and an emit failure changes nothing for them."""
+"""The Python producer (the scheduler's ledger) puts its
+events on the log through a fake `neomoond`, and an emit failure changes nothing for it."""
 
 # First: the bus goes to a temp dir (tests/py/isolate.py).
 import isolate  # noqa: F401, I001
-import argparse
-import contextlib
 from loadbin import load
-import io
 import json
 import os
 import sys
@@ -20,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "container"))
 
 
-worker = load("emit_worker", ROOT / "bin/claude-worker")
 serve = load("emit_serve", ROOT / "container/services/scheduler/serve.py")
 
 
@@ -31,32 +27,6 @@ class Producers(FakeHomund):
 
     def kinds(self, want):
         return [(e["src"], e["kind"], e["key"]) for e in self.calls(want)]
-
-    def test_worker_start_and_end(self):
-        tmp = self.tmp
-        for name, value in {
-            "WORKERS": tmp / "workers", "KEY_FILE": tmp / "api.key",
-            "AGENTS": tmp / "agents", "CLAUDE": str(tmp / "claude"), "DAILY_CAP": 10.0,
-            "START_BALANCE": 50.0,
-        }.items():  # fmt: skip
-            self.enterContext(mock.patch.object(worker, name, value))
-        worker.KEY_FILE.write_text("sk-ant-api03-thisisthetestkey_123\n")  # mechanic: fake-secret
-        worker.AGENTS.mkdir()
-        (worker.AGENTS / "dev.md").write_text("---\ndescription: t\nmodel: haiku\n---\nGo.\n")
-        (tmp / "claude").write_text("#!/bin/sh\ncat >/dev/null\necho '{\"result\":\"ok\"}'\n")
-        (tmp / "claude").chmod(0o755)
-        tree = tmp / "tree"
-        tree.mkdir()
-        prompt = tmp / "p.txt"
-        prompt.write_text("go\n")
-        args = argparse.Namespace(name="run1", agent_type="dev", worktree=str(tree),
-                                  prompt_file=str(prompt), model=None, cap=2.0, quiet=True)  # fmt: skip
-        with contextlib.redirect_stdout(io.StringIO()):
-            worker.run(args)
-        self.assertEqual(
-            self.kinds(2),
-            [("worker", "worker.start", "run1"), ("worker", "worker.end", "run1")],
-        )
 
     def test_alarm_fire(self):
         ledger = serve.Ledger(str(self.tmp / "h"), str(self.tmp / "none.db"))

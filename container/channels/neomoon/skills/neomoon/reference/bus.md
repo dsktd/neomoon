@@ -42,7 +42,6 @@ such as a daemon without `events` or a locked bus, is written once to
 | `hook`      | `session.end`                                      | pinned session id       | `{role, primary, code}` (start.sh: claude's exit code, 0 for a mode flip; ends the session's wisp) |
 | `hook`      | `turn.stop`                                        | session id              | `{session}`                                                                                        |
 | `hook`      | `tool.start`, `tool.end`                           | agent id (else session) | `{agent, tool, file}`                                                                              |
-| `worker`    | `worker.start`, `worker.end`                       | run name                | `{agent, cap}`, `{exit, cost_usd, leak}`                                                           |
 | `scheduler` | `alarm.fire`                                       | `<alarm>@<ts>`          | `{alarm, id, missed, manual}`                                                                      |
 | `task`      | `task.start`, `.update`, `.end`, `.claim`, `.lost` | task id                 | the task record (below)                                                                            |
 

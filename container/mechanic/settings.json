@@ -68,7 +68,6 @@
       "Bash(git *push* -f*)",
       "Bash(git *push* +*)",
       "Bash(*ghd*)",
-      "Bash(claude-worker*)",
       "WebFetch",
       "WebSearch",
       "Edit(/@HOME@/claude/*/treebundel/**)",

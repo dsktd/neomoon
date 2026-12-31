@@ -131,10 +131,9 @@ RUN for n in msg push; do \
 # Questions for the user (container/claude-question)
 RUN printf '#!/bin/sh\nexec python3 /opt/neomoon/claude-question "$@"\n' > /usr/local/bin/claude-question \
 	&& chmod 0755 /usr/local/bin/claude-question
-# Agent runner and system inventory (bin/claude-worker, bin/claude-registry): python3 stdlib, run from the tools worktree
-RUN printf '#!/bin/sh\nexec python3 "$HOME/claude/_tools/neomoon/bin/claude-worker" "$@"\n' > /usr/local/bin/claude-worker \
-	&& printf '#!/bin/sh\nexec python3 "$HOME/claude/_tools/neomoon/bin/claude-registry" "$@"\n' > /usr/local/bin/claude-registry \
-	&& chmod 0755 /usr/local/bin/claude-worker /usr/local/bin/claude-registry
+# System inventory (bin/claude-registry): python3 stdlib, run from the tools worktree
+RUN printf '#!/bin/sh\nexec python3 "$HOME/claude/_tools/neomoon/bin/claude-registry" "$@"\n' > /usr/local/bin/claude-registry \
+	&& chmod 0755 /usr/local/bin/claude-registry
 # CAD scripting (container/microcad: nixpkgs binary)
 RUN ln -s /opt/neomoon/microcad /usr/local/bin/microcad
 # The private display's tools (container/claude-shot, container/wayland-run)

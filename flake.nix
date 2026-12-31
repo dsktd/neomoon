@@ -286,7 +286,7 @@
         shim claude-busy 'command -v python3 >/dev/null || { echo "claude-busy: no python3" >&2; exit 0; }; exec python3 /opt/neomoon/claude-busy "$@"'
         for n in msg push; do for p in neom homun; do shim $p-$n "exec sh /opt/neomoon/neom-$n \"\$@\""; done; done
         shim claude-question 'exec python3 /opt/neomoon/claude-question "$@"'
-        for n in claude-worker claude-registry; do shim $n "exec python3 \"\$HOME/claude/_tools/neomoon/bin/$n\" \"\$@\""; done
+        for n in claude-registry; do shim $n "exec python3 \"\$HOME/claude/_tools/neomoon/bin/$n\" \"\$@\""; done
         for n in claude-shot wayland-run; do shim $n "exec sh /opt/neomoon/$n \"\$@\""; done
         shim emacsclient 'exec sh /opt/neomoon/emacsclient-shim "$@"'
         ln -s /opt/neomoon/microcad microcad
