@@ -108,12 +108,11 @@ pub trait World {
     fn heartbeat(&mut self) -> (Option<i64>, bool);
 }
 
-/// Where a fire is written: the history always; the bus, the event log and the usage database
+/// Where a fire is written: the history always; the bus and the event log
 /// only when `live` (tests write the history only).
 pub struct Ledger {
     pub dir: PathBuf,
     pub live: bool,
-    pub db: PathBuf,
 }
 
 /// The fire as an `alarm.fire` event on the Neomoon event log (key `<alarm>@<ts>`). A dual run beside
@@ -167,9 +166,6 @@ impl Ledger {
             // a lost record must not stop the pass
             log(&format!("history record not written: {err}"));
         }
-        if self.live {
-            self.row(ts, if missed { "missed" } else { "fire" }, alarm);
-        }
     }
 
     fn bus(
@@ -185,33 +181,6 @@ impl Ledger {
         });
         if sent != std::process::ExitCode::SUCCESS {
             log(&format!("bus send {alarm} failed"));
-        }
-    }
-
-    /// The `events` row in usage.sqlite is a bonus on top of the history: its failure is logged.
-    fn row(
-        &self,
-        ts: i64,
-        kind: &str,
-        detail: &str,
-    ) {
-        if !self.db.exists() {
-            return log(&format!(
-                "no usage db at {}, no events row",
-                self.db.display()
-            ));
-        }
-        let q = |s: &str| format!("'{}'", s.replace('\'', "''"));
-        let sql = format!(
-            "create table if not exists events (ts integer not null, source text, kind text, \
-             detail text, session_id text); insert into events (ts, source, kind, detail, \
-             session_id) values ({ts}, 'scheduler', {}, {}, null)",
-            q(kind),
-            q(detail)
-        );
-        let done = Command::new("sqlite3").arg(&self.db).arg(sql).output();
-        if !done.is_ok_and(|o| o.status.success()) {
-            log("events row not written");
         }
     }
 }
@@ -592,7 +561,6 @@ pub fn serve() -> Result<(), String> {
     let ledger = Ledger {
         dir: dir.clone(),
         live: true,
-        db: env_path("SCHEDULER_DB", || services.join("usage-db/usage.sqlite")),
     };
     let mut sched = Scheduler::new(host, ledger, dir.join("state.json"));
     log(&format!("state in {}", dir.display()));

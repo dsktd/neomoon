@@ -62,7 +62,6 @@ fn over(
     let ledger = Ledger {
         dir: d.into(),
         live: false,
-        db: d.join("none"),
     };
     let world = Fake {
         table,
