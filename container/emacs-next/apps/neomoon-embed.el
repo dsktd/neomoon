@@ -103,12 +103,12 @@ that gives the line saying which one that is, or nil when it need not be said."
 
 (defun neomoon-embed--margin (role tint &optional first)
   "The margin of a row of the card to ROLE, on TINT; the FIRST names them."
-  (let* ((at (neomoon-transcript-token :cols :text)) (name (neomoon-transcript--from-to 'you role)) (left (and first (neomoon-transcript--receiver-of role)))
+  (let* ((at (neomoon-transcript-token :cols :text)) (name (concat (propertize "You › " 'face (neomoon-transcript-face 'speaker (neomoon-transcript-colour :you) t)) (neomoon-transcript--name role 16)))
          (col (max (neomoon-transcript-token :cols :speaker) (+ at 1 (neomoon-transcript--name-width name))))
          (gap (lambda (col &optional face) (propertize " " 'display `(space :align-to ,col) 'face face))))
     (add-face-text-property 0 (length name) tint t name)
-    (concat (and left (neomoon-transcript--set-left left)) (funcall gap (neomoon-transcript-token :cols :time))
-            (if first (neomoon-transcript--sign-to role :dot)
+    (concat (funcall gap (neomoon-transcript-token :cols :time))
+            (if first (propertize (neomoon-transcript-glyph :dot) 'face (neomoon-transcript-face 'dot (neomoon-transcript-colour :you)))
               (propertize (neomoon-transcript-glyph :gutter) 'face (neomoon-transcript-face 'gutter)))
             (funcall gap (1- at)) (funcall gap at tint) (and first name) (funcall gap col tint))))
 

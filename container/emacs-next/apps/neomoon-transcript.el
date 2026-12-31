@@ -2120,23 +2120,21 @@ when given, is the gutter's instead."
                                      (cond (mark) ((eq span 'read) (neomoon-transcript-glyph :read)) ((or at (memq lead '(name gap))) (neomoon-transcript-glyph :dot)))
                                      (if (memq lead '(name gap)) name "") (neomoon-transcript-token :cols :speaker))))
 
-(defun neomoon-transcript--name (role)
-  "The name of ROLE, or of the user when it is `you', in its colour.
-It is cut to its column."
-  (let ((you (eq role 'you)))
-    (propertize (if you "You" (truncate-string-to-width (neomoon-role-name role) (neomoon-transcript-token :cols :name) nil nil t))
-                'face (neomoon-transcript-face 'speaker (if you (neomoon-transcript-colour :you) (neomoon-role-colour role)) t))))
+(defun neomoon-transcript--name (role &optional room)
+  "The name of ROLE in its colour, cut to ROOM, its column by default."
+  (propertize (truncate-string-to-width (neomoon-role-name role) (or room (neomoon-transcript-token :cols :name)) nil nil t)
+              'face (neomoon-transcript-face 'speaker (neomoon-role-colour role) t)))
 
 (defun neomoon-transcript--receiver-of (to)
   "The name of the role TO for left of the line, or nil on a phone, which has no
 room there."
   (let ((room (- (neomoon-transcript-token :cols :time) 8)))   ; after the time
-    (and (> room 0) (truncate-string-to-width (neomoon-transcript--name to) room nil nil t))))
+    (and (> room 0) (neomoon-transcript--name to room))))
 
 (defun neomoon-transcript--from-to (from to)
-  "The name on a message of FROM, a role or `you', to the role TO.
-It is that of FROM, who speaks: TO is left of the line (the user, 12-31).  On a
-phone it is `TO ‹ FROM'."
+  "The name on a message of the role FROM to the role TO.
+It is that of FROM, who speaks: TO is left of the line (the user, 12-31, for
+agents alone).  On a phone it is `TO ‹ FROM'."
   (if (neomoon-transcript--receiver-of to) (neomoon-transcript--name from)
     (concat (neomoon-transcript--name to) " " (neomoon-transcript--sign-to to :to) " " (neomoon-transcript--name from))))
 
@@ -2159,11 +2157,12 @@ It is WHOSE, was said AT (an epoch or nil) and begins as TEXT does."
   (replace-regexp-in-string neomoon-transcript--about-re (lambda (s) (propertize s 'face (neomoon-transcript-face 'note))) (or text "") t t))
 
 (defun neomoon-transcript--draw-user (data role)
-  "Your message to ROLE, whose name is said when the last of DATA is `to'."
+  "Your message to ROLE.
+Where the last of DATA is `to' its dot has the colour of ROLE (the user, 12-31)."
   (pcase-let ((`(,_ ,b ,at ,lead ,span ,to) data))
-    (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar))) (neomoon-transcript--receiver (and to (neomoon-transcript--receiver-of role))))
+    (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar))))
       (neomoon-transcript--said (neomoon-transcript--you-said (alist-get 'text b))
-                              (neomoon-transcript-colour :you) at lead (if to (neomoon-transcript--from-to 'you role) "You") nil
+                              (neomoon-transcript-colour :you) at lead "You" nil
                               (if (alist-get 'queued b) (neomoon-transcript-busy-mark) (and to (or at (memq lead '(name gap))) (neomoon-transcript--sign-to role :dot)))))))
 
 (defun neomoon-transcript-hold (text)
@@ -2405,11 +2404,10 @@ Each offers Edit, which takes it back into the message you write (an op that is
 no message: Discard); a failed one says why and offers Retry.  One the session
 is taking (a late Edit) offers nothing and no longer waits.  A message
 for a busy role wears the activity mark, DATA's third element; what it
-waits for is the busy row above (`neomoon-transcript--draw-blocked').  ROLE is
-named when the fourth is `to'."
+waits for is the busy row above (`neomoon-transcript--draw-blocked').  The dot
+has the colour of ROLE when the fourth is `to'."
   (let* ((r (nth 1 data)) (id (alist-get 'id r)) (err (alist-get 'error r)) (failed (eq (alist-get 'state r) 'failed))
          (taken (and (alist-get 'taken r) (not failed))) (queued (eq (alist-get 'state r) 'queued)) (say (equal (alist-get 'op r) "say"))
-         (neomoon-transcript--receiver (and (nth 3 data) (neomoon-transcript--receiver-of role)))
          (note (cond (failed (format "✗ not sent: %s" err))
                      ((or taken queued) nil)
                      ((alist-get 'late r) "… no answer yet")
@@ -2427,7 +2425,7 @@ named when the fourth is `to'."
                    (t (neomoon-widget-button "Discard" 'danger (lambda () (neomoon-op-discard id)))))
              "\n")
      (neomoon-transcript-colour :you) nil
-     (if taken (neomoon-transcript-glyph :dot) (neomoon-transcript--cancel-mark id (if queued :queued :pending) (nth 2 data))) (if (nth 3 data) (neomoon-transcript--from-to 'you role) "You")
+     (if taken (if (nth 3 data) (neomoon-transcript--sign-to role :dot) (neomoon-transcript-glyph :dot)) (neomoon-transcript--cancel-mark id (if queued :queued :pending) (nth 2 data))) "You"
      (neomoon-transcript-token :cols :speaker))
      id)))
 

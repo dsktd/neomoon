@@ -35,7 +35,7 @@ A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.
 :receiver is the RATIO of a role's own colour, which no palette has.")
 
 (defconst neomoon-transcript-tokens-several
-  (plist-put (copy-sequence neomoon-transcript-tokens) :cols '(:time 15 :dot 17 :text 17 :speaker 27 :name 9 :sign 3))
+  (plist-put (copy-sequence neomoon-transcript-tokens) :cols '(:time 14 :dot 16 :text 16 :speaker 26 :name 9 :sign 3))
   "The tokens where several agents are read together: left of the line has room
 for who got a message.")
 
