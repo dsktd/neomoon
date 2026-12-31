@@ -1,7 +1,7 @@
 ;;; neomoon-board-test.el --- the board, its detail and sources, and the apps that act on its rows -*- lexical-binding: t -*-
 
 ;; Five apps of one file: the board with its detail view and the sources it
-;; reads, the queue, the NEXT view, the heavy job's stop and the local model's
+;; reads, the queue, the NEXT view, a command's stop and the local model's
 ;; row.
 
 (require 'ert)
@@ -192,16 +192,14 @@
      (while (not (equal (neomoon-view-key-at) "manager/toolu_b")) (forward-line 1))
      (should (equal (buffer-substring (line-beginning-position) (1+ (line-beginning-position))) "▶")))))
 
-(ert-deftest neomoon-board-the-sorted-tasks-and-their-index-are-kept-until-a-task-changes ()
+(ert-deftest neomoon-board-the-sorted-tasks-are-kept-until-a-task-changes ()
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
     (neomoon-board-test--tasks '(((id . "b") (state . "running") (started . 2)) ((id . "a") (state . "running") (started . 1))))
-    (let* ((tasks (neomoon-board-detail-tasks)) (index (neomoon-board--record-index tasks)))
+    (let ((tasks (neomoon-board-detail-tasks)))
       (should (equal (mapcar (lambda (r) (alist-get 'id r)) tasks) '("a" "b")))
       (should (eq tasks (neomoon-board-detail-tasks)))
-      (should (eq index (neomoon-board--record-index (neomoon-board-detail-tasks))))
       (neomoon-state-apply "tasks" 'set '("tasks" "a" "state") "done")
-      (let ((index (neomoon-board--record-index (neomoon-board-detail-tasks))))
-        (should (equal (alist-get 'state (gethash "a" (car index))) "done"))))))
+      (should (equal (alist-get 'state (car (neomoon-board-detail-tasks))) "done")))))
 
 (ert-deftest neomoon-board-a-tap-brings-the-detail-forward-where-main-is-a-tab ()
   (neomoon-board-test--with
@@ -464,65 +462,46 @@ answers, `on' puts point on a row and `asked' collects the confirms."
       (neomoon-state-load "session/manager" `((session (compacting . ,(- (float-time) 18)))))
       (should (string-match-p "compacting .*~4[0-9]%" (plist-get (nth 1 (neomoon-board-rows)) :latest))))))
 
-;;;; Heavy
+;;;; Commands in the background
 
-(defmacro neomoon-board-heavy-test--with (&rest body)
-  "Run BODY in the board of a fresh replica with one heavy job and one agent task.
-`on' puts point on the row of a key; `asked' collects the confirm prompts."
-  `(let* ((neomoon-root (make-temp-file "neomoon-board-heavy" t)) (neomoon-state--docs (make-hash-table :test #'equal))
-          (neomoon-state--dirty nil) (neomoon-state--subs nil) (neomoon-view--live nil) (neomoon-roles '("manager"))
-          (asked nil) (answer t))
-     (neomoon-board-test--tasks '(((id . "heavy-7") (kind . "heavy") (title . "cargo: build") (state . "running")
-                               (where . "manager") (started . 10))
-                              ((id . "heavy-8") (kind . "heavy") (title . "nix: old") (state . "done")
-                               (where . "manager") (started . 5))
-                              ((id . "a1") (kind . "agent") (title . "Audit") (state . "running")
-                               (where . "manager") (started . 20))))
-     (cl-letf (((symbol-function 'y-or-n-p) (lambda (prompt) (push prompt asked) answer)))
-       (cl-flet ((on (key) (goto-char (neomoon-view-pos key)))
-                 (stops () (let ((dir (neomoon-service-file "heavy/stop")))
-                             (and (file-directory-p dir) (directory-files dir nil "\\`[^.]")))))
-         (unwind-protect (with-current-buffer (neomoon-view-open 'board) ,@body)
-           (kill-buffer "*nm:board*")
-           (delete-directory neomoon-root t))))))
-
-(ert-deftest neomoon-board-heavy-x-is-a-key-of-the-board ()
-  (neomoon-board-heavy-test--with
-   (neomoon-board--heavy-keys)
-   (should (eq (key-binding "x") #'neomoon-board-row-key))
-   (should (memq 'neomoon-board-heavy-key neomoon-board-row-functions))
-   (on "task/heavy-7")
-   (neomoon-board-row-key "x")
-   (should (equal (stops) '("heavy-7")))
-   ;; a row no app takes says so, and so does a key none of them knows
-   (on "task/a1")
-   (should-error (neomoon-board-row-key "x") :type 'user-error)
-   (on "task/heavy-7")
-   (should-error (neomoon-board-row-key "y") :type 'user-error)))
-
-(ert-deftest neomoon-board-heavy-stop-asks-then-writes-the-request ()
-  (neomoon-board-heavy-test--with
-   (on "task/heavy-7")
-   (neomoon-board-heavy-stop)
-   (should (equal asked '("Stop cargo: build (SIGTERM)? ")))
-   (should (equal (stops) '("heavy-7")))))
-
-(ert-deftest neomoon-board-heavy-a-refused-confirm-writes-nothing ()
-  (neomoon-board-heavy-test--with
-   (setq answer nil)
-   (on "task/heavy-7")
-   (neomoon-board-heavy-stop)
-   (should asked)
-   (should-not (stops))))
-
-(ert-deftest neomoon-board-heavy-other-rows-and-ended-jobs-are-refused ()
-  (neomoon-board-heavy-test--with
-   (on "task/a1")
-   (should-error (neomoon-board-heavy-stop) :type 'user-error)
-   (on "main/manager")
-   (should-error (neomoon-board-heavy-stop) :type 'user-error)
-   (should-not asked)
-   (should-not (stops))))
+(ert-deftest neomoon-board-a-build-is-one-row-under-its-agent-and-x-stops-it ()
+  "Claude's list says who started a command, and `neomoon-track''s record how far it is: a sandbox shows both."
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
+        (neomoon-view--live nil) (neomoon-roles '("manager")) (answer nil) asked sent)
+    (neomoon-state-load
+     "session/manager"
+     '((blocks ((id . "c1") (type . "tool_use") (use_id . "u1") (input (description . "Fix it"))))
+       (agents ((id . "u1") (state . "running") (type . "implementer") (parent_block . "c1") (task_id . "a1")))
+       (todos ((id . "a1") (text . "Fix it") (state . "running") (first_seen . 5) (kind . "local_agent"))
+              ((id . "b1") (text . "Build it") (state . "running") (first_seen . 6) (kind . "local_bash") (agent . "a1"))
+              ((id . "b2") (text . "Land it") (state . "running") (first_seen . 7) (kind . "local_bash"))
+              ((id . "b0") (text . "Old") (state . "completed") (first_seen . 1) (kind . "local_bash")))))
+    (neomoon-board-test--tasks '(((id . "cmd-1") (kind . "cmd") (title . "cargo build") (state . "running") (where . "manager")
+                                  (owner . "b1") (progress (done . 12) (total . 345) (current . "syn")))))
+    (should (equal (mapcar (lambda (r) (list (plist-get r :key) (plist-get r :depth))) (cddr (neomoon-board--role-rows "manager")))
+                   '(("manager/u1" 2) ("manager/b1" 3) ("manager/b2" 2))))
+    (let ((build (nth 3 (assoc "live/manager/b1" (neomoon-board-middle "manager")))))
+      (should (equal (plist-get build :progress) '((done . 12) (total . 345) (current . "syn"))))
+      (should (equal (plist-get build :step) "syn"))
+      (should (equal (plist-get build :detail) "manager/b1")))
+    (should (equal (car (neomoon-board--detail-facts "manager/b1")) "Build it"))
+    (cl-letf (((symbol-function 'y-or-n-p) (lambda (prompt) (push prompt asked) answer))
+              ((symbol-function 'neomoon-op-send) (lambda (role op) (push (list role (alist-get 'op op) (alist-get 'agent op)) sent))))
+      (unwind-protect
+          (with-current-buffer (neomoon-view-open 'board)
+            (should (eq (key-binding "x") #'neomoon-board-row-key))
+            (goto-char (neomoon-view-pos "manager/b1"))
+            (neomoon-board-row-key "x")
+            (should (equal asked '("Stop Build it? ")))
+            (should-not sent)
+            (setq answer t)
+            (neomoon-board-row-key "x")
+            (should (equal sent '(("manager" "stop" "b1"))))
+            ;; a row no app takes says so, and so does a key none of them knows
+            (should-error (neomoon-board-row-key "y") :type 'user-error)
+            (goto-char (neomoon-view-pos "main/manager"))
+            (should-error (neomoon-board-row-key "x") :type 'user-error))
+        (kill-buffer "*nm:board*")))))
 
 ;;;; Local model
 
@@ -558,7 +537,7 @@ session (a restart) has none."
     (cl-letf (((symbol-function 'neomoon-board-detail-tasks)
                (lambda () `(((id . "cmd-1") (kind . "cmd") (title . "neom-land x") (state . "running") (where . "manager")
                              (started . ,(- now 30)) (note . "gate fast"))
-                            ((id . "heavy-1") (kind . "heavy") (title . "nix: build .#wayfarer") (state . "running")
+                            ((id . "build-1") (kind . "build") (title . "nix: build .#wayfarer") (state . "running")
                              (where . "manager") (started . ,(- now 60)))
                             ((id . "svc-x") (kind . "service") (title . "proxy") (state . "running") (where . "manager"))
                             ((id . "cmd-2") (kind . "cmd") (title . "old") (state . "done") (where . "manager")
@@ -569,7 +548,7 @@ session (a restart) has none."
         (should (= (length lines) 4))
         (should (string-match-p "Still at it" (nth 1 lines)))
         (should (string-match-p "neom-land x" (nth 2 lines)))
-        ;; a heavy build left running shows; a service does not (12-19)
+        ;; a build shows; a service does not (12-19)
         (should (string-match-p "nix: build" (nth 3 lines)))
         (should-not (string-match-p "Done long ago\\|old\\|proxy" (string-join lines "\n")))))))
 
@@ -616,7 +595,7 @@ an agent's step is its record's."
                             ((id . "u2") (state . "done") (parent_block . "gone") (task_id . "a2"))
                             ((id . "u3") (state . "done") (parent_block . "gone") (task_id . "a3")))
                     (todos ((id . "a1") (text . "Fix it") (state . "completed") (first_seen . 5))
-                           ((id . "b1") (text . "Build it") (state . ,job))
+                           ((id . "b1") (text . "Build it") (state . ,job) (first_seen . ,(- (float-time) 125)))
                            ((id . "a3") (text . "Woken") (state . "running")))))))
          (rows (lambda () (mapcar (lambda (r) (list (plist-get r :key) (plist-get r :label) (and (plist-get r :wait) t))) (cddr (neomoon-board--role-rows "manager"))))))
     (unwind-protect
@@ -655,50 +634,37 @@ either way the agent has one row, not a second for its record."
 
 (ert-deftest neomoon-board-live-item-has-the-five-fields ()
   "Purpose: the item's said, the agent's said, the item's title, the record's title; step, progress,
-wait and next from the record; a running build of the agent is its wait; stale after a quiet spell."
+wait and next from the record; stale after a quiet spell."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
         (now (float-time)))
     (neomoon-board-test--tracker '(((id . "7") (state . "DOING") (title . "Live window") (said . "never ask what's going on"))
                                     ((id . "8") (state . "DOING") (title . "Other"))))
     (let* ((agent `((id . "agent-a1") (kind . "agent") (state . "running") (title . "Draw it") (item . 7) (updated . ,now)
                     (step . "Read the guide") (progress (done . 3) (total . 7) (eta_s . 240)) (next . "write tests")))
-           (build `((id . "build-1") (kind . "build") (state . "running") (owner . "A1") (title . "cargo build")
+           (build `((id . "build-1") (kind . "build") (state . "running") (title . "cargo build")
                     (progress (done . 16) (total . 43) (current . "exr")) (updated . ,(- now 60))))
-           (index (neomoon-board--record-index (list agent build)))
-           (item (neomoon-board-live-item agent index)))
+           (item (neomoon-board-live-item agent)))
       (should (equal (plist-get item :purpose) "never ask what's going on"))
       (should (equal (plist-get item :step) "Read the guide"))
       (should (equal (plist-get item :progress) '((done . 3) (total . 7) (eta_s . 240))))
-      (should (equal (plist-get item :wait) "build: exr 16/43"))
       (should (equal (plist-get item :next) "write tests"))
       (should-not (plist-get item :stale))
-      ;; the build inherits its agent's purpose; it has been quiet for a minute
-      (let ((b (neomoon-board-live-item build index)))
-        (should (equal (plist-get b :purpose) "never ask what's going on"))
+      ;; it has been quiet for a minute
+      (let ((b (neomoon-board-live-item build)))
+        (should (equal (plist-get b :purpose) "cargo build"))
         (should (equal (plist-get b :step) "exr"))
         (should (plist-get b :stale)))
-      (should (equal (plist-get (neomoon-board-live-item '((item . 8) (title . "t")) index) :purpose) "Other"))
-      (should (equal (plist-get (neomoon-board-live-item '((said . "my words") (item . 8)) index) :purpose) "my words"))
-      (should (equal (plist-get (neomoon-board-live-item '((title . "t")) index) :purpose) "t"))
-      ;; a wait on the user wins over the build
-      (should (equal (plist-get (neomoon-board-live-item (cons '(wait . "user") agent) index) :wait) "user")))))
+      (should (equal (plist-get (neomoon-board-live-item '((item . 8) (title . "t"))) :purpose) "Other"))
+      (should (equal (plist-get (neomoon-board-live-item '((said . "my words") (item . 8))) :purpose) "my words"))
+      (should (equal (plist-get (neomoon-board-live-item '((title . "t"))) :purpose) "t"))
+      (should (equal (plist-get (neomoon-board-live-item (cons '(wait . "user") agent)) :wait) "user")))))
 
-(ert-deftest neomoon-board-middle-folds-builds-and-lifts-a-wait-on-the-user ()
-  "A build its agent runs is the agent's wait line, not an item; an item waiting on the user is first."
+(ert-deftest neomoon-board-middle-lifts-a-wait-on-the-user ()
+  "An item waiting on the user is first."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
     (neomoon-board-test--tasks '(((id . "agent-a1") (kind . "agent") (title . "A") (state . "running") (where . "r"))
-                                 ((id . "build-1") (kind . "build") (title . "B") (state . "running") (where . "r") (owner . "a1"))
                                  ((id . "agent-a2") (kind . "agent") (title . "C") (state . "running") (where . "r") (wait . "user"))))
-    (let ((nodes (neomoon-board-middle "r")))
-      (should (equal (mapcar #'car nodes) '("live/summary" "live/task/agent-a2" "live/task/agent-a1")))
-      (should (equal (plist-get (nth 3 (nth 2 nodes)) :wait) "build: B"))
-      ;; a command of the agent (neomoon-track's cmd task) is folded too, its note the step
-      (neomoon-board-test--tasks '(((id . "agent-a1") (kind . "agent") (title . "A") (state . "running") (where . "r"))
-                                   ((id . "cmd-x") (kind . "cmd") (title . "cargo build") (state . "running") (where . "r") (owner . "a1")
-                                    (note . "Compiling syn v2") (progress (done . 12) (total . 345)))))
-      (let ((nodes (neomoon-board-middle "r")))
-        (should (equal (mapcar #'car nodes) '("live/task/agent-a1")))
-        (should (equal (plist-get (nth 3 (car nodes)) :wait) "cmd: Compiling syn v2 12/345"))))))
+    (should (equal (mapcar #'car (neomoon-board-middle "r")) '("live/summary" "live/task/agent-a2" "live/task/agent-a1")))))
 
 
 ;;; neomoon-board-test.el ends here

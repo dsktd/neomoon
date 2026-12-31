@@ -100,12 +100,12 @@ RATIO is how much of that colour its ground has, 0.2 by default."
                     (* h 0.4) (* w (/ (min done total) (float total))) (* h 0.2) (* h 0.1) (neomoon-theme-color 'run))))
     (neomoon-transcript-bar done total)))
 
-(defun neomoon-widget-meter (done total &optional eta about)
+(defun neomoon-widget-meter (done total &optional eta)
   "A bar of DONE of TOTAL, then \"d/t\" and ETA seconds as \"~4m\".
-ABOUT: the total is an estimate, \"~d/t\".  Nil without a positive TOTAL."
+Nil without a positive TOTAL."
   (when (and (numberp done) (numberp total) (> total 0))
     (concat (neomoon-widget-bar done total)
-            (propertize (format " %s%s/%s" (if about "~" "") done total) 'face 'neomoon-time)
+            (propertize (format " %s/%s" done total) 'face 'neomoon-time)
             (and (numberp eta) (> eta 0)
                  (propertize (format " ~%d%s" (if (< eta 3600) (max 1 (round eta 60)) (round eta 3600)) (if (< eta 3600) "m" "h"))
                              'face 'neomoon-time)))))

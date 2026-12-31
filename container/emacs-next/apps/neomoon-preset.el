@@ -398,7 +398,7 @@ A load is told with the newest job that runs, so without one it is not."
     (cond (.memory (list "memory low" (format "%d GB of memory left on this machine" .memory) nil))
           (.disk (list "disk low" (format "%d GB of disk left on this machine" .disk) nil))
           (.load (when-let* ((job (car (last (seq-filter (lambda (tk) (and (equal (alist-get 'state tk) "running")
-                                                                           (member (alist-get 'kind tk) '("heavy" "build" "cmd"))))
+                                                                           (member (alist-get 'kind tk) '("build" "cmd"))))
                                                          (neomoon-board-detail-tasks))))))
                    (let ((title (or (alist-get 'title job) "")))
                      (list (format "%s · %s" (if (string-match-p "\\_<\\(?:cargo\\|rustc\\|nix\\|build\\)\\_>" title) "building" "busy")

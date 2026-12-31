@@ -396,8 +396,8 @@ renderer refused."
 Claude ends an agent whose turn is over while a command of its runs, and
 wakes it after: JOBS (`neomoon-board--open-jobs') tell, as on the board."
   (or (cdr (assoc (alist-get 'state agent) '(("running" . 1) ("queued" . 0) ("lost" . 4))))
-      (and (neomoon-board--agent-jobs agent 'task_id jobs) 1)
-      (and (neomoon-board--agent-jobs agent 'parent_task_id jobs) 5)))
+      (and (neomoon-board--agent-jobs agent 'id jobs) 1)
+      (and (neomoon-board--agent-jobs agent 'agent jobs) 5)))
 
 (defun neomoon-presence--wisp-wanted ()
   "Who should be out, as (ID ROLE MOOD SPOT PARENT).

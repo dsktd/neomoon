@@ -109,7 +109,7 @@
   (neomoon-presence-test--wisp-with
    (neomoon-presence-test--mail-doc "a" '(("x0" "done" (task_id . "t0")) ("x1" "done" (task_id . "t1")) ("x2" "done" (task_id . "t2"))))
    (cl-letf (((symbol-function 'neomoon-board--open-jobs)
-              (lambda (_) '(((task_id . "b0") (parent_task_id . "t0")) ((task_id . "t1"))))))
+              (lambda (_) '(((id . "b0") (agent . "t0")) ((id . "t1"))))))
      (neomoon-presence-wisp-start)
      (cl-flet ((mood (id) (plist-get (neomoon-presence--wisp-find id) :mood)))
        (should (equal '(5 1 nil) (mapcar #'mood '("a/x0" "a/x1" "a/x2"))))))))

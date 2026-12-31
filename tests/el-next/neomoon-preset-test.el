@@ -100,8 +100,8 @@ one unread reply, scout idle; the manager in focus."
      (neomoon-state-load "tasks" nil)
      (should-not (says nil))
      (should-not (says '((load . t))))   ; nobody to name
-     (neomoon-state-load "tasks" '((tasks (t1 (id . "t1") (kind . "heavy") (title . "cargo: build") (state . "running") (where . "mechanic") (started . 1))
-                                          (t2 (id . "t2") (kind . "heavy") (title . "cargo: test") (state . "done") (where . "manager") (started . 2)))))
+     (neomoon-state-load "tasks" '((tasks (t1 (id . "t1") (kind . "cmd") (title . "cargo: build") (state . "running") (where . "mechanic") (started . 1))
+                                          (t2 (id . "t2") (kind . "cmd") (title . "cargo: test") (state . "done") (where . "manager") (started . 2)))))
      (should-not (says nil))
      (should (equal "building · Mechanic" (says '((load . t)))))
      (should (equal "disk low" (says '((disk . 40) (load . t)))))

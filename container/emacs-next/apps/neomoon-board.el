@@ -25,11 +25,10 @@
 
 ;; The package holds the documents the board reads (the sources "queue",
 ;; "usage", "trains" and "tracker"; "tasks" comes through the link), the
-;; detail view, the board and four apps that act on its rows: queue (move, go
+;; detail view, the board and three apps that act on its rows: queue (move, go
 ;; now, drop, brief, and DONE TODAY), next (the same keys on a view of the NEXT
-;; entries), heavy (stop a heavy job) and local-model (one row for the local
-;; model).  One `neomoon-app' form each, so each switches off alone; :was names the
-;; id the app had (`nm-queue', `nm-next', `nm-heavy', `nm-local-model') and
+;; entries) and local-model (one row for the local model).  One `neomoon-app'
+;; form each, so each switches off alone; :was names the id the app had (`nm-queue', `nm-next', `nm-local-model') and
 ;; :needs what it asks of the transport.  The board offers two points,
 ;; `neomoon-board-row-functions' (a key on a row, taken by the first function
 ;; that acts) and `neomoon-board-rows-functions' (rows listed after the queue).
@@ -45,7 +44,7 @@
 ;;;; Usage:
 
 ;; RET, n and p focus a row, P pins, TAB peeks under an agent.  M-k and M-j move a
-;; queued row, S goes now, x drops it (or stops a heavy job), B opens its brief.
+;; queued row, S goes now, x drops it (or stops a running command), B opens its brief.
 ;; `neomoon-board-next' lists the NEXT entries, `neomoon-board-queue-done' shows
 ;; DONE TODAY, `neomoon-board-text' is `board get''s text.
 
@@ -76,7 +75,7 @@
   "Seconds an ended task keeps its row, as on the old board.")
 (defconst neomoon-board-stale-after 20
   "Seconds a running record may go without an update before Live shows its
-step as stale: two of the heavy service's idle ticks.")
+step as stale.")
 (defconst neomoon-board-quiet-after 900
   "Seconds without an update before Live says quiet and not running.
 An agent whose parent was stopped goes without a word, so its record stays.")
@@ -218,20 +217,27 @@ That is done, total and the current step."
         (cons "Type" (neomoon-agent-type-name (alist-get 'agent entry))) (cons "Model" (alist-get 'model entry))
         (cons "Order" (alist-get 'order entry)) (cons "Go now" (and (alist-get 'go entry) "yes"))))
 
+(defun neomoon-board--detail-job (role id)
+  "The command ID that runs in the background of ROLE's session, or nil."
+  (let ((job (neomoon-board-detail-find id (neomoon-get (concat "session/" role) 'todos))))
+    (and (equal (alist-get 'state job) "running") job)))
+
 (defun neomoon-board--detail-facts (arg)
   "The facts of the row ARG, \"ROLE/ID\": its title, then (LABEL . TEXT) pairs."
   (let* ((i (string-search "/" arg)) (role (substring arg 0 i)) (id (substring arg (1+ i)))
          (agent (neomoon-board-detail-find id (neomoon-get (concat "session/" role) 'agents)))
          (task (neomoon-board-detail-find id (neomoon-board-detail-tasks)))
+         (job (neomoon-board--detail-job role id))
          (entry (neomoon-board-detail-find id (neomoon-board-detail-queue))))
-    (cond (agent (neomoon-board--detail-agent role agent)) (task (neomoon-board--detail-task task))
+    (cond (job (append (list (alist-get 'text job) (cons "Running" (neomoon-board-detail-ago (alist-get 'first_seen job))))
+                       (when-let* ((record (neomoon-board--job-record job (neomoon-board-detail-tasks)))) (neomoon-board--detail-task record))))
+          (agent (neomoon-board--detail-agent role agent)) (task (neomoon-board--detail-task task))
           (entry (neomoon-board--detail-entry entry)) (t (list (format "%s is gone" id))))))
 
 (defun neomoon-board--detail-nodes (arg)
   "The nodes of the detail of ARG: its title, then one per fact that has a value."
-  (let* ((facts (neomoon-board--detail-facts arg)) (i (string-search "/" arg))
-         (agent (neomoon-board-detail-find (substring arg (1+ i))
-                                 (neomoon-get (concat "session/" (substring arg 0 i)) 'agents))))
+  (let* ((facts (neomoon-board--detail-facts arg)) (i (string-search "/" arg)) (role (substring arg 0 i)) (id (substring arg (1+ i)))
+         (agent (or (neomoon-board-detail-find id (neomoon-get (concat "session/" role) 'agents)) (neomoon-board--detail-job role id))))
     (cl-list* (cons "head" `(head ,(car facts)))
               (cons "actions" `(actions ,(equal (alist-get 'state agent) "running") ,(neomoon-op-at (neomoon-board--stop-place arg))))
           (cl-loop for (label . text) in (cdr facts)
@@ -256,14 +262,18 @@ stop op's record, in the data so a change redraws."
     (`(fact ,label ,text) (format "%-12s %s\n" (propertize label 'face 'neomoon-time) (neomoon-md-plain text)))))
 
 (defun neomoon-board--detail-act (op)
-  "Stop the agent of the row shown, or message it (OP: `stop' or `message').
-A stop is the shim's `stop' op for that agent; a message is a say to the
+  "Stop the agent or command shown, or message the agent (OP: `stop' or `message').
+A stop is the shim's `stop' op for it; a message is a say to the
 session that names the agent."
   (let* ((arg neomoon-view-arg) (i (string-search "/" arg))
          (role (substring arg 0 i)) (id (substring arg (1+ i))))
     (pcase op
       ('message (neomoon-op-say role (format "[to agent %s] %s" id (read-string "Message: "))))
-      (_ (neomoon-op-send role `((op . "stop") (agent . ,id) (place . ,(neomoon-board--stop-place arg))))))))
+      (_ (neomoon-board--stop role id)))))
+
+(defun neomoon-board--stop (role id)
+  "Stop the agent or background command ID of ROLE's session."
+  (neomoon-op-send role `((op . "stop") (agent . ,id) (place . ,(neomoon-board--stop-place (concat role "/" id))))))
 
 (defun neomoon-board-detail-back ()
   "Bring the whole session of this row back to the main region."
@@ -271,7 +281,7 @@ session that names the agent."
   (neomoon-ui-set "focus" `((role . ,(car (split-string neomoon-view-arg "/"))))))
 
 (neomoon-defview detail
-  :reads (lambda (arg) (append (mapcar (lambda (seg) (list (concat "session/" (car (split-string arg "/"))) seg)) '(blocks agents session)) '(("tasks") ("queue") ("ui/ops"))))
+  :reads (lambda (arg) (append (mapcar (lambda (seg) (list (concat "session/" (car (split-string arg "/"))) seg)) '(blocks agents todos session)) '(("tasks") ("queue") ("ui/ops"))))
   :nodes #'neomoon-board--detail-nodes
   :draw #'neomoon-board--detail-draw
   :keys (define-keymap "s" (lambda () (interactive) (neomoon-board--detail-act 'stop))
@@ -324,26 +334,44 @@ the record by the Agent call's description)."
 
 (defun neomoon-board--open-jobs (role)
   "The background tasks open in ROLE's session: its agents and commands.
-Claude's list, as the broker keeps it: only there a command names the agent
-that started it (`parent_task_id').  The document says which of them still
-run.  Nil for a role of another host, whose list is not here."
-  (let ((open (cl-loop for td in (neomoon-get (concat "session/" role) 'todos)
-                       when (equal (alist-get 'state td) "running") collect (alist-get 'id td)))
+Each has its `kind' and a command the `agent' that started it.  A daemon of 1.0
+from before those fields leaves them to its broker's list."
+  (let ((open (seq-filter (lambda (td) (equal (alist-get 'state td) "running")) (neomoon-get (concat "session/" role) 'todos)))
         (file (neomoon-service-file (format "%s/stream/tasks.json" role))))
-    (and open (not (neomoon-role-host role)) (file-readable-p file)
-         (seq-filter (lambda (j) (member (alist-get 'task_id j) open)) (alist-get 'tasks (neomoon-source-json file))))))
+    (if (or (null open) (alist-get 'kind (car open)) (neomoon-role-host role) (not (file-readable-p file))) open
+      (cl-loop with old = (alist-get 'tasks (neomoon-source-json file)) for td in open
+               for j = (seq-find (lambda (j) (equal (alist-get 'task_id j) (alist-get 'id td))) old)
+               collect `((kind . ,(alist-get 'task_type j)) (agent . ,(alist-get 'parent_task_id j)) ,@td)))))
+
+(defun neomoon-board--job-record (job records)
+  "The one of RECORDS that tells how far JOB is: `neomoon-track' writes it."
+  (seq-find (lambda (r) (equal (alist-get 'owner r) (alist-get 'id job))) records))
+
+(defun neomoon-board--job-row (role job depth records)
+  "The row at DEPTH of JOB, a command in the background of ROLE's session.
+Its record among RECORDS, if it has one, gives the progress and the last line."
+  (let ((record (neomoon-board--job-record job records)) (id (alist-get 'id job)))
+    (append (list :key (concat role "/" id) :depth depth :kind 'cmd :label (or (neomoon-board--text (alist-get 'text job)) "command")
+                  :since (alist-get 'first_seen job) :target (cons role id) :job id)
+            (neomoon-board--task-row role (or record '((state . "running"))) depth))))
+
+(defun neomoon-board-job-key (key row)
+  "Take KEY on the board: x on the ROW of a running command stops it."
+  (when-let* ((id (and (equal key "x") (plist-get row :job))))
+    (when (y-or-n-p (format "Stop %s? " (plist-get row :label))) (neomoon-board--stop (car (plist-get row :target)) id))
+    t))
 
 (defun neomoon-board--agent-jobs (agent key jobs)
-  "Those of JOBS whose KEY, `task_id' or `parent_task_id', is AGENT's task id."
+  "Those of JOBS whose KEY, `id' or `agent', is AGENT's task id."
   (let ((task (alist-get 'task_id agent)))
     (and (neomoon-board--text task) (seq-filter (lambda (j) (equal (alist-get key j) task)) jobs))))
 
 (defun neomoon-board--agent-wait (agent jobs)
   "What AGENT waits on, its turn over: its own of JOBS, as \"job: WHAT, 5m\".
 Nil while it works. Claude ends such an agent and wakes it when the job ends."
-  (when-let* (((not (neomoon-board--agent-jobs agent 'task_id jobs))) (own (neomoon-board--agent-jobs agent 'parent_task_id jobs)))
-    (format "job: %s, %s%s" (or (alist-get 'description (car own)) "a command")
-            (neomoon-board-detail-ago (/ (or (alist-get 'start_time (car own)) 0) 1000.0))
+  (when-let* (((not (neomoon-board--agent-jobs agent 'id jobs))) (own (neomoon-board--agent-jobs agent 'agent jobs)))
+    (format "job: %s, %s%s" (or (alist-get 'text (car own)) "a command")
+            (neomoon-board-detail-ago (alist-get 'first_seen (car own)))
             (if (cdr own) (format " (+%d more)" (length (cdr own))) ""))))
 
 (defun neomoon-board--agent-row (role agent depth &optional records jobs)
@@ -402,7 +430,7 @@ Else it is running or queued with its call still in BLOCKS.
 The daemon's state is the truth there: a result ends a foreground agent, while a
 background one gets a launch result at once and runs on until its task ends.
 A lost agent or one whose call is gone (a session restart) has no row."
-  (and (or (neomoon-board--agent-jobs agent 'task_id jobs) (neomoon-board--agent-jobs agent 'parent_task_id jobs)
+  (and (or (neomoon-board--agent-jobs agent 'id jobs) (neomoon-board--agent-jobs agent 'agent jobs)
            (and (member (alist-get 'state agent) '("running" "queued"))
                 (neomoon-board--block (alist-get 'parent_block agent) blocks)))
        t))
@@ -422,14 +450,19 @@ TOKENS is nil when it has none."
          (mine (seq-filter (lambda (tk) (equal (alist-get 'where tk) role)) (neomoon-board-detail-tasks)))
          (parent (lambda (a) (alist-get 'agent (neomoon-board--block (alist-get 'parent_block a) blocks))))
          (live (seq-filter (lambda (a) (neomoon-board--agent-live-p a blocks jobs)) agents))
+         (cmds (seq-filter (lambda (j) (equal (alist-get 'kind j) "local_bash")) jobs))
+         (job-rows (lambda (cmds depth) (mapcar (lambda (j) (neomoon-board--job-row role j depth mine)) cmds)))
          (tree (lambda (self up depth)
                  (mapcan (lambda (a) (cons (neomoon-board--agent-row role a depth mine jobs)
-                                           (funcall self self (alist-get 'id a) (1+ depth))))
+                                           (append (funcall job-rows (neomoon-board--agent-jobs a 'agent cmds) (1+ depth))
+                                                   (funcall self self (alist-get 'id a) (1+ depth)))))
                          (seq-filter (lambda (a) (if up (equal (funcall parent a) up)
                                                    (not (member (funcall parent a) (mapcar (lambda (l) (alist-get 'id l)) live)))))
                                      live))))
-         (agent-rows (funcall tree tree nil 2))
-         ;; an agent's own record is its row, not a second one
+         ;; a command goes below its agent; the session's own, and those of an agent without a row, after them
+         (agent-rows (append (funcall tree tree nil 2)
+                             (funcall job-rows (seq-remove (lambda (j) (seq-some (lambda (a) (neomoon-board--agent-jobs a 'agent (list j))) live)) cmds) 2)))
+         ;; the record of an agent or a command is its row, not a second one
          (linked (delq nil (mapcar (lambda (r) (plist-get r :record)) agent-rows)))
          (context (neomoon-board-context role)))
     (append
@@ -451,63 +484,28 @@ TOKENS is nil when it has none."
 ;; Live, the middle of a role's transcript, draws its running work from the same rows, each
 ;; with the five fields of its record (`neomoon-board-live-item'): purpose, step, progress with
 ;; its estimate, what it waits on and what comes next.  A field without data is left out, never
-;; made up.  A build, heavy job or command an agent runs is that agent's wait line, not a row of its own;
+;; made up.  A command an agent runs is a row below it;
 ;; a row waiting on the user comes first.  :ago is in the data so a redraw refreshes it; :kids
 ;; counts the agents under an agent row; a lost one (an agent's record too) stays on the board only.
-(defvar neomoon-board--index-memo nil "(RECORDS . INDEX): the index of the list RECORDS.")
-
-(defun neomoon-board--record-index (records)
-  "The index of RECORDS, built once for the same list.
-It is (BY-ID . OWNED), the records by id and, by the id of the running agent
-record owning them, its running build, heavy and cmd records."
-  (unless (and neomoon-board--index-memo (eq records (car neomoon-board--index-memo)))
-    (setq neomoon-board--index-memo (cons records (neomoon-board--record-index-build records))))
-  (cdr neomoon-board--index-memo))
-
-(defun neomoon-board--record-index-build (records)
-  "Build the index of RECORDS for `neomoon-board--record-index'."
-  (let ((by-id (make-hash-table :test #'equal)) (owned (make-hash-table :test #'equal)))
-    (dolist (r records) (puthash (alist-get 'id r) r by-id))
-    (dolist (r records (cons by-id owned))
-      (let* ((owner (alist-get 'owner r)) (agent (and (stringp owner) (concat "agent-" (downcase owner)))))
-        (when (and agent (member (alist-get 'kind r) '("build" "heavy" "cmd")) (equal (alist-get 'state r) "running")
-                   (equal (alist-get 'state (gethash agent by-id)) "running"))
-          (push r (gethash agent owned)))))))
-
 (defun neomoon-board--text (&rest texts)
   "The first of TEXTS that is a non-empty string."
   (seq-find (lambda (x) (and (stringp x) (not (string-empty-p x)))) texts))
 
-(defun neomoon-board-live-item (record index)
+(defun neomoon-board-live-item (record)
   "The five fields of RECORD for Live, and whether it is stale.
-A plist (:purpose :step :parts :build :progress :wait :next :stale :quiet).
-INDEX is `neomoon-board--record-index''s.  Purpose: the user's words (`said')
-of the tracker item the record or its owning agent names, else that agent's
-`said', the item's title, the record's title.  Step: `step', else the
-progress's current, else the note.  Wait: user first, then a build or heavy
-job the agent owns, as \"build: STEP N/M\", else the record's.  Parts: the lines
-of a step below its first, the build's or its own: what it runs side by side;
-then the build's progress is :build, a bar above them, and not in the wait.
+A plist (:purpose :step :progress :wait :next :stale :quiet).
+Purpose: the user's words (`said') of the tracker item the record names, else
+its own `said', the item's title, the record's title.  Step: `step', else the
+progress's current, else the note.
 Stale: running and not updated for `neomoon-board-stale-after' seconds; after
 `neomoon-board-quiet-after' :quiet is how long ago that was."
-  (let* ((by-id (car index)) (owner (alist-get 'owner record))
-         (agent (or (and (stringp owner) (gethash (concat "agent-" (downcase owner)) by-id)) record))
-         (item (or (alist-get 'item record) (alist-get 'item agent)))
+  (let* ((item (alist-get 'item record))
          (entry (and item (neomoon-get "tracker" 'tracker (intern (format "%s" item)))))
-         (progress (alist-get 'progress record))
-         (build (car (gethash (alist-get 'id record) (cdr index))))   ; a build, heavy job or command of this agent
-         (lines (lambda (r) (split-string (or (alist-get 'step r) "") "\n" t)))   ; a step, then what it runs side by side
-         (wait (alist-get 'wait record)) (updated (alist-get 'updated record)))
-    (list :purpose (neomoon-board--text (alist-get 'said entry) (alist-get 'said agent) (alist-get 'title entry) (neomoon-board--task-title record))
-          :step (neomoon-board--text (car (funcall lines record)) (alist-get 'current progress) (alist-get 'note record))
-          :parts (cdr (funcall lines (or build record)))
-          :build (and build (cdr (funcall lines build)) (alist-get 'progress build))
+         (progress (alist-get 'progress record)) (updated (alist-get 'updated record)))
+    (list :purpose (neomoon-board--text (alist-get 'said entry) (alist-get 'said record) (alist-get 'title entry) (neomoon-board--task-title record))
+          :step (neomoon-board--text (alist-get 'step record) (alist-get 'current progress) (alist-get 'note record))
           :progress progress
-          :wait (if (or (equal wait "user") (not build)) (neomoon-board--text wait)
-                  (let ((p (alist-get 'progress build)))
-                    (string-trim-right (format "%s: %s %s" (if (equal (alist-get 'kind build) "cmd") "cmd" "build")
-                                               (or (neomoon-board--text (car (funcall lines build)) (alist-get 'current p) (alist-get 'note build)) (alist-get 'title build))
-                                               (if (and p (> (or (alist-get 'total p) 0) 0) (not (cdr (funcall lines build)))) (format "%s%s/%s" (if (eq (alist-get 'about p) t) "~" "") (alist-get 'done p) (alist-get 'total p)) "")))))
+          :wait (neomoon-board--text (alist-get 'wait record))
           :next (neomoon-board--text (alist-get 'next record))
           :stale (and (equal (alist-get 'state record) "running") (numberp updated)
                       (> (- (float-time) updated) neomoon-board-stale-after))
@@ -542,26 +540,23 @@ The tasks are in the order they began, each with all below it."
   "The running work of ROLE as widgets, each task's together.
 :began is when its task did."
   (let* ((rows (neomoon-board--role-rows role)) (began 1.0e+INF)
-         (index (neomoon-board--record-index (neomoon-board-detail-tasks)))
-         (folded (cl-loop for row in rows append (gethash (plist-get row :record) (cdr index)))))
+         (records (neomoon-board-detail-tasks)))
     (cl-loop with task for tail on rows for row = (car tail) for kind = (plist-get row :kind)
-             for record = (gethash (plist-get row :record) (car index))
              unless (and task (> (plist-get row :depth) 2))   ; a task is with all below it
              do (setq task (plist-get row :key) began (or (plist-get row :since) 1.0e+INF))
-             ;; every running piece of work: agents, commands and the store's other kinds (a heavy
-             ;; build an agent left running, 12-19); not the role, its session or its services
-             when (and (not (memq kind '(container main service))) (member (plist-get row :state) '("running" "queued"))
-                       (not (memq record folded)))
+             ;; every running piece of work: agents, commands and the store's other kinds; not the role, its session or its services
+             when (and (not (memq kind '(container main service))) (member (plist-get row :state) '("running" "queued")))
              collect (list (concat "live/" (plist-get row :key)) 'widget #'neomoon-board-middle-draw
                            (append (list :kind kind :type (plist-get row :type) :label (plist-get row :label) :task task :queued (equal (plist-get row :state) "queued")
                                          :role role :began began
-                                         :detail (and (eq kind 'agent) (plist-get row :key))   ; RET or a click opens it
+                                         :detail (and (or (eq kind 'agent) (plist-get row :job)) (plist-get row :key))   ; RET or a click opens it
                                          :ago (neomoon-board-detail-ago (plist-get row :since)) :room (neomoon-widget-room)   ; a resize redraws
                                          :kids (cl-loop for r in (cdr tail) while (> (plist-get r :depth) (plist-get row :depth))
                                                         count (eq (plist-get r :kind) 'agent)))
                                    ;; its last step started what it waits on: said once
                                    (and (plist-get row :wait) (list :wait (plist-get row :wait) :step nil))
-                                   (if record (neomoon-board-live-item record index) (list :progress (plist-get row :progress))))))))
+                                   (if-let* ((id (plist-get row :record)) (record (neomoon-board-detail-find id records))) (neomoon-board-live-item record)
+                                     (list :progress (plist-get row :progress))))))))
 
 (defun neomoon-board--live (items)
   "ITEMS, what waits on the user first, as plates below the counts of them all."
@@ -644,8 +639,7 @@ waits on them, grey while it is queued or has been quiet."
     (let* ((agent (eq (plist-get row :kind) 'agent)) (kind (if agent :agent :command)) (progress (plist-get row :progress))
            (kids (or (plist-get row :kids) 0)) (narrow (eq neomoon-region-shape 'narrow))
            (type (if agent (or (neomoon-board--text (neomoon-agent-type-name (plist-get row :type))) "agent") (format "%s" (plist-get row :kind))))
-           (bar (lambda (p) (neomoon-widget-meter (alist-get 'done p) (alist-get 'total p) (alist-get 'eta_s p) (eq (alist-get 'about p) t))))
-           (meter (funcall bar progress)) (build (funcall bar (plist-get row :build)))
+           (meter (neomoon-widget-meter (alist-get 'done progress) (alist-get 'total progress) (alist-get 'eta_s progress)))
            (ago (propertize (plist-get row :ago) 'face 'neomoon-time))
            (owner (if neomoon-transcript-owner (concat neomoon-transcript-owner " ") ""))
            (room (- (neomoon-widget-room) (neomoon-transcript-token :cols :text))) (cw (+ 2 (string-width type)))
@@ -657,7 +651,6 @@ waits on them, grey while it is queued or has been quiet."
            (purpose (concat purpose (and (> kids 0) (format " · %d agents" kids))))
            (face (and (equal (plist-get row :wait) "user") 'neomoon-pending))   ; waits on the user: the warning colour
            (step (and (not untitled) (plist-get row :step))) (sface (and (plist-get row :stale) 'shadow))
-           (parts (concat (and build (concat "    " build "\n")) (mapconcat (lambda (p) (concat "    " (neomoon-board--fit p (- room 5) 'neomoon-time) "\n")) (plist-get row :parts))))
            (stepped (lambda (width) (and step (concat "  " (neomoon-transcript-glyph :step) " " (neomoon-board--fit step (- width 4) sface))))))
       (concat
        (and heading (neomoon-board--live-line heading (plist-get row :detail)))
@@ -670,7 +663,7 @@ waits on them, grey while it is queued or has been quiet."
                       (and (or step meter)
                            (concat (funcall stepped (- room 3 (string-width (or meter ""))))
                                    (neomoon-transcript-tools-right meter) "\n"))
-                      (and then (concat "  " then "\n")) parts))
+                      (and then (concat "  " then "\n"))))
           ;; the purpose takes the width, less the meter's or the silence's column when there is one
           (let* ((end (or meter (and (plist-get row :quiet) (propertize (format "quiet %s" (plist-get row :quiet)) 'face 'neomoon-time))))
                  (at (if end (max 40 (- (neomoon-widget-room) 26)) (neomoon-widget-room)))
@@ -678,7 +671,7 @@ waits on them, grey while it is queued or has been quiet."
             (concat owner (neomoon-widget-chip type kind) " " (neomoon-board--fit purpose (- at (neomoon-transcript-token :cols :text) (string-width owner) cw 2) face)
                     (and end (concat (neomoon-widget-col at) end)) "\n"
                     (and step (concat (funcall stepped (- room 1)) "\n"))
-                    (and then (concat "  " then "\n")) parts)))
+                    (and then (concat "  " then "\n")))))
         (plist-get row :detail) (and (not narrow) (plist-get row :ago))   ; a phone has no column for it
         (if (or (plist-get row :queued) (plist-get row :quiet)) :muted kind) (and face t))))))
 
@@ -974,7 +967,7 @@ With SHOW, also bring the main region forward where it is a tab."
   :draw #'neomoon-board--draw
   :keys (define-keymap "RET" #'neomoon-board-select "<mouse-1>" #'neomoon-board-select
                        "P" #'neomoon-board-pin "TAB" #'neomoon-board-peek
-                       "c" #'neomoon-board-toggle-column
+                       "c" #'neomoon-board-toggle-column "x" #'neomoon-board-row-key
                        "n" (lambda () (interactive) (neomoon-board-move 1))
                        "p" (lambda () (interactive) (neomoon-board-move -1)) "g" #'neomoon-view-render))
 
@@ -1054,7 +1047,7 @@ default agent type when the entry has none."
 
 (defun neomoon-board--queue-keys (&rest _)
   "Bind the keys of a queued row on the board to `neomoon-board-row-key'."
-  (dolist (key '("M-k" "M-<up>" "M-j" "M-<down>" "S" "B" "x"))
+  (dolist (key '("M-k" "M-<up>" "M-j" "M-<down>" "S" "B"))
     (keymap-set (neomoon-view-keymap 'board) key #'neomoon-board-row-key)))
 
 ;; DONE TODAY
@@ -1207,36 +1200,6 @@ Each has id, title, repo, state and closed, the day as YYYY-MM-DD."
   (interactive)
   (neomoon-region-pin 'stage 'next))
 
-;;;; Heavy
-;; Stop a heavy job from its board row.
-
-(defun neomoon-board--heavy-at ()
-  "The heavy task record of the board row at point, or nil."
-  (let ((key (neomoon-view-key-at)))
-    (and key (string-prefix-p "task/" key)
-         (seq-find (lambda (tk) (and (equal (alist-get 'id tk) (substring key 5))
-                                     (member (alist-get 'kind tk) '("heavy" "build"))))
-                   (neomoon-board-detail-tasks)))))
-
-(defun neomoon-board-heavy-request-stop (id)
-  "Write the stop request of the job ID, for the service to act on."
-  (let ((file (neomoon-service-file (concat "heavy/stop/" (file-name-nondirectory id)))))
-    (neomoon-file-write file "")))
-
-(defun neomoon-board-heavy-stop ()
-  "Stop the running heavy job of the board row at point, after a confirm."
-  (interactive)
-  (let ((job (or (neomoon-board--heavy-at) (user-error "Not on a heavy job"))))
-    (unless (equal (alist-get 'state job) "running")
-      (user-error "%s is not running" (alist-get 'title job)))
-    (when (y-or-n-p (format "Stop %s (SIGTERM)? " (alist-get 'title job)))
-      (neomoon-board-heavy-request-stop (alist-get 'id job))
-      (message "Stop requested: %s" (alist-get 'title job)))))
-
-(defun neomoon-board-heavy-key (key _row)
-  "Take KEY on the board: x on a heavy job's row stops it; non-nil when taken."
-  (and (equal key "x") (neomoon-board--heavy-at) (progn (neomoon-board-heavy-stop) t)))
-
 ;;;; Local model
 ;; One row for the local model, and its switch.
 
@@ -1276,10 +1239,6 @@ The documents the board reads are followed unless the transport relays them."
   (dolist (name '("usage" "trains" "tracker"))
     (unless (neomoon-source-relayed-p name) (neomoon-source-watch name))))
 
-(defun neomoon-board--heavy-keys (&rest _)
-  "Bind x on the board to `neomoon-board-row-key', which the heavy app takes."
-  (keymap-set (neomoon-view-keymap 'board) "x" #'neomoon-board-row-key))
-
 ;;;; Apps
 ;; One form per feature; :was is its id before the rename, :aliases its old variables.
 
@@ -1290,7 +1249,7 @@ The documents the board reads are followed unless the transport relays them."
   :aliases ((nm-board-context-window . neomoon-board-context-window)
             (nm-board-linger . neomoon-board-linger) (nm-board-peek-lines . neomoon-board-peek-lines)
             (nm-board-hidden-columns . neomoon-board-hidden-columns))
-  :points ((neomoon-start-hook . neomoon-board--start)
+  :points ((neomoon-start-hook . neomoon-board--start) (neomoon-board-row-functions . neomoon-board-job-key)
            (neomoon-transcript-middle-functions . neomoon-board-middle)))
 (neomoon-app neomoon-board-queue :was nm-queue
   :needs (cli "moves entries with the tracker CLI")
@@ -1302,10 +1261,6 @@ The documents the board reads are followed unless the transport relays them."
 (neomoon-app neomoon-board-next :was nm-next
   :needs (cli "moves entries with the tracker CLI")
   :commands ((neomoon-board-next "n" "view" stage)))
-(neomoon-app neomoon-board-heavy :was nm-heavy
-  :needs (files "writes the heavy service's stop request")
-  :points ((neomoon-board-row-functions . neomoon-board-heavy-key)
-           (neomoon-setup-hook . neomoon-board--heavy-keys)))
 (neomoon-app neomoon-board-local-model :was nm-local-model
   :needs (files "reads the local model's status and writes its off file")
   :sources (("local-model" (lambda () (neomoon-service-file "local-model/status.json")) neomoon-source-json))
