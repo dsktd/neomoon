@@ -349,5 +349,72 @@ class UsageDb(Row):
         self.assertEqual(sorted(self.own.iterdir()), before)  # it only looks
 
 
+class Alarms(Row):
+    """The two that wake the manager: the folders of their sandboxes, and their `run` there."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("budget-governor", "scheduler", "usage-db", "manager/stream"):
+            (self.svc / name).mkdir(parents=True)
+        for name in ("budget-governor/run", "scheduler/run", "usage-db/run", "manager/heartbeat"):
+            (self.svc / name).touch()
+        os.mkfifo(self.svc / "manager/stream/in")
+        self.stubs = self.home / "stubs"
+        self.stubs.mkdir()
+
+    def made(self, row):
+        made = row(self.base)
+        self.mounted(made["ro"] + made["rw"])
+        return made["ro"], sorted(str(Path(p).relative_to(self.svc)) for p in made["rw"])
+
+    def check(self, name, **stubs):
+        for tool, text in stubs.items():
+            stub = self.stubs / tool.replace("_", "-")
+            stub.write_text(f"#!/bin/sh\n{text}\n")
+            stub.chmod(0o755)
+        env = {**os.environ, "HOME": str(self.home), "PATH": f"{self.stubs}:{os.environ['PATH']}"}
+        run = ["sh", str(ROOT / f"container/services/{name}/run"), "check"]
+        done = subprocess.run(run, cwd=self.svc / name, env=env, capture_output=True, text=True, timeout=30, check=False)
+        return done.returncode, done.stderr
+
+    def test_the_governor_writes_its_folder_its_table_and_the_managers_box(self):
+        ro, rw = self.made(service.budget_governor)
+        self.assertEqual(rw, ["budget-governor", "bus/manager", "usage-db"])
+        for path in ("tasks/records", "host", "mechanic/briefs", "manager/stream", "manager/heartbeat", "bus/manager/user", "usage-db/run"):
+            self.assertIn(str(self.svc / path), ro)
+        self.assertIn(str(self.claude / "context"), ro)  # the tracker is replaced whole
+        self.assertIn(f"{self.base}/nothing:{self.svc}/manager/stream/in", ro)
+
+    def test_the_scheduler_reads_its_table_and_no_token(self):
+        ro, rw = self.made(service.scheduler)
+        self.assertEqual(rw, ["bus/events", "bus/manager", "scheduler"])
+        for path in ("sched", "usage-db", "budgets", "manager/heartbeat", "scheduler/run"):
+            self.assertIn(str(self.svc / path), ro)
+        self.assertIn(f"{self.base}/nothing:{self.svc}/scheduler/channel-token", ro)
+        self.assertEqual((self.svc / "scheduler/channel-token").stat().st_mode & 0o777, 0o600)
+
+    def test_both_follow_the_managers_session(self):
+        (self.v2 / "manager/role.json").unlink()
+        for row in (service.budget_governor, service.scheduler):
+            with self.assertRaises(SystemExit):
+                row(self.base)
+
+    def test_check_names_what_would_be_a_wake_that_never_comes(self):
+        code, said = self.check("budget-governor", tracker="exit 1", neom_msg="exit 1")
+        self.assertEqual(code, 1)
+        for lack in ("bus/manager", "tracker.org", "host/status.json", "tracker next", "neom-msg"):
+            self.assertIn(lack, said)
+        service.budget_governor(self.base)
+        (self.claude / "context/tracker.org").touch()
+        (self.svc / "host/status.json").touch()
+        self.assertEqual(self.check("budget-governor", tracker="echo []", neom_msg=""), (0, ""))
+        code, said = self.check("scheduler", neomoond="exit 1")
+        self.assertEqual(code, 1)
+        for lack in ("bus/events", "the table"):
+            self.assertIn(lack, said)
+        service.scheduler(self.base)
+        self.assertEqual(self.check("scheduler", neomoond="", nu=""), (0, ""))
+
+
 if __name__ == "__main__":
     unittest.main()

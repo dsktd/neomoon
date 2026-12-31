@@ -750,8 +750,8 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 
 ### A service in 2.0
 
-A service of the manager's container moves by one command on the host, and back by another. `errwatch` and `usage-db` can,
-once the manager's session has.
+A service of the manager's container moves by one command on the host, and back by another. `errwatch`, `usage-db`,
+`budget-governor` and `scheduler` can, once the manager's session has.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
@@ -786,6 +786,23 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 The Claude state of the manager's container (`~/.claude`
 there) is not imported any more, but for the transcripts its hook brings at the end of a turn (`container/usage-hook.sh`): not its plan samples, nor
 `claude agents`, nor the runs of its subagents. What was imported stays, and on the way back the import goes on where it was.
+
+`budget-governor` and `scheduler` wake the manager. Both go on from the state in their folder, so a handover only delays a wake:
+of a schedule due meanwhile the fire comes a few seconds later, once. A copy that is killed in the few milliseconds between the line on the bus
+and its state sends that one again.
+
+```nu
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py scheduler             # hand it to 2.0
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py scheduler stop        # and back
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py budget-governor       # hand it to 2.0
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py budget-governor stop  # and back
+```
+
+The governor (`budget_governor()`) reads the forecast, `host/status.json`, the task records and streams, `~/claude/context` and the briefs;
+it writes its folder, `usage-db` (its table in `usage.sqlite`) and the manager's box. The scheduler (`scheduler()`) reads the schedule
+table, the forecast, the manager's heartbeat, the budgets and the checkout; it writes its folder, without the channel token in it, the event log and the
+manager's box. It takes up a changed table within 5 s, whoever changed it. Its page and `neomoond sched fire` are the service
+`schedules`, which stays in the container and fires nothing on time.
 
 To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
 

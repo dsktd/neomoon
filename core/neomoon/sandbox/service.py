@@ -40,18 +40,37 @@ def shipped(name):
     return [file for file in files if file.is_file()]
 
 
+def ours(*names):
+    """Folders of .services, made where they are missing: one that comes later would not be in the sandbox."""
+    folders = [SERVICES / name for name in names]
+    for folder in folders:
+        folder.mkdir(parents=True, exist_ok=True)
+    return folders
+
+
+# in the manager's box, which a service that wakes it writes to
+WORDS = ("bus/manager/user", "bus/manager/user-state")
+
+
+def sessions(base):
+    """The stream and the beat of each session of 2.0, by which its agents are known."""
+    (base / "nothing").touch()
+    seen, masks = [], []
+    for role in sorted(p.parent.name for p in V2.glob("*/role.json")):
+        seen += [str(real(path)) for path in (SERVICES / role / "stream", SERVICES / role / "heartbeat") if path.exists()]
+        if (SERVICES / role / "stream/in").exists():  # a pipe takes requests through a read-only mount too
+            masks.append(f"{base}/nothing:{SERVICES}/{role}/stream/in")
+    return seen + masks
+
+
 def errwatch(base):
     """It reads the services' logs, the host's status, the editor's errors, the sessions of 2.0 and Neomoon's commits; it
     writes its own folder, the metrics, and its alarms to the manager and the operator."""
     # whether an agent of a 1.0 session is stuck is seen by its processes, which only the container has
     follows("errwatch")
-    box = SERVICES / "bus/manager"
     requests = SERVICES / "mechanic/requests"
-    rw = [SERVICES / name for name in ("errwatch", "metrics")] + [box]
-    ro = [SERVICES / name for name in ("host", "tasks/records", "neomoon/merge-queue")]
-    ro += [box / "user", box / "user-state"]  # the user's words
-    for folder in rw + ro:
-        folder.mkdir(parents=True, exist_ok=True)
+    rw = ours("errwatch", "metrics", "bus/manager")
+    ro = ours("host", "tasks/records", "neomoon/merge-queue", *WORDS)
     # a file by itself where its folder holds more: these are only ever appended to or cut in place
     errors = SERVICES / "emacs/errors.jsonl"
     logs = [run.with_name("log") for run in sorted(SERVICES.glob("*/run")) if os.access(run, os.X_OK)]
@@ -63,15 +82,11 @@ def errwatch(base):
     ro += [errors, *logs]
     checkout = CLAUDE / "_tools/neomoon"
     ro += [checkout, clone_of(checkout), *shipped("errwatch")]
-    (base / "nothing").touch()
-    masks = [f"{LAUNCHER}/container:/opt/neomoon"]
+    masks = [f"{LAUNCHER}/container:/opt/neomoon", *sessions(base)]
     for role in sorted(p.parent.name for p in V2.glob("*/role.json")):
         projects = V2 / role / "home/.claude/projects"
         if projects.is_dir():
             masks.append(f"{real(projects)}:/mnt/{role}-claude/projects")
-        ro += [path for path in (SERVICES / role / "stream", SERVICES / role / "heartbeat") if path.exists()]
-        if (SERVICES / role / "stream/in").exists():  # a pipe takes requests through a read-only mount too
-            masks.append(f"{base}/nothing:{SERVICES}/{role}/stream/in")
     shutil.copyfile(editor_slots.screen_file(), base / "screen.json")
     masks.append(f"{base}/screen.json:{editor_slots.MOUNT}")
     return {
@@ -102,7 +117,41 @@ def usage_db(_):
     }
 
 
-ROWS = {"errwatch": errwatch, "usage-db": usage_db}
+def budget_governor(base):
+    """It reads the forecast, the host's status, the tracker and who is at work; it writes its own folder, its table in
+    usage.sqlite, for which SQLite needs the folder, and the manager's box."""
+    follows("budget-governor")  # the agents of a 1.0 session are seen by their transcripts too, which only the container has
+    context = CLAUDE / "context"  # the tracker is replaced whole
+    context.mkdir(exist_ok=True)
+    briefs = CLAUDE / "briefs"  # `tracker next` gives the text of the file that an entry names
+    ro = [*ours("host", "tasks/records", "mechanic/briefs", *WORDS), context, *([briefs] if briefs.is_dir() else [])]
+    ro += [*shipped("budget-governor"), *shipped("usage-db")]
+    return {
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro), *sessions(base)],
+        "rw": [str(real(path)) for path in ours("budget-governor", "usage-db", "bus/manager")],
+        "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
+    }
+
+
+def scheduler(base):
+    """It reads the schedules, the forecast and the manager's beat, and for a schedule with a `role` that role's budget by
+    bin/claude-usage of the checkout; it writes its own folder, the event log and the manager's box."""
+    follows("scheduler")  # a fire is `missed` by the beat that 2.0 keeps
+    token = SERVICES / "scheduler/channel-token"  # lies in its folder, and is the 1.0 channel's
+    rw = ours("scheduler", "bus/events", "bus/manager")
+    token.touch(0o600)
+    (base / "nothing").touch()
+    checkout = CLAUDE / "_tools/neomoon"
+    ro = [*ours("sched", "usage-db", "budgets", *WORDS), SERVICES / "manager/heartbeat", *shipped("scheduler")]
+    ro += [checkout] if checkout.is_dir() else []
+    return {
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro), f"{base}/nothing:{real(token)}"],
+        "rw": [str(real(path)) for path in rw],
+        "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
+    }
+
+
+ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler}
 
 
 def spec(name, base, mode):

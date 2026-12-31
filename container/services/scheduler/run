@@ -1,11 +1,23 @@
 #!/usr/bin/env sh
 # scheduler: `neomoond sched run` fires the persistent schedules and the forecast alarms (bus,
 # ./history.jsonl, ./state.json). Their page and `neomoond sched fire` are the service `schedules`,
-# which fires nothing on time. No port.
+# which fires nothing on time. Started in this folder by claude-services, or by 2.0 with the code
+# elsewhere (core/neomoon/sandbox/service.sh). No port.
+# `run check` only names what is missing: without it a fire goes nowhere and says nothing.
 set -u
 services=${CLAUDE_SERVICES_DIR:-$HOME/claude/.services}
 # The beat on the shared mount, which each side sees; without the manager's session the mechanic takes the alarms
 export SCHEDULER_HEARTBEAT="$services/${NEOMOON_SPEAKER:-manager}/heartbeat"
+
+check() {
+	missing=
+	for dir in "$services/scheduler" "$services/bus/manager" "$services/bus/events"; do [ -w "$dir" ] || missing="$missing; $dir, writable"; done
+	[ -r "$services/usage-db" ] || missing="$missing; $services/usage-db"
+	why=$(neomoond sched list 2>&1 >/dev/null) || missing="$missing; the table: $why"
+	command -v nu >/dev/null || missing="$missing; nu" # for the budget of a schedule's `role`
+	[ -z "$missing" ] || { echo "scheduler: missing: ${missing#; }" >&2; return 1; }
+}
+[ "${1:-}" != check ] || { check; exit; }
 
 # `live` stays for the neomoond of an older image, which still needs it (a newer one ignores it).
 exec neomoond sched run live
