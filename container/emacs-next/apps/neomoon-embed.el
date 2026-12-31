@@ -260,7 +260,7 @@ that mends it."
   "The free rows left at the view's end, where the card has TAKEN its own or not."
   (if taken (max 1 (- neomoon-embed-free 1 (or neomoon-embed--rows 1))) neomoon-embed-free))
 
-(defun neomoon-embed--said-p (node) "Whether NODE, (KEY ROLE KIND ...), is a message." (memq (nth 2 node) '(user text op)))
+(defun neomoon-embed--said-p (node) "Whether NODE, (KEY ROLE KIND ...), is a message." (or (eq (nth 2 node) 'op) (memq (nth 2 node) neomoon-transcript-said)))
 
 (defun neomoon-embed-card-nodes (nodes note &optional place)
   "NODES with the card in them where it is open, and the free rows.

@@ -8,8 +8,9 @@
 ;;; Commentary:
 
 ;; What you and the agents of this host said, in one order, drawn as in a transcript
-;; (`neomoon-transcript'), your own messages with whom they are for.  You answer one on the
-;; card of `neomoon-embed'.  Below them is one line with who is busy, then what runs, then what
+;; (`neomoon-transcript'), your own messages with whom they are for.  What one agent said to
+;; another is among them, once, with both names, while either of the two is on.  You answer a
+;; message on the card of `neomoon-embed', that of an agent to its sender.  Below them is one line with who is busy, then what runs, then what
 ;; every agent asks, the ones that are off too, oldest first (`neomoon-inbox--middle-several'),
 ;; and Live (`neomoon-board--middle-several'), then the commands, newest first, each with its
 ;; agent's name.  What you read here is read in the agent's own chat too: the mark is its session's.
@@ -72,7 +73,7 @@ begin that are not held."
                  for turn = (and (< n current) (gethash (alist-get 'turn b) turns))
                  for at = (or (alist-get 'started b) (alist-get 'started turn))
                  do (pcase kind
-                      ((or 'user 'text) (push (list (setq said (or at said)) role kind b at) messages))
+                      ((or 'user 'text 'peer) (push (list (setq said (or at said)) role kind b at) messages))
                       ((or 'tool 'note)
                        (let ((id (concat role "/" (alist-get 'id b))))
                          (push `(,(setq ran (or at ran)) ,role ,id
@@ -88,6 +89,17 @@ begin that are not held."
 (defun neomoon-timeline--items (role)
   "The messages of ROLE, as `neomoon-timeline--session' has them."
   (car (neomoon-timeline--session role)))
+
+(defun neomoon-timeline--shown (id)
+  "The messages the timeline ID shows, the oldest first.
+Those of the agents that are on, and what these said to one that is off."
+  (let ((on (neomoon-timeline--on id)))
+    (sort (cl-loop for role in (neomoon-timeline--roles)
+                   append (cond ((member role on) (copy-sequence (neomoon-timeline--items role)))   ; the sort changes the list
+                                ((neomoon-transcript--peers role)
+                                 (seq-filter (pcase-lambda (`(,_ ,_ ,kind ,b . ,_)) (and (eq kind 'peer) (member (alist-get 'from b) on)))
+                                             (neomoon-timeline--items role)))))
+          #'car-less-than-car)))   ; stable
 
 (defun neomoon-timeline--item-key (item)
   "The key of the node of ITEM."
@@ -154,7 +166,11 @@ Its agent went off: it is the one before it, so the card stays in its place."
     (pcase item
       ((guard (memq item latest)) nil)
       (`(,_ ,who ,kind ,b ,at)
-       (neomoon-transcript-about (cond ((eq kind 'text) (neomoon-role-name who)) ((equal who role) "my message")
+       (neomoon-transcript-about (cond ((eq kind 'text) (neomoon-role-name who))
+                                       ((eq kind 'peer)
+                                        (format "%s message to %s" (if (equal role (alist-get 'from b)) "your" (concat (neomoon-role-name (alist-get 'from b)) "'s"))
+                                                (neomoon-role-name who)))
+                                       ((equal who role) "my message")
                                        (t (concat "my message to " (neomoon-role-name who))))
                                  at (alist-get 'text b ""))))))
 
@@ -253,7 +269,7 @@ The newest are drawn, as many as in a transcript's chat, and a row for the
 rest; what arrives does not push out what a window reads, nor the first unread
 reply.  What you sent and no session has yet comes last, below who is busy when
 its agent is."
-  (let* ((items (sort (mapcan (lambda (r) (copy-sequence (neomoon-timeline--items r))) (neomoon-timeline--on id)) #'car-less-than-car))   ; stable
+  (let* ((items (neomoon-timeline--shown id))
          (keys (mapcar #'neomoon-timeline--item-key items)) (unread (neomoon-timeline--unread id items))
          (place (neomoon-timeline--answered items)) (place (if (or (null place) (member place keys)) place (neomoon-timeline--before place items)))
          (hidden (max 0 (- (length items) (or neomoon-transcript-limit neomoon-transcript-viewport))))
@@ -265,10 +281,11 @@ its agent is."
       (pcase-let* ((`(,_ ,role ,kind ,b ,at) item) (time (neomoon-transcript--clock at))
                    (at (and (not (equal time clock)) at)) (lead (if first 'name 'gap))   ; each says whose it is
                    (key (neomoon-timeline--item-key item))
-                   (node (cl-list* key role
+                   (node (cl-list* key (if (eq kind 'peer) (alist-get 'from b) role)   ; who the card answers
                                    (pcase kind
                                      ('earlier `(earlier ,b))
                                      ('user `(user ,b ,at ,lead nil to))
+                                     ('peer (neomoon-transcript--peer-data role b at lead nil role))
                                      (_ (neomoon-transcript--text-data role b at lead (gethash key bars)))))))
         (setq first nil clock (or time clock))
         ;; its key is the reply's: a window that starts on the row does not go where it goes
@@ -316,14 +333,18 @@ what a widget shows."
           (mapcan (lambda (role) (list (list (concat "ui/shim/" role)) (list (concat "session/" role) 'permissions))) (neomoon-timeline--roles))
           (mapcan (lambda (role) (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(older blocks turns session agents todos))) (neomoon-timeline--on id))))
 
-(defvar-local neomoon-timeline--followed nil "(ON . ALL): the agents this buffer is drawn again for.")
+(defvar-local neomoon-timeline--followed nil
+  "(ON ALL . PEERS): what this buffer is drawn again for.
+PEERS is what each agent that is off got from others.")
 
 (defun neomoon-timeline--follow ()
-  "Before the views draw: read what a timeline shows since an agent came or went."
+  "Before the views draw: read what a timeline shows since an agent came or went.
+Draw it when one that is off got a message: it does not read that session."
   (dolist (buf (neomoon-view-buffers))
     (with-current-buffer buf
       (when (eq (neomoon-view-name) 'timeline)
-        (let ((agents (cons (neomoon-timeline--on neomoon-view-arg) (neomoon-timeline--roles))))
+        (let* ((on (neomoon-timeline--on neomoon-view-arg)) (all (neomoon-timeline--roles))
+               (agents (cl-list* on all (mapcar #'neomoon-transcript--peers (seq-difference all on)))))
           (unless (equal agents neomoon-timeline--followed)
             (setq neomoon-timeline--followed agents)
             (neomoon-view--subscribe)

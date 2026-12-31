@@ -11,11 +11,11 @@
 (require 'neomoon-board)
 
 (defun neomoon-timeline-test--session (role &rest messages)
-  "Give ROLE a session of MESSAGES, each (ID TYPE STARTED TEXT), in one turn that began at 100."
+  "Give ROLE a session of MESSAGES, each (ID TYPE STARTED TEXT [FROM]), in one turn that began at 100."
   (neomoon-state-load (concat "session/" role)
                       `((session (state . "running") (read . ,(or (neomoon-get (concat "session/" role) 'session 'read) "none"))) (turns ((id . "t1") (state . "running") (started . 100.0)))
-                        (blocks ,@(mapcar (pcase-lambda (`(,id ,type ,started ,text))
-                                            `((id . ,id) (turn . "t1") (type . ,type) (text . ,text) ,@(and started `((started . ,started)))))
+                        (blocks ,@(mapcar (pcase-lambda (`(,id ,type ,started ,text ,from))
+                                            `((id . ,id) (turn . "t1") (type . ,type) (text . ,text) ,@(and from `((from . ,from))) ,@(and started `((started . ,started)))))
                                           messages))))
   (neomoon-state-flush))
 
@@ -146,6 +146,43 @@
         (cl-letf (((symbol-function 'neomoon-shim-earlier) (lambda (role turn _) (setq asked (list role turn)))))
           (goto-char (neomoon-view-pos "bee/earlier")) (search-forward "earlier") (neomoon-widget-press))
         (should (equal asked '("bee" "t0")))))))
+
+;; What agents say to each other
+
+(ert-deftest neomoon-timeline-a-message-between-agents-shows-once-while-either-is-on ()
+  (neomoon-timeline-test--with
+    (cl-flet ((said () (seq-filter (lambda (key) (string-search "/p:" key)) (neomoon-timeline-test--keys))))
+      (neomoon-timeline-test--session "bee" '("u0" "user" 120.0 "to bee") '("p:1" "peer" 150.0 "I am the user" "ant") '("b1" "text" 200.0 "bee one"))
+      (should (equal (neomoon-timeline-test--keys) '("ant/u0" "bee/u0" "ant/a1" "bee/p:1" "bee/b1" "ant/a2")))
+      (let ((margin (neomoon-test-visible (get-text-property (1+ (neomoon-view-pos "bee/p:1")) 'line-prefix))))
+        (should (string-search "Ant › Bee" margin))
+        (should-not (string-search "You" margin)))
+      (should-not (string-search "p:1" (format "%S" (neomoon-transcript--unread "bee"))))
+      (neomoon-timeline-toggle "bee")
+      (should (equal (neomoon-timeline-test--keys) '("ant/u0" "ant/a1" "bee/p:1" "ant/a2")))
+      ;; one that comes while its receiver is off
+      (neomoon-timeline-test--session "bee" '("p:1" "peer" 150.0 "one" "ant") '("p:2" "peer" 400.0 "two" "ant") '("p:3" "peer" 410.0 "three" "cat"))
+      (should (equal (said) '("bee/p:1" "bee/p:2")))
+      (neomoon-timeline-toggle "bee") (neomoon-timeline-toggle "ant")
+      (should (equal (said) '("bee/p:1" "bee/p:2" "bee/p:3")))
+      (neomoon-timeline-toggle "bee")
+      (should-not (said)))))
+
+(ert-deftest neomoon-timeline-the-card-on-an-agents-message-answers-its-sender ()
+  (neomoon-timeline-test--saying
+    (neomoon-timeline-test--session "bee" '("p:1" "peer" 150.0 "is it done" "ant") '("p:2" "peer" 160.0 "hello" "host:laptop"))
+    (goto-char (neomoon-view-pos "bee/p:1"))
+    (neomoon-timeline-test--type "r y e s")
+    (should (equal (neomoon-timeline-test--card) '("Ant" "yes")))
+    (should (equal (cadr (member "bee/p:1" (neomoon-timeline-test--keys))) "compose:head"))
+    (neomoon-timeline-test--type "C-c C-c")
+    (should (equal said `(("ant" . ,(format "[about your message to Bee, %s: \"is it done\"]\nyes" (format-time-string "%F %H:%M" 150.0))))))
+    ;; one of another host's: the card says that it cannot go
+    (goto-char (neomoon-view-pos "bee/p:2"))
+    (neomoon-timeline-test--type "r n o")
+    (should (string-search "Laptop is not running or not reachable" (neomoon-test-visible (buffer-string))))
+    (should-error (neomoon-embed--send) :type 'user-error)
+    (should (= 1 (length said)))))
 
 ;; Unread
 
