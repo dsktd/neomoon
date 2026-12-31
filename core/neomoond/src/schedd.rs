@@ -228,7 +228,7 @@ impl<W: World> Scheduler<W> {
     /// Re-read the table. Enabled entries with an unchanged cron keep their handled time; new,
     /// changed and just re-enabled ones start now (no replay of what a disabled entry missed). At the
     /// first load an entry starts at the time the service was last seen: a restart or a handover to
-    /// another copy only delays a fire. After more than `LATE` that holds for catchup `once` alone.
+    /// another copy only delays a fire. One with catchup `skip` goes back `LATE` at most.
     pub fn reload(
         &mut self,
         now: i64,
@@ -249,22 +249,23 @@ impl<W: World> Scheduler<W> {
             let kept = old.remove(&entry.name);
             let handled = match (kept, self.seen.filter(|_| self.first_load)) {
                 (Some(k), _) if k.entry.expr == entry.expr && k.entry.enabled => k.handled,
-                (_, Some(seen)) if entry.catchup == "once" || now - seen <= alarms::LATE => {
-                    seen.min(now)
-                }
-                (_, seen) => {
-                    let missed = seen
-                        .filter(|_| entry.enabled)
-                        .and_then(|s| entry.cron.next_after(s))
-                        .filter(|m| *m <= now);
-                    if missed.is_some() {
+                (_, Some(seen)) => {
+                    let from = if entry.catchup == "once" {
+                        seen
+                    } else {
+                        seen.max(now - alarms::LATE)
+                    };
+                    let skipped = entry.enabled
+                        && entry.cron.next_after(seen).is_some_and(|m| m <= from);
+                    if skipped {
                         log(&format!(
                             "schedule {} skipped: service was down at its fire time, catchup skip",
                             entry.name
                         ));
                     }
-                    now
+                    from.min(now)
                 }
+                (_, None) => now,
             };
             self.slots.push(Slot { entry, handled });
         }

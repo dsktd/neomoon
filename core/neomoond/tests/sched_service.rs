@@ -116,7 +116,7 @@ fn catchup_once_replays_one_fire_and_skip_none() {
     std::fs::write(d.join("state.json"), r#"{"seen": 1000, "resets": {}}"#).unwrap();
     let table = json!([
         {"name": "once", "cron": "* * * * *", "prompt": "x", "catchup": "once"},
-        {"name": "skip", "cron": "* * * * *", "prompt": "y"}]);
+        {"name": "skip", "cron": "*/30 * * * *", "prompt": "y"}]);
     let mut s = over(&d, table, forecast(1_000_000));
     s.reload(5000);
     s.run_due(5000);
@@ -146,6 +146,18 @@ fn a_handover_neither_loses_nor_doubles_a_fire() {
     second.run_due(1139); // nothing to save
     start(1150);
     assert_eq!(history(&d).len(), 4, "the minute 1140, due while none ran");
+}
+
+#[test]
+fn after_a_long_stop_a_fire_under_ten_minutes_late_still_comes() {
+    let d = dir("long-stop");
+    std::fs::write(d.join("state.json"), r#"{"seen": 1000, "resets": {}}"#).unwrap();
+    let table = json!([{"name": "skip", "cron": "*/30 * * * *", "prompt": "y"}]);
+    // due at 3600, the start is 60 s after it and far more than ten minutes after 1000
+    let mut s = over(&d, table, forecast(1_000_000));
+    s.reload(3660);
+    s.run_due(3660);
+    assert_eq!(history(&d).len(), 1);
 }
 
 #[test]
