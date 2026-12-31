@@ -1124,7 +1124,7 @@ class HaikuHandover(unittest.TestCase):
             mock.patch.dict(os.environ, {"HOME": str(w / "home")}),
             mock.patch.object(service, "CONTAINERS", w / "containers"),
             mock.patch.object(service, "V2", w / "v2"),
-            mock.patch.object(service, "spec", lambda *_: service.haiku(None) and w / "role.json.new"),
+            mock.patch.object(service, "spec", lambda _, base, __: service.haiku(base) and w / "role.json.new"),
             mock.patch.object(service.trial, "HOST_CONFIG", w / "host.json"),
         ):
             patch.start()
@@ -1278,7 +1278,7 @@ class Haiku(Row):
         own = self.svc / "haiku"
         self.assertEqual(made["rw"], [str(own)])
         code = [str(own / name) for name in ("hidden", "run", "serve.py")]
-        self.assertEqual(made["ro"], [f"{service.LAUNCHER}/container:/opt/neomoon", *code])
+        self.assertEqual(made["ro"], [f"{service.LAUNCHER}/container:/opt/neomoon", f"{self.base}/nothing:{own}/env", *code])
         self.assertFalse((self.v2 / "services/haiku").exists())  # a spec alone takes no sign-in
 
     def test_its_spec_has_claude_as_a_file_that_its_program_starts(self):

@@ -853,8 +853,8 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py haiku stop   # and back
 ```
 
-`haiku` (`haiku()`) has its own folder, a home, the claude binary (read-only) and the network, nothing else of `~/claude`. It takes over the
-Claude sign-in of the manager's container; the sign-ins of MCP servers in the same file stay there. claude renews a sign-in with a key that works
+`haiku` (`haiku()`) has its own folder, a home, the claude binary (read-only) and the network, nothing else of `~/claude`; its
+`env` file is not read, as any role can write there. It takes over the Claude sign-in of the manager's container; the sign-ins of MCP servers in the same file stay there. claude renews a sign-in with a key that works
 once, so two copies would end each other: once the container's copy has ended, the command writes the sign-in into the sandbox's home
 (mode 600) and takes it out of the container's file, and `stop` does the reverse after the sandbox has ended. Both wait up to 45 s for a call under way.
 A sandbox that is killed keeps the sign-in in its home, `~/.local/state/neomoon-v2/services/haiku/home`: do not delete that before `stop`. A command that was cut off is

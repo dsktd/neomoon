@@ -367,7 +367,7 @@ def pass_sign_in(name, to_sandbox):
     write_sign_in(giver, {key: value for key, value in sign_in_file(giver).items() if key != SIGN_IN})
 
 
-def haiku(_):
+def haiku(base):
     """It has its own folder, claude and the network, and nothing else of ~/claude. Its sign-in is that of the manager's
     container, which `start` brings once the copy there has ended (pass_sign_in)."""
     if trial.host_config().get("manager") is not False:
@@ -376,10 +376,14 @@ def haiku(_):
             sys.exit("the manager's session is in 1.0 and uses the sign-in that haiku would take: haiku follows it to 2.0")
     if not any([sign_in(file) for file in sign_in_files()]):  # each is looked at: a link is refused before anything is stopped
         sys.exit(f"claude-manager has no Claude sign-in for haiku: {SIGN_IN_AGAIN}, then this again")
-    own = ours("haiku")
+    own = real(ours("haiku")[0])
+    # service.sh runs what is in `env`, which any role can write: that could read the sign-in
+    env = real(own / "env")
+    for file in (base / "nothing", env):
+        file.touch()
     return {
-        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(file)) for file in shipped("haiku"))],
-        "rw": [str(real(path)) for path in own],
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", f"{base}/nothing:{env}", *(str(real(file)) for file in shipped("haiku"))],
+        "rw": [str(own)],
         "with_claude": True,
         "env": {"HAIKU_CLAUDE": "/opt/claude"},
         "limits": {"memory": "4G", "tasks": 512, "cpus": "0-1"},
