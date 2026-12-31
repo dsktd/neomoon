@@ -344,7 +344,8 @@ the unit, a recreate of the container does not, and a unit stopped on the host s
 
 On 2.0 the manager and the mechanic reach those ports too, at the same address; a role of the host's own only those of the services it
 names (`session.host_services = [ "penpot" ]`, `docs/custom-roles.md`), a service and the trial role none. The list is
-read from the host config when the spec is made, so a new service holds from the role's next `neom container restart`.
+read from the host config when the spec is made, so a new service holds from the role's next `neom container restart`. Without
+`claude-services` there, the manager and the mechanic start and stop one with `python3 -I /opt/neomoon/host-service ask <name> start|stop`.
 
 ## Remote access
 

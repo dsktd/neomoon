@@ -10,6 +10,8 @@ port reaches the containers by a relay the module declares.
   host-service run NAME       what that run does: start the unit, stay while it runs, and stop it
                               on `claude-services stop`; a container that merely ends leaves it on
   host-service active NAME    exit 0 while the host says the unit runs (start-all takes it up again)
+  host-service ask NAME start|stop
+                              for a role on 2.0, which has no supervisor: ask once, and say what the host answered
 """
 
 import json
@@ -27,6 +29,7 @@ SCAN = Path(os.environ.get("CLAUDE_SERVICES_SCAN") or "/run/claude-services")
 MARK = ".from-host-config"
 EVERY = float(os.environ.get("HOST_SERVICE_EVERY") or 3)
 START_S = 1800  # a first start may download container images
+ANSWER_S = 180  # the host answers one request at a time, and waits for a stop
 
 
 def load(path):
@@ -68,6 +71,17 @@ def ask(name, action):
                                "ts": int(time.time()), "args": {"action": action, "name": name}}))
     tmp.replace(SERVICES / f"host/requests/{ident}.json")
     return ident
+
+
+def answered(ident):
+    """What the host answered to the request: whether it did it, and its text. A start is not waited for there."""
+    until = time.time() + ANSWER_S
+    while time.time() < until:
+        answer = load(SERVICES / f"host/results/{ident}.json")
+        if answer.get("ok") is not None:
+            return answer["ok"], answer.get("text")
+        time.sleep(EVERY)
+    return False, f"no answer from the host in {ANSWER_S} s"
 
 
 def state(name, since=0):
@@ -118,5 +132,9 @@ if __name__ == "__main__":
             run(name)
         case ["active", name]:
             sys.exit(state(name, time.time() - 300) != "active")
+        case ["ask", name, "start" | "stop" as action]:
+            done, text = answered(ask(name, action))
+            say(text)
+            sys.exit(not done)
         case _:
             sys.exit(__doc__)

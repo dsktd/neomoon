@@ -99,6 +99,26 @@ class HostService(unittest.TestCase):
         (self.root / f"host/results/{ident}.json").write_text(json.dumps({"ok": False, "text": "refused: no such service"}))
         self.assertIn("refused: no such service", run.stdout.readline())
 
+    def test_a_role_without_the_supervisor_asks_and_is_told_the_hosts_answer(self):
+        for ok, text in ((True, "start tool.target"), (False, "refused: no such service")):
+            with self.subTest(text):
+                ask = subprocess.Popen([sys.executable, "-I", TOOL, "ask", "tool", "start"], env=self.env, stdout=subprocess.PIPE, text=True)
+                self.addCleanup(ask.stdout.close)
+                self.addCleanup(ask.kill)
+                for _ in range(100):
+                    if waiting := list(self.requests.glob("*.json")):
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(json.loads(waiting[0].read_text())["args"], {"action": "start", "name": "tool"})
+                result = self.root / f"host/results/{waiting[0].name}"
+                waiting[0].unlink()  # as the host takes it
+                result.write_text(json.dumps({"state": "running"}))
+                time.sleep(0.2)
+                self.assertIsNone(ask.poll())
+                result.write_text(json.dumps({"state": "done", "ok": ok, "text": text}))
+                self.assertEqual(ask.wait(5), 0 if ok else 1)
+                self.assertIn(text, ask.stdout.read())
+
 
 if __name__ == "__main__":
     unittest.main()

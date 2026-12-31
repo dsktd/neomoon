@@ -191,4 +191,6 @@ wait for the port in the background. Stop it when the work is done. A recreate o
 a stop on the host stops it here too. You cannot add one: tell the user which unit and port to declare.
 
 On 2.0 the port answers at the same address in the manager's and the mechanic's sandbox, from their next start after it was declared. There
-it accepts a connection even while the service is down and then closes it: only an answer means that it runs.
+it accepts a connection even while the service is down and then closes it: only an answer means that it runs. Without
+`claude-services` there, those two start and stop it with `python3 -I /opt/neomoon/host-service ask <name> start` (or `stop`): exit 0 when the host took
+it, which is before the service answers.
