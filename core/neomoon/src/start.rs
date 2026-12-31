@@ -155,7 +155,7 @@ impl Store {
     }
 
     /// The state directory without symlinks, as the sandbox is given it.
-    fn real_dir(&self) -> Result<PathBuf> {
+    pub(crate) fn real_dir(&self) -> Result<PathBuf> {
         Ok(fs::canonicalize(&self.dir)?)
     }
 
@@ -395,7 +395,7 @@ impl Store {
 
     /// End the session's run; it is not wanted any more.
     pub fn stop(
-        &self,
+        &mut self,
         session: &str,
     ) -> Result<()> {
         check_name(session)?;
@@ -429,12 +429,13 @@ impl Store {
         );
         let unit = self.unit_name(session)?;
         if said != "unit" || !unit_alive(&unit)? {
+            self.run_over(session)?;
             if was_wanted {
                 return Ok(());
             }
             bail!("{session} has no run that is alive");
         }
         end_unit(&unit)?;
-        Ok(())
+        self.run_over(session)
     }
 }

@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::Store;
 use crate::immediate;
+use crate::place;
 use crate::start::Unit;
 use crate::start::unit_state;
 
@@ -131,7 +132,7 @@ pub(crate) fn begun(
 ) -> Result<()> {
     db.execute("UPDATE live SET tasks = 0 WHERE session = ?1", [session])?;
     db.execute("DELETE FROM resting WHERE session = ?1", [session])?;
-    Ok(())
+    place::all_over(db, session)
 }
 
 /// Tell 1.0's roles that somebody looks after this one. Gives the time until the next beat.
@@ -189,6 +190,7 @@ impl Store {
         tx.execute("DELETE FROM live WHERE session = ?1", [session])?;
         // none runs: what is left here ended long ago
         tx.execute("DELETE FROM jobs WHERE session = ?1", [session])?;
+        place::all_over(&tx, session)?;
         tx.execute("DELETE FROM nearly_full WHERE session = ?1", [session])?;
         let unit = self.unit_name(session)?;
         if unit_state(&unit)? == Unit::Alive {

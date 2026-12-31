@@ -17,6 +17,7 @@ use serde_json::Value;
 use crate::Store;
 use crate::compact;
 use crate::immediate;
+use crate::place;
 use crate::rest;
 use crate::run_of;
 use crate::say::NEOMOON;
@@ -214,7 +215,7 @@ fn taken_up(
     Ok(())
 }
 
-/// One stream-json line. Lines of subagents and lines claude made up do not count.
+/// One stream-json line. Lines of subagents and lines claude made up count only for who is at work.
 fn apply(
     db: &Connection,
     session: &str,
@@ -225,6 +226,9 @@ fn apply(
     let Ok(event) = serde_json::from_slice::<Value>(line) else {
         return Ok(());
     };
+    if event["type"] == "system" {
+        place::heard(db, session, &event)?;
+    }
     if event["parent_tool_use_id"].is_string() || event["isSynthetic"] == true {
         return Ok(());
     }

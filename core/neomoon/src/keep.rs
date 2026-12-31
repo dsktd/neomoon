@@ -99,7 +99,11 @@ impl Seen {
         }
         self.alive = false;
         self.again = None;
-        match unit_state(&store.unit_name(id)?)? {
+        let unit = unit_state(&store.unit_name(id)?)?;
+        if unit != Unit::Alive {
+            store.run_over(id)?;
+        }
+        match unit {
             Unit::Alive => {
                 // another run than the last one known: started by hand, or before this program
                 self.gone();

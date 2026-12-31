@@ -31,6 +31,7 @@ mod compact;
 mod control;
 mod follow;
 mod keep;
+mod place;
 mod rest;
 mod sandbox;
 mod say;
@@ -117,6 +118,15 @@ CREATE TABLE IF NOT EXISTS jobs (      -- ran in the background: a new run is to
     what TEXT NOT NULL,            -- claude's description of it
     listed INTEGER NOT NULL,       -- 0: off claude's list, and no turn has ended since
     PRIMARY KEY (session, id)
+);
+CREATE TABLE IF NOT EXISTS agents (    -- at work, also nested and in the foreground
+    key INTEGER PRIMARY KEY AUTOINCREMENT, -- names its place in Pueue, so none is used twice
+    session TEXT NOT NULL,
+    call TEXT NOT NULL,            -- of the tool, the same each time it is woken
+    run TEXT NOT NULL,             -- claude's run_id, new each time
+    kind TEXT NOT NULL,            -- a plain word
+    what TEXT NOT NULL,            -- claude's description of it: for no shell
+    UNIQUE (session, call, run)
 );
 CREATE TABLE IF NOT EXISTS resting (   -- ended as it was idle: starts when something is said
     session TEXT PRIMARY KEY

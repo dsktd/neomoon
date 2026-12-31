@@ -160,8 +160,16 @@ in
         X-SwitchMethod = "restart";
       };
       Service = {
-        # a generation starts sessions with systemd-run; after a boot the manager's own PATH may lack it
-        Environment = [ "PATH=${pkgs.systemd}/bin" ];
+        # a generation starts sessions with systemd-run and gives agents their places in the queue; after a boot the
+        # manager's own PATH may lack both
+        Environment = [
+          "PATH=${
+            lib.makeBinPath [
+              pkgs.systemd
+              pueue
+            ]
+          }"
+        ];
         ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${generations}";
         # the mechanic, once it has moved, hears what became of a generation
         ExecStart = "${program}/bin/neomoon-starter ${generations} ${state} --tell mechanic";

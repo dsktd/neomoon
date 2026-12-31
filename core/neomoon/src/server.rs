@@ -32,6 +32,7 @@ use crate::Watch;
 use crate::bus;
 use crate::immediate;
 use crate::keep::Keeper;
+use crate::place::Places;
 use crate::rest;
 use crate::sys;
 use crate::trouble::Recovery;
@@ -290,6 +291,7 @@ pub fn serve(dir: &Path) -> Result<()> {
     let mut failing = Failing::new();
     let mut keeper = Keeper::default();
     let mut recovery = Recovery::default();
+    let mut places = Places::new(dir)?;
     let mut pipes = Pipes::default();
     let mut askers: Vec<Asker> = Vec::new();
     let mut asked = false;
@@ -304,6 +306,9 @@ pub fn serve(dir: &Path) -> Result<()> {
             eprintln!("{e:#}");
         }
         if let Err(e) = recovery.look(&mut store) {
+            eprintln!("{e:#}");
+        }
+        if let Err(e) = places.look(&store) {
             eprintln!("{e:#}");
         }
         if asked && let Err(e) = welcome(&listener, &mut askers) {

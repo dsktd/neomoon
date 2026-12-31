@@ -66,6 +66,9 @@ enum Command {
     },
     /// End the session's run, for good.
     Stop { dir: PathBuf, session: String },
+    /// The places of agents in Pueue.
+    #[command(subcommand)]
+    Place(Place),
     /// Sign the role in, once: `claude auth login` in its sandbox, kept in the spec's `home`.
     Login {
         dir: PathBuf,
@@ -73,6 +76,12 @@ enum Command {
         #[arg(long)]
         plain: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum Place {
+    /// What Pueue runs for an agent at work: waits until it is over, and starts and stops nothing.
+    Run { dir: PathBuf, key: i64 },
 }
 
 fn mode(plain: bool) -> Mode {
@@ -111,6 +120,7 @@ fn main() -> Result<()> {
             plain,
         } => Store::open(&dir)?.start(&session, &spec, new.as_deref(), mode(plain))?,
         Command::Stop { dir, session } => Store::open(&dir)?.stop(&session)?,
+        Command::Place(Place::Run { dir, key }) => Store::open(&dir)?.place(key)?,
         Command::Login { dir, spec, plain } => {
             let store = Store::open(&dir)?;
             let args = store.login_command(&store.load_spec(&spec)?, mode(plain))?;

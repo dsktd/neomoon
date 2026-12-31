@@ -711,9 +711,9 @@ holds after `neomoon-v2-add` and a restart of the role; its voice in `.services/
 ### The queue
 
 `neomoon-pueue.service`, on with the starter, runs a [Pueue](https://github.com/Nukesor/pueue) daemon that holds the places
-of builds, and is to hold those of agents. `neomoon-pueue` on the host is `pueue` with its configuration (`neomoon-pueue status`),
+of builds and of agents. `neomoon-pueue` on the host is `pueue` with its configuration (`neomoon-pueue status`),
 and your own Pueue is not touched. Group `builds` has one place, set at each start; `agents` is made with one place and paused, as
-nothing counts the agents yet. After a restart, a crash or a boot the waiting tasks are still there and a group is paused only if it
+its agents are only counted yet. After a restart, a crash or a boot the waiting tasks are still there and a group is paused only if it
 was before; what ran is ended and not run again. Who reaches the socket runs any command as you: it lies with the state and the log
 of tasks in `~/.local/state/neomoon-v2/state/pueue` (0700, no network port), and a 2.0 sandbox with a mount that overlaps that `state`
 folder does not start. The containers of 1.0 see it only if you mount a folder that holds it (`neom mount add`): do not.
@@ -734,6 +734,19 @@ once its place has come. When the queue is down or has 50 builds in it, or the h
 goes by the lock alone, also during a pause; on a host without 2.0 it always goes by the lock. From a container or a sandbox the place is asked
 for by a request of kind `build` to the host service, which carries a ticket's name and no command. A role can keep the place, or the
 lock, for as long as it likes: the queue orders those who ask, it does not stop one who does not.
+
+Each agent at work in a 2.0 session, also a nested one or one in the foreground, has one running task in `agents`, named
+`<session>-<kind>-<number>`. It is counted, not held back: the task starts although the group is paused and full, only waits
+(`neomoon place run`), and ends when the agent does; killing it stops no agent. The running generation knows the agents from the
+sessions' journals and gives one without a task a new one, at each change and every 30 s while any is at work, so the
+tasks are back after a crash or a restart of either side. When the queue does not answer, `journalctl --user -u neomoon-v2-trial` has
+one line, and one when it is back. Of more than 100 agents the oldest have a task. An agent that waits only for its own command
+is over until it is woken. Agents of 1.0 sessions and those of a Workflow are not in it. To compare with what the budget governor counts:
+
+```nu
+neomoon-pueue status --group agents
+python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and description of each
+```
 
 ### A service in 2.0
 
