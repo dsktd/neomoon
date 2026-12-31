@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[2] / "container")]
 import editor_slots  # noqa: E402
 import trial  # noqa: E402
-from trial import CLAUDE, LAUNCHER, SERVICES, STATE, V2, clone_of, program, real, run  # noqa: E402
+from trial import CLAUDE, CONTAINERS, LAUNCHER, SERVICES, STATE, V2, clone_of, program, real, run  # noqa: E402
 
 del sys.path[:2]
 
@@ -28,12 +28,23 @@ SIDE = "2.0"
 PATIENCE = 60  # seconds for the new copy to say that it can work
 
 
+def follows(name):
+    """Refuse a service that reads the manager's session while that is in 1.0."""
+    if not (V2 / "manager/role.json").exists():
+        sys.exit(f"the manager's session is in 1.0: {name} follows it to 2.0, not before")
+
+
+def shipped(name):
+    """What the container would start on the way back, in the folder that the sandbox can write."""
+    files = [SERVICES / name / file.name for file in sorted((LAUNCHER / "container/services" / name).iterdir())]
+    return [file for file in files if file.is_file()]
+
+
 def errwatch(base):
     """It reads the services' logs, the host's status, the editor's errors, the sessions of 2.0 and Neomoon's commits; it
     writes its own folder, the metrics, and its alarms to the manager and the operator."""
-    if not (V2 / "manager/role.json").exists():
-        # whether an agent of a 1.0 session is stuck is seen by its processes, which only the container has
-        sys.exit("the manager's session is in 1.0: errwatch follows it to 2.0, not before")
+    # whether an agent of a 1.0 session is stuck is seen by its processes, which only the container has
+    follows("errwatch")
     box = SERVICES / "bus/manager"
     requests = SERVICES / "mechanic/requests"
     rw = [SERVICES / name for name in ("errwatch", "metrics")] + [box]
@@ -51,9 +62,7 @@ def errwatch(base):
     rw.append(requests)
     ro += [errors, *logs]
     checkout = CLAUDE / "_tools/neomoon"
-    ro += [checkout, clone_of(checkout)]
-    # what the container would start on the way back
-    ro += [file for file in (SERVICES / "errwatch/run", SERVICES / "errwatch/watch.py") if file.exists()]
+    ro += [checkout, clone_of(checkout), *shipped("errwatch")]
     (base / "nothing").touch()
     masks = [f"{LAUNCHER}/container:/opt/neomoon"]
     for role in sorted(p.parent.name for p in V2.glob("*/role.json")):
@@ -72,7 +81,29 @@ def errwatch(base):
     }
 
 
-ROWS = {"errwatch": errwatch}
+def usage_db(_):
+    """It reads the transcripts and usage samples of the manager and the mechanic, and the mechanic's repairs; it writes its
+    own folder. The scheduler, the governor and stage-feed ask for the forecast at its port, on the host's loopback now."""
+    follows("usage-db")  # the container's own Claude state is not in the sandbox
+    repairs = SERVICES / "mechanic/repairs.jsonl"
+    repairs.parent.mkdir(exist_ok=True)
+    real(repairs).touch()
+    ro = [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(file)) for file in [repairs, *shipped("usage-db")])]
+    for role in ("manager", "mechanic"):  # as USAGE_EXTRA_ROOTS in its `run`
+        state = V2 / role / "home/.claude" if (V2 / role / "role.json").exists() else CONTAINERS / role / "claude"
+        if (state / "projects").is_dir():
+            real(state / "usage.jsonl").touch()  # only ever appended to
+            # the two alone: the sign-in lies beside them
+            ro += [f"{real(state / name)}:/mnt/{role}-claude/{name}" for name in ("projects", "usage.jsonl")]
+    return {
+        "ro": ro,
+        "rw": [str(real(SERVICES / "usage-db"))],
+        "ports": [8420],
+        "limits": {"memory": "2G", "tasks": 128, "cpus": "0-1"},
+    }
+
+
+ROWS = {"errwatch": errwatch, "usage-db": usage_db}
 
 
 def spec(name, base, mode):

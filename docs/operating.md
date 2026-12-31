@@ -710,8 +710,8 @@ holds after `neomoon-v2-add` and a restart of the role; its voice in `.services/
 
 ### A service in 2.0
 
-A service of the manager's container moves by one command on the host, and back by another. `errwatch` is the first; it can
-move once the manager's session has.
+A service of the manager's container moves by one command on the host, and back by another. `errwatch` and `usage-db` can,
+once the manager's session has.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
@@ -733,6 +733,24 @@ service that is new since then is watched after another call of the command. One
 errwatch from starting again until that call. Its own output goes to its `log` as before, with the lines
 `claude-services: starting` and `claude-services: exit <n>`, so the error watch and the doctor read a service of 2.0 as any
 other. A sandbox that is killed whole or never starts writes no such line; that is told of by 2.0.
+
+`usage-db` reads (`usage_db()`) the transcripts and `usage.jsonl` of the manager and the mechanic, never the sign-in beside them, and
+the mechanic's `repairs.jsonl`; it writes its own folder. The scheduler, the governor and `stage-feed` ask for the forecast at
+`127.0.0.1:8420` of the manager's container. 2.0's copy answers there on the host, so the container needs a relay, which can
+only be opened once its own copy has stopped and must be closed before that comes back:
+
+```nu
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py usage-db        # hand it to 2.0
+neom port add 8420 --from-host
+neom port del 8420 --from-host                                                                                     # and back
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py usage-db stop
+```
+
+A recreate of the container forgets the relay: add it again, or declare it while 2.0 has the service
+(`programs.neomoon.ports = [ { host = 8420; container = 8420; from = "host"; } ];`). Without it these three have no forecast;
+`forecast.json` in the folder is still written every five minutes. The Claude state of the manager's container (`~/.claude`
+there) is not imported any more, but for the transcripts its hook brings at the end of a turn (`container/usage-hook.sh`): not its plan samples, nor
+`claude agents`, nor the runs of its subagents. What was imported stays, and on the way back the import goes on where it was.
 
 To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
 

@@ -6,6 +6,7 @@ import isolate  # noqa: F401, I001
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -175,8 +176,8 @@ class Handover(unittest.TestCase):
         self.assertIsNone(self.text("pid"))
 
 
-class Errwatch(unittest.TestCase):
-    """The folders of its sandbox."""
+class Row(unittest.TestCase):
+    """A host with a manager in 2.0, to make a service's folders for."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -204,11 +205,22 @@ class Errwatch(unittest.TestCase):
         checkout.mkdir(parents=True)
         (clone / "worktrees/neomoon").mkdir(parents=True)
         (checkout / ".git").write_text(f"gitdir: {clone}/worktrees/neomoon\n")
-        for where, values in ((service, {"SERVICES": self.svc}), (service.trial, {"SERVICES": self.svc})):
-            for key, value in {**values, "CLAUDE": self.claude, "V2": self.v2}.items():
+        self.old = home / "containers"
+        places = {"SERVICES": self.svc, "CLAUDE": self.claude, "V2": self.v2, "CONTAINERS": self.old}
+        for where in (service, service.trial):
+            for key, value in places.items():
                 patch = mock.patch.object(where, key, value)
                 patch.start()
                 self.addCleanup(patch.stop)
+
+    def mounted(self, entries):
+        for path in [entry.split(":")[0] for entry in entries]:  # else 2.0 refuses the spec
+            self.assertEqual(Path(path).resolve(), Path(path))
+            self.assertTrue(Path(path).exists(), path)
+
+
+class Errwatch(Row):
+    """The folders of its sandbox."""
 
     def seen(self):
         made = service.errwatch(self.base)
@@ -222,9 +234,7 @@ class Errwatch(unittest.TestCase):
         for hidden in (self.svc, self.svc / "proxy", self.svc / "proxy/users", self.v2 / "manager/home/.claude"):
             self.assertNotIn(str(hidden), every)
         self.assertNotIn("old-status", " ".join(every))
-        for path in every:  # else 2.0 refuses the spec
-            self.assertEqual(Path(path).resolve(), Path(path))
-            self.assertTrue(Path(path).exists(), path)
+        self.mounted(every)
 
     def test_it_writes_its_own_folder_and_where_it_alarms(self):
         _, rw = self.seen()
@@ -254,6 +264,73 @@ class Errwatch(unittest.TestCase):
             self.assertNotIn(none, made)
         self.assertNotIn("/opt/claude", " ".join(made["ro"]))
         self.assertNotIn("/w/nix:/nix", made["rw"])
+
+
+class UsageDb(Row):
+    """The folders of its sandbox, and its `run` there."""
+
+    def setUp(self):
+        super().setUp()
+        self.own = self.svc / "usage-db"
+        self.own.mkdir()
+        for name in ("run", "env", "usage.sqlite"):
+            (self.own / name).touch()
+
+    def test_it_reads_what_it_counts_and_no_sign_in(self):
+        for state in (self.v2 / "manager/home/.claude", self.old / "mechanic/claude"):  # one is in 1.0 still
+            (state / "projects").mkdir(parents=True, exist_ok=True)
+            (state / ".credentials.json").touch()
+        made = service.usage_db(self.base)
+        self.mounted(made["ro"] + made["rw"])
+        self.assertEqual(made["rw"], [str(self.own)])
+        manager, mechanic = self.v2 / "manager/home/.claude", self.old / "mechanic/claude"
+        self.assertEqual(
+            sorted(made["ro"]),
+            sorted(
+                [
+                    f"{service.LAUNCHER}/container:/opt/neomoon",
+                    f"{manager}/projects:/mnt/manager-claude/projects",
+                    f"{manager}/usage.jsonl:/mnt/manager-claude/usage.jsonl",
+                    f"{mechanic}/projects:/mnt/mechanic-claude/projects",
+                    f"{mechanic}/usage.jsonl:/mnt/mechanic-claude/usage.jsonl",
+                    str(self.svc / "mechanic/repairs.jsonl"),
+                    # what the container runs on the way back
+                    str(self.own / "run"),
+                    str(self.own / "env"),
+                ]
+            ),
+        )
+
+    def test_a_manager_in_1_0_keeps_it(self):
+        (self.v2 / "manager/role.json").unlink()
+        with self.assertRaises(SystemExit):
+            service.usage_db(self.base)
+
+    @unittest.skipUnless(shutil.which("nu"), "nu not available")
+    def test_check_names_what_would_be_counted_as_nothing(self):
+        root = self.home / "mnt/manager-claude"
+        code = ROOT / "container/services/usage-db"
+        (self.own / "usage.sqlite").unlink()
+
+        def check():
+            env = {**os.environ, "HOME": str(self.home), "USAGE_EXTRA_ROOTS": f"{self.home}/none:{root}"}
+            return subprocess.run(
+                ["sh", str(code / "run"), "check"], cwd=self.own, env=env, capture_output=True, text=True, timeout=60
+            )
+
+        said = check()
+        self.assertEqual(said.returncode, 1)
+        self.assertIn("usage.sqlite", said.stderr)
+        self.assertIn("transcripts", said.stderr)
+        (root / "projects").mkdir(parents=True)
+        done = subprocess.run(
+            ["nu", str(code / "import.nu"), "none", str(self.own / "usage.sqlite")], capture_output=True, text=True
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        before = sorted(self.own.iterdir())
+        said = check()
+        self.assertEqual((said.returncode, said.stderr), (0, ""))
+        self.assertEqual(sorted(self.own.iterdir()), before)  # it only looks
 
 
 if __name__ == "__main__":
