@@ -1,14 +1,19 @@
-# neomoon-guard <targets> [<request>]: show what a sandbox wants to leave it, and ask. The first piece of 2.0's Guard:
-# it knows one kind of request, a push, and only asks. IT PUSHES NOTHING and reads no token.
+# neomoon-guard <targets> [<request>]: show what a sandbox wants to leave it, ask, and after a yes do it. 2.0's Guard
+# knows one kind of request, a push.
 #
 # A request is a file that a sandbox writes: {"kind": "push", "repo": ..., "commit": ..., "to": ...}. `to` is a name in
-# <targets>, a JSON file of the host: {"<name>": {"repo": ..., "url": ..., "branch": ..., "has": <the commit it is at>}}.
-# So no request can say where something goes, and what is shown is all that the target would get. The commit is read by
-# ./untrusted.py. An answer counts only in the terminal this runs in.
+# <targets>, a JSON file of the host: {"<name>": {"repo": ..., "url": ..., "branch": ..., "has": <the commit it is at>,
+# "token": <a file with nothing but the token>}}. So no request can say where something goes, and what is shown is all
+# that the target gets. The commit is read by ./untrusted.py. An answer counts only in the terminal this runs in.
+#
+# A push moves a branch that is there forward from `has` to the commit that was shown, never with force. Only the
+# credential helper reads the token, only when git asks for one, and that is after the yes.
 # Not installed anywhere yet.
 
 import json
 import re
+import shlex
+import stat
 import sys
 from pathlib import Path
 
@@ -26,6 +31,17 @@ EFFECTS = [
     (r"\.github/workflows/", "runs at GitHub as soon as it is pushed"),
     (r"", "reaches whoever takes this branch"),
 ]
+# to no other server than the one that the list names
+REMOTE = [
+    "-c",
+    "protocol.allow=never",
+    "-c",
+    "protocol.https.allow=always",
+    "-c",
+    "protocol.file.allow=always",
+    "-c",
+    "http.followRedirects=false",
+]
 
 
 def targets(path):
@@ -36,10 +52,20 @@ def targets(path):
     try:
         found = json.loads(path.read_bytes())
         for target in found.values():
-            if set(target) != {"repo", "url", "branch", "has"} or not re.fullmatch(COMMIT, target["has"]):
-                raise ValueError("a target has repo, url, branch and has, a whole commit id")
+            if set(target) != {"repo", "url", "branch", "has", "token"} or not re.fullmatch(COMMIT, target["has"]):
+                raise ValueError("a target has repo, url, branch, token and has, a whole commit id")
             if not re.fullmatch(r"[A-Za-z0-9_-]+", target["repo"]):
                 raise ValueError("a repo is a plain name")
+            # a url is in arguments and on the screen: with a user in it, it may hold a token
+            if not re.fullmatch(r"(https|file)://[^@\s]+", target["url"]):
+                raise ValueError("a url is https:// or file://, with no user in it")
+            if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", target["branch"]):
+                raise ValueError("a branch is a plain name")
+            token = Path(target["token"]).resolve(strict=True)
+            mode = token.stat().st_mode
+            if not stat.S_ISREG(mode) or mode & 0o077 or token.is_relative_to(CLAUDE.resolve()):
+                raise ValueError("a token is a file that only its owner can read, and no container")
+            target["token"] = str(token)
     except (OSError, ValueError, TypeError, AttributeError) as why:
         sys.exit(f"neomoon-guard: {path} is no list of targets: {why}")
     return found
@@ -110,8 +136,28 @@ def show_commits(repo, commit, has):
     page(text(repo.git("log", *how, form, f"{has}..{commit}")) + "\n")
 
 
+def helper(token):
+    """A credential helper for git, a line of shell, that reads the file TOKEN and hands it over through a pipe."""
+    say = "printf 'username=x-access-token\\npassword=%s\\n' \"$token\""
+    return f'!f() {{ test "$1" = get || return 0; read -r token < {shlex.quote(token)}; {say}; }}; f'
+
+
+def push(repo, target, commit):
+    """Move the target's branch from what it has to COMMIT, which take() found to be on top of that."""
+    git = (*REMOTE, "-c", f"credential.helper={helper(target['token'])}")
+    ref = f"refs/heads/{target['branch']}"
+    lines = text(repo.git(*git, "ls-remote", target["url"], ref)).splitlines()
+    # git takes the name for a pattern, which fits the end of others too
+    now = next((sha for sha, name in (line.split("\t") for line in lines) if name == ref), None)
+    if now is None:
+        raise Refused(f"the target has no branch {target['branch']}, and none is made")
+    if now != target["has"]:
+        raise Refused(f"the target moved, its {target['branch']} is at {now}")
+    repo.git(*git, "push", "--porcelain", target["url"], f"{commit}:{ref}")
+
+
 def one(path, known):
-    """Show a request and ask."""
+    """Show a request, ask, and do it after a yes."""
     commit, to = request(path, known)
     target = known[to]
     has = target["has"]
@@ -128,7 +174,11 @@ def one(path, known):
         print(clean(f"in the commits, but not in the end result: {', '.join(gone)}"))
     while (answer := ask("\nd shows each commit, push says yes, anything else leaves it: ")) == "d":
         show_commits(repo, commit, has)
-    print("pushing is not built yet: nothing was pushed" if answer == "push" else "left as it is")
+    if answer != "push":
+        print("left as it is")
+        return
+    push(repo, target, commit)
+    print(clean(f"pushed {commit} to {to}"))
 
 
 def main(args):

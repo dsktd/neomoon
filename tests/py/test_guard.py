@@ -1,5 +1,6 @@
-"""neomoon-guard (nix/guard.py): what it refuses, what it shows of a push, and that it pushes nothing. In a home of its
-own. Needs bwrap and less: nix shell nixpkgs#bubblewrap nixpkgs#less -c python3 tests/py/test_guard.py"""
+"""neomoon-guard (nix/guard.py): what it refuses, what it shows of a push, and that a yes pushes that and no more. In a
+home of its own, to a bare repository there, with a made-up token.
+Needs bwrap and less: nix shell nixpkgs#bubblewrap nixpkgs#less nixpkgs#git -c python3 tests/py/test_guard.py"""
 
 # First: the bus goes to a temp dir (tests/py/isolate.py).
 import isolate  # noqa: F401, I001
@@ -16,6 +17,17 @@ from pathlib import Path
 
 GUARD = Path(__file__).resolve().parents[2] / "nix/guard.py"
 QUESTION = b"leaves it: "
+TOKEN = "made-up-token"
+# in the target: writes down the arguments of every process that led to it
+HOOK = f"""#!{sys.executable}
+import json, os, pathlib
+pid, seen = os.getpid(), []
+while pid > 1:
+    proc = pathlib.Path("/proc", str(pid))
+    seen.append((proc / "cmdline").read_text().split("\\0")[:-1])
+    pid = next(int(line.split()[1]) for line in (proc / "status").read_text().splitlines() if line.startswith("PPid:"))
+pathlib.Path("seen.json").write_text(json.dumps(seen))
+"""
 
 
 def git(cwd, *a):
@@ -48,18 +60,32 @@ class GuardTests(unittest.TestCase):
         git(self.clone, "worktree", "add", self.work, "-b", "feature/item", "main")
         self.file = self.home / "claude/.services/guard/requests/x.json"
         self.file.parent.mkdir(parents=True)
+        self.token = self.home / "token"
+        self.token.write_text(TOKEN + "\n")
+        self.token.chmod(0o600)
         self.list = self.home / "targets.json"
         self.targets()
 
     def targets(self, **more):
-        entry = {"repo": "neomoon", "url": f"file://{self.target}", "branch": "main", "has": self.has, **more}
-        self.list.write_text(json.dumps({"origin": entry}))
+        entry = {
+            "repo": "neomoon",
+            "url": f"file://{self.target}",
+            "branch": "main",
+            "has": self.has,
+            "token": str(self.token),
+        }
+        self.list.write_text(json.dumps({"origin": entry | more}))
+
+    def refs(self):
+        return git(self.target, "for-each-ref", "--format=%(refname) %(objectname)")
 
     def request(self, sha, **more):
         self.file.write_text(json.dumps({"kind": "push", "repo": "neomoon", "commit": sha, "to": "origin", **more}))
 
-    def guard(self, *answers, early=b""):
-        """What the program shows on a terminal where ANSWERS are typed, each at its question, and EARLY before it starts."""
+    def guard(self, *answers, early=b"", pushed=None):
+        """What the program shows on a terminal where ANSWERS are typed, each at its question, and EARLY before it starts.
+        The target then has PUSHED, or what it had."""
+        after = f"refs/heads/main {pushed}" if pushed else self.refs()
         pid, fd = pty.fork()
         if pid == 0:
             # high enough that less shows all and ends
@@ -83,13 +109,14 @@ class GuardTests(unittest.TestCase):
                 asked += 1
         os.close(fd)
         self.code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
-        self.assertEqual(git(self.target, "rev-parse", "main"), self.has, "it pushes nothing")
+        self.assertEqual(self.refs(), after)
+        self.assertNotIn(TOKEN, shown.decode())
         return shown.decode()
 
-    def refused(self, why):
+    def refused(self, why, asked=False):
         shown = self.guard("push")
         self.assertIn(f"refused: {why}", shown)
-        self.assertNotIn(QUESTION.decode(), shown)
+        self.assertEqual(QUESTION.decode() in shown, asked)
         self.assertEqual(self.code, 1)
 
     def test_a_request_that_is_not_one_is_refused(self):
@@ -161,7 +188,6 @@ class GuardTests(unittest.TestCase):
         self.request(commit(self.work, "c", "x\n"))
         shown = self.guard("no", early=b"push\n")
         self.assertIn("left as it is", shown)
-        self.assertNotIn("not built", shown)
 
     def test_the_list_is_the_hosts(self):
         self.list = self.home / "claude/targets.json"
@@ -169,13 +195,74 @@ class GuardTests(unittest.TestCase):
         self.request(commit(self.work, "c", "x\n"))
         self.assertIn("where containers can write", self.guard("push"))
 
-    def test_shows_all_that_goes_out_and_pushes_nothing(self):
+    def test_a_target_that_would_leak_its_token_is_refused(self):
+        self.request(commit(self.work, "c", "x\n"))
+        inside = self.home / "claude/token"
+        inside.write_text(TOKEN)
+        inside.chmod(0o600)
+        for more in (
+            {"url": f"https://user:{TOKEN}@example.invalid/x"},
+            {"url": "http://example.invalid/x"},
+            {"url": "ext::sh"},
+            {"branch": "main:other"},
+            {"branch": "+main"},
+            {"token": str(self.home / "none")},
+            {"token": str(self.home)},
+            {"token": str(inside)},
+        ):
+            with self.subTest(more):
+                self.targets(**more)
+                self.assertIn("is no list of targets", self.guard("push"))
+        self.targets()
+        self.token.chmod(0o640)
+        self.assertIn("is no list of targets", self.guard("push"))
+
+    def test_a_remote_that_moved_is_refused(self):
+        self.request(commit(self.work, "c", "x\n"))
+        # the one moves it on, the other to where a push would still be a fast-forward
+        other = commit(self.home / "seed", "b", "2\n")
+        git(self.home / "seed", "push", self.target, "main")
+        self.refused(f"the target moved, its main is at {other}", asked=True)
+        git(self.target, "update-ref", "refs/heads/main", self.has)
+        self.has = commit(self.work, "d", "y\n")
+        self.targets()
+        self.request(commit(self.work, "e", "z\n"))
+        self.refused("the target moved", asked=True)
+
+    def test_no_branch_is_made(self):
+        self.request(commit(self.work, "c", "x\n"))
+        git(self.target, "update-ref", "refs/heads/x/refs/heads/main", self.has)
+        git(self.target, "update-ref", "-d", "refs/heads/main")
+        self.refused("the target has no branch main", asked=True)
+
+    def test_a_yes_pushes_that_commit_and_shows_no_one_the_token(self):
+        hook = self.target / "hooks/pre-receive"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(HOOK)
+        hook.chmod(0o755)
+        sha = commit(self.work, "c", "x\n")
+        self.request(sha)
+        commit(self.work, "later", "not asked for\n")
+        self.assertIn("pushed", self.guard("push", pushed=sha))
+        self.assertEqual(self.code, 0)
+        seen = json.loads((self.target / "seen.json").read_text())
+        self.assertNotIn(TOKEN, json.dumps(seen))
+        push = next(args for args in seen if "push" in args)
+        self.assertFalse([arg for arg in push if arg.startswith(("+", "--force", "-f"))])
+        # a file:// target asks for no token, so ask git, set up as it was for the push, what it would send to another
+        ask = [*push[: push.index("push")], "credential", "fill"]
+        env = {"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
+        want = "protocol=https\nhost=example.invalid\n\n"
+        got = subprocess.run(ask, input=want, env=env, check=True, capture_output=True, text=True).stdout
+        self.assertIn(f"password={TOKEN}\n", got)
+
+    def test_shows_all_that_goes_out(self):
         commit(self.work, "secret", "hidden\n", "words \x1b[31m")
         git(self.work, "rm", "secret")
         git(self.work, "commit", "-m", "second")
         sha = commit(self.work, ".github/workflows/ci.yml", "on: push\n", "third")
         self.request(sha)
-        shown = self.guard("d", "push")
+        shown = self.guard("d", "push", pushed=sha)
         for part in (
             f"push neomoon to origin: file://{self.target}, branch main",
             f"commit {sha}",
@@ -186,7 +273,7 @@ class GuardTests(unittest.TestCase):
             "in the commits, but not in the end result: secret",
             "+hidden",
             git(self.work, "log", "-1", "--format=Author: %an <%ae>"),
-            "pushing is not built yet: nothing was pushed",
+            f"pushed {sha} to origin",
         ):
             self.assertIn(part, shown)
         self.assertEqual(self.code, 0)
