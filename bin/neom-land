@@ -30,7 +30,7 @@ neom-land queue
 
 The gate fails a branch only on failures main does not have: main's own gate result is run once per
 main sha (spool/baseline.cache); a failure line main has is reported "pre-existing" and does not block,
-(main's red gate is alarmed to the manager as gate-main-red, once per main sha),
+(main's red gate is alarmed to the manager, without a bus to the mechanic, as gate-main-red, once per main sha),
 and a new failure is retried once, one that is gone on the retry is flaky (both recorded as gate_excused).
 Into the metrics store (container/neomoon_findings.py) go, per landing, land_wait_s, land_s and land_outcome (label
 state) and, when landed, elisp_lines; per gate run gate_s and gate_failures (label of: branch|main); per excused failure gate_excused (labels kind, test, rev); main's red gate_main_red (label sha).
@@ -383,9 +383,11 @@ def main_red(sha, lines):
     if os.environ.get("NEOMOON_MAIN_RED_QUIET"):
         return
     try:
-        subprocess.run(["sh", HERE / "neom-msg", "send", "manager", "gate-main-red",
-                        f"main {sha[:8]} fails its own gate (landings still pass, fix it): " + " | ".join(sorted(lines))[:600]],
-                       capture_output=True, timeout=30)
+        text = f"main {sha[:8]} fails its own gate (landings still pass, fix it): " + " | ".join(sorted(lines))[:600]
+        sent = subprocess.run(["sh", HERE / "neom-msg", "send", "manager", "gate-main-red", text], capture_output=True, timeout=30)
+        if sent.returncode:  # no bus, as where 2.0 runs take-in
+            subprocess.run(["python3", HERE / "claude-mechanic-request", "repair", f"gate-main-red: {text}"[:480]],
+                           capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         pass
 
