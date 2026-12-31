@@ -391,12 +391,12 @@ def there(*folders):
 
 
 def mechanic(base):
-    """The folders are the user's choice of 2026-12-30. The checkouts are writable, as the operator owns Neomoon: what it
-    lands runs on the host, in the editor and on the other hosts, and no one is asked."""
+    """The folders are the user's choice of 2026-12-30, `tasks` of 12-31, for the progress of its builds. The
+    checkouts are writable, as the operator owns Neomoon: what it lands runs on the host, in the editor and on the other hosts, and no one is asked."""
     own = SERVICES / "mechanic"
     requests, theirs = asked()
     rw = [CLAUDE / name for name in ("operator", "context")] + there(CLAUDE / "design", CLAUDE / ".build")
-    rw += [SERVICES / "locks", requests]
+    rw += [SERVICES / "locks", requests] + there(SERVICES / "tasks")
     rw += [own, SERVICES / "neomoon/merge-queue", *OURS, *map(clone_of, OURS)]
     # the old container and the host write by name in these, and a link there would lead them on
     fixed = [(own, own / name) for name in ("hello", "stream", "logs", "handbacks")]
