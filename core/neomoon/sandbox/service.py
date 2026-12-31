@@ -224,10 +224,14 @@ def editor(slot, base):
     # what the host's configuration says, as in a container
     shutil.copyfile(editor_slots.screen_file(), base / "screen.json")
     ro.append(f"{base}/screen.json:{editor_slots.MOUNT}")
-    ro += [f"{file.resolve()}:/run/neomoon-roles/{file.name}" for file in files]
-    for file, place in ((trial.HOST_CONFIG, "claude-config"), (home / ".config/claude/agent.json", "claude-agent")):
-        if file.exists():
-            ro.append(f"{file.resolve()}:/run/{place}.json")
+    copies = {f"neomoon-roles/{file.name}": file for file in files}
+    copies |= {"claude-config.json": trial.HOST_CONFIG, "claude-agent.json": home / ".config/claude/agent.json"}
+    for place, file in copies.items():
+        if file.exists():  # a copy: the generation that the file belongs to may be collected
+            copy = base / "host" / place
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, copy)
+            ro.append(f"{copy}:/run/{place}")
     # by this file the launcher's programs know that they are not on the host
     (base / "nothing").touch()
     ro.append(f"{base}/nothing:/run/.containerenv")

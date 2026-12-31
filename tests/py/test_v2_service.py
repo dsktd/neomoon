@@ -412,6 +412,15 @@ class Editor(Row):
         self.assertEqual(made["env"]["NEOMOON_EDITOR"], str(self.home / "store/set"))
         self.assertIn("--add-root", self.calls[0])  # a switch and a collection do not take it from under the spec
 
+    def test_what_a_switch_brought_is_copied(self):
+        store = self.home / "store/role.json"
+        store.parent.mkdir()
+        store.write_text("{}")
+        (self.config / "neomoon/roles/trial.json").symlink_to(store)
+        ro = self.made()["ro"]
+        self.assertNotIn(str(store), " ".join(ro))  # else a collection takes it, and no start works any more
+        self.assertIn(f"{self.base}/host/neomoon-roles/trial.json:/run/neomoon-roles/trial.json", ro)
+
     def test_it_writes_all_of_claude_but_what_a_container_starts(self):
         made = self.made()
         for path in (self.claude, self.svc, self.svc / "status"):
