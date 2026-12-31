@@ -114,6 +114,22 @@ class LinkTests(unittest.TestCase):
         self.serve(there)
         self.assertEqual(link.fetch("desktop", {})["theirs"], git(other, "rev-parse", "main"))
         self.assertEqual(git(link.fetched(), "log", "--format=%s", "desktop"), "two\none")
+        git(self.repo, "fetch", "-q", str(link.fetched()), "desktop")  # as take-in does
+        self.assertEqual(git(self.repo, "log", "--format=%s", "FETCH_HEAD"), "two\none")
+
+    def test_a_round_begins_with_an_empty_repository_and_says_what_it_fetched(self):
+        there = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(there)
+        there.REPO, there.SOCKET = self.repo, link.SOCKET
+        self.serve(there)
+        old = link.fetched() / "refs/heads/retired"
+        old.write_text("x")
+        with mock.patch.object(link, "threading"), mock.patch.object(link.time, "sleep", side_effect=SystemExit), self.assertRaises(SystemExit):
+            link.loop()
+        state = json.loads((self.top / "host-commits/state.json").read_text())
+        self.assertEqual((list(state), state["desktop"]["theirs"]), (["desktop"], git(self.repo, "rev-parse", "main")))
+        self.assertTrue((link.fetched() / "refs/heads/desktop").exists())
+        self.assertFalse(old.exists())
 
     def test_nothing_that_the_clone_names_is_run(self):
         ran = self.top / "ran"

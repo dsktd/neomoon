@@ -14,6 +14,7 @@ commits within minutes (docs/host-commits.md), a role can send a role of another
                         sends it.
   link.py who           the user's agents, here and on the other hosts (what `neom-msg who` runs), as `loop`
                         last wrote them: agents.json, every 2 minutes
+  link.py check         only name what is missing here for `loop`
 
 All go through the socket of the host's unit neomoon-run, which alone reaches the other hosts and lets
 them in. It passes bytes on; git runs only here. A host sees main and no other branch. The checkout is
@@ -21,6 +22,7 @@ only read, its objects and the commit of main: no config, hook or program that i
 state.json has for each host what was fetched last, and why a fetch failed.
 """
 
+import fcntl
 import json
 import os
 import re
@@ -34,13 +36,14 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SERVICES = Path(os.environ.get("CLAUDE_SERVICES_DIR") or Path.home() / "claude/.services")
 REPO = Path(os.environ.get("REPO") or Path.home() / "claude/_tools/neomoon")
 SOCKET = SERVICES / "remote-run/sock"
+ROLES = "/opt/neomoon/roles.json"  # where nothing merged the host's own names and roles into it
 EVERY = 120
 ANSWERED = 25  # how long `loop` waits for the unit's answer to a note from a folder
 WAIT = 30  # how long the sender waits for `loop`
@@ -221,8 +224,17 @@ def put(note):
     return {"ok": f"delivered to {to}" + ("" if reads(to) else ", whose session is not reading now: it gets it when it next runs")}
 
 
+@contextmanager
+def under_way():
+    """While a note is, from its box or the unit until its sender has the answer. A handover (core/neomoon/sandbox/service.py)
+    waits for the end of it and lets no other begin, so that none is cut: the next copy finds it in its box."""
+    with open(SERVICES / "host-commits/busy", "a") as busy:
+        fcntl.flock(busy, fcntl.LOCK_SH)
+        yield
+
+
 def answer_note(s, note):
-    with s:
+    with s, under_way():
         try:
             said = put(note)
         except (OSError, subprocess.SubprocessError) as err:
@@ -283,8 +295,7 @@ def profile(key, role):
 def roles(profiles=False):
     """The roles here that have a session, in the registry's order; with PROFILES what each is there for, too,
     and whether it reads what is sent to it."""
-    file = os.environ.get("ROLES_FILE") or "/opt/neomoon-launcher/container/roles.json"
-    known = json.loads(Path(file).read_text())
+    known = json.loads(Path(os.environ.get("ROLES_FILE") or ROLES).read_text())
     if "manager" in known and (name := stored(SERVICES / "identities/agent.json").get("name")):
         known["manager"]["name"] = name  # the host gave the manager a name of its own
     return [{"key": key, "name": role.get("name") or key.capitalize(), "colour": role.get("colour")}
@@ -622,7 +633,8 @@ def carry():
                         if time.time() - entry.stat(follow_symlinks=False).st_mtime > STALE:
                             os.unlink(entry.name, dir_fd=folder)
                         elif found := REQUEST.fullmatch(entry.name):
-                            write(folder, f"{found[1]}.reply", forward(role, folder, entry.name))
+                            with under_way():
+                                write(folder, f"{found[1]}.reply", forward(role, folder, entry.name))
                             break
                     except OSError:
                         pass  # gone meanwhile, or a folder, or one that cannot be written
@@ -664,6 +676,23 @@ def fetch(host, last):
     return {"theirs": theirs, "fetched": int(time.time())}
 
 
+def missing():
+    """What `loop` lacks here, by name: without it notes, sessions or commits stay away and nothing says so."""
+    own, registry = SERVICES / "host-commits", os.environ.get("ROLES_FILE")
+    found = [] if os.access(own, os.W_OK) else [f"{own}, writable"]
+    if not any(os.access(inbox.parent, os.W_OK) for inbox in bus_dir().glob("*/inbox.jsonl")):
+        found.append(f"a role's box in {bus_dir()}, writable")
+    # the socket itself may come later: the unit makes it at its start
+    found += [str(path) for path in (SOCKET.parent, Path(registry or ROLES)) if not os.access(path, os.R_OK)]
+    found += [tool for tool in ("git", "neom-msg", "python3") if not shutil.which(tool)]
+    if (REPO / ".git").exists():
+        try:
+            main()
+        except (OSError, ValueError, IndexError) as err:
+            found.append(f"main of {REPO}: {err}")
+    return found
+
+
 def loop():
     # an editor asks for all its sessions at once: several wait
     for one in (serve_one, take_note, serve_session, serve_session, serve_session):
@@ -703,6 +732,8 @@ if __name__ == "__main__":
         sys.exit(send(sys.argv[2], sys.argv[3]))
     if sys.argv[1:] == ["who"]:
         sys.exit(who())
+    if sys.argv[1:] == ["check"]:
+        sys.exit(f"host-commits: missing: {'; '.join(lacks)}" if (lacks := missing()) else 0)
     if sys.argv[1:] != ["loop"]:
         sys.exit(__doc__)
     loop()

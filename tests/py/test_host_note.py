@@ -2,6 +2,7 @@
 of another host on a role's bus (docs/remote-run.md). The unit is a stand-in."""
 
 import isolate  # noqa: F401, I001
+import fcntl
 import importlib.util
 import json
 import os
@@ -40,6 +41,10 @@ class Notes(unittest.TestCase):
         (self.top / "bin").mkdir()
         (self.top / "bin/neom-msg").write_text(DOOR)
         (self.top / "bin/neom-msg").chmod(0o755)
+        (self.top / "host-commits").mkdir()
+        services = mock.patch.object(link, "SERVICES", self.top)
+        services.start()
+        self.addCleanup(services.stop)
         p = mock.patch.dict(os.environ, NEOMOON_BUS=str(self.bus), PATH=f"{self.top}/bin:{os.environ['PATH']}")
         p.start()
         self.addCleanup(p.stop)
@@ -172,6 +177,42 @@ class Notes(unittest.TestCase):
             {"to": "manager@laptop", "text": "hi", "commits": True, "serve": True, "role": "cal"}))
         link.carry()
         self.assertEqual(asked, [{"host": "laptop", "note": {"to": "manager", "role": "mechanic", "text": "hi"}}])
+
+    def test_a_note_that_was_not_begun_waits_while_the_service_is_handed_over(self):
+        asked = self.unit_stub()
+        folder = self.bus / "mechanic/hosts"
+        folder.mkdir()
+        request = folder / f"{'d' * 32}.json"
+        request.write_text(json.dumps({"to": "manager@laptop", "text": "hi"}))
+        with open(self.top / "host-commits/busy", "a") as busy:
+            fcntl.flock(busy, fcntl.LOCK_EX)
+            sends = threading.Thread(target=link.carry, daemon=True)
+            sends.start()
+            sends.join(0.5)
+            self.assertTrue(request.exists())
+            self.assertEqual(asked, [])
+        sends.join(10)
+        self.assertEqual((len(asked), request.exists()), (1, False))
+
+    def test_check_names_what_would_be_a_note_that_never_comes(self):
+        run = ["sh", str(CONTAINER / "services/host-commits/run"), "check"]
+        roles = self.top / "roles.json"
+
+        def check():
+            env = {**os.environ, "CLAUDE_SERVICES_DIR": str(self.top), "ROLES_FILE": str(roles), "REPO": str(self.top / "repo")}
+            return subprocess.run(run, env=env, capture_output=True, text=True, timeout=20)
+
+        (self.top / "repo/.git").mkdir(parents=True)
+        done = check()
+        self.assertEqual(done.returncode, 1)
+        for lack in ("a role's box", "remote-run", "roles.json", "main of"):
+            self.assertIn(lack, done.stderr)
+        for path in (self.bus / "mechanic/inbox.jsonl", roles):
+            path.write_text("{}")
+        (self.top / "remote-run").mkdir()
+        (self.top / "repo/.git/packed-refs").write_text(f"{'a' * 40} refs/heads/main\n")
+        done = check()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
 
     def test_a_refusal_says_why_without_its_escapes(self):
         done, _ = self.send("manager@laptop", "hi", answer={"refused": "laptop: \x1b[31mno"})

@@ -1,6 +1,9 @@
 #!/usr/bin/env sh
 # host-commits: the launcher's commits and the roles' notes travel between the user's hosts (link.py,
 # docs/host-commits.md, docs/remote-run.md). Idle until the host names another one. No port, no model.
+# Started in its folder by claude-services, or by 2.0 with the code elsewhere (core/neomoon/sandbox/service.sh).
+# `run check` only names what is missing.
 set -u
-cd "$(dirname "$0")" || exit
-exec python3 -I ./link.py loop
+# the roles' names, merged as a container's start does it, where nothing has done so
+[ -n "${ROLES_FILE:-}" ] || [ ! -e /opt/neomoon/roles-merge.sh ] || . /opt/neomoon/roles-merge.sh
+exec python3 -I "$(dirname "$0")/link.py" "${1:-loop}"
