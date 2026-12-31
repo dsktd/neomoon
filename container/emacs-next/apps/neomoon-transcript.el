@@ -2213,15 +2213,15 @@ It is in the node's data, so that another width draws the table again."
   "What an agent said to another one, as a reply is drawn.
 Who said it is the stored sender, whatever the text claims, and no widget in it
 acts: a press would be your word.  It has an arrow for its dot, in the colour of
-who got it, whose name is left of that where several agents are read together
-(the user, 12-31)."
+who got it, whose name is left of that, in a chat as in the timeline (the user,
+12-31)."
   (pcase-let ((`(,_ ,b ,at ,room ,lead ,span ,from ,to) data))
     (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar))) (neomoon-widget-context nil) (neomoon-md-room (or room neomoon-md-room))
-          (neomoon-transcript--receiver (and neomoon-transcript-owner (neomoon-transcript--receiver-of to))))
+          (neomoon-transcript--receiver (neomoon-transcript--receiver-of to)))
       (neomoon-transcript--said (concat (neomoon-md-render (or (alist-get 'text b) "")) "\n") (neomoon-role-colour from) at lead
-                                (if neomoon-transcript-owner (neomoon-transcript--from-to from to) (neomoon-transcript--name from))
+                                (neomoon-transcript--from-to from to)
                                 nil (and (or at (memq lead '(name gap)))
-                                         (neomoon-transcript--sign-to to (if (and neomoon-transcript-owner (not neomoon-transcript--receiver)) :dot :to)))))))
+                                         (neomoon-transcript--sign-to to (if neomoon-transcript--receiver :to :dot)))))))
 
 (defun neomoon-transcript--draw-aside (data _role)
   "What the role said before a command, muted: claude gives only its gist."
@@ -2465,7 +2465,7 @@ when nothing goes on without the user."
                 (pcase kind
                   ("dns" '(offline "no DNS" "sends again when it is back"))
                   ("route" '(offline "no route to the API" "sends again when it is back"))
-                  ("api" (list 'api-down answers "sends again later"))
+                  ("api" (list 'api-down answers "sends it later"))
                   ("limit" '(limit "the usage limit is reached"))
                   ("auth" '(signed-out "sign in again"))
                   (_ (list 'api-error (if status answers "no answer from the API")))))

@@ -236,7 +236,6 @@ or one that waits for the user."
 (defun neomoon-timeline--nodes (id)
   "The nodes (KEY ROLE . DATA) of the timeline ID, DATA as in a transcript.
 Its parts are in the order of a transcript's."
-  (setq-local neomoon-transcript-tokens neomoon-transcript-tokens-several)   ; what is typed is dressed outside a draw too
   (append (neomoon-timeline--chat id) (neomoon-timeline--below id)))
 
 (defun neomoon-timeline--below (id)
