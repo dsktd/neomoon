@@ -85,7 +85,7 @@ use std::time::Duration;
 use serde_json::Value;
 use serde_json::json;
 
-use super::broker::tail;
+use super::text::tail;
 use super::caps;
 use super::caps::Kind;
 use super::caps::Line;

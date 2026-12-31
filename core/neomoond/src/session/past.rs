@@ -20,7 +20,7 @@ use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
-use super::broker::fifo_user;
+use super::text::fifo_user;
 use super::cut;
 use super::docs::Doc;
 use super::shim::serve as serve_doc;

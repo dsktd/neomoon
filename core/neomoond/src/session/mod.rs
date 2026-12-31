@@ -21,6 +21,7 @@ pub mod rotate;
 pub mod safe;
 pub mod shim;
 pub mod state;
+pub mod text;
 pub mod trouble;
 
 use std::fs;

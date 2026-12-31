@@ -19,8 +19,7 @@ use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
-use super::broker::{fifo_user, fifo_users};
-use super::broker::tail;
+use super::text::{fifo_user, fifo_users, tail};
 use super::trouble::Kind as TroubleKind;
 use super::trouble::Trouble;
 
