@@ -3,8 +3,9 @@
 
   neom-turn -- <command> [<argument> ...]
 
-One build runs at a time on a host. The command runs in the place of this program, so its output, exit code and
-signals are its own. Inside another turn it runs at once. While it waits, one line on stderr says for what.
+One build runs at a time on a host. The command runs in the place of this program, below neomoon-track where that is
+beside it: so the board shows the build and what it waits for, and its output and exit code are its own. Inside another
+turn it runs at once. While it waits, one line on stderr says for what.
 
 Pueue on the host gives the order and the pause, and the file locks/build.lock lets one build run: only this program
 takes it, after its place has come. Where the queue does not answer, the lock alone is waited for.
@@ -35,6 +36,7 @@ TICKET = re.compile(r"[a-z][a-z0-9-]{0,19}-[0-9a-f]{8}")
 MOST = 50  # builds in the queue; any more go by the lock alone
 ANSWER_S = 300  # so long the host may take to answer, and so often a ticket that waits is asked for again
 NO_QUEUE = "this host has no queue"
+TRACK = Path(__file__).resolve().parents[1] / "cmd/neomoon-track"
 
 
 class Refused(Exception):
@@ -238,6 +240,9 @@ def run(command):
         signal.signal(signal.SIGINT, signal.SIG_DFL)
     outer = os.environ.get("NEOMOON_TURN", "")
     if not (TICKET.fullmatch(outer) and held(outer)):
+        if "NEOMOON_TRACK" not in os.environ and TRACK.exists():
+            me = [sys.executable, "-I", os.path.realpath(__file__), "--", *command]
+            os.execv(sys.executable, [sys.executable, "-I", str(TRACK), "--title", " ".join(command)[:80], "--", *me])
         try:
             os.environ["NEOMOON_TURN"] = take_turn()
         except OSError as error:

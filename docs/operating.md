@@ -735,7 +735,8 @@ folder does not start. The containers of 1.0 see it only if you mount a folder t
 
 Every build runs as `neom-turn -- <command>` (`container/shims/neom-turn`), on the host, in a container and in a 2.0 sandbox: the
 image's, `neomoon-v2-add`, the build of each landing and what the roles build. It waits for its place in `builds`, says in one line for
-what, and then is the command itself: output, exit code and signals are the command's. Inside another turn it runs at once.
+what, and then is the command itself, below `container/cmd/neomoon-track`: output and exit code are the command's, and the board shows
+the build and what it waits for where the role can write to `~/claude/.services/tasks`. Inside another turn it runs at once.
 
 ```nu
 neomoon-pueue status --group builds           # who builds and who waits: <role or host>-<number>

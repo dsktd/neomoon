@@ -29,7 +29,9 @@ class Turn(unittest.TestCase):
         (self.home / "bin").mkdir()
         (self.home / "bin/neomoon-pueue").write_text(PUEUE)
         (self.home / "bin/neomoon-pueue").chmod(0o755)
-        self.env = {"HOME": tmp.name, "PATH": f"{self.home}/bin:{os.environ['PATH']}"}
+        self.env = {"HOME": tmp.name, "PATH": f"{self.home}/bin:{os.environ['PATH']}", "NEOMOON_DAEMON": f"{self.home}/bin/daemon"}
+        (self.home / "bin/daemon").write_text('#!/bin/sh\nprintf "%s\\n" "$*" >>"$HOME/told"\n')
+        (self.home / "bin/daemon").chmod(0o755)
         self.builds = self.home / "claude/.services/locks/builds"
 
     def start(self, *args, **more):
@@ -52,7 +54,18 @@ class Turn(unittest.TestCase):
 
     def test_the_command_is_as_it_would_be_alone(self):
         self.assertEqual(self.turn("--", "sh", "-c", "echo a; echo b >&2; exit 37"), (37, "a\n", "b\n"))
-        self.assertEqual(self.turn("--", "sh", "-c", "kill -TERM $$")[0], -signal.SIGTERM)
+        self.assertEqual(self.turn("--", "sh", "-c", "kill -TERM $$")[0], 128 + signal.SIGTERM)
+
+    def test_a_build_and_its_wait_are_a_task_of_the_board(self):
+        """What starts a build tells of it, in a sandbox too: no service could see the processes in there."""
+        first = self.start("--", "sh", "-c", "touch $HOME/on; sleep 6")
+        while not (self.home / "on").exists():
+            time.sleep(0.05)
+        self.turn("--", "sh", "-c", "echo built", PATH=os.environ["PATH"], CLAUDE_ROLE="manager")
+        first.communicate(timeout=30)
+        told = (self.home / "told").read_text()
+        self.assertRegex(told, r"task start cmd-\S+ cmd sh -c echo built pid ")
+        self.assertIn("note neom-turn: waits for the build that runs", told)
 
     def test_a_turn_inside_a_turn_runs_at_once(self):
         self.assertEqual(self.turn("--", sys.executable, "-I", str(TURN), "--", "echo", "in"), (0, "in\n", ""))
