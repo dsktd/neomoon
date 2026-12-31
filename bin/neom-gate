@@ -282,14 +282,17 @@ def next_check(root, only=None):
 def gateway_say(root, only=None):
     """The remote's say reaches a role (go test -run TestRemoteSay in container/neomoon-gateway): when the gateway
     or tests/contract changed, or always without `only`. The Elisp side of the same contract is in the ERT of the
-    new tree (neomoon-remote-test.el). Skipped, with no failure, when go is missing."""
+    new tree (neomoon-remote-test.el). Without go it comes from nix; with neither it is a failure, never a pass."""
     gw = Path(root) / "container/neomoon-gateway"
-    if not (gw / "remotesay_test.go").is_file() or not shutil.which("go"):
+    if not (gw / "remotesay_test.go").is_file():
         return []
     if only is not None and not any(p.relative_to(root).parts[:2] in (("container", "neomoon-gateway"), ("tests", "contract"))
                                     for p in only):
         return []
-    p = subprocess.run(["go", "test", "-count=1", "-run", "^TestRemoteSay", "."], cwd=gw, capture_output=True, text=True, env={**os.environ, "CGO_ENABLED": "0"})
+    if not (shutil.which("go") or shutil.which("nix")):
+        return ["remote say not tested: go and nix are missing"]
+    go = ["go"] if shutil.which("go") else ["nix", "shell", "nixpkgs#go", "-c", "go"]
+    p = subprocess.run([*go, "test", "-count=1", "-run", "^TestRemoteSay", "."], cwd=gw, capture_output=True, text=True, env={**os.environ, "CGO_ENABLED": "0"})
     return [f"remote say (go test TestRemoteSay) failed: {(p.stdout + p.stderr).strip()[-600:]}"] if p.returncode else []
 
 
