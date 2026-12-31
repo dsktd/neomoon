@@ -387,6 +387,15 @@
     (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 5 30 3300))   ; 1.3 s
     (should (= n 1))))
 
+(ert-deftest neomoon-confirm-a-hold-ends-when-another-button-takes-its-place ()
+  "\"Stop Ant\" becomes \"Stop Bee\" under the pointer as Ant's turn ends."
+  (neomoon-confirm-test--with 'hold
+    (neomoon-confirm-down (neomoon-confirm-test--ev 'down-mouse-1 4 30 1000))
+    (delete-region 3 (point-max))
+    (insert (neomoon-widget-button "Bees" 'danger (lambda () (cl-incf n)) :confirm 'hold))
+    (neomoon-confirm-up (neomoon-confirm-test--ev 'mouse-1 4 30 2500))
+    (should (= n 0))))
+
 ;; The user, 12-24: a hold acts as soon as it is full; sliding off or letting go before cancels it.
 (ert-deftest neomoon-confirm-a-hold-acts-when-full-without-a-release ()
   (neomoon-confirm-test--with 'hold

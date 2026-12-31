@@ -33,11 +33,12 @@
          (dolist (b '("*nm:timeline*" "*nm:compose timeline/main*"))
            (when (get-buffer b) (let ((kill-buffer-hook nil)) (kill-buffer b))))
          (neomoon-sched-cancel '(neomoon-talk-compose "timeline/main"))
+         (neomoon-sched-cancel 'neomoon-transcript-blocked)
          (delete-directory neomoon-root t)))))
 
 (defun neomoon-timeline-test--keys ()
   "The nodes of the flow, without the rows between its parts."
-  (seq-difference (mapcar #'car neomoon-view--cells) '("compose:room" "rule:chat" "rule")))
+  (seq-difference (mapcar #'car neomoon-view--cells) '("blocked" "compose:room" "rule:chat" "rule")))
 
 (defun neomoon-timeline-test--node (key)
   "What the node KEY shows."
@@ -127,6 +128,70 @@
         (cl-letf (((symbol-function 'neomoon-shim-earlier) (lambda (role turn _) (setq asked (list role turn)))))
           (goto-char (neomoon-view-pos "bee/earlier")) (search-forward "earlier") (neomoon-widget-press))
         (should (equal asked '("bee" "t0")))))))
+
+;; Who is busy
+
+(defmacro neomoon-timeline-test--at (time &rest body)
+  "Run BODY in the timeline at TIME, a variable `now', `room' columns wide.
+`stopped' has whose turn was, the last first."
+  (declare (indent 1))
+  `(let ((now ,time) (room 120) (clock (symbol-function 'float-time)) stopped)
+     (cl-letf (((symbol-function 'float-time) (lambda (&optional at) (if at (funcall clock at) now)))
+               ((symbol-function 'neomoon-widget-room) (lambda () room))
+               ((symbol-function 'neomoon-transcript--blocked-seen-p) (lambda () t))
+               ((symbol-function 'neomoon-op-interrupt) (lambda (role) (push role stopped))))
+       (neomoon-timeline-test--with ,@body))))
+
+(defun neomoon-timeline-test--idle (role)
+  "End ROLE's turn."
+  (neomoon-state-apply (concat "session/" role) 'set '("session" "state") "idle")
+  (neomoon-state-apply (concat "session/" role) 'set '("turns") '(((id . "t1") (state . "done") (started . 100.0))))
+  (neomoon-state-flush))
+
+(defun neomoon-timeline-test--press (key label)
+  "Press the button LABEL of the node KEY."
+  (goto-char (neomoon-view-pos key))
+  (search-forward label) (backward-char)
+  (neomoon-widget-press))
+
+(ert-deftest neomoon-timeline-one-line-says-who-is-busy-and-stops-the-one-it-names ()
+  (neomoon-timeline-test--at 190.0
+    (should (string-match-p "Ant 1m30s +Stop.Ant.*Bee 1m30s +Stop.Bee" (neomoon-timeline-test--node "blocked")))
+    ;; it counts by itself, that line alone
+    (setq now 195.0 neomoon-view-drawn nil)
+    (cl-letf (((symbol-function 'neomoon-view-render) (lambda () (ert-fail "a whole draw"))))
+      (neomoon-transcript--blocked-tick))
+    (should (string-match-p "Ant 1m35s.*Bee 1m35s" (neomoon-timeline-test--node "blocked")))
+    (should (gethash 'neomoon-transcript-blocked neomoon-sched--pending))
+    ;; a second press is one still when the line was drawn again between
+    (neomoon-timeline-test--press "blocked" "Stop Bee")
+    (should-not stopped)
+    (setq now 196.0) (neomoon-transcript--blocked-tick)
+    (neomoon-timeline-test--press "blocked" "Stop Bee")
+    (should (equal stopped '("bee")))
+    ;; who is done or off is not in it; with nobody it is blank, and no line moves
+    (let ((lines (count-lines (point-min) (point-max))))
+      (neomoon-timeline-test--idle "bee")
+      (should (string-match-p "Ant" (neomoon-timeline-test--node "blocked")))
+      (should-not (string-match-p "Bee" (neomoon-timeline-test--node "blocked")))
+      (neomoon-timeline-test--idle "ant")
+      (should (string-blank-p (neomoon-timeline-test--node "blocked")))
+      (should (= lines (count-lines (point-min) (point-max)))))
+    (neomoon-sched-cancel 'neomoon-transcript-blocked)
+    (neomoon-transcript--blocked-tick)
+    (should-not (gethash 'neomoon-transcript-blocked neomoon-sched--pending))
+    (neomoon-timeline-test--session "bee" '("u0" "user" 120.0 "to bee"))
+    (neomoon-timeline-toggle "bee")
+    (should (string-blank-p (neomoon-timeline-test--node "blocked")))))
+
+(ert-deftest neomoon-timeline-a-narrow-busy-line-never-folds-who-waits-for-you ()
+  (neomoon-timeline-test--at 190.0
+    (neomoon-timeline-test--session "cat" '("u0" "user" 90.0 "to cat"))
+    (neomoon-timeline-test--asks "cat" '("p1" 180.0 "rm cats"))
+    (pcase-dolist (`(,columns ,shown) '((120 "Ant.*Bee.*Cat 10s.*you.*Stop.Cat\\'") (80 "Ant.*Cat.*you.*\\+1\\'") (50 "\\`Cat.*you.*\\+2\\'")))
+      (setq room columns)
+      (neomoon-view-render)
+      (should (string-match-p shown (neomoon-timeline-test--node "blocked"))))))
 
 ;; What waits on you
 
@@ -312,6 +377,26 @@
             (neomoon-timeline-test--session "bee" '("b2" "text" 2000.0 "below"))
             (neomoon-timeline-test--type "<escape> r")
             (should (= above (row "ant/a13"))) (should (= below (row "ant/a14")))))))))
+
+(ert-deftest neomoon-timeline-what-waits-behind-a-turn-is-below-the-busy-line ()
+  "As in the chat; and the card under the last message takes the free rows all the same."
+  (neomoon-timeline-test--saying
+    (cl-flet ((rows () (nth 2 (nth 1 (neomoon-view-cell "compose:room"))))
+              (below (key) (cdr (member key (mapcar #'car neomoon-view--cells)))))
+      (should (equal (below "ant/a2") '("blocked" "compose:room" "rule")))
+      (goto-char (neomoon-view-pos "ant/a2"))
+      (let ((free (rows)))
+        (neomoon-timeline-test--type "r")
+        (should (equal (below "ant/a2") '("compose:head" "compose" "compose:foot" "blocked" "compose:room" "rule")))
+        (should (= (rows) (- free 2)))
+        (neomoon-embed--fit)
+        (should (= (rows) (- free 2)))
+        (neomoon-timeline-test--type "<escape> r")
+        (should (= (rows) free)))
+      (neomoon-timeline-test--idle "ant")
+      (neomoon-ui-set "ops" '(((id . "a") (role . "ant") (op . "say") (text . "to one at rest") (state . pending))
+                              ((id . "b") (role . "bee") (op . "say") (text . "to a busy one") (state . pending))))
+      (should (equal (below "ant/a2") '("op:a" "blocked" "op:b" "compose:room" "rule"))))))
 
 (provide 'neomoon-timeline-test)
 ;;; neomoon-timeline-test.el ends here

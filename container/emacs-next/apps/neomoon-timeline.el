@@ -9,7 +9,7 @@
 
 ;; What you and the agents of this host said, in one order, drawn as in a transcript
 ;; (`neomoon-transcript'), your own messages with whom they are for.  You answer one on the
-;; card of `neomoon-embed'.  Below them is what every agent asks, the ones that are off too,
+;; card of `neomoon-embed'.  Below them is one line with who is busy, then what every agent asks, the ones that are off too,
 ;; oldest first (`neomoon-inbox--middle-several').  Commands and Live are not here, and reading
 ;; here moves no read mark.
 ;;
@@ -37,6 +37,10 @@
   "The agents the timeline ID shows."
   (let ((on (assq 'on (neomoon-get (neomoon-timeline--key id)))) (roles (neomoon-timeline--roles)))
     (if on (seq-filter (lambda (r) (member r (cdr on))) roles) roles)))
+
+(defun neomoon-timeline--name (role)
+  "The name of ROLE in its colour."
+  (propertize (neomoon-role-name role) 'face (neomoon-transcript-face 'speaker (neomoon-role-colour role))))
 
 ;;;; Nodes
 
@@ -116,6 +120,57 @@ One just sent is a message of ITEMS once its session has it."
 
 (put 'timeline 'neomoon-embed-card #'neomoon-timeline--about)
 
+;;;; Who is busy
+
+(defvar neomoon-timeline--stops (make-hash-table :test #'equal)
+  "The Stop button of each agent, by its name.
+The line is drawn each second: with a new button in it a second press of RET
+would be a first one again.")
+
+(defun neomoon-timeline--stop (role)
+  "The button that stops the turn of ROLE, and says so."
+  (let ((name (neomoon-role-name role)))
+    (with-memoization (gethash (cons role name) neomoon-timeline--stops)
+      (neomoon-widget-button (concat "Stop " name) 'danger (lambda () (neomoon-op-interrupt role)) :confirm 'hold))))
+
+(defun neomoon-timeline--busy (&rest _)
+  "The line of who is busy here as it is now, (NODE . COUNTS).
+NODE is (nil busy ROOM (ROLE KIND SECS STOP RETRY STUCK) ...), of the agents
+that show."
+  (let ((agents (cl-loop for role in (neomoon-timeline--on neomoon-view-arg)
+                         for info = (neomoon-transcript--blocked role)
+                         when info collect (pcase-let (((map :kind :secs :retry :stuck) info))
+                                             (list role kind secs (and (neomoon-talk-interruptible-p role) t) retry stuck)))))
+    (cons `(nil busy ,(neomoon-widget-room) ,@agents) (seq-some #'caddr agents))))
+
+(put 'timeline 'neomoon-transcript-blocked #'neomoon-timeline--busy)
+
+(defun neomoon-timeline--draw-busy (data _role)
+  "One line with who is busy, for how long, and a Stop for each; blank with nobody.
+Where they do not fit the last ones are a number, but never the only one left
+or one that waits for the user."
+  (pcase-let* ((`(,_ ,room . ,agents) data) (left (- room (neomoon-transcript-token :cols :speaker) 4)) (folded 0)
+               (parts (cl-loop for (role kind secs stop retry stuck) in agents collect
+                               (cons kind (string-join
+                                           (delq nil (list (concat (neomoon-timeline--name role) (and secs (concat " " (neomoon-transcript--span secs))))
+                                                           (and (not (memq kind '(tool agent thinking busy))) (neomoon-transcript--blocked-chip kind stuck))
+                                                           (and stop (neomoon-timeline--stop role))
+                                                           (and retry (neomoon-widget-button (concat "Retry " (neomoon-role-name role)) 'primary
+                                                                                             (lambda () (neomoon-op-say role neomoon-transcript-retry-text))))))
+                                           " ")))))
+    (while-let (((cdr parts)) ((> (cl-loop for (_ . text) in parts sum (+ 2 (string-width text))) left))
+                (part (cl-find 'you parts :key #'car :test-not #'eq :from-end t)))
+      (setq parts (remq part parts) folded (1+ folded)))
+    (when (seq-some #'caddr agents) (neomoon-transcript--blocked-arm))
+    (neomoon-transcript-logged
+     (concat (mapconcat #'cdr parts "  ")
+             (and (> folded 0) (propertize (format "  +%d" folded) 'face (neomoon-transcript-face 'note))) "\n")
+     (neomoon-transcript-colour :busy) nil nil nil (neomoon-transcript-token :cols :speaker))))
+
+(neomoon-transcript-register 'busy 'chat "who is busy, of several" #'neomoon-timeline--draw-busy)
+
+;;;; The parts
+
 (defun neomoon-timeline--nodes (id)
   "The nodes (KEY ROLE . DATA) of the timeline ID, DATA as in a transcript.
 Its parts are in the order of a transcript's."
@@ -132,28 +187,30 @@ Its parts are in the order of a transcript's."
   "The nodes of the messages of the timeline ID, with the card and its room.
 The newest are drawn, as many as in a transcript's chat, and a row for the
 rest; what arrives does not push out what a window reads.  What you sent and no
-session has yet comes last."
+session has yet comes last, below who is busy when its agent is."
   (let* ((items (sort (mapcan (lambda (r) (copy-sequence (neomoon-timeline--items r))) (neomoon-timeline--on id)) #'car-less-than-car))   ; stable
          (hidden (max 0 (- (length items) (or neomoon-transcript-limit neomoon-transcript-viewport))))
          (keep (list (and (> hidden 0) (neomoon-timeline--reader-first)) (neomoon-timeline--answered items)))
          (hidden (min hidden (or (cl-position-if (lambda (i) (member (neomoon-timeline--item-key i) keep)) items) hidden)))
-         (first t) clock)
+         (first t) clock said behind)   ; BEHIND: your messages that wait for a turn to end
+    (dolist (item (nthcdr hidden items))
+      (pcase-let* ((`(,_ ,role ,kind ,b ,at) item) (time (neomoon-transcript--clock at))
+                   (at (and (not (equal time clock)) at)) (lead (if first 'name 'gap))   ; each says whose it is
+                   (node (cl-list* (neomoon-timeline--item-key item) role
+                                   (pcase kind
+                                     ('earlier `(earlier ,b))
+                                     ('user `(user ,b ,at ,lead nil to))
+                                     (_ (neomoon-transcript--text-data role b at lead))))))
+        (setq first nil clock (or time clock))
+        (if (and (eq kind 'user) (alist-get 'queued b)) (push node behind) (push node said))))
+    (dolist (r (neomoon-op-list))
+      (when-let* ((role (alist-get 'role r)) ((member role (neomoon-timeline--on id))) ((not (neomoon-transcript--click-p r))))
+        (let* ((busy (neomoon-transcript--busy-p role))
+               (node (list (concat "op:" (alist-get 'id r)) role 'op r (and busy (neomoon-transcript--op-waits-p r) t) 'to)))
+          (if (and busy (not (alist-get 'taken r))) (push node behind) (push node said)))))
     (neomoon-embed-card-nodes
-     (append
-      (and (> hidden 0) `(("more" nil more ,hidden chat)))
-      (cl-loop for item in (nthcdr hidden items)
-               collect
-               (pcase-let* ((`(,_ ,role ,kind ,b ,at) item) (time (neomoon-transcript--clock at))
-                            (at (and (not (equal time clock)) at)) (lead (if first 'name 'gap)))   ; each says whose it is
-                 (setq first nil clock (or time clock))
-                 (cl-list* (neomoon-timeline--item-key item) role
-                           (pcase kind
-                             ('earlier `(earlier ,b))
-                             ('user `(user ,b ,at ,lead nil to))
-                             (_ (neomoon-transcript--text-data role b at lead))))))
-      (cl-loop for r in (neomoon-op-list) for role = (alist-get 'role r)
-               when (and (member role (neomoon-timeline--on id)) (not (neomoon-transcript--click-p r)))
-               collect (list (concat "op:" (alist-get 'id r)) role 'op r nil 'to)))
+     (append (and (> hidden 0) `(("more" nil more ,hidden chat))) (nreverse said)
+             (list (cons "blocked" (car (neomoon-timeline--busy)))) (nreverse behind))   ; always there: nothing moves as a turn starts or ends
      (lambda (role) (neomoon-timeline--unsent id role)))))
 
 (defun neomoon-timeline--earlier (role turn)
@@ -173,7 +230,7 @@ session has yet comes last."
               "\n")
       (neomoon-role-colour role) nil 'gap (neomoon-role-name role)))
     (`(,role . ,data)
-     (let ((neomoon-transcript-owner (and role (propertize (neomoon-role-name role) 'face (neomoon-transcript-face 'speaker (neomoon-role-colour role))))))
+     (let ((neomoon-transcript-owner (and role (neomoon-timeline--name role))))
        (neomoon-transcript--draw data role)))))
 
 ;;;; View
@@ -184,7 +241,7 @@ The agents it shows, who is there, what all of them ask, and what a widget shows
   (append (list (list (neomoon-timeline--key id)))
           (mapcar #'list '("ui/folds" "ui/ops" "ui/widgets" "ui/shape" "widget-repairs"))
           (mapcan (lambda (role) (list (list (concat "ui/shim/" role)) (list (concat "session/" role) 'permissions))) (neomoon-timeline--roles))
-          (mapcan (lambda (role) (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(older blocks))) (neomoon-timeline--on id))))
+          (mapcan (lambda (role) (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(older blocks turns session))) (neomoon-timeline--on id))))
 
 (defvar-local neomoon-timeline--followed nil "(ON . ALL): the agents this buffer is drawn again for.")
 

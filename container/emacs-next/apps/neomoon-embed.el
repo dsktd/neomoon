@@ -269,7 +269,7 @@ NOTE gives for the receiver why a message would not go, as
   (if (not neomoon-embed-on) nodes
     (setq-local neomoon-view-draw-function #'neomoon-embed--draw)
     (add-hook 'post-command-hook #'neomoon-embed--track nil t)
-    (let* ((last (car (last nodes))) (role (and neomoon-embed--place (neomoon-embed--role)))
+    (let* ((last (or (cl-find-if #'neomoon-embed--said-p nodes :from-end t) (car (last nodes)))) (role (and neomoon-embed--place (neomoon-embed--role)))
            ;; the message can be gone, with its agent or its session: the draft is then written at the end
            (under (and role (or (assoc neomoon-embed--place nodes) last)))
            (card (and role `(("compose:head" ,role compose-edge top) ("compose" ,role compose card)
@@ -286,7 +286,8 @@ NOTE gives for the receiver why a message would not go, as
     (setq neomoon-embed--rows (max 1 (count-screen-lines (car bounds) (1+ (cdr bounds)) nil window)))
     (neomoon-view-node-update
      "compose:room" (list nil 'compose-room
-                          (neomoon-embed--free (equal "compose:room" (car (cadr (member (neomoon-view-cell "compose:foot") neomoon-view--cells)))))))))
+                          (neomoon-embed--free (cl-loop for (key data) in (cdr (member (neomoon-view-cell "compose:foot") neomoon-view--cells))
+                                                        never (neomoon-embed--said-p (cons key data)) until (equal key "compose:room")))))))
 
 (defun neomoon-embed--message ()
   "The cell of the message at point.

@@ -1192,8 +1192,8 @@ hint opens the echo area's row, which moves the text (12-26)."
 
 (defun neomoon-confirm--share (end)
   "How far the press ending at the posn END got, 1 or more to confirm."
-  (pcase-let ((`(,kind ,t0 ,x0 ,win ,pos . ,_) neomoon-confirm--down))
-    (cond ((not (eq (posn-window end) win)) 0)
+  (pcase-let ((`(,kind ,t0 ,x0 ,win ,pos ,text . ,_) neomoon-confirm--down))
+    (cond ((not (and (eq (posn-window end) win) (equal text (neomoon-confirm--text win pos)))) 0)   ; a draw can put another there
           ((eq kind 'hold)
            (if (eq (get-text-property (or (posn-point end) 0) 'neomoon-widget-act (window-buffer win))
                    (get-text-property pos 'neomoon-widget-act (window-buffer win)))
