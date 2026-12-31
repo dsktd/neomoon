@@ -3,8 +3,9 @@
 # usage.sqlite (usage-db), agents.sqlite (agentstats) and the metrics store as live dashboards, plus the
 # status service's live /status.json (Infinity datasource), at /graphs/ through the proxy.
 # Everything is provisioned from provisioning/ and dashboards/ next to this
-# script (copied from the wrapper on every start of the container); state
-# (grafana.db, logs, the plugin link) stays under this directory.
+# script (copied from the wrapper on every start of the container). grafana.db holds nothing else, so it is
+# made anew in memory at every start and never keeps a folder or source that is gone; the logs and the
+# plugin links stay under this directory.
 # Config is all GF_* environment variables: the proxy passes /graphs/ through
 # unstripped (the keep-prefix marker; stripped, serve_from_sub_path redirected
 # / to /graphs/ forever) and root_url makes Grafana's own links carry the prefix. Access is anonymous
@@ -19,7 +20,9 @@ here=$(pwd)
 # grafana into the persistent profile (`nix profile upgrade --profile /nix/var/nix/profiles/default grafana`),
 # the plugin as a GC-rooted link (delete plugins/frser-sqlite-datasource to fetch the current one)
 command -v grafana >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#grafana || exit
-mkdir -p plugins data logs
+data=/dev/shm/neomoon-graphs
+rm -rf data "$data"
+mkdir -p plugins logs "$data"
 for p in frser-sqlite-datasource yesoreyeram-infinity-datasource; do
   [ -e plugins/$p ] || nix build --out-link plugins/$p nixpkgs#grafanaPlugins.$p || exit
 done
@@ -46,7 +49,7 @@ AGENTS_DB=${AGENTS_DB:-$HOME/claude/.services/agentstats/agents.sqlite}
 [ -e "$AGENTS_DB" ] || AGENTSTATS_DB=$AGENTS_DB python3 -I "$here/../agentstats/collect.py" once
 export GRAPHS_DB GRAPHS_DASHBOARDS KEYBOARD_DB METRICS_DB AGENTS_DB
 
-export GF_PATHS_DATA=$here/data GF_PATHS_LOGS=$here/logs GF_PATHS_PLUGINS=$here/plugins GF_PATHS_PROVISIONING=$here/provisioning
+export GF_PATHS_DATA=$data GF_PATHS_LOGS=$here/logs GF_PATHS_PLUGINS=$here/plugins GF_PATHS_PROVISIONING=$here/provisioning
 export GF_SERVER_HTTP_ADDR=127.0.0.1 GF_SERVER_HTTP_PORT=${PORT:-8423}
 export GF_SERVER_ROOT_URL="http://127.0.0.1:8080/graphs/" GF_SERVER_SERVE_FROM_SUB_PATH=true
 export GF_AUTH_BASIC_ENABLED=false GF_AUTH_ANONYMOUS_ENABLED=true GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer GF_AUTH_DISABLE_LOGIN_FORM=true
