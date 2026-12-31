@@ -32,7 +32,7 @@
     :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :card (err bg 0.14) :compose (you bg 0.12) :receiver 0.16))
   "The tokens of option 7: columns, folds, glyphs, palette roles, tints.
 A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.
-:name has room for `NAME › NAME'.
+:name has room for `NAME ‹ NAME'.
 :receiver is the RATIO of a role's own colour, which no palette has.")
 
 (defvar neomoon-region-shape)

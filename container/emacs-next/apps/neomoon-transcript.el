@@ -2112,13 +2112,15 @@ when given, is the gutter's instead."
                                      (if (memq lead '(name gap)) name "") (neomoon-transcript-token :cols :speaker))))
 
 (defun neomoon-transcript--from-to (from to &optional whole)
-  "The name on a message of FROM, a role or `you', to the role TO.
-It is cut to its column unless WHOLE."
+  "The names on a message of FROM, a role or `you', to the role TO: `TO ‹ FROM'.
+Who speaks is next to the text, as the last name reads as the speaker (the
+user, 12-31).  Unless WHOLE they are cut to their column, TO first."
   (let* ((part (lambda (text colour) (propertize text 'face (neomoon-transcript-face 'speaker colour t))))
          (colour (if (eq from 'you) (neomoon-transcript-colour :you) (neomoon-role-colour from)))
-         (name (concat (funcall part (concat (if (eq from 'you) "You" (neomoon-role-name from)) " › ") colour)
-                       (funcall part (neomoon-role-name to) (neomoon-role-colour to)))))
-    (if whole name (truncate-string-to-width name (neomoon-transcript-token :cols :name) nil nil t))))
+         (who (concat " ‹ " (if (eq from 'you) "You" (neomoon-role-name from)))) (to-name (neomoon-role-name to))
+         (room (max 2 (- (neomoon-transcript-token :cols :name) (string-width who)))))
+    (concat (funcall part (if whole to-name (truncate-string-to-width to-name room nil nil t)) (neomoon-role-colour to))
+            (funcall part who colour))))
 
 (defconst neomoon-transcript--about-re "^\\[about [^\n]+: \"[^\"\n]*\"\\]$" "A line of `neomoon-transcript-about'.")
 
