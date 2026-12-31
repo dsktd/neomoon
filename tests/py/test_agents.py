@@ -1,4 +1,4 @@
-"""The list of the user's agents, here and on the other hosts: `neom-msg who`
+"""The list of the user's agents, here and on the other hosts: `neom-msg who` and the prompt of a role on 2.0
 (docs/remote-run.md, "Who is there"). Both ends are link.py, each with folders of its own; the unit is a stand-in."""
 
 import isolate  # noqa: F401, I001
@@ -172,6 +172,19 @@ class Agents(unittest.TestCase):
                 self.assertIn('mechanic@laptop: "Operator (he/him), Operator"\n  looks after: "The laptop"\n', out)
                 self.assertIn("mechanic (you): ", out)
 
+    def prompt(self):
+        trial = load("trial", "core/neomoon/sandbox/trial.py")
+        trial.SERVICES = self.here.SERVICES
+        return trial.colleagues("mechanic", self.top).read_text()
+
+    def test_the_prompt_of_a_role_names_the_others(self):
+        self.assertIn("neom-msg who", self.prompt())
+        self.look()
+        text = self.prompt()
+        self.assertIn('- mechanic@laptop: "Operator (he/him), Operator. Looks after: The laptop. Go to it for: Something broke"\n', text)
+        self.assertNotIn("- mechanic: ", text)
+        self.here.agents_file().write_text('{"at": "x", "here": 3, "hosts": []}')
+        self.assertIn("neom-msg who", self.prompt(), "a broken list keeps no role from starting")
 
 
 if __name__ == "__main__":
