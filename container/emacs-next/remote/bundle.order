@@ -30,6 +30,7 @@ neomoon-play.el
 neomoon-preload.el
 neomoon-services.el
 neomoon-elc.el
+neomoon-trial.el
 neomoon-voice.el
 nm-boot.el
 neomoon-remote.el

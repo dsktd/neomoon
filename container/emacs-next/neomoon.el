@@ -263,6 +263,12 @@ loaded after the start (a reload) wires its wanted apps at once."
   "The tools menu (SPC T): the tools and dev rows of the table, by their keys."
   [:class transient-column :description "Tools" :setup-children neomoon-keys--tool-suffixes])
 
+(defun neomoon-trial ()
+  "For a developer: run a worktree's version of a view beside today's."
+  (interactive)
+  (require 'neomoon-trial)
+  (call-interactively 'neomoon-trial-load))
+
 (defun neomoon-keys-init ()
   "Fill the table with the commands of core."
   (dolist (row '((neomoon-state-inspect "i" "view" stage) (neomoon-live-reload "r" "dev")
