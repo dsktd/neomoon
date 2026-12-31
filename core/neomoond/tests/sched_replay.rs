@@ -17,6 +17,9 @@ fn run_new() -> Vec<(i64, String)> {
 
 #[test]
 fn the_week_matches_its_log() {
+    // The log's zone, as a POSIX rule: a zone name needs zoneinfo, which a sandbox does not have
+    // SAFETY: the only test of this binary, so nothing reads the environment meanwhile
+    unsafe { std::env::set_var("TZ", "EST5EDT,M3.2.0,M11.1.0") };
     let log: Vec<(i64, String)> = fixture()["log"]
         .as_array()
         .unwrap()
