@@ -128,30 +128,55 @@ let
   # a role whose sandbox is a sleep: the unit around it is the real one
   tool = name: text: "${pkgs.writeShellScript name text}";
   bwrap = tool "bwrap" "exec ${pkgs.coreutils}/bin/sleep infinity";
-  role = pkgs.writeText "role.json" (
-    builtins.toJSON {
-      role = "test";
-      model = "haiku";
-      home = "${home}/role";
-      ro = [ bwrap ];
-      rw = [ ];
-      ports = [ ];
-      limits = {
-        memory = "1G";
-        tasks = 64;
-        cpus = "0";
-      };
-      env = { };
-      links = { };
-      claude = "/opt/claude";
-      tools = {
-        inherit bwrap;
-        pasta = tool "pasta" ''while [ "$1" != -- ]; do shift; done; shift; exec "$@"'';
-        sh = "${pkgs.bash}/bin/sh";
-        cat = "${pkgs.coreutils}/bin/cat";
-      };
-      filter = "/dev/null";
-    }
+  spec = {
+    role = "test";
+    model = "haiku";
+    home = "${home}/role";
+    ro = [ bwrap ];
+    rw = [ ];
+    ports = [ ];
+    limits = {
+      memory = "1G";
+      tasks = 64;
+      cpus = "0";
+    };
+    env = { };
+    links = { };
+    claude = "/opt/claude";
+    tools = {
+      inherit bwrap;
+      pasta = tool "pasta" ''while [ "$1" != -- ]; do shift; done; shift; exec "$@"'';
+      sh = "${pkgs.bash}/bin/sh";
+      cat = "${pkgs.coreutils}/bin/cat";
+    };
+    filter = "/dev/null";
+  };
+  role = pkgs.writeText "role.json" (builtins.toJSON spec);
+
+  # one in the real pasta, which asks three ports of the host's loopback and writes down what answers
+  asks = tool "asks" ''
+    for port in 9001 9002 9003; do
+      echo "$port: $(${pkgs.socat}/bin/socat -T5 -u TCP4:127.0.0.1:$port - 2>/dev/null)"
+    done >${home}/role/answers.new
+    ${pkgs.coreutils}/bin/mv ${home}/role/answers.new ${home}/role/answers
+    trap exit TERM # it is process 1 there, which else ignores it
+    ${pkgs.coreutils}/bin/sleep infinity &
+    wait
+  '';
+  reach = pkgs.writeText "reach.json" (
+    builtins.toJSON (
+      lib.recursiveUpdate spec {
+        ro = [ asks ];
+        host_ports = [
+          9001
+          9003
+        ];
+        tools = {
+          bwrap = asks;
+          pasta = "${pkgs.passt}/bin/pasta";
+        };
+      }
+    )
   );
 in
 assert
@@ -173,12 +198,14 @@ pkgs.testers.runNixOSTest {
       pkgs.sd-switch
       pkgs.socat
     ];
+    boot.kernelModules = [ "tun" ];
     nix.settings.substituters = lib.mkForce [ ];
     virtualisation.additionalPaths = [
       package
       second
       broken
       role
+      reach
       (tree { })
       (tree on.systemd.user)
       (tree newService)
@@ -257,6 +284,17 @@ pkgs.testers.runNixOSTest {
             me + f"systemctl --user show -p MainPID --value {kept} | grep -vxE '0|{old}'", timeout=60
         )
         return pid(kept)
+
+    with subtest("a sandbox reaches the port of the host it was given, and not the one beside it"):
+        for port in (9001, 9002):  # nothing listens on 9003, which must not keep the session from starting
+            listen = f"TCP4-LISTEN:{port},bind=127.0.0.1,fork,reuseaddr"
+            machine.succeed(f"systemd-run --unit=host-{port} -- ${pkgs.socat}/bin/socat {listen} SYSTEM:'echo the host'")
+            machine.wait_for_open_port(port, "127.0.0.1")
+        user(f"{neomoon} start ${dir}/state reach ${reach}")
+        machine.wait_until_succeeds("test -e ${home}/role/answers", timeout=60)
+        answers = machine.succeed("cat ${home}/role/answers").splitlines()
+        assert answers == ["9001: the host", "9002: ", "9003: "], answers
+        user(f"{neomoon} stop ${dir}/state reach")
 
     with subtest("a wanted session that is killed is started again"):
         first = pid(kept)
