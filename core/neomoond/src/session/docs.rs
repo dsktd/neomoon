@@ -71,6 +71,7 @@ use super::caps::Line;
 use super::caps::Out;
 use super::home;
 use super::now;
+use super::safe;
 use super::shim::Log;
 use super::shim::Speaker;
 use super::shim::serve;
@@ -79,6 +80,14 @@ use super::uuid4;
 
 const RING: usize = 2048;
 const DOCTOR_EVERY: Duration = Duration::from_secs(30);
+/// Far above any source; what is longer is cut off.
+const SOURCE_MAX: u64 = 16 << 20;
+
+/// The text of a source file. Agents can write these, so a link or a pipe in its place reads as
+/// nothing and cannot block the watch thread.
+fn read_source(path: &Path) -> Option<String> {
+    safe::read_bounded(path, SOURCE_MAX).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
+}
 
 struct Content {
     epoch: String,
@@ -281,7 +290,7 @@ pub fn inbox_doc(
     at: f64,
 ) -> Value {
     let mut items = Map::new();
-    for line in fs::read_to_string(reviews).unwrap_or_default().lines() {
+    for line in read_source(reviews).unwrap_or_default().lines() {
         let Ok(Value::Object(mut e)) = serde_json::from_str::<Value>(line) else { continue };
         let Some(id) = e.get("id").and_then(Value::as_str).map(str::to_owned) else { continue };
         if e.get("status").and_then(Value::as_str) == Some("done") {
@@ -293,7 +302,7 @@ pub fn inbox_doc(
     }
     let files = fs::read_dir(requests).into_iter().flatten().flatten().map(|e| e.path());
     for path in files.filter(|p| p.extension().is_some_and(|x| x == "json")) {
-        let Ok(Value::Object(mut e)) = fs::read_to_string(&path).map_err(drop).and_then(|t| serde_json::from_str(&t).map_err(drop)) else {
+        let Ok(Value::Object(mut e)) = read_source(&path).ok_or(()).and_then(|t| serde_json::from_str(&t).map_err(drop)) else {
             continue;
         };
         let Some(id) = e.get("id").and_then(Value::as_str).map(str::to_owned) else { continue };
@@ -311,7 +320,7 @@ pub fn inbox_doc(
 
 /// The `queue` document: the `** NEXT` entries of the Org file `tracker`, by id.
 pub fn queue_doc(tracker: &Path) -> Value {
-    let text = fs::read_to_string(tracker).unwrap_or_default();
+    let text = read_source(tracker).unwrap_or_default();
     let mut entries = Map::new();
     let mut repo: Option<String> = None;
     let mut cur: Option<Map<String, Value>> = None;
@@ -352,7 +361,7 @@ pub fn queue_doc(tracker: &Path) -> Value {
 
 /// The `tracker` document: every entry of the Org file `tracker` that has an id, by id.
 pub fn tracker_doc(tracker: &Path) -> Value {
-    let text = fs::read_to_string(tracker).unwrap_or_default();
+    let text = read_source(tracker).unwrap_or_default();
     let mut entries = Map::new();
     let mut cur: Option<Map<String, Value>> = None;
     let mut flush = |cur: &mut Option<Map<String, Value>>| {
@@ -395,7 +404,7 @@ pub fn questions_doc(dir: &Path) -> Value {
         .into_iter()
         .filter(|p| p.extension().is_some_and(|x| x == "json"))
         .filter_map(|p| {
-            let v: Value = serde_json::from_str(&fs::read_to_string(&p).ok()?).ok()?;
+            let v: Value = serde_json::from_str(&read_source(&p)?).ok()?;
             let id = v.get("id").and_then(Value::as_str).map(str::to_owned).or_else(|| p.file_stem()?.to_str().map(str::to_owned))?;
             v.is_object().then_some((id, v))
         })
@@ -418,8 +427,7 @@ pub fn doctor_doc(out: &str) -> Option<Value> {
 
 /// The `look` document from the file `file`: its sections, each an object, or empty.
 pub fn look_doc(file: &Path) -> Value {
-    let sections = fs::read_to_string(file)
-        .ok()
+    let sections = read_source(file)
         .and_then(|t| serde_json::from_str::<Map<String, Value>>(&t).ok())
         .unwrap_or_default();
     Value::Object(sections.into_iter().filter(|(_, v)| v.is_object()).collect())
@@ -428,8 +436,7 @@ pub fn look_doc(file: &Path) -> Value {
 /// `{"colours": {<role>: "#rrggbb"}}` from the role registry file: the roles' own colours, for a
 /// remote client that has no registry. A role without a three-number colour is left out.
 pub fn role_colours_doc(file: &Path) -> Value {
-    let roles = fs::read_to_string(file)
-        .ok()
+    let roles = read_source(file)
         .and_then(|t| serde_json::from_str::<Map<String, Value>>(&t).ok())
         .unwrap_or_default();
     let colours: Map<String, Value> = roles
@@ -673,6 +680,25 @@ mod tests {
         assert_eq!(d["checks"]["a.b"]["status"], "ok");
         assert_eq!(d["info"]["state"]["where"], "m");
         assert!(doctor_doc("nope").is_none());
+    }
+
+    #[test]
+    fn a_link_or_a_pipe_in_place_of_a_file_is_an_empty_document() {
+        let dir = tmp("planted");
+        let real = dir.join("real");
+        fs::write(&real, "* r\n** NEXT Other file\n   :ID: 1\n").unwrap();
+        let link = dir.join("tracker.org");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(queue_doc(&link), json!({"queue": {}}));
+        assert_eq!(tracker_doc(&link), json!({"tracker": {}}));
+        let pipe = dir.join("pipe");
+        let c = CString::new(pipe.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        thread::spawn(move || tx.send((queue_doc(&pipe), tracker_doc(&pipe))));
+        let (queue, tracker) = rx.recv_timeout(Duration::from_secs(5)).expect("a pipe blocks the reader");
+        assert_eq!((queue, tracker), (json!({"queue": {}}), json!({"tracker": {}})));
     }
 
     #[test]
