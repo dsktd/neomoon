@@ -229,7 +229,7 @@ programs.neomoon.manager = false;
 - The mechanic always runs. It gets what is sent to the manager (alarms, notes from other hosts, a
   device's messages): every container has `NEOMOON_SPEAKER=mechanic`, which the bus door reads. The editor's slots show it
   in the manager's place, `neom session attach` and `neom in` go to it, and its watch looks for no manager's heartbeat.
-- The manager's sign-in stays in use: the services `ask` and `haiku` need it.
+- The manager's sign-in stays in use: the service `haiku` needs it.
 - The secrets inbox and the popup that allows permission requests (`allow`) belong to the manager's container:
   no session uses them while the manager's is off.
 - The session's transcripts and state are not touched. Without the setting it goes on where it ended.

@@ -1,4 +1,4 @@
-"""unixhttp: the Unix-socket HTTP server of the ask and haiku services, one JSON POST / per request.
+"""unixhttp: the Unix-socket HTTP server of the haiku service, one JSON POST / per request.
 
 `serve(name, path, max_body, handle)` answers POST / only. HANDLE(raw, tags) gets the body bytes
 and returns the reply object (status 200) or raises Reject(status, reason), answered as

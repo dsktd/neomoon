@@ -55,8 +55,6 @@ active one. Never work around a refusal or reach the active slot by `--target li
 
 `claude-neomacs` runs by default (slot b follows it); host config `neomoon.neomacs: false` (the old key
 `cockpit.neomacs` is still read) turns it off, and that host runs GNU Emacs only.
-`neomoon-ask` needs Claude Code's sign-in, which only the manager has, so `claude-emacs` asks
-the manager's `ask` service over its socket (`~/claude/.services/ask/sock`).
 A message from an Emacs carries a `client` attribute (neomoon-desktop or neomoon-phone).
 All of its Elisp is in the launcher's `container/emacs-next/`: six core files (`neomoon-core.el`, `-link`,
 `-view`, `-frame`, `-live`, `neomoon.el`), `apps/` (the board, transcript, compose, inbox, stage, presence and
