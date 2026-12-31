@@ -160,10 +160,8 @@ sees `~/claude` can ask, so use it only for short suggestions shown to the user;
 subscription's usage. The Messages API with the key file `~/.config/anthropic/api.key` is only a
 fallback: tried when Claude Code failed (not after a timeout), the file is there and the API has
 not refused that very key (a refused key is sent again only once the file changed); the key goes
-only into the `x-api-key` header. The desktop's daemon talks to the socket itself, async; a paired device POSTs the
-gateway's `haiku` action (args `kind`, `system`, `prompt`, `max_tokens`; any device that is not
-read-only, 20 a minute per device), which the gateway forwards to the same socket. Without the
-socket (or, on a device, the gateway) the callers stay quiet.
+only into the `x-api-key` header. The desktop's daemon talks to the socket itself, async. Without the
+socket the callers stay quiet.
 "Claude Code gave an error 401" means the manager's sign-in ended: the user renews it (Sign in, `I`
 in the Neomoon menu); "Claude Code cannot be started here" that `claude` is not on the service's PATH.
 

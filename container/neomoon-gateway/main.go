@@ -2,7 +2,7 @@
 // records the host Neomoon reads (bus inboxes, approval scenes, any `sources` lines) into one
 // numbered journal, which feeds the phone's pushes (push.go), and serves, to devices holding a key:
 //
-//	POST /act                    one typed action (compose, alarm, approve, api allow-list, signin, haiku, push)
+//	POST /act                    one typed action (compose, alarm, approve, api allow-list, signin, push)
 //	GET  /state/<doc>?since=     long poll of one document (session/<role>, tasks, inbox) from its owner (relay.go)
 //	POST /op                     one input op for a session, the device's right checked per op (relay.go)
 //	GET  /mux?caps=mux           one long stream of NDJSON frames for every followed document; POST /mux/up takes the client's frames (mux.go)
@@ -268,7 +268,6 @@ func serve(here, home, bus string) error {
 			emacs:   emacs, logFile: filepath.Join(here, "actions.jsonl"), now: time.Now,
 			done: map[string]Result{}, sendHook: busSend(bus), devlog: devlog, pusher: pusher,
 			signin: &Signin{sock: envOr("NEOMOON_SIGNIN_SOCK", filepath.Join(home, "claude/.services/signin/sock"))},
-			haiku:  &Haiku{sock: envOr("NEOMOON_HAIKU_SOCK", filepath.Join(home, "claude/.services/haiku/sock")), now: time.Now},
 		},
 	}
 	go s.client.warm() // the first phone check must not pay for the Nix store glob

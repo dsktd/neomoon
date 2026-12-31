@@ -20,7 +20,7 @@ import (
 type Action struct {
 	ID   string            `json:"id"`   // the client's, unique per action
 	TS   int64             `json:"ts"`   // when the user acted (queued actions keep it)
-	Kind string            `json:"kind"` // compose, alarm, approve, recreate, agent, api, signin, haiku, telemetry, push
+	Kind string            `json:"kind"` // compose, alarm, approve, recreate, agent, api, signin, telemetry, push
 	Args map[string]string `json:"args"`
 	Argv []string          `json:"argv"` // api only: the neomoon-api entry and its key value words
 }
@@ -57,9 +57,6 @@ var apiAllowed = map[string]bool{
 	"agent info": true,
 	// The phone's activity view of one background agent: its recent tool calls, read only
 	"agent activity": true,
-	// The phone's quick question: start one and read its answer; never touches a session
-	"aside start": true,
-	"aside get":   true,
 	// The phone's Run on host button: pre-types one line at the host terminal's prompt. It runs
 	// nothing: the host sanitizes it and the user presses RET there (docs/host-term.md)
 	"term propose": true,
@@ -81,7 +78,6 @@ type Actor struct {
 	sendHook func(dev Device, to, alarm, msg string) error
 	devlog   *DevLog
 	signin   *Signin
-	haiku    *Haiku
 	pusher   *Pusher
 }
 
@@ -143,11 +139,6 @@ func (a *Actor) run(dev Device, act Action) (string, error) {
 			return "", errDenied
 		}
 		return a.signin.Do(act.Args["op"], act.Args["code"])
-	case "haiku":
-		if a.haiku == nil {
-			return "", errDenied
-		}
-		return a.haiku.Do(dev.Name, act.Args)
 	case "recreate":
 		return "", a.recreate(act.ID)
 	case "agent":
