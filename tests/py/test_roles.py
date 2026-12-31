@@ -23,6 +23,7 @@ FIELDS = {
     "may",
     "never",
     "reports",
+    "profile",
 }
 
 

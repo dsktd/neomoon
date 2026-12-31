@@ -23,7 +23,7 @@ FIELDS = ("job", "trigger", "model", "may", "never", "reports")
 # what the nameplates and lists show, then how a role's session is launched
 # (container/role-manifest.sh reads the latter from the registry)
 LAUNCH_FIELDS = ("seat", "session", "access", "wake", "box")
-REGISTRY_FIELDS = ("name", "status", "emoji", "colour", "primary", *FIELDS, *LAUNCH_FIELDS)
+REGISTRY_FIELDS = ("name", "status", "emoji", "colour", "primary", *FIELDS, "profile", *LAUNCH_FIELDS)
 
 
 def local_dir():

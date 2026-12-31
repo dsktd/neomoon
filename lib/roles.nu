@@ -51,6 +51,7 @@
 #            role then has a chat route in the gateway, container/neomoon-gateway/boxchat.go).
 #            Its network is the internal `neomoon-box-<key>`. container/box/run follows the
 #            release link and restarts the program.
+#   profile  what the editor's profile of the role says (docs/custom-roles.md, "Profile")
 #   health   the shell command of the container's health check, none by default.
 #   restart  "none" for no restart policy; by default podman restarts it on failure.
 #   primary  true on exactly one shipped role, the one PRIMARY names (`claude-roles build` checks
