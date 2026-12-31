@@ -775,7 +775,7 @@ errwatch from starting again until that call. Its own output goes to its `log` a
 other. A sandbox that is killed whole or never starts writes no such line; that is told of by 2.0.
 
 `usage-db` reads (`usage_db()`) the transcripts and `usage.jsonl` of the manager and the mechanic, never the sign-in beside them, and
-the mechanic's `repairs.jsonl`; it writes its own folder, where the scheduler, the governor and `stage-feed` read
+the mechanic's `repairs.jsonl`; it writes its own folder, where the scheduler and the governor read
 `forecast.json`.
 
 ```nu
