@@ -189,6 +189,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/op", s.opRoute)
 	mux.HandleFunc("/result", s.resultRoute)
 	mux.HandleFunc("/turn", s.turnRoute)
+	mux.HandleFunc("/picture", s.pictureRoute)
 	mux.HandleFunc("/mux", s.muxRoute)
 	mux.HandleFunc("/mux/up", s.muxUpRoute)
 	mux.HandleFunc("/pair", s.pair)

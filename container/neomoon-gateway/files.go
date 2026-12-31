@@ -17,16 +17,17 @@ import (
 const fileMax = 2 << 20
 
 // fileDeniedDirs are path components that are never served; fileAllowed names the sub-trees of
-// .services that are the exception.
+// .services that /file serves all the same.
 var fileDeniedDirs = map[string]bool{".bare": true, ".services": true, ".git": true, ".config": true, ".claude": true}
 var fileAllowed = []string{".services/reviews"}
 
-// fileRefusal says why rel (a cleaned, symlink-free path below the root) may not be served, or "".
-func fileRefusal(rel string) string {
+// fileRefusal says why rel (a cleaned, symlink-free path below the root) may not be served, or "";
+// allowed names the sub-trees whose own name is no reason.
+func fileRefusal(rel string, allowed []string) string {
 	if rel == "." || rel == "" {
 		return "not a file"
 	}
-	for _, a := range fileAllowed {
+	for _, a := range allowed {
 		if rel == a || strings.HasPrefix(rel, a+"/") {
 			rel = strings.TrimPrefix(strings.TrimPrefix(rel, a), "/")
 			break
@@ -46,7 +47,7 @@ func fileRefusal(rel string) string {
 }
 
 // resolveFile maps the requested path to a real file under root, or returns the refusal status.
-func resolveFile(root, path string) (string, int, string) {
+func resolveFile(root, path string, allowed []string) (string, int, string) {
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		// the host's home, not the client's: the client sends the path as written
 		if home, err := os.UserHomeDir(); err == nil {
@@ -68,7 +69,7 @@ func resolveFile(root, path string) (string, int, string) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
 		return "", http.StatusForbidden, "file: outside the claude directory"
 	}
-	if why := fileRefusal(filepath.ToSlash(rel)); why != "" {
+	if why := fileRefusal(filepath.ToSlash(rel), allowed); why != "" {
 		return "", http.StatusForbidden, "file: " + why
 	}
 	return real, 0, ""
@@ -84,7 +85,7 @@ var fileIndexes = []string{"README.md", "DESIGN.md", "index.md"}
 // entries (each one checked as a request for it would be) and returns "".
 func (s *Server) dirTarget(w http.ResponseWriter, dev, dir string) string {
 	for _, n := range fileIndexes {
-		if real, code, _ := resolveFile(s.fileRoot, filepath.Join(dir, n)); code == 0 {
+		if real, code, _ := resolveFile(s.fileRoot, filepath.Join(dir, n), fileAllowed); code == 0 {
 			if fi, err := os.Stat(real); err == nil && fi.Mode().IsRegular() {
 				return real
 			}
@@ -101,7 +102,7 @@ func (s *Server) dirTarget(w http.ResponseWriter, dev, dir string) string {
 		if strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		real, code, _ := resolveFile(s.fileRoot, filepath.Join(dir, e.Name()))
+		real, code, _ := resolveFile(s.fileRoot, filepath.Join(dir, e.Name()), fileAllowed)
 		if code != 0 {
 			continue
 		}
@@ -127,7 +128,7 @@ func (s *Server) fileRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.URL.Query().Get("path")
-	real, code, msg := resolveFile(s.fileRoot, path)
+	real, code, msg := resolveFile(s.fileRoot, path, fileAllowed)
 	if code != 0 {
 		log.Printf("file: %s asked for %s: %s", dev.Name, path, msg)
 		http.Error(w, msg, code)

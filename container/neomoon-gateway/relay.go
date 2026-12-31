@@ -38,6 +38,8 @@ import (
 //	GET  /turn?role=<role>&id=<turn id, t<digits>>
 //	     one turn's blocks, which the snapshot holds only for the last 20 turns: the owner's one
 //	     answer to {"op":"get","what":"turn","id"}, as it is (read access is enough).
+//	GET  /picture?role=<role>&id=<turn id>.<sha256 of the target>
+//	     a picture that a reply of that turn shows (picture.go).
 //
 // Whether a role takes input at all is the role's own setting (`session.shim_input`, off by
 // default): the owner answers an op on such a role with its visible refusal, and that ack is
@@ -279,26 +281,33 @@ func (s *Server) getRoute(w http.ResponseWriter, r *http.Request, what string, i
 		http.Error(w, "bad role or id", http.StatusBadRequest)
 		return
 	}
-	conn, closeConn, err := s.dialDoc(r.Context(), dev, "session/"+role, time.Now().Add(resultWait))
+	answer, err := s.askOwner(r.Context(), dev, role, what, id)
 	if err != nil {
 		unreachable(w, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(append(answer, '\n'))
+}
+
+// askOwner returns the one answer of ROLE's owner to {"op":"get","what":WHAT,"id"}.
+func (s *Server) askOwner(ctx context.Context, dev Device, role, what, id string) ([]byte, error) {
+	conn, closeConn, err := s.dialDoc(ctx, dev, "session/"+role, time.Now().Add(resultWait))
+	if err != nil {
+		return nil, err
+	}
 	defer closeConn()
 	ask, _ := json.Marshal(map[string]string{"op": "get", "what": what, "id": id})
 	if _, err := conn.Write(append(ask, '\n')); err != nil {
-		unreachable(w, err)
-		return
+		return nil, err
 	}
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 64<<10), resultBytes)
 	if !sc.Scan() || !json.Valid(sc.Bytes()) {
-		unreachable(w, errors.New("no answer"))
-		return
+		return nil, errors.New("no answer")
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(append(sc.Bytes(), '\n'))
+	return sc.Bytes(), nil
 }
 
 // collect reads the owner's lines: the first until the connection's deadline, then the rest of
