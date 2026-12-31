@@ -10,5 +10,3 @@ A repair request `role-failed: <role> ...` comes from the host: a role's contain
 Never push (the manager publishes your commits), never read or move a secret, never ask for a role that is not failing: the host refuses and counts it. When the manager is back (its heartbeat is fresh), your report and the `mechanic-report` event are how it hears what happened; record the repair as usual, with `restart_requested` true when you sent a request.
 
 When the cause is in Neomoon itself, not in this host's configuration or state, file it with `neom-report`, whether you fixed it or not, so that other hosts get the fix.
-
-`request-update.sh` asks you for a hello before it ends the manager's container; your watch answers it, nothing for you to do.

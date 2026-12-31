@@ -14,7 +14,7 @@
 # Work in progress (claude-busy: running background agents, commands)
 # stops it unless called with --force, which skips that check.
 #
-# The mechanic must answer a hello first (below), unless --force.
+# The mechanic's session must be up (below), unless --force.
 #
 # Until entrypoint.sh has handed over to start.sh (installing Claude Code on a
 # first start) there is no trap to mark: refuse rather than kill the installer.
@@ -49,26 +49,12 @@ idle_or_exit() {
 	exit 1
 }
 idle_or_exit
-# The repair crew must be there before this container goes down: the mechanic's watch answers a
-# hello file within its 10 s pass with its session heartbeat's age
-#. Skipped where no mechanic has ever run; --force overrides and says so.
-mech=$HOME/claude/.services/mechanic
-if [ -e "$mech/heartbeat" ]; then
-	if [ "$force" = --force ]; then
-		echo "force: recreating without the mechanic's hello" >&2
-	else
-		hello=$mech/hello/$(date +%s)-$$
-		mkdir -p "$mech/hello" && date +%s >"$hello"
-		n=0
-		while [ ! -e "$hello.reply" ] && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
-		age=$(jq -r 'select(.role == "mechanic") | .session_age // empty' "$hello.reply" 2>/dev/null)
-		rm -f "$hello" "$hello.reply"
-		case "$age" in '' | *[!0-9]*) age=-1 ;; esac
-		if [ "$age" -lt 0 ] || [ "$age" -gt 600 ]; then
-			echo "The mechanic did not answer its hello (no reply in 20 s, or its session heartbeat is stale): not recreating. Run again with --force to recreate anyway" >&2
-			exit 1
-		fi
-	fi
+# The repair crew must be there before this container goes down: the heartbeat of the mechanic's session, in its
+# container or on 2.0. Skipped where no mechanic has ever run.
+beat=$HOME/claude/.services/mechanic/heartbeat
+if [ "$force" != --force ] && [ -e "$beat" ] && [ $(($(date +%s) - $(stat -c %Y "$beat"))) -gt 600 ]; then
+	echo "The heartbeat of the mechanic's session is over 10 minutes old: not recreating. Run again with --force to recreate anyway" >&2
+	exit 1
 fi
 # The build queue's running job ends first (up to 10 minutes; --force: it is only noted, to run again after the
 # restart). An agent may have started meanwhile, so work is asked for again
