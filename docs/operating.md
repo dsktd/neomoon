@@ -573,7 +573,8 @@ folders are there, not the files beside them: so not claude's sign-in, whatever 
 `claude` that a tool starts is not signed in. A folder that claude makes later is there for the next command. It holds for Bash, Monitor,
 hooks given as one command line and MCP servers. Hooks with `args` and language servers are started by claude itself, outside
 the cage: a role's plugins and settings must have neither. claude's own Write, Edit and NotebookEdit run outside it too: deny rules in
-the settings that `trial.py` writes (`DENIED`) keep them from the transcripts, claude's state, plugins, skills and agents. A
+the settings that `trial.py` writes (`DENIED`) keep them from the transcripts, claude's state, plugins, skills and agents, and
+one for Read and Grep (`UNREAD`) from its sign-in. A
 tool can still end claude. `~/.bashrc`, `~/.bash_profile` and `~/.claude/settings.json` (`settings.local.json`) are
 empty and read-only, as claude reads them outside the cage: a role's settings are the spec's. `.claude.json` is in
 `~/.claude`; an older home's is copied there at the first start.

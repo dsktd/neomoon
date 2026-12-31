@@ -228,13 +228,15 @@ def declared(role):
 # `[!x]` in one does not mean what it does in a .gitignore.
 DENIED = ["home/role/.claude.json", "home/role/.claude/**/*.json*"]
 DENIED += [f"home/role/.claude/{name}/**" for name in ("plugins", "skills", "agents", "commands", "hooks")]
+# The sign-in is a file there with a name that begins with a dot, as are those claude writes before it puts one in its place.
+UNREAD = ["Read(//home/role/.claude/.*)"]
 
 
 def settings(base, effort=None):
     """The settings of a role, as a mount. One with work has an `effort` and what it needs of 1.0's managed-settings.json. A
     hook is one command line, never `args`: claude would start that outside the cage. Its `env` has the limits of a
     conversation."""
-    made = {"permissions": {"deny": [f"Edit(//{path})" for path in DENIED]}}
+    made = {"permissions": {"deny": [f"Edit(//{path})" for path in DENIED] + UNREAD}}
     if effort:
         managed = json.loads(real(LAUNCHER / "managed-settings.json").read_text())
         guard = {"type": "command", "command": "python3 -I /opt/neomoon/poll-guard"}

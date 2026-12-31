@@ -45,7 +45,10 @@ class Settings(unittest.TestCase):
             # claude heeds a path in a rule for Edit alone, for Write and NotebookEdit too
             for path in ("**/*.json*", "plugins/**"):
                 self.assertIn(f"Edit(//home/role/.claude/{path})", denied)
-            self.assertFalse([rule for rule in denied if not rule.startswith("Edit(//home/role/.claude")])
+            # the sign-in, also under the names it has while claude replaces it; the memory stays readable
+            self.assertIn("Read(//home/role/.claude/.*)", denied)
+            state = ("Edit(//home/role/.claude", "Read(//home/role/.claude/.*)")
+            self.assertFalse([rule for rule in denied if not rule.startswith(state)])
 
     def test_a_foreground_wait_is_refused(self):
         def said(command):
