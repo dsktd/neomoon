@@ -5,6 +5,7 @@ No hook writes their task record there, and their processes are not to be seen f
 
 import json
 import time
+from pathlib import Path
 
 RESTART = b'"type":"shim_restart"'
 STALE = 600  # seconds after which a role's heartbeat says that nothing keeps its session running
@@ -51,3 +52,8 @@ def running(services):
         commands = {t.get("tool_use_id"): t.get("at", 0) for t in kinds["local_bash"]}
         for t in kinds["local_agent"]:
             yield {"agent": t["task_id"], "role": stream.parent.name, "desc": t.get("description"), "commands": commands}
+
+
+if __name__ == "__main__":
+    for agent in running(Path.home() / "claude/.services"):
+        print(agent["role"], agent["desc"], sep="\t")
