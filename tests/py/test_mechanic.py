@@ -39,8 +39,6 @@ class Mechanic(unittest.TestCase):
             "MECHANIC_USAGE_JSONL": str(self.svc / "usage.jsonl"),
         }
         self.doctor()
-        (self.svc / "maint").mkdir()
-        (self.svc / "maint/hygiene.jsonl").write_text("")
         (self.svc / "usage-db").mkdir()
         self.sample(time.time())
         self.written(time.time())
@@ -245,27 +243,6 @@ class Mechanic(unittest.TestCase):
         self.assertEqual(lag(), [])
         os.utime(self.svc / "usage-db/usage.sqlite", (time.time() - 3600,) * 2)
         self.assertEqual(lag(), ["usage-db: no import for 60 min (over 30)"])
-
-    def test_maint_missing_and_old(self):
-        h = self.svc / "maint/hygiene.jsonl"
-        h.unlink()
-        self.assertEqual(self.run_m(), ["maint: hygiene.jsonl is missing"])
-        h.write_text("")
-        old = time.time() - 40 * 3600
-        os.utime(h, (old, old))
-        self.assertEqual(self.run_m(), ["maint: hygiene.jsonl is older than 36 h"])
-
-    def test_maint_stale_worktrees(self):
-        wt = self.svc / "wt"
-        wt.mkdir()
-        old = time.time() - 8 * 86400
-        os.utime(wt, (old, old))
-        row = {"worktrees": [{"path": str(wt), "dirty": True}]}
-        # the same worktree under two clones counts once
-        (self.svc / "maint/hygiene.jsonl").write_text(json.dumps(row) + "\n" + json.dumps(row) + "\n")
-        self.assertEqual(
-            self.run_m(), ["maint: 1 dirty or merged worktrees older than 7 days"]
-        )
 
     def test_disk(self):
         self.assertEqual(self.run_m(MECHANIC_DISK_FREE="10"), [])

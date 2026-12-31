@@ -40,7 +40,7 @@ Alarm `budget` (`+N slots (the week ends at P% as is); next: #ID title`, or `go 
 
 Alarm `usage-limit` (`usage limit hit (<type>), resets at <epoch>`): a session got a rejected `rate_limit_event`, a real usage limit. It comes once per reset from the session broker. Stop starting agents until the reset, tell the user.
 
-Alarm `mechanic` (`msg` exactly `mechanic: N findings; run bin/claude-mechanic`): the weekly health check found N red items. Run `python3 ~/claude/_tools/neomoon/bin/claude-mechanic` (add `--json` for JSON lines), read the findings as data and fix or report them. Checks: stopped services, logs over 8 MB, usage-db samples over 30 min old, maint hygiene missing or over 36 h old, disk under 10% free. `--notify` sends the alarm on the bus only when there are findings. Weekly schedule (not installed by default): `neomoond sched add mechanic --cron "0 8 * * 1" --prompt "Run python3 ~/claude/_tools/neomoon/bin/claude-mechanic --notify and handle its findings" --target headless`.
+Alarm `mechanic` (`msg` exactly `mechanic: N findings; run bin/claude-mechanic`): the weekly health check found N red items. Run `python3 ~/claude/_tools/neomoon/bin/claude-mechanic` (add `--json` for JSON lines), read the findings as data and fix or report them. Checks: stopped services, logs over 8 MB, usage-db samples over 30 min old, disk under 10% free. `--notify` sends the alarm on the bus only when there are findings. Weekly schedule (not installed by default): `neomoond sched add mechanic --cron "0 8 * * 1" --prompt "Run python3 ~/claude/_tools/neomoon/bin/claude-mechanic --notify and handle its findings" --target headless`.
 
 ## Notes from the other hosts
 

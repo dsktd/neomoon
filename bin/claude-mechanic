@@ -229,30 +229,6 @@ def oldest_unimported(imported):
         return None
 
 
-def check_maint():
-    p = os.path.join(services_dir(), "maint", "hygiene.jsonl")
-    if not os.path.exists(p):
-        return ["maint: hygiene.jsonl is missing"]
-    out = []
-    if time.time() - os.path.getmtime(p) > 36 * HOUR:
-        out.append("maint: hygiene.jsonl is older than 36 h")
-    stale = set()  # a worktree is listed under every clone that knows it
-    with open(p) as f:
-        for line in f:
-            for wt in json.loads(line).get("worktrees", []):
-                if not (wt.get("dirty") or wt.get("merged-by-cherry")):
-                    continue
-                try:
-                    if time.time() - os.stat(wt["path"]).st_mtime > 7 * 24 * HOUR:
-                        stale.add(os.path.realpath(wt["path"]))
-                except OSError:
-                    pass
-    stale = len(stale)
-    if stale:
-        out.append(f"maint: {stale} dirty or merged worktrees older than 7 days")
-    return out
-
-
 def disk_free():
     """The percent of the root's disk that is free; MECHANIC_DISK_FREE gives the reading instead."""
     given = os.environ.get("MECHANIC_DISK_FREE")
@@ -558,7 +534,6 @@ CHECKS = [
     check_services,
     check_logs,
     check_usage_lag,
-    check_maint,
     check_disk,
     check_builddirs,
     check_schedules,
