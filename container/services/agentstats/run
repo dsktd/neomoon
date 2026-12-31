@@ -2,7 +2,7 @@
 # agentstats: how agents improve the system, as agents.sqlite for Grafana's pages
 # Agents and Health (the graphs service). Every 5 minutes it reads the launcher's main, errwatch,
 # tasks/records, the tracker, the work tree and the merge-queue spool, and usage.sqlite for a
-# forecast. No port.
+# forecast. No port. `run check` only says whether it could do that.
 set -u
 cd "$(dirname "$0")" || exit
-exec python3 -I ./collect.py loop
+exec python3 -I ./collect.py "${1:-loop}"

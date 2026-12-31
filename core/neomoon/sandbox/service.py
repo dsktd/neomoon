@@ -139,6 +139,29 @@ def usage_db(_):
     }
 
 
+def agentstats(base):
+    """It reads main of the launcher's clone, errwatch, the task records, the tracker, the merge queue and usage.sqlite; it
+    writes its own folder."""
+    checkout = CLAUDE / "_tools/neomoon"
+    if not (checkout / ".git").exists():
+        sys.exit(f"no checkout in {checkout}: there are no commits to count")
+    clone = clone_of(checkout)
+    context = CLAUDE / "context"  # the tracker is replaced whole
+    context.mkdir(exist_ok=True)
+    links = SERVICES / "tasks/links.jsonl"  # history, which nothing writes any more
+    # usage-db's folder, not the file alone: without its journal a write that was cut off would be read as data
+    ro = [*ours("errwatch", "tasks/records", "neomoon/merge-queue", "usage-db"), context, *shipped("agentstats")]
+    ro += [links] if links.exists() else []
+    return {
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro)]
+        + bare_of_settings(base, clone, ("objects", "refs")),
+        "rw": [str(real(path)) for path in ours("agentstats")],
+        # git is asked at the clone, where only our settings are
+        "env": {"NEOMOON_REPO": str(clone), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"},
+        "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
+    }
+
+
 def budget_governor(base):
     """It reads the forecast, the host's status, the tracker and who is at work; it writes its own folder, its table in
     usage.sqlite, for which SQLite needs the folder, and the manager's box."""
@@ -250,7 +273,7 @@ GIT_CONFIG = """[core]
 """
 
 
-def bare_of_settings(base, clone):
+def bare_of_settings(base, clone, folders=("objects", "refs", "logs", "worktrees")):
     """The clone at its own place without its config, hooks and attributes, in which any role can name a program that git then
     runs. Those of its folders that hold data are mounts over a folder of ours. A mount over the file `config` would not
     last: git puts a new one in its place."""
@@ -266,7 +289,9 @@ def bare_of_settings(base, clone):
     for name in ("packed-refs", "shallow"):  # git replaces them in the folder that a link leads to
         if not (own / name).is_symlink():
             (own / name).symlink_to(f"{whole}/{name}")
-    data = [clone / name for name in ("objects", "refs", "logs", "worktrees") if (clone / name).is_dir()]
+    data = [clone / name for name in folders if (clone / name).is_dir()]
+    for folder in data:  # where they are mounted: in a folder that is mounted read-only none can be made then
+        (own / folder.name).mkdir(exist_ok=True)
     return [f"{own}:{clone}", f"{real(clone)}:{whole}", *(str(real(path)) for path in data)]
 
 
@@ -517,7 +542,7 @@ def editor(slot, base):
 
 
 ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler, "docs": docs}
-ROWS |= {"host-commits": host_commits, "take-in": take_in, "haiku": haiku}
+ROWS |= {"agentstats": agentstats, "host-commits": host_commits, "take-in": take_in, "haiku": haiku}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
 ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()}
 

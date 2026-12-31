@@ -750,7 +750,7 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 
 A service of the manager's container moves by one command on the host, and back by another. `errwatch`, `usage-db`,
 `budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs`,
-`host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
+`agentstats`, `host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
@@ -785,6 +785,16 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 The Claude state of the manager's container (`~/.claude`
 there) is not imported any more, but for the transcripts its hook brings at the end of a turn (`container/usage-hook.sh`): not its plan samples, nor
 `claude agents`, nor the runs of its subagents. What was imported stays, and on the way back the import goes on where it was.
+
+```nu
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py agentstats        # hand it to 2.0
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py agentstats stop   # and back
+```
+
+`agentstats` (`agentstats()`) reads main of the launcher's clone (without the clone's config and hooks), `errwatch`,
+`tasks/records`, `~/claude/context`, the merge queue and `usage-db`; it writes its folder, where `graphs` reads
+`agents.sqlite`. It has no work tree (`~/claude/.services/worktree/tree`), so there its commits have no `node` or
+`stream`. The checkout must be a worktree of a clone in `~/claude/.bare`.
 
 `budget-governor` and `scheduler` wake the manager. Both go on from the state in their folder, so a handover only delays a wake:
 of a schedule due meanwhile the fire comes a few seconds later, once. A copy that is killed between the line on the bus

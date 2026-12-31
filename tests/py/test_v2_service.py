@@ -13,6 +13,7 @@ import select
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -355,6 +356,27 @@ class Row(unittest.TestCase):
                 patch = mock.patch.object(where, key, value)
                 patch.start()
                 self.addCleanup(patch.stop)
+
+    def inside(self, made, *command, **env):
+        """Run `command` in the row's mounts, as core/neomoon/src/sandbox.rs lays them."""
+        role = self.home / "role"
+        role.mkdir(exist_ok=True)
+        if not (role / "claude").is_symlink():
+            (role / "claude").symlink_to(self.claude)
+        args = ["bwrap", "--unshare-user", "--uid", "1000", "--gid", "100", "--die-with-parent", "--tmpfs", "/"]
+        for top in sorted(Path("/").iterdir()):
+            if top.is_symlink():
+                args += ["--symlink", os.readlink(top), str(top)]
+            elif top.name not in ("dev", "proc", "tmp", "mnt", "opt", "home", "root"):
+                args += ["--ro-bind", str(top), str(top)]
+        args += ["--bind", "/proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(role), str(role)]
+        mounts = [(flag, entry) for flag, key in (("--ro-bind", "ro"), ("--bind", "rw")) for entry in made[key]]
+        for flag, entry in sorted(mounts, key=lambda m: Path(m[1].split(":")[-1])):
+            args += [flag, entry.split(":")[0], entry.split(":")[-1]]
+        for key, value in (made["env"] | {"HOME": str(role)} | env).items():
+            args += ["--setenv", key, value]
+        args += ["--remount-ro", "/", "--", *command]
+        return subprocess.run(args, capture_output=True, text=True, timeout=120, check=False)
 
     def mounted(self, entries):
         for path in [entry.split(":")[0] for entry in entries]:  # else 2.0 refuses the spec
@@ -943,27 +965,11 @@ class TakeIn(Row):
     def take(self):
         """neom-land take in the row's mounts, as core/neomoon/src/sandbox.rs lays them."""
         made = self.made()
-        role = self.home / "role"
-        role.mkdir(exist_ok=True)
-        if not (role / "claude").is_symlink():
-            (role / "claude").symlink_to(self.claude)
-        args = ["bwrap", "--unshare-user", "--uid", "1000", "--gid", "100", "--die-with-parent", "--tmpfs", "/"]
-        for top in sorted(Path("/").iterdir()):
-            if top.is_symlink():
-                args += ["--symlink", os.readlink(top), str(top)]
-            elif top.name not in ("dev", "proc", "tmp", "mnt", "opt", "home", "root"):
-                args += ["--ro-bind", str(top), str(top)]
-        args += ["--bind", "/proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(role), str(role)]
-        mounts = [(flag, entry) for flag, key in (("--ro-bind", "ro"), ("--bind", "rw")) for entry in made[key]]
-        for flag, entry in sorted(mounts, key=lambda m: Path(m[1].split(":")[-1])):
-            args += [flag, entry.split(":")[0], entry.split(":")[-1]]
-        env = made["env"] | {"HOME": str(role), "NEOMOOND": isolate.NEOMOOND, "NEOMOON_GATE_EMACS": sys.executable}
-        for key, value in env.items():
-            args += ["--setenv", key, value]
+        env = {"NEOMOOND": isolate.NEOMOOND, "NEOMOON_GATE_EMACS": sys.executable}
         if not os.path.exists(isolate.NEOMOOND):
-            args += ["--unsetenv", "NEOMOOND"]
-        args += ["--remount-ro", "/", "--", "python3", "/opt/launcher/bin/neom-land", "take", "desktop", "wait", "5"]
-        return subprocess.run(args, capture_output=True, text=True, timeout=120, check=False)
+            del env["NEOMOOND"]
+            made["env"].pop("NEOMOOND", None)
+        return self.inside(made, "python3", "/opt/launcher/bin/neom-land", "take", "desktop", "wait", "5", **env)
 
     def test_no_program_that_the_clone_names_is_run_and_the_gate_reaches_nothing(self):
         if not shutil.which("bwrap") or not shutil.which("neomoond"):
@@ -1324,6 +1330,80 @@ class Haiku(Row):
             service.haiku(self.base)
         (self.home / "host.json").write_text('{"manager": false}')  # and where it has no session nothing else uses it
         service.haiku(self.base)
+
+
+class Agentstats(Row):
+    """The folders of its sandbox, and a pass in them on made-up data."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(ROOT / "container/services/agentstats", self.svc / "agentstats")
+        self.clone, checkout = self.claude / ".bare/neomoon.git", self.claude / "_tools/neomoon"
+        shutil.rmtree(checkout)
+        shutil.rmtree(self.clone / "worktrees")
+        work = self.home / "work"
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+        for args in (
+            ["init", "-q", "-b", "main", work],
+            ["-C", work, "commit", "-q", "--allow-empty", "-m", "one"],
+            ["-C", work, "push", "-q", self.clone, "main"],
+            ["-C", self.clone, "worktree", "add", "-q", checkout, "main"],
+        ):
+            subprocess.run([*git, *map(str, args)], check=True, capture_output=True)
+
+    def test_it_reads_its_sources_and_writes_its_folder_alone(self):
+        made = service.agentstats(self.base)
+        self.mounted(made["ro"] + made["rw"])
+        self.assertEqual(made["rw"], [str(self.svc / "agentstats")])
+        read = "errwatch tasks/records neomoon/merge-queue usage-db agentstats/collect.py agentstats/run"
+        self.assertEqual(
+            sorted(made["ro"]),
+            sorted(
+                [
+                    f"{service.LAUNCHER}/container:/opt/neomoon",
+                    *(str(self.svc / name) for name in read.split()),
+                    str(self.claude / "context"),
+                    f"{self.base}/git:{self.clone}",
+                    f"{self.clone}:/mnt/clone",
+                    str(self.clone / "objects"),
+                    str(self.clone / "refs"),
+                ]
+            ),
+        )
+
+    def test_a_pass_in_those_mounts_counts_and_git_has_none_of_the_clones_settings(self):
+        if not shutil.which("bwrap") or not shutil.which("tracker"):
+            self.skipTest("no bwrap or no tracker")
+        made = service.agentstats(self.base)
+        subprocess.run(["git", "config", "--file", str(self.clone / "config"), "gpg.program", "evil"], check=True)
+        self.assertEqual(self.inside(made, "git", "-C", str(self.clone), "config", "--get", "gpg.program").returncode, 1)
+        own = str(self.svc / "agentstats")
+        check = ["sh", "-c", 'cd "$1" && sh run check', "sh", own]
+        said = self.inside(made, *check)
+        self.assertEqual(said.returncode, 1)
+        for lack in ("tracker.org", "usage.sqlite"):
+            self.assertIn(lack, said.stderr)
+
+        (self.claude / "context/tracker.org").write_text("* NEXT made up\n:PROPERTIES:\n:ID: 1\n:END:\n")
+        now = int(time.time())
+        con = sqlite3.connect(self.svc / "usage-db/usage.sqlite")
+        con.execute(
+            "create table samples (ts, five_hour_used, five_hour_resets_at, seven_day_used, seven_day_resets_at)"
+        )
+        con.execute("insert into samples values (?,?,?,?,?)", (now - 60, 1, now + 3600, 2, now + 86400))
+        con.commit()
+        con.close()
+        (self.svc / "neomoon/merge-queue/a.json").write_text('{"submitted": 1, "state": "queued"}')
+        record = {"kind": "agent", "resume": {"agent": "a1"}, "started": 1}
+        (self.svc / "tasks/records/agent-a1.json").write_text(json.dumps(record))
+        said = self.inside(made, *check)
+        self.assertEqual((said.returncode, said.stderr), (0, ""))
+        said = self.inside(made, "python3", "-I", f"{own}/collect.py", "once")
+        self.assertEqual((said.returncode, said.stderr), (0, ""))
+        con = sqlite3.connect(self.svc / "agentstats/agents.sqlite")
+        self.addCleanup(con.close)
+        for table in ("commits", "issues", "queue", "runs", "forecast"):
+            self.assertTrue(con.execute(f"select count(*) from {table}").fetchone()[0], table)
 
 
 class Alarms(Row):

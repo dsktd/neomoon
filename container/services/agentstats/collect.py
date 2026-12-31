@@ -4,6 +4,7 @@
 
   collect.py once   one pass
   collect.py loop   a pass every EVERY seconds
+  collect.py check  whether a pass could read its sources and write; changes nothing
 
 Tables (times are epoch seconds):
   commits(hash, ts, added, removed, fixes, node, stream)  main of the launcher checkout, whole history
@@ -284,7 +285,35 @@ def once(now=None):
         con.close()
 
 
+def check():
+    """What a pass would silently count as nothing."""
+    read = [SERVICES / "errwatch", SERVICES / "tasks/records", SERVICES / "neomoon/merge-queue", HOME / "claude/context/tracker.org"]
+    lacks = [f"{path}, to read" for path in read if not os.access(path, os.R_OK)]
+    if not os.access(DB.parent, os.W_OK):
+        lacks.append(f"{DB.parent}, to write")
+    try:
+        if next(commits(), None) is None:
+            lacks.append(f"the commits of main in {REPO}")
+        if subprocess.run(["tracker", "list"], capture_output=True, check=False).returncode:
+            lacks.append("`tracker list`")
+    except OSError as e:
+        lacks.append(f"{e.filename}, to run")
+    try:
+        con = sqlite3.connect(f"file:{USAGE_DB}?mode=ro", uri=True, timeout=10)
+        try:
+            con.execute("select 1 from samples limit 1")
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        lacks.append(f"{USAGE_DB}: {e}")
+    for lack in lacks:
+        print(f"agentstats: not there: {lack}", file=sys.stderr)
+    return 1 if lacks else 0
+
+
 def main(argv):
+    if argv[1:] == ["check"]:
+        return check()
     if argv[1:] == ["once"]:
         once()
     elif argv[1:] == ["loop"]:
