@@ -195,6 +195,12 @@ pub struct Todo {
     pub text: String,
     pub state: String,
     pub first_seen: f64,
+    /// Claude's `task_type`: `local_bash`, `local_agent`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// The task id of the agent that started it; empty for the session's own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agent: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1165,7 +1171,7 @@ impl Fold<'_> {
     ) {
         // The event lists the background tasks running now, Claude Code sends no status: a task
         // without one runs, and a task that has left the list has ended.
-        let tasks: Vec<(String, &str, &str)> = event
+        let tasks: Vec<(String, &str, &str, &Value)> = event
             .get("tasks")
             .and_then(Value::as_array)
             .into_iter()
@@ -1185,7 +1191,7 @@ impl Fold<'_> {
                     "" => "running",
                     s => s,
                 };
-                (id, text, state)
+                (id, text, state, task)
             })
             .collect();
         let ended: Vec<String> = self
@@ -1196,8 +1202,8 @@ impl Fold<'_> {
             .filter(|t| !tasks.iter().any(|(id, ..)| *id == t.id))
             .map(|t| t.id.clone())
             .collect();
-        let all = tasks.into_iter().chain(ended.into_iter().map(|id| (id, "", "completed")));
-        for (id, text, state) in all {
+        let all = tasks.into_iter().chain(ended.into_iter().map(|id| (id, "", "completed", &Value::Null)));
+        for (id, text, state, task) in all {
             if let Some(i) = self.state.agents.iter().position(|a| a.task_id == id && a.state == "running") {
                 match state {
                     "completed" => self.set(&format!("/agents/{i}/state"), "done"),
@@ -1208,7 +1214,8 @@ impl Fold<'_> {
             match self.state.todos.iter().position(|t| t.id == id) {
                 Some(i) => self.set(&format!("/todos/{i}/state"), state),
                 None => {
-                    let todo = Todo { id, text: text.into(), state: state.into(), first_seen: self.at };
+                    let (kind, agent) = (str_at(task, "task_type").into(), str_at(task, "parent_task_id").into());
+                    let todo = Todo { id, text: text.into(), state: state.into(), first_seen: self.at, kind, agent };
                     self.emit(Op::Add, "/todos".into(), json!(todo));
                 }
             }
@@ -1286,7 +1293,7 @@ pub fn schema() -> Value {
             "stream": object(json!({"message": s, "block": s, "tool": s, "at": n})),
             "permission": object(json!({"id": s, "block": s, "tool": s, "input": {},
                 "state": {"enum": ["asked", "allowed", "denied", "expired"]}, "by": s, "at": n})),
-            "todo": object(json!({"id": s, "text": s, "state": s, "first_seen": n})),
+            "todo": object(json!({"id": s, "text": s, "state": s, "first_seen": n, "kind": s, "agent": s})),
             "agent": object(json!({"id": s, "parent_block": s, "type": s, "state": s, "task_id": s, "model": s, "effort": s, "tokens": {"type": "integer"}})),
             "usage": object(json!({"context_tokens": {"type": "integer"}, "context_window": {"type": "integer"}, "compacted": n, "cost_usd": n,
                 "rate_limits": {"type": "object"}, "at": n})),
@@ -1654,6 +1661,14 @@ mod tests {
         assert_eq!(todo(7, "b9"), Some("running".into()));
         assert_eq!(todo(8, "b9"), Some("completed".into()));
         assert_eq!(states[8].todos.len(), 2);
+    }
+
+    #[test]
+    fn a_command_in_the_background_names_its_agent() {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        let tasks = json!([{"task_id": "b1", "task_type": "local_bash", "description": "Build it", "parent_task_id": "a1"}]);
+        fold_in_place(&mut state, &json!({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks}));
+        assert_eq!((state.todos[0].kind.as_str(), state.todos[0].agent.as_str()), ("local_bash", "a1"));
     }
 
     #[test]

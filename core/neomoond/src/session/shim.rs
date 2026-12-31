@@ -29,7 +29,7 @@
 //!   `session.read` moves there, never back; it works with input off, and the mark is kept in the
 //!   file `read` beside the journal), `{"op":"interrupt","id"}`,
 //!   `{"op":"background","id"}` (move the running foreground commands to the background),
-//!   `{"op":"stop","id","agent"}` (one running agent of the document, else `unknown agent` / `not running`),
+//!   `{"op":"stop","id","agent"}` (one running agent or background command of the document, else `unknown agent` / `not running`),
 //!   `{"op":"rewind","id","block"}` (go back to just before that user block: the role's start script
 //!   pins a copy of the session cut there and restarts claude on it; else `unknown block`,
 //!   `not a user message`, or `no session entry for that message yet` until claude has replayed it),
@@ -228,7 +228,7 @@ pub trait Actor: Send + Sync {
     fn interrupt(&self) -> Result<(), String>;
     /// Move the running foreground commands to the background (a `background_tasks` control request).
     fn background(&self) -> Result<(), String>;
-    /// Stop one running subagent by its task id (a `stop_task` control request).
+    /// Stop one running subagent or background command by its task id (a `stop_task` control request).
     fn stop(&self, task: &str) -> Result<(), String>;
     fn answer(&self, permission: &str, decision: Decision, device: &str) -> Result<(), String>;
     /// Go back to just before the user message whose entry in the session file is `entry`.
@@ -782,9 +782,11 @@ impl Hub {
             "say" if text("text").is_none_or(str::is_empty) => return Err("text required".into()),
             "stop" => {
                 let id = text("agent").filter(|a| !a.is_empty()).ok_or("agent required")?;
-                match self.lock().state.agents.iter().find(|a| a.id == id) {
+                let state = &self.lock().state;
+                let agent = state.agents.iter().find(|a| a.id == id).map(|a| &a.state);
+                match agent.or_else(|| state.todos.iter().find(|t| t.id == id).map(|t| &t.state)) {
                     None => return Err("unknown agent".into()),
-                    Some(a) if a.state != "running" => return Err("not running".into()),
+                    Some(s) if s != "running" => return Err("not running".into()),
                     Some(_) => {}
                 }
             }
@@ -806,7 +808,7 @@ impl Hub {
         actor.and_then(|a| a.upgrade()).ok_or_else(|| "no session".into())
     }
 
-    /// The task id to stop for an agent of the document: its `task_id` when known, else its id.
+    /// The task id to stop for an agent of the document: its `task_id` when known, else its id, as for a command.
     fn task_of(&self, agent: &str) -> String {
         let inner = self.lock();
         match inner.state.agents.iter().find(|a| a.id == agent) {
@@ -2184,6 +2186,12 @@ mod tests {
         hub.feed(&json!({"type": "user", "message": {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": "toolu_1", "content": "done"}]}}));
         assert_eq!(ack(&mut c, json!({"op": "stop", "id": "s4", "agent": "toolu_1"}))["error"], "not running");
+        let tasks = |list: Value| json!({"type": "system", "subtype": "background_tasks_changed", "tasks": list});
+        hub.feed(&tasks(json!([{"task_id": "b1", "task_type": "local_bash", "description": "Build it"}])));
+        assert_eq!(ack(&mut c, json!({"op": "stop", "id": "s5", "agent": "b1"}))["ok"], true);
+        assert_eq!(fake.calls.lock().unwrap().as_slice(), ["stop toolu_1", "stop b1"]);
+        hub.feed(&tasks(json!([])));
+        assert_eq!(ack(&mut c, json!({"op": "stop", "id": "s6", "agent": "b1"}))["error"], "not running");
     }
 
     #[test]
