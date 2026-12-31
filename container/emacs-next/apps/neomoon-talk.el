@@ -545,7 +545,7 @@ They come before the box in the foot.")
 is selected; open it to its shape's size when it is.  A minibuffer leaves it be."
   (when-let* ((neomoon-talk-compose-tuck)
               (selected (frame-selected-window frame)) ((not (window-minibuffer-p selected)))
-              (w (with-selected-frame frame (neomoon-region-window 'foot)))
+              (w (with-selected-frame frame (neomoon-region-foot)))
               (size (nth 2 (assq 'foot (car (neomoon-region--layout)))))
               (want (if (eq w selected) (if (floatp size) (round (* size (frame-height frame))) size)
                       (+ 2 (- (window-total-height w) (window-body-height w))))))

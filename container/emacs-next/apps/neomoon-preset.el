@@ -469,13 +469,14 @@ runs out before the reset), blue normal, green burn."
   "The end of the tab bar: what presses on the machine, the plan, the slot's name.
 The name is yellow with live code, else green: the slots look alike
 otherwise, and a glance at the bar tells them apart."
-  (append
-   (pcase neomoon-preset--machine-now
-     (`(,text ,help . ,_)
-      `((neomoon-machine menu-item ,(propertize (concat text "  ") 'face (neomoon-preset--tab-face '(neomoon-time)))
-                         neomoon-preset--machine-show :help ,help))))
-   (neomoon-preset--usage-tab)
-   (neomoon-preset--slot-name-tab)))
+  (append (neomoon-preset--machine-tab) (neomoon-preset--usage-tab) (neomoon-preset--slot-name-tab)))
+
+(defun neomoon-preset--machine-tab ()
+  "What presses on the machine as an item of the tab bar."
+  (pcase neomoon-preset--machine-now
+    (`(,text ,help . ,_)
+     `((neomoon-machine menu-item ,(propertize (concat text "  ") 'face (neomoon-preset--tab-face '(neomoon-time)))
+                        neomoon-preset--machine-show :help ,help)))))
 
 (defun neomoon-preset--slot-name-tab ()
   "The slot's name as an item of the tab bar."

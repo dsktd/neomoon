@@ -88,11 +88,14 @@
         (insert text)
         (goto-char (point-min))))))
 
+(defvar neomoon-edge-draw-hook nil "Run when the bar is drawn again: its message may be another.")
+
 (defun neomoon-edge--draw ()
   "Draw the bar again where it is."
   (pcase (neomoon-edge-side)
     ('top (force-mode-line-update t))
-    ('bottom (neomoon-edge--row (neomoon-edge-line)))))
+    ('bottom (neomoon-edge--row (neomoon-edge-line))))
+  (run-hooks 'neomoon-edge-draw-hook))
 
 
 ;;;; Prompts at the top

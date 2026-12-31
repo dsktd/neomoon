@@ -2118,7 +2118,7 @@ Unknown keys, a mood outside 0 to 2 or an unknown spot fail it."
 (defun neomoon-presence--persona-place (spot)
   "The frame pixel (X . Y) of SPOT, or nil for none."
   (when spot
-    (let* ((win (neomoon-region-window (if (and (eq spot 'compose) (neomoon-region-window 'foot)) 'foot 'main)))
+    (let* ((foot (neomoon-region-foot)) (win (or (and (eq spot 'compose) foot) (neomoon-region-window 'main)))
            (e (if win (window-inside-pixel-edges win)
                 (list 0 0 (frame-pixel-width) (frame-pixel-height))))
            (pos (mouse-pixel-position)))
@@ -2128,7 +2128,7 @@ Unknown keys, a mood outside 0 to 2 or an unknown spot fail it."
         ('bl (cons (+ (nth 0 e) 60) (- (nth 3 e) 50)))
         ('br (cons (- (nth 2 e) 60) (- (nth 3 e) 50)))
         ('compose (cons (+ (nth 0 e) 60)   ; the foot's middle; in the chat the box is at the end
-                        (if (neomoon-region-window 'foot) (/ (+ (nth 1 e) (nth 3 e)) 2) (- (nth 3 e) 50))))
+                        (if foot (/ (+ (nth 1 e) (nth 3 e)) 2) (- (nth 3 e) 50))))
         ('pointer (and (numberp (cadr pos)) (cons (cadr pos) (cddr pos))))))))
 
 (defun neomoon-presence--persona-shape (id mood spot)

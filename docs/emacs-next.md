@@ -26,6 +26,7 @@ glue). The core files are held to the caps of `caps.json` by `bin/neomoon-next-c
 | `apps/neomoon-board.el`                                                                                      | the work tree: sessions, agents, tasks, the queue                                                                            |
 | `apps/neomoon-transcript.el`, `-transcript-tokens.el`, `-widget.el`, `-fences.el`, `-difft.el`, `-commit.el` | reading a session: rows, folds, search, the look tokens, Live widgets, fence renderers, the diff tokens and the commit fence |
 | `apps/neomoon-timeline.el`                                                                                   | the messages of all agents in one flow by time                                                                               |
+| `apps/neomoon-timeline-foot.el`                                                                              | the line at the foot while the timeline shows: a toggle per agent, the notice, the usage                                     |
 | `apps/neomoon-card.el`                                                                                       | the profile of the role in focus, the stage region's default ([`custom-roles.md`](custom-roles.md), "Profile")               |
 | `apps/neomoon-context.el`                                                                                    | how full a session's context is, and of what: the header's meter, the view, the dim above a compaction                       |
 | `apps/neomoon-edge.el`                                                                                       | tabs, messages and prompts on one edge: the top, the bottom, or off                                                          |
@@ -89,7 +90,8 @@ instead (`neomoon-embed-on` nil, set as `neomoon-remote` loads). The chat ends i
 Edit, which takes it back into the box, then the message you write, on a tint of its own (`:tint :compose` of the tokens); the commands that run are right below, on a plate like Live's (`neomoon-transcript--running-nodes`). The compose buffer `*nm:compose ROLE*`
 is the one truth in both. While point is in the entry the transcript is writable and has the compose keys, its head and end are read-only text, and a
 draw keeps point and the undo (`neomoon-view-draw-function`). An app adds such an entry with `neomoon-transcript-input-functions`, takes over "go to
-the box" with `neomoon-talk-goto-functions` and keeps a region out of every shape with `neomoon-region-away`.
+the box" with `neomoon-talk-goto-functions` and keeps a region out of every shape with `neomoon-region-away`, unless a function of
+`neomoon-region-buffer-functions` has a buffer for it; a buffer that sets `neomoon-region-size` has that size there instead of the shape's.
 
 `M-x neomoon-timeline` (`C-c n m`) opens the messages and the work of all agents of this host in one flow, right of the chat: drawn by the
 transcript's functions, a message of yours with whom it is for (`You › NAME`). Unread replies are as in a chat: the bar on each and one marker row above the first
@@ -113,8 +115,12 @@ message is not that agent's latest, a line before your words says which one is m
 agent that is off here or not reachable nothing is sent: the card says so and keeps the text. What no session has yet is at the end, with Retry and Edit.
 No line above the card moves, and it stays where it is when the agent it is under goes off. Without a card on screen the line of point is held so
 (`neomoon-embed--hold`), unless the window rests at the end. A view has a card by the property `neomoon-embed-card` of its name and `neomoon-embed-card-nodes`.
-`t` asks for an agent to leave out or show again; the header says who is left out. The list is `on` in the document
-`ui/timeline/ID` (ID `main`; no list: all, a new agent too), kept until the editor restarts. Where an agent's earlier turns are not
+While a frame shows the timeline, one line is at its foot (`neomoon-timeline-foot`, in the foot region; `q` in it closes it until the timeline is opened again):
+a toggle for each agent in the order of the tabs, with its colour, name, state (`!` waits for you, `…` works) and unread count, dimmed when it is off; then the notice
+(what presses on the machine, else the last message) and what is left of the plan, both as the tab bar has them. A click, or RET on it, switches the agent on or off;
+`t` in the timeline asks for one. Where the toggles do not fit, agents that are off and have nothing to say are `+N`, then names are cut to two letters, then others that
+do not wait for you are in `+N` too, those that are off first. On a phone the foot is the compose box, and there is no such line. The list is `on` in the document
+`ui/timeline/ID` (ID `main`; no list: all, a new agent too), kept over a reload, until the editor restarts. Where an agent's earlier turns are not
 held a row says so, and its button asks for one. The window rests on the rule above the commands (`G`); as many messages are drawn as in a chat, more
 as you scroll up. A node is `ROLE/ID`, as block ids repeat between sessions.
 

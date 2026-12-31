@@ -195,7 +195,12 @@ It took a daemon's frames for light: code was dark blue on near black."
 
 (defvar neomoon-region--target nil "The region `neomoon-region-update' is placing a buffer in.")
 
-(defvar neomoon-region-away nil "The regions an app leaves out of every shape.")
+(defvar neomoon-region-away nil
+  "The regions an app leaves out of every shape.
+One is there all the same while a function of `neomoon-region-buffer-functions'
+has a buffer for it.")
+
+(defvar-local neomoon-region-size nil "The size this buffer wants of its region, nil for its shape's.")
 
 (defvar neomoon-region-shape 'wide "The shape the frame follows.")
 
@@ -293,6 +298,10 @@ read again at every flush of the replica."
   (or (cl-find region (window-list nil 'no-minibuf) :key (lambda (w) (window-parameter w 'neomoon-region)))
       (and (eq region 'main) (neomoon-region--main-window))))
 
+(defun neomoon-region-foot ()
+  "The window of the foot when it is a box, as high as its shape says, not a line."
+  (and-let* ((w (neomoon-region-window 'foot)) ((not (buffer-local-value 'neomoon-region-size (window-buffer w))))) w))
+
 (defun neomoon-region--parse (spec)
   "SPEC, \"NAME\" or \"NAME ARG\", as (NAME . ARG)."
   (let ((i (string-search " " spec)))
@@ -324,11 +333,13 @@ They come before a pin or a default: a temporary view (a plan) uses them.")
 (defun neomoon-region--display (buffer alist)
   "Show BUFFER in its region: a side window, else the main window."
   (let* ((region (neomoon-region--match buffer))
-         (side (assq region (car (neomoon-region--layout)))) (window-sides-vertical t))
+         (side (assq region (car (neomoon-region--layout)))) (window-sides-vertical t)
+         (own (buffer-local-value 'neomoon-region-size (get-buffer buffer))))
     (if side
         (display-buffer-in-side-window
          buffer `((side . ,(nth 1 side)) (slot . ,(cl-position side (car (neomoon-region--layout))))
-                  (,(if (memq (nth 1 side) '(left right)) 'window-width 'window-height) . ,(nth 2 side))
+                  (,(if (memq (nth 1 side) '(left right)) 'window-width 'window-height) . ,(or own (nth 2 side)))
+                  ,@(and own (list (cons 'preserve-size (if (memq (nth 1 side) '(left right)) '(t) '(nil . t)))))
                   (dedicated . side) (window-parameters (neomoon-region . ,region) (no-delete-other-windows . t)
                                      (delete-window . neomoon-region-hide))
                   ,@alist))
@@ -363,23 +374,26 @@ They come before a pin or a default: a temporary view (a plan) uses them.")
 (add-to-list 'display-buffer-alist '((lambda (&rest _) (eq neomoon-region-shape 'narrow))
                                      ((lambda (b _) (when-let* ((w (neomoon-region--main-window))) (set-window-buffer w b) w)))) t)
 
+(defun neomoon-region-place (region)
+  "Show in REGION, and there alone, what the rules put in it.
+Close it when it is left out."
+  (let ((window (neomoon-region-window region)))
+    (cond ((and (memq region neomoon-region-away) (not (run-hook-with-args-until-success 'neomoon-region-buffer-functions region)))
+           (when (and window (window-parameter window 'window-side)) (let ((ignore-window-parameters t)) (delete-window window))))
+          ((not (memq region neomoon-region--hidden))
+           (let ((buf (neomoon-region-buffer region)) (neomoon-region--target region))
+             (setf (alist-get (neomoon-region--key (buffer-name buf)) neomoon-region--homes nil nil #'equal) region)
+             (unless (eq buf (and window (window-buffer window))) (display-buffer buf)))))))
+
 (defun neomoon-region-update ()
   "The one function for every placement the shape decides.
 Show each region's buffer where the rules put it, give the main window
 its tabs, and draw what the change made visible."
-  (dolist (w (window-list nil 'no-minibuf))
-    (when (and (memq (window-parameter w 'neomoon-region) neomoon-region-away) (window-parameter w 'window-side))
-      (let ((ignore-window-parameters t)) (delete-window w))))
   (let ((main (neomoon-region--tab)))
-    (dolist (region (cl-remove-if (lambda (r) (or (memq r neomoon-region--hidden) (memq r neomoon-region-away)))
-                                  (cons main (mapcar #'car (car (neomoon-region--layout))))))
-      (let ((buf (neomoon-region-buffer region)) (neomoon-region--target region))
-        (setf (alist-get (neomoon-region--key (buffer-name buf)) neomoon-region--homes nil nil #'equal) region)
-        (unless (eq buf (and (neomoon-region-window region) (window-buffer (neomoon-region-window region))))
-          (display-buffer buf))))
+    (mapc #'neomoon-region-place (cons main (mapcar #'car (car (neomoon-region--layout)))))
     ;; the tabs: atop the main window, or the foot's mode line, the frame's bottom, within thumb reach
     (let* ((tabs (cadr (neomoon-region--layout))) (line (and tabs `(:eval (neomoon-region--tabs ',tabs))))
-           (foot (and (memq neomoon-region-shape neomoon-region-tabs-bottom) (neomoon-region-window 'foot))))
+           (foot (and (memq neomoon-region-shape neomoon-region-tabs-bottom) (neomoon-region-foot))))
       (when-let* ((window (neomoon-region--main-window))) (set-window-parameter window 'tab-line-format (and (not foot) line)))
       (dolist (w (window-list nil 'no-minibuf)) (set-window-parameter w 'mode-line-format (and (eq w foot) line))))
     (neomoon-view-flush)))
@@ -491,6 +505,7 @@ its `delete-window' parameter.  Talk, the main window, stays."
   (balance-windows)
   (dolist (side (car (neomoon-region--layout)))
     (when-let* ((w (neomoon-region-window (car side))) ((window-parameter w 'window-side))
+                ((not (buffer-local-value 'neomoon-region-size (window-buffer w))))
                 (vertical (memq (nth 1 side) '(top bottom)))
                 (total (if vertical (frame-height) (frame-width)))
                 (want (if (floatp (nth 2 side)) (round (* (nth 2 side) total)) (nth 2 side))))

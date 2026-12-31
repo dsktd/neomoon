@@ -6,6 +6,7 @@
 (require 'neomoon-test-util)
 (require 'neomoon-test-stub)
 (require 'neomoon-timeline)
+(require 'neomoon-timeline-foot)
 (require 'neomoon-inbox)
 (require 'neomoon-board)
 
@@ -89,7 +90,6 @@
     (neomoon-timeline-toggle "bee")
     (should (equal (neomoon-timeline-test--keys) '("ant/u0" "ant/a1" "ant/a2")))
     (should (equal (neomoon-get "ui/timeline/main" 'on) '("ant")))
-    (should (string-match-p "without Bee" (neomoon-view-header)))
     (neomoon-timeline-toggle "ant")
     (should-not (neomoon-timeline-test--keys))
     (neomoon-timeline-toggle "ant")
@@ -250,6 +250,136 @@ where that node is on the screen."
       (neomoon-timeline-toggle "bee")
       (should (equal (cadr (member "bee/b33" (neomoon-timeline-test--keys))) "compose:head"))
       (should (equal (neomoon-timeline-test--card) '("Bee" "x"))))))
+
+;; The line at the foot
+
+(defmacro neomoon-timeline-test--foot (&rest body)
+  "Run BODY in the timeline with its line at the foot of a wide frame.
+\(line) is what it says, (press LABEL) presses there, (shown) is its window;
+`room' is how wide it is."
+  (declare (indent 0))
+  `(let ((neomoon-region-shape 'wide) (neomoon-region-away '(foot)) (neomoon-region--hidden '(work stage)) (neomoon-region--homes nil)
+         (neomoon-region-buffer-functions nil) (window-buffer-change-functions nil) (neomoon-edge-draw-hook nil) (neomoon-roles '("bee" "ant"))
+         (neomoon-edge--message nil) (neomoon-preset--machine-now nil) (neomoon-preset--usage-now nil) (room 100)
+         (display-buffer-alist display-buffer-alist))
+     (neomoon-timeline-test--with
+       (cl-letf (((symbol-function 'neomoon-widget-room) (lambda () room)) ((symbol-function 'neomoon-shim-send) (lambda (&rest _) "o")))
+         (cl-flet* ((shown () (neomoon-region-window 'foot))
+                    (line () (neomoon-test-visible (with-current-buffer (window-buffer (shown)) (buffer-string))))
+                    (press (label) (with-selected-window (shown)
+                                     (goto-char (point-min)) (search-forward label) (backward-char) (neomoon-widget-press))))
+           (ignore #'line #'press)
+           (neomoon-timeline-foot--start)
+           (unwind-protect (progn ,@body)
+             (let ((ignore-window-parameters t)) (delete-other-windows))
+             (when (get-buffer "*nm:timeline-foot*") (kill-buffer "*nm:timeline-foot*"))))))))
+
+(ert-deftest neomoon-timeline-foot-is-one-line-while-the-timeline-shows ()
+  (neomoon-timeline-test--foot
+    (let ((file (get-buffer-create " a file")) (timeline (selected-window)))
+      (unwind-protect
+          (progn
+            (should (= 1 (window-total-height (shown))))
+            (should (eq timeline (selected-window)))
+            ;; nor do a layout made again, a prompt's window, balancing or the box's own folding change it
+            (neomoon-region-balance) (neomoon-talk--tuck (selected-frame))
+            (should (= 1 (window-total-height (shown))))
+            (neomoon-region-place 'foot)
+            (should (= 1 (window-total-height (shown))))
+            ;; another buffer in its window: gone, and that buffer stays
+            (set-window-buffer timeline file)
+            (neomoon-timeline-foot--sync)
+            (should-not (shown))
+            (should (eq (window-buffer timeline) file))
+            (set-window-buffer timeline "*nm:timeline*")
+            (neomoon-timeline-foot--sync)
+            (should (shown))
+            ;; closed by hand it stays closed, until the timeline is opened again
+            (with-selected-window (shown) (neomoon-view-hide))
+            (neomoon-timeline-foot--sync)
+            (should-not (shown))
+            (set-window-buffer timeline file) (neomoon-timeline-foot--sync)
+            (set-window-buffer timeline "*nm:timeline*") (neomoon-timeline-foot--sync)
+            (should (shown)))
+        (kill-buffer file)))))
+
+(ert-deftest neomoon-timeline-foot-a-layout-that-exists-gets-it-with-a-reload-and-the-choice-stays ()
+  (neomoon-timeline-test--foot
+    (neomoon-timeline-toggle "bee")
+    (let ((ignore-window-parameters t)) (delete-window (shown)))   ; as before this code came
+    (remove-hook 'neomoon-region-buffer-functions #'neomoon-timeline-foot--buffer)
+    (dolist (file '("neomoon-timeline.el" "neomoon-timeline-foot.el")) (load (locate-library file) nil t t))
+    (neomoon-view-redefine)
+    (neomoon-timeline--again) (neomoon-timeline-foot--start)
+    (should (= 1 (window-total-height (shown))))
+    (should (equal (neomoon-timeline--on nil) '("ant")))))
+
+(ert-deftest neomoon-timeline-foot-where-the-foot-is-the-box-there-is-no-line ()
+  (neomoon-timeline-test--foot
+    (let ((neomoon-embed-on nil) (neomoon-region-away nil))
+      (should-not (neomoon-timeline-foot--buffer 'foot)))))
+
+(ert-deftest neomoon-timeline-foot-a-toggle-says-who-in-what-state-and-switches ()
+  (neomoon-timeline-test--foot
+    (neomoon-timeline-test--idle "ant")
+    ;; in the order of the tabs; the activity mark, the unread
+    (should (string-match-p (concat "● Bee " (regexp-quote (neomoon-transcript-glyph :busy)) " 1 .*● Ant 2") (line)))
+    (press "Bee")
+    (should (equal (neomoon-timeline--on nil) '("ant")))
+    (should-not (neomoon-view-pos "bee/b1"))
+    ;; dimmed, and counting on
+    (with-current-buffer (window-buffer (shown))
+      (goto-char (point-min)) (search-forward "Bee")
+      (should (member `(:foreground ,(neomoon-theme-color 'dim)) (ensure-list (get-text-property (1- (point)) 'face)))))
+    (neomoon-timeline-test--session "bee" '("b1" "text" 200.0 "bee one") '("b2" "text" 400.0 "bee two"))
+    (should (string-match-p "● Bee.* 2 .*● Ant 2" (line)))
+    ;; it asks: on its toggle, and its card is there
+    (neomoon-timeline-test--asks "bee" '("p1" 200.0 "rm bees"))
+    (should (string-match-p "● Bee ! 2 " (line)))
+    (should (neomoon-view-pos "bee/perm/p1"))
+    (press "Bee")
+    (should (neomoon-view-pos "bee/b1"))
+    ;; a click gives the timeline the keys back
+    (let ((timeline (selected-window)) (last-command-event '(mouse-1 (nil 1 (0 . 0) 0))))
+      (select-window (shown))
+      (goto-char (point-min)) (search-forward "Ant")
+      (neomoon-widget-run (neomoon-widget-at (1- (point))))
+      (should (eq (selected-window) timeline)))))
+
+(ert-deftest neomoon-timeline-foot-has-the-notice-and-the-usage-of-the-tab-bar ()
+  (neomoon-timeline-test--foot
+    (setq neomoon-preset--usage-now '("◕" "74" "3d" link "Week: 74% left"))
+    (neomoon-state-flush)
+    (should (string-match-p "◕ 74 · 3d\\'" (line)))
+    (setq neomoon-edge--message "Saved")
+    (neomoon-edge--draw)   ; no flush
+    (should (string-match-p "Ant.*Saved.*74" (line)))
+    (setq neomoon-preset--machine-now '("disk low" "9 GB of disk left" nil))
+    (neomoon-state-flush)
+    (should (string-match-p "disk low" (line)))
+    (setq room 40)
+    (neomoon-state-flush)
+    (should (string-match-p "Ant.*74 · 3d\\'" (line)))))
+
+(ert-deftest neomoon-timeline-foot-too-narrow-folds-the-quiet-that-are-off-never-one-that-waits ()
+  (neomoon-timeline-test--foot
+    (dolist (role '("cat" "dog" "eel"))
+      (neomoon-timeline-test--session role '("u0" "user" 90.0 "hello"))
+      (neomoon-timeline-test--idle role))
+    (dolist (role '("bee" "cat" "dog" "eel")) (neomoon-timeline-toggle role))
+    (neomoon-timeline-test--asks "eel" '("p1" 180.0 "rm eels"))
+    (pcase-dolist (`(,columns ,says) '((100 "Bee.*Ant.*Cat.*Dog.*Eel !") (48 "Bee.*Ant.*Cat.*Eel !.*\\+1") (45 "Bee.*Ant.*Eel !.*\\+2")
+                                       (36 "Be .*An .*Ee !.*\\+2") (30 "\\`.● An .*Ee !.*\\+3") (8 "\\`.● Ee !.*\\+4")))
+      (setq room columns)
+      (neomoon-state-flush)
+      (should (equal (list columns (and (string-match-p says (line)) t) (line)) (list columns t (line)))))))
+
+(ert-deftest neomoon-timeline-foot-draws-only-a-difference ()
+  (neomoon-timeline-test--foot
+    (with-current-buffer (window-buffer (shown))
+      (setq neomoon-view-drawn t)
+      (neomoon-state-flush)
+      (should-not neomoon-view-drawn))))
 
 ;; Who is busy
 

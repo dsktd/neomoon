@@ -19,7 +19,8 @@
 ;; above what started after it.  Block ids repeat between sessions, so a node is ROLE/ID.
 ;;
 ;; Which agents show is the list `on' of the document ui/timeline/ID; without one all do.  The
-;; view's argument is ID, "main" by default.
+;; view's argument is ID, "main" by default.  The line at the frame's foot has a toggle for each
+;; (`neomoon-timeline-foot').
 
 ;;; Code:
 
@@ -327,13 +328,6 @@ what a widget shows."
             (neomoon-view--subscribe)
             (neomoon-view-mark-dirty)))))))
 
-(defun neomoon-timeline--note (id)
-  "Which agents the timeline ID does not show, for its header line."
-  (when-let* ((off (seq-difference (neomoon-timeline--roles) (neomoon-timeline--on id))))
-    (propertize (concat "without " (mapconcat #'neomoon-role-name off ", ")) 'face 'neomoon-time)))
-
-(put 'timeline 'neomoon-view-note #'neomoon-timeline--note)
-
 (neomoon-defview timeline
   :reads #'neomoon-timeline--reads
   :nodes #'neomoon-timeline--nodes
@@ -360,7 +354,7 @@ what a widget shows."
   (interactive
    (let ((names (mapcar (lambda (r) (cons (neomoon-role-name r) r)) (neomoon-timeline--roles))))
      (list (cdr (assoc (completing-read "Agent on or off: " names nil t) names)))))
-  (let* ((id (and (eq (neomoon-view-name) 'timeline) neomoon-view-arg)) (on (neomoon-timeline--on id))
+  (let* ((id (and (memq (neomoon-view-name) '(timeline timeline-foot)) neomoon-view-arg)) (on (neomoon-timeline--on id))
          (new (if (member role on) (remove role on) (cons role on))))
     ;; all on is no list: an agent that comes later shows too
     (neomoon-ui-set (string-remove-prefix "ui/" (neomoon-timeline--key id))
