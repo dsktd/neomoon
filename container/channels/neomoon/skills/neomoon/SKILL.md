@@ -126,6 +126,7 @@ services: [`reference/services.md`](reference/services.md).
 | Neomoon's Emacs (`container/emacs-next`): stable and dev slots, the roles a slot follows, apps, git and emacs MCP tools, two versions of an app side by side, Emacs flavours, the Stage, the eval log        | [`reference/emacs.md`](reference/emacs.md)           |
 | What Neomoon shows: the frame, the board, the transcript, compose and ops, the inbox, fences and widgets in a reply, the phone                                                                               | [`reference/ui.md`](reference/ui.md)                 |
 | Error monitor, hotfix agent, errwatch, live patches and the repair wisps                                                                                                                                     | [`reference/repair.md`](reference/repair.md)         |
+| Drawing a mock-up in Penpot, where the user declared it as a host service                                                                                                                                    | [`reference/penpot.md`](reference/penpot.md)         |
 | Wisps and GPU effects (`neomoon-fx`, the presence apps)                                                                                                                                                      | [`reference/wisps.md`](reference/wisps.md)           |
 
 ## Where to read more
