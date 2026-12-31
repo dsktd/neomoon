@@ -20,4 +20,6 @@ check() {
 [ "${1:-}" != check ] || { check; exit; }
 
 # `live` stays for the neomoond of an older image, which still needs it (a newer one ignores it).
+# The `sched add` of an older image HUPs this process group; the table is looked at every 5 s anyway
+trap '' HUP
 exec neomoond sched run live

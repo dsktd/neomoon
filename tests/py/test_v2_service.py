@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -376,6 +377,21 @@ class Alarms(Row):
         run = ["sh", str(ROOT / f"container/services/{name}/run"), "check"]
         done = subprocess.run(run, cwd=self.svc / name, env=env, capture_output=True, text=True, timeout=30, check=False)
         return done.returncode, done.stderr
+
+    def test_the_hup_of_an_older_images_sched_add_does_not_end_the_scheduler(self):
+        up = self.stubs / "up"
+        stub = self.stubs / "neomoond"
+        stub.write_text(f'#!/bin/sh\necho >"{up}"\nexec sleep 30\n')
+        stub.chmod(0o755)
+        env = {**os.environ, "HOME": str(self.home), "PATH": f"{self.stubs}:{os.environ['PATH']}"}
+        run = ["sh", str(ROOT / "container/services/scheduler/run")]
+        process = subprocess.Popen(run, cwd=self.svc / "scheduler", env=env, start_new_session=True)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        self.assertTrue(service.wait(up.exists, 10))
+        os.killpg(process.pid, signal.SIGHUP)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            process.wait(0.5)
 
     def test_the_governor_writes_its_folder_its_table_and_the_managers_box(self):
         ro, rw = self.made(service.budget_governor)
