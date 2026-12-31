@@ -8,6 +8,7 @@ let
   inherit (pkgs) lib;
   home = "/home/me";
   dir = "${home}/.local/state/neomoon-v2";
+  clone = "${home}/claude/.bare/neomoon.git";
 
   stubs =
     { lib, ... }:
@@ -24,6 +25,7 @@ let
           type = lib.types.listOf lib.types.package;
           default = [ ];
         };
+        systemd.user.paths = any;
         systemd.user.services = any;
         systemd.user.sockets = any;
       };
@@ -37,12 +39,20 @@ let
         {
           _module.args.pkgs = pkgs;
           home.homeDirectory = home;
-          programs.neomoon.v2Trial.enable = enable;
+          programs.neomoon.v2Trial = {
+            inherit enable;
+            stageFrom = clone;
+          };
         }
       ];
     }).config;
   off = eval false;
-  on = eval true;
+  # with a time limit that a test can wait for
+  on = lib.recursiveUpdate (eval true) {
+    systemd.user.services.neomoon-v2-stage.Service.ExecStart =
+      lib.replaceStrings [ " 30m " ] [ " 60s " ]
+        (eval true).systemd.user.services.neomoon-v2-stage.Service.ExecStart;
+  };
 
   render = lib.generators.toINI { listsAsDuplicateKeys = true; };
   # a unit folder as home-manager makes it: the units, and a link per target that wants one
@@ -63,11 +73,12 @@ let
                 map (at: {
                   name = at;
                   inherit path;
-                }) ([ file ] ++ map (target: "${target}.wants/${file}") unit.Install.WantedBy)
+                }) ([ file ] ++ map (target: "${target}.wants/${file}") (unit.Install.WantedBy or [ ]))
               ) set
             )
           )
           {
+            path = user.paths or { };
             service = user.services or { };
             socket = user.sockets or { };
           }
@@ -87,6 +98,32 @@ let
     ln -s ${package}/bin/neomoon $out/bin/neomoon
   '';
   broken = pkgs.writeShellScriptBin "neomoon" "exit 1";
+
+  # a stand-in for this repository, with the tests that a landing brings
+  flake = pkgs.writeText "flake.nix" ''
+    {
+      outputs = _: let
+        make = name: text: derivation {
+          inherit name;
+          system = "${pkgs.stdenv.hostPlatform.system}";
+          builder = "/bin/sh";
+          args = [ "-c" text ];
+        };
+      in {
+        packages.${pkgs.stdenv.hostPlatform.system}.neomoon-v2 = make "stand-in" "echo > $out";
+        checks.${pkgs.stdenv.hostPlatform.system}.neomoon-v2-tests = make "stand-in-tests" "TESTS";
+      };
+    }
+  '';
+  land = tool "land" ''
+    set -e
+    cd ${home}/work
+    sed "s|TESTS|$1|" ${flake} > flake.nix
+    git add flake.nix
+    git -c user.name=t -c user.email=t@t commit -q --allow-empty -m landing
+    [ ! -e ${clone} ] || git push -q ${clone} main
+    git rev-parse HEAD
+  '';
 
   # a role whose sandbox is a sleep: the unit around it is the real one
   tool = name: text: "${pkgs.writeShellScript name text}";
@@ -118,7 +155,10 @@ let
   );
 in
 assert
-  off.home.packages == [ ] && off.systemd.user.services == { } && off.systemd.user.sockets == { };
+  off.home.packages == [ ]
+  && off.systemd.user.paths == { }
+  && off.systemd.user.services == { }
+  && off.systemd.user.sockets == { };
 pkgs.testers.runNixOSTest {
   name = "neomoon-v2-trial";
   nodes.machine = {
@@ -128,6 +168,7 @@ pkgs.testers.runNixOSTest {
       linger = true;
     };
     environment.systemPackages = on.home.packages ++ [
+      pkgs.git
       pkgs.jq
       pkgs.sd-switch
       pkgs.socat
@@ -257,6 +298,51 @@ pkgs.testers.runNixOSTest {
         machine.fail("pgrep -f 'bin/neomoon serve'")
         session_lives()
         runs(2)
+
+    def land(tests):
+        return user(f"${land} '{tests}'").strip()
+
+
+    def result(what, timeout=300):
+        machine.wait_until_succeeds(f"jq -e '{what}' ${dir}/staging/result.json", timeout=timeout)
+
+
+    good = "echo > $out"
+    before = user(f"ls {generations}")
+
+    with subtest("a landing is built and tested, and kept from the garbage collector"):
+        user("git init -q -b main ${home}/work")
+        land(good)
+        user("mkdir -p ${home}/claude/.bare")
+        user("git clone -q --bare ${home}/work ${clone}")
+        first = land(good)
+        result(f'.staged.commit == "{first}"')
+        package = user("jq -r .staged.package ${dir}/staging/result.json").strip()
+        assert f"staging/roots/{first}" in user(f"nix-store --query --roots {package}")
+
+    with subtest("of two quick landings the last is staged, also when git had packed main away"):
+        user("systemd-run --user --collect --unit=busy -- ${pkgs.util-linux}/bin/flock ${home}/claude/.services/locks/build.lock ${pkgs.coreutils}/bin/sleep infinity")
+        user("git -C ${clone} pack-refs --all")
+        skipped = land(good)
+        last = land(good)
+        machine.wait_until_succeeds(me + "systemctl --user show -p ActiveState --value neomoon-v2-stage.service | grep -qx activating", timeout=60)
+        user("systemctl --user stop busy.service")
+        result(f'.staged.commit == "{last}"')
+        machine.fail(f"journalctl _UID=1000 | grep -F '{skipped}: '")
+
+    with subtest("a red one is not"):
+        red = land("exit 1")
+        result(f'.tried.commit == "{red}" and .tried.result == "tests failed"')
+        result(f'.staged.commit == "{last}"')
+
+    with subtest("a hung test ends at the limit, and what landed meanwhile is built then"):
+        hung = land("while :; do :; done")
+        result(f'.tried.commit == "{hung}" and .tried.result == "building"')
+        after = land(good)
+        result(f'.staged.commit == "{after}"')
+        machine.succeed("journalctl _UID=1000 | grep -F 'neomoon-v2-stage.service: Main process exited, code=exited, status=124'")
+
+    assert user(f"ls {generations}") == before, "staging made a generation"
 
     def inode():
         return user("stat -c %i ${dir}/state/neomoon.sock")

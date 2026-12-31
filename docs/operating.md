@@ -551,6 +551,21 @@ answered with the generation that runs, its checks and the sessions it keeps run
 units of their own, which a restart or a stop of the starter leaves running. Check of the whole on a
 real systemd (needs KVM): `nix build .#checks.x86_64-linux.v2-trial`.
 
+On a host where Neomoon is developed, `programs.neomoon.v2Trial.stageFrom` names the bare clone whose `main` is built
+and tested at each landing, for example `"/home/me/claude/.bare/neomoon.git"`. `neomoon-v2-landed.path` sees `main`
+move, and `neomoon-v2-stage.service` builds the newest commit and runs its tests, under the build lock and for 30 minutes
+at most. It activates nothing: what passed waits in `~/.local/state/neomoon-v2/staging/`, and `result.json` there has the
+last commit tried with its result, and under `staged` the last one that passed with its package, which a garbage
+collector's root keeps. A failed commit is tried again when `main` or the clone's packed refs next change, or at the next
+login. The clone can be written by sessions, so its configuration and hooks run nothing on the host; the commit's code
+runs only in Nix's build sandbox, and without `sandbox = true` and `sandbox-fallback = false` (what NixOS sets) nothing
+is built. It needs the Nix daemon.
+
+```nu
+open ~/.local/state/neomoon-v2/staging/result.json    # what became of the last landing
+journalctl --user -u neomoon-v2-stage                 # and why
+```
+
 A session is started once by hand, with the program of the running generation (`<n>`) and its role's
 spec. From then on it is wanted: the generation starts it again when it ends and after a boot, at once
 the first time and with pauses of 5 s to 5 min when it does not last ten minutes. `stop` ends that.

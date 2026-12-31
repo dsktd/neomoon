@@ -16,13 +16,31 @@ let
   generations = "${dir}/generations";
   package = self.packages.${pkgs.stdenv.hostPlatform.system}.neomoon-v2;
   name = "neomoon-v2-trial";
+  # a landing makes this file, and it starts the build that removes it
+  wanted = "${dir}/staging/wanted";
+  locks = "${config.home.homeDirectory}/claude/.services/locks";
+  stager = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [
+      ./v2-stage.py
+      ./untrusted.py
+    ];
+  };
 in
 {
-  options.programs.neomoon.v2Trial.enable = lib.mkOption {
-    type = lib.types.bool;
-    default = config.programs.neomoon.enable or false;
-    defaultText = lib.literalExpression "programs.neomoon.enable";
-    description = "Neomoon 2.0 beside everything of today, which it does not touch: the user units neomoon-v2-trial (socket and service: the starter, which runs the newest good generation of ~/.local/state/neomoon-v2/generations and idles while there is none) and the command neomoon-v2-add, which builds a generation and puts it there. `neom move` needs it.";
+  options.programs.neomoon.v2Trial = {
+    enable = lib.mkOption {
+      type = lib.types.bool;
+      default = config.programs.neomoon.enable or false;
+      defaultText = lib.literalExpression "programs.neomoon.enable";
+      description = "Neomoon 2.0 beside everything of today, which it does not touch: the user units neomoon-v2-trial (socket and service: the starter, which runs the newest good generation of ~/.local/state/neomoon-v2/generations and idles while there is none) and the command neomoon-v2-add, which builds a generation and puts it there. `neom move` needs it.";
+    };
+    stageFrom = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "/[A-Za-z0-9_./-]+");
+      default = null;
+      example = "/home/me/claude/.bare/neomoon.git";
+      description = "For a host where Neomoon is developed: the bare clone whose main is built and tested at each landing (the user units neomoon-v2-landed and neomoon-v2-stage). What passed waits in ~/.local/state/neomoon-v2/staging and nothing runs it. Needs Nix's build sandbox (`sandbox = true`, `sandbox-fallback = false`).";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -68,6 +86,69 @@ in
         TimeoutStopSec = 30;
       };
       Install.WantedBy = [ "default.target" ];
+    };
+
+    # A path unit does not see a file change while its service runs, and a build takes minutes. So the
+    # change makes a file, in an instant, and that file starts the build: one made during a build is
+    # there when it ends.
+    systemd.user.paths = lib.mkIf (cfg.stageFrom != null) {
+      neomoon-v2-landed = {
+        Unit = {
+          Description = "Neomoon 2.0: main moved";
+          # what landed while nothing watched
+          Wants = [ "neomoon-v2-landed.service" ];
+        };
+        # git writes main as a file of its own, or among the packed ones
+        Path.PathChanged = [
+          "${cfg.stageFrom}/refs/heads/main"
+          "${cfg.stageFrom}/packed-refs"
+        ];
+        Install.WantedBy = [ "default.target" ];
+      };
+      neomoon-v2-stage = {
+        Unit.Description = "Neomoon 2.0: a landing waits to be built";
+        Path.PathExists = wanted;
+        Install.WantedBy = [ "default.target" ];
+      };
+    };
+    systemd.user.services.neomoon-v2-landed = lib.mkIf (cfg.stageFrom != null) {
+      Unit = {
+        Description = "Neomoon 2.0: ask for a build of main";
+        # a service at its start limit takes its path unit down with it
+        StartLimitIntervalSec = 0;
+      };
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.coreutils}/bin/install -D -m 600 /dev/null ${wanted}";
+      };
+    };
+    systemd.user.services.neomoon-v2-stage = lib.mkIf (cfg.stageFrom != null) {
+      Unit = {
+        Description = "Neomoon 2.0: build and test main, and run nothing of it";
+        StartLimitIntervalSec = 0;
+        # a switch lets a build end
+        X-SwitchMethod = "keep-old";
+      };
+      Service = {
+        Type = "oneshot";
+        Nice = 19;
+        Environment = [
+          "PATH=${
+            lib.makeBinPath [
+              pkgs.bubblewrap
+              pkgs.gitMinimal
+              pkgs.nix
+            ]
+          }"
+        ];
+        # main is read after this, so what lands from here on makes the file again
+        ExecStartPre = [
+          "${pkgs.coreutils}/bin/rm -f ${wanted}"
+          "${pkgs.coreutils}/bin/mkdir -p ${locks}"
+        ];
+        # the limit counts from when the lock is had: a hung test must not keep it, and waiting is no fault
+        ExecStart = "${pkgs.util-linux}/bin/flock -o ${locks}/build.lock ${pkgs.coreutils}/bin/timeout -k 10 30m ${pkgs.python3}/bin/python3 -I ${stager}/v2-stage.py ${cfg.stageFrom}";
+      };
     };
   };
 }
