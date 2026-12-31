@@ -82,6 +82,21 @@ class ServicesTest(unittest.TestCase):
             self.cs("install-bundled")
             self.assertEqual(only.read_text(), after)
 
+    def test_a_service_that_was_away_for_a_while_runs_again(self):
+        disabled = self.r / "svc/c/disabled"
+        self.bundle("c", "v1\n")
+        self.bundle("d", "v1\n")
+        self.cs("install-bundled")
+        (self.r / "bundled/c").rename(self.r / "away")
+        self.cs("install-bundled")
+        self.assertTrue(disabled.exists())
+        (self.r / "away").rename(self.r / "bundled/c")
+        self.cs("install-bundled")
+        self.assertFalse(disabled.exists())
+        disabled.touch()  # the user's own
+        self.cs("install-bundled")
+        self.assertTrue(disabled.exists())
+
     def test_install_bundled_leaves_host_owned_service_alone(self):
         self.bundle("b", "new\n")
         (self.r / "svc/b/app.py").write_text("mine\n")

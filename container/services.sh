@@ -262,6 +262,7 @@ install_bundled() {
 	# The host's units the user declared as services (host config key host_services)
 	python3 -I "$(dirname "$0")/host-service" install "$root"
 	installed=
+	gone="no longer shipped with the wrapper"
 	for src in "$bundled"/*/; do
 		[ -x "$src/run" ] || continue
 		name=$(basename "$src")
@@ -291,6 +292,8 @@ install_bundled() {
 			esac
 			cp -f "$f" "$d/"
 		done
+		# it was away for a while, as after a step back to an older launcher
+		[ "$(cat "$d/disabled" 2>/dev/null)" != "$gone" ] || rm "$d/disabled"
 		: >"$d/.from-wrapper"
 		installed="$installed $name "
 	done
@@ -305,7 +308,7 @@ install_bundled() {
 		[ ! -L "${d%/}" ] || continue
 		case $installed in *" $name "*) continue ;; esac
 		[ -e "$d/.from-wrapper" ] && [ ! -e "$bundled/$name/run" ] && [ ! -e "$d/disabled" ] || continue
-		: >"$d/disabled" && echo "claude-services: $name: no longer shipped with the wrapper, disabled" >&2
+		echo "$gone" >"$d/disabled" && echo "claude-services: $name: $gone, disabled" >&2
 	done
 	return 0
 }
