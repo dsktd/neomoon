@@ -47,7 +47,7 @@ pub(crate) enum Unit {
 
 pub(crate) fn unit_state(unit: &str) -> Result<Unit> {
     let out = Command::new("systemctl")
-        .args(["--user", "show", "-p", "ActiveState", "--value", unit])
+        .args(["--user", "show", "-p", "LoadState,ActiveState", unit])
         .output()
         .context("systemctl")?;
     ensure!(
@@ -55,9 +55,16 @@ pub(crate) fn unit_state(unit: &str) -> Result<Unit> {
         "systemctl: {}",
         String::from_utf8_lossy(&out.stderr).trim()
     );
-    Ok(match String::from_utf8_lossy(&out.stdout).trim() {
-        "inactive" | "failed" => Unit::Gone,
-        "deactivating" | "maintenance" => Unit::Ending,
+    let said = String::from_utf8_lossy(&out.stdout);
+    let value = |key: &str| {
+        said.lines()
+            .find_map(|line| line.strip_prefix(key))
+            .unwrap_or_default()
+    };
+    Ok(match (value("ActiveState="), value("LoadState=")) {
+        ("inactive", "not-found") => Unit::Gone,
+        // one that has ended stays loaded for a moment, and until then its name is taken
+        ("inactive" | "failed" | "deactivating" | "maintenance", _) => Unit::Ending,
         _ => Unit::Alive,
     })
 }
@@ -67,13 +74,22 @@ fn unit_alive(unit: &str) -> Result<bool> {
     Ok(unit_state(unit)? != Unit::Gone)
 }
 
-/// Stop the unit, if it is there: then none is alive.
+/// Stop the unit, if it is there, and wait until systemd has let go of its name: then none is alive.
 fn end_unit(unit: &str) -> Result<bool> {
     if unit_alive(unit)? {
-        let status = Command::new("systemctl")
+        let stopped = Command::new("systemctl")
             .args(["--user", "stop", unit])
             .status()?;
-        ensure!(status.success(), "systemctl stop {unit} failed");
+        let until = Instant::now() + PATIENCE;
+        // asked first: the stop of one that was let go of just before it fails
+        while unit_alive(unit)? {
+            ensure!(stopped.success(), "systemctl stop {unit} failed");
+            ensure!(
+                Instant::now() < until,
+                "{unit} has ended and is still loaded"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
     Ok(false)
 }

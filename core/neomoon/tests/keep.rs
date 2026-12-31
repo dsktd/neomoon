@@ -1,5 +1,5 @@
 //! `serve` keeps a wanted session running. systemd is two shell scripts here: a file says the
-//! unit's state, and each start adds a line to another.
+//! unit's state (`ended`: inactive and still loaded), and each start adds a line to another.
 
 use std::fs;
 use std::io::BufRead;
@@ -39,7 +39,10 @@ impl World {
         world.script(
             "systemctl",
             &format!(
-                "case $2 in stop) echo inactive >'{root}/unit' ;; *) cat '{root}/unit' ;; esac"
+                "case $2 in stop) echo inactive >'{root}/unit' ;; *)
+                 read -r state <'{root}/unit'; load=loaded
+                 case $state in inactive|failed) state=inactive load=not-found ;; ended) state=inactive ;; esac
+                 printf 'LoadState=%s\\nActiveState=%s\\n' $load $state ;; esac"
             ),
         );
         world.script(
@@ -354,6 +357,44 @@ fn a_wanted_session_is_started_again_until_it_is_stopped() {
     world.serve();
     assert_eq!(world.wanted(), json!({}));
     assert_eq!(world.starts(), 5);
+}
+
+/// systemd refuses a name that it still has loaded, and has it for a moment after the unit's end.
+#[test]
+fn a_restart_waits_for_the_units_name_and_a_refused_one_leaves_the_session_kept() {
+    let mut world = World::new("restart");
+    let root = world.root.display().to_string();
+    world.script(
+        "systemd-run",
+        &format!(
+            "rm '{root}/refuse' 2>/dev/null && exit 1\ngrep -qx inactive '{root}/unit' || exit 1\necho active >'{root}/unit'; echo x >>'{root}/starts'"
+        ),
+    );
+    let show = fs::read_to_string(world.root.join("bin/systemctl")).unwrap();
+    world.script(
+        "systemctl",
+        &format!(
+            "if [ $2 = stop ]; then echo ended >'{root}/unit'; echo >>'{root}/state/sessions/s/ended'\n(sleep 0.5; echo inactive >'{root}/unit') >/dev/null 2>&1 & exit; fi\n{show}"
+        ),
+    );
+    let restart = |world: &World| {
+        let new = world.root.join("new.json");
+        fs::copy(world.root.join("role.json"), &new).unwrap();
+        let mut command = world.neomoon();
+        command.arg("start").arg(world.root.join("state")).arg("s");
+        command
+            .arg(world.root.join("role.json"))
+            .arg("--new")
+            .arg(new);
+        command.status().unwrap().success()
+    };
+    assert!(world.by_hand("start"));
+    assert!(restart(&world));
+    assert_eq!(world.starts(), 2);
+    world.serve();
+    fs::write(world.root.join("refuse"), "").unwrap();
+    assert!(!restart(&world));
+    world.started(3);
 }
 
 #[test]
