@@ -385,12 +385,15 @@ impl<W: World> Scheduler<W> {
         &mut self,
         now: i64,
     ) {
-        self.seen = Some(now);
+        // without a table nothing was dealt with yet
+        if !self.first_load {
+            self.seen = Some(now);
+        }
         let resets = self.resets.to_json().to_string();
         if resets == self.saved && now - self.last_save < SAVE_EVERY {
             return;
         }
-        let state = json!({"seen": now, "resets": self.resets.to_json()});
+        let state = json!({"seen": self.seen, "resets": self.resets.to_json()});
         self.saved = resets;
         if let Err(err) = write_atomic_mode(&self.state_path, &state.to_string(), 0o666) {
             log(&format!("state not saved: {err}"));

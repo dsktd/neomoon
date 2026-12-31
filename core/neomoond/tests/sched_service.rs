@@ -161,6 +161,20 @@ fn after_a_long_stop_a_fire_under_ten_minutes_late_still_comes() {
 }
 
 #[test]
+fn a_table_unreadable_at_the_start_loses_no_fire() {
+    let d = dir("unread");
+    std::fs::write(d.join("state.json"), r#"{"seen": 1000, "resets": {}}"#).unwrap();
+    let table = json!([{"name": "once", "cron": "*/30 * * * *", "prompt": "x", "catchup": "once"}]);
+    let mut s = over(&d, table, forecast(1_000_000));
+    s.run_due(5000); // no table yet: nothing was dealt with
+    let state = std::fs::read_to_string(d.join("state.json")).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&state).unwrap()["seen"], 1000);
+    s.reload(5005);
+    s.run_due(5005);
+    assert_eq!(history(&d).len(), 1);
+}
+
+#[test]
 fn reload_keeps_a_row_whose_cron_did_not_change() {
     let table = json!([{"name": "tick", "cron": "* * * * *", "prompt": "go"}]);
     let (mut s, d) = make("reload", table, forecast(1_000_000));
