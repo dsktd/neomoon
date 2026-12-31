@@ -360,8 +360,15 @@ class Alarms(Row):
         for name in ("budget-governor/run", "scheduler/run", "usage-db/run", "manager/heartbeat"):
             (self.svc / name).touch()
         os.mkfifo(self.svc / "manager/stream/in")
+        (self.svc / "schedules").mkdir()
+        (self.svc / "schedules/run").touch()
         self.stubs = self.home / "stubs"
         self.stubs.mkdir()
+
+    def test_the_scheduler_waits_for_a_container_that_has_the_page(self):
+        (self.svc / "schedules/run").unlink()  # not restarted since the page became a service of its own
+        with self.assertRaises(SystemExit):
+            service.scheduler(self.base)
 
     def made(self, row):
         made = row(self.base)
@@ -379,6 +386,8 @@ class Alarms(Row):
         return done.returncode, done.stderr
 
     def test_the_hup_of_an_older_images_sched_add_does_not_end_the_scheduler(self):
+        for name in ("env", "serve.py"):  # of the time the page was the scheduler's
+            (self.svc / "scheduler" / name).write_text("PORT=8424\n")
         up = self.stubs / "up"
         stub = self.stubs / "neomoond"
         stub.write_text(f'#!/bin/sh\necho >"{up}"\nexec sleep 30\n')
@@ -389,6 +398,8 @@ class Alarms(Row):
         self.addCleanup(process.wait)
         self.addCleanup(process.kill)
         self.assertTrue(service.wait(up.exists, 10))
+        # else claude-services still lists its port, and the proxy routes /scheduler/ to the page
+        self.assertEqual([name for name in ("env", "serve.py") if (self.svc / "scheduler" / name).exists()], [])
         os.killpg(process.pid, signal.SIGHUP)
         with self.assertRaises(subprocess.TimeoutExpired):
             process.wait(0.5)

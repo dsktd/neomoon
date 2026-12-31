@@ -137,6 +137,8 @@ def scheduler(base):
     """It reads the schedules, the forecast and the manager's beat, and for a schedule with a `role` that role's budget by
     bin/claude-usage of the checkout; it writes its own folder, the event log and the manager's box."""
     follows("scheduler")  # a fire is `missed` by the beat that 2.0 keeps
+    if not (SERVICES / "schedules/run").exists():  # handed over before that, the page would be gone
+        sys.exit("the manager's container has no service `schedules` yet: neom container restart, then this again")
     token = SERVICES / "scheduler/channel-token"  # lies in its folder, and is the 1.0 channel's
     rw = ours("scheduler", "bus/events", "bus/manager")
     token.touch(0o600)
