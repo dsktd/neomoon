@@ -113,7 +113,7 @@ Starts from $NM_ROLES, a comma-separated list.")
 ;; are `neomoon-source' sources and its points are handlers on the hooks core offers.
 
 (defconst neomoon-apps-index
-  '(neomoon-presence neomoon-play neomoon-board neomoon-fences neomoon-commit neomoon-transcript neomoon-context neomoon-services neomoon-health neomoon-stage neomoon-inbox neomoon-devices neomoon-hosts neomoon-talk neomoon-embed neomoon-preset neomoon-edit neomoon-edge neomoon-preload)
+  '(neomoon-presence neomoon-play neomoon-board neomoon-card neomoon-fences neomoon-commit neomoon-transcript neomoon-context neomoon-services neomoon-health neomoon-stage neomoon-inbox neomoon-devices neomoon-hosts neomoon-talk neomoon-embed neomoon-preset neomoon-edit neomoon-edge neomoon-preload)
   "The apps shipped in apps/, each the feature of its file.")
 
 (defvar neomoon-start-hook nil "Run at the end of `neomoon-start': the point where an app begins.")
@@ -317,9 +317,9 @@ client are this one function.
 The work region shows the board, the main region follows its focus (a
 role's transcript at first) and the compose box of that role is in the foot
 region once `neomoon-talk' is loaded, at the start hook;
-the inspector is pinned to the stage region unless something
-else is; the narrow shape shows the regions as tabs.  The links are the
-shim's sockets, or the gateway's channel in a remote client.
+the profile of that role is in the stage region unless something
+else is pinned there; the narrow shape shows the regions as tabs.
+The links are the shim's sockets, or the gateway's channel in a remote client.
 Pending messages and drafts come back from their files first, so a
 restart loses no text, and are sent again once the link is live.  Input
 is off at the owner unless its role sets `session.shim_input': a refusal

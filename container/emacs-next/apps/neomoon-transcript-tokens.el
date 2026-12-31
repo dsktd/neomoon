@@ -28,7 +28,7 @@
             :ask "?" :pending "◌" :queued "∥" :busy "…" :more "⋯" :bar "▰" :bar-off "▱"
             :ok "✓" :fail "✗"
             :new-bar "┃" :new-cap "┏" :read "○" :wait "⏸")
-    :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait :busy run)
+    :colour (:you you :agent run :command wait :ask err :ok done :error err :muted dim :gutter line :pending wait :new wait :busy run :trait text)
     :tint (:live (surf bg 0.9) :live-alt (line bg 0.75) :card (err bg 0.14) :compose (you bg 0.12)))
   "The tokens of option 7: columns, folds, glyphs, palette roles, tints.
 A tint: (ROLE BASE RATIO), ROLE mixed into BASE; chat and commands: none.")

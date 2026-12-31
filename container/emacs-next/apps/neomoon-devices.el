@@ -348,7 +348,8 @@ None with no window open: the terminal frame's font is \"default\", of height 1.
 (defun neomoon-devices-look-capture ()
   "The look of this editor as the sections of the document."
   `(("theme" . ,(neomoon-devices--look-themes)) ("faces" . ,(neomoon-devices--look-faces))
-    ("font" . ,(neomoon-devices--look-font)) ("settings" . ,(neomoon-devices--look-settings))))
+    ("font" . ,(neomoon-devices--look-font)) ("settings" . ,(neomoon-devices--look-settings))
+    ("profiles" . ,(neomoon-get "profiles"))))   ; how the roles look: `neomoon-card'
 
 (defun neomoon-devices-look-file ()
   "The file the docs service serves as the document \"look\"."

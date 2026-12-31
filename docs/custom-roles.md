@@ -75,6 +75,31 @@ A new role, for example:
 }
 ```
 
+## Profile
+
+The editor's stage region shows the profile of the role in focus: a card to look up who it is and what to go to it for. Every
+role has one; without data it says what the first words of its `job` say. To fill it in, write
+`~/claude/.services/identities/<key>.profile.json`, for a built-in role or your own:
+
+```json
+{
+  "pronouns": "she/her",
+  "title": "Reviewer",
+  "looks_after": "Open branches, before they merge",
+  "personality": ["Terse", "Fair"],
+  "go_to": ["A second look at a change"],
+  "stays_yours": "Merging"
+}
+```
+
+- Every field is optional, and one line: up to three words for `personality`, up to two lines for `go_to`.
+- A field that is not there comes from `profile` in the role's own manifest (a new role) or in `roles/roles.toml` (a built-in one).
+- `identities/<key>.svg` is the symbol of its emblem: one `svg` element with a `viewBox`, dark, as it lies on a glow in the
+  role's `colour`. Without one the emblem has the first letter of the name.
+- The editor watches the directory: a change shows at once, on paired devices too, with no restart.
+- Its name and colour are the registry's, its host is `host` of `identities/agent.json`, and its model and what it does now
+  come from its session.
+
 ## On 2.0
 
 For the agent of a host with a role of its own that moves to 2.0 (`docs/upgrading.md`, "Moving to 2.0"). `neom move` takes

@@ -12,6 +12,7 @@ neomoon-live.el
 neomoon.el
 neomoon-transcript.el
 neomoon-board.el
+neomoon-card.el
 neomoon-fences.el
 neomoon-commit.el
 neomoon-context.el

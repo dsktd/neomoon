@@ -12,9 +12,8 @@
 ;; SPC as the leader in its states with the menus of buffers, windows, files and
 ;; toggles, gt and gT stepping the tabs, a tab bar with one tab per role, the plan
 ;; view beside a plan document, a note capture window, the recent files and the
-;; minibuffer history saved while Emacs runs, and the inspector as the stage
-;; region's default.  The command table they use is core's (`neomoon-keys').  Terms:
-;; see neomoon.el.
+;; minibuffer history saved while Emacs runs.  The command table they use is core's
+;; (`neomoon-keys').  Terms: see neomoon.el.
 
 
 ;;;; Structure:
@@ -23,8 +22,8 @@
 ;; role tabs, plan and notes had (`nm-role-tabs', `nm-plan', `nm-notes'; the
 ;; notes need host files, so a remote client does not start them).  An app puts
 ;; rows of its own in the leader menu with `neomoon-preset-leader-functions'.  The preset
-;; itself, `neomoon-preset', is evil, the leader menus, the winner mode and the
-;; stage region's default, all put at `neomoon-start-hook'.  The role tabs also take
+;; itself, `neomoon-preset', is evil, the leader menus and the winner mode, all put
+;; at `neomoon-start-hook'.  The role tabs also take
 ;; gt and gT (`neomoon-preset-step-function') and the mouse's back and forward
 ;; buttons; the mouse buttons are not on the phone.
 
@@ -797,7 +796,7 @@ A note that cannot be filed stays in the buffer (P4)."
 
 
 ;;;; Start
-;; What goes on at start: the window history, the inspector in the stage region, evil.
+;; What goes on at start: the window history, evil.
 
 (defun neomoon-preset--main-buffer ()
   "The buffer the main region shows: the focused row's detail, else its session."
@@ -810,11 +809,9 @@ A note that cannot be filed stays in the buffer (P4)."
   (neomoon-subscribe '("ui/focus") (lambda (_) (neomoon-region-update))))
 
 (defun neomoon-preset--start ()
-  "Turn on the window history, follow the focus, put the inspector in the
-stage region, start evil."
+  "Turn on the window history, follow the focus, start evil."
   (winner-mode 1)
   (neomoon-preset--follow-focus)
-  (neomoon-region-default 'stage (lambda () (neomoon-view-open 'inspect)))
   (neomoon-subscribe '("look") (lambda (_) (neomoon-preset--evil-start)))   ; a remote's evil waits for it
   (neomoon-preset--evil-start))
 

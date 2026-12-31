@@ -558,9 +558,9 @@ Its own calls are not here: they run at the top of the commands."
             (neomoon-board--live-bands items))))
 
 (defun neomoon-board--resized (frame)
-  "Draw FRAME's transcripts again: their Live rows are cut to the window's width."
+  "Draw FRAME's transcripts and profiles again: they are cut to the window's width."
   (dolist (w (window-list frame 'no-mini))
-    (when (eq (neomoon-view-name (window-buffer w)) 'transcript) (neomoon-view-mark-dirty (window-buffer w))))
+    (when (memq (neomoon-view-name (window-buffer w)) '(transcript profile)) (neomoon-view-mark-dirty (window-buffer w))))
   (neomoon-defer #'neomoon-view-flush 0.2 'neomoon-view-flush))
 (add-hook 'window-size-change-functions #'neomoon-board--resized)
 

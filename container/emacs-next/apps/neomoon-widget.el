@@ -76,9 +76,10 @@ Its scale is 1: Emacs enlarges images by itself where a character is wider than
 
 (defun neomoon-widget--hex (kind) (neomoon-transcript-colour kind))
 
-(defun neomoon-widget-chip (label kind)
-  "LABEL as a pill in the colour of KIND (`:agent', `:command'), 2 cells wider."
-  (let ((ink (neomoon-widget--hex kind)) (tint (neomoon-transcript-mix (neomoon-transcript-token :colour kind) 'surf 0.2)))
+(defun neomoon-widget-chip (label kind &optional ratio)
+  "LABEL as a pill in the colour of KIND (`:agent', `:command'), 2 cells wider.
+RATIO is how much of that colour its ground has, 0.2 by default."
+  (let ((ink (neomoon-widget--hex kind)) (tint (neomoon-transcript-mix (neomoon-transcript-token :colour kind) 'surf (or ratio 0.2))))
     (if (neomoon-widget-svg-p)
         (neomoon-widget--svg
          (+ 2 (string-width label))
