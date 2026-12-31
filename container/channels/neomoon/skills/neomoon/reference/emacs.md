@@ -70,7 +70,8 @@ and runs from source (`docs/emacs-next.md`, "The compiled copy").
 `M-x neomoon-timeline` is the user's view of all agents' messages in one flow by time; a click on an agent's name in the line at the foot, or `t`, leaves it out,
 `r` opens and closes a card to answer the message at point, `SPC SPC` goes to the end and `C-c C-c` sends to who the card names. What the user reads there is read in the agent's chat too; `g u` goes to the next unread reply, of an agent that is off as well. One line
 under the messages says who is busy, with a Stop for each; the permission requests of all agents are below it, those of agents that are off too (the foot has `!` at who waits); `C-c d` denies the oldest once the user agreed. What runs, Live and the commands
-of the agents that show are there as in a chat, each with its agent's name. A message
+of the agents that show are there as in a chat, each with its agent's name. What you send another role with `neom-msg send` is there too, as `NAME › ROLE` with your name, and in both
+chats: the user reads it. Service alarms and what a role sends itself are not. A message
 that begins with `[about NAME, TIME: "..."]` came from there: the user means that older message.
 
 Builds and tests: `compile_start` runs one as a job in the editor daemon, `compile_result` gives its exit status and the tail of its output.

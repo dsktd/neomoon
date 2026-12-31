@@ -94,7 +94,11 @@ the box" with `neomoon-talk-goto-functions` and keeps a region out of every shap
 `neomoon-region-buffer-functions` has a buffer for it; a buffer that sets `neomoon-region-size` has that size there instead of the shape's.
 
 `M-x neomoon-timeline` (`C-c n m`) opens the messages and the work of all agents of this host in one flow, right of the chat: drawn by the
-transcript's functions, a message of yours with whom it is for (`You › NAME`). Unread replies are as in a chat: the bar on each and one marker row above the first
+transcript's functions, a message of yours with whom it is for (`You › NAME`). What one agent said to another (a `peer` block,
+[`docs/session-shim.md`](session-shim.md)) is a message like the others, `SENDER › RECEIVER`, drawn once from the receiver's session while either of the two is on. The
+speaker is the stored sender, whatever the text claims; it is never unread, and no widget in it acts. In the chat of one agent it has the sender's name when
+that agent got it and `› RECEIVER` when it sent it (`neomoon-transcript--sent`, from the receiver's session; a chat is drawn again for another session only when that
+brings such a message). A note from another host's agent has the host's name as its sender; one sent to another host is only the command that sent it. Unread replies are as in a chat: the bar on each and one marker row above the first
 of all, which is always drawn. The mark is each agent's own (`session.read`), so what is read here is read in its chat too: point reads the first unread reply of the agent
 whose message it is on, and one that ends under your eyes is read. `g u` goes to the next, and after the last switches on the next agent that is off and has some;
 `g U` marks those above point, of the agents that show. A widget in a reply works and answers its agent. One line under the messages has each busy agent that shows, its time, a
@@ -109,7 +113,7 @@ are below the rule, newest first, as many over all agents as in one chat, each r
 Not in it is what an agent said only before a command, restarts and compactions. A message or a command is placed by its `started` ([`docs/session-shim.md`](session-shim.md)), then its agent, then its place in the session, never by
 when it came, so one that lands late goes above what started after it. A session daemon from before that field gives its turn's
 start. `r` (normal state) opens the card to write on under the message at point, and closes it; `SPC SPC` goes to the end, where `r` answers
-the last message; `C-c C-c` sends and closes. With an empty draft it is for who wrote that message, or got it when it is yours; with text
+the last message; `C-c C-c` sends and closes. With an empty draft it is for who wrote that message (of two agents the sender), or got it when it is yours; with text
 it stays for who it names. The draft (`timeline/main` in `ui/draft`, with its receiver) is the timeline's, not that of the agent's chat, and closing keeps it. When the
 message is not that agent's latest, a line before your words says which one is meant (`[about NAME, TIME: "first words"]`), small in your message. To an
 agent that is off here or not reachable nothing is sent: the card says so and keeps the text. What no session has yet is at the end, with Retry and Edit.
