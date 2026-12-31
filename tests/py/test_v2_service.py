@@ -321,6 +321,9 @@ class Row(unittest.TestCase):
         (clone / "worktrees/neomoon").mkdir(parents=True)
         (checkout / ".git").write_text(f"gitdir: {clone}/worktrees/neomoon\n")
         self.old = home / "containers"
+        patch = mock.patch.object(service.trial, "HOST_CONFIG", home / "host.json")
+        patch.start()
+        self.addCleanup(patch.stop)
         places = {"SERVICES": self.svc, "CLAUDE": self.claude, "V2": self.v2, "CONTAINERS": self.old}
         for where in (service, service.trial):
             for key, value in places.items():
@@ -755,6 +758,28 @@ class Alarms(Row):
         for row in (service.budget_governor, service.scheduler):
             with self.assertRaises(SystemExit):
                 row(self.base)
+
+    def test_without_the_managers_session_they_follow_and_wake_the_mechanic(self):
+        (self.home / "host.json").write_text('{"manager": false}')
+        (self.v2 / "manager/role.json").unlink()
+        rows = (service.errwatch, service.budget_governor, service.scheduler)
+        for row in (*rows, service.usage_db):
+            with self.assertRaises(SystemExit):
+                row(self.base)
+        (self.v2 / "mechanic").mkdir()
+        (self.v2 / "mechanic/role.json").touch()
+        (self.svc / "mechanic/heartbeat").touch()
+        service.usage_db(self.base)
+        for row in rows:
+            ro, rw = self.made(row)
+            self.assertIn("bus/mechanic", rw)
+            self.assertIn(str(self.svc / "bus/mechanic/user"), ro)
+            self.assertNotIn("bus/manager", rw)
+            self.assertEqual(row(self.base)["env"], {"NEOMOON_SPEAKER": "mechanic"})
+        self.assertIn(str(self.svc / "mechanic/heartbeat"), ro)
+        with mock.patch.dict(os.environ, {"NEOMOON_SPEAKER": "mechanic"}):
+            self.assertNotIn("bus/", self.check("scheduler", neomoond="", nu="")[1])
+            self.assertNotIn("bus/", self.check("budget-governor", tracker="echo []", neom_msg="")[1])
 
     def test_check_names_what_would_be_a_wake_that_never_comes(self):
         code, said = self.check("budget-governor", tracker="exit 1", neom_msg="exit 1")

@@ -40,10 +40,15 @@ PATIENCE = 60  # seconds for the new copy to say that it can work
 ANSWER = 90  # for an editor's daemon to answer: more than start-watch gives it, which then has written down what it waits for
 
 
+def speaker():
+    """The role that gets what is sent to the manager."""
+    return trial.stand_in().get("NEOMOON_SPEAKER", "manager")
+
+
 def follows(name):
-    """Refuse a service that reads the manager's session while that is in 1.0."""
-    if not (V2 / "manager/role.json").exists():
-        sys.exit(f"the manager's session is in 1.0: {name} follows it to 2.0, not before")
+    """Refuse a service that reads the speaker's session while that is in 1.0."""
+    if not (V2 / speaker() / "role.json").exists():
+        sys.exit(f"the {speaker()}'s session is in 1.0: {name} follows it to 2.0, not before")
 
 
 def shipped(name):
@@ -60,8 +65,9 @@ def ours(*names):
     return folders
 
 
-# in the manager's box, which a service that wakes it writes to
-WORDS = ("bus/manager/user", "bus/manager/user-state")
+def words():
+    """The user's, in the box that a service writes its alarms to."""
+    return f"bus/{speaker()}/user", f"bus/{speaker()}/user-state"
 
 
 def sessions(base):
@@ -81,8 +87,8 @@ def errwatch(base):
     # whether an agent of a 1.0 session is stuck is seen by its processes, which only the container has
     follows("errwatch")
     requests = SERVICES / "mechanic/requests"
-    rw = ours("errwatch", "metrics", "bus/manager")
-    ro = ours("host", "tasks/records", "neomoon/merge-queue", *WORDS)
+    rw = ours("errwatch", "metrics", f"bus/{speaker()}")
+    ro = ours("host", "tasks/records", "neomoon/merge-queue", *words())
     # a file by itself where its folder holds more: these are only ever appended to or cut in place
     errors = SERVICES / "emacs/errors.jsonl"
     logs = [run.with_name("log") for run in sorted(SERVICES.glob("*/run")) if os.access(run, os.X_OK)]
@@ -104,6 +110,7 @@ def errwatch(base):
     return {
         "ro": [str(real(path)) for path in dict.fromkeys(ro)] + masks,
         "rw": [str(real(path)) for path in rw],
+        "env": trial.stand_in(),
         "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
     }
 
@@ -136,11 +143,12 @@ def budget_governor(base):
     context = CLAUDE / "context"  # the tracker is replaced whole
     context.mkdir(exist_ok=True)
     briefs = CLAUDE / "briefs"  # `tracker next` gives the text of the file that an entry names
-    ro = [*ours("host", "tasks/records", "mechanic/briefs", *WORDS), context, *([briefs] if briefs.is_dir() else [])]
+    ro = [*ours("host", "tasks/records", "mechanic/briefs", *words()), context, *([briefs] if briefs.is_dir() else [])]
     ro += [*shipped("budget-governor"), *shipped("usage-db")]
     return {
         "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro), *sessions(base)],
-        "rw": [str(real(path)) for path in ours("budget-governor", "usage-db", "bus/manager")],
+        "rw": [str(real(path)) for path in ours("budget-governor", "usage-db", f"bus/{speaker()}")],
+        "env": trial.stand_in(),
         "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
     }
 
@@ -152,15 +160,16 @@ def scheduler(base):
     if not (SERVICES / "schedules/run").exists():  # handed over before that, the page would be gone
         sys.exit("the manager's container has no service `schedules` yet: neom container restart, then this again")
     token = SERVICES / "scheduler/channel-token"  # lies in its folder, and is the 1.0 channel's
-    rw = ours("scheduler", "bus/events", "bus/manager", "sched/fire")  # fire: the requests to fire one now
+    rw = ours("scheduler", "bus/events", f"bus/{speaker()}", "sched/fire")  # fire: the requests to fire one now
     token.touch(0o600)
     (base / "nothing").touch()
     checkout = CLAUDE / "_tools/neomoon"
-    ro = [*ours("sched", "usage-db", "budgets", *WORDS), SERVICES / "manager/heartbeat", *shipped("scheduler")]
+    ro = [*ours("sched", "usage-db", "budgets", *words()), SERVICES / speaker() / "heartbeat", *shipped("scheduler")]
     ro += [checkout] if checkout.is_dir() else []
     return {
         "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro), f"{base}/nothing:{real(token)}"],
         "rw": [str(real(path)) for path in rw],
+        "env": trial.stand_in(),
         "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
     }
 
@@ -262,8 +271,7 @@ def editor(slot, base):
     ro.append(f"{base}/nothing:/run/.containerenv")
     # its programs come from the checkout, as its Elisp does; a generation has only container/
     checkout = CLAUDE / "_tools/neomoon"
-    if trial.host_config().get("manager") is False:
-        env["NEOMOON_SPEAKER"] = "mechanic"
+    env |= trial.stand_in()
     devices, about = gpu()
     return {
         "ro": [str(entry) for entry in ro + about],

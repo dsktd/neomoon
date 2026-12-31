@@ -219,6 +219,11 @@ def host_config():
     return json.loads(HOST_CONFIG.read_text()) if HOST_CONFIG.exists() else {}
 
 
+def stand_in():
+    """As in the containers (run.nu): set on a host without the manager's session, where the mechanic gets its messages."""
+    return {"NEOMOON_SPEAKER": "mechanic"} if host_config().get("manager") is False else {}
+
+
 def host_ports(names=None):
     """The ports of the services on the host that the user declared (programs.neomoon.hostServices), of those `names` alone
     where they are given. No config, no port."""
@@ -403,8 +408,6 @@ def mechanic(base):
     guide = LAUNCHER / "container/mechanic"
     names = SERVICES / "identities/roles.json"
     called = json.loads(real(names).read_text()) if names.exists() else {}
-    # as in the containers (run.nu): set on a host without the manager's session, which then has no heartbeat to miss
-    speaker = {"NEOMOON_SPEAKER": "mechanic"} if host_config().get("manager") is False else {}
     return moved(
         "mechanic",
         base,
@@ -422,7 +425,7 @@ def mechanic(base):
         ],
         # the gauge's other checks read what is not in here
         env={"MECHANIC_CHECKS": "heartbeat runs load builddirs secrets"}
-        | speaker
+        | stand_in()
         | author(called.get("mechanic", {}).get("name") or "mechanic", "mechanic@claude-mechanic.invalid"),
     )
 

@@ -766,7 +766,7 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 ### A service in 2.0
 
 A service of the manager's container moves by one command on the host, and back by another. `errwatch`, `usage-db`,
-`budget-governor` and `scheduler` can, once the manager's session has; `docs` can at any time.
+`budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs` can at any time.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there

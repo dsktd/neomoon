@@ -230,7 +230,7 @@ def go_check():
 
 def missing():
     """What the governor lacks here, by name: a pass takes a source it cannot read as nothing to say."""
-    writes = (DIR, SERVICES / "usage-db", SERVICES / "bus/manager")
+    writes = (DIR, SERVICES / "usage-db", SERVICES / "bus" / (os.environ.get("NEOMOON_SPEAKER") or "manager"))
     found = [f"{p}, writable" for p in writes if not os.access(p, os.W_OK)]
     reads = (SERVICES / "tasks/records", SERVICES / "host/status.json", Path.home() / "claude/context/tracker.org")
     found += [str(p) for p in reads if not os.access(p, os.R_OK)]

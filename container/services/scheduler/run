@@ -12,7 +12,7 @@ export SCHEDULER_HEARTBEAT="$services/${NEOMOON_SPEAKER:-manager}/heartbeat"
 check() {
 	mkdir -p "$services/sched/fire" 2>/dev/null
 	missing=
-	for dir in "$services/scheduler" "$services/bus/manager" "$services/bus/events" "$services/sched/fire"; do [ -w "$dir" ] || missing="$missing; $dir, writable"; done
+	for dir in "$services/scheduler" "$services/bus/${NEOMOON_SPEAKER:-manager}" "$services/bus/events" "$services/sched/fire"; do [ -w "$dir" ] || missing="$missing; $dir, writable"; done
 	[ -r "$services/usage-db" ] || missing="$missing; $services/usage-db"
 	why=$(neomoond sched list 2>&1 >/dev/null) || missing="$missing; the table: $why"
 	command -v nu >/dev/null || missing="$missing; nu" # for the budget of a schedule's `role`

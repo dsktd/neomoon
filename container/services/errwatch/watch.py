@@ -856,7 +856,8 @@ def missing():
     """What the watch lacks here, by name.  A pass takes a source it cannot read as one without
     errors, so only this tells an empty sandbox from a quiet day."""
     msg = os.environ.get("NEOMOON_MSG", "neom-msg")
-    writes = (STATE.parent, SERVICES / "bus/manager", SERVICES / "mechanic/requests", SERVICES / "metrics")
+    box = SERVICES / "bus" / (os.environ.get("NEOMOON_SPEAKER") or "manager")
+    writes = (STATE.parent, box, SERVICES / "mechanic/requests", SERVICES / "metrics")
     found = [str(p) for p in writes if not os.access(p, os.W_OK)]
     found += [str(p) for p in (SERVICES / "host/status.json", SERVICES / "emacs/errors.jsonl") if not os.access(p, os.R_OK)]
     found += [] if any(SERVICES.glob("*/log")) else ["the services' logs"]
