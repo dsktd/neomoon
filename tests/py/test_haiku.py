@@ -13,13 +13,11 @@ import tmpsafe  # noqa: F401, I001
 import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SERVE = Path(__file__).resolve().parents[2] / "container/services/haiku/serve.py"
 serve = load("haiku_serve", SERVE)
 
-KEY = "sk-test-0123456789"
 TOKEN = "sk-ant-oat-SECRET"
 
 # Claude Code as the service runs it, faked: like the real one it answers every turn it reads
@@ -104,9 +102,9 @@ class Validate(unittest.TestCase):
 
     def test_accepts_the_three_kinds_with_defaults(self):
         for kind in ("actions", "complete", "explain"):
-            self.assertEqual(serve.validate(json.dumps({"kind": kind, "prompt": "p"}).encode()), (kind, "", "p", 400))
-        req = {"kind": "explain", "prompt": "p", "system": "s", "max_tokens": 1}
-        self.assertEqual(serve.validate(json.dumps(req).encode()), ("explain", "s", "p", 1))
+            self.assertEqual(serve.validate(json.dumps({"kind": kind, "prompt": "p"}).encode()), (kind, "", "p"))
+        req = {"kind": "explain", "prompt": "p", "system": "s"}
+        self.assertEqual(serve.validate(json.dumps(req).encode()), ("explain", "s", "p"))
 
     def test_refuses_everything_else(self):
         ok = {"kind": "explain", "prompt": "p"}
@@ -119,10 +117,7 @@ class Validate(unittest.TestCase):
         self.reject(ok | {"prompt": "  "})
         self.reject(ok | {"prompt": 3})
         self.reject(ok | {"system": ["s"]})
-        self.reject(ok | {"max_tokens": 401})
-        self.reject(ok | {"max_tokens": 0})
-        self.reject(ok | {"max_tokens": True})
-        self.reject(ok | {"max_tokens": "40"})
+        self.reject(ok | {"max_tokens": 40})
         self.reject(ok | {"model": "claude-opus"})
         self.reject(ok | {"messages": []})
         self.reject(ok | {"prompt": "x" * 9000}, 413)
@@ -139,27 +134,6 @@ class Validate(unittest.TestCase):
         self.assertTrue(rate.take())
 
 
-class FakeAPI(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    seen = []
-
-    def log_message(self, *_):
-        pass
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        FakeAPI.seen.append((self.client_address[1], self.path, dict(self.headers), body))
-        if self.headers.get("x-api-key") != KEY:
-            status, out = 401, {"type": "error", "error": {"type": "authentication_error", "message": f"bad key {KEY}"}}
-        else:
-            status, out = 200, {"content": [{"type": "text", "text": "an "}, {"type": "text", "text": "answer"}]}
-        data = json.dumps(out).encode()
-        self.send_response(status)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-
 class UnixConnection(http.client.HTTPConnection):
     def __init__(self, path):
         super().__init__("haiku")
@@ -171,7 +145,7 @@ class UnixConnection(http.client.HTTPConnection):
 
 
 class Service(unittest.TestCase):
-    """The service as a process, with a fake API and the Claude Code of `claude`."""
+    """The service as a process, with the Claude Code of `claude`."""
 
     rate = "5"
     timeout = "20"
@@ -180,26 +154,17 @@ class Service(unittest.TestCase):
         return "/nowhere/claude"
 
     def setUp(self):
-        FakeAPI.seen = []
         self.posts = 0
-        api =ThreadingHTTPServer(("127.0.0.1", 0), FakeAPI)
-        threading.Thread(target=api.serve_forever, daemon=True).start()
-        self.addCleanup(api.server_close)
-        self.addCleanup(api.shutdown)
         tmp = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
-        self.key = self.dir / "api.key"
-        self.key.write_text(KEY + "\n")
         env = dict(
             os.environ,
             HAIKU_DIR=str(self.dir),
-            HAIKU_KEY_FILE=str(self.key),
-            HAIKU_API=f"http://127.0.0.1:{api.server_port}",
             HAIKU_RATE=self.rate,
             HAIKU_TIMEOUT=self.timeout,
             HAIKU_CLAUDE=str(self.claude()),
-            ANTHROPIC_API_KEY=KEY,
+            ANTHROPIC_API_KEY="sk-test-0123456789",
         )
         self.proc = subprocess.Popen(
             [sys.executable, "-I", str(SERVE)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
@@ -230,64 +195,17 @@ class Service(unittest.TestCase):
 
 
 class WithoutClaude(Service):
-    """No Claude Code here: the API key answers while it works."""
+    """No Claude Code here."""
 
-    def test_returns_only_text_and_latency_and_never_the_key(self):
-        status, raw = self.call({"kind": "actions", "system": "sys", "prompt": "hello", "max_tokens": 50})
-        self.assertEqual(status, 200)
-        reply = json.loads(raw)
-        self.assertEqual(sorted(reply), ["latency_ms", "text"])
-        self.assertEqual(reply["text"], "an answer")
-        self.assertIsInstance(reply["latency_ms"], int)
-        _, path, headers, sent = FakeAPI.seen[0]
-        self.assertEqual(path, "/v1/messages")
-        self.assertEqual(headers["x-api-key"], KEY)
-        self.assertEqual(sent["model"], "claude-haiku-5-5")
-        self.assertEqual(sent["max_tokens"], 50)
-        self.assertEqual(sent["system"], "sys")
-        self.assertEqual(sent["messages"], [{"role": "user", "content": "hello"}])
-        # a failing key: the API's message (which may quote anything) does not leave either
-        self.key.write_text("another\n")
-        status, bad = self.call({"kind": "explain", "prompt": "hello"})
-        self.assertEqual((status, json.loads(bad)), (503, {"error": "Claude Code cannot be started here"}))
-        self.assertEqual(len(FakeAPI.seen), 2)
-        self.key.unlink()
-        status, none = self.call({"kind": "explain", "prompt": "hello"})
-        self.assertEqual((status, json.loads(none)), (503, {"error": "Claude Code cannot be started here"}))
-        self.assertEqual(len(FakeAPI.seen), 2)
-        log = self.log()
-        for text in (raw, bad, none, log):
-            self.assertNotIn(KEY, text)
-            self.assertNotIn("another", text)
-        self.assertNotIn("hello", log)
-        self.assertIn("actions", log)
-        self.assertEqual([entry.split()[-1] for entry in log.splitlines()[1:]], ["api", "-", "-"])
-
-    def test_a_refused_key_is_not_sent_again_until_the_file_changes(self):
-        self.key.write_text("another\n")
-        for _ in range(3):
-            self.assertEqual(self.call({"kind": "explain", "prompt": "p"})[0], 503)
-        self.assertEqual(len(FakeAPI.seen), 1)
-        self.key.write_text(KEY + "\n")
-        self.assertEqual(self.call({"kind": "explain", "prompt": "p"})[0], 200)
-        self.assertEqual(len(FakeAPI.seen), 2)
-
-    def test_refuses_other_requests_before_the_api(self):
-        self.assertEqual(self.call({"kind": "chat", "prompt": "p"})[0], 400)
-        self.assertEqual(self.call({"kind": "explain", "prompt": "x" * 9000})[0], 413)
-        self.assertEqual(self.call({"kind": "explain", "prompt": "p"}, path="/v1/messages")[0], 404)
-        self.assertEqual(self.call(b"", method="GET")[0], 501)
-        self.assertEqual(FakeAPI.seen, [])
+    def test_says_so(self):
+        status, raw = self.call({"kind": "explain", "prompt": "hello"})
+        self.assertEqual((status, json.loads(raw)), (503, {"error": "Claude Code cannot be started here"}))
         self.assertEqual(oct((self.dir / "sock").stat().st_mode & 0o777), "0o600")
-
-    def test_rate_cap(self):
-        answers = [self.call({"kind": "explain", "prompt": "p"})[0] for _ in range(7)]
-        self.assertEqual(answers, [200] * 5 + [429] * 2)
-        self.assertEqual(len(FakeAPI.seen), 5)
+        self.assertNotIn("hello", self.log())
 
 
 class WithClaude(Service):
-    """Claude Code answers; the API only when it failed."""
+    """Claude Code answers."""
 
     # Seconds Claude Code has for an answer. The fake one is a Python process that has to
     # start within it: at 1 s it did not on a loaded machine, and the tests below failed
@@ -324,9 +242,8 @@ class WithClaude(Service):
         one, two = self.seen()
         self.assertNotEqual(one["pid"], two["pid"])
         self.assertEqual([len(one["heard"]), len(two["heard"])], [1, 1])
-        self.assertEqual(FakeAPI.seen, [])
         log = self.log()
-        self.assertEqual([entry.split()[-1] for entry in log.splitlines()[1:]], ["cli", "cli"])
+        self.assertEqual([entry.split()[-2] for entry in log.splitlines()[1:]], ["200", "200"])
         for text in ("alpha-secret", "sys-a", "beta"):
             self.assertNotIn(text, log)
 
@@ -367,28 +284,12 @@ class WithClaude(Service):
 
     def test_an_error_leaks_no_prompt_and_no_credential(self):
         self.mode("error")
-        self.key.unlink()
         status, raw = self.call({"kind": "explain", "system": "sys-a", "prompt": "alpha-secret"})
         self.assertEqual((status, json.loads(raw)), (502, {"error": "Claude Code gave an error 401"}))
         log = self.log()
         for text in (TOKEN, "SECRET", "alpha-secret", "sys-a", "Invalid"):
             self.assertNotIn(text, raw)
             self.assertNotIn(text, log)
-
-    def test_the_api_answers_when_claude_failed_and_the_key_works(self):
-        self.mode("error")
-        status, raw = self.call({"kind": "explain", "system": "sys", "prompt": "hello", "max_tokens": 50})
-        self.assertEqual((status, json.loads(raw)["text"]), (200, "an answer"))
-        self.assertEqual(FakeAPI.seen[0][3]["max_tokens"], 50)
-        self.key.write_text("another\n")
-        for _ in range(2):
-            status, raw = self.call({"kind": "explain", "prompt": "hello"})
-            self.assertEqual((status, json.loads(raw)), (502, {"error": "Claude Code gave an error 401"}))
-        self.assertEqual(len(FakeAPI.seen), 2)
-        self.mode("ok")
-        self.assertEqual(self.call({"kind": "explain", "prompt": "hello"})[0], 200)
-        self.assertEqual(len(FakeAPI.seen), 2)
-        self.assertEqual([entry.split()[-1] for entry in self.log().splitlines()[1:]], ["api", "-", "-", "cli"])
 
     def test_a_slow_claude_is_given_up_and_killed(self):
         self.mode("slow")
@@ -397,7 +298,6 @@ class WithClaude(Service):
         self.assertEqual((status, json.loads(raw)), (504, {"error": "Claude Code gave no answer in 3 s"}))
         self.assertLess(time.monotonic() - t0, 5.5)  # before the fake's 6 s were over
         self.assertTrue(until(lambda: self.seen() and not alive(self.seen()[0]["pid"])))
-        self.assertEqual(FakeAPI.seen, [])  # the caller has waited long enough: no second try
         self.assertNotIn("alpha-secret", self.log())
 
     def test_rate_cap(self):
@@ -408,7 +308,8 @@ class WithClaude(Service):
     def test_refuses_other_requests_before_claude(self):
         self.assertEqual(self.call({"kind": "chat", "prompt": "p"})[0], 400)
         self.assertEqual(self.call({"kind": "explain", "prompt": "x" * 9000})[0], 413)
-        self.assertEqual(self.call({"kind": "explain", "prompt": "p", "max_tokens": 401})[0], 400)
+        self.assertEqual(self.call({"kind": "explain", "prompt": "p"}, path="/v1/messages")[0], 404)
+        self.assertEqual(self.call(b"", method="GET")[0], 501)
         self.assertEqual(self.seen(), [])
 
 

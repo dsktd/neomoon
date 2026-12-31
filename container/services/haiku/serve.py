@@ -4,8 +4,8 @@ Neomoon's container has no Claude sign-in, so this runs in the manager's contain
 Neomoon (and the Neomoon gateway, for a phone) asks it over the Unix socket HAIKU_DIR/sock,
 HTTP, one request:
 
-    POST /   {"kind": "actions"|"complete"|"explain", "prompt": "...", "system": "...",
-              "max_tokens": 1..400}          (system and max_tokens optional; body at most 8 KB)
+    POST /   {"kind": "actions"|"complete"|"explain", "prompt": "...", "system": "..."}
+                                             (system optional; body at most 8 KB)
     200      {"text": "...", "latency_ms": n}
     4xx/5xx  {"error": "one printable line"}
 
@@ -19,24 +19,18 @@ are started ahead, each answers one request and ends, and its replacement starts
 request sees another's text. They run without tools, customizations or a stored session, in
 the empty directory HAIKU_DIR/empty, and Neomoon's hooks skip them (NEOMOON_ASK); the request goes in on stdin, never in the
 arguments. The request's `system` leads the user turn as an <instructions> block. The model
-thinks before it answers and Claude Code caps thinking and answer together (CLI_TOKENS), so
-`max_tokens` is exact only on the API path; an answer cut at the cap is returned as far as
-it got. A process that has not answered in HAIKU_TIMEOUT (default 20) seconds is killed.
+thinks before it answers and Claude Code caps thinking and answer together (CLI_TOKENS);
+an answer cut at that cap is returned as far as it got. A process that has not answered in
+HAIKU_TIMEOUT (default 20) seconds is killed.
 
-The Messages API with the key of HAIKU_KEY_FILE (~/.config/anthropic/api.key) is the fallback,
-tried only when Claude Code failed, the file is there and the API has not refused that very
-key. The key is read at each such call and goes only into the x-api-key header: never into a
-reply, the log or the environment. Of either answer only the text leaves; of an error only
-its status and type.
+Of an answer only the text leaves; of an error only its status.
 
 Every container of the user shares ~/claude and the uid, so any role can ask: the limits above
-are what a caller gets. The log has one line per request: kind, sizes, status, milliseconds
-and who answered (cli or api); never a prompt or a reply. HAIKU_API overrides the API's
-address (tests).
+are what a caller gets. The log has one line per request: kind, sizes, status and
+milliseconds; never a prompt or a reply.
 """
 
 import collections
-import http.client
 import json
 import os
 import subprocess
@@ -44,15 +38,12 @@ import threading
 import sys
 import time
 import types
-import urllib.parse
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), "/opt/neomoon"]  # container/ in the repo, /opt/neomoon deployed
 from unixhttp import Reject, serve  # noqa: E402
 
 DIR = Path(os.environ.get("HAIKU_DIR") or Path(__file__).resolve().parent)
-KEY_FILE = Path(os.environ.get("HAIKU_KEY_FILE") or Path.home() / ".config/anthropic/api.key")
-API = os.environ.get("HAIKU_API", "https://api.anthropic.com")
 RATE = int(os.environ.get("HAIKU_RATE", "30"))
 CLAUDE = os.environ.get("HAIKU_CLAUDE", "claude")
 POOL = int(os.environ.get("HAIKU_POOL", "1"))
@@ -66,12 +57,11 @@ SPARE_AGE = 1800  # seconds a waiting process is kept before a new one replaces 
 MODEL = "claude-haiku-5-5"
 KINDS = ("actions", "complete", "explain")
 MAX_BODY = 8192
-MAX_TOKENS = 400
-FIELDS = {"kind", "system", "prompt", "max_tokens"}
+FIELDS = {"kind", "system", "prompt"}
 
 
 def validate(raw):
-    """The request in the bytes RAW as (kind, system, prompt, max_tokens), or Reject."""
+    """The request in the bytes RAW as (kind, system, prompt), or Reject."""
     if len(raw) > MAX_BODY:
         raise Reject(413, f"request over {MAX_BODY} bytes")
     try:
@@ -83,16 +73,13 @@ def validate(raw):
     if extra := sorted(set(req) - FIELDS):
         raise Reject(400, f"unknown field {extra[0]!r:.40}")
     kind, prompt, system = req.get("kind"), req.get("prompt"), req.get("system", "")
-    tokens = req.get("max_tokens", MAX_TOKENS)
     if not isinstance(kind, str) or kind not in KINDS:
         raise Reject(400, "kind is actions, complete or explain")
     if not isinstance(prompt, str) or not prompt.strip():
         raise Reject(400, "prompt is a non-empty string")
     if not isinstance(system, str):
         raise Reject(400, "system is a string")
-    if type(tokens) is not int or not 1 <= tokens <= MAX_TOKENS:
-        raise Reject(400, f"max_tokens is 1 to {MAX_TOKENS}")
-    return kind, system, prompt, tokens
+    return kind, system, prompt
 
 
 class Rate:
@@ -112,45 +99,6 @@ class Rate:
                 return False
             self.times.append(t)
             return True
-
-
-class Upstream:
-    """The Messages API behind kept connections: a call takes an idle one or opens one."""
-
-    KEEP = 4
-
-    def __init__(self, url, timeout=20):
-        u = urllib.parse.urlsplit(url)
-        self.cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
-        self.host, self.port, self.timeout = u.hostname, u.port, timeout
-        self.lock = threading.Lock()
-        self.idle = []
-
-    def post(self, body, key):
-        """POST BODY (bytes) as KEY; the answer's (status, bytes)."""
-        headers = {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
-        with self.lock:
-            conn = self.idle.pop() if self.idle else None
-        kept = conn is not None
-        while True:
-            conn = conn or self.cls(self.host, self.port, timeout=self.timeout)
-            try:
-                conn.request("POST", "/v1/messages", body, headers)
-                resp = conn.getresponse()
-                data = resp.read()
-            except (http.client.HTTPException, OSError) as err:
-                conn.close()
-                # a kept connection the API closed meanwhile: once more on a new one
-                if not kept or isinstance(err, TimeoutError):
-                    raise
-                conn, kept = None, False
-                continue
-            with self.lock:
-                if resp.will_close or len(self.idle) >= self.KEEP:
-                    conn.close()
-                else:
-                    self.idle.append(conn)
-            return resp.status, data
 
 
 def line(text):
@@ -263,80 +211,6 @@ def end(proc):
             pass
 
 
-class Key:
-    """The API key file, less a key the API refused: that one is not sent again."""
-
-    def __init__(self, path):
-        self.path, self.refused = path, None
-
-    def stamp(self):
-        try:
-            st = self.path.stat()
-        except OSError:
-            return None
-        return st.st_mtime_ns, st.st_size
-
-    def read(self):
-        """The key, or an empty string when there is none worth sending."""
-        stamp = self.stamp()
-        if stamp is None or stamp == self.refused:
-            return ""
-        try:
-            return self.path.read_text().strip()
-        except OSError:
-            return ""
-
-    def refuse(self):
-        self.refused = self.stamp()
-
-
-def ask(server, system, prompt, tokens):
-    """The model's text for PROMPT under SYSTEM and who gave it (cli or api), or Reject."""
-    try:
-        return server.cli.ask(system, prompt), "cli"
-    except Reject as no:
-        if no.status == 504:  # the caller has waited long enough
-            raise
-        try:
-            return ask_api(server.upstream, server.key, system, prompt, tokens), "api"
-        except Reject:
-            raise no from None
-
-
-def ask_api(upstream, keys, system, prompt, tokens):
-    """The Messages API's text for PROMPT under SYSTEM, or Reject."""
-    key = keys.read()
-    if not key:
-        raise Reject(503, "no API key here")
-    payload = {"model": MODEL, "max_tokens": tokens, "messages": [{"role": "user", "content": prompt}]}
-    if system:
-        payload["system"] = system
-    try:
-        status, data = upstream.post(json.dumps(payload).encode(), key)
-    except (http.client.HTTPException, OSError) as err:
-        raise Reject(502, f"the API cannot be reached ({type(err).__name__})") from None
-    finally:
-        del key
-    try:
-        answer = json.loads(data)
-    except ValueError:
-        answer = {}
-    if not isinstance(answer, dict):
-        answer = {}
-    if status in (401, 403):
-        keys.refuse()
-    if status != 200:
-        error = answer.get("error")
-        kind = error.get("type", "") if isinstance(error, dict) else ""
-        raise Reject(502, line(f"the API answered {status} {kind}"))
-    content = answer.get("content")
-    blocks = content if isinstance(content, list) else []
-    text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
-    if not text:
-        raise Reject(502, "the API gave no text")
-    return text
-
-
 def keep(cli):
     """Every minute, have CLI replace its waiting processes that ended or grew old."""
     while True:
@@ -346,17 +220,16 @@ def keep(cli):
 
 def main():
     cli = Cli(CLAUDE, POOL, TIMEOUT, DIR / "empty")
-    server = types.SimpleNamespace(cli=cli, upstream=Upstream(API), key=Key(KEY_FILE), rate=Rate(RATE))
+    server = types.SimpleNamespace(cli=cli, rate=Rate(RATE))
 
     def handle(raw, tags):
         t0 = time.monotonic()
-        tags["pre"], tags["post"] = "- ", " -"
-        kind, system, prompt, tokens = validate(raw)
+        tags["pre"] = "- "
+        kind, system, prompt = validate(raw)
         tags["pre"] = f"{kind} "
         if not server.rate.take():
             raise Reject(429, f"over {server.rate.limit} requests a minute")
-        text, by = ask(server, system, prompt, tokens)
-        tags["post"] = f" {by}"
+        text = server.cli.ask(system, prompt)
         return {"text": text, "latency_ms": round((time.monotonic() - t0) * 1000)}
 
     threading.Thread(target=keep, args=(cli,), daemon=True).start()
