@@ -246,7 +246,32 @@ fn a_program_has_the_same_walls_and_nothing_of_claude() {
     let unit = args(&spec, Mode::Unit);
     assert!(has(&unit, &["--unit=u.service"]) && has(&unit, &["-p", "MemoryMax=4G"]));
     assert!(unit.iter().any(|a| a.ends_with(r#"sh "/s/ended""#)));
-    assert!(spec.login_args(Mode::Plain).is_err());
+}
+
+#[test]
+fn a_sign_in_has_the_masks_of_a_session() {
+    let dir = std::env::temp_dir().join(format!("neomoon-login-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let store = Store::open(&dir).unwrap();
+    let spec = Spec::parse(&sample().to_string()).unwrap();
+    let login = store.login_command(&spec, Mode::Plain).unwrap();
+    let empty = fs::canonicalize(&dir).unwrap().join("empty");
+    assert_eq!(fs::read(&empty).unwrap(), b"");
+    let session = spec.args(Mode::Plain, "u.service", "/s/1.input", "/s/1.journal", None);
+    let masked: Vec<&String> = session
+        .windows(3)
+        .filter(|w| w[0] == "--ro-bind" && w[1] == "/s/empty")
+        .map(|w| &w[2])
+        .collect();
+    assert_eq!(masked.len(), 4);
+    for file in masked {
+        let mask = ["--ro-bind", empty.to_str().unwrap(), file];
+        assert!(has(&login, &mask), "{file}");
+    }
+    assert!(login.ends_with(&["auth".into(), "login".into(), "--claudeai".into()]));
+    let program = Spec::parse(&program().to_string()).unwrap();
+    assert!(store.login_command(&program, Mode::Plain).is_err());
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

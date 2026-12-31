@@ -112,9 +112,8 @@ fn main() -> Result<()> {
         } => Store::open(&dir)?.start(&session, &spec, new.as_deref(), mode(plain))?,
         Command::Stop { dir, session } => Store::open(&dir)?.stop(&session)?,
         Command::Login { dir, spec, plain } => {
-            let args = Store::open(&dir)?
-                .load_spec(&spec)?
-                .login_args(mode(plain))?;
+            let store = Store::open(&dir)?;
+            let args = store.login_command(&store.load_spec(&spec)?, mode(plain))?;
             return Err(Process::new(&args[0]).args(&args[1..]).exec().into());
         }
         Command::Serve { dir } => neomoon::serve(&dir)?,

@@ -248,6 +248,21 @@ impl Store {
         Ok(spec)
     }
 
+    /// The command of the role's one sign-in. Writes the empty file that it needs in the state directory, which the
+    /// sandbox cannot write.
+    pub fn login_command(
+        &self,
+        spec: &Spec,
+        mode: Mode,
+    ) -> Result<Vec<String>> {
+        let empty = self.real_dir()?.join(EMPTY_NAME);
+        fs::write(&empty, "")?;
+        let empty = empty
+            .to_str()
+            .with_context(|| format!("not a plain path: {}", empty.display()))?;
+        spec.login_args(mode, empty)
+    }
+
     /// The whole command of the session's newest run. Writes the files beside its journal that it needs.
     pub fn command(
         &self,

@@ -415,7 +415,7 @@ impl Spec {
         };
         let (prompt, cage, empty) = (beside(PROMPT_NAME), beside(CAGE_NAME), beside(EMPTY_NAME));
         let mut own = vec![(input, INPUT), (&prompt, PROMPT_FILE), (&cage, CAGE_FILE)];
-        own.extend(EMPTIED.map(|file| (empty.as_str(), file)));
+        own.extend(masks(&empty));
         args.extend(self.sandbox(mode, &own, &self.ports, &claude));
         args
     }
@@ -426,14 +426,16 @@ impl Spec {
     }
 
     /// The same sandbox for the one sign-in, on the user's terminal.
-    pub fn login_args(
+    pub(crate) fn login_args(
         &self,
         mode: Mode,
+        empty: &str,
     ) -> Result<Vec<String>> {
         let Runs::Claude { path, .. } = &self.runs else {
             bail!("a program has no sign-in");
         };
-        Ok(self.sandbox(mode, &[], &[], &[path, "auth", "login"]))
+        let command = [path, "auth", "login", "--claudeai"];
+        Ok(self.sandbox(mode, &masks(empty), &[], &command))
     }
 
     fn sandbox(
@@ -518,6 +520,11 @@ impl Spec {
         args.extend(strs(command));
         args
     }
+}
+
+/// The mounts that put the file `empty` over each of `EMPTIED`, for a session and for its sign-in.
+fn masks(empty: &str) -> [(&str, &str); EMPTIED.len()] {
+    EMPTIED.map(|file| (empty, file))
 }
 
 fn strs(args: &[&str]) -> Vec<String> {
