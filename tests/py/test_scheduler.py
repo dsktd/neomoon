@@ -244,8 +244,31 @@ class FakeForecast:
             "burn": {"points": points, "slots": 3 if points >= 1 else 0},
         }
 
-    def get(self, max_age=None):
+    def get(self):
         return self.data
+
+
+class ForecastFileTest(unittest.TestCase):
+    def test_the_file_unless_it_is_broken_or_usage_db_is_dead(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "forecast.json"
+            forecast = serve.Forecast(path)
+
+            def write(age):
+                path.write_text(
+                    json.dumps(
+                        {"now": time.time() - age, "seven_day": {"resets_at": 5}}
+                    )
+                )
+
+            self.assertRaises(serve.ForecastError, forecast.get)
+            path.write_text('{"now": 1, "se')
+            self.assertRaises(serve.ForecastError, forecast.get)
+            write(0)
+            self.assertEqual(forecast.get()["seven_day"]["resets_at"], 5)
+            write(700)
+            with self.assertRaisesRegex(serve.ForecastError, "old"):
+                forecast.get()
 
 
 class FakeTable:

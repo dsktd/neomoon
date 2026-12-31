@@ -2,7 +2,7 @@
 
     forecast.py <db> [--since HOURS] [--history FILE] [--now EPOCH] [--state DIR] [--persist]   # prints JSON
 
-Shared by `claude-usage forecast` and serve.py (/forecast.json), so both
+Shared by `claude-usage forecast` and `run` (forecast.json), so both
 show the same numbers. Python stdlib only. All hours and weekdays are UTC.
 """
 
@@ -260,7 +260,7 @@ def record_mode(
     """
     con = sqlite3.connect(
         db, timeout=2
-    )  # runs on every request: do not wait long behind the importer
+    )  # runs on every pass: do not wait long behind the importer
     try:
         con.execute(
             "create table if not exists mode_history (ts integer primary key, mode text, proposed text, "

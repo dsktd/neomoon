@@ -3,9 +3,12 @@
 import isolate  # noqa: F401, I001
 from loadbin import load
 import json
+import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 SRC = Path(__file__).resolve().parents[2] / "container/services/stage-feed/feed.py"
 f = load("feed", SRC)
@@ -39,6 +42,16 @@ class OntrackTest(unittest.TestCase):
     def test_no_forecast(self):
         self.assertEqual(f.ontrack_topics({}, self.NOW), {})
         self.assertEqual(f.ontrack_topics({"seven_day": {"used": 1}}, self.NOW), {})
+
+    def test_the_file_unless_usage_db_is_dead(self):
+        week = {"used": 10, "last_24h_per_hour": 1, "resets_at": time.time() + 3600}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(f, "FORECAST", Path(d) / "forecast.json"):
+            self.assertEqual(f.read_forecast(), {})
+            f.FORECAST.write_text('{"now": 1, "se')
+            self.assertEqual(f.read_forecast(), {})
+            for age, topics in ((0, ["stage.budget.ontrack"]), (700, [])):
+                f.FORECAST.write_text(json.dumps({"now": time.time() - age, "seven_day": week}))
+                self.assertEqual(list(f.read_forecast()), topics)
 
 
 class UsageTest(unittest.TestCase):

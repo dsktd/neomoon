@@ -97,11 +97,8 @@ pub fn entries(rows: &Value) -> Vec<Entry> {
 pub trait World {
     /// The table rows; Err when the file cannot be read (the old table stays).
     fn table(&mut self) -> Result<Value, String>;
-    /// The forecast no older than `max_age` seconds (0: fetch now).
-    fn forecast(
-        &mut self,
-        max_age: i64,
-    ) -> Result<Value, String>;
+    /// usage-db's forecast; Err when there is none to go by.
+    fn forecast(&mut self) -> Result<Value, String>;
     /// The role's spend state (ok, quiet, over, n/a); ok when it cannot be read.
     fn role_state(
         &mut self,
@@ -307,7 +304,7 @@ impl<W: World> Scheduler<W> {
         &mut self,
         now: i64,
     ) {
-        if let Ok(fc) = self.world.forecast(300) {
+        if let Ok(fc) = self.world.forecast() {
             // null before the first usage sample
             if let Some(reset) = fc["seven_day"]["resets_at"].as_f64() {
                 self.resets.observe(reset as i64, now);
@@ -340,7 +337,7 @@ impl<W: World> Scheduler<W> {
         };
         let used = self
             .world
-            .forecast(60)
+            .forecast()
             .ok()
             .and_then(|fc| fc["seven_day"]["used"].as_f64());
         used.is_none_or(|used| 100.0 - used >= budget as f64)
@@ -348,7 +345,7 @@ impl<W: World> Scheduler<W> {
 
     /// The message of a due forecast alarm; None when it must not be sent.
     fn due_message(&mut self) -> Option<String> {
-        let fc = self.world.forecast(0).unwrap_or_else(|_| json!({}));
+        let fc = self.world.forecast().unwrap_or_else(|_| json!({}));
         alarms::allowed(&fc).then(|| alarms::message(&fc))
     }
 
@@ -444,12 +441,11 @@ impl<W: World> Scheduler<W> {
     }
 }
 
-/// The real world: nu for the table and the budgets, a socket for the forecast, a file's mtime.
+/// The real world: nu for the table and the budgets, usage-db's forecast file, a file's mtime.
 pub struct Host {
     pub table: Table,
-    pub forecast_url: String,
+    pub forecast_file: PathBuf,
     pub heartbeat: PathBuf,
-    cached: Option<(Value, i64)>,
 }
 
 /// The launcher's tree: the tools checkout under HOME's `claude`, else its read-only mount on a
@@ -482,12 +478,23 @@ fn usage(args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-/// A body fetched from 127.0.0.1, or the file of a file:// URL.
-fn fetch(url: &str) -> Result<String, String> {
-    if let Some(path) = url.strip_prefix("file://") {
-        return std::fs::read_to_string(path).map_err(|e| e.to_string());
+/// The forecast file is this old only when usage-db no longer writes it.
+const FORECAST_OLD: i64 = 600;
+
+fn read_forecast(
+    file: &Path,
+    now: i64,
+) -> Result<Value, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let fc: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    fc["seven_day"]
+        .get("resets_at")
+        .ok_or("no seven_day.resets_at")?;
+    let age = now - fc["now"].as_i64().ok_or("no now")?;
+    if age > FORECAST_OLD {
+        return Err(format!("the forecast is {age} s old: is usage-db running?"));
     }
-    http("GET", url, "")
+    Ok(fc)
 }
 
 /// The body of a bare HTTP/1.0 request to an address on this machine; `headers` end with CRLF each.
@@ -498,7 +505,7 @@ pub(crate) fn http(
 ) -> Result<String, String> {
     let rest = url
         .strip_prefix("http://")
-        .ok_or("only http:// and file:// urls")?;
+        .ok_or("only http:// urls")?;
     let (host, path) = rest.split_once('/').map_or((rest, ""), |(h, p)| (h, p));
     let timeout = Some(Duration::from_secs(3));
     let addr = host
@@ -522,22 +529,8 @@ impl World for Host {
         self.table.rows()
     }
 
-    fn forecast(
-        &mut self,
-        max_age: i64,
-    ) -> Result<Value, String> {
-        if let Some((fc, at)) = &self.cached
-            && epoch() - at < max_age
-        {
-            return Ok(fc.clone());
-        }
-        let fc: Value =
-            serde_json::from_str(&fetch(&self.forecast_url)?).map_err(|e| e.to_string())?;
-        fc["seven_day"]
-            .get("resets_at")
-            .ok_or("no seven_day.resets_at")?;
-        self.cached = Some((fc.clone(), epoch()));
-        Ok(fc)
+    fn forecast(&mut self) -> Result<Value, String> {
+        read_forecast(&self.forecast_file, epoch())
     }
 
     fn role_state(
@@ -586,12 +579,10 @@ pub fn serve() -> Result<(), String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let host = Host {
         table: Table::from_env(),
-        forecast_url: std::env::var("SCHEDULER_FORECAST_URL")
-            .unwrap_or_else(|_| "http://127.0.0.1:8420/forecast.json".into()),
+        forecast_file: services.join("usage-db/forecast.json"),
         heartbeat: env_path("SCHEDULER_HEARTBEAT", || {
             "/dev/shm/claude-scheduler/listener".into()
         }),
-        cached: None,
     };
     let ledger = Ledger {
         dir: dir.clone(),
@@ -629,5 +620,18 @@ mod tests {
         std::fs::create_dir_all(&co).unwrap();
         assert_eq!(launcher(&home, Some("/mnt/l".into())), co);
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn the_forecast_file_unless_it_is_broken_or_old() {
+        let file = std::env::temp_dir().join(format!("schedd-forecast-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        assert!(read_forecast(&file, 1000).is_err());
+        std::fs::write(&file, r#"{"now": 1000, "se"#).unwrap();
+        assert!(read_forecast(&file, 1000).is_err());
+        std::fs::write(&file, r#"{"now": 1000, "seven_day": {"resets_at": 5}}"#).unwrap();
+        assert_eq!(read_forecast(&file, 1600).unwrap()["seven_day"]["resets_at"], 5);
+        assert!(read_forecast(&file, 1601).unwrap_err().contains("old"));
+        std::fs::remove_file(&file).unwrap();
     }
 }

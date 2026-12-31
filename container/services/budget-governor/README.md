@@ -4,7 +4,7 @@ Wakes the manager when it may start another agent and has one to start. It start
 
 Every minute (`BUDGET_INTERVAL`) `governor.py`:
 
-1. asks usage-db's forecast (`forecast.py`, the one place that judges the week) for `slots`, how many agents may
+1. reads usage-db's `forecast.json` (`forecast.py` is the one place that judges the week) for `slots`, how many agents may
    run at once, and for the projection and the real reset of the 7-day limit;
 2. takes off the agents at work, of all roles: from `tasks/records`, and for a session that 2.0 runs from its stream
    (`container/session_agents.py`). An agent that only waits on a command of its own spends nothing and is not counted;
@@ -22,7 +22,7 @@ An entry the user marked go-now (S on the board, `tracker go ID`) alarms within 
 or not, once (`go.json`). One `usage-limit` alarm says when the plan has a 5-hour window again.
 
 An old usage sample stays good while no tokens were counted after it, as nothing was used. The governor is quiet, and
-`state.json` says why (`quiet`), when there is no forecast, when the transcripts count tokens more than 30 minutes
+`state.json` says why (`quiet`), when there is no forecast or one over 10 minutes old (usage-db is down), when the transcripts count tokens more than 30 minutes
 after the newest sample, or when the week ended. Use of the same account that leaves no transcript here (another host,
 claude.ai) is not seen until the next sample.
 

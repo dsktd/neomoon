@@ -1,11 +1,12 @@
 #!/usr/bin/env sh
 # usage-db: keep usage.sqlite up to date from ~/.claude/usage.jsonl (every
-# INTERVAL seconds) and serve its forecast as JSON on 127.0.0.1:8420 (serve.py)
-# for the scheduler, the budget governor and stage-feed. The charts
+# INTERVAL seconds) and its forecast in forecast.json beside it (every PASS
+# seconds, written whole), which the scheduler, the budget governor, stage-feed
+# and the board read; a file 10 minutes old says that usage-db is down. The charts
 # are Grafana's (the graphs service): there is no page, and no PORT in env, so
 # the proxy has no route to it. Started in the folder of its database by
 # claude-services, or by 2.0 with the code elsewhere (core/neomoon/sandbox/service.sh); stays in the
-# foreground, which exits if the server dies so the supervisor restarts both.
+# foreground, and exits when an import or a forecast fails so the supervisor restarts it.
 # `run check` only names what is missing: without it a pass counts nothing and says nothing.
 set -u
 code=$(dirname "$0")
@@ -15,9 +16,8 @@ jsonl=${USAGE_JSONL:-$HOME/.claude/usage.jsonl}
 export USAGE_EXTRA_ROOTS=${USAGE_EXTRA_ROOTS-/mnt/mechanic-claude:/mnt/manager-claude}
 # The lock usage-hook.sh takes, so its imports never overlap this one
 import() { flock usage.sqlite.lock nu "$code/import.nu" "$jsonl" usage.sqlite; }
-# Records the resource mode (and its badge file for the status line) between requests, and the
-# forecast for those who read the file
-refresh() { python3 -I "$code/forecast.py" usage.sqlite --persist >forecast.json.new 2>/dev/null && mv forecast.json.new forecast.json; }
+# Records the resource mode (and its badge file for the status line) with each forecast
+refresh() { python3 -I "$code/forecast.py" usage.sqlite --persist >forecast.json.new && mv forecast.json.new forecast.json; }
 
 check() {
 	missing=
@@ -30,14 +30,11 @@ check() {
 }
 [ "${1:-}" != check ] || { check; exit; }
 
-import
-python3 -I "$code/serve.py" usage.sqlite 8420 &
-server=$!
-refresh
-
-while kill -0 "$server" 2>/dev/null; do
-	sleep "${INTERVAL:-300}"
-	import
-	refresh
+import || exit
+pass=${PASS:-60} since=0
+while refresh; do
+	sleep "$pass"
+	since=$((since + pass))
+	[ "$since" -lt "${INTERVAL:-300}" ] || { import || break; since=0; }
 done
-wait "$server"
+exit 1

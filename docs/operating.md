@@ -735,20 +735,15 @@ errwatch from starting again until that call. Its own output goes to its `log` a
 other. A sandbox that is killed whole or never starts writes no such line; that is told of by 2.0.
 
 `usage-db` reads (`usage_db()`) the transcripts and `usage.jsonl` of the manager and the mechanic, never the sign-in beside them, and
-the mechanic's `repairs.jsonl`; it writes its own folder. The scheduler, the governor and `stage-feed` ask for the forecast at
-`127.0.0.1:8420` of the manager's container. 2.0's copy answers there on the host, so the container needs a relay, which can
-only be opened once its own copy has stopped and must be closed before that comes back:
+the mechanic's `repairs.jsonl`; it writes its own folder, where the scheduler, the governor and `stage-feed` read
+`forecast.json`.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py usage-db        # hand it to 2.0
-neom port add 8420 --from-host
-neom port del 8420 --from-host                                                                                     # and back
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py usage-db stop
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py usage-db stop   # and back
 ```
 
-A recreate of the container forgets the relay: add it again, or declare it while 2.0 has the service
-(`programs.neomoon.ports = [ { host = 8420; container = 8420; from = "host"; } ];`). Without it these three have no forecast;
-`forecast.json` in the folder is still written every five minutes. The Claude state of the manager's container (`~/.claude`
+The Claude state of the manager's container (`~/.claude`
 there) is not imported any more, but for the transcripts its hook brings at the end of a turn (`container/usage-hook.sh`): not its plan samples, nor
 `claude agents`, nor the runs of its subagents. What was imported stays, and on the way back the import goes on where it was.
 

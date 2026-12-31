@@ -283,6 +283,7 @@ class UsageDb(Row):
         made = service.usage_db(self.base)
         self.mounted(made["ro"] + made["rw"])
         self.assertEqual(made["rw"], [str(self.own)])
+        self.assertNotIn("ports", made)
         manager, mechanic = self.v2 / "manager/home/.claude", self.old / "mechanic/claude"
         self.assertEqual(
             sorted(made["ro"]),
@@ -300,6 +301,21 @@ class UsageDb(Row):
                 ]
             ),
         )
+
+    def test_it_keeps_the_file_fresh_and_ends_when_a_pass_fails(self):
+        stubs = self.home / "stubs"
+        stubs.mkdir()
+        # the forecast fails at its third pass
+        (stubs / "python3").write_text('#!/bin/sh\necho x >>"$STUBS/n"\nn=$(wc -l <"$STUBS/n")\n[ "$n" -lt 3 ] && echo "$n"\n')
+        (stubs / "nu").write_text('#!/bin/sh\necho x >>"$STUBS/imports"\n')
+        for stub in stubs.iterdir():
+            stub.chmod(0o755)
+        env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "STUBS": str(stubs), "PASS": "1", "INTERVAL": "2"}
+        run = ROOT / "container/services/usage-db/run"
+        done = subprocess.run(["sh", str(run)], cwd=self.own, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertEqual((self.own / "forecast.json").read_text(), "2\n")
+        self.assertEqual(len((stubs / "imports").read_text().split()), 2)  # at the start and after INTERVAL
 
     def test_a_manager_in_1_0_keeps_it(self):
         (self.v2 / "manager/role.json").unlink()

@@ -20,10 +20,20 @@ TOP = {"id": 7, "title": "Fix it", "agent": "implementer", "brief": "Do it", "go
 
 
 def forecast(slots=3, **kw):
-    return {"slots": slots, "series": [{"ts": NOW - 60}], "tokens_ts": NOW - 60, "five_hour": None,
+    return {"slots": slots, "series": [{"ts": NOW - 60}], "tokens_ts": NOW - 60, "five_hour": None, "now": NOW - 30,
             "agent_slot": {"seven_day_per_hour": 0.27},
             "seven_day": {"used": 66.0, "resets_at": NOW + 42 * 3600, "hours_left": 42.0, "line": 71.25, "line_end": 95,
                           "projected_at_reset": 77.4}, **kw}
+
+
+class ReadTest(unittest.TestCase):
+    def test_the_file_or_nothing(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(g, "FORECAST", Path(d) / "forecast.json"):
+            self.assertIsNone(g.read_forecast())
+            g.FORECAST.write_text('{"now": 1, "se')
+            self.assertIsNone(g.read_forecast())
+            g.FORECAST.write_text('{"now": 1}')
+            self.assertEqual(g.read_forecast(), {"now": 1})
 
 
 class GovernorTest(unittest.TestCase):
@@ -69,7 +79,7 @@ class GovernorTest(unittest.TestCase):
 
     def test_asks_again_while_free_slots_stay_unfilled(self):
         def asked(after, **world):
-            return len(self.run_once(NOW + after, **world))
+            return len(self.run_once(NOW + after, read_forecast=forecast(now=NOW + after), **world))
 
         self.assertEqual([asked(0), asked(840), asked(900), asked(960), asked(1800)], [1, 0, 1, 0, 1])
         self.assertEqual(asked(2640, count_agents={"manager": 2}), 0)  # it started one: time anew for the rest
@@ -91,6 +101,7 @@ class GovernorTest(unittest.TestCase):
         self.run_once()
         week = forecast()["seven_day"]
         for fc in (None, {"error": "no samples"}, forecast(series=[{"ts": NOW - 3 * 3600}]),  # tokens counted since
+                   forecast(now=NOW - 700),  # usage-db is dead: nothing rewrites the file
                    forecast(seven_day={**week, "hours_left": 0.0})):
             self.assertEqual(self.run_once(read_forecast=fc), [])
             self.assertIsNone(self.out)

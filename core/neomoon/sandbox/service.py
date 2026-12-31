@@ -83,7 +83,7 @@ def errwatch(base):
 
 def usage_db(_):
     """It reads the transcripts and usage samples of the manager and the mechanic, and the mechanic's repairs; it writes its
-    own folder. The scheduler, the governor and stage-feed ask for the forecast at its port, on the host's loopback now."""
+    own folder, where the forecast's readers find it."""
     follows("usage-db")  # the container's own Claude state is not in the sandbox
     repairs = SERVICES / "mechanic/repairs.jsonl"
     repairs.parent.mkdir(exist_ok=True)
@@ -98,7 +98,6 @@ def usage_db(_):
     return {
         "ro": ro,
         "rw": [str(real(SERVICES / "usage-db"))],
-        "ports": [8420],
         "limits": {"memory": "2G", "tasks": 128, "cpus": "0-1"},
     }
 

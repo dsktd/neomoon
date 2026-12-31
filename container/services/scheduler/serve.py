@@ -8,7 +8,7 @@ plans and fires on request: it reads the schedule table (schedules.json, edited 
 after every change), computes every next fire time and serves the page, the org files and POST /fire/....
 A fire on request is delivered to a Ledger: the bus inbox of the Manager, a record in <state>/history.jsonl
 (missed=true when the channel heartbeat was stale) and an `events` row in usage.sqlite.
-The forecast alarm comes from usage-db's /forecast.json: burn-7d (75 min before the 7d reset, only if the reset
+The forecast alarm comes from usage-db's forecast.json: burn-7d (75 min before the 7d reset, only if the reset
 was more than 80 min away when first seen). The resets neomoond planned are read from state.json once at start;
 burn-5h and window-open of older state files are dropped on load.
 The heartbeat is the mtime of HEARTBEAT_PATH, touched by the channel server and never by this service.
@@ -24,7 +24,7 @@ of each entry) and the HTTP layer (render_page + Handler), which only renders.
 
 Environment: CLAUDE_SERVICES_DIR (default ~/claude/.services), SCHEDULER_DIR (state; default <services>/scheduler),
 SCHEDULER_TABLE (default <CLAUDE_SCHED_DIR or <services>/sched>/schedules.json), SCHEDULER_DB (default
-<services>/usage-db/usage.sqlite), SCHEDULER_FORECAST_URL (default http://127.0.0.1:8420/forecast.json; file:// works),
+<services>/usage-db/usage.sqlite), <services>/usage-db/forecast.json,
 SCHEDULER_ORG (default <state>/schedule.org), SCHEDULER_NOW (epoch the clock starts at) and SCHEDULER_SPEED (clock speed factor), both for tests.
 """
 
@@ -50,7 +50,7 @@ HEARTBEAT_PATH = (
 )
 STALE_S = 180  # a listener heartbeat older than this is stale
 TICK_S = 60  # longest sleep: the forecast is looked at this often
-FORECAST_TTL_S = 300
+FORECAST_OLD_S = 600  # a forecast file this old: usage-db is down
 SAME_RESET_S = 600  # resets this close are one reset
 ALARMS = ("burn-7d",)
 STARTED = time.time()
@@ -290,27 +290,26 @@ class Table:
 
 
 class ForecastError(RuntimeError):
-    """The forecast is unavailable or not what usage-db serves."""
+    """The forecast is unavailable, old or not what usage-db writes."""
 
 
 class Forecast:
-    """usage-db's forecast.json, cached for a few minutes."""
+    """usage-db's forecast.json."""
 
-    def __init__(self, url):
-        self._url, self._data, self._at = url, None, 0.0
+    def __init__(self, path):
+        self._path = path
 
-    def get(self, max_age=None):
-        """The forecast no older than max_age real seconds (default FORECAST_TTL_S, 0: fetch now). Raises ForecastError."""
-        max_age = FORECAST_TTL_S if max_age is None else max_age
-        if self._data is not None and time.time() - self._at < max_age:
-            return self._data
+    def get(self):
+        """The forecast. Raises ForecastError."""
         try:
-            with urllib.request.urlopen(self._url, timeout=3) as r:
-                data = json.loads(r.read())
+            with open(self._path) as f:
+                data = json.load(f)
             data["seven_day"]["resets_at"]
+            age = time.time() - data["now"]
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise ForecastError(f"{type(e).__name__}: {e}"[:160]) from e
-        self._data, self._at = data, time.time()
+        if age > FORECAST_OLD_S:
+            raise ForecastError(f"the forecast is {int(age)} s old: is usage-db running?")
         return data
 
 
@@ -533,10 +532,10 @@ class Scheduler:
         self._ledger.record(int(self._clock.now()), name, msg, missed, age, True)
         log(f"{'MISSED ' if missed else ''}fired {name} (manual): {msg}")
 
-    def _fresh_forecast(self):
-        """A forecast fetched now, or None (the error is kept for the health data)."""
+    def _forecast_or_none(self):
+        """The forecast, or None (the error is kept for the health data)."""
         try:
-            return self._forecast.get(0)
+            return self._forecast.get()
         except ForecastError as e:
             with self._book.lock:
                 self._book.forecast_error = str(e)
@@ -567,7 +566,7 @@ class Scheduler:
         with self._busy:
             if name not in ALARMS:
                 raise UnknownAlarm(f"alarm/{name}")
-            msg = self._alarm_message(self._fresh_forecast())
+            msg = self._alarm_message(self._forecast_or_none())
             if msg is None:
                 raise ForecastError("no forecast available")
             self._deliver(name, msg)
@@ -671,7 +670,7 @@ class Report:
 
 class Agenda:
     """The upcoming fires as org text for org-agenda: table entries expanded to the horizon, the planned alarms and
-    the 7d reset. Read-only, from the Book and the (cached) forecast."""
+    the 7d reset. Read-only, from the Book and the forecast."""
 
     MAX_PER_ENTRY = 200
 
@@ -955,10 +954,6 @@ def main():
     db = os.environ.get("SCHEDULER_DB") or os.path.join(
         services, "usage-db", "usage.sqlite"
     )
-    url = (
-        os.environ.get("SCHEDULER_FORECAST_URL")
-        or "http://127.0.0.1:8420/forecast.json"
-    )
     clock = Clock(
         float(os.environ.get("SCHEDULER_NOW") or 0) or None,
         float(os.environ.get("SCHEDULER_SPEED") or 1),
@@ -968,7 +963,7 @@ def main():
     history = History(history_path)
     heartbeat = Heartbeat(HEARTBEAT_PATH)
     book = Book(load_state(os.path.join(state, "state.json")))
-    forecast = Forecast(url)
+    forecast = Forecast(os.path.join(services, "usage-db", "forecast.json"))
     sched = Scheduler(
         clock,
         heartbeat,

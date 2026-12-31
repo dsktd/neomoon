@@ -28,7 +28,6 @@ import sqlite3
 import subprocess
 import sys
 import time
-import urllib.request
 from datetime import datetime
 from pathlib import Path
 
@@ -37,7 +36,8 @@ SERVICES = HOME / "claude/.services"
 USAGE_DB = SERVICES / "usage-db/usage.sqlite"
 BUDGET = SERVICES / "budget-governor/state.json"
 PROJECT = HOME / ".claude/projects" / str(HOME / "claude").replace("/", "-")
-FORECAST = "http://127.0.0.1:8420/forecast.json"
+FORECAST = SERVICES / "usage-db/forecast.json"
+OLD = 600  # seconds after which the forecast file says that usage-db no longer writes it
 TICK = 5
 EARLY = 6 * 3600  # using the week up this long before its reset is too fast
 QUIET_AFTER = 600  # a subagent whose transcript is quiet this long is gone (the board's rule)
@@ -147,11 +147,12 @@ def days_topic(days):
 
 def read_forecast():
     try:
-        with urllib.request.urlopen(FORECAST, timeout=2) as r:
-            forecast = json.load(r)
-        return ontrack_topics(forecast, time.time())
-    except (OSError, ValueError):
+        forecast = json.loads(FORECAST.read_text())
+        if time.time() - forecast["now"] > OLD:
+            return {}
+    except (OSError, ValueError, KeyError, TypeError):
         return {}
+    return ontrack_topics(forecast, time.time())
 
 
 def read_json(path):

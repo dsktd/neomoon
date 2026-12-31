@@ -23,10 +23,7 @@ impl World for Fake {
     fn table(&mut self) -> Result<Value, String> {
         Ok(self.table.clone())
     }
-    fn forecast(
-        &mut self,
-        _: i64,
-    ) -> Result<Value, String> {
+    fn forecast(&mut self) -> Result<Value, String> {
         Ok(self.forecast.clone())
     }
     fn role_state(

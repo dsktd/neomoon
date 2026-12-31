@@ -13,7 +13,6 @@ import sqlite3
 import subprocess
 import sys
 import time
-import urllib.request
 from collections import Counter
 from pathlib import Path
 
@@ -24,7 +23,8 @@ del sys.path[:2]
 
 SERVICES = Path(os.environ.get("CLAUDE_SERVICES_DIR", Path.home() / "claude/.services"))
 DIR = Path(os.environ.get("BUDGET_DIR", Path(__file__).resolve().parent))
-FORECAST = "http://127.0.0.1:8420/forecast.json"
+FORECAST = SERVICES / "usage-db/forecast.json"
+OLD = 600  # seconds after which the forecast file says that usage-db no longer writes it
 INTERVAL = int(os.environ.get("BUDGET_INTERVAL", "60"))
 GO_INTERVAL = int(os.environ.get("BUDGET_GO_INTERVAL", "20"))
 ASK_AGAIN = 900  # seconds free slots stay unfilled until the manager is asked again
@@ -55,6 +55,8 @@ def unusable(fc, now):
     """Why the forecast FC says nothing about now, or None."""
     if not fc or not fc.get("series"):
         return "no usage forecast"
+    if now - fc["now"] > OLD:
+        return "the usage forecast is old: is usage-db running?"
     if (fc["tokens_ts"] or 0) - fc["series"][-1]["ts"] > STALE:
         return "usage data is stale"
     if not fc["seven_day"]["hours_left"]:
@@ -80,8 +82,7 @@ def write_json(path, data):
 
 def read_forecast():
     try:
-        with urllib.request.urlopen(FORECAST, timeout=30) as r:
-            return json.load(r)
+        return json.loads(FORECAST.read_text())
     except (OSError, ValueError) as e:
         print(f"budget-governor: {FORECAST}: {e}", file=sys.stderr, flush=True)
         return None
