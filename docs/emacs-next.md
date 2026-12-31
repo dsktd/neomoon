@@ -25,12 +25,12 @@ glue). The core files are held to the caps of `caps.json` by `bin/neomoon-next-c
 | `neomoon-trial.el`                                                                                           | a worktree's version of a view beside today's, for a developer (see "A trial")                                               |
 | `apps/neomoon-board.el`                                                                                      | the work tree: sessions, agents, tasks, the queue                                                                            |
 | `apps/neomoon-transcript.el`, `-transcript-tokens.el`, `-widget.el`, `-fences.el`, `-difft.el`, `-commit.el` | reading a session: rows, folds, search, the look tokens, Live widgets, fence renderers, the diff tokens and the commit fence |
-| `apps/neomoon-timeline.el`                                                                                   | the messages of all agents in one flow by time, to read                                                                      |
+| `apps/neomoon-timeline.el`                                                                                   | the messages of all agents in one flow by time                                                                               |
 | `apps/neomoon-card.el`                                                                                       | the profile of the role in focus, the stage region's default ([`custom-roles.md`](custom-roles.md), "Profile")               |
 | `apps/neomoon-context.el`                                                                                    | how full a session's context is, and of what: the header's meter, the view, the dim above a compaction                       |
 | `apps/neomoon-edge.el`                                                                                       | tabs, messages and prompts on one edge: the top, the bottom, or off                                                          |
 | `apps/neomoon-talk.el`                                                                                       | the compose box, rewind, drafts                                                                                              |
-| `apps/neomoon-embed.el`                                                                                      | the compose box as the last entry of the transcript                                                                          |
+| `apps/neomoon-embed.el`                                                                                      | the compose box as the last entry of the transcript, the card of the timeline                                                |
 | `apps/neomoon-command.el`                                                                                    | a shell command, and the code in it, laid out and coloured by its tree-sitter parse (the phone: by the mode alone)           |
 | `apps/neomoon-inbox.el`                                                                                      | permission cards, reviews, questions                                                                                         |
 | `apps/neomoon-presence.el`                                                                                   | wisps: bodies, moods, moments, motion                                                                                        |
@@ -91,13 +91,19 @@ is the one truth in both. While point is in the entry the transcript is writable
 draw keeps point and the undo (`neomoon-view-draw-function`). An app adds such an entry with `neomoon-transcript-input-functions`, takes over "go to
 the box" with `neomoon-talk-goto-functions` and keeps a region out of every shape with `neomoon-region-away`.
 
-`M-x neomoon-timeline` (`C-c n m`) opens the messages of all agents of this host in one flow, right of the chat, to read: drawn by the
-transcript's functions, a message of yours with whom it is for (`You › NAME`). It has no box, and what is read there stays unread
+`M-x neomoon-timeline` (`C-c n m`) opens the messages of all agents of this host in one flow, right of the chat: drawn by the
+transcript's functions, a message of yours with whom it is for (`You › NAME`). What is read there stays unread
 in the agent's own chat; a widget in a reply works and answers its agent. Commands, Live and permission cards are not in it, nor
 what an agent said only before a command, restarts and compactions: look for a waiting permission in the chat or on the board. A
 message is placed by its `started` ([`docs/session-shim.md`](session-shim.md)), then its agent, then its place in the session, never by
 when it came, so one that lands late goes above what started after it. A session daemon from before that field gives its turn's
-start. `t` asks for an agent to leave out or show again; the header says who is left out. The list is `on` in the document
+start. `r` (normal state) opens the card to write on under the message at point, and closes it; `SPC SPC` goes to the end, where `r` answers
+the last message; `C-c C-c` sends and closes. With an empty draft it is for who wrote that message, or got it when it is yours; with text
+it stays for who it names. The draft (`timeline/main` in `ui/draft`, with its receiver) is the timeline's, not that of the agent's chat, and closing keeps it. When the
+message is not that agent's latest, a line before your words says which one is meant (`[about NAME, TIME: "first words"]`), small in your message. To an
+agent that is off here or not reachable nothing is sent: the card says so and keeps the text. What no session has yet is at the end, with Retry and Edit.
+No line above the card moves; a view has one by the property `neomoon-embed-card` of its name and `neomoon-embed-card-nodes`.
+`t` asks for an agent to leave out or show again; the header says who is left out. The list is `on` in the document
 `ui/timeline/ID` (ID `main`; no list: all, a new agent too), kept until the editor restarts. Where an agent's earlier turns are not
 held a row says so, and its button asks for one. The window rests at the end (`G`); as many messages are drawn as in a chat, more
 as you scroll up. A node is `ROLE/ID`, as block ids repeat between sessions.
