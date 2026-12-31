@@ -29,7 +29,8 @@
   "Run BODY with the renderer stubbed and fresh state, effects and wisps."
   `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
          (neomoon-view--live nil) (neomoon-fx--on nil) (neomoon-fx--subs nil) (neomoon-fx--origin nil) (neomoon-fx--refused nil)
-         (neomoon-fx--sent (make-hash-table :test #'eq)) (neomoon-fx--marks nil) (neomoon-presence--wisps nil) (neomoon-presence--wisp-sub nil)
+         (neomoon-fx--sent (make-hash-table :test #'eq)) (neomoon-fx--marks nil) (neomoon-fx-compile 0) (neomoon-fx--held 0)
+         (neomoon-presence--wisps nil) (neomoon-presence--wisp-sub nil)
          (neomoon-sched--pending (make-hash-table :test #'equal)) (neomoon-presence--wisp-changed nil)
          (neomoon-state-flush-hook (cons #'neomoon-presence-test--catch-up neomoon-state-flush-hook))
          (neomoon-presence--temper nil) (neomoon-presence--temper-dirty nil) (neomoon-presence--react-seen (make-hash-table :test #'equal))

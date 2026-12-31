@@ -28,6 +28,7 @@
      (goto-char (point-min))
      (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
            (neomoon-fx--on nil) (neomoon-fx--subs nil) (neomoon-fx--origin nil) (neomoon-fx--refused nil) (neomoon-fx--marks nil)
+           (neomoon-fx-compile 0) (neomoon-fx--held 0)
            (neomoon-fx--sent (make-hash-table :test #'eq)) (neomoon-sched--pending (make-hash-table :test #'equal))
            (neomoon-presence--wisps nil) (neomoon-presence--wisp-sub nil) (neomoon-presence--wisp-changed nil) (neomoon-presence--trips nil)
            (neomoon-presence--trip-next 0) (neomoon-presence--temper (make-hash-table :test #'equal)) (neomoon-presence--temper-dirty nil)

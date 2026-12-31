@@ -543,6 +543,13 @@ A region window pins it to its region; any other window shows it alone."
   "How often a second the wisps and marks move; nil: at the display's rate.
 Each time the whole frame is drawn again, so this is what they cost the GPU.")
 
+(defconst neomoon-fx-compile 3
+  "Seconds a shader the renderer has not seen is given to compile.
+It takes 1 to 2 s and reads no command meanwhile; its queue holds 64, and
+the editor waits at a full one.")
+(defvar neomoon-fx--seen nil "The shader sources that were installed: they compile at once.")
+(defvar neomoon-fx--held 0 "`float-time' until which no uniform is written.")
+
 (defun neomoon-fx--cap ()
   "Hold the shader to `neomoon-fx-fps'.  A Neomacs from before 12-24 cannot."
   (ignore-errors (neomacs-frame-shader-set-uniform :fps neomoon-fx-fps)))
@@ -601,11 +608,13 @@ The layer is its WGSL, or a function that returns it."
   (condition-case err
       (if (null neomoon-fx--on)
           (when neomoon-fx--origin (neomacs-frame-shader nil) (neomoon-fx--reset))
-        (let* ((src (neomoon-fx--compose))
+        (let* ((src (progn (setq neomoon-fx--origin (float-time)) ; what it comes with is on its own clock
+                           (neomoon-fx--compose)))
                (epoch (neomacs-frame-shader (car src) nil (cdr src))))
           (neomoon-fx--reset)
-          ;; the renderer reads its queue of 64 again only once this shader is compiled, 1 to 2 s for
-          ;; a new one: written again, what it was just given would fill it, and the editor waits (12-29)
+          (unless (member (car src) neomoon-fx--seen)
+            (push (car src) neomoon-fx--seen)
+            (setq neomoon-fx--held (+ (float-time) neomoon-fx-compile)))
           (pcase-dolist (`(,name . ,value) (cdr src)) (puthash name value neomoon-fx--sent))
           (setq neomoon-fx--origin (if (floatp epoch) epoch (float-time)))
           (neomoon-fx--cap)   ; a new shader has none
@@ -648,12 +657,14 @@ The layer is its WGSL, or a function that returns it."
   (setq neomoon-fx--refused nil))
 
 (defun neomoon-fx-update (name)
-  "Write the uniforms of the effect NAME that changed; off when it is `:idle'."
+  "Write the uniforms of the effect NAME that changed; off when it is `:idle'.
+While a new shader compiles, all that changes is written once at the end."
   (when (memq name neomoon-fx--on)
-    (let ((u (funcall (neomoon-fx--prop name :uniforms))))
-      (if (eq u :idle) (neomoon-fx-off name)
-        (condition-case err (neomoon-fx--write u)
-          (error (neomoon-fx--refuse (format "%s lost the shader: %s" name (error-message-string err)))))))))
+    (let ((u (funcall (neomoon-fx--prop name :uniforms))) (wait (- neomoon-fx--held (float-time))))
+      (cond ((eq u :idle) (neomoon-fx-off name))
+            ((> wait 0) (neomoon-defer (lambda () (mapc #'neomoon-fx-update neomoon-fx--on)) wait 'neomoon-fx-held))
+            (t (condition-case err (neomoon-fx--write u)
+                 (error (neomoon-fx--refuse (format "%s lost the shader: %s" name (error-message-string err))))))))))
 
 ;;; Marks
 

@@ -119,10 +119,11 @@
   `(let ((neomoon-fx--on nil) (neomoon-fx--subs nil) (neomoon-fx--origin nil) (neomoon-fx--refused nil)
          (neomoon-fx--sent (make-hash-table :test #'eq)) (neomoon-fx--marks nil)
          (neomoon-sched--pending (make-hash-table :test #'equal))
+         (neomoon-fx-compile 0) (neomoon-fx--seen nil) (neomoon-fx--held 0)
          (neomoon-fx-test--shader nil) (neomoon-fx-test--written nil))
      (cl-letf (((symbol-function 'neomoon-fx-available-p) (lambda () (null neomoon-fx--refused)))
                ((symbol-function 'neomacs-frame-shader)
-                (lambda (src &rest _) (setq neomoon-fx-test--shader (or src 'off)) 1.0))
+                (lambda (src &rest _) (setq neomoon-fx-test--shader (or src 'off)) neomoon-fx--origin))
                ((symbol-function 'neomacs-frame-shader-set-uniform)
                 (lambda (n v) (push (cons n v) neomoon-fx-test--written))))
        ,@body)))
@@ -146,6 +147,23 @@
    (setf (plist-get (alist-get 'l neomoon-fx--marks) :rect) '(5 6 7 8))
    (neomoon-fx-update 'marks)
    (should (equal '(ma0 :fps) (mapcar #'car neomoon-fx-test--written)))))
+
+;; 12-30: the embers' times went out again on the new shader's clock, a stall of 1.4 s.
+(ert-deftest neomoon-fx-nothing-is-written-while-a-new-shader-compiles ()
+  (neomoon-fx-test--with
+   (let ((neomoon-fx-compile 60) (names (lambda () (mapcar #'car neomoon-fx-test--written))))
+     (neomoon-fx-mark 'l 'led '(1 2 3 4) [1.0 1.0 1.0])
+     (setf (plist-get (alist-get 'l neomoon-fx--marks) :rect) '(5 6 7 8))
+     (neomoon-fx-update 'marks)
+     (should (equal '(:fps) (funcall names)))
+     (let ((timer (gethash 'neomoon-fx-held neomoon-sched--pending)))
+       (should timer)
+       (cancel-timer timer)
+       (setq neomoon-fx--held 0)
+       (funcall (timer--function timer)))
+     (should (equal '(ma0 :fps) (funcall names)))
+     (neomoon-fx--refit) ; the same source again does not compile
+     (should (= 0 neomoon-fx--held)))))
 
 (ert-deftest neomoon-fx-every-shader-is-held-to-the-rate ()
   "Uncapped, the wisps redrew the whole frame at the display's rate: 60 to 70 % GPU."
@@ -297,6 +315,8 @@
                ((symbol-function 'neomacs-frame-shader-set-uniform)
                 (lambda (&rest _) (cl-incf tries) (error "no frame shader installed"))))
        (neomoon-fx-mark 'a 'led '(1 2 3 4) [1.0 1.0 1.0])
+       (setf (plist-get (alist-get 'a neomoon-fx--marks) :rect) '(5 6 7 8))
+       (neomoon-fx-update 'marks)
        (let ((n tries))
          (should (> n 0))
          (neomoon-fx-update 'marks)
