@@ -28,6 +28,7 @@
       "type": "user",
       "text": "list",
       "device": "phone",
+      "started": 2.0,
       "state": "closed",
       "text_fallback": "list"
     },
@@ -60,6 +61,7 @@
       "turn": "t1",
       "type": "text",
       "text": "two files",
+      "started": 5.0,
       "state": "closed",
       "text_fallback": "two files"
     }

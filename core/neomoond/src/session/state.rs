@@ -104,7 +104,11 @@ pub enum BlockState {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Kind {
-    Text { text: String },
+    Text {
+        text: String,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        started: f64,
+    },
     Thinking {
         text: String,
         #[serde(default, skip_serializing_if = "is_zero")]
@@ -132,10 +136,17 @@ pub enum Kind {
         device: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         queued: bool,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        started: f64,
     },
     Note { text: String },
     /// What another agent said to this one (`from`: its role, or `host:<name>`). Never the user.
-    Peer { from: String, text: String },
+    Peer {
+        from: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        started: f64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -404,7 +415,7 @@ pub fn apply(
             if let (Op::Append, [i, "text"], Value::String(more)) = (delta.op, rest, &delta.value) {
                 let at = index(i, state.blocks.len())?;
                 return match &mut state.blocks[at].kind {
-                    Kind::Text { text } | Kind::Thinking { text, .. } => {
+                    Kind::Text { text, .. } | Kind::Thinking { text, .. } => {
                         text.push_str(more);
                         Ok(())
                     }
@@ -564,10 +575,10 @@ fn str_at<'a>(
 
 fn fallback(kind: &Kind) -> String {
     match kind {
-        Kind::Text { text } | Kind::Note { text } | Kind::User { text, .. } => text.clone(),
+        Kind::Text { text, .. } | Kind::Note { text } | Kind::User { text, .. } => text.clone(),
         Kind::Thinking { text, .. } => format!("(thinking) {text}"),
         // a client that draws this for a type it does not know still says who spoke
-        Kind::Peer { from, text } => format!("from {from}: {text}"),
+        Kind::Peer { from, text, .. } => format!("from {from}: {text}"),
         Kind::ToolUse { tool, input, .. } => {
             let arg = input
                 .as_object()
@@ -682,7 +693,7 @@ impl Fold<'_> {
         item: &Value,
     ) -> Option<Kind> {
         Some(match str_at(item, "type") {
-            "text" => Kind::Text { text: str_at(item, "text").into() },
+            "text" => Kind::Text { text: str_at(item, "text").into(), started: self.at },
             "thinking" => Kind::Thinking { text: str_at(item, "thinking").into(), started: self.at },
             "tool_use" => Kind::ToolUse {
                 use_id: str_at(item, "id").into(),
@@ -776,10 +787,12 @@ impl Fold<'_> {
             let Some(mut kind) = self.content_kind(item) else { continue };
             let id = format!("{mid}:{}", first + n);
             // the closing line keeps the start the stream gave the block
-            if let (Kind::ToolUse { started, .. } | Kind::Thinking { started, .. }, Some(i)) =
+            if let (Kind::Text { started, .. } | Kind::ToolUse { started, .. } | Kind::Thinking { started, .. }, Some(i)) =
                 (&mut kind, self.block_index(&id))
             {
-                if let Kind::ToolUse { started: first, .. } | Kind::Thinking { started: first, .. } =
+                if let Kind::Text { started: first, .. }
+                | Kind::ToolUse { started: first, .. }
+                | Kind::Thinking { started: first, .. } =
                     &self.state.blocks[i].kind
                 {
                     *started = *first;
@@ -875,7 +888,7 @@ impl Fold<'_> {
                     continue;
                 }
                 let id = format!("u{}", self.state.dropped + self.state.blocks.len());
-                let kind = Kind::User { text, device, queued: false };
+                let kind = Kind::User { text, device, queued: false, started: self.at };
                 self.put(id.clone(), None, kind, BlockState::Closed);
                 self.state.entries.keep(id, uuid.to_owned());
             }
@@ -896,7 +909,7 @@ impl Fold<'_> {
             // claude may replay a message again: one block for each
             let id = format!("p:{uuid}");
             if self.block_index(&id).is_none() {
-                let kind = Kind::Peer { from: str_at(peer, "from").into(), text: str_at(peer, "text").into() };
+                let kind = Kind::Peer { from: str_at(peer, "from").into(), text: str_at(peer, "text").into(), started: self.at };
                 self.put(id, None, kind, BlockState::Closed);
             }
             return;
@@ -1016,7 +1029,7 @@ impl Fold<'_> {
             "shim_user" => {
                 // a message heard by a hook is in claude's context already: never queued
                 let queued = self.running_turn().is_some() && event.get("heard").is_none();
-                let kind = Kind::User { text: str_at(event, "text").into(), device: str_at(event, "device").into(), queued };
+                let kind = Kind::User { text: str_at(event, "text").into(), device: str_at(event, "device").into(), queued, started: self.at };
                 let id = format!("u{}", self.state.dropped + self.state.blocks.len());
                 self.put(id, None, kind, BlockState::Closed);
                 if let Some(t) = self.state.session.trouble.as_ref().filter(|_| event.get("resend").is_some()) {
@@ -1328,6 +1341,32 @@ mod tests {
     }
 
     #[test]
+    fn each_message_of_a_turn_keeps_the_time_it_started() {
+        let started = || {
+            let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+            for line in [
+                json!({"type": "shim_user", "text": "go", "device": "desktop", "at": 9.0}),
+                json!({"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m1"}}, "at": 10.0}),
+                json!({"type": "stream_event", "event": {"type": "content_block_start", "index": 0,
+                    "content_block": {"type": "text", "text": ""}}, "at": 11.0}),
+                json!({"type": "shim_user", "text": "wait", "device": "desktop", "at": 12.0}),
+                json!({"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": "one"}]}, "at": 40.0}),
+                json!({"type": "user", "isReplay": true, "uuid": "e1", "message": {"role": "user", "content": "wait"}, "at": 41.0}),
+                json!({"type": "user", "isReplay": true, "uuid": "p1", "peer": {"from": "mechanic", "text": "hi"},
+                    "message": {"role": "user", "content": "hi"}, "at": 42.0}),
+                json!({"type": "assistant", "message": {"id": "m2", "content": [{"type": "text", "text": "two"}]}, "at": 50.0}),
+            ] {
+                fold_in_place(&mut state, &line);
+            }
+            assert_eq!(state.turns.len(), 1);
+            state.blocks.iter().map(|b| (json!(b)["text"].clone(), json!(b)["started"].clone())).collect::<Vec<_>>()
+        };
+        let want = [("go", 9.0), ("one", 11.0), ("wait", 12.0), ("hi", 42.0), ("two", 50.0)];
+        assert_eq!(started(), want.map(|(text, at)| (json!(text), json!(at))));
+        assert_eq!(started(), started());
+    }
+
+    #[test]
     fn a_call_says_what_it_is_about_while_it_is_written() {
         let mut state = State::new("manager", "claude", Mode::Headless, "e1");
         let stream = |event: Value| json!({"type": "stream_event", "event": event, "at": 1.0});
@@ -1553,7 +1592,7 @@ mod tests {
             .blocks
             .iter()
             .filter_map(|b| match &b.kind {
-                Kind::User { text, device, queued } => Some((text.as_str(), device.as_str(), *queued)),
+                Kind::User { text, device, queued, .. } => Some((text.as_str(), device.as_str(), *queued)),
                 _ => None,
             })
             .collect();
@@ -1811,7 +1850,7 @@ mod tests {
         fold_in_place(&mut state, &turn);
         assert!(fold_in_place(&mut state, &turn).is_empty());
         let words = |i: usize| match &state.blocks[i].kind {
-            Kind::User { text, device, queued } => (text.trim().to_owned(), device.clone(), *queued),
+            Kind::User { text, device, queued, .. } => (text.trim().to_owned(), device.clone(), *queued),
             _ => panic!("not a user block"),
         };
         assert_eq!(state.blocks.len(), 3);

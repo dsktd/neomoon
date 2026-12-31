@@ -36,6 +36,7 @@
       "type": "user",
       "text": "a",
       "device": "host",
+      "started": 2.0,
       "state": "closed",
       "text_fallback": "a"
     },
@@ -44,6 +45,7 @@
       "turn": "t1",
       "type": "text",
       "text": "x",
+      "started": 3.0,
       "state": "closed",
       "text_fallback": "x"
     },
@@ -61,6 +63,7 @@
       "type": "user",
       "text": "b",
       "device": "host",
+      "started": 6.0,
       "state": "closed",
       "text_fallback": "b"
     },
@@ -69,6 +72,7 @@
       "turn": "t2",
       "type": "text",
       "text": "y",
+      "started": 7.0,
       "state": "closed",
       "text_fallback": "y"
     }

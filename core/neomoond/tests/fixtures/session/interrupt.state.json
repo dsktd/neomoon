@@ -28,6 +28,7 @@
       "type": "user",
       "text": "long",
       "device": "host",
+      "started": 2.0,
       "state": "closed",
       "text_fallback": "long"
     },

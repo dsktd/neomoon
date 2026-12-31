@@ -47,7 +47,7 @@ The filter, the cursor, the ring, the restart, the replica's blocks and a client
 
 ## Input
 
-A user block made by a `say` while a turn runs carries `"queued": true` until claude replays the message (or the turn ends): the message waits in claude's queue and clients draw it at the end of the chat, not in the timeline. While a compaction runs the session carries `"compacting": <start>` (from claude's `system/status` lines), and a thinking block carries `started`.
+A user block made by a `say` while a turn runs carries `"queued": true` until claude replays the message (or the turn ends): the message waits in claude's queue and clients draw it at the end of the chat, not in the timeline. While a compaction runs the session carries `"compacting": <start>` (from claude's `system/status` lines). A text, user, peer, thinking or tool block carries `started`, when its first line came (epoch seconds; absent when that line had no time): a message that was queued keeps the time it was said.
 
 A message from another agent (another role, or another host's: `host:<name>`) is a block of type `peer` with `from` and `text`, made when claude replays it, one for each message. It is never the user's, whatever `from` or the text claims: no `rewind` takes it and no queued user block is matched against it. Its `text_fallback` names the sender. Service alarms and the session's own role make none. A client that does not know the type leaves it out.
 

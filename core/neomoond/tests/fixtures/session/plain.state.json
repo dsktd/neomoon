@@ -30,6 +30,7 @@
       "type": "user",
       "text": "hi",
       "device": "host",
+      "started": 2.0,
       "state": "closed",
       "text_fallback": "hi"
     },
@@ -38,6 +39,7 @@
       "turn": "t1",
       "type": "text",
       "text": "Hello",
+      "started": 3.0,
       "state": "closed",
       "text_fallback": "Hello"
     }

@@ -28,6 +28,7 @@
       "type": "user",
       "text": "go",
       "device": "host",
+      "started": 2.0,
       "state": "closed",
       "text_fallback": "go"
     },
@@ -51,6 +52,7 @@
       "agent": "tu1",
       "type": "text",
       "text": "looking",
+      "started": 4.0,
       "state": "closed",
       "text_fallback": "looking"
     },
