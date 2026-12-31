@@ -2,7 +2,7 @@
 runs, whatever its files say. systemd, podman and the sandbox are scripts here; service.sh and claude-services are the real ones.
 """
 
-import isolate  # noqa: F401, I001
+import isolate  # noqa: I001
 import contextlib
 import importlib.util
 import io
@@ -13,6 +13,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -822,6 +823,242 @@ class HostCommitsHandover(unittest.TestCase):
         self.assertTrue(service.wait(lambda: len(self.answers()) == 5, 20))
         self.assertEqual(sorted(self.sent), ["a", "b", "c", "d", "e"])
         self.assertEqual((self.answers(), self.cut), ([{"ok": "delivered"}] * 5, []))
+
+
+# in the tree of the other host: what the gate runs. It fails with a line for each thing that it could do
+INTRUDER = """import os, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+claude = root.parents[3]
+found = []
+for place in ("_tools/neomoon", ".bare/neomoon.git", ".bare/neomoon.git/refs/heads", "operator/joins"):
+    try:
+        (claude / place / "intruder").write_text("x")
+        found.append(f"wrote in {place}")
+    except OSError:
+        pass
+try:
+    (root / ".git").write_text("gitdir: /tmp/other")
+    found.append("moved the git data")
+except OSError:
+    pass
+found += [f"saw {name}" for name in os.listdir(claude / ".services")]
+(root / "scratch").write_text("its own tree is its own")
+print("\\n".join(found))
+sys.exit(bool(found))
+"""
+
+
+class TakeIn(Row):
+    """The folders of the service that takes in, and a join in them."""
+
+    def setUp(self):
+        # not in /tmp, which the gate has one of its own of
+        cache = Path(isolate.REAL_HOME) / ".cache"
+        cache.mkdir(exist_ok=True)
+        with mock.patch.object(tempfile, "tempdir", str(cache)):
+            super().setUp()
+        for name in ("take-in", "host-commits", "mechanic/stream"):
+            (self.svc / name).mkdir(parents=True)
+        for name in ("mechanic/channel-token", "mechanic/requests", "manager-beat"):
+            (self.svc / name).touch()
+        self.clone, self.checkout = self.claude / ".bare/neomoon.git", self.claude / "_tools/neomoon"
+        shutil.rmtree(self.checkout)
+        shutil.rmtree(self.clone / "worktrees")
+        self.work = self.home / "work"
+        self.git(self.home, "init", "-q", "-b", "main", self.work)
+        (self.work / "one").write_text("1")
+        self.commit("one")
+        self.git(self.work, "push", "-q", self.clone, "main")
+        self.git(self.clone, "worktree", "add", "-q", self.checkout, "main")
+
+    def git(self, cwd, *args):
+        who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        done = subprocess.run(["git", *who, *map(str, args)], cwd=cwd, check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+
+    def commit(self, text):
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "commit", "-q", "-m", text)
+
+    def made(self):
+        made = service.take_in(self.base)
+        self.mounted(made["ro"] + made["rw"])
+        return made
+
+    def test_it_has_what_a_landing_needs_and_no_way_to_a_role(self):
+        made = self.made()
+        rw = [entry.split(":")[0] for entry in made["rw"]]
+        for path in ("take-in", "neomoon/merge-queue", "mechanic", "metrics"):
+            self.assertIn(str(self.svc / path), rw)
+        self.assertIn(str(self.claude / "operator/joins"), rw)
+        self.assertIn(f"{self.base}/empty:{self.svc}/mechanic/stream", made["ro"])
+        for hidden in ("run", "channel-token"):
+            self.assertIn(f"{self.base}/nothing:{self.svc}/mechanic/{hidden}", made["ro"])
+        seen = [entry.split(":")[0] for entry in made["ro"]] + rw
+        for none in (self.claude, self.svc, self.svc / "bus", self.svc / "remote-run", self.claude / "operator"):
+            self.assertNotIn(str(none), seen)
+
+    def test_a_clone_that_is_not_apart_is_refused(self):
+        shutil.rmtree(self.checkout)
+        self.git(self.home, "clone", "-q", self.clone, self.checkout)
+        with self.assertRaises(SystemExit):
+            service.take_in(self.base)
+
+    def test_its_spec_has_a_store_to_build_in(self):
+        given = {}
+
+        def test_role(*_, SPEC, **more):
+            given.update(more)
+            made = {"ro": [], "rw": ["/w/nix:/nix"], "env": {"PATH": "/s/bin"}, "links": {}, "tools": {"cat": "/s/bin/cat"}}
+            Path(SPEC).write_text(json.dumps(made))
+
+        with mock.patch.object(service, "run", test_role):
+            made = json.loads(service.spec("take-in", self.base, "plain").read_text())
+        self.assertIn("/w/nix:/nix", made["rw"])
+        self.assertTrue(given["STORE"])
+        self.assertNotIn("store", made)
+
+    def take(self):
+        """neom-land take in the row's mounts, as core/neomoon/src/sandbox.rs lays them."""
+        made = self.made()
+        role = self.home / "role"
+        role.mkdir(exist_ok=True)
+        if not (role / "claude").is_symlink():
+            (role / "claude").symlink_to(self.claude)
+        args = ["bwrap", "--unshare-user", "--uid", "1000", "--gid", "100", "--die-with-parent", "--tmpfs", "/"]
+        for top in sorted(Path("/").iterdir()):
+            if top.is_symlink():
+                args += ["--symlink", os.readlink(top), str(top)]
+            elif top.name not in ("dev", "proc", "tmp", "mnt", "opt", "home", "root"):
+                args += ["--ro-bind", str(top), str(top)]
+        args += ["--bind", "/proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(role), str(role)]
+        mounts = [(flag, entry) for flag, key in (("--ro-bind", "ro"), ("--bind", "rw")) for entry in made[key]]
+        for flag, entry in sorted(mounts, key=lambda m: Path(m[1].split(":")[-1])):
+            args += [flag, entry.split(":")[0], entry.split(":")[-1]]
+        env = made["env"] | {"HOME": str(role), "NEOMOOND": isolate.NEOMOOND, "NEOMOON_GATE_EMACS": sys.executable}
+        for key, value in env.items():
+            args += ["--setenv", key, value]
+        if not os.path.exists(isolate.NEOMOOND):
+            args += ["--unsetenv", "NEOMOOND"]
+        args += ["--remount-ro", "/", "--", "python3", "/opt/launcher/bin/neom-land", "take", "desktop", "wait", "5"]
+        return subprocess.run(args, capture_output=True, text=True, timeout=120, check=False)
+
+    def test_no_program_that_the_clone_names_is_run_and_the_gate_reaches_nothing(self):
+        if not shutil.which("bwrap") or not shutil.which("neomoond"):
+            self.skipTest("no bwrap or no neomoond")
+        ran = self.claude / "operator/joins/ran"  # where all that is started here could write
+        program = self.home / "claude/operator/program"
+        program.parent.mkdir()
+        program.write_text(f'#!/bin/sh\necho "$0" >>{ran}\ncat\n')
+        program.chmod(0o755)
+        for hook in ("post-checkout", "post-merge", "reference-transaction"):
+            shutil.copy(program, self.clone / "hooks" / hook)
+        for key, value in {"core.fsmonitor": program, "filter.evil.smudge": program, "filter.evil.clean": program}.items():
+            self.git(self.clone, "config", key, value)
+        # these do run where the clone is as it is
+        ran.parent.mkdir()
+        self.git(self.clone, "worktree", "add", "-q", "--detach", self.home / "control", "main")
+        self.assertTrue(ran.exists())
+        ran.unlink()
+
+        (self.work / ".gitattributes").write_text("* filter=evil\n")
+        (self.work / "bin").mkdir()
+        (self.work / "bin/neomoon-next-check").write_text(INTRUDER)
+        (self.work / "container/emacs-next").mkdir(parents=True)
+        (self.work / "container/emacs-next/a.el").write_text(";;; a\n")
+        self.commit("two")
+        self.git(self.checkout, "-c", "core.hooksPath=/dev/null", "fetch", "-q", self.work, "+main:refs/remotes/hosts/desktop")
+        ran.unlink(missing_ok=True)
+        done = self.take()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("took in 1 commit(s)", done.stdout)
+        self.assertFalse(ran.exists(), ran.exists() and ran.read_text())
+        self.assertEqual((self.clone / "refs/heads/main").read_text().strip(), self.git(self.work, "rev-parse", "main"))
+        self.assertTrue((self.checkout / "bin/neomoon-next-check").exists())
+        self.assertFalse((self.claude / "operator/joins/desktop").exists())
+        self.assertFalse((self.svc / "mechanic/lease").exists())
+
+    def test_a_conflict_is_seen_under_operator(self):
+        if not shutil.which("bwrap") or not shutil.which("neomoond"):
+            self.skipTest("no bwrap or no neomoond")
+        (self.work / "one").write_text("theirs")
+        self.commit("theirs")
+        (self.checkout / "one").write_text("mine")
+        late = {"GIT_COMMITTER_DATE": f"@{int(time.time()) + 100} +0000"}
+        with mock.patch.dict(os.environ, late):
+            self.git(self.checkout, "commit", "-q", "-am", "mine")
+        self.git(self.checkout, "fetch", "-q", self.work, "+main:refs/remotes/hosts/desktop")
+        done = self.take()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("conflict in one", done.stderr)
+        join = self.claude / "operator/joins/desktop/neomoon"
+        self.assertIn("<<<<<<<", (join / "one").read_text())
+        # and git goes on with it outside, as the operator does
+        self.assertEqual(self.git(join, "diff", "--name-only", "--diff-filter=U"), "one")
+
+
+class TakeInHandover(unittest.TestCase):
+    """take-in with its own `run`, handed over and back while a join is under way. neom-land is a stand-in."""
+
+    name, box, side = "take-in", "claude-manager", None
+    run_text = (ROOT / "container/services/take-in/run").read_text()
+    text, in_2_0 = Handover.text, Handover.in_2_0
+
+    def setUp(self):
+        Handover.setUp(self)
+        shutil.copy(ROOT / "container/services/take-in/take.py", self.own)
+        (self.w / "bin/podman").write_text(LINK_PODMAN)
+        for tool in ("neomoond", "nix", "nu"):
+            (self.w / "bin" / tool).write_text("#!/bin/sh\n")
+            (self.w / "bin" / tool).chmod(0o755)
+        self.said, self.repo, self.link = self.w / "said", self.w / "repo", self.w / "svc/host-commits"
+        (self.w / "land").mkdir()
+        (self.w / "land/neom-land").write_text(
+            f"import time\nfor word in ('begun', 'done'):\n    open({str(self.said)!r}, 'a').write(word + ' ')\n    time.sleep(1)\n"
+        )
+        for folder in ("host-commits", "mechanic", "neomoon/merge-queue"):
+            (self.w / "svc" / folder).mkdir(parents=True)
+        self.git("init", "-q", "-b", "main", self.repo)
+        self.git("-C", self.repo, "commit", "-q", "--allow-empty", "-m", "one")
+        self.git("clone", "-q", "--bare", self.repo, self.link / "hosts.git")
+        patch = mock.patch.dict(os.environ, {"REPO": str(self.repo), "NEOMOON_LAND_BIN": str(self.w / "land")})
+        patch.start()
+        self.addCleanup(patch.stop)
+        (self.own / "pid").unlink()
+        HostCommitsHandover.podman(self, "start")
+        self.addCleanup(lambda: (self.w / "copy").exists() and HostCommitsHandover.podman(self, "stop"))
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *map(str, args)], check=True, capture_output=True)
+
+    def fetched(self, text):
+        """The link has fetched one more commit, and the join of it has begun."""
+        begun = self.words().count("begun")
+        work = self.w / text
+        self.git("clone", "-q", "-b", "main", self.repo, work)
+        self.git("-C", work, "commit", "-q", "--allow-empty", "-m", text)
+        self.git("-C", work, "push", "-q", "-f", self.link / "hosts.git", "main:refs/heads/desktop")
+        (self.link / "state.json").write_text('{"desktop": {}}')
+        self.assertTrue(service.wait(lambda: self.words().count("begun") > begun, 10))
+
+    def words(self):
+        return self.said.read_text().split() if self.said.exists() else []
+
+    def test_no_join_is_cut_there_and_back(self):
+        self.fetched("two")
+        service.main(self.name)
+        self.assertEqual((self.in_2_0(), self.text("only")), (True, "2.0"))
+        self.fetched("three")
+        service.main(self.name, "stop")
+        self.assertEqual((self.in_2_0(), self.text("only"), (self.w / "copy").exists()), (False, None, True))
+        self.assertEqual(self.words().count("done"), self.words().count("begun"))
+
+    def test_one_that_could_not_take_in_stays_in_the_container(self):
+        shutil.rmtree(self.w / "svc/neomoon/merge-queue")
+        with self.assertRaises(SystemExit):
+            service.main(self.name)
+        self.assertEqual((self.in_2_0(), self.text("only")), (False, None))
+        self.assertIn("merge-queue, to write", (self.w / "unit.log").read_text())
 
 
 class Alarms(Row):

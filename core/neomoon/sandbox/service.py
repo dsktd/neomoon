@@ -237,6 +237,73 @@ def host_commits(base):
     }
 
 
+# what git reads where the clone's own settings are
+GIT_CONFIG = """[core]
+\trepositoryformatversion = 0
+\tbare = true
+[gc]
+\tauto = 0
+\tworktreePruneExpire = never
+[maintenance]
+\tauto = false
+"""
+
+
+def bare_of_settings(base, clone):
+    """The clone at its own place without its config, hooks and attributes, in which any role can name a program that git then
+    runs. Those of its folders that hold data are mounts over a folder of ours. A mount over the file `config` would not
+    last: git puts a new one in its place."""
+    if clone.parent != CLAUDE / ".bare":
+        sys.exit(f"{clone} is no clone in {CLAUDE}/.bare: only a checkout that is a worktree of one there can be taken in to")
+    asked = ["git", "config", "--file", str(clone / "config"), "core.repositoryformatversion"]
+    if subprocess.run(asked, capture_output=True, text=True).stdout.strip() not in ("", "0"):
+        sys.exit(f"{clone} has another format than the one that is known here")
+    own, whole = base / "git", "/mnt/clone"
+    own.mkdir(exist_ok=True)
+    (own / "config").write_text(GIT_CONFIG)
+    shutil.copyfile(clone / "HEAD", own / "HEAD")
+    for name in ("packed-refs", "shallow"):  # git replaces them in the folder that a link leads to
+        if not (own / name).is_symlink():
+            (own / name).symlink_to(f"{whole}/{name}")
+    data = [clone / name for name in ("objects", "refs", "logs", "worktrees") if (clone / name).is_dir()]
+    return [f"{own}:{clone}", f"{real(clone)}:{whole}", *(str(real(path)) for path in data)]
+
+
+def take_in(base):
+    """It takes in what the link has fetched, by neom-land of this generation, and has what a landing needs: the checkout,
+    the clone, the merge queue, the metrics, and the mechanic's folder for the lease and the requests. No bus, no stream, no
+    socket. The gate runs code of another host, in walls of its own (gate.py) that show it none of .services."""
+    checkout = CLAUDE / "_tools/neomoon"
+    if not (checkout / ".git").exists():
+        sys.exit(f"no checkout in {checkout}: there is nothing to take in to")
+    joins = CLAUDE / "operator/joins"  # where the operator's sandbox has them
+    joins.mkdir(parents=True, exist_ok=True)
+    own, queue, metrics, mechanic = ours("take-in", "neomoon/merge-queue", "metrics", "mechanic")
+    (base / "nothing").touch()
+    (base / "empty").mkdir(exist_ok=True)
+    (mechanic / "run").touch()  # an executable one is started in the manager's container
+    masks = [f"{base}/nothing:{file}" for file in (mechanic / "run", *mechanic.glob("*-token"))]
+    if (mechanic / "stream").is_dir():  # a pipe takes requests through a read-only mount too
+        masks.append(f"{base}/empty:{mechanic}/stream")
+    ro = [*ours("host-commits"), *shipped("take-in")]
+    beat = SERVICES / "manager/heartbeat"  # a lease that is old is void unless its holder lives
+    ro += [beat] if beat.exists() else []
+    return {
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", f"{LAUNCHER}:/opt/launcher", *(str(real(path)) for path in ro), *masks],
+        "rw": [str(real(path)) for path in (own, queue, metrics, mechanic, joins, checkout)]
+        + bare_of_settings(base, clone_of(checkout)),
+        "store": "bubblewrap diffutils which",
+        "links": {"/var/tmp": "/tmp"},  # where the editor's check works
+        "env": {
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "NEOMOON_GATE": "/opt/launcher/core/neomoon/sandbox/gate.py",
+            "NEOMOON_LAND_BIN": "/opt/launcher/bin",
+        },
+        "limits": {"memory": "8G", "tasks": 4096, "cpus": f"0-{max(1, os.cpu_count() // 2) - 1}"},
+    }
+
+
 def gpu():
     """The device nodes that this host has of what an editor draws with, and what mesa reads about them."""
     nodes = [str(path) for path in (Path("/dev/dri"), Path("/dev/udmabuf")) if path.exists()]
@@ -339,7 +406,7 @@ def editor(slot, base):
 
 
 ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler, "docs": docs}
-ROWS |= {"host-commits": host_commits}
+ROWS |= {"host-commits": host_commits, "take-in": take_in}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
 ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()}
 
@@ -348,19 +415,23 @@ def spec(name, base, mode):
     """The test role's spec with the service in claude's place, beside role.json: one that runs is in use."""
     base.mkdir(parents=True, exist_ok=True)
     file = base / "role.json.new"
-    run("sh", HERE / "test-role.sh", base, mode, PROGRAM="1", PACKAGES="runtime util-linux gawk procps", SPEC=str(file))
+    more = ROWS[name](base)
+    # a row that builds has a Nix store of its own, and in its PATH the tools that `store` names
+    store = more.pop("store", "")
+    tools = f"runtime util-linux gawk procps {store}"
+    run("sh", HERE / "test-role.sh", base, mode, PROGRAM="1", STORE=store, PACKAGES=tools, SPEC=str(file))
     made = json.loads(file.read_text())
     for key in ("claude", "model", "prompt"):
         made.pop(key, None)
-    # its programs are the host's, read-only: it has no store of its own
+    # its programs are the host's, read-only, also where it has a store
     made["ro"] = [entry for entry in made["ro"] if not entry.endswith(":/opt/claude")]
-    more = ROWS[name](base)
     made["ro"] += more.pop("ro") + [f"{real(HERE / 'service.sh')}:/opt/service.sh"]
     program = f"/opt/neomoon/services/{name}/run"
     if "run" in more:  # one of its own
         made["ro"].append(f"{real(more.pop('run'))}:/opt/run.sh")
         program = "/opt/run.sh"
-    made["rw"] = more.pop("rw")
+    made["rw"] = (made["rw"] if store else []) + more.pop("rw")
+    made["links"] |= more.pop("links", {})
     made["links"]["/usr/bin/env"] = str(Path(made["tools"]["cat"]).with_name("env"))
     made["env"]["PATH"] = f"/opt/neomoon/shims:{made['env']['PATH']}"
     made["env"] |= more.pop("env", {})

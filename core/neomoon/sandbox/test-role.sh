@@ -3,7 +3,7 @@
 # <folder>/role.json. `plain` is for a container (no pasta, no systemd). Neomoon's own state goes to
 # a folder beside these, such as <folder>/state. CLAUDE names the claude binary if not the newest
 # installed one, PACKAGES more tools for its PATH, SPEC another file for the spec. PROGRAM=1
-# is for service.py, which puts a program in claude's place: no claude is looked for and no store made.
+# is for service.py, which puts a program in claude's place: no claude is looked for, and no store made unless STORE is set.
 #
 # The tools are those of the generation that this file is in (flake.nix, neomoon-v2-tools), and stay as long as it does.
 set -eu
@@ -51,7 +51,7 @@ done
 
 # the sandbox's own store
 # shellcheck disable=SC2086
-[ -n "${PROGRAM:-}" ] || nix copy --no-check-sigs --to "local?root=$w/store" $tools "$bubblewrap"
+[ -n "${PROGRAM:-}" ] && [ -z "${STORE:-}" ] || nix copy --no-check-sigs --to "local?root=$w/store" $tools "$bubblewrap"
 # the host's own files over those claude and its cage run: the role can write its store, and claude runs outside the cage. The
 # folder is a mount too, as one that is none could be moved away with all in it
 # shellcheck disable=SC2086

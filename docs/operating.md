@@ -749,8 +749,8 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 ### A service in 2.0
 
 A service of the manager's container moves by one command on the host, and back by another. `errwatch`, `usage-db`,
-`budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs` and
-`host-commits` can at any time.
+`budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs`,
+`host-commits` and `take-in` can at any time.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
@@ -819,8 +819,8 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py host-commits stop   # and back
 ```
 
-`host-commits` is the link alone: `take-in`, which takes in what it fetched, stays in the container, and until that has been restarted once
-with `take-in` in it the command is refused. A note is sent once: while one is on its way the service holds its file `busy`, for which the
+`host-commits` is the link alone: `take-in`, which takes in what it fetched, moves by itself, before it or after, and until the container has
+been restarted once with `take-in` in it the command is refused. A note is sent once: while one is on its way the service holds its file `busy`, for which the
 command waits (45 s at most), and one that was not begun stays in its box for the next copy. A note that another host sends
 in the seconds without a copy is refused there, and its sender is told.
 
@@ -830,6 +830,23 @@ through which it reads the other hosts (`on`), follows their sessions and sends 
 here, which would also take words, approvals and a stop: that only reading is passed on is the program's doing, not the
 sandbox's. A role that is new since then has no session or notes over the link until another call of the command.
 `claude-mechanic-request link restart host-commits` does not reach it in 2.0: give the command again.
+
+```nu
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py take-in        # hand it to 2.0
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py take-in stop   # and back
+```
+
+`take-in` (`take_in()`) writes the checkout, its clone, the merge queue, the metrics, `~/claude/operator/joins` and the mechanic's folder, where the lease and
+its requests are; it has no bus, no stream and no socket. `neom-land` and what it runs are the generation's: a change of them reaches it
+with a new generation and another call of the command. Its git sees the clone without the clone's config, hooks and attributes, so nothing
+that they name runs. The checkout has to be a worktree of a clone in `~/claude/.bare`. A join that is under way is waited for 45 s,
+then cut off, and the next copy makes it again.
+
+The gate runs code of the other host before that is on main, so it has walls of its own in there (`core/neomoon/sandbox/gate.py`).
+That code writes the join's worktree, the sandbox's Nix store, a home that only the gate has and `/tmp`. It reads the checkout, the
+clone and the other joins, nothing of `.services`, and it has the network. The store lies beside the spec, in
+`~/.local/state/neomoon-v2/services/take-in/store`, and grows; with the service given back it can be deleted.
+`claude-mechanic-request link restart take-in` does not reach it in 2.0 either.
 
 To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
 

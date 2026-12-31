@@ -14,7 +14,7 @@ Two services of the manager's container do it on every host:
   it, so nothing that its config or hooks name is run. 2.0 can run it (`docs/operating.md`, "A service in 2.0").
 - `take-in` has no part in the link. After each fetch it brings what is new into `refs/remotes/hosts/<host>` of the
   checkout and takes it in with `bin/neom-land take <host>`, through the lease and the gate of any landing. The gate runs
-  code of the other host, which is why this is a service of its own.
+  code of the other host, which is why this is a service of its own. 2.0 can run it too, and gives the gate a sandbox of its own.
 
 What comes of it:
 
