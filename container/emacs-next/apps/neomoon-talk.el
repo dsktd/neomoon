@@ -68,6 +68,8 @@ while another window is selected, and opens to its shape's size when selected."
 ;; Re-running the mode (normal-mode, a theme or layout refresh) calls
 ;; kill-all-local-variables; the role must outlive it or a send has no target.
 (put 'neomoon-talk--compose-role 'permanent-local t)
+(defvar-local neomoon-talk--compose-key nil "The name of this box's draft when it is not its role's own, else nil.")
+(put 'neomoon-talk--compose-key 'permanent-local t)
 (defvar-local neomoon-talk--compose-subs nil "This box's subscriptions.")
 (defvar-local neomoon-talk--compose-browse nil "Position in the sent history while browsing, else nil.")
 (defvar-local neomoon-talk--compose-typed nil "The text typed before browsing the history.")
@@ -119,12 +121,13 @@ pair of a role and a text is dropped."
   (buffer-substring-no-properties (point-min) (point-max)))
 
 (defun neomoon-talk--compose-store ()
-  "Make the text of this box the draft of its role, in the replica."
-  (let ((text (neomoon-talk--compose-text)) (draft (neomoon-talk--compose-drafts (neomoon-get "ui/draft")))
-        (role (intern neomoon-talk--compose-role)))
-    (unless (equal text (alist-get role draft))
-      (neomoon-ui-set "draft" (cons (cons role text)
-                               (seq-remove (lambda (c) (eq (car c) role)) draft))))))
+  "Make the text of this box its draft, in the replica.
+One with a name of its own says beside it, as NAME/to, which role it is for."
+  (let* ((key neomoon-talk--compose-key) (draft (neomoon-talk--compose-drafts (neomoon-get "ui/draft")))
+         (new (cons (cons (intern (or key neomoon-talk--compose-role)) (neomoon-talk--compose-text))
+                    (and key (list (cons (intern (concat key "/to")) neomoon-talk--compose-role))))))
+    (unless (cl-subsetp new draft :test #'equal)
+      (neomoon-ui-set "draft" (append new (seq-remove (lambda (c) (assq (car c) new)) draft))))))
 
 (defun neomoon-talk--compose-history ()
   "The sent messages, newest first."
@@ -178,7 +181,7 @@ The clock is read at redisplay, so an idle box runs nothing (P9)."
   (let ((buf (current-buffer)))
     ;; the phone's Clear button follows the text: the header is drawn again once idle, not per key
     (neomoon-idle (lambda () (when (buffer-live-p buf) (with-current-buffer buf (neomoon-talk--compose-store) (force-mode-line-update))))
-             (list 'neomoon-talk-compose neomoon-talk--compose-role))))
+             (list 'neomoon-talk-compose (neomoon-talk-compose-key buf)))))
 
 (defvar neomoon-talk-compose-bar-function #'ignore "Gives a compose box's whole header line, or nil for its status.")
 
@@ -226,6 +229,9 @@ message for a subagent are never part of another."
 (defvar-local neomoon-talk-compose-fields nil
   "More fields of this box's message as an op: (spoken . t) if dictated.")
 
+(defvar neomoon-talk-compose-about nil
+  "The line that says which message the draft being sent is about, or nil.")
+
 (defvar neomoon-talk-sent-functions nil
   "Called in a compose box with its role once its draft is sent.
 The box still has its text.")
@@ -237,7 +243,8 @@ The box still has its text.")
     (when (string-empty-p text) (user-error "Nothing to send"))
     (when-let* ((host (neomoon-role-host neomoon-talk--compose-role)) ((not (neomoon-shim-words-p host))))
       (user-error "%s is only read from here: write on %s" (neomoon-role-name neomoon-talk--compose-role) host))
-    (apply #'neomoon-talk-say neomoon-talk--compose-role text neomoon-talk-compose-fields)
+    (apply #'neomoon-talk-say neomoon-talk--compose-role (concat neomoon-talk-compose-about (and neomoon-talk-compose-about "\n") text)
+           neomoon-talk-compose-fields)
     (run-hook-with-args 'neomoon-talk-sent-functions neomoon-talk--compose-role)
     (neomoon-talk--compose-remember text)
     (setq neomoon-talk--compose-browse nil)
@@ -301,16 +308,23 @@ It comes before what is there.  One the session has already stays as it is."
   "The role BUFFER's compose box talks to, or nil when it is no compose box."
   (buffer-local-value 'neomoon-talk--compose-role buffer))
 
-(defun neomoon-talk-compose-open (role)
-  "The compose box of ROLE, holding the draft it had."
-  (let ((buf (get-buffer-create (format "*nm:compose %s*" role))))
+(defun neomoon-talk-compose-key (buffer)
+  "The name of the draft in the compose box BUFFER, or nil when it is none."
+  (or (buffer-local-value 'neomoon-talk--compose-key buffer) (neomoon-talk-compose-role buffer)))
+
+(defun neomoon-talk-compose-open (role &optional key)
+  "The compose box of ROLE, holding the draft it had.
+KEY names a draft that is no role's own: it keeps the role it was for, and
+ROLE counts only for a new one (see `neomoon-talk-compose-address')."
+  (let ((buf (get-buffer-create (format "*nm:compose %s*" (or key role)))))
     (with-current-buffer buf
       (unless (and (derived-mode-p 'neomoon-talk-compose-mode) neomoon-talk--compose-subs)
         (mapc #'neomoon-unsubscribe neomoon-talk--compose-subs)
         (erase-buffer)
         (neomoon-talk-compose-mode)
-        (setq neomoon-talk--compose-role role)
-        (insert (neomoon-talk--compose-draft role))
+        (when key (setq role (or (alist-get (intern (concat key "/to")) (neomoon-talk--compose-drafts (neomoon-get "ui/draft"))) role)))
+        (setq neomoon-talk--compose-role role neomoon-talk--compose-key key)
+        (insert (neomoon-talk--compose-draft (or key role)))
         (neomoon-talk-compose-paint)
         (setq neomoon-talk--compose-subs
               (cons (neomoon-subscribe (list "role-colours")
@@ -323,6 +337,16 @@ It comes before what is there.  One the session has already stays as it is."
         (add-hook 'after-change-functions #'neomoon-talk--compose-changed nil t)
         (add-hook 'kill-buffer-hook #'neomoon-talk--compose-kill nil t)
         (goto-char (point-max))))
+    buf))
+
+(defun neomoon-talk-compose-address (role key)
+  "The compose box of the draft KEY, for ROLE from now on when it has no text."
+  (let ((buf (neomoon-talk-compose-open role key)))
+    (with-current-buffer buf
+      (when (string-blank-p (neomoon-talk--compose-text))
+        (setq neomoon-talk--compose-role role)
+        (neomoon-talk-compose-paint))
+      (neomoon-talk--compose-store))
     buf))
 
 (neomoon-api-define "compose get" "The compose box: its status line, who it talks to, or the queued ops."
