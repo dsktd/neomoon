@@ -462,8 +462,8 @@ where that node is on the screen."
   (neomoon-state-flush))
 
 (defun neomoon-timeline-test--below ()
-  "The nodes below the messages."
-  (cdr (member "compose:room" (mapcar #'car neomoon-view--cells))))
+  "The nodes below the messages, without the space held for what runs."
+  (remove "space" (cdr (member "compose:room" (mapcar #'car neomoon-view--cells)))))
 
 (ert-deftest neomoon-timeline-the-commands-of-all-are-one-list-newest-first ()
   (neomoon-timeline-test--with
@@ -507,6 +507,34 @@ where that node is on the screen."
     (goto-char (neomoon-view-pos "rule")) (set-window-point nil (point))
     (neomoon-transcript--done-fold)
     (should (equal (neomoon-timeline-test--below) '("rule" "bee/c2")))
+    (neomoon-sched-cancel 'neomoon-transcript-done)))
+
+(ert-deftest neomoon-timeline-what-is-below-a-command-stays-there-while-someone-works ()
+  "The blank rows are no command and no message: n, p, g u and the card pass them."
+  (neomoon-timeline-test--at 400.0
+    (cl-flet ((rows () (count-screen-lines (neomoon-view-pos "compose:room") (neomoon-view-pos "rule") nil (selected-window))))
+      (neomoon-timeline-test--runs "ant" '("c1" 305.0 "ls\npwd\nid"))
+      (neomoon-timeline-test--runs "bee" '("c2" 310.0 "count bees"))
+      (let ((tall (rows)))
+        (neomoon-timeline-test--runs "ant" '("c1" 305.0 "ls\npwd\nid" "ok"))
+        (neomoon-timeline-test--runs "bee" '("c2" 310.0 "count bees" "7"))
+        (setq now 410.0)
+        (neomoon-transcript--done-fold)
+        (should (equal (neomoon-timeline-test--below) '("rule" "bee/c2" "ant/c1")))
+        (should (= tall (rows)))
+        (goto-char (neomoon-view-pos "space"))
+        (should-error (neomoon-transcript-command-previous) :type 'user-error)
+        (neomoon-transcript-command-next)
+        (should (equal (neomoon-view-key-at) "bee/c2"))
+        (should-error (neomoon-transcript-command-previous) :type 'user-error)
+        (goto-char (neomoon-view-pos "space"))
+        (should-error (neomoon-transcript-unread-next) :type 'user-error)
+        (should (equal (car (neomoon-embed--message)) "bee/u0"))
+        (neomoon-timeline-test--idle "ant")
+        (should (= tall (rows)))   ; the other one still works
+        (neomoon-timeline-test--idle "bee")
+        (should-not (neomoon-view-cell "space"))
+        (should (< (rows) tall))))
     (neomoon-sched-cancel 'neomoon-transcript-done)))
 
 (ert-deftest neomoon-timeline-live-has-the-work-of-all-by-its-start-with-its-agents-name ()

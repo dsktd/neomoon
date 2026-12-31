@@ -1851,6 +1851,48 @@ last line, so what is within a window's height above it will be seen."
               (should-not (member "c1" neomoon-view-drawn)))
           (kill-buffer))))))
 
+(ert-deftest neomoon-transcript-what-is-below-a-command-stays-there-until-the-turn-ends ()
+  (let* ((call (lambda (id lines) `((id . ,id) (type . "tool_use") (use_id . ,id) (tool . "Bash") (started . 999.0)
+                                    (input (command . ,(mapconcat (lambda (n) (format "echo %d" n)) (number-sequence 1 lines) "\n"))))))
+         (ran (lambda (id) `((id . ,(concat "r" id)) (type . "tool_result") (tool_use . ,id) (text . "ok"))))
+         (neomoon-transcript-done-secs 0)
+         (rows (lambda () (count-screen-lines (or (neomoon-view-pos "rule:running") (neomoon-view-pos "space") (neomoon-view-pos "rule"))
+                                              (neomoon-view-pos "rule") nil (selected-window))))
+         (below (lambda (&rest blocks)
+                  (neomoon-state-load "session/manager" (neomoon-transcript-blocked-test--session blocks))
+                  (neomoon-view-render)
+                  (funcall rows))))
+    (neomoon-transcript-blocked-test--with (neomoon-transcript-blocked-test--session nil)
+      (save-window-excursion
+        (switch-to-buffer (neomoon-transcript-open "manager"))
+        (unwind-protect
+            (let ((c1 (funcall call "c1" 6)) (c2 (funcall call "c2" 5)) (long (funcall call "long" 30)) tall)
+              (should (= 0 (funcall below)))
+              (setq tall (funcall below c1 c2))   ; two at once: all of both is held
+              (should (>= tall 13))
+              (should (= tall (funcall below c1 (funcall ran "c1") c2)))
+              (should (= tall (funcall below c1 (funcall ran "c1") c2 (funcall ran "c2"))))
+              (should-not (neomoon-view-pos "rule:running"))
+              (should (= tall (funcall below c1 (funcall ran "c1") c2 (funcall ran "c2") (funcall call "c3" 2))))   ; the next fills it
+              ;; a longer one takes more; opened whole by hand it leaves no page of blanks
+              (setq tall (funcall below long))
+              (should (> tall 20))
+              (goto-char (neomoon-view-pos "long"))
+              (neomoon-transcript-tab)
+              (should (> (funcall rows) tall))
+              (neomoon-view-render)
+              (should-not (member "space" neomoon-view-drawn))
+              (neomoon-transcript-tab)
+              (should (= tall (funcall rows)))
+              (goto-char (point-max))
+              (should (= tall (funcall below long (funcall ran "long"))))
+              (neomoon-state-load "session/manager" '((session (state . "idle"))))
+              (neomoon-view-render)
+              (should-not (neomoon-view-cell "space"))
+              (should (= 0 (funcall below))))   ; the next turn starts with none
+          (neomoon-sched-cancel 'neomoon-transcript-done)
+          (kill-buffer "*nm:transcript manager*"))))))
+
 (ert-deftest neomoon-transcript-a-call-being-written-shows-as-far-as-it-came ()
   (let ((neomoon-transcript-tools-input-functions (list (lambda (_) (ert-fail "a diff of half an edit")))))
     (cl-flet ((plate (tool input)

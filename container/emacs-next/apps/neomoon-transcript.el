@@ -1108,6 +1108,10 @@ ui/folds: who changes one draws it."
                   (guard (eq (neomoon-transcript--running-fold (plist-get item :id)) key)))
              (neomoon-view-node-update id `(widget neomoon-transcript--draw-running
                                          ,(plist-put (copy-sequence item) :whole (alist-get key (neomoon-get "ui/folds"))) ,@rest)))
+            (`(space . ,_)   ; below them, so they are drawn
+             (neomoon-view-node-update id (cons 'space (cl-loop for (_ now) in (seq-take-while (lambda (c) (not (equal (car c) id)))
+                                                                                         (member (neomoon-view-cell "rule:running") neomoon-view--cells))
+                                                                collect now))))
             ((and `(text ,b ,at (,room . ,_) . ,rest) (guard (string-prefix-p (concat id "/") (symbol-name key))))
              (neomoon-view-node-update id `(text ,b ,at (,room . ,(neomoon-transcript-inline-state neomoon-view-arg b)) ,@rest)))))))))
 
@@ -1783,6 +1787,31 @@ ASKS are the session's permissions."
                                            t)
                                :whole (alist-get (neomoon-transcript--running-fold (car node)) (neomoon-get "ui/folds"))))))
 
+(defconst neomoon-transcript-running-lines 20 "The most lines a running command shows, until TAB on it shows the rest.")
+
+(defvar-local neomoon-transcript--space nil
+  "The most (GAPS . ROWS) the running commands took here since a turn began.")
+
+(defun neomoon-transcript--space-data (running busy)
+  "The data of the node \"space\", below the nodes RUNNING, or nil for none.
+It holds what the commands took, for the next ones, while one is there or BUSY:
+an agent that shows is in a turn."
+  (unless (or running busy) (setq neomoon-transcript--space nil))
+  (and (or running neomoon-transcript--space) (cons 'space (mapcar (lambda (n) (neomoon-transcript--bare (cdr n))) running))))
+
+(defun neomoon-transcript--draw-space (data _role)
+  "Blank rows for what the running commands, right above, took before.
+So what is below them does not go up when one folds.  DATA is (space . NODES),
+the data of those drawn now.  Gaps are counted apart: they are lower."
+  (let* ((window (get-buffer-window nil t)) (end (point)) (beg end) (gaps (cl-count 'rule (cdr data) :key #'car)))
+    (dolist (_ (cdr data)) (setq beg (previous-single-property-change beg 'neomoon-node nil (point-min))))
+    (let ((rows (- (if window (count-screen-lines beg end nil window) (count-lines beg end)) gaps)))
+      (pcase-let ((`(,held-gaps . ,held-rows) (or neomoon-transcript--space '(0 . 0))))
+        ;; no more than one cut command and its line for the rest: a page of blanks would push the chat away
+        (setq neomoon-transcript--space (cons (max gaps held-gaps) (max (min rows (1+ neomoon-transcript-running-lines)) held-rows))))
+      (concat (apply #'concat (make-list (- (car neomoon-transcript--space) gaps) (neomoon-transcript--draw-rule nil nil)))
+              (propertize (make-string (max 0 (- (cdr neomoon-transcript--space) rows)) ?\n) 'line-prefix (neomoon-transcript-live-margin))))))
+
 (defun neomoon-transcript--running-fold (id)
   "The fold of the command ID while it runs: done, it is folded again."
   (intern (concat id "/running")))
@@ -1792,10 +1821,14 @@ ASKS are the session's permissions."
 What the drawing reads elsewhere is in it, so that a change draws it again."
   `(text ,b ,at ,(cons (neomoon-transcript--table-room b) (neomoon-transcript-inline-state role b)) ,lead ,span))
 
+(defun neomoon-transcript--turn-p (role)
+  "Whether ROLE's session is in a turn."
+  (member (neomoon-get (concat "session/" role) 'session 'state) '("running" "waiting")))
+
 (defun neomoon-transcript--busy-p (role)
   "Whether ROLE's session is in a turn, compacts or tries to reach the API."
-  (pcase-let (((map state trouble compacting) (neomoon-get (concat "session/" role) 'session)))
-    (or (member state '("running" "waiting")) (and trouble (not (alist-get 'ended trouble))) (> (or compacting 0) 0))))
+  (pcase-let (((map trouble compacting) (neomoon-get (concat "session/" role) 'session)))
+    (or (neomoon-transcript--turn-p role) (and trouble (not (alist-get 'ended trouble))) (> (or compacting 0) 0))))
 
 (defun neomoon-transcript--op-waits-p (r)
   "Whether the op R is a message that a busy session has still to take."
@@ -1867,7 +1900,9 @@ and a row for the rest; only those get data, so a flush costs the window."
                       (seq-filter behind rows)
                       (mapcan (lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-input-functions)))
             ;; what runs is right below what you write; done, it goes to the commands (the user, 12-26)
-            (neomoon-transcript--running-nodes (seq-filter #'neomoon-transcript--runs-p commands) (neomoon-get key 'permissions))
+            (let* ((running (neomoon-transcript--running-nodes (seq-filter #'neomoon-transcript--runs-p commands) (neomoon-get key 'permissions)))
+                   (space (neomoon-transcript--space-data running (neomoon-transcript--turn-p role))))
+              (append running (and space (list (cons "space" space)))))
             (if-let* ((live (mapcan(lambda (f) (copy-sequence (funcall f role))) neomoon-transcript-middle-functions)))
                 (append (list (cons "rule:chat" '(rule "chat"))) live (list (cons "rule" '(rule "commands"))))
               (list (cons "rule" '(rule))))
@@ -2101,8 +2136,6 @@ It is in the node's data, so that another width draws the table again."
                                   'face (neomoon-transcript-face 'note)))))
     (put-text-property 0 (length row) 'neomoon-unread 'marker row)
     row))
-
-(defconst neomoon-transcript-running-lines 20 "The most lines a running command shows, until TAB on it shows the rest.")
 
 (defun neomoon-transcript--draw-running (item _role)
   "The call of ITEM, in bold: its row, or a shell command itself.
@@ -2509,6 +2542,7 @@ While one does, queue the next tick."
   (neomoon-transcript-register 'more (lambda (data) (nth 2 data)) (concat board ": earlier nodes") #'neomoon-transcript--draw-more)
   (neomoon-transcript-register 'earlier 'chat (concat board ": earlier turns") #'neomoon-transcript--draw-earlier)
   (neomoon-transcript-register 'running 'commands (concat board ": running command") #'neomoon-transcript--draw-running)
+  (neomoon-transcript-register 'space 'commands (concat board ": space of the running commands") #'neomoon-transcript--draw-space)
   (neomoon-transcript-register 'tool 'commands (concat board ": command row") #'neomoon-transcript--draw-tool)
   (neomoon-transcript-register 'divider 'chat (concat board ": earlier session divider") #'neomoon-transcript--draw-divider)
   (neomoon-transcript-register 'note 'commands (concat board ": command row, note") #'neomoon-transcript--draw-note))

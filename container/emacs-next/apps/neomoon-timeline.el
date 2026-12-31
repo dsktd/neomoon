@@ -225,9 +225,9 @@ Its parts are in the order of a transcript's."
 
 (defun neomoon-timeline--below (id)
   "The nodes below the messages of the timeline ID.
-What runs, Live, the rule where a window rests, then the commands, the newest
-first, in all as many as in a transcript.  What runs is not pushed out by what
-others ran since."
+What runs and the space it took, Live, the rule where a window rests, then the
+commands, the newest first, in all as many as in a transcript.  What runs is
+not pushed out by what others ran since."
   (let* ((on (neomoon-timeline--on id)) (limit (or neomoon-transcript-limit neomoon-transcript-viewport))
          (all (mapcar (lambda (role) (cdr (neomoon-timeline--session role))) on))
          (live (neomoon-transcript--several on (neomoon-timeline--roles))) (left limit) running rows)
@@ -240,8 +240,9 @@ others ran since."
           (push (cl-list* (if running (concat "rule:" key) "rule:running") nil gap) running)
           (push (cl-list* key role widget) running))))
     (let* ((rows (take left (nreverse rows)))
-           (hidden (- (cl-loop for commands in all sum (length commands)) (- limit left) (length rows))))
-      (append (nreverse running)
+           (hidden (- (cl-loop for commands in all sum (length commands)) (- limit left) (length rows)))
+           (running (nreverse running)) (space (neomoon-transcript--space-data running (seq-some #'neomoon-transcript--turn-p on))))
+      (append running (and space `(("space" nil ,@space)))
               (and live '(("rule:chat" nil rule "chat"))) live
               (list (if live '("rule" nil rule "commands") '("rule" nil rule)))
               rows (and (> hidden 0) `(("more:commands" nil more ,hidden commands)))))))
