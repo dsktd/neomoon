@@ -131,8 +131,15 @@ def main [] {
     }
     assert equal (do $restarted mechanic) ["trial mechanic start"]
     assert equal (do $restarted mechanic "--no-gate") []
+    print "ok   a restart asked for by its name restarts its 2.0 session, a roll does not"
+    let gens = $home | path join .local state neomoon-v2 generations
+    cp -r ($gens | path join 1) ($gens | path join 10)
+    assert equal (do $restarted mechanic) []
+    {bad: {"10": {reason: "x", time: 1}}, good: [1]} | to json | save ($gens | path join verdicts.json)
+    assert equal (do $restarted mechanic) ["trial mechanic start"]
+    print "ok   the newest generation makes it, but none that is marked bad"
     rm ($new | path join .credentials.json)
     assert equal (do $restarted mechanic) []
-    print "ok   a restart asked for by its name restarts its 2.0 session, a roll does not"
+    print "ok   one that is not signed in is left alone"
     rm -rf $dir
 }

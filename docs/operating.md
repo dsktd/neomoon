@@ -666,7 +666,7 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 ```
 
 `neom container restart <role>` also restarts the 2.0 session of a role that is
-signed in there; a turn it is in is cut, and the conversation goes on. The new spec is made first, by the newest
+signed in there; a turn it is in is cut, and the conversation goes on. The new spec is made first, by the newest good
 generation: if that refuses it, or is one from before generations had the scripts (the message names the `neomoon-v2-add`
 that helps), the session runs on with its old spec and the command fails. An update of the images, the phone's recreate
 and a restart of all containers leave that session alone.

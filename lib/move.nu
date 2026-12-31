@@ -64,10 +64,13 @@ def chosen [role: any]: nothing -> list<string> {
 
 def --wrapped neom [...args: string] { ^$nu.current-exe ($ROOT | path join run.nu) ...$args }
 
-# The folder of the newest generation
+# The folder of the newest generation that the starter has not marked bad, which is the one it runs
 def newest []: nothing -> path {
-    let gens = glob (v2 | path join generations "*") | where {|f| ($f | path basename) =~ '^[0-9]+$' }
-    if ($gens | is-empty) { error make {msg: $"2.0 has no generation yet: `neomoon-v2-add ($ROOT)`"} }
+    let dir = v2 | path join generations
+    let verdicts = $dir | path join verdicts.json
+    let bad = if ($verdicts | path exists) { open $verdicts | get -o bad | default {} | columns } else { [] }
+    let gens = glob ($dir | path join "*") | where {|f| let n = $f | path basename; $n =~ '^[0-9]+$' and $n not-in $bad }
+    if ($gens | is-empty) { error make {msg: $"2.0 has no good generation: `neomoon-v2-add ($ROOT)`"} }
     $gens | sort-by {|f| $f | path basename | into int } | last
 }
 
