@@ -575,7 +575,7 @@ hooks given as one command line and MCP servers. Hooks with `args` and language 
 the cage: a role's plugins and settings must have neither. claude's own Write, Edit and NotebookEdit run outside it too: deny rules in
 the settings that `trial.py` writes (`DENIED`) keep them from the transcripts, claude's state, plugins, skills and agents, and
 one for Read and Grep (`UNREAD`) from its sign-in. claude loads the memory by itself, past them: links there to
-its own files are removed at each start. A tool can still end claude. `~/.bashrc`, `~/.bash_profile` and `~/.claude/settings.json` (`settings.local.json`) are
+its own files, or into `/proc`, are removed at each start. A tool can still end claude. `~/.bashrc`, `~/.bash_profile` and `~/.claude/settings.json` (`settings.local.json`) are
 empty and read-only, as claude reads them outside the cage: a role's settings are the spec's. `.claude.json` is in
 `~/.claude`; an older home's is copied there at the first start.
 
