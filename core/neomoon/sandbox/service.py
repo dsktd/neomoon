@@ -371,7 +371,7 @@ def haiku(_):
         session = trial.manifest("manager").get("session", {})
         if not session.get("v2") and not (V2 / "moved/manager").exists():
             sys.exit("the manager's session is in 1.0 and uses the sign-in that haiku would take: haiku follows it to 2.0")
-    if not any(map(sign_in, sign_in_files())):
+    if not any([sign_in(file) for file in sign_in_files()]):  # each is looked at: a link is refused before anything is stopped
         sys.exit(f"claude-manager has no Claude sign-in for haiku: {SIGN_IN_AGAIN}, then this again")
     own = ours("haiku")
     return {

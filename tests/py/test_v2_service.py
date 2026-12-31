@@ -1241,6 +1241,7 @@ class HaikuHandover(unittest.TestCase):
                 file.unlink(missing_ok=True)
                 file.symlink_to(other)
                 self.assertIn("link", self.said()[0])
+                self.assertTrue((self.w / "copy").exists())
                 file.unlink()
                 self.write(self.theirs, "SECRET")
         self.assertIn("SECRET", other.read_text())
