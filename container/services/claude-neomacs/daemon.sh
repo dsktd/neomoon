@@ -29,13 +29,13 @@ editor_daemon() {
 	conf=${conf%/*}/emacs-next
 	# A slot with live code runs the main of the launcher's checkout, so what lands is one live reload away and
 	# never waits for an image; a host without the checkout has the image's copy. A slot with good code runs
-	# the known-good checkout (bin/neomoon-promote keeps editor/good, and makes it here on a fresh install);
-	# without that one it falls back to live, loudly
+	# the known-good checkout: bin/neomoon-promote keeps editor/good, and here makes it whole, or goes back a commit
+	# after two starts that never answered. Without that one it falls back to live, loudly
 	main=$slot/../../_tools/neomoon/container/emacs-next good=$slot/../editor/good/container/emacs-next promoted=
 	code=$(python3 -I "${conf%/*}/editor_slots.py" code "$slot")
 	[ "$code" != good ] || promoted=1
 	[ -f "$main/init.el" ] || promoted= # an install without the checkout: the running copy is the release
-	[ -z "$promoted" ] || [ -f "$good/init.el" ] || python3 -I "$slot/../../_tools/neomoon/bin/neomoon-promote" --first >&2
+	[ -z "$promoted" ] || timeout 60 python3 -I "$slot/../../_tools/neomoon/bin/neomoon-promote" --first "$slot" >&2
 	if [ "$promoted" ] && [ -f "$good/init.el" ]; then
 		conf=$(cd "$good" && pwd)
 	else
@@ -49,8 +49,9 @@ editor_daemon() {
 	# The daemon can hang at its start: the watch records it and starts it again
 	tools=$(dirname "${CLAUDE_EMACS_CONF:-/opt/neomoon/emacs}")
 	python3 -I "$tools/start-watch" $$ "$slot/socket" "$slot" &
-	# Beside the slot that takes main's code: what the operator asks of the editor, the promotes, the disk clean
-	[ "$code" != live ] || python3 -I "$tools/mechanic/editor" loop $$ &
+	# Beside the slot with good code: what the operator asks of the editor, main's code into it, the disk clean
+	export NEOMACS_BIN
+	[ "$code" != good ] || python3 -I "$tools/mechanic/editor" loop $$ &
 	# Its own numbers, on a free port of the loopback (kept in the file for a look by hand), into the metrics store
 	port=$(python3 -Ic 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 	if [ -n "$port" ]; then

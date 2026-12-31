@@ -39,8 +39,6 @@
 #     the nightly ERT sweep (bin/neom-ert-nightly: every test file singly, nice, metrics, one alarm per
 #     file that passed the night before; ert_nightly(), below) and the gauge (gauge(), below: silent when
 #     green, one `repair` wake when it finds something).
-#   - every $MECHANIC_PROMOTE_INTERVAL seconds (300) runs `neomoon-promote --auto` in the background: what the dev
-#     editor runs reaches the stable one after its soak; a failure is one `repair` wake (promote(), below).
 #   - does what the 2.0 operator asks of the editor in <dir>/editor (editor(), below).
 #   - answers every <dir>/hello/<id> (container/request-update.sh's, before it ends the Manager)
 #     once with <id>.reply {"role","rev","lease","session_age"}: the launcher checkout's commit, the
@@ -56,7 +54,6 @@
 #   watch hygiene   the daily clean's step alone, waiting for it (tests)
 #   watch ert       the nightly ERT sweep's step alone, waiting for it (tests)
 #   watch gauge     the daily gauge's step alone, waiting for it (tests)
-#   watch promote   the promote's step alone, waiting for it (tests)
 # <dir> is ${MECHANIC_DIR:-~/claude/.services/mechanic}. All times are file mtimes.
 export LC_ALL=C
 dir=${MECHANIC_DIR:-$HOME/claude/.services/mechanic}
@@ -253,18 +250,6 @@ gauge() {
 	) >>"$log" 2>&1 9>&- &
 }
 
-# Every ${MECHANIC_PROMOTE_INTERVAL:-300} s (stamp watch-promote) the promote of the dev editor's commit, in the
-# background: silent while there is nothing to promote, and it wakes the mechanic itself on a failure. Output to
-# <dir>/promote.log (kept under 1 MB like hygiene.log).
-promote() {
-	[ -n "${MECHANIC_PROMOTE_CMD:-}" ] || [ -d "$checkout/bin" ] || return 0 # nothing to promote from
-	last=$(age "$dir/watch-promote") && [ "$last" -lt "${MECHANIC_PROMOTE_INTERVAL:-300}" ] && return 0
-	touch "$dir/watch-promote"
-	log="$dir/promote.log"
-	[ "$(wc -c <"$log" 2>/dev/null || echo 0)" -lt 1048576 ] || mv -f "$log" "$log.1"
-	nice -n 19 ${MECHANIC_PROMOTE_CMD:-python3 "$tools/neomoon-promote" --auto} >>"$log" 2>&1 9>&- &
-}
-
 # What the operator in 2.0's sandbox asks of the editor (container/mechanic/editor), in the background.
 editor() {
 	[ -e "$dir/editor/reload" ] || [ -e "$dir/editor/errors" ] || return 0
@@ -308,11 +293,6 @@ if [ "${1:-}" = gauge ]; then
 	wait
 	exit 0
 fi
-if [ "${1:-}" = promote ]; then
-	promote
-	wait
-	exit 0
-fi
 if [ "${1:-}" = once ]; then
 	hello
 else
@@ -336,7 +316,6 @@ while :; do
 	hygiene
 	ert_nightly
 	gauge
-	promote
 	editor
 	sh /opt/neomoon/role-recycle mechanic "${MECHANIC_IDLE:-600}"
 	if new=$(cksum <"$0" 2>/dev/null) && [ "$new" != "$self" ] && sh -n "$0" 2>/dev/null; then

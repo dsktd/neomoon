@@ -63,5 +63,5 @@ neomoon-host`, `~/claude/.services/update/stage.log`); `neom container restart` 
 after. Its service watches for that (`container/start-watch`): after 60 s without a reply it writes what every
 thread waits for to `hung-<time>.txt` in the slot's service directory (`~/claude/.services/claude-neomacs`
 or `claude-neomacs-b`), files a repair request for the mechanic (`editor-hung: ...`) and starts the
-daemon again. The wait doubles after each hang in a row, to at most 8 minutes. By hand:
-`neom container restart editor-stable`.
+daemon again. The wait doubles after each start in a row that never answered, to at most 8 minutes, and after two the
+stable slot starts with the commit before. By hand: `neom editor back` (the code), `neom container restart editor-stable`.

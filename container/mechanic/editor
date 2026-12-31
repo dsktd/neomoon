@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""The two things an operator in 2.0's sandbox may have done in the editor (the user's choice, 2026-12-29), and what is
-done beside the DEV editor.
+"""What an operator in 2.0's sandbox may have done in the editor (the user's choice, 2026-12-29), what is done beside the
+editor, and `neom editor back`.
 
-    editor reload     load the live checkout's changed code into DEV; print what the editor says
+    editor reload     load main's changed code: into DEV as it is, into STABLE checked (bin/neomoon-promote); print what
+                      was said
     editor errors     print the error list of each editor slot
+    editor back       STABLE to the good commit before (`neomoon-promote --back`)
     editor loop <pid> beside the editor's daemon PID, until that ends (container/services/claude-neomacs/daemon.sh, for a
-                      slot with live code): answer those two every 10 s, `neomoon-promote --auto` every 5 minutes
+                      slot with good code): answer those every 10 s, `neomoon-promote --auto` every 5 minutes
                       (<dir>/promote.log), `claude-disk-hygiene clean --apply` once a day (<dir>/hygiene.log)
 
-The sandbox has no way to the editor, so the first two leave a file of that name in <dir>/editor and wait for <name>.reply,
-which the loop writes, or the watch of the operator's old container with `editor serve`. Both may run: a request is
-answered by the one that takes it, and <dir>/watch-promote and watch-hygiene say when either last began the others. A
-request is its file's name and nothing in it is read: neither the slot nor what is loaded can be asked for. The operator can
-write in <dir>, so nothing here goes through a link there: it would write what the operator chose to a place only the
-editor reaches.
+Neither the sandbox nor the host has a way to the editor, so the first three leave a file of that name in <dir>/editor
+and wait for <name>.reply, which the loop writes, or the watch of the operator's old container with `editor serve`. Both
+may run: a request is answered by the one that takes it, and <dir>/watch-promote and watch-hygiene say when a loop last
+began the others. A request is its file's name and nothing in it is read: neither the slot nor what is loaded can be asked
+for. The operator can write in <dir>, so nothing here goes through a link there: it would write what the operator chose to
+a place only the editor or the host reaches.
 """
 
 import fcntl
@@ -31,22 +33,43 @@ import editor_slots  # noqa: E402
 OWN = Path(os.environ.get("MECHANIC_DIR") or Path.home() / "claude/.services/mechanic")
 DIR = OWN / "editor"
 EVERY = float(os.environ.get("MECHANIC_WATCH_INTERVAL") or 10)
-WAIT = 180  # a look every 10 s, and a call has 60
+WAIT = 240  # a look every 10 s, a call has 60, and a load with its check 150
 # seconds between two, and the program of the launcher's checkout
 JOBS = {"promote": (300, "neomoon-promote", "--auto"), "hygiene": (86400, "claude-disk-hygiene", "clean", "--apply")}
 
 
-def call(words):
-    """(whether it went well, what was said) of one API call."""
+def run(command, timeout):
+    """(whether it went well, what was said) of COMMAND."""
     try:
-        done = subprocess.run(["neomoond", "rpc", "call", *words], capture_output=True, text=True, timeout=60)
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as err:
         return False, f"{err}\n"
     return done.returncode == 0, (done.stdout + done.stderr).strip() + "\n"
 
 
+def call(words):
+    """What an API call gave."""
+    return run(["neomoond", "rpc", "call", *words], 60)
+
+
+def tool(program):
+    """PROGRAM of the launcher's checkout."""
+    here = Path.home() / "claude/_tools/neomoon/bin" / program
+    return here if here.exists() else Path(os.environ.get("NEOMOON_LAUNCHER") or "/opt/neomoon-launcher") / "bin" / program
+
+
+def promote(*words):
+    return run([sys.executable, "-I", str(tool("neomoon-promote")), *words], 150)
+
+
 def reload():
-    return call(["live", "reload"])  # goes to the slots with live code, whichever is in use, and to no other
+    live, said = call(["live", "reload"])  # goes to the slots with live code, whichever is in use, and to no other
+    good, more = promote()
+    return live and good, said + more
+
+
+def back():
+    return promote("--back")
 
 
 def errors():
@@ -55,7 +78,7 @@ def errors():
     return any(ok for _, ok, _ in said), "".join(f"{name}: {text}" for name, _, text in said)
 
 
-CALLS = {"reload": reload, "errors": errors}
+CALLS = {"reload": reload, "errors": errors, "back": back}
 
 
 @contextmanager
@@ -110,11 +133,9 @@ def due(folder, stamp, every):
 def begin(name):
     """The job's process when it is due, else None. Its log is kept under 1 MB, a full one as <name>.log.1."""
     every, program, *words = JOBS[name]
-    tool = Path.home() / "claude/_tools/neomoon/bin" / program
-    if not tool.exists():
-        tool = Path(os.environ.get("NEOMOON_LAUNCHER") or "/opt/neomoon-launcher") / "bin" / program
+    path = tool(program)
     with opened(OWN) as folder:
-        if not tool.exists() or not due(folder, f"watch-{name}", every):
+        if not path.exists() or not due(folder, f"watch-{name}", every):
             return None
         log = f"{name}.log"
         with suppress(FileNotFoundError):
@@ -122,7 +143,7 @@ def begin(name):
                 os.replace(log, f"{log}.1", src_dir_fd=folder, dst_dir_fd=folder)
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
         with os.fdopen(os.open(log, flags, 0o600, dir_fd=folder), "a") as out:
-            command = ["nice", "-n", "19", sys.executable, "-I", str(tool), *words]
+            command = ["nice", "-n", "19", sys.executable, "-I", str(path), *words]
             return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
 
 
@@ -153,19 +174,23 @@ def loop(pid):
 
 
 def ask(name):
-    DIR.mkdir(exist_ok=True)
-    reply = DIR / f"{name}.reply"
-    reply.unlink(missing_ok=True)
-    (DIR / name).touch()
-    end = time.monotonic() + WAIT
-    while time.monotonic() < end:
-        if reply.exists():
-            state, _, said = reply.read_text().partition("\n")
-            print(said, end="")
-            return state != "ok"
-        time.sleep(0.5)
-    (DIR / name).unlink(missing_ok=True)
-    print(f"no answer in {WAIT} s: does the DEV editor run?", file=sys.stderr)
+    DIR.mkdir(parents=True, exist_ok=True)
+    with opened(DIR) as folder:
+        for old in (name, f"{name}.reply"):
+            with suppress(FileNotFoundError):
+                os.unlink(old, dir_fd=folder)
+        os.close(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder))
+        end = time.monotonic() + WAIT
+        while time.monotonic() < end:
+            with suppress(FileNotFoundError):
+                with os.fdopen(os.open(f"{name}.reply", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)) as f:
+                    state, _, said = f.read().partition("\n")
+                print("".join(c for c in said if c.isprintable() or c == "\n"), end="")  # it may be a terminal's
+                return state != "ok"
+            time.sleep(0.5)
+        with suppress(FileNotFoundError):
+            os.unlink(name, dir_fd=folder)
+    print(f"no answer in {WAIT} s: does the STABLE editor run?", file=sys.stderr)
     return 1
 
 
@@ -177,4 +202,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 2 and sys.argv[1] in CALLS:
         sys.exit(ask(sys.argv[1]))
     else:
-        sys.exit("usage: editor reload|errors|loop <pid>")
+        sys.exit("usage: editor reload|errors|back|loop <pid>")

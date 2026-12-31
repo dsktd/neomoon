@@ -1,369 +1,401 @@
 #!/usr/bin/env python3
-"""Move the known-good commit of the new tree (container/emacs-next) forward: the slot ratchet.
+"""Main's editor code (container/emacs-next) into the running editor: checked, then loaded, with a way back.
 
-neomoon-promote [<rev>] [--soak <min> | --no-soak <reason>] [--replace <reason>] [--dry-run]
-neomoon-promote --auto
-neomoon-promote --first
+neomoon-promote                     take main now; say what was done, or why not
+neomoon-promote --auto              the same for the loop beside the editor (container/mechanic/editor): silent when
+                                    there is nothing to do
+neomoon-promote --back              go back to the good commit before, and stay there until main has newer editor code
+neomoon-promote --first [<folder>]  before a start of the slot with that service folder: its checkout is whole and at
+                                    the good commit; after two starts that never answered, at the one before
 
-<rev> (default: local main) becomes the ref refs/heads/nm-good and the checkout
-~/claude/.services/editor/good only when every check passes:
-  main         main's own gate is not known to fail since a commit that <rev> has (neom-land's baseline.cache)
-  next-check   only for a <rev> that is not on main, which passed no gate: bin/neomoon-next-check on a clean
-               checkout of it (size, timers, compile, and every tests/el-next test)
-  remote-say   for such a <rev> too: the gateway's TestRemoteSay (go test)
-  soak         the development slot (a slot with live code, editor/dev's when it is one) took main by a start or
-               a `live reload` once main had <rev> on this host (its reflog), has run it for
-               --soak minutes (default 10; 0 skips the wait), and wrote no `stall` or `unhandled`
-               record to emacs/errors.jsonl since then (an `unhandled` one logged before it too does not count)
---replace <reason> lets a <rev> that is not a descendant of the good one replace it (a good line of
-cherry-picks superseded by main): every check still runs, the reason goes into the log, and from then on
-the ratchet is forward-only from <rev> again.
---no-soak <reason> skips the soak (a hotfix the dev slot cannot have run yet) and writes the reason to the log;
-the other checks still run.
-The ref only moves forward (<rev> a descendant of the old good); an older or unrelated <rev> is refused. A failed
-check prints which one and changes nothing. A pass moves the ref, updates the good checkout (created on the first
-promote) and appends a line to editor/good.log. Then every running stable slot (a file `stable` in its service
-directory) takes it live: its entry `good apply` loads the files the checkout changed and the reload hook repeats
-the setup (neomoon-setup); `live reload` would stage on the dev slot and never touch a promoted one. Files of the tree or apps/ removed or
-renamed cannot be taken live (remote/ and phone/ are not loaded there): then the stable slot needs a restart,
-which is said, not done.
---auto is the timer's form (container/mechanic/editor): it promotes the commit main was at when the dev
-slot last took it, once that has soaked, and prints nothing while there is nothing to do (already good, no change
-in container/emacs-next, still soaking, another promote running). A failed check, or a stable slot that needs a
-restart, wakes the mechanic with one `repair` alarm (`promote: ...`); a failure is not tried again until the dev
-slot takes code again (editor/promote-failed).
-A publish has no history in common with the one before, so on a host that follows them --auto lets a new one
-replace the good one. A main that does share some but left the good commit out (a publish made on top of an older
-one, a good line of cherry-picks) is a failure like the others: it takes a --replace.
---first is a promoted slot's start without a good checkout (container/services/claude-neomacs/run): the good
-commit is checked out again or, on a fresh install, what the checkout is at becomes the first good one, with no
-check: there is nothing better to run, and the slot would run that very code anyway.
-Exit 0 promoted (or already good), 1 refused, 2 usage.
+The slots with good code run the checkout ~/claude/.services/editor/good, at the commit refs/heads/nm-good. When main
+has other editor code, is not known to fail its gate (neom-land's baseline.cache) and is not held, a pass
+  1. has the slot's own Neomacs, in batch mode in a made-up home, start the good tree, draw every view on fixtures,
+     reload to main's tree and draw them again, then start main's tree fresh (tests/el/load-check.el);
+  2. writes `loading`, moves the checkout and calls `good apply` in each running slot with good code;
+  3. moves the refs (refs/neomoon/before is the commit that was good till then), adds a line to good.log and removes
+     `loading`.
+A load with an error puts the old commit back and loads that. What fails is held (`held`: the commit, and an alarm that
+did not go out yet) until main has other editor code or the file is removed, and wakes the operator once. When the way
+back fails too the alarm says that a restart is needed; nothing here restarts an editor. A pass that finds `loading`
+was preceded by one that was cut off, and loads the good commit again first. `held`, `loading`, good.log and good.lock
+are in ~/claude/.services/editor.
+
+Without a Neomacs and its packages in the environment (the operator's old container) no pass is made.
+Others can write in that folder and in the checkout, so no link there is followed, the checkout's own `.git` does not
+say where git writes, and no hook runs. Exit 0 done or nothing to do, 1 not, 2 usage.
 """
 
 import fcntl
 import importlib.util
 import json
 import os
+import re
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-REF = "refs/heads/nm-good"
-BAD_KINDS = {"stall", "unhandled"}
+REF, BEFORE = "refs/heads/nm-good", "refs/neomoon/before"
+CODE = "container/emacs-next"
+CHECK = ROOT / "tests/el/load-check.el"
 _spec = importlib.util.spec_from_file_location("editor_slots", ROOT / "container/editor_slots.py")
 editor_slots = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(editor_slots)
+
+# The lock's descriptor, which git and a call into the editor inherit: when this is killed, the next one waits for them
+LOCK = []
 
 
 def services():
     return Path(os.environ.get("NEOMOON_SERVICES") or Path.home() / "claude/.services")
 
 
-def git(*args, repo=ROOT, check=True):
-    p = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+def git(*args, repo=ROOT, check=True, **more):
+    p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(repo), *args], capture_output=True, text=True,
+                       **{"pass_fds": LOCK, **more})
     if check and p.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip()}")
     return p.stdout.strip() if p.returncode == 0 else None
 
 
-def linked(svc, link):
-    """The service directory's name editor/LINK points at, or None."""
+def commit(rev, repo=ROOT):
+    return git("rev-parse", "--verify", "-q", f"{rev}^{{commit}}", repo=repo, check=False)
+
+
+def same(a, b, repo=ROOT):
+    """Whether the commits A and B have the same editor code."""
+    return git("diff", "--quiet", a, b, "--", CODE, repo=repo, check=False) is not None
+
+
+# The state files
+
+
+@contextmanager
+def opened(folder):
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        return os.path.basename(os.readlink(svc / "editor" / link))
-    except OSError:
-        return None
+        yield fd
+    finally:
+        os.close(fd)
 
 
-def dev_slot(svc):
-    """(id, service dir) of the slot that soaks a candidate: one with live code that runs (editor/dev's
-    when it is one, else the first), else (None, None). A promoted slot runs the good checkout, so it
-    never soaks, whatever editor/dev says."""
-    live = [s for s in editor_slots.load() if s["code"] == "live"]
-    live.sort(key=lambda s: (not os.path.lexists(svc / s["service"] / "socket"), s["service"] != linked(svc, "dev")))
-    return (live[0]["id"], svc / live[0]["service"]) if live else (None, None)
+def write(svc, name, text, how=os.O_EXCL):
+    """TEXT as the whole of the state file NAME, or with O_APPEND at its end."""
+    new = name if how == os.O_APPEND else f"{name}.new"
+    with opened(svc / "editor") as folder:
+        if new != name:
+            with suppress(FileNotFoundError):
+                os.unlink(new, dir_fd=folder)
+        with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | how, 0o644, dir_fd=folder), "w") as f:
+            f.write(text)
+        os.replace(new, name, src_dir_fd=folder, dst_dir_fd=folder)
 
 
-def took_code(d):
-    """When the slot in D last took all of main: its start, or a later `live reload` (rpc.rs writes `health`)."""
-    at = (d / "socket").lstat().st_mtime
+def held(svc):
+    """(the commit that is held, the alarm still to send), or (None, "")."""
     try:
-        whole = (d / "health").read_text().strip() == "ok"
-        return max(at, (d / "health").stat().st_mtime) if whole else at
+        sha, _, alarm = (svc / "editor/held").read_text().partition("\n")
     except OSError:
-        return at
+        return None, ""
+    return (sha, alarm) if re.fullmatch("[0-9a-f]{40,64}", sha) else (None, "")
 
 
-def main_at(at, repo=ROOT):
-    """The commit main was at on this host at the time AT, from its reflog; None from before that.
-    A commit's own date says when it was made, maybe on another machine, not when it came here."""
-    log = git("log", "-g", "--format=%H %gd", "--date=unix", "main", "--", repo=repo, check=False) or ""
-    for line in log.splitlines():
-        sha, moved = line.split()
-        if int(moved[len("main@{"):-1]) <= at:
-            return sha
-    return None
+def tell(svc, sha, said):
+    """Hold SHA and wake the operator with SAID; what does not go out is sent by the next pass."""
+    write(svc, "held", f"{sha}\n{said}")
+    if said and alarm(said):
+        write(svc, "held", f"{sha}\n")
 
 
-def soak_failure(svc, sha, minutes, repo=ROOT, now=None):
-    """Why the dev slot has not soaked yet, else None."""
-    now = time.time() if now is None else now
-    letter, d = dev_slot(svc)
-    if not d:
-        return "no dev slot: no slot takes live code"
+def alarm(said):
+    """Wake the operator; False when the bus did not take it."""
     try:
-        start = took_code(d)
-    except OSError:
-        return f"dev slot {letter} is not running (no socket)"
-    ran = main_at(start, repo)
-    if not ran or git("merge-base", "--is-ancestor", sha, ran, repo=repo, check=False) is None:
-        return f"dev slot {letter} took its code before main had the candidate here: `live reload`"
-    if now - start < minutes * 60:
-        return f"dev slot {letter} has run it {(now - start) / 60:.1f} of {minutes:g} minutes"
-    bad, known = [], set()
+        return subprocess.run(["neom-msg", "send", "mechanic", "repair", " ".join(f"promote: {said}".split())[:480]], timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+# The checkout and the refs
+
+
+def git_dir(svc, repo=ROOT):
+    """(the repository's git folder, the good checkout's own in it, or None without a checkout)."""
+    good, common = svc / "editor/good", Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", repo=repo))
+    if good.is_symlink():
+        raise RuntimeError(f"{good} is a link")
+    if not (good / ".git").exists():
+        return common, None
+    own = common / "worktrees" / Path((good / ".git").read_text().strip()).name
+    if not (own / "gitdir").read_text().strip().endswith("/editor/good/.git"):
+        raise RuntimeError(f"{good}/.git names another checkout")
+    return common, own
+
+
+def put(svc, sha, repo=ROOT):
+    """The good checkout, whole and at SHA, whatever a cut-off left there."""
+    _, own = git_dir(svc, repo)
+    if not own:  # forced: a checkout that was deleted is still registered
+        git("worktree", "add", "--force", "--detach", str(svc / "editor/good"), sha, repo=repo)
+        return
+    (own / "index.lock").unlink(missing_ok=True)  # of a git that was killed: who runs one here has our lock
+    with opened(svc / "editor/good") as folder:
+        here = {"repo": f"/proc/self/fd/{folder}", "pass_fds": [*LOCK, folder]}
+        where = ("--git-dir", str(own), "--work-tree", ".")
+        git(*where, "checkout", "--detach", "--force", sha, **here)
+        git(*where, "clean", "-ffdxq", "--", CODE, **here)  # an unknown file there would be loaded
+
+
+def good(svc, sha, old, before, why, repo=ROOT):
+    """SHA is the good commit from now on, BEFORE (or none) the one to go back to; both or neither."""
+    for ref in (REF, BEFORE):
+        (git_dir(svc, repo)[0] / f"{ref}.lock").unlink(missing_ok=True)  # only this writes them
+    lines = [f"update {REF} {sha} {old or '0' * len(sha)}", f"update {BEFORE} {before}" if before else f"delete {BEFORE}"]
+    git("update-ref", "--stdin", repo=repo, input="\n".join(lines) + "\n")
+    with suppress(OSError):  # the refs have moved: a log without the line changes nothing
+        write(svc, "good.log", f"{time.strftime('%FT%T%z')} {(old or '-')[:12]} -> {sha[:12]} {why}\n", os.O_APPEND)
+
+
+# The running editors
+
+
+def rpc(target, words):
+    """(exit code, output) of an API call on the slot TARGET (`rpc call` options)."""
     try:
-        lines = (svc / "emacs/errors.jsonl").read_text(errors="replace").splitlines()
-    except OSError:
-        lines = []
-    for line in lines:
+        p = subprocess.run(["neomoond", "rpc", "call", *target, *words], capture_output=True, text=True, timeout=120, pass_fds=LOCK)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+
+def listens(path):
+    """Whether a daemon has the socket PATH; one that hangs has it too, and takes no connection in time."""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(2)
         try:
-            rec = json.loads(line)
-            at = datetime.strptime(rec["ts"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
-        except (ValueError, KeyError, TypeError):
-            continue
-        if rec.get("kind") == "unhandled" and rec.get("id"):
-            if at < start:
-                known.add(rec["id"])  # an old chat drawn again logs its old error: not the candidate's
-            elif rec["id"] in known:
-                continue
-        if rec.get("kind") in BAD_KINDS and at >= start and rec.get("slot", letter) in (letter, ""):
-            bad.append(f"{rec['ts']} {rec['kind']}: {str(rec.get('message', ''))[:80]}")
-    if bad:
-        return f"dev slot {letter} logged {len(bad)} stall/unhandled record(s) since then; last: {bad[-1]}"
-    return None
+            s.connect(str(path))
+        except (FileNotFoundError, ConnectionRefusedError):
+            return False
+        except OSError:
+            pass
+    return True
 
 
-def tree_failure(tree):
-    """next-check and remote-say on the checkout TREE, else None. Only the last lines of a failure."""
-    p = subprocess.run(["python3", str(tree / "bin/neomoon-next-check"), str(tree)], capture_output=True, text=True)
-    if p.returncode:
-        return "next-check: " + "\n".join((p.stdout + p.stderr).strip().splitlines()[-8:])
-    go = ["go"] if shutil.which("go") else ["nix", "shell", "nixpkgs#go", "-c", "go"]
-    p = subprocess.run([*go, "test", "-count=1", "-run", "^TestRemoteSay", "."], cwd=tree / "container/neomoon-gateway",
-                       capture_output=True, text=True, env={**os.environ, "CGO_ENABLED": "0"})
-    if p.returncode:
-        return "remote-say: " + "\n".join((p.stdout + p.stderr).strip().splitlines()[-8:])
-    return None
+def running(svc):
+    """(name, rpc words) of each running slot with good code."""
+    return [(slot["name"], ["--target", slot["id"]]) for slot in editor_slots.load()
+            if slot["code"] == "good" and listens(svc / slot["service"] / "socket")]
 
 
-def has(sha, older, repo):
-    return git("merge-base", "--is-ancestor", older, sha, repo=repo, check=False) is not None
+def apply(slots):
+    """Load the checkout into each of SLOTS; why one did not take it, else ""."""
+    bad = []
+    for name, target in slots:
+        code, said = rpc(target, ["good", "apply"])
+        if code == 0:  # an editor whose code is older than this calls a load with errors good
+            code, said = rpc(target, ["live", "result"])
+            with suppress(ValueError, AttributeError):
+                result = json.loads(said)
+                code, said = result.get("verify") != "ok", "; ".join(result.get("errors", []))
+        if code:
+            bad.append(f"{name}: {said[-300:]}")
+    return " | ".join(bad)
+
+
+def load(svc, sha, repo=ROOT, slots=None):
+    """The checkout at SHA and that in SLOTS, else in those that run now; what went wrong, else ""."""
+    try:
+        put(svc, sha, repo)
+    except (RuntimeError, OSError) as err:
+        return str(err)
+    return apply(running(svc) if slots is None else slots)
+
+
+# The pass
 
 
 def red_main(svc, sha, repo=ROOT):
     """Why main, as SHA has it, is known to fail its own gate, else None."""
     try:
         known = json.loads((svc / "neomoon/merge-queue/baseline.cache").read_text())
-    except (OSError, ValueError):
+        since, lines = commit(known.get("since") or known["sha"], repo), known["lines"]
+    except (OSError, ValueError, KeyError):
         return None
-    since = known.get("since") or known["sha"]
-    return f"it fails its gate since {since[:12]}: {known['lines'][0]}" if known["lines"] and has(sha, since, repo) else None
+    if lines and since and git("merge-base", "--is-ancestor", since, sha, repo=repo, check=False) is not None:
+        return f"main fails its gate since {since[:12]}: {lines[0]}"
 
 
-def check(sha, soak, repo=ROOT, svc=None):
-    """The first failing check as a line, else None. What is on main passed the gate when it landed; the tree checks of
-    another SHA run in a throwaway checkout of it."""
-    svc = svc or services()
-    if why := red_main(svc, sha, repo):
-        return "main: " + why
-    if soak is not None and (why := soak_failure(svc, sha, soak, repo)):
-        return "soak: " + why
-    if has("main", sha, repo):
-        return None
-    with tempfile.TemporaryDirectory(prefix="nm-promote-") as tmp:
-        tree = Path(tmp) / "tree"
-        git("worktree", "add", "--detach", str(tree), sha, repo=repo)
+def neomacs(svc):
+    """The slot's Neomacs, or None where its packages are not in the environment. A slot whose service is older than this
+    does not name it, but starts it by that link."""
+    program = os.environ.get("NEOMACS_BIN") or str(svc / "claude-neomacs/neomacs/bin/neomacs")
+    return program if os.environ.get("NEOMOON_SITE_LISP") and os.access(program, os.X_OK) else None
+
+
+def load_failure(program, old, sha, repo=ROOT):
+    """What goes wrong when an editor that runs OLD takes SHA, or starts with it; else None."""
+    with tempfile.TemporaryDirectory(prefix="nm-load-") as home:
+        tree = Path(home) / "claude/.services/editor/good/container"
+        tree.mkdir(parents=True)
+        (Path(home) / "bin").mkdir()
+        (Path(home) / "bin/git").symlink_to(shutil.which("git"))  # the only program it can start by name
+        env = {name: os.environ[name] for name in ("NEOMOON_SITE_LISP", "NEOMOON_GRAMMARS", "LD_LIBRARY_PATH", "FONTCONFIG_FILE", "LANG", "LC_ALL")
+               if name in os.environ}
+        env |= {"HOME": home, "TMPDIR": home, "XDG_RUNTIME_DIR": home, "PATH": f"{home}/bin", "NEOMOON_LAUNCHER": f"{home}/none",
+                "NM_ROLES": "manager,mechanic", "NEOMOON_SLOT": "a", "GIT_INDEX_FILE": f"{home}/index"}
+        common = git("rev-parse", "--path-format=absolute", "--git-common-dir", repo=repo)
+
+        def tree_of(rev):  # an index of its own: only the files that differ are written, as in the good checkout
+            return ["git", f"--git-dir={common}", f"--work-tree={tree}", "read-tree", "-u", "--reset", f"{rev}:container"]
+
+        git(*tree_of(old)[1:], repo=repo, env=env)
+        for what, words in (("reload", tree_of(sha)), ("fresh start", None)):
+            form = f"(load-check{' (list ' + ' '.join(map(json.dumps, words)) + ')' if words else ''})"
+            try:
+                p = subprocess.run([program, "-q", "--batch", f"--init-directory={home}/state", "-l", str(CHECK),
+                                    "-l", str(tree / "emacs-next/init.el"), "--eval", form],
+                                   env=env, cwd=home, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+            except subprocess.TimeoutExpired:
+                return f"check, {what}: not done after 120 s"
+            if p.returncode:
+                return f"check, {what}: " + (p.stdout.strip() or p.stderr.strip()[-400:] or f"exit {p.returncode}")[:1500]
+    return None
+
+
+def take(svc, repo=ROOT):
+    """(exit code, what was done or why not; (0, "") when nothing is to be done)."""
+    main, old, program = commit("main", repo), commit(REF, repo), neomacs(svc)
+    if not main or not old or not program:
+        return 0, ""
+    hold, unsent = held(svc)
+    if unsent:
+        tell(svc, hold, unsent)
+    slots = running(svc)
+    if not slots:
+        return 0, "no editor with good code runs"
+    silent = [name for name, target in slots if rpc(target, ["daemon", "get", "view", "ping"])[0]]
+    if silent:  # it starts, or is busy: nothing can be loaded, and nothing is changed
+        return 0, f"no answer from {', '.join(silent)}: tried again later"
+    if (svc / "editor/loading").exists():
+        if why := load(svc, old, repo):
+            tell(svc, main, f"restart needed: a load was cut off, and {old[:12]} does not load again: {why}")
+        (svc / "editor/loading").unlink()
+        hold, _ = held(svc)
+    if hold and commit(hold, repo) and same(hold, main, repo):
+        return 0, f"{main[:12]} is held until main has newer editor code (editor/held)" if not same(old, main, repo) else ""
+    if same(old, main, repo):
+        return 0, ""
+    if why := red_main(svc, main, repo):
+        return 0, f"not taken: {why}"
+    try:
+        why = load_failure(program, old, main, repo)
+    except (RuntimeError, OSError) as err:
+        why = str(err)
+    if why:
+        tell(svc, main, f"{main[:12]} not loaded, {why}")
+        return 1, f"not taken, {why}"
+    write(svc, "held", "")  # what cannot be written is known before the editor is touched
+    write(svc, "loading", main)
+    why = load(svc, main, repo, slots)  # one that ended since then did not take it
+    if not why:
         try:
-            return tree_failure(tree)
-        finally:
-            git("worktree", "remove", "--force", str(tree), repo=repo, check=False)
+            good(svc, main, old, old, "loaded", repo)
+        except (RuntimeError, OSError) as err:
+            why = str(err)
+    if why:
+        said = f"{main[:12]} did not load: {why}"
+        write(svc, "held", f"{main}\n{said}")  # now, so that no pass after a cut-off here tries it again
+        again = load(svc, old, repo)
+        said = f"restart needed: {said}; nor did {old[:12]} again: {again}" if again else f"{said}; {old[:12]} runs again"
+        tell(svc, main, said)
+        (svc / "editor/loading").unlink()
+        return 1, said
+    (svc / "editor/held").unlink(missing_ok=True)
+    (svc / "editor/loading").unlink()
+    said = f"{main[:12]} is loaded (was {old[:12]})"
+    gone = git("diff", "--no-renames", "--diff-filter=D", "--name-only", old, main, "--",
+               *(f":(glob){CODE}/{d}*.el" for d in ("", "apps/")), repo=repo)  # those that a desktop editor loads
+    if gone:
+        said += f"; what {', '.join(Path(f).name for f in gone.splitlines())} defined stays until a restart"
+        alarm(said)
+    return 0, said
 
 
-def move(sha, old, repo=ROOT, svc=None, reason=None, replaced=None):
-    """Move the good checkout and the ref (compare and swap against OLD) to SHA; log it. The ref comes last: cut off
-    before it, the next promote does it all again."""
-    svc = svc or services()
-    good = svc / "editor/good"
-    if (good / ".git").exists():
-        git("checkout", "--detach", "--force", sha, repo=good)
-    else:
-        good.parent.mkdir(parents=True, exist_ok=True)
-        # forced: a checkout that was deleted is still registered
-        git("worktree", "add", "--force", "--detach", str(good), sha, repo=repo)
-    git("update-ref", REF, sha, old or "", repo=repo)
-    with open(svc / "editor/good.log", "a") as f:
-        f.write(f"{time.strftime('%FT%T%z')} {(old or '-')[:12]} -> {sha[:12]}"
-                + (f" no soak: {reason}" if reason else "") + (f" replaces: {replaced}" if replaced else "") + "\n")
+def back(svc, repo=ROOT):
+    """(exit code, message): the good commit before, by hand."""
+    old, before = commit(REF, repo), commit(BEFORE, repo)
+    if not before:
+        return 1, "there is no good commit before this one to go back to"
+    write(svc, "held", f"{commit('main', repo)}\n")
+    write(svc, "loading", before)
+    good(svc, before, old, None, "back, by hand", repo)
+    why = load(svc, before, repo)
+    (svc / "editor/loading").unlink()
+    said = f"{before[:12]} is good again (was {old[:12]}), until main has newer editor code"
+    return (1, f"restart needed: {said}; it did not load: {why}") if why else (0, said)
 
 
-def rpc(target, words):
-    """(exit code, output) of an API call on the slot TARGET (`rpc call` options)."""
-    try:
-        p = subprocess.run(["neomoond", "rpc", "call", *target, *words],
-                           capture_output=True, text=True, timeout=120)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return 1, str(e)
-    return p.returncode, (p.stdout + p.stderr).strip()
-
-
-def stable_targets(svc):
-    """(slot, rpc words) of each running slot with promoted code: `--target live|dev` for the active and
-    the development one, else `--target <id>` (never a name: "dev" means editor/dev's slot)."""
-    out = []
-    links = {linked(svc, "active"): ["--target", "live"], linked(svc, "dev"): ["--target", "dev"]}
-    for slot in editor_slots.load():
-        if slot["code"] == "good" and os.path.lexists(svc / slot["service"] / "socket"):
-            out.append((slot, links.get(slot["service"], ["--target", slot["id"]])))
-    return out
-
-
-def apply_live(sha, old, repo=ROOT, svc=None):
-    """Lines saying how each promoted slot took SHA: loaded live, or why it needs a restart."""
-    svc = svc or services()
-    # only the files a desktop slot loads (the tree and apps/): remote/ and phone/ are the devices'
-    diff = git("diff", "--name-status", old, sha, "--", *(f":(glob)container/emacs-next/{d}*.el" for d in ("", "apps/")),
-               repo=repo, check=False) if old else ""
-    gone = [f.split("\t")[1] for f in (diff or "").splitlines() if f[:1] in ("D", "R")]
-    lines = []
-    for slot, target in stable_targets(svc):
-        label = f"slot {slot['name']}"
-        if gone:
-            lines.append(f"{label}: files removed or renamed ({', '.join(gone[:3])}): needs a restart")
-            continue
-        code, out = rpc(target, ["good", "apply"])
-        last = (out.splitlines() or [""])[-1][:200]
-        lines.append(f"{label}: " + (f"taken live ({last})" if code == 0 else f"live reload failed ({last}): needs a restart"))
-    return lines or ["no promoted slot is running: it takes the good checkout at its next start"]
-
-
-def promote(rev="main", soak=10.0, dry=False, repo=ROOT, svc=None, reason=None, replace=None):
-    """(exit code, message)."""
-    svc = svc or services()
-    sha = git("rev-parse", "--verify", "-q", rev + "^{commit}", repo=repo, check=False)
-    if not sha:
-        return 2, f"no such revision: {rev}"
-    old = git("rev-parse", "--verify", "-q", REF, repo=repo, check=False)
-    if old == sha:
-        return 0, f"{sha[:12]} is already good"
-    if old and not replace and git("merge-base", "--is-ancestor", old, sha, repo=repo, check=False) is None:
-        return 1, (f"refused: {sha[:12]} is not a descendant of the good {old[:12]} (the ratchet only moves forward;"
-                   " --replace <reason> when it supersedes the good line)")
-    failed = check(sha, None if reason else soak, repo, svc)
-    if failed:
-        return 1, f"not promoted, {failed}"
-    if dry:
-        return 0, f"would promote {sha[:12]} (every check passed)"
-    move(sha, old, repo, svc, reason, replace)
-    return 0, "\n".join([f"promoted {sha[:12]} (was {(old or 'none')[:12]})", *apply_live(sha, old, repo, svc)])
-
-
-def first(repo=ROOT, svc=None):
-    """(exit code, message): make the good checkout when there is none."""
-    svc = svc or services()
-    if (svc / "editor/good/.git").exists():
-        return 0, ""
-    old = git("rev-parse", "--verify", "-q", REF, repo=repo, check=False)
-    sha = old or git("rev-parse", "HEAD", repo=repo)
-    move(sha, old, repo, svc, "the checkout was gone" if old else "first start")
-    return 0, f"good checkout made at {sha[:12]}"
-
-
-def alarm(msg):
-    """Wake the mechanic; False when the bus did not take it."""
-    try:
-        return subprocess.run(["neom-msg", "send", "mechanic", "repair", msg[:480]], timeout=30).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
-def auto(soak=10.0, repo=ROOT, svc=None):
-    """(exit code, message) of the timer's promote; the message is empty when there is nothing to do."""
-    svc = svc or services()
-    letter, d = dev_slot(svc)
-    try:
-        started = took_code(d) if d else None
-    except OSError:
-        return 0, ""
-    sha = started and main_at(started, repo)
-    old = git("rev-parse", "--verify", "-q", REF, repo=repo, check=False)
-    if not sha or not started or time.time() - started < soak * 60:
-        return 0, ""
-    # older than the good commit, or nothing of the editor changed; a sha beside it is refused aloud by promote()
-    publish = old and git("merge-base", old, sha, repo=repo, check=False) is None
-    if old and (git("merge-base", "--is-ancestor", sha, old, repo=repo, check=False) is not None
-                or not git("diff", "--name-only", old, sha, "--", "container/emacs-next", repo=repo)):
-        return 0, ""
-    failed, key = svc / "editor/promote-failed", f"{sha} {started:.0f}"
-    if failed.exists() and failed.read_text() == key:
-        return 0, ""
-    try:
-        code, msg = promote(sha, soak, repo=repo, svc=svc, replace="a new publish" if publish else None)
-    except RuntimeError as err:  # git, as after a promote that was killed at its checkout
-        code, msg = 1, str(err)
-    if code:
-        if alarm(f"promote: {sha[:12]}: " + " ".join(msg.split())):
-            failed.write_text(key)
-        return code, msg
-    failed.unlink(missing_ok=True)
-    restart = [line for line in msg.splitlines() if "needs a restart" in line]
-    if restart:
-        alarm(f"promote: {sha[:12]} promoted; " + "; ".join(restart))
-    return 0, msg
+def first(svc, slot=None, repo=ROOT):
+    """(exit code, message) of what is done before a start."""
+    old = commit(REF, repo)
+    before = commit(BEFORE, repo)
+    dead = 0
+    with suppress(OSError, ValueError, TypeError):
+        dead = int((Path(slot) / "hung-count").read_text())  # container/start-watch
+    if not old:  # a fresh install: there is nothing better to run
+        old = commit("HEAD", repo)
+        put(svc, old, repo)
+        good(svc, old, None, None, "first start", repo)
+        return 0, f"good checkout made at {old[:12]}"
+    if dead >= 2 and before:
+        said = f"{dead} starts with {old[:12]} never answered: the editor starts with {before[:12]}"
+        write(svc, "held", f"{old}\n{said}")
+        good(svc, before, old, None, "two dead starts", repo)
+        put(svc, before, repo)
+        tell(svc, old, said)
+        return 0, said
+    _, own = git_dir(svc, repo)
+    if not own or (own / "HEAD").read_text().strip() != old or (own / "index.lock").exists() or (svc / "editor/loading").exists():
+        put(svc, old, repo)
+    return 0, ""
 
 
 def main(argv):
-    timer, start = argv == ["--auto"], argv == ["--first"]
-    if timer or start:
-        argv = []
-    rev, soak, dry, reason, replace = "main", 10.0, False, None, None
-    it = iter(argv)
-    for a in it:
-        if a == "--soak":
-            try:
-                soak = float(next(it))
-            except (StopIteration, ValueError):
-                print(__doc__.split("\n\n")[0]); return 2
-        elif a == "--replace":
-            replace = next(it, None)
-            if not replace:
-                print(__doc__.split("\n\n")[0]); return 2
-        elif a == "--no-soak":
-            reason = next(it, None)
-            if not reason:
-                print(__doc__.split("\n\n")[0]); return 2
-        elif a == "--dry-run":
-            dry = True
-        elif a.startswith("-"):
-            print(__doc__.split("\n\n")[0]); return 2
-        else:
-            rev = a
-    lock = (services() / "editor")
-    lock.mkdir(parents=True, exist_ok=True)
-    with open(lock / "good.lock", "w") as f:
+    if not (argv in ([], ["--auto"], ["--back"]) or argv[0] == "--first" and len(argv) < 3):
+        print(__doc__.split("\n\n")[1])
+        return 2
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # so that the made-up home goes too
+    svc = services()
+    (svc / "editor").mkdir(parents=True, exist_ok=True)
+    with opened(svc / "editor") as folder:
+        LOCK[:] = [os.open("good.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o644, dir_fd=folder)]
+    until = time.monotonic() + (30 if argv and argv != ["--auto"] else 0)
+    while True:
         try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(LOCK[0], fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
         except OSError:
-            if timer:
-                return 0
-            print("another promote is running"); return 1
-        code, msg = auto() if timer else first() if start else promote(rev, soak, dry, reason=reason, replace=replace)
-    if msg:
-        print(msg)
+            if time.monotonic() >= until:
+                print("" if argv == ["--auto"] else "another one is running\n", end="")
+                return argv != ["--auto"]
+            time.sleep(0.2)
+    try:
+        code, said = first(svc, *argv[1:]) if argv[:1] == ["--first"] else back(svc) if argv == ["--back"] else take(svc)
+    except (RuntimeError, OSError) as err:
+        code, said = 1, str(err)
+    if argv in ([], ["--auto"]) and code == 0:
+        if not argv and not said:
+            said = "nothing to load" if neomacs(svc) else "no Neomacs here: the loop beside the editor takes it within 5 minutes"
+        elif argv and "is loaded" not in said:
+            said = ""
+    if said:
+        print(said)
     return code
 
 

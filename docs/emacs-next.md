@@ -399,7 +399,7 @@ and Copy Nix. Every other value is a constant of the code.
 
 `editor/use` holds a slot's name (or `gnu`). The agents' development slot (`editor/dev`) is the first slot with
 live code that is not active, else the first other one. A `live reload` goes to every started slot with live
-code, also the one in use; a promote goes to the slots with good code.
+code, also the one in use; the slots with good code take main checked (below).
 
 ### Live and good code
 
@@ -412,29 +412,26 @@ main:
 - **good code** (`code = "good"`: stable): `claude-neomacs/daemon.sh` points it at `~/claude/.services/editor/good`, a
   detached git worktree of the launcher's repository, instead. Without that checkout it says so on stderr and runs
   the live tree.
-- **nm-good**: the ref `refs/heads/nm-good`, the last promoted commit. It only moves forward.
+- **nm-good**: the ref `refs/heads/nm-good`, the last commit that loaded there without an error. `refs/neomoon/before` is the
+  one that was good before it.
 
-`bin/neomoon-promote [<rev>] [--soak <min> | --no-soak <reason>] [--dry-run]` (default local main, soak 10) moves nm-good to `<rev>`
-only when all of these pass, and otherwise names the failing check and changes nothing:
+What lands on main reaches the slots with good code by itself. The loop beside such a slot (`container/mechanic/editor loop`,
+started by `claude-neomacs/daemon.sh`) runs `bin/neomoon-promote --auto` every 5 minutes, and `editor reload` does it at once.
+When main has other code in `container/emacs-next` than nm-good, and its gate is not known to fail (`neom-land` keeps that in
+`merge-queue/baseline.cache`), a pass goes:
 
-1. `soak`: a slot with live code (`editor/dev`'s when it is one) took main when it had the commit on this host (main's
-   reflog, not the commit's date), by a start or a whole `live reload`, at least `--soak` minutes ago, and `emacs/errors.jsonl` holds no `stall` or `unhandled` record of
-   that slot since then. An `unhandled` one whose signature was logged before that too is not the commit's and does not count.
-2. `main`: main's own gate is not known to fail since a commit that `<rev>` has. `neom-land` keeps what it knows of that
-   in `merge-queue/baseline.cache`; a landing that passes the gate clears it.
-3. `next-check` and `remote-say`, only for a `<rev>` that is not on main and so passed no gate: `bin/neomoon-next-check`
-   on a clean checkout of it, and the gateway's `go test -run ^TestRemoteSay`.
+1. **Check** (`tests/el/load-check.el`): the slot's own Neomacs, in batch mode in a made-up home, starts the good tree, draws
+   every view on the fixtures of the tests, reloads to main's tree and draws the same buffers again. A struct whose slots changed
+   is refused too: a running editor holds old ones. A second one starts main's tree fresh. It sees no GPU, frame, shader or stall.
+2. **Load**: the good checkout moves, and each running slot with good code loads what changed (`good apply`, which also repeats
+   `neomoon-setup`). A slot that does not answer first is left alone until the next pass.
+3. **Good**: only after a load without an error do the refs move, with a line in `~/claude/.services/editor/good.log`.
 
-`--replace <reason>` lets a candidate that is not a descendant replace the good commit (a cherry-pick line
-superseded by main); the checks still run and the reason is logged. `--no-soak <reason>` skips check 1 for a hotfix the dev slot cannot have run yet; the reason goes into the log.
+A load with an error puts the old commit back and loads that. What failed is held (`editor/held`) until main has newer editor
+code, and wakes the operator once (`promote: ...`); remove the file to have it tried again. When the way back fails too, the
+alarm starts with `restart needed`: nothing restarts an editor by itself. What a removed file defined stays until a restart, which
+an alarm says. A pass that was cut off leaves `editor/loading`, and the next one loads the good commit again before anything else.
 
-On success it updates the ref (compare and swap, forward only), makes or advances the good checkout and appends a
-line to `~/claude/.services/editor/good.log`. Then each running slot with promoted code takes it live: its entry `good apply` loads the
-files the checkout changed, and the reload hook runs `neomoon-setup` again (the theme, the frame room, the GC
-threshold: what the start sets). A promote that removes or renames a file of the tree cannot be taken live (the old
-definitions stay); it says that slot needs a restart, which is the host's (`neom container restart editor-stable`; plain `editor` restarts every slot). Order of
-work: land, `live reload` for the soak, `bin/neomoon-promote`. The last step is automatic: the
-loop beside a slot with live code (`container/mechanic/editor loop`, started by `claude-neomacs/daemon.sh`; the mechanic's
-watch does the same while that container runs) runs `bin/neomoon-promote --auto` every 5 minutes, which promotes the commit main was at when the dev
-slot last took it, once it has soaked and changes `container/emacs-next`; a failed check or a needed
-restart wakes the mechanic once (`promote: ...`), and a failure is tried again when the dev slot takes code again. Test: `tests/py/test_promote.py`.
+Before each start `neomoon-promote --first` makes the checkout whole at nm-good. After two starts in a row that never answered
+(`hung-count`, kept by `container/start-watch`) it goes back to the commit before, once, and holds the other. By hand:
+`neom editor back`, which stays there until main has newer editor code. Test: `tests/py/test_promote.py`.

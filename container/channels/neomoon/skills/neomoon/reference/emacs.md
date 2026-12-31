@@ -46,8 +46,8 @@ with live code that is not active, else the first other) for an agent (a session
 `CLAUDE_CODE_CHILD_SESSION`), to the active one for the manager, Neomoon's frames and scripts;
 `NEOMOON_EMACS_TARGET=live|dev`, `neomoond rpc call --target live|dev|<name>` or a tool's
 `neomacs_slot` (a name; `a` and `b` still work) overrides. `live reload` goes to every started slot with live code,
-also the one the user is in (each slot's `health` file keeps the outcome); a slot with promoted code takes only a
-promote. The user switches slots with `neom editor use <slot>` on the host. The development slot has no
+also the one the user is in (each slot's `health` file keeps the outcome); a slot with good code takes main by itself within
+5 minutes, once a check in a batch editor passed, and goes back when the load has an error. The user switches slots with `neom editor use <slot>` on the host. The development slot has no
 emacsclient fallback: down is `noserver: dev slot not running`. Develop and shoot in the development slot; never
 restart the active one. Which is which is mechanical: `container/editor-socket` (behind `neom editor use`) keeps two
 symlinks, `editor/active` and `editor/dev`, at the slots' service directories, swapped atomically on every look at
@@ -64,7 +64,7 @@ All of its Elisp is in the launcher's `container/emacs-next/`: six core files (`
 the rest, each an app declared with `neomoon-app`, switched off by `screen.apps.disabled`), and the device
 client in `remote/` and `phone/`. Core never requires an app; it offers points. `bin/neomoon-next-check` holds
 the size caps, the timer, reader and writer rules and the tests (`tests/el-next/`). An edit reaches the running
-daemon only through `live reload` (or a promote, for the stable slot); never load single files into the active
+daemon only through `live reload` (or `bin/neomoon-promote`, for the stable slot); never load single files into the active
 slot. The daemon runs the tree byte-compiled from a copy beside its slot (`tree-elc/<key>/`, built in the
 background by `neomoon-elc.el` at start and after each reload; never an `.elc` beside the sources): a reloaded
 file runs from source for the seconds its copy takes, and a tree that does not compile is a `neomoon-elc` warning
@@ -191,4 +191,4 @@ Every raw `emacsclient --eval` and every `rpc` call is logged; the log, its fiel
 
 ## Stable and dev slots
 
-The two slots, the promote (`bin/neomoon-promote`), its soak and what a promote needs restarted: `docs/emacs-next.md`, "Stable and dev".
+The two slots, how main reaches the stable one (`bin/neomoon-promote`), what is held and the way back (`neom editor back` on the host): `docs/emacs-next.md`, "Stable and dev".

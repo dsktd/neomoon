@@ -106,11 +106,6 @@ class WatchCase(unittest.TestCase):
         log = self.dir / "gauge.log"
         return log.read_text().count("measured") if log.exists() else 0
 
-    def promote(self):
-        env = {**self.env, "MECHANIC_PROMOTE_CMD": "echo promoted"}
-        subprocess.run(["sh", str(WATCH), "promote"], env=env, timeout=60, check=True)
-        return (self.dir / "promote.log").read_text().count("promoted")
-
     def request(self, msg, alarm="repair", **more):
         with open(self.dir / "requests", "a") as f:
             f.write(json.dumps({"alarm": alarm, "msg": msg, **more}) + "\n")
@@ -608,12 +603,6 @@ class HygieneTest(WatchCase):
         self.assertEqual(self.gauge(), 0)
         self.touch(self.manager / "boot", age=1801)
         self.assertEqual(self.gauge(), 1)
-
-    def test_promote_runs_every_five_minutes(self):
-        self.assertEqual(self.promote(), 1)
-        self.assertEqual(self.promote(), 1)
-        self.touch(self.dir / "watch-promote", age=301)
-        self.assertEqual(self.promote(), 2)
 
     def test_once_never_runs_hygiene(self):
         self.once()

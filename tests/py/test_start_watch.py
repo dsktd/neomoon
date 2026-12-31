@@ -72,11 +72,11 @@ class StartWatch(unittest.TestCase):
         self.assertFalse((self.d / "hung-count").exists())
         self.assertFalse((self.d / "asked").exists())
 
-    def test_a_daemon_that_ended_is_no_hang(self):
+    def test_a_daemon_that_ended_is_no_hang_but_never_answered(self):
         self.daemon.kill()
         self.daemon.wait()
         self.watch(wait="20")
-        self.assertEqual(list(self.d.glob("hung-*")), [])
+        self.assertEqual([file.name for file in self.d.glob("hung-*")], ["hung-count"])
 
 
 if __name__ == "__main__":

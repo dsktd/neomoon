@@ -25,7 +25,10 @@ class EditorTest(unittest.TestCase):
         daemon.chmod(0o755)
         table = self.tmp / "screen.json"
         table.write_text(json.dumps({"slots": [{"name": "stable", "id": "a"}, {"name": "dev", "id": "b"}]}))
-        self.env = {**os.environ, "NEOMOON_SCREEN_JSON": str(table), "MECHANIC_DIR": str(self.tmp / "mechanic"), "PATH": f"{daemon.parent}:{os.environ['PATH']}"}
+        self.promote = self.tmp / "claude/_tools/neomoon/bin/neomoon-promote"
+        self.promote.parent.mkdir(parents=True)
+        self.promote.write_text(f"import sys\nopen({str(self.calls)!r}, 'a').write(f'promote {{sys.argv[1:]}}\\n')\nprint('taken')\n")
+        self.env = {**os.environ, "HOME": str(self.tmp), "NEOMOON_SCREEN_JSON": str(table), "MECHANIC_DIR": str(self.tmp / "mechanic"), "PATH": f"{daemon.parent}:{os.environ['PATH']}"}
 
     def serve(self):
         return subprocess.run(["python3", EDITOR, "serve"], env=self.env, capture_output=True, text=True, timeout=60)
@@ -40,24 +43,28 @@ class EditorTest(unittest.TestCase):
         return asking.communicate(timeout=30)[0], asking.returncode
 
     def test_each_request_is_its_fixed_calls(self):
-        self.assertEqual(self.ask("reload"), ("loaded\n", 0))
+        self.assertEqual(self.ask("reload"), ("loaded\ntaken\n", 0))
         self.assertEqual(self.ask("errors"), ("stable: loaded\ndev: loaded\n", 0))
+        self.assertEqual(self.ask("back"), ("taken\n", 0))
         self.serve()  # nothing is asked any more
         # a slot by its id: the target `dev` is the slot that is not in use, which may be the stable one
         self.assertEqual(
             self.calls.read_text().splitlines(),
-            ["rpc call live reload", "rpc call --target a errors list", "rpc call --target b errors list"],
+            ["rpc call live reload", "promote []", "rpc call --target a errors list", "rpc call --target b errors list", "promote ['--back']"],
         )
 
     def test_a_failed_call_fails_the_request(self):
         (self.tmp / "bad").touch()
-        self.assertEqual(self.ask("reload"), ("loaded\n", 1))
+        self.assertEqual(self.ask("reload"), ("loaded\ntaken\n", 1))
+        (self.tmp / "bad").unlink()
+        self.promote.write_text("raise SystemExit('refused')\n")
+        self.assertEqual(self.ask("reload"), ("loaded\nrefused\n", 1))
 
     def test_other_names_and_what_is_in_a_request_are_nothing(self):
         (self.asked / "eval").write_text("(evil)")
         (self.asked / "reload").write_text("--target live files evil.el")
         self.serve()
-        self.assertEqual(self.calls.read_text(), "rpc call live reload\n")
+        self.assertEqual(self.calls.read_text(), "rpc call live reload\npromote []\n")
 
     def test_no_link_is_followed(self):
         other = self.tmp / "other"
@@ -74,6 +81,8 @@ class EditorTest(unittest.TestCase):
         self.asked.symlink_to(away)
         (away / "reload").touch()
         self.assertNotEqual(self.serve().returncode, 0)
+        asked = subprocess.run(["python3", EDITOR, "back"], env=self.env, capture_output=True, timeout=30)
+        self.assertEqual((asked.returncode, (away / "back").exists()), (1, False))
         self.assertTrue((away / "reload").exists())
 
     def beside(self, daemon):
@@ -82,8 +91,8 @@ class EditorTest(unittest.TestCase):
         tools.mkdir(parents=True, exist_ok=True)
         for name in ("neomoon-promote", "claude-disk-hygiene"):
             (tools / name).write_text(f"import os, sys, time\nopen({str(self.calls)!r}, 'a').write("
-                                      f"f'{name} {{\" \".join(sys.argv[1:])}} {{os.getpid()}}\\n')\ntime.sleep(60)\n")
-        env = {**self.env, "HOME": str(self.tmp), "MECHANIC_WATCH_INTERVAL": "0.1"}
+                                      f"f'{name} {{\" \".join(sys.argv[1:])}} {{os.getpid()}}\\n')\nprint('taken')\ntime.sleep(60 * len(sys.argv[1:]))\n")
+        env = {**self.env, "MECHANIC_WATCH_INTERVAL": "0.1"}
         going = subprocess.Popen(["python3", "-I", EDITOR, "loop", str(daemon.pid)], env=env, stderr=subprocess.PIPE, text=True)
         self.addCleanup(going.kill)
         return going
@@ -108,22 +117,23 @@ class EditorTest(unittest.TestCase):
         loops = [self.beside(daemon) for _ in range(2)]
         self.until(lambda: len(self.noted()) >= 2)
         asked = subprocess.run(["python3", EDITOR, "reload"], env=self.env, capture_output=True, text=True, timeout=30)
-        self.assertEqual((asked.returncode, asked.stdout), (0, "loaded\n"))
+        self.assertEqual((asked.returncode, asked.stdout), (0, "loaded\ntaken\n"))
         time.sleep(0.5)  # some more passes
         ran = sorted(self.noted())
-        self.assertEqual([line.rpartition(" ")[0] for line in ran[:2]], ["claude-disk-hygiene clean --apply", "neomoon-promote --auto"])
-        self.assertEqual(ran[2:], ["rpc call live reload"])
+        self.assertEqual([line.rpartition(" ")[0] for line in ran[:3]],
+                         ["claude-disk-hygiene clean --apply", "neomoon-promote ", "neomoon-promote --auto"])  # the second is the reload's
+        self.assertEqual(ran[3:], ["rpc call live reload"])
         daemon.kill()
         for going in loops:
             self.assertEqual((going.communicate(timeout=10)[1], going.returncode), ("", 0))
-        for line in ran[:2]:
+        for line in ran[:3]:
             self.assertFalse(Path("/proc", line.split()[-1]).exists())
         # the next daemon's loop goes by the same times
         os.utime(self.asked.parent / "watch-promote", (time.time() - 301,) * 2)
         self.beside(self.daemon())
-        self.until(lambda: len(self.noted()) > 3)
+        self.until(lambda: len(self.noted()) > 4)
         time.sleep(0.5)
-        self.assertEqual([line.split()[0] for line in self.noted()[3:]], ["neomoon-promote"])
+        self.assertEqual([line.split()[:2] for line in self.noted()[4:]], [["neomoon-promote", "--auto"]])
 
     def test_the_loop_follows_no_link_says_so_once_and_goes_on(self):
         other = self.tmp / "other"
@@ -140,7 +150,7 @@ class EditorTest(unittest.TestCase):
         said = going.communicate(timeout=10)[1].splitlines()
         self.assertEqual(sorted(line.split(":")[1] for line in said), [" hygiene", " promote"])
         self.assertEqual((other.read_text(), other.stat().st_mtime), ("as it was", 0))
-        self.assertEqual(self.noted(), ["rpc call live reload"])
+        self.assertEqual([line.rpartition(" ")[0] for line in self.noted()], ["rpc call live", "neomoon-promote "])
 
 
 if __name__ == "__main__":

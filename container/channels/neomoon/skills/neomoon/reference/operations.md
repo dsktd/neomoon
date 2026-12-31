@@ -67,8 +67,8 @@ Landed Elisp reaches a running daemon through `live reload` (`neomoon-reload` of
 `container/emacs-next/neomoon-live.el`: the changed files in dependency order, then every view drawn
 again): in a 1.0 container call `live_reload`, then read `live_result` (state, files loaded, errors,
 milliseconds). The 2.0 operator runs `python3 /opt/neomoon/mechanic/editor reload` (`errors` prints
-the error list); the 2.0 manager asks the operator. It goes to the slots with live code; the stable
-slot takes a promoted commit by `good apply` (`bin/neomoon-promote`, `docs/emacs-next.md`). Do not
+the error list); the 2.0 manager asks the operator. `live reload` goes to the slots with live code; the
+stable slot takes main checked, by itself or at that `editor reload` (`bin/neomoon-promote`, `docs/emacs-next.md`). Do not
 load landed files one by one.
 
 ## Landing gate and release check

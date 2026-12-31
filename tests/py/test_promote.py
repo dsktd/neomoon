@@ -1,20 +1,22 @@
-"""bin/neomoon-promote: the good ref of the new tree moves forward only, and only when the checks pass."""
+"""bin/neomoon-promote: main's editor code is checked, loaded and only then good; what fails goes back, wherever it is cut off."""
 
 import isolate  # noqa: F401, I001
 import json
 import os
 import shutil
+import socket
 import subprocess
 import tempfile
-import time
 import unittest
-import unittest.mock
 from pathlib import Path
+from unittest import mock
 
 from loadbin import load
 
 ROOT = Path(__file__).resolve().parents[2]
 pr = load("neomoon_promote", ROOT / "bin/neomoon-promote")
+gate = load("neom_gate", ROOT / "bin/neom-gate")
+FILE = "container/emacs-next/neomoon-x.el"
 
 
 def git(cwd, *a):
@@ -22,377 +24,367 @@ def git(cwd, *a):
                           capture_output=True, text=True).stdout.strip()
 
 
-class PromoteTests(unittest.TestCase):
-    def setUp(self):
-        self.repo = Path(tempfile.mkdtemp())
-        self.svc = Path(tempfile.mkdtemp())
-        git(self.repo, "init", "-q", "-b", "main")
-        self.shas = [self.commit(n) for n in "123"]
-        (self.svc / "editor").mkdir()
-        (self.svc / "emacs").mkdir()
-        (self.svc / "claude-neomacs-b").mkdir()
-        (self.svc / "editor/dev").symlink_to("../claude-neomacs-b")
-        self.sock = self.svc / "claude-neomacs-b/socket"
-        self.sock.write_text("")
-        self.errors = self.svc / "emacs/errors.jsonl"
-        self.tree_result = None
-        pr.tree_failure = lambda tree: self.tree_result
+class Cut(BaseException):
+    """A kill."""
 
-    def commit(self, name):
-        (self.repo / name).write_text(name)
-        git(self.repo, "add", name)
-        git(self.repo, "commit", "-q", "-m", name)
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.repo, self.svc = self.tmp / "repo", self.tmp / "svc"
+        for folder in (self.repo, self.svc / "editor", self.svc / "claude-neomacs"):
+            folder.mkdir(parents=True)
+        git(self.repo, "init", "-q", "-b", "main")
+
+    def land(self, text, name=FILE):
+        (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / name).write_text(text)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", text[:20])
         return git(self.repo, "rev-parse", "HEAD")
 
-    def run_promote(self, rev="main", soak=0):
-        return pr.promote(rev, soak, repo=self.repo, svc=self.svc)
 
-    def good(self):
-        p = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "-q", "--verify", pr.REF], capture_output=True, text=True)
-        return p.stdout.strip() or None
+class PassTests(Base):
+    """The editor is a stand-in: it runs the text its checkout had at its last load, and cannot load a `bad` one."""
 
-    def test_a_pass_moves_the_ref_and_makes_the_checkout(self):
-        code, _ = self.run_promote()
-        self.assertEqual((code, self.good()), (0, self.shas[2]))
-        self.assertEqual(git(self.svc / "editor/good", "rev-parse", "HEAD"), self.shas[2])
-        self.assertIn("->", (self.svc / "editor/good.log").read_text())
+    def setUp(self):
+        super().setUp()
+        self.good_file = self.svc / "editor/good" / FILE
+        self.checked, self.alarms, self.bus, self.answers, self.old_code = [], [], True, True, False
+        self.refuse, self.errors = None, []
+        sock = self.enterContext(socket.socket(socket.AF_UNIX))
+        sock.bind(str(self.svc / "claude-neomacs/socket"))
+        sock.listen(4096)
+        fakes = {"rpc": self.rpc, "neomacs": lambda svc: "neomacs", "alarm": lambda said: self.bus and not self.alarms.append(said),
+                 "load_failure": lambda program, old, sha, repo: self.checked.append((old, sha)) or self.refuse}
+        for name, fake in fakes.items():
+            self.enterContext(mock.patch.object(pr, name, fake))
+        self.one = self.land("one")
+        pr.first(self.svc, repo=self.repo)
+        self.start()
 
-    def test_it_moves_forward_and_never_back(self):
-        self.run_promote(self.shas[1])
-        self.assertEqual(self.run_promote(self.shas[2])[0], 0)
-        self.assertEqual(git(self.svc / "editor/good", "rev-parse", "HEAD"), self.shas[2])
-        code, msg = self.run_promote(self.shas[0])
-        self.assertEqual((code, self.good()), (1, self.shas[2]))
-        self.assertIn("forward", msg)
+    def start(self):
+        self.runs, self.errors = self.good_file.read_text(), []
 
-    def test_a_fresh_install_starts_with_its_commit_good(self):
-        self.tree_result = "never asked"
-        self.assertEqual(pr.first(self.repo, self.svc)[0], 0)
-        self.assertEqual(self.good(), self.shas[2])
-        self.assertEqual(git(self.svc / "editor/good", "rev-parse", "HEAD"), self.shas[2])
+    def rpc(self, target, words):
+        self.assertEqual(target, ["--target", "a"])
+        if not self.answers:
+            return 1, "timeout"
+        if words == ["live", "result"]:
+            return 0, json.dumps({"errors": self.errors, "verify": "errors" if self.errors else "ok"})
+        if words == ["good", "apply"]:
+            text = self.good_file.read_text()
+            self.errors = ["neomoon-x.el: boom"] if "bad" in text else []
+            self.runs = text if not self.errors else "half " + text
+            return (1, "failed: boom") if self.errors and not self.old_code else (0, "done")
+        return 0, "up"
+
+    def take(self):
+        return pr.take(self.svc, self.repo)
+
+    def ref(self, name=pr.REF):
+        return pr.commit(name, self.repo)
+
+    def held(self):
+        return pr.held(self.svc)
+
+    def settled(self, sha, text):
+        """The ref, the checkout and the running code are one."""
+        self.assertEqual((self.ref(), git(self.svc / "editor/good", "rev-parse", "HEAD")), (sha, sha))
+        self.assertEqual((self.good_file.read_text(), self.runs), (text, text))
+        self.assertFalse((self.svc / "editor/loading").exists())
+
+    def test_new_code_is_checked_loaded_and_then_good(self):
+        two = self.land("two")
+        code, said = self.take()
+        self.assertEqual((code, self.checked), (0, [(self.one, two)]), said)
+        self.settled(two, "two")
+        self.assertEqual(self.ref(pr.BEFORE), self.one)
+        self.assertIn(f"{self.one[:12]} -> {two[:12]} loaded", (self.svc / "editor/good.log").read_text())
+        self.land("docs", "docs/x.md")
+        self.assertEqual(self.take(), (0, ""))
+        self.settled(two, "two")
+        self.assertEqual(self.alarms, [])
+
+    def test_what_the_check_refuses_never_reaches_the_editor_and_wakes_once(self):
+        self.refuse = "check, reload: slots changed"
+        two = self.land("two")
+        self.bus = False
+        self.assertEqual(self.take()[0], 1)
+        self.settled(self.one, "one")
+        self.bus = True  # the alarm that did not go out goes with the next pass
+        for _ in range(3):
+            self.assertEqual(self.take()[0], 0)
+        self.assertEqual((len(self.alarms), len(self.checked), self.held()), (1, 1, (two, "")))
+        self.assertIn("slots changed", self.alarms[0])
+        self.refuse = None
+        three = self.land("three")
+        self.take()
+        self.settled(three, "three")
+        self.assertEqual(self.held(), (None, ""))
+
+    def test_a_load_error_puts_the_old_code_back(self):
+        for self.old_code in (False, True):  # an editor from before this says that such a load went well
+            with self.subTest(old_code=self.old_code):
+                self.alarms.clear()
+                bad = self.land(f"bad {self.old_code}")
+                self.assertEqual(self.take()[0], 1)
+                self.settled(self.one, "one")
+                self.assertEqual(self.take()[0], 0)
+                self.assertEqual((len(self.alarms), self.held()), (1, (bad, "")))
+                self.assertIn("boom", self.alarms[0])
+                self.assertNotIn("restart", self.alarms[0])
+
+    def test_a_way_back_that_fails_says_restart_and_does_none(self):
+        self.land("bad")
+        real = pr.apply
+        with mock.patch.object(pr, "apply", lambda slots: real(slots) or "stable: stuck"):
+            self.assertEqual(self.take()[0], 1)
+        self.assertEqual(self.ref(), self.one)
+        self.assertEqual(len(self.alarms), 1)
+        self.assertIn("restart needed", self.alarms[0])
+
+    def test_a_pass_that_is_cut_off_anywhere_is_repaired_by_the_next(self):
+        steps = ("git", "rpc", "write", "alarm")
+        for text in ("two", "bad"):
+            for late in (False, True):
+                left = 0
+                while True:
+                    left += 1
+                    count = 0
+
+                    def cutting(real):
+                        def step(*args, **more):
+                            nonlocal count
+                            count += 1
+                            if count == left and not late:
+                                raise Cut
+                            said = real(*args, **more)
+                            if count == left:
+                                raise Cut
+                            return said
+                        return step
+
+                    good, runs = self.ref(), self.runs
+                    self.alarms.clear()
+                    new = self.land(f"{text} {late} {left}")
+                    with self.subTest(text=text, late=late, step=left):
+                        with mock.patch.multiple(pr, **{name: cutting(getattr(pr, name)) for name in steps}):
+                            try:
+                                self.take()
+                            except Cut:
+                                pass
+                        # what git leaves when it is killed at its work
+                        own = pr.git_dir(self.svc, self.repo)[1]
+                        (own / "index.lock").touch()
+                        if (self.svc / "editor/loading").exists():
+                            self.good_file.write_text("half a file")
+                        self.take()
+                        self.take()
+                        if text == "bad":
+                            self.settled(good, runs)
+                            self.assertEqual((self.held(), len(self.alarms) >= 1), ((new, ""), True))
+                        else:
+                            self.settled(new, (self.repo / FILE).read_text())
+                            self.assertEqual(self.alarms, [])
+                    if count < left:  # it went to its end
+                        break
+                self.assertGreater(left, 12)
+
+    def test_a_start_after_a_cut_off_has_the_good_code(self):
+        two = self.land("bad")
+        with mock.patch.object(pr, "apply", side_effect=Cut), self.assertRaises(Cut):
+            self.take()
+        self.assertEqual(git(self.svc / "editor/good", "rev-parse", "HEAD"), two)
+        (self.svc / "editor/good/container/emacs-next/neomoon-stray.el").write_text("(boom)")
+        pr.first(self.svc, repo=self.repo)
+        self.start()
+        self.assertEqual(self.runs, "one")
+        self.assertFalse((self.svc / "editor/good/container/emacs-next/neomoon-stray.el").exists())
+
+    def test_two_dead_starts_go_back_one_commit_and_no_further(self):
+        two = self.land("two")
+        self.take()
+        slot = self.svc / "claude-neomacs"
+        for dead in (0, 1):
+            (slot / "hung-count").write_text(f"{dead}\n")
+            self.assertEqual(pr.first(self.svc, slot, self.repo), (0, ""))
+            self.assertEqual(self.ref(), two)
+        (slot / "hung-count").write_text("2\n")
+        self.assertIn("never answered", pr.first(self.svc, slot, self.repo)[1])
+        self.start()
+        self.settled(self.one, "one")
+        self.assertEqual((len(self.alarms), self.held()), (1, (two, "")))
+        (slot / "hung-count").write_text("3\n")
+        self.assertEqual(pr.first(self.svc, slot, self.repo), (0, ""))  # the code is not why
+        self.take()
+        self.settled(self.one, "one")
+        three = self.land("three")
+        self.take()
+        self.settled(three, "three")
+
+    def test_back_by_hand_holds_until_newer_editor_code(self):
+        self.assertEqual(pr.back(self.svc, self.repo)[0], 1)  # there is none before the first
+        self.land("two")
+        self.take()
+        self.assertEqual(pr.back(self.svc, self.repo)[0], 0)
+        self.settled(self.one, "one")
+        self.land("docs", "docs/x.md")
+        self.assertIn("held", self.take()[1])
+        self.settled(self.one, "one")
+        three = self.land("three")
+        self.take()
+        self.settled(three, "three")
+        self.assertEqual(self.alarms, [])
+
+    def test_a_fresh_install_and_a_deleted_checkout(self):
         self.assertIn("first start", (self.svc / "editor/good.log").read_text())
-        self.commit("4")
-        self.assertEqual(pr.first(self.repo, self.svc), (0, ""))
-        # a good checkout that was deleted comes back at the good commit, not at main
+        self.land("two")
         shutil.rmtree(self.svc / "editor/good")
-        self.assertEqual(pr.first(self.repo, self.svc)[0], 0)
-        self.assertEqual(git(self.svc / "editor/good", "rev-parse", "HEAD"), self.shas[2])
+        pr.first(self.svc, repo=self.repo)  # at the good commit, not at main
+        self.settled(self.one, "one")
 
-    def red(self, sha, *lines):
-        """What neom-land knows of main's gate."""
+    def test_a_main_known_to_be_red_waits(self):
+        two = self.land("two")
         cache = self.svc / "neomoon/merge-queue/baseline.cache"
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        head = git(self.repo, "rev-parse", "main")  # looked at again there
-        cache.write_text(json.dumps({"sha": head, "lines": lines, "since": sha}))
+        cache.parent.mkdir(parents=True)
+        cache.write_text(json.dumps({"sha": two, "lines": ["a.sh: sh -n: bad"], "since": two}))
+        self.assertIn("a.sh: sh -n: bad", self.take()[1])
+        self.settled(self.one, "one")
+        cache.write_text(json.dumps({"sha": two, "lines": [], "since": two}))
+        self.take()
+        self.settled(two, "two")
 
-    def test_a_main_known_to_be_red_is_refused_until_a_landing_passes(self):
-        self.red(self.shas[1], "a.sh: sh -n: bad")
-        code, msg = pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="hotfix")
-        self.assertEqual((code, self.good()), (1, None))
-        self.assertIn("a.sh: sh -n: bad", msg)
-        self.assertEqual(self.run_promote(self.shas[1])[0], 1)
-        self.assertEqual(self.run_promote(self.shas[0])[0], 0)  # from before it
-        self.red(self.shas[2])
-        self.assertEqual(self.run_promote()[0], 0)
-
-    def test_what_is_not_on_main_has_its_own_checks(self):
-        self.tree_result = "next-check: size"
-        git(self.repo, "checkout", "-q", "-b", "side")
-        self.commit("side")
-        code, msg = pr.promote("side", 0, repo=self.repo, svc=self.svc, reason="hotfix")
-        self.assertEqual((code, self.good()), (1, None))
-        self.assertIn("next-check", msg)
-        self.assertFalse((self.svc / "editor/good").exists())
-
-    def test_a_stall_since_the_dev_slot_started_fails(self):
-        ts = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(time.time() + 5))
-        self.errors.write_text(json.dumps({"ts": ts, "kind": "stall", "slot": "b", "message": "stall of 2s"}) + "\n")
-        code, msg = self.run_promote()
-        self.assertEqual((code, self.good()), (1, None))
-        self.assertIn("stall", msg)
-
-    def test_another_slot_or_kind_does_not_count(self):
-        ts = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(time.time() + 5))
-        self.errors.write_text(json.dumps({"ts": ts, "kind": "stall", "slot": "a"}) + "\n"
-                               + json.dumps({"ts": ts, "kind": "warning", "slot": "b"}) + "\n")
-        self.assertEqual(self.run_promote()[0], 0)
-
-    def test_an_unhandled_error_from_before_the_start_does_not_count_again(self):
-        def rec(after, ident, kind="unhandled"):
-            ts = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(time.time() + after))
-            return json.dumps({"ts": ts, "kind": kind, "slot": "b", "id": ident}) + "\n"
-
-        self.errors.write_text(rec(-90000, "old") + rec(5, "old") + rec(5, "new"))
-        self.assertIn("logged 1 ", self.run_promote()[1])
-        self.errors.write_text(rec(-90000, "old", "stall") + rec(5, "old", "stall"))
-        self.assertEqual(self.run_promote()[0], 1)
-        self.errors.write_text(rec(-90000, "old") + rec(5, "old"))
-        self.assertEqual(self.run_promote()[0], 0)
-
-    def test_the_dev_slot_must_have_soaked(self):
-        code, msg = self.run_promote(soak=10)
-        self.assertEqual(code, 1)
-        self.assertIn("of 10 minutes", msg)
-
-    def test_a_dev_slot_older_than_the_commit_fails(self):
-        old = time.time() - 3600
-        os.utime(self.sock, (old, old))
-        code, msg = self.run_promote()
-        self.assertEqual(code, 1)
-        self.assertIn("before", msg)
-
-    def test_no_dev_socket_fails(self):
-        self.sock.unlink()
-        self.assertEqual(self.run_promote()[0], 1)
-
-    def test_unknown_revision(self):
-        self.assertEqual(self.run_promote("nope")[0], 2)
-
-
-class LivePromoteTests(unittest.TestCase):
-    """A promote reaches the running stable slot: live reload, or a restart when files went."""
-
-    commit = PromoteTests.commit
-
-    def setUp(self):
-        PromoteTests.setUp(self)
-        (self.svc / "claude-neomacs").mkdir()
-        (self.svc / "claude-neomacs/socket").write_text("")
-        (self.svc / "editor/active").symlink_to("../claude-neomacs")
-        self.calls = []
-        pr.rpc = lambda target, words: (self.calls.append((target, words)) or (0, "((state . \"done\"))"))
-
-    def test_replace_takes_a_non_descendant_and_logs_why(self):
-        pr.promote(self.shas[2], 0, repo=self.repo, svc=self.svc, reason="t")
-        git(self.repo, "checkout", "-q", "-b", "side", self.shas[1])
-        side = self.commit("side")
-        self.assertEqual(pr.promote(side, 0, repo=self.repo, svc=self.svc, reason="t")[0], 1)
-        code, _ = pr.promote(side, 0, repo=self.repo, svc=self.svc, reason="t", replace="main supersedes")
-        self.assertEqual(code, 0)
-        self.assertIn("replaces: main supersedes", (self.svc / "editor/good.log").read_text())
-
-    def test_no_soak_skips_the_soak_and_logs_the_reason(self):
-        code, _ = pr.promote("main", 10, repo=self.repo, svc=self.svc, reason="hotfix stall")
-        self.assertEqual(code, 0)
-        self.assertIn("no soak: hotfix stall", (self.svc / "editor/good.log").read_text())
-
-    def test_the_active_stable_slot_reloads_live(self):
-        pr.promote(self.shas[1], 0, repo=self.repo, svc=self.svc, reason="t")
-        code, msg = pr.promote(self.shas[2], 0, repo=self.repo, svc=self.svc, reason="t")
-        self.assertEqual(code, 0)
-        self.assertEqual(self.calls[-1], (["--target", "live"], ["good", "apply"]))
-        self.assertIn("slot stable: taken live", msg)
-
-    def test_a_removed_file_asks_for_a_restart_and_does_not_reload(self):
-        (self.repo / "container/emacs-next").mkdir(parents=True)
-        (self.repo / "container/emacs-next/nm-x.el").write_text(";; x\n")
-        git(self.repo, "add", ".")
-        git(self.repo, "commit", "-q", "-m", "x")
-        first = git(self.repo, "rev-parse", "HEAD")
-        pr.promote(first, 0, repo=self.repo, svc=self.svc, reason="t")
-        git(self.repo, "rm", "-q", "container/emacs-next/nm-x.el")
-        git(self.repo, "commit", "-q", "-m", "rm")
-        self.calls.clear()
-        code, msg = pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="t")
-        self.assertEqual(code, 0)
-        self.assertEqual(self.calls, [])
-        self.assertIn("needs a restart", msg)
-
-    def test_a_renamed_device_file_still_reloads_live(self):
-        (self.repo / "container/emacs-next/phone").mkdir(parents=True)
-        (self.repo / "container/emacs-next/phone/nm-p.el").write_text(";; p\n")
-        git(self.repo, "add", ".")
-        git(self.repo, "commit", "-q", "-m", "p")
-        pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="t")
-        git(self.repo, "mv", "container/emacs-next/phone/nm-p.el", "container/emacs-next/phone/neomoon-p.el")
-        git(self.repo, "commit", "-q", "-m", "mv")
-        self.calls.clear()
-        code, msg = pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="t")
-        self.assertEqual(code, 0)
-        self.assertEqual(self.calls[-1], (["--target", "live"], ["good", "apply"]))
-        self.assertIn("slot stable: taken live", msg)
-
-    def test_no_running_promoted_slot_says_so(self):
-        (self.svc / "claude-neomacs/socket").unlink()
-        _, msg = pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="t")
-        self.assertIn("no promoted slot is running", msg)
-        self.assertEqual(self.calls, [])
-
-    def test_a_third_promoted_slot_takes_it_by_name(self):
-        screen = json.loads((ROOT / "container/screen.json").read_text())
-        screen["slots"].append({"name": "calm", "id": "calm", "service": "claude-neomacs-calm", "bus": "calm", "code": "good"})
-        (self.svc / "screen.json").write_text(json.dumps(screen))
-        self.addCleanup(os.environ.pop, "NEOMOON_SCREEN_JSON", None)
-        os.environ["NEOMOON_SCREEN_JSON"] = str(self.svc / "screen.json")
-        (self.svc / "claude-neomacs-calm").mkdir()
-        (self.svc / "claude-neomacs-calm/socket").write_text("")
-        pr.promote("main", 0, repo=self.repo, svc=self.svc, reason="t")
-        self.assertEqual(self.calls[-1], (["--target", "calm"], ["good", "apply"]))
-
-    def test_a_promoted_slot_never_soaks_the_candidate(self):
-        # the user is in DEV: editor/dev names the stable slot, which runs the good checkout
-        for link, to in (("active", "claude-neomacs-b"), ("dev", "claude-neomacs")):
-            (self.svc / "editor" / link).unlink()
-            (self.svc / "editor" / link).symlink_to("../" + to)
-        self.assertEqual(pr.dev_slot(self.svc), ("b", self.svc / "claude-neomacs-b"))
-
-
-class AutoTests(unittest.TestCase):
-    """--auto: the timer promotes what the dev slot runs, once it has soaked, and alarms once per failure."""
-
-    def setUp(self):
-        PromoteTests.setUp(self)
-        self.alarms = []
-        self.taken = True
-        for name, fake in (("alarm", lambda msg: self.alarms.append(msg) or self.taken),
-                           ("rpc", lambda target, words: (0, "done"))):
-            self.addCleanup(setattr, pr, name, getattr(pr, name))
-            setattr(pr, name, fake)
-        self.sha = self.edit("one")
-
-    commit = PromoteTests.commit
-    good = PromoteTests.good
-    red = PromoteTests.red
-
-    def edit(self, text):
-        """Commit a change of the editor tree."""
-        (self.repo / "container/emacs-next").mkdir(parents=True, exist_ok=True)
-        return self.commit(f"container/emacs-next/{text}.el")
-
-    def auto(self, minutes=11):
-        """The timer's run, MINUTES after the dev slot started (whole seconds: a commit has no finer time)."""
-        at = time.time() + 2
-        os.utime(self.sock, (at, at))
-        self.at = at
-        return self.again(minutes)
-
-    def again(self, minutes=11):
-        real = time.time
-        pr.time.time = lambda: self.at + minutes * 60
-        try:
-            return pr.auto(repo=self.repo, svc=self.svc)
-        finally:
-            pr.time.time = real
-
-    def later(self, text):
-        """A commit of the editor tree an hour after the dev slot's start."""
-        with unittest.mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"@{int(time.time()) + 3600} +0000"}):
-            return self.edit(text)
-
-    def reload(self, text="ok "):
-        """The dev slot loaded main, two hours after its start."""
-        health = self.sock.parent / "health"
-        health.write_text(text)
-        os.utime(health, (self.at + 7200,) * 2)
-
-    def test_what_landed_after_the_start_waits_for_a_reload(self):
-        two = self.later("two")
-        self.auto()
-        self.assertEqual(self.good(), self.sha)
-        self.reload("ok files neomoon-x.el")
-        self.assertEqual(self.again(131), (0, ""))
-        self.reload()
-        self.assertEqual(self.again(125), (0, ""))  # still soaking
-        code, msg = self.again(131)
-        self.assertEqual((code, self.good()), (0, two), msg)
-
-    def test_the_dev_slots_commit_not_mains_is_promoted(self):
-        self.later("two")
-        code, msg = self.auto()
-        self.assertEqual((code, self.good()), (0, self.sha), msg)
-        self.assertEqual(self.alarms, [])
-        self.assertEqual(self.again(), (0, ""))
-
-    def test_a_commit_that_came_after_the_start_has_not_soaked_however_old_it_is(self):
-        """Inbox #32: made elsewhere at 01:32, here at 10:43, and the slot runs since 10:11."""
-        self.auto()
-        git(self.repo, "checkout", "-q", "-b", "elsewhere")
-        two = self.edit("two")   # its date is before the slot's start
-        git(self.repo, "checkout", "-q", "main")
-        with unittest.mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"@{int(self.at) + 3600} +0000"}):
-            git(self.repo, "merge", "-q", "--ff-only", "elsewhere")
-        self.assertEqual(self.again(70), (0, ""))
-        self.assertEqual(self.good(), self.sha)
-        code, msg = pr.promote(two, 0, repo=self.repo, svc=self.svc)
-        self.assertEqual((code, self.good()), (1, self.sha))
-        self.assertIn("before main had the candidate", msg)
-        self.reload()
-        code, msg = self.again(131)
-        self.assertEqual((code, self.good()), (0, two), msg)
-
-    def test_a_new_publish_replaces_the_good_one(self):
-        """A publish is one parentless commit: the host's main is reset to it."""
-        self.auto()
+    def test_a_main_without_a_common_past_is_taken(self):
         git(self.repo, "checkout", "-q", "--orphan", "publish")
-        sha = self.edit("two")
+        sha = self.land("published")
         git(self.repo, "branch", "-f", "main", sha)
-        code, msg = self.auto()
-        self.assertEqual((code, self.good()), (0, sha), msg)
-        self.assertIn("a new publish", (self.svc / "editor/good.log").read_text())
+        self.take()
+        self.settled(sha, "published")
 
-    def test_a_main_beside_the_good_commit_alarms_once(self):
-        """A publish on top of an older one: stable must not stay behind without a word."""
-        base = git(self.repo, "rev-parse", self.sha + "^").strip()
-        self.auto()
-        git(self.repo, "checkout", "-q", "-B", "main", base)
-        self.edit("two")
-        code, msg = self.auto()
-        self.assertEqual((code, self.good()), (1, self.sha), msg)
-        self.assertIn("--replace", self.alarms[0])
-        self.assertEqual(self.again(), (0, ""))
+    def test_an_editor_that_ends_before_the_load_did_not_take_it(self):
+        self.land("two")
+        self.enterContext(mock.patch.object(pr, "running", mock.Mock(side_effect=[pr.running(self.svc), [], []])))
+        with mock.patch.object(self, "answers", True), mock.patch.object(pr, "put", side_effect=[None, None]):
+            with mock.patch.object(pr, "rpc", lambda target, words: (words[0] == "good", "noserver")):
+                self.assertEqual(self.take()[0], 1)
+        self.assertEqual(self.ref(), self.one)
+        self.assertEqual(self.take(), (0, "no editor with good code runs"))
+
+    def test_an_editor_that_does_not_answer_is_left_alone(self):
+        self.land("two")
+        self.answers = False
+        self.assertIn("no answer from stable", self.take()[1])
+        self.assertEqual((self.checked, self.alarms), ([], []))
+        self.answers = True
+        self.settled(self.one, "one")
+
+    def test_a_removed_file_is_said_once(self):
+        self.land("x", "container/emacs-next/apps/neomoon-gone.el")
+        self.take()
+        git(self.repo, "rm", "-q", "container/emacs-next/apps/neomoon-gone.el")
+        two = self.land("two")
+        self.take()
+        self.settled(two, "two")
         self.assertEqual(len(self.alarms), 1)
+        self.assertIn("neomoon-gone.el", self.alarms[0])
 
-    def test_silent_when_main_is_older_than_the_good_commit(self):
-        self.later("two")
-        self.auto()
-        git(self.repo, "branch", "-f", "nm-good", "main")
-        self.assertEqual(self.auto(), (0, ""))
-        self.assertEqual(self.alarms, [])
+    def test_nothing_in_the_folder_leads_git_or_a_write_elsewhere(self):
+        other = self.tmp / "other"
+        git(self.tmp, "init", "-q", str(other))
+        (other / FILE).parent.mkdir(parents=True)
+        (other / FILE).write_text("mine")
+        git(other, "add", "-A")
+        git(other, "commit", "-q", "-m", "mine")
+        mine, was = git(other, "rev-parse", "HEAD"), (self.svc / "editor/good/.git").read_text()
 
-    def test_silent_while_soaking(self):
-        self.assertEqual(self.auto(9), (0, ""))
-        self.assertIsNone(self.good())
+        def untouched():
+            self.take()
+            self.assertEqual(((other / FILE).read_text(), git(other, "rev-parse", "HEAD")), ("mine", mine))
+            self.assertEqual(git(other, "status", "--porcelain"), "")
+            (self.svc / "editor/held").unlink(missing_ok=True)
 
-    def test_silent_when_the_editor_did_not_change(self):
-        self.auto()
-        was = self.good()
-        self.commit("other")
-        self.assertEqual(self.auto(), (0, ""))
-        self.assertEqual(self.good(), was)
+        two = self.land("two")
+        (self.svc / "editor/good/.git").write_text(f"gitdir: {other}/.git\n")
+        untouched()
+        (self.svc / "editor/good/.git").write_text(was)
+        for name in ("loading", "held", "good.log"):
+            (self.svc / "editor" / name).unlink(missing_ok=True)
+            (self.svc / "editor" / name).symlink_to(other / FILE)
+            with self.subTest(link=name), mock.patch.object(pr, "alarm", lambda said: True):
+                try:
+                    untouched()
+                except OSError:
+                    self.assertEqual((other / FILE).read_text(), "mine")
+            (self.svc / "editor" / name).unlink(missing_ok=True)
+        (self.svc / "editor/good").rename(self.tmp / "away")
+        (self.svc / "editor/good").symlink_to(other)
+        untouched()
+        (self.svc / "editor/good").unlink()
+        (self.tmp / "away").rename(self.svc / "editor/good")
+        self.take()
+        self.take()
+        self.settled(two, "two")
+        # a hook of the repository does not run
+        hook = self.repo / ".git/hooks/post-checkout"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f"#!/bin/sh\ntouch {self.tmp}/hooked\n")
+        hook.chmod(0o755)
+        self.land("three")
+        self.take()
+        self.assertFalse((self.tmp / "hooked").exists())
 
-    def test_a_failure_alarms_once_until_the_dev_slot_restarts(self):
-        self.red(self.sha, "size")
-        self.assertEqual(self.auto()[0], 1)
-        self.assertEqual(self.again(), (0, ""))
-        self.assertEqual(len(self.alarms), 1)
-        self.assertIn("size", self.alarms[0])
-        self.red(self.sha)
-        self.at += 60
-        os.utime(self.sock, (self.at, self.at))
-        self.assertEqual(self.again()[0], 0)
-        self.assertEqual(self.good(), self.sha)
 
-    def test_a_lock_that_a_killed_promote_left_alarms(self):
-        self.auto()
-        two = self.edit("two")
-        (self.repo / ".git/worktrees/good/index.lock").touch()
-        self.assertEqual(self.auto()[0], 1)
-        self.assertIn("index.lock", self.alarms[0])
-        self.assertNotEqual(self.good(), two)
+class CommandTests(Base):
+    def test_it_waits_for_no_other_and_needs_a_neomacs(self):
+        env = {**os.environ, "NEOMOON_SERVICES": str(self.svc)}
+        env.pop("NEOMOON_SITE_LISP", None)
 
-    def test_an_alarm_that_did_not_go_out_is_sent_again(self):
-        self.red(self.sha, "size")
-        self.taken = False
-        self.auto()
-        self.again()
-        self.assertEqual(len(self.alarms), 2)
+        def run(*words):
+            p = subprocess.run(["python3", "-I", ROOT / "bin/neomoon-promote", *words], env=env, capture_output=True, text=True, timeout=60)
+            return p.returncode, p.stdout, p.stderr
 
-    def test_a_needed_restart_alarms(self):
-        (self.svc / "claude-neomacs").mkdir()
-        (self.svc / "claude-neomacs/socket").write_text("")
-        pr.rpc = lambda target, words: (1, "refused")
-        self.assertEqual(self.auto()[0], 0)
-        self.assertIn("needs a restart", self.alarms[0])
+        self.assertEqual(run("--auto"), (0, "", ""))
+        self.assertIn("no Neomacs here", run()[1])
+        self.assertEqual(run("--soak", "0")[0], 2)
+        with open(self.svc / "editor/good.lock") as lock:
+            pr.fcntl.flock(lock, pr.fcntl.LOCK_EX)
+            self.assertEqual(run("--auto"), (0, "", ""))
+            self.assertEqual(run()[:2], (1, "another one is running\n"))
+
+
+class CheckTests(Base):
+    """The check itself, with the suite's Emacs in the place of the slot's Neomacs, on this tree."""
+
+    def setUp(self):
+        super().setUp()
+        try:
+            self.emacs = gate.suite_emacs(ROOT)
+        except gate.NoEmacs as why:
+            self.skipTest(str(why))
+        shutil.copytree(ROOT / "container/emacs-next", self.repo / "container/emacs-next")
+        shutil.copy(ROOT / "container/screen.json", self.repo / "container/screen.json")
+        self.old = self.land("old", "container/x")
+
+    def check(self, name, was, now):
+        """What the check says when WAS is NOW in the file NAME of the tree, "" for its end."""
+        file = self.repo / "container/emacs-next" / name
+        text = file.read_text()
+        self.assertTrue(was in text)
+        sha = self.land(text.replace(was, now, 1) if was else text + now, f"container/emacs-next/{name}")
+        said = pr.load_failure(self.emacs, self.old, sha, self.repo)
+        self.land(text, f"container/emacs-next/{name}")
+        return said
+
+    def test_what_a_running_editor_or_a_start_cannot_take_is_refused(self):
+        self.assertIsNone(self.check("apps/neomoon-board.el", "", "\n;; harmless\n"))
+        slots = "name reads nodes draw keys args)"
+        # a slot more, though nothing reads it yet
+        self.assertIn("neomoon-view--def: its slots changed", self.check("neomoon-view.el", slots, slots[:-1] + " extra)"))
+        self.assertIn("void: neomoon-nowhere", self.check("apps/neomoon-board.el", "", "\n(neomoon-nowhere)\n"))
+        self.assertIn("neomoon-nowhere", self.check("apps/neomoon-board.el", "", "\n(defun neomoon-board-rows (&rest _) (neomoon-nowhere))\n"))
+        said = self.check("apps/neomoon-board.el", "", "\n(unless neomoon--started (error \"only at a start\"))\n")
+        self.assertRegex(said, "fresh start: .*only at a start")
 
 
 if __name__ == "__main__":
