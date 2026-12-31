@@ -46,6 +46,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -274,13 +275,23 @@ def take_lease(holder, scope, wait):
     run(["python3", LEASE, "take", holder, scope, "wait", str(wait)])
 
 
+def drop(wt, branch):
+    """Remove the join in WT that nobody is to resolve, whatever is in it."""
+    git_ok(["worktree", "remove", "--force", str(wt)], REPO)
+    git_ok(["branch", "-D", branch], REPO)
+    shutil.rmtree(wt.parent, ignore_errors=True)
+
+
 def take(host, holder, wait):
     """Take in the main of HOST; return what to say."""
     branch, wt = f"join/{host}", JOINS / host / "neomoon"
     theirs = run(["git", "rev-parse", "--verify", f"refs/remotes/hosts/{host}^{{commit}}"], REPO)
+    unfinished = wt.with_name("unfinished")  # there from before the join is made until it is known what became of it
+    if unfinished.exists():  # cut off: this runs under the spool's lock, so nobody makes it now
+        drop(wt, branch)
     if wt.exists() and (is_ancestor("HEAD", "main", wt) or is_ancestor("HEAD", theirs, wt)) and not (
             git_ok(["rev-parse", "-q", "--verify", "MERGE_HEAD"], wt).stdout or run(["git", "status", "--porcelain"], wt)):
-        run(["git", "worktree", "remove", wt], REPO)  # resolved and landed, or cut off before anything was resolved
+        run(["git", "worktree", "remove", wt], REPO)  # resolved and landed
     if wt.exists():
         raise Failed(f"a join with {host} is being resolved in {wt}", "resolving")
     if run(["git", "rev-parse", "--abbrev-ref", "HEAD"], REPO) != "main":
@@ -292,6 +303,7 @@ def take(host, holder, wait):
         if is_ancestor(theirs, mine, REPO):
             return f"nothing new from {host}"
         wt.parent.mkdir(parents=True, exist_ok=True)
+        unfinished.touch()
         run(["git", "worktree", "add", "-q", "-B", branch, wt, theirs if is_ancestor(mine, theirs, REPO) else mine], REPO)
         try:
             if not is_ancestor(mine, theirs, REPO):
@@ -307,10 +319,10 @@ def take(host, holder, wait):
         run(["git", "merge", "-q", "--ff-only", branch], REPO)
         return f"took in {n} commit(s) from {host}: main was {mine[:12]}, is {run(['git', 'rev-parse', '--short=12', 'main'], REPO)}"
     finally:
-        if wt.exists() and not keep:
-            git_ok(["worktree", "remove", "--force", str(wt)], REPO)
-            git_ok(["branch", "-D", branch], REPO)
-            wt.parent.rmdir()
+        if keep:
+            unfinished.unlink()
+        elif unfinished.exists():
+            drop(wt, branch)
         subprocess.run(["python3", LEASE, "release", holder], capture_output=True)
 
 

@@ -3,6 +3,7 @@
 import isolate  # noqa: F401, I001
 import json
 import os
+import signal
 import subprocess
 import tempfile
 import time
@@ -160,6 +161,23 @@ class TakeTests(unittest.TestCase):
         self.ok(self.a.take(self.b))
         self.assertEqual((self.a.read("x"), self.a.read("y"), self.a.read("z")), ("x", "y", "z"))
         self.assertFalse((self.a.dir / "lease").exists())
+
+    def test_a_join_that_is_cut_off_in_its_gate_is_made_again(self):
+        self.a.commit(200, "0.1.2", mine="a")
+        self.b.commit(300, "0.1.2", theirs="b")
+        git(self.a.repo, "fetch", "-q", self.b.repo, "+main:refs/remotes/hosts/desktop")
+        gate = self.a.dir / "gate.py"
+        gate.write_text(f"import pathlib, time\npathlib.Path({str(self.a.dir / 'gating')!r}).touch()\ntime.sleep(60)\n")
+        p = subprocess.Popen([BIN, "take", "desktop"], env=self.a.env, start_new_session=True)
+        until = time.monotonic() + 20
+        while not (self.a.dir / "gating").exists() and time.monotonic() < until:
+            time.sleep(0.05)
+        os.killpg(p.pid, signal.SIGKILL)  # as the end of a sandbox does
+        p.wait()
+        gate.write_text(GATE)
+        self.ok(self.a.land("take", "desktop"))
+        self.assertEqual((self.a.read("mine"), self.a.read("theirs")), ("a", "b"))
+        self.assertFalse((self.a.dir / "joins/desktop").exists())
 
     def test_what_is_no_host_is_refused(self):
         self.assertEqual(self.a.land("take", "../x").returncode, 2)
