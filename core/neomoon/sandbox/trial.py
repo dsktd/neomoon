@@ -222,6 +222,17 @@ def declared(role):
     return found["rw"], found["ro"], tools
 
 
+def host_ports(names=None):
+    """The ports of the services on the host that the user declared (programs.neomoon.hostServices, in the host's own config
+    that lib/hostcfg.nu reads), of those `names` alone where they are given. No config, no port."""
+    file = Path(os.environ.get("NEOMOON_CONFIG") or Path.home() / ".config/claude/config.json")
+    services = json.loads(file.read_text()).get("host_services", {}) if file.exists() else {}
+    for name in names or []:
+        if "port" not in services.get(name, {}):
+            fault(f"session.host_services: {file} declares no service {name} with a port")
+    return sorted({s["port"] for name, s in services.items() if "port" in s and (names is None or name in names)})
+
+
 # claude's own Write, Edit and NotebookEdit run outside the cage: not in its transcripts, which a resume reads as the user's
 # words, not in its state, nor where a hook could come from. Its memory and plans stay writable. claude heeds these in every
 # mode and for the target of a link too, and for what it can tell a Bash command writes: `proc/**` would refuse `>/dev/stderr`.
@@ -294,7 +305,9 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, alone=False):
         home.symlink_to(CLAUDE)
     for top, path in fixed:
         rw += below(top, path)
-    return {
+    # one that is alone reaches what its manifest names. No key where there is none: an older generation refuses it
+    ports = host_ports(manifest(role).get("session", {}).get("host_services", []) if alone else None)
+    return ({"host_ports": ports} if ports else {}) | {
         "model": "opus",
         "ro": [str(p) for p in ro]
         + [str(path) for _, path in fixed]
@@ -455,7 +468,7 @@ def workspace(role):
 
 
 # what a manifest says of the session that 2.0 goes by, or that it does not need
-KNOWN = ("folders", "first_prompt", "model", "name", "recycle", "v2", "workdir")
+KNOWN = ("folders", "first_prompt", "host_services", "model", "name", "recycle", "v2", "workdir")
 
 
 def worker(role, base):

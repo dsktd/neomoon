@@ -342,6 +342,10 @@ The service's run is `container/host-service`: it sends the host service a `unit
 `bin/neom-host` looks the unit up in the host config, so a session cannot choose what runs. `claude-services stop` stops
 the unit, a recreate of the container does not, and a unit stopped on the host stops the service.
 
+On 2.0 the manager and the mechanic reach those ports too, at the same address; a role of the host's own only those of the services it
+names (`session.host_services = [ "penpot" ]`, `docs/custom-roles.md`), a service and the trial role none. The list is
+read from the host config when the spec is made, so a new service holds from the role's next `neom container restart`.
+
 ## Remote access
 
 The remote Neomoon (a paired phone or laptop, [`docs/neomoon.md`](neomoon.md)) needs the

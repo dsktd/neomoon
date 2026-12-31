@@ -141,6 +141,36 @@ class Custom(unittest.TestCase):
         self.assertEqual(made["model"], "sonnet")
         self.assertIn(bench, made["path"])
 
+    def host(self, **config):
+        file = self.home / ".config/claude/config.json"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(config))
+
+    def moved(self):
+        """What a role that Neomoon ships has beside its folders."""
+        none = {"rw": [], "ro": [], "fixed": [], "masks": [], "texts": [], "env": {}}
+        return self.trial.moved("mechanic", self.base, **none)
+
+    def test_a_shipped_role_reaches_the_ports_of_the_hosts_services_alone(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("NEOMOON_CONFIG", None)
+            self.assertNotIn("host_ports", self.moved())
+            relay = [{"host": 8081, "container": 8081, "from": "host"}]
+            self.host(ports=relay)
+            self.assertNotIn("host_ports", self.moved())
+            self.host(ports=relay, host_services={"tool": {"unit": "tool.target", "port": 9001}, "quiet": {"unit": "quiet.service"}})
+            self.assertEqual(self.moved()["host_ports"], [9001])
+
+    def test_it_reaches_only_a_service_of_the_host_that_it_names(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("NEOMOON_CONFIG", None)
+            self.host(host_services={"tool": {"unit": "tool.target", "port": 9001}, "other": {"unit": "o", "port": 9002}})
+            self.assertNotIn("host_ports", self.made())
+            self.assertEqual(self.made(session={"host_services": ["tool"]})["host_ports"], [9001])
+            self.assertFalse([n for n in self.trial.NOTES if "host_services" in n])
+            with self.assertRaises(SystemExit):
+                self.made(session={"host_services": ["missing"]})
+
     def test_the_users_words_stay_read_only_in_a_declared_box(self):
         bus = self.claude / ".services/bus"
         made = self.made(session={"folders": [{"path": str(bus / "manager"), "mode": "rw"}]})

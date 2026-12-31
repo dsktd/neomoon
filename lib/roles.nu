@@ -24,7 +24,9 @@
 #            approve and deny; false by default, so the socket only shows state), v2 (true: 2.0 runs the
 #            session on the host, and the user's words to it lie where no container but the editor's
 #            sees them, docs/operating.md), folders ([{path, mode, tools}], ro by default, `tools` puts it on PATH: what
-#            2.0's sandbox of the role has beside its own folders; read by core/neomoon/sandbox/trial.py, only from the host-local file).
+#            2.0's sandbox of the role has beside its own folders; read by core/neomoon/sandbox/trial.py, only from the host-local file),
+#            host_services (names of `host_services` in the host config: the ports that 2.0's sandbox of a role
+#            that only this host has may reach; read likewise).
 #   access   what the container reaches beyond ~/claude and its own state, all off by default:
 #            gh (its own gh state), notify (the desktop notification socket), wayland (the host's
 #            Wayland socket), cpuset (pinned to the host config's cpuset), secrets (ro|rw: the

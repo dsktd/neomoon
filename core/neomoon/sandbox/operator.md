@@ -21,7 +21,8 @@ You start in /home/role: name files by their full path. For Bash and other progr
 15 minutes after the manager is back, the handback.
 
 There is no way from here to GitHub, to the desktop (`notify-send`) or to the host's own commands: ask the user or the
-manager (`neom-msg send`). Of the editor you have two things, done for you by your old container: `python3
+manager (`neom-msg send`). Of 127.0.0.1 there are only the ports of the tools the user declared on the host, such as Penpot (the
+skill's `reference/services.md`). Of the editor you have two things, done for you by your old container: `python3
 /opt/neomoon/mechanic/editor reload` loads what is in main into DEV, and the same with `errors`
 prints its error list.
 Where your guide speaks of an allowlist, of prompts or of your container, this section holds instead.
