@@ -2101,6 +2101,16 @@ def --env "main editor use" [which?: string] {
     }
 }
 
+# take the editor back to the code before
+#
+# take the stable editor back to the commit it ran before its last load; it stays there until main has newer editor code
+def --env "main editor back" [] {
+    cli {
+        host-only
+        ^python3 -I ($SCRIPT_DIR | path join container mechanic editor) back
+    }
+}
+
 # The fast path of `neom emacs`: the host's own neomacsclient on SLOT's socket (a slot's name), else
 # the selected Neomacs slot's (editor/use; gnu, a missing client or a missing socket is no fast path).
 # True when a frame opened; false leaves the container route to do it
