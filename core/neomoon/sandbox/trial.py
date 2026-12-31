@@ -322,7 +322,7 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, alone=False):
         + [f"{LAUNCHER}/container:/opt/neomoon", settings(base, "low")],
         "rw": list(dict.fromkeys(str(p) for p in rw)),
         "limits": {"memory": "16G", "tasks": 4096, "cpus": f"0-{max(1, os.cpu_count() // 2) - 1}"},
-        "env": {"CLAUDE_ROLE": role, "NEOMOON_ROLE": role} | env,
+        "env": {"CLAUDE_ROLE": role, "NEOMOON_ROLE": role} | cargo(rw) | env,
         "path": [
             "/opt/neomoon/shims",
             "/opt/neomoon/cmd",
@@ -333,6 +333,18 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, alone=False):
         "prompt": [str(real(t)) for t in texts],
         "settings": "/opt/settings.json",
         "plugins": [f"/opt/neomoon/{plugin}"],
+    }
+
+
+def cargo(rw):
+    """Rust's build output goes where the containers put it (container/entrypoint.sh), not into the worktrees."""
+    out = CLAUDE / ".build/cargo"
+    if not within(out, rw):
+        return {}
+    return {
+        "CARGO_BUILD_BUILD_DIR": f"{out}/{{workspace-path-hash}}",
+        "CARGO_BUILD_TARGET_DIR": f"{out}/target",
+        "CARGO_PROFILE_DEV_DEBUG": "line-tables-only",
     }
 
 
