@@ -96,7 +96,7 @@ the box" with `neomoon-talk-goto-functions` and keeps a region out of every shap
 `M-x neomoon-timeline` (`C-c n m`) opens the messages and the work of all agents of this host in one flow, right of the chat: drawn by the
 transcript's functions, a message of yours with whom it is for (`NAME ‹ You`: who speaks is next to the text). What one agent said to another (a `peer` block,
 [`docs/session-shim.md`](session-shim.md)) is a message like the others, `RECEIVER ‹ SENDER`, drawn once from the receiver's session while either of the two is on. The
-speaker is the stored sender, whatever the text claims; it is never unread, and no widget in it acts. In the chat of one agent it is `‹ SENDER`, the `‹` in the receiver's colour,
+speaker is the stored sender, whatever the text claims; it is never unread, and no widget in it acts. In the chat of one agent it is `‹ SENDER`, the `‹` in the receiver's colour as the dot of every such message is,
 and what that agent sent is there as well (`neomoon-transcript--sent`, from the receiver's session; a chat is drawn again for another session only when that
 brings such a message). A note from another host's agent has the host's name as its sender; one sent to another host is only the command that sent it. Unread replies are as in a chat: the bar on each and one marker row above the first
 of all, which is always drawn. The mark is each agent's own (`session.read`), so what is read here is read in its chat too: point reads the first unread reply of the agent

@@ -2124,6 +2124,12 @@ it is `short' TO is only the colour of the `‹'."
                      (neomoon-role-colour to))
             (funcall part who colour))))
 
+(defun neomoon-transcript--dot-to (to at lead)
+  "The dot of a message to the role TO, in its colour (the user, 12-31).
+Nil where it has none; AT and LEAD are as in `neomoon-transcript--said'."
+  (and (or at (memq lead '(name gap)))
+       (propertize (neomoon-transcript-glyph :dot) 'face (neomoon-transcript-face 'dot (neomoon-role-colour to) t))))
+
 (defconst neomoon-transcript--about-re "^\\[about [^\n]+: \"[^\"\n]*\"\\]$" "A line of `neomoon-transcript-about'.")
 
 (defun neomoon-transcript-about (whose at text)
@@ -2143,7 +2149,7 @@ It is WHOSE, was said AT (an epoch or nil) and begins as TEXT does."
   (pcase-let ((`(,_ ,b ,at ,lead ,span ,to) data))
     (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar)))) (neomoon-transcript--said (neomoon-transcript--you-said (alist-get 'text b))
                               (neomoon-transcript-colour :you) at lead (if to (neomoon-transcript--from-to 'you role) "You") nil
-                              (and (alist-get 'queued b) (neomoon-transcript-busy-mark))))))
+                              (if (alist-get 'queued b) (neomoon-transcript-busy-mark) (and to (neomoon-transcript--dot-to role at lead)))))))
 
 (defun neomoon-transcript-hold (text)
   "TEXT of a reply that streams, cut before a `[' that is not whole yet.
@@ -2197,7 +2203,8 @@ colour, where several are read together a name (the user, 12-31)."
   (pcase-let ((`(,_ ,b ,at ,room ,lead ,span ,from ,to) data))
     (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar))) (neomoon-widget-context nil) (neomoon-md-room (or room neomoon-md-room)))
       (neomoon-transcript--said (concat (neomoon-md-render (or (alist-get 'text b) "")) "\n") (neomoon-role-colour from) at lead
-                                (neomoon-transcript--from-to from to (unless neomoon-transcript-owner 'short))))))
+                                (neomoon-transcript--from-to from to (unless neomoon-transcript-owner 'short))
+                                nil (neomoon-transcript--dot-to to at lead)))))
 
 (defun neomoon-transcript--draw-aside (data _role)
   "What the role said before a command, muted: claude gives only its gist."
