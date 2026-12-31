@@ -47,7 +47,7 @@ def stored(file):
 
 def tell(msg):
     msg = "".join(c if c.isprintable() else " " for c in msg)[:480]
-    subprocess.run(["python3", str(BIN / "claude-mechanic-request"), "repair", msg], check=False)
+    return subprocess.run(["python3", str(BIN / "claude-mechanic-request"), "repair", msg], check=False).returncode == 0
 
 
 def take(host, last):
@@ -71,8 +71,8 @@ def take(host, last):
         return {**seen, "mine": rev("main"), "state": "joined"}
     state, _, text = p.stderr.strip().removeprefix("neom-land: ").partition(": ")
     if p.returncode == 1 and (last.get("told"), last.get("state")) != (theirs, state):
-        tell(f"join: {state} with {host}: {text}")
-        seen["told"] = theirs
+        if tell(f"join: {state} with {host}: {text}"):  # else again when main has moved
+            seen["told"] = theirs
     elif last.get("told") == theirs:
         seen["told"] = theirs
     return {**seen, "state": state, "text": text}

@@ -49,7 +49,7 @@ class TakeIn(unittest.TestCase):
         (self.link / "state.json").write_text(json.dumps({"desktop": {"fetched": 1}, "asleep": {"fetch": "off"}, "../x": {}}))
         return git(work, "rev-parse", "main")
 
-    def land(self, code, out="", err="", changes="container/emacs-next/a.el"):
+    def land(self, code, out="", err="", changes="container/emacs-next/a.el", heard=True):
         """Two rounds with a neom-land that ends so; the state after each, what it told, and how often it was run."""
         theirs = self.fetched(changes)
         real, told, ran = subprocess.run, [], []
@@ -60,7 +60,7 @@ class TakeIn(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, code, out, err)
             return real(cmd, **kw)
 
-        with mock.patch.object(take.subprocess, "run", run), mock.patch.object(take, "tell", told.append):
+        with mock.patch.object(take.subprocess, "run", run), mock.patch.object(take, "tell", lambda msg: told.append(msg) or heard):
             first = take.pass_over({})
             second = take.pass_over(first)
         self.assertEqual(list(first), ["desktop"])  # the one that is there
@@ -80,6 +80,11 @@ class TakeIn(unittest.TestCase):
         first, second, told, ran = self.land(1, err="neom-land: conflict: conflict in x\nresolve it in y\n")
         self.assertEqual(told, ["join: conflict with desktop: conflict in x\nresolve it in y"])
         self.assertEqual((first["state"], second["state"], ran), ("conflict", "conflict", 1))
+        self.assertEqual(second["told"], second["theirs"])
+
+    def test_a_conflict_that_nobody_heard_of_is_not_noted_as_told(self):
+        _, second, _, _ = self.land(1, err="neom-land: conflict: conflict in x\n", heard=False)
+        self.assertNotIn("told", second)
 
     def test_a_conflict_of_the_other_host_is_not_told(self):
         first, _, told, _ = self.land(3, err="neom-land: theirs: conflict in x\n")
