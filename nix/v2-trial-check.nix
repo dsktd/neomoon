@@ -378,11 +378,12 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("test -S /tmp/other/neomoon.sock")
         machine.succeed(f"""echo '{{"bad":{{"3":{{}},"20":{{}}}},"good":[1,3]}}' > {generations}/verdicts.json""")
         user(f"ln -s ${package} {generations}/roots/0")
+        # each another than the newest, which would not be added again
         add = "neomoon-v2-add ${package}"
         user(add)
+        user("neomoon-v2-add ${second}")
         user(add)
-        user(add)
-        user(f"sh -c '{add} & a=$!; {add} && wait $a'")
+        user("sh -c 'neomoon-v2-add ${second} & a=$!; neomoon-v2-add ${broken} && wait $a'")
         for n, there in [(0, False), (1, True), (2, True), (3, False), (20, False)] + [(n, True) for n in range(21, 26)]:
             path = f"{generations}/roots/{n}"
             machine.succeed(f"test {"" if there else "! "}-L {path}")
