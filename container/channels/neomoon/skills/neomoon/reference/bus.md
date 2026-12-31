@@ -99,7 +99,7 @@ the agent hook reads it from a description that opens with `#<n>` or a `task: <n
 and `NEOMOON_TASK_ITEM=<n>` files a new cmd task under it. `sh tests/drill/restart.sh` is the restart drill: the M3 acceptance
 check in a sandbox (temp HOME, its own records and bus, never the live containers).
 
-`alarm.fire` comes from neomoond's live scheduler and from a fire on request in `serve.py`.
+`alarm.fire` comes from neomoond's live scheduler, also for a fire on request.
 
 ## The bus: wake events and the user's words
 
