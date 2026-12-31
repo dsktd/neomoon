@@ -2111,15 +2111,17 @@ when given, is the gutter's instead."
                                      (cond (mark) ((eq span 'read) (neomoon-transcript-glyph :read)) ((or at (memq lead '(name gap))) (neomoon-transcript-glyph :dot)))
                                      (if (memq lead '(name gap)) name "") (neomoon-transcript-token :cols :speaker))))
 
-(defun neomoon-transcript--from-to (from to &optional whole)
+(defun neomoon-transcript--from-to (from to &optional how)
   "The names on a message of FROM, a role or `you', to the role TO: `TO ‹ FROM'.
 Who speaks is next to the text, as the last name reads as the speaker (the
-user, 12-31).  Unless WHOLE they are cut to their column, TO first."
+user, 12-31).  They are cut to their column, TO first, unless HOW is t.  When
+it is `short' TO is only the colour of the `‹'."
   (let* ((part (lambda (text colour) (propertize text 'face (neomoon-transcript-face 'speaker colour t))))
          (colour (if (eq from 'you) (neomoon-transcript-colour :you) (neomoon-role-colour from)))
-         (who (concat " ‹ " (if (eq from 'you) "You" (neomoon-role-name from)))) (to-name (neomoon-role-name to))
-         (room (max 2 (- (neomoon-transcript-token :cols :name) (string-width who)))))
-    (concat (funcall part (if whole to-name (truncate-string-to-width to-name room nil nil t)) (neomoon-role-colour to))
+         (who (if (eq from 'you) "You" (neomoon-role-name from))) (to-name (neomoon-role-name to))
+         (room (max 2 (- (neomoon-transcript-token :cols :name) (string-width who) 3))))
+    (concat (funcall part (pcase how ('short "‹ ") ('t (concat to-name " ‹ ")) (_ (concat (truncate-string-to-width to-name room nil nil t) " ‹ ")))
+                     (neomoon-role-colour to))
             (funcall part who colour))))
 
 (defconst neomoon-transcript--about-re "^\\[about [^\n]+: \"[^\"\n]*\"\\]$" "A line of `neomoon-transcript-about'.")
@@ -2190,12 +2192,12 @@ It is in the node's data, so that another width draws the table again."
 (defun neomoon-transcript--draw-peer (data _role)
   "What an agent said to another one, as a reply is drawn.
 Who said it is the stored sender, whatever the text claims, and no widget in it
-acts: a press would be your word.  Both are named in a chat too, or it looks
-as if it were said to you (the user, 12-31)."
+acts: a press would be your word.  In the chat of one agent who got it is a
+colour, where several are read together a name (the user, 12-31)."
   (pcase-let ((`(,_ ,b ,at ,room ,lead ,span ,from ,to) data))
     (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar))) (neomoon-widget-context nil) (neomoon-md-room (or room neomoon-md-room)))
       (neomoon-transcript--said (concat (neomoon-md-render (or (alist-get 'text b) "")) "\n") (neomoon-role-colour from) at lead
-                                (neomoon-transcript--from-to from to)))))
+                                (neomoon-transcript--from-to from to (unless neomoon-transcript-owner 'short))))))
 
 (defun neomoon-transcript--draw-aside (data _role)
   "What the role said before a command, muted: claude gives only its gist."
