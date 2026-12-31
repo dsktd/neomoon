@@ -66,12 +66,94 @@ class Folders(unittest.TestCase):
                 file.write_text(json.dumps({"session": {"v2": True, "folders": folders}}))
                 return trial.declared("manager")
 
-            self.assertEqual(trial.declared("mechanic"), ([], []))
-            both = declare({"path": "~/a game (x86)", "mode": "rw"}, {"path": str(home / "b")})
-            self.assertEqual(both, ([home / "a game (x86)"], [home / "b"]))
+            self.assertEqual(trial.declared("mechanic"), ([], [], []))
+            both = declare({"path": "~/a game (x86)", "mode": "rw"}, {"path": str(home / "b"), "tools": True})
+            self.assertEqual(both, ([home / "a game (x86)"], [home / "b"], [home / "b"]))
             for wrong in ("~/missing", "~/link", "b"):
                 with self.subTest(wrong), self.assertRaises(SystemExit):
                     declare({"path": wrong})
+
+
+class Custom(unittest.TestCase):
+    """A role that only this host has: what its manifest gives is in its sandbox, and nothing else of ~/claude."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name).resolve()
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home), "XDG_CONFIG_HOME": ""})
+        env.start()
+        self.addCleanup(env.stop)
+        self.claude = self.home / "claude"
+        for box in ("user", "manager", "tester"):
+            (self.claude / ".services/bus" / box).mkdir(parents=True)
+            (self.claude / ".services/bus" / box / "inbox.jsonl").touch()
+        for name in (".build/wow-addons/config", ".services/usage-db", "other"):
+            (self.claude / name).mkdir(parents=True)
+        (self.claude / ".services/usage-db/env").touch()
+        (self.home / "bench").mkdir()
+        self.base = self.home / "base"
+        (self.base / "home").mkdir(parents=True)
+        # the module takes its folders from HOME when it is loaded
+        self.trial = importlib.util.module_from_spec(SPEC)
+        SPEC.loader.exec_module(self.trial)
+
+    def declare(self, key="tester", **manifest):
+        file = self.home / ".config/neomoon/roles" / f"{key}.json"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(manifest))
+        return self.trial.customs()
+
+    def made(self, **manifest):
+        return self.declare(container=True, **manifest)["tester"](self.base)
+
+    def inside(self, made):
+        """The host's folders in the sandbox, but for the launcher's and those made for the role."""
+        own = (str(self.base), str(ROOT))
+        return [{m for m in made[mode] if not m.startswith(own)} for mode in ("rw", "ro")]
+
+    def test_only_a_session_container_of_the_host_itself(self):
+        self.declare("looks", name="Looks")
+        self.declare("fetcher", seat={"kind": "box"})
+        self.declare("side", seat={"kind": "pane", "in": "manager"})
+        self.declare("runner", container=True)
+        self.assertEqual(list(self.declare(seat={"kind": "container"})), ["tester"])
+
+    def test_it_has_its_workspace_its_box_and_what_is_declared(self):
+        bench = str(self.home / "bench")
+        made = self.made(session={"model": "sonnet", "folders": [{"path": "~/bench", "tools": True}]})
+        box = f"{self.claude}/.services/bus/tester"
+        self.assertEqual(self.inside(made), [{f"{self.claude}/tester", box}, {bench, f"{box}/user", f"{box}/user-state"}])
+        self.assertEqual(made["model"], "sonnet")
+        self.assertIn(bench, made["path"])
+
+    def test_the_users_words_stay_read_only_in_a_declared_box(self):
+        bus = self.claude / ".services/bus"
+        made = self.made(session={"folders": [{"path": str(bus / "manager"), "mode": "rw"}]})
+        self.assertIn(str(bus / "manager"), made["rw"])
+        self.assertIn(str(bus / "manager/user"), made["ro"])
+
+    def test_a_workdir_that_others_use_is_not_its_workspace(self):
+        for wide in ("@root", "@root/.services", "@root/_tools/neomoon", "@root/x/../other", "/etc"):
+            with self.subTest(wide):
+                rw, _ = self.inside(self.made(session={"workdir": wide}))
+                self.assertEqual(rw, {f"{self.claude}/tester", f"{self.claude}/.services/bus/tester"})
+                self.assertTrue([n for n in self.trial.NOTES if "session.workdir" in n])
+        self.assertIn(f"{self.claude}/other", self.made(session={"workdir": "@root/other"})["rw"])
+
+    def test_what_2_0_does_not_have_is_named(self):
+        self.made(access={"notify": True, "gh": False}, session={"permission_mode": "plan"}, wake={"watch": [{}]})
+        said = "\n".join(self.trial.NOTES)
+        for name in ("access.notify", "session.permission_mode", "wake.watch"):
+            self.assertIn(name, said)
+        self.assertNotIn("access.gh", said)
+
+    def test_its_prompt_has_its_identity_and_first_prompt(self):
+        made = self.made(identity="You test things.", session={"first_prompt": "Read the plan."})
+        text = "".join(Path(p).read_text() for p in made["prompt"])
+        for part in ("You test things.", "Read the plan.", "# Playbook"):
+            self.assertIn(part, text)
+        self.assertNotIn("{{", (self.base / "where.md").read_text())
 
 
 if __name__ == "__main__":

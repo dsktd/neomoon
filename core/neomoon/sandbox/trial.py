@@ -3,12 +3,14 @@
 # keeps it running from then on. `start` restarts one that runs, and only once the newest generation accepts its new
 # spec. `login` only signs it in, `stop` ends the session for good, `spec` only makes one for a container
 # (`neomoon start --plain`). For `neom move` (docs/operating.md): `check` names everything on this host that would stop
-# a spec from being made and changes nothing; `carry` brings the memory and the running conversation of the role's 1.0
-# session, which must have ended, and prints the conversation's id.
+# a spec from being made, and as `note: ` what the role loses, and changes nothing; `carry` brings the memory and the
+# running conversation of the role's 1.0 session, which must have ended, and prints the conversation's id.
 #
 # The roles: `trial` when none is named, an ordinary session to talk to, `mechanic`, the operator, and `manager`, the
-# assistant. Needs programs.neomoon.v2Trial.
+# assistant, and each role of the host's own that has a session container (docs/custom-roles.md, "On 2.0"). Needs
+# programs.neomoon.v2Trial.
 
+import functools
 import json
 import os
 import re
@@ -45,6 +47,8 @@ nothing: before you end a turn keep what matters in ~/claude/trial/notes.md, and
 
 # what `check` has found so far; None outside it, where the first fault ends the program
 FAULTS = None
+# what the role had on 1.0 and will not have, for `check`
+NOTES = []
 
 
 def fault(message):
@@ -101,6 +105,11 @@ def real(path):
     return path
 
 
+def within(path, folders):
+    """Whether one of the folders is `path` or holds it."""
+    return any(folder == path or folder in path.parents for folder in folders)
+
+
 def clone_of(checkout):
     """Where a permanent checkout keeps its git data: in itself, or in the bare clone it is a worktree of."""
     git = real(checkout / ".git")
@@ -140,12 +149,17 @@ def no_links(home, path):
 
 def kept(role):
     """Where the role's 1.0 container keeps claude's files, and the folder claude's memory is named after."""
-    checkout = CLAUDE / "_tools/neomoon"
     if role == "manager":
         return CONTAINERS, CLAUDE
-    project = clone_of(checkout) if checkout in OURS else CLAUDE
+    state, work = CONTAINERS / manifest(role).get("seat", {}).get("state", role), workdir(role)
+    if role == "mechanic":
+        checkout = CLAUDE / "_tools/neomoon"
+        work = checkout if checkout in OURS else CLAUDE
+    if not (work / ".git").exists():
+        return state, work
     # a plain clone's memory is named after the checkout, a bare clone's worktree after the clone
-    return CONTAINERS / role, project.parent if project.name == ".git" else project
+    project = clone_of(work)
+    return state, project.parent if project.name == ".git" else project
 
 
 def carry(role):
@@ -173,20 +187,38 @@ def carry(role):
     return conversation
 
 
+def config():
+    """The host's own configuration, which no sandbox and no container can write."""
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "neomoon"
+
+
+def manifest(role):
+    """What this host's config says of the role."""
+    file = config() / "roles" / f"{role}.json"
+    return json.loads(file.read_text()) if file.exists() else {}
+
+
+def workdir(role):
+    """Where the role's session began on 1.0."""
+    asked = manifest(role).get("session", {}).get("workdir") or f"@root/{role}"
+    return Path(re.sub("^@home", str(Path.home()), re.sub("^@root", str(CLAUDE), asked)))
+
+
 def declared(role):
-    """The folders this host gives the role beside its own, (`rw`, `ro`): `session.folders` of its file in the host's config,
-    which no sandbox and no container can write. None is made: one that is missing is a wrong path."""
-    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    file = config / "neomoon/roles" / f"{role}.json"
-    folders = json.loads(file.read_text()).get("session", {}).get("folders", []) if file.exists() else []
+    """The folders this host gives the role beside its own, (`rw`, `ro`), and those of them with programs for its PATH:
+    `session.folders` of its manifest. None is made: one that is missing is a wrong path."""
+    file = config() / "roles" / f"{role}.json"
     found = {"rw": [], "ro": []}
-    for folder in folders:
+    tools = []
+    for folder in manifest(role).get("session", {}).get("folders", []):
         path = Path(folder["path"]).expanduser()
         if not path.is_absolute() or not path.is_dir():
             fault(f"{file}: no folder {path}: make it, or take it out of session.folders")
             continue
         found[folder.get("mode", "ro")].append(real(path))
-    return found["rw"], found["ro"]
+        if folder.get("tools"):
+            tools.append(path)
+    return found["rw"], found["ro"], tools
 
 
 def settings(base, effort):
@@ -199,22 +231,22 @@ def settings(base, effort):
     return f"{base}/settings.json:/opt/settings.json"
 
 
-def moved(role, base, *, rw, ro, fixed, masks, texts, env):
+def moved(role, base, *, rw, ro, fixed, masks, texts, env, alone=False):
     """What the roles that had a container of 1.0 have in common, around the folders each may write (`rw`) and read (`ro`).
     `fixed` are read-only folders with the writable one they lie in, `masks` further read-only mounts, `texts` the prompt
-    between its voice and the playbook. Each path is the host's."""
+    between its voice and the playbook. Each path is the host's. One that is `alone` has no box of the bus but its own."""
     bus = SERVICES / "bus"
-    more_rw, more_ro = declared(role)
-    rw, ro, fixed, masks = [*rw, *more_rw], [bus, *ro, *more_ro], [*fixed], [*masks]
+    more_rw, more_ro, tools = declared(role)
+    rw, ro, fixed, masks = [*rw, *more_rw], [*([] if alone else [bus]), *ro, *more_ro], [*fixed], [*masks]
     # the bus: a message goes into a box that is there; the user's words are read-only, also in the box of a role that
     # has none yet, and no box can be made for a later one
     for box in sorted(bus.iterdir()):
-        if (box / "inbox.jsonl").is_file():
+        if (box / "inbox.jsonl").is_file() and (not alone or box.name == role):
             rw.append(box)
-            if box.name != "user":
-                for name in ("user", "user-state"):
-                    made(box / name)
-                    fixed.append((box, box / name))
+        if box.name != "user" and box.is_dir() and within(box, rw):
+            for name in ("user", "user-state"):
+                made(box / name)
+                fixed.append((box, box / name))
     for folder in [*rw, *ro, *(path for _, path in fixed)]:
         made(folder)
     for path in [*rw, *ro, *(path for _, path in fixed)]:
@@ -223,7 +255,8 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env):
     # what may hold a key is covered
     (base / "empty").mkdir(exist_ok=True)
     (base / "nothing").touch()
-    if (SERVICES / "usage-db/env").exists():
+    seen = [*rw, *ro]
+    if (SERVICES / "usage-db/env").exists() and within(SERVICES / "usage-db/env", seen):
         masks.append(f"{base}/nothing:{SERVICES}/usage-db/env")
     # an executable `run` in a folder of .services is started in the manager's container
     for folder in [path for path in rw if path.parent == SERVICES]:
@@ -231,10 +264,10 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env):
         if FAULTS is None:
             (folder / "run").touch()
         masks.append(f"{base}/nothing:{folder}/run")
-    config = CLAUDE / ".build/wow-addons/config"
-    if config.is_dir():
-        rw += below(CLAUDE / ".build", config)
-        masks.append(f"{base}/empty:{config}")
+    addons = CLAUDE / ".build/wow-addons/config"
+    if addons.is_dir() and within(addons, seen):
+        rw += below(CLAUDE / ".build", addons) if within(addons, rw) else []
+        masks.append(f"{base}/empty:{addons}")
 
     # the plugin without the servers that read the bus, as 2.0 does that, and without the editor's
     plugin = "channels/neomoon"
@@ -256,7 +289,12 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env):
         "rw": list(dict.fromkeys(str(p) for p in rw)),
         "limits": {"memory": "16G", "tasks": 4096, "cpus": f"0-{max(1, os.cpu_count() // 2) - 1}"},
         "env": {"CLAUDE_ROLE": role, "NEOMOON_ROLE": role} | env,
-        "path": ["/opt/neomoon/shims", "/opt/neomoon/cmd", *(str(c / "bin") for c in OURS if c.name == "neomoon")],
+        "path": [
+            "/opt/neomoon/shims",
+            "/opt/neomoon/cmd",
+            *(str(c / "bin") for c in OURS if c.name == "neomoon" and within(c, seen)),
+            *map(str, tools),
+        ],
         # read anew at each start of the session, as the plugin is, so that a change in main needs no new spec
         "prompt": [str(real(t)) for t in texts],
         "settings": "/opt/settings.json",
@@ -392,6 +430,84 @@ def manager(base):
     }  # it waits for its agents, and a rested session forgets them
 
 
+def workspace(role):
+    """The one folder of ~/claude that is the role's own: its workdir, unless that is where others work or what the host
+    runs is kept."""
+    work = workdir(role)
+    if CLAUDE in work.parents and not any(part.startswith(".") or part == "_tools" for part in work.relative_to(CLAUDE).parts):
+        return work
+    NOTES.append(f"session.workdir is {work}, which is no workspace of its own: it gets {CLAUDE / role}")
+    return CLAUDE / role
+
+
+# what a manifest says of the session that 2.0 goes by, or that it does not need
+KNOWN = ("folders", "first_prompt", "model", "name", "recycle", "v2", "workdir")
+
+
+def worker(role, base):
+    """A role that only this host has. Of ~/claude it gets its workspace and its box; the rest its manifest names."""
+    said = manifest(role)
+    session = said.get("session", {})
+    work = workspace(role)
+    NOTES.append(f"of {CLAUDE} it sees {work}, its box of the bus and what session.folders names, no more")
+    lost = [f"{part}.{key}" for part in ("access", "wake") for key, value in said.get(part, {}).items() if value]
+    lost += [f"session.{key}" for key, value in session.items() if value and key not in KNOWN]
+    NOTES.extend(f"{key} has no counterpart in 2.0: the role does without it" for key in lost)
+    if (config() / "claude" / role / "settings.json").exists():
+        NOTES.append("its Claude settings (claudeSettings) are not read by 2.0, their permission rules neither")
+    if said.get("health"):
+        NOTES.append("its container stays, without a claude process: a `health` that looks for one will fail")
+
+    (base / "voice.md").write_text(f"You are the role `{role}` of Neomoon.\n\n{said.get('identity', '')}\n")
+    rw, ro, tools = declared(role)
+    folders = [f"- {p} ({'read-write' if p in rw else 'read-only'}{', on PATH' if p in tools else ''})" for p in [*rw, *ro]]
+    rest = session.get("recycle") is not False
+    first = session.get("first_prompt")
+    text = (HERE / "worker.md").read_text()
+    for key, value in {
+        "work": work,
+        "folders": "\n".join(folders) or "- nothing more",
+        "rest": (
+            "Your session ends when it was idle for ten minutes, and the next message starts one that remembers nothing: "
+            f"before you end a turn keep what matters in {work}/notes.md, and read that file first."
+            if rest
+            else ""
+        ),
+        "first": f"At the start of a conversation, before anything else: {first}" if first else "",
+    }.items():
+        text = text.replace("{{%s}}" % key, str(value))
+    (base / "where.md").write_text(text.rstrip() + "\n")
+    return moved(
+        role,
+        base,
+        rw=[work],
+        ro=[],
+        fixed=[],
+        masks=[],
+        texts=[
+            base / "voice.md",
+            *(f for f in (SERVICES / f"identities/{role}.md", LAUNCHER / f"container/{role}/CLAUDE.md") if f.exists()),
+            LAUNCHER / "container/playbook.md",
+            *(f for f in [CLAUDE / "CLAUDE.md"] if f.exists()),
+            base / "where.md",
+        ],
+        env=author(said.get("name") or role, f"{role}@neomoon.invalid"),
+        alone=True,
+    ) | {"model": session.get("model") or "opus", "rest": rest}
+
+
+def customs():
+    """The roles that only this host's config declares and that have a session container."""
+    shipped = json.loads((LAUNCHER / "container/roles.json").read_text())
+    found = {}
+    for file in sorted((config() / "roles").glob("*.json")):
+        said = manifest(file.stem)
+        kind = said.get("seat", {}).get("kind") or ("container" if said.get("container") else None)
+        if kind == "container" and file.stem not in shipped and file.stem not in ROLES:
+            found[file.stem] = functools.partial(worker, file.stem)
+    return found
+
+
 ROLES = {"trial": trial, "mechanic": mechanic, "manager": manager}
 # what the tools of a role that moved need beside the test role's
 RUNTIME = os.environ.get("NEOMOON_RUNTIME_STORE") or f"path:{LAUNCHER}#runtime"
@@ -456,12 +572,13 @@ def check(role):
             kept(role)
         except (OSError, ValueError, KeyError, StopIteration) as error:
             FAULTS.append(f"{type(error).__name__}: {error}")
-    for found in dict.fromkeys(FAULTS):
+    for found in dict.fromkeys([*FAULTS, *(f"note: {note}" for note in NOTES)]):
         print(found)
     sys.exit(1 if FAULTS else 0)
 
 
 def main(*args):
+    ROLES.update(customs())
     role, *args = args if args and args[0] in ROLES else ("trial", *args)
     verb = args[0] if args else "start"
     verbs = ("login", "start", "stop", "check", "carry", "spec")
