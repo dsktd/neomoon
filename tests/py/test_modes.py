@@ -20,6 +20,18 @@ import forecast
 HOUR = 3600
 
 
+class Project(unittest.TestCase):
+    def test_a_busy_evening_is_not_the_whole_week(self):
+        end, full = forecast.project(3, 2 / 3, 8 / 24, 156)  # 12-31: red with 97% left
+        self.assertAlmostEqual(end, 63)
+        self.assertIsNone(full)
+
+    def test_a_run_that_empties_the_limit_is_seen(self):
+        self.assertEqual(forecast.project(80, 2, 0.5, 30), (131, 10))  # within the day
+        self.assertEqual(forecast.project(40, 1, 1, 100), (140, 60))  # after it
+        self.assertEqual(forecast.project(100, 0, 0, 5), (100, 0))
+
+
 class RecordMode(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

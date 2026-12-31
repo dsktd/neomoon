@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 
 HOUR = 3600
 # Resource mode: how freely the Manager may spend tokens. Deterministic, from the 7d projection
-# at its reset (percent of the limit, at the recent rate) and the time left. Strictest first.
+# at its reset (percent of the limit, `project`) and the time left. Strictest first.
 # The plan has no 5-hour window: the 5h numbers below are reported for display, they pace nothing.
 MODES = ["hold", "frugal", "normal", "burn"]
 MODE_SLOTS = {
@@ -146,6 +146,20 @@ def _write(path, text):
     with open(tmp, "w") as f:
         f.write(text)
     os.replace(tmp, path)
+
+
+def project(used, recent, day, hours):
+    """(percent used `hours` from now, hours until 100 or None). The rate of the last hours says how the next
+    day goes when it is the higher one; after that the last day's holds. A busy evening is not the whole week:
+    2 points in 3 hours, six days before the reset, were a `hold` with 97% left."""
+    if used >= 100:
+        return used, 0
+    fast, near = max(recent, day), min(hours, 24)
+    top = used + fast * near
+    end = top + day * (hours - near)
+    if end < 100:
+        return end, None
+    return end, (100 - used) / fast if top >= 100 else near + (100 - top) / day
 
 
 def propose_mode(v, current, since, now):
@@ -379,9 +393,9 @@ def forecast(
     exp7 = _expected_hours(prof, now, now + h7 * HOUR)
     reserve7 = min(owner7 * exp7, max(100 - used7, 0))
 
-    # Projection to the resets at the recent rate (7d: the higher of the recent and 24h rate)
+    # Projection to the resets
     proj5 = used5 + rate5 * h5
-    proj7 = used7 + max(rate7, day7) * h7
+    proj7, full7 = project(used7, rate7, day7, h7)
 
     def when(used, rate, hrs):
         if rate <= 0 or used >= 100:
@@ -468,7 +482,7 @@ def forecast(
             "avg_per_hour": avg7,
             "last_24h_per_hour": day7,
             "projected_at_reset": proj7,
-            "exhausted_at": when(used7, max(rate7, day7), h7),
+            "exhausted_at": None if full7 is None else int(now + full7 * HOUR),
             "pace_per_day": (100 - used7) / (h7 / 24) if h7 else None,
         },
         "split": split,
