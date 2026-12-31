@@ -1,4 +1,4 @@
-"""Tests of container/services/schedules/serve.py: Cron, ResetAlarms, Table, Agenda, Ledger and History."""
+"""Tests of container/services/schedules/serve.py: Cron, ResetAlarms, Table, Ledger and History."""
 
 # First: the bus goes to a temp dir (tests/py/isolate.py).
 import isolate  # noqa: F401, I001
@@ -418,72 +418,6 @@ class ScheduleFileTest(TimezoneCase):
         self.path.unlink()
         out.write()
         self.assertFalse(self.path.exists())
-
-
-class AgendaTest(TimezoneCase):
-    NOW = epoch(2026, 10, 17, 12, 0)
-
-    def make(self, entries=(), forecast=None):
-        book = serve.Book({})
-        book.entries = list(entries)
-        book.handled = {e: self.NOW for e in book.entries}
-        return book, serve.Agenda(
-            FakeClock(self.NOW), forecast or FakeForecast(self.NOW + HOUR), book
-        )
-
-    @staticmethod
-    def entry(name, cron):
-        return serve.Entry(name, serve.Cron(cron), "do it")
-
-    def test_daily_cron_is_one_org_entry_per_day(self):
-        forecast = FakeForecast(self.NOW + HOUR)
-        forecast.data["seven_day"]["resets_at"] = None
-        _, agenda = self.make([self.entry("daily", "0 9 * * *")], forecast)
-        text = agenda.render(3)
-        self.assertEqual(
-            [x for x in text.splitlines() if x.startswith("<")],
-            [
-                "<2026-10-18 Sun 09:00>",
-                "<2026-10-19 Mon 09:00>",
-                "<2026-10-20 Tue 09:00>",
-            ],
-        )
-
-    def test_entry_has_tag_and_id(self):
-        _, agenda = self.make([self.entry("daily", "0 9 * * *")])
-        at = int(epoch(2026, 10, 18, 9, 0))
-        self.assertIn(
-            f"* daily :sched:\n:PROPERTIES:\n:ID: daily-{at}\n:END:\n<2026-10-18 Sun 09:00>\n",
-            agenda.render(1),
-        )
-
-    def test_planned_alarms_and_resets_are_listed(self):
-        reset = int(self.NOW + 2 * HOUR)
-        book, agenda = self.make(forecast=FakeForecast(reset))
-        book.resets.observe(reset, self.NOW)
-        names = [x for x in agenda.render(2).splitlines() if x.startswith("* ")]
-        self.assertEqual(
-            sorted(names),
-            [
-                "* 7d-reset :sched:",
-                "* burn-7d :sched:",
-            ],
-        )
-
-    def test_table_error_is_a_comment(self):
-        book, agenda = self.make()
-        book.table_error = "boom"
-        self.assertIn("# table error: boom\n", agenda.render(1))
-
-    def test_each_entry_is_capped_at_200_fires(self):
-        _, agenda = self.make([self.entry("busy", "* * * * *")])
-        count = agenda.render(90).count("* busy :sched:")
-        self.assertEqual(count, serve.Agenda.MAX_PER_ENTRY)
-
-    def test_disabled_entries_are_skipped(self):
-        off = serve.Entry("off", serve.Cron("0 9 * * *"), "x", enabled=False)
-        _, agenda = self.make([off])
-        self.assertNotIn("* off", agenda.render(3))
 
 
 class LedgerTest(TimezoneCase):

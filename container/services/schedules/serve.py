@@ -13,13 +13,12 @@ was more than 80 min away when first seen). The resets neomoond planned are read
 burn-5h and window-open of older state files are dropped on load.
 The heartbeat is the mtime of HEARTBEAT_PATH, touched by the channel server and never by this service.
 
-Binds 127.0.0.1 only. GET / is the page, /health.json and /next.json the data, /agenda.org?days=14 the upcoming fires
-as an org-agenda file (the Emacs `claude-sched-refresh' fetches it); POST /fire/alarm/<name> and
+Binds 127.0.0.1 only. GET / is the page, /health.json and /next.json the data; POST /fire/alarm/<name> and
 /fire/table/<name> (header X-Fire: 1) fire one now. Links are relative, so it also works behind the proxy.
 
 Objects, each with one job: Clock, Cron, Heartbeat, Table (+ Entry), Forecast, ResetAlarms, Ledger (writes),
 History (reads), Book (what the Scheduler knows), Scheduler (acts: reload, advance, fire_alarm, fire_table,
-sleep_seconds), Report (read-only: next, health, recent), Agenda (read-only: render, the org text of the upcoming fires), ScheduleFile (writes schedule.org: the next fire
+sleep_seconds), Report (read-only: next, health, recent), ScheduleFile (writes schedule.org: the next fire
 of each entry) and the HTTP layer (render_page + Handler), which only renders.
 
 Environment: CLAUDE_SERVICES_DIR (default ~/claude/.services), SCHEDULER_DIR (state; default <services>/scheduler),
@@ -42,7 +41,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
 
 BURN7_BEFORE_S, BURN7_MIN_AWAY_S = 4500, 4800  # 75 and 80 minutes
 HEARTBEAT_PATH = (
@@ -683,56 +681,6 @@ class Report:
         return self._history.recent(50)
 
 
-class Agenda:
-    """The upcoming fires as org text for org-agenda: table entries expanded to the horizon, the planned alarms and
-    the 7d reset. Read-only, from the Book and the forecast."""
-
-    MAX_PER_ENTRY = 200
-
-    def __init__(self, clock, forecast, book):
-        self._clock, self._forecast, self._book = clock, forecast, book
-
-    def _fires(self, days):
-        """([(name, epoch)] within `days`, soonest first, the table error)."""
-        now = self._clock.now()
-        horizon = now + days * 86400
-        with self._book.lock:
-            pending = self._book.resets.pending()
-            fires = {(name, int(at)) for name, at, _ in pending}
-            error = self._book.table_error
-            for e in self._book.entries:
-                at = self._book.handled[e] if e.enabled else None
-                for _ in range(self.MAX_PER_ENTRY if e.enabled else 0):
-                    at = e.cron.next_after(at)
-                    if at is None or at > horizon:
-                        break
-                    fires.add((e.name, int(at)))
-        try:
-            reset7 = self._forecast.get()["seven_day"]["resets_at"]
-        except (ForecastError, KeyError, TypeError):
-            reset7 = None  # the forecast is down or has no 7d window yet
-        if reset7 is not None and now < reset7:
-            fires.add(("7d-reset", int(reset7)))
-        return sorted((f for f in fires if f[1] <= horizon), key=lambda f: f[1]), error
-
-    def render(self, days):
-        fires, error = self._fires(days)
-        fetched = datetime.now().astimezone().isoformat(timespec="seconds")
-        lines = ["#+TITLE: scheduler", f"# fetched {fetched}"]
-        if error:
-            lines.append(f"# table error: {error}")
-        for name, at in fires:
-            stamp = time.strftime("<%Y-%m-%d %a %H:%M>", time.localtime(at))
-            lines += [
-                f"* {name} :sched:",
-                ":PROPERTIES:",
-                f":ID: {name}-{at}",
-                ":END:",
-                stamp,
-            ]
-        return "\n".join(lines) + "\n"
-
-
 def repeater(expr):
     """The org repeater that repeats a simple cron exactly, else "" (the cron stays in a property)."""
     minute, hour, dom, month, dow = expr.split()
@@ -802,16 +750,6 @@ class ScheduleFile:
             f.write(text)
         os.replace(tmp, self._path)
         self._last = text
-
-
-class AgendaFile(ScheduleFile):
-    """agenda.org beside schedule.org: the 14-day agenda Emacs in another container reads instead of the HTTP route."""
-
-    def __init__(self, path, agenda):
-        self._path, self._agenda, self._last = path, agenda, None
-
-    def render(self):
-        return self._agenda.render(14)
 
 
 # ---- HTTP: only renders ---------------------------------------------------------------------------------------
@@ -888,7 +826,7 @@ def render_page(health, upcoming, recent):
     )
 
 
-def make_handler(sched, report, agenda):
+def make_handler(sched, report):
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code, body, ctype):
             data = body.encode()
@@ -911,14 +849,6 @@ def make_handler(sched, report, agenda):
                 self._send(200, json.dumps(report.health()), "application/json")
             elif route == "/next.json":
                 self._send(200, json.dumps(report.next()), "application/json")
-            elif route == "/agenda.org":
-                query = parse_qs(urlsplit(self.path).query)
-                try:
-                    days = int(query.get("days", ["14"])[0])
-                except ValueError:
-                    return self._send(400, "days must be a number", "text/plain")
-                text = agenda.render(min(max(days, 1), 90))
-                self._send(200, text, "text/plain; charset=utf-8")
             else:
                 self._send(404, "not found", "text/plain")
 
@@ -989,20 +919,15 @@ def main():
         book,
     )
     report = Report(clock, heartbeat, history, book)
-    agenda = Agenda(clock, forecast, book)
     schedule_file = ScheduleFile(
         os.environ.get("SCHEDULER_ORG") or os.path.join(state, "schedule.org"),
         clock,
         forecast,
         book,
     )
-    agenda_file = AgendaFile(
-        os.environ.get("SCHEDULER_AGENDA") or os.path.join(state, "agenda.org"),
-        agenda,
-    )
     signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
     server = ThreadingHTTPServer(
-        ("127.0.0.1", port), make_handler(sched, report, agenda)
+        ("127.0.0.1", port), make_handler(sched, report)
     )
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log(f"listening on 127.0.0.1:{port}, state in {state}")
@@ -1012,10 +937,6 @@ def main():
             schedule_file.write()
         except OSError as e:
             log(f"schedule.org not written: {e}")
-        try:
-            agenda_file.write()
-        except OSError as e:
-            log(f"agenda.org not written: {e}")
         time.sleep(sched.sleep_seconds() + 0.05)
 
 

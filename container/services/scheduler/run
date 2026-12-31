@@ -19,7 +19,7 @@ check() {
 }
 [ "${1:-}" != check ] || { check; exit; }
 # The page's until it became the service `schedules`: with that `env` the proxy would keep a second route to it
-rm -f "$services/scheduler/env" "$services/scheduler/serve.py"
+rm -f "$services/scheduler/env" "$services/scheduler/serve.py" "$services/scheduler/agenda.org"
 
 # `live` stays for the neomoond of an older image, which still needs it (a newer one ignores it).
 # The `sched add` of an older image HUPs this process group; the table is looked at every 5 s anyway
