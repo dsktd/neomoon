@@ -407,7 +407,15 @@ class Alarms(Row):
     def test_the_governor_writes_its_folder_its_table_and_the_managers_box(self):
         ro, rw = self.made(service.budget_governor)
         self.assertEqual(rw, ["budget-governor", "bus/manager", "usage-db"])
-        for path in ("tasks/records", "host", "mechanic/briefs", "manager/stream", "manager/heartbeat", "bus/manager/user", "usage-db/run"):
+        for path in (
+            "tasks/records",
+            "host",
+            "mechanic/briefs",
+            "manager/stream",
+            "manager/heartbeat",
+            "bus/manager/user",
+            "usage-db/run",
+        ):
             self.assertIn(str(self.svc / path), ro)
         self.assertIn(str(self.claude / "context"), ro)  # the tracker is replaced whole
         self.assertIn(f"{self.base}/nothing:{self.svc}/manager/stream/in", ro)
