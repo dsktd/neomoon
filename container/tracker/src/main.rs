@@ -47,10 +47,7 @@ beside it.";
 
 /// Repositories whose work happens elsewhere, with the reason `start` gives.
 const NO_WORKSPACE: [(&str, &str); 3] = [
-    (
-        "neomoon",
-        "work happens on main in ~/claude/_tools/neomoon",
-    ),
+    ("neomoon", "work happens on main in ~/claude/_tools/neomoon"),
     (
         "dotfiles",
         "work happens in ~/claude/_tools/dotfiles on nixnixnix",
@@ -234,7 +231,11 @@ fn archive(file: &Path) -> Result<String> {
     let cutoff = date("+%Y-%m-%d %H:%M", -14)?;
     edit(file, |doc| {
         let moved = doc.archive(&cutoff);
-        let ids: Vec<String> = moved.iter().filter_map(|m| m.0).map(|id| id.to_string()).collect();
+        let ids: Vec<String> = moved
+            .iter()
+            .filter_map(|m| m.0)
+            .map(|id| id.to_string())
+            .collect();
         if !moved.is_empty() {
             edit(&archive_file(file), |old| {
                 old.paste(moved);
@@ -368,11 +369,20 @@ fn run_verb(
             let repo = get(&pairs, "repo").ok_or(anyhow!("add needs repo"))?;
             let title = get(&pairs, "title").ok_or(anyhow!("add needs title"))?;
             let tags: Vec<String> = get(&pairs, "tags")
-                .map(|t| t.split(',').filter(|t| !t.is_empty()).map(str::to_owned).collect())
+                .map(|t| {
+                    t.split(',')
+                        .filter(|t| !t.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
                 .unwrap_or_default();
             let parent = get(&pairs, "parent").map(|t| id(t)).transpose()?;
             let other = archive_file(file);
-            let above = if other.exists() { read(&other)?.max_id() } else { 0 };
+            let above = if other.exists() {
+                read(&other)?.max_id()
+            } else {
+                0
+            };
             let stamp = stamp()?;
             edit(file, |doc| {
                 doc.add(
