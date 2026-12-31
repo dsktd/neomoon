@@ -2,10 +2,10 @@
 commits within minutes (docs/host-commits.md), a role can send a role of another host a short note
 (docs/remote-run.md), and an editor there can follow the sessions here (docs/session-shim.md).
 
-  link.py loop          serve this host's main to the others, and every 2 minutes fetch theirs into
-                        refs/remotes/hosts/<host> and take it in (bin/neom-land take); put the notes
-                        that other hosts send on the bus of the role they are for; join an editor of
-                        another host to the session it follows, reading only
+  link.py loop          serve this host's main to the others, and every 2 minutes fetch theirs into a
+                        repository of its own, hosts.git, from which the service take-in takes them
+                        in; put the notes that other hosts send on the bus of the role they are for;
+                        join an editor of another host to the session it follows, reading only
   link.py pipe <host>   the transport of that fetch: stdin and stdout are joined to <host>'s git
   link.py note <role>@<host> <message>
                         send a note (what `neom-msg send <role>@<host> <message>` runs): exit 0
@@ -16,21 +16,21 @@ commits within minutes (docs/host-commits.md), a role can send a role of another
                         last wrote them: agents.json, every 2 minutes
 
 All go through the socket of the host's unit neomoon-run, which alone reaches the other hosts and lets
-them in. It passes bytes on; git runs only here. A host sees main and no other branch.
-
-The mechanic hears of editor code that came in (`join: took in ...`, a routine wake; other commits need
-nothing of it and wake nobody) and of a join that is its to resolve (`join: conflict ...`), once per commit of the other host. state.json has the last answer
-for each host.
+them in. It passes bytes on; git runs only here. A host sees main and no other branch. The checkout is
+only read, its objects and the commit of main: no config, hook or program that it names is used.
+state.json has for each host what was fetched last, and why a fetch failed.
 """
 
 import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -42,7 +42,6 @@ SERVICES = Path(os.environ.get("CLAUDE_SERVICES_DIR") or Path.home() / "claude/.
 REPO = Path(os.environ.get("REPO") or Path.home() / "claude/_tools/neomoon")
 SOCKET = SERVICES / "remote-run/sock"
 EVERY = 120
-EDITOR = "container/emacs-next"  # what the mechanic loads into the running editor
 ANSWERED = 25  # how long `loop` waits for the unit's answer to a note from a folder
 WAIT = 30  # how long the sender waits for `loop`
 STALE = 300  # what is left in such a folder this long is removed, unsent
@@ -57,6 +56,10 @@ FIELDS = {"pronouns": 20, "title": 40, "looks_after": 120, "go_to": 80}  # of a 
 MARKUP = re.compile("[\"\u201c\u201d<>\\[\\]{}`*#|\\\\\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 REQUEST = re.compile(r"([0-9a-f]{32})\.json")
 UNREACHABLE = "no other host can be reached from here: the user sets it up (docs/remote-run.md)"
+HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # as neom-land has it
+COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
+# git gets no config but the link's own, and fetches nothing that a repository says is elsewhere
+GIT = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_NO_LAZY_FETCH": "1"}
 MAIN_ONLY = ["-c", "transfer.hideRefs=refs/", "-c", "transfer.hideRefs=!refs/heads/main"]
 
 
@@ -96,12 +99,53 @@ def answer(s, end=None):
         raise ValueError("too deep") from None
 
 
-def git(*args, **kw):
-    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, **kw)
+def clone():
+    """Where the checkout keeps its git data. Found by hand, as is main: roles can write there, and git would do what the
+    config and the hooks in it say."""
+    at = REPO / ".git"
+    return at.resolve() if at.is_dir() else (REPO / at.read_text().removeprefix("gitdir:").strip()).resolve().parents[1]
 
 
-def rev(ref):
-    return git("rev-parse", "-q", "--verify", ref).stdout.strip()
+def commit(text):
+    if not COMMIT.fullmatch(text := text.strip()):
+        raise ValueError("that is no commit")
+    return text
+
+
+def main():
+    """The commit that the checkout's main is at."""
+    refs = clone()
+    with suppress(FileNotFoundError):
+        return commit((refs / "refs/heads/main").read_text())
+    for line in (refs / "packed-refs").read_text().splitlines():
+        if line.endswith(" refs/heads/main"):
+            return commit(line.split()[0])
+    raise ValueError("the checkout has no main")
+
+
+def lay(at):
+    """Make AT a bare repository that has all of the clone's objects."""
+    for sub in ("objects/info", "refs/heads"):
+        (at / sub).mkdir(parents=True, exist_ok=True)
+    (at / "HEAD").write_text("ref: refs/heads/main\n")
+    (at / "config").write_text("[core]\n\trepositoryformatversion = 0\n\tbare = true\n")
+    (at / "objects/info/alternates").write_text(f"{clone() / 'objects'}\n")
+
+
+def scratch():
+    """A repository for one run of git, which has the checkout's main and no one else's config."""
+    own = tempfile.TemporaryDirectory(prefix="host-commits-")
+    lay(Path(own.name))
+    Path(own.name, "refs/heads/main").write_text(f"{main()}\n")
+    return own
+
+
+def fetched():
+    """The link's own repository: refs/heads/<host> is that host's main, which the service take-in takes in."""
+    at = SERVICES / "host-commits/hosts.git"
+    if not (at / "objects/info/alternates").exists():
+        lay(at)
+    return at
 
 
 def pipe(host):
@@ -128,9 +172,14 @@ def serve_one():
     with ask(serve=True) as s:
         if answer(s) is None:
             raise ConnectionError("the unit went away")
-        repo = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
-        p = subprocess.Popen(["git", *MAIN_ONLY, "upload-pack", "--strict", "--timeout=60", repo], stdin=s, stdout=s)
-    threading.Thread(target=p.wait, daemon=True).start()
+        own = scratch()
+        p = subprocess.Popen(["git", *MAIN_ONLY, "upload-pack", "--strict", "--timeout=60", own.name], stdin=s, stdout=s, env=os.environ | GIT)
+
+    def end():
+        p.wait()
+        own.cleanup()
+
+    threading.Thread(target=end, daemon=True).start()
 
 
 def serve(one):
@@ -599,37 +648,20 @@ def hosts():
         return []
 
 
-def tell(msg):
-    msg = "".join(c if c.isprintable() else " " for c in msg)[:480]
-    subprocess.run(["python3", str(REPO / "bin/claude-mechanic-request"), "repair", msg], check=False)
-
-
-def take(host, last):
-    """Fetch and take in HOST's main. LAST is this function's last answer for it; the new one."""
-    ref = f"refs/remotes/hosts/{host}"
-    r = git("-c", "protocol.ext.allow=always", "-c", "fetch.fsckObjects=true", "fetch", "-q", "--no-tags", "--no-write-fetch-head",
-            f"ext::python3 -I {HERE / 'link.py'} pipe {host}", f"+refs/heads/main:{ref}", timeout=700)
-    if r.returncode:
-        return {**last, "fetch": r.stderr.strip()[-300:]}
-    mine, theirs = rev("main"), rev(ref)
-    seen = {"theirs": theirs, "mine": mine, "fetched": int(time.time())}
-    if git("merge-base", "--is-ancestor", theirs, "main").returncode == 0:
-        return {**seen, "state": "same" if mine == theirs else "ahead"}
-    if last.get("state") in ("theirs", "conflict", "gate-failed") and (last["mine"], last["theirs"]) == (mine, theirs):
-        return {**last, "fetched": seen["fetched"]}
-    p = subprocess.run(["python3", str(REPO / "bin/neom-land"), "take", host, "wait", "600"], capture_output=True, text=True)
-    if p.returncode == 0:
-        news = git("log", "--no-merges", "--format=%s", f"{mine}..{theirs}", "--", EDITOR).stdout.splitlines()
-        if news:
-            tell(f"join: {p.stdout.strip()}, editor code: {' | '.join(news)}")
-        return {**seen, "mine": rev("main"), "state": "joined"}
-    state, _, text = p.stderr.strip().removeprefix("neom-land: ").partition(": ")
-    if p.returncode == 1 and (last.get("told"), last.get("state")) != (theirs, state):
-        tell(f"join: {state} with {host}: {text}")
-        seen["told"] = theirs
-    elif last.get("told") == theirs:
-        seen["told"] = theirs
-    return {**seen, "state": state, "text": text}
+def fetch(host, last):
+    """Fetch HOST's main into the link's repository. LAST is this function's last answer for it; the new one."""
+    with scratch() as own:
+        r = subprocess.run(["git", "--git-dir", own, "-c", "protocol.ext.allow=always", "-c", "fetch.fsckObjects=true",
+                            "-c", "maintenance.auto=false", "fetch", "-q", "--no-tags", "--no-write-fetch-head",
+                            f"ext::python3 -I {HERE / 'link.py'} pipe {host}", "+refs/heads/main:refs/heads/theirs"],
+                           env=os.environ | GIT | {"GIT_OBJECT_DIRECTORY": str(fetched() / "objects")}, capture_output=True, text=True, timeout=700)
+        if r.returncode:
+            return {**last, "fetch": r.stderr.strip()[-300:]}
+        theirs = commit(Path(own, "refs/heads/theirs").read_text())
+    whole = fetched() / f"{host}.new"  # not among the refs, where git would take it for one
+    whole.write_text(f"{theirs}\n")
+    whole.replace(fetched() / "refs/heads" / host)
+    return {"theirs": theirs, "fetched": int(time.time())}
 
 
 def loop():
@@ -638,24 +670,23 @@ def loop():
         threading.Thread(target=serve, args=(one,), daemon=True).start()
     threading.Thread(target=post, daemon=True).start()
     threading.Thread(target=watch, daemon=True).start()
-    path = HERE / "state.json"
-    try:
-        state = json.loads(path.read_text())
-    except (OSError, ValueError):
-        state = {}
+    path = SERVICES / "host-commits/state.json"
+    state = stored(path)
+    # anew at each start, which keeps it small: what was not taken in yet is fetched again
+    shutil.rmtree(SERVICES / "host-commits/hosts.git", ignore_errors=True)
     while True:
-        names = hosts() if REPO.is_dir() else []
+        names = [host for host in hosts() if HOST.fullmatch(host)] if (REPO / ".git").exists() else []
+        state = {host: state.get(host, {}) for host in names} or state
         for host in names:
-            last = state.get(host, {})
+            last = state[host]
             try:
-                new = take(host, last)
-            except (OSError, subprocess.SubprocessError) as err:
+                new = fetch(host, last)
+            except (OSError, ValueError, subprocess.SubprocessError) as err:
                 new = {**last, "fetch": str(err)[-300:]}
-            shown = [new.get(k) for k in ("state", "text", "fetch", "theirs")]
-            if shown != [last.get(k) for k in ("state", "text", "fetch", "theirs")]:
+            shown = [new.get(k) for k in ("fetch", "theirs")]
+            if shown != [last.get(k) for k in ("fetch", "theirs")]:
                 print(time.strftime("%F %T"), host, *(x for x in shown if x), flush=True)
             state[host] = new
-        if names:
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(state, indent=1))
             tmp.replace(path)

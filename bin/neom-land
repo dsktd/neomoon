@@ -17,8 +17,8 @@ neom-land <branch> [<worktree>] [wait <seconds>] [as <holder>] [tree <run> <node
     body, or the branch name fix/<N>-...) gets `tracker note N "<sha>: <subject>"` and `tracker state N done`;
     a tracker that is unreachable is logged to stderr and never fails the landing.
 neom-land take <host> [wait <seconds>] [as <holder>]
-    take in what another of the user's hosts has on its main (refs/remotes/hosts/<host>, fetched by the service
-    host-commits; docs/host-commits.md): fast-forward, or one commit that joins both mains, which comes out the
+    take in what another of the user's hosts has on its main (refs/remotes/hosts/<host>, where the service
+    take-in puts it; docs/host-commits.md): fast-forward, or one commit that joins both mains, which comes out the
     same on every host, through the same lease and gate. What the two had in common is the newest commit there
     whose tree main has had too (a publish is a squash), else their common ancestor. A conflict or a failed gate
     leaves main alone; on the host that landed last the half-done join stays in ~/claude/join-<host>/neomoon on

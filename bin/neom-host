@@ -69,7 +69,7 @@ use ($ROOT | path join lib store.nu)
 
 const KINDS = [restart role recreate report sync service side unit link build]
 const COCKPIT_ONLY = [recreate service side]
-const LINKS = [neomoon-iroh neomoon-gateway host-commits]
+const LINKS = [neomoon-iroh neomoon-gateway host-commits take-in]
 const MAX_BYTES = 262144
 const RESULTS_KEPT = 50
 const TAKEN_KEPT = 20

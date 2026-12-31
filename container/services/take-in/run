@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+# take-in: the commits that the service host-commits fetched from the user's other hosts come into main (take.py,
+# docs/host-commits.md). A service of its own, as it runs the gate of what came in, which must not have the link's socket.
+set -u
+exec python3 -I "$(dirname "$0")/take.py"

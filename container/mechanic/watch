@@ -50,7 +50,7 @@
 #   - urgency: every wake is urgent (sent at once) except the routine ones, which are queued in
 #     <dir>/batch and leave as ONE `digest` alarm listing them, at most every $MECHANIC_BATCH_INTERVAL
 #     seconds (900). Routine = `errwatch:` repair requests (Neomoon's error watch),
-#     `join: took in` (another host's commits, the service host-commits) and `lease-stale`. Urgent = everything else: heartbeat-stale,
+#     `join: took in` (another host's commits, the service take-in) and `lease-stale`. Urgent = everything else: heartbeat-stale,
 #     boot-failed, and any other repair request (a red doctor, a crash loop, a role that failed).
 #     Nothing queued is dropped: a failed POST keeps the queue.
 # A watch whose script changed on disk (the launcher's checkout is mounted live) starts itself
@@ -186,7 +186,7 @@ lease_stale() {
 	beat=$dir/heartbeat-$holder
 	[ "$holder" != manager ] || beat=$manager/heartbeat
 	b=$(beat_age "$beat") && [ "$b" -le 600 ] && return 0
-	# without its session only its services take the lease (host-commits), and nothing beats for them: the lease's own age counts
+	# without its session only its services take the lease (take-in), and nothing beats for them: the lease's own age counts
 	[ -z "${NEOMOON_SPEAKER:-}" ] || [ "$holder" != manager ] || [ $(($(date +%s) - since)) -gt 600 ] || return 0
 	[ "$(cat "$dir/watch-lease" 2>/dev/null)" != "$holder $since" ] || return 0
 	body=$(jq -cn --arg msg "lease-stale: held by $holder since $since, heartbeat ${b:+${b}s old}${b:-missing}; see neom-lease show" --argjson ts "$(date +%s)" '{alarm: "lease-stale", msg: $msg, ts: $ts}')

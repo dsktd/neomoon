@@ -6,9 +6,17 @@ reads or writes it.
 
 ## What happens
 
-The service `host-commits` runs on every host. Every 2 minutes it fetches the main of each other host
-into `refs/remotes/hosts/<host>` and takes it in with `bin/neom-land take <host>`, through the lease
-and the gate of any landing:
+Two services of the manager's container do it on every host:
+
+- `host-commits`, the link, has the socket of the host's unit. It serves this main to the others, and every 2 minutes it
+  fetches theirs into a bare repository of its own, `~/claude/.services/host-commits/hosts.git` (`refs/heads/<host>`),
+  which it makes anew at each start. Of the checkout it only reads the objects and the commit of main: git never runs in
+  it, so nothing that its config or hooks name is run.
+- `take-in` has no part in the link. After each fetch it brings what is new into `refs/remotes/hosts/<host>` of the
+  checkout and takes it in with `bin/neom-land take <host>`, through the lease and the gate of any landing. The gate runs
+  code of the other host, which is why this is a service of its own.
+
+What comes of it:
 
 - the other host is only ahead: main goes forward to its commit;
 - both have landed something: one commit `join <a> and <b>` with both mains as parents. It names no
@@ -37,8 +45,9 @@ A join that merges but fails the gate goes the same way. If the resolving host s
 one's mechanic may do it on the user's word: `git merge hosts/<host>` in a worktree of its own, on a branch
 `join/<host>`, landed with `neom-land`.
 
-`~/claude/.services/host-commits/state.json` has the last answer for each host, its `log` every change,
-and `git log main..hosts/<host>` what has not come in.
+`~/claude/.services/take-in/state.json` has the last answer for each host, its `log` every change,
+and `git log main..hosts/<host>` what has not come in. `state.json` of `host-commits` says when a host was last
+fetched, and why a fetch failed.
 
 ## Who may take part
 

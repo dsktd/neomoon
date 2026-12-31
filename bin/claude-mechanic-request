@@ -24,7 +24,7 @@ claude-mechanic-request retry <role> "<reason>" | rollback <role> "<reason>"
                                               <dir>/role-request, as before.)
 claude-mechanic-request link restart <service>
                                               restart a service that carries a link between machines
-                                              (neomoon-iroh, neomoon-gateway or host-commits): a `link` request
+                                              (neomoon-iroh, neomoon-gateway, host-commits or take-in): a `link` request
                                               in the same spool; the host refuses any other name
 claude-mechanic-request queue add bugfix|feature|chore "<title>" [<detail>]
                                               add a tracker entry (`tracker`, project neomoon, priority a|b|c,
