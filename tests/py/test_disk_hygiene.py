@@ -8,6 +8,9 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from loadbin import load
 
 BIN = Path(__file__).resolve().parents[2] / "bin/claude-disk-hygiene"
 
@@ -97,6 +100,25 @@ class CargoBuildDirs(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_clean("--apply")
         self.assertTrue((self.root / "elsewhere" / orphan.relative_to(base)).exists())
+
+    def test_what_changes_after_the_checks_deletes_nothing_elsewhere_or_in_use(self):
+        first, second = self.bdir("aa11111111111111", "gone", 3), self.bdir("bb11111111111111", "gone", 3)
+        base, away = self.root / ".build/cargo", self.root / "work"
+        (away / first.name).mkdir(parents=True)
+        hygiene = load("hygiene", BIN)
+        real = hygiene.remove
+
+        def late(fd, path):
+            (second / "debug/deps/new").touch()  # a build begins while the first one is deleted
+            first.parent.rename(base / "moved")
+            first.parent.symlink_to(away)
+            with self.assertRaises(OSError):
+                real(fd, path)
+
+        with mock.patch.dict(os.environ, {"CLAUDE_DIR": str(self.root)}), mock.patch.object(hygiene, "remove", late):
+            hygiene.clean(True)
+        self.assertTrue((away / first.name).exists())
+        self.assertTrue(second.exists())
 
     def test_dry_run_deletes_nothing(self):
         orphan = self.bdir("aa11111111111111", "gone", 3)

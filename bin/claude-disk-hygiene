@@ -173,38 +173,33 @@ def gone(worktrees):
     return bool(worktrees) and os.access(root, os.W_OK) and not any(os.path.isdir(os.path.join(root, w)) for w in worktrees)
 
 
+def in_use(path):
+    """Why nobody may take the build dir away now, else None."""
+    fresh = time.time() - BUILD_FRESH_SECS
+    if newest_in(path, fresh) > fresh:
+        return "changed within the last hour"
+    if lock_held(path):
+        return "a build lock is held"
+    if any(h == path or h.startswith(path + os.sep) for h in open_paths()):
+        return "a process has it open"
+    return None
+
+
 def build_plan(idle_hours):
-    out = []
-    held = None
+    """An entry for each build dir, made when it is asked for: a delete follows its own check, not that of all."""
     now = time.time()
     for path in cargo_build_dirs():
-        entry = {"path": path, "skip": None, "why": None, "bytes": 0}
-        out.append(entry)
+        entry = {"path": path, "skip": None, "why": None, "bytes": tree_size(path)}
         if (pat := build_allowed(path)) is not None:
             entry["skip"] = f"kept by build-allow ({pat})"
-            continue
-        if newest_in(path, now - BUILD_FRESH_SECS) > now - BUILD_FRESH_SECS:
-            entry["skip"] = "changed within the last hour"
-            continue
-        if lock_held(path):
-            entry["skip"] = "a build lock is held"
-            continue
-        if held is None:
-            held = open_paths()
-        prefix = path + os.sep
-        if any(h == path or h.startswith(prefix) for h in held):
-            entry["skip"] = "a process has it open"
-            continue
-        named = worktrees_named(path)
-        if gone(named):
+        elif gone(named := worktrees_named(path)):
             entry["why"] = f"orphaned (worktree {', '.join(sorted(named))} is gone)"
         elif newest_in(path, now - idle_hours * 3600) < now - idle_hours * 3600:
             entry["why"] = f"untouched for {idle_hours:g} hours"
         else:
             entry["skip"] = f"changed within {idle_hours:g} hours"
-            continue
-        entry["bytes"] = tree_size(path)
-    return out
+        entry["skip"] = entry["skip"] or in_use(path)
+        yield entry
 
 
 def snapshots():
@@ -266,6 +261,21 @@ def audit(as_json):
               "on the host, `just snap-prune keep-pre=N` keeps the newest N")
 
 
+def remove(base, path):
+    """Delete a build dir, by its two names below the open folder BASE: roles can write there, and a path would follow
+    a link that took the place of a folder since the check."""
+    prefix, name = path.split(os.sep)[-2:]
+    fd = os.open(prefix, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base)
+    try:
+        shutil.rmtree(name, dir_fd=fd)
+    finally:
+        os.close(fd)
+    try:
+        os.rmdir(prefix, dir_fd=base)  # when now empty
+    except OSError:
+        pass
+
+
 def clean(apply, build_hours=None):
     total = 0
     if apply:
@@ -273,7 +283,8 @@ def clean(apply, build_hours=None):
             base = os.open(os.path.join(claude_dir(), ".build", "cargo"), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             fcntl.flock(base, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except FileNotFoundError:
-            pass  # nothing was built
+            print("nothing was built")
+            return
         except BlockingIOError:
             print("another clean is at work")
             return
@@ -285,11 +296,7 @@ def clean(apply, build_hours=None):
             continue
         total += b["bytes"]
         if apply:
-            shutil.rmtree(b["path"])
-            try:
-                os.rmdir(os.path.dirname(b["path"]))  # the prefix dir, when now empty
-            except OSError:
-                pass
+            remove(base, b["path"])
             print(f"removed {b['path']} {b['bytes']} ({b['why']})")
         else:
             print(f"would remove {b['path']} {b['bytes']} ({b['why']})")
