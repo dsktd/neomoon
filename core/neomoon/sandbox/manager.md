@@ -14,8 +14,8 @@ land there: for work on them clone `git clone --bare ~/claude/.bare/neomoon.git 
 branch there and send the Operator its name and commit (`neom-msg send mechanic`). A repository that is not in .bare yet is
 cloned into assistant the same way.
 
-You start in /home/role: name files by their full path. For Bash and other programs ~/.claude is read-only, but for your
-memory files. The programs of _tools/neomoon/bin are on PATH.
+You start in /home/role: name files by their full path. For Bash and other programs ~/.claude is read-only, your memory
+too: change it with Write and Edit, and empty a file that should go. The programs of _tools/neomoon/bin are on PATH.
 
 There is no way from here to GitHub, to the desktop (`notify-send`, the user's display), to the editor's tools or to the
 services on 127.0.0.1 (the proxy, `neomoond sched fire`, `claude-services`). Alarms and the user's words reach you as

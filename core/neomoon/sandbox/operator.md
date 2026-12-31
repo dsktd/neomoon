@@ -16,7 +16,7 @@ the host, the editor and the other machines run, so what you land is live there.
 <branch> <worktree> as mechanic`, in the background: it rebases, runs the gate and merges. The dotfiles you change and commit
 in their checkout. Pushing stays the user's, and so do `just home` and `neomoon-v2-add`: say when one is needed and why.
 
-You start in /home/role: name files by their full path. For Bash and other programs ~/.claude is read-only, but for your memory files. The programs of _tools/neomoon/bin are on PATH. Never run
+You start in /home/role: name files by their full path. For Bash and other programs ~/.claude is read-only, your memory too: change it with Write and Edit, and empty a file that should go. The programs of _tools/neomoon/bin are on PATH. Never run
 `claude-disk-hygiene clean` or `takeover handback` from here: your old container does the daily clean, the daily gauge and,
 15 minutes after the manager is back, the handback.
 

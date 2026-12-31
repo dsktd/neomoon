@@ -567,8 +567,8 @@ can be said to it and it has no sign-in, so a spec with `program` takes none of 
 failed, whatever its exit status. `health` has its `failed` count and reason under `wanted`.
 
 What claude's tools start runs in a _cage_ inside the sandbox: namespaces of its own with the same uid, so files keep their owner and
-jobs in the background live on. From there nothing can be written into claude's input, its transcript, `~/.claude`
-(but for the memory, `projects/*/memory`) or its sockets, nor read from its memory and open files. Of `~/.claude` only the
+jobs in the background live on. From there nothing can be written into claude's input, its transcript, `~/.claude` (the memory
+too: only claude's own Write and Edit change it) or its sockets, nor read from its memory and open files. Of `~/.claude` only the
 folders are there, not the files beside them: so not claude's sign-in, whatever name it has while claude renews it, and a
 `claude` that a tool starts is not signed in. A folder that claude makes later is there for the next command. It holds for Bash, Monitor,
 hooks given as one command line and MCP servers. Hooks with `args` and language servers are started by claude itself, outside

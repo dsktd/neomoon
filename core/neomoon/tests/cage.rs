@@ -45,7 +45,6 @@ fn the_cage_shows_the_folders_of_claudes_state_and_no_file() {
     let args: Vec<String> = said.lines().map(str::to_owned).collect();
 
     let state = state.to_str().unwrap();
-    let memory = memory.to_str().unwrap();
     let at = |run: &[&str]| {
         let found = args.windows(run.len()).position(|w| w == run);
         found.unwrap_or_else(|| panic!("{run:?}: {said}"))
@@ -57,8 +56,9 @@ fn the_cage_shows_the_folders_of_claudes_state_and_no_file() {
     // each mount covers the one before it
     assert!(at(&["--dev-bind", "/", "/"]) < at(&["--tmpfs", state]));
     assert!(at(&["--tmpfs", state]) < shown("shell-snapshots"));
-    assert!(shown("projects") < at(&["--bind", memory, memory]));
-    assert!(at(&["--bind", memory, memory]) < at(&["--remount-ro", state]));
+    assert!(shown("projects") < at(&["--remount-ro", state]));
+    // a link that a tool put into the memory would show claude its sign-in
+    assert!(!args.iter().any(|a| a == "--bind"), "{said}");
     at(&["--tmpfs", "/tmp/cc-socks"]);
     assert!(said.ends_with("-c\nthe command\n"), "{said}");
     for hidden in ["credentials", "/new", "/link"] {
