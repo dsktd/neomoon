@@ -1,4 +1,4 @@
-# Between hosts: reading (`on`) and notes
+# Between hosts: reading (`on`), notes and who is there
 
 ## Reading on another host (`on`)
 
@@ -75,6 +75,31 @@ programs.neomoon.hosts.desktop = {
   messages = true;  # notes travel between the desktop's roles and this host's
 };
 ```
+
+## Who is there
+
+    neom-msg who
+
+lists the user's agents, those of this host and of the others: address (`mechanic@laptop`), name, pronouns, title, what it
+looks after, what to go to it for, and whether it can be reached now. It works in a container, in a 2.0 sandbox and on the
+host. A role on 2.0 also has the list, a line each, in its prompt, as it was when its sandbox was made
+(`colleagues` in `core/neomoon/sandbox/trial.py`).
+
+The source is each role's profile (`docs/custom-roles.md`, "Profile") on its own host. `host-commits` (`look` in `link.py`)
+writes the list every 2 minutes to `~/claude/.services/host-commits/agents.json`, which nobody edits: a role that has a
+session here, and what the others answer. It asks them as an editor does (`{"host": H, "session": ""}`), and where notes
+travel between the two the answer has `reads` and `profile` for each role, beside its name and colour. A sandbox does not see that file
+and asks through its box, as for a note.
+
+- A host is listed when `sessions` and `messages` are set for it on both ends; there is no permission of its own.
+- One that is off stays, with what it last said and when. One that no longer allows it goes.
+- One with an older link.py or unit has only the names of its roles. An older unit on this host lists no other host.
+- When `host-commits` does not run, the list says that it does not know who can be reached.
+
+**What another host says is data.** It ends up in prompts, so of each answer only the known fields of 12 roles at most are
+kept, each one line of printable text with a limit (20 to 120 characters), without quotes, brackets and other markup, and
+shown in quotes under a line that says what it is. The address is not the other host's to choose: its name is the one in this host's
+config, and the role's key has to look like one. What is left is that a host can describe its own agents falsely in plain words.
 
 ## The devices of another host
 

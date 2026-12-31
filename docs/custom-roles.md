@@ -96,6 +96,8 @@ role has one; without data it says what the first words of its `job` say. To fil
 - A field that is not there comes from `profile` in the role's own manifest (a new role) or in `roles/roles.toml` (a built-in one).
 - `identities/<key>.svg` is the symbol of its emblem: one `svg` element with a `viewBox`, dark, as it lies on a glow in the
   role's `colour`. Without one the emblem has the first letter of the name.
+- The other agents, on the user's other hosts too, are told all of it but `personality` and `stays_yours` (`neom-msg who`,
+  `docs/remote-run.md`): a line there is cut at 20 (`pronouns`), 40 (`title`), 120 (`looks_after`) and 80 characters (`go_to`).
 - The editor watches the directory: a change shows at once, on paired devices too, with no restart.
 - Its name and colour are the registry's, its host is `host` of `identities/agent.json`, and its model and what it does now
   come from its session.

@@ -36,7 +36,7 @@ The full description: [`docs/neomoon.md`](docs/neomoon.md).
 | Custom (host-local) roles                                                                                | [`docs/custom-roles.md`](docs/custom-roles.md)       |
 | Host terminal (`neomoon-term`)                                                                           | [`docs/host-term.md`](docs/host-term.md)             |
 | Host signer (`neom sign`), the threat model of an allow                                                  | [`docs/ask-sign.md`](docs/ask-sign.md)               |
-| Between hosts: reading commands (`on`), notes to another host's roles                                    | [`docs/remote-run.md`](docs/remote-run.md)           |
+| Between hosts: reading commands (`on`), notes to another host's roles, who is there (`neom-msg who`)     | [`docs/remote-run.md`](docs/remote-run.md)           |
 | The launcher's commits between the user's hosts                                                          | [`docs/host-commits.md`](docs/host-commits.md)       |
 | Nix packages between the user's hosts                                                                    | [`docs/host-packages.md`](docs/host-packages.md)     |
 | What iroh offers between hosts and devices, and which part to use                                        | [`docs/iroh-toolbox.md`](docs/iroh-toolbox.md)       |
