@@ -137,16 +137,17 @@ A brief to a subagent, a SendMessage, a subagent's report and a line one
 role writes to another on the bus; never the text of one."
   :type 'boolean :group 'neomoon-presence)
 (defcustom neomoon-presence-mail-dot-size 0.75
-  "How big a dot of a message is, 0.3 to 3."
+  "How big a dot of a message is, 0.1 to 10."
   :type 'number :group 'neomoon-presence)
 (defcustom neomoon-presence-mail-clump 0.6
-  "How much the dots of a message bunch up, 0 (evenly spaced) to 0.95."
+  "How much the dots of a message bunch up, 0 (evenly spaced) to 3.
+From 1 on they overtake each other."
   :type 'number :group 'neomoon-presence)
 (defcustom neomoon-presence-mail-clump-tokens 9
-  "About how many dots of a message make one clump, 2 to 24."
+  "About how many dots of a message make one clump, 2 to 64."
   :type 'number :group 'neomoon-presence)
 (defcustom neomoon-presence-mail-spread 0
-  "How many pixels the dots of a message stray off its thread, 0 to 20."
+  "How many pixels the dots of a message stray off its thread, 0 to 200."
   :type 'number :group 'neomoon-presence)
 (defcustom neomoon-presence-vibe-dim 0.45
   "How bright a dimmed region stays under Vibe, 0 to 1."
@@ -1489,7 +1490,9 @@ fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> v
   let ab = other.xy - h;
   let len = max(length(ab), 1.0);
   let th0 = wthread(pl, ab);
-  if (th0.x > 24.0) { return vec3<f32>(0.0); }
+  let look = u_wd();
+  let wide = 4.5 * look.x; // the light of a dot ends here
+  if (th0.x > max(24.0, wide + look.w)) { return vec3<f32>(0.0); }
   let back = (m / 8) % 2 == 1;
   let along = select(th0.y, len - th0.y, back);
   let held = c.z % 2.0 > 0.5;
@@ -1511,10 +1514,9 @@ fn wmail(pl: vec2<f32>, h: vec2<f32>, rgb: vec3<f32>, c: vec4<f32>, t: f32) -> v
   // when the dot that is here now left: the eased flight, turned round
   let side = (pl.x * ab.y - pl.y * ab.x) / len;
   // a dot leaves up to `pull' places early or late, towards the middle of its clump
-  let look = u_wd();
   let turn = 6.28318 / look.z;
   let pull = look.y / turn;
-  let reach = 2 + i32(ceil(pull));
+  let reach = 2 + i32(ceil(pull + min(wide * 1.2 / (gap * len), 40.0)));
   let left = age - 1.2 * (0.5 - sin(asin(1.0 - 2.0 * clamp(along / len, 0.0, 1.0)) / 3.0));
   var dots = 0.0;
   var sum = 0;
@@ -1759,10 +1761,10 @@ speed and the edge excursion (0 or 1)."
 (defun neomoon-presence--mail-look ()
   "How the dots of a message look, as the uniform `wd'.
 Their size, how much they bunch, the dots in a clump and their spread."
-  (vector (float (max 0.3 (min 3 neomoon-presence-mail-dot-size)))
-          (float (max 0 (min 0.95 neomoon-presence-mail-clump)))
-          (float (max 2 (min 24 neomoon-presence-mail-clump-tokens)))
-          (float (max 0 (min 20 neomoon-presence-mail-spread)))))
+  (vector (float (max 0.1 (min 10 neomoon-presence-mail-dot-size)))
+          (float (max 0 (min 3 neomoon-presence-mail-clump)))
+          (float (max 2 (min 64 neomoon-presence-mail-clump-tokens)))
+          (float (max 0 (min 200 neomoon-presence-mail-spread)))))
 
 (defun neomoon-presence--wisp-uniforms ()
   "The uniforms of every slot, or `:idle' with no wisp out."
