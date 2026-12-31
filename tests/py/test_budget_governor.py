@@ -126,6 +126,24 @@ class ForecastTest(unittest.TestCase):
                               [(NOW - 7000, 5), (NOW - 60, 0)])
             self.assertEqual(f.forecast(db, history=f"{d}/none", now=NOW)["tokens_ts"], NOW - 7000)
 
+    def test_the_recent_rate_is_by_cost_once_enough_points_have_a_price(self):
+        def rate(points):
+            with tempfile.TemporaryDirectory() as d:
+                db = f"{d}/usage.sqlite"
+                with sqlite3.connect(db) as c:
+                    c.execute("create table samples (ts, five_hour_used, five_hour_resets_at, seven_day_used, seven_day_resets_at)")
+                    c.execute("create table message_costs (ts, agent_id, cost_usd, input_tokens, output_tokens, "
+                              "cache_creation_input_tokens, cache_read_input_tokens)")
+                    c.executemany("insert into samples values (?, null, null, ?, ?)",
+                                  [(NOW - 90000, 0, NOW + 360000), (NOW - 80000, points, NOW + 360000)])
+                    # before the first reading, with it, and in the last 3 hours, when no reading came
+                    c.executemany("insert into message_costs values (?, null, ?, 0, 1, 0, 0)",
+                                  [(NOW - 95000, 999), (NOW - 85000, points * 9), (NOW - 60, points)])
+                return f.forecast(db, history=f"{d}/none", now=NOW)["seven_day"]["rate_per_hour"]
+
+        self.assertAlmostEqual(rate(30), 30 / 10 / 3)  # $10 a point
+        self.assertEqual(rate(10), 0)
+
 
 class CountTest(unittest.TestCase):
     def test_an_agent_that_only_waits_on_its_command_is_not_counted(self):

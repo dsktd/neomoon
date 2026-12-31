@@ -53,6 +53,7 @@ STATE_FILES = {
     "badge": "mode",
 }
 PROFILE_DAYS = 28
+PRICE_POINTS = 20  # 7d points read before their price in $ is trusted
 DEFAULT_SINCE = 3.0  # hours of recent history for the burn rates
 
 
@@ -352,7 +353,6 @@ def forecast(
 
     since = since_hours * HOUR
     rate5 = _sum(r5, now - since) / since_hours  # 5h points per hour, recent
-    rate7 = _sum(r7, now - since) / since_hours  # 7d points per hour, recent
     start7 = (reset7 or now) - 7 * 86400
     avg7 = used7 / max(
         (now - start7) / HOUR, 1.0
@@ -365,6 +365,17 @@ def forecast(
     agent_c = sum(m["cost_usd"] or 0 for m in recent if m["agent_id"] is not None)
     tot_c = main_c + agent_c
     share_agents = agent_c / tot_c if tot_c else None
+    # $ per 7d point, over the days that have readings
+    wk_c = sum(m["cost_usd"] or 0 for m in msgs if m["ts"] >= samples[0]["ts"])
+    wk_p7 = _sum(r7, now - 8 * 86400)
+    usd_per_p7 = wk_c / wk_p7 if wk_p7 > 0 else None
+    # 7d points per hour, recent: by what was spent, as the readings are whole points and one of them
+    # moves a rate of 3 hours by 0.33. A price from fewer than PRICE_POINTS is no better.
+    rate7 = (
+        tot_c / usd_per_p7
+        if tot_c and wk_p7 >= PRICE_POINTS
+        else _sum(r7, now - since)
+    ) / since_hours
     split = {
         "manager_usd": round(main_c, 2),
         "agents_usd": round(agent_c, 2),
@@ -375,9 +386,6 @@ def forecast(
         "agents_7d_per_hour": None if share_agents is None else rate7 * share_agents,
     }
     # per agent-slot burn: agent $/hour while running, converted to 7d points via $ per point (week)
-    wk_c = sum(m["cost_usd"] or 0 for m in msgs)
-    wk_p7 = _sum(r7, now - 8 * 86400)
-    usd_per_p7 = wk_c / wk_p7 if wk_p7 > 0 else None
     runs = {}
     for m in msgs:
         if m["agent_id"] is not None:
