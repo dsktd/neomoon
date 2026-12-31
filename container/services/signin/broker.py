@@ -30,6 +30,7 @@ A sign-in where there was none leaves the file SIGNIN_SESSION/signed-in, on whic
 the role's session again: the one that runs has only said that it is not logged in.
 SIGNIN_CLAUDE overrides the claude binary (tests).
 SIGNIN_UNSUPPORTED is why this role cannot be signed in from here: a start answers with it.
+So it is with the manager's own while 2.0's sandbox of the service haiku has it.
 """
 
 import hmac
@@ -70,6 +71,16 @@ def clean(raw):
     return CSI.sub("", OSC.sub("", raw)).replace("\r", "")
 
 
+def elsewhere():
+    """Why a sign-in here is not the one in use, empty where it is."""
+    try:
+        if not ROLE and (DIR.parent / "haiku/only").read_text().strip() == "2.0":
+            return "2.0's sandbox for haiku has this sign-in: `service.py haiku stop` on the host brings it back"
+    except OSError:
+        pass
+    return UNSUPPORTED
+
+
 def line(text):
     """TEXT as one printable line of at most 300 characters."""
     return "".join(c for c in text if c.isprintable()).strip()[:300]
@@ -104,8 +115,8 @@ class Login:
 
     def start(self, restart=False):
         with self.lock:
-            if UNSUPPORTED:
-                self.state, self.message = "failed", UNSUPPORTED
+            if why := elsewhere():
+                self.state, self.message = "failed", why
                 return self.reply()
             running = self.proc and self.proc.poll() is None
             if running and not restart:
@@ -229,7 +240,7 @@ def refresh_status():
     signed_in = expires = None
     try:
         # this container's sign-in says nothing of a role that is signed in elsewhere
-        if UNSUPPORTED:
+        if elsewhere():
             raise ValueError
         out = subprocess.run(
             [CLAUDE, "auth", "status"],

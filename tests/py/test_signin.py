@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 BROKER = Path(__file__).resolve().parents[2] / "container/services/signin/broker.py"
 FAKE = r"""#!/bin/sh
@@ -151,6 +152,30 @@ class Unsupported(unittest.TestCase):
         r = self.ask(op="start")
         self.assertEqual((r["state"], r["message"]), ("failed", self.unsupported))
         self.assertIsNone(json.loads(self.status.read_text())["signed_in"])
+
+
+class LentToHaiku(unittest.TestCase):
+    """The manager's, while the sandbox of haiku has it: no reason to sign in."""
+
+    role, signed_in, unsupported = "", False, ""
+    ask = Signin.ask
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.only = Path(tmp.name) / "haiku/only"
+        self.only.parent.mkdir()
+        self.only.write_text("2.0\n")
+        with mock.patch.object(tempfile, "tempdir", tmp.name):
+            Signin.setUp(self)
+
+    def test_it_is_not_missing_and_a_start_says_where_it_is(self):
+        self.assertIsNone(json.loads(self.status.read_text())["signed_in"])
+        r = self.ask(op="start")
+        self.assertEqual(r["state"], "failed")
+        self.assertIn("service.py haiku stop", r["message"])
+        self.only.unlink()
+        self.assertIn("nonce", self.ask(op="start"))
 
 
 if __name__ == "__main__":
