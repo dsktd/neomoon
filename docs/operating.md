@@ -715,7 +715,7 @@ holds after `neomoon-v2-add` and a restart of the role; its voice in `.services/
 ### The editor's packages
 
 With `v2Trial.enable` and `neomacs` both on, a switch also builds what 2.0's editor will run with and links it at
-`~/.config/neomoon/editor`; nothing runs from it yet. In it are `neomacs` (`neomacsPackage`, else the built-in pin, which
+`~/.config/neomoon/editor`; an editor slot that 2.0 runs is started from it ("An editor slot in 2.0"). In it are `neomacs` (`neomacsPackage`, else the built-in pin, which
 compiles), `packages` (the Emacs packages, grammars, fonts and tools of `container/emacs/flake.nix`, by its own lock),
 `mesa` and `vulkan-loader` (of the host's nixpkgs) and `fonts.conf`. The home generation keeps it from the garbage
 collector, and going back a generation goes back with it.
@@ -817,6 +817,39 @@ manager's box. It takes up a changed table within 5 s, whoever changed it. Its p
 `schedules`, which stays in the container and fires nothing on time.
 
 To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
+
+### An editor slot in 2.0
+
+The same command hands an editor slot to 2.0, by the name of its service: `claude-neomacs-b` is dev, `claude-neomacs` stable. Move dev
+first and work in it for some days. Nothing else hands one over, no switch and no start.
+
+```nu
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py claude-neomacs-b        # hand dev to 2.0, or restart it there
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py claude-neomacs-b stop   # give it back to its container
+```
+
+The open frames of that slot close, both ways; `neom emacs dev` opens one again. State, socket, errors and settings stay in the slot's
+folder. The daemon has the slot only once it answers on its socket. When it ends before that or has not answered after 90 s, the
+container gets the slot back by itself, and the command prints why with the end of the slot's `log`.
+
+It runs from `~/.config/neomoon/editor` as that was at the command and builds nothing: after a switch that brings other
+packages, give the command again. Without that folder it is refused. The Elisp is that of the slot as before, live from the checkout or the
+promoted one, and `live reload` works as before.
+
+While 2.0 has a slot (`only` in its folder says `2.0`), the supervisor, the rolls and the doctor leave its container alone and
+`neom container start|stop|restart editor-dev` refuses. The container that ran it stays up without a daemon until it is stopped or the
+machine restarts. The first slot's container always stays, for the gateway. If the slot is given back while its container is down, the host
+service starts that.
+
+The sandbox (`editor()` in the script) is wider than a role's. It has all of `~/claude` to write, but for the `run` files that its services had when the
+sandbox was made; the words you say to the roles, the secrets you type, the display, the filtered session bus, the GPU's
+nodes and the host's whole Nix store, read-only. It has no limit on memory. It has not the Claude state of the roles, and not the Nix
+daemon: `nix develop`, `nix build` and language servers that are not in the packages do not work in it. Pairing a device and the
+list of the services ask `claude-services`, which it has not: do that in a slot that a container runs.
+
+Give the command again when a service was removed for good, or a role was declared for 2.0: the sandbox holds the folders
+that there were. `neom move` does it by itself. After a boot the slot starts once the containers' start has made the folders of the display
+and the session bus; 2.0 tries again until then.
 
 ## `neom-report`
 

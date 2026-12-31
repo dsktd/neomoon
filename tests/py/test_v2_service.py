@@ -3,7 +3,9 @@ runs, whatever its files say. systemd, podman and the sandbox are scripts here; 
 """
 
 import isolate  # noqa: F401, I001
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -32,7 +34,7 @@ NEOMOON = """#!/bin/sh
 echo "neomoon $1" >>"$W/calls"
 case $1 in
 start) [ ! -e "$W/refused" ] || exit 1
-	setsid sh "$SERVICE" "$W/svc/demo" "$W/svc/demo/run" >"$W/unit.log" 2>&1 & echo $! >"$W/unit" ;;
+	setsid sh "$SERVICE" "$W/svc/$NAME" "$W/svc/$NAME/run" >"$W/unit.log" 2>&1 & echo $! >"$W/unit" ;;
 stop) p=$(cat "$W/unit" 2>/dev/null) || exit 1; rm "$W/unit"; kill -- "-$p" 2>/dev/null
 	while kill -0 -- "-$p" 2>/dev/null; do sleep 0.05; done ;;
 esac
@@ -40,20 +42,22 @@ esac
 PODMAN = """#!/bin/sh
 echo "podman $*" >>"$W/calls"
 [ ! -e "$W/unknown" ] || exit 125
-[ "$1" != ps ] || { [ -e "$W/down" ] || echo claude-manager; exit 0; }
+[ "$1" != ps ] || { [ -e "$W/down" ] || echo "$BOX"; exit 0; }
 [ ! -e "$W/stuck" ] || [ "$4" = start ] || exit 1
-[ "$4" != start ] || exec touch "$W/scan/demo/up"
+[ "$4" != start ] || exec touch "$W/scan/$NAME/up"
 shift 3; exec sh "$CS" "$@"
 """
 
 
 class Handover(unittest.TestCase):
+    name, box, side, run_text = "demo", "claude-manager", None, RUN
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         w = self.w = Path(tmp.name).resolve()
-        self.own = w / "svc/demo"
-        scan = w / "scan/demo/supervise"
+        self.own = w / "svc" / self.name
+        scan = w / "scan" / self.name / "supervise"
         for folder in (w / "bin", self.own, scan):
             folder.mkdir(parents=True)
         os.mkfifo(scan / "ok")
@@ -63,14 +67,15 @@ class Handover(unittest.TestCase):
             w / "bin/sv": SV,
             w / "bin/runsvdir": "#!/bin/sh\n",
             w / "bin/chpst": "#!/bin/sh\n",
-            self.own / "run": RUN,
+            self.own / "run": self.run_text,
         }.items():
             path.write_text(text)
             path.chmod(0o755)
         env = {
             **{"W": str(w), "CS": str(SH), "SERVICE": str(SANDBOX / "service.sh"), "SVLOG": str(w / "sv.log")},
             **{"CLAUDE_SERVICES_DIR": str(w / "svc"), "CLAUDE_SERVICES_SCAN": str(w / "scan"), "CLAUDE_SERVICES_TASKS": ""},
-            **{"PATH": f"{w}/bin:{os.environ['PATH']}", "CLAUDE_ROLE": "manager"},
+            **{"PATH": f"{w}/bin:{os.environ['PATH']}", "CLAUDE_ROLE": self.side or "manager"},
+            **{"NAME": self.name, "BOX": self.box},
         }
         for patch in (
             mock.patch.dict(os.environ, env),
@@ -83,11 +88,13 @@ class Handover(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.addCleanup(subprocess.run, [str(w / "neomoon"), "stop"], check=False)
         # the container's copy runs
-        (w / "scan/demo/up").touch()
+        (w / "scan" / self.name / "up").touch()
         (self.own / "pid").write_text("1234567\n")
+        if self.side:
+            (self.own / "only").write_text(f"{self.side}\n")
 
     def started_in_container(self):
-        done = subprocess.run(["sh", str(SH), "start", "demo"], capture_output=True, text=True, timeout=30, check=False)
+        done = subprocess.run(["sh", str(SH), "start", self.name], capture_output=True, text=True, timeout=30, check=False)
         return done.returncode == 0
 
     def text(self, name):
@@ -95,7 +102,7 @@ class Handover(unittest.TestCase):
         return path.read_text().strip() if path.exists() else None
 
     def in_container(self):
-        return (self.w / "scan/demo/up").exists()
+        return (self.w / "scan" / self.name / "up").exists()
 
     def in_2_0(self):
         return self.text("pid") == "2.0"
@@ -104,36 +111,36 @@ class Handover(unittest.TestCase):
         return (self.w / "calls").read_text().splitlines()
 
     def test_there_and_back(self):
-        service.main("demo")
+        service.main(self.name)
         self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (False, True, "2.0"))
         # it was known to start before the old copy was stopped
         self.assertLess(
-            self.calls().index("neomoon start"), self.calls().index("podman exec claude-manager claude-services stop demo")
+            self.calls().index("neomoon start"), self.calls().index(f"podman exec {self.box} claude-services stop {self.name}")
         )
         # a start of the container's copy is refused, by the file and, were that gone, by the lock
         self.assertFalse(self.started_in_container())
         (self.own / "only").unlink()
         self.assertFalse(self.started_in_container())
         self.assertFalse(self.in_container())
-        service.main("demo", "stop")
-        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, None))
+        service.main(self.name, "stop")
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, self.side))
 
     def test_a_second_start_is_a_restart(self):
-        service.main("demo")
+        service.main(self.name)
         (self.w / "calls").unlink()
         subprocess.run([str(self.w / "neomoon"), "stop"], check=True)  # `start --new` ends the unit itself
-        service.main("demo")
+        service.main(self.name)
         self.assertTrue(self.in_2_0())
         self.assertNotIn("claude-services", " ".join(self.calls()))
 
     def test_one_that_cannot_start_leaves_the_old_copy_alone(self):
-        for why in ("refused", "svc/demo/broken"):
+        for why in ("refused", f"svc/{self.name}/broken"):
             with self.subTest(why):
                 (self.w / why).touch()
                 with self.assertRaises(SystemExit):
-                    service.main("demo")
+                    service.main(self.name)
                 (self.w / why).unlink()
-                self.assertEqual((self.in_container(), self.text("pid"), self.text("only")), (True, "1234567", None))
+                self.assertEqual((self.in_container(), self.text("pid"), self.text("only")), (True, "1234567", self.side))
                 self.assertFalse((self.own / "runs").exists())
 
     def test_an_old_copy_that_does_not_stop_keeps_the_service(self):
@@ -141,17 +148,17 @@ class Handover(unittest.TestCase):
             with self.subTest(why):
                 (self.w / why).touch()
                 with self.assertRaises(SystemExit):
-                    service.main("demo")
+                    service.main(self.name)
                 (self.w / why).unlink()
-                self.assertEqual((self.in_container(), self.text("pid"), self.text("only")), (True, "1234567", None))
+                self.assertEqual((self.in_container(), self.text("pid"), self.text("only")), (True, "1234567", self.side))
                 self.assertFalse((self.own / "runs").exists())
 
     def test_the_container_may_be_down(self):
         (self.w / "down").touch()
-        service.main("demo")  # its pid file is what the container left behind
+        service.main(self.name)  # its pid file is what the container left behind
         self.assertTrue(self.in_2_0())
-        service.main("demo", "stop")
-        self.assertIsNone(self.text("only"))
+        service.main(self.name, "stop")
+        self.assertEqual(self.text("only"), self.side)
 
     def test_2_0_starts_nothing_that_is_not_its_own(self):
         def started():
@@ -159,7 +166,7 @@ class Handover(unittest.TestCase):
             return subprocess.run(args, capture_output=True, text=True, timeout=30, check=False)
 
         (self.own / "pid").unlink()
-        self.assertIn("names the manager's container", started().stderr)
+        self.assertIn(f"names {self.side or "the manager's container"}", started().stderr)
         (self.own / "only").write_text("2.0\n")
         (self.own / "pid").write_text("1234567\n")
         self.assertIn("container's copy runs", started().stderr)
@@ -175,6 +182,105 @@ class Handover(unittest.TestCase):
         self.assertEqual(done.returncode, 3)
         self.assertRegex(self.text("log"), r"^claude-services: starting \S+\nTraceback\nclaude-services: exit 3 \S+$")
         self.assertIsNone(self.text("pid"))
+
+
+DAEMON = """
+import os, socket, sys, time
+own, mode = sys.argv[1:]
+up = f"{os.environ['W']}/scan/{os.environ['NAME']}/up"
+if os.path.exists(up) and not os.path.exists(os.environ["W"] + "/down"):
+    open(f"{os.environ['W']}/both", "w")
+if mode == "dies":
+    sys.exit("no display")
+s = socket.socket(socket.AF_UNIX)
+if os.path.lexists(own + "/socket"):
+    os.remove(own + "/socket")
+s.bind(own + "/socket")
+s.listen()
+while mode != "hangs":
+    c, _ = s.accept()
+    c.recv(100)
+    c.sendall(b"-print t")
+    c.close()
+time.sleep(60)
+"""
+
+
+class SlotHandover(Handover):
+    """The same for an editor slot, which has a container of its own and whose daemon has to answer."""
+
+    name, box, side = "claude-neomacs-b", "claude-emacs-b", "editor"
+    run_text = RUN.replace("exec sleep 60", 'exec python3 "$W/daemon.py" "$PWD" "$(cat mode 2>/dev/null || echo serves)"')
+
+    def setUp(self):
+        super().setUp()
+        (self.w / "daemon.py").write_text(DAEMON)
+        slot = {"name": "dev", "id": "b", "service": self.name, "container": self.box}
+        for name, value in {"SLOTS": {self.name: slot}, "ANSWER": 3}.items():
+            patch = mock.patch.object(service, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def tearDown(self):
+        self.assertFalse((self.w / "both").exists(), "two copies ran")
+
+    def said(self, *args):
+        out, err, code = io.StringIO(), io.StringIO(), 0
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                service.main(self.name, *args)
+            except SystemExit as end:
+                code = end.code
+        return code, out.getvalue(), err.getvalue()
+
+    def answers(self):
+        return service.start_watch.answers(str(self.own / "socket"), service.start_watch.ASK, 1)
+
+    def test_it_is_handed_over_once_its_daemon_answers(self):
+        code, out, _ = self.said()
+        self.assertEqual((code, self.answers()), (0, True))
+        self.assertIn("frames of the editor dev close", out)
+        code, out, _ = self.said("stop")
+        self.assertEqual((code, self.answers()), (0, False))
+        self.assertIn("frames of the editor dev close", out)
+
+    def test_a_daemon_that_hangs_or_dies_gives_the_slot_back(self):
+        for mode, why in (("hangs", "does not answer on its socket"), ("dies", "no display")):
+            with self.subTest(mode):
+                (self.own / "mode").write_text(mode)
+                code, _, err = self.said()
+                self.assertEqual(code, 1)
+                self.assertIn(why, err)
+                self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, "editor"))
+                self.assertFalse(self.answers())
+
+    def test_one_that_dies_at_a_restart_gives_it_back_too(self):
+        self.said()
+        (self.own / "mode").write_text("dies")
+        subprocess.run([str(self.w / "neomoon"), "stop"], check=True)
+        code, _, err = self.said()
+        self.assertEqual((code, self.in_container(), self.text("only")), (1, True, "editor"))
+        self.assertIn("no display", err)
+
+    def test_a_start_of_the_containers_leaves_it_with_2_0(self):
+        bundled = self.w / "bundled" / self.name
+        bundled.mkdir(parents=True)
+        shutil.copy(self.own / "run", bundled / "run")
+        (bundled / "only").write_text("editor\n")
+        (self.own / ".from-wrapper").touch()
+        self.said()
+        env = {**os.environ, "CLAUDE_SERVICES_BUNDLED": str(bundled.parent)}
+        subprocess.run(["sh", str(SH), "install-bundled"], env=env, capture_output=True, timeout=30, check=False)
+        self.assertEqual(self.text("only"), "2.0")
+        self.assertFalse(self.started_in_container())
+        self.assertTrue(self.answers())
+
+    def test_a_container_that_is_down_is_told_of(self):
+        (self.w / "down").touch()
+        self.said()
+        code, out, _ = self.said("stop")
+        self.assertEqual((code, self.text("only")), (0, "editor"))
+        self.assertIn("neom container start editor-dev", out)
 
 
 class Row(unittest.TestCase):
@@ -265,6 +371,72 @@ class Errwatch(Row):
             self.assertNotIn(none, made)
         self.assertNotIn("/opt/claude", " ".join(made["ro"]))
         self.assertNotIn("/w/nix:/nix", made["rw"])
+
+
+class Editor(Row):
+    """The folders of an editor slot's sandbox."""
+
+    slot = {"name": "dev", "id": "b", "service": "claude-neomacs-b", "container": "claude-emacs-b"}
+
+    def setUp(self):
+        super().setUp()
+        self.config = self.home / ".config"
+        (self.config / "neomoon/roles").mkdir(parents=True)
+        self.calls = []
+        env = {"HOME": self.home, "XDG_CONFIG_HOME": self.config, "XDG_RUNTIME_DIR": self.home / "runtime"}
+        for patch in (
+            mock.patch.dict(os.environ, {key: str(value) for key, value in env.items()}),
+            mock.patch.object(service.trial, "HOST_CONFIG", self.home / "none.json"),
+            mock.patch.object(service, "run", lambda *args, **_: self.calls.append(args)),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def made(self):
+        packages = self.home / "store/set"
+        packages.mkdir(parents=True, exist_ok=True)
+        if not (self.config / "neomoon/editor").is_symlink():
+            (self.config / "neomoon/editor").symlink_to(packages)
+        made = service.editor(self.slot, self.base)
+        self.mounted([entry for entry in made["ro"] if not entry.startswith(("/nix", "/sys"))] + made["rw"])
+        return made
+
+    def test_a_missing_set_is_refused_with_what_brings_it(self):
+        with self.assertRaises(SystemExit) as end:
+            service.editor(self.slot, self.base)
+        self.assertIn("just home", end.exception.code)
+        self.assertEqual(self.calls, [])
+
+    def test_it_runs_from_the_set_as_it_is_now(self):
+        made = self.made()
+        self.assertEqual(made["env"]["NEOMOON_EDITOR"], str(self.home / "store/set"))
+        self.assertIn("--add-root", self.calls[0])  # a switch and a collection do not take it from under the spec
+
+    def test_it_writes_all_of_claude_but_what_a_container_starts(self):
+        made = self.made()
+        for path in (self.claude, self.svc, self.svc / "status"):
+            self.assertIn(str(path), made["rw"])
+        self.assertIn(str(self.svc / "status/run"), made["ro"])
+        self.assertNotIn("old-status", " ".join(made["ro"] + made["rw"]))
+
+    def test_it_has_neither_the_roles_state_nor_the_nix_daemon(self):
+        (self.old / "mechanic/claude").mkdir(parents=True)
+        made = self.made()
+        every = " ".join(made["ro"] + made["rw"])
+        for none in (str(self.v2 / "manager"), str(self.old), "/nix/var"):
+            self.assertNotIn(none, every)
+
+    def test_the_words_to_a_role_of_2_0_go_where_it_reads_them(self):
+        (self.config / "neomoon/roles/trial.json").write_text('{"session": {"v2": true}}')
+        (self.config / "neomoon/roles/other.json").write_text("{}")
+        (self.v2 / "moved").mkdir()
+        (self.v2 / "moved/mechanic").touch()
+        made = self.made()
+        for role in ("trial", "mechanic"):
+            words, box = self.v2 / "words" / role, self.svc / "bus" / role
+            self.assertIn(f"{words}/user:{box}/user", made["rw"])
+            self.assertIn(f"{words}/user-state:{box}/user-state", made["ro"])
+        self.assertNotIn("words/other", " ".join(made["rw"]))
 
 
 class UsageDb(Row):

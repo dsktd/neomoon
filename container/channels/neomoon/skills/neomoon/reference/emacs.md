@@ -13,7 +13,9 @@ its own, `claude-emacs-b` for dev (same mounts, `NEOMOON_SLOT=<id>`, no GNU Emac
 `neom container start|stop|restart editor` covers them all). Their `only`
 file is `editor` in both containers; their sockets work from every container through the shared
 `~/claude`. From the manager you cannot start or restart either; on the host:
-`podman exec claude-emacs claude-services restart <name>`. `neom editor use <slot>|gnu` on the
+`podman exec claude-emacs claude-services restart <name>`. A slot whose `only` says `2.0` runs in a sandbox on the host
+instead (`docs/operating.md`, "An editor slot in 2.0"): same folder and socket, no container, no Nix daemon and no
+`claude-services`; the user restarts it with `service.py <service>`. `neom editor use <slot>|gnu` on the
 host persists the choice, `container/editor-socket` resolves it for every entry point (host frames,
 `neomoond rpc call`, the MCP emacs tools). Calls never fall back to the other daemon: a chosen daemon that
 does not answer fails them (`~/claude/.services/editor/log`, a failed doctor row, which also names the

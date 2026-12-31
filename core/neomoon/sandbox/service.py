@@ -1,15 +1,21 @@
-# python3 -I service.py <service> [start | stop | spec <folder>]: on the host, a service of the manager's container that 2.0
-# runs in a sandbox instead. `start` hands it over: the container's copy is stopped only once the new one has said that it
-# can work, and runs on if it cannot. On a service that 2.0 has it is a restart, with a new spec. `stop` gives it back.
-# `spec` only makes the spec, for a container (`neomoon start --plain`).
+# python3 -I service.py <service> [start | stop | spec <folder>]: on the host, a service of a container that 2.0 runs in a
+# sandbox instead: one of the manager's container, or an editor slot, by the name of its folder (claude-neomacs-b is dev).
+# `start` hands it over: the container's copy is stopped only once the new one has said that it can work, and runs on if it
+# cannot. On a service that 2.0 has it is a restart, with a new spec. `stop` gives it back. `spec` only makes the spec, for a
+# container (`neomoon start --plain`).
 #
 # Which side has it is said by the service's `only` file, and service.sh keeps a second copy from running. A service that
-# moves needs a function here that names its folders, and a `run` that knows the word `check`. Needs
+# moves needs a function here that names its folders, and a `run` that knows the word `check`. An editor has taken its turn
+# only once its daemon answers on its socket; its open frames close. Needs
 # programs.neomoon.v2Trial (docs/operating.md), and runs from a generation as trial.py does.
 
 import fcntl
+import functools
+import importlib.machinery
+import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,8 +30,14 @@ from trial import CLAUDE, CONTAINERS, LAUNCHER, SERVICES, STATE, V2, clone_of, p
 
 del sys.path[:2]
 
+# what asks an editor's daemon whether it is up, at each of its starts; a program without a suffix
+_loader = importlib.machinery.SourceFileLoader("start_watch", str(LAUNCHER / "container/start-watch"))
+start_watch = importlib.util.module_from_spec(importlib.util.spec_from_loader("start_watch", _loader))
+_loader.exec_module(start_watch)
+
 SIDE = "2.0"
 PATIENCE = 60  # seconds for the new copy to say that it can work
+ANSWER = 90  # for an editor's daemon to answer: more than start-watch gives it, which then has written down what it waits for
 
 
 def follows(name):
@@ -153,14 +165,112 @@ def scheduler(base):
     }
 
 
+def gpu():
+    """The device nodes that this host has of what an editor draws with, and what mesa reads about them."""
+    nodes = [str(path) for path in (Path("/dev/dri"), Path("/dev/udmabuf")) if path.exists()]
+    cards = {str(link.resolve()) for link in Path("/sys/class/drm").glob("renderD*/device")}
+    return nodes, ["/sys/dev/char", *sorted(cards)] if cards else []
+
+
+def editor(slot, base):
+    """An editor slot. Unlike a role it has all of ~/claude, as its container had, and what else that was given: the user's
+    words, the secrets they type, their display and session bus. Not the roles' Claude state. Its packages are read-only."""
+    config, home = trial.config(), Path.home()
+    if not (config / "editor").exists():
+        sys.exit(
+            f"no {config}/editor, from which 2.0 runs an editor: `just home` brings it, with v2Trial.enable and neomacs on in "
+            'programs.neomoon (docs/operating.md, "The editor\'s packages")'
+        )
+    packages = (config / "editor").resolve()
+    # as long as the spec names them, also when the home generation that brought them is gone
+    run("nix-store", "--realise", packages, "--add-root", base / "editor")
+    own = SERVICES / slot["service"]
+
+    # what the manager's container starts is not to be written; each folder on the way is a mount too, so none can be moved away
+    runs = [file for file in sorted(SERVICES.glob("*/run")) if file.is_file() and not file.is_symlink()]
+    runs = [file for file in runs if not file.parent.is_symlink()]
+    rw = [real(CLAUDE), real(SERVICES), *(file.parent for file in runs)]
+    ro = [f"{LAUNCHER}/container:/opt/neomoon", *runs]
+    # THE NIX DAEMON would go here, for the projects' environments and language servers: /nix/var/nix/daemon-socket. The
+    # user has not decided on it (tracker 288), and through it whatever runs in here could build as the user
+    ro.append("/nix/store")
+
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    display, words = runtime / "claude-wayland.d", home / ".local/state/neomoon/words"
+    secrets, mirror = home / ".local/share/claude-secrets/inbox", home / ".local/state/neomoon-term/mirror"
+    for folder in (display, words, secrets, mirror):
+        folder.mkdir(parents=True, exist_ok=True)
+    for folder in (secrets, secrets.parent):
+        folder.chmod(0o700)
+    rw.append(f"{secrets}:/run/claude-secrets")
+    ro += [f"{display}:/run/claude-wayland.d", f"{words}:/run/neomoon-words", mirror]
+    env = {}
+    bus = runtime / "homun-bus"  # the filtered session bus, which the launcher makes
+    if bus.is_dir():
+        ro.append(f"{bus}:/run/neomoon-bus")
+        env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/run/neomoon-bus/bus"
+
+    # the words to a role of 2.0 lie outside ~/claude, over the bus's (run.nu, `v2-words-mounts`)
+    files = sorted((config / "roles").glob("*.json"))
+    declared = {file.stem for file in files if trial.manifest(file.stem).get("session", {}).get("v2")}
+    marked = {path.name for path in (V2 / "moved").glob("*")}
+    for role in sorted(declared | marked):
+        for name, kind in (("user", rw), ("user-state", ro)):
+            said, box = V2 / "words" / role / name, SERVICES / "bus" / role / name
+            for folder in (said, box):
+                folder.mkdir(parents=True, exist_ok=True)
+            kind.append(f"{real(said)}:{real(box)}")
+
+    # what the host's configuration says, as in a container
+    shutil.copyfile(editor_slots.screen_file(), base / "screen.json")
+    ro.append(f"{base}/screen.json:{editor_slots.MOUNT}")
+    ro += [f"{file.resolve()}:/run/neomoon-roles/{file.name}" for file in files]
+    for file, place in ((trial.HOST_CONFIG, "claude-config"), (home / ".config/claude/agent.json", "claude-agent")):
+        if file.exists():
+            ro.append(f"{file.resolve()}:/run/{place}.json")
+    # by this file the launcher's programs know that they are not on the host
+    (base / "nothing").touch()
+    ro.append(f"{base}/nothing:/run/.containerenv")
+    # its programs come from the checkout, as its Elisp does; a generation has only container/
+    checkout = CLAUDE / "_tools/neomoon"
+    if trial.host_config().get("manager") is False:
+        env["NEOMOON_SPEAKER"] = "mechanic"
+    devices, about = gpu()
+    return {
+        "ro": [str(entry) for entry in ro + about],
+        "rw": [str(entry) for entry in dict.fromkeys(rw)],
+        "devices": devices,
+        # it had none in its container
+        "limits": {"memory": "infinity", "tasks": 4096, "cpus": f"0-{os.cpu_count() - 1}"},
+        "run": HERE / "editor.sh",
+        "env": env
+        | trial.cargo([CLAUDE])
+        | trial.author("editor", "editor@claude-editor.invalid")
+        | {
+            "CLAUDE_ROLE": "editor",
+            "COLORTERM": "truecolor",
+            "NEOMOON_EDITOR": str(packages),
+            "NEOMOON_LAUNCHER": str(checkout if (checkout / "bin").is_dir() else LAUNCHER),
+            "NEOMOON_ROLES_DIR": "/run/neomoon-roles",
+            "NEOMOON_ROOT": str(CLAUDE),
+            "NEOMOON_SLOT": slot["id"],
+            "NEOMOON_SLOT_DIR": str(own),
+            "NEOMOON_TASK_WHERE": "editor",
+            "NEOMOON_TERM_MIRROR": str(mirror),
+        },
+    }
+
+
 ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler}
+SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
+ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()}
 
 
 def spec(name, base, mode):
     """The test role's spec with the service in claude's place, beside role.json: one that runs is in use."""
     base.mkdir(parents=True, exist_ok=True)
     file = base / "role.json.new"
-    run("sh", HERE / "test-role.sh", base, mode, PROGRAM="1", PACKAGES="runtime util-linux", SPEC=str(file))
+    run("sh", HERE / "test-role.sh", base, mode, PROGRAM="1", PACKAGES="runtime util-linux gawk procps", SPEC=str(file))
     made = json.loads(file.read_text())
     for key in ("claude", "model", "prompt"):
         made.pop(key, None)
@@ -168,16 +278,21 @@ def spec(name, base, mode):
     made["ro"] = [entry for entry in made["ro"] if not entry.endswith(":/opt/claude")]
     more = ROWS[name](base)
     made["ro"] += more.pop("ro") + [f"{real(HERE / 'service.sh')}:/opt/service.sh"]
+    program = f"/opt/neomoon/services/{name}/run"
+    if "run" in more:  # one of its own
+        made["ro"].append(f"{real(more.pop('run'))}:/opt/run.sh")
+        program = "/opt/run.sh"
     made["rw"] = more.pop("rw")
     made["links"]["/usr/bin/env"] = str(Path(made["tools"]["cat"]).with_name("env"))
     made["env"]["PATH"] = f"/opt/neomoon/shims:{made['env']['PATH']}"
+    made["env"] |= more.pop("env", {})
     home = base / "home/claude"
     if not home.is_symlink():
         home.parent.mkdir(exist_ok=True)
         home.symlink_to(CLAUDE)
     made |= {
         "role": name,
-        "program": ["/bin/sh", "/opt/service.sh", str(SERVICES / name), f"/opt/neomoon/services/{name}/run"],
+        "program": ["/bin/sh", "/opt/service.sh", str(SERVICES / name), program],
     }
     file.write_text(json.dumps(made | more, indent=2) + "\n")
     return file
@@ -204,60 +319,115 @@ def locked(turn):
     return True
 
 
-def container(verb, name):
-    """Ask the manager's container; one that is down runs nothing, and goes by `only` when it starts."""
-    ps = ["podman", "ps", "--filter", "name=^claude-manager$", "--format", "{{.Names}}"]
+def home(name):
+    """The container that has the service when 2.0 has not, and what `only` says then."""
+    return (SLOTS[name]["container"], "editor") if name in SLOTS else ("claude-manager", None)
+
+
+def is_down(name):
+    ps = ["podman", "ps", "--filter", f"name=^{home(name)[0]}$", "--format", "{{.Names}}"]
     shown = subprocess.run(ps, stdout=subprocess.PIPE, text=True)
-    if shown.returncode == 0 and not shown.stdout.strip():
-        return True
-    return subprocess.run(["podman", "exec", "claude-manager", "claude-services", verb, name]).returncode == 0
+    return shown.returncode == 0 and not shown.stdout.strip()
+
+
+def container(verb, name):
+    """Ask its container; one that is down runs nothing, and goes by `only` when it starts."""
+    return is_down(name) or subprocess.run(["podman", "exec", home(name)[0], "claude-services", verb, name]).returncode == 0
+
+
+def belongs(name, side):
+    """Write whose the service is; None is the manager's container."""
+    only = real(SERVICES / name) / "only"
+    if side is None:
+        only.unlink(missing_ok=True)
+        return
+    only.with_name("only.new").write_text(f"{side}\n")
+    only.with_name("only.new").replace(only)
+
+
+def frames(name):
+    if name in SLOTS:
+        slot = SLOTS[name]["name"]
+        print(f"the open frames of the editor {slot} close now; `neom emacs {slot}` opens one again", flush=True)
+
+
+def log_from(log, size):
+    """The log since it had this size, from the start of 2.0's last copy on; empty before that. The container's copy may still
+    write how it ended."""
+    text = log.read_bytes() if log.exists() else b""
+    text = text[size if len(text) >= size else 0 :].decode(errors="replace")
+    return text[text.rfind("claude-services: starting ") :] if "claude-services: starting " in text else ""
 
 
 def start(name):
     own = real(SERVICES / name)
     if not own.is_dir():
-        sys.exit(f"no {own}: the manager's container makes it")
-    only, pid, ready = own / "only", own / "pid", own / "ready"
+        sys.exit(f"no {own}: {home(name)[0]} makes it")
+    only, pid, ready, log = own / "only", own / "pid", own / "ready", own / "log"
     neomoon, base = program(), V2 / "services" / name
     new = spec(name, base, "unit")
+    size = log.stat().st_size if log.exists() else 0
+
+    def ended():
+        return re.search("^claude-services: exit ", log_from(log, size), re.M)
+
+    def answers():
+        return start_watch.answers(str(own / "socket"), start_watch.ASK)
+
     with open(own / "turn", "a") as turn:
         # the new copy waits for this lock, so that both are never at work
         theirs = said(only) != SIDE or said(pid) not in ("", SIDE)
         if theirs and not locked(turn):
             sys.exit(f"2.0 runs {name}, though its files say otherwise: `service.py {name} stop` first")
         ready.unlink(missing_ok=True)
+        if not theirs:
+            frames(name)
         run(neomoon, "start", STATE, name, new.with_name("role.json"), "--new", new)
         failed = None if wait(ready.exists, PATIENCE) else "it cannot work there"
         if theirs and not failed:
-            only.with_name("only.new").write_text(f"{SIDE}\n")
-            only.with_name("only.new").replace(only)
+            frames(name)
+            belongs(name, SIDE)
             if container("stop", name):
                 pid.unlink(missing_ok=True)
             else:
-                only.unlink()
+                belongs(name, home(name)[1])
                 failed = "the container's copy does not stop"
-    if not failed and not wait(lambda: said(pid) == SIDE, PATIENCE):
+    if not failed and not wait(lambda: said(pid) == SIDE or ended(), PATIENCE):
         failed = "it did not take its turn"
+    if not failed and name in SLOTS:
+        wait(lambda: answers() or ended(), ANSWER)
+        if ended():
+            failed = "its daemon ended before it answered"
+        elif not answers():
+            failed = f"its daemon does not answer on its socket after {ANSWER} s"
     if failed:
         print(f"{name}: {failed}; back to the container (why: journalctl --user -u 'neomoon-{name}-*' -n 20)", file=sys.stderr)
+        for line in log_from(log, size).splitlines()[-5:]:
+            print(f"  {line}", file=sys.stderr)
         stop(name)
         sys.exit(1)
     print(f"2.0 runs {name}; `service.py {name} stop` gives it back")
 
 
 def stop(name):
-    own = real(SERVICES / name)
+    own, (its, side) = real(SERVICES / name), home(name)
     # one that has no run is refused, which the lock then says better
     subprocess.run([str(program()), "stop", str(STATE), name])
     with open(own / "turn", "a") as turn:
         if not wait(lambda: locked(turn), PATIENCE):
             sys.exit(f"2.0's copy of {name} still runs: nothing is changed")
-        (own / "only").unlink(missing_ok=True)
+        belongs(name, side)
         if said(own / "pid") == SIDE:
             (own / "pid").unlink()
+    if is_down(name):
+        word = f"editor-{SLOTS[name]['name']}" if name in SLOTS else "manager"
+        print(
+            f"{name} is {its}'s again, which is down: the host service starts it within a minute, or `neom container start {word}`"
+        )
+        return
     if not container("start", name):
-        sys.exit(f"the container does not start {name}: claude-services logs {name} there")
-    print(f"the manager's container has {name}")
+        sys.exit(f"{its} does not start {name}: claude-services logs {name} there")
+    print(f"{its} has {name}")
 
 
 def main(*args):
@@ -267,8 +437,11 @@ def main(*args):
     if verb == "spec":
         new = spec(args[0], Path(args[2]).absolute(), "plain")
         print(f"spec: {new.replace(new.with_name('role.json'))}")
+    elif verb == "stop":
+        frames(args[0])
+        stop(args[0])
     else:
-        {"start": start, "stop": stop}[verb](args[0])
+        start(args[0])
 
 
 if __name__ == "__main__":
