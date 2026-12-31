@@ -314,8 +314,11 @@ drawn, few are read."
 
 (define-error 'neomoon-transcript-blocks-bad "A message component does not read")
 
-(defconst neomoon-transcript-blocks-languages '("status" "result" "choice" "steps" "compare" "progress")
-  "The fence languages this module draws.")
+(defconst neomoon-transcript-blocks-languages
+  '(("status" . neomoon-transcript--blocks-status) ("result" . neomoon-transcript--blocks-result)
+    ("choice" . neomoon-transcript--blocks-choice) ("steps" . neomoon-transcript--blocks-steps)
+    ("compare" . neomoon-transcript--blocks-compare) ("progress" . neomoon-transcript--blocks-progress))
+  "The fence languages this module draws, each with its function.")
 
 (defconst neomoon-transcript--blocks-marks
   '((done "✓" neomoon-status-ok) (run "▸" neomoon-status-run) (queued "·" neomoon-time)
@@ -415,11 +418,9 @@ drawn, few are read."
 (defun neomoon-transcript-blocks-render (lang body)
   "The drawn component of the fence LANG with BODY, or nil when LANG is not one.
 Signals `neomoon-transcript-blocks-bad' when the block does not read."
-  (when (member lang neomoon-transcript-blocks-languages)
-    (if (equal lang "progress") (neomoon-transcript--blocks-progress body)
-      (let ((forms (neomoon-transcript-blocks-forms body)))
-        (when (null forms) (signal 'neomoon-transcript-blocks-bad (list "empty")))
-        (funcall (intern (concat "neomoon-transcript--blocks-" lang)) forms)))))
+  (when-let* ((draw (cdr (assoc lang neomoon-transcript-blocks-languages))))
+    (funcall draw (if (equal lang "progress") body
+                    (or (neomoon-transcript-blocks-forms body) (signal 'neomoon-transcript-blocks-bad (list "empty")))))))
 
 
 ;;;; Inline
@@ -1194,7 +1195,7 @@ The image itself takes no click: so large a target is hit by accident."
 (defun neomoon-transcript-inline-fence (lang body)
   "The drawn fence LANG with BODY, or nil.
 It draws a message component, a widget block, a fold, or code in its colours."
-  (if (not (or (member lang neomoon-transcript-blocks-languages) (member lang '("widgetry" "more"))))
+  (if (not (or (assoc lang neomoon-transcript-blocks-languages) (member lang '("widgetry" "more"))))
       (when-let* (((not (string-blank-p lang))) (code (neomoon-command-code lang body)))
         (mapconcat (lambda (l) (add-face-text-property 0 (length l) 'neomoon-code t l) l) (split-string code "\n") "\n"))
     (condition-case err
