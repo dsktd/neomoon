@@ -276,6 +276,7 @@ def take_in(base):
     checkout = CLAUDE / "_tools/neomoon"
     if not (checkout / ".git").exists():
         sys.exit(f"no checkout in {checkout}: there is nothing to take in to")
+    clone = clone_of(checkout)
     joins = CLAUDE / "operator/joins"  # where the operator's sandbox has them
     joins.mkdir(parents=True, exist_ok=True)
     own, queue, metrics, mechanic = ours("take-in", "neomoon/merge-queue", "metrics", "mechanic")
@@ -291,10 +292,11 @@ def take_in(base):
     return {
         "ro": [f"{LAUNCHER}/container:/opt/neomoon", f"{LAUNCHER}:/opt/launcher", *(str(real(path)) for path in ro), *masks],
         "rw": [str(real(path)) for path in (own, queue, metrics, mechanic, joins, checkout)]
-        + bare_of_settings(base, clone_of(checkout)),
+        + bare_of_settings(base, clone),
         "store": "bubblewrap diffutils which",
         "links": {"/var/tmp": "/tmp"},  # where the editor's check works
         "env": {
+            "GIT_COMMON_DIR": str(clone),  # not where a worktree's own data says, which a role can write
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_CONFIG_NOSYSTEM": "1",
             "NEOMOON_GATE": "/opt/launcher/core/neomoon/sandbox/gate.py",

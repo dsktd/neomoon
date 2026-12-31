@@ -18,6 +18,7 @@ def main(tree, *more):
     walls += ["--new-session", "--ro-bind", "/", "/", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", "/nix", "/nix"]
     walls += ["--proc", "/proc"]  # its own processes: the sandbox of a Nix build looks for them there
     walls += ["--tmpfs", (HOME / "claude/.services").resolve()]
+    walls += ["--unsetenv", "GIT_COMMON_DIR"]  # what it runs may make repositories of its own
     if tree != "help":
         tree = Path(tree).resolve()  # the link to it is in the home that is covered
         if tree.parents[1].name == "joins":  # never the checkout, which it is given too; git goes where the file .git says

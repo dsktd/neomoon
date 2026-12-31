@@ -978,6 +978,16 @@ class TakeIn(Row):
         self.assertFalse((self.claude / "operator/joins/desktop").exists())
         self.assertFalse((self.svc / "mechanic/lease").exists())
 
+        # nor where a role has the checkout's own data in the clone name another place for them
+        (self.work / "three").touch()
+        self.commit("three")
+        self.git(self.checkout, "-c", "core.hooksPath=/dev/null", "fetch", "-q", self.work, "+main:refs/remotes/hosts/desktop")
+        shutil.copytree(self.clone, ran.parent / "other.git")
+        (self.clone / "worktrees/neomoon/commondir").write_text(f"{ran.parent}/other.git\n")
+        ran.unlink(missing_ok=True)
+        self.assertIn("desktop", self.take().stderr)
+        self.assertFalse(ran.exists(), ran.exists() and ran.read_text())
+
     def test_a_conflict_is_seen_under_operator(self):
         if not shutil.which("bwrap") or not shutil.which("neomoond"):
             self.skipTest("no bwrap or no neomoond")
