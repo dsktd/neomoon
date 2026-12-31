@@ -347,7 +347,7 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, alone=False):
         + [f"{LAUNCHER}/container:/opt/neomoon", settings(base, "low")],
         "rw": list(dict.fromkeys(str(p) for p in rw)),
         "limits": {"memory": "16G", "tasks": 4096, "cpus": f"0-{max(1, os.cpu_count() // 2) - 1}"},
-        "env": {"CLAUDE_ROLE": role, "NEOMOON_ROLE": role} | cargo(rw) | env,
+        "env": {"CLAUDE_ROLE": role, "NEOMOON_ROLE": role} | cargo(rw) | git_settings() | env,
         "path": [
             "/opt/neomoon/shims",
             "/opt/neomoon/cmd",
@@ -370,6 +370,16 @@ def cargo(rw):
         "CARGO_BUILD_TARGET_DIR": f"{out}/target",
         "CARGO_PROFILE_DEV_DEBUG": "line-tables-only",
     }
+
+
+def git_settings(**more):
+    """A worktree that is not in a role's sandbox is not gone. git takes it for that, and what it runs by itself after a commit
+    would drop its entry, and later the commits that only the entry holds. `never` alone still drops one without an index."""
+    git = {"gc.worktreePruneExpire": "never", "maintenance.worktree-prune.auto": "0"} | more
+    env = {"GIT_CONFIG_COUNT": str(len(git))}
+    for n, (key, value) in enumerate(git.items()):
+        env |= {f"GIT_CONFIG_KEY_{n}": key, f"GIT_CONFIG_VALUE_{n}": value}
+    return env
 
 
 def author(name, email):
@@ -472,11 +482,8 @@ def manager(base):
     name, email = (
         subprocess.run([*ask, key], capture_output=True, text=True).stdout.strip() for key in ("user.name", "user.email")
     )
-    # a new branch would write its upstream into the settings, and worktrees that are not in here are not gone
-    git = {"branch.autoSetupMerge": "false", "gc.worktreePruneExpire": "never"}
-    env = {"GIT_CONFIG_COUNT": str(len(git))}
-    for n, (key, value) in enumerate(git.items()):
-        env |= {f"GIT_CONFIG_KEY_{n}": key, f"GIT_CONFIG_VALUE_{n}": value}
+    # a new branch would write its upstream into the settings
+    env = git_settings(**{"branch.autoSetupMerge": "false"})
     host = CLAUDE / "CLAUDE.md"  # what is true on this host alone
     return moved(
         "manager",

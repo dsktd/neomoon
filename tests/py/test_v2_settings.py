@@ -151,6 +151,21 @@ class Custom(unittest.TestCase):
         none = {"rw": [], "ro": [], "fixed": [], "masks": [], "texts": [], "env": {}}
         return self.trial.moved("mechanic", self.base, **none)
 
+    def test_a_worktree_that_a_role_does_not_see_keeps_its_entry(self):
+        clone, seen, unseen = (self.home / name for name in ("clone.git", "seen", "unseen"))
+        env = os.environ | self.moved()["env"] | self.trial.author("t", "t@t.invalid")
+
+        def git(*args):
+            subprocess.run(["git", *map(str, args)], env=env, check=True, capture_output=True)
+
+        git("init", "-q", "--bare", "-b", "main", clone)
+        git("-C", clone, "worktree", "add", "-q", "--orphan", "-b", "main", seen)
+        git("-C", seen, "commit", "-q", "--allow-empty", "-m", "one")
+        git("-C", seen, "worktree", "add", "-q", "--detach", "--no-checkout", unseen)
+        unseen.rename(self.home / "elsewhere")
+        git("-C", seen, "maintenance", "run", "--auto")  # as after a commit
+        self.assertTrue((clone / "worktrees/unseen").is_dir())
+
     def test_a_shipped_role_reaches_the_ports_of_the_hosts_services_alone(self):
         with mock.patch.dict(os.environ):
             os.environ.pop("NEOMOON_CONFIG", None)
