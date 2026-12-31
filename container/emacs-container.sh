@@ -61,7 +61,9 @@ start_other() {
 	(
 		if [ "$slot" != b ]; then
 			until [ -e "$neo-b/run" ]; do sleep 5; done
-			mkdir -p "$dir" && cp -f "$neo-b/run" "$neo-b/only" "$dir/" || exit
+			mkdir -p "$dir" && cp -f "$neo-b/run" "$dir/" || exit
+			# b itself may be with 2.0, and so may this one
+			[ "$(cat "$dir/only" 2>/dev/null)" = 2.0 ] || echo editor >"$dir/only"
 			if [ -e "$neo/disabled" ]; then : >"$dir/disabled"; else rm -f "$dir/disabled"; fi
 		fi
 		[ -e "$dir/disabled" ] && exit

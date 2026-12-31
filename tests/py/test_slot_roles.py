@@ -89,6 +89,11 @@ class SlotRoles(unittest.TestCase):
         self.assertEqual(tree_of("claude-neomacs-calm", calm={"code": "good"}), "good")
 
     def test_the_container_of_an_added_slot_copies_the_script_and_starts_it(self):
+        for before, after in ((None, "editor\n"), ("2.0\n", "2.0\n")):  # what 2.0 has stays with it
+            with self.subTest(before):
+                self.added_slot(before, after)
+
+    def added_slot(self, before, after):
         with tempfile.TemporaryDirectory() as tmp:
             services = Path(tmp, "claude/.services")
             for d in ("claude-neomacs", "claude-neomacs-b"):
@@ -96,6 +101,9 @@ class SlotRoles(unittest.TestCase):
             (services / "claude-neomacs/bin").write_text("")
             (services / "claude-neomacs-b/run").write_text("#!/bin/sh\n")
             (services / "claude-neomacs-b/only").write_text("editor\n")
+            if before:
+                (services / "claude-neomacs-scratch").mkdir()
+                (services / "claude-neomacs-scratch/only").write_text(before)
             Path(tmp, "bin").mkdir()
             stub = Path(tmp, "bin/claude-services")
             stub.write_text(f'#!/bin/sh\n[ "$1" != start ] || echo "$2" >>{tmp}/started\n')
@@ -110,7 +118,7 @@ class SlotRoles(unittest.TestCase):
                         break
                     time.sleep(0.05)
                 self.assertEqual(started.read_text(), "claude-neomacs-scratch\n")
-                self.assertEqual((services / "claude-neomacs-scratch/only").read_text(), "editor\n")
+                self.assertEqual((services / "claude-neomacs-scratch/only").read_text(), after)
                 self.assertTrue((services / "claude-neomacs-scratch/run").exists())
             finally:
                 p.terminate()

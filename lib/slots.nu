@@ -51,11 +51,16 @@ export def role-key [slot: record]: nothing -> string {
     if $slot.name == (load | first | get name) { "editor" } else { $"editor-($slot.id)" }
 }
 
-# Whether the slot's container is kept up: the first always; another unless its service, or the
-# first's (which it follows, container/emacs-container.sh), carries a `disabled` marker
+# Whether 2.0 runs the slot's daemon in a sandbox on the host (core/neomoon/sandbox/service.py)
+export def on-v2 [slot: record]: nothing -> bool {
+    (try { open --raw (services | path join $slot.service only) | str trim } catch { "" }) == "2.0"
+}
+
+# Whether the slot's container is kept up: the first always (the gateway runs there); another unless 2.0 runs
+# the slot or its service, or the first's (which it follows, container/emacs-container.sh), carries a `disabled` marker
 export def enabled [slot: record]: nothing -> bool {
     let first = load | first
-    $slot.name == $first.name or not ([$slot.service $first.service] | any {|s| services | path join $s disabled | path exists })
+    $slot.name == $first.name or not ((on-v2 $slot) or ([$slot.service $first.service] | any {|s| services | path join $s disabled | path exists }))
 }
 
 # {role, name} of each slot's container that is kept up

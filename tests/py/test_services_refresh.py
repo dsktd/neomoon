@@ -71,6 +71,17 @@ class ServicesTest(unittest.TestCase):
         self.assertEqual((self.r / "svc/c/app.py").read_text(), "v2\n")
         self.assertEqual((self.r / "svc/c/state.json").read_text(), "{}")
 
+    def test_install_bundled_leaves_what_2_0_has_with_it(self):
+        self.bundle("c", "v1\n")
+        (self.r / "bundled/c/only").write_text("editor\n")
+        self.cs("install-bundled")
+        only = self.r / "svc/c/only"
+        self.assertEqual(only.read_text(), "editor\n")
+        for side, after in (("2.0\n", "2.0\n"), ("manager\n", "editor\n")):
+            only.write_text(side)
+            self.cs("install-bundled")
+            self.assertEqual(only.read_text(), after)
+
     def test_install_bundled_leaves_host_owned_service_alone(self):
         self.bundle("b", "new\n")
         (self.r / "svc/b/app.py").write_text("mine\n")

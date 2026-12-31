@@ -90,12 +90,14 @@ def without-session [seat: record]: nothing -> record {
 }
 
 # A container that runs the services and no session (none on this host, or 2.0 runs it) is healthy while their supervisor runs
-def services-health [seat: record]: nothing -> record {
-    $seat | upsert manifest.health "grep -qa '[r]unsvdir' /proc/[0-9]*/cmdline"
-}
+const SERVICES_HEALTH = "grep -qa '[r]unsvdir' /proc/[0-9]*/cmdline"
+def services-health [seat: record]: nothing -> record { $seat | upsert manifest.health $SERVICES_HEALTH }
 
 # The primary role's container: the one a bare `neom` attaches to
 def manager []: nothing -> record { role-containers | get $roles.PRIMARY }
+
+# Where a container finds the filtered session bus of the host
+const NOTIFY_DST = "/run/homun-bus"
 
 # Neomoon's editor: not a role (no session, no manifest). Each slot of lib/slots.nu has a container of
 # its own, `editor` here for the first and `editor-<id>` for another (CLAUDE_ROLE is `editor` inside
@@ -808,7 +810,7 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
 
         ...(ask-mounts $role)
 
-        ...(if $notify_socket == null { [] } else { [{src: $notify_socket, dst: /run/homun-bus, mode: rw}] })
+        ...(if $notify_socket == null { [] } else { [{src: $notify_socket, dst: $NOTIFY_DST, mode: rw}] })
         # Read-only: a client connects to the socket through it, and nothing in a container can put a
         # socket of its own where the others (and the next start of the editor) look for the display
         ...(if $wayland_socket == null { [] } else { [{src: $wayland_socket, dst: /run/claude-wayland.d, mode: ro}] })
@@ -835,7 +837,7 @@ def plan [role: record, notify_socket: any, wayland_socket: any]: nothing -> rec
         ...(roles v2-marked | if ($in | is-empty) { [] } else { [--env $"NEOMOON_ON_V2=($in | str join ' ')"] })
         ...$shape.env
         ...(host_timezone | if $in == null { [] } else { [--env $'TZ=($in)'] })
-        ...(if $notify_socket == null { [] } else { [--env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/homun-bus/bus] })
+        ...(if $notify_socket == null { [] } else { [--env $"DBUS_SESSION_BUS_ADDRESS=unix:path=($NOTIFY_DST)/bus"] })
 
         ...($mounts | each {|m| $'--volume=($m.src):($m.dst):($m.mode)' })
         ...$shape.volumes
@@ -876,6 +878,7 @@ def health [role: record]: nothing -> list<string> {
         # Another slot's container has its own daemon alone (no GNU Emacs). In the first's either
         # daemon answering is healthy: GNU Emacs, the backup, is off by default and its profile then
         # not there, so a slot is asked with the client beside its own Neomacs (the file `bin`)
+        if (slots on-v2 (slots by-service $role.service)) { return (health {manifest: {health: $SERVICES_HEALTH}}) }
         let dir = $"(root)/.services/($role.service)"
         let slot = $"\"$\(dirname \"$\(cat ($dir)/bin)\")/neomacsclient\" -s ($dir)/socket -e t"
         if $role.service != (slots load | first | get service) { $slot } else { $"($slot) || /nix/var/nix/profiles/emacs/bin/emacsclient -s (root)/.services/emacs/socket -e t" }
@@ -1389,7 +1392,7 @@ def home-status []: nothing -> string {
     let health = if $counts == null { "doctor:     unavailable" } else { $"doctor:     ($counts.ok) ok, ($counts.warn) warn, ($counts.fail) fail" }
     let running = {|name| try { if (is-running $name) { "running" } else { "stopped" } } catch { "unknown" } }
     [
-        $"containers: manager (do $running $NAME), (slots load | each {|s| $'(slots role-key $s | str replace '-' ' ') (do $running $s.container)' } | str join ', ')"
+        $"containers: manager (do $running $NAME), (slots load | each {|s| $'(slots role-key $s | str replace '-' ' ') (if (slots on-v2 $s) { 'on 2.0' } else { do $running $s.container })' } | str join ', ')"
         $"editor:     (do $check .editor | str replace -r ' \(.*' '')"
         $"version:    pin (if $pinned == '' { '-' } else { $pinned })"
         $health
@@ -1453,6 +1456,10 @@ def role-targets [word: string]: nothing -> list<record> {
     if $key not-in ($seated | columns) {
         let slot_words = slots names | each {|n| $"editor-($n)" }
         error make {msg: $"no container for '($word)'; one of: manager, editor, ($slot_words | str join ', '), (side-roles | reject ...(editor-keys) | columns | str join ', ')"}
+    }
+    # its container would only stand idle beside the sandbox
+    for s in (slots load | where {|s| (slots role-key $s) == $key and (slots on-v2 $s) }) {
+        error make {msg: $"2.0 runs the editor ($s.name), not its container; `service.py ($s.service) stop` gives it back \(docs/operating.md, \"An editor slot in 2.0\"\)"}
     }
     [($seated | get $key)]
 }
@@ -1520,6 +1527,7 @@ def --env "main container stop" [role?: string, --force] {
 def --env "main container restart" [role?: string, --with-editor, --when-changed, --no-gate, --force] {
     cli {
         let only = editor-word ($role | default all)
+        if $only not-in [all (first-key)] and ($only | str starts-with "editor-") { role-targets $only | ignore }
         let valid = [all manager editor (first-key) ...(enabled-roles | get role)] | uniq
         if $only not-in $valid { error make {msg: $"'($only)' is not a container to restart; one of: ($valid | str join ', ')"} }
         let line = $"neom container restart ($only | if $in == all { '' } else { $in })" | str trim

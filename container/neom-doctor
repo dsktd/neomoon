@@ -277,6 +277,11 @@ def log-tails [names: list<string>]: nothing -> record {
     $tails
 }
 
+# How a service that does not run is started: by the side that has it
+def start-hint [name: string]: nothing -> string {
+    if (read-text (at $name only)) == "2.0" { $"2.0 has it, on the host: service.py ($name) start, or stop to give it back \(docs/operating.md\)" } else { $"in its container: claude-services start ($name)" }
+}
+
 def service-check [row: record, tail: list<string>]: nothing -> record {
     let log = at $row.name log
     let restartable = if (at $row.name only | path exists) { null } else { $row.name }
@@ -285,7 +290,7 @@ def service-check [row: record, tail: list<string>]: nothing -> record {
     # a project's service is on demand: its route wakes it
     if $row.state == stopped and (at $row.name project | path exists) { return (check Services $"service.($row.name)" $row.name ok "stopped, on demand" --open $log) }
     if $row.state != running {
-        return (check Services $"service.($row.name)" $row.name fail $"($row.state)($port)" $"claude-services start ($row.name) in its container; claude-services logs ($row.name)" --open $log --service $restartable)
+        return (check Services $"service.($row.name)" $row.name fail $"($row.state)($port)" $"(start-hint $row.name); claude-services logs ($row.name)" --open $log --service $restartable)
     }
     # The supervisor's own lines carry a time. An end it was asked for (its line since the run's
     # start) is no crash, whatever the code; a signal from elsewhere (-1) counts only when many.
@@ -596,7 +601,7 @@ def neomoon [p: record]: nothing -> list<record> {
     let which = if $editor == null {
         check Neomoon neomoon.editor "editor daemon" unknown "no call has chosen one yet (neom editor use shows the choice)"
     } else if $editor.using != $editor.want or ($editor.reason? | default "") != "" {
-        check Neomoon neomoon.editor "editor daemon" fail $"wanted ($editor.want), it does not answer: ($editor.reason)" $"start the service in its slot's container \(claude-emacs for the first slot\): claude-services restart ($editor.service? | default claude-neomacs); or choose the backup on purpose: neom editor use gnu" --open (at editor log)
+        check Neomoon neomoon.editor "editor daemon" fail $"wanted ($editor.want), it does not answer: ($editor.reason)" $"(start-hint ($editor.service? | default claude-neomacs)); or choose the backup on purpose: neom editor use gnu" --open (at editor log)
     } else {
         check Neomoon neomoon.editor "editor daemon" ok $"using ($editor.using) \(neom editor use <slot>|gnu)" --open (at editor log)
     }

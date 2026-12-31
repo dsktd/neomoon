@@ -7,6 +7,7 @@ use homuncfg.nu
 use hostcfg.nu
 use linger.nu
 use roles.nu
+use slots.nu
 
 const ROOT = path self | path dirname | path dirname
 const TRIAL = [core neomoon sandbox trial.py]
@@ -82,13 +83,15 @@ def newest []: nothing -> path {
 def --wrapped neomoon [...args: string] { ^(newest | path join bin neomoon) ...$args }
 
 # The newest generation's trial.py, which makes the role's session of what is in that generation
-export def trial [role: string, verb: string] {
+export def trial [role: string, verb: string] { sandbox trial.py $role $verb }
+
+def sandbox [file: string, name: string, verb: string] {
     let gen = newest
-    let script = $gen | path join share neomoon ...$TRIAL
+    let script = $gen | path join share neomoon ...($TRIAL | drop) $file
     if not ($script | path exists) {
         error make {msg: $"generation ($gen | path basename) of 2.0 has only the program and cannot make a sandbox: `neomoon-v2-add ($ROOT)`, then again"}
     }
-    ^python3 -I $script $role $verb
+    ^python3 -I $script $name $verb
 }
 
 def --wrapped ok [...cmd: string]: nothing -> bool { try { (run-external ($cmd | first) ...($cmd | skip 1) | complete).exit_code == 0 } catch { false } }
@@ -272,6 +275,8 @@ def undo [role: string, force: bool] {
 def screens [changed: list<string>] {
     print "screens: the editor closes and comes back; a phone drops out for a moment"
     neom container restart editor
+    # one that 2.0 has already gets them with a new sandbox
+    for s in (slots load | where {|s| slots on-v2 $s }) { sandbox service.py $s.service start }
     if "manager" not-in $changed and (not (roles has-manager) or "manager" in (roles on-v2)) {
         neom container restart manager --no-gate
     }

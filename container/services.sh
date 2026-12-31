@@ -286,6 +286,8 @@ install_bundled() {
 			case $(basename "$f") in
 				env) [ -e "$d/env" ] && continue ;;
 				disabled) [ -e "$d/.from-wrapper" ] && continue ;;
+				# 2.0 has it until it is given back (core/neomoon/sandbox/service.py)
+				only) [ "$(cat "$d/only" 2>/dev/null)" = 2.0 ] && continue ;;
 			esac
 			cp -f "$f" "$d/"
 		done

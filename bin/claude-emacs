@@ -47,6 +47,22 @@ def editor-ready [runs: string, dir: path]: nothing -> bool {
     false
 }
 
+# A frame of a slot that 2.0 runs, by the client of the packages it runs from. It may still be starting
+def v2-frame [slot: record, socket: path, frame: list<string>] {
+    let config = $env.XDG_CONFIG_HOME? | default ($env.HOME | path join .config)
+    let client = $config | path join neomoon editor neomacs bin neomacsclient
+    if not ($client | path exists) { fail --hold $"no ($client): `just home` brings 2.0's editor" }
+    mut said = ""
+    for _ in 1..60 {
+        let r = with-env {WAYLAND_DISPLAY: /run/claude-wayland.d/wayland-0} { ^$client -s $socket ...$frame | complete }
+        if $r.exit_code == 0 { return }
+        if $said == "" { print $"waiting for the editor ($slot.name), which 2.0 runs" }
+        $said = $r.stderr | str trim
+        sleep 1sec
+    }
+    fail --hold $"no frame after 1 min: ($said)\nWhy: ($socket | path dirname | path join log), and journalctl --user -u 'neomoon-($slot.service)-*'"
+}
+
 # Host side of `neom emacs`: a frame on the display (`-n -c`), once the editor is up
 def "main frame" [
     file?: path
@@ -97,6 +113,7 @@ def "main frame" [
         # (as its run script and `open` use them). The old hand-made service (a gpu.env there) has its
         # client built under ~/claude, run from the Manager's container.
         let dir = $socket | path dirname
+        if (slots on-v2 $slot) { v2-frame $slot $socket [-n -c ...$named ...$target]; return }
         let old = ($dir | path join gpu.env | path exists)
         let editor = $env.CLAUDE_CONTAINER? | default $slot.container
         let container = if $old { $env.CLAUDE_MANAGER_CONTAINER? | default claude-manager } else { $editor }
