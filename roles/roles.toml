@@ -14,7 +14,7 @@ model = "Opus, low effort; picks model and effort per subagent at spawn."
 may = "Read everything under ~/claude, spawn agents, update issues, merge reviewed branches, run services."
 never = "Implement larger changes itself, push or merge without the review pass, touch the host outside its mounts."
 reports = "To the user; status in the org tracker."
-profile = { "title" = "Manager", "looks_after" = "Your projects, the tracker, the agents that build", "go_to" = ["Work on any project", "What is open, and what comes next"], "stays_yours" = "Pushing, host commands, sign-ins" }
+profile = { "title" = "Assistant", "looks_after" = "Your projects, the tracker, the agents that build", "go_to" = ["Work on any project", "What is open, and what comes next"], "stays_yours" = "Pushing, host commands, sign-ins" }
 seat = { "kind" = "container", "name" = "claude-manager", "state" = "" }
 health = "grep -qa '[c]laude.--name' /proc/[0-9]*/cmdline && { [ ! -e /dev/shm/claude-scheduler/listener ] || [ -n \"$(find /dev/shm/claude-scheduler/listener -mmin -15)\" ]; }"
 restart = "none"

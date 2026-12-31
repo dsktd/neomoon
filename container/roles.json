@@ -16,7 +16,7 @@
     "never": "Implement larger changes itself, push or merge without the review pass, touch the host outside its mounts.",
     "reports": "To the user; status in the org tracker.",
     "profile": {
-      "title": "Manager",
+      "title": "Assistant",
       "looks_after": "Your projects, the tracker, the agents that build",
       "go_to": [
         "Work on any project",
