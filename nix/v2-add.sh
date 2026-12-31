@@ -1,16 +1,20 @@
 # neomoon-v2-add <checkout> [<commit>] | <store path>: add a generation to 2.0's trial
-# (docs/operating.md). A checkout is built as it is, or at <commit>. nix/v2-trial.nix sets
-# NEOMOON_V2_GENERATIONS, the folder the starter watches, above this text.
+# (docs/operating.md). A checkout is built as it is, or at <commit>; a launcher in the store
+# as the source it is. The flake's package `neomoon-v2-add`, which `neom move` runs too.
 usage() {
 	echo "usage: neomoon-v2-add <checkout> [<commit>] | <store path>" >&2
 	exit 2
 }
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then usage; fi
-gen=$NEOMOON_V2_GENERATIONS
+gen=$HOME/.local/state/neomoon-v2/generations
 case $1 in
 /nix/store/*)
+	if [ -f "$1/flake.nix" ]; then
+		installable="path:$1#neomoon-v2"
+	else
+		installable=$1
+	fi
 	[ $# = 1 ] || usage
-	installable=$1
 	;;
 *)
 	checkout=$(realpath -e -- "$1")
@@ -54,6 +58,14 @@ if [ ! -x "$store/bin/neomoon" ]; then
 	rm "$gen/roots/$n"
 	echo "no bin/neomoon in $store: not added" >&2
 	exit 1
+fi
+# one that the newest generation already is, and was not refused, is not added again
+newest=$(numbers "$gen" | head -n1)
+if [ -n "$newest" ] && [ "$(readlink "$gen/$newest")" = "$store" ] &&
+	{ [ ! -f "$gen/verdicts.json" ] || ! jq -e --arg n "$newest" '.bad // {} | has($n)' "$gen/verdicts.json" >/dev/null; }; then
+	rm "$gen/roots/$n"
+	echo "generation $newest is this one: $store"
+	exit 0
 fi
 ln -sfn "$store" "$gen/.new"
 mv -T "$gen/.new" "$gen/$n"
