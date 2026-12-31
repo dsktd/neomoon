@@ -91,15 +91,18 @@ is the one truth in both. While point is in the entry the transcript is writable
 draw keeps point and the undo (`neomoon-view-draw-function`). An app adds such an entry with `neomoon-transcript-input-functions`, takes over "go to
 the box" with `neomoon-talk-goto-functions` and keeps a region out of every shape with `neomoon-region-away`.
 
-`M-x neomoon-timeline` (`C-c n m`) opens the messages of all agents of this host in one flow, right of the chat: drawn by the
+`M-x neomoon-timeline` (`C-c n m`) opens the messages and the work of all agents of this host in one flow, right of the chat: drawn by the
 transcript's functions, a message of yours with whom it is for (`You › NAME`). What is read there stays unread
 in the agent's own chat; a widget in a reply works and answers its agent. One line under the messages has each busy agent that shows, its time, a
 chip when it waits for you or cannot reach the API, and `Stop NAME` (held, or RET twice, as in the chat); it is blank when nobody works, and where they
 do not fit the last are `+N`, never one that waits for you. What you sent to a busy agent waits below it. Then come the permission cards of all agents, those that
 are off too, oldest first, each with its agent's name; `C-c d` takes the oldest and asks before it denies ("Deny Bee's Bash: ..."). Card and key
 answer the agent of the card's node, as permission ids repeat between sessions. A function of `neomoon-transcript-middle-functions` gives its
-widgets for several agents by the property `neomoon-transcript-several` of its name. Commands and Live are not in it, nor
-what an agent said only before a command, restarts and compactions. A message is placed by its `started` ([`docs/session-shim.md`](session-shim.md)), then its agent, then its place in the session, never by
+widgets for several agents by the property `neomoon-transcript-several` of its name; Live has it too: one count for all, what waits for you first,
+then the tasks of the agents that show in the order they began. What an agent runs is above the cards, right below the messages, and the commands
+are below the rule, newest first, as many over all agents as in one chat, each row with its agent's name; what runs is never among the
+"earlier nodes". TAB, RET, `za`, C-TAB, `^`, n and p work on them as in a chat, and a fold is by `ROLE/ID`, apart from that of the agent's own chat.
+Not in it is what an agent said only before a command, restarts and compactions. A message or a command is placed by its `started` ([`docs/session-shim.md`](session-shim.md)), then its agent, then its place in the session, never by
 when it came, so one that lands late goes above what started after it. A session daemon from before that field gives its turn's
 start. `r` (normal state) opens the card to write on under the message at point, and closes it; `SPC SPC` goes to the end, where `r` answers
 the last message; `C-c C-c` sends and closes. With an empty draft it is for who wrote that message, or got it when it is yours; with text
@@ -109,7 +112,7 @@ agent that is off here or not reachable nothing is sent: the card says so and ke
 No line above the card moves; a view has one by the property `neomoon-embed-card` of its name and `neomoon-embed-card-nodes`.
 `t` asks for an agent to leave out or show again; the header says who is left out. The list is `on` in the document
 `ui/timeline/ID` (ID `main`; no list: all, a new agent too), kept until the editor restarts. Where an agent's earlier turns are not
-held a row says so, and its button asks for one. The window rests below the cards (`G`); as many messages are drawn as in a chat, more
+held a row says so, and its button asks for one. The window rests on the rule above the commands (`G`); as many messages are drawn as in a chat, more
 as you scroll up. A node is `ROLE/ID`, as block ids repeat between sessions.
 
 ## Apps

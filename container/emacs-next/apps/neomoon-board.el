@@ -527,26 +527,45 @@ another task follows."
   "Widgets for the middle of ROLE's transcript: its running agents and
 background jobs.
 Its own calls are not here: they run at the top of the commands."
-  (let* ((rows (neomoon-board--role-rows role))
+  (neomoon-board--live (neomoon-board--live-items role)))
+
+(defun neomoon-board--middle-several (on _all)
+  "The widgets of `neomoon-board-middle' for the agents ON together.
+The tasks are in the order they began, each with all below it."
+  (cl-loop for (key . widget) in (neomoon-board--live (sort (mapcan #'neomoon-board--live-items on)   ; stable
+                                                            (lambda (a b) (< (plist-get (nth 3 a) :began) (plist-get (nth 3 b) :began)))))
+           collect (cl-list* key (plist-get (nth 2 widget) :role) widget)))
+
+(put 'neomoon-board-middle 'neomoon-transcript-several #'neomoon-board--middle-several)
+
+(defun neomoon-board--live-items (role)
+  "The running work of ROLE as widgets, each task's together.
+:began is when its task did."
+  (let* ((rows (neomoon-board--role-rows role)) (began 1.0e+INF)
          (index (neomoon-board--record-index (neomoon-board-detail-tasks)))
-         (folded (cl-loop for row in rows append (gethash (plist-get row :record) (cdr index))))
-         (items (cl-loop for tail on rows for row = (car tail) for kind = (plist-get row :kind)
-                         for record = (gethash (plist-get row :record) (car index))
-                         for task = (if (and task (> (plist-get row :depth) 2)) task (plist-get row :key))   ; with all below it
-                         ;; every running piece of work: agents, commands and the store's other kinds (a heavy
-                         ;; build an agent left running, 12-19); not the role, its session or its services
-                         when (and (not (memq kind '(container main service))) (member (plist-get row :state) '("running" "queued"))
-                                   (not (memq record folded)))
-                         collect (list (concat "live/" (plist-get row :key)) 'widget #'neomoon-board-middle-draw
-                                       (append (list :kind kind :type (plist-get row :type) :label (plist-get row :label) :task task :queued (equal (plist-get row :state) "queued")
-                                                     :detail (and (eq kind 'agent) (plist-get row :key))   ; RET or a click opens it
-                                                     :ago (neomoon-board-detail-ago (plist-get row :since)) :room (neomoon-widget-room)   ; a resize redraws
-                                                     :kids (cl-loop for r in (cdr tail) while (> (plist-get r :depth) (plist-get row :depth))
-                                                                    count (eq (plist-get r :kind) 'agent)))
-                                               ;; its last step started what it waits on: said once
-                                               (and (plist-get row :wait) (list :wait (plist-get row :wait) :step nil))
-                                               (if record (neomoon-board-live-item record index) (list :progress (plist-get row :progress)))))))
-         (items (append (seq-filter (lambda (i) (equal (plist-get (nth 3 i) :wait) "user")) items)   ; waits on the user: first
+         (folded (cl-loop for row in rows append (gethash (plist-get row :record) (cdr index)))))
+    (cl-loop with task for tail on rows for row = (car tail) for kind = (plist-get row :kind)
+             for record = (gethash (plist-get row :record) (car index))
+             unless (and task (> (plist-get row :depth) 2))   ; a task is with all below it
+             do (setq task (plist-get row :key) began (or (plist-get row :since) 1.0e+INF))
+             ;; every running piece of work: agents, commands and the store's other kinds (a heavy
+             ;; build an agent left running, 12-19); not the role, its session or its services
+             when (and (not (memq kind '(container main service))) (member (plist-get row :state) '("running" "queued"))
+                       (not (memq record folded)))
+             collect (list (concat "live/" (plist-get row :key)) 'widget #'neomoon-board-middle-draw
+                           (append (list :kind kind :type (plist-get row :type) :label (plist-get row :label) :task task :queued (equal (plist-get row :state) "queued")
+                                         :role role :began began
+                                         :detail (and (eq kind 'agent) (plist-get row :key))   ; RET or a click opens it
+                                         :ago (neomoon-board-detail-ago (plist-get row :since)) :room (neomoon-widget-room)   ; a resize redraws
+                                         :kids (cl-loop for r in (cdr tail) while (> (plist-get r :depth) (plist-get row :depth))
+                                                        count (eq (plist-get r :kind) 'agent)))
+                                   ;; its last step started what it waits on: said once
+                                   (and (plist-get row :wait) (list :wait (plist-get row :wait) :step nil))
+                                   (if record (neomoon-board-live-item record index) (list :progress (plist-get row :progress))))))))
+
+(defun neomoon-board--live (items)
+  "ITEMS, what waits on the user first, as plates below the counts of them all."
+  (let* ((items (append (seq-filter (lambda (i) (equal (plist-get (nth 3 i) :wait) "user")) items)   ; waits on the user: first
                         (seq-remove (lambda (i) (equal (plist-get (nth 3 i) :wait) "user")) items)))
          (steps (delq nil (mapcar (lambda (i) (plist-get (nth 3 i) :progress)) items)))
          (sum (lambda (k) (apply #'+ (mapcar (lambda (p) (or (alist-get k p) 0)) steps)))))
@@ -560,7 +579,7 @@ Its own calls are not here: they run at the top of the commands."
 (defun neomoon-board--resized (frame)
   "Draw FRAME's transcripts and profiles again: they are cut to the window's width."
   (dolist (w (window-list frame 'no-mini))
-    (when (memq (neomoon-view-name (window-buffer w)) '(transcript profile)) (neomoon-view-mark-dirty (window-buffer w))))
+    (when (memq (neomoon-view-name (window-buffer w)) '(transcript timeline profile)) (neomoon-view-mark-dirty (window-buffer w))))
   (neomoon-defer #'neomoon-view-flush 0.2 'neomoon-view-flush))
 (add-hook 'window-size-change-functions #'neomoon-board--resized)
 
@@ -628,6 +647,7 @@ waits on them, grey while it is queued or has been quiet."
            (bar (lambda (p) (neomoon-widget-meter (alist-get 'done p) (alist-get 'total p) (alist-get 'eta_s p) (eq (alist-get 'about p) t))))
            (meter (funcall bar progress)) (build (funcall bar (plist-get row :build)))
            (ago (propertize (plist-get row :ago) 'face 'neomoon-time))
+           (owner (if neomoon-transcript-owner (concat neomoon-transcript-owner " ") ""))
            (room (- (neomoon-widget-room) (neomoon-transcript-token :cols :text))) (cw (+ 2 (string-width type)))
            (title (plist-get row :label)) (purpose (or (plist-get row :purpose) title type))
            (untitled (and (equal purpose type) (plist-get row :step)))   ; its pill has the type: what it does now, once
@@ -643,7 +663,7 @@ waits on them, grey while it is queued or has been quiet."
        (and heading (neomoon-board--live-line heading (plist-get row :detail)))
        (neomoon-board--live-line
         (if narrow
-            (let ((lead (propertize (concat type " ") 'face `(:foreground ,(neomoon-transcript-colour kind))))
+            (let ((lead (concat owner (propertize (concat type " ") 'face `(:foreground ,(neomoon-transcript-colour kind)))))
                   (then (neomoon-board--live-then (plist-get row :wait) (plist-get row :next) (- room 2))))
               (concat lead (neomoon-board--fit purpose (- room (string-width lead) 3 (string-width ago)) face)
                       (neomoon-transcript-tools-right ago) "\n"
@@ -655,7 +675,7 @@ waits on them, grey while it is queued or has been quiet."
           (let* ((end (or meter (and (plist-get row :quiet) (propertize (format "quiet %s" (plist-get row :quiet)) 'face 'neomoon-time))))
                  (at (if end (max 40 (- (neomoon-widget-room) 26)) (neomoon-widget-room)))
                  (then (neomoon-board--live-then (plist-get row :wait) (plist-get row :next) (- room 2))))
-            (concat (neomoon-widget-chip type kind) " " (neomoon-board--fit purpose (- at (neomoon-transcript-token :cols :text) cw 2) face)
+            (concat owner (neomoon-widget-chip type kind) " " (neomoon-board--fit purpose (- at (neomoon-transcript-token :cols :text) (string-width owner) cw 2) face)
                     (and end (concat (neomoon-widget-col at) end)) "\n"
                     (and step (concat (funcall stepped (- room 1)) "\n"))
                     (and then (concat "  " then "\n")) parts)))

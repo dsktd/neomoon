@@ -7,6 +7,7 @@
 (require 'neomoon-test-stub)
 (require 'neomoon-timeline)
 (require 'neomoon-inbox)
+(require 'neomoon-board)
 
 (defun neomoon-timeline-test--session (role &rest messages)
   "Give ROLE a session of MESSAGES, each (ID TYPE STARTED TEXT), in one turn that began at 100."
@@ -22,7 +23,7 @@
   (declare (indent 0))
   `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
          (neomoon-root (make-temp-file "nmtimeline" t)) (neomoon-embed-on t)
-         (neomoon-view--live nil) (neomoon-timeline--held nil) (neomoon-state-flush-hook nil))
+         (neomoon-view--live nil) (neomoon-timeline--sessions nil) (neomoon-state-flush-hook nil))
      (dolist (role '("ant" "bee")) (neomoon-state-load (concat "ui/shim/" role) '((state . live))))
      (neomoon-timeline-test--session "ant" '("u0" "user" 100.0 "to ant") '("a1" "text" 130.0 "ant one") '("a2" "text" 300.0 "ant two"))
      (neomoon-timeline-test--session "bee" '("u0" "user" 120.0 "to bee") '("b1" "text" 200.0 "bee one"))
@@ -121,7 +122,7 @@
 (ert-deftest neomoon-timeline-says-where-an-agents-earlier-turns-are-not-held ()
   (neomoon-timeline-test--with
     (cl-letf (((symbol-function 'neomoon-shim-earlier-id) (lambda (key) (and (equal key "session/bee") "t0"))))
-      (setq neomoon-timeline--held nil)
+      (setq neomoon-timeline--sessions nil)
       (neomoon-view-render)
       (should (equal (seq-take (neomoon-timeline-test--keys) 2) '("ant/u0" "bee/earlier")))
       (let (asked)
@@ -192,6 +193,88 @@
       (setq room columns)
       (neomoon-view-render)
       (should (string-match-p shown (neomoon-timeline-test--node "blocked"))))))
+
+;; What runs, and the commands
+
+(defun neomoon-timeline-test--runs (role &rest calls)
+  "Have ROLE run CALLS after one message, each (ID STARTED COMMAND [RESULT])."
+  (neomoon-state-load
+   (concat "session/" role)
+   `((session (state . "running")) (turns ((id . "t1") (state . "running") (started . 100.0)))
+     (blocks ((id . "u0") (turn . "t1") (type . "user") (text . ,(concat "to " role)) (started . 100.0))
+             ,@(mapcan (pcase-lambda (`(,id ,at ,command ,result))
+                         `(((id . ,id) (turn . "t1") (type . "tool_use") (tool . "Bash") (use_id . ,(concat "use-" id)) (started . ,at)
+                            (state . "done") (input (command . ,command)))
+                           ,@(and result `(((id . ,(concat "r-" id)) (turn . "t1") (type . "tool_result") (tool_use . ,(concat "use-" id))
+                                            (ok . t) (truncated . t) (text . ,result) (started . ,(1+ at)))))))
+                       calls))))
+  (neomoon-state-flush))
+
+(defun neomoon-timeline-test--below ()
+  "The nodes below the messages."
+  (cdr (member "compose:room" (mapcar #'car neomoon-view--cells))))
+
+(ert-deftest neomoon-timeline-the-commands-of-all-are-one-list-newest-first ()
+  (neomoon-timeline-test--with
+    (neomoon-timeline-test--runs "ant" '("c1" 140.0 "make ants" "ants made") '("c2" 305.0 "count ants" "9"))
+    (neomoon-timeline-test--runs "bee" '("c1" 150.0 "make bees" "bees made") '("c2" 310.0 "count bees"))
+    ;; what runs is above the rule the window rests on
+    (should (equal (neomoon-timeline-test--below) '("rule:running" "bee/c2" "rule" "ant/c2" "bee/c1" "ant/c1")))
+    (should (= (window-point) (neomoon-view-pos "rule")))
+    (pcase-dolist (`(,key ,row) '(("bee/c2" "Bee +count bees") ("ant/c2" "Ant +count ants") ("bee/c1" "Bee +make bees") ("ant/c1" "Ant +make ants")))
+      (should (string-match-p row (neomoon-timeline-test--node key))))
+    ;; the same id, but one row opens
+    (goto-char (neomoon-view-pos "bee/c1"))
+    (neomoon-transcript-tab)
+    (should (string-search "bees made" (neomoon-timeline-test--node "bee/c1")))
+    (should-not (string-search "ants made" (neomoon-timeline-test--node "ant/c1")))
+    (neomoon-view-clear)
+    (should (string-search "bees made" (neomoon-timeline-test--node "bee/c1")))
+    (goto-char (neomoon-view-pos "bee/c1"))
+    (neomoon-transcript-tab)
+    (should-not (string-search "bees made" (neomoon-timeline-test--node "bee/c1")))
+    ;; its whole output is asked of its own agent
+    (let (asked)
+      (cl-letf (((symbol-function 'neomoon-shim-result) (lambda (role id _) (setq asked (list role id)))))
+        (goto-char (neomoon-view-pos "bee/c1"))
+        (save-window-excursion (kill-buffer (progn (neomoon-transcript-modal-enter) (window-buffer)))))
+      (should (equal asked '("bee" "use-c1"))))
+    ;; as many as in a chat, over all agents
+    (let ((neomoon-transcript-viewport 2))
+      (neomoon-view-render)
+      (should (equal (neomoon-timeline-test--below) '("rule:running" "bee/c2" "rule" "ant/c2" "more:commands")))
+      (should (string-search "2 earlier" (neomoon-timeline-test--node "more:commands"))))
+    (neomoon-timeline-toggle "bee")
+    (should (equal (neomoon-timeline-test--below) '("rule" "ant/c2" "ant/c1")))))
+
+(ert-deftest neomoon-timeline-what-ended-stays-a-moment-then-is-a-row ()
+  (neomoon-timeline-test--at 400.0
+    (neomoon-timeline-test--runs "bee" '("c2" 310.0 "count bees"))
+    (neomoon-timeline-test--runs "bee" '("c2" 310.0 "count bees" "7"))
+    (should (equal (neomoon-timeline-test--below) '("rule:running" "bee/c2" "rule")))
+    (setq now 410.0)
+    (goto-char (neomoon-view-pos "rule")) (set-window-point nil (point))
+    (neomoon-transcript--done-fold)
+    (should (equal (neomoon-timeline-test--below) '("rule" "bee/c2")))
+    (neomoon-sched-cancel 'neomoon-transcript-done)))
+
+(ert-deftest neomoon-timeline-live-has-the-work-of-all-by-its-start-with-its-agents-name ()
+  (let ((neomoon-widget-renderer 'text) (neomoon-region-shape 'wide))
+    (cl-letf (((symbol-function 'neomoon-board-detail-tasks)
+               (lambda () '(((id . "k1") (kind . "cmd") (title . "ants build") (state . "running") (where . "ant") (started . 300.0))
+                            ((id . "k2") (kind . "cmd") (title . "bees build") (state . "running") (where . "bee") (started . 200.0))
+                            ((id . "k3") (kind . "cmd") (title . "bees ask") (state . "running") (where . "bee") (started . 350.0) (wait . "user"))))))
+      (neomoon-timeline-test--at 400.0
+        (neomoon-view-render)
+        ;; one count for all, and who waits for you first, as in a chat
+        (should (equal (neomoon-timeline-test--below) '("rule:chat" "live/summary" "live/task/k3" "live/task/k2" "live/task/k1" "rule")))
+        (should (string-search "3 cmds" (neomoon-timeline-test--node "live/summary")))
+        (should (string-match-p "Bee .*bees build" (neomoon-timeline-test--node "live/task/k2")))
+        (should (string-match-p "Ant .*ants build" (neomoon-timeline-test--node "live/task/k1")))
+        ;; every other plate in the other tint, whoever has it
+        (should (equal (mapcar (lambda (id) (and (plist-get (nth 3 (nth 1 (neomoon-view-cell (concat "live/task/" id)))) :alt) t)) '("k3" "k2" "k1")) '(nil t nil)))
+        (neomoon-timeline-toggle "bee")
+        (should (equal (neomoon-timeline-test--below) '("rule:chat" "live/task/k1" "rule")))))))
 
 ;; What waits on you
 
@@ -372,6 +455,11 @@
               ;; one that lands below it, one that began earlier and lands above it
               (neomoon-timeline-test--session "bee" '("b1" "text" 1115.0 "late, above") '("b2" "text" 2000.0 "below"))
               (should (neomoon-view-pos "bee/b1")) (should (neomoon-view-pos "bee/b2"))
+              (should (= card (row "compose")))
+              ;; and what an agent asks or runs
+              (neomoon-timeline-test--asks "bee" '("p1" 1.0 "rm bees"))
+              (neomoon-timeline-test--runs "cat" '("c1" 1.0 "count cats"))
+              (should (neomoon-view-pos "bee/perm/p1")) (should (neomoon-view-pos "cat/c1"))
               (should (= card (row "compose")))
               (should (equal (neomoon-timeline-test--card) '("Ant" "x"))))
             (neomoon-timeline-test--session "bee" '("b2" "text" 2000.0 "below"))

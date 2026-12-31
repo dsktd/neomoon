@@ -156,18 +156,25 @@ names them.")
 (defun neomoon-transcript-sign-gap (at &optional face)
   "What follows a sign that starts at column AT, up to its text, in FACE.
 A sign has :sign columns however wide its glyph is, so the texts of all rows
-start at one; without AT it is a plain space."
+start at one, that of the messages where `neomoon-transcript-owner' comes
+between; without AT it is a plain space."
   (if (not at) " "
-    (propertize " " 'face face 'display `(space :align-to (,(+ at (neomoon-transcript-token :cols :sign)) . width)))))
+    (let ((col (+ at (neomoon-transcript-token :cols :sign))))
+      (propertize " " 'face face 'display `(space :align-to (,(if neomoon-transcript-owner (max col (neomoon-transcript-token :cols :speaker)) col) . width))))))
 
 (defun neomoon-transcript-sign (sign at)
   "SIGN in the middle of its column, which starts at AT, and the gap to the text.
 An icon is one em wide, five thirds of a column.
 Without AT a plain space follows it."
   (if (not at) (concat sign " ")
-    (let ((width (if (<= #xe000 (aref sign 0) #xf8ff) (/ 5 3.0) (string-width sign))))
-      (concat (propertize " " 'display `(space :align-to (,(+ at (/ (- (neomoon-transcript-token :cols :sign) width) 2.0)) . width)))
-              sign (neomoon-transcript-sign-gap at)))))
+    (let* ((cols (neomoon-transcript-token :cols :sign)) (room (- (neomoon-transcript-token :cols :speaker) at cols 1))   ; none on a phone: as long as it is
+           (width (if (<= #xe000 (aref sign 0) #xf8ff) (/ 5 3.0) (string-width sign))))
+      (concat (propertize " " 'display `(space :align-to (,(+ at (/ (- cols width) 2.0)) . width)))
+              sign
+              (and neomoon-transcript-owner
+                   (concat (let ((neomoon-transcript-owner nil)) (neomoon-transcript-sign-gap at))
+                           (if (> room 0) (truncate-string-to-width neomoon-transcript-owner room nil nil "…") neomoon-transcript-owner) " "))
+              (neomoon-transcript-sign-gap at)))))
 
 (defun neomoon-transcript-command-sign (language)
   "The sign of a command of LANGUAGE, a `neomoon-command-kind': its icon.

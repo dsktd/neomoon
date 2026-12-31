@@ -9,11 +9,12 @@
 
 ;; What you and the agents of this host said, in one order, drawn as in a transcript
 ;; (`neomoon-transcript'), your own messages with whom they are for.  You answer one on the
-;; card of `neomoon-embed'.  Below them is one line with who is busy, then what every agent asks, the ones that are off too,
-;; oldest first (`neomoon-inbox--middle-several').  Commands and Live are not here, and reading
-;; here moves no read mark.
+;; card of `neomoon-embed'.  Below them is one line with who is busy, then what runs, then what
+;; every agent asks, the ones that are off too, oldest first (`neomoon-inbox--middle-several'),
+;; and Live (`neomoon-board--middle-several'), then the commands, newest first, each with its
+;; agent's name.  Reading here moves no read mark.
 ;;
-;; A message is placed by when it started, then by its agent, then by its place in the session,
+;; A message or a command is placed by when it started, then by its agent, then by its place in the session,
 ;; never by when it arrived: a restart gives the same order, and a reply that lands late goes
 ;; above what started after it.  Block ids repeat between sessions, so a node is ROLE/ID.
 ;;
@@ -44,34 +45,48 @@
 
 ;;;; Nodes
 
-(defvar neomoon-timeline--held nil
-  "Per agent (ROLE OLDER BLOCKS TURNS . ITEMS), kept while its lists are the same.
-A delta builds new lists, so only the session it is for is walked again.")
+(defvar neomoon-timeline--sessions nil
+  "Per agent (ROLE OLDER BLOCKS TURNS AGENTS MESSAGES . COMMANDS).
+It is kept while its lists are the same.  A delta builds new lists, so only the
+session it is for is walked again.")
 
-(defun neomoon-timeline--items (role)
-  "The messages of ROLE in the order of its session.
-Each is (SORT ROLE KIND BLOCK AT).
-SORT is when it started, else when its turn did, else the SORT of the message
+(defun neomoon-timeline--session (role)
+  "What ROLE's session has, (MESSAGES . COMMANDS).
+A message is (SORT ROLE KIND BLOCK AT), the oldest first; a command is (SORT
+ROLE KEY . DATA), the newest first, DATA as in a transcript.
+SORT is when it started, else when its turn did, else the SORT of the one
 after it.  AT is that time when it is known.  A row stands where the turns
 begin that are not held."
-  (let* ((key (concat "session/" role)) (lists (mapcar (lambda (k) (neomoon-get key k)) '(older blocks turns)))
-         (memo (assoc role neomoon-timeline--held)))
-    (if (and memo (cl-every #'eq lists (cdr memo))) (nthcdr 4 memo)
-      (let* ((turns (make-hash-table :test #'equal)) (none (make-hash-table :test #'equal))
-             (start (lambda (b) (gethash (alist-get 'turn b) turns)))
-             (said (lambda (bs) (seq-filter (lambda (b) (member (alist-get 'type b) '("user" "text" "note" "divider"))) bs)))
-             (blocks (funcall said (neomoon-transcript--taken (neomoon-transcript--held key))))
-             (current (length (funcall said (nth 1 lists))))   ; a turn's id is another one's in an earlier epoch
-             (sort 1.0e+INF) items)
-        (dolist (turn (nth 2 lists)) (puthash (alist-get 'id turn) (alist-get 'started turn) turns))
-        (cl-loop for b in (reverse blocks) for kind in (nreverse (neomoon-transcript--kinds blocks none)) for n from 0
-                 when (memq kind '(user text))
-                 do (let ((at (or (alist-get 'started b) (and (< n current) (funcall start b)))))
-                      (push (list (setq sort (or at sort)) role kind b at) items)))
-        (when-let* ((turn (neomoon-shim-earlier-id key)) (at (funcall start (car (nth 1 lists)))))
-          (push (list at role 'earlier turn) items))
-        (setf (alist-get role neomoon-timeline--held nil nil #'equal) (append lists items))
-        items))))
+  (let* ((key (concat "session/" role)) (lists (mapcar (lambda (k) (neomoon-get key k)) '(older blocks turns agents)))
+         (memo (assoc role neomoon-timeline--sessions)))
+    (if (and memo (cl-every #'eq lists (cdr memo))) (nthcdr 5 memo)
+      (let* ((turns (make-hash-table :test #'equal))
+             (blocks (neomoon-transcript--taken (neomoon-transcript--held key)))
+             (pairs (neomoon-transcript-pairs blocks (nth 3 lists))) (call (neomoon-transcript--caller blocks pairs))
+             (current (length (nth 1 lists)))   ; a turn's id is another one's in an earlier epoch
+             (said 1.0e+INF) (ran 1.0e+INF) messages commands)
+        (dolist (turn (nth 2 lists)) (puthash (alist-get 'id turn) turn turns))
+        (cl-loop for b in (reverse blocks) for n from 0
+                 for kind in (nreverse (neomoon-transcript--kinds blocks (neomoon-transcript--used pairs)))
+                 for turn = (and (< n current) (gethash (alist-get 'turn b) turns))
+                 for at = (or (alist-get 'started b) (alist-get 'started turn))
+                 do (pcase kind
+                      ((or 'user 'text) (push (list (setq said (or at said)) role kind b at) messages))
+                      ((or 'tool 'note)
+                       (let ((id (concat role "/" (alist-get 'id b))))
+                         (push `(,(setq ran (or at ran)) ,role ,id
+                                 ,@(if (eq kind 'note) `(note ,b) (append (funcall call b (alist-get 'state turn)) (list id))))
+                               commands)))))
+        (when-let* ((turn (neomoon-shim-earlier-id key))
+                    (at (alist-get 'started (gethash (alist-get 'turn (car (nth 1 lists))) turns))))
+          (push (list at role 'earlier turn) messages))
+        (let ((session (cons messages (nreverse commands))))
+          (setf (alist-get role neomoon-timeline--sessions nil nil #'equal) (append lists session))
+          session)))))
+
+(defun neomoon-timeline--items (role)
+  "The messages of ROLE, as `neomoon-timeline--session' has them."
+  (car (neomoon-timeline--session role)))
 
 (defun neomoon-timeline--item-key (item)
   "The key of the node of ITEM."
@@ -175,13 +190,30 @@ or one that waits for the user."
   "The nodes (KEY ROLE . DATA) of the timeline ID, DATA as in a transcript.
 Its parts are in the order of a transcript's."
   (setq-local neomoon-transcript-tokens neomoon-transcript-tokens-several)   ; what is typed is dressed outside a draw too
-  (append (neomoon-timeline--chat id) (neomoon-timeline--live id)))
+  (append (neomoon-timeline--chat id) (neomoon-timeline--below id)))
 
-(defun neomoon-timeline--live (id)
-  "The nodes below the messages of the timeline ID, up to where a window rests."
-  (let ((live (neomoon-transcript--several (neomoon-timeline--on id) (neomoon-timeline--roles))))
-    (append (and live '(("rule:chat" nil rule "chat"))) live
-            (list (if live '("rule" nil rule "commands") '("rule" nil rule))))))
+(defun neomoon-timeline--below (id)
+  "The nodes below the messages of the timeline ID.
+What runs, Live, the rule where a window rests, then the commands, the newest
+first, in all as many as in a transcript.  What runs is not pushed out by what
+others ran since."
+  (let* ((on (neomoon-timeline--on id)) (limit (or neomoon-transcript-limit neomoon-transcript-viewport))
+         (all (mapcar (lambda (role) (cdr (neomoon-timeline--session role))) on))
+         (live (neomoon-transcript--several on (neomoon-timeline--roles))) (left limit) running rows)
+    (pcase-dolist (`(,_ ,role ,key . ,data) (sort (mapcan (lambda (commands) (take limit commands)) all)   ; stable
+                                                  (lambda (a b) (> (car a) (car b)))))
+      (if (not (neomoon-transcript--runs-p (cons key data))) (push (cl-list* key role data) rows)
+        (pcase-let ((`((,_ . ,gap) (,_ . ,widget))
+                     (neomoon-transcript--running-nodes (list (cons key data)) (neomoon-get (concat "session/" role) 'permissions))))
+          (setq left (1- left))
+          (push (cl-list* (if running (concat "rule:" key) "rule:running") nil gap) running)
+          (push (cl-list* key role widget) running))))
+    (let* ((rows (take left (nreverse rows)))
+           (hidden (- (cl-loop for commands in all sum (length commands)) (- limit left) (length rows))))
+      (append (nreverse running)
+              (and live '(("rule:chat" nil rule "chat"))) live
+              (list (if live '("rule" nil rule "commands") '("rule" nil rule)))
+              rows (and (> hidden 0) `(("more:commands" nil more ,hidden commands)))))))
 
 (defun neomoon-timeline--chat (id)
   "The nodes of the messages of the timeline ID, with the card and its room.
@@ -237,11 +269,12 @@ session has yet comes last, below who is busy when its agent is."
 
 (defun neomoon-timeline--reads (id)
   "What the timeline ID reads.
-The agents it shows, who is there, what all of them ask, and what a widget shows."
+The agents it shows, who is there, what all of them ask, the task records and
+what a widget shows."
   (append (list (list (neomoon-timeline--key id)))
-          (mapcar #'list '("ui/folds" "ui/ops" "ui/widgets" "ui/shape" "widget-repairs"))
+          (mapcar #'list '("ui/folds" "ui/ops" "ui/widgets" "ui/shape" "widget-repairs" "role-colours" "tasks" "tracker"))
           (mapcan (lambda (role) (list (list (concat "ui/shim/" role)) (list (concat "session/" role) 'permissions))) (neomoon-timeline--roles))
-          (mapcan (lambda (role) (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(older blocks turns session))) (neomoon-timeline--on id))))
+          (mapcan (lambda (role) (mapcar (lambda (seg) (list (concat "session/" role) seg)) '(older blocks turns session agents todos))) (neomoon-timeline--on id))))
 
 (defvar-local neomoon-timeline--followed nil "(ON . ALL): the agents this buffer is drawn again for.")
 
@@ -267,7 +300,9 @@ The agents it shows, who is there, what all of them ask, and what a widget shows
   :reads #'neomoon-timeline--reads
   :nodes #'neomoon-timeline--nodes
   :draw #'neomoon-timeline--draw
-  :keys (define-keymap "TAB" #'neomoon-transcript-button-next "<backtab>" #'neomoon-transcript-button-previous
+  :keys (define-keymap "TAB" #'neomoon-transcript-tab "<backtab>" #'neomoon-transcript-button-previous
+          "RET" #'neomoon-transcript-modal-enter "C-<tab>" #'neomoon-transcript-fold-all "^" #'neomoon-transcript-fold-parent
+          "n" #'neomoon-transcript-command-next "p" #'neomoon-transcript-command-previous
           "M-n" #'neomoon-view-node-next "M-p" #'neomoon-view-node-prev "<" #'neomoon-transcript-more
           "g g" #'neomoon-transcript-top "G" #'neomoon-transcript-bottom "t" #'neomoon-timeline-toggle
           "z a" #'neomoon-transcript-fold "r" #'neomoon-embed-card "<neomoon-space>" #'neomoon-embed-end)
@@ -276,8 +311,10 @@ The agents it shows, who is there, what all of them ask, and what a widget shows
 (declare-function evil-define-key* "evil-core")
 (with-eval-after-load 'evil
   (evil-define-key* '(normal motion) (neomoon-view-keymap 'timeline)
-    (kbd "TAB") #'neomoon-transcript-button-next "gg" #'neomoon-transcript-top "G" #'neomoon-transcript-bottom
-    "za" #'neomoon-transcript-fold "t" #'neomoon-timeline-toggle "r" #'neomoon-embed-card))
+    (kbd "TAB") #'neomoon-transcript-tab (kbd "RET") #'neomoon-transcript-modal-enter
+    "gg" #'neomoon-transcript-top "G" #'neomoon-transcript-bottom
+    "n" #'neomoon-transcript-command-next "p" #'neomoon-transcript-command-previous "^" #'neomoon-transcript-fold-parent
+    "za" #'neomoon-transcript-fold (kbd "<C-tab>") #'neomoon-transcript-fold-all "t" #'neomoon-timeline-toggle "r" #'neomoon-embed-card))
 
 (defun neomoon-timeline-toggle (role)
   "Show the agent ROLE in the timeline, or leave it out."
@@ -297,10 +334,20 @@ The agents it shows, who is there, what all of them ask, and what a widget shows
   (let ((buf (neomoon-view-open 'timeline)))
     (select-window (or (get-buffer-window buf)
                        (display-buffer buf '((display-buffer-in-direction) (direction . right) (window . main)))))
-    (neomoon-transcript--look)
+    (neomoon-timeline--look)
     (when (bobp) (neomoon-transcript-middle))
     (neomoon-timeline--follow)
     (neomoon-view-flush)))
+
+(defun neomoon-timeline--look ()
+  "Make this buffer look like a transcript, its commands folded."
+  (neomoon-transcript--look)
+  (add-to-invisibility-spec 'neomoon-transcript-fold)
+  (add-hook 'post-command-hook #'neomoon-transcript--leave nil t))
+
+(dolist (b (buffer-list))   ; reload: one that is open
+  (when (eq (neomoon-view-name b) 'timeline)
+    (with-current-buffer b (neomoon-timeline--look))))
 
 (neomoon-app neomoon-timeline
   :commands ((neomoon-timeline "m" "view")))
