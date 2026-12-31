@@ -40,6 +40,15 @@ enum Command {
     Serve { dir: PathBuf },
     /// Whether this version can do its work on this state directory.
     Check { dir: PathBuf },
+    /// The next run goes on with this claude conversation; the session is made if new.
+    Adopt {
+        dir: PathBuf,
+        session: String,
+        id: String,
+        /// The role of a new session.
+        #[arg(long, default_value = "test")]
+        role: String,
+    },
     /// Start claude in a sandbox on a new run of the session. From then on it is wanted: `serve`
     /// starts it again when it ends, until `stop`.
     Start {
@@ -88,6 +97,12 @@ fn main() -> Result<()> {
             );
         }
         Command::Follow { dir, session } => follow(Store::open(&dir)?, &session)?,
+        Command::Adopt {
+            dir,
+            session,
+            id,
+            role,
+        } => Store::open(&dir)?.adopt(&session, &role, &id)?,
         Command::Start {
             dir,
             session,

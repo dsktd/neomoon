@@ -63,6 +63,23 @@ impl Store {
         Ok(())
     }
 
+    /// Have the next run of the session go on with the claude conversation `id`, whose transcript the caller has
+    /// put into the role's home. One that claude cannot load is left as `new_run` leaves any such.
+    pub fn adopt(
+        &mut self,
+        session: &str,
+        role: &str,
+        id: &str,
+    ) -> Result<()> {
+        ensure!(is_uuid(id), "not a claude session id: {id:?}");
+        self.add_session(session, role)?;
+        self.db.execute(
+            "UPDATE runs SET claude = ?2 WHERE session = ?1 AND n = (SELECT max(n) FROM runs WHERE session = ?1)",
+            (session, id),
+        )?;
+        Ok(())
+    }
+
     /// Start the next run. The caller has seen to it that the old claude is gone and starts the
     /// new one on the new run's files.
     pub fn new_run(

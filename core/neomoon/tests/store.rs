@@ -357,6 +357,21 @@ fn a_resume_that_fails_does_not_repeat_forever() {
 }
 
 #[test]
+fn an_adopted_conversation_is_resumed_and_given_up_when_it_does_not_load() {
+    let dir = Dir::new();
+    let mut store = dir.open();
+    assert!(store.adopt(S, "test", "--help").is_err());
+    store.adopt(S, "test", ID).unwrap();
+    store.say(S, "neomoon", "hi").unwrap();
+    store.new_run(S).unwrap();
+    assert_eq!(store.resume_id(S).unwrap().as_deref(), Some(ID));
+    // claude ends without an init line, as it does on a transcript it cannot load
+    store.started(S).unwrap();
+    store.new_run(S).unwrap();
+    assert_eq!(store.resume_id(S).unwrap(), None);
+}
+
+#[test]
 fn a_watch_keeps_what_changed_before_the_wait() {
     let dir = Dir::new();
     let store = dir.open();
