@@ -177,6 +177,11 @@ class Custom(unittest.TestCase):
         self.assertIn(str(bus / "manager"), made["rw"])
         self.assertIn(str(bus / "manager/user"), made["ro"])
 
+    def test_no_role_that_sees_the_bus_reaches_the_editor(self):
+        calls = self.claude / ".services/bus/editor/rpc"
+        self.assertIn(f"{self.base}/empty:{calls}", self.moved()["ro"])
+        self.assertTrue(calls.is_dir())  # an editor that starts later makes its socket in there
+
     def test_a_workdir_that_others_use_is_not_its_workspace(self):
         for wide in ("@root", "@root/.services", "@root/_tools/neomoon", "@root/x/../other", "/etc"):
             with self.subTest(wide):

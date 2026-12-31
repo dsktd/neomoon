@@ -306,6 +306,10 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, alone=False):
     seen = [*rw, *ro]
     if (SERVICES / "usage-db/env").exists() and within(SERVICES / "usage-db/env", seen):
         masks.append(f"{base}/nothing:{SERVICES}/usage-db/env")
+    # a call into the editor runs code there, and a socket can be reached through a read-only mount too
+    calls = SERVICES / "bus/editor/rpc"
+    if within(calls, seen):
+        masks.append(f"{base}/empty:{made(calls)}")
     # an executable `run` in a folder of .services is started in the manager's container
     for folder in [path for path in rw if path.parent == SERVICES]:
         real(folder / "run")
