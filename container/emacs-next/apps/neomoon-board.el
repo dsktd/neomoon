@@ -344,8 +344,9 @@ from before those fields leaves them to its broker's list."
                collect `((kind . ,(alist-get 'task_type j)) (agent . ,(alist-get 'parent_task_id j)) ,@td)))))
 
 (defun neomoon-board--job-record (job records)
-  "The one of RECORDS that tells how far JOB is: `neomoon-track' writes it."
-  (seq-find (lambda (r) (equal (alist-get 'owner r) (alist-get 'id job))) records))
+  "The one of RECORDS that tells how far JOB is: `neomoon-track' writes it.
+A command that builds twice has one of each, so only one that runs."
+  (seq-find (lambda (r) (and (equal (alist-get 'owner r) (alist-get 'id job)) (equal (alist-get 'state r) "running"))) records))
 
 (defun neomoon-board--job-row (role job depth records)
   "The row at DEPTH of JOB, a command in the background of ROLE's session.

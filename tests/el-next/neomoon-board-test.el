@@ -476,7 +476,9 @@ answers, `on' puts point on a row and `asked' collects the confirms."
               ((id . "b1") (text . "Build it") (state . "running") (first_seen . 6) (kind . "local_bash") (agent . "a1"))
               ((id . "b2") (text . "Land it") (state . "running") (first_seen . 7) (kind . "local_bash"))
               ((id . "b0") (text . "Old") (state . "completed") (first_seen . 1) (kind . "local_bash")))))
-    (neomoon-board-test--tasks '(((id . "cmd-1") (kind . "cmd") (title . "cargo build") (state . "running") (where . "manager")
+    ;; a command that builds twice has a record of each, and the one that ended tells nothing of it
+    (neomoon-board-test--tasks '(((id . "cmd-0") (kind . "cmd") (title . "nix build") (state . "done") (where . "manager") (owner . "b1") (started . 1) (ended . 2))
+                                 ((id . "cmd-1") (kind . "cmd") (title . "cargo build") (state . "running") (where . "manager") (started . 3)
                                   (owner . "b1") (progress (done . 12) (total . 345) (current . "syn")))))
     (should (equal (mapcar (lambda (r) (list (plist-get r :key) (plist-get r :depth))) (cddr (neomoon-board--role-rows "manager")))
                    '(("manager/u1" 2) ("manager/b1" 3) ("manager/b2" 2))))
