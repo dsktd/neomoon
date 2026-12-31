@@ -9,7 +9,7 @@ Every minute (`BUDGET_INTERVAL`) `governor.py`:
 2. takes off the agents at work, of all roles: from `tasks/records`, and for a session that 2.0 runs from its stream
    (`container/session_agents.py`). An agent that only waits on a command of its own spends nothing and is not counted;
 3. holds (0 free) while `host/status.json` says a game runs or less than 100 GB of disk are free;
-4. writes `state.json` (the stage feed reads it) and a row of the table `governor` (Grafana's Governor dashboard);
+4. writes `state.json` (the stage feed reads it) and a row of the table `governor` (Grafana's page Budget);
 5. sends the alarm `budget` when more slots are free than the manager was told of and `tracker next` has an entry:
 
        +2 slots (the week ends at 77% as is); next: #7 Fix it

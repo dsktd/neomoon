@@ -95,8 +95,8 @@ SCHEMA = (
 
 
 def record_tick(path, out, rate, reset):
-    """Append one row of this tick to the `governor` table of usage.sqlite (Grafana's Governor
-    dashboard reads it).  A busy or missing database costs the row, never the pass."""
+    """Append one row of this tick to the `governor` table of usage.sqlite (Grafana's page
+    Budget reads it).  A busy or missing database costs the row, never the pass."""
     row = (
         out["ts"], out["actual_used"], out["target_used"], out["projected"], out["slots"],
         out["agents"], rate, reset, out["advice"], reset - WEEK_H * 3600, 0, out["line_end"],

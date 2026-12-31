@@ -1,0 +1,847 @@
+{
+  "uid": "overview",
+  "title": "Overview",
+  "description": "Is everything all right?",
+  "tags": [
+    "neomoon"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "refresh": "1m",
+  "links": [
+    {
+      "type": "link",
+      "title": "Budget",
+      "url": "/graphs/d/budget",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "type": "link",
+      "title": "Agents",
+      "url": "/graphs/d/agents",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "type": "link",
+      "title": "Health",
+      "url": "/graphs/d/health",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Week ends at",
+      "description": "Where the forecast says the week's use ends. At 100 % the limit is reached before the reset.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "select projected from governor where ts > strftime('%s','now') - 3600 order by ts desc limit 1",
+          "rawQueryText": "select projected from governor where ts > strftime('%s','now') - 3600 order by ts desc limit 1",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No forecast this hour",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              },
+              {
+                "color": "#F2A900",
+                "value": 90
+              },
+              {
+                "color": "#E5484D",
+                "value": 100
+              }
+            ]
+          },
+          "custom": {},
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "links": [
+        {
+          "title": "Open budget",
+          "url": "/graphs/d/budget?${__url_time_range}"
+        }
+      ],
+      "id": 1
+    },
+    {
+      "type": "stat",
+      "title": "Services down",
+      "description": "Services that should run and do not. A service switched off on purpose does not count.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "live"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "live"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "http://127.0.0.1:8421/status.json",
+          "url_options": {
+            "method": "GET",
+            "data": ""
+          },
+          "root_selector": "$count(services[state=\"stopped\"])",
+          "columns": []
+        }
+      ],
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "The status service does not answer",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              },
+              {
+                "color": "#E5484D",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "none",
+                  "index": 0
+                }
+              }
+            }
+          ],
+          "custom": {}
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "links": [
+        {
+          "title": "Open health",
+          "url": "/graphs/d/health?${__url_time_range}"
+        }
+      ],
+      "id": 2
+    },
+    {
+      "type": "stat",
+      "title": "Open errors",
+      "description": "Errors seen in the last 6 hours without a fix, or seen again after one.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "agents"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "agents"
+          },
+          "queryType": "table",
+          "queryText": "select sum(n) as open from error_states where state in ('open', 'reopened') and ts = (select max(ts) from error_states)",
+          "rawQueryText": "select sum(n) as open from error_states where state in ('open', 'reopened') and ts = (select max(ts) from error_states)",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not counted yet",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              },
+              {
+                "color": "#F2A900",
+                "value": 1
+              },
+              {
+                "color": "#E5484D",
+                "value": 10
+              }
+            ]
+          },
+          "custom": {}
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "links": [
+        {
+          "title": "Open health",
+          "url": "/graphs/d/health?${__url_time_range}"
+        }
+      ],
+      "id": 3
+    },
+    {
+      "type": "stat",
+      "title": "Agents that failed",
+      "description": "Of the agents that ended in the time shown: failed, or lost in a restart.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "agents"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "agents"
+          },
+          "queryType": "table",
+          "queryText": "select 100.0 * sum(status in ('failed','lost')) / nullif(sum(status in ('done','failed','lost','stopped')), 0) as failed from runs where start between $__from/1000 and $__to/1000",
+          "rawQueryText": "select 100.0 * sum(status in ('failed','lost')) / nullif(sum(status in ('done','failed','lost','stopped')), 0) as failed from runs where start between $__from/1000 and $__to/1000",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 8,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No agent ended",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              },
+              {
+                "color": "#F2A900",
+                "value": 10
+              },
+              {
+                "color": "#E5484D",
+                "value": 25
+              }
+            ]
+          },
+          "custom": {},
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "links": [
+        {
+          "title": "Open agents",
+          "url": "/graphs/d/agents?${__url_time_range}"
+        }
+      ],
+      "id": 4
+    },
+    {
+      "type": "stat",
+      "title": "Editor freezes",
+      "description": "Times the editor in use did not answer for over half a second, in the time shown.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "table",
+          "queryText": "select sum(value) as freezes from metrics where name = 'emacs_freezes' and json_extract(labels, '$.daemon') = 'stable' and ts between $__from/1000 and $__to/1000",
+          "rawQueryText": "select sum(value) as freezes from metrics where name = 'emacs_freezes' and json_extract(labels, '$.daemon') = 'stable' and ts between $__from/1000 and $__to/1000",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 8,
+        "y": 3,
+        "w": 8,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No editor measured",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              },
+              {
+                "color": "#F2A900",
+                "value": 10
+              },
+              {
+                "color": "#E5484D",
+                "value": 100
+              }
+            ]
+          },
+          "custom": {}
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "links": [
+        {
+          "title": "Open health",
+          "url": "/graphs/d/health?${__url_time_range}"
+        }
+      ],
+      "id": 5
+    },
+    {
+      "type": "stat",
+      "title": "Disk free",
+      "description": "The disk that holds ~/claude, at the last scheduled check. Under 10 % the check alarms.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "table",
+          "queryText": "select value as free from metrics where name = 'disk_free_pct' order by ts desc limit 1",
+          "rawQueryText": "select value as free from metrics where name = 'disk_free_pct' order by ts desc limit 1",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 16,
+        "y": 3,
+        "w": 8,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not measured yet",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#E5484D",
+                "value": null
+              },
+              {
+                "color": "#F2A900",
+                "value": 10
+              },
+              {
+                "color": "#D8D9DA",
+                "value": 20
+              }
+            ]
+          },
+          "custom": {},
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "links": [
+        {
+          "title": "Open health",
+          "url": "/graphs/d/health?${__url_time_range}"
+        }
+      ],
+      "id": 6
+    },
+    {
+      "type": "trend",
+      "title": "Use against the line",
+      "description": "Percent of the week's limit by the day of the week that runs from one reset to the next. Grey is an even pace; dashed is where the forecast says it ends.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "with g as (select * from governor order by ts desc limit 1), w as (select *, deadline - 604800 as start, (ts - deadline + 604800)/86400.0 as today from g) select day, used, forecast, line from ( select 0.0 as day, null as used, null as forecast, 0.0 as line from w union all select max(v.ts - w.start)/86400.0, max(v.actual_used), null, w.end_pct * max(v.ts - w.start)/604800.0 from governor v, w where v.deadline = w.deadline and v.ts < w.ts - 1800 group by v.ts/3600 union all select today, actual_used, actual_used, end_pct * today/7 from w union all select 7.0, null, projected, end_pct from w) order by day",
+          "rawQueryText": "with g as (select * from governor order by ts desc limit 1), w as (select *, deadline - 604800 as start, (ts - deadline + 604800)/86400.0 as today from g) select day, used, forecast, line from ( select 0.0 as day, null as used, null as forecast, 0.0 as line from w union all select max(v.ts - w.start)/86400.0, max(v.actual_used), null, w.end_pct * max(v.ts - w.start)/604800.0 from governor v, w where v.deadline = w.deadline and v.ts < w.ts - 1800 group by v.ts/3600 union all select today, actual_used, actual_used, end_pct * today/7 from w union all select 7.0, null, projected, end_pct from w) order by day",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No forecast yet",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#E5484D",
+                "value": 100
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisSoftMax": 100,
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "used"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Used"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "forecast"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Forecast"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    6
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "line"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Even pace"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "day"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "prefix:day "
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 7
+              },
+              {
+                "id": "custom.axisSoftMax",
+                "value": null
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "day",
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "links": [
+        {
+          "title": "Open budget",
+          "url": "/graphs/d/budget?${__url_time_range}"
+        }
+      ],
+      "id": 7
+    },
+    {
+      "type": "timeseries",
+      "title": "Cost a day",
+      "description": "What the tokens would cost at list prices. The plan is not billed this way; it shows which days were heavy and whether the roles or their agents were.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "time series",
+          "queryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(case when agent_id is null then cost_usd end) as roles, sum(case when agent_id is not null then cost_usd end) as agents from message_costs where ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(case when agent_id is null then cost_usd end) as roles, sum(case when agent_id is not null then cost_usd end) as agents from message_costs where ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "unit": "currencyUSD"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "roles"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Manager and operator"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8AB8FF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "agents"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Agents"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "links": [
+        {
+          "title": "Open budget",
+          "url": "/graphs/d/budget?${__url_time_range}"
+        }
+      ],
+      "id": 8
+    }
+  ]
+}

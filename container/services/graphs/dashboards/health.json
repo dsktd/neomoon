@@ -1,0 +1,1105 @@
+{
+  "uid": "health",
+  "title": "Health",
+  "description": "Services, errors, the editors and the disk.",
+  "tags": [
+    "neomoon"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "refresh": "1m",
+  "links": [
+    {
+      "type": "link",
+      "title": "Overview",
+      "url": "/graphs/d/overview",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "type": "link",
+      "title": "Budget",
+      "url": "/graphs/d/budget",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "type": "link",
+      "title": "Agents",
+      "url": "/graphs/d/agents",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Services down",
+      "description": "Services that should run and do not, by name. A service switched off on purpose does not count.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "live"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "live"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "http://127.0.0.1:8421/status.json",
+          "url_options": {
+            "method": "GET",
+            "data": ""
+          },
+          "root_selector": "services[state=\"stopped\"] ? $join(services[state=\"stopped\"].name, \", \") : \"none\"",
+          "columns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "The status service does not answer",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#E5484D",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "none": {
+                  "color": "#D8D9DA",
+                  "index": 0
+                }
+              }
+            }
+          ],
+          "custom": {}
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "text": {
+          "titleSize": 13,
+          "valueSize": 22
+        }
+      },
+      "id": 1
+    },
+    {
+      "type": "stat",
+      "title": "Open errors",
+      "description": "Errors seen in the last 6 hours without a fix, or seen again after one.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "agents"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "agents"
+          },
+          "queryType": "table",
+          "queryText": "select sum(n) as open from error_states where state in ('open', 'reopened') and ts = (select max(ts) from error_states)",
+          "rawQueryText": "select sum(n) as open from error_states where state in ('open', 'reopened') and ts = (select max(ts) from error_states)",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 8,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not counted yet",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              },
+              {
+                "color": "#F2A900",
+                "value": 1
+              },
+              {
+                "color": "#E5484D",
+                "value": 10
+              }
+            ]
+          },
+          "custom": {}
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "id": 2
+    },
+    {
+      "type": "stat",
+      "title": "Disk free",
+      "description": "The disk that holds ~/claude, at the last scheduled check. Under 10 % the check alarms.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "table",
+          "queryText": "select value as free from metrics where name = 'disk_free_pct' order by ts desc limit 1",
+          "rawQueryText": "select value as free from metrics where name = 'disk_free_pct' order by ts desc limit 1",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 8,
+        "y": 3,
+        "w": 8,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not measured yet",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#E5484D",
+                "value": null
+              },
+              {
+                "color": "#F2A900",
+                "value": 10
+              },
+              {
+                "color": "#D8D9DA",
+                "value": 20
+              }
+            ]
+          },
+          "custom": {},
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "id": 3
+    },
+    {
+      "type": "stat",
+      "title": "Editor freezes",
+      "description": "Times the editor in use did not answer for over half a second, in the time shown.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "table",
+          "queryText": "select sum(value) as freezes from metrics where name = 'emacs_freezes' and json_extract(labels, '$.daemon') = 'stable' and ts between $__from/1000 and $__to/1000",
+          "rawQueryText": "select sum(value) as freezes from metrics where name = 'emacs_freezes' and json_extract(labels, '$.daemon') = 'stable' and ts between $__from/1000 and $__to/1000",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 16,
+        "y": 3,
+        "w": 8,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No editor measured",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              },
+              {
+                "color": "#F2A900",
+                "value": 10
+              },
+              {
+                "color": "#E5484D",
+                "value": 100
+              }
+            ]
+          },
+          "custom": {}
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "Errors",
+      "description": "Open: seen in the last 6 hours without a fix, or again after one. Quiet: no fix, not seen for 6 hours.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "agents"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "agents"
+          },
+          "queryType": "time series",
+          "queryText": "select ts as time, sum(case when state in ('open','reopened') then n end) as open, sum(case when state = 'quiet' then n end) as quiet from error_states where ts between $__from/1000 and $__to/1000 group by ts order by ts",
+          "rawQueryText": "select ts as time, sum(case when state in ('open','reopened') then n end) as open, sum(case when state = 'quiet' then n end) as quiet from error_states where ts between $__from/1000 and $__to/1000 group by ts order by ts",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not counted yet",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "open"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Open"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2A900"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "quiet"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Quiet"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 5
+    },
+    {
+      "type": "timeseries",
+      "title": "Landings",
+      "description": "Changes that reached main a day, and those the queue sent back.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "time series",
+          "queryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(case when json_extract(labels, '$.state') = 'landed' then value end) as landed, sum(case when json_extract(labels, '$.state') <> 'landed' then value end) as back from metrics where name = 'land_outcome' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(case when json_extract(labels, '$.state') = 'landed' then value end) as landed, sum(case when json_extract(labels, '$.state') <> 'landed' then value end) as back from metrics where name = 'land_outcome' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "landed"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Landed"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "back"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Sent back"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2A900"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 6
+    },
+    {
+      "type": "timeseries",
+      "title": "Editor freezes an hour",
+      "description": "Times an editor did not answer for over half a second.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "time series",
+          "queryText": "select ts/3600*3600 as time, sum(case when json_extract(labels, '$.daemon') = 'stable' then value end) as used, sum(case when json_extract(labels, '$.daemon') = 'dev' then value end) as dev from metrics where name = 'emacs_freezes' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select ts/3600*3600 as time, sum(case when json_extract(labels, '$.daemon') = 'stable' then value end) as used, sum(case when json_extract(labels, '$.daemon') = 'dev' then value end) as dev from metrics where name = 'emacs_freezes' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No editor measured",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "used"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "In use"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "dev"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Development"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 7
+    },
+    {
+      "type": "timeseries",
+      "title": "Editor CPU",
+      "description": "Percent of one core, the highest minute in ten.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "time series",
+          "queryText": "select ts/600*600 as time, max(case when json_extract(labels, '$.daemon') = 'stable' then value end) as used, max(case when json_extract(labels, '$.daemon') = 'dev' then value end) as dev from metrics where name = 'emacs_cpu_pct' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select ts/600*600 as time, max(case when json_extract(labels, '$.daemon') = 'stable' then value end) as used, max(case when json_extract(labels, '$.daemon') = 'dev' then value end) as dev from metrics where name = 'emacs_cpu_pct' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No editor measured",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "used"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "In use"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "dev"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Development"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 8
+    },
+    {
+      "type": "timeseries",
+      "title": "Editor memory",
+      "description": "Memory each editor holds.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "time series",
+          "queryText": "select ts/600*600 as time, max(case when json_extract(labels, '$.daemon') = 'stable' then value end) as used, max(case when json_extract(labels, '$.daemon') = 'dev' then value end) as dev from metrics where name = 'emacs_rss_mb' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select ts/600*600 as time, max(case when json_extract(labels, '$.daemon') = 'stable' then value end) as used, max(case when json_extract(labels, '$.daemon') = 'dev' then value end) as dev from metrics where name = 'emacs_rss_mb' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No editor measured",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "unit": "decmbytes"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "used"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "In use"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "dev"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Development"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 9
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk free",
+      "description": "At each scheduled check of the disk that holds ~/claude. Under the red line the check alarms.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "time series",
+          "queryText": "select ts as time, value as free from metrics where name = 'disk_free_pct' and ts between $__from/1000 and $__to/1000 order by ts",
+          "rawQueryText": "select ts as time, value as free from metrics where name = 'disk_free_pct' and ts between $__from/1000 and $__to/1000 order by ts",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not measured in this time",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#E5484D",
+                "value": 10
+              }
+            ]
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": true,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "free"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Free"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 10
+    },
+    {
+      "type": "table",
+      "title": "What broke",
+      "description": "The operator's last repairs that found something. Partial: not all of it was fixed.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "select woke_at * 1000 as \"When\", broken as \"What\", outcome as \"Outcome\" from repairs where outcome <> 'nothing-wrong' order by woke_at desc limit 12",
+          "rawQueryText": "select woke_at * 1000 as \"When\", broken as \"What\", outcome as \"Outcome\" from repairs where outcome <> 'nothing-wrong' order by woke_at desc limit 12",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No repairs",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "filterable": false,
+            "minWidth": 50
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "When"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "time:D MMM"
+              },
+              {
+                "id": "custom.width",
+                "value": 75
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Outcome"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "partial": {
+                        "color": "#F2A900",
+                        "index": 0
+                      },
+                      "escalated": {
+                        "color": "#E5484D",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 11
+    }
+  ]
+}

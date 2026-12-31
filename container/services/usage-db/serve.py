@@ -2,10 +2,9 @@
 
     serve.py <db> [port]
 
-Binds 127.0.0.1 only and has no page: the charts are Grafana's (the graphs service, Usage folder).
+Binds 127.0.0.1 only and has no page: the charts are Grafana's (the graphs service, page Budget).
 GET /forecast.json computes the forecast, records the resource mode and leaves a copy next to the
-database. Its readers are the scheduler, the status and dashboard services and Grafana's `live`
-datasource.
+database. Its readers are the scheduler, the budget governor and stage-feed.
 """
 
 import json

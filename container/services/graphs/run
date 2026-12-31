@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # graphs: Grafana on 127.0.0.1:PORT with the SQLite datasource plugin, showing
-# usage.sqlite (usage-db) and the metrics store as live dashboards, plus the live JSON of usage-db's
-# /forecast.json and the status service's /status.json (Infinity datasource), at /graphs/ through the proxy.
+# usage.sqlite (usage-db), agents.sqlite (agentstats) and the metrics store as live dashboards, plus the
+# status service's live /status.json (Infinity datasource), at /graphs/ through the proxy.
 # Everything is provisioned from provisioning/ and dashboards/ next to this
 # script (copied from the wrapper on every start of the container); state
 # (grafana.db, logs, the plugin link) stays under this directory.
@@ -44,17 +44,7 @@ NEOMOON_METRICS_DB=$METRICS_DB python3 -I /opt/neomoon/neomoon_findings.py metri
 # What agents improved, written by the agentstats service; one pass of it creates a missing one
 AGENTS_DB=${AGENTS_DB:-$HOME/claude/.services/agentstats/agents.sqlite}
 [ -e "$AGENTS_DB" ] || AGENTSTATS_DB=$AGENTS_DB python3 -I "$here/../agentstats/collect.py" once
-# The Discord cleanroom's outcomes and response times, written by the discordstats service; one pass of it creates a missing one
-DISCORD_DB=${DISCORD_DB:-$HOME/claude/.services/discordstats/discord.sqlite}
-[ -e "$DISCORD_DB" ] || DISCORDSTATS_DB=$DISCORD_DB python3 -I "$here/../discordstats/collect.py" once
-# Share hits per page and day, written by the edge service (claude-edge stats collect); created empty when missing
-HITS_DB=${HITS_DB:-$HOME/claude/.services/edge/hits.sqlite}
-if [ ! -e "$HITS_DB" ]; then
-  mkdir -p "$(dirname "$HITS_DB")"
-  python3 -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).execute(sys.argv[2])' "$HITS_DB" \
-    "create table if not exists share_hits (day integer, host text, page text, hits integer, visitors integer, bots integer, primary key (day, host, page))"
-fi
-export DISCORD_DB HITS_DB GRAPHS_DB GRAPHS_DASHBOARDS KEYBOARD_DB METRICS_DB AGENTS_DB
+export GRAPHS_DB GRAPHS_DASHBOARDS KEYBOARD_DB METRICS_DB AGENTS_DB
 
 export GF_PATHS_DATA=$here/data GF_PATHS_LOGS=$here/logs GF_PATHS_PLUGINS=$here/plugins GF_PATHS_PROVISIONING=$here/provisioning
 export GF_SERVER_HTTP_ADDR=127.0.0.1 GF_SERVER_HTTP_PORT=${PORT:-8423}
@@ -65,6 +55,6 @@ export GF_PLUGINS_PLUGIN_ADMIN_ENABLED=false GF_PLUGINS_PREINSTALL_DISABLED=true
 export GF_NEWS_NEWS_FEED_ENABLED=false GF_SECURITY_DISABLE_GRAVATAR=true GF_LOG_MODE=console
 # The stock home page asks for the signed-in user's stars and teams, which an
 # anonymous viewer cannot have (an "Unauthorized" toast), so open the Overview dashboard instead
-export GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=$here/dashboards/Cockpit/overview.json
+export GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=$here/dashboards/overview.json
 export GF_DASHBOARDS_MIN_REFRESH_INTERVAL=5s GF_USERS_DEFAULT_THEME=dark GF_DATE_FORMATS_DEFAULT_TIMEZONE=America/New_York
 exec grafana server --homepath "$home"

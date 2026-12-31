@@ -28,6 +28,6 @@ fix=/opt/neomoon/edge-dumbpipe.nix
 	echo "edge: dumbpipe exited ($?), restarting in 2 s"; sleep 2
 done) | grep --line-buffered -v -e 'secret' -e 'ticket' -e 'dumbpipe connect' -e '^ *[a-z0-9]\{40,\}$' &
 (while sleep 15; do python3 -I "$edge" tick; done) &
-# Share hits per page and day from the access log into hits.sqlite (Grafana: Shares dashboard)
+# Share hits per page and day from the access log into hits.sqlite (`claude-edge stats` prints them)
 (while sleep 300; do python3 -I "$edge" stats collect; done) &
 exec caddy run --config Caddyfile --adapter caddyfile

@@ -2,7 +2,7 @@
 
     serve.py [port]
 
-GET /status.json on 127.0.0.1 (Grafana's Cockpit), and the same in the file status.json beside this script every
+GET /status.json on 127.0.0.1 (Grafana's page Health), and the same in the file status.json beside this script every
 30 s, for readers in other containers. A source that fails is an {"error"} in its place.
 Environment: CLAUDE_SERVICES_DIR (default ~/claude/.services).
 """

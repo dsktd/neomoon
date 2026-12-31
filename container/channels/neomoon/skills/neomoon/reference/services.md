@@ -48,7 +48,7 @@ container. Never touch another role's state under `.services/`.
 
 **The proxy.** The proxy may be exposed beyond the host, so it requires HTTP basic auth: run `claude-services proxy-password [user]` (default user `claude`; it prompts, or reads the password from stdin) to write `~/claude/.services/proxy/users`, until then it only answers 403, or run `claude-services proxy-open on` for no login at all when the user trusts the LAN (`off` reverts). That auth is plain HTTP, so the password crosses the wire readable: it is meant for a private LAN only, never for exposure to the internet. The direct `127.0.0.1:<port>` of each service stays unauthenticated. Arbitrary local ports can be proxied at hierarchical paths: `claude-services route add <path> <port>` (for example `proto/gitbug 18765`; lowercase `[a-z0-9_-]` segments joined by `/`), `route rm <path>`, `route list`. They live in `proxy/routes`, sit behind the same basic auth and index page, and apply at once; a service of the same name wins. After one login the proxy sets a 90-day `claude_session` cookie so browsers stop asking; `claude-services proxy-rotate-session` logs everyone out. `proxy/hosts` (one hostname or IP per line) fixes the names the TLS certificate covers, so LAN clients stop getting a name mismatch.
 
-Services shipped with the launcher (`proxy`, `usage-db`, `emacs`, `display`, `graphs`, `status` and `scheduler`) are refreshed from the launcher's `container/services/` on every start into `~/claude/.services/<name>/`, marked with `.from-wrapper`; a directory you wrote under the same name is left alone. `usage-db` keeps the status line's usage samples in `~/claude/.services/usage-db/usage.sqlite` (table `samples`); its charts and forecast are Grafana's Usage folder (the `graphs` service), first of all http://127.0.0.1:8080/graphs/d/forecast through the proxy. It has no page of its own: port 8420 only answers `/forecast.json` to the local services. Query it with `nu ~/claude/_tools/neomoon/bin/claude-usage db cost [--by day|session|model] [--since 7day]`, or `db sql "select ..."`.
+Services shipped with the launcher (`proxy`, `usage-db`, `emacs`, `display`, `graphs`, `status` and `scheduler`) are refreshed from the launcher's `container/services/` on every start into `~/claude/.services/<name>/`, marked with `.from-wrapper`; a directory you wrote under the same name is left alone. `usage-db` keeps the status line's usage samples in `~/claude/.services/usage-db/usage.sqlite` (table `samples`); its charts and forecast are Grafana's page Budget (the `graphs` service), http://127.0.0.1:8080/graphs/d/budget through the proxy; the other pages are `overview` (the home page), `agents` and `health`. It has no page of its own: port 8420 only answers `/forecast.json` to the local services. Query it with `nu ~/claude/_tools/neomoon/bin/claude-usage db cost [--by day|session|model] [--since 7day]`, or `db sql "select ..."`.
 
 **The registry.** `~/claude/.services/registry/<kind>/<name>/info` lists every system you run (kinds: service, database, table, dashboard, schedule, alarm, role, log). Whenever you add a service, table, dashboard, schedule, alarm or role, add its directory there in the same change, as `key: value` lines: kind, name, owner, purpose, produces, how, `checked_by` (once per checker; leave out when nothing checks it, and write `how: none yet`), plus the identifying keys of its kind (see `claude-registry show service/status` for an example). `claude-registry check` validates it.
 
@@ -88,9 +88,8 @@ address is only Caddy's 4-byte hash, so it is a visitor key and not an address (
 guess back for a known address, so the log stays private, mode 600). Every 5 minutes the edge
 runs `claude-edge stats collect`: per day, host and page, hits (successful GETs of the page, not
 its assets), visitors (distinct address hash plus browser, bots left out; bots are UA with
-bot, crawl or spider) and bots go into `edge/hits.sqlite` (`share_hits`), read by Grafana's
-Cockpit / "Shares: hits" dashboard (`graphs` service, datasource `shares`). `claude-edge stats [days]`
-prints the same in a terminal. The tunnel passes raw TLS, so Caddy sees every request from
+bot, crawl or spider) and bots go into `edge/hits.sqlite` (`share_hits`); `claude-edge stats [days]`
+prints them. The tunnel passes raw TLS, so Caddy sees every request from
 127.0.0.1 and visitors would all be one: the relay box must send a PROXY protocol header (v1 or
 v2) on the connection it forwards, and `edge/proxy-protocol` (an empty file) must exist so Caddy
 reads it (only loopback may send one; a connection without the header is then refused), then
@@ -100,9 +99,7 @@ The `discordstats` service (no port) writes `~/claude/.services/discordstats/dis
 minute from `discord-cleanroom/audit.jsonl` (event, time and the author as a keyed hash, key in `discord.key`, for unique visitors per day) and the "cleanroom: done" lines of
 `ping-groups/log` (outcome, chime or mention, took, since the message; no text, drafts or ids). Rows
 are keyed by their own timestamp and only added, so re-reads, rotation and truncation lose or double
-nothing. It feeds Cockpit / "Discord" (datasource `discord`: outcomes and unique visitors per day, p50 and p95 of the
-time taken, chime against mention). Cockpit / "Events" reads the `events` table of `usage.sqlite`
-(rate per hour by source and kind, and by scheduler alarm). `python3
+nothing. No page shows it now. `python3
 ~/claude/.services/discordstats/collect.py once` runs one pass.
 
 ## Builds on the board

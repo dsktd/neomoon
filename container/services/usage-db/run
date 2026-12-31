@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # usage-db: keep usage.sqlite up to date from ~/.claude/usage.jsonl (every
 # INTERVAL seconds) and serve its forecast as JSON on 127.0.0.1:8420 (serve.py)
-# for the scheduler, the status and dashboard services and Grafana. The charts
+# for the scheduler, the budget governor and stage-feed. The charts
 # are Grafana's (the graphs service): there is no page, and no PORT in env, so
 # the proxy has no route to it. Started by claude-services; stays in the
 # foreground, which exits if the server dies so the supervisor restarts both.

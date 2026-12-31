@@ -1,0 +1,833 @@
+{
+  "uid": "agents",
+  "title": "Agents",
+  "description": "What ran, how long, what it cost and how it ended.",
+  "tags": [
+    "neomoon"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "refresh": "1m",
+  "links": [
+    {
+      "type": "link",
+      "title": "Overview",
+      "url": "/graphs/d/overview",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "type": "link",
+      "title": "Budget",
+      "url": "/graphs/d/budget",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "type": "link",
+      "title": "Health",
+      "url": "/graphs/d/health",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "In the time shown",
+      "description": "Agents that did work, the middle one's time from first to last message, and cost at list prices.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "with r as (select agent_id, agent_type, min(ts) as start, (max(ts) - min(ts))/60.0 as minutes, sum(cost_usd) as usd from message_costs where agent_id is not null and ts between $__from/1000 and $__to/1000 group by agent_id), o as (select minutes, row_number() over (order by minutes) as i, count(*) over () as n from r) select (select count(*) from r) as agents, (select minutes from o where i = (n + 1)/2) as typical, (select sum(usd) from r) as cost, (select avg(usd) from r) as each",
+          "rawQueryText": "with r as (select agent_id, agent_type, min(ts) as start, (max(ts) - min(ts))/60.0 as minutes, sum(cost_usd) as usd from message_costs where agent_id is not null and ts between $__from/1000 and $__to/1000 group by agent_id), o as (select minutes, row_number() over (order by minutes) as i, count(*) over () as n from r) select (select count(*) from r) as agents, (select minutes from o where i = (n + 1)/2) as typical, (select sum(usd) from r) as cost, (select avg(usd) from r) as each",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              }
+            ]
+          },
+          "custom": {}
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "agents"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Agents"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "typical"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Typical"
+              },
+              {
+                "id": "unit",
+                "value": "m"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cost"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Cost"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "each"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Each"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "text": {
+          "titleSize": 13,
+          "valueSize": 22
+        }
+      },
+      "id": 1
+    },
+    {
+      "type": "stat",
+      "title": "Agents that failed",
+      "description": "Of the agents that ended in the time shown: failed, or lost in a restart.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "agents"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "agents"
+          },
+          "queryType": "table",
+          "queryText": "select 100.0 * sum(status in ('failed','lost')) / nullif(sum(status in ('done','failed','lost','stopped')), 0) as failed from runs where start between $__from/1000 and $__to/1000",
+          "rawQueryText": "select 100.0 * sum(status in ('failed','lost')) / nullif(sum(status in ('done','failed','lost','stopped')), 0) as failed from runs where start between $__from/1000 and $__to/1000",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No agent ended",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              },
+              {
+                "color": "#F2A900",
+                "value": 10
+              },
+              {
+                "color": "#E5484D",
+                "value": 25
+              }
+            ]
+          },
+          "custom": {},
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "id": 2
+    },
+    {
+      "type": "timeseries",
+      "title": "How they ended",
+      "description": "Agents by the day they started. Stopped is on purpose; lost is cut off by a restart.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "agents"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "agents"
+          },
+          "queryType": "time series",
+          "queryText": "select (start - 18000)/86400*86400 + 18000 as time, sum(status = 'done') as done, sum(status = 'stopped') as stopped, sum(status in ('failed','lost')) as failed from runs where start between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select (start - 18000)/86400*86400 + 18000 as time, sum(status = 'done') as done, sum(status = 'stopped') as stopped, sum(status in ('failed','lost')) as failed from runs where start between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "done"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Done"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "stopped"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Stopped"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "failed"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Failed or lost"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E5484D"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 3
+    },
+    {
+      "type": "timeseries",
+      "title": "At work at once",
+      "description": "Agents at work each time the governor looked, every 10 minutes: the most in each hour.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "time series",
+          "queryText": "select ts/3600*3600 as time, max(agents) as agents from governor where ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select ts/3600*3600 as time, max(agents) as agents from governor where ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 20,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "agents"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Agents"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 4
+    },
+    {
+      "type": "table",
+      "title": "By kind",
+      "description": "Typical is the middle one's time; cost is the average of one agent.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "with r as (select agent_id, agent_type, min(ts) as start, (max(ts) - min(ts))/60.0 as minutes, sum(cost_usd) as usd from message_costs where agent_id is not null and ts between $__from/1000 and $__to/1000 group by agent_id), k as (select *, case when agent_type like '%implementer' then 'Build' when agent_type like '%reviewer' then 'Review' when agent_type like '%researcher' then 'Look up' else 'Other' end as kind from r), o as (select *, row_number() over (partition by kind order by minutes) as i, count(*) over (partition by kind) as n from k) select kind as \"Kind\", n as \"Ran\", max(case when i = (n + 1)/2 then minutes end) as \"Typical\", avg(usd) as \"Cost\" from o group by kind order by n desc",
+          "rawQueryText": "with r as (select agent_id, agent_type, min(ts) as start, (max(ts) - min(ts))/60.0 as minutes, sum(cost_usd) as usd from message_costs where agent_id is not null and ts between $__from/1000 and $__to/1000 group by agent_id), k as (select *, case when agent_type like '%implementer' then 'Build' when agent_type like '%reviewer' then 'Review' when agent_type like '%researcher' then 'Look up' else 'Other' end as kind from r), o as (select *, row_number() over (partition by kind order by minutes) as i, count(*) over (partition by kind) as n from k) select kind as \"Kind\", n as \"Ran\", max(case when i = (n + 1)/2 then minutes end) as \"Typical\", avg(usd) as \"Cost\" from o group by kind order by n desc",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "filterable": false,
+            "minWidth": 50
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ran"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Typical"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "m"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cost"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 5
+    },
+    {
+      "type": "timeseries",
+      "title": "Cost by kind",
+      "description": "Cost of the agents a day, at list prices.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "time series",
+          "queryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(case when agent_type like '%implementer' then cost_usd end) as build, sum(case when agent_type like '%reviewer' then cost_usd end) as review, sum(case when agent_type not like '%implementer' and agent_type not like '%reviewer' then cost_usd end) as other from message_costs where agent_id is not null and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(case when agent_type like '%implementer' then cost_usd end) as build, sum(case when agent_type like '%reviewer' then cost_usd end) as review, sum(case when agent_type not like '%implementer' and agent_type not like '%reviewer' then cost_usd end) as other from message_costs where agent_id is not null and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "unit": "currencyUSD"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "build"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Build"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "review"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Review"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8AB8FF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "other"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Other"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 6
+    },
+    {
+      "type": "table",
+      "title": "Latest",
+      "description": "The newest agents. The task is known for the manager's agents; for others the kind is shown.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "with r as (select agent_id, agent_type, min(ts) as start, (max(ts) - min(ts))/60.0 as minutes, sum(cost_usd) as usd from message_costs where agent_id is not null and ts between $__from/1000 and $__to/1000 group by agent_id) select coalesce(d.description, case when r.agent_type like '%implementer' then 'Build' when r.agent_type like '%reviewer' then 'Review' when r.agent_type like '%researcher' then 'Look up' else 'Other' end) as \"Agent\", r.start * 1000 as \"Started\", r.minutes as \"Time\", r.usd as \"Cost\" from r left join agent_runs d on d.session_id = r.agent_id order by r.start desc limit 25",
+          "rawQueryText": "with r as (select agent_id, agent_type, min(ts) as start, (max(ts) - min(ts))/60.0 as minutes, sum(cost_usd) as usd from message_costs where agent_id is not null and ts between $__from/1000 and $__to/1000 group by agent_id) select coalesce(d.description, case when r.agent_type like '%implementer' then 'Build' when r.agent_type like '%reviewer' then 'Review' when r.agent_type like '%researcher' then 'Look up' else 'Other' end) as \"Agent\", r.start * 1000 as \"Started\", r.minutes as \"Time\", r.usd as \"Cost\" from r left join agent_runs d on d.session_id = r.agent_id order by r.start desc limit 25",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 12
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "filterable": false,
+            "minWidth": 50
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Started"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "time:ddd HH:mm"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "m"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cost"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 7
+    }
+  ]
+}

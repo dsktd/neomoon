@@ -19,7 +19,7 @@ own users, such as HedgeDoc). Rollback of a site: delete its json, claude-edge c
   claude-edge publish <dir|html> [for <d>] | unpublish <token> | published | status
   claude-edge publish file <path> [for <d>]   one file of any type, a download at /<11-char token>
   claude-edge stats [days]      page hits, visitors and bots per day from the access log (default 7)
-  claude-edge stats collect     the same into edge/hits.sqlite (the service runs it; Grafana reads it)
+  claude-edge stats collect     the same into edge/hits.sqlite (the service runs it)
   claude-edge site add <name> <port>|<service> [auth] | site del <name> | site list
                                 whole app at https://<name>.<share suffix>/ (auth: basic auth in front,
                                 its password in edge/sites/<name>.password)

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Collect the Discord cleanroom's outcomes and response times into discord.sqlite, for Grafana
-(the graphs service).
+"""Collect the Discord cleanroom's outcomes and response times into discord.sqlite.
 
   collect.py once   one pass
   collect.py loop   a pass every EVERY seconds

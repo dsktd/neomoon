@@ -1,0 +1,935 @@
+{
+  "uid": "budget",
+  "title": "Budget",
+  "description": "Will the week last?",
+  "tags": [
+    "neomoon"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "refresh": "1m",
+  "links": [
+    {
+      "type": "link",
+      "title": "Overview",
+      "url": "/graphs/d/overview",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "type": "link",
+      "title": "Agents",
+      "url": "/graphs/d/agents",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "type": "link",
+      "title": "Health",
+      "url": "/graphs/d/health",
+      "icon": "dashboard",
+      "tooltip": "",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Use of the week",
+      "description": "Percent of the week's limit: used so far, what an even pace would have used by now, and the forecast for the reset.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "select actual_used as used, target_used as pace, projected as forecast from governor where ts > strftime('%s','now') - 3600 order by ts desc limit 1",
+          "rawQueryText": "select actual_used as used, target_used as pace, projected as forecast from governor where ts > strftime('%s','now') - 3600 order by ts desc limit 1",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "The governor has not written for an hour",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              }
+            ]
+          },
+          "custom": {},
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "used"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Used"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pace"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Even pace"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "forecast"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "At reset"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#D8D9DA",
+                      "value": null
+                    },
+                    {
+                      "color": "#F2A900",
+                      "value": 90
+                    },
+                    {
+                      "color": "#E5484D",
+                      "value": 100
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "text": {
+          "titleSize": 13,
+          "valueSize": 22
+        }
+      },
+      "id": 1
+    },
+    {
+      "type": "stat",
+      "title": "What that allows",
+      "description": "The mode the forecast asks for, how many agents may work at once, and the time to the reset.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "select mode, slots, (select max(deadline - cast(strftime('%s','now') as integer), 0) from governor order by ts desc limit 1) as left from mode_history where ts > strftime('%s','now') - 7200 order by ts desc limit 1",
+          "rawQueryText": "select mode, slots, (select max(deadline - cast(strftime('%s','now') as integer), 0) from governor order by ts desc limit 1) as left from mode_history where ts > strftime('%s','now') - 7200 order by ts desc limit 1",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No forecast for two hours",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              }
+            ]
+          },
+          "custom": {}
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mode"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Mode"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "frugal": {
+                        "color": "#F2A900",
+                        "index": 0
+                      },
+                      "hold": {
+                        "color": "#E5484D",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "slots"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Agents"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "left"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Reset in"
+              },
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "text": {
+          "titleSize": 13,
+          "valueSize": 22
+        }
+      },
+      "id": 2
+    },
+    {
+      "type": "trend",
+      "title": "Use against the line",
+      "description": "Percent of the week's limit by the day of the week that runs from one reset to the next. Grey is an even pace; dashed is where the forecast says it ends.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "with g as (select * from governor order by ts desc limit 1), w as (select *, deadline - 604800 as start, (ts - deadline + 604800)/86400.0 as today from g) select day, used, forecast, line from ( select 0.0 as day, null as used, null as forecast, 0.0 as line from w union all select max(v.ts - w.start)/86400.0, max(v.actual_used), null, w.end_pct * max(v.ts - w.start)/604800.0 from governor v, w where v.deadline = w.deadline and v.ts < w.ts - 1800 group by v.ts/3600 union all select today, actual_used, actual_used, end_pct * today/7 from w union all select 7.0, null, projected, end_pct from w) order by day",
+          "rawQueryText": "with g as (select * from governor order by ts desc limit 1), w as (select *, deadline - 604800 as start, (ts - deadline + 604800)/86400.0 as today from g) select day, used, forecast, line from ( select 0.0 as day, null as used, null as forecast, 0.0 as line from w union all select max(v.ts - w.start)/86400.0, max(v.actual_used), null, w.end_pct * max(v.ts - w.start)/604800.0 from governor v, w where v.deadline = w.deadline and v.ts < w.ts - 1800 group by v.ts/3600 union all select today, actual_used, actual_used, end_pct * today/7 from w union all select 7.0, null, projected, end_pct from w) order by day",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No forecast yet",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#E5484D",
+                "value": 100
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisSoftMax": 100,
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "used"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Used"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "forecast"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Forecast"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    6
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "line"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Even pace"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "day"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "prefix:day "
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 7
+              },
+              {
+                "id": "custom.axisSoftMax",
+                "value": null
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "day",
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 3
+    },
+    {
+      "type": "state-timeline",
+      "title": "Mode",
+      "description": "How freely agents may start: burn uses more, normal, frugal fewer, hold none.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "select max(ts, $__from/1000) as time, mode from mode_history where ts <= $__to/1000 and ts >= coalesce((select max(ts) from mode_history where ts <= $__from/1000), 0) order by 1",
+          "rawQueryText": "select max(ts, $__from/1000) as time, mode from mode_history where ts <= $__to/1000 and ts >= coalesce((select max(ts) from mode_history where ts <= $__from/1000), 0) order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No mode recorded",
+          "color": {
+            "mode": "thresholds"
+          },
+          "displayName": " ",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#8E8E8E",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "burn": {
+                  "color": "#8AB8FF",
+                  "index": 0
+                },
+                "normal": {
+                  "color": "#3B8EEA",
+                  "index": 1
+                },
+                "frugal": {
+                  "color": "#F2A900",
+                  "index": 2
+                },
+                "hold": {
+                  "color": "#E5484D",
+                  "index": 3
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 90,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "never",
+        "alignValue": "center",
+        "rowHeight": 0.9,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "Forecast over time",
+      "description": "The use at the reset as it was forecast at each moment. Over the red line the week would not last. Cut off at 200 %.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "time series",
+          "queryText": "select ts as time, min(projected, 200) as forecast from governor where ts between $__from/1000 and $__to/1000 order by ts",
+          "rawQueryText": "select ts as time, min(projected, 200) as forecast from governor where ts between $__from/1000 and $__to/1000 order by ts",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "max": 200,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#E5484D",
+                "value": 100
+              }
+            ]
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "forecast"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Forecast"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 5
+    },
+    {
+      "type": "bargauge",
+      "title": "What it went to, this week",
+      "description": "Share of the cost since the last reset.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "with g as (select * from governor order by ts desc limit 1), c as (select case when m.agent_id is null then case lower(s.name) when 'mechanic' then 'Operator' when 'manager' then 'Manager' else 'Other sessions' end when m.agent_type like '%implementer' then 'Builders' when m.agent_type like '%reviewer' then 'Reviewers' when m.agent_type like '%researcher' then 'Researchers' else 'Other agents' end as who, sum(m.cost_usd) as usd from message_costs m left join agent_runs s on s.session_id = m.session_id where m.ts >= (select deadline - 604800 from g) group by 1) select who as name, 100.0 * usd / (select sum(usd) from c) as share from c where usd > 0 order by usd desc",
+          "rawQueryText": "with g as (select * from governor order by ts desc limit 1), c as (select case when m.agent_id is null then case lower(s.name) when 'mechanic' then 'Operator' when 'manager' then 'Manager' else 'Other sessions' end when m.agent_type like '%implementer' then 'Builders' when m.agent_type like '%reviewer' then 'Reviewers' when m.agent_type like '%researcher' then 'Researchers' else 'Other agents' end as who, sum(m.cost_usd) as usd from message_costs m left join agent_runs s on s.session_id = m.session_id where m.ts >= (select deadline - 604800 from g) group by 1) select who as name, 100.0 * usd / (select sum(usd) from c) as share from c where usd > 0 order by usd desc",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing used since the reset",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "min": 0,
+          "displayName": "${__data.fields.name}",
+          "decimals": 0,
+          "max": 100,
+          "custom": {},
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "left",
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 26,
+        "minVizWidth": 8,
+        "reduceOptions": {
+          "calcs": [],
+          "fields": "",
+          "values": true
+        },
+        "text": {
+          "titleSize": 13,
+          "valueSize": 14
+        },
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "id": 6
+    },
+    {
+      "type": "bargauge",
+      "title": "Which models, this week",
+      "description": "Share of the cost since the last reset.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "table",
+          "queryText": "with g as (select * from governor order by ts desc limit 1), c as (select case when model like '%opus%' then 'Opus' when model like '%sonnet%' then 'Sonnet' when model like '%haiku%' then 'Haiku' when model like '%fable%' then 'Fable' else 'Other' end as model, sum(cost_usd) as usd from message_costs where ts >= (select deadline - 604800 from g) group by 1) select model as name, 100.0 * usd / (select sum(usd) from c) as share from c where usd > 0 order by usd desc",
+          "rawQueryText": "with g as (select * from governor order by ts desc limit 1), c as (select case when model like '%opus%' then 'Opus' when model like '%sonnet%' then 'Sonnet' when model like '%haiku%' then 'Haiku' when model like '%fable%' then 'Fable' else 'Other' end as model, sum(cost_usd) as usd from message_costs where ts >= (select deadline - 604800 from g) group by 1) select model as name, 100.0 * usd / (select sum(usd) from c) as share from c where usd > 0 order by usd desc",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing used since the reset",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "min": 0,
+          "displayName": "${__data.fields.name}",
+          "decimals": 0,
+          "max": 100,
+          "custom": {},
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "left",
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 26,
+        "minVizWidth": 8,
+        "reduceOptions": {
+          "calcs": [],
+          "fields": "",
+          "values": true
+        },
+        "text": {
+          "titleSize": 13,
+          "valueSize": 14
+        },
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "id": 7
+    },
+    {
+      "type": "timeseries",
+      "title": "Cost a day",
+      "description": "What the tokens would cost at list prices. The plan is not billed this way; it shows which days were heavy and whether the roles or their agents were.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "usage"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "usage"
+          },
+          "queryType": "time series",
+          "queryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(case when agent_id is null then cost_usd end) as roles, sum(case when agent_id is not null then cost_usd end) as agents from message_costs where ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(case when agent_id is null then cost_usd end) as roles, sum(case when agent_id is not null then cost_usd end) as agents from message_costs where ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "unit": "currencyUSD"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "roles"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Manager and operator"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8AB8FF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "agents"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Agents"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 8
+    }
+  ]
+}
