@@ -1878,8 +1878,8 @@ What the drawing reads elsewhere is in it, so that a change draws it again."
 
 (defun neomoon-transcript--peer-data (role b at lead span to)
   "The data of the node of B, what another agent said to ROLE or ROLE to another.
-AT, LEAD and SPAN are as drawn; TO is who got it, nil where that need not be
-said.  An agent of another host knows the others there by their bare names."
+AT, LEAD and SPAN are as drawn; TO is who got it.  An agent of another host
+knows the others there by their bare names."
   (let ((from (alist-get 'from b)) (host (neomoon-role-host role)))
     `(peer ,b ,at ,(neomoon-transcript--table-room b) ,lead ,span ,(if (and host (not (neomoon-role-host from))) (concat host ":" from) from) ,to)))
 
@@ -1937,7 +1937,7 @@ and a row for the rest; only those get data, so a flush costs the window."
          (push (cons id (pcase kind
                           ('user `(user ,b ,at ,lead ,(and span 'bar)))
                           ('text (neomoon-transcript--text-data role b at lead (cond ((equal id marker) (and unread 'read)) ((member id unread) 'bar))))
-                          ('peer (neomoon-transcript--peer-data role b at lead (and span 'bar) (alist-get 'to b)))
+                          ('peer (neomoon-transcript--peer-data role b at lead (and span 'bar) (or (alist-get 'to b) role)))
                           ('tool (funcall call b (alist-get 'state turn)))
                           ('aside `(aside ,b ,(and span 'bar)))
                           ('divider `(divider ,b))
@@ -2113,12 +2113,11 @@ when given, is the gutter's instead."
 
 (defun neomoon-transcript--from-to (from to &optional whole)
   "The name on a message of FROM, a role or `you', to the role TO.
-Without one of them it names the other: `NAME', or `› NAME' for who got it.
 It is cut to its column unless WHOLE."
   (let* ((part (lambda (text colour) (propertize text 'face (neomoon-transcript-face 'speaker colour t))))
-         (colour (pcase from ('nil (neomoon-transcript-colour :muted)) ('you (neomoon-transcript-colour :you)) (_ (neomoon-role-colour from))))
-         (name (concat (and from (funcall part (if (eq from 'you) "You" (neomoon-role-name from)) colour))
-                       (and to (concat (funcall part (if from " › " "› ") colour) (funcall part (neomoon-role-name to) (neomoon-role-colour to)))))))
+         (colour (if (eq from 'you) (neomoon-transcript-colour :you) (neomoon-role-colour from)))
+         (name (concat (funcall part (concat (if (eq from 'you) "You" (neomoon-role-name from)) " › ") colour)
+                       (funcall part (neomoon-role-name to) (neomoon-role-colour to)))))
     (if whole name (truncate-string-to-width name (neomoon-transcript-token :cols :name) nil nil t))))
 
 (defconst neomoon-transcript--about-re "^\\[about [^\n]+: \"[^\"\n]*\"\\]$" "A line of `neomoon-transcript-about'.")
@@ -2189,12 +2188,12 @@ It is in the node's data, so that another width draws the table again."
 (defun neomoon-transcript--draw-peer (data _role)
   "What an agent said to another one, as a reply is drawn.
 Who said it is the stored sender, whatever the text claims, and no widget in it
-acts: a press would be your word.  In the chat of the one that sent it only
-who got it is named."
+acts: a press would be your word.  Both are named in a chat too, or it looks
+as if it were said to you (the user, 12-31)."
   (pcase-let ((`(,_ ,b ,at ,room ,lead ,span ,from ,to) data))
     (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar))) (neomoon-widget-context nil) (neomoon-md-room (or room neomoon-md-room)))
       (neomoon-transcript--said (concat (neomoon-md-render (or (alist-get 'text b) "")) "\n") (neomoon-role-colour from) at lead
-                                (neomoon-transcript--from-to (and (or neomoon-transcript-owner (not to)) from) to)))))
+                                (neomoon-transcript--from-to from to)))))
 
 (defun neomoon-transcript--draw-aside (data _role)
   "What the role said before a command, muted: claude gives only its gist."
@@ -2438,7 +2437,7 @@ when nothing goes on without the user."
                 (pcase kind
                   ("dns" '(offline "no DNS" "sends again when it is back"))
                   ("route" '(offline "no route to the API" "sends again when it is back"))
-                  ("api" (list 'api-down answers "sends again in a while"))
+                  ("api" (list 'api-down answers "sends again later"))
                   ("limit" '(limit "the usage limit is reached"))
                   ("auth" '(signed-out "sign in again"))
                   (_ (list 'api-error (if status answers "no answer from the API")))))

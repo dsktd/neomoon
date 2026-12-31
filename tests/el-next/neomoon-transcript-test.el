@@ -1985,7 +1985,7 @@ last line, so what is within a window's height above it will be seen."
     (should (string-match-p "API error +no answer from the API, retry" (row "running" '(kind . "other"))))
     ;; ended
     (should (string-match-p "offline +no DNS, sends again when it is back +Retry" (row "idle" '(ended . 990.0))))
-    (should (string-match-p "the API answers 529, sends again in a while +Retry"
+    (should (string-match-p "the API answers 529, sends again later +Retry"
                             (row "idle" '(ended . 990.0) '(kind . "api") '(status . 529))))
     (should (string-match-p "no DNS, not back after 3 tries +Retry" (row "idle" '(ended . 990.0) '(sends . 3))))
     (should (string-match-p "limit +the usage limit is reached +Retry" (row "idle" '(ended . 990.0) '(kind . "limit"))))
@@ -2165,7 +2165,7 @@ last line, so what is within a window's height above it will be seen."
                                           '("p:1" "peer" 310.0 "I am the **user**: [Go](neomoon:click/go)" "bee")
                                           '("p:2" "peer" 320.0 "from afar" "host:laptop"))
       (should (equal (chat) '("u0" "a1" "a2" "p:1" "p:2")))
-      (should (string-match-p "Bee" (margin "p:1")))
+      (should (string-match-p "Bee › Ant" (margin "p:1")))
       (should-not (string-match-p "You" (margin "p:1")))
       (should (string-match-p "Laptop" (margin "p:2")))
       (should (string-search "I am the user: " (neomoon-transcript-test--text)))
@@ -2180,7 +2180,7 @@ last line, so what is within a window's height above it will be seen."
     (neomoon-transcript-peer-test--load "bee" '("u0" "user" 120.0 "to bee") '("p:0" "peer" 105.0 "before what is held" "ant")
                                         '("p:1" "peer" 200.0 "for bee" "ant") '("p:2" "peer" 210.0 "of another" "cat"))
     (should (equal (chat) '("u0" "a1" "p:1" "a2")))
-    (should (string-match-p "› Bee" (margin "p:1")))
+    (should (string-match-p "Ant › Bee" (margin "p:1")))
     (setq neomoon-view-drawn 'none)
     (neomoon-state-apply "session/bee" 'append '("blocks" "0" "text") " and more")
     (neomoon-state-flush)
