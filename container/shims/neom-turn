@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""neom-turn: run a build when it is its turn (docs/operating.md, "The queue").
+
+  neom-turn -- <command> [<argument> ...]
+
+One build runs at a time on a host. The command runs in the place of this program, so its output, exit code and
+signals are its own. Inside another turn it runs at once. While it waits, one line on stderr says for what.
+
+Pueue on the host gives the order and the pause, and the file locks/build.lock lets one build run: only this program
+takes it, after its place has come. Where the queue does not answer, the lock alone is waited for.
+
+On the host, for the queue:
+  neom-turn ask <ticket>     put the ticket into the queue, unless it is there; prints what is before it
+  neom-turn place <ticket>   what Pueue runs: says that the turn has come, and ends when the build does
+"""
+
+import fcntl
+import json
+import os
+import re
+import secrets
+import select
+import shlex
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SERVICES = Path(os.environ.get("CLAUDE_SERVICES_DIR") or Path.home() / "claude/.services")
+# who asks, and a number. A shell on the host reads it, and any role can write one
+TICKET = re.compile(r"[a-z][a-z0-9-]{0,19}-[0-9a-f]{8}")
+MOST = 50  # builds in the queue; any more go by the lock alone
+ANSWER_S = 300  # so long the host may take to answer, and so often a ticket that waits is asked for again
+NO_QUEUE = "this host has no queue"
+
+
+class Refused(Exception):
+    """The queue gives no place; the message says why."""
+
+
+def say(text):
+    print(f"neom-turn: {text}", file=sys.stderr, flush=True)
+
+
+def folder(*names, make=False):
+    """A folder of .services, opened. The roles write in there, so no link on the way is followed."""
+    if make:
+        SERVICES.mkdir(parents=True, exist_ok=True)
+    fd = os.open(SERVICES, os.O_DIRECTORY)
+    for name in names:
+        if make:
+            try:
+                os.mkdir(name, dir_fd=fd)
+            except FileExistsError:
+                pass
+        inner = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        os.close(fd)
+        fd = inner
+    return fd
+
+
+def held(ticket):
+    """The ticket's file, opened, while its build waits or runs; else None."""
+    try:
+        fd = os.open(ticket, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder("locks", "builds"))
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return fd
+    except OSError:
+        pass
+    return None
+
+
+# --- on the host ----------------------------------------------------------------------------------
+
+
+def checked(ticket):
+    if not TICKET.fullmatch(ticket):
+        raise Refused("that is no ticket")
+    return ticket
+
+
+def pueue(*args):
+    program = shutil.which("neomoon-pueue")
+    if not program:
+        raise Refused(NO_QUEUE)
+    # Pueue keeps the environment of who adds a task, and shows it
+    env = {key: os.environ[key] for key in ("HOME", "CLAUDE_SERVICES_DIR") if key in os.environ}
+    try:
+        return subprocess.run([program, *args], env=env, cwd="/", stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=10, check=True).stdout  # fmt: skip
+    except (OSError, subprocess.SubprocessError):
+        raise Refused("the queue does not answer") from None
+
+
+def ask(ticket):
+    """Put the ticket into the queue, unless it is there; what it waits for, "" for nothing."""
+    checked(ticket)
+    pueue("clean", "--group", "builds")
+    status = json.loads(pueue("status", "--json"))
+    builds = [
+        task["label"] for task in status["tasks"].values() if task["group"] == "builds" and "Done" not in task["status"]
+    ]
+    if ticket not in builds:
+        if len(builds) >= MOST:
+            raise Refused(f"{len(builds)} builds are in the queue")
+        place = shlex.join([sys.executable, "-I", os.path.realpath(__file__), "place", ticket])
+        pueue("add", "--group", "builds", "--label", ticket, "--", place)
+    before = len([label for label in builds if label != ticket])
+    if status["groups"]["builds"]["status"] == "Paused":
+        return "the end of the pause"
+    return f"{before} build{'s' if before > 1 else ''} before it" if before else ""
+
+
+def place(ticket):
+    build = held(checked(ticket))
+    if build is None:
+        return
+    results, go = folder("host", "results", make=True), f"{ticket}.go"
+    try:
+        os.close(os.open(go, os.O_CREAT | os.O_EXCL | os.O_WRONLY, dir_fd=results))
+    except FileExistsError:
+        pass  # an earlier place of this ticket was lost
+    fcntl.flock(build, fcntl.LOCK_SH)
+    os.unlink(go, dir_fd=results)
+
+
+# --- where the build is ---------------------------------------------------------------------------
+
+
+def came(ticket):
+    return (SERVICES / f"host/results/{ticket}.go").exists()
+
+
+def ask_host(ticket):
+    """`ask`, by the host service (bin/neom-host): from a sandbox or a container."""
+    requests = SERVICES / "host/requests"
+    if not requests.is_dir():
+        raise Refused(NO_QUEUE)
+    now = int(time.time())
+    new, request = requests / f".{ticket}.tmp", requests / f"{ticket}.json"
+    try:
+        new.write_text(json.dumps({"id": ticket, "kind": "build", "from": ticket[:-9], "ts": now}))
+        new.replace(request)
+    except OSError as error:
+        raise Refused(f"the host cannot be asked ({error.strerror})") from None
+    until, told = time.monotonic() + ANSWER_S, time.monotonic() + 10
+    while time.monotonic() < until:
+        try:
+            answer = json.loads((SERVICES / f"host/results/{ticket}.json").read_text())
+        except (OSError, ValueError):
+            answer = {}
+        if answer.get("state") == "done" and answer.get("ts") == now:
+            if not answer["ok"]:
+                raise Refused(answer["text"])
+            return answer["text"]
+        if came(ticket):
+            return ""
+        if told and time.monotonic() > told:
+            say("waits for the host to answer")
+            told = None
+        time.sleep(0.2)
+    request.unlink(missing_ok=True)
+    raise Refused(f"no answer from the host in {ANSWER_S // 60} minutes")
+
+
+def wait_for_place(ticket, inside):
+    """Until the place has come. Asked for again now and then, as a place can be lost."""
+    told = False
+    while True:
+        why = ask_host(ticket) if inside else ask(ticket)
+        asked = time.monotonic()
+        while time.monotonic() < asked + ANSWER_S:
+            if came(ticket):
+                return
+            if not told and time.monotonic() > asked + 2:
+                say(f"waits for {why or 'its place'}")
+                told = True
+            time.sleep(0.2)
+
+
+def keep(ticket, builds):
+    """Leave a process that has the locks open for as long as this one lives, which will be the command: however that ends
+    they are free then, and nothing it leaves running has them."""
+    alive = os.pidfd_open(os.getpid())
+    child = os.fork()
+    if child:
+        os.waitpid(child, 0)
+        os.close(alive)
+        return
+    os.setsid()
+    if os.fork():
+        os._exit(0)
+    for name in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(name, signal.SIG_IGN)
+    null = os.open(os.devnull, os.O_RDWR)
+    for fd in range(3):
+        os.dup2(null, fd)
+    os.chdir("/")
+    select.select([alive], [], [])
+    os.unlink(ticket, dir_fd=builds)
+    os._exit(0)
+
+
+def take_turn():
+    """Return when it is this build's turn, with the ticket that says so."""
+    contained = os.path.exists("/run/.containerenv")
+    who = os.environ.get("CLAUDE_ROLE") or ("manager" if contained else "host")
+    ticket = f"{who}-{secrets.token_hex(4)}"
+    locks, builds = folder("locks", make=True), folder("locks", "builds", make=True)
+    mine = os.open(ticket, os.O_CREAT | os.O_EXCL | os.O_RDONLY, 0o644, dir_fd=builds)
+    fcntl.flock(mine, fcntl.LOCK_EX)
+    lock = os.open("build.lock", os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644, dir_fd=locks)
+    keep(ticket, builds)
+    try:
+        wait_for_place(ticket, inside=who != "host")
+    except Refused as why:
+        if str(why) != NO_QUEUE:
+            say(f"{why}: goes by the lock alone")
+    for _ in range(10):  # the build before it may be ending
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return ticket
+        except BlockingIOError:
+            time.sleep(0.1)
+    say("waits for the build that runs")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    return ticket
+
+
+def run(command):
+    if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+    outer = os.environ.get("NEOMOON_TURN", "")
+    if not (TICKET.fullmatch(outer) and held(outer)):
+        try:
+            os.environ["NEOMOON_TURN"] = take_turn()
+        except OSError as error:
+            say(f"nothing is built, as the lock cannot be taken: {error}")
+            return 1
+    # Python ignores these, and the command would too
+    for name in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(name, signal.SIG_DFL)
+    try:
+        os.execvp(command[0], command)
+    except OSError as error:
+        say(f"{command[0]}: {error.strerror}")
+        return 127 if isinstance(error, FileNotFoundError) else 126
+
+
+def main(args):
+    match args:
+        case ["--", _, *_]:
+            return run(args[1:])
+        case ["ask", ticket]:
+            try:
+                print(ask(ticket))
+            except Refused as why:
+                print(why)
+                return 1
+        case ["place", ticket]:
+            place(ticket)
+        case _:
+            print(__doc__.strip())
+            return 0 if args in (["-h"], ["--help"]) else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

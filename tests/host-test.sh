@@ -244,6 +244,20 @@ has k2 'the links are' "link: a service that is no link was restarted"
 has k3 'only the mechanic' "link: another role restarted one"
 ok "link: the mechanic restarts the services between machines, each in its container, and no other"
 
+ask "$host/requests" mechanic-00000001 "\"kind\":\"build\",\"from\":\"mechanic\",\"ts\":$(now)"
+once
+has mechanic-00000001 'this host has no queue' "build: a host without the queue does not say so"
+printf '#!/bin/sh\necho "pueue $*" >> "%s"\n[ "$1" != status ] || echo %s\n' "$tmp/log" "'{\"tasks\":{},\"groups\":{\"builds\":{\"status\":\"Paused\"}}}'" > "$tmp/bin/neomoon-pueue"
+chmod +x "$tmp/bin/neomoon-pueue"
+ask "$host/requests" mechanic-00000002 "\"kind\":\"build\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"command\":\"id\"}"
+ask "$host/requests" no.ticket "\"kind\":\"build\",\"from\":\"mechanic\",\"ts\":$(now)"
+once
+has mechanic-00000002 '"ok":true,"text":"the end of the pause"' "build: no place was asked for"
+has no.ticket 'that is no ticket' "build: a name that is no ticket passed"
+[ "$(grep -c '^pueue add' "$tmp/log")" = 1 ] && grep -q '^pueue add --group builds --label mechanic-00000002 -- .*/neom-turn place mechanic-00000002$' "$tmp/log" || fail "build: $(grep '^pueue' "$tmp/log")"
+rm "$tmp/bin/neomoon-pueue"
+ok "build: a ticket's name gets a place in the queue, and nothing else of the request goes there"
+
 # --- the writers: the spool when the host service has made it, the old files otherwise ---
 req() { run env MECHANIC_DIR="$1/mechanic" CLAUDE_ROLE=mechanic python3 "$here/bin/claude-mechanic-request" restart "why"; }
 req "$s"

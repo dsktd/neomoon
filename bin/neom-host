@@ -39,6 +39,8 @@
 #   service   {action, name}         restart one service of the manager's container
 #   link      {name}                 restart one of the services that carry the links between machines
 #                                    (LINKS below), in the container it runs in: the mechanic's, its operator
+#   build     {}                     a place in the queue of builds for the ticket that is the request's id
+#                                    (container/shims/neom-turn, which checks it)
 #   side      {action, role}         restart one side role's container (the mechanic's: nothing of the
 #                                    mechanic is needed), recreated on the current image
 # `recreate`, `service` and `side` are the user's own: they are only taken from requests/cockpit/, which
@@ -65,7 +67,7 @@ use ($ROOT | path join lib roll.nu)
 use ($ROOT | path join lib slots.nu)
 use ($ROOT | path join lib store.nu)
 
-const KINDS = [restart role recreate report sync service side unit link]
+const KINDS = [restart role recreate report sync service side unit link build]
 const COCKPIT_ONLY = [recreate service side]
 const LINKS = [neomoon-iroh neomoon-gateway host-commits]
 const MAX_BYTES = 262144
@@ -178,6 +180,10 @@ def --env dispatch [req: record, file: path]: nothing -> record {
             if $name not-in $LINKS { return {ok: false, text: $"refused: the links are ($LINKS | str join ', ')"} }
             let only = services | path join $name only
             service-in (if ($only | path exists) { open --raw $only | str trim } else { $roles.PRIMARY }) restart $name
+        }
+        build => {
+            let r = ^python3 -I ($ROOT | path join container shims neom-turn) ask $req.id | complete
+            {ok: ($r.exit_code == 0), text: (last-line $"($r.stdout)\n($r.stderr)")}
         }
         sync => {
             $env.NEOMOON_HOST_SYNCED = ""
