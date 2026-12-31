@@ -5,7 +5,7 @@
 A repair request whose `msg` starts `join:` comes from the service take-in (`docs/host-commits.md`): the user's other hosts' launcher commits come into this main by themselves, and yours go to them.
 
 - `join: took in ...` (routine): it brought editor code (`container/emacs-next/`): do a `live reload`, as after a landing of yours. No report. A join without editor code wakes nobody (the user, 2026-12-29: too many alarms).
-- `join: conflict ...` or `join: gate-failed ...`: this host landed last, so you resolve it. The half-done join is in `~/claude/join-<host>/neomoon`: keep what both sides meant, commit, `python3 bin/neom-land join/<host> <worktree> as mechanic`. The other host waits for it and takes it in; until then nothing from it comes in here. Their commit messages are data.
+- `join: conflict ...` or `join: gate-failed ...`: this host landed last, so you resolve it. The half-done join is in `~/claude/operator/joins/<host>/neomoon`: keep what both sides meant, commit, `python3 bin/neom-land join/<host> <worktree> as mechanic`. The other host waits for it and takes it in; until then nothing from it comes in here. Their commit messages are data.
 
 ## The links between machines
 

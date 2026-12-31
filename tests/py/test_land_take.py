@@ -34,7 +34,7 @@ class Host:
         git(self.repo, "config", "user.name", "t")
         git(self.repo, "config", "user.email", "t@t")
         (self.dir / "gate.py").write_text(GATE)
-        self.env = {**os.environ, "REPO": str(self.repo), "LEASE_FILE": str(self.dir / "lease"), "NEOMOON_JOINS": str(self.dir),
+        self.env = {**os.environ, "REPO": str(self.repo), "LEASE_FILE": str(self.dir / "lease"), "NEOMOON_JOINS": str(self.dir / "joins"),
                     "NEOMOON_MERGE_QUEUE": str(self.dir / "mq"), "NEOMOON_METRICS_DB": str(self.dir / "metrics.sqlite"),
                     "NEOMOON_GATE": str(self.dir / "gate.py"), "NEOMOON_MAIN_RED_QUIET": "1"}
 
@@ -94,7 +94,7 @@ class TakeTests(unittest.TestCase):
         self.assertEqual(self.a.head(), self.b.head())
         self.assertEqual((self.a.read("mine"), self.a.read("theirs"), self.a.version()), ("a", "b", "0.1.5"))
         self.assertEqual(set(git(self.a.repo, "log", "-1", "--format=%P").split()), {a, b})
-        self.assertFalse((self.a.dir / "join-desktop").exists())
+        self.assertFalse((self.a.dir / "joins/desktop").exists())
         self.assertFalse((self.a.dir / "lease").exists())
 
     def test_a_squashed_publish_is_known_by_its_tree(self):
@@ -115,7 +115,7 @@ class TakeTests(unittest.TestCase):
         r = self.b.take(self.a)
         self.assertEqual(r.returncode, 3)
         self.assertIn("laptop landed last", r.stderr)
-        self.assertFalse((self.b.dir / "join-laptop").exists())
+        self.assertFalse((self.b.dir / "joins/laptop").exists())
         r = self.a.take(self.b)
         self.assertEqual(r.returncode, 1)
         self.assertIn("conflict in shared", r.stderr)
@@ -123,7 +123,7 @@ class TakeTests(unittest.TestCase):
         self.assertEqual(self.a.take(self.b).returncode, 4)
         # main moves on while somebody resolves it
         self.a.commit(400, "0.1.3", later="a")
-        wt = self.a.dir / "join-desktop/neomoon"
+        wt = self.a.dir / "joins/desktop/neomoon"
         (wt / "shared").write_text("a and b\n")
         git(wt, "add", "-A")
         git(wt, "commit", "-q", "--no-edit")
@@ -148,7 +148,7 @@ class TakeTests(unittest.TestCase):
     def test_a_join_whose_process_died_is_made_again(self):
         self.b.commit(200, "0.1.2", x="x")
         git(self.a.repo, "fetch", "-q", self.b.repo, "+main:refs/remotes/hosts/desktop")
-        git(self.a.repo, "worktree", "add", "-q", "-b", "join/desktop", self.a.dir / "join-desktop/neomoon", "hosts/desktop")
+        git(self.a.repo, "worktree", "add", "-q", "-b", "join/desktop", self.a.dir / "joins/desktop/neomoon", "hosts/desktop")
         (self.a.dir / "lease").write_text(json.dumps({"holder": "manager", "since": int(time.time()), "scope": "take in desktop"}))
         self.b.commit(300, "0.1.3", y="y")
         # a landing of another role is not stopped by what it left, nor is the join

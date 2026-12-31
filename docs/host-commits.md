@@ -37,7 +37,7 @@ The host that landed last resolves it: both can tell from the two commits, so no
 it is not done twice. Main stays as it was on both.
 
 - On that host the mechanic is woken (`join: conflict with <host>: ...`, with the files). The half-done join is in
-  `~/claude/join-<host>/neomoon` on the branch `join/<host>`: it resolves, commits and lands the branch
+  `~/claude/operator/joins/<host>/neomoon` on the branch `join/<host>`: it resolves, commits and lands the branch
   as any other. Landings meanwhile go on as usual.
 - The other host says `<host> landed last and resolves it` in `state.json`, and goes forward to the result.
 

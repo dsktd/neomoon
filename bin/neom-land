@@ -21,8 +21,8 @@ neom-land take <host> [wait <seconds>] [as <holder>]
     take-in puts it; docs/host-commits.md): fast-forward, or one commit that joins both mains, which comes out the
     same on every host, through the same lease and gate. What the two had in common is the newest commit there
     whose tree main has had too (a publish is a squash), else their common ancestor. A conflict or a failed gate
-    leaves main alone; on the host that landed last the half-done join stays in ~/claude/join-<host>/neomoon on
-    the branch join/<host>: resolve, commit, and land it as any branch. The other host waits for that.
+    leaves main alone; on the host that landed last the half-done join stays in ~/claude/operator/joins/<host>/neomoon,
+    where the operator's sandbox has it, on the branch join/<host>: resolve, commit, and land it as any branch. The other host waits for that.
     Exit: 0 taken in or nothing new, 1 failed, 3 the other host resolves it, 4 a join is being resolved here.
 neom-land queue
     list the entries: state (queued, landing, landed, conflict, gate-failed, failed), branch, holder, node, age,
@@ -67,7 +67,7 @@ def state(rel):
 
 SPOOL = Path(os.environ.get("NEOMOON_MERGE_QUEUE") or state("merge-queue"))
 GATE = os.environ.get("NEOMOON_GATE") or HERE / "neom-gate"  # NEOMOON_GATE: a fake gate (tests)
-JOINS = Path(os.environ.get("NEOMOON_JOINS") or Path.home() / "claude")  # a half-done join is <JOINS>/join-<host>/neomoon
+JOINS = Path(os.environ.get("NEOMOON_JOINS") or Path.home() / "claude/operator/joins")  # a half-done join is <JOINS>/<host>/neomoon
 FINAL = ("landed", "conflict", "gate-failed", "failed")
 KEEP = 86400  # a final entry nobody collected is dropped after a day
 
@@ -276,7 +276,7 @@ def take_lease(holder, scope, wait):
 
 def take(host, holder, wait):
     """Take in the main of HOST; return what to say."""
-    branch, wt = f"join/{host}", JOINS / f"join-{host}" / "neomoon"
+    branch, wt = f"join/{host}", JOINS / host / "neomoon"
     theirs = run(["git", "rev-parse", "--verify", f"refs/remotes/hosts/{host}^{{commit}}"], REPO)
     if wt.exists() and (is_ancestor("HEAD", "main", wt) or is_ancestor("HEAD", theirs, wt)) and not (
             git_ok(["rev-parse", "-q", "--verify", "MERGE_HEAD"], wt).stdout or run(["git", "status", "--porcelain"], wt)):
