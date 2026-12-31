@@ -64,14 +64,18 @@ def chosen [role: any]: nothing -> list<string> {
 
 def --wrapped neom [...args: string] { ^$nu.current-exe ($ROOT | path join run.nu) ...$args }
 
-# The folder of the newest generation that the starter has not marked bad, which is the one it runs
+# The folders of the generations, the newest last
+def generations []: nothing -> list<path> {
+    glob (v2 | path join generations "*") | where {|f| ($f | path basename) =~ '^[0-9]+$' } | sort-by {|f| $f | path basename | into int }
+}
+
+# The folder of the newest generation that the starter has not marked bad, which is the one it runs. Verdicts that
+# cannot be read count as none, as they do for the starter
 def newest []: nothing -> path {
-    let dir = v2 | path join generations
-    let verdicts = $dir | path join verdicts.json
-    let bad = if ($verdicts | path exists) { open $verdicts | get -o bad | default {} | columns } else { [] }
-    let gens = glob ($dir | path join "*") | where {|f| let n = $f | path basename; $n =~ '^[0-9]+$' and $n not-in $bad }
-    if ($gens | is-empty) { error make {msg: $"2.0 has no good generation: `neomoon-v2-add ($ROOT)`"} }
-    $gens | sort-by {|f| $f | path basename | into int } | last
+    let bad = try { open (v2 | path join generations verdicts.json) | get -o bad | default {} | columns } catch { [] }
+    let good = generations | where {|f| ($f | path basename) not-in $bad }
+    if ($good | is-empty) { error make {msg: $"2.0 has no good generation: `neomoon-v2-add ($ROOT)`"} }
+    $good | last
 }
 
 # 2.0's program
@@ -248,7 +252,11 @@ def back-out [role: string, why: string, force: bool] {
 # Give a role back to its 1.0 container. `force` for one whose old session is known to have ended: what runs in its
 # container then is no conversation
 def undo [role: string, force: bool] {
-    try { neomoon stop (v2 | path join state) $role } catch { print $"($role): no 2.0 session to stop" }
+    # with a bad generation too, where there is no other: a session left running would work beside the old one
+    try {
+        let gen = try { newest } catch { generations | last }
+        ^($gen | path join bin neomoon) stop (v2 | path join state) $role
+    } catch { print $"($role): no 2.0 session to stop" }
     # it holds the socket that the old session shows itself on, and would start again with its container
     let follow = claude-dir | path join .services $"($role)-follow" run
     if ($follow | path exists) {

@@ -144,8 +144,11 @@ def main [] {
     assert not ($h.claude | path join design | path exists) "no folder the host has no use for"
     let again = do $h.neom move
     assert ($again.stdout has "Nothing to move") $again.stdout
+    # also when no generation is good, the likely reason to go back: its session must not run beside the old one
+    {bad: {"1": {reason: "x", time: 1}}} | to json | save ($h.home | path join .local state neomoon-v2 generations verdicts.json)
     let back = do $h.neom move back
     assert equal $back.exit_code 0 $"($back.stdout)($back.stderr)"
+    assert (open --raw ($h.dir | path join calls.log) | lines | any {|l| $l starts-with "neomoon stop " }) $back.stdout
     assert equal (mark $h mechanic) null
     assert ((plan $h mechanic) not-has NEOMOON_ON_V2)
     assert not ($h.claude | path join .services mechanic-follow run | path exists)
