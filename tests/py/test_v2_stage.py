@@ -99,7 +99,7 @@ class StageTests(unittest.TestCase):
     def test_a_red_one_stages_nothing(self):
         self.stage()
         second = self.land("second")
-        for red, why in ((["-tests"], "tests failed"), (["#neomoon-v2"], "package failed")):
+        for red, why in ((["-tests"], "tests failed"), (["#neomoon-v2^out"], "package failed")):
             with self.subTest(why):
                 self.host(red=red)
                 self.stage(code=1)

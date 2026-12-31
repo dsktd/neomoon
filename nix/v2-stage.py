@@ -102,7 +102,8 @@ def stage(clone):
     flake = f"git+file://{store}?ref=main&rev={commit}"
     tests = f"checks.{os.uname().machine}-linux.neomoon-v2-tests"
     for what, args in (
-        ("package", ["--out-link", root, f"{flake}#neomoon-v2"]),
+        # ^out: by itself a package says which of its outputs are linked, and under other names
+        ("package", ["--out-link", root, f"{flake}#neomoon-v2^out"]),
         ("tests", ["--no-link", f"{flake}#{tests}"]),
     ):
         if nix("build", *args).returncode != 0:
