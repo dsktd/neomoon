@@ -434,6 +434,7 @@ files the checkout changed, and the reload hook runs `neomoon-setup` again (the 
 threshold: what the start sets). A promote that removes or renames a file of the tree cannot be taken live (the old
 definitions stay); it says that slot needs a restart, which is the host's (`neom container restart editor-stable`; plain `editor` restarts every slot). Order of
 work: land, `live reload` for the soak, `bin/neomoon-promote`. The last step is automatic: the
-mechanic's watch runs `bin/neomoon-promote --auto` every 5 minutes, which promotes the commit main was at when the dev
+loop beside a slot with live code (`container/mechanic/editor loop`, started by `claude-neomacs/daemon.sh`; the mechanic's
+watch does the same while that container runs) runs `bin/neomoon-promote --auto` every 5 minutes, which promotes the commit main was at when the dev
 slot last took it, once it has soaked and changes `container/emacs-next`; a failed check or a needed
 restart wakes the mechanic once (`promote: ...`), and a failure is tried again when the dev slot takes code again. Test: `tests/py/test_promote.py`.

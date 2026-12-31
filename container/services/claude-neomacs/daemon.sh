@@ -32,7 +32,8 @@ editor_daemon() {
 	# the known-good checkout (bin/neomoon-promote keeps editor/good, and makes it here on a fresh install);
 	# without that one it falls back to live, loudly
 	main=$slot/../../_tools/neomoon/container/emacs-next good=$slot/../editor/good/container/emacs-next promoted=
-	if [ "$(python3 -I "${conf%/*}/editor_slots.py" code "$slot")" = good ]; then promoted=1; fi
+	code=$(python3 -I "${conf%/*}/editor_slots.py" code "$slot")
+	[ "$code" != good ] || promoted=1
 	[ -f "$main/init.el" ] || promoted= # an install without the checkout: the running copy is the release
 	[ -z "$promoted" ] || [ -f "$good/init.el" ] || python3 -I "$slot/../../_tools/neomoon/bin/neomoon-promote" --first >&2
 	if [ "$promoted" ] && [ -f "$good/init.el" ]; then
@@ -48,6 +49,8 @@ editor_daemon() {
 	# The daemon can hang at its start: the watch records it and starts it again
 	tools=$(dirname "${CLAUDE_EMACS_CONF:-/opt/neomoon/emacs}")
 	python3 -I "$tools/start-watch" $$ "$slot/socket" "$slot" &
+	# Beside the slot that takes main's code: what the operator asks of the editor, the promotes, the disk clean
+	[ "$code" != live ] || python3 -I "$tools/mechanic/editor" loop $$ &
 	# Its own numbers, on a free port of the loopback (kept in the file for a look by hand), into the metrics store
 	port=$(python3 -Ic 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 	if [ -n "$port" ]; then

@@ -1,27 +1,39 @@
 #!/usr/bin/env python3
-"""The two things an operator in 2.0's sandbox may have done in the editor (the user's choice, 2026-12-29).
+"""The two things an operator in 2.0's sandbox may have done in the editor (the user's choice, 2026-12-29), and what is
+done beside the DEV editor.
 
     editor reload     load the live checkout's changed code into DEV; print what the editor says
     editor errors     print the error list of each editor slot
+    editor loop <pid> beside the editor's daemon PID, until that ends (container/services/claude-neomacs/daemon.sh, for a
+                      slot with live code): answer those two every 10 s, `neomoon-promote --auto` every 5 minutes
+                      (<dir>/promote.log), `claude-disk-hygiene clean --apply` once a day (<dir>/hygiene.log)
 
-The sandbox has no way to the editor, so these leave a file of that name in <dir>/editor and wait for <name>.reply,
-which the watch of the operator's old container writes with `editor serve`. A request is its file's name and nothing in it
-is read: neither the slot nor what is loaded can be asked for. The operator can write in <dir>, so `serve` goes through
-no link there: it would write what the operator chose to a place only this container reaches.
+The sandbox has no way to the editor, so the first two leave a file of that name in <dir>/editor and wait for <name>.reply,
+which the loop writes, or the watch of the operator's old container with `editor serve`. Both may run: a request is
+answered by the one that takes it, and <dir>/watch-promote and watch-hygiene say when either last began the others. A
+request is its file's name and nothing in it is read: neither the slot nor what is loaded can be asked for. The operator can
+write in <dir>, so nothing here goes through a link there: it would write what the operator chose to a place only the
+editor reaches.
 """
 
+import fcntl
 import os
+import select
 import subprocess
 import sys
 import time
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import editor_slots  # noqa: E402
 
-DIR = Path(os.environ.get("MECHANIC_DIR") or Path.home() / "claude/.services/mechanic") / "editor"
-WAIT = 180  # the watch looks every 10 s, and a call has 60
+OWN = Path(os.environ.get("MECHANIC_DIR") or Path.home() / "claude/.services/mechanic")
+DIR = OWN / "editor"
+EVERY = float(os.environ.get("MECHANIC_WATCH_INTERVAL") or 10)
+WAIT = 180  # a look every 10 s, and a call has 60
+# seconds between two, and the program of the launcher's checkout
+JOBS = {"promote": (300, "neomoon-promote", "--auto"), "hygiene": (86400, "claude-disk-hygiene", "clean", "--apply")}
 
 
 def call(words):
@@ -46,8 +58,23 @@ def errors():
 CALLS = {"reload": reload, "errors": errors}
 
 
+@contextmanager
+def opened(folder):
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
 def serve():
-    folder = os.open(DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    if not os.path.lexists(DIR):  # nobody has asked yet
+        return
+    with opened(DIR) as folder:
+        answer_in(folder)
+
+
+def answer_in(folder):
     for name, answer in CALLS.items():
         try:
             os.unlink(name, dir_fd=folder)  # taken: a second pass finds nothing
@@ -60,6 +87,69 @@ def serve():
         with os.fdopen(new, "w") as f:
             f.write(("ok" if ok else "failed") + "\n" + said)
         os.replace(f"{name}.tmp", f"{name}.reply", src_dir_fd=folder, dst_dir_fd=folder)
+
+
+def due(folder, stamp, every):
+    """Whether the last one began EVERY seconds ago or more, by the stamp's time, which then becomes now."""
+    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        fd, new = os.open(stamp, flags | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder), True
+    except FileExistsError:
+        fd, new = os.open(stamp, flags, dir_fd=folder), False
+    with os.fdopen(fd, "r+b", buffering=0) as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:  # another loop looks at it now: two do not both find it old
+            return False
+        if not new and 0 <= time.time() - os.fstat(fd).st_mtime < every:
+            return False
+        os.utime(fd)
+        return True
+
+
+def begin(name):
+    """The job's process when it is due, else None. Its log is kept under 1 MB, a full one as <name>.log.1."""
+    every, program, *words = JOBS[name]
+    tool = Path.home() / "claude/_tools/neomoon/bin" / program
+    if not tool.exists():
+        tool = Path(os.environ.get("NEOMOON_LAUNCHER") or "/opt/neomoon-launcher") / "bin" / program
+    with opened(OWN) as folder:
+        if not tool.exists() or not due(folder, f"watch-{name}", every):
+            return None
+        log = f"{name}.log"
+        with suppress(FileNotFoundError):
+            if os.stat(log, dir_fd=folder, follow_symlinks=False).st_size > 1 << 20:
+                os.replace(log, f"{log}.1", src_dir_fd=folder, dst_dir_fd=folder)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(log, flags, 0o600, dir_fd=folder), "a") as out:
+            command = ["nice", "-n", "19", sys.executable, "-I", str(tool), *words]
+            return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+
+
+def loop(pid):
+    """Nothing starts this again before the daemon's next start, so what fails is said, once, and tried again."""
+    OWN.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        daemon = select.poll()
+        daemon.register(os.pidfd_open(pid), select.POLLIN)
+    except ProcessLookupError:
+        return
+    running, said = {}, {}
+    while not daemon.poll(EVERY * 1000):
+        for name in ("requests", *JOBS):
+            try:
+                if name == "requests":
+                    serve()
+                elif not running.get(name) or running[name].poll() is not None:
+                    running[name] = begin(name)
+                said.pop(name, None)
+            except Exception as err:  # noqa: BLE001
+                if said.get(name) != str(err):
+                    print(f"editor loop: {name}: {err}", file=sys.stderr, flush=True)
+                said[name] = str(err)
+    for job in filter(None, running.values()):
+        job.terminate()
+        job.wait()
 
 
 def ask(name):
@@ -75,14 +165,16 @@ def ask(name):
             return state != "ok"
         time.sleep(0.5)
     (DIR / name).unlink(missing_ok=True)
-    print(f"no answer in {WAIT} s: does the watch of the operator's old container run?", file=sys.stderr)
+    print(f"no answer in {WAIT} s: does the DEV editor run?", file=sys.stderr)
     return 1
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["serve"]:
         serve()
+    elif len(sys.argv) == 3 and sys.argv[1] == "loop":
+        loop(int(sys.argv[2]))
     elif len(sys.argv) == 2 and sys.argv[1] in CALLS:
         sys.exit(ask(sys.argv[1]))
     else:
-        sys.exit("usage: editor reload|errors")
+        sys.exit("usage: editor reload|errors|loop <pid>")
