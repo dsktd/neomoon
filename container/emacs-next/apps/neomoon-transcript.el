@@ -1144,13 +1144,17 @@ Without a message it is the text, dim."
 
 (defun neomoon-transcript--inline-image-path (target)
   "The path of the image TARGET names, else nil.
-TARGET is an absolute path or an open?path= link, to a file of a known type."
+TARGET is an absolute path or an open?path= link, to a file of a known type.
+A role in 2.0's sandbox has another home: its folder of the same name is
+`neomoon-root'."
   (when-let* ((path (cond ((string-prefix-p "/" target) target)
                           ((string-match "\\`[a-z]+:open\\?\\(?:[^#]*&\\)?path=\\([^&#]+\\)" target)
                            (url-unhex-string (match-string 1 target)))))
               ((string-prefix-p "/" path))
               ((neomoon-transcript--inline-image-type path)))
-    path))
+    (if (string-match (format "\\`/[^/]+/[^/]+/%s/" (regexp-quote (file-name-nondirectory neomoon-root))) path)
+        (expand-file-name (substring path (match-end 0)) neomoon-root)
+      path)))
 
 (defvar neomoon-transcript-picture-function nil
   "What gets a reply's picture where the host's files are not here.

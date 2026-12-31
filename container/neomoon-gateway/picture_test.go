@@ -31,9 +31,12 @@ func TestPictureServesOnlyWhatAReplyShows(t *testing.T) {
 	link := "neomoon:open?path=" + url.PathEscape(shot)
 	text, git, svg, big := put("text.png", "words"), put("r/.git/a.png", png), put("a.svg", "<?xml version=\"1.0\"?>\n<svg/>"), put("big.png", png+string(make([]byte, pictureMax)))
 	user := put("user.png", png)
+	const sandboxed, climbs = "/home/role/claude/.services/shots/s.png", "/home/role/claude/../o.png"
+	put(".services/shots/s.png", png)
+	os.WriteFile(filepath.Join(filepath.Dir(root), "o.png"), []byte(png), 0o644)
 
 	reply := "see"
-	for _, p := range []string{link, text, esc, git, svg, big, "rel.png"} {
+	for _, p := range []string{link, text, esc, git, svg, big, "rel.png", sandboxed, climbs} {
 		reply += fmt.Sprintf("\n![c](%s)", p)
 	}
 	block := func(kind, text string) any {
@@ -65,6 +68,8 @@ func TestPictureServesOnlyWhatAReplyShows(t *testing.T) {
 		kind              string
 	}{
 		"a link into .services": {"view", "manager", link, 200, "image/png"}, // read-only is enough
+		"a sandbox's path":      {key, "manager", sandboxed, 200, "image/png"},
+		"out of the sandbox's":  {key, "manager", climbs, 403, ""},
 		"svg":                   {key, "manager", svg, 200, "image/svg+xml"},
 		"no key":                {"", "manager", link, 401, ""},
 		"not named":             {key, "manager", unnamed, 404, ""},

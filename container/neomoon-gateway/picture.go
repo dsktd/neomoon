@@ -23,7 +23,10 @@ import (
 // session's owner is asked for the turn, and what no reply names is not found. So a picture under
 // .services, which /file refuses, can be served here.
 
-const pictureMax = 8 << 20
+const (
+	pictureMax  = 8 << 20
+	sandboxRoot = "/home/role/claude/" // as in core/neomoon/src/sandbox.rs
+)
 
 var (
 	pictureIDRe     = regexp.MustCompile(`\A(t[0-9]{1,9})\.([0-9a-f]{64})\z`)
@@ -55,13 +58,17 @@ func pictureTarget(turn []byte, hash string) string {
 	return ""
 }
 
-// picturePath is the absolute path TARGET names, itself or as an open?path= link, or "".
-func picturePath(target string) string {
+// picturePath is the absolute path TARGET names, itself or as an open?path= link, or "". A role in
+// 2.0's sandbox names a file under ROOT by the path it has there.
+func picturePath(root, target string) string {
 	if m := pictureOpenRe.FindStringSubmatch(target); m != nil {
 		target, _ = url.PathUnescape(m[1])
 	}
 	if !filepath.IsAbs(target) {
 		return ""
+	}
+	if rel, ok := strings.CutPrefix(target, sandboxRoot); ok {
+		return filepath.Join(root, rel)
 	}
 	return target
 }
@@ -137,7 +144,7 @@ func (s *Server) pictureRoute(w http.ResponseWriter, r *http.Request) {
 		unreachable(w, err)
 		return
 	}
-	path := picturePath(pictureTarget(turn, id[2]))
+	path := picturePath(s.fileRoot, pictureTarget(turn, id[2]))
 	if path == "" {
 		http.Error(w, "picture: no reply of this turn shows it", http.StatusNotFound)
 		return

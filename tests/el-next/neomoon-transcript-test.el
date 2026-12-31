@@ -413,6 +413,9 @@
             ;; the open link names the same file
             (should (get-text-property 0 'display
                                        (neomoon-md-render (format "![](neomoon:open?path=%s)" (url-hexify-string file)))))
+            ;; so does the path it has in a role's sandbox
+            (should (equal (get-text-property 0 'neomoon-image (neomoon-md-render (format "![](/home/role/%s/shots/a.png)" (file-name-nondirectory neomoon-root))))
+                           (file-truename file)))
             ;; not a picture, missing, outside the root, a URL: the dim line
             (dolist (target (list (expand-file-name "shots/a.txt" neomoon-root) (expand-file-name "no.png" neomoon-root)
                                   out "https://example.org/a.png" "shots/a.png"))
