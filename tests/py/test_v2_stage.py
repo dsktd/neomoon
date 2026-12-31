@@ -14,8 +14,8 @@ import unittest
 from pathlib import Path
 
 STAGE = Path(__file__).resolve().parents[2] / "nix/v2-stage.py"
-# `set.json` beside it: the host's settings, and the builds that fail. It writes down each build, and whether it sees
-# the user's home
+# `set.json` beside it: the host's settings, and the builds that fail. It writes down each build, and what it sees
+# that is not its own
 NIX = f"""#!{os.path.realpath(sys.executable)} -I
 import json, os, pathlib, sys
 here, args = pathlib.Path(__file__).parent, sys.argv[1:]
@@ -23,7 +23,8 @@ told = json.loads((here / "set.json").read_text())
 if "config" in args:
     print(told[args[-1]])
     sys.exit()
-seen = (here.parents[4] / "secret").exists()
+hidden = here.parents[5] / "secret", here.parents[1] / "result.json", pathlib.Path("/etc/group"), pathlib.Path("/nix/var/nix/db")
+seen = [str(path) for path in hidden if path.exists()]
 with open(here / "builds", "a") as file:
     file.write(json.dumps([args[-1], seen]) + "\\n")
 if any(args[-1].endswith(name) for name in told["red"]):
@@ -48,7 +49,7 @@ class StageTests(unittest.TestCase):
         self.work = self.home / "work"
         git(self.home, "init", "-b", "main", self.work)
         self.staging = self.home / ".local/state/neomoon-v2/staging"
-        self.bin = self.staging / "bin"
+        self.bin = self.staging / "home/bin"
         self.bin.mkdir(parents=True)
         (self.bin / "nix").write_text(NIX)
         (self.bin / "nix").chmod(0o755)
@@ -90,8 +91,8 @@ class StageTests(unittest.TestCase):
         self.assertEqual(self.said["tried"]["result"], "passed")
         self.assertEqual((self.said["staged"]["commit"], self.said["staged"]["package"]), (self.first, "/nix"))
         self.assertEqual(self.roots(), [self.first])
-        # both of that commit, and the evaluation sees nothing of the user's
-        self.assertEqual([(self.first in what, seen) for what, seen in self.builds()], [(True, False)] * 2)
+        # both of that commit, and the evaluation sees nothing that is not its own
+        self.assertEqual([(self.first in what, seen) for what, seen in self.builds()], [(True, [])] * 2)
         self.stage()
         self.assertEqual(len(self.builds()), 2)
 

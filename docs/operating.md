@@ -559,7 +559,8 @@ last commit tried with its result, and under `staged` the last one that passed w
 collector's root keeps. A failed commit is tried again when `main` or the clone's packed refs next change, or at the next
 login. The clone can be written by sessions, so its configuration and hooks run nothing on the host; the commit's code
 runs only in Nix's build sandbox, and without `sandbox = true` and `sandbox-fallback = false` (what NixOS sets) nothing
-is built. It needs the Nix daemon.
+is built. It needs the Nix daemon and builds on this machine alone (no `builders`). A build whose output hash is given in
+advance has the host's network, as in any Nix: what listens on 127.0.0.1 without a password is open to it.
 
 ```nu
 open ~/.local/state/neomoon-v2/staging/result.json    # what became of the last landing

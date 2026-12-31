@@ -24,19 +24,26 @@ from untrusted import Refused, Store, clean, inside, text, write  # noqa: E402
 STAGING = Path.home() / ".local/state/neomoon-v2/staging"
 RESULT = STAGING / "result.json"
 ROOTS = STAGING / "roots"
+HOME = STAGING / "home"
+# what nix needs of the host: the store, the daemon, its settings, and how a host's address is found and trusted
+SEEN = ["/nix/store", "/nix/var/nix/daemon-socket", "/etc/static", "/etc/nix/nix.conf", "/etc/ssl/certs", "/etc/passwd",
+        "/etc/hosts", "/etc/resolv.conf", "/etc/nsswitch.conf", "/run/systemd/resolve", "/run/nscd",
+        STAGING / "neomoon.git"]  # fmt: skip
 MAIN = "refs/heads/main"
 
 
 def nix(*args, **how):
-    """nix, which asks the daemon for the builds, with a home of its own and none of the user's files in sight."""
-    seen = [w for path in ("/nix", "/etc") for w in ("--ro-bind", path, path)]
-    # how NixOS finds a host's address
-    seen += [w for path in ("/run/systemd/resolve", "/run/nscd") for w in ("--ro-bind-try", path, path)]
-    walls = ["bwrap", "--unshare-all", "--share-net", "--die-with-parent", "--new-session", *seen,
-             "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", STAGING, STAGING, "--"]  # fmt: skip
+    """nix, which asks the daemon for the builds. A flake may name any file as an input, and nix copies it into the store,
+    which all can read, before it refuses: so it sees no file that is not public, and none of ours but its own."""
+    seen = [w for path in SEEN for w in ("--ro-bind-try", path, path)]
+    seen += [w for path in (HOME, ROOTS) for w in ("--bind", path, path)]
+    walls = ["bwrap", "--unshare-all", "--share-net", "--die-with-parent", "--new-session", "--tmpfs", "/tmp",
+             *seen, "--proc", "/proc", "--dev", "/dev", "--"]  # fmt: skip
     # the commit's own settings for nix are not taken
     flags = ["--extra-experimental-features", "nix-command flakes", "--option", "accept-flake-config", "false"]
-    env = {"PATH": os.environ["PATH"], "HOME": str(STAGING / "home")}
+    # another machine's sandbox is not known here
+    flags += ["--option", "builders", ""]
+    env = {"PATH": os.environ["PATH"], "HOME": str(HOME), "NIX_REMOTE": "daemon"}
     return subprocess.run([*walls, shutil.which("nix"), *flags, *args], env=env, stdin=subprocess.DEVNULL, **how)
 
 
@@ -113,7 +120,7 @@ def stage(clone):
 def main(args):
     if len(args) != 1:
         sys.exit("usage: v2-stage.py <clone>")
-    for folder in (ROOTS, STAGING / "home"):
+    for folder in (ROOTS, HOME):
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
         return stage(Path(args[0]))
