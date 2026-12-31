@@ -3,6 +3,8 @@
 
 use roles.nu
 
+const ROOT = path self | path dirname | path dirname
+
 const REASON_MAX = 200
 
 # Epoch seconds now
@@ -41,14 +43,17 @@ export def grant [file: path, row: record] {
     ({ts: (now)} | merge $row | to json --raw) + "\n" | save -a $file
 }
 
-# One bus message through `neom-msg send`; a failure is one line on stderr, never an error
-export def bus-send [to: string, name: string, msg: string] {
-    let r = try { ^neom-msg send $to $name $msg | complete } catch {|e| {exit_code: 127, stderr: $e.msg} }
-    if $r.exit_code != 0 { print -e $"neom-msg send ($to) ($name) failed: ($r.stderr | str trim)" }
+# One bus message through `neom-msg send`: null, or why it was not delivered (it exits 0 then too, and says so)
+export def bus-send [to: string, name: string, msg: string]: nothing -> any {
+    let r = try { ^sh ($ROOT | path join bin neom-msg) send $to $name $msg | complete } catch {|e| {exit_code: 127, stderr: $e.msg} }
+    if $r.exit_code != 0 or ($r.stderr | str contains "neom-msg: ") { $r.stderr | str trim }
 }
 
-# One fixed line for `to` on the bus
-export def alarm-to [to: string, name: string, msg: string] { bus-send $to $name $msg }
+# One fixed line for `to` on the bus; a failure is one line on stderr, never an error
+export def alarm-to [to: string, name: string, msg: string] {
+    let why = bus-send $to $name $msg
+    if $why != null { print -e $"neom-msg send ($to) ($name) failed: ($why)" }
+}
 
 # One fixed line for the manager, without its session for the mechanic
 export def alarm [name: string, msg: string] { alarm-to (roles speaker) $name $msg }

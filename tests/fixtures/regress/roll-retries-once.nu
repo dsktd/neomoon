@@ -30,17 +30,18 @@ def main [root: path] {
     let log = $state | path join runs
     mkdir $bin $state $cfg $shared ($dir | path join runtime) ($home | path join .local share claude claude) ($home | path join claude .services mechanic)
     mkdir ($home | path join .local share claude mechanic claude)
-    for n in [pgrep pkill systemd-run systemctl git xdg-dbus-proxy claude-ns claude emacsclient] { ln -s ($root | path join tests fake) ($bin | path join $n) }
+    for n in [pgrep pkill systemd-run systemctl git xdg-dbus-proxy claude-ns claude emacsclient neomoond] { ln -s ($root | path join tests fake) ($bin | path join $n) }
     $PODMAN | save ($bin | path join podman)
     chmod +x ($bin | path join podman)
     touch ($dir | path join runtime wayland-0)
     {roles: [mechanic]} | to json | save ($cfg | path join config.json)
+    touch ($home | path join claude .services mechanic heartbeat)
     "rev1\n" | save ($shared | path join running-rev)
     let names = [claude-manager claude-emacs-b claude-emacs claude-mechanic]
     let env_ = {
         HOME: $home, XDG_CONFIG_HOME: ($home | path join .config), XDG_DATA_HOME: ($home | path join .local share)
         XDG_CACHE_HOME: ($dir | path join cache), XDG_STATE_HOME: ($dir | path join st), XDG_RUNTIME_DIR: ($dir | path join runtime)
-        WAYLAND_DISPLAY: wayland-0, NEOMOON_CONTAINERENV: ($dir | path join no), NEOMOON_FLAKE: "1", NEOMOON_REV: rev1
+        WAYLAND_DISPLAY: wayland-0, NEOMOON_CONTAINERENV: ($dir | path join no), NEOMOON_FLAKE: "1", NEOMOON_REV: rev1, NEOMOOND: neomoond
         CLAUDE_PROXY_ADMIN: "127.0.0.1:2919", DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus"
         PATH: ($env.PATH | prepend $bin), FAKE_LOG: ($dir | path join calls.log), FAKE_STATE: $state, FAKE_PID: ($nu.pid | into string)
         NEOMOON_GATE_SECONDS: "3", NEOMOON_GATE_POLL: "0", NEOMOON_ROLL_PAUSE: "0"
@@ -52,7 +53,7 @@ def main [root: path] {
         let r = with-env $env_ { ^timeout 50 nu ($root | path join bin claude-update) $verb force | complete }
         {code: $r.exit_code, runs: (open --raw $log | lines), out: $"($r.stdout)($r.stderr)"}
     }
-    let requests = {|| try { open --raw ($home | path join claude .services mechanic requests) | lines | where ($it | str contains role-failed) | length } catch { 0 } }
+    let requests = {|| try { open --raw $env_.FAKE_LOG | lines | where $it starts-with "neomoond msg send mechanic repair role-failed: " | length } catch { 0 } }
     let reset = {|| for n in $names { "old" | save -f ($state | path join $"c-($n)") } }
     let want = {|ok, what, r| if not $ok { rm -rf $dir; error make {msg: $"($what): code ($r.code), runs ($r.runs | str join ' '), requests (do $requests)\n($r.out)"} } }
 

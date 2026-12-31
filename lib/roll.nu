@@ -11,7 +11,7 @@
 #                 process and the scheduler listener's heartbeat) three polls in a row.
 #   a failure     writes ~/claude/.services/update/failed-<role>.log (state, log tail, plan) and then,
 #                 at most 3 times a day per role: wakes the mechanic with a repair request when its
-#                 container runs, else (the mechanic itself failed, or there is none) puts the role
+#                 session is up, else (the mechanic itself failed, or there is none) puts the role
 #                 back on its previous image once. When that is not possible either it stops and
 #                 tells the manager (without its session the mechanic), or the user by a desktop
 #                 notification when that one is down.
@@ -318,11 +318,17 @@ export def rollback [r: record]: nothing -> any {
     null
 }
 
+# Whether a role's session can take an alarm: it beats, and either 2.0 runs it or its container is up. The
+# container alone says nothing of a session in 2.0, and the last beat outlives a container by minutes
+def is-up [key: string]: nothing -> bool {
+    (busy answers $key) and ($key in (roles on-v2) or (roles seated | any {|r| $r.role == $key and (state $r.name).status == running }))
+}
+
 # The last word when nothing more will be tried: the manager (without its session the mechanic), or the user when that one is down
 export def give-up [key: string, text: string] {
     say $text
     let ear = roles speaker
-    if (roles seated | where role == $ear | any {|r| (state $r.name).status == running }) {
+    if (is-up $ear) {
         request alarm update-failed $"update-failed: ($key) is down and the automatic repair is out of attempts; read ~/claude/.services/update/failed-($key).log"
     } else if (which notify-send | is-not-empty) {
         ^notify-send -a Neomoon-u critical $"($key) is down" $"The automatic repair is out of attempts and the ($ear) is not running." | complete | ignore
@@ -343,11 +349,13 @@ export def escalate [r: record, why: string]: nothing -> string {
         return "gave-up"
     }
     put $r.role ($mine | upsert escalated [...$recent (request now)])
-    if $r.role != mechanic and (state claude-mechanic).status == running {
-        let line = {ts: (request now), from: update, alarm: repair, msg: $"role-failed: ($r.role) does not come up healthy; read ~/claude/.services/update/failed-($r.role).log and last-failure, then retry or roll back ($r.role)"}
-        $line | to json --raw | $in + "\n" | save -a ($env.HOME | path join claude .services mechanic requests)
-        say $"the mechanic was asked to repair ($r.role)"
-        return "stopped"
+    if $r.role != mechanic and (is-up mechanic) {
+        let why = request bus-send mechanic repair $"role-failed: ($r.role) does not come up healthy; read ~/claude/.services/update/failed-($r.role).log and last-failure, then retry or roll back ($r.role)"
+        if $why == null {
+            say $"the mechanic was asked to repair ($r.role)"
+            return "stopped"
+        }
+        say $"the mechanic could not be asked to repair ($r.role): ($why)"
     }
     if ($mine | get -o previous | get -o failed | default false) {
         give-up $r.role $"($r.role) failed and its previous image failed before: nothing more to try"

@@ -673,6 +673,7 @@ in
             neomoon-term
             neomoon-wayland
             neomoon-sign
+            neomoond # the bus door that bin/neom-msg calls
           ]
           ++ lib.optional (cfg.hosts != { }) neomoon-run
         );
