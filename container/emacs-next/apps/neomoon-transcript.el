@@ -1461,6 +1461,8 @@ One that has just begun is not: its row is there for the first word."
   (let ((text (or (alist-get 'text b) "")) (open (equal (alist-get 'state b) "open")))
     (and (not (and open (string-empty-p text))) (string-blank-p (neomoon-transcript--unmarked text open)))))
 
+(defconst neomoon-transcript-said '(user text peer) "The kinds that are messages: yours, a reply, another agent's.")
+
 (defun neomoon-transcript--kinds (blocks used)
   "The kind of each of BLOCKS, USED as in `neomoon-transcript--kind'.
 It is `ready' for a reply that is not drawn: the \"ready\" after a start, and
@@ -1474,13 +1476,13 @@ one that is blank.  It is still a reply the read mark can be on."
 
 (defun neomoon-transcript--kind (b used)
   "How B is drawn, or nil when it is not.
-One of `user', `text', `aside', `tool', `note' and `divider'.
+One of `user', `text', `peer', `aside', `tool', `note' and `divider'.
 USED is the table of result blocks a tool row took."
   (unless (or (alist-get 'agent b) (gethash (alist-get 'id b) used))
     (pcase (alist-get 'type b)
       ;; the /compact that asks for a compaction is sent as the user; the divider says it (the user, 12-28)
       ("user" (and (not (neomoon-transcript--click-p b)) (not (string-match-p "\\`/compact\\_>" (or (alist-get 'text b) ""))) 'user))
-      ("text" 'text) ("tool_use" 'tool) ("divider" 'divider)
+      ("text" 'text) ("peer" 'peer) ("tool_use" 'tool) ("divider" 'divider)
       ((and "note" (guard (member (alist-get 'text b) (list neomoon-transcript-compacted neomoon-transcript-restarted)))) 'divider)
       ;; claude gives a longer remark before a command as thinking, in short: it was said to you (the user, 12-30)
       ("thinking" (and (not (string-blank-p (or (alist-get 'text b) ""))) 'aside))
@@ -1495,6 +1497,55 @@ USED is the table of result blocks a tool row took."
                                    (assq-delete-all 'queued (copy-sequence b)) b)
                           (when (and (equal (alist-get 'type b) "user") (not (alist-get 'queued b))) (setq later t))))
                       (reverse blocks)))))
+
+;; What one agent says to another is a `peer' block of the session that got it, and only of that: the
+;; chat of the one that sent it draws the same block.
+(defvar neomoon-transcript--peers nil
+  "Per agent (ROLE OLDER BLOCKS . PEERS): what other agents said to it.
+It is kept while its lists are the same, as `neomoon-transcript--texts'.")
+
+(defun neomoon-transcript--peers (role)
+  "What ROLE got from other agents, oldest first: blocks with ROLE as `to'."
+  (let* ((key (concat "session/" role)) (lists (list (neomoon-get key 'older) (neomoon-get key 'blocks)))
+         (memo (assoc role neomoon-transcript--peers)))
+    (if (and memo (cl-every #'eq lists (cdr memo))) (nthcdr 3 memo)
+      (let ((peers (cl-loop for b in (neomoon-transcript--held key)
+                            when (equal (alist-get 'type b) "peer") collect (cons (cons 'to role) b))))
+        (setf (alist-get role neomoon-transcript--peers nil nil #'equal) (append lists peers))
+        peers))))
+
+(defun neomoon-transcript--sent (role)
+  "What ROLE, an agent of this host, said to the others of it, oldest first."
+  (unless (neomoon-role-host role)
+    (sort (cl-loop for to in (neomoon-view-args 'transcript) unless (neomoon-role-host to)
+                   append (seq-filter (lambda (b) (and (equal (alist-get 'from b) role) (alist-get 'started b))) (neomoon-transcript--peers to)))
+          (lambda (a b) (< (alist-get 'started a) (alist-get 'started b))))))
+
+(defun neomoon-transcript--with-sent (role blocks)
+  "BLOCKS of ROLE's session with what it sent among them, by when each started.
+What is older than all of them is left out."
+  (let* ((sent (neomoon-transcript--sent role)) (first (and sent (seq-some (lambda (b) (alist-get 'started b)) blocks))))
+    (if (not first) blocks
+      (setq sent (seq-drop-while (lambda (b) (< (alist-get 'started b) first)) sent))
+      (append (cl-loop for b in blocks for at = (alist-get 'started b)
+                       append (cl-loop while (and at sent (< (alist-get 'started (car sent)) at)) collect (pop sent))
+                       collect b)
+              sent))))
+
+(defvar-local neomoon-transcript--sent-drawn nil "What `neomoon-transcript--sent' gave when this chat was last marked for it.")
+
+(defun neomoon-transcript--follow ()
+  "Before the views draw: draw a chat again when its agent's words reached another.
+The chat does not read the other sessions: each delta of one would draw it."
+  (dolist (buf (neomoon-view-buffers))
+    (with-current-buffer buf
+      (when (eq (neomoon-view-name) 'transcript)
+        (let ((sent (neomoon-transcript--sent (car (neomoon-transcript--talks)))))
+          (unless (equal sent neomoon-transcript--sent-drawn)
+            (setq neomoon-transcript--sent-drawn sent)
+            (neomoon-view-mark-dirty)))))))
+
+(add-hook 'neomoon-state-flush-hook #'neomoon-transcript--follow -50)
 
 (defvar neomoon-transcript-middle-functions nil
   "A point: functions of a role that return widgets for the middle of its
@@ -1707,7 +1758,7 @@ From the message you write it is all of them."
 chat's end; nil when none does."
   (when-let* ((rule (neomoon-view-pos "rule"))
               ((seq-some (lambda (w) (< (window-point w) rule)) (get-buffer-window-list nil nil t))))
-    (car (seq-find (lambda (c) (memq (car-safe (nth 1 c)) '(user text))) neomoon-view--cells))))
+    (car (seq-find (lambda (c) (memq (car-safe (nth 1 c)) neomoon-transcript-said)) neomoon-view--cells))))
 
 (defconst neomoon-transcript-done-secs 4
   "Seconds a finished command keeps its place, marked, before it folds.")
@@ -1825,6 +1876,13 @@ the data of those drawn now.  Gaps are counted apart: they are lower."
 What the drawing reads elsewhere is in it, so that a change draws it again."
   `(text ,b ,at ,(cons (neomoon-transcript--table-room b) (neomoon-transcript-inline-state role b)) ,lead ,span))
 
+(defun neomoon-transcript--peer-data (role b at lead span to)
+  "The data of the node of B, what another agent said to ROLE or ROLE to another.
+AT, LEAD and SPAN are as drawn; TO is who got it, nil where that need not be
+said.  An agent of another host knows the others there by their bare names."
+  (let ((from (alist-get 'from b)) (host (neomoon-role-host role)))
+    `(peer ,b ,at ,(neomoon-transcript--table-room b) ,lead ,span ,(if (and host (not (neomoon-role-host from))) (concat host ":" from) from) ,to)))
+
 (defun neomoon-transcript--turn-p (role)
   "Whether ROLE's session is in a turn."
   (member (neomoon-get (concat "session/" role) 'session 'state) '("running" "waiting")))
@@ -1846,11 +1904,11 @@ oldest first, queued ops; Live, the widgets of
 The window rests on the rule keyed \"rule\", the last before the commands.
 Each section draws its `neomoon-transcript-viewport' blocks nearest the middle
 and a row for the rest; only those get data, so a flush costs the window."
-  (let* ((key (concat "session/" role)) (blocks (neomoon-transcript--taken (neomoon-transcript--held key))) (turns (neomoon-get key 'turns))
+  (let* ((key (concat "session/" role)) (blocks (neomoon-transcript--with-sent role (neomoon-transcript--taken (neomoon-transcript--held key)))) (turns (neomoon-get key 'turns))
          (pairs (neomoon-transcript-pairs blocks (neomoon-get key 'agents)))
          (kinds (neomoon-transcript--kinds blocks (neomoon-transcript--used pairs)))
          (limit (or neomoon-transcript-limit neomoon-transcript-viewport))
-         (talks (cl-count-if (lambda (k) (memq k '(user text))) kinds))
+         (talks (cl-count-if (lambda (k) (memq k neomoon-transcript-said)) kinds))
          (rows (cl-count-if (lambda (k) (memq k '(tool note))) kinds))
          (unread (neomoon-transcript--unread role))
          (marker (car unread)) (unread (cdr unread)) span
@@ -1858,32 +1916,34 @@ and a row for the rest; only those get data, so a flush costs the window."
          ;; unread one: without its row point can read none (task 20)
          (keep (and (> talks limit) (delq nil (list (neomoon-transcript--reader-first) (car unread)))))
          (first (and keep (cl-loop with n = 0 for b in blocks for k in kinds
-                                   when (memq k '(user text)) do (if (member (alist-get 'id b) keep) (cl-return n) (cl-incf n)))))
+                                   when (memq k neomoon-transcript-said) do (if (member (alist-get 'id b) keep) (cl-return n) (cl-incf n)))))
          (hidden (cons (min (max 0 (- talks limit)) (or first talks)) (max 0 (- rows limit))))
          (by-turn (make-hash-table :test #'equal))
          (seen (cons 0 0)) (call (neomoon-transcript--caller blocks pairs)) prev clock chat commands waiting)
     (dolist (x turns) (unless (gethash (alist-get 'id x) by-turn) (puthash (alist-get 'id x) x by-turn)))
     (cl-loop
      for b in blocks for kind in kinds unless (memq kind '(nil ready)) do
-     (let* ((id (alist-get 'id b)) (talk (memq kind '(user text)))
+     (let* ((id (alist-get 'id b)) (talk (memq kind neomoon-transcript-said))
             (shown (cond (talk (> (cl-incf (car seen)) (car hidden)))
                          ((eq kind 'aside) (>= (car seen) (car hidden)))   ; with the messages around it
                          (t (> (cl-incf (cdr seen)) (cdr hidden)))))
-            (turn (and shown (gethash (alist-get 'turn b) by-turn))) (started (alist-get 'started turn))
+            (turn (and shown (gethash (alist-get 'turn b) by-turn))) (started (or (and (eq kind 'peer) (alist-get 'started b)) (alist-get 'started turn)))
+            (who (if (eq kind 'peer) (list (alist-get 'from b) (alist-get 'to b)) kind))
             (time (neomoon-transcript--clock started))   ; a run names its speaker once, and a time only when it changes
-            (at (and talk shown time (not (equal time clock)) started)) (lead (and talk (cond ((eq kind prev) 'more) (prev 'gap) (t 'name)))))
+            (at (and talk shown time (not (equal time clock)) started)) (lead (and talk (cond ((equal who prev) 'more) (prev 'gap) (t 'name)))))
        (when shown
          (when (and (equal id (car unread)) (eq kind 'text)) (setq span t) (push (cons "unread" `(unread ,(length unread) ,unread)) chat))
          (when (equal id (car (last unread))) (setq span nil))   ; your messages in the span are barred too (12-15)
          (push (cons id (pcase kind
                           ('user `(user ,b ,at ,lead ,(and span 'bar)))
                           ('text (neomoon-transcript--text-data role b at lead (cond ((equal id marker) (and unread 'read)) ((member id unread) 'bar))))
+                          ('peer (neomoon-transcript--peer-data role b at lead (and span 'bar) (alist-get 'to b)))
                           ('tool (funcall call b (alist-get 'state turn)))
                           ('aside `(aside ,b ,(and span 'bar)))
                           ('divider `(divider ,b))
                           ('note `(note ,b))))
                (cond ((alist-get 'queued b) waiting) ((or talk (memq kind '(aside divider))) chat) (t commands))))
-       (when (and talk shown) (setq prev kind clock (if at time clock)))))
+       (when (and talk shown) (setq prev who clock (if at time clock)))))
     (append (and-let* ((id (neomoon-shim-earlier-id key))) (list (cons "earlier" `(earlier ,id ,neomoon-transcript--earlier-note))))
             (and (> (car hidden) 0) (list (cons "more" `(more ,(car hidden) chat))))
             (nreverse chat)
@@ -2051,11 +2111,14 @@ when given, is the gutter's instead."
                                      (cond (mark) ((eq span 'read) (neomoon-transcript-glyph :read)) ((or at (memq lead '(name gap))) (neomoon-transcript-glyph :dot)))
                                      (if (memq lead '(name gap)) name "") (neomoon-transcript-token :cols :speaker))))
 
-(defun neomoon-transcript--you-to (role &optional whole)
-  "The name on your message to ROLE where several agents are read together.
+(defun neomoon-transcript--from-to (from to &optional whole)
+  "The name on a message of FROM, a role or `you', to the role TO.
+Without one of them it names the other: `NAME', or `› NAME' for who got it.
 It is cut to its column unless WHOLE."
-  (let ((name (concat (propertize "You › " 'face (neomoon-transcript-face 'speaker (neomoon-transcript-colour :you) t))
-                      (propertize (neomoon-role-name role) 'face (neomoon-transcript-face 'speaker (neomoon-role-colour role) t)))))
+  (let* ((part (lambda (text colour) (propertize text 'face (neomoon-transcript-face 'speaker colour t))))
+         (colour (pcase from ('nil (neomoon-transcript-colour :muted)) ('you (neomoon-transcript-colour :you)) (_ (neomoon-role-colour from))))
+         (name (concat (and from (funcall part (if (eq from 'you) "You" (neomoon-role-name from)) colour))
+                       (and to (concat (funcall part (if from " › " "› ") colour) (funcall part (neomoon-role-name to) (neomoon-role-colour to)))))))
     (if whole name (truncate-string-to-width name (neomoon-transcript-token :cols :name) nil nil t))))
 
 (defconst neomoon-transcript--about-re "^\\[about [^\n]+: \"[^\"\n]*\"\\]$" "A line of `neomoon-transcript-about'.")
@@ -2076,7 +2139,7 @@ It is WHOSE, was said AT (an epoch or nil) and begins as TEXT does."
   "Your message to ROLE, whose name is said when the last of DATA is `to'."
   (pcase-let ((`(,_ ,b ,at ,lead ,span ,to) data))
     (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar)))) (neomoon-transcript--said (neomoon-transcript--you-said (alist-get 'text b))
-                              (neomoon-transcript-colour :you) at lead (if to (neomoon-transcript--you-to role) "You") nil
+                              (neomoon-transcript-colour :you) at lead (if to (neomoon-transcript--from-to 'you role) "You") nil
                               (and (alist-get 'queued b) (neomoon-transcript-busy-mark))))))
 
 (defun neomoon-transcript-hold (text)
@@ -2122,6 +2185,16 @@ It is in the node's data, so that another width draws the table again."
                         (neomoon-role-colour role) at lead (neomoon-role-name role) span))))   ; the bar just stops: a wrapped last line had no right closer (12-15)
     (when new (put-text-property 0 (length text) 'neomoon-unread (alist-get 'id b) text))
     text))
+
+(defun neomoon-transcript--draw-peer (data _role)
+  "What an agent said to another one, as a reply is drawn.
+Who said it is the stored sender, whatever the text claims, and no widget in it
+acts: a press would be your word.  In the chat of the one that sent it only
+who got it is named."
+  (pcase-let ((`(,_ ,b ,at ,room ,lead ,span ,from ,to) data))
+    (let ((neomoon-transcript--bar (and span (neomoon-transcript-glyph :new-bar))) (neomoon-widget-context nil) (neomoon-md-room (or room neomoon-md-room)))
+      (neomoon-transcript--said (concat (neomoon-md-render (or (alist-get 'text b) "")) "\n") (neomoon-role-colour from) at lead
+                                (neomoon-transcript--from-to (and (or neomoon-transcript-owner (not to)) from) to)))))
 
 (defun neomoon-transcript--draw-aside (data _role)
   "What the role said before a command, muted: claude gives only its gist."
@@ -2325,7 +2398,7 @@ named when the fourth is `to'."
                    (t (neomoon-widget-button "Discard" 'danger (lambda () (neomoon-op-discard id)))))
              "\n")
      (neomoon-transcript-colour :you) nil
-     (if taken (neomoon-transcript-glyph :dot) (neomoon-transcript--cancel-mark id (if queued :queued :pending) (nth 2 data))) (if (nth 3 data) (neomoon-transcript--you-to role) "You")
+     (if taken (neomoon-transcript-glyph :dot) (neomoon-transcript--cancel-mark id (if queued :queued :pending) (nth 2 data))) (if (nth 3 data) (neomoon-transcript--from-to 'you role) "You")
      (neomoon-transcript-token :cols :speaker))
      id)))
 
@@ -2540,6 +2613,7 @@ While one does, queue the next tick."
   (neomoon-transcript-register 'user 'chat (concat board ": chat entry, user") #'neomoon-transcript--draw-user)
   (neomoon-transcript-register 'unread 'chat (concat board ": new since you looked") #'neomoon-transcript--draw-unread)
   (neomoon-transcript-register 'text 'chat (concat board ": chat entry, role") #'neomoon-transcript--draw-text)
+  (neomoon-transcript-register 'peer 'chat (concat board ": chat entry, role") #'neomoon-transcript--draw-peer)
   (neomoon-transcript-register 'aside 'chat (concat board ": chat entry, said before a command") #'neomoon-transcript--draw-aside)
   (neomoon-transcript-register 'op 'chat(concat board ": chat entry, sending") #'neomoon-transcript--draw-op)
   (neomoon-transcript-register 'blocked 'chat (concat board ": blocked on") #'neomoon-transcript--draw-blocked)
@@ -3282,12 +3356,12 @@ result held only in part) and :after (how many come after it)."
       (let* ((type (alist-get 'type b)) (id (alist-get 'id b)) (tool (gethash id owner))
              (node (or tool id)))
         (when (and (not (alist-get 'agent b))
-                   (member type '("user" "text" "thinking" "tool_use" "tool_result" "note")))
+                   (member type '("user" "text" "peer" "thinking" "tool_use" "tool_result" "note")))
           (push (list :key node :fold (and (or tool (equal type "tool_use")) node) :after after :size (alist-get 'size b)
                       :time (alist-get (alist-get 'turn b) started nil nil #'equal)
                       :strings (cons (or (alist-get 'text b) "") (neomoon-transcript--search-strings (alist-get 'input b)))
                       :who (pcase type
-                             ("user" "You") ("text" (neomoon-role-name role))
+                             ("user" "You") ("text" (neomoon-role-name role)) ("peer" (neomoon-role-name (alist-get 'from b)))
                              ("tool_use" (neomoon-transcript-tools-label (or (alist-get 'tool b) "tool")))
                              ("tool_result" (if tool "result" "note")) (_ "note")))
                 found))))

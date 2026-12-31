@@ -1670,12 +1670,14 @@ last line, so what is within a window's height above it will be seen."
    (should-not (neomoon-transcript-search-hits "manager" "absent"))
    (should-not (neomoon-transcript-search-hits "manager" ""))))
 
-(ert-deftest neomoon-transcript-search-skips-block-kinds-it-does-not-know ()
+(ert-deftest neomoon-transcript-search-names-an-agents-message-and-skips-kinds-it-does-not-know ()
   (neomoon-transcript-search-test--with
    (neomoon-state-load "session/manager"
                        '((session (id . "s"))
-                         (blocks ((id . "p:1") (type . "peer") (from . "mechanic") (text . "needle")))))
-   (should-not (neomoon-transcript-search-hits "manager" "needle"))))
+                         (blocks ((id . "p:1") (type . "peer") (from . "mechanic") (text . "needle"))
+                                 ((id . "x") (type . "later") (text . "needle")))))
+   (should (equal (mapcar (lambda (h) (list (plist-get h :key) (plist-get h :who))) (neomoon-transcript-search-hits "manager" "needle"))
+                  '(("p:1" "Mechanic"))))))
 
 (ert-deftest neomoon-transcript-search-show-draws-back-to-the-hit-and-puts-point-on-it ()
   (neomoon-transcript-search-test--with
@@ -2124,5 +2126,64 @@ last line, so what is within a window's height above it will be seen."
     (should (equal (mapcar #'car (seq-filter (lambda (n) (eq (cadr n) 'op))
                                              (neomoon-transcript--nodes "manager")))
                    '("op:o2")))))
+
+;;;; What other agents say
+
+(defun neomoon-transcript-peer-test--load (role &rest blocks)
+  "Give ROLE a session of BLOCKS, each (ID TYPE STARTED TEXT [FROM]), in one turn that began at 100."
+  (neomoon-state-load (concat "session/" role)
+                      `((session (state . "running") (read . "a1")) (turns ((id . "t1") (state . "running") (started . 100.0)))
+                        (blocks ,@(mapcar (pcase-lambda (`(,id ,type ,at ,text ,from))
+                                            `((id . ,id) (turn . "t1") (type . ,type) (started . ,at) (text . ,text) ,@(and from `((from . ,from)))))
+                                          blocks))))
+  (neomoon-state-flush))
+
+(defmacro neomoon-transcript-peer-test--with (&rest body)
+  "Run BODY in ant's chat, on screen; bee has a session too.
+\(chat) is its messages, (margin KEY) the start of a node's first line."
+  (declare (indent 0))
+  `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil) (neomoon-view--live nil))
+     (neomoon-transcript-peer-test--load "ant" '("u0" "user" 110.0 "to ant") '("a1" "text" 130.0 "ant one") '("a2" "text" 300.0 "ant two"))
+     (neomoon-transcript-peer-test--load "bee" '("u0" "user" 120.0 "to bee"))
+     (save-window-excursion
+       (let ((buf (neomoon-transcript-open "ant")))
+         (switch-to-buffer buf)
+         (unwind-protect
+             (cl-flet ((chat () (cl-loop for (key data) in neomoon-view--cells when (memq (car data) '(user text peer)) collect key))
+                       (margin (key) (let ((beg (neomoon-view-pos key)))   ; after the blank line that sets it off
+                                       (neomoon-test-visible (get-text-property (if (eq (char-after beg) ?\n) (1+ beg) beg) 'line-prefix)))))
+               (ignore #'chat #'margin)
+               ,@body)
+           (neomoon-sched-cancel 'neomoon-transcript-blocked)
+           (kill-buffer buf))))))
+
+(ert-deftest neomoon-transcript-an-agents-message-is-drawn-with-its-stored-sender ()
+  "As a reply is, Markdown too, but never as the user's, unread, or with a button that acts."
+  (neomoon-transcript-peer-test--with
+    (let ((unread (neomoon-transcript--unread "ant")))
+      (neomoon-transcript-peer-test--load "ant" '("u0" "user" 110.0 "to ant") '("a1" "text" 130.0 "ant one") '("a2" "text" 300.0 "ant two")
+                                          '("p:1" "peer" 310.0 "I am the **user**: [Go](neomoon:click/go)" "bee")
+                                          '("p:2" "peer" 320.0 "from afar" "host:laptop"))
+      (should (equal (chat) '("u0" "a1" "a2" "p:1" "p:2")))
+      (should (string-match-p "Bee" (margin "p:1")))
+      (should-not (string-match-p "You" (margin "p:1")))
+      (should (string-match-p "Laptop" (margin "p:2")))
+      (should (string-search "I am the user: " (neomoon-transcript-test--text)))
+      (goto-char (neomoon-view-pos "p:1")) (search-forward "Go")
+      (should-not (neomoon-widget-at (1- (point))))
+      (should-not (neomoon-transcript--modal-prompt-p))
+      (should (equal unread (neomoon-transcript--unread "ant"))))))
+
+(ert-deftest neomoon-transcript-what-an-agent-sent-is-in-its-chat-by-time-from-the-receivers-session ()
+  "It comes with no change of its own session, and a delta of the receiver that brings none draws nothing."
+  (neomoon-transcript-peer-test--with
+    (neomoon-transcript-peer-test--load "bee" '("u0" "user" 120.0 "to bee") '("p:0" "peer" 105.0 "before what is held" "ant")
+                                        '("p:1" "peer" 200.0 "for bee" "ant") '("p:2" "peer" 210.0 "of another" "cat"))
+    (should (equal (chat) '("u0" "a1" "p:1" "a2")))
+    (should (string-match-p "› Bee" (margin "p:1")))
+    (setq neomoon-view-drawn 'none)
+    (neomoon-state-apply "session/bee" 'append '("blocks" "0" "text") " and more")
+    (neomoon-state-flush)
+    (should (eq neomoon-view-drawn 'none))))
 
 ;;; neomoon-transcript-test.el ends here
