@@ -175,6 +175,7 @@ class TakeTests(unittest.TestCase):
         os.killpg(p.pid, signal.SIGKILL)  # as the end of a sandbox does
         p.wait()
         gate.write_text(GATE)
+        git(self.a.repo, "worktree", "lock", self.a.dir / "joins/desktop/neomoon")  # as git leaves one that it was still making
         self.ok(self.a.land("take", "desktop"))
         self.assertEqual((self.a.read("mine"), self.a.read("theirs")), ("a", "b"))
         self.assertFalse((self.a.dir / "joins/desktop").exists())

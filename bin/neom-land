@@ -277,7 +277,7 @@ def take_lease(holder, scope, wait):
 
 def drop(wt, branch):
     """Remove the join in WT that nobody is to resolve, whatever is in it."""
-    git_ok(["worktree", "remove", "--force", str(wt)], REPO)
+    git_ok(["worktree", "remove", "--force", "--force", str(wt)], REPO)  # twice: git locks one that it is making
     git_ok(["branch", "-D", branch], REPO)
     shutil.rmtree(wt.parent, ignore_errors=True)
 
