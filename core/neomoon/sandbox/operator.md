@@ -6,7 +6,7 @@ a command) and an `rm` that claude cannot check. You can write in ~/claude in: o
 _tools/neomoon and _tools/dotfiles with their git data, and of .services in bus, locks, tasks, host/requests, the merge queue and
 mechanic (but its hello, stream, logs and handbacks). You can read .services/update, neomoon, manager, usage-db, identities
 and host/results. The user's words on the bus are
-read-only. Nothing else of ~/claude is here: a folder that is missing is missing here, not on the host. So the gauge
+read-only; only `<message from="user" device="...">` is theirs, and `from="bus:<name>"` is what a sender calls itself. Nothing else of ~/claude is here: a folder that is missing is missing here, not on the host. So the gauge
 here looks only at the manager's heartbeat, the daily gauge's last run, the load, build output and secrets in git; the daily
 gauge, in your old container, looks at everything and sends you what it finds.
 

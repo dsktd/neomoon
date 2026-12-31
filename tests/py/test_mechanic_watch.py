@@ -129,6 +129,15 @@ class RequestsTest(WatchCase):
             [{"alarm": "repair", "msg": "proxy down"}],
         )
 
+    def test_what_an_older_watch_held_back_is_delivered(self):
+        (self.dir / "batch").write_text("repair: errwatch: a | b\nlease-stale: lease-stale: held\n")
+        self.once()
+        self.once()
+        self.assertEqual(
+            self.posted(),
+            [{"alarm": "repair", "msg": "errwatch: a | b"}, {"alarm": "lease-stale", "msg": "lease-stale: held"}],
+        )
+
     def test_from_cal_in_requests_is_an_ordinary_repair_with_a_note(self):
         self.request("hi mechanic", **{"from": "cal"})
         self.once()
@@ -322,56 +331,6 @@ class HeartbeatTest(WatchCase):
         (self.update / "state").write_text(f"done {int(time.time())}\n")
         self.once()
         self.assertEqual(len(self.alarms()), 2)
-
-
-class BatchTest(WatchCase):
-    def digests(self):
-        return [m for m in self.posted() if m["alarm"] == "digest"]
-
-    def test_urgent_ones_go_out_at_once(self):
-        self.request("doctor red: proxy")
-        self.request("hi", alarm="boot-failed")
-        self.once()
-        self.assertEqual([m["alarm"] for m in self.posted()], ["repair", "boot-failed"])
-
-    def test_errwatch_waits_for_one_digest_with_every_line(self):
-        self.request("errwatch: a 1")
-        self.request("errwatch: b 2")
-        self.once()
-        self.once()
-        self.assertEqual(len(self.posted()), 1)
-        (d,) = self.digests()
-        self.assertIn("errwatch: a 1", d["msg"])
-        self.assertIn("errwatch: b 2", d["msg"])
-        self.assertIn("2 routine", d["msg"])
-
-    def test_another_hosts_commits_wait_and_a_conflict_with_them_does_not(self):
-        self.request("join: took in 2 commit(s) from desktop: a | b")
-        self.request("join: conflict with desktop: conflict in x")
-        self.once()
-        self.assertEqual([m["alarm"] for m in self.posted()], ["repair", "digest"])
-
-    def test_next_digest_waits_fifteen_minutes_and_keeps_the_queue(self):
-        self.request("errwatch: a")
-        self.once()
-        self.request("errwatch: b")
-        self.once()
-        self.assertEqual(len(self.digests()), 1)
-        self.assertEqual(
-            (self.dir / "batch").read_text().strip(), "repair: errwatch: b"
-        )
-        self.touch(self.dir / "watch-batch", age=1000)
-        self.once()
-        self.assertEqual(len(self.digests()), 2)
-
-    def test_failed_post_keeps_the_queue(self):
-        self.chan.close()
-        self.request("errwatch: a")
-        self.once()
-        self.assertTrue((self.dir / "batch").read_text().strip())
-        self.chan.up()
-        self.once()
-        self.assertEqual(len(self.digests()), 1)
 
 
 class RecycleTest(unittest.TestCase):
