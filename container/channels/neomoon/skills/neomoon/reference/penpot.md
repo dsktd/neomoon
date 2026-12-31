@@ -4,7 +4,8 @@ For a host that declares Penpot as a service (`services.md`, "Services that run 
 that version. The `changes` of the example passed its schemas and file check, outside a server; **nothing here was tried on a running
 Penpot**: not the sign-in, the answers' form, a text's look or the export. Correct this file at the first use.
 
-- Is it up? `curl -fsS http://localhost:9001/readyz` answers. A connection alone says nothing.
+- Is it up? `curl -4fsS http://localhost:9001/readyz` answers. A connection alone says nothing. Without `-4` curl takes `::1`,
+  which on 2.0 accepts too, but Penpot does not listen there.
 - The API is `POST /api/main/methods/<name>` with JSON; `GET /api/main/doc` lists the methods. Keys go in as `kebab-case` and come
   back as `camelCase`. An error comes as transit JSON with a `hint` that names what was wrong.
 - There is one local account for everyone, the user too, and no login: its address and password are in the page
