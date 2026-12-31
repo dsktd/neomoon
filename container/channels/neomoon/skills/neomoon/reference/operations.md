@@ -275,7 +275,7 @@ manager gets one alarm line when a report opens or closes.
 
 The user moves a host with `neom move` (`check` first, `back` to undo), on the host alone, its custom roles too (what one sees there and how
 folders and tools are declared: `docs/custom-roles.md`, "On 2.0"); what it does, the
-starter's units, `neomoon-v2-add` and the build of each landing (`v2Trial.stageFrom`) are in `docs/operating.md`, "Neomoon 2.0". For a role signed in there, `neom container restart <role>`
+starter's units, `neomoon-v2-add`, the queue (`neomoon-pueue`, on the host alone) and the build of each landing (`v2Trial.stageFrom`) are in `docs/operating.md`, "Neomoon 2.0". For a role signed in there, `neom container restart <role>`
 also restarts its 2.0 session (the phone's recreate does not), and `neom session attach <role>` (host only) follows it and says what is
 typed as the user's words. 2.0 has no
 session modes or sign-in from the editor yet, and says so.

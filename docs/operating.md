@@ -554,7 +554,7 @@ collector's root in `roots/`; what the newest one already is gets no new number.
 written by sessions, and what you add from it runs on the host, outside any sandbox. It keeps the newest five, the
 newest that proved good, any that runs and any that a session or service mounts, until that is stopped or has a newer
 spec. `verdicts.json` there says which are bad and why. Switching the option off
-ends both units and removes the command; `~/.local/state/neomoon-v2` stays, with its garbage
+ends its units and removes the commands; `~/.local/state/neomoon-v2` stays, with its garbage
 collector's roots, until you delete it.
 
 The socket is `~/.local/state/neomoon-v2/state/neomoon.sock`, and a line `{"ask":"health"}` to it is
@@ -707,6 +707,16 @@ Its name and pronouns are filled into its voice when the spec is made.
 
 The operator's guide, the playbook, the hooks and the plugin are those of the generation that made its spec, so what is merged
 holds after `neomoon-v2-add` and a restart of the role; its voice in `.services/identities` is read at each start of its session.
+
+### The queue
+
+`neomoon-pueue.service`, on with the starter, runs a [Pueue](https://github.com/Nukesor/pueue) daemon that is to hold the places
+of agents and builds; nothing adds to it yet. `neomoon-pueue` on the host is `pueue` with its configuration (`neomoon-pueue status`),
+and your own Pueue is not touched. Group `builds` has one place, set at each start; `agents` is made with one place and paused, as
+nothing counts the agents yet. After a restart, a crash or a boot the waiting tasks are still there and a group is paused only if it
+was before; what ran is ended and not run again. Who reaches the socket runs any command as you: it lies with the state and the log
+of tasks in `~/.local/state/neomoon-v2/state/pueue` (0700, no network port), and a 2.0 sandbox with a mount that overlaps that `state`
+folder does not start. The containers of 1.0 see it only if you mount a folder that holds it (`neom mount add`): do not.
 
 ### A service in 2.0
 

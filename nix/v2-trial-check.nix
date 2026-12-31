@@ -233,6 +233,8 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import json
+
     me = "runuser -u me -- env HOME=${home} XDG_RUNTIME_DIR=/run/user/1000 "
     unit = "neomoon-v2-trial"
     generations = "${dir}/generations"
@@ -268,10 +270,35 @@ pkgs.testers.runNixOSTest {
 
     machine.wait_for_unit("user@1000.service")
     user("mkdir -p ${home}/.config/systemd")
-    with subtest("switching it on starts both units"):
+    with subtest("switching it on starts its units"):
         switch(off, on)
         active(f"{unit}.socket")
         active(f"{unit}.service")
+
+    def queue():
+        active("neomoon-pueue.service")
+        groups = json.loads(user("neomoon-pueue group --json"))
+        tasks = json.loads(user("neomoon-pueue status --json"))["tasks"].values()
+        return (
+            {name: (group["status"], group["parallel_tasks"]) for name, group in groups.items() if name != "default"},
+            [next(iter(task["status"])) for task in tasks],
+        )
+
+
+    with subtest("the queue has its groups, and a kill keeps them and what waits"):
+        groups = {"agents": ("Paused", 1), "builds": ("Running", 1)}
+        assert queue() == (groups, []), queue()
+        for _ in range(4):
+            user("neomoon-pueue add --group builds 'sleep infinity'")
+        machine.wait_until_succeeds("test $(pgrep -cxf 'sleep infinity') = 1", timeout=60)
+        old = pid("neomoon-pueue.service")
+        machine.succeed(f"kill -9 {old}")
+        machine.wait_until_succeeds(
+            me + "systemctl --user show -p NRestarts --value neomoon-pueue.service | grep -qx 1", timeout=60
+        )
+        machine.wait_until_succeeds(me + "systemctl --user is-active neomoon-pueue.service", timeout=60)
+        machine.wait_until_succeeds("test $(pgrep -cxf 'sleep infinity') = 1", timeout=60)
+        assert queue() == (groups, ["Done", "Running", "Queued", "Queued"]), queue()
 
     with subtest("a sound generation runs and answers"):
         user("neomoon-v2-add ${package}")
@@ -336,6 +363,8 @@ pkgs.testers.runNixOSTest {
         machine.wait_for_unit("user@1000.service")
         runs(2)
         kept_anew(0)
+        machine.wait_until_succeeds(me + "systemctl --user is-active neomoon-pueue.service", timeout=60)
+        assert queue()[0] == groups, queue()
         user(f"{neomoon} stop ${dir}/state kept")
         runs(2)
         machine.fail(me + f"systemctl --user is-active {kept}")
@@ -429,10 +458,10 @@ pkgs.testers.runNixOSTest {
             session_lives()
             runs(2)
 
-    with subtest("switching it off ends both, and no session"):
+    with subtest("switching it off ends them all, and no session"):
         switch("${tree newSocket}", off)
-        for name in ["socket", "service"]:
-            machine.fail(me + f"systemctl --user is-active {unit}.{name}")
+        for name in [f"{unit}.socket", f"{unit}.service", "neomoon-pueue.service"]:
+            machine.fail(me + f"systemctl --user is-active {name}")
         machine.fail("pgrep -f 'bin/neomoon'")
         session_lives()
 
