@@ -257,7 +257,7 @@ echo "$out" | grep -q 'PATH=/nix/store/[a-z0-9]*-nix-[^"]*/bin:' || fail "neomoo
 echo "$out" | grep -q 'build.log' || fail "neomoon-apk writes no log: $out"
 echo "$out" | grep -q 'apk_state=/home/sample/.local/state/neomoon/apk' || fail "activation does not read the stamp from the state directory: $out"
 echo "$out" | grep -q 'apk_state/built-from\\" 2>/dev/null)\\" != [0-9a-f]\{64\}' || fail "activation does not compare the stamp: $out"
-echo "$out" | grep -q 'restart --no-block neomoon-apk.service' || fail "activation does not start the unit: $out"
+echo "$out" | grep -q 'user $verb neomoon-apk.service' || fail "activation does not wait for the unit: $out"
 stamp=$(echo "$out" | grep -o '!= [0-9a-f]\{64\}' | head -1)
 ok "remote.apk.enable: the oneshot neomoon-apk builds the store source into the gateway's apk/, started by a changed stamp"
 

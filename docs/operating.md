@@ -419,8 +419,8 @@ A switch starts the unit only when this generation's stamp (a hash of the APK's 
 source, the files build.sh reads, and of `appId`, `appName` and the keystore path) differs from
 the one its last good build wrote to `~/.local/state/neomoon/apk/built-from` (host-only, so no
 container can suppress or force a build): a launcher update that does not touch the APK
-builds nothing, a build of the same inputs that still runs is left alone, a failed one leaves no
-stamp and the next switch tries again. `systemctl --user start neomoon-apk` builds again by hand.
+builds nothing. The switch waits for the build, one of the same inputs that runs already too, and fails
+when it does; a failed one leaves no stamp and the next switch tries again. `systemctl --user start neomoon-apk` builds again by hand.
 The first build fetches the Android SDK and NDK and builds Emacs and the iroh client: long, at
 nice 19, but for what a Nix daemon builds, as the iroh client (the dev shell is kept as a GC root in `~/.cache/neomoon-apk/dev-shell`, the work tree under
 `~/.cache/neomoon-apk/tmp`). With `units = false` the option only warns: nothing builds the APK.

@@ -757,7 +757,7 @@ in
           Service = {
             Type = "oneshot";
             ExecStart = "${apkBuild}";
-            # a build of Emacs and the iroh client: long, in the background of the desktop
+            # a build of Emacs and the iroh client: long, and the desktop goes first
             TimeoutStartSec = "4h";
             Nice = 19;
             IOSchedulingClass = "idle";
@@ -778,19 +778,18 @@ in
             ];
           };
         };
-        # A build of these same inputs that is still running is left alone; one of older inputs is
-        # restarted with the new ones.
+        # The switch ends when the build does, and fails with it. A build of these same inputs that
+        # still runs is waited for; one of older inputs is restarted with the new ones.
         home.activation.neomoonApk = lib.mkIf (cfg.units && apk.enable) (
-          lib.hm.dag.entryAfter [ "reloadSystemd" ] ''
+          lib.hm.dag.entryAfter [ "reloadSystemd" "restartNeomoonHost" ] ''
             apk_state=${lib.escapeShellArg apkState}
             if [ "$(cat "$apk_state/built-from" 2>/dev/null)" != ${apkStamp} ]; then
-              if [ "$(cat "$apk_state/building" 2>/dev/null)" = ${apkStamp} ] \
-                && [ "$(${config.systemd.user.systemctlPath} --user show -p ActiveState --value neomoon-apk.service 2>/dev/null)" = activating ]; then
-                echo "neomoon-apk: the APK of this generation is being built" >&2
-              else
-                run ${config.systemd.user.systemctlPath} --user restart --no-block neomoon-apk.service \
-                  || echo "warning: could not start neomoon-apk.service; see: systemctl --user status neomoon-apk" >&2
-              fi
+              # `start` waits for a build that runs already
+              verb=restart
+              [ "$(cat "$apk_state/building" 2>/dev/null)" != ${apkStamp} ] || verb=start
+              echo "neomoon-apk: building the phone app; its log: ${apkCache}/out/build.log" >&2
+              run ${config.systemd.user.systemctlPath} --user $verb neomoon-apk.service \
+                || { echo "error: the phone app was not built; see ${apkCache}/out/build.log" >&2; exit 1; }
             fi
           ''
         );
