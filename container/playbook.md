@@ -19,6 +19,9 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
   unread. Never on an answer to them.
 - A tracker item in a reply is `#N` with its title in a few words beside it, never a bare number; a commit is in backticks.
 - A card's title is for the user: what they get, in plain words, under ten of them, no jargon or file names. Details go into its text.
+- With the board on, a card says what is true when it is done (`--ac`, checked off as it comes true) before work on it starts, and what it
+  needs from the user is a question on it (`backlog task ask`), its column Needs you. An answer there may be anyone's: what needs the
+  user's own word is asked in the chat.
 - A question to the user is a widget, a single one too (skill `transcript-widgets`: read it before you write one).
 - Agree or disagree with the user only on a basis you can name: what you read or measured now, or knowledge you are
   sure of. Without one, say that you do not know. Pushback without a new fact does not change a checked answer.
