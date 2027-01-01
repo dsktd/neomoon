@@ -90,6 +90,17 @@ export def work [role: string]: nothing -> list<string> {
     } catch {|err| [$"unknown: ($err.msg)"] }
 }
 
+# Whether a restart of a role's session would cut nothing and come between nothing: it runs, has no work, all that was said to
+# it has reached claude, and claude has written nothing for so long. What cannot be read counts as not idle
+export def idle [role: string, quiet: duration]: nothing -> bool {
+    try {
+        if not (runs $role) or (work $role | is-not-empty) { return false }
+        if (ask "SELECT 1 FROM messages WHERE session = ? AND state != 'confirmed'" $role | is-not-empty) { return false }
+        let run = ask "SELECT max(n) AS n FROM runs WHERE session = ?" $role | get 0.n
+        (date now) - (ls -D (home | path join state sessions $role $"($run).journal") | get 0.modified) >= $quiet
+    } catch { false }
+}
+
 # The generation that made its spec, null where that is not known
 export def version [t: record]: nothing -> any {
     let spec = home | path join ...(if $t.kind == role { [$t.name] } else { [services $t.name] }) role.json

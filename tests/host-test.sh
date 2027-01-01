@@ -341,7 +341,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     names = ("docs", "errwatch", "haiku", "metrics", "claude-neomacs-b", "neomoon-gateway")
     db.executemany("INSERT INTO wanted VALUES (?, '')", [(name,) for name in names])
 EOF
-renewed() { : > "$tmp/log"; for _ in 1 2 3 4 5; do once; cat "$tmp/out" >> "$tmp/said"; done; grep '^service.py' "$tmp/log" | sort | tr '\n' ' ' || true; }
+renewed() { : > "$tmp/log"; for _ in 1 2 3 4 5; do once; cat "$tmp/out" >> "$tmp/said"; done; grep "^${1:-service.py}" "$tmp/log" | sort | tr '\n' ' ' || true; }
 echo '{"bad":{},"good":[1]}' > "$v2/generations/verdicts.json"
 [ "$(renewed)" = "" ] || fail "renew: a generation that has not proved good was taken: $(cat "$tmp/log")"
 echo '{"bad":{},"good":[1,2]}' > "$v2/generations/verdicts.json"
@@ -365,6 +365,70 @@ has v-docs 'restarted docs on 2.0' "link: the mechanic could not restart a servi
 has v-metrics 'refused' "link: a service that was given back was restarted"
 has v-claude-neomacs-b 'refused' "link: an editor slot was restarted"
 has v-other 'only the mechanic' "link: another role restarted a service of 2.0"
+
+# --- the roles' sessions follow it too, each once it is idle; a unit is up while $tmp/state/unit-<role> is there ---
+store4() { cp -r "$tmp/store/3" "$tmp/store/4"; ln -s "$tmp/store/4" "$v2/generations/4"; }
+# it makes the spec and starts the unit, but that of `breaks` ends at once in generation 4
+cat > "$tmp/store/3/share/neomoon/core/neomoon/sandbox/trial.py" <<'EOF'
+import os, pathlib, sys
+role, here, home = sys.argv[1], pathlib.Path(__file__).parents[5], pathlib.Path.home()
+print("trial.py", here.name, role, file=open(os.environ["FAKE_LOG"], "a"))
+(home / ".local/state/neomoon-v2" / role / "role.json").write_text(f"{here}/bin")
+(home / "claude/.services" / role / "heartbeat").write_text("")
+unit = pathlib.Path(os.environ["FAKE_STATE"]) / f"unit-{role}"
+unit.unlink(missing_ok=True) if (role, here.name) == ("breaks", "4") else unit.touch()
+EOF
+store4
+mkdir "$tmp/real"; mv "$tmp/bin/systemctl" "$tmp/real/"
+cat > "$tmp/bin/systemctl" <<EOF
+#!/bin/sh
+case "\$*" in "--user is-active neomoon-"*-????????????????.service) n=\${3#neomoon-}; [ -e "$tmp/state/unit-\${n%-*}" ]; exit ;; esac
+exec "$tmp/real/systemctl" "\$@"
+EOF
+chmod +x "$tmp/bin/systemctl"
+told="agent breaks command fresh idle manager message monitor rests stopped turn undone"
+mkdir -p "$home/.config/neomoon/roles"
+for r in $told; do
+	mkdir -p "$v2/$r/home/.claude" "$v2/state/sessions/$r" "$s/$r"
+	echo '{"session":{"v2":true}}' > "$home/.config/neomoon/roles/$r.json"
+	echo "$tmp/store/3/bin" > "$v2/$r/role.json"
+	touch "$v2/$r/home/.claude/.credentials.json" "$tmp/state/unit-$r"
+	touch -d '10 minutes ago' "$v2/state/sessions/$r/2.journal"
+done
+touch "$v2/state/sessions/fresh/2.journal"; rm "$tmp/state/unit-rests" "$tmp/state/unit-stopped"
+db() { python3 -I -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.executescript(sys.stdin.read()); db.close()' "$v2/state/store.sqlite"; }
+{
+	cat <<'EOF'
+DELETE FROM wanted;
+CREATE TABLE sessions (id TEXT, state TEXT); CREATE TABLE runs (session TEXT, n INTEGER);
+CREATE TABLE messages (session TEXT, state TEXT); CREATE TABLE agents (session TEXT, what TEXT);
+CREATE TABLE jobs (session TEXT, kind TEXT, what TEXT, listed INTEGER); CREATE TABLE live (session TEXT, tasks INTEGER);
+EOF
+	for r in $told; do
+		[ "$r" = stopped ] || echo "INSERT INTO wanted VALUES ('$r', '');"
+		echo "INSERT INTO sessions VALUES ('$r', 'idle'); INSERT INTO runs VALUES ('$r', 1), ('$r', 2); INSERT INTO messages VALUES ('$r', 'confirmed');"
+	done
+	cat <<'EOF'
+UPDATE sessions SET state = 'running' WHERE id IN ('turn', 'undone');
+INSERT INTO agents VALUES ('agent', 'reads a log'); INSERT INTO messages VALUES ('message', 'written');
+INSERT INTO jobs VALUES ('command', 'local_bash', 'make', 1); INSERT INTO live VALUES ('command', 1), ('monitor', 1), ('idle', 0);
+EOF
+} | db
+NEOMOON_MOVE_WAIT=0; export NEOMOON_MOVE_WAIT
+echo '{"bad":{},"good":[1,2,3,4]}' > "$v2/generations/verdicts.json"; : > "$tmp/said"
+got=$(renewed trial.py)
+[ "$got" = "trial.py 3 breaks trial.py 4 breaks trial.py 4 idle " ] || fail "renew: the idle roles: $got | $(cat "$tmp/said")"
+[ "$(grep -c "^neomoond .*role-old: breaks .*back on version 3" "$tmp/log")" = 1 ] || fail "renew: a role that failed is not told of once: $(grep neomoond "$tmp/log")"
+echo "$tmp/store/2/bin" > "$v2/undone/role.json" # as by neom undo
+touch "$tmp/state/unit-rests"; touch -d '10 minutes ago' "$v2/state/sessions/fresh/2.journal"
+echo "UPDATE sessions SET state = 'idle'; DELETE FROM agents; DELETE FROM jobs; UPDATE live SET tasks = 0; UPDATE messages SET state = 'confirmed';" | db
+got=$(renewed trial.py; renewed trial.py)
+[ "$got" = "trial.py 4 agent trial.py 4 command trial.py 4 fresh trial.py 4 message trial.py 4 monitor trial.py 4 rests trial.py 4 turn " ] || fail "renew: the roles that worked: $got | $(cat "$tmp/said")"
+unset NEOMOON_MOVE_WAIT
+mv "$tmp/real/systemctl" "$tmp/bin/systemctl"
+for r in $told; do rm -r "$s/$r" "$home/.config/neomoon/roles/$r.json"; done
+ok "2.0's roles start again once, each when it is idle; a failure is told once; not the manager, nor one that rests, was stopped or put back"
+
 rm -r "$v2"; for n in docs errwatch haiku metrics claude-neomacs-b; do rm -r "$s/$n"; done
 ok "link: the mechanic restarts the services between machines, each where it runs, and no other"
 

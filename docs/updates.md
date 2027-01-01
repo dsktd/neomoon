@@ -155,7 +155,8 @@ mechanic). Programs use `neom internal recreate`, which only escalates; its `--n
   mode, or `low` while a game runs, which it looks for itself where `programs.neomoon.games` is on (`lib/games.nu`);
 - turns on lingering for its user at its start (`lib/linger.nu`), without which systemd ends the containers at the
   last logout; when the system refuses, its log and `neom doctor` say the command to run;
-- starts the services that 2.0 runs again on a new generation that has proved good (`docs/operating.md`, "A service in 2.0");
+- starts the services that 2.0 runs again on a new generation that has proved good, and the roles' sessions once each is idle,
+  but not the manager's (`docs/operating.md`, "A service in 2.0");
 - sweeps the task list at the supervise tick, so a `neom cmd` cut off with its terminal ends as lost;
 - follows the pin: `~/.config/neomoon/pin` names the commit and the clone URL. The checkout is moved
   only while it has no uncommitted change to a tracked file and no commit that was never

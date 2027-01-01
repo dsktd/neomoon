@@ -39,7 +39,8 @@ The reference files also describe the containers of 1.0: what needs one is liste
 - The manager and the operator start and stop a host service with
   `python3 -I /opt/neomoon/host-service ask <name> start|stop`.
 - `neom restart <role>` (**host**) restarts your session, with the conversation; it
-  cuts your turn and background jobs.
+  cuts your turn and background jobs. After an update the host does it by itself once you are idle
+  (not for the manager).
 
 ## ~/claude
 

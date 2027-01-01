@@ -734,6 +734,19 @@ generation: if that refuses it, or is one from before generations had the script
 that helps), the session runs on with its old spec and the command fails; one that does not stay up goes back to the generation it ran. An update of the images, the phone's recreate
 and `neom start` leave that session alone.
 
+After an update that needs no command: once a new generation has proved good (ten minutes), the host service restarts each role's
+session that runs an older one, after the services ("A service in 2.0") and one at a time, when it is idle: no turn (a question
+to you that is open in one counts), no agent, background command, monitor or workflow, no message on its way to claude, and nothing
+written by claude for 5 minutes. One that works or rests is looked at again every minute. Each is tried once for a generation; one that
+fails goes back to the generation it ran, and the agent you talk to is told (`role-old`). Left alone are that agent itself (the
+manager: `neom restart manager`) and a role that you stopped, or put back by `neom undo` while it waited. A change of the
+configuration alone makes no generation, so it still needs `neom restart <role>`.
+
+Nothing said to a role during the restart is lost: what claude has not taken up goes to the new run. A message that it took up
+in the seconds while the new spec is made begins a turn that is cut; the role is told so, with the jobs that ended, and has the message in its
+conversation. Not seen are a process that a command left behind on its own (`nohup`, `setsid`) and a timer inside claude
+(`CronCreate`, `ScheduleWakeup`): a role's schedules belong to `neomoond sched`.
+
 `neom talk <role>` for such a role prints what its session does and says each line you type to it as your
 words (C-d leaves). It runs on the host alone.
 2.0 has no session modes and no sign-in from the editor yet, and `session-view` takes no words for such a role:
@@ -770,7 +783,7 @@ programs.neomoon.roleSettings.manager.session.folders = [ { path = "~/claude/my-
 Its name and pronouns are filled into its voice when the spec is made.
 
 The operator's guide, the playbook, the hooks and the plugin are those of the generation that made its spec, so what is merged
-holds after `neomoon-v2-add` and a restart of the role; its voice in `.services/identities` is read at each start of its session.
+holds after `neomoon-v2-add`, once the role has followed to the new generation by itself; its voice in `.services/identities` is read at each start of its session.
 
 ### The board
 
@@ -830,7 +843,7 @@ and the page shows its change at once. On 2.0 it works on the same files whereve
 the same card at the same moment one is refused with "is being modified by another process" and exit code 1, with nothing
 written: try again, as `tracker` does by itself for 15 s. Roles reach the page itself as the host service `board`
 ("Services on the host").
-Roles get both from their next `neom restart` with a generation that has them.
+Roles get both with the first generation that has them.
 
 `journalctl --user -u neomoon-board` says why it does not start. `enable = false` and a switch takes the page away; the
 cards stay. Check of the whole on a real systemd (wants KVM): `nix build .#checks.x86_64-linux.board`.
@@ -904,11 +917,11 @@ it can work (`run check`); only then the container's copy is stopped. If it cann
 the container keeps the service and the command fails. At a restart in 2.0 the old copy ends first; when the new one cannot
 work the old one is started again, and only when that fails too the container has the service.
 
-After an update nothing is to be restarted by hand: once a new generation has proved good (ten minutes), the host service
+After an update no service is to be restarted by hand: once a new generation has proved good (ten minutes), the host service
 starts each service that 2.0 runs again on it, one every half minute, those of the phone and the links too. Each is tried once for a
 generation: one that fails goes on as the copy before, and the agent you talk to is told (`service-old`), also when it had to go
 back to the container, from where only `neom restart <service>` hands it to 2.0 again. Left alone are the
-editor slots, the roles' sessions, and a service that was given back, stopped, or put back by `neom undo` since. Which
+editor slots and a service that was given back, stopped, or put back by `neom undo` since; the roles' sessions follow when they are idle (`neom restart <role>`, above). Which
 generation a service runs is read from the paths in its spec (`~/.local/state/neomoon-v2/services/<name>/role.json`); what was
 done is in `~/.config/claude/services-renewed.json`. The mechanic restarts any of them, but no editor slot, by `claude-mechanic-request link restart <service>`.
 

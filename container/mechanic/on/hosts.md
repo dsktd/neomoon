@@ -12,5 +12,5 @@ A repair request whose `msg` starts `join:` comes from the service take-in (`doc
 You operate them (the user, 2026-12-26): the services `neomoon-iroh`, `neomoon-gateway`, `host-commits` and `take-in`. Read their
 log first; `python3 bin/claude-mechanic-request link restart <service>` restarts one of the four, or any other service that 2.0
 runs but no editor slot, without asking, and the answer is the newest file of `~/claude/.services/host/results/`. After an update
-the host service restarts those of 2.0 by itself; the alarm `service-old` names one that failed then. A restart of the first two
+the host service restarts those of 2.0 by itself, and the roles' sessions when they are idle; the alarm `service-old` or `role-old` names one that failed then. A restart of the first two
 cuts the devices that are connected for some seconds. Who may connect stays the user's: never add a device or an `allowed` line.
