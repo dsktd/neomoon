@@ -154,7 +154,7 @@ ok "hostServices writes the units and a relay from the host for each port"
 out=$(ev 'board.enable = true;' '{ cfg = builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text;
 	   listen = eval.config.systemd.user.sockets.neomoon-board.Socket.ListenStream; }') || fail "board: $out"
 echo "$out" | grep -q '"host_services":{"board":{"port":6421,"unit":"neomoon-board.service"}}' || fail "the board is no host service: $out"
-echo "$out" | grep -q '"listen":"127.0.0.1:6421"' || fail "the board is open to more than this host: $out"
+echo "$out" | grep -q '"listen":\["127.0.0.1:6421","/home/sample/claude/.services/proxy/fwd/all/board.sock"\]' || fail "the board is open to more than this host: $out"
 ok "board.enable serves the board on the loopback and gives the roles its port; off by default"
 
 out=$(ev 'autoFollow.enable = false;' 'builtins.attrNames eval.config.xdg.configFile') || fail "autoFollow off: $out"
