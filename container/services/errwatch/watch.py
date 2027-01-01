@@ -208,6 +208,8 @@ def heal(state, seen, now):
             move(e, "tracked", now, "recurred after the change")
 
 
+# A stall that names nothing but the stall clock itself; a long or repeated one has its own alarm
+UNNAMED = re.compile(r"slowest run: (none|neomoon-heal-stall [0-9.]+s)$")
 # Neomoon's own code: the tree, and the compiled copy beside GNU Emacs or any slot
 COCKPIT = re.compile(r"/container/emacs-next/|/\.services/(?:emacs|claude-neomacs(?:-[a-z0-9-]+)?)/elc/")
 STALL = int(os.environ.get("NEOMOON_STALL", 300))
@@ -376,6 +378,8 @@ def emacs(offsets):
                 continue
             if kind == "slow-flush" and (r.get("count") or 1) < 10:
                 continue  # one redraw just over the limit is no fault; a longer one is a stall, which has its own alarm
+            if kind == "stall" and UNNAMED.search(message):
+                continue  # nothing to look at; the freeze metrics still count it
             warn = kind == "command" and not COCKPIT.search(str(r.get("file")))
             text = f"{kind} {r.get('source')}: {message}"
             found.append(("emacs", text, [text, " ".join(r.get("frames") or [])[:300], f"error: {r.get('id')}"], warn))

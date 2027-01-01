@@ -343,6 +343,14 @@ class ErrwatchTest(unittest.TestCase):
             self.append("emacs/errors.jsonl", self.rec("slow-flush", "view", f"a flush took 10{count} ms", count=count))
             self.assertEqual(len([x for x in self.scan() if "slow-flush" in x]), alarms, count)
 
+    def test_a_short_stall_is_news_only_when_it_names_something(self):
+        self.append("emacs/errors.jsonl", self.rec("timer", "f", "bad"))
+        self.scan()
+        clock = "neomoon-heal-stall 0.0s"
+        for slowest, alarms in (("none", 0), (clock, 0), (clock + ", top: f", 1), ("view 0.6s", 2)):  # so far
+            self.append("emacs/errors.jsonl", self.rec("stall", "neomoon-heal-stall", f"stall of 0.7s, slowest run: {slowest}"))
+            self.assertEqual(len([x for x in self.scan() if "stall of" in x]), alarms, slowest)
+
     def test_agent_stall_once_per_episode(self):
         sub = self.root / "proj/p/S/subagents"
         sub.mkdir(parents=True)
