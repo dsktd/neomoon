@@ -766,6 +766,11 @@ while True:
         self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (False, True, "2.0"))
         service.main(self.name, "stop")
         self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, "editor"))
+        # the last device went while 2.0 had it: the container gets it back switched off
+        service.main(self.name)
+        (self.own / "disabled").touch()
+        service.main(self.name, "stop")
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (False, False, "editor"))
 
     def test_neom_restart_hands_it_over_but_no_editor(self):
         command = [sys.executable, "-I", str(SANDBOX / "service.py"), "list"]

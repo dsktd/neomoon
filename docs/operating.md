@@ -1087,7 +1087,8 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 `neomoon-gateway` (`gateway()`) is the door of the user's phone. Its sockets, `sock` for the proxy and `tunnel` for
 `neomoon-iroh`, stay in its folder, as do the devices' keys (`devices/`), open pairings (`pair/`) and the phone app that `just home`
 publishes (`apk/`): nothing is copied, neither of the two is restarted and no phone pairs again. A switch does not hand it over; after
-that one command it follows each new generation like the others. Both ways the phone loses its connection
+that one command it follows each new generation like the others. Given back while `disabled` is in its folder (the last device was
+removed), it stays off until the next pairing. Both ways the phone loses its connection
 for some seconds and connects again by itself. 2.0 has it once it answers on `sock`; if it does not within 60 s, the copy
 before gets it back, at a handover the container. It needs the editor's packages (`~/.config/neomoon/editor`), for the fonts and libraries that a phone gets.
 

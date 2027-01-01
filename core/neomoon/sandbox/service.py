@@ -994,6 +994,9 @@ def stop(name):
         belongs(name, side)
         if said(own / "pid") == SIDE:
             (own / "pid").unlink()
+    if (own / "disabled").exists():  # as for the container's own start; the gateway's goes with the first pairing
+        print(f"{its} has {name}, which is switched off there (`disabled` in its folder)")
+        return
     if is_down(name):
         slot = its_slot(name)
         word = slot["name"] if slot else "services"
