@@ -1,0 +1,13 @@
+project_name: "Neomoon"
+default_status: "Ideas"
+statuses: ["Ideas", "Needs you", "Ready", "Running", "Done"]
+labels: []
+date_format: yyyy-mm-dd hh:mm
+auto_open_browser: false
+remote_operations: false
+auto_commit: false
+filesystem_only: true
+check_active_branches: false
+task_prefix: "task"
+backlog_data_version: "v2.2.0"
+browser_hostname: "127.0.0.1"

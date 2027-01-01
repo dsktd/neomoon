@@ -350,6 +350,7 @@
       checks = forAllSystems (pkgs: {
         games = import ./nix/games-check.nix pkgs;
         v2-trial = import ./nix/v2-trial-check.nix pkgs { module = import ./nix/v2-trial.nix self; package = neomoon-v2 pkgs; };
+        board = import ./nix/board-check.nix pkgs { module = import ./nix/board.nix self; board = board pkgs; };
         # The tests of 2.0's crate, which its package leaves out. control.rs's "a full disk loses no line"
         # stays #[ignore]d: it fills a small file system mounted at /mnt, which the sandbox cannot give it
         neomoon-v2-tests = (crane.mkLib pkgs).cargoTest {

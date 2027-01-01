@@ -317,6 +317,7 @@ in
   imports = [
     (import ./auto-follow.nix self)
     (import ./v2-trial.nix self)
+    (import ./board.nix self)
     ./compat.nix
     (lib.mkRemovedOptionModule [
       "programs"
