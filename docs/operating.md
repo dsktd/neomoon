@@ -36,8 +36,8 @@ the start of a name is enough when it is the only one.
 `neom restart` waits until each thing answers and says what runs then: a container when its health check passes, a session when it
 has stayed up for 10 seconds and 2.0 looks after it (nothing is said to it, as that would cost a turn), a service by its own check.
 What does not answer goes back to the version before: a session or a service of 2.0 to the generation it ran, a container to its
-previous image, and a service that was only now handed over to its container. Without a name it also hands the services of the manager's container to 2.0, once the agent you talk to is
-there.
+previous image, and a service that was only now handed over to its container. Without a name it also hands the services of the
+manager's container and the phone's gateway to 2.0, once the agent you talk to is there.
 
 `neom undo` of something on 2.0 starts it from the newest good generation older than its own; `neom undo stable` loads the
 code before the last load; of a container it is the previous image. The next `neom restart` takes the newest again. A
@@ -1080,12 +1080,14 @@ menu), then the command again. While 2.0 has the sign-in, a sign-in for the mana
 give `haiku stop`, or the 1.0 session finds no sign-in.
 
 ```nu
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py neomoon-gateway        # hand it to 2.0
+neom restart phone   # hand it to 2.0, or restart it there
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py neomoon-gateway stop   # and back
 ```
 
 `neomoon-gateway` (`gateway()`) is the door of the user's phone. Its sockets, `sock` for the proxy and `tunnel` for
-`neomoon-iroh`, stay in its folder, so neither is restarted and no phone pairs again. Both ways the phone loses its connection
+`neomoon-iroh`, stay in its folder, as do the devices' keys (`devices/`), open pairings (`pair/`) and the phone app that `just home`
+publishes (`apk/`): nothing is copied, neither of the two is restarted and no phone pairs again. A switch does not hand it over; after
+that one command it follows each new generation like the others. Both ways the phone loses its connection
 for some seconds and connects again by itself. 2.0 has it once it answers on `sock`; if it does not within 60 s, the copy
 before gets it back, at a handover the container. It needs the editor's packages (`~/.config/neomoon/editor`), for the fonts and libraries that a phone gets.
 

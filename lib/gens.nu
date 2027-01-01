@@ -58,7 +58,7 @@ def sandbox [gen: path, file: string, ...args: string] {
 export def trial [role: string, verb: string] { sandbox (newest) trial.py $role $verb }
 export def service [name: string] { sandbox (newest) service.py $name start }
 
-# The services of the manager's container that 2.0 can run
+# The services that 2.0 can run, without the editor slots
 export def services []: nothing -> list<string> { sandbox (newest) service.py list | lines }
 
 # Ask 2.0's program for something about the grants (core/neomoon/src/grant.rs), which are in its store

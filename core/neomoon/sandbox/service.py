@@ -4,7 +4,8 @@
 # `start` hands it over: the container's copy is stopped only once the new one has said that it can work, and runs on if it
 # cannot. On a service that 2.0 has it is a restart, with a new spec; if that copy cannot work, the spec before is started
 # again, and the container has the service only when that fails too. `stop` gives it back. `spec` only makes the spec, for a
-# container (`neomoon start --plain`). `list` names the services of the manager's container. `neom restart <service>` calls it.
+# container (`neomoon start --plain`). `list` names them all but the editor slots, which only this command hands over;
+# `neom restart <service>` calls it for the others.
 #
 # Which side has it is said by the service's `only` file, and service.sh keeps a second copy from running. A service that
 # moves needs a function here that names its folders, and a `run` that knows the word `check`. An editor has taken its turn
@@ -1021,7 +1022,7 @@ def main(*args):
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["list"]:
-        sys.exit(print(*(name for name in ROWS if its_slot(name) is None), sep="\n"))
+        sys.exit(print(*(name for name in ROWS if name not in SLOTS), sep="\n"))
     if sys.argv[1:] and sys.argv[1] not in ROWS:
         sys.exit(f"{sys.argv[1]} has not moved: 2.0 can run {', '.join(ROWS)}")
     main(*sys.argv[1:])

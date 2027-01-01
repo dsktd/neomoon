@@ -767,6 +767,11 @@ while True:
         service.main(self.name, "stop")
         self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, "editor"))
 
+    def test_neom_restart_hands_it_over_but_no_editor(self):
+        command = [sys.executable, "-I", str(SANDBOX / "service.py"), "list"]
+        listed = subprocess.run(command, capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(set(service.ROWS) - set(listed), set(service.SLOTS))
+
 
 class UsageDb(Row):
     """The folders of its sandbox, and its `run` there."""
