@@ -9,8 +9,10 @@
 //! - `inbox`: `{"items": {<id>: <item>}}`, what waits on the user: the review entries that are not
 //!   done (`source:"review"`, the entry as `bin/neom-review` wrote it) and the permission requests still
 //!   inside their timeout (`source:"permission"`, without the tool's input).
-//! - `queue`: `{"queue": {<id>: <entry>}}`, the `NEXT` entries of the tracker file (title, repo, id,
-//!   order, agent, model, go, owner when it has one); the client sorts by `order`, then id.
+//! - `queue`: `{"queue": {<id>: <entry>}}`, the `NEXT` entries of the tracker (title, repo, id,
+//!   order, agent, model, go, owner when it has one); the client sorts by `order`, then id. This and
+//!   `tracker` are what `tracker list` says, run when the items' files change: the Org file, and the
+//!   folders of the board, which are watched from when they are there.
 //! - `doctor`: `{"info": {"state": {"where"}}, "checks": {<id>: <check>}}` from `neomoon-doctor json`,
 //!   run every 30 s in a thread of its own.
 //!
@@ -29,8 +31,9 @@
 //! - `role-colours`: `{"colours": {<role>: "#rrggbb"}}` from the role registry (`ROLES_FILE`, default
 //!   `/dev/shm/neomoon/roles.json`), the roles' own colours; a remote client fits them to its palette.
 //!
-//! - `tracker`: `{"tracker": {<id>: {"state","title","tags","milestone"}}}`, every entry of the tracker
-//!   file that has an `:ID:`; the board draws the trains' items and the milestones' progress from it.
+//! - `tracker`: `{"tracker": {<id>: {"state","title","tags","repo","milestone","closed"}}}`, every entry
+//!   of the tracker; the board draws the trains' items, the milestones' progress and what was done
+//!   today from it.
 //!
 //! - `questions`: `{"questions": {<id>: <record>}}`, the files of `ask/pending` (`ASK_DIR`, default
 //!   `~/claude/.services/ask/pending`), what waits for an answer, as `claude-question` wrote them.
@@ -193,14 +196,15 @@ impl Speaker for Doc {
 struct Sources {
     fd: fs::File,
     dirs: HashMap<i32, PathBuf>,
+    /// Directories that are not there yet: each event looks for them again.
+    later: Vec<PathBuf>,
     docs: Vec<Source>,
 }
 
 struct Source {
     /// A directory, and the one file of it that counts (none: any file that is not hidden).
     triggers: Vec<(PathBuf, Option<OsString>)>,
-    doc: Arc<Doc>,
-    build: Box<dyn Fn() -> Value + Send>,
+    rebuild: Box<dyn Fn() + Send>,
 }
 
 impl Sources {
@@ -211,7 +215,22 @@ impl Sources {
             return Err(std::io::Error::last_os_error());
         }
         // SAFETY: `fd` is a fresh, open descriptor nobody else owns.
-        Ok(Sources { fd: unsafe { fs::File::from_raw_fd(fd) }, dirs: HashMap::new(), docs: Vec::new() })
+        Ok(Sources { fd: unsafe { fs::File::from_raw_fd(fd) }, dirs: HashMap::new(), later: Vec::new(), docs: Vec::new() })
+    }
+
+    fn watch(
+        &mut self,
+        dir: &Path,
+    ) -> std::io::Result<()> {
+        const EVENTS: u32 = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_MOVED_FROM | libc::IN_CREATE | libc::IN_DELETE;
+        let path = CString::new(dir.as_os_str().as_bytes())?;
+        // SAFETY: `path` is a NUL-terminated string that outlives the call.
+        let wd = unsafe { libc::inotify_add_watch(self.fd.as_raw_fd(), path.as_ptr(), EVENTS) };
+        if wd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        self.dirs.insert(wd, dir.to_path_buf());
+        Ok(())
     }
 
     /// A document built by `build`, rebuilt when one of `triggers` changes. The watches come before
@@ -221,21 +240,58 @@ impl Sources {
         triggers: &[(&Path, Option<&str>)],
         build: impl Fn() -> Value + Send + 'static,
     ) -> std::io::Result<Arc<Doc>> {
-        const EVENTS: u32 = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_MOVED_FROM | libc::IN_CREATE | libc::IN_DELETE;
         for (dir, _) in triggers {
             fs::create_dir_all(dir)?;
-            let path = CString::new(dir.as_os_str().as_bytes())?;
-            // SAFETY: `path` is a NUL-terminated string that outlives the call.
-            let wd = unsafe { libc::inotify_add_watch(self.fd.as_raw_fd(), path.as_ptr(), EVENTS) };
-            if wd < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            self.dirs.insert(wd, dir.to_path_buf());
+            self.watch(dir)?;
         }
         let doc = Doc::new(build());
-        let triggers = triggers.iter().map(|(d, n)| (d.to_path_buf(), n.map(OsString::from))).collect();
-        self.docs.push(Source { triggers, doc: Arc::clone(&doc), build: Box::new(build) });
+        let served = Arc::clone(&doc);
+        self.source(triggers, move || served.update(build()));
         Ok(doc)
+    }
+
+    fn source(
+        &mut self,
+        triggers: &[(&Path, Option<&str>)],
+        rebuild: impl Fn() + Send + 'static,
+    ) {
+        let triggers = triggers.iter().map(|(d, n)| (d.to_path_buf(), n.map(OsString::from))).collect();
+        self.docs.push(Source { triggers, rebuild: Box::new(rebuild) });
+    }
+
+    /// The documents `queue` and `tracker`, from one run of `list` for both. While it fails they stay
+    /// as they are.
+    fn items(
+        &mut self,
+        tracker: &Path,
+        list: impl Fn() -> Result<Vec<Value>, String> + Send + 'static,
+    ) -> std::io::Result<[Arc<Doc>; 2]> {
+        let file = file_of(tracker);
+        fs::create_dir_all(file.0)?;
+        self.watch(file.0)?;
+        let folders = ["tasks", "completed"].map(|name| file.0.join("backlog").join(name));
+        self.later.extend(folders.iter().cloned());
+        self.look_again();
+        let docs = [Doc::new(queue_doc(&[])), Doc::new(tracker_doc(&[]))];
+        let [queue, all] = docs.clone();
+        let rebuild = move || match list() {
+            Ok(items) => {
+                queue.update(queue_doc(&items));
+                all.update(tracker_doc(&items));
+            }
+            Err(e) => eprintln!("session docs: tracker list: {e}"),
+        };
+        rebuild();
+        self.source(&[file, (&folders[0], None), (&folders[1], None)], rebuild);
+        Ok(docs)
+    }
+
+    fn look_again(&mut self) {
+        for dir in std::mem::take(&mut self.later) {
+            if self.watch(&dir).is_err() {
+                self.later.push(dir);
+            }
+        }
     }
 
     /// The events of one read: the watch and file name of each, the watch -1 after an overflow.
@@ -258,6 +314,7 @@ impl Sources {
     fn run(mut self) -> std::io::Result<()> {
         loop {
             let seen = self.events()?;
+            self.look_again();
             for source in &self.docs {
                 let hit = |(wd, name): &(i32, OsString)| {
                     *wd < 0
@@ -266,7 +323,7 @@ impl Sources {
                         })
                 };
                 if seen.iter().any(hit) {
-                    source.doc.update((source.build)());
+                    (source.rebuild)();
                 }
             }
         }
@@ -318,81 +375,53 @@ pub fn inbox_doc(
     json!({"items": items})
 }
 
-/// The `queue` document: the `** NEXT` entries of the Org file `tracker`, by id.
-pub fn queue_doc(tracker: &Path) -> Value {
-    let text = read_source(tracker).unwrap_or_default();
-    let mut entries = Map::new();
-    let mut repo: Option<String> = None;
-    let mut cur: Option<Map<String, Value>> = None;
-    let flush = |cur: &mut Option<Map<String, Value>>, entries: &mut Map<String, Value>| {
-        if let Some(e) = cur.take()
-            && let Some(id) = e.get("id").and_then(Value::as_str).map(str::to_owned)
-        {
-            entries.insert(id, Value::Object(e));
-        }
-    };
-    for line in text.lines() {
-        if line.starts_with('*') {
-            flush(&mut cur, &mut entries);
-            if let Some(r) = line.strip_prefix("* ") {
-                repo = Some(r.trim().to_owned());
-            } else if let Some(t) = line.strip_prefix("** NEXT ") {
-                let t = t.trim_start();
-                let t = if t.starts_with("[#") && t.as_bytes().get(3) == Some(&b']') { t[4..].trim_start() } else { t };
-                let t = t.rsplit_once(" :").filter(|(_, tags)| tags.ends_with(':')).map_or(t, |(a, _)| a);
-                let mut e = Map::new();
-                e.insert("title".into(), t.trim().into());
-                if let Some(r) = &repo {
-                    e.insert("repo".into(), r.clone().into());
-                }
-                cur = Some(e);
-            }
-        } else if let Some(e) = cur.as_mut()
-            && let Some((k, v)) = line.trim_start().strip_prefix(':').and_then(|l| l.split_once(':'))
-            && ["ID", "ORDER", "AGENT", "MODEL", "GO", "OWNER"].contains(&k)
-        {
-            let key = k.to_lowercase();
-            e.insert(key.clone(), if key == "go" { true.into() } else { v.trim().into() });
-        }
+/// What `tracker list` says of every item in the file `tracker`, or on the board beside it.
+fn tracker_list(tracker: &Path) -> Result<Vec<Value>, String> {
+    let out = std::process::Command::new("tracker").arg("list").env("TRACKER_FILE", tracker).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
     }
-    flush(&mut cur, &mut entries);
-    json!({"queue": entries})
+    serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
 }
 
-/// The `tracker` document: every entry of the Org file `tracker` that has an id, by id.
-pub fn tracker_doc(tracker: &Path) -> Value {
-    let text = read_source(tracker).unwrap_or_default();
-    let mut entries = Map::new();
-    let mut cur: Option<Map<String, Value>> = None;
-    let mut flush = |cur: &mut Option<Map<String, Value>>| {
-        if let Some(mut e) = cur.take()
-            && let Some(id) = e.remove("id").and_then(|v| v.as_str().map(str::to_owned))
-        {
-            entries.insert(id, Value::Object(e));
-        }
-    };
-    for line in text.lines() {
-        if line.starts_with('*') {
-            flush(&mut cur);
-            if let Some((state, t)) = line.strip_prefix("** ").and_then(|l| l.trim_start().split_once(' '))
-                && state.bytes().all(|b| b.is_ascii_uppercase())
-            {
-                let t = t.trim_start();
-                let t = if t.starts_with("[#") && t.as_bytes().get(3) == Some(&b']') { t[4..].trim_start() } else { t };
-                let (title, tags) = t.rsplit_once(" :").filter(|(_, tags)| tags.ends_with(':')).map_or((t, ""), |(a, b)| (a, b));
-                let tags: Vec<&str> = tags.split(':').filter(|s| !s.is_empty()).collect();
-                cur = Some(Map::from_iter([("state".to_owned(), state.into()), ("title".to_owned(), title.trim().into()), ("tags".to_owned(), json!(tags))]));
+/// The `items` that `pick` gives a value for, by id.
+fn by_id(
+    items: &[Value],
+    pick: impl Fn(&Value) -> Option<Value>,
+) -> Value {
+    Value::Object(items.iter().filter_map(|i| Some((i["id"].as_u64()?.to_string(), pick(i)?))).collect())
+}
+
+/// The fields `keys` of `item`, without those it has no value for.
+fn fields(
+    item: &Value,
+    keys: &[&str],
+) -> Map<String, Value> {
+    let set = |key: &&str| Some(((*key).to_owned(), item.get(key).filter(|v| !v.is_null())?.clone()));
+    keys.iter().filter_map(set).collect()
+}
+
+/// The `queue` document: the `NEXT` ones of the tracker's `items`.
+fn queue_doc(items: &[Value]) -> Value {
+    let entry = |item: &Value| {
+        let mut entry = fields(item, &["title", "repo", "agent", "model", "owner"]);
+        for key in ["id", "order"] {
+            if let Some(n) = item[key].as_i64() {
+                entry.insert(key.to_owned(), n.to_string().into());
             }
-        } else if let Some(e) = cur.as_mut()
-            && let Some((k, v)) = line.trim_start().strip_prefix(':').and_then(|l| l.split_once(':'))
-            && ["ID", "MILESTONE", "SAID"].contains(&k)
-            && !v.trim().is_empty()
-        {
-            e.insert(k.to_lowercase(), v.trim().into());
         }
-    }
-    flush(&mut cur);
-    json!({"tracker": entries})
+        if item["go"] == true {
+            entry.insert("go".to_owned(), true.into());
+        }
+        (item["state"] == "NEXT").then_some(Value::Object(entry))
+    };
+    json!({"queue": by_id(items, entry)})
+}
+
+/// The `tracker` document: all `items` of the tracker.
+fn tracker_doc(items: &[Value]) -> Value {
+    let entry = |item: &Value| Some(Value::Object(fields(item, &["state", "title", "tags", "repo", "milestone", "closed"])));
+    json!({"tracker": by_id(items, entry)})
 }
 
 /// The `questions` document: the JSON files of `dir`, by their `id` (the file's name without `.json`
@@ -484,13 +513,12 @@ pub fn main(args: &[String]) -> ExitCode {
     let built = (|| -> std::io::Result<(Vec<(&str, Arc<Doc>)>, Arc<Doc>)> {
         let mut src = Sources::new()?;
         let tasks_dir = store.dir.clone();
-        let (t, l, r, c) = (tracker.clone(), look_file.clone(), resolved_file.clone(), roles_file.clone());
+        let (l, r, c) = (look_file.clone(), resolved_file.clone(), roles_file.clone());
         let (rv, ap) = (reviews.clone(), approve.clone());
         let tasks = src.add(&[(&tasks_dir, None)], move || tasks_doc(&store))?;
         let inbox = src.add(&[file_of(&reviews), (&approve, None)], move || inbox_doc(&rv, &ap, now()))?;
-        let queue = src.add(&[file_of(&tracker)], move || queue_doc(&t))?;
         let t = tracker.clone();
-        let tracked = src.add(&[file_of(&tracker)], move || tracker_doc(&t))?;
+        let [queue, tracked] = src.items(&tracker, move || tracker_list(&t))?;
         let ask = ask_dir.clone();
         let questions = src.add(&[(&ask_dir, None)], move || questions_doc(&ask))?;
         let look = src.add(&[file_of(&look_file)], move || look_doc(&l))?;
@@ -662,20 +690,18 @@ mod tests {
 
     #[test]
     fn the_queue_is_the_next_entries_by_id_and_the_doctor_its_checks() {
-        let dir = tmp("queue");
-        let f = dir.join("tracker.org");
-        fs::write(
-            &f,
-            "* launcher\n** TODO [#A] later\n   :ID: 1\n** NEXT [#B] Do it :tag:\n   :PROPERTIES:\n   :ID: 7\n   :ORDER: 3\n   :GO: t\n   :OWNER: mechanic\n   :END:\n* other\n** NEXT Plain\n   :ID: 9\n   :AGENT: reviewer\n",
-        )
-        .unwrap();
-        let q = queue_doc(&f);
-        let e = q["queue"].as_object().unwrap();
-        assert_eq!(e.keys().collect::<Vec<_>>(), ["7", "9"]);
-        assert_eq!(e["7"], json!({"title": "Do it", "repo": "launcher", "id": "7", "order": "3", "go": true, "owner": "mechanic"}));
-        assert_eq!(e["9"]["agent"], "reviewer");
-        assert_eq!(e["9"]["repo"], "other");
-        assert!(e["9"].get("owner").is_none());
+        let q = queue_doc(&[
+            json!({"id": 1, "state": "TODO", "title": "later", "repo": "launcher", "go": false}),
+            json!({"id": 7, "state": "NEXT", "title": "Do it", "repo": "launcher", "order": 3, "go": true, "owner": "mechanic", "agent": null}),
+            json!({"id": 9, "state": "NEXT", "title": "Plain", "repo": "other", "go": false, "agent": "reviewer"}),
+        ]);
+        assert_eq!(
+            q["queue"],
+            json!({
+                "7": {"title": "Do it", "repo": "launcher", "id": "7", "order": "3", "go": true, "owner": "mechanic"},
+                "9": {"title": "Plain", "repo": "other", "id": "9", "agent": "reviewer"},
+            })
+        );
         let d = doctor_doc(r#"{"where":"m","checks":[{"id":"a.b","status":"ok"},{"status":"x"}]}"#).unwrap();
         assert_eq!(d["checks"]["a.b"]["status"], "ok");
         assert_eq!(d["info"]["state"]["where"], "m");
@@ -686,19 +712,17 @@ mod tests {
     fn a_link_or_a_pipe_in_place_of_a_file_is_an_empty_document() {
         let dir = tmp("planted");
         let real = dir.join("real");
-        fs::write(&real, "* r\n** NEXT Other file\n   :ID: 1\n").unwrap();
-        let link = dir.join("tracker.org");
+        fs::write(&real, r#"{"a":{"b":1}}"#).unwrap();
+        let link = dir.join("look.json");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        assert_eq!(queue_doc(&link), json!({"queue": {}}));
-        assert_eq!(tracker_doc(&link), json!({"tracker": {}}));
+        assert_eq!(look_doc(&link), json!({}));
         let pipe = dir.join("pipe");
         let c = CString::new(pipe.as_os_str().as_bytes()).unwrap();
         // SAFETY: a NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         let (tx, rx) = std::sync::mpsc::channel();
-        thread::spawn(move || tx.send((queue_doc(&pipe), tracker_doc(&pipe))));
-        let (queue, tracker) = rx.recv_timeout(Duration::from_secs(5)).expect("a pipe blocks the reader");
-        assert_eq!((queue, tracker), (json!({"queue": {}}), json!({"tracker": {}})));
+        thread::spawn(move || tx.send(look_doc(&pipe)));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).expect("a pipe blocks the reader"), json!({}));
     }
 
     #[test]
@@ -727,18 +751,35 @@ mod tests {
     }
 
     #[test]
-    fn the_tracker_is_every_entry_with_an_id_and_the_questions_are_the_pending_files() {
+    fn the_tracker_follows_the_boards_cards_and_the_questions_are_the_pending_files() {
         let dir = tmp("tracker");
-        let f = dir.join("tracker.org");
-        fs::write(
-            &f,
-            "* launcher\n** DONE [#A] Ship it :ui:big:\n   :PROPERTIES:\n   :ID: 4\n   :MILESTONE: m1\n   :END:\n** TODO No id\n** NEXT Plain\n   :ID: 9\n* other\n",
-        )
-        .unwrap();
-        let e = tracker_doc(&f)["tracker"].clone();
-        assert_eq!(e.as_object().unwrap().keys().collect::<Vec<_>>(), ["4", "9"]);
-        assert_eq!(e["4"], json!({"state": "DONE", "title": "Ship it", "tags": ["ui", "big"], "milestone": "m1"}));
-        assert_eq!(e["9"], json!({"state": "NEXT", "title": "Plain", "tags": []}));
+        let (tracker, tasks, said) = (dir.join("tracker.org"), dir.join("backlog/tasks"), dir.join("said.json"));
+        let mut src = Sources::new().unwrap();
+        let from = said.clone();
+        let list = move || {
+            let text = fs::read_to_string(&from).map_err(|e| e.to_string())?;
+            serde_json::from_str(&text).map_err(|e| e.to_string())
+        };
+        let [_, all] = src.items(&tracker, list).unwrap();
+        thread::spawn(move || src.run());
+        let sock = dir.join("t.sock");
+        serve(all, &sock).unwrap();
+        let s = UnixStream::connect(&sock).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        writeln!(&s, "{}", json!({"op": "hello", "v": [1]})).unwrap();
+        let mut told = BufReader::new(s).lines().map(|l| serde_json::from_str::<Value>(&l.unwrap()).unwrap());
+        assert_eq!(told.next().unwrap()["state"], json!({"tracker": {}}), "no list, no items");
+        // the board comes, then the link in the place of the list, by which its folders are found
+        fs::create_dir_all(&tasks).unwrap();
+        fs::write(&said, r#"[{"id":9,"state":"NEXT","title":"Plain","repo":"r","tags":[],"milestone":null,"closed":null}]"#).unwrap();
+        std::os::unix::fs::symlink("history", &tracker).unwrap();
+        assert_eq!(told.next().unwrap()["value"], json!({"state": "NEXT", "title": "Plain", "repo": "r", "tags": []}));
+        let done = json!({"state": "DONE", "title": "Plain", "repo": "r", "tags": ["ui"], "milestone": "m1", "closed": "[2026-01-02 Fri 03:04]"});
+        let mut item = done.clone();
+        item["id"] = 9.into();
+        fs::write(&said, json!([item]).to_string()).unwrap();
+        fs::write(tasks.join("task-9 - Plain.md"), "").unwrap();
+        assert_eq!(told.next().unwrap()["value"], done);
         let q = dir.join("pending");
         fs::create_dir_all(&q).unwrap();
         fs::write(q.join("a1.json"), r#"{"id":"a1","text":"?"}"#).unwrap();
