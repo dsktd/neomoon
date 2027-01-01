@@ -14,14 +14,8 @@
 //! environment. The gateway ignores that header on the tunnel; it only proves the local caller.
 
 use std::{
-    collections::HashSet,
-    env, fs,
-    io::Write,
-    os::unix::fs::OpenOptionsExt,
-    path::Path,
-    str::FromStr,
-    sync::Mutex,
-    time::Duration,
+    collections::HashSet, env, fs, io::Write, os::unix::fs::OpenOptionsExt, path::Path,
+    str::FromStr, sync::Mutex, time::Duration,
 };
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -154,12 +148,17 @@ impl Port {
         let ours = format!("{COOKIE}={}", self.key);
         let cookie = headers(&text).any(|(name, value)| {
             name.eq_ignore_ascii_case("cookie")
-                && value.split(';').any(|c| same(c.trim().as_bytes(), ours.as_bytes()))
+                && value
+                    .split(';')
+                    .any(|c| same(c.trim().as_bytes(), ours.as_bytes()))
         });
         let mut line = text.split("\r\n").next().unwrap_or("").split(' ');
         let opens = line.next() == Some("GET")
             && line.next().is_some_and(|path| {
-                same(path.as_bytes(), format!("/.neomoon/open?k={}", self.key).as_bytes())
+                same(
+                    path.as_bytes(),
+                    format!("/.neomoon/open?k={}", self.key).as_bytes(),
+                )
             });
         let status = |status: &str, more: &str| {
             Door::Reply(format!(
@@ -196,24 +195,38 @@ fn ports(args: &[&str], gateway_key: &str) -> Result<Vec<Port>> {
     let mut all: Vec<Port> = Vec::new();
     for arg in args {
         let (port, target) = arg.split_once('=').unwrap_or((arg, GATEWAY));
-        let port = port.parse().with_context(|| format!("bad port in {arg:?}"))?;
+        let port = port
+            .parse()
+            .with_context(|| format!("bad port in {arg:?}"))?;
         ensure!(
             target == GATEWAY && !arg.contains('=') || service_name(target),
             "bad service name in {arg:?}"
         );
         ensure!(
-            all.iter().all(|p| p.port != port && (p.target != target || target == GATEWAY)),
+            all.iter()
+                .all(|p| p.port != port && (p.target != target || target == GATEWAY)),
             "{arg:?} repeats a port or a service"
         );
-        let key = if target == GATEWAY { gateway_key.to_owned() } else { random_key() };
-        all.push(Port { port, target: target.to_owned(), key });
+        let key = if target == GATEWAY {
+            gateway_key.to_owned()
+        } else {
+            random_key()
+        };
+        all.push(Port {
+            port,
+            target: target.to_owned(),
+            key,
+        });
     }
     ensure!(!all.is_empty(), "no port");
     Ok(all)
 }
 
 fn random_key() -> String {
-    SecretKey::generate().to_bytes()[..16].iter().map(|b| format!("{b:02x}")).collect()
+    SecretKey::generate().to_bytes()[..16]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// `forwards.json` in DIR, for the device's Emacs: each service's name to its port, key and the
@@ -245,7 +258,8 @@ async fn exchange(
     recv: &mut (impl AsyncRead + Unpin),
     target: &str,
 ) -> Result<()> {
-    send.write_all(format!("neomoon 1 {target}\n").as_bytes()).await?;
+    send.write_all(format!("neomoon 1 {target}\n").as_bytes())
+        .await?;
     let mut line = Vec::new();
     timeout(Duration::from_secs(10), async {
         loop {
@@ -261,7 +275,12 @@ async fn exchange(
     .map_err(|_| anyhow!("no answer within 10 s"))??;
     match &line[..] {
         b"ok" => Ok(()),
-        other => bail!("{}", String::from_utf8_lossy(other).strip_prefix("no ").unwrap_or("bad answer")),
+        other => bail!(
+            "{}",
+            String::from_utf8_lossy(other)
+                .strip_prefix("no ")
+                .unwrap_or("bad answer")
+        ),
     }
 }
 
@@ -297,14 +316,26 @@ struct State {
 /// Whether a failed connect means the host knows no such ALPN (an older host).
 fn no_alpn(e: &anyhow::Error) -> bool {
     let text = format!("{e:#}").to_lowercase();
-    ["alpn", "application protocol", "any known protocol"].iter().any(|m| text.contains(m))
+    ["alpn", "application protocol", "any known protocol"]
+        .iter()
+        .any(|m| text.contains(m))
 }
 
 impl Link {
     /// OLD starts a link that never tries neomoon/1: a client with nothing but the gateway.
     fn new(endpoint: Endpoint, addr: EndpointAddr, old: bool) -> Self {
-        let state = State { conn: None, old, retry: Instant::now(), delay: Duration::from_secs(1) };
-        Link { endpoint, addr, state: state.into(), told: Mutex::default() }
+        let state = State {
+            conn: None,
+            old,
+            retry: Instant::now(),
+            delay: Duration::from_secs(1),
+        };
+        Link {
+            endpoint,
+            addr,
+            state: state.into(),
+            told: Mutex::default(),
+        }
     }
 
     /// Print MSG the first time only.
@@ -328,9 +359,18 @@ impl Link {
             }
             st.conn = None;
         }
-        ensure!(Instant::now() >= st.retry, "the host is not reachable, retrying");
-        let made = timeout(Duration::from_secs(30), self.endpoint.connect(self.addr.clone(), NEOMOON_ALPN)).await;
-        let made = made.map_err(|_| anyhow!("no connection within 30 s")).and_then(|r| r.map_err(Into::into));
+        ensure!(
+            Instant::now() >= st.retry,
+            "the host is not reachable, retrying"
+        );
+        let made = timeout(
+            Duration::from_secs(30),
+            self.endpoint.connect(self.addr.clone(), NEOMOON_ALPN),
+        )
+        .await;
+        let made = made
+            .map_err(|_| anyhow!("no connection within 30 s"))
+            .and_then(|r| r.map_err(Into::into));
         match made {
             Ok(c) => {
                 st.delay = Duration::from_secs(1);
@@ -338,7 +378,9 @@ impl Link {
                 Ok(Some(c))
             }
             Err(e) if no_alpn(&e) => {
-                eprintln!("neomoon-iroh: this host is older: only the gateway, service forwards need a newer host");
+                eprintln!(
+                    "neomoon-iroh: this host is older: only the gateway, service forwards need a newer host"
+                );
                 st.old = true;
                 Ok(None)
             }
@@ -472,7 +514,11 @@ pub async fn connect(key: SecretKey, dir: &Path, args: &[&str]) -> Result<()> {
     write_forwards(dir, ports)?;
     let endpoint = endpoint(key).await?;
     let only_gateway = ports.iter().all(|p| p.target == GATEWAY);
-    let link: &'static Link = Box::leak(Box::new(Link::new(endpoint.clone(), addr.clone(), only_gateway)));
+    let link: &'static Link = Box::leak(Box::new(Link::new(
+        endpoint.clone(),
+        addr.clone(),
+        only_gateway,
+    )));
     for (p, listener) in ports.iter().zip(listeners) {
         // the line the starter waits for before it sends a request
         println!("listening 127.0.0.1:{} for {}", p.port, addr.id);
@@ -503,37 +549,57 @@ mod tests {
     const KEY: &str = "0123456789abcdef0123";
 
     fn service() -> Port {
-        Port { port: 18444, target: "graphs".into(), key: KEY.into() }
+        Port {
+            port: 18444,
+            target: "graphs".into(),
+            key: KEY.into(),
+        }
     }
 
     #[test]
     fn a_service_port_takes_the_header_or_the_cookie_and_opens_by_its_link() {
         let p = service();
-        let get = |path: &str, more: &str| format!("GET {path} HTTP/1.1\r\nHost: graphs.localhost\r\n{more}\r\n");
+        let get = |path: &str, more: &str| {
+            format!("GET {path} HTTP/1.1\r\nHost: graphs.localhost\r\n{more}\r\n")
+        };
         let pass = |h: String| p.door(h.as_bytes()) == Door::Pass;
         assert!(pass(get("/graphs/", &format!("X-Neomoon-Key: {KEY}\r\n"))));
-        assert!(pass(get("/graphs/", &format!("Cookie: a=b; neomoon_fwd={KEY}\r\n"))));
+        assert!(pass(get(
+            "/graphs/",
+            &format!("Cookie: a=b; neomoon_fwd={KEY}\r\n")
+        )));
         for bad in [
             get("/graphs/", ""),
             get("/graphs/", "Cookie: neomoon_fwd=other\r\n"),
             get("/graphs/", &format!("Cookie: xneomoon_fwd={KEY}\r\n")),
             get("/graphs/?x=/.neomoon/open?k=", ""),
         ] {
-            let Door::Reply(r) = p.door(bad.as_bytes()) else { panic!("{bad:?}") };
+            let Door::Reply(r) = p.door(bad.as_bytes()) else {
+                panic!("{bad:?}")
+            };
             assert!(r.starts_with("HTTP/1.1 403"), "{r}");
         }
         let Door::Reply(r) = p.door(get(&format!("/.neomoon/open?k={KEY}"), "").as_bytes()) else {
             panic!("open")
         };
-        assert!(r.starts_with("HTTP/1.1 302 Found\r\nLocation: /graphs/\r\n"), "{r}");
-        assert!(r.contains(&format!("Set-Cookie: neomoon_fwd={KEY}; HttpOnly; SameSite=Strict; Path=/")));
+        assert!(
+            r.starts_with("HTTP/1.1 302 Found\r\nLocation: /graphs/\r\n"),
+            "{r}"
+        );
+        assert!(r.contains(&format!(
+            "Set-Cookie: neomoon_fwd={KEY}; HttpOnly; SameSite=Strict; Path=/"
+        )));
         let wrong = get("/.neomoon/open?k=nope", "");
         assert!(matches!(p.door(wrong.as_bytes()), Door::Reply(r) if r.contains("403")));
     }
 
     #[test]
     fn the_gateway_port_takes_the_header_only() {
-        let g = Port { port: 1, target: GATEWAY.into(), key: KEY.into() };
+        let g = Port {
+            port: 1,
+            target: GATEWAY.into(),
+            key: KEY.into(),
+        };
         let with = format!("GET / HTTP/1.1\r\nX-Neomoon-Key: {KEY}\r\n\r\n");
         assert_eq!(g.door(with.as_bytes()), Door::Pass);
         let cookie = format!("GET / HTTP/1.1\r\nCookie: neomoon_fwd={KEY}\r\n\r\n");
@@ -547,15 +613,33 @@ mod tests {
         assert_eq!(all[0].key, KEY);
         assert_eq!((all[1].port, all[1].target.as_str()), (18444, "graphs"));
         assert_ne!(all[1].key, all[2].key);
-        assert_eq!(all[1].url(), format!("http://graphs.localhost:18444/.neomoon/open?k={}", all[1].key));
-        for bad in [&["x"][..], &["1=Graphs"], &["1=gateway"], &["1=a", "1=b"], &["1=a", "2=a"], &["1="], &[]] {
+        assert_eq!(
+            all[1].url(),
+            format!(
+                "http://graphs.localhost:18444/.neomoon/open?k={}",
+                all[1].key
+            )
+        );
+        for bad in [
+            &["x"][..],
+            &["1=Graphs"],
+            &["1=gateway"],
+            &["1=a", "1=b"],
+            &["1=a", "2=a"],
+            &["1="],
+            &[],
+        ] {
             assert!(ports(bad, KEY).is_err(), "{bad:?}");
         }
     }
 
     #[tokio::test]
     async fn the_line_exchange_meets_the_hosts_reading() {
-        for (answer, want) in [("ok\n", None), ("no refused\n", Some("refused")), ("no busy\n", Some("busy"))] {
+        for (answer, want) in [
+            ("ok\n", None),
+            ("no refused\n", Some("refused")),
+            ("no busy\n", Some("busy")),
+        ] {
             let (mut c_send, mut s_recv) = tokio::io::duplex(256);
             let (mut s_send, mut c_recv) = tokio::io::duplex(256);
             let host = async {
@@ -581,11 +665,25 @@ mod tests {
             .await
             .unwrap();
         let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
-        let accepting = tokio::spawn(async move { let _ = server.accept().await.unwrap().await; });
-        let me = Endpoint::builder(presets::N0DisableRelay).bind().await.unwrap();
+        let accepting = tokio::spawn(async move {
+            let _ = server.accept().await.unwrap().await;
+        });
+        let me = Endpoint::builder(presets::N0DisableRelay)
+            .bind()
+            .await
+            .unwrap();
         let link = Link::new(me, addr, false);
-        assert!(link.conn().await.unwrap().is_none(), "no neomoon/1: the old path");
-        assert!(link.open("graphs").await.unwrap_err().to_string().contains("newer host"));
+        assert!(
+            link.conn().await.unwrap().is_none(),
+            "no neomoon/1: the old path"
+        );
+        assert!(
+            link.open("graphs")
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("newer host")
+        );
         accepting.abort();
     }
 
