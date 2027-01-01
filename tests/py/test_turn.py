@@ -95,6 +95,23 @@ class Turn(unittest.TestCase):
         self.assertEqual(self.turn("ask", "mechanic-0123abcd")[0], 0)
         self.assertIn("--label mechanic-0123abcd --", (self.home / "added").read_text())
 
+    def test_a_ticket_waits_for_what_is_before_it_alone(self):
+        """One that waits is asked for again, and builds came after it by then."""
+        labels = {3: ("mechanic-00000003", 0), 1: ("mechanic-00000001", 0), 4: ("host-00000004", 1), 2: ("manager-00000002", 0)}
+        tasks = {
+            n: {"id": n, "group": "builds", "label": label, "priority": first, "status": {"Running" if n == 1 else "Queued": {}}}
+            for n, (label, first) in labels.items()
+        }
+        status = {"tasks": tasks, "groups": {"builds": {"status": "Running"}}}
+        (self.home / "bin/neomoon-pueue").write_text(f"#!/bin/sh\n[ $1 != status ] || echo '{json.dumps(status)}'\n")
+        for ticket, before in {
+            "manager-00000002": "mechanic-00000001 host-00000004\n",
+            "host-00000004": "mechanic-00000001\n",
+            "host-00000005": "mechanic-00000001 host-00000004\n",
+            "mechanic-00000005": "mechanic-00000001 host-00000004 manager-00000002 mechanic-00000003\n",
+        }.items():
+            self.assertEqual(self.turn("ask", ticket), (0, before, ""), ticket)
+
     def test_a_ticket_that_is_no_file_of_a_build_gets_no_place(self):
         self.builds.mkdir(parents=True)
         (self.builds / "a-00000001").symlink_to("/dev/zero")

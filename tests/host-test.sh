@@ -442,7 +442,7 @@ ask "$host/requests" no.ticket "\"kind\":\"build\",\"from\":\"mechanic\",\"ts\":
 once
 has mechanic-00000002 '"ok":true,"text":"the end of the pause"' "build: no place was asked for"
 has no.ticket 'that is no ticket' "build: a name that is no ticket passed"
-[ "$(grep -c '^pueue add' "$tmp/log")" = 1 ] && grep -q '^pueue add --group builds --label mechanic-00000002 -- .*/neom-turn place mechanic-00000002$' "$tmp/log" || fail "build: $(grep '^pueue' "$tmp/log")"
+[ "$(grep -c '^pueue add' "$tmp/log")" = 1 ] && grep -q '^pueue add --group builds --priority 0 --label mechanic-00000002 -- .*/neom-turn place mechanic-00000002$' "$tmp/log" || fail "build: $(grep '^pueue' "$tmp/log")"
 rm "$tmp/bin/neomoon-pueue"
 ok "build: a ticket's name gets a place in the queue, and nothing else of the request goes there"
 

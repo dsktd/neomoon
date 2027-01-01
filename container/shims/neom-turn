@@ -106,17 +106,22 @@ def ask(ticket):
     checked(ticket)
     pueue("clean", "--group", "builds")
     status = json.loads(pueue("status", "--json"))
-    builds = [
-        task["label"] for task in status["tasks"].values() if task["group"] == "builds" and "Done" not in task["status"]
-    ]
+    builds = [t for t in status["tasks"].values() if t["group"] == "builds" and "Done" not in t["status"]]
+    # as Pueue takes them: what runs, then by priority, then as they came
+    builds.sort(key=lambda t: ("Running" not in t["status"], -t["priority"], t["id"]))
+    first = ticket.startswith("host-")  # the user's own, before the roles' that wait
+    before = [t["label"] for t in builds if "Running" in t["status"] or not first or t["priority"]]
+    builds = [t["label"] for t in builds]
     if ticket not in builds:
         if len(builds) >= MOST:
             raise Refused(f"{len(builds)} builds are in the queue")
         place = shlex.join([sys.executable, "-I", os.path.realpath(__file__), "place", ticket])
-        pueue("add", "--group", "builds", "--label", ticket, "--", place)
+        pueue("add", "--group", "builds", "--priority", str(int(first)), "--label", ticket, "--", place)
+    else:
+        before = builds[: builds.index(ticket)]
     if status["groups"]["builds"]["status"] == "Paused":
         return "the end of the pause"
-    return " ".join(label for label in builds if label != ticket)
+    return " ".join(before)
 
 
 def place(ticket):
