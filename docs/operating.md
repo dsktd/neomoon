@@ -807,7 +807,9 @@ Cut off, run it again. The way back is `mv tracker-history.org tracker.org` and 
 `tracker` names the columns and labels by its states: `TODO` is Ideas, `NEXT` the label `next` in Ideas or Ready (in the
 order of the column), `WAIT` Needs you, or Ideas with the label `wait`, `DOING` Running, `DONE` Done, and `DROP` Done with the label
 `dropped`. The label `now` is go-now. A card in Ready without `next` is `TODO` with the tag `ready`: nothing starts it. The
-owner is the assignee, and the brief, agent and model are references (`agent:researcher`).
+brief, agent and model are references (`agent:researcher`). The owner is the assignee: a role's key for `tracker`, and on the card
+the name that `backlog/roles.json` has for it, a copy of `~/claude/.services/identities/roles.json`, which not every sandbox
+sees. `tracker` reads the key there too, and without that file it writes it. A card without an assignee counts as the manager's.
 
 systemd holds the port and the socket for paired devices (`neomoon-board.socket`), and the first visit starts
 `neomoon-board.service` (`nix/board.nix`). The service sees that folder and the Nix store and nothing else of the host, has no network but a loopback of its own, and gets

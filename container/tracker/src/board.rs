@@ -14,7 +14,8 @@
 //! | DROP  | Done and label `dropped`    | that                                       |
 //!
 //! The order of NEXT is the card's place in its column (`ordinal`), go-now the label `now`, the
-//! repo the label `repo:<name>`, the owner the assignee. Each other property is a reference
+//! repo the label `repo:<name>`. The owner, a role's key, is the assignee, by the name that
+//! `roles.json` beside the cards has for it. Each other property is a reference
 //! `<name>:<value>`: a key of its own in the file is one that `backlog` cannot write.
 
 use std::collections::BTreeMap;
@@ -82,13 +83,30 @@ impl Board {
             .collect())
     }
 
+    /// The roles' names by their keys. They are kept with the cards, since not everyone who
+    /// reads these sees the host's own file.
+    fn names(&self) -> Result<BTreeMap<String, String>> {
+        let path = self.dir.join("roles.json");
+        let text = crate::text(&path)?;
+        if text.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let roles: BTreeMap<String, serde_json::Value> =
+            serde_json::from_str(&text).with_context(|| path.display().to_string())?;
+        Ok(roles
+            .into_iter()
+            .filter_map(|(role, about)| Some((role, about["name"].as_str()?.to_owned())))
+            .collect())
+    }
+
     /// Every card by its number, the finished ones that left the board too.
     fn cards(&self) -> Result<BTreeMap<u64, Card>> {
         let milestones = self.milestones()?;
+        let names = self.names()?;
         let mut cards: BTreeMap<u64, Card> = BTreeMap::new();
         for folder in ["tasks", "completed"] {
             for (path, text) in files(&self.dir.join(folder))? {
-                match card(&text, &milestones) {
+                match card(&text, &milestones, &names) {
                     // A card that gets another title is there twice for a moment
                     Ok(card)
                         if cards
@@ -173,12 +191,15 @@ impl Board {
         self.backlog(&[&words, args].concat()).map(drop)
     }
 
-    /// Make NAME the owner. Backlog.md asks for a word of its own before it replaces one.
+    /// Make OWNER, a role's key or name, the owner. Backlog.md asks for a word of its own before it replaces one.
     fn set_owner(
         &self,
         id: u64,
-        name: &str,
+        owner: &str,
     ) -> Result<()> {
+        let names = self.names()?;
+        let role = role(owner, &names);
+        let name = names.get(&role).unwrap_or(&role);
         let args = vec![if name.is_empty() {
             "--clear-assignees".to_owned()
         } else {
@@ -485,9 +506,22 @@ fn local(time: &str) -> String {
         .map_or(time.to_owned(), crate::stamp_of)
 }
 
+/// The key of the role that an assignee is, by its name or its key; another one as it stands.
+fn role(
+    assignee: &str,
+    names: &BTreeMap<String, String>,
+) -> String {
+    let said = assignee.trim_start_matches('@');
+    let is = |text: &str| text.to_lowercase() == said.to_lowercase();
+    let named = names.iter().find(|(_, name)| is(name));
+    let found = named.or_else(|| names.iter().find(|(key, _)| is(key)));
+    found.map_or(said, |(key, _)| key).to_owned()
+}
+
 fn card(
     text: &str,
     milestones: &HashMap<String, String>,
+    names: &BTreeMap<String, String>,
 ) -> Result<Card> {
     let (front, text) = parts(text)?;
     let id = one(&front["id"]).and_then(|id| number(&id));
@@ -549,9 +583,7 @@ fn card(
             .to_owned(),
         parent: one(&front["parent_task_id"]).and_then(|id| number(&id)),
         tags,
-        owner: many(&front["assignee"])
-            .first()
-            .map(|o| o.trim_start_matches('@').to_owned()),
+        owner: many(&front["assignee"]).first().map(|o| role(o, names)),
         queue: property("queue"),
         workspace: property("workspace"),
         milestone: one(&front["milestone"]).map(|m| milestones.get(&m).cloned().unwrap_or(m)),
@@ -750,7 +782,8 @@ the second
 ";
 
     fn read(text: &str) -> Card {
-        card(text, &HashMap::from([("m-0".into(), "2.0".into())])).unwrap()
+        let names = BTreeMap::from([("mechanic".into(), "Ada".into())]);
+        card(text, &HashMap::from([("m-0".into(), "2.0".into())]), &names).unwrap()
     }
 
     #[test]
@@ -780,6 +813,16 @@ the second
         );
         assert_eq!((parent, tags), (Some(2), vec!["later".to_owned()]));
         assert_eq!((owner, milestone), (text("mechanic"), text("2.0")));
+        for (assignee, wanted) in [
+            ("Ada", "mechanic"),
+            ("@ada", "mechanic"),
+            ("Mechanic", "mechanic"),
+            ("manager", "manager"),
+            ("Someone", "Someone"),
+        ] {
+            let card = read(&CARD.replace("@mechanic", assignee));
+            assert_eq!(card.item.owner.as_deref(), Some(wanted), "{assignee}");
+        }
         assert_eq!(
             (agent, brief),
             (text("researcher"), text("one, two\nthree"))
