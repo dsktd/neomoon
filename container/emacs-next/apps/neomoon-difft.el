@@ -35,8 +35,6 @@
 (defvar neomoon-difft--marks (make-hash-table :test #'equal)
   "By key: `run' while it is under way, `none', or a table of the marks,
 \(PAIR SIDE LINE) to a list of (START . END) columns.")
-(defvar neomoon-difft--offers (make-hash-table :test #'equal)
-  "By key (a tool row's id): the function that gives its pairs.")
 (defvar neomoon-difft--queue nil "The (KEY . PAIRS-FUNCTION) still to compare.")
 (defvar neomoon-difft--running 0 "Comparisons in progress.")
 
@@ -174,25 +172,6 @@ property `neomoon-difft-row', (KEY PAIR SIDE LINE), on its marker character."
     (puthash key 'run neomoon-difft--marks)
     (setq neomoon-difft--queue (nconc neomoon-difft--queue (list (cons key pairs))))
     (neomoon-defer #'neomoon-difft--pump 0 'neomoon-difft)))
-
-(defun neomoon-difft-offer (id pairs)
-  "The tool row ID has a diff whose pairs PAIRS gives; compare them if it is open."
-  (puthash id pairs neomoon-difft--offers)
-  (when (alist-get (intern id) (neomoon-get "ui/folds"))
-    (neomoon-difft-want id pairs)))
-
-(defun neomoon-difft--opened (&rest _)
-  "Compare the offered diffs whose fold is now open."
-  (pcase-dolist (`(,key . ,open) (neomoon-get "ui/folds"))
-    (when-let* ((open) (id (symbol-name key)) (pairs (gethash id neomoon-difft--offers)))
-      (neomoon-difft-want id pairs))))
-
-(defvar neomoon-difft--subscription nil "The subscription to the folds.")
-
-(defun neomoon-difft-watch (&rest _)
-  "Watch the folds, once."
-  (when neomoon-difft--subscription (neomoon-unsubscribe neomoon-difft--subscription))
-  (setq neomoon-difft--subscription (neomoon-subscribe '("ui/folds") #'neomoon-difft--opened)))
 
 (provide 'neomoon-difft)
 ;;; neomoon-difft.el ends here

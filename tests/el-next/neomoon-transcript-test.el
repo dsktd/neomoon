@@ -546,16 +546,24 @@
       (should (funcall asked '((command . "ls"))))
       (should-not (funcall asked '((command . "pwd")))))))
 
-(ert-deftest neomoon-transcript-folds-keep-the-body-in-the-buffer-and-toggle-it-without-a-redraw ()
+(ert-deftest neomoon-transcript-folds-keep-the-body-in-the-buffer-and-make-a-diff-only-when-open ()
   (neomoon-transcript-test--with "edits"
     (let ((body "file_path: /w/run.nu"))
       (should-not (string-match-p body (neomoon-transcript-test--text)))
       (should (string-match-p body (buffer-string)))           ; folded, not absent
       (goto-char (neomoon-view-pos "m1:0"))
-      (let ((serial (get-text-property (point) 'neomoon-node)))
+      ;; 40 folded diffs took 2 s of one flush (task 22)
+      (let* (made (neomoon-transcript-tools-input-functions (list (lambda (b) (push (alist-get 'id b) made) "THE DIFF\n"))))
+        (neomoon-view-clear)
+        (should-not made)
+        (goto-char (neomoon-view-pos "m1:0"))
         (neomoon-transcript-fold)
-        (should (string-match-p body (neomoon-transcript-test--text)))
-        (should (= serial (get-text-property (point) 'neomoon-node))))        ; the same cell, not redrawn
+        (should (equal made '("m1:0")))
+        (should (string-match-p "THE DIFF" (neomoon-transcript-test--text)))
+        (neomoon-transcript-fold)
+        (should-not (string-match-p "THE DIFF" (buffer-string))))
+      (neomoon-transcript-fold)
+      (should (string-match-p body (neomoon-transcript-test--text)))
       ;; a redraw draws the body as the remembered state says
       (neomoon-view-clear)
       (should (string-match-p body (neomoon-transcript-test--text)))

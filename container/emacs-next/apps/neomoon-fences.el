@@ -240,7 +240,7 @@ so when code editing is off."
                                           edits ""))))))
         ;; a Write is all added lines: nothing to mark
         (unless (or (equal (alist-get 'tool tool) "Write") (not (stringp id)) (> (length edits) 8))
-          (neomoon-difft-offer id (lambda () (neomoon-fences--diff-pairs file edits all))))
+          (neomoon-difft-want id (lambda () (neomoon-fences--diff-pairs file edits all))))
         (concat (neomoon-difft-painted body) (neomoon-fences--diff-magit file))))))
 
 (defun neomoon-fences-diff-visit ()
@@ -547,8 +547,7 @@ WIDTH defaults to that of the window showing the current buffer."
 
 (neomoon-app neomoon-fences-diff :was nm-diff
   :needs (files "reads the edited file")
-  :points ((neomoon-transcript-tools-input-functions . neomoon-fences-diff-body)
-           (neomoon-setup-hook . neomoon-difft-watch)))
+  :points ((neomoon-transcript-tools-input-functions . neomoon-fences-diff-body)))
 (neomoon-app neomoon-fences-buttons :was nm-code-buttons
   :points ((neomoon-setup-hook . neomoon-fences--buttons-hook)))
 (neomoon-app neomoon-fences-format :was nm-code-format

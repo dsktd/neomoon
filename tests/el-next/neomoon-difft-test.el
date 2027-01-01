@@ -24,16 +24,12 @@
           (runs (expand-file-name "runs" dir))
           (neomoon-difft-command (expand-file-name "difft" dir))
           (neomoon-difft--marks (make-hash-table :test #'equal))
-          (neomoon-difft--offers (make-hash-table :test #'equal))
           (neomoon-difft--queue nil) (neomoon-difft--running 0)
           (neomoon-fences--diff-cache (make-hash-table :test #'equal)))
      (write-region ,json nil (expand-file-name "out" dir) nil 'silent)
      (write-region (format "#!/bin/sh\necho run >>'%s'\ncat '%s/out'\n" runs dir) nil neomoon-difft-command nil 'silent)
      (set-file-modes neomoon-difft-command #o755)
-     (neomoon-ui-set "folds" nil)
-     (neomoon-difft-watch)
      (unwind-protect (progn ,@body)
-       (neomoon-ui-set "folds" nil)
        (delete-directory dir t))))
 
 (defun neomoon-difft-test--json (language &rest entries)
@@ -51,22 +47,8 @@
   "An Edit tool_use block."
   `((id . ,id) (tool . "Edit") (input (file_path . ,file) (old_string . ,old) (new_string . ,new))))
 
-(defun neomoon-difft-test--open (id)
-  "Open the fold of the row ID."
-  (neomoon-ui-set "folds" (list (cons (intern id) t))))
-
-(defconst neomoon-difft-test--old "(setq s \"héllo wörld\" x 1)")
-(defconst neomoon-difft-test--new "(setq s \"héllo wörld\" y 1)")
-
-(defun neomoon-difft-test--elisp ()
-  "What difft prints for the two lines above, the change on file line 1."
-  (neomoon-difft-test--json "Emacs Lisp"
-                            `((lhs . ,(neomoon-difft-test--side 1 '(24 25 "x")))
-                              (rhs . ,(neomoon-difft-test--side 1 '(24 25 "y"))))))
-
 (defun neomoon-difft-test--run (id tool)
-  "Draw TOOL with its fold open and give its body once difft ended."
-  (neomoon-difft-test--open id)
+  "Draw the open fold of TOOL and give its body once difft ended."
   (neomoon-fences-diff-body tool)
   (neomoon-difft-test--wait (lambda () (not (memq (gethash id neomoon-difft--marks) '(nil run)))))
   (neomoon-fences-diff-body tool))
@@ -84,16 +66,6 @@
           (let ((pair (car (neomoon-fences--diff-pairs file '(("x" "gone")) nil))))
             (should (equal (list (plist-get pair :old) (plist-get pair :new) (plist-get pair :line)) '("x" "gone" 0)))))
       (delete-file file))))
-
-(ert-deftest neomoon-difft-nothing-runs-for-a-fold-nobody-opened ()
-  (neomoon-difft-test--with (neomoon-difft-test--elisp)
-    (let ((file (expand-file-name "a.el" dir)))
-      (write-region (concat ";;\n" neomoon-difft-test--new "\n") nil file nil 'silent)
-      (neomoon-fences-diff-body (neomoon-difft-test--edit "t1" file neomoon-difft-test--old neomoon-difft-test--new))
-      (sit-for 0.1)
-      (should (zerop (hash-table-count neomoon-difft--marks)))
-      (should-not neomoon-difft--queue)
-      (should-not (file-exists-p runs)))))
 
 (ert-deftest neomoon-difft-the-line-diff-stays-when-difft-cannot-help ()
   (dolist (case (list

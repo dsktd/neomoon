@@ -275,11 +275,11 @@ The first string returned is drawn in the fold in place of the input.")
 
 (defun neomoon-transcript-tools-body (tool result &optional lines open)
   "What a row's fold shows: the input of TOOL, then RESULT cut to LINES.
-LINES defaults to 20.  A command is laid out only when OPEN: many rows are
-drawn, few are read."
+LINES defaults to 20.  A command is laid out, and the diff of an edit made, only
+when OPEN: many rows are drawn, few are read."
   (let ((input (alist-get 'input tool)) (name (alist-get 'tool tool)) (n (or lines 20)))
     (concat
-     (cond ((and (not (equal (alist-get 'state tool) "open"))   ; one never written to its end has no diff
+     (cond ((and open (not (equal (alist-get 'state tool) "open"))   ; one never written to its end has no diff
                  (run-hook-with-args-until-success 'neomoon-transcript-tools-input-functions tool)))
            ((and (equal name "SendMessage") (neomoon-transcript-tools-str input 'message))
             (concat (neomoon-transcript-tools-str input 'message) "\n"))
@@ -2286,7 +2286,7 @@ One that just ended is not bold; the dot says how it stands."
 
 (defun neomoon-transcript--draw-tool (data _role)
   "A command row, folded unless ui/folds says it is open: its body is in the
-buffer, invisible, so a toggle is a property change and not a redraw.
+buffer, invisible, for a search to find.
 Its fold is its block's id, or what DATA has last: ids repeat between sessions."
   (pcase-let* ((`(,_ ,b ,result ,turn ,desc . ,fold) data)
                (id (intern (or (car fold) (alist-get 'id b)))) (open (alist-get id (neomoon-get "ui/folds")))
@@ -2811,23 +2811,15 @@ Else let go of what was drawn for a reader who has come back."
 
 (defun neomoon-transcript-fold-set (ids open)
   "Open (OPEN) or fold the command rows IDS, symbols, or every drawn one (t).
-ui/folds remembers it; the bodies change in place, with no redraw."
+ui/folds remembers it; each is drawn again, as only an open one is laid out."
   (let ((ids (if (eq ids t) (mapcar #'car (neomoon-transcript--spans 'neomoon-fold-body)) ids)))
     (neomoon-ui-set "folds" (append (and open (mapcar (lambda (i) (cons i t)) ids))
                                     (seq-remove (lambda (c) (memq (car c) ids)) (neomoon-get "ui/folds"))))
-    (with-silent-modifications
-      (dolist (r (neomoon-transcript--spans 'neomoon-fold-body))
-        (when (memq (car r) ids) (put-text-property (nth 1 r) (nth 2 r) 'invisible (unless open 'neomoon-transcript-fold)))))
-    (mapc #'neomoon-transcript--shell-redraw ids)))
-
-(defun neomoon-transcript--shell-redraw (id)
-  "Draw the toggled row ID again when it is a command's.
-Only an open one is laid out."
-  (pcase (neomoon-view-cell (symbol-name id))
-    ((and cell `(,key ,data . ,_) (guard (eq (car-safe (neomoon-transcript--bare data)) 'tool)))
-     (when (equal (alist-get 'tool (nth 1 (neomoon-transcript--bare data))) "Bash")
-       (setf (nth 1 cell) 'neomoon-view-stale)
-       (neomoon-view-node-update key data)))))
+    (dolist (id ids)
+      (pcase (neomoon-view-cell (symbol-name id))
+        ((and cell `(,key ,data . ,_) (guard (eq (car-safe (neomoon-transcript--bare data)) 'tool)))
+         (setf (nth 1 cell) 'neomoon-view-stale)
+         (neomoon-view-node-update key data))))))
 
 (defun neomoon-transcript-tab ()
   "TAB: show the whole command of the row at point, or fold it again.
