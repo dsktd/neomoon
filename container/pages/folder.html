@@ -1,3 +1,17 @@
+{{- /* Every document down to two folders deep, as "time path" -> path */ -}}
+{{- define "walk" }}
+{{- $at := . }}
+{{- range listFiles .dir }}
+{{- if not (hasPrefix "." .) | and (fileExists (printf "%s%s" $at.dir .)) }}
+{{- $path := printf "%s%s" $at.dir . }}
+{{- $stat := fileStat $path }}
+{{- if $stat.IsDir }}
+{{- if gt $at.deep 0 }}{{ template "walk" (dict "dir" (printf "%s/" $path) "deep" (sub $at.deep 1) "found" $at.found) }}{{ end }}
+{{- else if has (ext .) (list ".md" ".html" ".org") }}{{ $_ := set $at.found (printf "%d %s" $stat.ModTime.Unix $path) $path }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -5,12 +19,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ if eq .Path "/" }}Pages{{ else }}{{ .Name }}{{ end }}</title>
 <link rel="stylesheet" href="/_/style.css">
+<script src="/_/read.js" defer></script>
 </head>
 <body>
 <nav><a href="/">Pages</a>{{ if .CanGoUp }} <a href="../">Up</a>{{ end }}
-<a class="end" href="?sort=time&amp;order=desc">Newest</a> <a href="?sort=namedirfirst&amp;order=asc">A to Z</a></nav>
+{{- if eq .Path "/" }} <a class="end" href="#folders">Folders</a>{{ else }} <a class="end" href="?sort=time&amp;order=desc">Newest</a> <a href="?sort=namedirfirst&amp;order=asc">A to Z</a>{{ end }}</nav>
 <main>
-<h1>{{ if eq .Path "/" }}Designs and documents{{ else }}{{ .Name }}{{ end }}</h1>
+{{- if eq .Path "/" }}
+{{- $found := dict }}
+{{- template "walk" (dict "dir" "/" "deep" 2 "found" $found) }}
+<h1>Newest</h1>
+<ul class="list new">
+{{- range $i, $key := keys $found | sortAlpha | reverse }}
+{{- if lt $i 12 }}
+{{- $path := get $found $key }}
+{{- $stat := fileStat $path }}
+{{- $head := readFile $path | trunc 4000 }}
+{{- $title := regexFind "(?m)^# .+$" $head | trimPrefix "# " | html }}
+{{- if eq (ext $path) ".html" }}{{ $title = regexReplaceAll "(?i)<title>" (regexFind "(?is)<title>[^<]+" $head) "" }}{{ end }}
+{{- if eq (ext $path) ".org" }}{{ $title = regexReplaceAll "(?i)^#\\+title:" (regexFind "(?im)^#\\+title:.+$" $head) "" | html }}{{ end }}
+<li><a href="{{ $path | replace "%" "%25" | replace "?" "%3F" | replace "#" "%23" | html }}" data-changed="{{ $stat.ModTime.Unix }}"><span>{{ trim $title | default (base $path | html) }}<small>{{ trimPrefix "/" $path | html }}</small></span><time>{{ $stat.ModTime.Format "Jan 2" }}</time></a></li>
+{{- end }}
+{{- end }}
+</ul>
+<h2 id="folders">Folders <small><a href="?sort=time&amp;order=desc#folders">Newest</a> <a href="?sort=namedirfirst&amp;order=asc#folders">A to Z</a></small></h2>
+{{- else }}
+<h1>{{ .Name }}</h1>
+{{- end }}
 <ul class="list">
 {{- range .Items }}
 <li><a href="{{ .URL }}"><span>{{ .Name }}</span><time>{{ .HumanModTime "Jan 2" }}</time></a></li>

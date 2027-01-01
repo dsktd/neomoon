@@ -97,6 +97,7 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"""{ask} | jq -e '.ok and .generation == "{generation}"'""", timeout=600)
         machine.wait_until_succeeds(f"curl -sf -m 60 http://127.0.0.1:{board}/api/tasks", timeout=600)
         machine.wait_until_succeeds(f"curl -sf -m 60 http://127.0.0.1:{pages}/in.txt | grep -qx inside", timeout=600)
+        machine.succeed(f"curl -sf -m 60 http://127.0.0.1:{pages}/ | grep -q in.txt")
         status = machine.succeed(f"curl -s -m 60 -o /dev/null -w '%{{http_code}}' http://127.0.0.1:{pages}/out.txt")
         assert status == "404", status
         for port in gone:

@@ -26,8 +26,9 @@ http:// {
 		@hidden path_regexp /\.
 		respond @hidden 404
 
-		handle /_/style.css {
-			rewrite * /style.css
+		@ours path /_/style.css /_/read.js
+		handle @ours {
+			uri strip_prefix /_
 			file_server {
 				root {$PAGES}
 			}
@@ -51,6 +52,9 @@ http:// {
 		}
 
 		handle {
+			# Its list is of all folders, and Caddy would call it unchanged by the date of this one
+			request_header / -If-Modified-Since
+
 			@text path *.md *.org
 			header @text Content-Type "text/plain; charset=utf-8"
 			file_server {

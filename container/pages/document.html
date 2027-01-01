@@ -6,10 +6,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ base $path | html }}</title>
 <link rel="stylesheet" href="/_/style.css">
+<script src="/_/read.js" defer></script>
 </head>
 <body>
 <nav><a href="/">Pages</a> <a href="./">{{ trimPrefix "/" (dir $path) | html }}</a> <a class="end" href="?raw=1">Source</a></nav>
-<main>
+<main data-document>
 {{ markdown (readFile $path) }}
 </main>
 </body>

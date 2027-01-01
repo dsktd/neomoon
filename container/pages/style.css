@@ -60,4 +60,11 @@ th, td { border-bottom: 1px solid var(--line); padding: 8px 14px 8px 0; text-ali
 .list li { border-bottom: 1px solid var(--line); }
 .list a { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; color: var(--text); text-decoration: none; }
 .list a:hover { color: var(--accent); }
+#folders { display: flex; align-items: baseline; gap: 18px; scroll-margin-top: 64px; }
+#folders small { display: flex; gap: 18px; margin-left: auto; font-size: 15px; font-weight: 400; }
+#folders a { text-decoration: none; }
+.list small { display: block; color: var(--quiet); font-size: 0.8em; }
+.list .unread span::before { content: "●"; margin-right: 0.5em; color: var(--accent); font-size: 0.7em; vertical-align: 0.15em; }
+.list .unread { font-weight: 600; }
+.list .unread :is(small, time) { font-weight: 400; }
 .list time { color: var(--quiet); white-space: nowrap; }
