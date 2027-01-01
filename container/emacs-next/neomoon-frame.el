@@ -115,13 +115,17 @@ fringes, the frame's internal border and the window dividers (pixels).")
 ;; to a proportional font, and a family copied before the first frame is a placeholder (12-12).
 (face-spec-set 'fixed-pitch '((t :inherit default)) 'face-defface-spec)
 
+(defconst neomoon-frame-font-family "JetBrains Mono"
+  "The default face's family, by name: without one the first window takes the
+font that the desktop's settings name, or what is nearest to it here.")
+
 (deftheme neomoon-desk "The desktop's base faces: the facelift's calm grey.")
 
 (defun neomoon-frame-desk-specs ()
   "The base face specs of `neomoon-desk', as `custom-theme-set-faces' takes them."
   (let-alist neomoon-theme-palette
     (let ((bar `(:line-width (1 . 3) :color ,.surf)))
-      `((default ((t :background ,.bg :foreground ,.text)))
+      `((default ((t :family ,neomoon-frame-font-family :background ,.bg :foreground ,.text)))
         (fringe ((t :background ,.bg)))
         (shadow ((t :foreground ,.dim)))
         (success ((t :foreground ,.done)))

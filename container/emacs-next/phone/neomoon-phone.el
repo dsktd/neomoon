@@ -698,8 +698,6 @@ that at every start, and would crash again."
 ;; the transcript and the board are boxes (12-13).  The APK brings them and puts them there before
 ;; Emacs starts (NeomoonFonts.java, 12-27); this is for one built before that.
 
-(defconst neomoon-phone-font-family "JetBrains Mono" "The desktop's default face.")
-
 (defconst neomoon-phone-font-symbols
   '("Neomoon Symbols" "Symbols Nerd Font Mono" "Noto Sans Symbols" "Noto Sans Symbols 2" "Noto Emoji")
   "Fallback families for symbols and emoji, most wanted first.")
@@ -711,8 +709,8 @@ that at every start, and would crash again."
       (when (member fam families)
         (dolist (target '(symbol emoji (#x2190 . #x2BFF) (#x1F300 . #x1FAFF)))
           (set-fontset-font t target (font-spec :family fam) nil 'prepend))))
-    (when (member neomoon-phone-font-family families)
-      (set-face-attribute 'default nil :family neomoon-phone-font-family))))
+    (when (member neomoon-frame-font-family families)
+      (set-face-attribute 'default nil :family neomoon-frame-font-family))))
 
 (defun neomoon-phone-fonts-frames (bytes)
   "The fonts framed in BYTES, the body of GET /fonts, as (NAME . BODY).
