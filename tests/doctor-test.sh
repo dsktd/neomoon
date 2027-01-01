@@ -261,4 +261,7 @@ NEOMOON_DOCTOR_ROOT=$r doctor json > "$tmp/out" 2> "$tmp/err" || true
 [ "$(jq '[.checks[] | select(.id == "neomoon.render")] | length' "$tmp/out")" = 0 ] || fail "a render row without a compositor"
 ok "the compositor's rendering: software warns with GPU, distro and fix, hardware is ok, no compositor no row"
 chmod 755 "$tmp/ask/ask"
+doctor ask > "$tmp/out" 2> "$tmp/err" || true
+grep -q '^Failed checks:' "$s"/doctor/ask-*.txt && grep -q 'Help request sent' "$tmp/out" || fail "no help request: $(cat "$tmp/err")"
+ok "a failed check is handed on with a report"
 echo "all passed"

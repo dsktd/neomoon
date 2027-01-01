@@ -122,7 +122,9 @@ def host [st: any, age: any]: nothing -> list<record> {
         let tick = (now) - $h.ts
         check Host host.service neomoon-host (by-age $tick 120 600) $"pid ($h.pid), up (span ((now) - $h.started)), last tick (span $tick) ago" "on the host: neom host show, then systemctl --user restart neomoon-host"
     }
-    let pin = if $h == null { null } else if $h.pin == null {
+    let pin = if $h == null { null } else if ($h.pin_why | default '') =~ '^/nix/store/' {
+        check Host host.pin pin ok $"(short $h.head), from the Nix store: no pin moves it"
+    } else if $h.pin == null {
         check Host host.pin pin ok $"none: the checkout stays at (short $h.head)"
     } else if $h.pin == $h.head {
         check Host host.pin pin ok $"(short $h.pin) checked out"
@@ -300,7 +302,7 @@ def service-check [row: record, tail: list<string>]: nothing -> record {
     # Fontconfig's missing-config line is a harmless notice, and a watcher's own `FAILED` report
     # lines are its normal output.
     let run_start = ($tail | enumerate | where {|e| $e.item | str starts-with "claude-services: starting" } | get -o index | last | default 0)
-    let errors = $tail | skip $run_start | where {|l| $l =~ $ERRORS and not ($l | str starts-with "claude-services: ") and not ($l | str starts-with "Fontconfig error: Cannot load default config") and not ($l =~ '^\d{4}-\S+ FAILED ') and not ($l =~ '(?i)^\{.*"level":"warn') }
+    let errors = $tail | skip $run_start | where {|l| $l =~ $ERRORS and not ($l | str starts-with "claude-services: ") and not ($l | str starts-with "Fontconfig error: Cannot load default config") and not ($l =~ '^\d{4}-\S+ FAILED ') and not ($l =~ '(?i)^\{.*"level":"warn|\blevel=(debug|info|warn)') }
     let fresh = (file-age $log | default 999999) < 3600
     let base = $"running(if $row.pid == null { '' } else { ' ' + $row.pid })($port)"
     if $crashes > 0 {
@@ -494,6 +496,7 @@ def allow-rows []: nothing -> list<record> {
 # Every /nix/store path in the Neomacs service's env, gpu.env and fonts.conf (and ~/claude/neomacs/fonts.conf)
 # must exist where Neomacs runs: the editor container, or this shell's store inside a container
 def store-paths-row []: nothing -> record {
+    if (read-text (at claude-neomacs only)) == "2.0" { return (check Neomoon neomoon.store-paths "store paths" ok "the editor runs in 2.0, which has its own") }
     let files = [(at claude-neomacs env) (at claude-neomacs gpu.env) (at claude-neomacs fonts.conf) ($env.HOME | path join claude neomacs fonts.conf)]
     let paths = $files | each {|f| try { open --raw $f | parse --regex '(/nix/store/[a-z0-9]{32}-[A-Za-z0-9+._-]+)' | get capture0 } catch { [] } } | flatten | uniq
     let test = 'for p; do [ -e "$p" ] || echo "$p"; done'
@@ -764,7 +767,7 @@ def ask [d: record]: nothing -> nothing {
     let failed = if ($bad | is-empty) { "(none; asked by hand)" } else { $bad | each {|c| $"($c.name): ($c.summary) [($c.hint)]" } | str join "\n" }
     let file = at doctor $"ask-($d.ts).txt"
     mkdir ($file | path dirname)
-    $"Failed checks:\n($failed)\n\nLast emacs attempt (daemon get view ping):\n($attempt)\n\nTail of claude-neomacs/log:\n($tail)\n" | save -f $file
+    $"Failed checks:\n($failed)\n\nLast emacs attempt, daemon get view ping:\n($attempt)\n\nTail of claude-neomacs/log:\n($tail)\n" | save -f $file
     let names = $bad | get name | str join ", " | str substring 0..<300
     ^sh ($HERE | path join neom-msg) send (speaker) doctor-ask $"neom doctor asks for help: failed ($names). Report: ($file)"
     print $"\nHelp request sent to the (speaker) over the bus; details in ($file)"
