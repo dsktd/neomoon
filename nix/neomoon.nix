@@ -629,7 +629,7 @@ in
             packages = lib.mkOption {
               type = lib.types.bool;
               default = false;
-              description = "Whether that host and this one fetch from each other what one of them has built with Nix, instead of building it again (docs/host-packages.md): each can read the other's whole Nix store, and installs what it finds there, so whoever controls that host can run programs here. Set it on both.";
+              description = "Whether that host and this one fetch from each other what one of them has built with Nix, instead of building it again (docs/host-packages.md): each can read the other's whole Nix store, and installs what it finds there, so whoever controls that host can run programs here. The ready mark of each, the commits it has built for, can be fetched by the other too. Set it on both.";
             };
           };
         }

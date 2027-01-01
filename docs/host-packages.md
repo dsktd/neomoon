@@ -21,6 +21,23 @@ Only the same package is found: both hosts at the same commits and the same `fla
 cache, is remembered by Nix for a minute (`narinfo-cache-negative-ttl`) instead of its usual hour, so that a host
 that comes back, or has built the package since, is found again.
 
+## The ready mark
+
+Packages alone do not say when the other host has something worth fetching. For that a host can leave a mark: the
+commits it runs, and that it has built this host's packages for them.
+
+- **Written** by the user's own script, as Neomoon knows neither the user's configuration nor which host
+  builds for which. It puts three files into `~/.local/state/neomoon/ready/`, a directory of the host's that no container
+  gets: `dotfiles.bundle` and `neomoon.bundle`, the commits as git bundles, and `mark.json`, written last. The
+  mark says what it likes; `neomoon-run` reads only `files.<name>.size` in it.
+- **Fetched** by a command: `neomoon-run ready <host> <dir>` writes the three files into `<dir>`. It changes nothing else, and
+  says why when it cannot: no mark, half a mark, `packages` not set, a host that is off. The caller checks what came and decides.
+
+The request `ready` of `neomoon-run/1` carries it, for hosts with `packages` set on both ends: whoever may hand this host
+packages to install may also say which. The unit runs no git for it and sends those files as they are. The command asks the
+unit on `$XDG_RUNTIME_DIR/neomoon-run/sock`, not on the socket in `~/claude/.services/remote-run/`, where a container could
+put one of its own and so hand this host code. On that one the request is refused.
+
 ## Between the host and its containers
 
 The containers have a store of their own (the volume `claude-nix`). So that they do not build again what the
