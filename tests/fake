@@ -159,6 +159,7 @@ case "$name" in
         case "${2:-}" in
             is-active) exit 1 ;;
             show) cat "$FAKE_STATE/units-show" 2>/dev/null || true ;;
+            list-units) cat "$FAKE_STATE/units-list" 2>/dev/null || true ;;
             # The notify proxy is "up" as soon as its unit is enabled: its socket exists
             enable) case "$*" in *claude-dbus-proxy*) mkdir -p "$XDG_RUNTIME_DIR/homun-bus" && touch "$XDG_RUNTIME_DIR/homun-bus/bus" ;; esac ;;
         esac

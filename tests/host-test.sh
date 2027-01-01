@@ -81,7 +81,8 @@ ok "first pass: the status snapshot names the host service, the containers, the 
 # --- memory per container, and 2.0's sessions; a program that hangs empties nothing else ---
 mkdir -p "$tmp/cgroup/m"; echo 4096 > "$tmp/cgroup/m/memory.current"
 printf 'claude-manager\trunning\thealthy\timg\t100\t0\t/m\n' > "$tmp/state/inspect"
-printf 'Id=neomoon-host.service\nActiveState=active\n\nId=neomoon-mechanic-0123456789abcdef.service\nActiveState=active\nActiveEnterTimestamp=@200\nMemoryCurrent=8192\n' > "$tmp/state/units-show"
+printf 'Id=neomoon-host.service\nActiveState=active\n\nId=neomoon-mechanic-0123456789abcdef.service\nActiveState=active\nActiveEnterTimestamp=@200\nMemoryCurrent=8192\n\nId=neomoon-clean.service\nActiveState=failed\nMemoryCurrent=[not set]\nCPUUsageNSec=5000\nNRestarts=2\nInvocationID=ab\n' > "$tmp/state/units-show"
+printf 'neomoon-clean.service loaded failed failed Clean\nneomoon-clean.timer loaded active waiting Clean\n' > "$tmp/state/units-list"
 v2=$home/.local/state/neomoon-v2; mkdir -p "$v2/state" "$v2/generations/1"
 cat > "$tmp/health.py" <<'EOF'
 import socket, sys
@@ -110,6 +111,8 @@ status; kill "$health"
 said '"started":100,"restarts":0,"memory":4096'
 said "\"v2\":{\"ok\":true,\"generation\":\"1\",\"checks\":{},\"error\":null"
 said "$seen,\"health\":{\"alive\":true,\"failed\":0}}"
+said '{"unit":"neomoon-clean.service","active":"failed","retired":false,"memory":null,"cpu_ns":5000,"restarts":2,"failed":true,"run":"ab"}'
+said '{"unit":"neomoon-clean.timer","active":"active","retired":false}'
 said '"name":"errwatch","unit":null,"state":null,"started":null,"memory":null,"health":{"alive":false,"failed":3}}'
 serve; begun=$(now); status; kill "$health"
 [ "$(($(now) - begun))" -lt 30 ] || fail "a hung program held the round"
@@ -117,7 +120,7 @@ said '"memory":4096'
 said '"v2":{"ok":null'
 said '"error":"no answer: timed out"'
 said "$seen,\"health\":null}"
-rm -r "$v2" "$tmp/state/inspect" "$tmp/state/units-show"
+rm -r "$v2" "$tmp/state/inspect" "$tmp/state/units-show" "$tmp/state/units-list"
 status; said '"v2":null'
 ok "status: memory per container, 2.0's sessions with their health; a hung program leaves the rest"
 

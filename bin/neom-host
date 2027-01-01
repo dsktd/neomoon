@@ -374,29 +374,41 @@ def container-memory [cgroup: any]: nothing -> any {
     try { open --raw $"($root)($cgroup)/memory.current" | str trim | into int } catch { null }
 }
 
-# 2.0's sessions (roles, services, editor slots): a unit each, named neomoon-<session>-<hash>.service
-def v2-units []: nothing -> list<record> {
-    let r = ^systemctl --user show --timestamp=unix -p Id,ActiveState,ActiveEnterTimestamp,MemoryCurrent "neomoon-*.service" | complete
+# What systemd counts of our services, 2.0's sessions and the daily clean too, a record each. `cpu_ns` and `restarts`
+# count from the unit's start; `run` is the start (the invocation) that `cpu_ns` is of
+def service-units []: nothing -> list<record> {
+    let r = ^systemctl --user show --timestamp=unix -p Id,ActiveState,ActiveEnterTimestamp,MemoryCurrent,CPUUsageNSec,NRestarts,InvocationID "neomoon-*.service" | complete
+    let int = {|v| try { $v | into int } catch { null } }
     $r.stdout | split row "\n\n" | each {|block|
         let p = $block | lines | parse "{k}={v}" | reduce --fold {} {|it, acc| $acc | upsert $it.k $it.v }
-        let name = $p.Id? | default "" | parse --regex '^neomoon-(?<name>.+)-[0-9a-f]{16}\.service$' | get -o 0.name
-        if $name != null {
+        if $p.Id? != null {
             {
-                name: $name, unit: $p.Id, state: $p.ActiveState?
-                started: (try { $p.ActiveEnterTimestamp | str trim --left --char "@" | into int } catch { null })
-                memory: (try { $p.MemoryCurrent | into int } catch { null })
+                unit: $p.Id, state: $p.ActiveState?
+                started: (do $int ($p.ActiveEnterTimestamp? | default "" | str trim --left --char "@"))
+                numbers: {
+                    memory: (do $int $p.MemoryCurrent?), cpu_ns: (do $int $p.CPUUsageNSec?), restarts: (do $int $p.NRestarts?)
+                    failed: ($p.ActiveState? == failed), run: $p.InvocationID?
+                }
             }
         }
+    } | compact
+}
+
+# 2.0's sessions (roles, services, editor slots) among them: a unit each, named neomoon-<session>-<hash>.service
+def v2-units [services: list<record>]: nothing -> list<record> {
+    $services | each {|s|
+        let name = $s.unit | parse --regex '^neomoon-(?<name>.+)-[0-9a-f]{16}\.service$' | get -o 0.name
+        if $name != null { {name: $name, unit: $s.unit, state: $s.state, started: $s.started, memory: $s.numbers.memory} }
     } | compact
 }
 
 # 2.0 as {ok, generation, checks, error, sessions}, null on a host without it. One program answers for the
 # health of all sessions: when it does not, `error` says so and the units are still listed. It is not
 # asked while there is no generation, as the question would only wait.
-def v2-status []: nothing -> any {
+def v2-status [services: list<record>]: nothing -> any {
     let v2 = $env.HOME | path join .local state neomoon-v2
     let sock = $v2 | path join state neomoon.sock
-    let units = v2-units
+    let units = v2-units $services
     let asks = ($sock | path exists) and (glob ($v2 | path join generations "*") | is-not-empty)
     if not $asks and ($units | is-empty) { return null }
     let r = if $asks { ^python3 -I ($ROOT | path join bin neom-health-ask) $sock | complete }
@@ -414,8 +426,8 @@ def v2-status []: nothing -> any {
 }
 
 # What only the host can see, for `neom doctor` (container/neom-doctor) inside the containers
-# and on the host: one podman call for the containers, one systemctl call for the units, df; and for
-# 2.0 one more systemctl call and one question (v2-status).
+# and on the host: one podman call for the containers, one systemctl call for the units and one for
+# what it counts of our services (service-units), df; and for 2.0 one question (v2-status).
 def --env write-status [started: int] {
     let now = request now
     let kept = kept-containers
@@ -444,8 +456,10 @@ def --env write-status [started: int] {
     }
     # Error-priority journal lines of the launcher's units in the last hour, for the error watch
     let journal = ^journalctl --user -p err --since "-1h" -u "neomoon*" -u "neom-*" -u "homun*" -u "claude-*" -o short-iso --no-pager -q -n 20 | complete | get stdout | lines
+    let services = service-units
     let units = ^systemctl --user list-units --all --plain --no-legend --type=service,path,timer "neomoon*" "neom-*" "homun*" "claude-*" | complete | get stdout | lines
-        | each {|l| $l | str trim | split row -r '\s+' } | where {|w| ($w | length) >= 3 } | each {|w| {unit: $w.0, active: $w.2, retired: ($w.0 in $RETIRED)} }
+        | each {|l| $l | str trim | split row -r '\s+' } | where {|w| ($w | length) >= 3 }
+        | each {|w| {unit: $w.0, active: $w.2, retired: ($w.0 in $RETIRED)} | merge ($services | where unit == $w.0 | get -o 0.numbers | default {}) }
     if ($env.NEOMOON_HOST_STORE? | default "") == "" {
         $env.NEOMOON_HOST_STORE = (^podman info --format "{{.Store.GraphRoot}}" | complete | get stdout | str trim | if $in == "" { "-" } else { $in })
     }
@@ -455,7 +469,7 @@ def --env write-status [started: int] {
         ts: $now
         host: {pid: $nu.pid, started: $started, root: $ROOT, head: (rev), pin: (pin read | get -o rev), pin_state: $p.state, pin_why: $p.why}
         containers: $containers
-        v2: (v2-status)
+        v2: (v2-status $services)
         linger: (linger on)
         game: (game)
         cpu: (cpu status ((game).running? == true))
