@@ -708,6 +708,14 @@ The manager's name is the host's agent.json when it has one."
   "The key of ROLE on its own host."
   (if-let* ((host (neomoon-role-host role))) (substring role (1+ (length host))) role))
 
+(defun neomoon-role-of-note (from text)
+  "(ROLE . TEXT) of TEXT, on the bus FROM another host, which names the role at
+its start: ROLE is HOST:ROLE.  Anything else is as given."
+  (if (and (string-prefix-p "host:" from)
+           (string-match "\\`\\(?:host-message: \\)?from a role that calls itself \\([a-z0-9_-]+\\) (unproven): " text))
+      (cons (concat (substring from 5) ":" (match-string 1 text)) (substring text (match-end 0)))
+    (cons from text)))
+
 (defun neomoon-role-info (role)
   "What the host of ROLE, one of another host, says of it; else nil."
   (and-let* ((host (neomoon-role-host role)) (key (neomoon-role-key role)))

@@ -1504,13 +1504,18 @@ USED is the table of result blocks a tool row took."
   "Per agent (ROLE OLDER BLOCKS . PEERS): what other agents said to it.
 It is kept while its lists are the same, as `neomoon-transcript--texts'.")
 
+(defun neomoon-transcript--peer (b)
+  "The `peer' block B, with the agent that wrote a note of another host as `from'."
+  (pcase-let ((`(,from . ,text) (neomoon-role-of-note (alist-get 'from b) (or (alist-get 'text b) ""))))
+    (if (equal from (alist-get 'from b)) b `((from . ,from) (text . ,text) ,@b))))
+
 (defun neomoon-transcript--peers (role)
   "What ROLE got from other agents, oldest first: blocks with ROLE as `to'."
   (let* ((key (concat "session/" role)) (lists (list (neomoon-get key 'older) (neomoon-get key 'blocks)))
          (memo (assoc role neomoon-transcript--peers)))
     (if (and memo (cl-every #'eq lists (cdr memo))) (nthcdr 3 memo)
       (let ((peers (cl-loop for b in (neomoon-transcript--held key)
-                            when (equal (alist-get 'type b) "peer") collect (cons (cons 'to role) b))))
+                            when (equal (alist-get 'type b) "peer") collect (cons (cons 'to role) (neomoon-transcript--peer b)))))
         (setf (alist-get role neomoon-transcript--peers nil nil #'equal) (append lists peers))
         peers))))
 
@@ -1882,9 +1887,13 @@ What the drawing reads elsewhere is in it, so that a change draws it again."
 (defun neomoon-transcript--peer-data (role b at lead span to)
   "The data of the node of B, what another agent said to ROLE or ROLE to another.
 AT, LEAD and SPAN are as drawn; TO is who got it.  An agent of another host
-knows the others there by their bare names."
-  (let ((from (alist-get 'from b)) (host (neomoon-role-host role)))
-    `(peer ,b ,at ,(neomoon-transcript--table-room b) ,lead ,span ,(if (and host (not (neomoon-role-host from))) (concat host ":" from) from) ,to)))
+knows the others there by their bare names, and those here by this host's."
+  (let* ((from (alist-get 'from b)) (host (neomoon-role-host role)) (at-host (neomoon-role-host from)))
+    `(peer ,b ,at ,(neomoon-transcript--table-room b) ,lead ,span
+           ,(cond ((and host (not at-host)) (concat host ":" from))
+                  ((and at-host (equal at-host (neomoon-get "ui/hosts" 'self))) (neomoon-role-key from))
+                  (t from))
+           ,to)))
 
 (defun neomoon-transcript--turn-p (role)
   "Whether ROLE's session is in a turn."
@@ -1926,7 +1935,7 @@ and a row for the rest; only those get data, so a flush costs the window."
     (dolist (x turns) (unless (gethash (alist-get 'id x) by-turn) (puthash (alist-get 'id x) x by-turn)))
     (cl-loop
      for b in blocks for kind in kinds unless (memq kind '(nil ready)) do
-     (let* ((id (alist-get 'id b)) (talk (memq kind neomoon-transcript-said))
+     (let* ((b (if (eq kind 'peer) (neomoon-transcript--peer b) b)) (id (alist-get 'id b)) (talk (memq kind neomoon-transcript-said))
             (shown (cond (talk (> (cl-incf (car seen)) (car hidden)))
                          ((eq kind 'aside) (>= (car seen) (car hidden)))   ; with the messages around it
                          (t (> (cl-incf (cdr seen)) (cdr hidden)))))
@@ -3391,7 +3400,7 @@ result held only in part) and :after (how many come after it)."
                       :time (alist-get (alist-get 'turn b) started nil nil #'equal)
                       :strings (cons (or (alist-get 'text b) "") (neomoon-transcript--search-strings (alist-get 'input b)))
                       :who (pcase type
-                             ("user" "You") ("text" (neomoon-role-name role)) ("peer" (neomoon-role-name (alist-get 'from b)))
+                             ("user" "You") ("text" (neomoon-role-name role)) ("peer" (neomoon-role-name (alist-get 'from (neomoon-transcript--peer b))))
                              ("tool_use" (neomoon-transcript-tools-label (or (alist-get 'tool b) "tool")))
                              ("tool_result" (if tool "result" "note")) (_ "note")))
                 found))))
