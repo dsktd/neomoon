@@ -645,7 +645,8 @@ programs.neomoon.roleSettings.mechanic.seat.kind = "none";  # beside session.v2 
 
 From the switch on its container is not made, supervised, rolled or missed; `neom container stop mechanic` ends one that still
 runs. `neom container restart mechanic` restarts the session alone, and `roles` keeps the `mechanic`. What only the container did
-ends: the daily gauge and the takeover of the manager's duties. The rest is done elsewhere: the loop beside each editor promotes,
+ends: the daily gauge, the nightly ERT sweep, the takeover of the manager's duties and the alarms for its stale heartbeat, its failed
+boot and a stale lease. The rest is done elsewhere: the loop beside each editor promotes,
 serves the operator's requests and cleans, and the budget governor names the next job. A session of 2.0 that failed to start three
 times in a row, the operator's too, is told of on the desktop and in `~/.local/state/neomoon-v2/state/starter-failure`, and is tried
 again; for the operator's own nobody else is told, and you repair it from the host (`journalctl --user -u 'neomoon-mechanic-*'`).

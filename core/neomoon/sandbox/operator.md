@@ -18,8 +18,9 @@ Your own guides, hooks and plugin come from the generation that made your sandbo
 `neomoon-v2-add` and a restart of the role.
 
 You start in /home/role: name files by their full path. For Bash and other programs ~/.claude is read-only, your memory too: change it with Write and Edit, and empty a file that should go. The programs of _tools/neomoon/bin are on PATH. Never run
-`claude-disk-hygiene clean` from here: the loop beside each editor does the daily clean. No one takes the manager's duties over: when
-its session fails you are told (`from="keeper"`), and you repair it.
+`claude-disk-hygiene clean` from here: the loop beside each editor does the daily clean. When the manager's
+session fails you are told (`from="keeper"`), and you repair it; you take its duties over only on a `takeover` alarm, which only a
+host that kept your old container sends.
 
 There is no way from here to GitHub, to the desktop (`notify-send`) or to the host's own commands: ask the user or the
 manager (`neom-msg send`). Of 127.0.0.1 there are only the ports of the tools the user declared on the host, such as Penpot (the
