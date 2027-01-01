@@ -1,6 +1,16 @@
 --- a/src/core/backlog.ts
 +++ b/src/core/backlog.ts
-@@ -2917,7 +2917,8 @@
+@@ -2548,7 +2548,8 @@
+ 		// Collect existing IDs based on entity type
+ 		const { ids: allIds, positions } = await this.recordIds.collect(type, config);
+ 
+-		if (parent) {
++		// Neomoon: a card below another has a plain number, as all of ours: `Task: 12`, never 12.1
++		if (parent && type !== EntityType.Task) {
+ 			// Subtask generation (only applicable for tasks)
+ 			const normalizedParent = allIds.find((id) => taskIdsEqual(parent, id)) ?? normalizeTaskId(parent);
+ 			return { id: generateNextSubtaskId(allIds, normalizedParent, prefix, config?.zeroPaddedIds), positions };
+@@ -2917,7 +2918,8 @@
  		const newStatus = task.status ?? "";
  		let callback: StatusCallbackOptions | undefined;
  		if (oldStatus !== newStatus) {
