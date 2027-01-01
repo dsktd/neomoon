@@ -10,7 +10,7 @@ that help endpoints find each other.
 
 Checked on 2026-12-26 against the source of iroh 1.6.0 (Neomoon builds with 1.7.0 since), and of the main
 branch of `iroh-gossip` (0.103.0), `iroh-blobs` (0.105.0) and `iroh-docs` (0.101.0). What is marked
-_unchecked_ was not read. Before building on a crate look again at its version: they move fast.
+_unchecked_ was not read. Looked at again on 2027-01-01, from the projects' pages. Before building on a crate look again at its version: they move fast.
 
 ## Which one
 
@@ -55,7 +55,7 @@ message goes to all that are in it, passed on from one to the next.
 - A message is at most 4096 bytes unless every member sets another limit.
 - Nothing is kept: a broadcast reaches those that are connected when it is sent. One that a slow member
   missed can be fetched again for about 30 s. A host that was asleep has missed it.
-- 0.103.0 needs iroh 1.7, which is what Neomoon builds with.
+- 0.103.0 needs iroh 1.4 or later; Neomoon builds with 1.7.
 
 It would suit: which roles and wisps are alive on every host, alarms and notices across hosts, one live
 board. With two or three hosts, a stream to each does the same with one crate less, so gossip has to
@@ -67,8 +67,8 @@ earn its place by the number of hosts.
 what arrives against the hash, can ask for only the ranges it still lacks, and can load from several
 hosts. The store is in memory or on disk.
 
-- Its README says that this version is not yet of production quality and names 0.35 for that. 0.35 is
-  from before iroh 1; whether it works with ours is unchecked.
+- Its README says that this version is not yet of production quality and names 0.35 for that. 0.35
+  needs iroh 0.35, so it does not work with ours.
 - As set up in its README it serves whoever connects and names a hash. Letting in only certain
   endpoints is ours to add, by its request events (`examples/limit.rs`).
 
@@ -95,11 +95,20 @@ It would suit: settings and identities, one record a key. The tracker and the de
 Org files today; they would need to be split into records first, and that is a design of its own. The
 launcher's repository stays with git, which merges and keeps history.
 
+Not for the timeline (the user, 2027-01-01): each journal has one writer and only grows, so a stream that asks
+for what comes after a point does it. Open in 0.101.0: a content missing at the first sync is not fetched
+later (#82), a host can stop syncing with another until it restarts (#121), a value can be lost when the
+program ends right after writing it (#78).
+
+What several edit at once, with changes that merge inside one text, is Automerge's: iroh has an example of its
+sync over a stream (`iroh-examples`), not a crate. Nothing in Neomoon is edited so today.
+
 ## Live media
 
 iroh's connections have datagrams (`send_datagram`): unreliable, unordered, a little over a kilobyte.
-They are the base for sound that must not wait for a lost packet. Ready-made media protocols on
-top are unchecked.
+They are the base for sound that must not wait for a lost packet. `iroh-live` (Media over
+QUIC, with an Android demo) is an early preview by its own words and not on crates.io; `iroh-roq` and
+`callme` are from before iroh 1.
 
 It would suit: a live conversation between the phone and a host. Talk needs none of it: the phone
 recognizes the speech itself and sends text.
