@@ -5,13 +5,14 @@
 
 One build runs at a time on a host. The command runs in the place of this program, below neomoon-track where that is
 beside it: so the board shows the build and what it waits for, and its output and exit code are its own. Inside another
-turn it runs at once. While it waits, one line on stderr says for what.
+turn it runs at once. While it waits, a line on stderr says for whose builds, a new one when that changes, and the
+last when its turn has come.
 
 Pueue on the host gives the order and the pause, and the file locks/build.lock lets one build run: only this program
 takes it, after its place has come. Where the queue does not answer, the lock alone is waited for.
 
 On the host, for the queue:
-  neom-turn ask <ticket>     put the ticket into the queue, unless it is there; prints what is before it
+  neom-turn ask <ticket>     put the ticket into the queue, unless it is there; prints the tickets before it
   neom-turn place <ticket>   what Pueue runs: says that the turn has come, and ends when the build does
 """
 
@@ -113,10 +114,9 @@ def ask(ticket):
             raise Refused(f"{len(builds)} builds are in the queue")
         place = shlex.join([sys.executable, "-I", os.path.realpath(__file__), "place", ticket])
         pueue("add", "--group", "builds", "--label", ticket, "--", place)
-    before = len([label for label in builds if label != ticket])
     if status["groups"]["builds"]["status"] == "Paused":
         return "the end of the pause"
-    return f"{before} build{'s' if before > 1 else ''} before it" if before else ""
+    return " ".join(label for label in builds if label != ticket)
 
 
 def place(ticket):
@@ -171,18 +171,27 @@ def ask_host(ticket):
     raise Refused(f"no answer from the host in {ANSWER_S // 60} minutes")
 
 
+def what_for(why):
+    """WHY, the host's answer, in words. Of the tickets in it those that wait or run yet: a build takes its own away."""
+    tickets = TICKET.findall(why)
+    who = [t[:-9] for t in tickets if (SERVICES / "locks/builds" / t).exists()]
+    if len(who) > 1:
+        return f"{len(who)} builds: {', '.join(who)}"
+    return f"the build of {who[0]}" if who else "its place" if tickets or not why else why
+
+
 def wait_for_place(ticket, inside):
-    """Until the place has come. Asked for again now and then, as a place can be lost."""
-    told = False
+    """Until the place has come; whether it said that it waits. Asked for again now and then, as a place can be lost."""
+    told = None
     while True:
         why = ask_host(ticket) if inside else ask(ticket)
         asked = time.monotonic()
         while time.monotonic() < asked + ANSWER_S:
             if came(ticket):
-                return
-            if not told and time.monotonic() > asked + 2:
-                say(f"waits for {why or 'its place'}")
-                told = True
+                return told is not None
+            if (told or time.monotonic() > asked + 2) and told != (now := what_for(why)):
+                say(f"waits for {now}")
+                told = now
             time.sleep(0.2)
 
 
@@ -219,19 +228,24 @@ def take_turn():
     fcntl.flock(mine, fcntl.LOCK_EX)
     lock = os.open("build.lock", os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644, dir_fd=locks)
     keep(ticket, builds)
+    waited = False
     try:
-        wait_for_place(ticket, inside=who != "host")
+        waited = wait_for_place(ticket, inside=who != "host")
     except Refused as why:
         if str(why) != NO_QUEUE:
             say(f"{why}: goes by the lock alone")
     for _ in range(10):  # the build before it may be ending
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return ticket
+            break
         except BlockingIOError:
             time.sleep(0.1)
-    say("waits for the build that runs")
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    else:
+        say("waits for the build that runs")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        waited = True
+    if waited:
+        say("builds now")
     return ticket
 
 

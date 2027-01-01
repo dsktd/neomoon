@@ -61,7 +61,8 @@ class Turn(unittest.TestCase):
         first = self.start("--", "sh", "-c", "touch $HOME/on; sleep 6")
         while not (self.home / "on").exists():
             time.sleep(0.05)
-        self.turn("--", "sh", "-c", "echo built", PATH=os.environ["PATH"], CLAUDE_ROLE="manager")
+        err = self.turn("--", "sh", "-c", "echo built", PATH=os.environ["PATH"], CLAUDE_ROLE="manager")[2]
+        self.assertEqual(err, "neom-turn: waits for the build that runs\nneom-turn: builds now\n")
         first.communicate(timeout=30)
         told = (self.home / "told").read_text()
         self.assertRegex(told, r"task start cmd-\S+ cmd sh -c echo built pid ")
@@ -116,6 +117,24 @@ class Turn(unittest.TestCase):
         (host / "results" / asked[0].name).write_text(json.dumps(answer))
         out, err = build.communicate(timeout=30)
         self.assertEqual((out, err), ("built\n", "neom-turn: 50 builds are in the queue: goes by the lock alone\n"))
+
+    def test_what_it_waits_for_is_told_as_it_changes(self):
+        host = self.home / "claude/.services/host"
+        (host / "requests").mkdir(parents=True)
+        (host / "results").mkdir()
+        self.builds.mkdir(parents=True)
+        for before in ("manager-0000000a", "host-0000000b"):
+            (self.builds / before).touch()
+        build = self.start("--", "echo", "built", PATH=os.environ["PATH"], CLAUDE_ROLE="mechanic")
+        while not (asked := list((host / "requests").glob("*.json"))):
+            time.sleep(0.05)
+        answer = json.loads(asked[0].read_text()) | {"state": "done", "ok": True, "text": "manager-0000000a host-0000000b"}
+        (host / "results" / asked[0].name).write_text(json.dumps(answer))
+        self.assertEqual(build.stderr.readline(), "neom-turn: waits for 2 builds: manager, host\n")
+        (self.builds / "manager-0000000a").unlink()
+        self.assertEqual(build.stderr.readline(), "neom-turn: waits for the build of host\n")
+        (host / "results" / f"{asked[0].stem}.go").touch()
+        self.assertEqual(build.communicate(timeout=30), ("built\n", "neom-turn: builds now\n"))
 
 
 if __name__ == "__main__":

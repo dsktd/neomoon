@@ -770,8 +770,8 @@ of tasks in `~/.local/state/neomoon-v2/state/pueue` (0700, no network port), and
 folder does not start. The containers of 1.0 see it only if you mount a folder that holds it (`neom mount add`): do not.
 
 Every build runs as `neom-turn -- <command>` (`container/shims/neom-turn`), on the host, in a container and in a 2.0 sandbox: the
-image's, `neomoon-v2-add`, the build of each landing and what the roles build. It waits for its place in `builds`, says in one line for
-what, and then is the command itself, below `container/cmd/neomoon-track`: output and exit code are the command's, and the board shows
+image's, `neomoon-v2-add`, the build of each landing and what the roles build. It waits for its place in `builds`, says for whose
+builds and when its turn has come, and then is the command itself, below `container/cmd/neomoon-track`: output and exit code are the command's, and the board shows
 the build and what it waits for where the role can write to `~/claude/.services/tasks`. Inside another turn it runs at once.
 
 ```nu
