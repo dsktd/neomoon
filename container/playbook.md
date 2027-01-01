@@ -49,6 +49,8 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
 - Before a bugfix, consider the refactor that removes its cause; this always applies (the user, 2026-12-30).
 - A mistake is answered with better code, not with another guard, hook or check.
 - Few tests, each scoped and with a purpose you can name; old ones that have none are trimmed.
+- Test it yourself, in a test machine built from Nix where it needs a host: Neomoon works without anyone's dotfiles. The user checks
+  only what is critical and only they can see; the rest is said when they ask, or in a digest. Host changes are collected into one `just home`.
 - Before the user chooses a UI design they see a picture of it: a mock-up first, then the question.
 - A setting is declared in the Nix configuration, not made by a script or a manual step.
 - Text in the UI is as short as a reply: labels and status lines without extra detail.

@@ -21,6 +21,7 @@ back, a session or screen that is gone, something false shown as true). Those ge
 | two programs that share a file, socket or format  | one test with both real ends; a fake on one side only repeats your own assumption  |
 | something else that used what you changed         | the skill `trace-paths`                                                            |
 | settings, packages, permissions, paths            | the same thing on the real machine or in a copy with its settings                  |
+| units as a whole, the install, an update, the way back | the test machine, once per batch: `nix build .#checks.x86_64-linux.home` (about 4 minutes without KVM); one service or script runs directly |
 | what the user sees                                | look at it: the live editor, a picture, the phone                                  |
 | whether a new version of a view beats today's     | both in one Emacs: skill `neomoon`, `reference/emacs.md`, "Two versions"           |
 | a switch, migration or script that runs only once | stand-ins for its commands, for each step that can fail, then the real run watched |
