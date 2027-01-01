@@ -136,9 +136,11 @@ def moved-to-2 [h: record, role: string, r: record] {
 
 def main [] {
     let h = rivettop
-    # 2.0 has the editor dev, and cannot make its sandbox anew: the move goes on, and says so
-    mkdir ($h.claude | path join .services claude-neomacs-b)
-    "2.0\n" | save ($h.claude | path join .services claude-neomacs-b only)
+    # 2.0 has the editor dev and the phone's gateway, and cannot make their sandboxes anew: the move goes on, and says so
+    for name in [claude-neomacs-b neomoon-gateway] {
+        mkdir ($h.claude | path join .services $name)
+        "2.0\n" | save ($h.claude | path join .services $name only)
+    }
     let checked = do $h.neom move check
     assert equal $checked.exit_code 0 $"($checked.stdout)($checked.stderr)"
     assert equal (mark $h mechanic) null
@@ -146,7 +148,12 @@ def main [] {
     let r = do $h.neom move
     moved-to-2 $h mechanic $r
     assert ($r.stderr has "from which 2.0 runs an editor") $r.stderr
-    assert ($r.stdout has "the editor dev has no new sandbox") $r.stdout
+    for name in [claude-neomacs-b neomoon-gateway] { assert ($r.stdout has $"($name) has no new sandbox") $r.stdout }
+    # the key is shown once: a gateway that does not start again must not cost it
+    let added = do $h.neom device add phone
+    assert equal $added.exit_code 0 $added.stderr
+    assert ($added.stdout =~ '(?m)^[0-9a-f]{64}$') $added.stdout
+    assert ($added.stderr has "did not start again in 2.0") $added.stderr
     let calls = open --raw ($h.dir | path join calls.log) | lines
     assert ($calls | any {|l| ($l has "rm --force") and ($l has claude-emacs-b) }) "a slot given back would run in a container without the folders"
     assert not ($h.claude | path join design | path exists) "no folder the host has no use for"

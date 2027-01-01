@@ -300,7 +300,19 @@ has k1 'restarted neomoon-gateway' "link: the gateway was not restarted"
 grep -q "podman exec claude-emacs claude-services restart neomoon-gateway" "$tmp/log" || fail "link: not in the editor's container: $(grep 'podman exec' "$tmp/log")"
 has k2 'the links are' "link: a service that is no link was restarted"
 has k3 'only the mechanic' "link: another role restarted one"
-ok "link: the mechanic restarts the services between machines, each in its container, and no other"
+echo 2.0 > "$s/neomoon-gateway/only"
+gen=$home/.local/state/neomoon-v2/generations/1/share/neomoon/core/neomoon/sandbox
+mkdir -p "$gen"
+echo 'import os, sys; print("service.py", *sys.argv[1:], file=open(os.environ["FAKE_LOG"], "a")); sys.exit(os.environ.get("FAIL"))' > "$gen/service.py"
+ask "$host/requests" k4 "\"kind\":\"link\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"name\":\"neomoon-gateway\"}"
+once
+has k4 'restarted neomoon-gateway on 2.0' "link: a service of 2.0 was not restarted"
+grep -q "^service.py neomoon-gateway start" "$tmp/log" || fail "link: not by the generation's service.py: $(cat "$tmp/log")"
+ask "$host/requests" k5 "\"kind\":\"link\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"name\":\"neomoon-gateway\"}"
+FAIL="no set" once
+has k5 '"ok":false,"text":"restart of neomoon-gateway on 2.0 failed: no set"' "link: a failure on 2.0 is not told"
+rm -r "$home/.local/state/neomoon-v2"
+ok "link: the mechanic restarts the services between machines, each where it runs, and no other"
 
 ask "$host/requests" mechanic-00000001 "\"kind\":\"build\",\"from\":\"mechanic\",\"ts\":$(now)"
 once

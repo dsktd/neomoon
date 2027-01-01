@@ -38,7 +38,7 @@
 #                                    restart a service of the manager's container that it names (role_services)
 #   service   {action, name}         restart one service of the manager's container
 #   link      {name}                 restart one of the services that carry the links between machines
-#                                    (LINKS below), in the container it runs in: the mechanic's, its operator
+#                                    (LINKS below), where it runs, in a container or 2.0: the mechanic's, its operator
 #   build     {}                     a place in the queue of builds for the ticket that is the request's id
 #                                    (container/shims/neom-turn, which checks it)
 #   side      {action, role}         restart one side role's container (the mechanic's: nothing of the
@@ -58,6 +58,7 @@ use ($ROOT | path join lib hostcfg.nu)
 use ($ROOT | path join lib lan.nu)
 use ($ROOT | path join lib linger.nu)
 use ($ROOT | path join lib mounts.nu)
+use ($ROOT | path join lib move.nu)
 use ($ROOT | path join lib pin.nu)
 use ($ROOT | path join lib ports.nu)
 use ($ROOT | path join lib request.nu)
@@ -178,6 +179,7 @@ def --env dispatch [req: record, file: path]: nothing -> record {
             # `from` is only what the file says: the list, not the sender, is what bounds this
             if $req.from != mechanic { return {ok: false, text: "refused: only the mechanic restarts a link"} }
             if $name not-in $LINKS { return {ok: false, text: $"refused: the links are ($LINKS | str join ', ')"} }
+            if (slots on-v2 {service: $name}) { return (restart-on-v2 $name) }
             let only = services | path join $name only
             service-in (if ($only | path exists) { open --raw $only | str trim } else { $roles.PRIMARY }) restart $name
         }
@@ -230,6 +232,13 @@ def service-in [role: string, action: string, name: string]: nothing -> record {
     let said = last-line $"($r.stdout)\n($r.stderr)"
     let did = {start: started, stop: stopped, restart: restarted} | get $action
     {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"($did) ($name)" } else { $"($action) of ($name) failed: ($said)" })}
+}
+
+# Restart a service that 2.0 runs; one that cannot work there goes back to its container
+def restart-on-v2 [name: string]: nothing -> record {
+    let r = move service $name | complete
+    let back = $r.stderr | lines | where {|l| $l has "back to the container" }
+    {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"restarted ($name) on 2.0" } else { $"restart of ($name) on 2.0 failed: ($back | append (last-line $r.stderr) | first)" })}
 }
 
 # Take one request file out of the spool and answer it

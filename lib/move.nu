@@ -86,6 +86,9 @@ def --wrapped neomoon [...args: string] { ^(newest | path join bin neomoon) ...$
 # The newest generation's trial.py, which makes the role's session of what is in that generation
 export def trial [role: string, verb: string] { sandbox trial.py $role $verb }
 
+# A service that 2.0 runs starts again there, with a new sandbox of what this host has now
+export def service [name: string] { sandbox service.py $name start }
+
 def sandbox [file: string, name: string, verb: string] {
     let gen = newest
     let script = $gen | path join share neomoon ...($TRIAL | drop) $file
@@ -280,8 +283,11 @@ def screens [changed: list<string>] {
     # one that 2.0 has already gets them with a new sandbox. Its idle container has not got them: a slot given back gets a new one
     for s in (slots load | where {|s| slots on-v2 $s }) {
         if (slots role-key $s) != editor { ^podman rm --force --ignore $s.container | complete | ignore }
-        try { sandbox service.py $s.service start } catch {
-            print $"the editor ($s.name) has no new sandbox \(why: above): what you say there to a moved role is lost until `service.py ($s.service)` works"
+    }
+    # the phone's gateway too writes those words
+    for name in (slots load | get service | append neomoon-gateway | where {|n| slots on-v2 {service: $n} }) {
+        try { service $name } catch {
+            print $"($name) has no new sandbox \(why: above): what you say there to a moved role is lost until `service.py ($name)` works"
         }
     }
     if "manager" not-in $changed and (not (roles has-manager) or "manager" in (roles on-v2)) {

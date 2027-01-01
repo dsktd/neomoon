@@ -907,8 +907,8 @@ Its sandbox (`host_commits()`) reads the clone, `identities`, the bus and the se
 boxes of the roles that have an inbox, not the user's words in them. It is wider than a role's in two things: the socket of `neomoon-run`,
 through which it reads the other hosts (`on`), follows their sessions and sends notes under any role's name, and `shim.sock` of every session
 here, which would also take words, approvals and a stop: that only reading is passed on is the program's doing, not the
-sandbox's. A role that is new since then has no session or notes over the link until another call of the command.
-`claude-mechanic-request link restart host-commits` does not reach it in 2.0: give the command again.
+sandbox's. A role that is new since then has no session or notes over the link until another call of the command,
+which `claude-mechanic-request link restart host-commits` gives too.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py take-in        # hand it to 2.0
@@ -925,7 +925,7 @@ The gate runs code of the other host before that is on main, so it has walls of 
 That code writes the join's worktree, the sandbox's Nix store, a home that only the gate has and `/tmp`. It reads the checkout, the
 clone and the other joins, nothing of `.services`, and it has the network. The store lies beside the spec, in
 `~/.local/state/neomoon-v2/services/take-in/store`, and grows; with the service given back it can be deleted.
-`claude-mechanic-request link restart take-in` does not reach it in 2.0 either.
+`claude-mechanic-request link restart take-in` restarts it there.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py haiku        # hand it to 2.0
@@ -964,7 +964,8 @@ one that no role has is not shown.
 It is wider than a role's sandbox: it speaks as the user, and it reaches `shim.sock` of every session and the editor's calls
 (`bus/editor/rpc`). Of its `env`, which any role can write, only `NEOMOON_DEVICE_LINK_HOST`, `NEOMOON_UPLOAD_MAX_MB` and
 `NEOMOON_DOWNLOAD_MAX_MB` count, at the time of the command. Give the command again when a role is new, or the phone cannot reach
-it, and after a switch that brings other packages or a new generation.
+it, and after a switch that brings other packages or a new generation. `neom device add|del`, `neom move` and
+`claude-mechanic-request link restart neomoon-gateway` give it by themselves.
 
 To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
 

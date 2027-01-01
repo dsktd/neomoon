@@ -1180,7 +1180,7 @@ def --env attach-session [] {
 # The remote Neomoon's device keys, devices/<name>.json in the neomoon-gateway service (only the
 # key's SHA-256 is kept; the key is printed once). The first device enables and starts the gateway
 # in the editor's container, deleting the last one stops it; the gateway reads the files on every
-# request.
+# request. One that 2.0 runs is started again there, and stays.
 const GATEWAY = "neomoon-gateway"
 
 def gateway-dir []: nothing -> path { root | path join .services $GATEWAY }
@@ -1193,6 +1193,12 @@ def device-file [name: string]: nothing -> path { gateway-dir | path join device
 def editor-service [verb: string, name: string] {
     let first = slots load | first | get container
     try { if (is-running $first) { podman exec $first claude-services $verb $name | complete | ignore } }
+}
+
+def gateway-service [verb: string] {
+    if not (slots on-v2 {service: $GATEWAY}) { return (editor-service $verb $GATEWAY) }
+    let why = try { move service $GATEWAY | complete | if $in.exit_code == 0 { "" } else { $in.stderr | str trim } } catch {|err| $err.msg }
+    if $why != "" { print -e $"the gateway did not start again in 2.0: ($why)" }
 }
 
 # `neom sign`: the host signer (core/neomoon-sign, docs/ask-sign.md). The arguments go to the
@@ -1911,10 +1917,10 @@ def --env "main device add" [name: string, --secrets, --readonly, --alarms] {
         chmod 600 $"($file).tmp"
         mv -f $"($file).tmp" $file
         rm -f (gateway-dir | path join disabled)
-        editor-service start $GATEWAY
         print $"device ($name) added; its key, shown once:"
         print $key
         print "A phone or another Emacs pairs with M-x neomoon-devices-pair instead (container/emacs-next/remote/INSTALL.md)"
+        gateway-service start
     }
 }
 
@@ -1957,10 +1963,9 @@ def --env "main device del" [name: string] {
         let file = device-file $name
         if not ($file | path exists) { error make {msg: $"no device ($name)"} }
         rm $file
-        if (glob ($file | path dirname | path join "*.json") | is-empty) {
-            touch (gateway-dir | path join disabled)
-            editor-service stop $GATEWAY
-        }
+        let last = glob ($file | path dirname | path join "*.json") | is-empty
+        if $last { touch (gateway-dir | path join disabled) }
+        if $last or (slots on-v2 {service: $GATEWAY}) { gateway-service stop }
     }
 }
 
