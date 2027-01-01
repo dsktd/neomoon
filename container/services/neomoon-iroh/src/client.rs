@@ -162,9 +162,10 @@ impl Port {
                     format!("/.neomoon/open?k={}", self.key).as_bytes(),
                 )
             });
-        let status = |status: &str, more: &str| {
+        let status = |status: &str, more: &str, body: &str| {
             Door::Reply(format!(
-                "HTTP/1.1 {status}\r\n{more}Content-Length: 0\r\nConnection: close\r\n\r\n"
+                "HTTP/1.1 {status}\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
             ))
         };
         if opens {
@@ -174,11 +175,16 @@ impl Port {
                     "Location: /{}/\r\nSet-Cookie: {ours}; HttpOnly; SameSite=Lax; Path=/\r\n",
                     self.target
                 ),
+                "",
             )
         } else if cookie {
             Door::Pass
         } else {
-            status("403 Forbidden", "")
+            status(
+                "403 Forbidden",
+                "Content-Type: text/plain\r\n",
+                "Open this page from Neomoon's Settings again.\n",
+            )
         }
     }
 
