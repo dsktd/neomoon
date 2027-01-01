@@ -219,8 +219,12 @@ if [ ! -f "$KS" ]; then
   chmod 600 "$KS"
 fi
 
-# 5. The iroh client. Its target directory is kept between builds.
+# 5. The iroh client. Its target directory is kept between builds, for the crates it uses. Its own part
+# goes: cargo sees a change by a file's date, and in the Nix store each file is from 1970.
 CLANG="$LLVM/aarch64-linux-android$API-clang"
+cargo clean --release --locked --target aarch64-linux-android -p neomoon-iroh \
+  --manifest-path "$repo/container/services/neomoon-iroh/Cargo.toml" \
+  --target-dir "${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk/target"
 CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG" CC_aarch64_linux_android="$CLANG" \
   AR_aarch64_linux_android="$LLVM/llvm-ar" \
   cargo build --release --locked --target aarch64-linux-android \
