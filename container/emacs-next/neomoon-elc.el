@@ -95,10 +95,9 @@ file that fails ends it, with one line that says why."
       (dolist (f (neomoon-reload-order files))
         (condition-case err (load (expand-file-name (concat (file-name-nondirectory f) "c") dir) nil t t)
           (error (display-warning 'neomoon-elc (format "%s, compiled: %s" f (error-message-string err)) :error))))
-      (neomoon-redraw)
       ;; what a reload runs after its loads, less the build this is the end of
       (let ((neomoon-reload-functions (remq #'neomoon-elc-build neomoon-reload-functions)))
-        (run-hook-with-args 'neomoon-reload-functions files)))))
+        (neomoon-redraw files)))))
 
 (defun neomoon-elc--built (dir code out)
   "The batch Emacs that compiled into DIR.tmp ended with CODE and the output OUT."

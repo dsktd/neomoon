@@ -251,8 +251,6 @@ it, or nil when none does."
 
 ;;; Loading a version into the running client
 
-(defvar nm-boot-live-hook nil
-  "Run after a live update loaded: what a view needs to draw from the new code.")
 (declare-function neomoon-redraw "neomoon-live")
 (declare-function neomoon-reload-snapshot "neomoon-live")
 
@@ -263,8 +261,8 @@ it, or nil when none does."
 (defun nm-boot-live (text bytes)
   "Stage the version of manifest TEXT (BYTES: its fetched files), load it live.
 Only the files that differ from the running version are loaded, in the
-new manifest's order, with no restart; then the views redraw and
-`nm-boot-live-hook' runs.  The result is reported as telemetry.  A load
+new manifest's order, with no restart; then `neomoon-redraw' does what
+follows a load.  The result is reported as telemetry.  A load
 that fails is reported, the files it changed are loaded again from the
 running version and the new version is never made current: the next
 start takes the good one.  The new version's name, or nil."
@@ -282,11 +280,10 @@ start takes the good one.  The new version's name, or nil."
            (nm-boot--write (nm-boot--file "current") new)
            (setq nm-boot-version new)
            (nm-boot-promote)
-           (ignore-errors (neomoon-redraw) (neomoon-reload-snapshot))
-           (run-hook-with-args 'nm-boot-live-hook new)
+           (ignore-errors (neomoon-redraw names) (neomoon-reload-snapshot))
            (nm-boot--live-say (format "live update %s→%s: %d files, no errors" old new (length names)))
            new)
-          (t (when old (nm-boot--live-load old names))
+          (t (when old (nm-boot--live-load old names) (ignore-errors (neomoon-redraw names)))
              (nm-boot--live-say (format "live update %s→%s: %d files, error: %s; stays on %s"
                                         old new (length names) why old)
                                 "error")

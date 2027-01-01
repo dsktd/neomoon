@@ -337,7 +337,7 @@
 (defvar neomoon-reload--stamps (make-hash-table :test #'equal)
   "The modification time of each file of the tree when it was last loaded.")
 
-(defvar neomoon-reload-functions nil "Functions called with the files loaded after a reload.")
+(defvar neomoon-reload-functions nil "Functions that `neomoon-redraw' calls with the files just loaded.")
 (add-hook 'neomoon-reload-functions #'neomoon-api--listen)
 
 (defconst neomoon-reload--file-re "\\`\\(?:nm\\|neomoon\\)\\(?:-[^.]*\\)?\\.el\\'"
@@ -387,8 +387,9 @@ A device has the tree as one flat directory, with no apps beside it."
         (visit cell nil)))
     (nreverse order)))
 
-(defun neomoon-redraw ()
-  "Point every view buffer at its current definition, mark it dirty, draw."
+(defun neomoon-redraw (&optional files)
+  "After a load of FILES: set again what it reset, then draw every view."
+  (run-hook-with-args 'neomoon-reload-functions files)
   (neomoon-view-redefine)
   (neomoon-view-flush))
 
@@ -407,8 +408,7 @@ document ui/reload, and is returned."
                      errors)
                (display-warning 'neomoon-reload (format "%s: %s" f (error-message-string err))
                                 :error))))
-    (neomoon-redraw)
-    (run-hook-with-args 'neomoon-reload-functions todo)
+    (neomoon-redraw todo)
     (let ((result `((state . "done") (files . ,(nreverse loaded))
                     (errors . ,(nreverse errors))
                     (ms . ,(round (* 1000 (- (float-time) start)))))))

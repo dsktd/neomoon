@@ -783,6 +783,7 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
   `(let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil)
          (neomoon-state--subs nil) (neomoon-transport 'remote) (neomoon-remote-update-test--down nil) (neomoon-remote-update-live nil)
          (nm-boot-test--upgrade nil) (nm-boot-test--live-ran nil)
+         (neomoon-reload-functions (list (lambda (files) (push files nm-boot-test--live-ran))))
          (neomoon-remote-link-request-function #'neomoon-remote-update-test--request))
      (nm-boot-test--with
        (nm-boot)
@@ -809,6 +810,8 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
       (should (equal (reverse nm-boot-test--asked)
                      '("client/bundle/manifest" "client/bundle?files=nm-t-a.el")))
       (should (equal nm-boot-test--value '(two a b)))
+      ;; what the load reset is set again: without it a reply after an update had no Copy (the user, 01-01)
+      (should (equal nm-boot-test--live-ran '(nil)))
       (should (equal (neomoon-get "ui/update" 'state) "updated"))
       (should (equal (list nm-boot-version (nm-boot-pointer "good")) (list two two)))
       (should (string-match-p (concat "Neomoon " two "  updated") (neomoon-remote-update-head))))))
@@ -905,12 +908,12 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
             (should (equal (neomoon-get "ui/update" 'state) "updated")))
         (kill-buffer)))))
 
-(defvar nm-boot-test--live-ran nil "What the live hook saw.")
+(defvar nm-boot-test--live-ran nil "The files each `neomoon-redraw' after a load named, newest first.")
 
 (defmacro neomoon-remote-update-test--live (&rest body)
   "Run BODY with live updates on and no timer."
   (declare (indent 0))
-  `(let ((neomoon-remote-update-live t) (nm-boot-live-hook (list (lambda (v) (push v nm-boot-test--live-ran)))))
+  `(let ((neomoon-remote-update-live t))
      (cl-letf (((symbol-function 'neomoon-defer) #'ignore)) ,@body)))
 
 (ert-deftest neomoon-remote-update-live-loads-only-the-changed-file ()
@@ -926,7 +929,7 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
           (should (equal nm-boot-test--value '(two a)))
           (should (equal (nm-t-a) 'two))
           (should (equal (list nm-boot-version (nm-boot-pointer "current")) (list two two)))
-          (should (equal nm-boot-test--live-ran (list two)))
+          (should (equal nm-boot-test--live-ran '(("nm-t-a.el"))))
           (should (member (format "live update %s→%s: 1 files, no errors" one two)
                           (mapcar #'cdr nm-boot-test--said)))
           (should (equal (caar nm-boot-test--said) "upgrade")))))))
@@ -941,7 +944,8 @@ TestRemoteSayReachesTheRole delivers that file's action to the role's inbox."
         (should (equal nm-boot-version one))
         (should (equal (nm-boot-pointer "current") one))
         (should (equal (nm-t-a) 'one))
-        (should (equal nm-boot-test--live-ran nil))
+        ;; the files that run again were loaded again
+        (should (equal nm-boot-test--live-ran '(("nm-t-a.el" "nm-t-b.el"))))
         (should (equal (caar nm-boot-test--said) "error"))
         (should (string-match-p "live update .*error: .*boom.*stays on" (cdar nm-boot-test--said)))))))
 

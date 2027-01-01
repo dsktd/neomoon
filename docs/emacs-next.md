@@ -188,8 +188,8 @@ code of another). `init.el` puts the copy for the current sources first on `load
 not, and after every live reload, the sources run at once as before, and a batch Emacs (the daemon's own binary and
 `load-path`, under `nice`) compiles the whole tree in the background into `<key>.tmp`, renamed when complete, so a
 directory that exists is whole. When it ends, the daemon loads the `.elc` of each file that ran from source (all
-loaded files after a start without a copy, the reloaded ones after a reload), redraws and runs
-`neomoon-reload-functions`, as a reload does. A file that does not compile means no copy: the sources stay in use and a
+loaded files after a start without a copy, the reloaded ones after a reload), runs
+`neomoon-reload-functions` and redraws, as a reload does (`neomoon-redraw`). A file that does not compile means no copy: the sources stay in use and a
 warning (`neomoon-elc`) says so with the compiler's last lines. The two newest copies are kept. To see what runs:
 `(byte-code-function-p (symbol-function 'neomoon-view-render))`; to start over, delete `tree-elc/`.
 
