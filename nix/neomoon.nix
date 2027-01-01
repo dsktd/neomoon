@@ -753,7 +753,12 @@ in
         # failed build leaves no stamp and the next switch tries again. `systemctl --user start
         # neomoon-apk` builds again by hand.
         systemd.user.services.neomoon-apk = lib.mkIf (cfg.units && apk.enable) {
-          Unit.Description = "Neomoon's phone APK: build it for the gateway (container/android/build.sh)";
+          Unit = {
+            Description = "Neomoon's phone APK: build it for the gateway (container/android/build.sh)";
+            # The step below starts it. sd-switch would restart a build that runs, and give up the whole
+            # switch after 2 minutes
+            X-SwitchMethod = "keep-old";
+          };
           Service = {
             Type = "oneshot";
             ExecStart = "${apkBuild}";
