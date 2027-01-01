@@ -1,18 +1,21 @@
 # neomoon-v2-add <checkout> [<commit>] | <store path>: add a generation to 2.0's trial
 # (docs/operating.md). A checkout is built as it is, or at <commit>; a launcher in the store
-# as the source it is. The flake's package `neomoon-v2-add`, which `neom move` runs too.
+# as the source it is. The flake's package `neomoon-v2-add`: a home-manager switch runs it with the package
+# that came with the configuration (nix/v2-trial.nix), and `neom move` with the launcher.
 usage() {
 	echo "usage: neomoon-v2-add <checkout> [<commit>] | <store path>" >&2
 	exit 2
 }
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then usage; fi
 gen=$HOME/.local/state/neomoon-v2/generations
+turn=(neom-turn -- nice -n 19)
 case $1 in
 /nix/store/*)
 	if [ -f "$1/flake.nix" ]; then
 		installable="path:$1#neomoon-v2"
 	else
 		installable=$1
+		turn=() # it is built already: no wait for a build that is not ours
 	fi
 	[ $# = 1 ] || usage
 	;;
@@ -51,7 +54,7 @@ n=$({
 n=$((n + 1))
 
 # the link that nix makes is the garbage collector's root, so it stays where it is made
-neom-turn -- nice -n 19 \
+"${turn[@]}" \
 	nix --extra-experimental-features 'nix-command flakes' build --out-link "$gen/roots/$n" "$installable"
 store=$(readlink -f "$gen/roots/$n")
 if [ ! -x "$store/bin/neomoon" ]; then

@@ -574,11 +574,10 @@ one with `programs.neomoon.roleSettings.<role>.session.folders` (below). Panes a
 `neomoon-v2-trial.socket` and `.service`: the _starter_ (`neomoon-starter`), which runs the newest good _generation_ and
 takes a bad one back, and idles while there is none. A generation has the program and what its sessions are made of: in
 `share/neomoon` the scripts that make their sandboxes, with the tools as the flake pins them, and all of `container/` (guides,
-plugin, hooks). A change of any of these is a new generation. The starter comes with the host's configuration, so it changes only
-at a switch. It tells the mechanic's session (`--tell mechanic`) when a generation is refused and, once for each, when
+plugin, hooks). A change of any of these is a new generation. Starter and generation come with the host's configuration: a home-manager switch
+builds both and adds the generation as the newest, before it changes any unit. Going back to an older configuration adds its version again. It tells the mechanic's session (`--tell mechanic`) when a generation is refused and, once for each, when
 one has proved good by running well for ten minutes. A failure also goes to `starter-failure` in the state directory and
-a desktop notification, as that session may be down with it. `neom move`
-adds a generation; after that they are added by hand:
+a desktop notification, as that session may be down with it. To try one without a switch:
 
 ```nu
 neomoon-v2-add ~/claude/_tools/neomoon            # the checkout as it is (what git tracks)
@@ -782,7 +781,7 @@ programs.neomoon.roleSettings.manager.session.folders = [ { path = "~/claude/my-
 Its name and pronouns are filled into its voice when the spec is made.
 
 The operator's guide, the playbook, the hooks and the plugin are those of the generation that made its spec, so what is merged
-holds after `neomoon-v2-add`, once the role has followed to the new generation by itself; its voice in `.services/identities` is read at each start of its session.
+holds after a switch, once the role has followed to the new generation by itself; its voice in `.services/identities` is read at each start of its session.
 
 ### The board
 

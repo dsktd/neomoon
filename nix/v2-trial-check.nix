@@ -19,6 +19,7 @@ let
     in
     {
       options = {
+        home.activation = any;
         home.homeDirectory = lib.mkOption { type = lib.types.str; };
         home.packages = lib.mkOption {
           type = lib.types.listOf lib.types.package;

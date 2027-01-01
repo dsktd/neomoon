@@ -1,6 +1,6 @@
 # Neomoon 2.0's starter (docs/operating.md), on with Neomoon itself and idle until a role moves: the starter as a user unit that holds the
-# socket, and the command that adds a generation. The starter comes with the host's configuration,
-# the generations do not. It adds units of its own and touches none of the others.
+# socket, and the generation that the switch adds. Older ones stay beside it, as the starter goes back to one that
+# proved good. It adds units of its own and touches none of the others.
 self:
 {
   config,
@@ -14,6 +14,7 @@ let
   dir = "${config.home.homeDirectory}/.local/state/neomoon-v2";
   state = "${dir}/state";
   generations = "${dir}/generations";
+  add = self.packages.${pkgs.stdenv.hostPlatform.system}.neomoon-v2-add;
   program = self.packages.${pkgs.stdenv.hostPlatform.system}.neomoon-v2-program;
   name = "neomoon-v2-trial";
   turn = self.packages.${pkgs.stdenv.hostPlatform.system}.neom-turn;
@@ -87,16 +88,23 @@ in
       type = lib.types.bool;
       default = config.programs.neomoon.enable or false;
       defaultText = lib.literalExpression "programs.neomoon.enable";
-      description = "Neomoon 2.0 beside everything of today, which it does not touch: the user units neomoon-v2-trial (socket and service: the starter, which runs the newest good generation of ~/.local/state/neomoon-v2/generations and idles while there is none) and the command neomoon-v2-add, which builds a generation and puts it there. `neom move` needs it.";
+      description = "Neomoon 2.0 beside everything of today, which it does not touch: the user units neomoon-v2-trial (socket and service: the starter, which runs the newest good generation of ~/.local/state/neomoon-v2/generations and idles while there is none). A switch adds this configuration's version there, as the newest. `neom move` needs it.";
     };
   };
 
   config = lib.mkIf cfg.enable {
     home.packages = [
-      self.packages.${pkgs.stdenv.hostPlatform.system}.neomoon-v2-add
+      add
       pueue
       turn
     ];
+
+    # Before the units change: a switch that cannot add it stops here, and what runs goes on
+    home.activation.neomoonGeneration =
+      lib.hm.dag.entryBetween [ "reloadSystemd" ] [ "writeBoundary" ]
+        ''
+          run ${add}/bin/neomoon-v2-add ${self.packages.${pkgs.stdenv.hostPlatform.system}.neomoon-v2}
+        '';
 
     # The places of agents and builds. What it runs ends with it
     systemd.user.services.neomoon-pueue = {

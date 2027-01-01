@@ -119,36 +119,42 @@ pkgs.testers.runNixOSTest {
 
     current = ("${toString ports.board}", "${toString ports.pages}")
     older = ("${toString olderPorts.board}", "${toString olderPorts.pages}")
-    # the generation of 2.0 that the second add makes, if it is not the first one again
-    newest = "${if older.package.outPath == package.outPath then "1" else "2"}"
+    # each switch to another version of 2.0 makes it the newest generation
+    second, third, fourth = ${
+      if older.package.outPath == package.outPath then ''"1", "1", "1"'' else ''"2", "3", "4"''
+    }
 
     machine.wait_for_unit("user@1000.service")
     user("mkdir -p ${home}/claude/design")
     user("sh -c 'echo inside >${home}/claude/design/in.txt; echo outside >${home}/out.txt'")
     user("ln -s ${home}/out.txt ${home}/claude/design/out.txt")
 
-    with subtest("a first activation, of what is installed"):
+    # the one that is installed may be from before the switch added its version: by hand it changes nothing else
+    def activate_previous():
         activate("${previous}")
         user("${home}/.nix-profile/bin/neomoon-v2-add ${older.package}")
+
+
+    with subtest("a first activation, of what is installed"):
+        activate_previous()
         works(older, current)
 
     with subtest("from there to this one"):
         activate("${current}")
-        user("${home}/.nix-profile/bin/neomoon-v2-add ${package}")
-        works(current, older, newest)
+        works(current, older, second)
 
     with subtest("back to the older one"):
-        activate("${previous}")
-        works(older, current, newest)
+        activate_previous()
+        works(older, current, third)
 
     with subtest("and to this one again"):
         activate("${current}")
-        works(current, older, newest)
+        works(current, older, fourth)
 
     with subtest("the same activation again changes nothing and restarts nothing"):
         before = snapshot()
         activate("${current}")
-        works(current, older, newest)
+        works(current, older, fourth)
         for was, now in zip(before, snapshot()):
             assert was == now, f"before: {was - now}\nafter: {now - was}"
   '';

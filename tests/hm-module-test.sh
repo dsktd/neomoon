@@ -35,7 +35,7 @@ ev() {
 	    };
 	    config.lib.file.mkOutOfStoreSymlink = p: { outOfStore = p; };
 	  };
-	  hmLib = lib // { hm.dag.entryAfter = after: data: { inherit after data; }; };
+	  hmLib = lib // { hm.dag.entryAfter = after: data: { inherit after data; }; hm.dag.entryBetween = before: after: data: { inherit before after data; }; };
 	  eval = lib.evalModules {
 	    specialArgs = { inherit pkgs; lib = hmLib; };
 	    modules = [ stub flake.homeManagerModules.default { programs.${3:-neomoon} = { enable = true; $1 }; } ];
