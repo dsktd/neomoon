@@ -13,6 +13,7 @@ case "$1 $*" in
     inspect*) [ -e "$f" ] || exit 125; echo "$FAKE_PID" ;;
     healthcheck*) [ -e "$f" ] ;;
     stop*|rm*) rm -f "$f" ;;
+    untag*) echo "$*" >> "$FAKE_STATE/untags" ;;
     run*) echo "$n" >> "$FAKE_STATE/runs"
         printf %s "$l" > "$f.plan"
         echo new > "$f" ;;
@@ -132,5 +133,7 @@ def main [root: path] {
     {session: {v2: true}, seat: {kind: none}} | to json | save ($home | path join .config neomoon roles mechanic.json)
     let h = do $go
     do $want ($h.code == 0 and claude-manager in $h.runs and claude-mechanic not-in $h.runs and mechanic not-in (open $record)) "a container that is switched off must be neither rolled nor recorded" $h
+    # with the image alone podman would take the other roles' names off it too
+    do $want ("untag claude:previous-mechanic claude:previous-mechanic" in (open --raw ($state | path join untags) | lines)) "only its own name may be taken off its previous image" $h
     rm -rf $dir
 }

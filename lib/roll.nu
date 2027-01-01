@@ -116,10 +116,12 @@ export def gate [name: string]: nothing -> any {
     }
 }
 
-# Keep the previous image of a role from being pruned, or let it go
+# Keep the previous image of a role from being pruned, or let it go. The name is given twice: `podman untag` with
+# the image alone takes all its names, those of the other roles with the same previous image too
 def tag [key: string, rec: record] {
     let prev = $rec | get -o $key | get -o previous
-    if $prev == null { ^podman untag $"($TAG)($key)" | complete | ignore } else { ^podman tag $prev.image $"($TAG)($key)" | complete | ignore }
+    let name = $"($TAG)($key)"
+    if $prev == null { ^podman untag $name $name | complete | ignore } else { ^podman tag $prev.image $name | complete | ignore }
 }
 
 def put [key: string, entry: record] {
