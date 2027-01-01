@@ -104,6 +104,21 @@ pub fn reserve(
     Err(error)
 }
 
+/// A time as the user's clock shows it, to the minute.
+pub fn local_time(seconds: i64) -> io::Result<String> {
+    let mut text = [0u8; 32];
+    // SAFETY: the pointers live over the calls, and the length is that of `text`
+    let len = unsafe {
+        let mut time: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&seconds, &mut time).is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let format = c"%Y-%m-%d %H:%M".as_ptr();
+        libc::strftime(text.as_mut_ptr().cast(), text.len(), format, &time)
+    };
+    Ok(String::from_utf8_lossy(&text[..len]).into_owned())
+}
+
 /// Block these signals and give a descriptor to read them from.
 pub fn signals(list: &[i32]) -> Result<File> {
     // SAFETY: the set is made empty before it is used; the pointers live over the calls

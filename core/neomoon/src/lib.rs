@@ -30,6 +30,7 @@ mod bus;
 mod compact;
 mod control;
 mod follow;
+mod grant;
 mod keep;
 mod place;
 mod rest;
@@ -64,6 +65,7 @@ pub use bus::Bus;
 pub use control::Pipes;
 pub use follow::CUT;
 pub use follow::Followed;
+pub use grant::Grant;
 pub use sandbox::Mode;
 pub use sandbox::Spec;
 pub use say::NEOMOON;
@@ -158,6 +160,20 @@ CREATE TABLE IF NOT EXISTS started (   -- the newest run whose claude was really
 CREATE TABLE IF NOT EXISTS usage (     -- limits a journal named that are not written to the role's home
     session TEXT NOT NULL,
     sample TEXT NOT NULL           -- the line
+);
+CREATE TABLE IF NOT EXISTS grants (    -- what the user gave a role beside its spec (`neom mount add`)
+    role TEXT NOT NULL,
+    path TEXT NOT NULL,
+    rw INTEGER NOT NULL,
+    until INTEGER,                 -- seconds since 1970; NULL: until it is taken back
+    PRIMARY KEY (role, path)
+);
+CREATE TABLE IF NOT EXISTS given (     -- those of them that the newest run was started with
+    session TEXT NOT NULL,
+    path TEXT NOT NULL,
+    rw INTEGER NOT NULL,
+    until INTEGER,
+    PRIMARY KEY (session, path)
 );
 CREATE TABLE IF NOT EXISTS inboxes (
     session TEXT PRIMARY KEY,

@@ -8,6 +8,7 @@ use std::process::Command as Process;
 use anyhow::Result;
 use clap::Parser;
 use clap::Subcommand;
+use neomoon::Grant;
 use neomoon::Mode;
 use neomoon::Store;
 use neomoon::Watch;
@@ -69,6 +70,9 @@ enum Command {
     /// The places of agents in Pueue.
     #[command(subcommand)]
     Place(Place),
+    /// What the user gives a role beside its spec (`neom mount`).
+    #[command(subcommand)]
+    Grant(GrantVerb),
     /// Sign the role in, once: `claude auth login` in its sandbox, kept in the spec's `home`.
     Login {
         dir: PathBuf,
@@ -76,6 +80,29 @@ enum Command {
         #[arg(long)]
         plain: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum GrantVerb {
+    /// Give the role of this spec a folder or file, from its next start on.
+    Add {
+        dir: PathBuf,
+        spec: PathBuf,
+        path: String,
+        #[arg(long)]
+        rw: bool,
+        /// Seconds since 1970.
+        #[arg(long)]
+        until: Option<i64>,
+    },
+    /// Take it back.
+    Del {
+        dir: PathBuf,
+        role: String,
+        path: String,
+    },
+    /// All of them, as JSON.
+    Show { dir: PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -121,6 +148,22 @@ fn main() -> Result<()> {
         } => Store::open(&dir)?.start(&session, &spec, new.as_deref(), mode(plain))?,
         Command::Stop { dir, session } => Store::open(&dir)?.stop(&session)?,
         Command::Place(Place::Run { dir, key }) => Store::open(&dir)?.place(key)?,
+        Command::Grant(GrantVerb::Add {
+            dir,
+            spec,
+            path,
+            rw,
+            until,
+        }) => Store::open(&dir)?.grant_now(&spec, &Grant { path, rw, until })?,
+        Command::Grant(GrantVerb::Del { dir, role, path }) => {
+            Store::open(&dir)?.ungrant(&role, &path)?;
+        }
+        Command::Grant(GrantVerb::Show { dir }) => {
+            println!(
+                "{}",
+                serde_json::to_string(&Store::open(&dir)?.grants_now()?)?
+            );
+        }
         Command::Login { dir, spec, plain } => {
             let store = Store::open(&dir)?;
             let args = store.login_command(&store.load_spec(&spec)?, mode(plain))?;

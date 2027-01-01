@@ -26,6 +26,7 @@ use anyhow::Result;
 use anyhow::bail;
 use anyhow::ensure;
 
+use crate::Grant;
 use crate::Store;
 use crate::bus;
 use crate::check_name;
@@ -280,8 +281,9 @@ impl Store {
         session: &str,
         spec_file: &Path,
     ) -> Result<bool> {
-        let spec = self.load_spec(spec_file)?;
+        let mut spec = self.load_spec(spec_file)?;
         may_start(&spec)?;
+        let grants = self.with_grants(&mut spec, spec_file);
         let path = self.session_dir(session).join("alive.lock");
         let (lock, free, said) = alive_lock(&path, Duration::ZERO)?;
         if free && said.starts_with("plain ") {
@@ -296,6 +298,7 @@ impl Store {
         let (run, _lock) = self.next_run(session, Mode::Unit, lock)?;
         self.make_unit(session, &self.command(&spec, session, Mode::Unit)?)?;
         self.started(session)?;
+        self.has(session, &grants);
         eprintln!("{session}: started run {run}");
         Ok(true)
     }
@@ -373,6 +376,17 @@ impl Store {
         ))
     }
 
+    /// `gave`, for a run that was started: what is wrong with it does not end that.
+    fn has(
+        &mut self,
+        session: &str,
+        grants: &[Grant],
+    ) {
+        if let Err(e) = self.gave(session, grants) {
+            eprintln!("{session}: not told what it was given: {e:#}");
+        }
+    }
+
     /// Whether it is wanted as a program, to which nothing is said.
     pub(crate) fn is_program(
         &self,
@@ -393,8 +407,9 @@ impl Store {
         new: Option<&Path>,
         mode: Mode,
     ) -> Result<()> {
-        let spec = self.load_spec(new.unwrap_or(spec_file))?;
+        let mut spec = self.load_spec(new.unwrap_or(spec_file))?;
         may_start(&spec)?;
+        let grants = self.with_grants(&mut spec, new.unwrap_or(spec_file));
         let alive = match new {
             Some(new) => {
                 fs::rename(new, spec_file)?;
@@ -422,6 +437,7 @@ impl Store {
                 return Err(e);
             }
             self.started(session)?;
+            self.has(session, &grants);
             println!("run {run} in {unit}; its errors: journalctl --user -u {unit}");
             return Ok(());
         }
@@ -442,6 +458,7 @@ impl Store {
         println!("run {run}, alive until this command ends");
         let mut child = command.spawn()?;
         self.started(session)?;
+        self.has(session, &grants);
         if let Some(mut errors) = child.stderr.take() {
             io::copy(&mut errors, &mut io::stderr())?;
         }

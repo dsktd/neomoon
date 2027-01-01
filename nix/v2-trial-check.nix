@@ -196,6 +196,37 @@ let
       }
     )
   );
+
+  # a role in the real sandbox, which writes down at its start what it sees of a folder
+  papers = "${home}/papers";
+  looks = tool "looks" ''
+    cd
+    {
+      cat ${papers}/a || echo nothing
+      touch ${papers}/b && echo writes
+      touch ${papers}/.git/hooks/b || echo no hooks
+      for f in /proc/[0-9]*/fd/*; do case $(readlink "$f") in ${papers}*) echo "open: $f" ;; esac; done
+    } >seen.new 2>/dev/null
+    mv seen.new seen
+    exec sleep infinity
+  '';
+  # lets every call through
+  filter = pkgs.runCommand "filter" { } ''printf '\006\0\0\0\0\0\377\177' >$out'';
+  caged = pkgs.writeText "caged.json" (
+    builtins.toJSON (
+      lib.recursiveUpdate spec {
+        home = "${home}/cage";
+        ro = [ "/nix/store" ];
+        env.PATH = "${pkgs.coreutils}/bin";
+        claude = looks;
+        inherit filter;
+        tools = {
+          bwrap = "${pkgs.bubblewrap}/bin/bwrap";
+          pasta = "${pkgs.passt}/bin/pasta";
+        };
+      }
+    )
+  );
 in
 assert
   off.home.packages == [ ]
@@ -225,6 +256,7 @@ pkgs.testers.runNixOSTest {
       role
       reach
       holds
+      caged
       (tree { })
       (tree on.systemd.user)
       (tree newService)
@@ -359,6 +391,37 @@ pkgs.testers.runNixOSTest {
         answers = machine.succeed("cat ${home}/role/answers").splitlines()
         assert answers == ["9001: the host", "9002: ", "9003: "], answers
         user(f"{neomoon} stop ${dir}/state reach")
+
+    with subtest("a folder that the user gives a role is there from its next start on, and gone after the one once it is taken back"):
+        user("mkdir ${home}/cage ${papers}")
+        user("git init -q ${papers}")
+        user("sh -c 'echo paper > ${papers}/a'")
+        grants = f"{neomoon} grant show ${dir}/state | jq -c '[.[] | [.has, .due]]'"
+
+        def seen():
+            machine.wait_until_succeeds("test -e ${home}/cage/seen", timeout=60)
+            return machine.succeed("cat ${home}/cage/seen").splitlines()
+
+        # `serve` starts it again, as after a restart by `neom`
+        def again():
+            user("rm ${home}/cage/seen")
+            user(f"systemctl --user kill -s KILL {caged}")
+            return seen()
+
+        out = user(f"{neomoon} start ${dir}/state test ${caged}")
+        caged = out.split(" in ")[1].split(";")[0]
+        assert seen() == ["nothing", "no hooks"], seen()
+        user(f"{neomoon} grant add ${dir}/state ${caged} ${papers} --rw")
+        assert user(grants).strip() == "[[false,true]]", user(grants)
+        now = again()
+        assert now == ["paper", "writes", "no hooks"], now
+        machine.wait_until_succeeds(me + grants + " | grep -Fx '[[true,false]]'", timeout=60)
+        user(f"{neomoon} status ${dir}/state | grep -F 'The user gave you ${papers}, read-write, until the user takes it back.'")
+        user(f"{neomoon} grant del ${dir}/state test ${papers}")
+        assert user(grants).strip() == "[[true,true]]", user(grants)
+        now = again()
+        assert now == ["nothing", "no hooks"], now
+        user(f"{neomoon} stop ${dir}/state test")
 
     with subtest("a wanted session that is killed is started again"):
         first = pid(kept)

@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::path::PathBuf;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -50,6 +51,18 @@ const NO_CONNECTORS: [&str; 3] = ["--setenv", "ENABLE_CLAUDEAI_MCP_SERVERS", "fa
 const JOURNAL: &str = r#"j=$1 c=$2; shift 2; "$@" | "$c" >>"$j""#;
 /// The filter is opened right before bwrap, as pasta and systemd-run hand no open file on.
 const FILTER: &str = r#"f=$1; shift; exec "$@" 9<"$f""#;
+/// The same with what the user gave the role, pairs of a number and a path up to `--`: each is opened and only then seen to
+/// be what was checked, as bwrap mounts what is open. So no link put there in between is followed.
+const OPENED: &str = r#"f=$1 r=$2; shift 2
+while [ "$1" != -- ]; do
+  eval "exec $1<\"\$2\"" || exit 1
+  [ "$("$r" "/proc/self/fd/$1")" = "$2" ] || { echo "$2 goes through a link" >&2; exit 1; }
+  shift 2
+done
+shift; exec "$@" 9<"$f""#;
+/// The first of those numbers, and how many there may be: a program may have 1024 files open.
+const OPEN: usize = 10;
+const MOST_OPEN: usize = 800;
 /// claude replaces the shell, so the sandbox ends with it, `tail` too. The pipe has no name once both hold it, claude's
 /// sockets have a folder for the cage to cover, and a home from before the cage has its `.claude.json` in the new place.
 /// claude loads the memory by itself, past its deny rules, and would follow a link to the sign-in that is there from before the cage.
@@ -84,6 +97,8 @@ struct Mount {
     from: String,
     to: String,
     rw: bool,
+    /// Given by the user beside the spec: mounted as `OPENED` has it.
+    given: bool,
 }
 
 /// What runs in the sandbox.
@@ -191,6 +206,7 @@ impl Spec {
                     from: plain_path(from)?,
                     to: plain_path(to)?,
                     rw,
+                    given: false,
                 });
             }
         }
@@ -458,6 +474,71 @@ impl Spec {
             .retain(|m| !optional.contains(&m.from) || there(&m.from));
     }
 
+    /// Add what the user gave the role at `path`, each of the `mounts` at its own place, if it fits beside the spec's and
+    /// passes the `check`; else nothing is changed. `there` is whether the host has a path.
+    pub(crate) fn give(
+        &mut self,
+        path: &Path,
+        mounts: &BTreeMap<PathBuf, bool>,
+        there: impl Fn(&str) -> bool,
+        check: impl Fn(&Spec) -> Result<()>,
+    ) -> Result<()> {
+        let name = path.display();
+        let over = self
+            .mounts
+            .iter()
+            .filter(|m| path.starts_with(&m.to))
+            .max_by_key(|m| m.to.len());
+        if let Some(m) = over {
+            // such as a mask over what may hold a key
+            ensure!(m.from == m.to, "{name}: the sandbox has its own {}", m.to);
+            ensure!(
+                mounts[path] && !m.rw,
+                "{name}: the role has it already, with {}",
+                m.to
+            );
+        }
+        // bwrap cannot make a place in a folder of the host's
+        let missing = self
+            .mounts
+            .iter()
+            .map(|m| m.to.as_str())
+            .filter(|to| !there(to));
+        let links = self.links.keys().map(String::as_str);
+        for own in missing.chain(links).chain(["/tmp", "/bin/sh", HOME]) {
+            ensure!(
+                !Path::new(own).starts_with(path),
+                "{name}: the sandbox has its own {own}"
+            );
+        }
+        let open = self.mounts.iter().filter(|m| m.given).count();
+        ensure!(
+            open + mounts.len() <= MOST_OPEN,
+            "{name} holds too many repositories: name the one that is needed"
+        );
+        let before = self.mounts.len();
+        for (place, &rw) in mounts {
+            // the spec's own keeps a folder in its place too
+            if rw && place != path && self.mounts.iter().any(|m| Path::new(&m.to) == place) {
+                continue;
+            }
+            let place = place
+                .to_str()
+                .with_context(|| format!("not a plain path: {}", place.display()))?;
+            self.mounts.push(Mount {
+                from: place.to_owned(),
+                to: place.to_owned(),
+                rw,
+                given: true,
+            });
+        }
+        let checked = check(self);
+        if checked.is_err() {
+            self.mounts.truncate(before);
+        }
+        checked
+    }
+
     /// The host's folders and files that the sandbox sees.
     pub fn sources(&self) -> impl Iterator<Item = &str> {
         self.mounts
@@ -618,14 +699,23 @@ impl Spec {
             args.extend(strs(&["-U", "none"]));
             args.extend(strs(&["--no-map-gw", "--dns-forward", "169.254.1.1", "--"]));
         }
-        args.extend(strs(&[
-            &self.sh,
-            "-c",
-            FILTER,
-            "sh",
-            &self.filter,
-            &self.bwrap,
-        ]));
+        let given: Vec<&str> = self
+            .mounts
+            .iter()
+            .filter(|m| m.given)
+            .map(|m| m.from.as_str())
+            .collect();
+        let script = if given.is_empty() { FILTER } else { OPENED };
+        args.extend(strs(&[&self.sh, "-c", script, "sh", &self.filter]));
+        if !given.is_empty() {
+            let readlink = Path::new(&self.cat).with_file_name("readlink");
+            args.push(readlink.to_string_lossy().into_owned());
+            for (n, path) in given.into_iter().enumerate() {
+                args.extend([(OPEN + n).to_string(), path.to_owned()]);
+            }
+            args.push("--".to_owned());
+        }
+        args.push(self.bwrap.clone());
         args.extend(strs(&["--unshare-user", "--uid", "1000", "--gid", "100"]));
         if !self.network {
             args.push("--unshare-net".to_owned());
@@ -650,9 +740,16 @@ impl Spec {
             (Path::new("/tmp"), strs(&["--tmpfs", "/tmp"])),
             (Path::new(HOME), strs(&["--bind", &self.home, HOME])),
         ];
+        // numbered in the order in which they are opened above
+        let mut open = OPEN..;
         for m in &self.mounts {
             let flag = if m.rw { "--bind" } else { "--ro-bind" };
-            mounts.push((Path::new(&m.to), strs(&[flag, &m.from, &m.to])));
+            let number = if m.given { open.next() } else { None };
+            let bind = match number {
+                Some(n) => strs(&[&format!("{flag}-fd"), &n.to_string(), &m.to]),
+                None => strs(&[flag, &m.from, &m.to]),
+            };
+            mounts.push((Path::new(&m.to), bind));
         }
         for device in &self.devices {
             mounts.push((Path::new(device), strs(&["--dev-bind", device, device])));
