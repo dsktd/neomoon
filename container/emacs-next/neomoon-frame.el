@@ -833,10 +833,9 @@ unless :restart is non-nil."
     (when (and (or old (< (length neomoon-fx--marks) neomoon-fx-slots)) (neomoon-fx-available-p)
                (not (and once neomoon-reduced-motion)))
       (plist-put m :end (+ (plist-get m :start) (if once (or (plist-get props :duration) 1.0) 1e6)))
-      ;; the text of a known node just changed: its old rect until the display caught up, measuring now lays out the window
-      (plist-put m :rect (if (and old (consp spot) (bufferp (car spot)) (equal spot (plist-get old :spot)))
-                             (progn (neomoon-defer #'neomoon-fx--place-now 0.03 'neomoon-fx-place) (plist-get old :rect))
-                           (neomoon-fx--rect spot)))
+      ;; text just changed: its old rect, or none, until the display caught up, measuring now lays out the window
+      (plist-put m :rect (if (numberp (car-safe spot)) spot
+                           (neomoon-defer #'neomoon-fx--place-now 0.03 'neomoon-fx-place) (plist-get old :rect)))
       (setf (alist-get key neomoon-fx--marks nil nil #'equal) m)
       (if (not (neomoon-fx--marks-show))
           (setq neomoon-fx--marks (cl-remove key neomoon-fx--marks :key #'car :test #'equal))
