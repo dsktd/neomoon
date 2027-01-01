@@ -601,22 +601,6 @@ answered with the generation that runs, its checks and the sessions it keeps run
 units of their own, which a restart or a stop of the starter leaves running. Check of the whole on a
 real systemd (needs KVM): `nix build .#checks.x86_64-linux.v2-trial`.
 
-On a host where Neomoon is developed, `programs.neomoon.v2Trial.stageFrom` names the bare clone whose `main` is built
-and tested at each landing, for example `"/home/me/claude/.bare/neomoon.git"`. `neomoon-v2-landed.path` sees `main`
-move, and `neomoon-v2-stage.service` builds the newest commit and runs its tests, when it is its turn and for 30 minutes
-at most. It activates nothing: what passed waits in `~/.local/state/neomoon-v2/staging/`, and `result.json` there has the
-last commit tried with its result, and under `staged` the last one that passed with its package, which a garbage
-collector's root keeps. A failed commit is tried again when `main` or the clone's packed refs next change, or at the next
-login. The clone can be written by sessions, so its configuration and hooks run nothing on the host; the commit's code
-runs only in Nix's build sandbox, and without `sandbox = true` and `sandbox-fallback = false` (what NixOS sets) nothing
-is built. It needs the Nix daemon and builds on this machine alone (no `builders`). A build whose output hash is given in
-advance has the host's network, as in any Nix: what listens on 127.0.0.1 without a password is open to it.
-
-```nu
-open ~/.local/state/neomoon-v2/staging/result.json    # what became of the last landing
-journalctl --user -u neomoon-v2-stage                 # and why
-```
-
 A session is started once by hand, with the program of the running generation (`<n>`) and its role's
 spec. From then on it is wanted: the generation starts it again when it ends and after a boot, at once
 the first time and with pauses of 5 s to 5 min when it does not last ten minutes. `stop` ends that.
@@ -903,7 +887,7 @@ collector, and going back a generation goes back with it.
 `neomoon-pueue.service`, on with the starter, runs a [Pueue](https://github.com/Nukesor/pueue) daemon that holds the places
 of builds and of agents. `neomoon-pueue` on the host is `pueue` with its configuration (`neomoon-pueue status`),
 and your own Pueue is not touched. Group `builds` has one place, set at each start; `agents` is made with one place and paused, as
-its agents are only counted yet. Of the builds that wait, those you start on the host come before the roles' and before the one of main after each landing, which is named `main`. After a restart, a crash or a boot the waiting tasks are still there and a group is paused only if it
+its agents are only counted yet. Of the builds that wait, those you start on the host come before the roles'. After a restart, a crash or a boot the waiting tasks are still there and a group is paused only if it
 was before; what ran is ended and not run again. Who reaches the socket runs any command as you: it lies with the state and the log
 of tasks in `~/.local/state/neomoon-v2/state/pueue` (0700, no network port), and a 2.0 sandbox with a mount that overlaps that `state`
 folder does not start. The containers of 1.0 see it only if you mount a folder that holds it (`neom mount add`): do not.

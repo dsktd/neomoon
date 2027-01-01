@@ -26,7 +26,7 @@ SERVICES = Path.home() / "claude/.services"
 # neom-land's spool, all that a role can write there; its entries are the *.json
 DIR = Path(os.environ.get("NEOMOON_MERGE_QUEUE") or SERVICES / "neomoon/merge-queue")
 STATE = DIR / "batch.state"
-CHECKS = ("home", "board")
+CHECKS = ("home", "board", "neomoon-v2-tests")
 LANDING = re.compile(r"plugin \d+\.\d+\.\d+")  # the commit that ends each landing (bin/neom-land)
 CARD = r"(?:[A-Za-z]+-)?\d+"  # 12, and of a project with its own prefix WOW-99
 TASK = re.compile(rf"^Task:?\s+(#?{CARD}(?:\s*,\s*#?{CARD})*)\s*$", re.M)

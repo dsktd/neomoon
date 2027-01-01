@@ -50,7 +50,7 @@ Build output lives under `~/claude/.build/` (its own un-snapshotted subvolume af
 ## Batches
 
 A landing passes only the fast gate. `dev/batch test`, which `bin/neom-land` starts detached after it landed
-something, tests main's tip in the test machine (`checks.x86_64-linux.home` and `.board`) and moves
+something, runs the tests of 2.0 and of the test machine on main's tip (`checks.x86_64-linux.neomoon-v2-tests`, `.home` and `.board`) and moves
 `refs/heads/tested` there on a pass; merges that come in meanwhile are the next batch. A failure runs once more (gone:
 flaky, passes); one that stays is bisected over the landings since `tested`, and the owner of the card of that merge is
 told once. A full disk or a silent Nix daemon is "could not test": nothing moves. Where `refs/heads/installed` exists,
