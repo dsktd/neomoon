@@ -4,11 +4,13 @@ The usage forecast (usage-db) is the one adviser: its `slots` is how many agents
 the week lands under its limit.  Every INTERVAL seconds: free = slots - agents at work, 0 while a
 game runs or the disk is low -> state.json -> a `budget` alarm when more is free than was told, and
 again every ASK_AGAIN seconds while it stays free and the tracker has a startable entry.  An idle
-operator of 2.0 is told its next job (`queue-next`), which `tracker next` leaves out.
+operator of 2.0 is told its next job (`queue-next`), which `tracker next` leaves out.  Every GO_INTERVAL
+seconds a role is told of the cards that someone else changed for it (`card_check`).
 """
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -36,6 +38,12 @@ RESUMED = 600  # seconds a transcript that has not ended its turn counts as work
 OPERATOR = "mechanic"  # the role whose tracker entries are its queue
 QUIET = 300 + INTERVAL  # seconds of a quiet stream; over the old watch's 300, so that it names first where both look
 NAME_AGAIN = 4 * 3600
+OWN = ("neomoon", "dotfiles")  # the operator looks after these projects, the manager after the rest
+CARD_WORDS = {"new": "new, to triage", "yours": "given to you", "answered": "answered"}
+CARDS = 12  # in one message: neom-msg cuts it at 500 bytes
+CARD_PAUSE = 40  # seconds between two messages about cards to one role
+CARD_HOUR = 20  # such messages to one role in an hour
+CARD_DAY = 10  # of them in a day that name the same card: one that flips forever wakes no one forever
 
 
 def advise(week, slots, agents, hold):
@@ -279,6 +287,84 @@ def go_check():
         write_json(DIR / "go.json", {"sent": go})
 
 
+def reader(role):
+    """The role that gets what is sent to ROLE, as neom-msg has it."""
+    return os.environ.get("NEOMOON_SPEAKER") or role if role == "manager" else role
+
+
+def is_role(name):
+    """An owner or author is text of a card: a person, or anything.  A role has a heartbeat, an old one when it is off."""
+    return bool(name and re.fullmatch("[a-z0-9_-]+", name)) and (SERVICES / reader(name) / "heartbeat").exists()
+
+
+def card_news(card, old):
+    """[(role, kind)] to tell of CARD, whose owner and number of answers per question were OLD at the last look (None: it
+    is new).  Nothing of what a role did itself."""
+    was_owner, was_answers = old or (None, {})
+    owner, news = card.get("owner"), []
+    keeper = OPERATOR if card["repo"] in OWN and is_role(OPERATOR) else "manager"
+    if card["state"] not in ("DONE", "DROP"):
+        if owner and owner != was_owner:
+            news.append((owner, "yours", card.get("owner_by")))
+        elif not owner and old is None:
+            news.append((keeper, "new", card.get("created_by")))
+    for q in card["questions"]:
+        to = next(filter(is_role, (q["by"], owner)), keeper)
+        news += [(to, "answered", a["by"]) for a in q["answers"][was_answers.get(str(q["number"]), 0):]]
+    return [(reader(to), kind) for to, kind, by in news if is_role(to) and reader(to) != reader(by)]
+
+
+def still(card, role, kind):
+    """Whether what waited for ROLE still holds."""
+    if kind == "answered":
+        return True
+    owner = card.get("owner")
+    return card["state"] not in ("DONE", "DROP") and (reader(owner) == role if kind == "yours" else not owner)
+
+
+def card_text(cards):
+    """Only numbers and our own words: any program on the host can write a card."""
+    named = [f"card {int(i)}: {', '.join(CARD_WORDS[k] for k in kinds)}" for i, kinds in cards.items()]
+    which = f"it with backlog task {int(next(iter(cards)))}" if len(cards) == 1 else "each with backlog task <number>"
+    return f"{'; '.join(named)}; read {which} --plain"
+
+
+def card_check(now=None):
+    """Tell each role, in one message, of the cards that someone else gave it, answered or made since the last look.  What a
+    role that is off or was told enough is not told waits in cards.json, once per card.  The first look tells nothing."""
+    now = now or time.time()
+    cards = {str(c["id"]): c for c in listed("list") if "questions" in c}  # the org file does not say who changes an item
+    if not cards:
+        return
+    state = read_json(DIR / "cards.json", None)
+    before = json.dumps(state)
+    first = state is None
+    state = state or {"seen": {}, "waiting": {}, "told": []}
+    seen, waiting = state["seen"], state["waiting"]
+    for i, card in cards.items():
+        for role, kind in [] if first else card_news(card, seen.get(i)):
+            kinds = waiting.setdefault(role, {}).setdefault(i, [])
+            kinds += [] if kind in kinds else [kind]
+        seen[i] = [card.get("owner"), {str(q["number"]): len(q["answers"]) for q in card["questions"]}]
+    told = state["told"] = [t for t in state["told"] if now - t[0] < 24 * 3600]
+    for role in list(waiting):
+        held = {i: [k for k in kinds if still(cards[i], role, k)] for i, kinds in waiting[role].items() if i in cards}
+        waiting[role] = held = {i: kinds for i, kinds in held.items() if kinds}
+        mine = [(now - at, ids) for at, to, ids in told if to == role]
+        beat = age(SERVICES / role / "heartbeat", time.time())
+        off = beat is None or beat > session_agents.STALE or not os.access(SERVICES / "bus" / role, os.W_OK)
+        if off or any(ago < CARD_PAUSE for ago, _ in mine) or sum(ago < 3600 for ago, _ in mine) >= CARD_HOUR:
+            continue
+        due = [i for i in held if sum(i in ids for _, ids in mine) < CARD_DAY][:CARDS]
+        if due and alarm(card_text({i: held[i] for i in due}), "board", role):
+            told.append([int(now), role, due])
+            for i in due:
+                del held[i]
+    state["waiting"] = {role: held for role, held in waiting.items() if held}
+    if json.dumps(state) != before:
+        write_json(DIR / "cards.json", state)
+
+
 def missing():
     """What the governor lacks here, by name: a pass takes a source it cannot read as nothing to say."""
     boxes = dict.fromkeys((os.environ.get("NEOMOON_SPEAKER") or "manager", OPERATOR))
@@ -310,6 +396,7 @@ def main():
                 due = time.time() + INTERVAL
                 once()
             go_check()
+            card_check()
         except Exception as e:  # one bad pass must not end the timer
             print(f"budget-governor: pass failed: {e!r}", file=sys.stderr, flush=True)
         time.sleep(min(GO_INTERVAL, INTERVAL))

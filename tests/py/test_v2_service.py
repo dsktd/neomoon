@@ -1942,6 +1942,16 @@ class Alarms(Row):
         self.assertIn(str(self.claude / "context"), ro)  # the tracker is replaced whole
         self.assertIn(f"{self.base}/nothing:{self.svc}/manager/stream/in", ro)
 
+    def test_the_governor_tells_each_other_role_of_2_0_that_has_a_box(self):
+        for role in ("painter", "boxless"):
+            (self.v2 / role).mkdir()
+            (self.v2 / role / "role.json").touch()
+        (self.svc / "bus/painter").mkdir(parents=True)
+        (self.svc / "bus/painter/inbox.jsonl").touch()
+        ro, rw = self.made(service.budget_governor)
+        self.assertEqual(rw, ["budget-governor", "bus/manager", "bus/mechanic", "bus/painter", "usage-db"])
+        self.assertIn(str(self.svc / "bus/painter/user"), ro)
+
     def test_the_governor_cannot_write_the_operators_user_words(self):
         self.forges(service.budget_governor)
 

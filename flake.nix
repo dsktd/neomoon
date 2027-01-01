@@ -352,6 +352,16 @@
         home = import ./nix/home-check.nix pkgs { module = self.homeManagerModules.default; package = neomoon-v2 pkgs; };
         v2-trial = import ./nix/v2-trial-check.nix pkgs { module = import ./nix/v2-trial.nix self; package = neomoon-v2 pkgs; };
         board = import ./nix/board-check.nix pkgs { module = import ./nix/board.nix self; board = board pkgs; };
+        # From a card that Backlog.md wrote to the line on a role's bus, with the programs of this tree
+        card-wakes = pkgs.runCommand "neomoon-card-wakes" {
+          CARD_WAKES_TOOLS = pkgs.lib.makeBinPath [ (board pkgs) (tracker pkgs) (neomoond pkgs) ];
+          src = with pkgs.lib.fileset; toSource {
+            root = ./.;
+            fileset = unions [ ./tests/py ./container/services/budget-governor ./container/session_agents.py ./container/neom-msg ./container/board.yml ];
+          };
+        } ''
+          ${pkgs.python3}/bin/python3 $src/tests/py/test_card_wakes.py 2>&1 | tee $out
+        '';
         # The tests of 2.0's crate, which its package leaves out. control.rs's "a full disk loses no line"
         # stays #[ignore]d: it fills a small file system mounted at /mnt, which the sandbox cannot give it
         neomoon-v2-tests = (crane.mkLib pkgs).cargoTest {

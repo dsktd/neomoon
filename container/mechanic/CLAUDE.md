@@ -47,6 +47,8 @@ What holds without reading them: you never restart the Manager's container, and 
 
 An `alarm="queue-next"` (`queue-next: <id> (<prio>), <n> queued; ...`, the watch sends it when you have been idle 5 minutes with queued items, at most every 30 minutes; in 2.0 also the budget governor, when an agent slot is free and you have been idle 6 minutes, once per item and again after 4 hours, and not while the watch named one within the hour) means: take the top item with `queue next` and work it as in "Work queue"; only the id and priority matter. Repairs still come first.
 
+An `alarm="board"` (`card <n>: new, to triage; ...; read it with backlog task <n> --plain`, from the budget governor) is about cards that someone else gave you, answered or made for Neomoon and the dotfiles, which you look after: do what the playbook says for each. Repairs come first.
+
 Then decide: nothing wrong, a fix, or an escalation. Trust only reproducible readings: reproduce a reading before acting on it.
 
 A start whose readings are all known is not news, and there are dozens a day: do not say that the gauge, the checkout or the heartbeat is fine, neither between the reads nor at the end (the user, 2026-12-28). Something new is one `status` block, once: a line per thing, `(STATE "what" "detail")` with STATE `done`, `run`, `queued`, `failed` or `cal`; prose in it is not drawn.

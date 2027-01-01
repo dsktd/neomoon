@@ -822,7 +822,10 @@ order of the column), `WAIT` Needs you, or Ideas with the label `wait`, `DOING` 
 `dropped`. The label `now` is go-now. A card in Ready without `next` is `TODO` with the tag `ready`: nothing starts it. The
 brief, agent and model are references (`agent:researcher`). The owner is the assignee: a role's key for `tracker`, and on the card
 the name that `backlog/roles.json` has for it, a copy of `~/claude/.services/identities/roles.json`, which not every sandbox
-sees. `tracker` reads the key there too, and without that file it writes it. A card without an assignee counts as the manager's.
+sees. `tracker` reads the key there too. Without that copy it goes by the file itself, and where it sees neither it writes the key. A card without an assignee counts as the manager's.
+
+A card you give to an agent, your answer on one and a new card without an owner wake the agent it concerns within a minute, by the
+`budget-governor` (its `README.md`). An agent's own changes do not: on 2.0 the command `backlog` writes the role that ran it into the card, unless `--author` names another.
 
 systemd holds the port and the socket for paired devices (`neomoon-board.socket`), and the first visit starts
 `neomoon-board.service` (`nix/board.nix`). The service sees that folder and the Nix store and nothing else of the host, has no network but a loopback of its own, and gets
@@ -988,7 +991,7 @@ daily clean its runs (`clean.jsonl`), and records both every 5 minutes; the name
 writes its own folder, which is that of the metrics store: nothing on the host writes the store. `errwatch` and `take-in` write
 the store too, but not what the container starts from that folder. The container must have been restarted once with `metrics` in it, or the command is refused.
 
-`budget-governor` and `scheduler` wake the manager, the governor also the operator (`queue-next`). Both go on from the state in their folder, so a handover only delays a wake:
+`budget-governor` and `scheduler` wake the manager, the governor also the operator (`queue-next`) and each role by its cards (`board`). Both go on from the state in their folder, so a handover only delays a wake:
 of a schedule due meanwhile the fire comes a few seconds later, once. A copy that is killed between the line on the bus
 and its state, at the end of that pass, sends that one again.
 
@@ -1001,7 +1004,7 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 
 The governor (`budget_governor()`) reads the forecast, `host/status.json`, the task records and streams, `~/claude/context` and the briefs;
 it also reads the old watch's stamp `mechanic/watch-queue`; it writes its folder, `usage-db` (its table in `usage.sqlite`) and the
-boxes of the manager and the operator, without the user's words in them. The scheduler (`scheduler()`) reads the schedule
+boxes of the manager, the operator and the other roles of 2.0, without the user's words in them. The scheduler (`scheduler()`) reads the schedule
 table, the forecast, the manager's heartbeat, the budgets and the checkout; it writes its folder, without the channel token in it, the event log and the
 manager's box. It takes up a changed table within 5 s, whoever changed it. Its page is the service
 `schedules`, which fires nothing on time.

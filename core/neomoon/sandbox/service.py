@@ -233,13 +233,18 @@ def metrics(_):
 def budget_governor(base):
     """It reads the forecast, the host's status, the tracker, who is at work and when the old watch named the operator's
     next job; it writes its own folder, its table in usage.sqlite, for which SQLite needs the folder, and the boxes of the
-    manager and the operator."""
+    manager, the operator and each other role of 2.0, which it tells of their cards."""
     follows("budget-governor")  # the agents of a 1.0 session are seen by their transcripts too, which only the container has
     context = CLAUDE / "context"  # the tracker is replaced whole
     context.mkdir(exist_ok=True)
     briefs = CLAUDE / "briefs"  # `tracker next` gives the text of the file that an entry names
-    boxes = dict.fromkeys((f"bus/{speaker()}", "bus/mechanic"))
-    ro = [*ours("host", "tasks/records", "mechanic/briefs", *words(), *words("mechanic")), context]
+    others = sorted(p.parent.name for p in V2.glob("*/role.json"))
+    others = [role for role in others if (SERVICES / "bus" / role / "inbox.jsonl").is_file()]
+    roles = dict.fromkeys((speaker(), "mechanic", *others))
+    boxes = [f"bus/{role}" for role in roles]
+    ro = [*ours("host", "tasks/records", "mechanic/briefs", *(word for role in roles for word in words(role))), context]
+    names = SERVICES / "identities/roles.json"  # `tracker` knows by it which role an assignee is
+    ro += [names] if names.is_file() else []
     ro += [briefs] if briefs.is_dir() else []
     stamp = SERVICES / "mechanic/watch-queue"  # touched in place; where it is missing it is made as one long past
     if not stamp.exists():

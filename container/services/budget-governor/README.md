@@ -29,6 +29,22 @@ the watch alone names them.
 An entry the user marked go-now (S on the board, `tracker go ID`) alarms within `BUDGET_GO_INTERVAL` (20 s), slots
 or not, once (`go.json`). One `usage-limit` alarm says when the plan has a 5-hour window again.
 
+Every `BUDGET_GO_INTERVAL` it also compares the cards of the board with those of its last look (`card_check`, `cards.json`) and
+sends a role the alarm `board`, one for all changes, slots or not:
+
+    card 350: answered; card 380: new, to triage; read each with backlog task <number> --plain
+
+- `given to you`: the card's owner is this role now;
+- `answered`: a question of this role on it has an answer. When no role asked it, the card's owner is told;
+- `new, to triage`: a new card has no owner. It goes to the operator for `neomoon` and `dotfiles`, else to the manager.
+
+What a role did itself it is not told. Who did it is what `tracker list` says (`created_by`, `owner_by`, `by`): Backlog.md writes down
+the role whose session ran the command (`nix/board.patch`), and no name is the user. The line has numbers and no text of a card,
+as any program on the host can write one. The first look only takes the cards as seen; later ones also tell what changed while the
+service was down. For a role that is off (its heartbeat is 10 minutes old) the news waits in `cards.json`, once per card, and what no
+longer holds is dropped. A role gets at most one such line in 40 s and 20 in an hour, and a card is in at most 10 of them in a day;
+the rest waits. Without the board there are none, as `tracker.org` does not say who changed an item.
+
 An old usage sample stays good while no tokens were counted after it, as nothing was used. The governor is quiet, and
 `state.json` says why (`quiet`), when there is no forecast or one over 10 minutes old (usage-db is down), when the transcripts count tokens more than 30 minutes
 after the newest sample, or when the week ended. Use of the same account that leaves no transcript here (another host,
