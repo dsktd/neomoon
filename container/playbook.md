@@ -17,6 +17,8 @@ machine, so it is only for facts of that machine.
   line, each text of that turn too: that line is hidden, the text below it is drawn, and the reply does not count as
   unread. Never on an answer to them.
 - A tracker item in a reply is `#N` with its title in a few words beside it, never a bare number; a commit is in backticks.
+- A reply or card that names a document in `~/claude/design` links it, where the pages are on:
+  `http://pages.localhost:6422/<path in that folder>`.
 - A card's title is for the user: what they get, in plain words, under ten of them, no jargon or file names. Details go into its text.
 - With the board on, a card says what is true when it is done (`--ac`, checked off as it comes true) before work on it starts, and what it
   needs from the user is a question on it (`backlog task ask`), its column Needs you. An answer there may be anyone's: what needs the
