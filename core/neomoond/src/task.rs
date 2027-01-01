@@ -115,14 +115,9 @@ pub struct Record {
     pub state: State,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub train: Option<String>,
     /// The tracker item (its id) this run works on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<u32>,
-    /// The curated fields the user or the manager keeps (must, order, notes).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plan: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<Resume>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -178,7 +173,6 @@ impl Record {
         match field {
             "title" => self.title = value.into(),
             "owner" => self.owner = Some(value.into()),
-            "train" => self.train = Some(value.into()),
             "item" => self.item = Some(value.parse().context("item is a tracker id")?),
             "log" => self.log = Some(value.into()),
             "note" => self.note = Some(value.into()),
@@ -194,7 +188,6 @@ impl Record {
             },
             "resume" => self.resume = Some(serde_json::from_str(value).context("resume")?),
             "progress" => self.progress = Some(serde_json::from_str(value).context("progress")?),
-            "plan" => self.plan = Some(serde_json::from_str(value).context("plan")?),
             _ => bail!("unknown field `{field}`"),
         }
 
@@ -372,9 +365,7 @@ impl Store {
                 title: title.into(),
                 state: State::Running,
                 owner: None,
-                train: None,
                 item: self.item,
-                plan: None,
                 resume: None,
                 progress: None,
                 log: None,
@@ -459,9 +450,8 @@ impl Store {
         })
     }
 
-    /// File the task in a train, or set its plan: the curated fields, in any state, so an ended
-    /// task can be filed too. State, `updated` and the heartbeat stay as they are. An empty
-    /// value clears the field.
+    /// Set the tracker item in any state, so an ended task can be filed too. State, `updated` and
+    /// the heartbeat stay as they are. An empty value clears it.
     pub fn set(
         &self,
         id: &str,
@@ -473,11 +463,9 @@ impl Store {
                 bail!("no task `{id}`");
             };
             match (field, value) {
-                ("train", "") => record.train = None,
-                ("plan", "") => record.plan = None,
                 ("item", "") => record.item = None,
-                ("train" | "plan" | "item", _) => record.set(field, value)?,
-                _ => bail!("set takes train, plan or item; `update` changes the others"),
+                ("item", _) => record.set(field, value)?,
+                _ => bail!("set takes item; `update` changes the others"),
             }
 
             self.put("set", record)
@@ -658,8 +646,8 @@ fn pairs(args: &[String]) -> Result<Vec<(&str, &str)>> {
     Ok(args.chunks(2).map(|pair| (pair[0].as_str(), pair[1].as_str())).collect())
 }
 
-/// The durable list of running work. The fields are `title owner train log note` (text),
-/// `pid beat item` (numbers), `state` (queued or running), `resume progress plan` (JSON).
+/// The durable list of running work. The fields are `title owner log note` (text),
+/// `pid beat item` (numbers), `state` (queued or running), `resume progress` (JSON).
 #[derive(clap::Subcommand)]
 pub enum Cmd {
     /// A task runs (again): print its record
@@ -695,8 +683,8 @@ pub enum Cmd {
     Sweep,
     /// Move tasks that ended over 7 days ago, with their briefs, to archive/YYYY-MM; print the ids
     Archive,
-    /// File a task in a train, set its plan or its tracker item (a number), in any state,
-    /// leaving state and heartbeat alone; an empty value clears it
+    /// Set a task's tracker item (`item`, a number) in any state, leaving state and heartbeat
+    /// alone; an empty value clears it
     Set {
         id: String,
         field: String,
@@ -835,7 +823,7 @@ mod tests {
     fn test_start_writes_a_versioned_record_and_its_event() {
         let root = root("start");
         let tasks = store(&root, "manager", "e1");
-        let fields = [("pid", "7"), ("train", "Now")];
+        let fields = [("pid", "7"), ("note", "n")];
         let made = tasks.start("build-x-1", Kind::Build, "cargo build", &fields, 100).unwrap();
         assert_eq!((made.v, made.state, made.pid), (VERSION, State::Running, Some(7)));
 
@@ -954,7 +942,17 @@ mod tests {
         let root = root("item");
         let mut tasks = store(&root, "manager", "e1");
         tasks.start("cmd-a", Kind::Cmd, "t", &[], 100).unwrap();
-        assert_eq!(tasks.set("cmd-a", "item", "369").unwrap().item, Some(369));
+        let ended = tasks.end("cmd-a", false, None, 105).unwrap();
+        let filed = tasks.set("cmd-a", "item", "369").unwrap();
+        assert_eq!((filed.item, filed.state, filed.updated), (Some(369), State::Done, ended.updated));
+        assert!(tasks.set("cmd-a", "note", "x").is_err());
+        assert!(tasks.set("nobody", "item", "1").is_err());
+        // a record from before, with fields that are gone, still loads
+        let mut old = serde_json::to_value(&filed).unwrap();
+        old["train"] = json!("R4");
+        old["plan"] = json!({"must": true});
+        assert_eq!(serde_json::from_value::<Record>(old).unwrap(), filed);
+        tasks.start("cmd-a", Kind::Cmd, "t", &[], 106).unwrap();
         assert_eq!(tasks.update("cmd-a", &[("note", "n")], 110).unwrap().item, Some(369));
         assert_eq!(tasks.get("cmd-a").unwrap().unwrap().item, Some(369));
         assert_eq!(tasks.set("cmd-a", "item", "").unwrap().item, None);
@@ -963,22 +961,6 @@ mod tests {
         assert_eq!(tasks.start("build-a", Kind::Build, "b", &[], 120).unwrap().item, Some(7));
         let fields = [("item", "8")];
         assert_eq!(tasks.start("build-b", Kind::Build, "b", &fields, 120).unwrap().item, Some(8));
-    }
-
-    #[test]
-    fn test_set_files_any_task_in_a_train_and_leaves_its_state() {
-        let root = root("set");
-        let tasks = store(&root, "manager", "e1");
-        tasks.start("cmd-a", Kind::Cmd, "t", &[], 100).unwrap();
-        let ended = tasks.end("cmd-a", false, None, 120).unwrap();
-        let filed = tasks.set("cmd-a", "train", "R4").unwrap();
-        assert_eq!((filed.train.as_deref(), filed.state, filed.updated), (Some("R4"), State::Done, ended.updated));
-        let planned = tasks.set("cmd-a", "plan", r#"{"must":true}"#).unwrap();
-        assert_eq!(planned.plan, Some(json!({"must": true})));
-        assert_eq!(tasks.set("cmd-a", "train", "").unwrap().train, None);
-        assert!(tasks.set("cmd-a", "note", "x").is_err());
-        assert!(tasks.set("cmd-a", "plan", "{").is_err());
-        assert!(tasks.set("nobody", "train", "R4").is_err());
     }
 
     #[test]

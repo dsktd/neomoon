@@ -3,14 +3,12 @@
 
   neomoon-task <verb> [args]...     the daemon's task verb as it is (start update end claim next
                                     sweep set get list snapshot help): the one place that names it
-  neomoon-task set <id> train <t>   file a task in train <t> (any state; "" takes it out)
   neomoon-task set <id> item <n>    the tracker item it works on (the agent hook reads `#<n>` from the
                                     description or a `task: <n>` line; NEOMOON_TASK_ITEM sets it on
                                     a new build or cmd task)
   neomoon-task update <id> step <text> wait <text> next <text>
                                     what the run does now, waits on and does next (an empty value
                                     clears one); `progress` takes {"done":n,"total":n,"eta_s":n}
-  neomoon-task set <id> plan <json> its curated plan fields (must, order, notes)
   neomoon-task lost-alarm           sweep, then send the primary role one `tasks-lost` alarm that
                                     lists the lost tasks (services left out: their supervisor
                                     starts them again); nothing when none was lost

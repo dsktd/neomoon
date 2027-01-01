@@ -91,9 +91,8 @@ neomoon-task resume ID ...`. On it: `neomoon-task resume <id>` prints the brief,
 (read the branch first: the lost run may have committed more than its note says), then spawn a new
 agent with that brief (it becomes its own task) and close the old one with
 `neomoon-task end <id> failed '{"resumed_as":"agent-<new id>"}'`; `resume <id> queue` puts it back as queued for a worker instead. `neomoon-task list lost` lists them.
-File a task in a train with `neomoon-task set <id> train <t>` (any state, an ended task too; `""`
-takes it out) and its curated fields with `neomoon-task set <id> plan '<json>'`; `set` leaves the
-state and heartbeat alone. A task points at its tracker item with `item` (`neomoon-task set <id> item <n>`):
+A task points at its tracker item with `item` (`neomoon-task set <id> item <n>`, any state, an ended
+task too; it leaves the state and heartbeat alone):
 the agent hook reads it from a description that opens with `#<n>` or a `task: <n>` line of the brief
 (and sets that tracker item DOING when it is TODO, NEXT or WAIT; its end is the role's),
 and `NEOMOON_TASK_ITEM=<n>` files a new cmd task under it. `sh tests/drill/restart.sh` is the restart drill: the M3 acceptance
