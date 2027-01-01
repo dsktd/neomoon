@@ -98,19 +98,16 @@ def reason [err: record]: nothing -> string { if $err.msg has "non-zero exit cod
 # answers when claude stays up and 2.0 beats for it, which it does for none that fails
 def begin [gen: path, role: string]: nothing -> any {
     let beat = $env.HOME | path join claude .services $role heartbeat
-    let before = $"($beat).before"
-    if ($beat | path exists) { mv -f $beat $before }
-    try { sandbox $gen trial.py $role start } catch {|err|
-        if ($before | path exists) { mv -f $before $beat }
-        return $"its start was refused: (reason $err)"
-    }
-    rm -f $before
+    # made due in place: 2.0's services have a mount of this file, and 2.0 renews what is older than 2 minutes
+    ^touch --no-create --no-dereference --date "3 minutes ago" $beat
+    let asked = date now
+    try { sandbox $gen trial.py $role start } catch {|err| return $"its start was refused: (reason $err)" }
     let steady = $env.NEOMOON_MOVE_WAIT? | default $STEADY | into int
     let began = date now
     loop {
         let age = (date now) - $began
         if not (runs $role) { return $"it ended at once \(neom log ($role))" }
-        if $age >= ($steady * 1sec) and ($beat | path exists) { return null }
+        if $age >= ($steady * 1sec) and (try { ls -D $beat | get 0.modified } catch { $asked }) > $asked { return null }
         if $age > ($PATIENCE * 1sec) { return "2.0 does not look after it (journalctl --user -u neomoon-v2-trial)" }
         sleep 500ms
     }
@@ -142,8 +139,10 @@ def back [t: record, gen: path, before: any, why: string] {
     error make {msg: $"($t.name): version ($gen | path basename): ($why); (if $failed == null { 'back on' } else { $'($failed) with' }) version ($back | path basename)"}
 }
 
-# Stop it until it is started again
+# Stop it until it is started again. What a service has under way may end first, as at its restart (`between` in service.py)
 export def stop [name: string] {
+    let busy = $env.HOME | path join claude .services $name busy
+    if ($busy | path exists) { ^flock --wait 45 $busy true | complete | ignore }
     neomoon stop (home | path join state) $name
     # of a service: who reads it takes it for one that runs
     rm -f ($env.HOME | path join claude .services $name pid)
