@@ -111,8 +111,8 @@ sandbox has is what the role's manifest says, and there is no permission prompt:
 
 | In the sandbox                                                                         | Not in it                                                          |
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| its workspace, read-write: `session.workdir`, else `~/claude/<key>`                    | the rest of `~/claude`, `neom mount`s, your home                   |
-| the folders of `session.folders`, at the path they have on the host                    | devices, sockets, Podman, systemd, the desktop                     |
+| its workspace, read-write: `session.workdir`, else `~/claude/<key>`                    | the rest of `~/claude`, your home                                  |
+| the folders of `session.folders` and `neom mount`, at the path they have on the host   | devices, sockets, Podman, systemd, the desktop                     |
 | its own box of the bus; the user's words and messages of other roles arrive as before  | the boxes of other roles, so it can answer the user but not a role |
 | the internet, git, Python, Nushell and the usual shell tools, a Nix store of its own   | the host's `/usr`, `/nix/store` and programs                       |
 | the ports of the host services that `session.host_services` names, at `127.0.0.1`      | the rest of the host's `127.0.0.1`                                 |

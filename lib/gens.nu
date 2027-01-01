@@ -61,6 +61,32 @@ export def service [name: string] { sandbox (newest) service.py $name start }
 # The services of the manager's container that 2.0 can run
 export def services []: nothing -> list<string> { sandbox (newest) service.py list | lines }
 
+# Ask 2.0's program for something about the grants (core/neomoon/src/grant.rs), which are in its store
+def grant [verb: string, ...args: string]: nothing -> string {
+    let r = neomoon grant $verb (home | path join state) ...$args | complete
+    if $r.exit_code != 0 {
+        let why = $r.stderr | str trim | lines | get -o 0 | default "2.0 gave no reason" | str replace -r '^Error: ' ''
+        let old = $"the version of 2.0 that this host runs knows no mounts yet: `neomoon-v2-add ($ROOT)`, then again"
+        error make {msg: (if $why has "unrecognized subcommand" { $old } else { $why })}
+    }
+    $r.stdout
+}
+
+# What the user gave the roles of 2.0, {role, path, rw, until, has, due, why}: whether the session that runs has it, whether a
+# restart would change that, and why it cannot be had
+export def grants []: nothing -> table {
+    if (home | path join state store.sqlite | path exists) { grant show | from json } else { [] }
+}
+
+# Give a role a folder until it is taken back or that time (epoch seconds) has come
+export def give [role: string, path: string, rw: bool, until: any] {
+    let spec = home | path join $role role.json
+    if not ($spec | path exists) { error make {msg: $"($role) was never started on 2.0: neom start ($role)"} }
+    grant add $spec $path ...(if $rw { [--rw] } else { [] }) ...(if $until == null { [] } else { [--until ($until | into string)] }) | ignore
+}
+
+export def take-back [role: string, path: string] { grant del $role $path | ignore }
+
 export def signed-in [role: string]: nothing -> bool { home | path join $role home .claude .credentials.json | path exists }
 
 # Its unit, as a pattern for systemd: after the name is a hash of 2.0's state folder (core/neomoon/src/start.rs)

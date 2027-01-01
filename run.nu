@@ -1958,45 +1958,104 @@ def bus-notice [text: string] {
 # A mount and a port reach the manager's container: whether a role reads that (a session here, not on 2.0)
 def manager-in-container []: nothing -> bool { (roles has-manager) and $roles.PRIMARY not-in (roles on-v2) }
 
-# host paths bound into the container
+# The role that a folder is for, by the user's WORD or asked for: one that 2.0 runs, or the manager in its container
+def mount-role [word: any]: nothing -> string {
+    let known = [...(roles on-v2) ...(if (manager-in-container) { [$roles.PRIMARY] } else { [] })] | uniq | each {|r| {role: $r, names: (role-names $r)} }
+    let all = $known.names | each { first } | str join ', '
+    let word = if $word != null { $word } else if (is-terminal --stdin) { input $"For which role? ($all): " } else { usage-fail $"for which role? --role with one of: ($all)" }
+    let hits = called $word $known
+    if ($hits | length) != 1 { usage-fail $"($word): which role? One of: ($all)" }
+    $hits.0.role
+}
+
+# Change what a role of 2.0 is given, and have its session start again for it, in the same conversation: now, or by the host
+# service once it is idle (bin/neom-host, `regrant`)
+def give-role [role: string, now: bool, change: closure] {
+    let t = {name: $role, names: (role-names $role), kind: role, v2: true, box: null, slot: null}
+    let name = $t.names.0
+    if $now { may-cut (work-of $t) | ignore }
+    do $change
+    if not (gens grants | any {|g| $g.role == $role and $g.due }) {
+        print (if (gens runs $role) { $"($name)'s session needs no restart for it" } else { $"($name)'s session does not run: its next start goes by it" })
+    } else if $now {
+        begin $t restart
+    } else {
+        print $"($name)'s session restarts for it once it is idle, and goes on in the same conversation; at once: --now"
+    }
+}
+
+# folders and files of the host that a role is given
 def --env --wrapped "main mount" [...words: string] { if ($words | is-empty) { cli { main mount show } } else { group-help mount $words } }
 
-# bind a host path into the container
+# give a role a folder
 #
-# bind a path, read-only unless rw; it survives recreates until its expiry, 8 hours when none is given
-def --env "main mount add" [path: string, mode?: string, --for: string, --forever] {
+# give a role a folder at the path it has on the host, or a file to read: read-only without `rw`, and until it is taken back without `--for` (30m, 12h, 7d, 2w). The role is named by its key or its name; its session restarts for it once it is idle, with `--now` at once (it names the work this cuts and asks)
+def --env "main mount add" [path: string, mode?: string, --role: string, --for: string, --now] {
     cli {
         host-only
-        if not (manager-in-container) {
-            error make {msg: r#'Nothing was mounted: no role on this host would see it. A file: `cp <path> ~/claude/operator/` (manager: `~/claude/assistant/`) and tell the role.
-Text: `open --raw <path> | neom in "<note>" --to <role>` tells it too.
-A folder for good: `session.folders` of the role (docs/operating.md), `just home`, `neom restart <role>`.'#}
-        }
         let mode = $mode | default "ro"
         if $mode not-in $mounts.MODES { error make {msg: $"mount mode must be one of ($mounts.MODES | str join '|'), not '($mode)'"} }
-        if $for != null and $forever { error make {msg: "--for and --forever exclude each other"} }
-        let words = if $forever { [forever] } else if $for != null { [for $for] } else { [] }
-        let until = mounts parse-expiry $words (request now)
-        mounts add $NAME ($path | path expand) $mode $until
-        print "in the manager's container; no other role sees it"
-        bus-notice $"The user mounted ($path | path expand) \(($mode)\)."
+        let until = mounts parse-expiry $for (request now)
+        let path = $path | path expand
+        let role = mount-role $role
+        if $role in (roles on-v2) {
+            give-role $role $now {
+                gens give $role $path ($mode == rw) (if $until != forever { $until })
+                print $"(role-names $role | first) is given ($path), ($mode), (mount-until $until)"
+            }
+        } else {
+            mounts add $NAME $path $mode $until
+            print "in the manager's container; no other role sees it"
+            bus-notice $"The user mounted ($path) \(($mode)\)."
+        }
     }
 }
 
-# unbind a path
+# take a folder back
 #
-# unbind a path; refused while work is ongoing (claude-busy or a held lock), unless --force
-def --env "main mount del" [path: string, --force] {
+# take a folder back from the role that was given it (`--role` where several were). Its session restarts for that once it is idle, with `--now` at once; from the manager's container it is taken at once, which is refused while work is ongoing, unless `--now`
+def --env "main mount del" [path: string, --role: string, --now] {
     cli {
         host-only
-        busy guard $force $NAME $"neom mount del ($path)"
-        mounts remove $NAME ($path | path expand)
-        if (manager-in-container) { bus-notice $"The user unmounted ($path | path expand)." }
+        # as it is written too: a link may have been put there since
+        let paths = [($path | path expand) ($path | path expand --no-symlink)] | uniq
+        let given = gens grants | where path in $paths
+        let owners = $given.role? | default [] | uniq
+        let old = mounts list $NAME | where path in $paths
+        let role = if $role == null and ($owners | length) == 1 { $owners.0 } else if $role == null and ($owners | is-empty) and ($old | is-not-empty) { $roles.PRIMARY } else { mount-role $role }
+        if $role in $owners {
+            let path = $given | where role == $role | get 0.path
+            give-role $role $now { gens take-back $role $path; print $"(role-names $role | first) is not given ($path) any more" }
+        } else if $role == $roles.PRIMARY and ($old | is-not-empty) {
+            busy guard $now $NAME
+            mounts remove $NAME $old.0.path
+            if (manager-in-container) { bus-notice $"The user unmounted ($old.0.path)." }
+        } else {
+            error make {msg: $"(role-names $role | first) was not given ($paths.0): neom mount show"}
+        }
     }
 }
 
-# list the mounts
-def --env "main mount show" [] { cli { host-only; print (mounts list $NAME) } }
+def mount-until [until: any]: nothing -> string {
+    if $until in [null forever] { "until you take it back" } else { $"until ($until * 1_000_000_000 | into datetime | date to-timezone local | format date '%Y-%m-%d %H:%M')" }
+}
+
+# what each role is given
+#
+# what each role is given: the mode, until when, and whether the session that runs has it. What lies in the manager's container of 1.0 is named `services` once its session is on 2.0
+def --env "main mount show" [] {
+    cli {
+        host-only
+        let given = gens grants | each {|g|
+            let state = if $g.has { if $g.due { "still has it" } else { "has it" } } else if $g.why != null { $"left out: ($g.why)" } else if $g.due { "not yet" } else { "at its next start" }
+            {role: (role-names $g.role | first), path: $g.path, mode: (if $g.rw { "rw" } else { "ro" }), until: (mount-until $g.until | str replace "until " ""), session: $state}
+        }
+        let owner = if (manager-in-container) { role-names $roles.PRIMARY | first } else { "services" }
+        let old = mounts list $NAME | each {|m| {role: $owner, path: $m.path, mode: $m.mode, until: $m.left, session: (if $m.live { "has it" } else { "not yet" })} }
+        let all = [...$given ...$old]
+        print (if ($all | is-empty) { "No role is given a folder beside those of its configuration." } else { $all })
+    }
+}
 
 # forwarded ports
 def --env --wrapped "main port" [...words: string] { if ($words | is-empty) { cli { main port show } } else { group-help port $words } }

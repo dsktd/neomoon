@@ -384,30 +384,33 @@ def test-mounts []: nothing -> list<record> {
         touch ($sb.env.FAKE_STATE | path join running)
 
         [
-            (check "mount <path> binds read-only and saves it" {
-                assert-ok (launch $sb mount add $ro)
+            (check "mount add asks for the role, and without a terminal refuses" {
+                let r = launch $sb mount add $ro
+                assert-fails $r
+                assert ("--role" in $r.stderr) $r.stderr
+                assert-fails (launch $sb mount add $ro --role nobody)
+            })
+            (check "mount <path> binds read-only and saves it, until it is taken back" {
+                assert-ok (launch $sb mount add $ro --role manager)
                 assert-called $sb $"podman unshare claude-ns mount ($pid) ($ro) ($ro) --ro"
                 assert-called $sb $"neomoond msg send manager watch The user mounted ($ro) \(ro\)."
-                let got = saved $sb mount
-                assert equal ($got | reject until) [{path: $ro, mode: ro}]
-                let left = $got.0.until - (date now | format date "%s" | into int)
-                assert ($left > 8 * 3600 - 60 and $left <= 8 * 3600) $"default expiry is 8h, got ($left)s"
+                assert equal (saved $sb mount) [{path: $ro, mode: ro, until: forever}]
             })
             (check "mount <path> rw binds read-write" {
-                assert-ok (launch $sb mount add $rw rw)
+                assert-ok (launch $sb mount add $rw rw --role manager)
                 assert-called $sb $"podman unshare claude-ns mount ($pid) ($rw) ($rw)"
                 assert equal (saved $sb mount | reject until) [{path: $ro, mode: ro} {path: $rw, mode: rw}]
             })
             (check "mount rejects a mode other than ro or rw" {
                 for mode in ["--rw" wr "rw extra"] {
-                    assert-fails (launch $sb mount add $rw ...($mode | split row ' '))
+                    assert-fails (launch $sb mount add --role manager $rw ...($mode | split row ' '))
                 }
-                let r = launch $sb mount add $rw wr
+                let r = launch $sb mount add --role manager $rw wr
                 assert ("ro|rw" in $r.stderr) $r.stderr
                 assert equal (calls-starting-with $sb $"podman unshare claude-ns mount ($pid) ($rw)" | length) 1
             })
             (check "mount refuses a missing path" {
-                let r = launch $sb mount add ($sb.dir | path join nope)
+                let r = launch $sb mount add --role manager ($sb.dir | path join nope)
                 assert-fails $r
                 assert ("does not exist" in $r.stderr) $r.stderr
             })
@@ -428,18 +431,15 @@ def test-mounts []: nothing -> list<record> {
                 rm ($sb.env.FAKE_STATE | path join running)
                 let later = $sb.dir | path join later
                 mkdir $later
-                assert-ok (launch $sb mount add $later)
+                assert-ok (launch $sb mount add --role manager $later)
                 assert-not-called $sb $"podman unshare claude-ns mount ($pid) ($later)"
                 assert equal (saved $sb mount | reject until) [{path: $rw, mode: rw} {path: $later, mode: ro}]
             })
-            (check "mount ... forever and for <duration> save an expiry; show says the time left" {
-                let a = $sb.dir | path join a
+            (check "mount ... for <duration> saves an expiry; show says the time left" {
                 let b = $sb.dir | path join b
-                mkdir $a $b
-                assert-ok (launch $sb mount add $a rw --forever)
-                assert-ok (launch $sb mount add $b --for 7d)
-                let got = saved $sb mount | where path in [$a $b]
-                assert equal ($got | where path == $a | get 0.until) forever
+                mkdir $b
+                assert-ok (launch $sb mount add --role manager $b --for 7d)
+                let got = saved $sb mount | where path == $b
                 let at = $got | where path == $b | get 0.until
                 assert ($at > ((date now | format date "%s" | into int) + 6 * 86400)) $"until ($at)"
                 assert equal ($got | where path == $b | get 0.mode) ro
@@ -448,8 +448,8 @@ def test-mounts []: nothing -> list<record> {
                 assert (($shown.stdout | str contains "7d 0h") or ($shown.stdout | str contains "6d 23h")) $shown.stdout
             })
             (check "mount rejects a bad expiry" {
-                for words in ["--for 7x" "--for" "--for 7d --forever" "until nonsense" "forever now"] {
-                    assert-fails (launch $sb mount add $rw ...($words | split row ' '))
+                for words in ["--for 7x" "--for" "until nonsense" "forever now"] {
+                    assert-fails (launch $sb mount add --role manager $rw ...($words | split row ' '))
                 }
             })
             (check "a recreate keeps unexpired mounts and drops the rest" {
@@ -475,7 +475,7 @@ def test-mounts []: nothing -> list<record> {
                 assert (($line | length) == 1 and "(nix)" in $line.0) $r.stdout
             })
             (check "mount del and add refuse a declared mount" {
-                for args in [[del] [add]] {
+                for args in [[del] [add --role manager]] {
                     let r = launch $sb mount ...$args $nixed
                     assert-fails $r
                     assert ("Nix config" in $r.stderr) $r.stderr
@@ -496,10 +496,8 @@ def test-mounts []: nothing -> list<record> {
         touch ($sb.env.FAKE_STATE | path join running)
 
         [
-            (check $"mount add refuses and del tells no role: ($case)" {
-                let r = launch $sb mount add $shared
-                assert-fails $r
-                assert ("Nothing was mounted" in $r.stderr) $r.stderr
+            (check $"mount add leaves the manager's container alone and del tells no role: ($case)" {
+                assert-fails (launch $sb mount add $shared --role manager)
                 assert (not (toml $sb | path exists)) "saved"
                 toml $sb {mount: [{path: $shared, mode: ro}]} | ignore
                 assert-ok (launch $sb mount del $shared)
@@ -507,7 +505,42 @@ def test-mounts []: nothing -> list<record> {
                 assert equal (calls $sb | where ($it | str starts-with "neomoond msg") or ($it | str contains $"claude-ns mount ($sb.env.FAKE_PID)")) []
             })
         ]
-    } } | flatten)
+    } } | flatten) | append (with-sandbox {|sb|
+        # a role of 2.0, whose program only keeps the grant
+        let v2 = $sb.home | path join .local state neomoon-v2
+        let shared = $sb.dir | path join shared
+        let program = $v2 | path join generations 1 bin neomoon
+        mkdir $shared ($v2 | path join moved) ($v2 | path join state) ($v2 | path join mechanic) ($program | path dirname)
+        touch ($v2 | path join moved mechanic) ($v2 | path join state store.sqlite) ($v2 | path join mechanic role.json)
+        cp ($REPO | path join tests fixtures grants.nu) $program
+        chmod +x $program
+        [
+            (check "a role of 2.0 is given a folder, by its name, and the command says when it has it" {
+                let r = launch $sb mount add $shared rw --role mech --for 7d
+                assert-ok $r
+                assert ($"is given ($shared), rw, until 20" in $r.stdout) $r.stdout
+                assert ("restarts for it once it is idle" in $r.stdout) $r.stdout
+                let shown = launch $sb mount show
+                assert-ok $shown
+                # a long path is broken over lines
+                assert ("shared" in $shown.stdout and "not yet" in $shown.stdout) $shown.stdout
+                assert-not-called $sb "podman unshare"
+            })
+            (check "what 2.0 refuses is said in one line, and nothing restarts" {
+                let bad = $sb.dir | path join refused
+                mkdir $bad
+                let r = launch $sb mount add $bad --role mechanic
+                assert-fails $r
+                assert ("it holds ~/.ssh, which no role is given" in $r.stderr and "Caused" not-in $r.stderr) $r.stderr
+            })
+            (check "mount del finds the role by the path" {
+                let r = launch $sb mount del $shared
+                assert-ok $r
+                assert ("is not given" in $r.stdout) $r.stdout
+                assert-fails (launch $sb mount del $shared --role mechanic)
+            })
+        ]
+    })
 }
 
 # --- 5. port open / close / ports ---------------------------------------------

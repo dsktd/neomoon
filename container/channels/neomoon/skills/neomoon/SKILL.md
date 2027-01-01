@@ -67,6 +67,8 @@ To get a path, ask the user for one of these (**host**):
 
 - A file: `cp <path> ~/claude/operator/` (manager: `~/claude/assistant/`), then they tell you.
 - Text: `open --raw <path> | neom in "<note>" --to <role>`, which tells you.
+- A folder: `neom mount add <path> [rw] --role <you> [--for 7d]`. Your session restarts for it once you
+  are idle, goes on in the same conversation and is told (`docs/operating.md`, "Mounts and ports").
 - A folder for good: `session.folders` of the role (`docs/operating.md`), `just home`,
   `neom restart <role>`.
 
@@ -98,8 +100,8 @@ This section goes when the containers go. There the manager is in `claude-manage
   `remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'`, fetch).
 - `/host-store` is the host's Nix store, read-only (`docs/host-packages.md`). Builds use at most
   `~/claude/.build/cores` cores (`build-cores N`).
-- Mounts and ports are the user's (**host**). `neom mount add <path> [ro|rw]` reaches the
-  manager's container only. `neom port add <host>:<container> [--from-host] [--lan]`: ask for
+- Mounts and ports are the user's (**host**). `neom mount add <path> [rw] --role manager` reaches the
+  manager's container at once. `neom port add <host>:<container> [--from-host] [--lan]`: ask for
   `--lan` only in front of something that authenticates. A role on 2.0 gets a port only from the
   host's configuration (`hostServices`). More in `docs/operating.md`, "Mounts and ports" and "A
   container engine for a role".

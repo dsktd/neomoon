@@ -424,6 +424,19 @@ touch "$tmp/state/unit-rests"; touch -d '10 minutes ago' "$v2/state/sessions/fre
 echo "UPDATE sessions SET state = 'idle'; DELETE FROM agents; DELETE FROM jobs; UPDATE live SET tasks = 0; UPDATE messages SET state = 'confirmed';" | db
 got=$(renewed trial.py; renewed trial.py)
 [ "$got" = "trial.py 4 agent trial.py 4 command trial.py 4 fresh trial.py 4 message trial.py 4 monitor trial.py 4 rests trial.py 4 turn " ] || fail "renew: the roles that worked: $got | $(cat "$tmp/said")"
+# what the user gave a role or took back: when it is idle; what it has already needs nothing
+mkdir "$tmp/store/4/bin"; printf '#!/bin/sh\n[ "$1 $2" = "grant show" ] && cat "%s"\n' "$tmp/grants" > "$tmp/store/4/bin/neomoon"; chmod +x "$tmp/store/4/bin/neomoon"
+grant() { echo "{\"role\":\"$1\",\"path\":\"/x\",\"rw\":false,\"until\":null,\"has\":$2,\"due\":$3,\"why\":null}"; }
+echo "[$(grant agent false true),$(grant turn true true),$(grant idle true false)]" > "$tmp/grants"
+echo "UPDATE sessions SET state = 'running' WHERE id = 'turn';" | db
+regranted() { : > "$tmp/log"; once; grep "^trial.py" "$tmp/log" | tr '\n' ' ' || true; }
+got=$(regranted)
+[ "$got" = "trial.py 4 agent " ] || fail "regrant: $got | $(cat "$tmp/out")"
+echo "UPDATE sessions SET state = 'idle';" | db
+echo "[$(grant turn true true)]" > "$tmp/grants"
+got=$(regranted)
+[ "$got" = "trial.py 4 turn " ] || fail "regrant: one taken back: $got | $(cat "$tmp/out")"
+ok "a role starts again for what the user gave it or took back once it is idle, and no other"
 unset NEOMOON_MOVE_WAIT
 mv "$tmp/real/systemctl" "$tmp/bin/systemctl"
 for r in $told; do rm -r "$s/$r" "$home/.config/neomoon/roles/$r.json"; done

@@ -80,6 +80,8 @@ const TAKEN_KEPT = 20
 const SUPERVISE_S = 30
 const REPORT_S = 120
 const QUIET_S = 300
+# The user waits for it, so less than for a new version
+const REGRANT_QUIET = 20sec
 const UNIT = "neomoon-host.service"
 # The units this service replaces: stopped at its start, so that a request is answered once
 const RETIRED = [
@@ -290,6 +292,21 @@ def --env renew [] {
     let r = renew-one $next
     say $"generation ($gen): ($r.text)"
     if not $r.ok { request alarm $"($next.kind)-old" $"($next.kind)-old: ($next.name) is not on generation ($gen) of 2.0 and is not tried again by itself: ($r.text)" }
+}
+
+# Start a role's session again, once it is idle, that was given a folder which it has not, or has one whose time is over or that
+# was taken back (`neom mount`). Once for the same: what a start does not change is not tried again
+def --env regrant [] {
+    if (request updating) != null { return }
+    # a generation from before the grants has none
+    let due = try { gens grants | where due | select role path rw has } catch { [] }
+    let tried = $env.NEOMOON_HOST_REGRANTED? | default [] | where {|g| $g in $due }
+    let role = $due | where {|g| $g not-in $tried } | get role | uniq | where {|r| gens idle $r $REGRANT_QUIET } | get -o 0
+    $env.NEOMOON_HOST_REGRANTED = [...$tried ...($due | where role == $role)]
+    if $role == null { return }
+    let r = renew-one {name: $role, kind: role}
+    say $"mounts: ($r.text)"
+    if not $r.ok { request alarm mounts $"mounts: ($role) could not be started again for what the user gave it or took back: ($r.text)" }
 }
 
 # Take one request file out of the spool and answer it
@@ -602,7 +619,10 @@ def --env ticks [last: record, started: int]: nothing -> record {
         try { ^neomoond task sweep | complete | ignore }
         write-state $started
         try { write-status $started } catch {|err| say $"status failed: ($err.msg)" }
-        if ($env.NEOMOON_HOST_MOVED? | default "") == "" { try { renew } catch {|err| say $"renewing 2.0: ($err.msg)" } }
+        if ($env.NEOMOON_HOST_MOVED? | default "") == "" {
+            try { renew } catch {|err| say $"renewing 2.0: ($err.msg)" }
+            try { regrant } catch {|err| say $"mounts of 2.0: ($err.msg)" }
+        }
     }
     if $now - $last.report >= $REPORT_S {
         $last.report = $now

@@ -462,23 +462,38 @@ left out.
 
 ## Mounts and ports
 
-To give a role a path: `cp <path> ~/claude/operator/` (manager: `~/claude/assistant/`) and tell it, or
-`open --raw <path> | neom in "<note>" --to <role>`; a folder for good is `session.folders` of the role (below), then
-`just home` and `neom restart <role>`. `mount add` is 1.0 only: it mounts into the manager's container and
-refuses on a host whose manager runs on 2.0 or has no session. `port add` opens the manager's container's port there
-too, for the services in it, and tells no role. A role on 2.0 gets a port only from the host's configuration:
-`hostServices` ("Services on the host").
-
 ```nu
-neom mount add <path> [ro|rw] [--for 7d | --forever]    # same path inside, read-only unless rw
-neom mount del <path> [--force]
+neom mount add <path> [ro|rw] --role <name> [--for 7d] [--now]    # same path inside, read-only unless rw
+neom mount del <path> [--role <name>] [--now]
 neom mount show
 neom port add <host>:<container>[/udp] [--from-host] [--lan]
 neom port del <spec> [--from-host] [--force]
 neom port show
 ```
 
-They apply live to the manager's container. A mount is mounted again by each new container until it expires: `--for <n>s|m|h|d|w` or `--forever`, 8 hours when none is given (expired ones are dropped at that start; `mount show` has the time left). Ports are forgotten at a recreate. Mounts and ports the host config declares (the module's options `mounts` and `ports`, keys of `config.json`) are permanent and never saved with the others: `show` marks them `(nix)`, `del` and `add` refuse them. Relays are per container, each in a transient unit `claude-port-<container>-<out|in>-<proto>-<host>-<container port>`: a relay `--from-host` runs for every live container (the manager's and a role's with live mounts; the other roles get only the ports of `hostServices`), one from the container holds a host port and runs for the manager's container only. A container's start (`reset`, `apply`) never touches another container's relays, and a relay that cannot start is logged while the others still open. The host service starts a dead relay or a lost mount again; the doctor has a row `ports.<spec>` or `mounts.<path>` for each. Port 8080
+`mount add` gives a role a folder of the host, or a file to read. The role is named by its key or its name; without
+`--for` (`30m`, `12h`, `7d`, `2w`) it has the folder until `mount del`. A sandbox that runs cannot get a path, so the
+role's session is started again, in the same conversation: by the host service once the role is idle, or at once with
+`--now`, which names the work that it cuts and asks. Neomoon then tells the role what it has. The end of `--for` and
+`mount del` take effect the same way, and until then `mount show` says that the session still has the folder.
+
+- What no role is given, nor a folder that holds it: the home folder, Neomoon's and the roles' state and configuration,
+  `~/claude/.services`, `~/.claude`, `~/.ssh`, `~/.gnupg`, `/nix`, `/proc`, `/sys`, `/dev` and `/run`
+  (`core/neomoon/src/grant.rs`).
+- A path is the real one: a link is followed when you give it, and never later. A folder that is gone or has become a
+  link is left out at the role's next start, which `mount show` says.
+- In a folder with `rw` the settings and hooks of each git repository stay read-only, as your own git obeys them. That
+  covers the repositories that are there when the session starts.
+- A single file is read-only: programs replace a file instead of writing into it, which a mount of one refuses.
+
+For good, in the configuration: `session.folders` of the role (below), then `just home` and `neom restart <role>`. Text
+goes with `open --raw <path> | neom in "<note>" --to <role>`.
+
+`port add` opens a port of the manager's container, for the services in it, and tells no role. A role on 2.0 gets a port
+only from the host's configuration: `hostServices` ("Services on the host").
+
+A manager whose session is still in its container gets a mount there at once (`--role manager`), and each new container
+mounts it again until its time is over. Ports are forgotten at a recreate. Mounts and ports the host config declares (the module's options `mounts` and `ports`, keys of `config.json`) are permanent and never saved with the others: `show` marks them `(nix)`, `del` and `add` refuse them. Relays are per container, each in a transient unit `claude-port-<container>-<out|in>-<proto>-<host>-<container port>`: a relay `--from-host` runs for every live container (the manager's and a role's with live mounts; the other roles get only the ports of `hostServices`), one from the container holds a host port and runs for the manager's container only. A container's start (`reset`, `apply`) never touches another container's relays, and a relay that cannot start is logged while the others still open. The host service starts a dead relay or a lost mount again; the doctor has a row `ports.<spec>` or `mounts.<path>` for each. Port 8080
 (the in-container proxy) is opened again at every start. Semantics and when `--lan` is
 acceptable: the skill.
 

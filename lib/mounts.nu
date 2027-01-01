@@ -64,19 +64,12 @@ export def list [container: string]: nothing -> table {
     | each {|entry| {path: $entry.path, mode: $entry.mode, live: ($entry.path in $live), left: (if ($entry.nix? | default false) { "(nix)" } else { left $entry $now })} }
 }
 
-# An expiry from the words after the mode: `for <7d|12h|30m|2w>`, `forever` or none
-# (8 hours). Returns epoch seconds or "forever".
-export def parse-expiry [words: list<string>, now: int]: nothing -> any {
-    match $words {
-        [] => ($now + 8 * 3600)
-        [forever] => "forever"
-        [for $d] => {
-            let m = $d | parse --regex '^(\d+)([smhdw])$' | get -o 0
-            if $m == null { error make {msg: $"expiry for needs a duration like 30m, 12h, 7d or 2w, not '($d)'"} }
-            $now + ($m.capture0 | into int) * ({s: 1, m: 60, h: 3600, d: 86400, w: 604800} | get $m.capture1)
-        }
-        _ => { error make {msg: "expiry is one of: for <duration>, forever"} }
-    }
+# When `--for <7d|12h|30m|2w>` is over, in epoch seconds; "forever" without it
+export def parse-expiry [for: any, now: int]: nothing -> any {
+    if $for == null { return "forever" }
+    let m = $for | parse --regex '^(\d{1,5})([smhdw])$' | get -o 0
+    if $m == null { error make {msg: $"--for needs a duration like 30m, 12h, 7d or 2w, not '($for)'"} }
+    $now + ($m.capture0 | into int) * ({s: 1, m: 60, h: 3600, d: 86400, w: 604800} | get $m.capture1)
 }
 
 # Time left of an entry: "" for one saved before expiries existed (it ends with the container), "forever", or "6d 23h"
