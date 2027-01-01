@@ -8,7 +8,7 @@ traces of `Blocks.lean` with every line the replica is sent and the state it is 
 step. They are for the replica of Neomoon's Emacs (`neomoon-link.el`) to replay, not the daemon's:
 the daemon's `Replica` replaces its document on a snapshot (`Control.takeReplaces`), and its hub
 prunes only past 20 turns and 64 blocks, which these traces stand for with `prune`.
-`bin/neom-spec` fails when the file is not what this prints.
+`dev/neom-spec` fails when the file is not what this prints.
 -/
 
 namespace Shim.Blocks.Vectors
@@ -78,7 +78,7 @@ def traceJson (t : Trace) : String :=
     ",\n        ".intercalate out ++ "]}"
 
 def json : String :=
-  "{\n  \"about\": \"written by spec/Shim/BlockVectors.lean (bin/neom-spec vectors): do not edit\",\n" ++
+  "{\n  \"about\": \"written by dev/spec/Shim/BlockVectors.lean (dev/neom-spec vectors): do not edit\",\n" ++
     "  \"start\": {\"replica\": {\"state\": \"waiting\", \"held\": null}, \"asks\": 1},\n" ++
     "  \"traces\": [\n" ++ ",\n".intercalate (traces.map traceJson) ++ "]\n}"
 

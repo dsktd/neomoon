@@ -1,5 +1,5 @@
 {
-  "about": "written by spec/Shim/OpsVectors.lean (bin/neom-spec vectors): do not edit",
+  "about": "written by dev/spec/Shim/OpsVectors.lean (dev/neom-spec vectors): do not edit",
   "traces": [
     {"name": "an op is pending, then settled; a duplicate ack changes nothing",
       "steps": [

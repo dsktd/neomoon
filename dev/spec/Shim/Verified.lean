@@ -4,7 +4,7 @@ import Shim.Proofs.Blocks
 import Shim.Proofs.Ops
 import Shim.Controls
 
-/-! The two facts the gate asks the axioms of (`bin/neom-spec`). -/
+/-! The two facts the gate asks the axioms of (`dev/neom-spec`). -/
 
 namespace Shim
 

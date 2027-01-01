@@ -92,7 +92,7 @@ manager does not get input until the boundary is built.
 
 ## Client actions and ops
 
-What the Emacs client sends an owner when the user acts (tracker 513). The model is `spec/Shim/Ops.lean` (promises 9 to 12 of `docs/spec.md`): every
+What the Emacs client sends an owner when the user acts (tracker 513). The model is `dev/spec/Shim/Ops.lean` (promises 9 to 12 of `docs/spec.md`): every
 action on state someone else owns is an op with an id, pending until the owner acks it, settled or
 refused, kept across a restart and replayed once on a new connection; the owner acts on an id once.
 `neomoon-op-send` (`neomoon-link.el`) is that path, records in `ui/ops`; the table is where each

@@ -93,7 +93,7 @@ impl Lease {
     /// writing are one step to every other taker: `flock` on a file beside the lease, given back
     /// when the handle drops or the process dies, and a wait over ten seconds is an error, not a
     /// hang (`journal::lock_bounded`). (Without it two takers of one void lease both
-    /// won: the second removed the first's new lease. `spec/Lease` is the model.)
+    /// won: the second removed the first's new lease. `dev/spec/Lease` is the model.)
     fn lock(&self) -> anyhow::Result<fs::File> {
         let dir = self.path.parent().unwrap_or(Path::new("."));
         fs::create_dir_all(dir)?;
@@ -304,7 +304,7 @@ mod test {
     }
 
     /// Every taker judged the same void lease, and a late `remove` took the winner's lease away
-    /// (`Lease.Control.twoTakers` of spec/).
+    /// (`Lease.Control.twoTakers` of dev/spec/).
     #[test]
     fn test_takers_of_a_void_lease_have_one_winner() {
         for round in 0..40 {
@@ -330,7 +330,7 @@ mod test {
         }
     }
 
-    /// The traces of the Lean model (`spec/Lease/Vectors.lean` writes
+    /// The traces of the Lean model (`dev/spec/Lease/Vectors.lean` writes
     /// `tests/contract/lease-traces.json`) through the real lease: every answer and the holder
     /// the file names after it must be what the model says.
     #[test]

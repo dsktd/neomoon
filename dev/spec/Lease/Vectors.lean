@@ -6,7 +6,7 @@ import Lease.Spec
 `lake env lean --run Lease/Vectors.lean` prints `tests/contract/lease-traces.json`: operations
 done one after another (each alone, from start to return), with what each answers and whom the
 file names after it. The daemon's test `test_traces_of_the_lean_model_replay` replays them through
-the real lease, so the model the theorems are about is checked against the code. `bin/neom-spec`
+the real lease, so the model the theorems are about is checked against the code. `dev/neom-spec`
 fails when the file is not what this prints. What the vectors cannot hold is two operations at
 once: that is what the theorems are for.
 -/
@@ -59,7 +59,7 @@ def traceJson (t : Trace) : String :=
     ",\n        ".intercalate steps ++ "]}"
 
 def json : String :=
-  "{\n  \"about\": \"written by spec/Lease/Vectors.lean (bin/neom-spec vectors): do not edit\",\n" ++
+  "{\n  \"about\": \"written by dev/spec/Lease/Vectors.lean (dev/neom-spec vectors): do not edit\",\n" ++
     "  \"traces\": [\n" ++ ",\n".intercalate (traces.map traceJson) ++ "]\n}"
 
 end Lease.Vectors

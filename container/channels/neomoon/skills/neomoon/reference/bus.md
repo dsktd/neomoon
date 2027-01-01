@@ -171,7 +171,7 @@ fire is skipped, with a logged reason, when that role is quiet or over its budge
   everything. A new kind of line is added to `caps.rs` first, then to the clients' handler tables;
   the contract tests (`tests/contract/shim-*.json`) fail until both agree. A `delta` line carries
   the `epoch` its `seq` counts in; a replica (the daemon's, `neomoon-shim`) refuses a delta of another
-  epoch than its snapshot's and resyncs. The shim has a Lean model in `spec/`; the gate runs
-  `bin/neom-spec check` when `spec/`, `src/session/` or the traces change (Lean of the flake lock;
+  epoch than its snapshot's and resyncs. The shim has a Lean model in `dev/spec/`; the gate runs
+  `dev/neom-spec check` when `dev/spec/`, `src/session/` or the traces change (Lean of the flake lock;
   `Spec.lean`, `Verified.lean` or `Model.lean` need a `Spec-change: <why>` line in a commit).
   Notices of `unsupported` come once per kind and hello. See `docs/spec.md`.

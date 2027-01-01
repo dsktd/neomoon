@@ -1,5 +1,5 @@
 {
-  "about": "written by spec/Forward/Vectors.lean (bin/neom-spec vectors): do not edit",
+  "about": "written by dev/spec/Forward/Vectors.lean (dev/neom-spec vectors): do not edit",
   "traces": [
     {"name": "an old line reaches the gateway only",
       "lines": [

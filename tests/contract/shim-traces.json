@@ -1,5 +1,5 @@
 {
-  "about": "written by spec/Shim/Vectors.lean (bin/neom-spec vectors): do not edit",
+  "about": "written by dev/spec/Shim/Vectors.lean (dev/neom-spec vectors): do not edit",
   "events": {"turn": ["add", "set", "add"], "note": ["add"], "open": ["set", "add", "set", "set"], "text": ["append"], "end": ["set", "set", "set", "set", "set", "set", "set", "set"]},
   "traces": [
     {"name": "two clients follow a turn and a restart", "ring": 8, "clients": 2,

@@ -9,9 +9,9 @@ neom-gate [<dir>] fast
     conflict markers (all tracked text), `sh -n`, py_compile, nu-check and valid JSON; nu-check also covers every
     Nushell file that uses or sources a .nu file the branch changes or deletes. When the new tree,
     tests/el-next or tests/contract changed it runs dev/neomoon-next-check in full (the tree's byte-compile with
-    zero warnings and its ERT files, each in its own Emacs), else its static checks. When spec/, the daemon's
+    zero warnings and its ERT files, each in its own Emacs), else its static checks. When dev/spec/, the daemon's
     session code (its src/session), neomoon-iroh's src or tests/contract/*-traces.json changed, with or without
-    `fast`, it runs bin/neom-spec check (the Lean models of the session shim, the repair lease and service
+    `fast`, it runs dev/neom-spec check (the Lean models of the session shim, the repair lease and service
     forwards: proofs, axioms, vectors, their replay; seconds). When container/digest/ or the flake changed it builds .#digest (nix build --no-link). No
     other Python, Nushell or ERT tests (neom-gate without `fast` runs the Python ones).
 neom-gate [<dir>]
@@ -146,18 +146,18 @@ def digest(root, only):
 
 
 def spec(root):
-    """bin/neom-spec check (the Lean models of the session shim, the repair lease and service forwards: their proofs,
-    axioms, test vectors and their replay through the daemon and neomoon-iroh) when the tree changes spec/, the daemon's
+    """dev/neom-spec check (the Lean models of the session shim, the repair lease and service forwards: their proofs,
+    axioms, test vectors and their replay through the daemon and neomoon-iroh) when the tree changes dev/spec/, the daemon's
     session code, its lease, neomoon-iroh's src or the vectors against main.
     Seconds when warm. No nix is a failure, never a pass."""
-    tool = root / "bin/neom-spec"
+    tool = root / "dev/neom-spec"
     if not tool.is_file() or subprocess.run([sys.executable, str(tool), str(root), "due"]).returncode:
         return []
     if not shutil.which("nix"):
         return ["spec not checked: nix is missing (lean4 and cargo come from it)"]
     p = subprocess.run([sys.executable, str(tool), str(root), "check"], capture_output=True, text=True)
     lines = p.stdout.strip().splitlines()
-    return lines if lines or p.returncode == 0 else [f"spec: bin/neom-spec check failed: {p.stderr.strip()[-300:]}"]
+    return lines if lines or p.returncode == 0 else [f"spec: dev/neom-spec check failed: {p.stderr.strip()[-300:]}"]
 
 
 def changed_files(root):

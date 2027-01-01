@@ -1,5 +1,5 @@
 {
-  "about": "written by spec/Shim/BlockVectors.lean (bin/neom-spec vectors): do not edit",
+  "about": "written by dev/spec/Shim/BlockVectors.lean (dev/neom-spec vectors): do not edit",
   "start": {"replica": {"state": "waiting", "held": null}, "asks": 1},
   "traces": [
     {"name": "a gap, a prune and the resync keep the blocks held below the new base",

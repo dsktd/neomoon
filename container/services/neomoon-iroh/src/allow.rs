@@ -1,5 +1,5 @@
 //! The allowlist's lines and what a stream of an allowed node may reach, pure: no file, no
-//! network (spec/Forward/ is the model, tests/contract/forward-traces.json its vectors).
+//! network (dev/spec/Forward/ is the model, tests/contract/forward-traces.json its vectors).
 //!
 //! A line is `<node id> <device> [flags] [+service ...]`: the device's rights, then the services
 //! it may reach besides the gateway (tracker 642) and those that every allowed node may. A line with
@@ -287,8 +287,8 @@ mod tests {
         }
     }
 
-    /// The vectors of the Lean model (spec/Forward/Vectors.lean), through parse_line and target.
-    /// NEOMOON_FORWARD_TRACES names the file (bin/neom-spec sets it, and then it must be there);
+    /// The vectors of the Lean model (dev/spec/Forward/Vectors.lean), through parse_line and target.
+    /// NEOMOON_FORWARD_TRACES names the file (dev/neom-spec sets it, and then it must be there);
     /// without it the repository's copy is read when there is one (not in a Nix build's source).
     #[test]
     fn traces_of_the_lean_model_replay() {

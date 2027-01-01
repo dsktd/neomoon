@@ -7,7 +7,7 @@ import Shim.Spec
 of `Ops.lean` with the op lines each step sends, the ack it hands the client, and the state of the
 client, the owner and the network after it. They are for the client of Neomoon's Emacs
 (`neomoon-op-` of `neomoon-link.el`) to replay through its real functions, with a stand-in owner;
-the daemon's own dedupe has its test in `session/shim.rs`. `bin/neom-spec` fails when the file is
+the daemon's own dedupe has its test in `session/shim.rs`. `dev/neom-spec` fails when the file is
 not what this prints.
 -/
 
@@ -79,7 +79,7 @@ def traceJson (t : Trace) : String :=
     ",\n        ".intercalate out ++ "]}"
 
 def json : String :=
-  "{\n  \"about\": \"written by spec/Shim/OpsVectors.lean (bin/neom-spec vectors): do not edit\",\n" ++
+  "{\n  \"about\": \"written by dev/spec/Shim/OpsVectors.lean (dev/neom-spec vectors): do not edit\",\n" ++
     "  \"traces\": [\n" ++ ",\n".intercalate (traces.map traceJson) ++ "]\n}"
 
 end Shim.Ops.Vectors

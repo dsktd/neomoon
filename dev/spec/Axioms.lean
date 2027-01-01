@@ -2,7 +2,7 @@ import Shim.Verified
 import Lease.Verified
 import Forward.Verified
 
-/-! Read by `bin/neom-spec check`: only propext, Classical.choice and Quot.sound may show here. -/
+/-! Read by `dev/neom-spec check`: only propext, Classical.choice and Quot.sound may show here. -/
 
 #print axioms Shim.verified
 #print axioms Shim.controls

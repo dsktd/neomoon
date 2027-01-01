@@ -47,7 +47,7 @@ The full description: [`docs/neomoon.md`](docs/neomoon.md).
 | Upgrade steps for a host's configuration                                                                 | [`docs/upgrading.md`](docs/upgrading.md)             |
 | The Emacs eval log, where state lives, budget governor                                                   | [`docs/state.md`](docs/state.md)                     |
 | Troubleshooting                                                                                          | [`docs/troubleshooting.md`](docs/troubleshooting.md) |
-| The Lean models (`spec/`)                                                                                | [`docs/spec.md`](docs/spec.md)                       |
+| The Lean models (`dev/spec/`)                                                                            | [`docs/spec.md`](docs/spec.md)                       |
 | Development reference: architecture, every command                                                       | [`docs/development.md`](docs/development.md)         |
 
 ## Rules

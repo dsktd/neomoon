@@ -6,7 +6,7 @@ import Forward.Spec
 `lake env lean --run Forward/Vectors.lean` prints `tests/contract/forward-traces.json`: allowlists,
 what each line parses to, and where a stream of a node that asks for a name goes. The test
 `traces_of_the_lean_model_replay` of neomoon-iroh's `allow.rs` replays them through `parse_line`
-and `target` (node `i` is the key of 32 bytes `i + 1`). `bin/neom-spec` fails when the file is not
+and `target` (node `i` is the key of 32 bytes `i + 1`). `dev/neom-spec` fails when the file is not
 what this prints. A word must hold no space and no `#`: the model has no comments.
 -/
 
@@ -82,7 +82,7 @@ def traceJson (t : Trace) : String :=
     ",\n        ".intercalate asks ++ "]}"
 
 def json : String :=
-  "{\n  \"about\": \"written by spec/Forward/Vectors.lean (bin/neom-spec vectors): do not edit\",\n" ++
+  "{\n  \"about\": \"written by dev/spec/Forward/Vectors.lean (dev/neom-spec vectors): do not edit\",\n" ++
     "  \"traces\": [\n" ++ ",\n".intercalate (traces.map traceJson) ++ "]\n}"
 
 end Forward.Vectors

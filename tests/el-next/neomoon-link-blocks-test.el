@@ -1,7 +1,7 @@
-;;; neomoon-link-blocks-test.el --- the replica of a session document follows spec/Shim/Blocks.lean -*- lexical-binding: t -*-
+;;; neomoon-link-blocks-test.el --- the replica of a session document follows dev/spec/Shim/Blocks.lean -*- lexical-binding: t -*-
 
 ;; Replays every trace of tests/contract/shim-blocks-traces.json (written by
-;; the model, spec/Shim/BlockVectors.lean) through the real replica
+;; the model, dev/spec/Shim/BlockVectors.lean) through the real replica
 ;; functions, line by line, and compares the replica after each step.
 ;; The replica holds blocks from an absolute index (`:base' of its meta), so
 ;; the model's placeholders (null) are that many leading nulls here.

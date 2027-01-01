@@ -7,7 +7,7 @@ import Shim.Controls
 `lake env lean --run Shim/Vectors.lean` prints `tests/contract/shim-traces.json`: traces of the
 model with every line each client is sent and where its replica ends. The daemon's test
 `the_traces_of_the_lean_model_replay_through_the_hub` replays them through the real hub, so the
-model the theorems are about is checked against the code. `bin/neom-spec` fails when the file is
+model the theorems are about is checked against the code. `dev/neom-spec` fails when the file is
 not what this prints.
 -/
 
@@ -169,7 +169,7 @@ def traceJson (t : Trace) : String :=
     "      \"end\": " ++ arr (r.clients.map endJson) ++ "}"
 
 def json : String :=
-  "{\n  \"about\": \"written by spec/Shim/Vectors.lean (bin/neom-spec vectors): do not edit\",\n" ++
+  "{\n  \"about\": \"written by dev/spec/Shim/Vectors.lean (dev/neom-spec vectors): do not edit\",\n" ++
     "  \"events\": {" ++
     ", ".intercalate (events.map fun (name, ops) => str name ++ ": " ++ arr (ops.map (str ∘ opName))) ++
     "},\n  \"traces\": [\n" ++ ",\n".intercalate (traces.map traceJson) ++ "]\n}"

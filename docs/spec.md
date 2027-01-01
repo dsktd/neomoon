@@ -1,4 +1,4 @@
-# The Lean models (`spec/`)
+# The Lean models (`dev/spec/`)
 
 A pilot of one method: an executable model of a small, critical piece of the daemon in Lean 4,
 theorems proved of the model, and test vectors printed by the model that the real code replays.
@@ -12,16 +12,16 @@ third the ops a client sends an owner: pending, settled or refused, replayed by 
 
 | File                                   | What                                                                                          | Who reads it                                                   |
 | -------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `spec/Shim/Model.lean`                 | the model: `send`, `push`, `restart`, `catchUp`, `take`, and `step` over a hub and one client | whoever changes the Rust it mirrors                            |
-| `spec/Shim/Blocks.lean`                | the blocks: the hub's `prune`, `snapshot` at a base, and the replica Emacs is to follow       | whoever changes the Rust or the Elisp it mirrors               |
-| `spec/Shim/Ops.lean`                   | the ops: a client's records, its view, the owner's dedupe by id, a network that loses lines   | whoever changes the Elisp or the owner it mirrors              |
-| `spec/Shim/Spec.lean`                  | the twelve promises, each a statement about any variant of the shim                           | a person: this is the file to review                           |
-| `spec/Shim/Verified.lean`              | `verified` (the shim keeps all twelve) and `controls` (each fails of a broken variant)        | a person, once                                                 |
-| `spec/Shim/Proofs/*.lean`              | the proofs                                                                                    | nobody: they are an agent's, and may be thrown away and redone |
-| `spec/Shim/Controls.lean`              | one broken variant per promise, and its refutation                                            | nobody                                                         |
-| `spec/Shim/Vectors.lean`               | traces of the model, printed as `tests/contract/shim-traces.json`                             | whoever adds a trace                                           |
-| `spec/Shim/BlockVectors.lean`          | traces of `Blocks.lean`, printed as `tests/contract/shim-blocks-traces.json`                  | the Emacs replica's test (tracker 510), to replay              |
-| `spec/Shim/OpsVectors.lean`            | traces of `Ops.lean`, printed as `tests/contract/shim-ops-traces.json`                        | the Emacs client's ops test (tracker 513), to replay           |
+| `dev/spec/Shim/Model.lean`             | the model: `send`, `push`, `restart`, `catchUp`, `take`, and `step` over a hub and one client | whoever changes the Rust it mirrors                            |
+| `dev/spec/Shim/Blocks.lean`            | the blocks: the hub's `prune`, `snapshot` at a base, and the replica Emacs is to follow       | whoever changes the Rust or the Elisp it mirrors               |
+| `dev/spec/Shim/Ops.lean`               | the ops: a client's records, its view, the owner's dedupe by id, a network that loses lines   | whoever changes the Elisp or the owner it mirrors              |
+| `dev/spec/Shim/Spec.lean`              | the twelve promises, each a statement about any variant of the shim                           | a person: this is the file to review                           |
+| `dev/spec/Shim/Verified.lean`          | `verified` (the shim keeps all twelve) and `controls` (each fails of a broken variant)        | a person, once                                                 |
+| `dev/spec/Shim/Proofs/*.lean`          | the proofs                                                                                    | nobody: they are an agent's, and may be thrown away and redone |
+| `dev/spec/Shim/Controls.lean`          | one broken variant per promise, and its refutation                                            | nobody                                                         |
+| `dev/spec/Shim/Vectors.lean`           | traces of the model, printed as `tests/contract/shim-traces.json`                             | whoever adds a trace                                           |
+| `dev/spec/Shim/BlockVectors.lean`      | traces of `Blocks.lean`, printed as `tests/contract/shim-blocks-traces.json`                  | the Emacs replica's test (tracker 510), to replay              |
+| `dev/spec/Shim/OpsVectors.lean`        | traces of `Ops.lean`, printed as `tests/contract/shim-ops-traces.json`                        | the Emacs client's ops test (tracker 513), to replay           |
 | `session/shim/traces.rs` of the daemon | its test that replays those traces through `Hub`, `Out` and `Replica`                         |                                                                |
 
 Lean checks the proofs, so a person only has to agree that `Spec.lean` says the right thing and
@@ -129,7 +129,7 @@ the tests) still replaces its document, and its hub prunes only past 20 turns an
 mark (a wait the UI shows), the user discarding a refused op or retrying it (a new op, a new id)
 and the bound of the owner's memory (above). Its traces are for the Emacs client, not the daemon.
 
-## The repair lease (`spec/Lease/`)
+## The repair lease (`dev/spec/Lease/`)
 
 The second model, with the same files (`Model`, `Spec`, `Verified`, `Proofs/Inv`, `Controls`,
 `Vectors`, and the test `test_traces_of_the_lean_model_replay` of the daemon's `lease.rs`). The
@@ -160,7 +160,7 @@ takes no lock (an old daemon, a hand). The vectors run operations one after anot
 are what the theorems are for, and `test_takers_of_a_void_lease_have_one_winner` runs
 `twoTakers` with threads.
 
-## Service forwards (`spec/Forward/`)
+## Service forwards (`dev/spec/Forward/`)
 
 The third model, with the same files (`Model`, `Spec`, `Verified`, `Proofs/Target`, `Controls`,
 `Vectors`), of what a stream of a remote client may reach over iroh (tracker 642):
@@ -205,14 +205,14 @@ of one node (each is its own copy) and comments in `allowed` (the vectors have n
 ## Working on it
 
 ```sh
-cd spec && nix shell --inputs-from .. nixpkgs#lean4 -c lake build    # about 6 s from nothing
-bin/neom-spec check                                 # the gate's check, about 4 s warm
-bin/neom-spec vectors                               # write tests/contract/{shim,shim-blocks,shim-ops,lease,forward}-traces.json
+cd dev/spec && nix shell --inputs-from ../.. nixpkgs#lean4 -c lake build    # about 6 s from nothing
+dev/neom-spec check                                 # the gate's check, about 4 s warm
+dev/neom-spec vectors                               # write tests/contract/{shim,shim-blocks,shim-ops,lease,forward}-traces.json
 ```
 
-`bin/neom-gate` runs `bin/neom-spec check` when a tree changes `spec/`, the daemon's `src/session/`,
+`bin/neom-gate` runs `dev/neom-spec check` when a tree changes `dev/spec/`, the daemon's `src/session/`,
 its `src/lease.rs`, neomoon-iroh's `src/` or the vectors. It fails on: a build error or warning; `sorry`, `admit`, an `axiom`, `native_decide`
-and the like in `spec/`; an axiom under `verified` or `controls` other than `propext`,
+and the like in `dev/spec/`; an axiom under `verified` or `controls` other than `propext`,
 `Classical.choice` and `Quot.sound`; vectors that are not what the model prints; a daemon or a neomoon-iroh that does
 not replay them; and a change of `Spec.lean`, `Verified.lean` or `Model.lean` without a line
 `Spec-change: <why>` in the message of a commit that touches them.
@@ -220,7 +220,7 @@ not replay them; and a change of `Spec.lean`, `Verified.lean` or `Model.lean` wi
 It uses no Mathlib. It runs the Lean of this repository's flake lock, and `lean-toolchain` must name
 that version: the check fails when they differ (bump both together).
 
-When the daemon's `src/session/` or `src/lease.rs` changes: change `Model.lean` to match, run `bin/neom-spec vectors`, repair the
+When the daemon's `src/session/` or `src/lease.rs` changes: change `Model.lean` to match, run `dev/neom-spec vectors`, repair the
 proofs (they are disposable: `grind`, `omega`, `simp` and `decide` do most of it), and leave
 `Spec.lean` alone unless the promise itself changes. A new kind of line, a new field of the cursor
 or a new way to resync is a reason to add a trace to `Vectors.lean`.

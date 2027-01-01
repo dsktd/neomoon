@@ -1,6 +1,6 @@
-//! The traces of the Lean model (`spec/Shim/Vectors.lean` writes `tests/contract/shim-traces.json`),
+//! The traces of the Lean model (`dev/spec/Shim/Vectors.lean` writes `tests/contract/shim-traces.json`),
 //! replayed through the real `Hub`, `Out` and `Replica`: every line a client is sent and where its
-//! replica ends must be what the model says. The model is what the theorems of `spec/` are about, so
+//! replica ends must be what the model says. The model is what the theorems of `dev/spec/` are about, so
 //! this is the check that it describes this code.
 
 use std::sync::mpsc::Receiver;

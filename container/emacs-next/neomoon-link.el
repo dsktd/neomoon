@@ -14,9 +14,9 @@
 ;; after it, deltas +1 each; a seen seq is dropped; a gap, a bad delta or a
 ;; line that is not JSON asks for a snapshot; a `v' above ours is refused.
 ;; The replica is live (meta `:epoch' `:seq' `:base') or waiting (no `:seq'),
-;; as spec/Shim/Blocks.lean has it; blocks start at absolute index `:base'.
+;; as dev/spec/Shim/Blocks.lean has it; blocks start at absolute index `:base'.
 ;; Each step is a line in ui/shim/ROLE (P4).  An op is input to an owner by
-;; id (spec/Shim/Ops.lean): pending until acked, kept across a restart, sent
+;; id (dev/spec/Shim/Ops.lean): pending until acked, kept across a restart, sent
 ;; again with its id so it acts once.  Terms: neomoon.el.
 
 ;;;; Structure:

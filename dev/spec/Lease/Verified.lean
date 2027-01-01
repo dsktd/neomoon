@@ -1,7 +1,7 @@
 import Lease.Proofs.Inv
 import Lease.Controls
 
-/-! The two facts the gate asks the axioms of (`bin/neom-spec`). -/
+/-! The two facts the gate asks the axioms of (`dev/neom-spec`). -/
 
 namespace Lease
 

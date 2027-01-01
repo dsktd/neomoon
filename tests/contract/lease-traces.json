@@ -1,5 +1,5 @@
 {
-  "about": "written by spec/Lease/Vectors.lean (bin/neom-spec vectors): do not edit",
+  "about": "written by dev/spec/Lease/Vectors.lean (dev/neom-spec vectors): do not edit",
   "traces": [
     {"name": "a held lease refuses another holder's take and release",
       "steps": [

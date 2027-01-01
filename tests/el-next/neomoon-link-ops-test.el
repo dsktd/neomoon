@@ -1,7 +1,7 @@
-;;; neomoon-link-ops-test.el --- the ops of the link follow spec/Shim/Ops.lean -*- lexical-binding: t -*-
+;;; neomoon-link-ops-test.el --- the ops of the link follow dev/spec/Shim/Ops.lean -*- lexical-binding: t -*-
 
 ;; Replays every trace of tests/contract/shim-ops-traces.json (written by the
-;; model, spec/Shim/OpsVectors.lean) through the real functions, step by step:
+;; model, dev/spec/Shim/OpsVectors.lean) through the real functions, step by step:
 ;; `neomoon-op-send', the ack handler, `neomoon-op-restore' and the resume
 ;; when the link is live again.  A stand-in owner dedupes by id.  Then the
 ;; lifecycle the traces do not name: a retry or an absent document, and the
