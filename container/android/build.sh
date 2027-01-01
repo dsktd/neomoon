@@ -158,12 +158,12 @@ XML
 grep -q 'neomoon_widget_text' java/res/layout/neomoon_widget.xml
 # Neomoon's Lisp goes in assets/lisp/site-lisp, which update-subdirs puts on load-path and the
 # lisp build byte-compiles: default.el, the tree's nm-boot.el and nm-apk.el, the version code
-# nm-remote-update compares with the gateway's /client/apk/manifest, and the app id it checks
-# the manifest's against.
+# nm-remote-update compares with the gateway's /client/apk/manifest, the app id it checks
+# the manifest's against, and the start of the hash of the iroh client's source, for Settings.
 mkdir -p lisp/site-lisp
 cp "$here/site-lisp/default.el" "$repo/container/emacs-next/remote/nm-boot.el" lisp/site-lisp/
-printf ';;; nm-apk.el --- The APK this Emacs runs in -*- lexical-binding: t -*-\n(defconst nm-apk-version-code %s)\n(defconst nm-apk-app-id "%s")\n(provide (quote nm-apk))\n' \
-  "$VERSION_CODE" "$APP_ID" >lisp/site-lisp/nm-apk.el
+printf ';;; nm-apk.el --- The APK this Emacs runs in -*- lexical-binding: t -*-\n(defconst nm-apk-version-code %s)\n(defconst nm-apk-app-id "%s")\n(defconst nm-apk-iroh "%.7s")\n(provide (quote nm-apk))\n' \
+  "$VERSION_CODE" "$APP_ID" "$(<"$IROH/share/neomoon/neomoon-iroh.built-from")" >lisp/site-lisp/nm-apk.el
 # The iroh client goes in lib/arm64-v8a/ as libneomoon-iroh.so: Android keeps a lib*.so there
 # executable (the manifest extracts native libraries), and Emacs has that directory on
 # exec-path. NEOMOON_LIBS is ours, so nothing else of the build links against it.

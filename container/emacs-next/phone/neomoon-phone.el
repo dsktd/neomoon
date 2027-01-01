@@ -121,6 +121,17 @@ A value the user's settings keep is left alone.")
                        all "  ")
             "  " (neomoon-widget-button "Test page" 'secondary #'neomoon-phone-door-test))))
 
+(defvar nm-apk-version-code)
+(defvar nm-apk-iroh)
+(declare-function neomoon-remote-update--apk-head "neomoon-remote" ())
+
+(defun neomoon-phone-apk-head ()
+  "The app that runs, its iroh client's source, and the update's line."
+  (when (bound-and-true-p nm-apk-version-code)
+    (concat (format "App %s" nm-apk-version-code)
+            (and (bound-and-true-p nm-apk-iroh) (format ", iroh %s" nm-apk-iroh)) ; not in an older APK
+            (neomoon-remote-update--apk-head))))
+
 ;; A test, out again once #357 is solved: pages without a key and without anything of ours, which say
 ;; what this phone's browser does with a cookie and with a long name below localhost.
 (defvar neomoon-phone-door-test--server nil "The listening process of the test page.")
@@ -166,6 +177,7 @@ A value the user's settings keep is left alone.")
   (dolist (head '("apps" "speed"))      ; junk on the phone's settings page (the user, 12-26)
     (setf (alist-get head neomoon-settings-heads nil 'remove #'equal) nil))
   (setf (alist-get "forwards" neomoon-settings-heads nil nil #'equal) #'neomoon-phone-forwards-head)
+  (setf (alist-get "apk" neomoon-settings-heads nil nil #'equal) #'neomoon-phone-apk-head)
   (neomoon-theme-ground)                 ; the black ground, over the theme already enabled
   (add-function :after after-focus-change-function #'neomoon-remote-link--focus) ; no D-Bus here
   (with-eval-after-load 'evil (with-no-warnings (evil-set-initial-state 'neomoon-talk-compose-mode 'insert))) ; the keyboard types past normal (12-13)

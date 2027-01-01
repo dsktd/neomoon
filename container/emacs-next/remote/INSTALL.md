@@ -100,7 +100,8 @@ shared code of `container/emacs-next/`:
   and a permission request of a session in a terminal without buttons.
 - **Settings** is the settings page of the `nm` group (the device key is not a setting and is
   never shown). On a device it starts with the update: the version that runs, what the gateway
-  has, a failure that is not over, and the button Update.
+  has, a failure that is not over, and the button Update. A phone also shows its app's version code and
+  the start of the hash of its iroh client's source.
 - **The strip**, beside the tabs (in the mode line in the other shapes): a link that is not live
   with its reason and Retry now, "N new" (the catch-up reader: the unread replies one a screen,
   Prev, Next, Done; the marker is the document `ui/read`) and "N for you".
