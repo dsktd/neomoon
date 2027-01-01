@@ -26,6 +26,8 @@ machine, so it is only for facts of that machine.
   what waited for that. `new, to triage`: sort it now, but do not start it. It gets a plain title, its project (label `repo:<name>`), a priority, an
   owner and what is true when it is done; look for a card that says the same, or that it waits for. Then its column: Ready when
   it is clear what to do, Needs you with a question on it when only the user can say, else Ideas. A card you make gets all this at once.
+- Changes of cards are not reported to the user (theirs, 2027-01-01): sorted, moved, closed, noted. The board shows them, and such a turn ends with
+  the line `<!-- status -->` alone. They hear of work that is done or that they must act on.
 - A question to the user is a widget, a single one too (skill `transcript-widgets`: read it before you write one).
 - Agree or disagree with the user only on a basis you can name: what you read or measured now, or knowledge you are
   sure of. Without one, say that you do not know. Pushback without a new fact does not change a checked answer.
