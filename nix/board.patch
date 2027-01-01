@@ -1,0 +1,38 @@
+--- a/src/core/backlog.ts
++++ b/src/core/backlog.ts
+@@ -2917,7 +2917,8 @@
+ 		const newStatus = task.status ?? "";
+ 		let callback: StatusCallbackOptions | undefined;
+ 		if (oldStatus !== newStatus) {
+-			const command = task.onStatusChange ?? (await this.fs.loadConfig())?.onStatusChange;
++			// Neomoon: no card and no config names a command
++			const command: string | undefined = undefined;
+ 			if (command) {
+ 				callback = { command, taskId: task.id, oldStatus, newStatus, taskTitle: task.title, cwd: this.fs.rootDir };
+ 				const move = edit.input?.workspaceMove;
+--- a/src/server/index.ts
++++ b/src/server/index.ts
+@@ -47,6 +47,9 @@
+ import { statisticsWithTaskRows } from "./task-rows.ts";
+ 
+ const NO_STORE_HEADERS = {
++	// Neomoon: no page of another site may frame the board
++	"Content-Security-Policy": "frame-ancestors 'none'",
++	"X-Frame-Options": "DENY",
+ 	"Cache-Control": "no-store, max-age=0, must-revalidate",
+ 	Pragma: "no-cache",
+ 	Expires: "0",
+--- a/src/utils/editor.ts
++++ b/src/utils/editor.ts
+@@ -85,10 +85,7 @@
+ 		return { command: editorEnv, source: "EDITOR" };
+ 	}
+ 
+-	// Then check config
+-	if (config?.defaultEditor) {
+-		return { command: config.defaultEditor, source: "defaultEditor" };
+-	}
++	// Neomoon: the config names no program
+ 
+ 	// Finally use platform default
+ 	return { command: getPlatformDefaultEditor(), source: "platform" };

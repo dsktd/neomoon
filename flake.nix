@@ -11,7 +11,13 @@
   # Builds a Rust program's packages from crates.io apart from its own code
   inputs.crane.url = "github:ipetkov/crane";
 
-  outputs = { self, nixpkgs, rust-overlay, crane }:
+  # The board's program (nix/board.nix), pinned to a commit: nix/board.patch is made for it
+  inputs.backlog = {
+    url = "github:MrLesk/Backlog.md/cd360817b3eb9723381f042d07e3610e43bac855";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = { self, nixpkgs, rust-overlay, crane, backlog }:
     let
       forAllSystems = f: nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ]
         (system: f nixpkgs.legacyPackages.${system});
@@ -148,6 +154,19 @@
         crate = ./core/neomoon-run;
         src = ./core/neomoon-run;
       };
+      # Backlog.md, which starts no other program: its files are written by every role. The patch takes out the commands that
+      # a card or the config can name, and the wrapper a PATH to find one in. Bun reads bunfig.toml, which can name code, and
+      # .env in the folder it starts in, but for the two switches
+      board = pkgs: backlog.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./nix/board.patch ];
+        postInstall = (old.postInstall or "") + ''
+          substituteInPlace $out/bin/backlog \
+            --replace-fail "$out/lib/backlog/cli.js" "--no-env-file --config=/dev/null $out/lib/backlog/cli.js"
+          wrapProgram $out/bin/backlog --set PATH /var/empty --set GROMA_BIN none --unset EDITOR --unset VISUAL --unset BROWSER
+        '';
+        # upstream's, on an emulated old processor and with a second Bun
+        doInstallCheck = false;
+      });
       # What every build of the host runs under: one at a time, in the order of the queue
       neom-turn = pkgs: pkgs.writeShellScriptBin "neom-turn" ''exec ${pkgs.python3}/bin/python3 -I ${./container/shims/neom-turn} "$@"'';
       # 2.0's program, and the starter that runs it (nix/v2-trial.nix)
@@ -366,6 +385,7 @@
         neomoon-v2 = neomoon-v2 pkgs;
         neomoon-v2-program = neomoon-v2-program pkgs;
         neom-turn = neom-turn pkgs;
+        board = board pkgs;
         # Adds a generation of 2.0 (nix/v2-add.sh); nix is the host's
         neomoon-v2-add = pkgs.writeShellApplication {
           name = "neomoon-v2-add";
