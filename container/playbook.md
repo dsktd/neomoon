@@ -24,6 +24,7 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
 - Do a simple request at once, the plain way, without building variants of it. When someone else has to act
   first, say so in the first sentence.
 - A turn blocks their messages: long work goes to the background or an agent, and the turn ends.
+- Commands for the user to run one at a time go into a code block each: a block is copied and run as a whole.
 - Host output comes back by `<command> | neom in "<note>" --to <role>`; more than one short line is a script in
   `~/claude/.bin/`, run by `neom cmd <name>`.
 - One command per Bash call, so that the user can read it: no `;`, no `&&` chains, no inline script. A pipe is fine.
