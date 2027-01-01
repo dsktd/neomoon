@@ -4,6 +4,7 @@ import isolate  # noqa: F401, I001
 import contextlib
 import fcntl
 import io
+import json
 import os
 import subprocess
 import tempfile
@@ -49,8 +50,17 @@ class CargoBuildDirs(unittest.TestCase):
         idle = self.bdir("bb22222222222222", "live", 100)
         live = self.bdir("cc33333333333333", "live", 3)
         fresh = self.bdir("dd44444444444444", "gone", 0.1)
+        runs = self.root / ".services/host/clean.jsonl"
+        runs.parent.mkdir()
+        runs.write_text('{"ts": 1}\n' * 500)
         out = self.run_clean("--apply")
         self.assertIn(f"removed {orphan} ", out)
+        lines = runs.read_text().splitlines()
+        self.assertEqual(len(lines), 400)
+        run = json.loads(lines[-1])
+        self.assertAlmostEqual(run.pop("ts"), time.time(), delta=60)
+        self.assertGreaterEqual(run.pop("seconds"), 0)
+        self.assertEqual(run, {"freed": int(out.split()[-4]), "worktrees_removed": 0, "worktrees_kept": 0})
         self.assertIn("orphaned", out)
         self.assertFalse(orphan.exists())
         self.assertFalse(orphan.parent.exists())  # the empty prefix dir goes too
@@ -96,6 +106,7 @@ class CargoBuildDirs(unittest.TestCase):
         fd = os.open(base, os.O_RDONLY)
         fcntl.flock(fd, fcntl.LOCK_EX)
         self.assertIn("another clean", self.run_clean("--apply"))
+        self.assertFalse((self.root / ".services/host/clean.jsonl").exists())
         os.close(fd)
         base.rename(self.root / "elsewhere")
         base.symlink_to(self.root / "elsewhere")

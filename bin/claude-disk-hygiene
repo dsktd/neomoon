@@ -20,6 +20,8 @@ for BUILD_IDLE_HOURS (default 48, or `--build-idle-hours N`). It stays when a ca
 process has its working directory or an open file there, anything in it changed within the last hour, or a
 pattern of ~/claude/.services/mechanic/build-allow matches it (the keep list shared with the gauge). Each removal
 prints `removed <path> <bytes>`. One clean runs at a time: a second one leaves the work to the first.
+A `clean --apply` that did its work is a line of ~/claude/.services/host/clean.jsonl, which keeps the last RUNS_KEPT:
+{ts, freed (bytes), worktrees_removed, worktrees_kept, seconds}, ts its end.
 Environment: CLAUDE_DIR (default ~/claude), CLAUDE_SNAPDIR, BUILD_IDLE_HOURS, DISK_FREE_RED (percent).
 """
 
@@ -38,6 +40,7 @@ IN_SANDBOX = "/home/role/claude"
 PRE_RECREATE_KEEP_DAYS = 3
 WORKTREE_IDLE_DAYS = 2
 PROJECT_IDLE_DAYS = 60
+RUNS_KEPT = 400
 # of ~/claude: what is not a workspace, and no worktree there is removed
 KEPT_TOPS = {"_tools", ".bare", ".build", ".services", "context", "design"}
 # ignored by git and made again by a build; any other ignored file may be the only copy of something
@@ -422,9 +425,11 @@ def remove_worktree(repo, path):
 
 
 def clean_worktrees(apply):
+    """(bytes freed, worktrees removed, worktrees kept), None when another clean is at work."""
+    freed = removed = kept = 0
     repos = bare_repos()
     if not repos:
-        return
+        return freed, removed, kept
     lock = os.open(os.path.join(claude_dir(), ".bare"), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         if apply:
@@ -432,7 +437,7 @@ def clean_worktrees(apply):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 print("another clean is at work")
-                return
+                return None
         whole = sees_all()
         if not whole:
             print("worktrees: not every process is seen from here, so --apply here removes none")
@@ -449,15 +454,20 @@ def clean_worktrees(apply):
                     if why is None and apply and not whole:
                         why = "not every process is seen from here"
                     if why is None and apply:
+                        size = tree_size(path)
                         remove_worktree(repo, path)
+                        freed += size
                 except (OSError, subprocess.SubprocessError, UnicodeError) as err:
                     why = f"cannot be checked ({getattr(err, 'stderr', None) or err})".replace("\n", " ")
                 if why:
+                    kept += 1
                     print(f"keep worktree {path}: {why}")
                 else:
+                    removed += 1
                     print(f"{'removed' if apply else 'would remove'} worktree {path}")
     finally:
         os.close(lock)
+    return freed, removed, kept
 
 
 def idle_projects():
@@ -541,12 +551,51 @@ def remove(base, path):
         pass
 
 
+def note_run(run):
+    """Add the run to clean.jsonl, as a new file in its place: readers never see half of it. Roles can write in the
+    folder, so neither it nor a file in it is followed when it is a link."""
+    folder = os.path.join(claude_dir(), ".services", "host")
+    os.makedirs(folder, exist_ok=True)
+    at = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+    def opener(name, flags):
+        return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644, dir_fd=at)
+
+    try:
+        try:
+            with open("clean.jsonl", errors="replace", opener=opener) as f:
+                lines = f.read().splitlines()
+        except FileNotFoundError:
+            lines = []
+        try:
+            os.unlink("clean.jsonl.new", dir_fd=at)  # of a run that was cut off
+        except FileNotFoundError:
+            pass
+        with open("clean.jsonl.new", "x", opener=opener) as f:
+            f.writelines(f"{line}\n" for line in [*lines, json.dumps(run)][-RUNS_KEPT:])
+        os.replace("clean.jsonl.new", "clean.jsonl", src_dir_fd=at, dst_dir_fd=at)
+    finally:
+        os.close(at)
+
+
 def clean(apply, build_hours=None):
-    clean_worktrees(apply)  # first: what they built is orphaned then
-    clean_builds(apply, build_hours)
+    start = time.time()
+    trees = clean_worktrees(apply)  # first: what they built is orphaned then
+    built = clean_builds(apply, build_hours)
+    if not apply or trees is None or built is None:
+        return
+    freed, removed, kept = trees
+    end = time.time()
+    run = {"ts": int(end), "freed": freed + built, "worktrees_removed": removed, "worktrees_kept": kept,
+           "seconds": round(end - start, 1)}
+    try:
+        note_run(run)
+    except OSError as err:  # the clean itself is done
+        print(f"the run is not in clean.jsonl: {err}", file=sys.stderr)
 
 
 def clean_builds(apply, build_hours):
+    """The bytes freed, None when another clean is at work."""
     total = 0
     if apply:
         try:  # held until this process ends; no link is followed out of .build
@@ -554,10 +603,10 @@ def clean_builds(apply, build_hours):
             fcntl.flock(base, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except FileNotFoundError:
             print("nothing was built")
-            return
+            return 0
         except BlockingIOError:
             print("another clean is at work")
-            return
+            return None
     if build_hours is None:
         build_hours = float(os.environ.get("BUILD_IDLE_HOURS", "48"))
     for b in build_plan(build_hours):
@@ -571,6 +620,7 @@ def clean_builds(apply, build_hours):
         else:
             print(f"would remove {b['path']} {b['bytes']} ({b['why']})")
     print(f"{'removed' if apply else 'would remove'} {total} bytes in total")
+    return total
 
 
 def main(argv):
