@@ -85,6 +85,44 @@ def sessions(base):
     return seen + masks
 
 
+def streams(base):
+    """Where each session has its socket, and a mask over the pipe beside that, which takes requests through a read-only mount
+    too."""
+    (base / "nothing").touch()
+    found = [path for path in sorted(SERVICES.glob("*/stream")) if path.is_dir() and path.resolve() == path]
+    return found, [f"{base}/nothing:{path}/in" for path in found if (path / "in").exists()]
+
+
+def words_of_2_0():
+    """Mounts of the user's words to the roles of 2.0, (`rw`, `ro`): they lie outside ~/claude, over the bus's (run.nu,
+    `v2-words-mounts`)."""
+    files = (trial.config() / "roles").glob("*.json")
+    declared = {file.stem for file in files if trial.manifest(file.stem).get("session", {}).get("v2")}
+    marked = {path.name for path in (V2 / "moved").glob("*")}
+    rw, ro = [], []
+    for role in sorted(declared | marked):
+        for name, kind in (("user", rw), ("user-state", ro)):
+            said, box = V2 / "words" / role / name, SERVICES / "bus" / role / name
+            for folder in (said, box):
+                folder.mkdir(parents=True, exist_ok=True)
+            kind.append(f"{real(said)}:{real(box)}")
+    return rw, ro
+
+
+def editor_set(base):
+    """What the home generation brought for 2.0's editor, as it is now."""
+    config = trial.config()
+    if not (config / "editor").exists():
+        sys.exit(
+            f"no {config}/editor, from which 2.0 runs an editor: `just home` brings it, with v2Trial.enable and neomacs on in "
+            'programs.neomoon (docs/operating.md, "The editor\'s packages")'
+        )
+    packages = (config / "editor").resolve()
+    # as long as the spec names them, also when the home generation that brought them is gone
+    run("nix-store", "--realise", packages, "--add-root", base / "editor")
+    return packages
+
+
 def errwatch(base):
     """It reads the services' logs, the host's status, the editor's errors, the sessions of 2.0 and Neomoon's commits; it
     writes its own folder, the metrics, and its alarms to the manager and the operator."""
@@ -275,7 +313,6 @@ def host_commits(base):
     if not (SERVICES / "take-in/run").exists():  # handed over before that, nothing would take in what it fetches
         sys.exit("the manager's container has no service `take-in` yet: neom container restart, then this again")
     (own, bus, *read) = ours("host-commits", "bus", "remote-run", "identities")
-    (base / "nothing").touch()
     (base / "empty").mkdir(exist_ok=True)
     roles, env = host_roles(base)
     ro, rw = [bus, *read, *shipped("host-commits")], [own]
@@ -284,15 +321,12 @@ def host_commits(base):
     for box in sorted(inbox.parent for inbox in bus.glob("*/inbox.jsonl")):
         rw.append(box)
         ro += ours(f"bus/{box.name}/user", f"bus/{box.name}/user-state")
-    streams = [path for path in sorted(SERVICES.glob("*/stream")) if path.is_dir() and path.resolve() == path]
-    for stream in streams:
-        if (stream / "in").exists():  # a pipe too
-            masks.append(f"{base}/nothing:{stream}/in")
+    sockets, pipes = streams(base)
     checkout = CLAUDE / "_tools/neomoon"
     if (checkout / ".git").exists():
         ro += dict.fromkeys((checkout / ".git", clone_of(checkout)))
     return {
-        "ro": [str(real(path)) for path in ro] + [str(path) for path in streams] + masks,
+        "ro": [str(real(path)) for path in ro] + [str(path) for path in sockets] + masks + pipes,
         "rw": [str(real(path)) for path in rw],
         "network": False,  # neomoon-run reaches the other hosts for it
         "env": env | trial.stand_in(),
@@ -490,14 +524,7 @@ def editor(slot, base):
     """An editor slot. Unlike a role it has all of ~/claude, as its container had, and what else that was given: the user's
     words, the secrets they type, their display and session bus. Not the roles' Claude state. Its packages are read-only."""
     config, home = trial.config(), Path.home()
-    if not (config / "editor").exists():
-        sys.exit(
-            f"no {config}/editor, from which 2.0 runs an editor: `just home` brings it, with v2Trial.enable and neomacs on in "
-            'programs.neomoon (docs/operating.md, "The editor\'s packages")'
-        )
-    packages = (config / "editor").resolve()
-    # as long as the spec names them, also when the home generation that brought them is gone
-    run("nix-store", "--realise", packages, "--add-root", base / "editor")
+    packages = editor_set(base)
     own = SERVICES / slot["service"]
 
     # what the manager's container starts is not to be written; each folder on the way is a mount too, so none can be moved away
@@ -524,21 +551,13 @@ def editor(slot, base):
         ro.append(f"{bus}:/run/neomoon-bus")
         env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/run/neomoon-bus/bus"
 
-    # the words to a role of 2.0 lie outside ~/claude, over the bus's (run.nu, `v2-words-mounts`)
-    files = sorted((config / "roles").glob("*.json"))
-    declared = {file.stem for file in files if trial.manifest(file.stem).get("session", {}).get("v2")}
-    marked = {path.name for path in (V2 / "moved").glob("*")}
-    for role in sorted(declared | marked):
-        for name, kind in (("user", rw), ("user-state", ro)):
-            said, box = V2 / "words" / role / name, SERVICES / "bus" / role / name
-            for folder in (said, box):
-                folder.mkdir(parents=True, exist_ok=True)
-            kind.append(f"{real(said)}:{real(box)}")
+    for kind, mounts in zip((rw, ro), words_of_2_0()):
+        kind += mounts
 
     # what the host's configuration says, as in a container
     shutil.copyfile(editor_slots.screen_file(), base / "screen.json")
     ro.append(f"{base}/screen.json:{editor_slots.MOUNT}")
-    copies = {f"neomoon-roles/{file.name}": file for file in files}
+    copies = {f"neomoon-roles/{file.name}": file for file in sorted((config / "roles").glob("*.json"))}
     copies |= {"claude-config.json": trial.HOST_CONFIG, "claude-agent.json": home / ".config/claude/agent.json"}
     for place, file in copies.items():
         if file.exists():  # a copy: the generation that the file belongs to may be collected
