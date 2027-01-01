@@ -78,6 +78,7 @@ def metrics_db(path):
     con.executescript(neomoon_findings.METRICS_SCHEMA)
     rows = [(n, '{"daemon": "stable"}') for n in ("emacs_freezes", "emacs_cpu_pct", "emacs_rss_mb")]
     rows += [("disk_free_pct", "{}"), ("land_outcome", '{"state": "landed"}')]
+    rows += [("batch_outcome", '{"state": "passed"}'), ("batch_waiting_s", "{}")]
     con.executemany("insert into metrics values (strftime('%s','now'), ?, ?, 1)", rows)
     con.commit()
     con.close()
