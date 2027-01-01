@@ -57,7 +57,8 @@ told once. A full disk or a silent Nix daemon is "could not test": nothing moves
 `home` starts from that commit and goes to the new one.
 
 Only what is `tested` is to be installed. `dev/batch status` says where it stands, `dev/batch changes installed tested`
-what is new. State: `batch.json` and `batch.log` beside the merge queue's spool.
+what is new. State: `batch.state` and `batch.log` in the merge queue's spool.
+The service errwatch tells the mechanic when a merge has waited three hours, once a day.
 
 ## Architecture
 

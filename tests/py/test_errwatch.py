@@ -3,6 +3,7 @@
 import isolate  # noqa: F401, I001
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -616,6 +617,34 @@ class ErrwatchTest(unittest.TestCase):
         self.assertIn("bad", out[0])
         self.assertNotRegex(out[0], r"[\x00-\x1f]")
         self.assertEqual(len(self.scan()), 1)  # taken: the state was saved
+
+    def test_a_merge_that_waits_for_its_test_is_told_once_and_spooled_numbers_come_in(self):
+        repo = self.root / "repo"
+
+        def git(*a, age=0):
+            when = f"@{int(time.time()) - age} +0000"
+            env = {**os.environ, **{f"GIT_{r}_{k}": v for r in ("AUTHOR", "COMMITTER")
+                                    for k, v in (("NAME", "t"), ("EMAIL", "t@t"), ("DATE", when))}}  # fmt: skip
+            subprocess.run(["git", "-C", str(repo), *a], env=env, check=True, capture_output=True)
+
+        repo.mkdir()
+        git("init", "-qb", "main")
+        git("commit", "-qm", "a", "--allow-empty", age=90000)
+        git("branch", "tested")
+        git("commit", "-qm", "b", "--allow-empty", age=3600)
+        queue = self.root / "neomoon/merge-queue"
+        queue.mkdir(parents=True)
+        now = int(time.time())
+        (queue / "metrics.jsonl").write_text(f'[{now}, "batch_s", "{{}}", 7.0]\n[{now}, "other", "{{}}", 1]\nno\n')
+        self.assertEqual(self.scan(), [])
+        self.scan()
+        with sqlite3.connect(Path.home() / "claude/.services/metrics/metrics.sqlite") as con:
+            self.assertEqual(con.execute("select ts, value from metrics where name in ('batch_s', 'other')").fetchall(), [(now, 7.0)])
+        git("commit", "-q", "--amend", "-m", "b", "--allow-empty", age=4 * 3600)
+        self.scan()
+        told = self.scan()
+        self.assertEqual(len(told), 1, told)
+        self.assertRegex(told[0], "mechanic repair.*waited 4 h")
 
     def test_rate_limit_holds(self):
         self.scan()

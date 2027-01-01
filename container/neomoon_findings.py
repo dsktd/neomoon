@@ -6,6 +6,7 @@ Stdlib only. Each checker passes its role name; nothing else differs between the
 As a command, `neomoon_findings.py metric <name> <value> [<key>=<value> ...]` (the `neomoon-metric` shim) records one metric.
 """
 
+import errno
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -130,7 +131,9 @@ def metrics_db():
 
 def record(rows, ts=None, keep_days=90):
     """Append (name, value, labels) ROWS to metrics.sqlite, the one store Grafana's metrics datasource reads;
-    rows of a name older than KEEP_DAYS go. Never raises: a failure is one stderr line per process. Whether they are in."""
+    rows of a name older than KEEP_DAYS go. Where the store cannot be written, as in a role's sandbox, they go to metrics.jsonl in
+    the merge queue's folder, from which the service errwatch takes them. Never raises: a failure is one stderr line per
+    process. Whether they are in the store."""
     global _metrics_failed
     ts = int(ts or time.time())
     try:
@@ -147,6 +150,13 @@ def record(rows, ts=None, keep_days=90):
             con.close()
         return True
     except (OSError, sqlite3.Error, TypeError, ValueError) as e:
+        if isinstance(e, OSError) and e.errno == errno.EROFS:
+            try:
+                with open(os.path.join(services_dir(), "neomoon/merge-queue/metrics.jsonl"), "a") as f:
+                    f.write("".join(json.dumps(row) + "\n" for row in rows))
+                return False
+            except OSError:
+                pass
         if not _metrics_failed:
             print(f"metrics: {e}", file=sys.stderr)
         _metrics_failed = True

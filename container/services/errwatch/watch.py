@@ -58,6 +58,7 @@ def merge_queue():
     return SERVICES / "neomoon/merge-queue"
 RATE = 4  # passes an hour that alarm; each sends the mechanic and the manager one message at most
 KEEP = 30 * 86400
+UNTESTED = 3 * 3600  # a batch takes minutes
 # Noise: what only the user's own input causes (motions at an edge, quit, a failed search, an
 # unbound key, a non-character event read as a character).  Never recorded; old records dropped.
 USER = re.compile(
@@ -796,6 +797,30 @@ def metrics(state, now, seen):
     shared.record(rows, now, keep_days=30)
 
 
+def spooled(state):
+    """Take the numbers that a role's sandbox could not write into the store itself (neomoon_findings.record). Any role
+    can write there: only the names of merges and batches count."""
+    offsets = state.setdefault("offsets", {})
+    lines, offsets["metrics"] = tail(merge_queue() / "metrics.jsonl", offsets.get("metrics", 0))
+    for line in lines:
+        try:
+            ts, name, labels, value = json.loads(line)
+            if re.match(r"(land|gate|batch|elisp)_", name):
+                shared.record([(name, value, json.loads(labels))], ts)
+        except (ValueError, TypeError):
+            pass
+
+
+def untested(state, now):
+    """Tell the mechanic, once a day, of a merge that has waited hours for its test (dev/batch)."""
+    log = subprocess.run(["git", "-C", str(REPO), "log", "--format=%ct", "refs/heads/tested..refs/heads/main"],
+                         capture_output=True, text=True, check=False).stdout.split()  # nothing where nothing is ever tested
+    if log and now - int(log[-1]) > UNTESTED and now - state.get("untested", 0) > 86400:
+        hours = int((now - int(log[-1])) / 3600)
+        if alarm("repair", f"batch: a merge has waited {hours} h for its test: dev/batch status, and batch.log in the merge queue", "mechanic"):
+            state["untested"] = now
+
+
 def scan(now=None):
     now = now or time.time()
     first = not STATE.exists()
@@ -843,7 +868,7 @@ def scan(now=None):
             e["sent_at"] = now
         sent.append(now)
         print(f"{time.strftime('%FT%T')} {len(new)} new errors", flush=True)
-    for step in (lambda: stalls(state, now), lambda: metrics(state, now, seen)):
+    for step in (lambda: stalls(state, now), lambda: metrics(state, now, seen), lambda: spooled(state), lambda: untested(state, now)):
         try:  # a failing extra must not lose the state of the alarms just sent
             step()
         except Exception as e:
