@@ -358,15 +358,62 @@ def disk [dir: path]: nothing -> any {
     try { {path: $dir, avail: ($w.0 | into int), size: ($w.1 | into int)} } catch { null }
 }
 
+# The bytes of memory a container holds, by its cgroup; null when it does not run
+def container-memory [cgroup: any]: nothing -> any {
+    if ($cgroup | default "") == "" { return null }
+    let root = $env.NEOMOON_CGROUP_ROOT? | default /sys/fs/cgroup
+    try { open --raw $"($root)($cgroup)/memory.current" | str trim | into int } catch { null }
+}
+
+# 2.0's sessions (roles, services, editor slots): a unit each, named neomoon-<session>-<hash>.service
+def v2-units []: nothing -> list<record> {
+    let r = ^systemctl --user show --timestamp=unix -p Id,ActiveState,ActiveEnterTimestamp,MemoryCurrent "neomoon-*.service" | complete
+    $r.stdout | split row "\n\n" | each {|block|
+        let p = $block | lines | parse "{k}={v}" | reduce --fold {} {|it, acc| $acc | upsert $it.k $it.v }
+        let name = $p.Id? | default "" | parse --regex '^neomoon-(?<name>.+)-[0-9a-f]{16}\.service$' | get -o 0.name
+        if $name != null {
+            {
+                name: $name, unit: $p.Id, state: $p.ActiveState?
+                started: (try { $p.ActiveEnterTimestamp | str trim --left --char "@" | into int } catch { null })
+                memory: (try { $p.MemoryCurrent | into int } catch { null })
+            }
+        }
+    } | compact
+}
+
+# 2.0 as {ok, generation, checks, error, sessions}, null on a host without it. One program answers for the
+# health of all sessions: when it does not, `error` says so and the units are still listed. It is not
+# asked while there is no generation, as the question would only wait.
+def v2-status []: nothing -> any {
+    let v2 = $env.HOME | path join .local state neomoon-v2
+    let sock = $v2 | path join state neomoon.sock
+    let units = v2-units
+    let asks = ($sock | path exists) and (glob ($v2 | path join generations "*") | is-not-empty)
+    if not $asks and ($units | is-empty) { return null }
+    let r = if $asks { ^python3 -I ($ROOT | path join bin neom-health-ask) $sock | complete }
+    let said = try { $r.stdout | from json } catch { null }
+    let wanted = $said.wanted? | default {}
+    let listed = $units | each {|u| $u | insert health ($wanted | get -o $u.name) }
+    # a wanted session with no unit: it rests, or it cannot be started
+    let unitless = $wanted | columns | where $it not-in ($units | get -o name | default [])
+        | each {|n| {name: $n, unit: null, state: null, started: null, memory: null, health: ($wanted | get $n)} }
+    {
+        ok: $said.ok?, generation: $said.generation?, checks: $said.checks?
+        error: (if $asks and $said == null { last-line $r.stderr | if $in == "" { "an answer that does not read" } else { $in } })
+        sessions: [...$listed ...$unitless]
+    }
+}
+
 # What only the host can see, for `neom doctor` (container/neom-doctor) inside the containers
-# and on the host: one podman call for the containers, one systemctl call for the units, df.
+# and on the host: one podman call for the containers, one systemctl call for the units, df; and for
+# 2.0 one more systemctl call and one question (v2-status).
 def --env write-status [started: int] {
     let now = request now
     let kept = kept-containers
     let cfg = $env.HOME | path join .config claude
-    let fmt = "{{.Name}}\t{{.State.Status}}\t{{if .State.Health}}{{.State.Health.Status}}{{end}}\t{{.Image}}\t{{.State.StartedAt.Unix}}\t{{.RestartCount}}"
+    let fmt = "{{.Name}}\t{{.State.Status}}\t{{if .State.Health}}{{.State.Health.Status}}{{end}}\t{{.Image}}\t{{.State.StartedAt.Unix}}\t{{.RestartCount}}\t{{.State.CgroupPath}}"
     # Missing containers fail the call and are left out of its output: they read as missing below
-    let seen = ^podman inspect --format $fmt ...($kept | get name) | complete | get stdout | lines | each {|l| $l | split row "\t" } | where {|w| ($w | length) == 6 }
+    let seen = ^podman inspect --format $fmt ...($kept | get name) | complete | get stdout | lines | each {|l| $l | split row "\t" } | where {|w| ($w | length) == 7 }
     let images = store json load ($cfg | path join images.json) | default {}
     let actions = store json load ($cfg | path join supervise.json) | default {}
     let containers = $kept | each {|c|
@@ -381,6 +428,7 @@ def --env write-status [started: int] {
             rev: (if $image != null and $image == ($current | get -o image) { $current | get -o rev } else { null })
             started: (try { $w.4 | into int } catch { null })
             restarts: (try { $w.5 | into int } catch { null })
+            memory: (container-memory ($w | get -o 6))
             supervised: ($actions | get -o $c.role | get -o actions | default [] | where {|t| $now - $t < 1800 } | length)
             stopped: ($cfg | path join $"stopped-($c.name)" | path exists)
         }
@@ -398,6 +446,7 @@ def --env write-status [started: int] {
         ts: $now
         host: {pid: $nu.pid, started: $started, root: $ROOT, head: (rev), pin: (pin read | get -o rev), pin_state: $p.state, pin_why: $p.why}
         containers: $containers
+        v2: (v2-status)
         linger: (linger on)
         game: (game)
         cpu: (cpu status ((game).running? == true))

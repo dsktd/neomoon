@@ -12,6 +12,8 @@ printf '%s %s\n' "$name" "$(printf '%s' "$*" | tr '\n' ' ')" >> "$FAKE_LOG"
 
 case "$name" in
     podman)
+        # the host service's status call: the rows of $FAKE_STATE/inspect
+        case "$*" in *CgroupPath*) cat "$FAKE_STATE/inspect" 2>/dev/null || true; exit 0 ;; esac
         # Any role container but the Manager's has its own state, $FAKE_STATE/c-<name>:
         # "<status> <health> <exit code>"; a label hash in label-<name>
         for a in "$@"; do
@@ -156,6 +158,7 @@ case "$name" in
         # systemctl --user <verb> ...: nothing is ever active or described
         case "${2:-}" in
             is-active) exit 1 ;;
+            show) cat "$FAKE_STATE/units-show" 2>/dev/null || true ;;
             # The notify proxy is "up" as soon as its unit is enabled: its socket exists
             enable) case "$*" in *claude-dbus-proxy*) mkdir -p "$XDG_RUNTIME_DIR/homun-bus" && touch "$XDG_RUNTIME_DIR/homun-bus/bus" ;; esac ;;
         esac

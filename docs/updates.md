@@ -146,7 +146,11 @@ mechanic, else the previous image). `--no-gate` is for a caller that checks by i
   `requests/cockpit/`, which only Neomoon's container can write;
 - starts a role container that is missing, stopped or unhealthy (`bin/claude-supervise`, every
   30 s; at the service's start before the image is synced, the editor first), writes the status snapshot for `neom doctor` (`host/status.json`) and checks the filed
-  reports (every 120 s);
+  reports (every 120 s). Of the snapshot, each of `containers` has `started` (epoch seconds) and `memory` (bytes, its
+  cgroup's), and `v2` is what 2.0 runs (null without it): `sessions`, one per role, service or editor slot (`name`,
+  `unit`, `state`, `started`, `memory`, and `health` as 2.0's program answers `{"ask":"health"}`: `alive`, `rests`,
+  `failed`, `reason`), and that answer's `ok`, `generation` and `checks`. A program that does not answer in 3 s leaves
+  `health` and `ok` null and says why in `error`;
 - holds the role containers at the CPU limit (`neom cpu`, `lib/cpu.nu`, at the supervise tick): the chosen
   mode, or `low` while a game runs, which it looks for itself where `programs.neomoon.games` is on (`lib/games.nu`);
 - turns on lingering for its user at its start (`lib/linger.nu`), without which systemd ends the containers at the

@@ -78,6 +78,49 @@ for k in '"host":{"pid":' '"name":"claude-manager"' '"name":"claude-emacs"' '"un
 done
 ok "first pass: the status snapshot names the host service, the containers, the units and the disk"
 
+# --- memory per container, and 2.0's sessions; a program that hangs empties nothing else ---
+mkdir -p "$tmp/cgroup/m"; echo 4096 > "$tmp/cgroup/m/memory.current"
+printf 'claude-manager\trunning\thealthy\timg\t100\t0\t/m\n' > "$tmp/state/inspect"
+printf 'Id=neomoon-host.service\nActiveState=active\n\nId=neomoon-mechanic-0123456789abcdef.service\nActiveState=active\nActiveEnterTimestamp=@200\nMemoryCurrent=8192\n' > "$tmp/state/units-show"
+v2=$home/.local/state/neomoon-v2; mkdir -p "$v2/state" "$v2/generations/1"
+cat > "$tmp/health.py" <<'EOF'
+import socket, sys
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[1])
+server.listen()
+kept = []
+while True:
+    conn = server.accept()[0]
+    kept.append(conn)
+    if len(sys.argv) > 2:
+        conn.recv(100)
+        conn.sendall(sys.argv[2].encode() + b"\n")
+        conn.close()
+EOF
+serve() { # serve [<answer>]: 2.0's program, which hangs without one
+	rm -f "$v2/state/neomoon.sock"
+	python3 -I "$tmp/health.py" "$v2/state/neomoon.sock" "$@" & health=$!
+	n=0; while [ ! -S "$v2/state/neomoon.sock" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+}
+status() { NEOMOON_CGROUP_ROOT="$tmp/cgroup"; export NEOMOON_CGROUP_ROOT; once; unset NEOMOON_CGROUP_ROOT; }
+said() { grep -qF "$1" "$host/status.json" || fail "status.json lacks $1: $(cat "$host/status.json")"; }
+seen='"name":"mechanic","unit":"neomoon-mechanic-0123456789abcdef.service","state":"active","started":200,"memory":8192'
+serve '{"generation":"1","ok":true,"checks":{},"wanted":{"mechanic":{"alive":true,"failed":0},"errwatch":{"alive":false,"failed":3}}}'
+status; kill "$health"
+said '"started":100,"restarts":0,"memory":4096'
+said "\"v2\":{\"ok\":true,\"generation\":\"1\",\"checks\":{},\"error\":null"
+said "$seen,\"health\":{\"alive\":true,\"failed\":0}}"
+said '"name":"errwatch","unit":null,"state":null,"started":null,"memory":null,"health":{"alive":false,"failed":3}}'
+serve; begun=$(now); status; kill "$health"
+[ "$(($(now) - begun))" -lt 30 ] || fail "a hung program held the round"
+said '"memory":4096'
+said '"v2":{"ok":null'
+said '"error":"no answer: timed out"'
+said "$seen,\"health\":null}"
+rm -r "$v2" "$tmp/state/inspect" "$tmp/state/units-show"
+status; said '"v2":null'
+ok "status: memory per container, 2.0's sessions with their health; a hung program leaves the rest"
+
 # --- the iroh node's LAN addresses: written while remote.iroh_port is set, else removed ---
 printf '#!/bin/sh\necho %s\n' "'[{\"ifname\":\"eth0\",\"flags\":[\"UP\",\"LOWER_UP\"],\"addr_info\":[{\"family\":\"inet\",\"local\":\"192.0.2.10\",\"scope\":\"global\"}]}]'" > "$tmp/bin/ip"
 chmod +x "$tmp/bin/ip"

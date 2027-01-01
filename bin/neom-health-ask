@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""neom-health-ask <socket>: ask 2.0's program for its health and print its one-line answer. It is given up on
+after 3 s, so that one that hangs holds its asker (bin/neom-host) no longer."""
+
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX) as conn:
+    conn.settimeout(3)
+    try:
+        conn.connect(sys.argv[1])
+        conn.sendall(b'{"ask":"health"}\n')
+        answer = conn.makefile("rb").readline()
+    except OSError as error:
+        sys.exit(f"no answer: {error}")
+sys.stdout.buffer.write(answer)
