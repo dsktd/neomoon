@@ -441,6 +441,8 @@ def mechanic(base):
             voice if voice.exists() else guide / "identity.md",
             guide / "CLAUDE.md",
             LAUNCHER / "container/playbook.md",
+            # the rules for changing Neomoon; a host without the checkout has nothing to change
+            *(f for f in [CLAUDE / "_tools/neomoon/AGENTS.md"] if f.exists()),
             HERE / "operator.md",
         ],
         # the gauge's other checks read what is not in here

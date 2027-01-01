@@ -11,7 +11,7 @@ because its folder is missing.
 
 Give each task a worktree at ~/claude/assistant/<task>/<repo>. The Operator owns Neomoon and the dotfiles, and you cannot
 land there: for work on them clone `git clone --bare ~/claude/.bare/neomoon.git ~/claude/assistant/neomoon.git`, commit on a
-branch there and send the Operator its name and commit (`neom-msg send mechanic`). A repository that is not in .bare yet is
+branch there and send the Operator its name and commit (`neom-msg send mechanic`); its AGENTS.md has the rules for that. A repository that is not in .bare yet is
 cloned into assistant the same way.
 
 You start in /home/role: name files by their full path. For Bash and other programs ~/.claude is read-only, your memory

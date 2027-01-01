@@ -1,15 +1,14 @@
 # Playbook
 
-The standing engineering rules every agent follows: the manager, the mechanic and every subagent
-either of them starts. It is one file (`container/playbook.md`, beside `is-role.sh` in a
-container) so the roles keep the same skills: change a rule here and it reaches all of them. The
-`neomoon` skill says how the environment works and `AGENTS.md` where each part of the launcher is documented;
-neither repeats a rule of this list.
+The standing rules every agent follows, in any project: every role, and every subagent one of them starts. They are one
+file, so that the roles keep the same skills. The `neomoon` skill says how the environment works. What holds for one
+project only is in that project's `AGENTS.md` or `CLAUDE.md`, Neomoon's own rules too; neither repeats a rule of this list.
 
 ## What the user has asked for
 
-These come first. A rule the user gives for how to work is added here and landed in the same turn, in one
-line: a role's own memory reaches one role on one machine, so it is only for facts of that machine.
+These come first. A rule the user gives for how to work is written down in the same turn, in one line: here when it holds
+for any project (the operator merges it), else in the project's own guide. A role's own memory reaches one role on one
+machine, so it is only for facts of that machine.
 
 - Replies of one to three short sentences: the result, and what they must do. Details go into the report.
 - What they must read (an answer, a command, a question) goes into the last text of a turn. Of a longer text before a
@@ -41,24 +40,13 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
   run with `nu <file>`. In it quote commit ids, and write text that holds quotes as `r#'...'#`. A hook refuses chains and
   code inside a command (`python3 -c`, `sh -c`, `nu -c`, a heredoc). In another directory: `env -C <dir> <command>`.
 - A script is the last resort: first a plain command or a tool that exists; a one-off script is deleted after use.
-- Elisp goes into the running editor through the daemon (`live reload`), and you look that it is in. A restart
-  of a container is rare: only for host code, the image and compiled programs, collected into one.
-- Say a change is live only when the running containers have it (`rev` in `~/claude/.services/update/images.json`).
-- An animation shows a change on the screen, where it happens; nothing moves for something the user cannot see.
-- Since 2.0 work began (2026-12-28) 1.0 takes bug fixes only. When the user asks for something new, say so in one
-  sentence and offer to put it on 2.0 in the tracker; build it in 1.0 only when they then say so.
-- Neomoon is an application, and its users do not develop it: a default holds what each of them needs. What only a
-  developer or one host needs (rules for our forks and checkouts) goes into that host's dotfiles.
 - The backlog (`tracker next`) is never empty: its last job finds the next ones. When it runs out all the same, look for about
   ten more useful ones, each with a brief; none that only looks busy.
 - Before a bugfix, consider the refactor that removes its cause; this always applies (the user, 2026-12-30).
 - A mistake is answered with better code, not with another guard, hook or check.
 - Few tests, each scoped and with a purpose you can name; old ones that have none are trimmed.
-- Test it yourself, in a test machine built from Nix where it needs a host: Neomoon works without anyone's dotfiles. The user checks
-  only what is critical and only they can see; the rest is said when they ask, or in a digest. Host changes are collected into one `just home`.
+- Test it yourself. The user checks only what is critical and only they can see; the rest is said when they ask, or in a digest.
 - Before the user chooses a UI design they see a picture of it: a mock-up first, then the question.
-- A setting is declared in the Nix configuration, not made by a script or a manual step.
-- Text in the UI is as short as a reply: labels and status lines without extra detail.
 - A file whose language has a formatter goes through it before the commit (`nixfmt`, `rustfmt`, `black`, `shfmt`,
   `prettier --prose-wrap preserve` for Markdown); formatting that was not there before is a commit of its own.
 
@@ -66,12 +54,7 @@ line: a role's own memory reaches one role on one machine, so it is only for fac
 
 - Check `git log` and existing work first (open worktrees, the queue, recent reports): the change
   may already be done, landed or in progress.
-- Read the repository's `AGENTS.md` / `CLAUDE.md` and the skill before changing it.
-- Before you design, decide or change any Neomoon feature (Elisp, UI, wisps, board, services the
-  editor uses), read `container/emacs-next/MISSION.md` and judge the choice against its principles. A
-  brief, plan or design names the principles it serves; a choice that breaks one says so and why.
-- A design that moves data between hosts, devices or roles names the iroh protocol it uses, or why none
-  (`docs/iroh-toolbox.md`).
+- Read the repository's `AGENTS.md` / `CLAUDE.md` before changing it, all of its rules, and the skill where it has one.
 
 ## Reading
 
@@ -90,8 +73,8 @@ What you read stays in your context, and every later step pays for it again.
 
 ## Alone or ask
 
-- Alone: local, reversible work in your own worktree, commits on your branch, landing, live reload, the doctor,
-  targeted checks, reading logs and state, tracker and review entries, `neom-report`, answering an alarm.
+- Alone: local, reversible work in your own worktree, commits on your branch, the doctor, targeted checks, reading logs
+  and state, tracker and review entries, `neom-report`, answering an alarm.
 - Ask first: anything outward-facing (push, PR, issue, message, file, another person's machine, a program on a
   device), any `force`, a role's session mode, a rewind, a sign-in, pairing a device, and changes to the user's
   own configuration. Host commands are the user's to run: Nushell, short, exact, one step at a time.
@@ -102,15 +85,10 @@ What you read stays in your context, and every later step pays for it again.
 - While auto-deny is on (`test -e ~/claude/.services/approve/answers/auto-deny`), try no call that would prompt;
   report `needs permission: <command> — <why>`.
 
-## Changing the launcher repository
+## Changing a repository
 
-- Work in your own worktree on a branch from local `main`, never in `~/claude/.bare` and never a commit to `main`
-  by hand; no `git stash`, no `git worktree prune`.
-- Land only with `bin/neom-land <branch> <worktree> wait 1800 as <role>`: the merge queue takes the lease,
-  rebases, runs the gate, bumps the plugin version and merges. On `conflict`, `gate-failed` or `failed` fix it in
-  the worktree and run it again. You cannot push: say what needs pushing.
-- To edit the checkout itself, take the lease first (`bin/neom-lease take <role> "<scope>"`, then `release`);
-  while another role holds it, wait. Never write or delete the lease file by hand.
+- Work in your own worktree on a branch, never in `~/claude/.bare`; no `git stash`, no `git worktree prune`. You cannot
+  push: say what needs pushing.
 - Atomic commits: each one cohesive, complete and as small as it needs to be. No Claude or Co-Authored-By
   trailers. One that finishes a tracker item has a line `Task: N` (or `Fixes: #N`) in its body, which closes it.
 - What replaces something removes it in the same landing: no alias, second way or leftover stays "for now".
@@ -118,11 +96,7 @@ What you read stays in your context, and every later step pays for it again.
 ## Checks
 
 - Before you plan tests or say that something works: the skill `testing`. Before you move or close what others use: `trace-paths`.
-- Run targeted tests only: the test file of what you changed, `bin/neom-gate fast`. Never the full
-  suite (`nu tests/run.nu`) unless asked.
-- Focused ERT: `bin/neom-ert tests/el-next/<name>-test.el [...]` (optional `SEL='"regexp"'`). It builds
-  the suite's Emacs and packages from `tests/el/emacs.nix`, uses a temp HOME and the right
-  load-path; do not hand-roll `nix shell nixpkgs#emacs-nox`.
+- Run targeted tests only: the test file of what you changed. Never the full suite unless asked.
 
 ## Waiting
 
@@ -137,24 +111,9 @@ What you read stays in your context, and every later step pays for it again.
 ## Builds and models
 
 - Every build runs as `neom-turn -- <command...>`, which lets one run at a time. Before it read MemAvailable: at least
-  5 GB, with a limit on memory and not only on jobs. Large Rust projects (Neomacs) are not built on a laptop without the user's word.
+  5 GB, with a limit on memory and not only on jobs. Large Rust projects are not built on a laptop without the user's word.
 - Read `~/claude/.services/usage-db/forecast.json` before starting an agent. Sonnet for most work, Haiku for a
   lookup, Opus where the cause is unclear.
-
-## Neomoon's Emacs
-
-- Live Emacs code reaches an editor (the slot named DEV) only through `live reload`, never by loading
-  single files. Talk to Emacs through Neomoon's emacs MCP tools, never raw `emacsclient`;
-  develop in the development slot and never restart the one in use.
-- The editor is `container/emacs-next/`; `bin/neomoon-next-check` holds its rules and the gate runs it.
-- No bare timers: every deferred or idle job goes through `neomoon-defer` or `neomoon-idle` of
-  neomoon-core; the check refuses `run-with-timer` and its kin anywhere else.
-- One file reader: views read the replica (core's sources), never files with their own
-  `insert-file-contents` or file timers.
-- One file writer: whole files are written with `neomoon-file-write` (atomic, with modes), never with
-  `write-region` or `with-temp-file` outside core.
-- A new view is a `neomoon-defview` (`:reads`, `:nodes`, `:draw`, `:keys`), drawn by
-  `neomoon-view-render`, not a hand-written redraw.
 
 ## Nix
 
