@@ -13,7 +13,8 @@ const TAGS_COLUMN: usize = 77;
 /// The place of a NEXT entry with no ORDER: after every other.
 const UNORDERED: i64 = 1_000_000;
 /// What a tracker file that does not exist yet, or its archive, starts with.
-pub const HEADER: &str = "#+TODO: TODO NEXT DOING WAIT | DONE DROP\n#+STARTUP: overview logdrawer\n";
+pub const HEADER: &str =
+    "#+TODO: TODO NEXT DOING WAIT | DONE DROP\n#+STARTUP: overview logdrawer\n";
 
 pub struct Doc {
     lines: Vec<String>,
@@ -77,7 +78,10 @@ fn property(line: &str) -> Option<(&str, &str, usize)> {
     let colon = rest.find(':')?;
     let key = &rest[..colon];
     let value = &rest[colon + 1..];
-    if key.is_empty() || key.contains(char::is_whitespace) || !(value.is_empty() || value.starts_with([' ', '\t'])) {
+    if key.is_empty()
+        || key.contains(char::is_whitespace)
+        || !(value.is_empty() || value.starts_with([' ', '\t']))
+    {
         return None;
     }
     let value = value.trim_start();
@@ -289,10 +293,9 @@ impl Doc {
         let mut title_end = end;
         if token.len() >= 3 && token.starts_with(':') && token.ends_with(':') {
             let names: Vec<&str> = token[1..token.len() - 1].split(':').collect();
-            if names
-                .iter()
-                .all(|n| !n.is_empty() && n.chars().all(|c| c.is_alphanumeric() || "_@#%".contains(c)))
-            {
+            if names.iter().all(|n| {
+                !n.is_empty() && n.chars().all(|c| c.is_alphanumeric() || "_@#%".contains(c))
+            }) {
                 tags = names.iter().map(|n| (*n).to_owned()).collect();
                 title_end = line[..at + word].trim_end().len().max(at);
             }
@@ -384,9 +387,8 @@ impl Doc {
                 (meta.after, meta.after + 1)
             }
         };
-        let found = (open + 1..close).find(|j| {
-            property(&self.lines[*j]).is_some_and(|(k, ..)| k.eq_ignore_ascii_case(key))
-        });
+        let found = (open + 1..close)
+            .find(|j| property(&self.lines[*j]).is_some_and(|(k, ..)| k.eq_ignore_ascii_case(key)));
         match found {
             Some(j) => {
                 let line = &self.lines[j];
@@ -534,7 +536,10 @@ impl Doc {
                 .find(|j| self.lines[*j].trim_start().starts_with("- "))
                 .unwrap_or(close);
             let text = self.lines[at + 1..stop].join("\n");
-            notes.push((time.to_owned(), dedent(text.trim_end_matches([' ', '\t', '\n', '\r']))));
+            notes.push((
+                time.to_owned(),
+                dedent(text.trim_end_matches([' ', '\t', '\n', '\r'])),
+            ));
             at = stop;
         }
         notes
@@ -681,7 +686,11 @@ impl Doc {
             format!("{pad}:END:"),
         ];
         for line in body.map_or(Vec::new(), |b| b.split('\n').collect()) {
-            block.push(if line.is_empty() { String::new() } else { format!("{pad}{line}") });
+            block.push(if line.is_empty() {
+                String::new()
+            } else {
+                format!("{pad}{line}")
+            });
         }
         self.insert(at, block);
         Ok(id)
@@ -750,7 +759,9 @@ impl Doc {
     ) {
         let Some(j) = self.meta(i).plan else { return };
         let line = &self.lines[j];
-        let Some(from) = line.find("CLOSED: ") else { return };
+        let Some(from) = line.find("CLOSED: ") else {
+            return;
+        };
         let to = line[from..]
             .find(']')
             .map_or(line.len(), |n| skip_blanks(line, from + n + 1));
@@ -775,7 +786,10 @@ impl Doc {
         let at = match (after..end).find(|j| self.lines[*j].trim() == ":LOGBOOK:") {
             Some(open) => open + 1,
             None => {
-                self.insert(after, vec![format!("{pad}:LOGBOOK:"), format!("{pad}:END:")]);
+                self.insert(
+                    after,
+                    vec![format!("{pad}:LOGBOOK:"), format!("{pad}:END:")],
+                );
                 after + 1
             }
         };
@@ -783,7 +797,11 @@ impl Doc {
         let pad = " ".repeat(line.len() - line.trim_start().len());
         let mut block = vec![format!("{pad}- Note taken on {} \\\\", stamp)];
         for line in text.split('\n') {
-            block.push(if line.is_empty() { String::new() } else { format!("{pad}  {line}") });
+            block.push(if line.is_empty() {
+                String::new()
+            } else {
+                format!("{pad}  {line}")
+            });
         }
         self.insert(at, block);
         Ok(())
@@ -804,7 +822,11 @@ impl Doc {
                 let line = &self.lines[i];
                 self.lines[i] = match head.priority {
                     Some((a, b)) => format!("{}[#{letter}]{}", &line[..a], &line[b..]),
-                    None => format!("{}[#{letter}] {}", &line[..head.title.0], &line[head.title.0..]),
+                    None => format!(
+                        "{}[#{letter}] {}",
+                        &line[..head.title.0],
+                        &line[head.title.0..]
+                    ),
                 };
             }
             "TITLE" => {
@@ -847,7 +869,11 @@ impl Doc {
         id: u64,
         place: &str,
     ) -> Result<()> {
-        let ids: Vec<u64> = self.queue().into_iter().filter_map(|i| self.id_of(i)).collect();
+        let ids: Vec<u64> = self
+            .queue()
+            .into_iter()
+            .filter_map(|i| self.id_of(i))
+            .collect();
         let at = ids
             .iter()
             .position(|x| *x == id)
@@ -993,7 +1019,10 @@ impl Doc {
             ("queue", text("QUEUE")),
             ("workspace", text("WORKSPACE")),
             ("milestone", text("MILESTONE")),
-            ("order", self.order(i).map_or("null".into(), |n| n.to_string())),
+            (
+                "order",
+                self.order(i).map_or("null".into(), |n| n.to_string()),
+            ),
             ("agent", text("AGENT")),
             ("brief", brief),
             ("model", text("MODEL")),
@@ -1066,14 +1095,27 @@ mod tests {
         let d = doc();
         let ids = |s| {
             let list = d.list_json(s, None, None, None);
-            list.split("{\"id\":").skip(1).map(|e| e.split(',').next().unwrap().to_owned()).collect::<Vec<_>>()
+            list.split("{\"id\":")
+                .skip(1)
+                .map(|e| e.split(',').next().unwrap().to_owned())
+                .collect::<Vec<_>>()
         };
         assert_eq!(ids(None), ["1", "3", "2", "5"]);
         assert_eq!(ids(Some("open")), ["3", "2", "5"]);
         assert_eq!(ids(Some("closed")), ["1"]);
         assert_eq!(ids(Some("next")), ["5"]);
-        assert_eq!(d.list_json(None, Some("x"), None, None).matches("\"id\"").count(), 1);
-        assert_eq!(d.list_json(None, None, Some("repob"), None).matches("\"id\"").count(), 1);
+        assert_eq!(
+            d.list_json(None, Some("x"), None, None)
+                .matches("\"id\"")
+                .count(),
+            1
+        );
+        assert_eq!(
+            d.list_json(None, None, Some("repob"), None)
+                .matches("\"id\"")
+                .count(),
+            1
+        );
         assert_eq!(
             d.list_json(None, None, None, Some(1)),
             "[{\"id\":1,\"state\":\"DONE\",\"priority\":\"C\",\"title\":\"Old thing\",\"repo\":\"repoa\",\
@@ -1082,13 +1124,19 @@ mod tests {
              \"go\":false,\"created\":\"[2026-01-01 Thu 09:00]\",\"closed\":\"[2026-01-02 Fri 10:00]\"}]"
         );
         let child = d.list_json(None, None, None, Some(3));
-        assert!(child.contains("\"repo\":\"repoa\",\"parent\":1,"), "{child}");
+        assert!(
+            child.contains("\"repo\":\"repoa\",\"parent\":1,"),
+            "{child}"
+        );
     }
 
     #[test]
     fn show_has_body_notes_and_children() {
         let shown = doc().show_json(1).unwrap();
-        assert!(shown.contains("\"body\":\"Body line one.\\n\\nBody line two.\""), "{shown}");
+        assert!(
+            shown.contains("\"body\":\"Body line one.\\n\\nBody line two.\""),
+            "{shown}"
+        );
         // A note ends at the next bullet, a sub bullet included
         assert!(shown.contains(
             "\"notes\":[{\"time\":\"[2026-01-02 Fri 10:00]\",\"text\":\"closed it\"},\
@@ -1104,7 +1152,16 @@ mod tests {
         let mut d = doc();
         let tags = vec!["a".to_owned(), "b".to_owned()];
         let id = d
-            .add(7, "repoa", "New one", Some("one\n\ntwo"), Some("b"), &tags, None, STAMP)
+            .add(
+                7,
+                "repoa",
+                "New one",
+                Some("one\n\ntwo"),
+                Some("b"),
+                &tags,
+                None,
+                STAMP,
+            )
             .unwrap();
         assert_eq!(id, 8);
         let block = "** TODO [#B] New one {}:a:b:
@@ -1117,14 +1174,27 @@ mod tests {
    two
 "
         .replace("{}", &" ".repeat(51));
-        assert_eq!(d.text(), SAMPLE.replace("* repob\n", &format!("{block}* repob\n")));
+        assert_eq!(
+            d.text(),
+            SAMPLE.replace("* repob\n", &format!("{block}* repob\n"))
+        );
         assert_eq!(block.lines().next().unwrap().len(), 77);
         // A sub-issue goes into its parent's subtree, one level down; a new repo ends the file
-        let sub = d.add(0, "", "Sub", None, None, &[], Some(2), STAMP).unwrap();
-        assert!(d.text().contains("text\n*** TODO Sub\n    :PROPERTIES:\n    :ID:       9\n"), "{sub}");
-        d.add(0, "repoc", "T", None, None, &[], None, STAMP).unwrap();
+        let sub = d
+            .add(0, "", "Sub", None, None, &[], Some(2), STAMP)
+            .unwrap();
+        assert!(
+            d.text()
+                .contains("text\n*** TODO Sub\n    :PROPERTIES:\n    :ID:       9\n"),
+            "{sub}"
+        );
+        d.add(0, "repoc", "T", None, None, &[], None, STAMP)
+            .unwrap();
         assert!(d.text().ends_with("* repoc\n** TODO T\n   :PROPERTIES:\n   :ID:       10\n   :CREATED:  [2026-12-12 Sat 15:00]\n   :END:\n"));
-        assert!(d.add(0, "repoa", "T", None, Some("z"), &[], None, STAMP).is_err());
+        assert!(
+            d.add(0, "repoa", "T", None, Some("z"), &[], None, STAMP)
+                .is_err()
+        );
     }
 
     #[test]
@@ -1143,14 +1213,23 @@ mod tests {
             d.text(),
             SAMPLE
                 .replace("** TODO Second\n", "** NEXT Second\n")
-                .replace("   :OWNER:    manager\n", "   :OWNER:    manager\n   :ORDER:    2\n")
+                .replace(
+                    "   :OWNER:    manager\n",
+                    "   :OWNER:    manager\n   :ORDER:    2\n"
+                )
         );
         // Reopening a closed entry drops its CLOSED line
         d.set_state(1, "doing", STAMP).unwrap();
-        assert!(d.text().contains("** DOING [#C] Old thing  :x:\n   :PROPERTIES:"));
+        assert!(
+            d.text()
+                .contains("** DOING [#C] Old thing  :x:\n   :PROPERTIES:")
+        );
         // Leaving NEXT drops the ORDER
         d.set_state(5, "wait", STAMP).unwrap();
-        assert!(d.text().ends_with("** WAIT [#A] Queue one\n   :PROPERTIES:\n   :ID:       5\n   :END:\n"));
+        assert!(
+            d.text()
+                .ends_with("** WAIT [#A] Queue one\n   :PROPERTIES:\n   :ID:       5\n   :END:\n")
+        );
         assert!(d.set_state(2, "bogus", STAMP).is_err());
     }
 
@@ -1192,7 +1271,12 @@ mod tests {
         d.tag(1, "del", "x").unwrap();
         let text = d.text();
         assert!(text.contains("** DONE [#B] Older\n"));
-        assert!(text.contains(":r:q:\n") && text.lines().any(|l| l.starts_with("** TODO [#A] Renamed") && l.len() == 77));
+        assert!(
+            text.contains(":r:q:\n")
+                && text
+                    .lines()
+                    .any(|l| l.starts_with("** TODO [#A] Renamed") && l.len() == 77)
+        );
         assert!(d.set(2, "priority", "x").is_err() && d.tag(2, "flip", "q").is_err());
     }
 
@@ -1201,7 +1285,12 @@ mod tests {
         let mut d = doc();
         d.set_state(2, "next", STAMP).unwrap();
         d.set_state(3, "next", STAMP).unwrap();
-        let order = |d: &Doc| d.queue().into_iter().filter_map(|i| d.id_of(i)).collect::<Vec<_>>();
+        let order = |d: &Doc| {
+            d.queue()
+                .into_iter()
+                .filter_map(|i| d.id_of(i))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(order(&d), [5, 2, 3]);
         d.move_to(3, "top").unwrap();
         assert_eq!(order(&d), [3, 5, 2]);
@@ -1226,7 +1315,10 @@ mod tests {
         assert_eq!(moved.len(), 1);
         assert_eq!((moved[0].0, moved[0].1.as_str()), (Some(1), "repoa"));
         let cut = SAMPLE.find("** DONE").unwrap()..SAMPLE.find("** TODO Second").unwrap();
-        assert_eq!(d.text(), format!("{}{}", &SAMPLE[..cut.start], &SAMPLE[cut.end..]));
+        assert_eq!(
+            d.text(),
+            format!("{}{}", &SAMPLE[..cut.start], &SAMPLE[cut.end..])
+        );
         let mut archive = Doc::parse(HEADER);
         archive.paste(moved);
         assert_eq!(archive.text(), format!("{HEADER}* repoa\n{}", &SAMPLE[cut]));
@@ -1237,6 +1329,9 @@ mod tests {
 
     #[test]
     fn link_names_the_project() {
-        assert_eq!(doc().link(3).unwrap(), ("repoa".into(), "child".into(), String::new()));
+        assert_eq!(
+            doc().link(3).unwrap(),
+            ("repoa".into(), "child".into(), String::new())
+        );
     }
 }
