@@ -1269,13 +1269,14 @@ def role-names [role: string]: nothing -> list<string> {
     [$agent $own (roles load | get -o $role | get -o name) $role] | compact --empty | uniq --ignore-case
 }
 
-# Those of KNOWN, each with its `names`, that the user means by WORD: by a name in any case, the start of one, or one letter off
-def called [word: string, known: list<record>]: nothing -> list<record> {
+# Those of KNOWN, each with its `names`, that the user means by WORD: by a name in any case or the start of one; with --near
+# also one letter off, which is no basis to stop something
+def called [word: string, known: list<record>, --near]: nothing -> list<record> {
     let want = $word | str trim | str lowercase
     let tests = [
         {|n| $n == $want }
         {|n| $want != "" and ($n | str starts-with $want) }
-        {|n| ($want | str length) >= 4 and ($n | str distance $want) == 1 }
+        {|n| $near and ($want | str length) >= 4 and ($n | str distance $want) == 1 }
     ]
     for t in $tests {
         let hits = $known | where {|k| $k.names | str lowercase | any $t }
@@ -1287,7 +1288,7 @@ def called [word: string, known: list<record>]: nothing -> list<record> {
 # The role with a session that the user means by WORD
 def role-called [word: string]: nothing -> string {
     let known = talk-roles | each {|r| {role: $r, names: (role-names $r)} }
-    let hits = called $word $known
+    let hits = called --near $word $known
     if ($hits | length) == 1 { return $hits.0.role }
     usage-fail $"($word): which role? One of: ($known.names | each { str join ' / ' } | str join ', ')"
 }

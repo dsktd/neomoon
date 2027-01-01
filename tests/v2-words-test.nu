@@ -172,6 +172,8 @@ esac
     rm ($dir | path join dies)
     print "ok   one that ends at once goes back to the version before"
     assert equal (do $said_of restart mechanic).calls ["trial mechanic start 10"]
+    let typo = do $said_of stop mechanik
+    assert ($typo.exit_code != 0 and $typo.calls == []) $"a name one letter off: ($typo)"
     let back = do $said_of undo mechanic
     assert equal [$back.exit_code $back.calls] [0 ["trial mechanic start 1"]] $back.stderr
     assert ((do $said_of undo mechanic).stderr has "no good version before")
