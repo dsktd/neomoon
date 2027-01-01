@@ -35,10 +35,9 @@
 #   - wakes an idle mechanic that has queued items (its NEXT tracker entries): one `queue-next` alarm naming the next
 #     item's id, at most every $MECHANIC_QUEUE_INTERVAL seconds (1800), only when its session has been quiet
 #     $MECHANIC_QUEUE_IDLE seconds (300) or is gone (watch-queue holds the time of the last one).
-#   - once a day runs the build-output clean in the background (hygiene(), below; not in `once`), and likewise
-#     the nightly ERT sweep (bin/neom-ert-nightly: every test file singly, nice, metrics, one alarm per
-#     file that passed the night before; ert_nightly(), below) and the gauge (gauge(), below: silent when
-#     green, one `repair` wake when it finds something).
+#   - once a day runs the nightly ERT sweep in the background (bin/neom-ert-nightly: every test file singly, nice,
+#     metrics, one alarm per file that passed the night before; ert_nightly(), below; not in `once`), and likewise
+#     the gauge (gauge(), below: silent when green, one `repair` wake when it finds something).
 #   - answers every <dir>/hello/<id> (container/request-update.sh's, before it ends the Manager)
 #     once with <id>.reply {"role","rev","lease","session_age"}: the launcher checkout's commit, the
 #     repair lease's holder (null when free) and the age in seconds of this session's heartbeat
@@ -50,7 +49,6 @@
 # mtime is the start of the watch that holds it; each start is one line in the log.
 #   watch        run until killed
 #   watch once   one pass, then exit (tests)
-#   watch hygiene   the daily clean's step alone, waiting for it (tests)
 #   watch ert       the nightly ERT sweep's step alone, waiting for it (tests)
 #   watch gauge     the daily gauge's step alone, waiting for it (tests)
 # <dir> is ${MECHANIC_DIR:-~/claude/.services/mechanic}. All times are file mtimes.
@@ -202,23 +200,8 @@ queue_next() {
 	post "$body" && touch "$dir/watch-queue"
 }
 
-# Once a day (${MECHANIC_HYGIENE_INTERVAL:-86400} s, stamp watch-hygiene) the build-output clean,
-# bin/claude-disk-hygiene clean --apply (orphaned or idle build dirs; it skips dirty, busy and
-# recent ones), in the background so it never delays a wake. Its output (each deletion with its
-# size) goes to <dir>/hygiene.log, kept under 1 MB (a full log moves to hygiene.log.1).
-hygiene() {
-	last=$(age "$dir/watch-hygiene") && [ "$last" -lt "${MECHANIC_HYGIENE_INTERVAL:-86400}" ] && return 0
-	touch "$dir/watch-hygiene"
-	log="$dir/hygiene.log"
-	[ "$(wc -c <"$log" 2>/dev/null || echo 0)" -lt 1048576 ] || mv -f "$log" "$log.1"
-	(
-		echo "$(date +%s) hygiene: clean --apply"
-		${MECHANIC_HYGIENE_CMD:-python3 "$tools/claude-disk-hygiene" clean --apply}
-	) >>"$log" 2>&1 9>&- &
-}
-
 # Once a day (${MECHANIC_ERT_INTERVAL:-86400} s, stamp watch-ert) the ERT sweep, in the background, niced by the
-# script itself; output to <dir>/ert-nightly.log (kept under 1 MB like hygiene.log).
+# script itself; output to <dir>/ert-nightly.log, kept under 1 MB (a full log moves to ert-nightly.log.1).
 ert_nightly() {
 	[ -n "${MECHANIC_ERT_CMD:-}" ] || [ -d "$checkout/bin" ] || return 0 # installed code does not change by itself
 	last=$(age "$dir/watch-ert") && [ "$last" -lt "${MECHANIC_ERT_INTERVAL:-86400}" ] && return 0
@@ -233,7 +216,7 @@ ert_nightly() {
 
 # Once a day (${MECHANIC_GAUGE_INTERVAL:-86400} s, stamp watch-gauge) the gauge, in the background: it logs its
 # run in <dir>/runs.jsonl and wakes the mechanic only when it finds something; output to <dir>/gauge.log (kept
-# under 1 MB like hygiene.log). Not within 30 minutes of the Manager's boot or the host's resume, when heartbeats
+# under 1 MB like ert-nightly.log). Not within 30 minutes of the Manager's boot or the host's resume, when heartbeats
 # and usage samples are still old.
 gauge() {
 	last=$(age "$dir/watch-gauge") && [ "$last" -lt "${MECHANIC_GAUGE_INTERVAL:-86400}" ] && return 0
@@ -271,11 +254,6 @@ hello() {
 	done
 }
 
-if [ "${1:-}" = hygiene ]; then
-	hygiene
-	wait
-	exit 0
-fi
 if [ "${1:-}" = ert ]; then
 	ert_nightly
 	wait
@@ -306,7 +284,6 @@ while :; do
 	takeover
 	queue_next
 	[ "${1:-}" != once ] || exit 0
-	hygiene
 	ert_nightly
 	gauge
 	sh /opt/neomoon/role-recycle mechanic "${MECHANIC_IDLE:-600}"

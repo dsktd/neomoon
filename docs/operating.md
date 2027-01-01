@@ -476,6 +476,13 @@ the host's. The doctor has one row `engine.<socket>` for each `docker.sock` or `
 live mount, `ok` when `GET /_ping` over the socket answers `OK` within 3 s and `fail` when it does
 not (the unit is down or the socket is stale: `systemctl --user status` of the unit on the host).
 
+## The daily clean
+
+The host's user timer `neomoon-clean` runs `claude-disk-hygiene clean --apply` once a day, at low CPU and IO priority;
+a machine that was off catches up. It removes cargo build dirs under `~/claude/.build/cargo` that are orphaned or idle
+for 48 hours. What it did is in `journalctl --user -u neomoon-clean`; `claude-disk-hygiene clean` prints the plan and
+removes nothing. Switch it off with `programs.neomoon.cleanup.enable = false`.
+
 ## Snapshots
 
 ```nu

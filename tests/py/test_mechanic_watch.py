@@ -87,13 +87,6 @@ class WatchCase(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r
 
-    def hygiene(self):
-        env = {**self.env, "MECHANIC_HYGIENE_CMD": "echo cleaned"}
-        r = subprocess.run(["sh", str(WATCH), "hygiene"], env=env, timeout=60, check=False)
-        self.assertEqual(r.returncode, 0)
-        log = self.dir / "hygiene.log"
-        return log.read_text().count("cleaned") if log.exists() else 0
-
     def ert(self):
         env = {**self.env, "MECHANIC_ERT_CMD": "echo swept"}
         subprocess.run(["sh", str(WATCH), "ert"], env=env, timeout=60, check=True)
@@ -576,13 +569,7 @@ class QueueWakeTest(WatchCase):
         self.assertEqual(len(self.wakes()), 2)
 
 
-class HygieneTest(WatchCase):
-    def test_hygiene_runs_once_a_day(self):
-        self.assertEqual(self.hygiene(), 1)
-        self.assertEqual(self.hygiene(), 1)
-        self.touch(self.dir / "watch-hygiene", age=86401)
-        self.assertEqual(self.hygiene(), 2)
-
+class DailyTest(WatchCase):
     def test_ert_sweep_runs_once_a_day(self):
         self.assertEqual(self.ert(), 1)
         self.assertEqual(self.ert(), 1)
@@ -603,10 +590,6 @@ class HygieneTest(WatchCase):
         self.assertEqual(self.gauge(), 0)
         self.touch(self.manager / "boot", age=1801)
         self.assertEqual(self.gauge(), 1)
-
-    def test_once_never_runs_hygiene(self):
-        self.once()
-        self.assertFalse((self.dir / "watch-hygiene").exists())
 
 
 if __name__ == "__main__":

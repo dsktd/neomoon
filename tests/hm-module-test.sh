@@ -84,9 +84,20 @@ echo "$out" | grep -q '"PATH=[^"]*:/run/wrappers/bin:[^"]*/run/current-system/sw
 ok "the host service finds the setuid wrappers before the system's profile"
 echo "$out" | grep -q '"conflicts":\[\["homun-host.service"\],\["homun-follow.service"\],\["homun-follow.timer"\]\]' \
 	|| fail "the units do not conflict with their old names: $out"
-echo "$out" | grep -q '"units":\["neom-follow","neomoon-host","neomoon-pueue","neomoon-v2-trial","neom-follow"\]' || fail "units other than neomoon-host, neom-follow and 2.0's: $out"
+echo "$out" | grep -q '"units":\["neom-follow","neomoon-clean","neomoon-host","neomoon-pueue","neomoon-v2-trial","neom-follow","neomoon-clean"\]' || fail "units other than neomoon-host, neom-follow, the daily clean and 2.0's: $out"
 echo "$out" | grep -q '"allow"' && fail "the host config says allow without the option: $out"
 ok "neomoon-host and neom-follow conflict with the units' old names"
+
+out=$(ev '' '{ svc = eval.config.systemd.user.services.neomoon-clean.Service;
+	   timer = eval.config.systemd.user.timers.neomoon-clean; }') || fail "the daily clean: $out"
+echo "$out" | grep -q '"ExecStart":"/nix/store/[^"]*/bin/python3 -I /nix/store/[^"]*-claude-disk-hygiene clean --apply"' || fail "the daily clean runs something else: $out"
+echo "$out" | grep -q '"Nice":19' || fail "the daily clean is not niced: $out"
+echo "$out" | grep -q '"IOSchedulingClass":"idle"' || fail "the daily clean has no idle IO: $out"
+echo "$out" | grep -q '"OnCalendar":"daily","Persistent":true' || fail "the daily clean is not daily and persistent: $out"
+echo "$out" | grep -q '"WantedBy":\["timers.target"\]' || fail "the daily clean's timer is not started: $out"
+out=$(ev 'cleanup.enable = false;' 'builtins.attrNames eval.config.systemd.user.services ++ builtins.attrNames eval.config.systemd.user.timers') || fail "cleanup off: $out"
+echo "$out" | grep -q neomoon-clean && fail "cleanup.enable = false still declares the clean: $out"
+ok "the daily clean is a persistent, niced user timer, on by default and off with cleanup.enable"
 
 out=$(ev 'fromStore = true; autoFollow.dotfiles = "o/d";' \
 	'{ svc = eval.config.systemd.user.services.neomoon-host.Service;

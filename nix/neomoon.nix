@@ -531,6 +531,11 @@ in
       description = "A binary cache that holds neomacsPackage (a Cachix your CI pushes to), trusted for that one fetch.";
     };
     screen = screen.options;
+    cleanup.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Clean ~/claude once a day: the user timer neomoon-clean runs `claude-disk-hygiene clean --apply` on the host, which removes cargo build dirs that are orphaned or idle.";
+    };
     units = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -873,6 +878,28 @@ in
           Install.WantedBy = [ "graphical-session.target" ];
         };
       }
+      # The daily clean. On the host, so that it sees every process and with that what is in use
+      (lib.mkIf cfg.cleanup.enable {
+        systemd.user.services.neomoon-clean = {
+          Unit.Description = "Neomoon: clean ~/claude (claude-disk-hygiene)";
+          Service = {
+            Type = "oneshot";
+            ExecStart = "${pkgs.python3}/bin/python3 -I ${../bin/claude-disk-hygiene} clean --apply";
+            Environment = [ "PATH=${lib.makeBinPath [ pkgs.git ]}" ];
+            Nice = 19;
+            CPUSchedulingPolicy = "idle";
+            IOSchedulingClass = "idle";
+          };
+        };
+        systemd.user.timers.neomoon-clean = {
+          Unit.Description = "Neomoon: the daily clean of ~/claude";
+          Timer = {
+            OnCalendar = "daily";
+            Persistent = true;
+          };
+          Install.WantedBy = [ "timers.target" ];
+        };
+      })
     ]
   );
 }

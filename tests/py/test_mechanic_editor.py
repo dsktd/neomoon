@@ -89,9 +89,8 @@ class EditorTest(unittest.TestCase):
         """The loop beside DAEMON, with programs in the checkout that note that they ran and then take their time."""
         tools = self.tmp / "claude/_tools/neomoon/bin"
         tools.mkdir(parents=True, exist_ok=True)
-        for name in ("neomoon-promote", "claude-disk-hygiene"):
-            (tools / name).write_text(f"import os, sys, time\nopen({str(self.calls)!r}, 'a').write("
-                                      f"f'{name} {{\" \".join(sys.argv[1:])}} {{os.getpid()}}\\n')\nprint('taken')\ntime.sleep(60 * len(sys.argv[1:]))\n")
+        (tools / "neomoon-promote").write_text(f"import os, sys, time\nopen({str(self.calls)!r}, 'a').write("
+                                               f"f'neomoon-promote {{\" \".join(sys.argv[1:])}} {{os.getpid()}}\\n')\nprint('taken')\ntime.sleep(60 * len(sys.argv[1:]))\n")
         env = {**self.env, "MECHANIC_WATCH_INTERVAL": "0.1"}
         going = subprocess.Popen(["python3", "-I", EDITOR, "loop", str(daemon.pid)], env=env, stderr=subprocess.PIPE, text=True)
         self.addCleanup(going.kill)
@@ -115,32 +114,32 @@ class EditorTest(unittest.TestCase):
     def test_two_loops_do_each_thing_once_and_end_with_the_daemon(self):
         daemon = self.daemon()
         loops = [self.beside(daemon) for _ in range(2)]
-        self.until(lambda: len(self.noted()) >= 2)
+        self.until(lambda: len(self.noted()) >= 1)
         asked = subprocess.run(["python3", EDITOR, "reload"], env=self.env, capture_output=True, text=True, timeout=30)
         self.assertEqual((asked.returncode, asked.stdout), (0, "loaded\ntaken\n"))
         time.sleep(0.5)  # some more passes
         ran = sorted(self.noted())
-        self.assertEqual([line.rpartition(" ")[0] for line in ran[:3]],
-                         ["claude-disk-hygiene clean --apply", "neomoon-promote ", "neomoon-promote --auto"])  # the second is the reload's
-        self.assertEqual(ran[3:], ["rpc call live reload"])
+        self.assertEqual([line.rpartition(" ")[0] for line in ran[:2]],
+                         ["neomoon-promote ", "neomoon-promote --auto"])  # the first is the reload's
+        self.assertEqual(ran[2:], ["rpc call live reload"])
         daemon.kill()
         for going in loops:
             self.assertEqual((going.communicate(timeout=10)[1], going.returncode), ("", 0))
-        for line in ran[:3]:
+        for line in ran[:2]:
             self.assertFalse(Path("/proc", line.split()[-1]).exists())
         # the next daemon's loop goes by the same times
         os.utime(self.asked.parent / "watch-promote", (time.time() - 301,) * 2)
         self.beside(self.daemon())
-        self.until(lambda: len(self.noted()) > 4)
+        self.until(lambda: len(self.noted()) > 3)
         time.sleep(0.5)
-        self.assertEqual([line.split()[:2] for line in self.noted()[4:]], [["neomoon-promote", "--auto"]])
+        self.assertEqual([line.split()[:2] for line in self.noted()[3:]], [["neomoon-promote", "--auto"]])
 
     def test_the_loop_follows_no_link_says_so_once_and_goes_on(self):
         other = self.tmp / "other"
         other.write_text("as it was")
         os.utime(other, (0, 0))
         (self.asked.parent / "watch-promote").symlink_to(other)
-        (self.asked.parent / "hygiene.log").symlink_to(other)
+        (self.asked.parent / "promote.log").symlink_to(other)
         daemon = self.daemon()
         going = self.beside(daemon)
         time.sleep(0.5)
@@ -148,7 +147,7 @@ class EditorTest(unittest.TestCase):
         self.until((self.asked / "reload.reply").exists)
         daemon.kill()
         said = going.communicate(timeout=10)[1].splitlines()
-        self.assertEqual(sorted(line.split(":")[1] for line in said), [" hygiene", " promote"])
+        self.assertEqual([line.split(":")[1] for line in said], [" promote"])
         self.assertEqual((other.read_text(), other.stat().st_mtime), ("as it was", 0))
         self.assertEqual([line.rpartition(" ")[0] for line in self.noted()], ["rpc call live", "neomoon-promote "])
 

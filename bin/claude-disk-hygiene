@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The daily disk hygiene: audit free space, and clear cargo's build output.
+"""The daily disk hygiene: audit free space, and clear cargo's build output. The host runs `clean --apply` once a day
+(the user timer neomoon-clean, nix/neomoon.nix).
 
   claude-disk-hygiene audit [--json]      read-only: free space, the largest dirs under ~/claude/.build and
                                           snapshots by age
@@ -131,20 +132,40 @@ def lock_held(path):
     return False
 
 
-def open_paths():
-    """Working directories and open files of all processes, /proc read once."""
+def held_files():
+    """(device, inode) of the working directories, programs and open files of all processes. Not their names: a
+    sandbox names the same file by another path."""
     me = os.getpid()
     held = set()
     for pid in filter(str.isdigit, os.listdir("/proc")):
         if int(pid) == me:
             continue
         try:
-            held.add(os.readlink(f"/proc/{pid}/cwd"))
-            for fd in os.listdir(f"/proc/{pid}/fd"):
-                held.add(os.readlink(f"/proc/{pid}/fd/{fd}"))
+            names = [f"fd/{fd}" for fd in os.listdir(f"/proc/{pid}/fd")]
         except OSError:
-            pass
+            names = []
+        for name in ["cwd", "exe", *names]:
+            try:
+                s = os.stat(f"/proc/{pid}/{name}")
+            except OSError:
+                continue
+            held.add((s.st_dev, s.st_ino))
     return held
+
+
+def unreadable(err):
+    raise err
+
+
+def holds_open(path):
+    """Whether a process has path, or anything in it, open. OSError when it cannot be told."""
+    held = held_files()
+    for root, _dirs, files in os.walk(path, onerror=unreadable):
+        for name in [".", *files]:
+            s = os.lstat(os.path.join(root, name))
+            if (s.st_dev, s.st_ino) in held:
+                return True
+    return False
 
 
 def worktrees_named(path):
@@ -180,8 +201,11 @@ def in_use(path):
         return "changed within the last hour"
     if lock_held(path):
         return "a build lock is held"
-    if any(h == path or h.startswith(path + os.sep) for h in open_paths()):
-        return "a process has it open"
+    try:
+        if holds_open(path):
+            return "a process has it open"
+    except OSError as err:
+        return f"cannot be checked ({err})"
     return None
 
 

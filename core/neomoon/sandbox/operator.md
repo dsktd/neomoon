@@ -18,7 +18,7 @@ Your own guides, hooks and plugin come from the generation that made your sandbo
 `neomoon-v2-add` and a restart of the role.
 
 You start in /home/role: name files by their full path. For Bash and other programs ~/.claude is read-only, your memory too: change it with Write and Edit, and empty a file that should go. The programs of _tools/neomoon/bin are on PATH. Never run
-`claude-disk-hygiene clean` from here: the loop beside each editor does the daily clean. When the manager's
+`claude-disk-hygiene clean --apply` from here: the host's timer does the daily clean, and it sees what is in use. When the manager's
 session fails you are told (`from="keeper"`), and you repair it; you take its duties over only on a `takeover` alarm, which only a
 host that kept your old container sends.
 

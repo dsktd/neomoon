@@ -7,13 +7,12 @@ editor, and `neom editor back`.
     editor errors     print the error list of each editor slot
     editor back       STABLE to the good commit before (`neomoon-promote --back`)
     editor loop <pid> beside a slot's daemon PID, until that ends (container/services/claude-neomacs/daemon.sh): answer those
-                      every 10 s, `neomoon-promote --auto` every 5 minutes (<dir>/promote.log), `claude-disk-hygiene
-                      clean --apply` once a day (<dir>/hygiene.log)
+                      every 10 s, `neomoon-promote --auto` every 5 minutes (<dir>/promote.log)
     editor serve      one look for a request (tests)
 
 Neither the sandbox nor the host has a way to the editor, so the first three leave a file of that name in <dir>/editor
 and wait for <name>.reply, which a loop writes. Each slot has one: a request is answered by the one that takes it, and
-<dir>/watch-promote and watch-hygiene say when a loop last began the others. A request is its file's name and nothing in
+<dir>/watch-promote says when a loop last began the other. A request is its file's name and nothing in
 it is read: neither the slot nor what is loaded can be asked for. The operator can write in <dir>, so nothing here goes
 through a link there: it would write what the operator chose to a place only the editor or the host reaches.
 """
@@ -35,7 +34,7 @@ DIR = OWN / "editor"
 EVERY = float(os.environ.get("MECHANIC_WATCH_INTERVAL") or 10)
 WAIT = 240  # a look every 10 s, a call has 60, and a load with its check 150
 # seconds between two, and the program of the launcher's checkout
-JOBS = {"promote": (300, "neomoon-promote", "--auto"), "hygiene": (86400, "claude-disk-hygiene", "clean", "--apply")}
+JOBS = {"promote": (300, "neomoon-promote", "--auto")}
 
 
 def run(command, timeout):
