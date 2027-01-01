@@ -275,6 +275,23 @@ fn registered(daemon: &str) -> Result<Vec<String>, String> {
         .unwrap_or_default())
 }
 
+/// Past this size `fallback.jsonl` is cut to the newer half of it, at a line's start.
+const FALLBACKS: usize = 256 << 10;
+
+fn trim_fallbacks(file: &std::path::Path) {
+    if !std::fs::metadata(file).is_ok_and(|m| m.len() > FALLBACKS as u64) {
+        return;
+    }
+    let Ok(all) = std::fs::read(file) else { return };
+    let from = all.len().saturating_sub(FALLBACKS / 2);
+    let from = all[from..].iter().position(|&b| b == b'\n').map_or(all.len(), |n| from + n + 1);
+    // renamed over it, so that no reader sees half a file
+    let new = file.with_extension(format!("{}.tmp", std::process::id()));
+    if std::fs::write(&new, &all[from..]).is_ok() {
+        let _ = std::fs::rename(new, file);
+    }
+}
+
 /// Note one use of the emacsclient fallback in `fallback.jsonl`, which the doctor reads.
 fn note_fallback(
     client: &str,
@@ -284,11 +301,9 @@ fn note_fallback(
     let line = json!({"ts": ts, "client": client, "why": why.chars().take(200).collect::<String>()});
     let dir = dir();
     let _ = std::fs::create_dir_all(&dir);
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join("fallback.jsonl"))
-    {
+    let path = dir.join("fallback.jsonl");
+    trim_fallbacks(&path);
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(file, "{line}");
     }
 }
@@ -809,6 +824,20 @@ mod tests {
         std::fs::remove_file(s.join("claude-neomacs-b/socket")).unwrap();
         assert!(dev_guard(&s, &b).unwrap_err().starts_with("noserver: dev slot not running"));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_full_fallback_file_keeps_its_newest_lines() {
+        let file = std::env::temp_dir().join(format!("rpc-fallback-{}.jsonl", std::process::id()));
+        let lines: String = (0..40_000).map(|n| format!("{n:09}\n")).collect();
+        std::fs::write(&file, &lines).unwrap();
+        trim_fallbacks(&file);
+        let kept = std::fs::read_to_string(&file).unwrap();
+        assert!(kept.len() <= FALLBACKS / 2 && kept.len() > FALLBACKS / 4);
+        assert!(lines.ends_with(&kept) && kept.len() % 10 == 0);
+        trim_fallbacks(&file);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), kept);
+        let _ = std::fs::remove_file(file);
     }
 
     #[test]
