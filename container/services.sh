@@ -396,7 +396,8 @@ forward_names() {
 
 # The Caddy sites of the forwards: for each listed service that has a route, a site on its own
 # Unix socket proxy/fwd/<name>.sock (mode 0600) with that service's route alone, / sent to it and
-# everything else a 404: plain HTTP, no login (the iroh node is the check), no other service.
+# everything else a 404: plain HTTP, no login (the iroh node is the check), no other service. Caddy
+# removes a socket when its site goes; others there are not the proxy's (the board's, nix/board.nix).
 # Prints the sites.
 forward_sites() {
 	fwd=$pd/fwd
@@ -404,7 +405,6 @@ forward_sites() {
 	for n in $(forward_names); do
 		route=$(service_route "$root/$n") && [ -n "$route" ] || continue
 		printf '\nhttp://:80 {\n\tbind unix/%s/%s.sock|0600\n\tredir / /%s/\n%s\n\thandle {\n\t\trespond 404\n\t}\n}\n' "$fwd" "$n" "$n" "$route"
-		fwd_names="$fwd_names$n "
 	done
 }
 
@@ -509,15 +509,9 @@ EOR
 			printf '\thandle {\n\t\trespond 404\n\t}\n}\n'
 		fi
 		printf '\n%s\n' "$sites"
-		fwd_names=' '
 		forward_sites
 	} >"$pd/Caddyfile.new" && mv -f "$pd/Caddyfile.new" "$pd/Caddyfile"
 	if alive "$pd" >/dev/null; then proxy_reload "$pd"; fi
-	# The sockets of services that are no longer forwarded (after the reload, which closed theirs)
-	for f in "$pd"/fwd/*.sock; do
-		[ -S "$f" ] || [ -e "$f" ] || continue
-		case $fwd_names in *" $(basename "$f" .sock) "*) ;; *) rm -f "$f" ;; esac
-	done
 }
 
 # POST the Caddyfile to a running proxy's admin API, retrying for up to 5 s while
