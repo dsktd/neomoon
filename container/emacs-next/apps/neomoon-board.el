@@ -1004,8 +1004,8 @@ Agents can write both: a pipe there would block the editor."
   (let* ((tracker (neomoon-root-file "context/tracker.org")) (board (file-symlink-p tracker))
          (file (if board
                    (car (mapcan (lambda (dir)
-                                  (file-expand-wildcards (neomoon-root-file (format "context/backlog/%s/task-%s - *.md" dir id))))
-                                '("tasks" "completed")))
+                                  (file-expand-wildcards (neomoon-root-file (format "context/%s/%s%s - *.md" dir (if (string-search "-" id) "" "task-") (downcase id)))))
+                                '("backlog/tasks" "backlog/completed" "*/backlog/tasks" "*/backlog/completed")))
                  tracker)))
     (unless (and file (file-regular-p file) (not (file-symlink-p file)))
       (user-error "No plain file with #%s" id))

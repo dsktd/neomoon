@@ -353,6 +353,13 @@ answers, `on' puts point on a row and `asked' collects the confirms."
         (neomoon-board-queue-visit-entry "43")
         (should (equal (list (buffer-file-name) buffer-read-only) (list card t)))
         (kill-buffer))
+      (let ((other (neomoon-root-file "context/wow/backlog/tasks/wow-43 - Theirs.md")))
+        (make-directory (file-name-directory other) t)
+        (write-region "id: WOW-43\n" nil other nil 'silent)
+        (save-window-excursion
+          (neomoon-board-queue-visit-entry "WOW-43")
+          (should (equal (buffer-file-name) other))
+          (kill-buffer)))
       (delete-file card)
       (make-symbolic-link file card)
       (should-error (neomoon-board-queue-visit-entry "43") :type 'user-error))))
