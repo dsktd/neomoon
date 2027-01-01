@@ -38,7 +38,7 @@ state) and, when landed, elisp_lines; per gate run gate_s and gate_failures (lab
 There is no lander service: the queue is a spool of one JSON file per entry, and whichever
 waiting submitter holds the spool's flock lands every queued entry, so a queue with a waiter
 always drains and a lander that died leaves its entry to the next one. A drain that landed something starts
-`dev/batch test`, where the checkout has it (output in batch.log beside the spool). The launcher checkout
+`dev/batch test`, where the checkout has it (output in the spool's batch.log). The launcher checkout
 is always ~/claude/_tools/neomoon; REPO overrides it, LEASE_FILE the lease, NEOMOON_MERGE_QUEUE the
 spool (tests). Exit: 0 landed, 1 failed, 2 usage.
 """
@@ -443,7 +443,7 @@ def test_batch():
     """Have what landed tested together (dev/batch), detached: a landing neither waits for it nor fails by it."""
     if (REPO / "dev/batch").exists():
         try:
-            with open(SPOOL.parent / "batch.log", "a") as log:
+            with open(SPOOL / "batch.log", "a") as log:
                 subprocess.Popen([sys.executable, REPO / "dev/batch", "test"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                  start_new_session=True)
         except OSError as err:

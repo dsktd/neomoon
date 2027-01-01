@@ -23,8 +23,9 @@ import neomoon_findings as shared  # noqa: E402
 
 REPO = Path(os.environ.get("REPO") or Path.home() / "claude/_tools/neomoon").resolve()
 SERVICES = Path.home() / "claude/.services"
-DIR = Path(os.environ.get("NEOMOON_MERGE_QUEUE") or SERVICES / "neomoon/merge-queue").parent
-STATE = DIR / "batch.json"
+# neom-land's spool, all that a role can write there; its entries are the *.json
+DIR = Path(os.environ.get("NEOMOON_MERGE_QUEUE") or SERVICES / "neomoon/merge-queue")
+STATE = DIR / "batch.state"
 CHECKS = ("home", "board")
 LANDING = re.compile(r"plugin \d+\.\d+\.\d+")  # the commit that ends each landing (bin/neom-land)
 TASK = re.compile(r"^Task:?\s+(#?\d+(?:\s*,\s*#?\d+)*)\s*$", re.M)
