@@ -697,12 +697,15 @@ in
         # the containers, all in the background.
         xdg.configFile."neomoon/pin" = lib.mkIf (!store) { text = builtins.toJSON { inherit rev url; }; };
 
-        # A switch only tells the service to look again; `neom host show` says how far it is. Its
+        # A switch only tells the service to look again; `neom host show` says how far it is. The same
+        # generation activated again has nothing to tell, so it only starts a stopped one. Its
         # Conflicts= stops the unit under its old name, so the service never runs twice.
         home.activation.restartNeomoonHost = lib.mkIf cfg.units (
           lib.hm.dag.entryAfter [ "reloadSystemd" ] ''
-            run ${config.systemd.user.systemctlPath} --user restart --no-block neomoon-host.service \
-              || echo "warning: could not restart neomoon-host.service; see: systemctl --user status neomoon-host" >&2
+            verb=restart
+            [ "''${oldGenPath:-}" != "$newGenPath" ] || verb=start
+            run ${config.systemd.user.systemctlPath} --user $verb --no-block neomoon-host.service \
+              || echo "warning: could not $verb neomoon-host.service; see: systemctl --user status neomoon-host" >&2
           ''
         );
 
