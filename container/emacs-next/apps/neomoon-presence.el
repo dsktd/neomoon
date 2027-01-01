@@ -2306,12 +2306,16 @@ Return non-nil when asked."
   "How many gates of \"trains\" are green."
   (cl-count-if (lambda (g) (member (alist-get 'state g) neomoon-presence--moments-green)) (neomoon-get "trains" 'gates)))
 
+(defun neomoon-presence--moments-closed-count ()
+  "How many entries of the tracker are closed."
+  (cl-count-if (lambda (e) (alist-get 'closed (cdr e))) (neomoon-get "tracker" 'tracker)))
+
 (defun neomoon-presence--moments-event (paths)
   "The documents of PATHS changed: fire the moments they hold."
   (dolist (key (delete-dups (mapcar #'car (seq-remove #'neomoon-presence--stream-p paths))))
     (cond ((string-prefix-p "session/" key) (neomoon-presence--moments-session key))
-          ((equal key "queue-done")
-           (when (neomoon-presence--moments-grew key (length (neomoon-get key)))
+          ((equal key "tracker")
+           (when (neomoon-presence--moments-grew key (neomoon-presence--moments-closed-count))
              (neomoon-presence-moments-fire 'landing)
              (neomoon-presence--react-resting 'lift)))
           ((equal key "trains")
@@ -2329,7 +2333,7 @@ Return non-nil when asked."
       (cond ((string-prefix-p "session/" key)
              (puthash (list 'turns key) (length (neomoon-get key 'turns)) neomoon-presence--moments-seen)
              (puthash (list 'agents key) (neomoon-presence--moments-running key) neomoon-presence--moments-seen))
-            ((equal key "queue-done") (puthash key (length (neomoon-get key)) neomoon-presence--moments-seen))
+            ((equal key "tracker") (puthash key (neomoon-presence--moments-closed-count) neomoon-presence--moments-seen))
             ((equal key "trains") (puthash key (neomoon-presence--moments-green-count) neomoon-presence--moments-seen))))
     (setq neomoon-presence--moments-sub (neomoon-subscribe nil #'neomoon-presence--moments-event))))
 

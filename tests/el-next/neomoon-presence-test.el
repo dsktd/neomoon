@@ -1037,15 +1037,17 @@ Both take the name of the editor's host.  The desktop's first."
 (defun neomoon-presence-test--moments-session (turns agents)
   (neomoon-state-load "session/a" `((turns . ,turns) (agents . ,agents))))
 
-(ert-deftest neomoon-presence-moments-start-fires-nothing-then-send-and-agent-done-fire ()
+(ert-deftest neomoon-presence-moments-start-fires-nothing-then-what-grew-fires ()
   (neomoon-presence-test--moments-with
    (neomoon-presence-test--moments-session '(((state . "done"))) '(((id . "x") (state . "running"))))
+   (neomoon-state-load "tracker" '((tracker (\4 (closed . "[2026-01-02 Fri 03:04]")) (\9 (state . "DOING")))))
    (neomoon-presence-moments-start)
    (neomoon-state-flush)
    (should-not fired)
    (neomoon-presence-test--moments-session '(((state . "done")) ((state . "open"))) '(((id . "x") (state . "done"))))
+   (neomoon-state-load "tracker" '((tracker (\4 (closed . "[2026-01-02 Fri 03:04]")) (\9 (closed . "[2026-01-03 Sat 03:04]")))))
    (neomoon-state-flush)
-   (should (equal (sort (mapcar #'symbol-name fired) #'string<) '("agent-done" "send")))))
+   (should (equal (sort (mapcar #'symbol-name fired) #'string<) '("agent-done" "landing" "send")))))
 
 (ert-deftest neomoon-presence-moments-reduced-motion-draws-nothing ()
   (let ((neomoon-reduced-motion t) (neomoon-fx--marks nil))

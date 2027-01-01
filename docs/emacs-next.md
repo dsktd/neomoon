@@ -152,11 +152,11 @@ before the message, the words go back into an empty compose box, else onto the k
 it, S marks it go-now, x drops it after a confirm and B opens its brief, `briefs/ID.md`, made from the entry when
 new, each through the `tracker` CLI; `M-x neomoon-board-next` lists the NEXT entries of every owner (the owner in its role colour) as the view `next`, with the same keys, RET visits the entry; the board's TRAINS
 come from the manager's `~/claude/.services/manager/trains.json` (the document `trains`: trains, `plan` by tracker id, hand-kept `gates`) with
-the documents `tracker` (every entry of `context/tracker.org`) and `tasks`: a train's items are the tracker entries whose
+the documents `tracker` (every entry of the tracker) and `tasks`: a train's items are the tracker entries whose
 milestone is the train (id or name, not DROP), the tasks with a `train` and no `item`, and its gates, in plan order, each
 in the state `bin/neom-trains show tasks` derives (landed > working > lost > failed > queued; `neomoon-board--train-items`
 is the same rule, held equal by a test); the rail shows state, must meter and the open train's items; without the file
-the board falls back to the task records' `train`; a session waiting on a permission says "wait input"; `M-x neomoon-board-queue-done` shows DONE TODAY, the view `queue-done`, where r or
+the board falls back to the task records' `train`; a session waiting on a permission says "wait input"; `M-x neomoon-board-queue-done` shows DONE TODAY from the document `tracker`, the view `queue-done`, where r or
 Reopen puts an entry back to TODO), `neomoon-health-doctor` (`M-x neomoon-health-doctor` runs `neomoon-doctor json` with the daemon's
 probe and shows the checks that are not ok as the stage scene `doctor`; API entries `doctor probe` and `doctor
 get`), `neomoon-inbox-questions` (one of the two apps of `apps/neomoon-inbox.el`: `screen.apps.disabled` takes its id, `nm-questions-chain` is an alias, and it needs the owner's CLI, so a remote client does not start it; `M-x neomoon-inbox-questions` answers the pending questions in the minibuffer, one after another),
@@ -229,24 +229,24 @@ desktop through the link as on a remote client, from `~/claude/.services/docs/<n
 gap check and one snapshot to resync; with the service down `ui/shim/<name>` says `down`, the strip, the
 board (tasks) and the inbox show it, and the link retries after 1, 2, 4 ... 30 s.
 
-| Document                                               | Writer                                                     | `session docs`                   | Desktop                   | Remote client |
-| ------------------------------------------------------ | ---------------------------------------------------------- | -------------------------------- | ------------------------- | ------------- |
-| `session/<role>`                                       | the role's session daemon                                  | no (its own `shim.sock`)         | link                      | link, gateway |
-| `tasks`                                                | the task store (`neomoond task`)                           | yes                              | link                      | link, gateway |
-| `inbox`                                                | `bin/neom-review` (reviews.jsonl), askd (approve/requests) | yes                              | link                      | link, gateway |
-| `resolved`                                             | the desktop's `errors resolve`                             | yes                              | link                      | link, gateway |
-| `role-colours`                                         | the role registry (`ROLES_FILE`)                           | yes                              | link                      | link, gateway |
-| `queue`                                                | the tracker file                                           | yes                              | link                      | link, gateway |
-| `doctor`                                               | `neomoon-doctor json`                                      | yes, every 30 s, no editor probe | runs the doctor on demand | link, gateway |
-| `look`                                                 | the desktop (`neomoon-devices-look`)                       | yes                              | writes it                 | link, gateway |
-| `widget-repairs`                                       | the desktop (`neomoon-transcript`)                         | yes                              | writes it                 | link, gateway |
-| `stage`                                                | the editor (`neomoon-stage`)                               | no                               | its own                   | link, gateway |
-| `roles`                                                | the role registry, `identities/agent.json`                 | no (the gateway)                 | file                      | link, gateway |
-| `profiles`                                             | the registry, `identities/<role>.profile.json`, `.svg`     | no (in `look`, by the desktop)   | file                      | in `look`     |
-| `tracker`                                              | the tracker file                                           | yes                              | link, else file           | link, gateway |
-| `questions`                                            | `claude-question` (ask/pending)                            | yes                              | link, else file           | link, gateway |
-| `usage`, `trains`, `queue-done`, `update`, `host/term` | their services                                             | no                               | file                      | link, gateway |
-| `ui/*`                                                 | the editor itself                                          | no                               | its own                   | its own       |
+| Document                                 | Writer                                                     | `session docs`                   | Desktop                   | Remote client |
+| ---------------------------------------- | ---------------------------------------------------------- | -------------------------------- | ------------------------- | ------------- |
+| `session/<role>`                         | the role's session daemon                                  | no (its own `shim.sock`)         | link                      | link, gateway |
+| `tasks`                                  | the task store (`neomoond task`)                           | yes                              | link                      | link, gateway |
+| `inbox`                                  | `bin/neom-review` (reviews.jsonl), askd (approve/requests) | yes                              | link                      | link, gateway |
+| `resolved`                               | the desktop's `errors resolve`                             | yes                              | link                      | link, gateway |
+| `role-colours`                           | the role registry (`ROLES_FILE`)                           | yes                              | link                      | link, gateway |
+| `queue`                                  | the tracker file                                           | yes                              | link                      | link, gateway |
+| `doctor`                                 | `neomoon-doctor json`                                      | yes, every 30 s, no editor probe | runs the doctor on demand | link, gateway |
+| `look`                                   | the desktop (`neomoon-devices-look`)                       | yes                              | writes it                 | link, gateway |
+| `widget-repairs`                         | the desktop (`neomoon-transcript`)                         | yes                              | writes it                 | link, gateway |
+| `stage`                                  | the editor (`neomoon-stage`)                               | no                               | its own                   | link, gateway |
+| `roles`                                  | the role registry, `identities/agent.json`                 | no (the gateway)                 | file                      | link, gateway |
+| `profiles`                               | the registry, `identities/<role>.profile.json`, `.svg`     | no (in `look`, by the desktop)   | file                      | in `look`     |
+| `tracker`                                | the tracker file                                           | yes                              | link, else file           | link, gateway |
+| `questions`                              | `claude-question` (ask/pending)                            | yes                              | link, else file           | link, gateway |
+| `usage`, `trains`, `update`, `host/term` | their services                                             | no                               | file                      | link, gateway |
+| `ui/*`                                   | the editor itself                                          | no                               | its own                   | its own       |
 
 `doctor` stays a run of the desktop because the run is fresh and carries the editor's own probe, `look` because the desktop writes it.
 

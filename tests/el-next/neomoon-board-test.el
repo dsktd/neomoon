@@ -363,51 +363,48 @@ answers, `on' puts point on a row and `asked' collects the confirms."
         (should-not ran)
         (kill-buffer (get-file-buffer file))))))
 
-(defun neomoon-board-queue-test--org (today yesterday)
-  "A tracker file with entries closed TODAY, YESTERDAY and long ago."
-  (concat "* launcher\n"
-          "** DONE [#B] Ship it :enhancement:\n   CLOSED: [" today " Fri 10:00]\n"
-          "   :PROPERTIES:\n   :ID:       41\n   :END:\n"
-          "** NEXT Still queued\n   :PROPERTIES:\n   :ID:       42\n   :END:\n"
-          "** DROP Not this\n   CLOSED: [" today " Fri 11:00]\n   :PROPERTIES:\n   :ID:       43\n   :END:\n"
-          "* context\n"
-          "** DONE Old\n   CLOSED: [2026-01-02 Fri 09:00]\n   :PROPERTIES:\n   :ID:       5\n   :END:\n"
-          "** DONE Late\n   CLOSED: [" yesterday " Thu 23:00]\n   :PROPERTIES:\n   :ID:       6\n   :END:\n"))
-
 (ert-deftest neomoon-board-queue-done-today-lists-what-closed-today-and-reopens ()
   (neomoon-board-queue-test--with
-    (let ((today (format-time-string "%Y-%m-%d"))
-          (yesterday (format-time-string "%Y-%m-%d" (time-subtract nil 86400)))
-          (file (neomoon-root-file "context/tracker.org")))
-      (make-directory (file-name-directory file) t)
-      (write-region (neomoon-board-queue-test--org today yesterday) nil file nil 'silent)
-      (neomoon-source-read "queue-done")
-      (should (equal (mapcar (lambda (e) (alist-get 'id e)) (neomoon-get "queue-done")) '("41" "43" "6")))
+    (let ((today (format-time-string "[%Y-%m-%d Fri "))
+          (yesterday (format-time-string "[%Y-%m-%d Thu " (time-subtract nil 86400))))
+      (neomoon-state-load
+       "tracker"
+       `((tracker (\43 (title . "Not this") (repo . "launcher") (state . "DROP") (closed . ,(concat today "11:00]")))
+                  (\41 (title . "Ship it") (repo . "launcher") (state . "DONE") (closed . ,(concat today "10:00]")))
+                  (\42 (title . "Still queued") (repo . "launcher") (state . "NEXT"))
+                  (\6 (title . "Late") (repo . "context") (state . "DONE") (closed . ,(concat yesterday "23:00]"))))))
       (with-current-buffer (neomoon-view-open 'queue-done)
         (should (equal (neomoon-test-visible (buffer-string))
                        "DONE TODAY (2)\n✓ #41 Ship it  launcher   Reopen \n✗ #43 Not this  launcher   Reopen"))
         (should-error (neomoon-board-queue-reopen-at) :type 'user-error)
         (goto-char (neomoon-view-pos "43"))
         (neomoon-board-queue-reopen-at)
-        (should (equal ran '(("state" "43" "todo"))))
-        (save-window-excursion
-          (neomoon-board-queue-visit)
-          (should (looking-at-p "\\*\\* DROP Not this"))
-          (kill-buffer))))))
+        (should (equal ran '(("state" "43" "todo"))))))))
 
-(ert-deftest neomoon-board-queue-a-link-or-a-pipe-is-not-the-tracker ()
+(ert-deftest neomoon-board-queue-an-entry-is-its-heading-or-its-card-and-no-link-or-pipe ()
   (neomoon-board-queue-test--with
-    (let ((file (neomoon-root-file "context/tracker.org"))
-          (other (neomoon-root-file "other"))
-          (today (format-time-string "%Y-%m-%d")))
-      (make-directory (file-name-directory file) t)
-      (write-region (neomoon-board-queue-test--org today today) nil other nil 'silent)
-      (make-symbolic-link other file)
-      (should-not (neomoon-board--queue-closed file))
+    (let* ((file (neomoon-root-file "context/tracker.org"))
+           (card (neomoon-root-file "context/backlog/completed/task-43 - Not-this.md")))
+      (make-directory (file-name-directory card) t)
+      (should (eq 0 (call-process "mkfifo" nil nil nil file)))
       (should-error (neomoon-board-queue-visit-entry "43") :type 'user-error)
       (delete-file file)
-      (should (eq 0 (call-process "mkfifo" nil nil nil file)))
-      (should-not (neomoon-board--queue-closed file))
+      (write-region "* r\n** DONE Old\n   :ID: 4\n** DROP Not this\n   :ID: 43\n" nil file nil 'silent)
+      (save-window-excursion
+        (neomoon-board-queue-visit-entry "43")
+        (should (looking-at-p "\\*\\* DROP Not this"))
+        (kill-buffer))
+      ;; the host goes over to the board
+      (rename-file file (neomoon-root-file "context/tracker-history.org"))
+      (make-symbolic-link "tracker-history.org" file)
+      (should-error (neomoon-board-queue-visit-entry "43") :type 'user-error)
+      (write-region "id: TASK-43\n" nil card nil 'silent)
+      (save-window-excursion
+        (neomoon-board-queue-visit-entry "43")
+        (should (equal (list (buffer-file-name) buffer-read-only) (list card t)))
+        (kill-buffer))
+      (delete-file card)
+      (make-symbolic-link file card)
       (should-error (neomoon-board-queue-visit-entry "43") :type 'user-error))))
 
 (ert-deftest neomoon-board-queue-a-remote-client-reads-the-served-map-and-changes-nothing ()

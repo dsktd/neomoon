@@ -1044,41 +1044,12 @@ default agent type when the entry has none."
 
 ;; DONE TODAY
 
-(defun neomoon-board--queue-plain-p (file)
-  "Non-nil when FILE is a regular file and no link.
-Agents can write the tracker: a pipe there would block the editor."
-  (and (file-regular-p file) (not (file-symlink-p file))))
-
-(defun neomoon-board--queue-closed (file)
-  "The DONE and DROP entries of the Org FILE closed today or yesterday.
-Each has id, title, repo, state and closed, the day as YYYY-MM-DD."
-  (let ((days (list (format-time-string "%Y-%m-%d")
-                    (format-time-string "%Y-%m-%d" (time-subtract nil 86400))))
-        repo entries)
-    (with-temp-buffer
-      (when (neomoon-board--queue-plain-p file) (insert (neomoon-source-text file)))
-      (goto-char (point-min))
-      (while (re-search-forward
-              "^\\(?:\\* +\\(.*\\)\\|\\*\\* \\(DONE\\|DROP\\) +\\(?:\\[#.\\] +\\)?\\(.*?\\)\\(?: +:[[:alnum:]_@:]+:\\)?\\)$"
-              nil t)
-        (if (match-string 1) (setq repo (match-string 1))
-          (let ((state (match-string 2)) (title (match-string 3))
-                (end (save-excursion (or (and (re-search-forward "^\\*" nil t) (match-beginning 0))
-                                         (point-max)))))
-            (when (and (save-excursion
-                         (re-search-forward "^ *CLOSED: \\[\\([0-9-]+\\)" end t))
-                       (member (match-string 1) days))
-              (let ((day (match-string 1)))
-                (when (save-excursion (re-search-forward "^ *:ID:[ \t]*\\(.*\\)$" end t))
-                  (push `((id . ,(string-trim (match-string 1))) (title . ,title) (repo . ,repo)
-                          (state . ,state) (closed . ,day))
-                        entries))))))))
-    (nreverse entries)))
-
 (defun neomoon-board-queue-today ()
-  "The entries of \"queue-done\" closed today."
-  (let ((today (format-time-string "%Y-%m-%d")))
-    (seq-filter (lambda (e) (equal (alist-get 'closed e) today)) (neomoon-get "queue-done"))))
+  "The entries of the tracker closed today, the first one first."
+  (let ((today (format-time-string "[%Y-%m-%d"))
+        (closed (lambda (e) (or (alist-get 'closed e) ""))))
+    (sort (seq-filter (lambda (e) (string-prefix-p today (funcall closed e))) (neomoon-board--tracker))
+          (lambda (a b) (string< (funcall closed a) (funcall closed b))))))
 
 (defun neomoon-board-queue-reopen (id)
   "Put the closed entry ID back to TODO."
@@ -1113,23 +1084,31 @@ Each has id, title, repo, state and closed, the day as YYYY-MM-DD."
   (neomoon-board-queue-reopen (neomoon-board--queue-id-at)))
 
 (defun neomoon-board-queue-visit ()
-  "Visit the closed entry at point in the tracker file."
+  "Visit the closed entry at point."
   (interactive)
   (neomoon-board-queue-visit-entry (neomoon-board--queue-id-at)))
 
 (defun neomoon-board-queue-visit-entry (id)
-  "Visit the entry ID in the tracker file."
-  (let ((file (neomoon-root-file "context/tracker.org")))
-    (unless (neomoon-board--queue-plain-p file) (user-error "%s is not a plain file" file))
+  "Visit the entry ID: its card, to read, or its heading in the tracker file.
+Agents can write both: a pipe there would block the editor."
+  (let* ((tracker (neomoon-root-file "context/tracker.org")) (board (file-symlink-p tracker))
+         (file (if board
+                   (car (mapcan (lambda (dir)
+                                  (file-expand-wildcards (neomoon-root-file (format "context/backlog/%s/task-%s - *.md" dir id))))
+                                '("tasks" "completed")))
+                 tracker)))
+    (unless (and file (file-regular-p file) (not (file-symlink-p file)))
+      (user-error "No plain file with #%s" id))
     (pop-to-buffer (find-file-noselect file))
     (widen)
     (goto-char (point-min))
-    (if (re-search-forward (format "^ *:ID:[ \t]*%s[ \t]*$" (regexp-quote id)) nil t)
-        (re-search-backward "^\\*\\* " nil t)
-      (message "#%s is not in the tracker file" id))))
+    (cond (board (read-only-mode 1))
+          ((re-search-forward (format "^ *:ID:[ \t]*%s[ \t]*$" (regexp-quote id)) nil t)
+           (re-search-backward "^\\*\\* " nil t))
+          (t (message "#%s is not in the tracker file" id)))))
 
 (neomoon-defview queue-done
-  :reads '(("queue-done"))
+  :reads '(("tracker"))
   :nodes #'neomoon-board--queue-nodes
   :draw #'neomoon-board--queue-draw
   :keys (define-keymap "r" #'neomoon-board-queue-reopen-at "RET" #'neomoon-board-queue-visit "g" #'neomoon-view-render))
@@ -1138,10 +1117,6 @@ Each has id, title, repo, state and closed, the day as YYYY-MM-DD."
   "Show DONE TODAY, the entries closed today, in the stage region."
   (interactive)
   (neomoon-region-pin 'stage 'queue-done))
-
-(defun neomoon-board--queue-start ()
-  "Read the closed entries and follow the tracker file."
-  (neomoon-source-watch "queue-done"))
 
 ;;;; Next
 ;; The NEXT entries of every owner, one line each.
@@ -1217,10 +1192,9 @@ The documents the board reads are followed unless the transport relays them."
 (neomoon-app neomoon-board-queue :was nm-queue
   :needs (cli "moves entries with the tracker CLI")
   :commands ((neomoon-board-queue-done "d" "view" stage))
-  :sources (("queue-done" (lambda () (neomoon-root-file "context/tracker.org")) neomoon-board--queue-closed))
   :aliases ((nm-queue-tracker . neomoon-board-queue-tracker) (nm-queue-agent . neomoon-board-queue-agent))
   :points ((neomoon-board-row-functions . neomoon-board-queue-key)
-           (neomoon-setup-hook . neomoon-board--queue-keys) (neomoon-start-hook . neomoon-board--queue-start)))
+           (neomoon-setup-hook . neomoon-board--queue-keys)))
 (neomoon-app neomoon-board-next :was nm-next
   :needs (cli "moves entries with the tracker CLI")
   :commands ((neomoon-board-next "n" "view" stage)))
