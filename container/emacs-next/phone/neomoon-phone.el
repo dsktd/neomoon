@@ -111,12 +111,22 @@
   "The shared variables the phone sets.
 A value the user's settings keep is left alone.")
 
+(declare-function neomoon-remote-forward-open "neomoon-remote" (name))
+
+(defun neomoon-phone-forwards-head ()
+  "The settings page's button for each service this phone may open; nil when none."
+  (when-let* ((all (neomoon-get "ui/forwards")))
+    (mapconcat (lambda (f)
+                 (neomoon-widget-button (capitalize (car f)) 'secondary (lambda () (neomoon-remote-forward-open (car f)))))
+               all "  ")))
+
 (defun neomoon-phone-look-apply ()
   "What the phone sets in the shared code, each safe to repeat."
   (pcase-dolist (`(,var . ,value) neomoon-phone-look)
     (unless (assq var (neomoon-get "ui/settings")) (set-default var value)))
-  (dolist (head '("apps" "speed" "forwards"))      ; junk on the phone's settings page (the user, 12-26)
+  (dolist (head '("apps" "speed"))      ; junk on the phone's settings page (the user, 12-26)
     (setf (alist-get head neomoon-settings-heads nil 'remove #'equal) nil))
+  (setf (alist-get "forwards" neomoon-settings-heads nil nil #'equal) #'neomoon-phone-forwards-head)
   (neomoon-theme-ground)                 ; the black ground, over the theme already enabled
   (add-function :after after-focus-change-function #'neomoon-remote-link--focus) ; no D-Bus here
   (with-eval-after-load 'evil (with-no-warnings (evil-set-initial-state 'neomoon-talk-compose-mode 'insert))) ; the keyboard types past normal (12-13)

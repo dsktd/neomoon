@@ -4,6 +4,17 @@
 (require 'neomoon-phone)
 
 
+;;;; Settings: a button for each service the phone may open
+
+(ert-deftest neomoon-phone-forwards-head-opens-what-is-granted ()
+  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil) opened)
+    (should-not (neomoon-phone-forwards-head))
+    (neomoon-state-load "ui/forwards" '(("board" 18444 "http://board.localhost:18444/k")))
+    (cl-letf (((symbol-function 'neomoon-remote-forward-open) (lambda (name) (setq opened name)))
+              ((symbol-function 'neomoon-widget-button) (lambda (label _ fn) (funcall fn) label)))
+      (should (equal (neomoon-phone-forwards-head) "Board")))
+    (should (equal opened "board"))))
+
 ;;;; Compose: the bar's buttons
 
 (ert-deftest neomoon-phone-compose-bar-shows-what-applies ()
