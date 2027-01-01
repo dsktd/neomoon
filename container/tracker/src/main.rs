@@ -2,6 +2,7 @@
 //! between. A read parses the file as it is; a write takes an exclusive lock on a lock file
 //! beside it, changes only the lines it must and renames a temporary file over it.
 
+mod item;
 mod org;
 
 use std::env::args;
@@ -347,9 +348,10 @@ fn start(
     id: u64,
     repos: &[String],
 ) -> Result<()> {
-    let (project, title, linked) = read(file)?.link(id)?;
+    let items = read(file)?.items();
+    let item = item::find(&items, id)?;
     let repos = if repos.is_empty() {
-        vec![project]
+        vec![item.clone.clone().unwrap_or(item.repo.clone())]
     } else {
         repos.to_vec()
     };
@@ -361,10 +363,9 @@ fn start(
             return Err(anyhow!("No bare clone {}", bare_dir(home, repo).display()));
         }
     }
-    let ws = if linked.is_empty() {
-        workspace_name(&id.to_string(), &title)
-    } else {
-        linked
+    let ws = match &item.workspace {
+        Some(linked) if !linked.is_empty() => linked.clone(),
+        _ => workspace_name(&id.to_string(), &item.title),
     };
     for repo in &repos {
         let path = worktree_dir(home, &ws, repo);
@@ -398,10 +399,11 @@ fn finish(
     file: &Path,
     id: u64,
 ) -> Result<()> {
-    let (_, _, ws) = read(file)?.link(id)?;
-    if ws.is_empty() {
-        return Err(anyhow!("#{id} has no workspace"));
-    }
+    let items = read(file)?.items();
+    let ws = item::find(&items, id)?.workspace.clone();
+    let ws = ws
+        .filter(|ws| !ws.is_empty())
+        .ok_or(anyhow!("#{id} has no workspace"))?;
     let dir = workspace_dir(home, &ws);
     let mut trees = Vec::new();
     for entry in std::fs::read_dir(&dir)? {
@@ -448,14 +450,15 @@ fn run_verb(
         ["list", ..] => {
             let pairs = pairs(&args[1..], &["state", "tag", "repo", "id"])?;
             let id = get(&pairs, "id").map(|t| id(t)).transpose()?;
-            read(file)?.list_json(
+            item::list(
+                &read(file)?.items(),
                 get(&pairs, "state").map(String::as_str),
                 get(&pairs, "tag").map(String::as_str),
                 get(&pairs, "repo").map(String::as_str),
                 id,
-            )
+            )?
         }
-        ["show", id_] => read(file)?.show_json(id(id_)?)?,
+        ["show", id_] => item::show(&read(file)?.items(), id(id_)?)?,
         ["add", ..] => {
             let pairs = pairs(
                 &args[1..],
@@ -511,7 +514,7 @@ fn run_verb(
             let id = id(id_)?;
             wrote(id, edit(file, |doc| doc.tag(id, action, tag)))?
         }
-        ["next"] => read(file)?.next_json(),
+        ["next"] => item::next(&read(file)?.items())?,
         ["move", id_, place @ ("up" | "down" | "top" | "bottom")] => {
             let id = id(id_)?;
             wrote(id, edit(file, |doc| doc.move_to(id, place)))?
@@ -751,8 +754,8 @@ mod tests {
         })
         .unwrap();
         assert_eq!(archive(&file).unwrap(), "[7]");
-        assert!(read(&file).unwrap().show_json(7).is_err());
-        assert!(read(&archive_file(&file)).unwrap().show_json(7).is_ok());
+        assert!(item::show(&read(&file).unwrap().items(), 7).is_err());
+        assert!(item::show(&read(&archive_file(&file)).unwrap().items(), 7).is_ok());
         let left = std::fs::read_dir(&dir).unwrap().count();
         assert_eq!(left, 4, "the two files and their locks, no temporary file");
         std::fs::remove_dir_all(&dir).unwrap();

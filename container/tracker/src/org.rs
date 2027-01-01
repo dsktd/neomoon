@@ -8,10 +8,14 @@ use std::fmt::Write;
 use anyhow::Result;
 use anyhow::anyhow;
 
+use crate::item;
+use crate::item::Item;
+use crate::item::Note;
+use crate::item::check_tags;
+use crate::item::letter;
+
 /// Column the tags of a heading end at when an edit sets them (Org's default).
 const TAGS_COLUMN: usize = 77;
-/// The place of a NEXT entry with no ORDER: after every other.
-const UNORDERED: i64 = 1_000_000;
 /// What a tracker file that does not exist yet, or its archive, starts with.
 pub const HEADER: &str =
     "#+TODO: TODO NEXT DOING WAIT | DONE DROP\n#+STARTUP: overview logdrawer\n";
@@ -108,35 +112,6 @@ fn dedent(text: &str) -> String {
 
 fn trim(text: &str) -> &str {
     text.trim_matches([' ', '\t', '\n', '\r'])
-}
-
-fn json(text: &str) -> String {
-    let mut out = String::from("\"");
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            '\x08' => out.push_str("\\b"),
-            '\x0c' => out.push_str("\\f"),
-            c if c < ' ' => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-fn json_or_null(text: &Option<String>) -> String {
-    text.as_deref().map_or("null".into(), json)
-}
-
-fn json_list(items: &[String]) -> String {
-    format!("[{}]", items.join(","))
 }
 
 /// `2026-10-20 08:29` of `[2026-10-20 Tue 08:29]`: stamps in this form sort by time.
@@ -455,34 +430,43 @@ impl Doc {
         self.headings().filter(|i| self.prop(*i, "ID").is_some())
     }
 
-    fn order(
-        &self,
-        i: usize,
-    ) -> Option<i64> {
-        self.prop(i, "ORDER").map(|o| number(&o))
+    /// Every entry with an ID, in file order.
+    pub fn items(&self) -> Vec<Item> {
+        self.entries().map(|i| self.item(i)).collect()
     }
 
-    pub fn list_json(
+    fn item(
         &self,
-        state: Option<&str>,
-        tag: Option<&str>,
-        repo: Option<&str>,
-        id: Option<u64>,
-    ) -> String {
-        let items: Vec<String> = self
-            .entries()
-            .filter(|i| match state {
-                None | Some("all") => true,
-                Some("open") => !self.is_done(*i),
-                Some("closed") => self.is_done(*i),
-                Some(keyword) => self.state(*i).as_deref() == Some(&keyword.to_uppercase()),
-            })
-            .filter(|i| tag.is_none_or(|t| self.head(*i).tags.iter().any(|x| x == t)))
-            .filter(|i| repo.is_none_or(|r| self.title(self.top(*i)) == r))
-            .filter(|i| id.is_none_or(|id| self.id_of(*i) == Some(id)))
-            .map(|i| self.json(i))
-            .collect();
-        json_list(&items)
+        i: usize,
+    ) -> Item {
+        let (head, top) = (self.head(i), self.top(i));
+        Item {
+            brief_file: None,
+            id: self.id_of(i).unwrap_or(0),
+            state: self.state(i),
+            priority: head
+                .priority
+                .map(|(a, _)| self.lines[i][a + 2..a + 3].to_owned()),
+            title: self.title(i),
+            repo: self.title(top),
+            parent: self.parent(i).and_then(|p| self.id_of(p)),
+            tags: head.tags,
+            owner: self.prop(i, "OWNER"),
+            queue: self.prop(i, "QUEUE"),
+            workspace: self.prop(i, "WORKSPACE"),
+            milestone: self.prop(i, "MILESTONE"),
+            order: self.prop(i, "ORDER").map(|o| number(&o)),
+            agent: self.prop(i, "AGENT"),
+            brief: self.prop(i, "BRIEF"),
+            model: self.prop(i, "MODEL"),
+            go: self.prop(i, "GO").is_some(),
+            created: self.prop(i, "CREATED"),
+            closed: self.closed(i),
+            done: self.is_done(i),
+            clone: self.prop(top, "REPO"),
+            body: self.body(i),
+            notes: self.notes(i),
+        }
     }
 
     /// The text after the entry's drawers up to its first child.
@@ -508,11 +492,11 @@ impl Doc {
         trim(&dedent(&self.lines[at..end].join("\n"))).to_owned()
     }
 
-    /// The LOGBOOK notes of the entry, newest first as written: (time, text).
+    /// The LOGBOOK notes of the entry, newest first as written.
     fn notes(
         &self,
         i: usize,
-    ) -> Vec<(String, String)> {
+    ) -> Vec<Note> {
         let end = self.entry_end(i);
         let Some(open) = (i + 1..end).find(|j| self.lines[*j].trim() == ":LOGBOOK:") else {
             return Vec::new();
@@ -536,91 +520,13 @@ impl Doc {
                 .find(|j| self.lines[*j].trim_start().starts_with("- "))
                 .unwrap_or(close);
             let text = self.lines[at + 1..stop].join("\n");
-            notes.push((
-                time.to_owned(),
-                dedent(text.trim_end_matches([' ', '\t', '\n', '\r'])),
-            ));
+            notes.push(Note {
+                time: time.to_owned(),
+                text: dedent(text.trim_end_matches([' ', '\t', '\n', '\r'])),
+            });
             at = stop;
         }
         notes
-    }
-
-    pub fn show_json(
-        &self,
-        id: u64,
-    ) -> Result<String> {
-        let i = self.find(id)?;
-        let level = self.level(i);
-        let notes: Vec<String> = self
-            .notes(i)
-            .iter()
-            .map(|(time, text)| format!("{{\"time\":{},\"text\":{}}}", json(time), json(text)))
-            .collect();
-        let children: Vec<String> = (i + 1..self.subtree_end(i))
-            .filter(|j| self.level(*j) == level + 1)
-            .map(|j| self.json(j))
-            .collect();
-        let mut out = self.json(i);
-        out.pop();
-        Ok(format!(
-            "{out},\"body\":{},\"notes\":{},\"children\":{}}}",
-            json(&self.body(i)),
-            json_list(&notes),
-            json_list(&children)
-        ))
-    }
-
-    /// Project bare-clone name (the :REPO: of the top-level heading, else its title), title and
-    /// workspace of entry ID.
-    pub fn link(
-        &self,
-        id: u64,
-    ) -> Result<(String, String, String)> {
-        let i = self.find(id)?;
-        let top = self.top(i);
-        Ok((
-            self.prop(top, "REPO").unwrap_or_else(|| self.title(top)),
-            self.title(i),
-            self.prop(i, "WORKSPACE").unwrap_or_default(),
-        ))
-    }
-
-    // The NEXT queue
-
-    /// The NEXT entries in queue order.
-    fn queue(&self) -> Vec<usize> {
-        let mut queue: Vec<usize> = self
-            .entries()
-            .filter(|i| self.state(*i).as_deref() == Some("NEXT"))
-            .collect();
-        queue.sort_by_key(|i| (self.order(*i).unwrap_or(UNORDERED), self.id_of(*i)));
-        queue
-    }
-
-    fn last_order(&self) -> i64 {
-        self.headings()
-            .filter(|i| self.state(*i).as_deref() == Some("NEXT"))
-            .filter_map(|i| self.order(i))
-            .fold(0, i64::max)
-    }
-
-    /// The manager's NEXT entries in queue order, each with its brief resolved to the text of
-    /// the file the BRIEF property names (the brief itself otherwise).
-    pub fn next_json(&self) -> String {
-        let items: Vec<String> = self
-            .queue()
-            .into_iter()
-            .filter(|i| self.prop(*i, "OWNER").is_none_or(|o| o == "manager"))
-            .map(|i| {
-                let file = self
-                    .prop(i, "BRIEF")
-                    .filter(|b| !b.contains('\n'))
-                    .map(|b| expand(&b))
-                    .and_then(|f| std::fs::read_to_string(&f).ok().map(|t| (f, t)));
-                self.json_with(i, file)
-            })
-            .collect();
-        json_list(&items)
     }
 
     // Writing
@@ -729,7 +635,11 @@ impl Doc {
         // The queue's place: a new NEXT entry goes last, any other state leaves it
         if state == "NEXT" {
             if self.prop(i, "ORDER").is_none() {
-                let last = self.last_order() + 1;
+                let orders = self
+                    .items()
+                    .into_iter()
+                    .filter(|i| i.state.as_deref() == Some("NEXT"));
+                let last = orders.filter_map(|i| i.order).fold(0, i64::max) + 1;
                 self.set_prop(i, "ORDER", &last.to_string())?;
             }
         } else {
@@ -869,26 +779,10 @@ impl Doc {
         id: u64,
         place: &str,
     ) -> Result<()> {
-        let ids: Vec<u64> = self
-            .queue()
-            .into_iter()
-            .filter_map(|i| self.id_of(i))
-            .collect();
-        let at = ids
-            .iter()
-            .position(|x| *x == id)
-            .ok_or(anyhow!("Entry {id} is not NEXT"))?;
-        let rest: Vec<u64> = ids.iter().copied().filter(|x| *x != id).collect();
-        let to = match place {
-            "up" => at.saturating_sub(1),
-            "down" => (at + 1).min(rest.len()),
-            "top" => 0,
-            "bottom" => rest.len(),
-            _ => return Err(anyhow!("No move {place}")),
-        };
-        let order = rest[..to].iter().chain([&id]).chain(&rest[to..]);
-        for (n, one) in order.enumerate() {
-            let i = self.find(*one)?;
+        let items = self.items();
+        let ids: Vec<u64> = item::queue(&items).iter().map(|i| i.id).collect();
+        for (n, one) in item::moved(&ids, id, place)?.into_iter().enumerate() {
+            let i = self.find(one)?;
             self.set_prop(i, "ORDER", &(n + 1).to_string())?;
         }
         Ok(())
@@ -933,26 +827,6 @@ impl Doc {
     }
 }
 
-/// A priority letter, A to C.
-fn letter(text: &str) -> Result<char> {
-    let c = text.chars().next().map_or('\0', |c| c.to_ascii_uppercase());
-    if ('A'..='C').contains(&c) {
-        Ok(c)
-    } else {
-        Err(anyhow!("Priority must be between `A' and `C'"))
-    }
-}
-
-fn check_tags(tags: &[String]) -> Result<()> {
-    match tags
-        .iter()
-        .find(|t| t.is_empty() || !t.chars().all(|c| c.is_alphanumeric() || "_@#%".contains(c)))
-    {
-        Some(tag) => Err(anyhow!("Not a tag: {tag:?}")),
-        None => Ok(()),
-    }
-}
-
 /// HEADING with TAGS right-aligned to column 77 (one space at least).
 fn align(
     heading: &str,
@@ -967,72 +841,6 @@ fn align(
         .saturating_sub(heading.chars().count() + tags.chars().count())
         .max(1);
     format!("{heading}{}{tags}", " ".repeat(gap))
-}
-
-/// A path with a leading `~` made the home directory.
-fn expand(path: &str) -> String {
-    match path.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            format!("{}{rest}", std::env::var("HOME").unwrap_or_default())
-        }
-        _ => path.to_owned(),
-    }
-}
-
-impl Doc {
-    /// The JSON object of the entry at line I.
-    fn json(
-        &self,
-        i: usize,
-    ) -> String {
-        self.json_with(i, None)
-    }
-
-    /// The entry's JSON; with a FILE and its text the brief is the text and `brief-file` the name.
-    fn json_with(
-        &self,
-        i: usize,
-        file: Option<(String, String)>,
-    ) -> String {
-        let head = self.head(i);
-        let text = |key| json_or_null(&self.prop(i, key));
-        let number = |n: Option<u64>| n.map_or("null".into(), |n| n.to_string());
-        let priority = head
-            .priority
-            .map(|(a, _)| json(&self.lines[i][a + 2..a + 3]));
-        let tags: Vec<String> = head.tags.iter().map(|t| json(t)).collect();
-        let (brief_file, brief) = match &file {
-            Some((name, text)) => (Some(json(name)), json(trim(text))),
-            None => (None, text("BRIEF")),
-        };
-        let mut fields = Vec::new();
-        fields.extend(brief_file.map(|f| ("brief-file", f)));
-        fields.extend([
-            ("id", number(self.id_of(i))),
-            ("state", json_or_null(&self.state(i))),
-            ("priority", priority.unwrap_or("null".into())),
-            ("title", json(&self.title(i))),
-            ("repo", json(&self.title(self.top(i)))),
-            ("parent", number(self.parent(i).and_then(|p| self.id_of(p)))),
-            ("tags", json_list(&tags)),
-            ("owner", text("OWNER")),
-            ("queue", text("QUEUE")),
-            ("workspace", text("WORKSPACE")),
-            ("milestone", text("MILESTONE")),
-            (
-                "order",
-                self.order(i).map_or("null".into(), |n| n.to_string()),
-            ),
-            ("agent", text("AGENT")),
-            ("brief", brief),
-            ("model", text("MODEL")),
-            ("go", self.prop(i, "GO").is_some().to_string()),
-            ("created", text("CREATED")),
-            ("closed", json_or_null(&self.closed(i))),
-        ]);
-        let fields: Vec<String> = fields.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect();
-        format!("{{{}}}", fields.join(","))
-    }
 }
 
 #[cfg(test)]
@@ -1079,6 +887,16 @@ mod tests {
 
     const STAMP: &str = "[2026-12-12 Sat 15:00]";
 
+    fn list(
+        d: &Doc,
+        state: Option<&str>,
+        tag: Option<&str>,
+        repo: Option<&str>,
+        id: Option<u64>,
+    ) -> String {
+        item::list(&d.items(), state, tag, repo, id).unwrap()
+    }
+
     fn doc() -> Doc {
         Doc::parse(SAMPLE)
     }
@@ -1094,7 +912,7 @@ mod tests {
     fn list_filters_and_names_every_field() {
         let d = doc();
         let ids = |s| {
-            let list = d.list_json(s, None, None, None);
+            let list = list(&d, s, None, None, None);
             list.split("{\"id\":")
                 .skip(1)
                 .map(|e| e.split(',').next().unwrap().to_owned())
@@ -1105,25 +923,25 @@ mod tests {
         assert_eq!(ids(Some("closed")), ["1"]);
         assert_eq!(ids(Some("next")), ["5"]);
         assert_eq!(
-            d.list_json(None, Some("x"), None, None)
+            list(&d, None, Some("x"), None, None)
                 .matches("\"id\"")
                 .count(),
             1
         );
         assert_eq!(
-            d.list_json(None, None, Some("repob"), None)
+            list(&d, None, None, Some("repob"), None)
                 .matches("\"id\"")
                 .count(),
             1
         );
         assert_eq!(
-            d.list_json(None, None, None, Some(1)),
+            list(&d, None, None, None, Some(1)),
             "[{\"id\":1,\"state\":\"DONE\",\"priority\":\"C\",\"title\":\"Old thing\",\"repo\":\"repoa\",\
              \"parent\":null,\"tags\":[\"x\"],\"owner\":null,\"queue\":null,\"workspace\":null,\
              \"milestone\":null,\"order\":null,\"agent\":null,\"brief\":null,\"model\":null,\
              \"go\":false,\"created\":\"[2026-01-01 Thu 09:00]\",\"closed\":\"[2026-01-02 Fri 10:00]\"}]"
         );
-        let child = d.list_json(None, None, None, Some(3));
+        let child = list(&d, None, None, None, Some(3));
         assert!(
             child.contains("\"repo\":\"repoa\",\"parent\":1,"),
             "{child}"
@@ -1132,7 +950,7 @@ mod tests {
 
     #[test]
     fn show_has_body_notes_and_children() {
-        let shown = doc().show_json(1).unwrap();
+        let shown = item::show(&doc().items(), 1).unwrap();
         assert!(
             shown.contains("\"body\":\"Body line one.\\n\\nBody line two.\""),
             "{shown}"
@@ -1143,8 +961,12 @@ mod tests {
              {\"time\":\"[2026-01-01 Thu 12:00]\",\"text\":\"first\"}]"
         ));
         assert!(shown.contains("\"children\":[{\"id\":3,"));
-        assert!(doc().show_json(2).unwrap().contains("\"body\":\"text\""));
-        assert!(doc().show_json(9).is_err());
+        assert!(
+            item::show(&doc().items(), 2)
+                .unwrap()
+                .contains("\"body\":\"text\"")
+        );
+        assert!(item::show(&doc().items(), 9).is_err());
     }
 
     #[test]
@@ -1244,7 +1066,7 @@ mod tests {
         assert!(d.text().contains(
             "   :END:\n   :LOGBOOK:\n   - Note taken on [2026-12-12 Sat 15:00] \\\\\n     hello\n   :END:\n   text\n"
         ));
-        assert_eq!(d.notes(d.find(2).unwrap())[0].1, "hello");
+        assert_eq!(d.notes(d.find(2).unwrap())[0].text, "hello");
     }
 
     #[test]
@@ -1286,9 +1108,9 @@ mod tests {
         d.set_state(2, "next", STAMP).unwrap();
         d.set_state(3, "next", STAMP).unwrap();
         let order = |d: &Doc| {
-            d.queue()
-                .into_iter()
-                .filter_map(|i| d.id_of(i))
+            item::queue(&d.items())
+                .iter()
+                .map(|i| i.id)
                 .collect::<Vec<_>>()
         };
         assert_eq!(order(&d), [5, 2, 3]);
@@ -1299,12 +1121,13 @@ mod tests {
         assert_eq!(order(&d), [5, 2, 3]);
         d.move_to(5, "bottom").unwrap();
         assert_eq!(order(&d), [2, 3, 5]);
-        let orders: Vec<_> = d.queue().into_iter().filter_map(|i| d.order(i)).collect();
+        let items = d.items();
+        let orders: Vec<_> = item::queue(&items).iter().filter_map(|i| i.order).collect();
         assert_eq!(orders, [1, 2, 3]);
         assert!(d.move_to(1, "up").is_err() && d.move_to(2, "sideways").is_err());
         // The manager's queue leaves out another role's entries
         d.set(2, "owner", "bolt").unwrap();
-        let next = d.next_json();
+        let next = item::next(&d.items()).unwrap();
         assert!(!next.contains("\"id\":2,") && next.contains("\"id\":3,"));
     }
 
@@ -1325,13 +1148,5 @@ mod tests {
         assert_eq!(archive.max_id(), 3);
         // Closed less than 14 days ago stays
         assert!(doc().archive("2025-12-27 00:00").is_empty());
-    }
-
-    #[test]
-    fn link_names_the_project() {
-        assert_eq!(
-            doc().link(3).unwrap(),
-            ("repoa".into(), "child".into(), String::new())
-        );
     }
 }
