@@ -53,11 +53,11 @@ A landing passes only the fast gate. `dev/batch test`, which `bin/neom-land` sta
 something, runs the tests of 2.0 and of the test machine on main's tip (`checks.x86_64-linux.neomoon-v2-tests`, `.home` and `.board`) and moves
 `refs/heads/tested` there on a pass; merges that come in meanwhile are the next batch. A failure runs once more (gone:
 flaky, passes); one that stays is bisected over the landings since `tested`, and the owner of the card of that merge is
-told once. A full disk or a silent Nix daemon is "could not test": nothing moves. Where `refs/heads/installed` exists,
-`home` starts from that commit and goes to the new one.
+told once. A full disk or a silent Nix daemon is "could not test": nothing moves. `home` starts from
+`tested` and goes to the new commit.
 
-Only what is `tested` is to be installed. `dev/batch status` says where it stands, `dev/batch changes installed tested`
-what is new. State: `batch.state` and `batch.log` in the merge queue's spool.
+Only what is `tested` is to be installed. `dev/batch status` says where it stands, `dev/batch changes <from> <to>`
+what is new between two commits. State: `batch.state` and `batch.log` in the merge queue's spool.
 The service errwatch tells the mechanic when a merge has waited three hours, once a day.
 
 ## Landing gate and release check

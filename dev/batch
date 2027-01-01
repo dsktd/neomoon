@@ -85,9 +85,9 @@ def command(check, commit):
         return [fake, check, commit]
     url, system = f"git+file://{REPO}?rev=", "x86_64-linux"
     what = [f"{url}{commit}#checks.{system}.{check}"]
-    if check == "home" and (installed := ref("refs/heads/installed")):  # from what is installed to this one
+    if check == "home" and (tested := ref("refs/heads/tested")):  # from the last that passed to this one
         flake = 'builtins.getFlake "{}"'.format
-        what = ["--expr", f"({flake(url + commit)}).checks.{system}.home.from ({flake(url + installed)})"]
+        what = ["--expr", f"({flake(url + commit)}).checks.{system}.home.from ({flake(url + tested)})"]
     return [sys.executable, "-I", str(HERE.parent / "container/shims/neom-turn"), "--",
             "nix", "--extra-experimental-features", "nix-command flakes", "build", "--no-link",
             "--option", "system-features", "nixos-test kvm benchmark big-parallel", *what]  # fmt: skip

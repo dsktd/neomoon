@@ -8,8 +8,6 @@
 //!
 //!   neomoon-run      serve
 //!   neomoon-run id   print this host's id, to be named in the other hosts' config
-//!   neomoon-run ready HOST DIR
-//!                    fetch the ready mark of another host (ready.rs)
 //!
 //! Both leave the id, which is public, in ~/claude/.services/remote-run/id for the containers.
 //!
@@ -77,9 +75,6 @@
 //! (`store-key` beside it), so the id a host is named by is also the key Nix trusts:
 //!
 //!   {"packages": true}                 between hosts; after `{"ok": true}` the stream is harmonia's
-//!
-//! What a host with `packages` has ready for this one, its ready mark, has a request and a socket of its
-//! own: ready.rs.
 
 use std::{
     collections::BTreeMap,
@@ -94,7 +89,6 @@ use std::{
 };
 
 mod read;
-mod ready;
 
 use anyhow::{Context, Result, bail, ensure};
 use data_encoding::BASE64;
@@ -184,8 +178,6 @@ struct Unit {
     sent: Mutex<BTreeMap<String, Vec<Instant>>>,
     /// Where harmonia listens, the Nix store of this host.
     store: PathBuf,
-    /// Where the ready mark of this host is.
-    ready: PathBuf,
 }
 
 /// The directory of this user's state.
@@ -206,7 +198,6 @@ impl Unit {
             hearers: Mutex::default(),
             sent: Mutex::default(),
             store: PathBuf::from(env::var_os("XDG_RUNTIME_DIR").unwrap_or_default()).join("neomoon-store/sock"),
-            ready: state().unwrap_or_default().join("neomoon/ready"),
         })
     }
 
@@ -573,18 +564,6 @@ async fn serve(conn: Connection, unit: Arc<Unit>) -> Result<()> {
                     let _ = send.stopped().await;
                     return Ok(());
                 }
-                if request["ready"] == json!(true) {
-                    let how = if host.packages.is_some() {
-                        ready::send(&unit.ready, &mut send).await?
-                    } else {
-                        say(&mut send, refused("that host does not share its packages with this one")).await?;
-                        "refused".into()
-                    };
-                    eprintln!("neomoon-run: {name}: ready: {how}");
-                    send.finish()?;
-                    let _ = send.stopped().await;
-                    return Ok(());
-                }
                 if let Some(note) = request.get("note") {
                     let answer = if host.messages { unit.note(&name, note).await } else { refused("that host takes no notes from this one") };
                     eprintln!("neomoon-run: {name}: note: {answer}");
@@ -791,11 +770,6 @@ fn listen(dir: &Path) -> Result<(PathBuf, UnixListener)> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
-    if let [cmd, host, dir] = &args[..]
-        && cmd == "ready"
-    {
-        return ready::take(&ready::socket(env::var_os("XDG_RUNTIME_DIR"))?, host, Path::new(dir)).await;
-    }
     let home = PathBuf::from(env::var_os("HOME").context("no HOME")?);
     let state = state()?;
     let key = secret(&state.join("neomoon/run"))?;
@@ -810,7 +784,7 @@ async fn main() -> Result<()> {
             println!("{}", key.public());
             return Ok(());
         }
-        _ => bail!("usage: neomoon-run [id | ready HOST DIR]"),
+        _ => bail!("usage: neomoon-run [id]"),
     }
     let config = env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from).join("neomoon/hosts.json");
     let text = fs::read_to_string(&config).with_context(|| format!("reading {}", config.display()))?;
@@ -848,7 +822,6 @@ async fn main() -> Result<()> {
             }
         });
     }
-    tokio::spawn(ready::serve(endpoint.clone(), unit.clone()));
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     loop {
         tokio::select! {

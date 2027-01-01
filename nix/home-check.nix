@@ -2,7 +2,7 @@
 # .#checks.x86_64-linux.home` (about 4 minutes without KVM). A user activates it, goes to an older generation and back, and again.
 # Not here: the containers (no podman, so the host service only has to stay up), the editor (neomacs = true
 # fetches it), a GPU, a Claude sign-in. The units' own behaviour is ./v2-trial-check.nix and ./board-check.nix.
-# `older` is what the machine starts from: dev/batch passes the installed commit's, whose own options these
+# `older` is what the machine starts from: dev/batch passes that of the last commit that passed, whose own options these
 # settings must fit (one that a commit adds is set and checked for the new generation alone).
 pkgs:
 {

@@ -38,7 +38,7 @@ Today:
   to a role there (`docs/remote-run.md`), the launcher's commits, as git's own bytes
   (`docs/host-commits.md`), the sessions there, read only (`docs/session-shim.md`), also for a device paired
   with the asking host, whose gateway relays them (`docs/remote-run.md`), Nix
-  packages, as plain HTTP, and the ready mark, which says for which commits they are (`docs/host-packages.md`).
+  packages, as plain HTTP (`docs/host-packages.md`).
 - `neomoon/1` and `neomoon-pair/1` (`container/services/neomoon-iroh/`): the phone's and a laptop's
   way to the gateway and to forwarded services, and pairing (`docs/iroh-tunnel.md`).
 - `DUMBPIPEV0`, dumbpipe's protocol: one TCP connection through iroh. The same service speaks it for
