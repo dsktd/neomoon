@@ -609,7 +609,7 @@ def spec(role, base, mode):
     file = base / "role.json.new"
     (base / "home").mkdir(parents=True, exist_ok=True)
     more = ROLES[role](base)
-    packages = "" if role == "trial" else PACKAGES + (" backlog" if "BACKLOG_CWD" in more["env"] else "")
+    packages = "" if role == "trial" else PACKAGES
     run("sh", HERE / "test-role.sh", base, mode, PACKAGES=packages, SPEC=str(file))
     for folder in (SERVICES / role / "stream", SERVICES / "bus" / role):
         folder.mkdir(parents=True, exist_ok=True)

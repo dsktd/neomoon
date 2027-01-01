@@ -6,7 +6,7 @@ WORKDIR /src
 RUN cargo build --release --target "$(uname -m)-unknown-linux-musl" \
 	&& install -D "target/$(uname -m)-unknown-linux-musl/release/claude-digest" /out/claude-digest
 
-# tracker (container/tracker): the org-mode issue tracker CLI, the same way
+# tracker (container/tracker): the issue tracker's CLI, the same way; what it writes the board with is in the flake's `runtime`
 FROM docker.io/rust:1 AS tracker
 RUN rustup target add "$(uname -m)-unknown-linux-musl"
 COPY ./container/tracker /src

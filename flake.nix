@@ -185,7 +185,6 @@
       } // {
         glibc = pkgs.glibc.out;
         libseccomp = pkgs.libseccomp.lib;
-        backlog = board pkgs;
         runtime = runtime pkgs;
       });
       # One generation of 2.0: the program and what its sessions are made of, which are the scripts that make their
@@ -225,11 +224,11 @@
       # The compiled tools of container/ that the image and `runtime` both carry
       programs = pkgs: gateway: [ (digest pkgs) (tracker pkgs) (neomoond pkgs) (scheduler-channel pkgs) gateway (mmdr pkgs) (mermaid-text pkgs) ];
       # What a role's container runs, built once on the host and copied from its store (run.nu,
-      # NEOMOON_RUNTIME; container/runtime.sh). The gateway from its own source alone, without the tests
+      # NEOMOON_RUNTIME; container/runtime.sh). `tracker` writes through the board's program. The gateway from its own source alone, without the tests
       # that read other directories: else every change of the editor's Elisp is another runtime
       runtime = pkgs: pkgs.buildEnv {
         name = "neomoon-runtime";
-        paths = import ./container/tools/paths.nix pkgs ++ [ pkgs.python3 pkgs.caddy (neomoon-iroh pkgs) ]
+        paths = import ./container/tools/paths.nix pkgs ++ [ pkgs.python3 pkgs.caddy (neomoon-iroh pkgs) (board pkgs) ]
           ++ programs pkgs ((neomoon-gateway pkgs).overrideAttrs { src = ./container/neomoon-gateway; sourceRoot = null; doCheck = false; });
       };
       # What a container needs before (or without) the Nix profile: the entrypoint's shell
