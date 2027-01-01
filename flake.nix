@@ -154,7 +154,7 @@
         crate = ./core/neomoon-run;
         src = ./core/neomoon-run;
       };
-      # Backlog.md, which starts no other program: its files are written by every role. The patch takes out the commands that
+      # Backlog.md, which starts no other program: its files are written by every role. The patch writes down which role changed a card, and takes out the commands that
       # a card or the config can name, and the wrapper a PATH to find one in. Bun reads bunfig.toml, which can name code, and
       # .env in the folder it starts in, but for the two switches
       board = pkgs: backlog.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {

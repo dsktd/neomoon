@@ -1,5 +1,14 @@
 --- a/src/core/backlog.ts
 +++ b/src/core/backlog.ts
+@@ -218,7 +218,7 @@
+ 	taskFolders,
+ } from "./task-loader.ts";
+ import { isV1UpgradeComplete } from "./upgrade-v1.ts";
+-import { recordEnteredBoard, recordMovedToDrafts, statusBefore } from "./workflow-history.ts";
++import { recordEnteredBoard, recordMovedToDrafts, reportedBy, statusBefore } from "./workflow-history.ts";
+ 
+ interface CreatedTaskWrite {
+ 	filePath: string;
 @@ -2548,7 +2548,8 @@
  		// Collect existing IDs based on entity type
  		const { ids: allIds, positions } = await this.recordIds.collect(type, config);
@@ -20,6 +29,83 @@
  			if (command) {
  				callback = { command, taskId: task.id, oldStatus, newStatus, taskTitle: task.title, cwd: this.fs.rootDir };
  				const move = edit.input?.workspaceMove;
+@@ -3251,7 +3253,7 @@
+ 			const body = typeof entry?.body === "string" ? entry.body.replace(/\r\n?/g, "\n").trim() : "";
+ 			if (!body) throw new Error("A task question or answer cannot be empty.");
+ 			if (entry?.author !== undefined && typeof entry.author !== "string") throw new Error("The author must be text.");
+-			const author = entry?.author?.replace(/\s+/g, " ").trim();
++			const author = reportedBy(entry?.author?.replace(/\s+/g, " ").trim());
+ 			const message = { body, createdDate: formatUtcTimestamp(), ...(author && { author }) };
+ 			const questions = task.questions ?? [];
+ 			if (input.answerQuestion) {
+--- a/src/core/workflow-history.ts
++++ b/src/core/workflow-history.ts
+@@ -13,6 +13,11 @@
+  * recording rule lives here and nowhere else.
+  */
+ 
++/** Neomoon: who ran the command, when they do not say it: the role whose session it is. The page has none. */
++export function reportedBy(author?: string): string | undefined {
++	return author || process.env.NEOMOON_ROLE?.replace(/\s+/g, " ").trim() || undefined;
++}
++
+ /**
+  * The status a command changes from: the displayed status when the command sets one, otherwise the
+  * file's. `saveLockedTask` also passes it to the status change callback, so changing it changes that too.
+@@ -24,7 +29,8 @@
+ /** A created task or a promoted draft starts on the board. There is no status before it. */
+ export function recordEnteredBoard(task: Task, author?: string): void {
+ 	const entry: WorkflowHistoryEntry = { at: formatUtcTimestamp(), status: task.status };
+-	if (author) entry.author = author;
++	const by = reportedBy(author);
++	if (by) entry.author = by;
+ 	task.workflowHistory = [...(task.workflowHistory ?? []), entry];
+ }
+ 
+@@ -66,7 +72,8 @@
+ 
+ 	// Entries never carry undefined values: the YAML writer would not round-trip them.
+ 	const entry: WorkflowHistoryEntry = { at: formatUtcTimestamp() };
+-	if (author) entry.author = author;
++	const by = reportedBy(author);
++	if (by) entry.author = by;
+ 	if (from !== status) {
+ 		entry.from = from;
+ 		entry.status = status;
+@@ -78,7 +85,10 @@
+ 
+ 	// The list always continues from the file before the command, whatever `task` carries, so entries
+ 	// typed or deleted by hand in the terminal editor are discarded. Assign it even when nothing is recorded.
+-	const recorded = entry.status !== undefined || checked || unchecked;
++	// Neomoon: an assignment too. A copy of the list, as the YAML writer gives one list in two places an alias
++	const assigned = JSON.stringify(previous.assignee ?? []) !== JSON.stringify(task.assignee ?? []);
++	if (assigned) entry.assignee = [...(task.assignee ?? [])];
++	const recorded = entry.status !== undefined || checked || unchecked || assigned;
+ 	task.workflowHistory = recorded ? [...(previous.workflowHistory ?? []), entry] : previous.workflowHistory;
+ }
+ 
+--- a/src/formatters/task-plain-text.ts
++++ b/src/formatters/task-plain-text.ts
+@@ -298,6 +298,7 @@
+ 	}
+ 	if (entry.checked) changes.push(formatItemNumbers("Checked", entry.checked));
+ 	if (entry.unchecked) changes.push(formatItemNumbers("Unchecked", entry.unchecked));
++	if (entry.assignee) changes.push(`Assignee: ${entry.assignee.join(", ") || "none"}`);
+ 	if (entry.author) changes.push(`reported by ${entry.author}`);
+ 	return `- ${formatUtcDateForPlainText(entry.at)}: ${changes.join(" | ")}`;
+ }
+--- a/src/markdown/parser.ts
++++ b/src/markdown/parser.ts
+@@ -106,7 +106,8 @@
+ 		if (checked) entry.checked = checked;
+ 		const unchecked = readItemNumbers(fields.unchecked);
+ 		if (unchecked) entry.unchecked = unchecked;
+-		if (entry.status !== undefined || checked || unchecked) entries.push(entry);
++		if (Array.isArray(fields.assignee)) entry.assignee = fields.assignee.map(String);
++		if (entry.status !== undefined || checked || unchecked || entry.assignee) entries.push(entry);
+ 	}
+ 	return entries.length ? entries : undefined;
+ }
 --- a/src/server/index.ts
 +++ b/src/server/index.ts
 @@ -47,6 +47,9 @@
@@ -43,6 +129,17 @@
  		// A listener on every address is reached through any of this machine's IP addresses. An IP
  		// address always leads to the machine it names, so that listener accepts every IP address.
  		const wildcardListener = address === "0.0.0.0" || address === "::";
+--- a/src/types/index.ts
++++ b/src/types/index.ts
+@@ -93,6 +93,8 @@
+ 	from?: string;
+ 	/** The status after the change. Present only when the status changed or the task entered the board. */
+ 	status?: string;
++	/** Neomoon: the assignees after the change. Present only when a command changed them. */
++	assignee?: string[];
+ 	checked?: ChecklistItemNumbers;
+ 	unchecked?: ChecklistItemNumbers;
+ }
 --- a/src/utils/editor.ts
 +++ b/src/utils/editor.ts
 @@ -85,10 +85,7 @@
