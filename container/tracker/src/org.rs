@@ -9,6 +9,7 @@ use anyhow::Result;
 use anyhow::anyhow;
 
 use crate::item;
+use crate::item::Id;
 use crate::item::Item;
 use crate::item::New;
 use crate::item::Note;
@@ -443,14 +444,14 @@ impl Doc {
         let (head, top) = (self.head(i), self.top(i));
         Item {
             brief_file: None,
-            id: self.id_of(i).unwrap_or(0),
+            id: self.id_of(i).unwrap_or(0).into(),
             state: self.state(i),
             priority: head
                 .priority
                 .map(|(a, _)| self.lines[i][a + 2..a + 3].to_owned()),
             title: self.title(i),
             repo: self.title(top),
-            parent: self.parent(i).and_then(|p| self.id_of(p)),
+            parent: self.parent(i).and_then(|p| self.id_of(p)).map(Id::from),
             tags: head.tags,
             owner: self.prop(i, "OWNER"),
             queue: self.prop(i, "QUEUE"),
@@ -572,14 +573,14 @@ impl Doc {
             body,
             priority,
             tags,
-            parent,
+            ref parent,
         } = *new;
         let priority = priority.map(letter).transpose()?;
         check_tags(tags)?;
         let id = self.max_id().max(above) + 1;
         let (level, at) = match parent {
             Some(parent) => {
-                let p = self.find(parent)?;
+                let p = self.find(parent.number()?)?;
                 (self.level(p) + 1, self.subtree_end(p))
             }
             None => (2, self.repo_end(repo)),
@@ -786,9 +787,12 @@ impl Doc {
         place: &str,
     ) -> Result<()> {
         let items = self.items();
-        let ids: Vec<u64> = item::queue(&items).iter().map(|i| i.id).collect();
-        for (n, one) in item::moved(&ids, id, place)?.into_iter().enumerate() {
-            let i = self.find(one)?;
+        let ids: Vec<Id> = item::queue(&items).iter().map(|i| i.id.clone()).collect();
+        for (n, one) in item::moved(&ids, &id.into(), place)?
+            .into_iter()
+            .enumerate()
+        {
+            let i = self.find(one.n)?;
             self.set_prop(i, "ORDER", &(n + 1).to_string())?;
         }
         Ok(())
@@ -900,7 +904,7 @@ mod tests {
         repo: Option<&str>,
         id: Option<u64>,
     ) -> String {
-        item::list(&d.items(), state, tag, repo, id).unwrap()
+        item::list(&d.items(), state, tag, repo, id.map(Id::from).as_ref()).unwrap()
     }
 
     fn new<'a>(
@@ -914,7 +918,7 @@ mod tests {
             body: None,
             priority: None,
             tags: &[],
-            parent,
+            parent: parent.map(Id::from),
         }
     }
 
@@ -971,7 +975,7 @@ mod tests {
 
     #[test]
     fn show_has_body_notes_and_children() {
-        let shown = item::show(&doc().items(), 1).unwrap();
+        let shown = item::show(&doc().items(), &1.into()).unwrap();
         assert!(
             shown.contains("\"body\":\"Body line one.\\n\\nBody line two.\""),
             "{shown}"
@@ -983,11 +987,11 @@ mod tests {
         ));
         assert!(shown.contains("\"children\":[{\"id\":3,"));
         assert!(
-            item::show(&doc().items(), 2)
+            item::show(&doc().items(), &2.into())
                 .unwrap()
                 .contains("\"body\":\"text\"")
         );
-        assert!(item::show(&doc().items(), 9).is_err());
+        assert!(item::show(&doc().items(), &9.into()).is_err());
     }
 
     #[test]
@@ -1130,7 +1134,7 @@ mod tests {
         let order = |d: &Doc| {
             item::queue(&d.items())
                 .iter()
-                .map(|i| i.id)
+                .map(|i| i.id.n)
                 .collect::<Vec<_>>()
         };
         assert_eq!(order(&d), [5, 2, 3]);

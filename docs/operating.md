@@ -824,12 +824,19 @@ brief, agent and model are references (`agent:researcher`). The owner is the ass
 the name that `backlog/roles.json` has for it, a copy of `~/claude/.services/identities/roles.json`, which not every sandbox
 sees. `tracker` reads the key there too. Without that copy it goes by the file itself, and where it sees neither it writes the key. A card without an assignee counts as the manager's.
 
+Several projects are one board when `backlog/config.yml` names their folders beside it, `projects: ["./neomoon", "./wow"]`
+(`backlog workspace add`). Each has its cards in `<project>/backlog`, with a `task_prefix` of its own, and `backlog` itself holds none. A
+card of the prefix `task` is its number everywhere, `12`; another is its whole id, `WOW-99`, for `tracker`, in `Task: WOW-99` of a
+commit and in a brief. `tracker add repo X` puts the card into the project of that name, or the one with `repo:X` among the
+`labels` of its `config.yml`, else into the first. A card without a label `repo:` has its project as `repo`. By hand a change names
+the project: `backlog --project wow task edit 99`. After a change of `projects` restart the page: `systemctl --user restart neomoon-board`.
+
 A card you give to an agent, your answer on one and a new card without an owner wake the agent it concerns within a minute, by the
 `budget-governor` (its `README.md`). An agent's own changes do not: on 2.0 the command `backlog` writes the role that ran it into the card, unless `--author` names another.
 
 systemd holds the port and the socket for paired devices (`neomoon-board.socket`), and the first visit starts
-`neomoon-board.service` (`nix/board.nix`). The service sees that folder and the Nix store and nothing else of the host, has no network but a loopback of its own, and gets
-nothing of your session's environment. A link in the folder's place is refused. The program runs no other program: the
+`neomoon-board.service` (`nix/board.nix`). The service sees that folder, those of the projects and the Nix store and nothing else of the host, has no network but a loopback of its own, and gets
+nothing of your session's environment. A link in the place of one of the folders is refused, and a project that is not beside the board's folder. The program runs no other program: the
 commands that a card or the board's settings can name are taken out, and it has no `PATH`. It uses no git.
 
 Every paired device has it, with nothing to grant: close the phone's app and open it again, and its Settings have the

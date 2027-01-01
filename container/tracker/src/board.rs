@@ -17,6 +17,10 @@
 //! repo the label `repo:<name>`. The owner, a role's key, is the assignee, by the name that
 //! `roles.json` beside the cards has for it. Each other property is a reference
 //! `<name>:<value>`: a key of its own in the file is one that `backlog` cannot write.
+//!
+//! Several projects are one board: `projects` in the folder's config.yml names their folders beside
+//! it, each with cards and a prefix of its own. A new card goes to the project that has the name of
+//! its repo or the label `repo:<name>` among the `labels` of its config.yml, else to the first.
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -41,6 +45,7 @@ use chrono::NaiveDateTime;
 use serde_yaml_ng::Value;
 
 use crate::item;
+use crate::item::Id;
 use crate::item::Item;
 use crate::item::New;
 use crate::item::Note;
@@ -61,8 +66,20 @@ const STEP: f64 = 1000.0;
 const PATIENCE: Duration = Duration::from_secs(15);
 
 pub struct Board {
-    /// The folder of the cards, `backlog` in the project's own.
-    pub dir: PathBuf,
+    /// The folder `backlog`, with the cards or, where there are projects, without any.
+    dir: PathBuf,
+    projects: Vec<Project>,
+}
+
+/// The cards with one prefix.
+struct Project {
+    /// What `backlog --project` takes; empty where there are no projects.
+    name: String,
+    /// The folder of its cards.
+    dir: PathBuf,
+    /// As an id has it.
+    prefix: String,
+    labels: Vec<String>,
 }
 
 struct Card {
@@ -73,7 +90,22 @@ struct Card {
     references: Vec<String>,
 }
 
-impl Board {
+impl Project {
+    fn read(
+        name: &str,
+        dir: PathBuf,
+    ) -> Result<Project> {
+        let config = config(&dir)?;
+        let prefix = one(&config["task_prefix"]).unwrap_or("task".into());
+        let id: Id = format!("{prefix}-0").parse()?;
+        Ok(Project {
+            name: name.to_owned(),
+            dir,
+            prefix: id.prefix,
+            labels: many(&config["labels"]),
+        })
+    }
+
     /// The names of the milestones by their ids, which the cards have.
     fn milestones(&self) -> Result<HashMap<String, String>> {
         let found = files(&self.dir.join("milestones"))?.into_iter();
@@ -83,6 +115,52 @@ impl Board {
                 Some((one(&front["id"])?, one(&front["title"])?))
             })
             .collect())
+    }
+}
+
+impl Board {
+    /// The board in the folder DIR. A project that cannot be one costs no other.
+    pub fn open(dir: PathBuf) -> Result<Board> {
+        let mut projects: Vec<Project> = Vec::new();
+        for path in many(&config(&dir)?["projects"]) {
+            let name = path.trim_start_matches("./");
+            let folder = dir.with_file_name(name).join("backlog");
+            let found = if name.contains(['/', '.']) || !folder.join("config.yml").is_file() {
+                Err(anyhow!("no folder with a board beside {}", dir.display()))
+            } else {
+                Project::read(name, folder)
+            };
+            match found {
+                Ok(new) if projects.iter().any(|p| p.prefix == new.prefix) => {
+                    eprintln!("tracker: the project {path} is left out: another has its prefix");
+                }
+                Ok(new) => projects.push(new),
+                Err(e) => eprintln!("tracker: the project {path} is left out: {e:#}"),
+            }
+        }
+        if projects.is_empty() {
+            projects.push(Project::read("", dir.clone())?);
+        }
+        Ok(Board { dir, projects })
+    }
+
+    /// The project that has the card ID.
+    fn project(
+        &self,
+        id: &Id,
+    ) -> Result<&Project> {
+        let found = self.projects.iter().find(|p| p.prefix == id.prefix);
+        found.ok_or(anyhow!("No entry with id {id}"))
+    }
+
+    /// The project that the cards of REPO go to.
+    fn project_of(
+        &self,
+        repo: &str,
+    ) -> &Project {
+        let label = format!("repo:{repo}");
+        let of = |p: &&Project| p.name == repo || p.labels.contains(&label);
+        self.projects.iter().find(of).unwrap_or(&self.projects[0])
     }
 
     /// The roles' names by their keys: a copy kept with the cards, since not everyone who reads
@@ -105,21 +183,23 @@ impl Board {
             .collect())
     }
 
-    /// Every card by its number, the finished ones that left the board too.
-    fn cards(&self) -> Result<BTreeMap<u64, Card>> {
-        let milestones = self.milestones()?;
+    /// Every card by its id, the finished ones that left the board too.
+    fn cards(&self) -> Result<BTreeMap<Id, Card>> {
         let names = self.names()?;
-        let mut cards: BTreeMap<u64, Card> = BTreeMap::new();
-        for folder in ["tasks", "completed"] {
-            for (path, text) in files(&self.dir.join(folder))? {
-                match card(&text, &milestones, &names) {
-                    // A card that gets another title is there twice for a moment
-                    Ok(card)
-                        if cards
-                            .get(&card.item.id)
-                            .is_some_and(|c| c.updated > card.updated) => {}
-                    Ok(card) => drop(cards.insert(card.item.id, card)),
-                    Err(e) => eprintln!("tracker: {} is left out: {e:#}", path.display()),
+        let mut cards: BTreeMap<Id, Card> = BTreeMap::new();
+        for project in &self.projects {
+            let milestones = project.milestones()?;
+            for folder in ["tasks", "completed"] {
+                for (path, text) in files(&project.dir.join(folder))? {
+                    match card(&text, &milestones, &names, project) {
+                        // A card that gets another title is there twice for a moment
+                        Ok(card)
+                            if cards
+                                .get(&card.item.id)
+                                .is_some_and(|c| c.updated > card.updated) => {}
+                        Ok(card) => drop(cards.insert(card.item.id.clone(), card)),
+                        Err(e) => eprintln!("tracker: {} is left out: {e:#}", path.display()),
+                    }
                 }
             }
         }
@@ -136,7 +216,7 @@ impl Board {
                 .then_with(|| rank(a).cmp(&rank(b)))
                 .then(a.item.id.cmp(&b.item.id))
         });
-        let queue: Vec<u64> = queue.iter().map(|c| c.item.id).collect();
+        let queue: Vec<Id> = queue.iter().map(|c| c.item.id.clone()).collect();
         for (n, id) in (1..).zip(queue) {
             cards.entry(id).and_modify(|c| c.item.order = Some(n));
         }
@@ -145,22 +225,25 @@ impl Board {
 
     fn card(
         &self,
-        id: u64,
+        id: &Id,
     ) -> Result<Card> {
         self.cards()?
-            .remove(&id)
+            .remove(id)
             .ok_or(anyhow!("No entry with id {id}"))
     }
 
-    /// Run `backlog` with ARGS; what it prints. While another program changes the same card it
+    /// Run `backlog` with ARGS on PROJECT; what it prints. While another program changes the same card it
     /// writes nothing and is run again.
     fn backlog(
         &self,
+        project: &Project,
         args: &[String],
     ) -> Result<String> {
+        let named = Some(format!("--project={}", project.name));
         let end = Instant::now() + PATIENCE;
         loop {
             let out = Command::new("backlog")
+                .args(named.iter().filter(|_| !project.name.is_empty()))
                 .args(args)
                 .env("BACKLOG_CWD", self.dir.parent().unwrap_or(Path::new("/")))
                 .stdin(Stdio::null())
@@ -190,17 +273,18 @@ impl Board {
 
     fn edit(
         &self,
-        id: u64,
+        id: &Id,
         args: &[String],
     ) -> Result<()> {
-        let words = ["task", "edit", &id.to_string()].map(str::to_owned);
-        self.backlog(&[&words, args].concat()).map(drop)
+        let words = ["task", "edit", &id.n.to_string()].map(str::to_owned);
+        let project = self.project(id)?;
+        self.backlog(project, &[&words, args].concat()).map(drop)
     }
 
     /// Make OWNER, a role's key or name, the owner. Backlog.md asks for a word of its own before it replaces one.
     fn set_owner(
         &self,
-        id: u64,
+        id: &Id,
         owner: &str,
     ) -> Result<()> {
         let names = self.names()?;
@@ -224,14 +308,18 @@ impl Board {
 
     fn set_milestone(
         &self,
-        id: u64,
+        id: &Id,
         name: &str,
     ) -> Result<()> {
         if name.is_empty() {
             return self.edit(id, &["--clear-milestone".to_owned()]);
         }
-        if !self.milestones()?.values().any(|title| title == name) {
-            self.backlog(&["milestone", "add", "--", name].map(str::to_owned))?;
+        let project = self.project(id)?;
+        if !project.milestones()?.values().any(|title| title == name) {
+            self.backlog(
+                project,
+                &["milestone", "add", "--", name].map(str::to_owned),
+            )?;
         }
         self.edit(id, &[format!("--milestone={name}")])
     }
@@ -245,17 +333,17 @@ impl Store for Board {
     fn add(
         &self,
         new: &New,
-    ) -> Result<u64> {
+    ) -> Result<Id> {
         check_tags(new.tags)?;
         own_words(new.tags)?;
         let mut args = vec!["task".to_owned(), "create".to_owned()];
         args.push("--status=Ideas".to_owned());
-        let repo = match new.parent {
+        let (project, repo) = match &new.parent {
             Some(parent) => {
-                args.push(format!("--parent={parent}"));
-                self.card(parent)?.item.repo
+                args.push(format!("--parent={}", parent.n));
+                (self.project(parent)?, self.card(parent)?.item.repo)
             }
-            None => new.repo.to_owned(),
+            None => (self.project_of(new.repo), new.repo.to_owned()),
         };
         args.push(format!("--label=repo:{repo}"));
         args.extend(new.tags.iter().map(|t| format!("--label={t}")));
@@ -266,20 +354,20 @@ impl Store for Board {
             args.push(format!("--description={}", guard(body)));
         }
         args.extend(["--".to_owned(), new.title.to_owned()]);
-        let said = self.backlog(&args)?;
+        let said = self.backlog(project, &args)?;
         said.split_once("Created task ")
-            .and_then(|(_, rest)| number(rest.split_whitespace().next()?))
+            .and_then(|(_, rest)| rest.split_whitespace().next()?.parse().ok())
             .ok_or(anyhow!("backlog: no number in {said:?}"))
     }
 
     fn set_state(
         &self,
-        id: u64,
+        id: &Id,
         state: &str,
     ) -> Result<()> {
         let state = state.to_uppercase();
         let cards = self.cards()?;
-        let card = cards.get(&id).ok_or(anyhow!("No entry with id {id}"))?;
+        let card = cards.get(id).ok_or(anyhow!("No entry with id {id}"))?;
         // A card that is in this state by its column keeps the column that the user chose
         if card.item.state.as_ref() == Some(&state) {
             return Ok(());
@@ -322,7 +410,7 @@ impl Store for Board {
 
     fn note(
         &self,
-        id: u64,
+        id: &Id,
         text: &str,
     ) -> Result<()> {
         self.edit(id, &[format!("--comment={}", guard(text))])
@@ -330,7 +418,7 @@ impl Store for Board {
 
     fn set(
         &self,
-        id: u64,
+        id: &Id,
         property: &str,
         value: &str,
     ) -> Result<()> {
@@ -370,7 +458,7 @@ impl Store for Board {
 
     fn tag(
         &self,
-        id: u64,
+        id: &Id,
         action: &str,
         tag: &str,
     ) -> Result<()> {
@@ -387,19 +475,19 @@ impl Store for Board {
 
     fn move_to(
         &self,
-        id: u64,
+        id: &Id,
         place: &str,
     ) -> Result<()> {
         let cards = self.cards()?;
         let items: Vec<Item> = cards.values().map(|c| c.item.clone()).collect();
-        let was: Vec<u64> = item::queue(&items).iter().map(|i| i.id).collect();
+        let was: Vec<Id> = item::queue(&items).iter().map(|i| i.id.clone()).collect();
         let now = item::moved(&was, id, place)?;
         if was == now {
             return Ok(());
         }
         let place = |n: usize| now.get(n).and_then(|id| cards[id].place);
-        let set = |id: u64, to: f64| self.edit(id, &[format!("--ordinal={to}")]);
-        let at = now.iter().position(|x| *x == id).unwrap_or(0);
+        let set = |id: &Id, to: f64| self.edit(id, &[format!("--ordinal={to}")]);
+        let at = now.iter().position(|x| x == id).unwrap_or(0);
         let before = if at == 0 { Some(0.0) } else { place(at - 1) };
         let after = if at + 1 == now.len() {
             before.map(|b| b + 2.0 * STEP)
@@ -416,7 +504,7 @@ impl Store for Board {
         for (n, id) in (1..).zip(&now) {
             let to = f64::from(n) * STEP;
             if cards[id].place != Some(to) {
-                set(*id, to)?;
+                set(id, to)?;
             }
         }
         Ok(())
@@ -468,6 +556,12 @@ fn files(dir: &Path) -> Result<Vec<(PathBuf, String)>> {
     Ok(found)
 }
 
+/// The config.yml in DIR, nothing when there is none.
+fn config(dir: &Path) -> Result<Value> {
+    let path = dir.join("config.yml");
+    serde_yaml_ng::from_str(&crate::text(&path)?).with_context(|| path.display().to_string())
+}
+
 /// The head of a file of Backlog.md, and the text below it.
 fn parts(text: &str) -> Result<(Value, String)> {
     let text = text.replace("\r\n", "\n");
@@ -493,11 +587,6 @@ fn many(value: &Value) -> Vec<String> {
         Value::Sequence(all) => all.iter().filter_map(one).collect(),
         value => one(value).into_iter().collect(),
     }
-}
-
-/// The number of a card's id, `TASK-12`.
-fn number(id: &str) -> Option<u64> {
-    id.rsplit_once('-').map_or(id, |(_, n)| n).parse().ok()
 }
 
 /// A time of Backlog.md, in UTC, as the tracker prints one.
@@ -528,9 +617,13 @@ fn card(
     text: &str,
     milestones: &HashMap<String, String>,
     names: &BTreeMap<String, String>,
+    project: &Project,
 ) -> Result<Card> {
     let (front, text) = parts(text)?;
-    let id = one(&front["id"]).and_then(|id| number(&id));
+    let id: Id = one(&front["id"]).unwrap_or_default().parse()?;
+    if id.prefix != project.prefix {
+        return Err(anyhow!("{id} is no id of this project"));
+    }
     let column = one(&front["status"]).unwrap_or_default();
     let labels = many(&front["labels"]);
     let has = |label: &str| labels.iter().any(|l| l == label);
@@ -593,16 +686,16 @@ fn card(
     let (body, notes) = sections(&text);
     let item = Item {
         brief_file: None,
-        id: id.ok_or(anyhow!("no number"))?,
+        id,
         state: Some(state.to_owned()),
         priority,
         title: one(&front["title"]).unwrap_or_default(),
         repo: labels
             .iter()
             .find_map(|l| l.strip_prefix("repo:"))
-            .unwrap_or_default()
+            .unwrap_or(&project.name)
             .to_owned(),
-        parent: one(&front["parent_task_id"]).and_then(|id| number(&id)),
+        parent: one(&front["parent_task_id"]).and_then(|id| id.parse().ok()),
         tags,
         owner,
         queue: property("queue"),
@@ -843,7 +936,9 @@ the second
 
     fn read(text: &str) -> Card {
         let names = BTreeMap::from([("mechanic".into(), "Ada".into())]);
-        card(text, &HashMap::from([("m-0".into(), "2.0".into())]), &names).unwrap()
+        let milestones = HashMap::from([("m-0".into(), "2.0".into())]);
+        let project = Project::read("", "/none".into()).unwrap();
+        card(text, &milestones, &names, &project).unwrap()
     }
 
     #[test]
@@ -871,7 +966,7 @@ the second
             (title.as_str(), repo.as_str()),
             ("Paint it: red", "launcher")
         );
-        assert_eq!((parent, tags), (Some(2), vec!["later".to_owned()]));
+        assert_eq!((parent, tags), (Some(2.into()), vec!["later".to_owned()]));
         assert_eq!((owner, milestone), (text("mechanic"), text("2.0")));
         for (assignee, wanted) in [
             ("Ada", "mechanic"),
@@ -970,10 +1065,78 @@ Asked 2027-01-01T19:18:25Z by @Someone
         ] {
             std::fs::write(dir.join(format!("tasks/task-{name}.md")), text).unwrap();
         }
-        let board = Board { dir };
-        let ids: Vec<u64> = board.items().unwrap().iter().map(|i| i.id).collect();
-        assert_eq!(ids, [7, 8]);
+        let board = Board::open(dir).unwrap();
+        let ids: Vec<Id> = board.items().unwrap().into_iter().map(|i| i.id).collect();
+        assert_eq!(ids, [7.into(), 8.into()]);
         std::fs::remove_dir_all(&board.dir).unwrap();
+    }
+
+    #[test]
+    fn projects_are_one_board_in_which_a_card_of_the_first_keeps_its_number() {
+        let top = std::env::temp_dir().join(format!("tracker-projects-{}", std::process::id()));
+        let write = |file: &str, text: &str| {
+            let path = top.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "backlog/config.yml",
+            "projects: [./a, ./w, ./twin, ./none, ../out]\n",
+        );
+        write("a/backlog/config.yml", "task_prefix: task\n");
+        write(
+            "w/backlog/config.yml",
+            "task_prefix: wow\nlabels: ['repo:wow-mcp']\n",
+        );
+        write("twin/backlog/config.yml", "task_prefix: WOW\n");
+        write("a/backlog/tasks/task-7 - a.md", CARD);
+        let card = |text: &str| text.replace("TASK-", "WOW-").replace("1500", "1400");
+        write("w/backlog/tasks/wow-7 - a.md", &card(CARD));
+        let bare = CARD.replace("  - 'repo:launcher'\n", "");
+        write(
+            "w/backlog/completed/wow-3 - b.md",
+            &card(&bare.replace("TASK-7", "TASK-3")),
+        );
+        write(
+            "w/backlog/tasks/task-9 - c.md",
+            &CARD.replace("TASK-7", "TASK-9"),
+        );
+
+        let board = Board::open(top.join("backlog")).unwrap();
+        let items = board.items().unwrap();
+        let found: Vec<_> = items
+            .iter()
+            .map(|i| {
+                let parent = i.parent.as_ref().unwrap();
+                (
+                    i.id.to_string(),
+                    parent.to_string(),
+                    i.repo.as_str(),
+                    i.order,
+                )
+            })
+            .collect();
+        let row =
+            |id: &str, parent: &str, repo, order| (id.into(), parent.into(), repo, Some(order));
+        assert_eq!(
+            found,
+            [
+                row("WOW-3", "WOW-2", "w", 1),
+                row("7", "2", "launcher", 3),
+                row("WOW-7", "WOW-2", "launcher", 2),
+            ]
+        );
+        let json = item::list(&items, None, None, None, Some(&"wow-7".parse().unwrap())).unwrap();
+        assert!(json.contains("\"id\":\"WOW-7\"") && json.contains("\"parent\":\"WOW-2\""));
+        for id in ["TASK-7", "task-7", "7"] {
+            assert_eq!(id.parse::<Id>().unwrap(), 7.into());
+        }
+        for id in ["", "-7", "WOW-", "W W-7", "WOW-7.1"] {
+            assert!(id.parse::<Id>().is_err(), "{id}");
+        }
+        let of = |repo| board.project_of(repo).name.as_str();
+        assert_eq!(["wow-mcp", "w", "a", "other"].map(of), ["w", "w", "a", "a"]);
+        std::fs::remove_dir_all(&top).unwrap();
     }
 
     #[test]

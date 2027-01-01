@@ -35,6 +35,7 @@ use board::Board;
 use chrono::DateTime;
 use chrono::Local;
 use chrono::TimeDelta;
+use item::Id;
 use item::Item;
 use item::New;
 use item::Store;
@@ -64,7 +65,8 @@ Usage: tracker list [state open|closed|all|KEYWORD] [tag TAG] [repo REPO] [id ID
        tracker help
 Any verb takes --op-id OP last: the same OP again does nothing and succeeds
 (the last 64 are kept in the file beside the tracker file, with .ops for .org).
-Reads print JSON, writes the entry's id. The file is $TRACKER_FILE, default
+Reads print JSON, writes the entry's id: a number, and for a card of another project
+than the first its whole id, WOW-99. The file is $TRACKER_FILE, default
 ~/claude/context/tracker.org. Where a link is in its place the items are the
 cards of the board, the folder backlog beside it, written by `backlog`. There
 a card in Ready has the tag ready, and one in Needs you is WAIT. The property OWNER
@@ -87,11 +89,6 @@ fn home() -> Result<PathBuf> {
     var_os("HOME")
         .map(PathBuf::from)
         .ok_or(anyhow!("HOME is not set"))
-}
-
-fn id(text: &str) -> Result<u64> {
-    text.parse::<u64>()
-        .map_err(|_| anyhow!("Not an id: {text}"))
 }
 
 /// `KEY VALUE` pairs from ARGS, each key one of KEYS.
@@ -342,51 +339,51 @@ impl Store for Org<'_> {
     fn add(
         &self,
         new: &New,
-    ) -> Result<u64> {
+    ) -> Result<Id> {
         let above = read(&archive_file(self.0))?.max_id();
-        edit(self.0, |doc| doc.add(above, new, &stamp()))
+        edit(self.0, |doc| doc.add(above, new, &stamp())).map(Id::from)
     }
 
     fn set_state(
         &self,
-        id: u64,
+        id: &Id,
         state: &str,
     ) -> Result<()> {
-        edit(self.0, |doc| doc.set_state(id, state, &stamp()))
+        edit(self.0, |doc| doc.set_state(id.number()?, state, &stamp()))
     }
 
     fn note(
         &self,
-        id: u64,
+        id: &Id,
         text: &str,
     ) -> Result<()> {
-        edit(self.0, |doc| doc.note(id, text, &stamp()))
+        edit(self.0, |doc| doc.note(id.number()?, text, &stamp()))
     }
 
     fn set(
         &self,
-        id: u64,
+        id: &Id,
         property: &str,
         value: &str,
     ) -> Result<()> {
-        edit(self.0, |doc| doc.set(id, property, value))
+        edit(self.0, |doc| doc.set(id.number()?, property, value))
     }
 
     fn tag(
         &self,
-        id: u64,
+        id: &Id,
         action: &str,
         tag: &str,
     ) -> Result<()> {
-        edit(self.0, |doc| doc.tag(id, action, tag))
+        edit(self.0, |doc| doc.tag(id.number()?, action, tag))
     }
 
     fn move_to(
         &self,
-        id: u64,
+        id: &Id,
         place: &str,
     ) -> Result<()> {
-        edit(self.0, |doc| doc.move_to(id, place))
+        edit(self.0, |doc| doc.move_to(id.number()?, place))
     }
 
     /// Move the entries closed over 14 days ago to archive.org beside the file; their ids as JSON.
@@ -424,13 +421,13 @@ fn store(file: &Path) -> Result<Box<dyn Store + '_>> {
             dir.display()
         ));
     }
-    Ok(Box::new(Board { dir }))
+    Ok(Box::new(Board::open(dir)?))
 }
 
 fn start(
     home: &Path,
     store: &dyn Store,
-    id: u64,
+    id: &Id,
     repos: &[String],
 ) -> Result<()> {
     let items = store.items()?;
@@ -479,7 +476,7 @@ fn start(
 fn finish(
     home: &Path,
     store: &dyn Store,
-    id: u64,
+    id: &Id,
 ) -> Result<()> {
     let items = store.items()?;
     let ws = item::find(&items, id)?.workspace.clone();
@@ -527,20 +524,20 @@ fn run_verb(
     let store = store(file)?;
     let strings: Vec<&str> = args.iter().map(String::as_str).collect();
     // The id of the write's entry
-    let wrote = |id: u64, result: Result<()>| result.map(|()| id.to_string());
+    let wrote = |id: &Id, result: Result<()>| result.map(|()| id.to_string());
     Ok(match strings.as_slice() {
         ["list", ..] => {
             let pairs = pairs(&args[1..], &["state", "tag", "repo", "id"])?;
-            let id = get(&pairs, "id").map(|t| id(t)).transpose()?;
+            let id: Option<Id> = get(&pairs, "id").map(|t| t.parse()).transpose()?;
             item::list(
                 &store.items()?,
                 get(&pairs, "state").map(String::as_str),
                 get(&pairs, "tag").map(String::as_str),
                 get(&pairs, "repo").map(String::as_str),
-                id,
+                id.as_ref(),
             )?
         }
-        ["show", id_] => item::show(&store.items()?, id(id_)?)?,
+        ["show", id] => item::show(&store.items()?, &id.parse()?)?,
         ["add", ..] => {
             let pairs = pairs(
                 &args[1..],
@@ -556,7 +553,7 @@ fn run_verb(
                         .collect()
                 })
                 .unwrap_or_default();
-            let parent = get(&pairs, "parent").map(|t| id(t)).transpose()?;
+            let parent = get(&pairs, "parent").map(|t| t.parse()).transpose()?;
             store
                 .add(&New {
                     repo,
@@ -568,11 +565,11 @@ fn run_verb(
                 })?
                 .to_string()
         }
-        ["state", id_, state] => {
-            let id = id(id_)?;
+        ["state", id, state] => {
+            let id = &id.parse()?;
             wrote(id, store.set_state(id, state))?
         }
-        ["note", id_, text] => {
+        ["note", id, text] => {
             let text = if *text == "-" {
                 let mut text = String::new();
                 stdin().read_to_string(&mut text)?;
@@ -580,24 +577,24 @@ fn run_verb(
             } else {
                 (*text).to_owned()
             };
-            let id = id(id_)?;
+            let id = &id.parse()?;
             wrote(id, store.note(id, &text))?
         }
-        ["set", id_, property, value] => {
-            let id = id(id_)?;
+        ["set", id, property, value] => {
+            let id = &id.parse()?;
             wrote(id, store.set(id, property, value))?
         }
-        ["tag", id_, action @ ("add" | "del"), tag] => {
-            let id = id(id_)?;
+        ["tag", id, action @ ("add" | "del"), tag] => {
+            let id = &id.parse()?;
             wrote(id, store.tag(id, action, tag))?
         }
         ["next"] => item::next(&store.items()?)?,
-        ["move", id_, place @ ("up" | "down" | "top" | "bottom")] => {
-            let id = id(id_)?;
+        ["move", id, place @ ("up" | "down" | "top" | "bottom")] => {
+            let id = &id.parse()?;
             wrote(id, store.move_to(id, place))?
         }
-        ["go", id_] => {
-            let id = id(id_)?;
+        ["go", id] => {
+            let id = &id.parse()?;
             // The move first: it refuses an entry that is not NEXT
             wrote(
                 id,
@@ -607,14 +604,14 @@ fn run_verb(
             )?
         }
         ["archive"] => store.archive()?,
-        ["start", id_, ..] => {
+        ["start", id, ..] => {
             let repos = pairs(&args[2..], &["repo"])?;
             let repos: Vec<String> = repos.into_iter().map(|(_, v)| v).collect();
-            start(home, &*store, id(id_)?, &repos)?;
+            start(home, &*store, &id.parse()?, &repos)?;
             String::new()
         }
-        ["done", id_] => {
-            finish(home, &*store, id(id_)?)?;
+        ["done", id] => {
+            finish(home, &*store, &id.parse()?)?;
             String::new()
         }
         _ => return Err(anyhow!("{HELP}")),
@@ -828,8 +825,8 @@ mod tests {
         })
         .unwrap();
         assert_eq!(Org(&file).archive().unwrap(), "[7]");
-        assert!(item::show(&read(&file).unwrap().items(), 7).is_err());
-        assert!(item::show(&read(&archive_file(&file)).unwrap().items(), 7).is_ok());
+        assert!(item::show(&read(&file).unwrap().items(), &7.into()).is_err());
+        assert!(item::show(&read(&archive_file(&file)).unwrap().items(), &7.into()).is_ok());
         let left = std::fs::read_dir(&dir).unwrap().count();
         assert_eq!(left, 4, "the two files and their locks, no temporary file");
         std::fs::remove_dir_all(&dir).unwrap();
