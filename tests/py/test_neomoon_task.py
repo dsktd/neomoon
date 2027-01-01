@@ -156,9 +156,9 @@ class NeomoonTask(unittest.TestCase):
     def test_agent_start_files_the_item(self):
         sub = self.dir / "proj" / "s1" / "subagents"
         sub.mkdir(parents=True)
-        line = {"type": "user", "message": {"content": "Go.\ntask: 369\n"}}
+        line = {"type": "user", "message": {"content": "Go.\ntask: WOW-9\n"}}
         (sub / "agent-b1.jsonl").write_text(json.dumps(line) + "\n")
-        (self.dir / "tracker").write_text(json.dumps([{"id": 369, "state": "NEXT"}]))
+        (self.dir / "tracker").write_text(json.dumps([{"id": "WOW-9", "state": "NEXT"}]))
         self.env["NEOMOON_TRACKER"] = self.env["NEOMOON_DAEMON"]
         event = {"agent_id": "b1", "agent_type": "implementer", "session_id": "s1",
                  "transcript_path": str(self.dir / "proj" / "s1.jsonl")}
@@ -170,13 +170,13 @@ class NeomoonTask(unittest.TestCase):
             if updates:
                 break
             time.sleep(0.05)
-        self.assertIn(" item 369 ", updates[0])
+        self.assertIn(" item WOW-9 ", updates[0])
         for _ in range(100):
-            if "state 369 doing" in self.calls():
+            if "state WOW-9 doing" in self.calls():
                 break
             time.sleep(0.05)
-        self.assertIn("list id 369", self.calls())
-        self.assertIn("state 369 doing", self.calls())
+        self.assertIn("list id WOW-9", self.calls())
+        self.assertIn("state WOW-9 doing", self.calls())
 
     def test_agent_hook_ignores_other_sessions(self):
         event = {"hook_event_name": "SubagentStart", "agent_id": "a1"}

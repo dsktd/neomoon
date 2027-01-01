@@ -243,10 +243,10 @@ def tracker(*args, read=False):
         raise RequestError(f"tracker {args[0]}: {p.stderr.strip() or 'failed'}")
     if read:
         return json.loads(p.stdout)
-    found = re.search(r"[0-9]+", p.stdout)
+    found = re.fullmatch(r"\s*((?:[A-Z]+-)?[0-9]+)\s*", p.stdout)
     if not found:
         raise RequestError(f"tracker {args[0]}: no id in {p.stdout.strip()!r}")
-    return found.group()
+    return found[1]
 
 
 def owned(state="all"):
@@ -262,7 +262,7 @@ def pick_key(entry):
     """The mechanic's order: priority (bugfix a, feature b, chore c), then the tracker's queue order."""
     order = entry.get("order")
     return ("abc".find((entry.get("priority") or "c").lower()) % 3,
-            order if isinstance(order, int) else 10**9, entry["id"])
+            order if isinstance(order, int) else 10**9, str(entry["id"]).zfill(12))
 
 
 def queue_add(kind, title, detail="", state="next", qid=None):
@@ -318,7 +318,7 @@ def queue(args):
         row = {"id": str(top["id"]), "prio": prio(top), "title": top["title"], "detail": body, "status": "active"}
         print(json.dumps(row, ensure_ascii=False))
         return 0
-    if args[:1] == ["done"] and len(args) in (2, 3) and args[1].lstrip("#").isdigit():
+    if args[:1] == ["done"] and len(args) in (2, 3) and re.fullmatch(r"#?([A-Za-z]+-)?[0-9]+", args[1]):
         tid = args[1].lstrip("#")
         if not [e for e in tracker("list", "id", tid, read=True) if e.get("owner") == OWNER]:
             raise RequestError(f"no queue item {args[1]}")

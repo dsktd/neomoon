@@ -193,7 +193,7 @@ queue_next() {
 	last=$(age "$dir/watch-queue-asked") && [ "$last" -lt "${MECHANIC_QUEUE_IDLE:-300}" ] && return 0
 	touch "$dir/watch-queue-asked"
 	next=$(python3 "${MECHANIC_REQUEST:-$tools/claude-mechanic-request}" queue show 2>/dev/null |
-		awk '$2 == "queued" && $1 ~ /^[0-9]+$/ { if (!n++) top = $1 " " $3 } END { if (n) print top, n }')
+		awk '$2 == "queued" && $1 ~ /^([A-Z]+-)?[0-9]+$/ { if (!n++) top = $1 " " $3 } END { if (n) print top, n }')
 	[ -n "$next" ] || return 0
 	set -- $next
 	body=$(jq -cn --arg msg "queue-next: $1 ($2), $3 queued; run claude-mechanic-request queue next" '{alarm: "queue-next", msg: $msg}')

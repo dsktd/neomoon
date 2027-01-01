@@ -142,6 +142,13 @@ class MechanicRequest(unittest.TestCase):
         self.assertIn("no queue item 7", self.refused("queue", "done", "7"))
         self.assertEqual(self.entries()[7]["state"], "NEXT")
 
+    def test_a_card_of_another_project_is_in_the_queue_by_its_whole_id(self):
+        row = {"state": "TODO", "owner": "mechanic", "title": "t", "body": "", "notes": [], "order": None}
+        self.db.write_text(json.dumps([{"id": "WOW-7", **row}, {"id": 7, **row}]))
+        self.assertEqual([line.split()[0] for line in self.ok("queue", "show").splitlines()], ["7", "WOW-7"])
+        self.ok("queue", "done", "#WOW-7")
+        self.assertEqual([e["state"] for e in self.entries().values()], ["DONE", "TODO"])
+
     def test_queue_import_copies_open_items_once(self):
         rows = [
             {"id": "q1796000001-aaaa", "prio": "feature", "title": "one", "detail": "d1", "status": "queued", "ts": 1},

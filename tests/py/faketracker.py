@@ -20,7 +20,7 @@ def load():
 
 
 def entry(rows, tid):
-    return next(e for e in rows if e["id"] == int(tid))
+    return next(e for e in rows if str(e["id"]) == tid)
 
 
 def main(args):
@@ -33,7 +33,7 @@ def main(args):
         state = kw.get("state", "open")
         out = [e for e in rows
                if (state == "all" or (state == "open" and e["state"] not in DONE) or e["state"] == state.upper())
-               and ("id" not in kw or e["id"] == int(kw["id"]))]
+               and ("id" not in kw or str(e["id"]) == kw["id"])]
         print(json.dumps([{k: v for k, v in e.items() if k not in ("body", "notes")} for e in out]))
         return 0
     if verb == "show":

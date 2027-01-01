@@ -116,6 +116,41 @@ class CardWakes(unittest.TestCase):
         self.board("edit", "1", "-a", "../manager")
         self.assertEqual(self.told(), {})
 
+    def test_cards_that_get_a_project_wake_no_one_and_are_told_by_their_whole_id(self):
+        for name in ("one", "two"):
+            self.board("create", name, "-a", "Tali")
+        self.told()
+        context = Path(os.environ["BACKLOG_CWD"])
+        config = (context / "backlog/config.yml").read_text()
+        for name, prefix in (("neomoon", "task"), ("wow", "wow")):
+            (context / name / "backlog/tasks").mkdir(parents=True)
+            (context / name / "backlog/config.yml").write_text(
+                config.replace('"task"', f'"{prefix}"').replace('"Neomoon"', f'"{name}"')
+            )
+        (context / "backlog/config.yml").write_text(config + 'projects: ["./neomoon", "./wow"]\n')
+        for file in (context / "backlog/tasks").iterdir():
+            prefix, name = ("wow", "wow") if "two" in file.name else ("task", "neomoon")
+            text = file.read_text().replace("TASK-", f"{prefix.upper()}-")
+            (context / name / "backlog/tasks" / file.name.replace("task-", f"{prefix}-")).write_text(text)
+            file.unlink()
+        self.assertEqual(self.told(), {})
+        self.assertEqual({str(c["id"]) for c in g.listed("list")}, {"1", "WOW-2"})
+
+        # `tracker` finds the project of a card, and that of a new one
+        def tracker(*words):
+            return subprocess.run(["tracker", *words], capture_output=True, text=True, check=True).stdout.strip()
+
+        self.assertEqual(tracker("set", "wow-2", "owner", "mechanic"), "WOW-2")
+        self.assertEqual(tracker("add", "repo", "wow", "title", "three", "parent", "WOW-2"), "WOW-3")
+        self.assertEqual(tracker("add", "repo", "other", "title", "four"), "2")
+        self.assertEqual(
+            self.told(),
+            {
+                "mechanic": "card WOW-2: given to you; read it with backlog task WOW-2 --plain",
+                "manager": "card 2: new, to triage; card WOW-3: new, to triage; read each with backlog task <number> --plain",
+            },
+        )
+
     def test_what_waits_is_told_once_and_not_without_end(self):
         self.board("create", "one")
         self.told()

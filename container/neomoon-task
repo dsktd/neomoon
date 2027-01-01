@@ -211,7 +211,8 @@ def meta_of(path):
 
 def item_of(description, brief):
     """The tracker id an agent works on: `#<n>` opening its description, else a `task: <n>` line of its brief."""
-    found = re.match(r"\s*#(\d+)", description or "") or re.search(r"(?m)^\s*task:\s*#?(\d+)\s*$", brief or "")
+    card = r"#?((?:[A-Za-z]+-)?\d+)"
+    found = re.match(rf"\s*(?=#){card}", description or "") or re.search(rf"(?m)^\s*task:\s*{card}\s*$", brief or "")
     return found.group(1) if found else None
 
 

@@ -209,7 +209,7 @@ def queue_next(now, named):
     if not todo:
         return named
     # priority, then the tracker's queue order, as `claude-mechanic-request queue next` picks
-    top = min(todo, key=lambda e: (e.get("priority") or "C", e["order"] if e.get("order") is not None else 10**9, e["id"]))
+    top = min(todo, key=lambda e: (e.get("priority") or "C", e["order"] if e.get("order") is not None else 10**9, str(e["id"]).zfill(12)))
     if str(top["id"]) in named:
         return named
     doing = {e["id"] for e in listed("list", "state", "doing") if e.get("owner") == OPERATOR}
@@ -323,9 +323,9 @@ def still(card, role, kind):
 
 
 def card_text(cards):
-    """Only numbers and our own words: any program on the host can write a card."""
-    named = [f"card {int(i)}: {', '.join(CARD_WORDS[k] for k in kinds)}" for i, kinds in cards.items()]
-    which = f"it with backlog task {int(next(iter(cards)))}" if len(cards) == 1 else "each with backlog task <number>"
+    """Only ids and our own words: any program on the host can write a card."""
+    named = [f"card {i}: {', '.join(CARD_WORDS[k] for k in kinds)}" for i, kinds in cards.items()]
+    which = f"it with backlog task {next(iter(cards))}" if len(cards) == 1 else "each with backlog task <number>"
     return f"{'; '.join(named)}; read {which} --plain"
 
 
@@ -333,7 +333,8 @@ def card_check(now=None):
     """Tell each role, in one message, of the cards that someone else gave it, answered or made since the last look.  What a
     role that is off or was told enough is not told waits in cards.json, once per card.  The first look tells nothing."""
     now = now or time.time()
-    cards = {str(c["id"]): c for c in listed("list") if "questions" in c}  # the org file does not say who changes an item
+    # the org file does not say who changes an item; an id is checked, as it goes into a message
+    cards = {str(c["id"]): c for c in listed("list") if "questions" in c and re.fullmatch("([A-Z]+-)?[0-9]+", str(c["id"]))}
     if not cards:
         return
     state = read_json(DIR / "cards.json", None)
@@ -342,7 +343,9 @@ def card_check(now=None):
     state = state or {"seen": {}, "waiting": {}, "told": []}
     seen, waiting = state["seen"], state["waiting"]
     for i, card in cards.items():
-        for role, kind in [] if first else card_news(card, seen.get(i)):
+        number = i.rpartition("-")[2]  # by which a card was known until it got a project
+        old = seen.get(i) or (None if number in cards else seen.pop(number, None))
+        for role, kind in [] if first else card_news(card, old):
             kinds = waiting.setdefault(role, {}).setdefault(i, [])
             kinds += [] if kind in kinds else [kind]
         seen[i] = [card.get("owner"), {str(q["number"]): len(q["answers"]) for q in card["questions"]}]

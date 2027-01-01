@@ -12,7 +12,7 @@ Tables (times are epoch seconds):
       not copied (they may carry anything)
   error_states(ts, state, n)  open|resolved per pass, of the signatures errwatch keeps, by its own state
   runs(agent, kind, start, end, status)  tasks/records (agents), over tasks/links.jsonl history
-  issues(id, state, created, closed)  `tracker list`
+  issues(id, state, created, closed)  `tracker list`, without the cards of the projects that have a prefix
   stalls(ts, agent, waiting)  agent-stall alarms, from errwatch's log
   queue(entry, submitted, done, state, node)  merge-queue spool entries, kept after the spool drops them
   forecast(window, method, used, resets_at, rate, at_reset, runs_out, runs_out_text, at)  the budget
@@ -154,7 +154,7 @@ def issues():
         items = json.loads(p.stdout)
     except ValueError:
         return
-    for i in items:
+    for i in (i for i in items if isinstance(i["id"], int)):
         yield i["id"], i["state"], org_time(i.get("created")), org_time(i.get("closed"))
 
 
