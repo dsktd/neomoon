@@ -106,7 +106,9 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   connection that opens with `neomoon 1 <service>` and is answered `ok` or `no <reason>`. A service
   port has its own random key; a browser opens `http://<service>.localhost:<port>/.neomoon/open?k=<key>`,
   which the client answers with a redirect to `/<service>/` and a cookie `neomoon_fwd`, and later
-  requests pass with that cookie or the `X-Neomoon-Key` header. The links and keys are in
+  requests pass with that cookie or the `X-Neomoon-Key` header. The cookie is `SameSite=Lax`: the
+  browser sends it when another app or site opens a page of the service (this is how Neomoon opens it),
+  and with nothing else that another site asks for. The links and keys are in
   `forwards.json` beside the secret (`{"<service>": {"port", "key", "url"}}`, 0600) and printed as
   `forward <service> <url>`. Against an older host (no `neomoon/1`) only the gateway port works, over
   dumbpipe's protocol as before; service ports are closed with a log line. The client reconnects

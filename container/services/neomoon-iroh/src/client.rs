@@ -136,7 +136,9 @@ struct Port {
 impl Port {
     /// The door of the first request HEAD. The gateway's port wants the header `X-Neomoon-Key`; a
     /// service's own port also takes its cookie, which `GET /.neomoon/open?k=<key>` sets (a browser
-    /// cannot send the header) and answers with a redirect to the service's path.
+    /// cannot send the header) and answers with a redirect to the service's path. The cookie is
+    /// `Lax`, as it is another app that opens the link: a browser keeps a `Strict` one from the
+    /// redirect, and from each reload of that tab.
     fn door(&self, head: &[u8]) -> Door {
         if has_key(head, &self.key) {
             return Door::Pass;
@@ -169,7 +171,7 @@ impl Port {
             status(
                 "302 Found",
                 &format!(
-                    "Location: /{}/\r\nSet-Cookie: {ours}; HttpOnly; SameSite=Strict; Path=/\r\n",
+                    "Location: /{}/\r\nSet-Cookie: {ours}; HttpOnly; SameSite=Lax; Path=/\r\n",
                     self.target
                 ),
             )
@@ -587,7 +589,7 @@ mod tests {
             "{r}"
         );
         assert!(r.contains(&format!(
-            "Set-Cookie: neomoon_fwd={KEY}; HttpOnly; SameSite=Strict; Path=/"
+            "Set-Cookie: neomoon_fwd={KEY}; HttpOnly; SameSite=Lax; Path=/"
         )));
         let wrong = get("/.neomoon/open?k=nope", "");
         assert!(matches!(p.door(wrong.as_bytes()), Door::Reply(r) if r.contains("403")));
