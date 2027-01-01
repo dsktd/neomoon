@@ -995,8 +995,7 @@ service starts that.
 The sandbox (`editor()` in the script) is wider than a role's. It has all of `~/claude` to write, but for the `run` files that its services had when the
 sandbox was made; the words you say to the roles, the secrets you type, the display, the filtered session bus, the GPU's
 nodes and the host's whole Nix store, read-only. It has no limit on memory. It has not the Claude state of the roles, and not the Nix
-daemon: `nix develop`, `nix build` and language servers that are not in the packages do not work in it. Pairing a device and the
-list of the services ask `claude-services`, which it has not: do that in a slot that a container runs.
+daemon: `nix develop`, `nix build` and language servers that are not in the packages do not work in it.
 
 Give the command again when a role was declared for 2.0 or the host's configuration changed: the sandbox holds the folders
 and settings that there were. `neom move` does it by itself. After a role was declared so, a slot that is given back also needs

@@ -237,10 +237,8 @@ Only when qrencode answers."
   (interactive)
   (neomoon-ui-set "pair" (neomoon-devices-pair-make neomoon-devices-pair-device))
   (neomoon-devices--pair-qr (neomoon-devices--pair-scan))
-  (when (neomoon-can 'cli)
-    (ignore-errors (delete-file (neomoon-service-file "neomoon-gateway/disabled")))
-    (when (executable-find "claude-services")
-      (neomoon-proc-run '("claude-services" "start" "neomoon-gateway") #'ignore)))
+  (when (neomoon-can 'cli)              ; container/emacs-container.sh starts the gateway then
+    (ignore-errors (delete-file (neomoon-service-file "neomoon-gateway/disabled"))))
   (neomoon-region-pin 'stage 'pair) (or (neomoon-region-show 'stage) (pop-to-buffer (neomoon-view-open 'pair))))   ; the stage starts hidden
 
 ;;;; The look

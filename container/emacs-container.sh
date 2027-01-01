@@ -38,7 +38,7 @@ start_a() {
 	[ -e "$HOME/claude/.services/claude-neomacs/disabled" ] || claude-services start claude-neomacs >/dev/null 2>&1 &
 	# The remote Neomoon's gateway, once a device was added (its `disabled` marker gone), or
 	# declared: host config remote.gateway (NEOMOON_GATEWAY, run.nu) 1 enables it, 0 disables it;
-	# unset leaves the marker as `neom device add|del` or the user left it
+	# unset leaves the marker as `neom device add|del`, a pairing or the user left it
 	gw=$HOME/claude/.services/neomoon-gateway
 	case ${NEOMOON_GATEWAY:-} in
 	1)
@@ -49,7 +49,13 @@ start_a() {
 		;;
 	0) [ ! -d "$gw" ] || : >"$gw/disabled" ;;
 	esac
-	[ -e "$gw/disabled" ] || claude-services start neomoon-gateway >/dev/null 2>&1 &
+	# Each time the marker goes, one start: a pairing only takes it away, also in an editor that 2.0 runs,
+	# and a gateway that was stopped by hand stays so. One that 2.0 has is refused here (its `only` file)
+	while :; do
+		while [ -e "$gw/disabled" ]; do sleep 2; done
+		claude-services start neomoon-gateway
+		until [ -e "$gw/disabled" ]; do sleep 2; done
+	done >/dev/null 2>&1 &
 	# The phone notifier runs only here (its `only` file), where approvals can be answered
 	[ -e "$HOME/claude/.services/ntfy/disabled" ] || claude-services start ntfy >/dev/null 2>&1 &
 }

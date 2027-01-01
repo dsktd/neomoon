@@ -9,7 +9,7 @@
 
 ;; What the host does for the editor, shown and reached from it, each as one
 ;; view of the stage or one row of the tools group: how far an update is, the
-;; roles' Claude sign-ins, the newest report and the service list,
+;; roles' Claude sign-ins, the newest report,
 ;; and the host terminal's screen with a proposal the user runs.  All four read
 ;; the host's own files or ask its services, so none is available on a remote
 ;; client.  Terms: see neomoon.el.
@@ -28,7 +28,7 @@
 ;;          each one's sign-in service (container/services/signin); the code
 ;;          goes to the service and nowhere else.  A role with no sign-in, as
 ;;          on a new machine, opens the view by itself, once
-;; toolbox  the source "reports", and `claude-services list'
+;; toolbox  the source "reports"
 ;; term     the mirror of the host terminals (docs/host-term.md): read only,
 ;;          binds no RET (P4); a proposal is one request file in the spool
 
@@ -43,8 +43,8 @@
 
 ;; `neomoon-services-update' (u), `neomoon-services-signin' (S) and
 ;; `neomoon-services-term' (h) show their view in the stage region; the keys of
-;; a view are in its docstring.  `neomoon-services-toolbox-report' (M) and
-;; `-toolbox-services' (e) are rows of the tools group.  The API entries `term read' and `term propose' are what an agent
+;; a view are in its docstring.  `neomoon-services-toolbox-report' (M) is
+;; a row of the tools group.  The API entries `term read' and `term propose' are what an agent
 ;; uses; a one-line nu or sh block of a reply gets a Run on host button.
 
 ;;; Code:
@@ -407,7 +407,7 @@ A reply for a role the view has left since is dropped."
 
 
 ;;;; Toolbox
-;; The newest report, and the service list.
+;; The newest report.
 
 (defun neomoon-services--toolbox-report-dir () "The Mechanic's reports." (neomoon-service-file "mechanic/reports/"))
 
@@ -419,15 +419,6 @@ A reply for a role the view has left since is dropped."
   (let ((name (car (last (neomoon-get doc)))))
     (if name (find-file-other-window (expand-file-name name (funcall dir)))
       (user-error "No %s" what))))
-
-(defun neomoon-services--toolbox-show (code out)
-  "Show OUT of `claude-services list', or why it failed by CODE."
-  (with-current-buffer (get-buffer-create "*nm:services*")
-    (let ((inhibit-read-only t))
-      (erase-buffer)
-      (insert (if (eql code 0) out (format "claude-services list: %s\n%s" code out))))
-    (special-mode)
-    (display-buffer (current-buffer))))
 
 (defun neomoon-services-toolbox-start ()
   "Read and watch the reports."
@@ -655,11 +646,6 @@ Without ROLE one that has no sign-in, else the manager's is renewed."
   (interactive)
   (neomoon-services--toolbox-visit "reports" #'neomoon-services--toolbox-report-dir "report"))
 
-(defun neomoon-services-toolbox-services ()
-  "List the container's services."
-  (interactive)
-  (neomoon-proc-run '("claude-services" "list") #'neomoon-services--toolbox-show))
-
 (defun neomoon-services-term (&optional name)
   "Show the host terminal NAME (default main), read only, in the stage region."
   (interactive)
@@ -682,8 +668,7 @@ Without ROLE one that has no sign-in, else the manager's is renewed."
   :points ((neomoon-start-hook . neomoon-services-signin-watch)))
 (neomoon-app neomoon-services-toolbox :was nm-toolbox
   :needs (files "opens the newest report")
-  :commands ((neomoon-services-toolbox-report "M" "tools")
-             (neomoon-services-toolbox-services "e" "tools"))
+  :commands ((neomoon-services-toolbox-report "M" "tools"))
   :sources (("reports" neomoon-services--toolbox-report-dir neomoon-services--toolbox-reports))
   :points ((neomoon-start-hook . neomoon-services-toolbox-start)))
 (neomoon-app neomoon-services-term :was nm-term
