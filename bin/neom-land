@@ -350,6 +350,14 @@ def take(host, holder, wait):
         subprocess.run(["python3", LEASE, "release", holder], capture_output=True)
 
 
+def tidy():
+    """Delete the work branches that main has in full and whose worktree is gone."""
+    gone = run(["git", "for-each-ref", "--merged", "main", "--format=%(if)%(worktreepath)%(then)%(else)%(refname:short)%(end)",
+                "refs/heads/feature", "refs/heads/fix"], REPO).split()
+    if gone:
+        git_ok(["branch", "-d", *gone], REPO)
+
+
 def land_one(e):
     """Land the entry E; return the new short main or raise Failed with the state to record."""
     wt, branch = e["worktree"], e["branch"]
@@ -366,6 +374,7 @@ def land_one(e):
         subprocess.run(["python3", LEASE, "release", e["holder"]], capture_output=True)
     if not branch.startswith("join/"):  # the ids in another host's commits are of its own tracker
         close_tracker(branch, before)
+    tidy()
     if e["tree"]:
         commits = run(["git", "rev-list", "--reverse", f"{before}..main"], REPO).split()
         try:

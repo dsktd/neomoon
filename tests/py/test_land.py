@@ -45,8 +45,12 @@ class LandTests(unittest.TestCase):
     def test_lands_after_main_moved(self):
         self.commit(self.wt, "f", "x")
         self.commit(self.repo, "b", "2")
+        git(self.repo, "branch", "feature/landed")
+        git(self.repo, "branch", "feature/open", "feat")
         r = self.land("feat", "wait", "0")
         self.assertEqual(r.returncode, 0, r.stderr)
+        # a branch main has goes once it has no worktree; "open" is the commit from before the rebase
+        self.assertEqual(git(self.repo, "branch", "--format=%(refname:short)").split(), ["feat", "feature/open", "main"])
         self.assertTrue((self.repo / "f").exists() and (self.repo / "b").exists())
         self.assertEqual(git(self.repo, "log", "--format=%s", "-1"), "f")
         self.assertTrue(self.free())
