@@ -47,6 +47,18 @@ flags, and the paragraphs below say what each one is for and where its tests are
 
 Build output lives under `~/claude/.build/` (its own un-snapshotted subvolume after `just snap-migrate`). `container/entrypoint.sh` writes `~/.cargo/config.toml` on every start (only when absent or carrying its marker line): `build.build-dir` templated per workspace (`{workspace-path-hash}`, stable in Cargo 1.99, no shared lock) and one shared `build.target-dir` (it takes no template). It also sets `[profile.dev] debug = "line-tables-only"` (file and line in backtraces, most of a debug build's size gone; `CARGO_PROFILE_DEV_DEBUG=true` brings full debug info back for one build). Builds use at most `~/claude/.build/cores` cores (default 16 of the host's 32): `container/build-cores [N]` (run by the entrypoint, `build-cores` on the PATH) writes that knob and applies it as Cargo's `jobs`, Gradle's `org.gradle.workers.max` and Nix's `cores` (a marked `~/.config/nix/nix.conf`); each tool reads it per build, so a run applies at once in its container and the others on their next start. `bin/claude-mechanic` (files mode) has a `builddirs` check for strays; `~/claude/.services/mechanic/build-allow` lists exempt path patterns (the build-dir pruning of `claude-disk-hygiene clean`, which the host's `neomoon-clean` timer runs daily, honours it too). When the disk is under 10% free, the gauge's `disk` finding names the size of `~/claude/.build` (files mode).
 
+## Batches
+
+A landing passes only the fast gate. `dev/batch test`, which `bin/neom-land` starts detached after it landed
+something, tests main's tip in the test machine (`checks.x86_64-linux.home` and `.board`) and moves
+`refs/heads/tested` there on a pass; merges that come in meanwhile are the next batch. A failure runs once more (gone:
+flaky, passes); one that stays is bisected over the landings since `tested`, and the owner of the card of that merge is
+told once. A full disk or a silent Nix daemon is "could not test": nothing moves. Where `refs/heads/installed` exists,
+`home` starts from that commit and goes to the new one.
+
+Only what is `tested` is to be installed. `dev/batch status` says where it stands, `dev/batch changes installed tested`
+what is new. State: `batch.json` and `batch.log` beside the merge queue's spool.
+
 ## Architecture
 
 - **Containerfile**: Debian image with git, gh, nix, notify-send and Nushell (a pinned static release in `/usr/local/bin`, since `/nix` is a volume at runtime). Tools installed with `nix profile install --profile /nix/var/nix/profiles/default <pkg>` land in the persistent `claude-nix` volume and are on PATH in every container. The scripts that run inside are in `container/`, copied to `/opt/neomoon` (`/opt/homun` and `/opt/claude-wrapper`, its old names, are links to it); `run.nu` bind-mounts the checkout's `container/` read-only over that copy, so an edit applies on the next container start without a rebuild. Claude Code is not in the image: `container/entrypoint.sh` installs it on first start (under a `flock`) into the shared `claude-code`/`claude-code-bin` volumes, where its own updater keeps it current; on every start it first takes the programs the host built (`container/runtime.sh`, `docs/host-packages.md`) and, without them, installs `container/tools` into the default profile; it also seeds the persisted git config with an identity from the gh login. `CLAUDE_ROLE` (default `manager`) says whose container it is: only the manager's runs `install-bundled` and `start-all`.
