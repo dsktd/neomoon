@@ -237,8 +237,13 @@ class Worktrees(unittest.TestCase):
         at_work = subprocess.Popen(["sleep", "60"], cwd=kept["a process has it open"])
         self.addCleanup(at_work.wait)
         self.addCleanup(at_work.kill)
+        again = self.worktree("committed")
         self.age()
+        for admin in (self.repo / "worktrees").iterdir():  # as any `git status` does
+            os.utime(admin)
+            os.utime(admin / "index")
         kept["changed within 2 days"] = self.worktree("recent")
+        (self.repo / "worktrees" / (again / ".git").read_text().strip().rpartition("/")[2] / "logs/HEAD").touch()
 
         finished = (landed, role, beside)
         self.assertEqual(self.clean(apply=False).count("would remove worktree "), 3)
@@ -254,7 +259,7 @@ class Worktrees(unittest.TestCase):
         self.assertTrue((self.root / "operator").is_dir())
         self.assertTrue((beside.parent / "notes").exists())
         for why, p in [*kept.items(), ("uncommitted or untracked", dirty), ("uncommitted or untracked", untracked),
-                       ("told to pass over", hidden)]:
+                       ("told to pass over", hidden), ("changed within 2 days", again)]:
             self.assertRegex(out, f"keep worktree {p}: .*{why}")
             self.assertTrue(p.exists(), why)
 

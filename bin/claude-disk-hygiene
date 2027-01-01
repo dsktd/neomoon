@@ -320,14 +320,17 @@ def admin_dir(repo, recorded):
     return admin
 
 
-def newest_change(*tops):
-    """The newest mtime in the trees, and whether a folder below a top has a .git of its own."""
+def newest_change(path, admin):
+    """The newest mtime in the worktree and of git's files for it, and whether a folder in it has a .git of its own.
+    Any `git status` renews the index and the folders of git: they say nothing."""
     newest, nested = 0.0, False
-    for top in tops:
-        for root, dirs, files in os.walk(top, onerror=unreadable):
-            nested = nested or (root != top and (".git" in dirs or ".git" in files))
-            for name in [".", *dirs, *files]:
-                newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)
+    for root, dirs, files in os.walk(path, onerror=unreadable):
+        nested = nested or (root != path and (".git" in dirs or ".git" in files))
+        for name in [".", *dirs, *files]:
+            newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)
+    for root, _dirs, files in os.walk(admin, onerror=unreadable):
+        for name in set(files) - {"index"}:
+            newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)
     return newest, nested
 
 
