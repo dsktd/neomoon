@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ if eq .Path "/" }}Pages{{ else }}{{ .Name }}{{ end }}</title>
+<link rel="stylesheet" href="/_/style.css">
+</head>
+<body>
+<nav><a href="/">Pages</a>{{ if .CanGoUp }} <a href="../">Up</a>{{ end }}
+<a class="end" href="?sort=time&amp;order=desc">Newest</a> <a href="?sort=namedirfirst&amp;order=asc">A to Z</a></nav>
+<main>
+<h1>{{ if eq .Path "/" }}Designs and documents{{ else }}{{ .Name }}{{ end }}</h1>
+<ul class="list">
+{{- range .Items }}
+<li><a href="{{ .URL }}"><span>{{ .Name }}</span><time>{{ .HumanModTime "Jan 2" }}</time></a></li>
+{{- else }}
+<li>Nothing here yet.</li>
+{{- end }}
+</ul>
+</main>
+</body>
+</html>

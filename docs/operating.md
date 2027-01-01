@@ -848,6 +848,21 @@ Roles get both with the first generation that has them.
 `journalctl --user -u neomoon-board` says why it does not start. `enable = false` and a switch takes the page away; the
 cards stay. Check of the whole on a real systemd (wants KVM): `nix build .#checks.x86_64-linux.board`.
 
+### The pages
+
+```nix
+programs.neomoon.pages.enable = true;   # `port`, 6422 by default
+```
+
+The designs and documents of `~/claude/design` as a site: `http://pages.localhost:6422` in a browser on the host, and the
+button Pages in the Settings of every paired device, as with the board. Nothing is public. It is Caddy with the files of
+`container/pages` (`nix/pages.nix`): a Markdown file is drawn as a page (`?raw=1` is its text), an HTML file and a picture are shown as
+they are, a folder with no `index.html` is a list, the newest first. Names that begin with a dot are not served.
+
+The service reads that folder and the Nix store, writes nothing and has no network. A page may run its own scripts, but loads
+nothing from and sends nothing to another site: put what it needs beside it. Every paired device can read all of the
+folder: a secret does not belong there.
+
 ### The editor's packages
 
 With `v2Trial.enable` and `neomacs` both on, a switch also builds what 2.0's editor will run with and links it at

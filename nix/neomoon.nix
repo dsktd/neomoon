@@ -318,6 +318,7 @@ in
     (import ./auto-follow.nix self)
     (import ./v2-trial.nix self)
     (import ./board.nix self)
+    ./pages.nix
     ./compat.nix
     (lib.mkRemovedOptionModule [
       "programs"

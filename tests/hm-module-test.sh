@@ -157,6 +157,10 @@ echo "$out" | grep -q '"host_services":{"board":{"port":6421,"unit":"neomoon-boa
 echo "$out" | grep -q '"listen":\["127.0.0.1:6421","/home/sample/claude/.services/proxy/fwd/all/board.sock"\]' || fail "the board is open to more than this host: $out"
 ok "board.enable serves the board on the loopback and gives the roles its port; off by default"
 
+out=$(ev 'pages.enable = true;' 'eval.config.systemd.user.sockets.neomoon-pages.Socket.ListenStream') || fail "pages: $out"
+echo "$out" | grep -q '\["127.0.0.1:6422","/home/sample/claude/.services/proxy/fwd/all/pages.sock"\]' || fail "the pages are open to more than this host: $out"
+ok "pages.enable serves the designs on the loopback and to paired devices alone"
+
 out=$(ev 'autoFollow.enable = false;' 'builtins.attrNames eval.config.xdg.configFile') || fail "autoFollow off: $out"
 echo "$out" | grep -q autofollow && fail "autoFollow.enable = false still writes the marker: $out"
 ok "autoFollow.enable = false drops the marker"

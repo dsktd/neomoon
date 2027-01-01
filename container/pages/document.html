@@ -1,0 +1,16 @@
+{{- $path := .OriginalReq.URL.Path -}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ base $path | html }}</title>
+<link rel="stylesheet" href="/_/style.css">
+</head>
+<body>
+<nav><a href="/">Pages</a> <a href="./">{{ trimPrefix "/" (dir $path) | html }}</a> <a class="end" href="?raw=1">Source</a></nav>
+<main>
+{{ markdown (readFile $path) }}
+</main>
+</body>
+</html>

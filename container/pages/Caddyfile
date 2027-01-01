@@ -1,0 +1,64 @@
+# The pages (nix/pages.nix): the folder of designs, read only, on the two sockets that systemd holds. {$FOLDER} is that
+# folder, {$PAGES} this one.
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+http:// {
+	bind fd/3 fd/4
+
+	# A page may run its own scripts, and loads and sends nothing outside this site
+	header {
+		Content-Security-Policy "default-src 'self' 'unsafe-inline' data: blob:; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cache-Control no-cache
+	}
+
+	# In the order written here: outside a route Caddy would sort the refusals behind the rest
+	route {
+		# another site's name that leads to this port
+		@other not host pages.localhost localhost 127.0.0.1
+		respond @other 403
+
+		@hidden path_regexp /\.
+		respond @hidden 404
+
+		handle /_/style.css {
+			rewrite * /style.css
+			file_server {
+				root {$PAGES}
+			}
+		}
+
+		root * {$FOLDER}
+
+		@document {
+			path *.md
+			file
+			not query raw=*
+		}
+		handle @document {
+			rewrite * /document.html
+			templates {
+				root {$FOLDER}
+			}
+			file_server {
+				root {$PAGES}
+			}
+		}
+
+		handle {
+			@text path *.md *.org
+			header @text Content-Type "text/plain; charset=utf-8"
+			file_server {
+				hide .*
+				browse {$PAGES}/folder.html {
+					sort time desc
+				}
+			}
+		}
+	}
+}
