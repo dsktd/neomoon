@@ -46,6 +46,53 @@ pub struct Note {
     pub text: String,
 }
 
+/// What `add` makes an item from.
+pub struct New<'a> {
+    pub repo: &'a str,
+    pub title: &'a str,
+    pub body: Option<&'a str>,
+    pub priority: Option<&'a str>,
+    pub tags: &'a [String],
+    pub parent: Option<u64>,
+}
+
+/// Where the items are kept: the org file, or the board once the host has switched.
+pub trait Store {
+    fn items(&self) -> Result<Vec<Item>>;
+    fn add(
+        &self,
+        new: &New,
+    ) -> Result<u64>;
+    fn set_state(
+        &self,
+        id: u64,
+        state: &str,
+    ) -> Result<()>;
+    fn note(
+        &self,
+        id: u64,
+        text: &str,
+    ) -> Result<()>;
+    fn set(
+        &self,
+        id: u64,
+        property: &str,
+        value: &str,
+    ) -> Result<()>;
+    fn tag(
+        &self,
+        id: u64,
+        action: &str,
+        tag: &str,
+    ) -> Result<()>;
+    fn move_to(
+        &self,
+        id: u64,
+        place: &str,
+    ) -> Result<()>;
+    fn archive(&self) -> Result<String>;
+}
+
 pub fn find(
     items: &[Item],
     id: u64,

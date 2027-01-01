@@ -1,7 +1,10 @@
-//! The tracker CLI: it reads and edits the org file itself (`org.rs`), with no editor in
-//! between. A read parses the file as it is; a write takes an exclusive lock on a lock file
-//! beside it, changes only the lines it must and renames a temporary file over it.
+//! The tracker CLI. The items are in the org file (`org.rs`), or on the board (`board.rs`) once
+//! `bin/neom-board-fill --switch` has run on this host: it leaves a link in the org file's place, which
+//! an older tracker refuses, to read as well as to write. The org file is read as it is; a write
+//! takes an exclusive lock on a lock file beside it, changes only the lines it must and renames a
+//! temporary file over it.
 
+mod board;
 mod item;
 mod org;
 
@@ -28,6 +31,13 @@ use std::time::Instant;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::anyhow;
+use board::Board;
+use chrono::DateTime;
+use chrono::Local;
+use chrono::TimeDelta;
+use item::Item;
+use item::New;
+use item::Store;
 use org::Doc;
 
 const HELP: &str = "\
@@ -44,7 +54,8 @@ Usage: tracker list [state open|closed|all|KEYWORD] [tag TAG] [repo REPO] [id ID
        tracker done ID               (removes the workspace if every worktree is clean
                                       and merged; sets DONE; never forces)
        tracker archive               (moves DONE/DROP entries closed over 14 days ago
-                                      to archive.org beside the file; prints their ids)
+                                      to archive.org beside the file; prints their ids;
+                                      on the board the page does it)
        tracker next                  (the NEXT queue in order, each a prepared agent: AGENT type, BRIEF
                                       text (a file's content when the property is a path), MODEL, GO;
                                       the first entry is the one to launch)
@@ -54,8 +65,9 @@ Usage: tracker list [state open|closed|all|KEYWORD] [tag TAG] [repo REPO] [id ID
 Any verb takes --op-id OP last: the same OP again does nothing and succeeds
 (the last 64 are kept in the file beside the tracker file, with .ops for .org).
 Reads print JSON, writes the entry's id. The file is $TRACKER_FILE, default
-~/claude/context/tracker.org, read and edited in place under a lock
-beside it.";
+~/claude/context/tracker.org. Where a link is in its place the items are the
+cards of the board, the folder backlog beside it, written by `backlog`. There
+a card in Ready has the tag ready, and one in Needs you is WAIT.";
 
 /// Repositories whose work happens elsewhere, with the reason `start` gives.
 const NO_WORKSPACE: [(&str, &str); 3] = [
@@ -260,21 +272,14 @@ fn read(file: &Path) -> Result<Doc> {
     }))
 }
 
-/// `date +FORMAT`, DAYS days from now.
-fn date(
-    format: &str,
-    days: i64,
-) -> Result<String> {
-    let out = Command::new("date")
-        .env("LC_ALL", "C")
-        .args(["-d", &format!("{days} days"), format])
-        .output()?;
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+/// A time as Org writes an inactive one.
+fn stamp_of(time: DateTime<Local>) -> String {
+    time.format("[%Y-%m-%d %a %H:%M]").to_string()
 }
 
-/// The time stamp an edit writes, as Org writes an inactive one.
-fn stamp() -> Result<String> {
-    date("+[%Y-%m-%d %a %H:%M]", 0)
+/// The time stamp an edit writes.
+fn stamp() -> String {
+    stamp_of(Local::now())
 }
 
 const LOCK_WAIT: Duration = Duration::from_secs(10);
@@ -322,33 +327,109 @@ fn archive_file(file: &Path) -> PathBuf {
     file.with_file_name("archive.org")
 }
 
-/// Move the entries closed over 14 days ago to archive.org beside FILE; their ids as JSON.
-fn archive(file: &Path) -> Result<String> {
-    let cutoff = date("+%Y-%m-%d %H:%M", -14)?;
-    edit(file, |doc| {
-        let moved = doc.archive(&cutoff);
-        let ids: Vec<String> = moved
-            .iter()
-            .filter_map(|m| m.0)
-            .map(|id| id.to_string())
-            .collect();
-        if !moved.is_empty() {
-            edit(&archive_file(file), |old| {
-                old.paste(moved);
-                Ok(())
-            })?;
-        }
-        Ok(format!("[{}]", ids.join(",")))
-    })
+/// The items in the org file.
+struct Org<'a>(&'a Path);
+
+impl Store for Org<'_> {
+    fn items(&self) -> Result<Vec<Item>> {
+        Ok(read(self.0)?.items())
+    }
+
+    fn add(
+        &self,
+        new: &New,
+    ) -> Result<u64> {
+        let above = read(&archive_file(self.0))?.max_id();
+        edit(self.0, |doc| doc.add(above, new, &stamp()))
+    }
+
+    fn set_state(
+        &self,
+        id: u64,
+        state: &str,
+    ) -> Result<()> {
+        edit(self.0, |doc| doc.set_state(id, state, &stamp()))
+    }
+
+    fn note(
+        &self,
+        id: u64,
+        text: &str,
+    ) -> Result<()> {
+        edit(self.0, |doc| doc.note(id, text, &stamp()))
+    }
+
+    fn set(
+        &self,
+        id: u64,
+        property: &str,
+        value: &str,
+    ) -> Result<()> {
+        edit(self.0, |doc| doc.set(id, property, value))
+    }
+
+    fn tag(
+        &self,
+        id: u64,
+        action: &str,
+        tag: &str,
+    ) -> Result<()> {
+        edit(self.0, |doc| doc.tag(id, action, tag))
+    }
+
+    fn move_to(
+        &self,
+        id: u64,
+        place: &str,
+    ) -> Result<()> {
+        edit(self.0, |doc| doc.move_to(id, place))
+    }
+
+    /// Move the entries closed over 14 days ago to archive.org beside the file; their ids as JSON.
+    fn archive(&self) -> Result<String> {
+        let cutoff = Local::now() - TimeDelta::days(14);
+        edit(self.0, |doc| {
+            let moved = doc.archive(&cutoff.format("%Y-%m-%d %H:%M").to_string());
+            let ids: Vec<String> = moved
+                .iter()
+                .filter_map(|m| m.0)
+                .map(|id| id.to_string())
+                .collect();
+            if !moved.is_empty() {
+                edit(&archive_file(self.0), |old| {
+                    old.paste(moved);
+                    Ok(())
+                })?;
+            }
+            Ok(format!("[{}]", ids.join(",")))
+        })
+    }
+}
+
+/// Where the items are: a link in FILE's place says that they are on the board beside it. It is
+/// not followed.
+fn store(file: &Path) -> Result<Box<dyn Store + '_>> {
+    if !file.is_symlink() {
+        return Ok(Box::new(Org(file)));
+    }
+    let dir = file.with_file_name("backlog");
+    if !dir.join("config.yml").is_file() {
+        return Err(anyhow!(
+            "{} is a link, which says that the items are on the board, and {} has none",
+            file.display(),
+            dir.display()
+        ));
+    }
+    Ok(Box::new(Board { dir }))
 }
 
 fn start(
     home: &Path,
-    file: &Path,
+    store: &dyn Store,
     id: u64,
     repos: &[String],
 ) -> Result<()> {
-    let items = read(file)?.items();
+    let items = store.items()?;
     let item = item::find(&items, id)?;
     let repos = if repos.is_empty() {
         vec![item.clone.clone().unwrap_or(item.repo.clone())]
@@ -387,19 +468,16 @@ fn start(
         }
         println!("{}", path.display());
     }
-    let stamp = stamp()?;
-    edit(file, |doc| {
-        doc.set(id, "WORKSPACE", &ws)?;
-        doc.set_state(id, "doing", &stamp)
-    })
+    store.set(id, "WORKSPACE", &ws)?;
+    store.set_state(id, "doing")
 }
 
 fn finish(
     home: &Path,
-    file: &Path,
+    store: &dyn Store,
     id: u64,
 ) -> Result<()> {
-    let items = read(file)?.items();
+    let items = store.items()?;
     let ws = item::find(&items, id)?.workspace.clone();
     let ws = ws
         .filter(|ws| !ws.is_empty())
@@ -433,8 +511,7 @@ fn finish(
         )?;
     }
     std::fs::remove_dir(&dir)?;
-    let stamp = stamp()?;
-    edit(file, |doc| doc.set_state(id, "done", &stamp))
+    store.set_state(id, "done")
 }
 
 /// Run one verb: JSON for a read, the entry's id for a write.
@@ -443,6 +520,7 @@ fn run_verb(
     file: &Path,
     args: &[String],
 ) -> Result<String> {
+    let store = store(file)?;
     let strings: Vec<&str> = args.iter().map(String::as_str).collect();
     // The id of the write's entry
     let wrote = |id: u64, result: Result<()>| result.map(|()| id.to_string());
@@ -451,14 +529,14 @@ fn run_verb(
             let pairs = pairs(&args[1..], &["state", "tag", "repo", "id"])?;
             let id = get(&pairs, "id").map(|t| id(t)).transpose()?;
             item::list(
-                &read(file)?.items(),
+                &store.items()?,
                 get(&pairs, "state").map(String::as_str),
                 get(&pairs, "tag").map(String::as_str),
                 get(&pairs, "repo").map(String::as_str),
                 id,
             )?
         }
-        ["show", id_] => item::show(&read(file)?.items(), id(id_)?)?,
+        ["show", id_] => item::show(&store.items()?, id(id_)?)?,
         ["add", ..] => {
             let pairs = pairs(
                 &args[1..],
@@ -475,25 +553,20 @@ fn run_verb(
                 })
                 .unwrap_or_default();
             let parent = get(&pairs, "parent").map(|t| id(t)).transpose()?;
-            let above = read(&archive_file(file))?.max_id();
-            let stamp = stamp()?;
-            edit(file, |doc| {
-                doc.add(
-                    above,
+            store
+                .add(&New {
                     repo,
                     title,
-                    get(&pairs, "body").map(String::as_str),
-                    get(&pairs, "prio").map(String::as_str),
-                    &tags,
+                    body: get(&pairs, "body").map(String::as_str),
+                    priority: get(&pairs, "prio").map(String::as_str),
+                    tags: &tags,
                     parent,
-                    &stamp,
-                )
-            })?
-            .to_string()
+                })?
+                .to_string()
         }
         ["state", id_, state] => {
-            let (id, stamp) = (id(id_)?, stamp()?);
-            wrote(id, edit(file, |doc| doc.set_state(id, state, &stamp)))?
+            let id = id(id_)?;
+            wrote(id, store.set_state(id, state))?
         }
         ["note", id_, text] => {
             let text = if *text == "-" {
@@ -503,41 +576,41 @@ fn run_verb(
             } else {
                 (*text).to_owned()
             };
-            let (id, stamp) = (id(id_)?, stamp()?);
-            wrote(id, edit(file, |doc| doc.note(id, &text, &stamp)))?
+            let id = id(id_)?;
+            wrote(id, store.note(id, &text))?
         }
         ["set", id_, property, value] => {
             let id = id(id_)?;
-            wrote(id, edit(file, |doc| doc.set(id, property, value)))?
+            wrote(id, store.set(id, property, value))?
         }
         ["tag", id_, action @ ("add" | "del"), tag] => {
             let id = id(id_)?;
-            wrote(id, edit(file, |doc| doc.tag(id, action, tag)))?
+            wrote(id, store.tag(id, action, tag))?
         }
-        ["next"] => item::next(&read(file)?.items())?,
+        ["next"] => item::next(&store.items()?)?,
         ["move", id_, place @ ("up" | "down" | "top" | "bottom")] => {
             let id = id(id_)?;
-            wrote(id, edit(file, |doc| doc.move_to(id, place)))?
+            wrote(id, store.move_to(id, place))?
         }
         ["go", id_] => {
             let id = id(id_)?;
+            // The move first: it refuses an entry that is not NEXT
             wrote(
                 id,
-                edit(file, |doc| {
-                    doc.set(id, "GO", "t")?;
-                    doc.move_to(id, "top")
-                }),
+                store
+                    .move_to(id, "top")
+                    .and_then(|()| store.set(id, "GO", "t")),
             )?
         }
-        ["archive"] => archive(file)?,
+        ["archive"] => store.archive()?,
         ["start", id_, ..] => {
             let repos = pairs(&args[2..], &["repo"])?;
             let repos: Vec<String> = repos.into_iter().map(|(_, v)| v).collect();
-            start(home, file, id(id_)?, &repos)?;
+            start(home, &*store, id(id_)?, &repos)?;
             String::new()
         }
         ["done", id_] => {
-            finish(home, file, id(id_)?)?;
+            finish(home, &*store, id(id_)?)?;
             String::new()
         }
         _ => return Err(anyhow!("{HELP}")),
@@ -725,19 +798,16 @@ mod tests {
         let dir = scratch("edits");
         let file = dir.join("t.org");
         let add = |title: &str| {
-            edit(&file, |doc| {
-                doc.add(
-                    0,
-                    "r",
+            Org(&file)
+                .add(&New {
+                    repo: "r",
                     title,
-                    None,
-                    None,
-                    &[],
-                    None,
-                    "[2026-01-02 Fri 10:00]",
-                )
-            })
-            .unwrap()
+                    body: None,
+                    priority: None,
+                    tags: &[],
+                    parent: None,
+                })
+                .unwrap()
         };
         std::thread::scope(|s| {
             for title in ["one", "two"] {
@@ -753,7 +823,7 @@ mod tests {
             doc.set_state(7, "done", "[2026-01-02 Fri 10:00]")
         })
         .unwrap();
-        assert_eq!(archive(&file).unwrap(), "[7]");
+        assert_eq!(Org(&file).archive().unwrap(), "[7]");
         assert!(item::show(&read(&file).unwrap().items(), 7).is_err());
         assert!(item::show(&read(&archive_file(&file)).unwrap().items(), 7).is_ok());
         let left = std::fs::read_dir(&dir).unwrap().count();

@@ -10,6 +10,7 @@ use anyhow::anyhow;
 
 use crate::item;
 use crate::item::Item;
+use crate::item::New;
 use crate::item::Note;
 use crate::item::check_tags;
 use crate::item::letter;
@@ -556,18 +557,20 @@ impl Doc {
 
     /// Add a TODO entry under REPO, or under entry PARENT; its id. ABOVE is the highest id
     /// elsewhere (the archive).
-    #[allow(clippy::too_many_arguments)]
     pub fn add(
         &mut self,
         above: u64,
-        repo: &str,
-        title: &str,
-        body: Option<&str>,
-        priority: Option<&str>,
-        tags: &[String],
-        parent: Option<u64>,
+        new: &New,
         stamp: &str,
     ) -> Result<u64> {
+        let New {
+            repo,
+            title,
+            body,
+            priority,
+            tags,
+            parent,
+        } = *new;
         let priority = priority.map(letter).transpose()?;
         check_tags(tags)?;
         let id = self.max_id().max(above) + 1;
@@ -897,6 +900,21 @@ mod tests {
         item::list(&d.items(), state, tag, repo, id).unwrap()
     }
 
+    fn new<'a>(
+        repo: &'a str,
+        title: &'a str,
+        parent: Option<u64>,
+    ) -> New<'a> {
+        New {
+            repo,
+            title,
+            body: None,
+            priority: None,
+            tags: &[],
+            parent,
+        }
+    }
+
     fn doc() -> Doc {
         Doc::parse(SAMPLE)
     }
@@ -973,18 +991,13 @@ mod tests {
     fn add_goes_last_under_its_repo() {
         let mut d = doc();
         let tags = vec!["a".to_owned(), "b".to_owned()];
-        let id = d
-            .add(
-                7,
-                "repoa",
-                "New one",
-                Some("one\n\ntwo"),
-                Some("b"),
-                &tags,
-                None,
-                STAMP,
-            )
-            .unwrap();
+        let whole = New {
+            body: Some("one\n\ntwo"),
+            priority: Some("b"),
+            tags: &tags,
+            ..new("repoa", "New one", None)
+        };
+        let id = d.add(7, &whole, STAMP).unwrap();
         assert_eq!(id, 8);
         let block = "** TODO [#B] New one {}:a:b:
    :PROPERTIES:
@@ -1002,20 +1015,24 @@ mod tests {
         );
         assert_eq!(block.lines().next().unwrap().len(), 77);
         // A sub-issue goes into its parent's subtree, one level down; a new repo ends the file
-        let sub = d
-            .add(0, "", "Sub", None, None, &[], Some(2), STAMP)
-            .unwrap();
+        let sub = d.add(0, &new("", "Sub", Some(2)), STAMP).unwrap();
         assert!(
             d.text()
                 .contains("text\n*** TODO Sub\n    :PROPERTIES:\n    :ID:       9\n"),
             "{sub}"
         );
-        d.add(0, "repoc", "T", None, None, &[], None, STAMP)
-            .unwrap();
+        d.add(0, &new("repoc", "T", None), STAMP).unwrap();
         assert!(d.text().ends_with("* repoc\n** TODO T\n   :PROPERTIES:\n   :ID:       10\n   :CREATED:  [2026-12-12 Sat 15:00]\n   :END:\n"));
         assert!(
-            d.add(0, "repoa", "T", None, Some("z"), &[], None, STAMP)
-                .is_err()
+            d.add(
+                0,
+                &New {
+                    priority: Some("z"),
+                    ..new("repoa", "T", None)
+                },
+                STAMP
+            )
+            .is_err()
         );
     }
 
