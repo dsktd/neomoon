@@ -32,6 +32,17 @@
  	"Cache-Control": "no-store, max-age=0, must-revalidate",
  	Pragma: "no-cache",
  	Expires: "0",
+@@ -632,7 +635,9 @@
+ 		// can point its own name at this machine, so only these names are trusted: the selected host,
+ 		// the address it resolved to, and the loopback names. The port is not compared, so a
+ 		// forwarded port keeps working.
+-		const allowedHostnames = new Set([hostname, address, "localhost", "127.0.0.1", "::1"]);
++		// Neomoon: and the name that a paired device opens the board by. A browser takes every name below
++		// localhost for its own machine, so no site can have it
++		const allowedHostnames = new Set([hostname, address, "localhost", "127.0.0.1", "::1", "board.localhost"]);
+ 		// A listener on every address is reached through any of this machine's IP addresses. An IP
+ 		// address always leads to the machine it names, so that listener accepts every IP address.
+ 		const wildcardListener = address === "0.0.0.0" || address === "::";
 --- a/src/utils/editor.ts
 +++ b/src/utils/editor.ts
 @@ -85,10 +85,7 @@

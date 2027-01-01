@@ -183,10 +183,24 @@ Caddyfile (`claude-services proxy-config`) makes for each listed service that ha
 mode 0600, plain HTTP, serving that service's own route alone (`/` redirects to it, everything
 else is 404: no other service, no `/downloads/`, no login page). The service sees an anonymous
 local caller. Taking a name off the line ends that device's streams within 5 s, and the next
-`proxy-config` removes sockets of names no line lists. The gateway answers a device its own list
+`proxy-config` ends its site and socket when no line lists it. The gateway answers a device its own list
 at `GET /client/forwards` (`{"forwards":["graphs","design"]}`). DUMBPIPEV0 clients (the shipped
 APK) reach the gateway only. A stolen device key gets the gateway and the services on its line
 until the line changes: keep lists short.
+
+### The board
+
+`board` is the one service that needs no proxy: on a host with `programs.neomoon.board.enable`, systemd itself holds
+`proxy/fwd/board.sock` (the second listener of `neomoon-board.socket`, mode 0600) from the switch on, and the proxy leaves it
+alone. Nobody reaches it from outside before the grant:
+
+    neom device forward add <device> board
+
+The phone asks for its list when the app starts: close the app and open it again, then Settings has the button Board, which
+opens the board in the phone's browser. The bytes pass as the browser sends them, so the board sees
+`Host: board.localhost:<port>` and that `Origin`. It takes this name beside the loopback ones, and still refuses every other
+name and every `Origin` that is not the page's own; its WebSocket passes the same check. A device with the grant can read and
+change every card, a read-only one too: `readonly` is the gateway's.
 
 ### Device links
 

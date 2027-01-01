@@ -808,13 +808,16 @@ order of the column), `WAIT` Needs you, or Ideas with the label `wait`, `DOING` 
 `dropped`. The label `now` is go-now. A card in Ready without `next` is `TODO` with the tag `ready`: nothing starts it. The
 owner is the assignee, and the brief, agent and model are references (`agent:researcher`).
 
-systemd holds the port (`neomoon-board.socket`), and the first visit starts `neomoon-board.service` (`nix/board.nix`). The
-service sees that folder and the Nix store and nothing else of the host, has no network but a loopback of its own, and gets
+systemd holds the port and the socket for paired devices (`neomoon-board.socket`), and the first visit starts
+`neomoon-board.service` (`nix/board.nix`). The service sees that folder and the Nix store and nothing else of the host, has no network but a loopback of its own, and gets
 nothing of your session's environment. A link in the folder's place is refused. The program runs no other program: the
 commands that a card or the board's settings can name are taken out, and it has no `PATH`. It uses no git.
 
-The page has no sign-in. Another machine cannot reach it, and a page of another site can neither frame it nor ask it
-anything (`frame-ancestors 'none'`, and a check of `Host` and `Origin`). But every program on the host, of any user, can read
+On a paired phone it opens once you grant it: `neom device forward add <device> board`, then close the app and open it
+again, and its Settings have the button Board (`docs/iroh-tunnel.md`, "The board").
+
+The page has no sign-in. Another machine cannot reach it, but for a device with that grant, and a page of another site
+can neither frame it nor ask it anything (`frame-ancestors 'none'`, and a check of `Host` and `Origin`). But every program on the host, of any user, can read
 and change the cards there, as can each role that reaches the port. A card with a picture from another site has your browser
 fetch it.
 

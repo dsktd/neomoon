@@ -1,6 +1,7 @@
 # The board (docs/operating.md, "The board"): Backlog.md over ~/claude/context/backlog, as a page on this host's loopback.
-# It has no sign-in, so the page is for this machine alone. systemd holds the port, and the first visit starts the service,
-# which has a loopback of its own and no other network.
+# It has no sign-in, so the page is for this machine alone, and for a paired device that was granted it, which the iroh node
+# brings to the Unix socket (docs/iroh-tunnel.md, "Service forwards"). systemd holds the port and that socket, and the first
+# visit starts the service, which has a loopback of its own and no other network.
 self:
 {
   config,
@@ -29,7 +30,7 @@ let
     esac
     [ -e ${folder}/config.yml ] || echo "$(<${../container/board.yml})" >${folder}/config.yml
 
-    ${board}/bin/backlog browser --no-open --non-interactive --host 127.0.0.1 --port ${port} 3<&- &
+    ${board}/bin/backlog browser --no-open --non-interactive --host 127.0.0.1 --port ${port} 3<&- 4<&- &
     # an answer, as it opens the port for a moment before, to see whether that is free
     answers() (
       exec 4<>/dev/tcp/127.0.0.1/${port}
@@ -40,8 +41,8 @@ let
       kill -0 $! # it ended: so does this
       ${pkgs.coreutils}/bin/sleep 0.1
     done
-    # from the socket that systemd holds outside to the page in here
-    (LISTEN_FDS=1 LISTEN_PID=$BASHPID exec ${pkgs.systemd}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${port}) &
+    # from the two sockets that systemd holds outside to the page in here
+    (LISTEN_FDS=2 LISTEN_PID=$BASHPID exec ${pkgs.systemd}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${port}) &
     wait -n || true
     exit 1
   '';
@@ -72,10 +73,18 @@ in
 
     systemd.user.sockets.${name} = {
       Unit = {
-        Description = "Neomoon: the board's port";
+        Description = "Neomoon: the board's port, and its socket for paired devices";
         X-SwitchMethod = "restart";
       };
-      Socket.ListenStream = "127.0.0.1:${port}";
+      Socket = {
+        ListenStream = [
+          "127.0.0.1:${port}"
+          "${config.home.homeDirectory}/claude/.services/proxy/fwd/board.sock"
+        ];
+        SocketMode = "0600";
+        DirectoryMode = "0700";
+        RemoveOnStop = true;
+      };
       Install.WantedBy = [ "sockets.target" ];
     };
 
