@@ -116,9 +116,48 @@ A value the user's settings keep is left alone.")
 (defun neomoon-phone-forwards-head ()
   "The settings page's button for each service this phone may open; nil when none."
   (when-let* ((all (neomoon-get "ui/forwards")))
-    (mapconcat (lambda (f)
-                 (neomoon-widget-button (capitalize (car f)) 'secondary (lambda () (neomoon-remote-forward-open (car f)))))
-               all "  ")))
+    (concat (mapconcat (lambda (f)
+                         (neomoon-widget-button (capitalize (car f)) 'secondary (lambda () (neomoon-remote-forward-open (car f)))))
+                       all "  ")
+            "  " (neomoon-widget-button "Test page" 'secondary #'neomoon-phone-door-test))))
+
+;; A test, out again once #357 is solved: pages without a key and without anything of ours, which say
+;; what this phone's browser does with a cookie and with a long name below localhost.
+(defvar neomoon-phone-door-test--server nil "The listening process of the test page.")
+
+(defun neomoon-phone-door-test--reply (head port)
+  "The answer of the test page on PORT to the request HEAD."
+  (let ((page (lambda (text)
+                (format "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s"
+                        (string-bytes text) text)))
+        (top "<!doctype html><meta name=viewport content='width=device-width'><body style='font:20px sans-serif'>"))
+    (cond ((string-prefix-p "GET /name " head)
+           (funcall page (concat top "<p>3. Long address: <b>works</b>.")))
+          ((string-prefix-p "GET /two " head)
+           (funcall page
+                    (format "%s<p>1. Page without a key: <b>works</b>.<p>2. Cookie: <b>%s</b>.<p><a href='http://%s.board.localhost:%d/name'>Tap here for 3</a>"
+                            top (if (string-match-p "^cookie:.*door_test=1" head) "came back" "did NOT come back")
+                            (make-string 32 ?a) port)))
+          ((string-prefix-p "GET / " head)
+           "HTTP/1.1 302 Found\r\nLocation: /two\r\nSet-Cookie: door_test=1; HttpOnly; SameSite=Lax; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+          (t "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))))
+
+(defun neomoon-phone-door-test ()
+  "Open the test page in the browser."
+  (interactive)
+  (unless (process-live-p neomoon-phone-door-test--server)
+    (setq neomoon-phone-door-test--server
+          (make-network-process
+           :name "neomoon-door-test" :server t :host "127.0.0.1" :service t :family 'ipv4 :noquery t :coding 'binary
+           :filter (lambda (proc text)
+                     (let ((head (concat (process-get proc 'head) text)) (case-fold-search t))
+                       (process-put proc 'head head)
+                       (when (string-search "\r\n\r\n" head)
+                         (process-send-string
+                          proc (neomoon-phone-door-test--reply
+                                head (process-contact neomoon-phone-door-test--server :service)))
+                         (delete-process proc)))))))
+  (browse-url (format "http://board.localhost:%d/" (process-contact neomoon-phone-door-test--server :service))))
 
 (defun neomoon-phone-look-apply ()
   "What the phone sets in the shared code, each safe to repeat."
