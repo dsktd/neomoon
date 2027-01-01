@@ -94,7 +94,7 @@ def without-session [seat: record]: nothing -> record {
 const SERVICES_HEALTH = "grep -qa '[r]unsvdir' /proc/[0-9]*/cmdline"
 def services-health [seat: record]: nothing -> record { $seat | upsert manifest.health $SERVICES_HEALTH }
 
-# The primary role's container: the one a bare `neom` attaches to
+# The primary role's container: the one `neom talk` attaches to
 def manager []: nothing -> record { role-containers | get $roles.PRIMARY }
 
 # Where a container finds the filtered session bus of the host
@@ -1450,10 +1450,10 @@ def things []: nothing -> list<record> {
     ]
 }
 
-# What the user means by WORD; `editor` is every slot
+# What the user means by WORD; `editor` is every slot that this host keeps up
 def named [word: string]: nothing -> list<record> {
     let all = things
-    let hits = if $word == editor { $all | where slot != null } else { called $word $all }
+    let hits = if $word == editor { $all | where {|t| $t.slot != null and ($t.box == null or (kept $t.box)) } } else { called $word $all }
     if $word != editor and ($hits | length) != 1 {
         usage-fail $"($word): which one? One of: ($all | each { $in.names.0 } | str join ', ')"
     }
@@ -1579,7 +1579,8 @@ def --env "main restart" [...name: string] {
     cli {
         host-only
         let old = if ($name | is-empty) {
-            let hand = to-hand-over
+            # only what runs: a service that the user stopped, or whose container is down, is not started by this
+            let hand = if (is-running) { to-hand-over | where {|s| root | path join .services $s pid | path exists } } else { [] }
             things | where {|t| (is-old $t) or (not $t.v2 and $t.kind == service and $t.name in $hand) }
         }
         let list = $old | default { $name | each {|n| named $n } | flatten | uniq-by name kind }
@@ -1643,7 +1644,7 @@ def --env "main undo" [name: string] {
             update-env
             exec nu ($SCRIPT_DIR | path join bin claude-update) rollback $t.box.role force
         }
-        if not $t.v2 { error make {msg: $"($t.names.0) runs in a container and has its version: neom undo services"} }
+        if not $t.v2 { error make {msg: $"($t.names.0) runs in a container and has no version of its own"} }
         let back = gens older $t
         if $back == null { error make {msg: $"($t.names.0) has no good version before (gens version $t | default '?' | path basename)"} }
         may-cut (work-of $t) | ignore

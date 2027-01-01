@@ -210,5 +210,25 @@ esac
     let refused = do $neom restart mechanic
     assert ($refused.exit_code != 0 and $refused.stderr has "not signed in") $refused.stderr
     print "ok   without its container it is restarted, spoken to and read as before, and nothing makes or misses the container"
+
+    # a restart of all, once the manager is on 2.0: what runs in its container goes there, and nothing that was stopped starts
+    {session: {v2: true}} | to json | save ($local | path join manager.json)
+    for n in [running exists] { touch ($dir | path join $n) }
+    for n in [claude-emacs claude-emacs-b] { touch ($home | path join .config claude $"stopped-($n)") }
+    touch ($gens | path join 10 share neomoon core neomoon sandbox service.py)
+    let docs = $home | path join claude .services docs
+    mkdir $docs
+    "#!/bin/sh\n" | save ($docs | path join run)
+    chmod +x ($docs | path join run)
+    let handed = {||
+        "" | save -f ($dir | path join calls.log)
+        let r = do $neom restart
+        assert equal $r.exit_code 0 $r.stderr
+        open --raw ($dir | path join calls.log) | lines | where $it starts-with "service docs" | str trim
+    }
+    assert equal (do $handed) []
+    "7" | save ($docs | path join pid)
+    assert equal (do $handed) ["service docs start 10"]
+    print "ok   a restart of all hands a service that runs to 2.0, and leaves a stopped one"
     rm -rf $dir
 }
