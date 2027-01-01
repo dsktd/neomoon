@@ -1403,6 +1403,26 @@ The forwards are asked of the gateway once when it is not among them."
     (dolist (r (delq nil rx))
       (push (cons r #'neomoon-remote-device-link-open) browse-url-handlers))))
 
+;; A link of the host itself, http://<service>.localhost:<port>/<path> (a page in a reply), leads
+;; nowhere on another device: it opens through this device's forward of that name.
+
+(defun neomoon-remote-local-link-open (url &rest _)
+  "Open URL, a link to a service of the host, through this device's forward of it.
+A URL of no forwarded service, or on the forward's own port, opens as it is."
+  (let ((browse-url-handlers nil))
+    (if (not (string-match "\\`http://\\([a-z0-9_-]+\\)\\.localhost:\\([0-9]+\\)/?" url))
+        (browse-url url)
+      (let* ((name (match-string 1 url))
+             (port (string-to-number (match-string 2 url)))
+             (path (concat "/" (substring url (match-end 0))))
+             (forward (cdr (assoc name (neomoon-boot-forwards)))))
+        (browse-url (if (and forward (/= port (plist-get forward :port)))
+                        (concat (plist-get forward :url) "&to=" path)
+                      url))))))
+
+(setf (alist-get "\\`http://[a-z0-9_-]+\\.localhost:[0-9]+" browse-url-handlers nil nil #'equal)
+      #'neomoon-remote-local-link-open)
+
 (declare-function neomoon-devices-link "neomoon-devices" (service))
 
 (defun neomoon-remote-forwards-head ()

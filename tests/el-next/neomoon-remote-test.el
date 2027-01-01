@@ -1498,6 +1498,20 @@ FILE holds the bytes; the request seen is the car of the result's cdr."
           (neomoon-remote-device-link-open "neomoon://d/design" n))
         (should (equal (cdar opened) '("http://d/")))))))
 
+(ert-deftest neomoon-remote-local-link-opens-through-the-forward ()
+  (let ((opened nil))
+    (cl-letf (((symbol-function 'neomoon-boot-forwards)
+               (lambda () '(("pages" :port 18445 :url "http://pages.localhost:18445/open?k=K"))))
+              ((symbol-function 'browse-url) (lambda (url &rest _) (push url opened))))
+      (dolist (url '("http://pages.localhost:6422/a/b.md?raw=1#x"
+                     "http://pages.localhost:18445/open?k=K"
+                     "http://graphs.localhost:6000/"))
+        (neomoon-remote-local-link-open url)))
+    (should (equal (nreverse opened)
+                   '("http://pages.localhost:18445/open?k=K&to=/a/b.md?raw=1#x"
+                     "http://pages.localhost:18445/open?k=K"
+                     "http://graphs.localhost:6000/")))))
+
 (ert-deftest neomoon-remote-device-link-handlers-follow-the-prefix ()
   (let ((browse-url-handlers '(("keep" . ignore))) (neomoon-boot-tunnel-link nil))
     (neomoon-remote-device-link-handlers)

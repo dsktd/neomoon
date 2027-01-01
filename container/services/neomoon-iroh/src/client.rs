@@ -134,7 +134,8 @@ struct Port {
 impl Port {
     /// The door of the first request HEAD. The gateway's port wants the header `X-Neomoon-Key`; a
     /// service's own port also takes its cookie, which `GET /.neomoon/open?k=<key>` sets (a browser
-    /// cannot send the header) and answers with a redirect to the service's path. The cookie is
+    /// cannot send the header) and answers with a redirect to the service's path, or to the local
+    /// path of a trailing `&to=/...`. The cookie is
     /// `Lax`, as it is another app that opens the link: a browser keeps a `Strict` one from the
     /// redirect, and from each reload of that tab.
     fn door(&self, head: &[u8]) -> Door {
@@ -155,12 +156,23 @@ impl Port {
                     .any(|c| same(c.trim().as_bytes(), ours.as_bytes()))
         });
         let mut line = text.split("\r\n").next().unwrap_or("").split(' ');
-        let opens = line.next() == Some("GET")
-            && line.next().is_some_and(|path| {
-                same(
-                    path.as_bytes(),
-                    format!("/.neomoon/open?k={}", self.key).as_bytes(),
-                )
+        let opens = line
+            .next()
+            .filter(|method| *method == "GET")
+            .and_then(|_| line.next())
+            .and_then(|path| {
+                let (open, to) = match path.split_once("&to=") {
+                    Some((open, to)) => (open, Some(to)),
+                    None => (path, None),
+                };
+                let link = format!("/.neomoon/open?k={}", self.key);
+                if !same(open.as_bytes(), link.as_bytes()) {
+                    return None;
+                }
+                match to {
+                    Some(to) => local_path(to).then(|| to.to_owned()),
+                    None => Some(format!("/{}/", self.target)),
+                }
             });
         let status = |status: &str, more: &str, body: &str| {
             Door::Reply(format!(
@@ -168,12 +180,11 @@ impl Port {
                 body.len()
             ))
         };
-        if opens {
+        if let Some(to) = opens {
             status(
                 "302 Found",
                 &format!(
-                    "Location: /{}/\r\nSet-Cookie: {ours}; HttpOnly; SameSite=Lax; Path=/\r\n",
-                    self.target
+                    "Location: {to}\r\nSet-Cookie: {ours}; HttpOnly; SameSite=Lax; Path=/\r\n"
                 ),
                 "",
             )
@@ -195,6 +206,15 @@ impl Port {
             self.target, self.port, self.key
         )
     }
+}
+
+/// A path of the service itself: a browser reads `//host` and `/\host` as another site, and drops
+/// tabs and line ends before it does.
+fn local_path(to: &str) -> bool {
+    to.starts_with('/')
+        && !to.starts_with("//")
+        && !to.starts_with("/\\")
+        && to.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// The ports of connect's arguments: `<port>` is the gateway, `<port>=<service>` a service.
@@ -606,6 +626,22 @@ mod tests {
         assert!(r.contains(&format!(
             "Set-Cookie: neomoon_fwd_18444={KEY}; HttpOnly; SameSite=Lax; Path=/"
         )));
+        let open = |to: &str| {
+            let head = get(&format!("/.neomoon/open?k={KEY}&to={to}"), "");
+            match p.door(head.as_bytes()) {
+                Door::Reply(r) => r,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(open("/a/b.md?raw=1").contains("\r\nLocation: /a/b.md?raw=1\r\n"));
+        for far in [
+            "//evil.example",
+            "/\\evil.example",
+            "http://evil.example",
+            "/\t/x",
+        ] {
+            assert!(open(far).starts_with("HTTP/1.1 403"), "{far}");
+        }
         let wrong = get("/.neomoon/open?k=nope", "");
         assert!(matches!(p.door(wrong.as_bytes()), Door::Reply(r) if r.contains("403")));
     }
