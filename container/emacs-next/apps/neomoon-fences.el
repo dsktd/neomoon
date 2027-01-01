@@ -124,9 +124,8 @@ MARK is \" \" for a common line, \"-\" removed, \"+\" added."
 
 (defun neomoon-fences--diff-find (lines needle)
   "The index in LINES where the line list NEEDLE first starts, or nil."
-  (cl-loop with n = (length needle)
-           for rest on lines for i from 0
-           when (equal (take n rest) needle) return i))
+  (cl-loop for rest on lines for i from 0   ; compared in place: a copy at each line is much garbage
+           when (cl-loop for line in needle for at = rest then (cdr at) always (and at (equal line (car at)))) return i))
 
 (defun neomoon-fences--diff-hunk (file-lines old new)
   "The hunk turning OLD into NEW, as (START . ROWS) of (MARK TEXT NEW-LINE [K]).
