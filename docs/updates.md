@@ -139,7 +139,7 @@ mechanic). Programs use `neom internal recreate`, which only escalates; its `--n
 
 - answers the containers' requests: one JSON file each in `~/claude/.services/host/requests/`,
   `{"id", "kind", "from", "ts", "args"}`, kinds `restart`, `role`, `recreate`, `report`,
-  `sync`, `service`, `side`, `unit` (start or stop a unit declared in `hostServices`, or start, stop or restart a service of the manager's container listed in `roleServices`), `link` (the mechanic restarts `neomoon-iroh`, `neomoon-gateway`, `host-commits`, `take-in` or another service that 2.0 runs, no editor slot) and `build` (a place in the queue of builds, `docs/operating.md`, "The queue"). Each kind is answered by its fixed script with the checks and limits it
+  `sync`, `service`, `side`, `unit` (start or stop a unit declared in `hostServices`, or start, stop or restart a service of the manager's container or of 2.0 listed in `roleServices`), `link` (the mechanic restarts `neomoon-iroh`, `neomoon-gateway`, `host-commits`, `take-in` or another service that 2.0 runs, no editor slot) and `build` (a place in the queue of builds, `docs/operating.md`, "The queue"). Each kind is answered by its fixed script with the checks and limits it
   always had, one request at a time; the answer is `~/claude/.services/host/results/<id>.json`
   (`state`, `ok`, `text`). `recreate`, `service` (restart one service of the manager's
   container) and `side` (recreate one side role's container, never the manager's) are the user's own and are only taken from

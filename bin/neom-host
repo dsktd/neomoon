@@ -38,7 +38,8 @@
 #   sync      {}                     follow the pin and sync the image, as at a start
 #   unit      {action, name}         start or stop a unit of this host that its config declares as a
 #                                    service (host_services, programs.neomoon.hostServices), or start, stop or
-#                                    restart a service of the manager's container that it names (role_services)
+#                                    restart a service of the manager's container or of 2.0 that it names
+#                                    (role_services)
 #   service   {action, name}         restart one service of the manager's container
 #   link      {name}                 restart a service that 2.0 runs, but no editor slot, or one that carries the links
 #                                    between machines (LINKS below), in its container too: the mechanic's, their operator
@@ -206,9 +207,11 @@ def --env dispatch [req: record, file: path]: nothing -> record {
 }
 
 # Start or stop the unit the host config declares as the service `name`, or change the service of the
-# manager's container that it lists: the request only names it, and the list, not the sender, bounds this
+# manager's container or of 2.0 that it lists: the request only names it, and the list, not the sender, bounds this
 def change-unit [action: any, name: any]: nothing -> record {
-    if $name in (hostcfg value role_services []) { return (own-service $action $name [start stop restart]) }
+    if $name in (hostcfg value role_services []) {
+        return (if $name in (services-on-v2) { unit-on-v2 $action $name } else { own-service $action $name [start stop restart] })
+    }
     if $action not-in [start stop] { return {ok: false, text: "refused: the actions are start and stop"} }
     let unit = hostcfg value host_services {} | transpose name service | where name == $name | get -o 0.service.unit
     if $unit == null { return {ok: false, text: "refused: no such service in the host config"} }
@@ -254,6 +257,16 @@ def restart-on-v2 [name: string]: nothing -> record {
     let r = gens service $name | complete
     let back = $r.stderr | lines | where {|l| $l starts-with $"($name): " }
     {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"restarted ($name) on 2.0" } else { $"restart of ($name) on 2.0 failed: ($back | default --empty [(last-line $r.stderr)] | str join '; ')" })}
+}
+
+# Start, stop or restart a service that 2.0 runs; a start leaves one that runs as it is
+def unit-on-v2 [action: any, name: string]: nothing -> record {
+    match $action {
+        start if (gens runs $name) => { {ok: true, text: $"($name) runs on 2.0"} }
+        start | restart => { restart-on-v2 $name }
+        stop => { try { gens stop $name; {ok: true, text: $"stopped ($name) on 2.0"} } catch {|err| {ok: false, text: $"stop of ($name) on 2.0 failed: ($err.msg)"} } }
+        _ => { {ok: false, text: "refused: the actions are start, stop, restart"} }
+    }
 }
 
 # What 2.0 runs from an older generation, {name, kind, version}: services, then roles' sessions. Not the manager

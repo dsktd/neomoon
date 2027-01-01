@@ -12,7 +12,7 @@ port reaches the containers by a relay the module declares.
   host-service active NAME    exit 0 while the host says the unit runs (start-all takes it up again)
   host-service ask NAME start|stop|restart
                               for a role on 2.0, which has no supervisor: ask once, and say what the host answered.
-                              NAME may also be a service of the manager's container that `role_services` lists
+                              NAME may also be a service of the manager's container or of 2.0 that `role_services` lists
                               (programs.neomoon.roleServices); only such a one takes restart
 """
 

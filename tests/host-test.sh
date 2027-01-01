@@ -365,6 +365,13 @@ has v-docs 'restarted docs on 2.0' "link: the mechanic could not restart a servi
 has v-metrics 'refused' "link: a service that was given back was restarted"
 has v-claude-neomacs-b 'refused' "link: an editor slot was restarted"
 has v-other 'only the mechanic' "link: another role restarted a service of 2.0"
+echo '{"role_services": ["docs"]}' > "$home/.config/claude/config.json"
+ask "$host/requests" v-listed "\"kind\":\"unit\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"name\":\"docs\"}"
+ask "$host/requests" v-unlisted "\"kind\":\"unit\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"action\":\"restart\",\"name\":\"errwatch\"}"
+once
+has v-listed 'restarted docs on 2.0' "unit: a listed service was not restarted once 2.0 had it"
+has v-unlisted 'refused' "unit: a service of 2.0 that is not listed was restarted"
+rm "$home/.config/claude/config.json"
 
 # --- the roles' sessions follow it too, each once it is idle; a unit is up while $tmp/state/unit-<role> is there ---
 store4() { cp -r "$tmp/store/3" "$tmp/store/4"; ln -s "$tmp/store/4" "$v2/generations/4"; }
