@@ -409,7 +409,7 @@ write under `~/claude`, so the unit never opens a path there for writing itself:
 opens each directory on the way without following symlinks (a symlink planted in place of `apk/` or a
 parent is refused), writes a fresh temp file through that directory and renames it over the name,
 which replaces a planted symlink instead of writing through it. `build.log` is published the same
-way once a minute while the build runs, and at its end with build.sh's `cargo.log`, `configure.log`
+way once a minute while the build runs, and at its end with build.sh's `configure.log`
 and `make.log`, so a session in a container can follow it and read why a build failed. The version
 code is the flake commit's minute, but always at least one above the last good build of the same
 app id (kept in `~/.local/state/neomoon/apk/<appId>.version-code`), so a rebuild at the same commit

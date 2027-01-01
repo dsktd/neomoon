@@ -7,8 +7,8 @@
 # beside the default one on a phone: nothing below or in java/ names the id or the label.
 # The Emacs source is the pristine pinned fetch $EMACS_SRC (flake.nix, devShells.android); the
 # build rebrands a throwaway copy of it. nm-boot.el comes from container/emacs-next/remote at
-# build time, so the APK ships the tree's own copy. The iroh client is the service's own crate
-# (container/services/neomoon-iroh), cross-built here for aarch64 Android.
+# build time, so the APK ships the tree's own copy. The iroh client $IROH is the service's own crate
+# (container/services/neomoon-iroh), cross-built by the same shell.
 # Out: $NEOMOON_APK_OUT (default container/android/out)/neomoon.apk, neomoon.apk.version and
 # neomoon.apk.app-id, the files the gateway serves at /client/apk/ (NEOMOON_APK).
 set -euo pipefail
@@ -16,7 +16,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 APP_ID=${APP_ID:-net.dsktd.neomoon}
 APP_NAME=${APP_NAME:-Neomoon}
-API=${API:-37} # minSdk
 OUT=${NEOMOON_APK_OUT:-$here/out}
 # Both are put into the manifest, the Java sources and nm-apk.el by sed, as they are
 printf '%s\n' "$APP_ID" | grep -Eqx '[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+' \
@@ -27,9 +26,8 @@ esac
 : "${ANDROID_HOME:?run inside nix develop .#android}"
 : "${EMACS_SRC:?run inside nix develop .#android}"
 : "${SHERPA_JAR:?run inside nix develop .#android}" "${SHERPA_AAR:?run inside nix develop .#android}"
-: "${FONTS:?run inside nix develop .#android}"
-NDK=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 | head -1)
-LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+: "${FONTS:?run inside nix develop .#android}" "${IROH:?run inside nix develop .#android}"
+: "${API:?run inside nix develop .#android}" "${LLVM:?run inside nix develop .#android}"
 BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | head -1)
 JAR="$ANDROID_HOME/platforms/android-37.2/android.jar"
 W=$(mktemp -d "${TMPDIR:-/tmp}/neomoon-apk.XXXXXX")
@@ -169,6 +167,7 @@ printf ';;; nm-apk.el --- The APK this Emacs runs in -*- lexical-binding: t -*-\
 # The iroh client goes in lib/arm64-v8a/ as libneomoon-iroh.so: Android keeps a lib*.so there
 # executable (the manifest extracts native libraries), and Emacs has that directory on
 # exec-path. NEOMOON_LIBS is ours, so nothing else of the build links against it.
+cp "$IROH/bin/neomoon-iroh" "$W/libneomoon-iroh.so"
 sed -i 's|^\(\t\$(AM_V_at) chmod +x install_temp/lib/\$(ANDROID_ABI)/librcs2log.so\)$|\1\n\t$(AM_V_at) cp -f $(NEOMOON_LIBS) install_temp/lib/$(ANDROID_ABI)\n\t$(AM_V_at) $(NEOMOON_STRIP) --strip-unneeded install_temp/lib/$(ANDROID_ABI)/libemacs.so|' \
   java/Makefile.in
 grep -q 'NEOMOON_STRIP' java/Makefile.in
@@ -219,24 +218,10 @@ if [ ! -f "$KS" ]; then
   chmod 600 "$KS"
 fi
 
-# 5. The iroh client. Its target directory is kept between builds, for the crates it uses. Its own part
-# goes: cargo sees a change by a file's date, and in the Nix store each file is from 1970.
-CLANG="$LLVM/aarch64-linux-android$API-clang"
-cargo clean --release --locked --target aarch64-linux-android -p neomoon-iroh \
-  --manifest-path "$repo/container/services/neomoon-iroh/Cargo.toml" \
-  --target-dir "${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk/target"
-CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG" CC_aarch64_linux_android="$CLANG" \
-  AR_aarch64_linux_android="$LLVM/llvm-ar" \
-  cargo build --release --locked --target aarch64-linux-android \
-  --manifest-path "$repo/container/services/neomoon-iroh/Cargo.toml" \
-  --target-dir "${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk/target" >"$OUT/cargo.log" 2>&1
-cp "${XDG_CACHE_HOME:-$HOME/.cache}/neomoon-apk/target/aarch64-linux-android/release/neomoon-iroh" \
-  "$W/libneomoon-iroh.so"
-
-# 6. Configure and build (a host Emacs is built first to compile the Lisp).
+# 5. Configure and build (a host Emacs is built first to compile the Lisp).
 ./autogen.sh >/dev/null
 ./configure --with-android="$JAR" \
-  ANDROID_CC="$CLANG" \
+  ANDROID_CC="$LLVM/aarch64-linux-android$API-clang" \
   SDK_BUILD_TOOLS="$BT" \
   --without-x --with-gnutls=ifavailable --without-native-compilation >"$OUT/configure.log" 2>&1
 # configure resets AAPT, so the wrapper goes in on the make line.

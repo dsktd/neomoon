@@ -49,16 +49,16 @@
         cargoLock.lockFile = ./container/tracker/Cargo.lock;
       };
       # A Rust program in two derivations: the packages of its Cargo.lock, compiled again only when that or a
-      # Cargo.toml changes, and the program itself. `dir` is the crate in `src`, when that holds more
-      rust = pkgs: { crate, dir ? null, ... }@args:
+      # Cargo.toml changes, and the program itself. `dir` is the crate in `src`, when that holds more, and
+      # `lib` is crane with another compiler than nixpkgs'
+      rust = pkgs: { crate, dir ? null, lib ? crane.mkLib pkgs, ... }@args:
         let
-          lib = crane.mkLib pkgs;
           common = {
             version = "0.1.0";
             strictDeps = true;
             cargoToml = crate + "/Cargo.toml";
             cargoLock = crate + "/Cargo.lock";
-          } // pkgs.lib.optionalAttrs (dir != null) { sourceRoot = "source/${dir}"; } // removeAttrs args [ "crate" "dir" ];
+          } // pkgs.lib.optionalAttrs (dir != null) { sourceRoot = "source/${dir}"; } // removeAttrs args [ "crate" "dir" "lib" ];
         in
         lib.buildPackage (common // {
           cargoArtifacts = lib.buildDepsOnly (removeAttrs common [ "preCheck" "postInstall" "env" "nativeCheckInputs" "cargoTestExtraArgs" ]);
@@ -200,9 +200,9 @@
         chmod u+w $out/share/neomoon
         ln -s ${neomoon-v2-tools pkgs} $out/share/neomoon/tools
       '';
-      # The iroh tunnel's client (docs/iroh-tunnel.md) for a laptop's Neomacs, as the APK ships it;
-      # `neom remote open` builds it and puts it on PATH, where nm-boot.el finds it
-      neomoon-iroh = pkgs: rust pkgs {
+      # The iroh tunnel's client (docs/iroh-tunnel.md): for a laptop's Neomacs, where `neom remote open` builds it
+      # and puts it on PATH for nm-boot.el, and for the APK, whose cross build is `cross` (devShells.android)
+      neomoon-iroh = pkgs: cross: rust pkgs ({
         pname = "neomoon-iroh";
         crate = ./container/services/neomoon-iroh;
         src = ./container/services/neomoon-iroh;
@@ -211,7 +211,7 @@
           install -d $out/share/neomoon
           cat Cargo.toml Cargo.lock src/*.rs | sha256sum >$out/share/neomoon/neomoon-iroh.built-from
         '';
-      };
+      } // cross);
       # mmdr and mermaid-text (container/emacs-next/apps/neomoon-fences.el): Mermaid to SVG and to
       # box-drawing text, no browser; crates.io binaries, since nixpkgs has neither
       mermaidTool = pkgs: pname: version: hash: cargoHash: pkgs.pkgsStatic.rustPlatform.buildRustPackage {
@@ -228,7 +228,7 @@
       # that read other directories: else every change of the editor's Elisp is another runtime
       runtime = pkgs: pkgs.buildEnv {
         name = "neomoon-runtime";
-        paths = import ./container/tools/paths.nix pkgs ++ [ pkgs.python3 pkgs.caddy (neomoon-iroh pkgs) (board pkgs) ]
+        paths = import ./container/tools/paths.nix pkgs ++ [ pkgs.python3 pkgs.caddy (neomoon-iroh pkgs { }) (board pkgs) ]
           ++ programs pkgs ((neomoon-gateway pkgs).overrideAttrs { src = ./container/neomoon-gateway; sourceRoot = null; doCheck = false; });
       };
       # What a container needs before (or without) the Nix profile: the entrypoint's shell
@@ -382,7 +382,7 @@
         neomoon-wayland = neomoon-wayland pkgs;
         neomoon-sign = neomoon-sign pkgs;
         neomoon-run = neomoon-run pkgs;
-        neomoon-iroh = neomoon-iroh pkgs;
+        neomoon-iroh = neomoon-iroh pkgs { };
         neomoon-v2 = neomoon-v2 pkgs;
         neomoon-v2-program = neomoon-v2-program pkgs;
         neom-turn = neom-turn pkgs;
@@ -458,12 +458,25 @@
             includeEmulator = false;
             includeSystemImages = false;
           };
+          API = "37"; # minSdk
+          LLVM = "${sdk.ndk-bundle}/libexec/android-sdk/ndk-bundle/toolchains/llvm/prebuilt/linux-x86_64/bin";
+          clang = "${LLVM}/aarch64-linux-android${API}-clang";
         in apkPkgs.mkShell {
-          # rust: the iroh client (container/services/neomoon-iroh) for the phone, and for the
-          # x86_64 emulator (~/claude/.services/android) to test it on
-          packages = with apkPkgs; [ jdk17 zip unzip gnumake autoconf automake texinfo pkg-config ncurses gcc file git
-            (rust-bin.stable.latest.minimal.override { targets = [ "aarch64-linux-android" "x86_64-linux-android" ]; }) ];
+          inherit API LLVM;
+          packages = with apkPkgs; [ jdk17 zip unzip gnumake autoconf automake texinfo pkg-config ncurses gcc file git ];
           ANDROID_HOME = "${sdk.androidsdk}/libexec/android-sdk";
+          # The iroh client for the phone
+          IROH = neomoon-iroh apkPkgs {
+            lib = (crane.mkLib apkPkgs).overrideToolchain
+              (apkPkgs.rust-bin.stable.latest.minimal.override { targets = [ "aarch64-linux-android" ]; });
+            CARGO_BUILD_TARGET = "aarch64-linux-android";
+            CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = clang;
+            CC_aarch64_linux_android = clang;
+            AR_aarch64_linux_android = "${LLVM}/llvm-ar";
+            # an Android program: its tests do not run here, and the host's strip and patchelf are not for it
+            doCheck = false;
+            dontFixup = true;
+          };
           # GNU Emacs as released on its emacs-31 branch, pristine: the build rebrands a copy
           EMACS_SRC = apkPkgs.fetchFromGitHub {
             owner = "emacsmirror";

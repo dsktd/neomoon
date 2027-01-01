@@ -241,7 +241,7 @@ let
     rm -f "$state/built-from" "$out/neomoon.apk" "$out/neomoon.apk.version" "$out/neomoon.apk.app-id"
     echo ${apkStamp} >"$state/building"
     pub() { ${apkPublish} "$@" || echo "neomoon-apk: could not publish into ~/claude/${apkPub}"; }
-    # --profile: the dev shell (SDK, NDK, Rust) is a GC root, not fetched again after a collection
+    # --profile: the dev shell (SDK, NDK, the iroh client) is a GC root, not fetched again after a collection
     nix --extra-experimental-features 'nix-command flakes' develop --no-write-lock-file \
       --profile "$cache/dev-shell" \
       ${lib.escapeShellArg "path:${apkSrc}#android"} -c bash ${apkSrc}/container/android/build.sh &
@@ -273,7 +273,7 @@ let
       [ "$rc" = 0 ] && rc=1
       echo "neomoon-apk: failed (exit $rc), $(date -Is); the logs beside this one say why"
     fi
-    pub "$out/build.log" "$out/cargo.log" "$out/configure.log" "$out/make.log"
+    pub "$out/build.log" "$out/configure.log" "$out/make.log"
     exit "$rc"
   '';
 

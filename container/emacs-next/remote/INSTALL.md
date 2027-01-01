@@ -50,10 +50,9 @@ make an app of its own, which a phone keeps beside the default one: the push act
 package name and the notification channel, Share entry and default titles from the label. Put all
 three where the gateway's `NEOMOON_APK` points (default `apk/neomoon.apk` in its
 directory) to offer them as a runtime update. The Emacs source is a pristine pinned fetch
-(`flake.nix`, `devShells.android`); the build rebrands a throwaway copy, ships the tree's
-`remote/nm-boot.el` as it is at build time and cross-builds the iroh client from
-`container/services/neomoon-iroh` (Rust from the shell; crates come from crates.io, the target
-directory is kept in `~/.cache/neomoon-apk/`). The keystore stays on the host and out of git: every
+(`flake.nix`, `devShells.android`); the build rebrands a throwaway copy and ships the tree's
+`remote/nm-boot.el` as it is at build time. The iroh client is a package of the same shell, cross-built from
+`container/services/neomoon-iroh`. The keystore stays on the host and out of git: every
 later APK must be signed with the same key, or Android refuses it as an update. A missing file
 is created (password `android` unless `NEOMOON_KS_PASS`).
 
