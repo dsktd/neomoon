@@ -65,7 +65,13 @@ def agents():
 
 
 def alive(name):
-    """Whether runit's supervisor for the service reports it up, as `claude-services list` does: a pid-and-cwd test missed services whose run script changes directory."""
+    """Whether runit's supervisor for the service reports it up, as `claude-services list` does: a pid-and-cwd test missed services whose run script changes directory. One that 2.0 runs says so in `pid` (core/neomoon/sandbox/service.sh)."""
+    try:
+        with open(os.path.join(SERVICES, name, "pid")) as f:
+            if f.read().strip() == "2.0":
+                return True
+    except OSError:
+        pass
     try:
         with open(os.path.join(SCAN, name, "supervise", "stat")) as f:
             return f.read().strip() == "run"

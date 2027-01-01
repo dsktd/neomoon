@@ -778,6 +778,23 @@ while True:
         self.assertEqual(set(service.ROWS) - set(listed), set(service.SLOTS))
 
 
+class Status(unittest.TestCase):
+    def test_a_service_that_2_0_runs_is_up(self):
+        """Else the gateway alarms that the phone's link is down (linkDown in devlog.go)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, pid in (("here", "2.0\n"), ("gone", None)):
+                (Path(tmp) / name).mkdir()
+                (Path(tmp) / name / "run").touch(0o755)
+                if pid:
+                    (Path(tmp) / name / "pid").write_text(pid)
+            code = "import serve; print(serve.services())"
+            env = {**os.environ, "CLAUDE_SERVICES_DIR": tmp, "CLAUDE_SERVICES_SCAN": tmp}
+            env["PYTHONPATH"] = str(ROOT / "container/services/status")
+            said = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
+        self.assertIn("'name': 'here', 'port': None, 'state': 'running'", said)
+        self.assertIn("'name': 'gone', 'port': None, 'state': 'stopped'", said)
+
+
 class UsageDb(Row):
     """The folders of its sandbox, and its `run` there."""
 
