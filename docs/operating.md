@@ -399,41 +399,33 @@ programs.neomoon.remote.apk = {
 };
 ```
 
-declares the user unit `neomoon-apk` (with `units`; x86_64 hosts only): a oneshot that runs
-`container/android/build.sh` in the flake's dev shell `android`, from the launcher flake's own source
-in the store (with `fromStore` or a clone alike: a clone follows the same pin). It builds into the
-host-only `~/.cache/neomoon-apk/out/` (mode 700), logs included, and then publishes the APK, its
-`.app-id` and its `.version` (last) into `~/claude/.services/neomoon-gateway/apk/`, where the gateway
-serves it to paired phones as a runtime update and as the stamped pairing APK. Every container can
-write under `~/claude`, so the unit never opens a path there for writing itself: `nix/apk-publish.py`
-opens each directory on the way without following symlinks (a symlink planted in place of `apk/` or a
-parent is refused), writes a fresh temp file through that directory and renames it over the name,
-which replaces a planted symlink instead of writing through it. `build.log` is published the same
-way once a minute while the build runs, and at its end with build.sh's `configure.log`
-and `make.log`, so a session in a container can follow it and read why a build failed. The version
-code is the flake commit's minute, but always at least one above the last good build of the same
-app id (kept in `~/.local/state/neomoon/apk/<appId>.version-code`), so a rebuild at the same commit
-(a new `appName` or keystore) is still offered to phones.
+builds the phone app as part of the home generation (x86_64 hosts only): the flake's package `apk`
+(`nix/apk.nix`, which runs `container/android/build.sh` in the Nix sandbox) with this `appId` and
+`appName`, unsigned. The switch ends when the app is built; its log is Nix's (`nix log`). The first
+build fetches the Android SDK and NDK and builds Emacs and the iroh client, which takes long.
 
-A switch starts the unit only when this generation's stamp (a hash of the APK's part of the launcher
-source, the files build.sh reads, and of `appId`, `appName` and the keystore path) differs from
-the one its last good build wrote to `~/.local/state/neomoon/apk/built-from` (host-only, so no
-container can suppress or force a build): a launcher update that does not touch the APK
-builds nothing. The switch waits for the build, one of the same inputs that runs already too, and fails
-when it does; a failed one leaves no stamp and the next switch tries again. `systemctl --user start neomoon-apk` builds again by hand.
-The first build fetches the Android SDK and NDK and builds Emacs and the iroh client: long, at
-nice 19, but for what a Nix daemon builds, as the iroh client (the dev shell is kept as a GC root in `~/.cache/neomoon-apk/dev-shell`, the work tree under
-`~/.cache/neomoon-apk/tmp`). With `units = false` the option only warns: nothing builds the APK.
+Home activation then signs it with the keystore and publishes the APK, its `.app-id` and its
+`.version` (last) into `~/claude/.services/neomoon-gateway/apk/`, where the gateway serves it to
+paired phones as a runtime update and as the stamped pairing APK, only when what comes out differs
+from what is there. A failure fails the switch. The signing key never enters the store. Every
+container can write under `~/claude`, so nothing opens a path there for writing itself:
+`nix/apk-publish.py` opens each directory on the way without following symlinks (a symlink planted in
+place of `apk/` or a parent is refused), writes a fresh temp file through that directory and renames
+it over the name, which replaces a planted symlink instead of writing through it.
+
+The version code is the number in `container/android/version-code`, which `bin/neom-land` raises (to
+the landing's minute) when a landing changes what the APK is made of, so a launcher update that does
+not touch the APK builds nothing and offers phones nothing. A changed `appName` alone keeps the code:
+a phone takes it with the next one.
 
 Two hosts that each serve a phone need two app ids, or the phone overwrites one app with the other
 (or refuses it, signed by another key); the label tells them apart under their icons. The gateway's
 APK manifest names the app id and a phone's updater refuses another app's APK. Both apps register
 `neomoon://` links, so a pairing link that is not stamped into an APK asks which app opens it.
 The keystore defaults to `~/.local/state/neomoon/apk/<appId>.keystore`, made with mode 600 by the
-first build; `keystoreFile` names one a secret manager holds (no `'`, `$` or newline in its path:
-build.sh quotes it for make's signing commands). Back it up: Android installs an update
-only over an APK signed with the same key, so a lost key means uninstalling the app and pairing
-again. The hand build (`container/emacs-next/remote/INSTALL.md`) is the fallback.
+first switch; `keystoreFile` names one a secret manager holds (password `android`, alias
+"Emacs keystore"). Back it up: Android installs an update only over an APK signed with the same key,
+so a lost key means uninstalling the app and pairing again.
 
 ## Device forwards
 

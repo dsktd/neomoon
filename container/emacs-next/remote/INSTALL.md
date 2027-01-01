@@ -34,27 +34,23 @@ and pin `neomoon-devices-pair` shows, for a phone without a camera app that open
 The gateway serves the plain APK at `client/apk/neomoon.apk` as well. `neom device add <name>`
 makes a device key by hand.
 
-**Building the APK.** A host with `programs.neomoon.remote.apk.enable` builds it itself: the user
-unit `neomoon-apk` runs the build below after a switch that changed the APK's inputs, in a host-only
-directory, and publishes the output where the gateway serves it (`docs/operating.md`, "The phone APK of this host"; its log is
-`apk/build.log` in the gateway's directory). The fallback, by hand on an x86_64 host with Nix, from
-the repository root:
+**Building the APK.** A host with `programs.neomoon.remote.apk.enable` builds, signs and publishes
+it at every switch (`docs/operating.md`, "The phone APK of this host"). The package alone, unsigned
+and aligned, on an x86_64 host with Nix, from the repository root:
 
 ```sh
-NEOMOON_KEYSTORE=/path/on/host/neomoon.keystore nix develop .#android -c container/android/build.sh
+nix build .#apk
 ```
 
-The output is `container/android/out/neomoon.apk`, `neomoon.apk.version` and `neomoon.apk.app-id`
-(`NEOMOON_APK_OUT` moves it); `APP_ID` and `APP_NAME` (default `net.dsktd.neomoon` and `Neomoon`)
-make an app of its own, which a phone keeps beside the default one: the push actions come from the
-package name and the notification channel, Share entry and default titles from the label. Put all
-three where the gateway's `NEOMOON_APK` points (default `apk/neomoon.apk` in its
-directory) to offer them as a runtime update. The Emacs source is a pristine pinned fetch
-(`flake.nix`, `devShells.android`); the build rebrands a throwaway copy and ships the tree's
-`remote/nm-boot.el` as it is at build time. The iroh client is a package of the same shell, cross-built from
-`container/services/neomoon-iroh`. The keystore stays on the host and out of git: every
-later APK must be signed with the same key, or Android refuses it as an update. A missing file
-is created (password `android` unless `NEOMOON_KS_PASS`).
+The output is `result/neomoon.apk`, `neomoon.apk.version` and `neomoon.apk.app-id`. Its arguments
+`appId` and `appName` (default `net.dsktd.neomoon` and `Neomoon`) make an app of its own, which a
+phone keeps beside the default one: the push actions come from the package name and the notification
+channel, Share entry and default titles from the label. Sign it with `apksigner` and put all three
+where the gateway's `NEOMOON_APK` points (default `apk/neomoon.apk` in its directory) to offer them
+as a runtime update. The Emacs source is a pristine pinned fetch (`nix/apk.nix`); the build rebrands
+a throwaway copy and ships the tree's `remote/nm-boot.el` as it is. The iroh client is cross-built
+from `container/services/neomoon-iroh`. The keystore stays on the host and out of git: every later
+APK must be signed with the same key, or Android refuses it as an update.
 
 ## One app, several hosts
 

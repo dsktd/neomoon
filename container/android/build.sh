@@ -1,59 +1,35 @@
 #!/usr/bin/env bash
 # The Neomoon APK (net.dsktd.neomoon): GNU Emacs for Android, aarch64, with Neomoon's boot.
-# Usage, from the repository root:
-#   NEOMOON_KEYSTORE=/host/path/neomoon.keystore nix develop .#android -c container/android/build.sh
-# A host with programs.neomoon.remote.apk.enable runs this from its user unit neomoon-apk instead
-# (nix/neomoon.nix). APP_ID and APP_NAME make an app of its own (another host's), which lives
-# beside the default one on a phone: nothing below or in java/ names the id or the label.
-# The Emacs source is the pristine pinned fetch $EMACS_SRC (flake.nix, devShells.android); the
-# build rebrands a throwaway copy of it. nm-boot.el comes from container/emacs-next/remote at
-# build time, so the APK ships the tree's own copy. The iroh client $IROH is the service's own crate
-# (container/services/neomoon-iroh), cross-built by the same shell.
-# Out: $NEOMOON_APK_OUT (default container/android/out)/neomoon.apk, neomoon.apk.version and
-# neomoon.apk.app-id, the files the gateway serves at /client/apk/ (NEOMOON_APK).
+# This is the build of the flake package `apk` (nix/apk.nix), run in the Nix sandbox inside a
+# writable copy of the pinned Emacs source, which it rebrands. APP_ID and APP_NAME make an app of
+# its own (another host's), which lives beside the default one on a phone: nothing below or in
+# java/ names the id or the label. nm-boot.el comes from container/emacs-next/remote, so the APK
+# ships the tree's own copy. The iroh client $IROH is the service's own crate
+# (container/services/neomoon-iroh), cross-built.
+# Out: $out/neomoon.apk (aligned, not signed: home activation signs it with the host's key),
+# neomoon.apk.version and neomoon.apk.app-id, the files the gateway serves at /client/apk/.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-APP_ID=${APP_ID:-net.dsktd.neomoon}
-APP_NAME=${APP_NAME:-Neomoon}
-OUT=${NEOMOON_APK_OUT:-$here/out}
 # Both are put into the manifest, the Java sources and nm-apk.el by sed, as they are
 printf '%s\n' "$APP_ID" | grep -Eqx '[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+' \
   || { echo "build.sh: APP_ID $APP_ID is not a Java package name (a.b, letters, digits, _)" >&2; exit 2; }
 case $APP_NAME in '' | *[\"\&\<\>\|\\]*)
   echo "build.sh: APP_NAME must be set and hold none of \" & < > | \\" >&2; exit 2 ;;
 esac
-: "${ANDROID_HOME:?run inside nix develop .#android}"
-: "${EMACS_SRC:?run inside nix develop .#android}"
-: "${SHERPA_JAR:?run inside nix develop .#android}" "${SHERPA_AAR:?run inside nix develop .#android}"
-: "${FONTS:?run inside nix develop .#android}" "${IROH:?run inside nix develop .#android}"
-: "${API:?run inside nix develop .#android}" "${LLVM:?run inside nix develop .#android}"
 BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | head -1)
 JAR="$ANDROID_HOME/platforms/android-37.2/android.jar"
-W=$(mktemp -d "${TMPDIR:-/tmp}/neomoon-apk.XXXXXX")
-trap 'rm -rf "$W"' EXIT
-start=$(date +%s)
+W=$(mktemp -d)
+export HOME=$W
+mkdir -p "$W/bin" "$out"
 
-# 1. A writable copy of the pinned source.
-mkdir -p "$W/bin" "$OUT"
-cp -r "$EMACS_SRC" "$W/src"
-chmod -R u+w "$W/src"
-cd "$W/src"
-
-# 2. Rebrand. Java classes stay in org.gnu.emacs; only the application id changes.
+# 1. Rebrand. Java classes stay in org.gnu.emacs; only the application id changes.
 sed -i "s|android:authorities=\"org.gnu.emacs\"|android:authorities=\"$APP_ID\"|;
         s|android:label=\"Emacs\"|android:label=\"$APP_NAME\"|" java/AndroidManifest.xml.in
-# versionCode: the minute (Unix time / 60) of the last commit touching what the APK ships, so it
-# rises with every packaging change, even two in one hour, stays above the old yyDDDHH codes
-# (2635xxx) and below Android's 2100000000 limit.
-# A tree with no git history (the store copy the host unit builds, which passes VERSION_CODE
-# itself) falls back to the build's own minute.
-if [ -z "${VERSION_CODE:-}" ]; then
-  ct=$(git -C "$repo" log -1 --format=%ct \
-    -- container/android flake.nix flake.lock container/emacs-next/remote/nm-boot.el \
-    container/services/neomoon-iroh container/emacs/fonts 2>/dev/null || true)
-  VERSION_CODE=$((${ct:-$(date +%s)} / 60))
-fi
+# versionCode: a number committed with the sources, which bin/neom-land raises (to the landing's
+# minute, Unix time / 60) when a landing changes what the APK is made of. So it rises with every
+# packaging change and a commit that does not touch the APK rebuilds nothing.
+VERSION_CODE=$(<"$here/version-code")
 sed -i "s|android:versionCode=\"30\"|android:versionCode=\"$VERSION_CODE\"|" java/AndroidManifest.xml.in
 # Target the same level as the minimum (Android 17 only); the pinned source says 36.
 sed -i "s|android:targetSdkVersion=\"[0-9]*\"|android:targetSdkVersion=\"$API\"|" java/AndroidManifest.xml.in
@@ -186,10 +162,10 @@ grep -q 'Neomoon: no manuals' java/Makefile.in
 rm -f java/res/mipmap-v26/emacs_icon.xml
 cp "$here/res/icon.png" java/res/mipmap/emacs_icon.png
 
-# 3. aapt wrapper: rename the manifest package on "package" runs only, so R.java stays in
+# 2. aapt wrapper: rename the manifest package on "package" runs only, so R.java stays in
 #    org.gnu.emacs.
 cat >"$W/bin/aapt" <<EOF
-#!/usr/bin/env bash
+#!$BASH
 if [ "\$1" = p ] || [ "\$1" = package ]; then
   c=\$1; shift; exec "$BT/aapt" "\$c" --rename-manifest-package "$APP_ID" "\$@"
 fi
@@ -197,46 +173,17 @@ exec "$BT/aapt" "\$@"
 EOF
 chmod +x "$W/bin/aapt"
 
-# 4. Signing key: a keystore on the host, never in git, named by NEOMOON_KEYSTORE (alias
-#    "Emacs keystore"). Runtime updates only install over an APK signed with the same key, so
-#    keep it. A missing file gets a fresh key (password "android" unless NEOMOON_KS_PASS).
-KS=${NEOMOON_KEYSTORE:?set NEOMOON_KEYSTORE to the signing keystore path on the host}
-KS_PASS=${NEOMOON_KS_PASS:-android}
-# Both reach the signing tools through make's SIGN_EMACS variables, single-quoted for the recipe's
-# shell (a path with spaces works); make would still expand a $, and a ' or newline ends the quote
-for v in "$KS" "$KS_PASS"; do
-  case $v in *\'* | *\$* | *"
-"*)
-    echo "build.sh: the keystore path and password must hold no ', \$ or newline" >&2; exit 2 ;;
-  esac
-done
-if [ ! -f "$KS" ]; then
-  # made 0600 from the start: keystoreFile may name a directory others can read
-  (umask 077 && mkdir -p "$(dirname "$KS")" && keytool -genkeypair -keystore "$KS" \
-    -alias "Emacs keystore" -keyalg RSA -keysize 2048 -validity 10000 \
-    -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Neomoon" >/dev/null 2>&1)
-  chmod 600 "$KS"
-fi
-
-# 5. Configure and build (a host Emacs is built first to compile the Lisp).
-./autogen.sh >/dev/null
+# 3. Configure and build (a host Emacs is built first to compile the Lisp).
+./autogen.sh
 ./configure --with-android="$JAR" \
   ANDROID_CC="$LLVM/aarch64-linux-android$API-clang" \
   SDK_BUILD_TOOLS="$BT" \
-  --without-x --with-gnutls=ifavailable --without-native-compilation >"$OUT/configure.log" 2>&1
+  --without-x --with-gnutls=ifavailable --without-native-compilation
 # configure resets AAPT, so the wrapper goes in on the make line.
-make -j"$(nproc)" all AAPT="$W/bin/aapt" NEOMOON_LIBS="$W/libneomoon-iroh.so $W/libsherpa-onnx-jni.so" NEOMOON_STRIP="$LLVM/llvm-strip" NEOMOON_FONTS="$W/fonts" \
-  SIGN_EMACS="-keystore '$KS' -storepass '$KS_PASS'" \
-  SIGN_EMACS_V2="sign --v2-signing-enabled --ks '$KS' --ks-pass 'pass:$KS_PASS' -debuggable-apk-permitted" \
-  >"$OUT/make.log" 2>&1
+# The signing tools are `true`: make aligns the package and leaves it unsigned
+make -j"$NIX_BUILD_CORES" all AAPT="$W/bin/aapt" NEOMOON_LIBS="$W/libneomoon-iroh.so $W/libsherpa-onnx-jni.so" NEOMOON_STRIP="$LLVM/llvm-strip" NEOMOON_FONTS="$W/fonts" \
+  JARSIGNER=true APKSIGNER=true
 
-# The gateway reads the three together: each is written beside and moved over, the version
-# code last, so a manifest read in between offers nothing new rather than the old APK
-cp java/emacs-*.apk "$OUT/neomoon.apk.new"
-echo "$APP_ID" >"$OUT/neomoon.apk.app-id.new"
-echo "$VERSION_CODE" >"$OUT/neomoon.apk.version.new"
-mv -f "$OUT/neomoon.apk.new" "$OUT/neomoon.apk"
-mv -f "$OUT/neomoon.apk.app-id.new" "$OUT/neomoon.apk.app-id"
-mv -f "$OUT/neomoon.apk.version.new" "$OUT/neomoon.apk.version"
-echo "build_seconds=$(($(date +%s) - start))"
-echo "apk=$OUT/neomoon.apk size=$(stat -c %s "$OUT/neomoon.apk")"
+cp java/emacs-*.apk "$out/neomoon.apk"
+echo "$APP_ID" >"$out/neomoon.apk.app-id"
+echo "$VERSION_CODE" >"$out/neomoon.apk.version"

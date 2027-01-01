@@ -238,48 +238,26 @@ echo "$out" | grep -q '"remote"' && fail "the default writes a remote key, which
 ok "remote.gateway.enable, remote.iroh.enable and remote.iroh.port become the remote key; the defaults write nothing"
 
 out=$(ev 'remote.apk.enable = true;' '{ cfg = builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text;
-	   svc = eval.config.systemd.user.services.neomoon-apk;
-	   script = builtins.readFile eval.config.systemd.user.services.neomoon-apk.Service.ExecStart;
+	   units = builtins.attrNames eval.config.systemd.user.services;
 	   act = eval.config.home.activation.neomoonApk.data; }') || fail "remote.apk: $out"
 echo "$out" | grep -q '"remote":{"apk":{"app_id":"net.dsktd.neomoon","app_name":"Neomoon"}}' || fail "remote.apk does not reach the host config: $out"
-echo "$out" | grep -q '"Type":"oneshot"' || fail "neomoon-apk is not a oneshot: $out"
-echo "$out" | grep -q '"Install"' && fail "neomoon-apk starts at boot: $out"
-echo "$out" | grep -q "'path:/nix/store/[a-z0-9]*-source#android' -c bash /nix/store/[a-z0-9]*-source/container/android/build.sh" || fail "neomoon-apk does not run build.sh in the store source's dev shell: $out"
-echo "$out" | grep -q "NEOMOON_APK_OUT=\\\\\"\$out\\\\\"" || fail "neomoon-apk sets no NEOMOON_APK_OUT: $out"
-echo "$out" | grep -q "cache=/home/sample/.cache/neomoon-apk" || fail "neomoon-apk does not build into its host-only directory: $out"
-echo "$out" | grep -q "apk-publish.py /home/sample/claude .services/neomoon-gateway/apk" || fail "neomoon-apk does not publish into the gateway's apk/ through apk-publish.py: $out"
-echo "$out" | grep -q 'claude/.services[^ ]*/build.log\|>"/home/sample/claude' && fail "neomoon-apk writes into ~/claude by itself: $out"
-echo "$out" | grep -q 'state=/home/sample/.local/state/neomoon/apk' || fail "the stamps are not in the host's state directory: $out"
-echo "$out" | grep -q "ks=/home/sample/.local/state/neomoon/apk/net.dsktd.neomoon.keystore" || fail "the default keystore is not per app id in the state directory: $out"
-echo "$out" | grep -q 'code=[0-9][0-9]*' || fail "neomoon-apk takes no version code from the flake: $out"
-echo "$out" | grep -q 'code=$((last + 1))' || fail "the version code does not rise above the last build of the app id: $out"
-echo "$out" | grep -q 'PATH=/nix/store/[a-z0-9]*-nix-[^"]*/bin:' || fail "neomoon-apk has no nix on PATH: $out"
-echo "$out" | grep -q 'build.log' || fail "neomoon-apk writes no log: $out"
-echo "$out" | grep -q 'apk_state=/home/sample/.local/state/neomoon/apk' || fail "activation does not read the stamp from the state directory: $out"
-echo "$out" | grep -q 'apk_state/built-from\\" 2>/dev/null)\\" != [0-9a-f]\{64\}' || fail "activation does not compare the stamp: $out"
-echo "$out" | grep -q 'user $verb neomoon-apk.service' || fail "activation does not wait for the unit: $out"
-stamp=$(echo "$out" | grep -o '!= [0-9a-f]\{64\}' | head -1)
-ok "remote.apk.enable: the oneshot neomoon-apk builds the store source into the gateway's apk/, started by a changed stamp"
+echo "$out" | grep -q '"units":\[[^]]*neomoon-apk' && fail "remote.apk declares a unit: $out"
+echo "$out" | grep -q '/bin/neomoon-apk-sign /home/sample/.local/state/neomoon/apk/net.dsktd.neomoon.keystore /home/sample/claude .services/neomoon-gateway/apk' || fail "activation does not sign with the per-app-id key and publish into the gateway's apk/: $out"
+sign=$(echo "$out" | grep -o '/nix/store/[a-z0-9]*-neomoon-apk-sign')
+ok "remote.apk.enable: activation signs the generation's APK and publishes it, with no unit"
 
-out=$(ev 'remote.apk = { enable = true; appId = "net.example.neomoon.laptop"; appName = "Neomoon (laptop)"; keystoreFile = "/k/ks"; };' \
-	'{ script = builtins.readFile eval.config.systemd.user.services.neomoon-apk.Service.ExecStart;
-	   act = eval.config.home.activation.neomoonApk.data;
+out=$(ev 'remote.apk = { enable = true; appId = "net.example.neomoon.laptop"; appName = "Neomoon (laptop)"; keystoreFile = "/k/a b"; };' \
+	'{ act = eval.config.home.activation.neomoonApk.data;
 	   cfg = builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text; }') || fail "remote.apk options: $out"
-echo "$out" | grep -q "APP_ID=net.example.neomoon.laptop APP_NAME='Neomoon (laptop)'" || fail "appId and appName do not reach build.sh: $out"
-echo "$out" | grep -q 'ks=/k/ks' || fail "keystoreFile is not used: $out"
+echo "$out" | grep -q "neomoon-apk-sign '/k/a b'" || fail "keystoreFile is not used: $out"
 echo "$out" | grep -q '"app_id":"net.example.neomoon.laptop"' || fail "appId does not reach the host config: $out"
-echo "$out" | grep -q -- "$stamp" && fail "the stamp does not change with appId, appName and keystore: $out"
-ok "appId, appName and keystoreFile reach build.sh and the host config, and change the stamp"
+echo "$out" | grep -q -- "$sign" && fail "appId and appName do not change the APK that is signed: $out"
+ok "appId, appName and keystoreFile reach the package, the signing and the host config"
 
-out=$(ev 'remote.apk = { enable = true; appId = "bad id"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "an appId that is no package name is accepted: $out"
-out=$(ev 'remote.apk = { enable = true; appName = "a&b"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "an appName with & is accepted: $out"
-out=$(ev 'remote.apk = { enable = true; appName = "a\nb"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "an appName with a newline is accepted: $out"
-out=$(ev 'remote.apk.enable = true; units = false;' '{ units = builtins.attrNames eval.config.systemd.user.services; act = builtins.attrNames eval.config.home.activation; warnings = eval.config.warnings; }') || fail "apk without units: $out"
-echo "$out" | grep -q 'units = false: the APK unit neomoon-apk is not installed' || fail "apk.enable with units = false gives no warning: $out"
-echo "$out" | grep -q '"units":\[[^]]*neomoon-apk' && fail "units = false still declares neomoon-apk: $out"
-echo "$out" | grep -q '"act":\[[^]]*neomoonApk' && fail "units = false still starts neomoon-apk: $out"
-out=$(ev '' '{ units = builtins.attrNames eval.config.systemd.user.services; act = builtins.attrNames eval.config.home.activation; }') || fail "default apk: $out"
-echo "$out" | grep -q -i 'neomoon-\?apk' && fail "the default declares the APK unit: $out"
-out=$(ev 'remote.apk = { enable = true; keystoreFile = "/k/a'"'"'b"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') && fail "a keystoreFile with a quote is accepted: $out"
-out=$(ev 'remote.apk = { enable = true; keystoreFile = "/k/a b"; };' 'eval.config.systemd.user.services.neomoon-apk.Service.ExecStart') || fail "a keystoreFile with a space is refused: $out"
-ok "remote.apk: bad ids and labels refused; no unit without units or by default"
+out=$(ev 'remote.apk = { enable = true; appId = "bad id"; };' 'eval.config.home.activation.neomoonApk.data') && fail "an appId that is no package name is accepted: $out"
+out=$(ev 'remote.apk = { enable = true; appName = "a&b"; };' 'eval.config.home.activation.neomoonApk.data') && fail "an appName with & is accepted: $out"
+out=$(ev 'remote.apk = { enable = true; appName = "a\nb"; };' 'eval.config.home.activation.neomoonApk.data') && fail "an appName with a newline is accepted: $out"
+out=$(ev 'remote.apk = { enable = true; keystoreFile = "/k/a'"'"'b"; };' 'eval.config.home.activation.neomoonApk.data') && fail "a keystoreFile with a quote is accepted: $out"
+out=$(ev '' 'builtins.attrNames eval.config.home.activation') || fail "default apk: $out"
+echo "$out" | grep -q 'neomoonApk' && fail "the default signs an APK: $out"
+ok "remote.apk: bad ids and labels refused; nothing by default"

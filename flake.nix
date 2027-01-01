@@ -2,7 +2,7 @@
   description = "Claude Code isolated in a podman container, driven from the host";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-  # Rust's prebuilt toolchains, for the APK's aarch64-linux-android target (devShells.android)
+  # Rust's prebuilt toolchains, for the APK's aarch64-linux-android target (nix/apk.nix)
   inputs.rust-overlay = {
     url = "github:oxalica/rust-overlay";
     inputs.nixpkgs.follows = "nixpkgs";
@@ -201,7 +201,7 @@
         ln -s ${neomoon-v2-tools pkgs} $out/share/neomoon/tools
       '';
       # The iroh tunnel's client (docs/iroh-tunnel.md): for a laptop's Neomacs, where `neom remote open` builds it
-      # and puts it on PATH for nm-boot.el, and for the APK, whose cross build is `cross` (devShells.android)
+      # and puts it on PATH for nm-boot.el, and for the APK, whose cross build is `cross` (nix/apk.nix)
       neomoon-iroh = pkgs: cross: rust pkgs ({
         pname = "neomoon-iroh";
         crate = ./container/services/neomoon-iroh;
@@ -458,69 +458,25 @@
           postBuild = "ln -s neom $out/bin/homun; ln -s neom $out/bin/neomoon";
           meta.mainProgram = "neom";
         };
-      });
-
-      devShells = forAllSystems (pkgs: {
-        default = pkgs.mkShell { packages = deps pkgs ++ [ pkgs.zig ]; };
       } // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-        # The Neomoon APK's toolchain (container/android/build.sh): the NDK ships x86_64 hosts only
-        android = let
+        # The Neomoon phone app, unsigned (nix/apk.nix): the NDK ships x86_64 hosts only. appId and
+        # appName are its arguments: `.override { appId = ...; }`
+        apk = let
           apkPkgs = import nixpkgs {
             system = "x86_64-linux";
             config.allowUnfree = true;
             config.android_sdk.accept_license = true;
-            overlays = [ rust-overlay.overlays.default ];
+            # nixpkgs adds 32-bit libraries to the SDK, which its tools are past: none has to be built
+            overlays = [ rust-overlay.overlays.default (final: _: { pkgsi686Linux = final; }) ];
           };
-          sdk = apkPkgs.androidenv.composeAndroidPackages {
-            platformVersions = [ "37.2" ];
-            buildToolsVersions = [ "37.0.0" ];
-            includeNDK = true;
-            includeEmulator = false;
-            includeSystemImages = false;
-          };
-          API = "37"; # minSdk
-          LLVM = "${sdk.ndk-bundle}/libexec/android-sdk/ndk-bundle/toolchains/llvm/prebuilt/linux-x86_64/bin";
-          clang = "${LLVM}/aarch64-linux-android${API}-clang";
-        in apkPkgs.mkShell {
-          inherit API LLVM;
-          packages = with apkPkgs; [ jdk17 zip unzip gnumake autoconf automake texinfo pkg-config ncurses gcc file git ];
-          ANDROID_HOME = "${sdk.androidsdk}/libexec/android-sdk";
-          # The iroh client for the phone
-          IROH = neomoon-iroh apkPkgs {
-            lib = (crane.mkLib apkPkgs).overrideToolchain
-              (apkPkgs.rust-bin.stable.latest.minimal.override { targets = [ "aarch64-linux-android" ]; });
-            CARGO_BUILD_TARGET = "aarch64-linux-android";
-            CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = clang;
-            CC_aarch64_linux_android = clang;
-            AR_aarch64_linux_android = "${LLVM}/llvm-ar";
-            # an Android program: its tests do not run here, and the host's strip and patchelf are not for it
-            doCheck = false;
-            dontFixup = true;
-          };
-          # GNU Emacs as released on its emacs-31 branch, pristine: the build rebrands a copy
-          EMACS_SRC = apkPkgs.fetchFromGitHub {
-            owner = "emacsmirror";
-            repo = "emacs";
-            rev = "4d338b3cbc6bd4c842c3095addd02873373eac58";
-            hash = "sha256-3XtoajK7r8vo7BUkLySKVCeDpHteYjVSyWq4mWbvqwM=";
-          };
-          # The speech engine of NeomoonEar.java: its Java classes, and its library for Android
-          SHERPA_JAR = apkPkgs.fetchurl {
-            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-jvm-2.0.4.jar";
-            sha256 = "fcafcfc2f038d3b6837f6169fb1a1ff58fa67d75dc1461b0045a9f40669df899";
-          };
-          SHERPA_AAR = apkPkgs.fetchurl {
-            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar";
-            sha256 = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087";
-          };
-          # The fonts the APK carries besides container/emacs/fonts, those the gateway serves (its run)
-          FONTS = apkPkgs.runCommand "neomoon-apk-fonts" { } ''
-            install -D -m 644 -t $out \
-              ${apkPkgs.jetbrains-mono}/share/fonts/truetype/JetBrainsMono-{Regular,Bold}.ttf \
-              ${apkPkgs.nerd-fonts.symbols-only}/share/fonts/truetype/NerdFonts/Symbols/SymbolsNerdFontMono-Regular.ttf \
-              ${apkPkgs.noto-fonts}/share/fonts/noto/NotoSansSymbols.ttf
-          '';
+        in apkPkgs.callPackage ./nix/apk.nix {
+          craneLib = crane.mkLib apkPkgs;
+          iroh = neomoon-iroh apkPkgs;
         };
+      });
+
+      devShells = forAllSystems (pkgs: {
+        default = pkgs.mkShell { packages = deps pkgs ++ [ pkgs.zig ]; };
       });
     };
 }

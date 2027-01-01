@@ -1,6 +1,6 @@
 /* Neomoon's ear: words from sound, inside the app.  build.sh copies this
    file into org/gnu/emacs, beside the classes and the library of
-   sherpa-onnx (flake.nix, devShells.android).
+   sherpa-onnx (nix/apk.nix).
 
    The model is no part of the APK: fetch gets it once, checked against its
    digest, into a directory that is there only when it is whole.  Nothing here

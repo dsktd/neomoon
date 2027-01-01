@@ -1,6 +1,6 @@
 #!/bin/sh
-# nix/apk-publish.py, which the host unit neomoon-apk publishes the APK with into ~/claude (writable
-# by every container): it makes the directory, replaces a symlink planted at a file's name instead of
+# nix/apk-publish.py, which home activation publishes the phone APK with into ~/claude (writable by
+# every container): it makes the directory, replaces a symlink planted at a file's name instead of
 # writing through it, and refuses a directory on the way that is a symlink.
 # Usage: sh tests/apk-publish-test.sh
 set -eu

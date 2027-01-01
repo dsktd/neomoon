@@ -288,7 +288,7 @@ signatures to the gateway as telemetry, `remote-update` and `remote-read`, the s
 `phone/neomoon-voice.el` (the app `voice`, Android only too) has the Talk button and reads the replies to spoken messages aloud; the
 microphone and the voice are the APK's `NeomoonVoice.java`, and the two exchange numbered JSON files in `~/neomoon-voice/` (the list
 is at the head of the Java file). Speech is recognized in the app by `NeomoonEar.java`, sherpa-onnx (pinned in
-`flake.nix`, `devShells.android`) with a streaming English model that is no part of the APK: the settings page's
+`nix/apk.nix`) with a streaming English model that is no part of the APK: the settings page's
 `neomoon-voice-head` offers it, the APK fetches it from sherpa-onnx's releases, checks its digest and keeps it in
 `~/neomoon-ear/`. Without the model Android's recognizers are used. `phone-crash` sends the newest crash of the app from Android's crash log
 (`logcat -b crash`, where an app sees only its own) at the next start as a telemetry `error`, `neomoon-phone crash: ...`; a crash in
