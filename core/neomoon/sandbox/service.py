@@ -621,7 +621,7 @@ def gateway(base):
     boxes, logs = chats()
     rw += logs
     ro += ours("proxy/fwd/all")  # the names of what every device may open (forwards.go)
-    ro += ours("approve/requests", "tasks/records", "docs", "remote-run", "signin", "emacs/next", "downloads/files", "editor")
+    ro += ours("approve/requests", "busy", "tasks/records", "docs", "remote-run", "signin", "emacs/next", "downloads/files", "editor")
     ro += [bus, stage, *ours("status")]  # status: whether what carries the phone's link is up (devlog.go)
     for file in (SERVICES / "proxy/root.crt", SERVICES / "identities/roles.json"):
         ro += [file] if file.exists() else []

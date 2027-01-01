@@ -672,8 +672,10 @@ class Gateway(WithPackages):
         for name, shown in {"design": 1, "trial": 1, "shared": 1, "secrets": 0, "_tools/other": 0, ".private": 0}.items():
             self.assertEqual(ro.count(str(self.claude / name)), shown, name)
 
-    def test_it_sees_whether_the_phones_link_is_up(self):
-        self.assertIn(str(self.svc / "status"), self.made()["ro"])
+    def test_it_sees_the_phones_link_and_which_roles_are_busy(self):
+        ro = self.made()["ro"]
+        for name in ("status", "busy"):
+            self.assertIn(str(self.svc / name), ro)
 
     def test_it_can_make_no_service_for_the_managers_container(self):
         (self.svc / "box").mkdir()
