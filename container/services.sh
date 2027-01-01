@@ -340,13 +340,15 @@ service_route() {
 	# A service of another container (an `only` file) with SOCKET=<file in its directory>
 	# is reached over that Unix socket on the shared ~/claude, disabled or not: that container
 	# enables and starts it (a pairing) without telling this one; a dead socket answers 502
+	# A service that serves itself under /<name>/ (a `keep-prefix` marker) gets the path unstripped
+	handle=handle_path; [ -e "$d/keep-prefix" ] && handle=handle
 	sock=$(sed -n 's/^SOCKET=//p' "$d/env" 2>/dev/null | tail -n 1)
 	[ -n "$sock" ] || [ "$(cat "$d/only" 2>/dev/null)" != 2.0 ] || [ -z "$(port_of "$d")" ] || sock=sock
 	if [ -n "$sock" ] && ! here "$d"; then
 		case $sock in */* | .* | '') echo "claude-services: proxy: skipping $name, SOCKET must be a file name" >&2; return 0 ;; esac
 		case $name in *[!a-z0-9_-]*) return 0 ;; esac
 		names="$names$name "
-		printf '\tredir /%s /%s/\n\thandle_path /%s/* {\n\t\treverse_proxy unix/%s\n\t}\n' "$name" "$name" "$name" "$d/$sock"
+		printf '\tredir /%s /%s/\n\t%s /%s/* {\n\t\treverse_proxy unix/%s\n\t}\n' "$name" "$name" "$handle" "$name" "$d/$sock"
 		[ -e "$d/hidden" ] || index="$index<li><a href=\"/$name/\">$name</a> <small>unix socket</small></li>"
 		return 0
 	fi
@@ -372,8 +374,6 @@ service_route() {
 	[ "$port" -ge 1 ] && [ "$port" -le 65535 ] \
 		|| { echo "claude-services: proxy: skipping $name, PORT $port is out of range" >&2; return 0; }
 	names="$names$name "
-	# A service that serves itself under /<name>/ (a `keep-prefix` marker) gets the path unstripped
-	handle=handle_path; [ -e "$d/keep-prefix" ] && handle=handle
 	printf '\tredir /%s /%s/\n\t%s /%s/* {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n' "$name" "$name" "$handle" "$name" "$port"
 	# A `hidden` marker keeps the route but leaves the service off the index page
 	[ -e "$d/hidden" ] || index="$index<li><a href=\"/$name/\">$name</a> <small>127.0.0.1:$port</small></li>"
