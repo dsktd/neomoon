@@ -746,6 +746,8 @@ What one host adds for its role is declared there, and holds from the next start
 programs.neomoon.roleSettings.manager.session.folders = [ { path = "~/claude/my-project"; mode = "rw"; } ];  # `ro` without a mode
 ```
 
+`config` and `hooks` of a repository in such a folder, or one level below it, stay read-only too.
+
 Its name and pronouns are filled into its voice when the spec is made.
 
 The operator's guide, the playbook, the hooks and the plugin are those of the generation that made its spec, so what is merged

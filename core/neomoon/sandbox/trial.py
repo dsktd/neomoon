@@ -291,6 +291,10 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, alone=False):
     bus = SERVICES / "bus"
     more_rw, more_ro, tools = declared(role)
     rw, ro, fixed, masks = [*rw, *more_rw], [*([] if alone else [bus]), *ro, *more_ro], [*fixed], [*masks]
+    # the hooks and settings of a repository in a declared folder, or one below it, which the user's own git on the host obeys
+    for top, git in [(top, git) for top in more_rw for git in (top / ".git", *top.glob("*/.git")) if git.is_dir()]:
+        fixed.append((top, git / "hooks"))
+        masks.append(str(real(git / "config")))
     # the bus: a message goes into a box that is there; the user's words are read-only, also in the box of a role that
     # has none yet, and no box can be made for a later one
     for box in sorted(bus.iterdir()):

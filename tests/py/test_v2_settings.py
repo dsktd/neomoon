@@ -199,6 +199,14 @@ class Custom(unittest.TestCase):
         self.assertIn(str(bus / "manager"), made["rw"])
         self.assertIn(str(bus / "manager/user"), made["ro"])
 
+    def test_the_settings_of_a_repository_in_a_declared_folder_stay_read_only(self):
+        top = self.home / "bench"
+        git = top / "project/.git"
+        subprocess.run(["git", "init", "-q", str(git.parent)], check=True)
+        made = self.made(session={"folders": [{"path": str(top), "mode": "rw"}]})
+        self.assertLessEqual({str(git / "hooks"), str(git / "config")}, set(made["ro"]))
+        self.assertLessEqual({str(top), str(git.parent), str(git)}, set(made["rw"]))  # mounts, which cannot be renamed away
+
     def test_no_role_that_sees_the_bus_reaches_the_editor(self):
         calls = self.claude / ".services/bus/editor/rpc"
         self.assertIn(f"{self.base}/empty:{calls}", self.moved()["ro"])
