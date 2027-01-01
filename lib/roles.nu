@@ -119,7 +119,7 @@ export def local []: nothing -> record {
     }
 }
 
-# The role the session and Neomoon open on. Its container is the one a bare `neom` attaches
+# The role the session and Neomoon open on. Its container is the one `neom talk` attaches
 # to, it is always enabled, and it is what CLAUDE_ROLE means inside a container that is not told.
 export const PRIMARY = "manager"
 

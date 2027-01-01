@@ -157,8 +157,8 @@ at the terminal prompt ([`docs/ask-sign.md`](ask-sign.md) has the threat model a
   config key `allow`; without the module, `neom host systemd add allow` (`del allow`, `show
 allow`) and `"allow": true` in the host config.
 - The manager's container gets askd's socket directory at `/run/neomoon` and askd's state at
-  `/run/neomoon/ask`, both read-only. A container made before this needs one `neom container
-restart`.
+  `/run/neomoon/ask`, both read-only. A container made before this needs one
+  `neom restart services`.
 - It fails closed. Without askd, the signer or the mounts nothing changes: the terminal prompt
   allows, Emacs and the phone can deny. The signer refuses (exit 4, the unit stays down) while a
   container could make input on the desktop, see the section above.
@@ -182,7 +182,7 @@ there. The mechanic has its own container (`claude-mechanic`,
 The editor is not a role; its container has `neom start|stop|restart editor` and `neom talk editor`.
 Every Neomacs slot after the first has a container of its own beside it, `claude-emacs-<id>` (dev:
 `claude-emacs-b`, `neom container plan editor-dev`; an added slot: `claude-emacs-<name>`; the same mounts, Wayland
-and notify, `NEOMOON_SLOT=<id>`, and only its `claude-neomacs-<id>` service): `neom container
+and notify, `NEOMOON_SLOT=<id>`, and only its `claude-neomacs-<id>` service): `neom
 start|stop|restart editor` covers them all, and one is not created while its service or the first slot's has the
 `disabled` marker (it follows the first's, set at its start). The roles a slot follows are
 `programs.neomoon.screen.slots.<name>.roles` (the manager by default), from the slot's next start. The slots are

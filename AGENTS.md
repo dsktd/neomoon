@@ -21,7 +21,7 @@ of the user. A session has a _role_; the `manager` role is the one that is alway
 container `claude-manager`. Its primary interface is an Emacs daemon (GNU Emacs, or Neomacs by default, GNU Emacs with `neomoon.neomacs` false) in its
 own container, `claude-emacs`: transcripts, a compose buffer, a board of running agents and tasks,
 questions and permission prompts, on the desktop and, through the gateway, on a paired phone.
-`neom session attach` is the terminal way in, and `neom` (a Nushell script, `run.nu`) is the
+`neom talk` is the terminal way in, and `neom` (a Nushell script, `run.nu`) is the
 launcher. The containers see `~/claude` and nothing else of the host unless the user mounts it.
 The full description: [`docs/neomoon.md`](docs/neomoon.md).
 

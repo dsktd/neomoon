@@ -34,7 +34,7 @@ manager's Claude Code (log in when it asks; detach with C-p C-q). It needs no ho
 key of `~/.config/claude/config.json` is optional and features of missing services are hidden
 (`neomoon-has`). Then `nix run github:dsktd/neomoon -- emacs` opens Neomoon. To keep `neom` on PATH,
 `nix profile install github:dsktd/neomoon`; to update, `nix run --refresh github:dsktd/neomoon --
-container restart`. A store install has no pin, host service or auto-follow (those need a checkout,
+restart`. A store install has no pin, host service or auto-follow (those need a checkout,
 below). The checklist that verifies it on a clean account is `design/m5/FRESH-INSTALL.md`, with
 `nu tests/fresh-install/check.nu`.
 
@@ -86,14 +86,14 @@ is worked on.
 ## First start
 
 ```nu
-neom
+neom talk
 ```
 
 On a new host this, in order: builds the image `claude` when it is missing (`podman build`, a
 few minutes), creates `~/claude` and the state directories, seeds `~/claude/CLAUDE.md` from
 `manager/CLAUDE.md` (an existing copy is never overwritten), starts `claude-emacs` and
-`claude-manager` (`neom talk` does this and attaches this terminal to Claude Code; the bare
-`neom` shows the status and menu, choose 2 to attach). Inside the container the entrypoint installs
+`claude-manager`, and attaches this terminal to Claude Code (`neom start` does it without the
+terminal; a bare `neom` only says what runs). Inside the container the entrypoint installs
 Claude Code with its official installer and the tools of `container/tools` into a Nix profile;
 both persist in Podman volumes.
 

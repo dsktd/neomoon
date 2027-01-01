@@ -78,10 +78,7 @@ container `claude-manager`.
   containers and attaches this terminal to the manager's Claude Code over podman
   (`bin/claude-attach`); detach with C-p C-q, the containers keep running. It is the way in when the
   Neomoon is broken.
-- **A bare `neom`** prints a compact status (containers, editor, live/pin, doctor counts, update
-  state) and, on a terminal, a numbered menu read with one key: 1 open Emacs, 2 attach the
-  terminal, 3 doctor, 4 restart the editor, 5 help. Off a terminal it prints the status only and
-  starts nothing.
+- **A bare `neom`** prints what runs, in which version, and what the doctor finds wrong. It starts nothing.
 - **`neom` is the launcher**, a Nushell script (`run.nu`), and
   `neom device` manages the remote Neomoon's device keys. Its commands are
   `neom <object> <verb> [<operand>] [--flag]`. `neom --help` lists
