@@ -57,7 +57,8 @@ A task: `git -C ~/claude/.bare/<repo>.git fetch`, then
 `git -C ~/claude/.bare/<repo>.git worktree add ~/claude/<ws>/<repo> -b feature/<ws> origin/main`
 (the default branch's name if it is not `main`). Commit when the project's rules say so; push
 and open PRs only when the user asks. Remove the worktree and the empty workspace once the
-branch is merged or pushed. Build output belongs under `~/claude/.build/`.
+branch is merged or pushed (the host's daily clean removes one that is on main, clean and 2 days old; docs/operating.md,
+"The daily clean"). Build output belongs under `~/claude/.build/`.
 
 ## Getting and giving
 

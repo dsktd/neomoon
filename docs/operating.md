@@ -480,8 +480,14 @@ not (the unit is down or the socket is stale: `systemctl --user status` of the u
 
 The host's user timer `neomoon-clean` runs `claude-disk-hygiene clean --apply` once a day, at low CPU and IO priority;
 a machine that was off catches up. It removes cargo build dirs under `~/claude/.build/cargo` that are orphaned or idle
-for 48 hours. What it did is in `journalctl --user -u neomoon-clean`; `claude-disk-hygiene clean` prints the plan and
+for 48 hours, and finished worktrees (below). What it did is in `journalctl --user -u neomoon-clean`; `claude-disk-hygiene clean` prints the plan and
 removes nothing. Switch it off with `programs.neomoon.cleanup.enable = false`.
+
+A worktree of a repository in `~/claude/.bare` is finished when every commit of its branch is on main by patch,
+it has nothing uncommitted or untracked (ignored files go with it), no process has anything in it open, nothing in it
+changed for 2 days and it is not locked. `git worktree remove` takes it, without `--force`, then the workspace above it
+when empty; the branch stays. Any other is listed with the reason, as are all under `_tools`, `.services`, `context` and
+`design`. Projects are never removed: `audit` lists those in which nothing changed for 60 days.
 
 ## Snapshots
 

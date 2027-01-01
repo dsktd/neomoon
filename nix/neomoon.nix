@@ -534,7 +534,7 @@ in
     cleanup.enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Clean ~/claude once a day: the user timer neomoon-clean runs `claude-disk-hygiene clean --apply` on the host, which removes cargo build dirs that are orphaned or idle.";
+      description = "Clean ~/claude once a day: the user timer neomoon-clean runs `claude-disk-hygiene clean --apply` on the host, which removes finished worktrees of ~/claude/.bare and cargo build dirs that are orphaned or idle.";
     };
     units = lib.mkOption {
       type = lib.types.bool;

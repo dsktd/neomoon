@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """The daily disk hygiene: audit free space, and clear cargo's build output. The host runs `clean --apply` once a day
-(the user timer neomoon-clean, nix/neomoon.nix).
+(the user timer neomoon-clean, nix/neomoon.nix): there every process is seen.
 
-  claude-disk-hygiene audit [--json]      read-only: free space, the largest dirs under ~/claude/.build and
-                                          snapshots by age
+  claude-disk-hygiene audit [--json]      read-only: free space, the largest dirs under ~/claude/.build,
+                                          snapshots by age and the projects idle for 60 days
   claude-disk-hygiene clean [--apply] [--build-idle-hours N]
-                                          remove cargo build dirs; without --apply it only prints the plan
+                                          remove finished worktrees and cargo build dirs; without --apply it only
+                                          prints the plan
+
+A worktree of a repository in ~/claude/.bare is finished, and `git worktree remove` (never --force) takes it and the
+then empty workspace above it, when it is on a branch whose every commit is on main by patch, has nothing uncommitted
+or untracked (ignored files go with it), no process has anything in it open, nothing in it changed for 2 days and it
+is not locked. Any other stays and is listed with the reason, as is any under _tools, .services, .bare, .build,
+context or design, and all of them where not every process is seen.
 
 A build dir is ~/claude/.build/cargo/<2 hex>/<14 hex> (one per workspace path, about 10 GB each, nothing else
 removes them). It goes when it is orphaned (every worktree its dep-info files name is gone) or nothing in it changed
@@ -22,12 +29,19 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 
 # where ~/claude is in a sandbox of 2.0
 IN_SANDBOX = "/home/role/claude"
 PRE_RECREATE_KEEP_DAYS = 3
+WORKTREE_IDLE_DAYS = 2
+PROJECT_IDLE_DAYS = 60
+# of ~/claude: what is not a workspace, and no worktree there is removed
+KEPT_TOPS = {"_tools", ".bare", ".services", "context", "design"}
+# the inode of the PID namespace that the machine started with (the kernel's PROC_PID_INIT_INO)
+PID_INIT_NS = 0xEFFFFFFC
 
 
 def roots():
@@ -241,6 +255,218 @@ def snapshots():
     return rows
 
 
+def sees_all():
+    """Whether this process is in the machine's own PID namespace. In a sandbox or a container it is not, and what
+    another one has open cannot be told from there."""
+    try:
+        return os.stat("/proc/self/ns/pid").st_ino == PID_INIT_NS
+    except OSError:
+        return False
+
+
+def git(*args):
+    """What git says; OSError or subprocess.SubprocessError when it fails. The repositories can be written from the
+    containers, so nothing of theirs that would start a program is left on."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    return subprocess.run(
+        ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args],
+        capture_output=True, text=True, errors="surrogateescape", env=env, timeout=300, check=True,
+    ).stdout
+
+
+def bare_repos():
+    base = os.path.join(claude_dir(), ".bare")
+    if os.path.realpath(base) != base or not os.path.isdir(base):
+        return []
+    return sorted(
+        e.path for e in os.scandir(base)
+        if e.is_dir(follow_symlinks=False) and os.path.isfile(os.path.join(e.path, "HEAD"))
+    )
+
+
+def worktrees(repo):
+    """The linked worktrees that repo records, each {field: value} of `git worktree list --porcelain`."""
+    out = git(f"--git-dir={repo}", "worktree", "list", "--porcelain", "-z")
+    entries = [dict(f.partition(" ")[::2] for f in rec.split("\0") if f) for rec in out.split("\0\0") if rec.strip("\0")]
+    return [e for e in entries if "bare" not in e and "worktree" in e]
+
+
+def here(recorded):
+    for root in roots():
+        if recorded.startswith(root + os.sep):
+            return claude_dir() + recorded[len(root):]
+    return recorded
+
+
+def read_line(path):
+    with open(path, errors="surrogateescape") as f:
+        return f.read().rstrip("\n")
+
+
+def admin_dir(repo, recorded):
+    """The folder in repo that belongs to the worktree, when both name each other; else None."""
+    dot = os.path.join(recorded, ".git")
+    if os.path.islink(dot) or not os.path.isfile(dot):
+        return None
+    said = read_line(dot)
+    admin = os.path.realpath(here(said.removeprefix("gitdir: ")))
+    if (not said.startswith("gitdir: ") or os.path.dirname(admin) != os.path.join(repo, "worktrees")
+            or read_line(os.path.join(admin, "gitdir")) != dot
+            or read_line(os.path.join(admin, "commondir")) != "../.."):
+        return None
+    return admin
+
+
+def newest_change(*tops):
+    """The newest mtime in the trees, and whether a folder below a top has a .git of its own."""
+    newest, nested = 0.0, False
+    for top in tops:
+        for root, dirs, files in os.walk(top, onerror=unreadable):
+            nested = nested or (root != top and (".git" in dirs or ".git" in files))
+            for name in [".", *dirs, *files]:
+                newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)
+    return newest, nested
+
+
+# keys of a repository's own config that start programs or hide files from `git status`
+UNSAFE_CONFIG = re.compile(r"(filter\.|include|core\.(worktree|excludesfile|attributesfile)$)")
+AT_WORK = ("index.lock", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply",
+           "sequencer")
+
+
+def why_kept(repo, entry):
+    """Why the worktree stays, or None when it is finished. Whatever cannot be told keeps it."""
+    recorded = entry["worktree"]
+    path = here(recorded)
+    rel = os.path.relpath(path, claude_dir())
+    top = rel.split(os.sep)[0]
+    if top == "..":
+        return "outside ~/claude"
+    if top in KEPT_TOPS:
+        return f"under {top}"
+    if not os.path.isdir(path):
+        return "its folder is not seen here"
+    if path != recorded:
+        return "recorded under another path"
+    if os.path.realpath(path) != path:
+        return "reached through a link"
+    if "locked" in entry:
+        return "locked"
+    if "branch" not in entry:
+        return "detached head"
+    admin = admin_dir(repo, recorded)
+    if admin is None:
+        return "its .git and the repository do not name each other"
+    if any(os.path.lexists(os.path.join(admin, name)) for name in AT_WORK):
+        return "a git operation is not finished"
+    newest, nested = newest_change(path, admin)
+    if nested:
+        return "holds a repository of its own"
+    if newest > time.time() - WORKTREE_IDLE_DAYS * 86400:
+        return f"changed within {WORKTREE_IDLE_DAYS} days"
+    at = (f"--git-dir={admin}", f"--work-tree={path}", "-C", path)
+    for line in git(*at, "config", "--list", "--includes", "--show-scope", "--name-only").splitlines():
+        scope, _, key = line.partition("\t")
+        if scope in ("local", "worktree") and UNSAFE_CONFIG.match(key):
+            return f"the repository's config has {key}"
+    if git(*at, "status", "--porcelain", "--untracked-files=all", "--ignored=no", "--ignore-submodules=none"):
+        return "uncommitted or untracked files"
+    if any(line[0].islower() or line[0] == "S" for line in git(*at, "ls-files", "-v").splitlines()):
+        return "files that git status is told to pass over"
+    # a landing rebases: compare by patch. `cherry` leaves merges out, so one is work of its own
+    main = "refs/heads/main"
+    if git(*at, "rev-list", "--merges", f"{main}..HEAD") or any(
+            line.startswith("+") for line in git(*at, "cherry", main, "HEAD").splitlines()):
+        return "commits that are not on main"
+    if holds_open(path):
+        return "a process has it open"
+    return None
+
+
+def role_folders():
+    """The folders of ~/claude that are a role's own, which stay when empty."""
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    try:
+        local = {f.removesuffix(".json") for f in os.listdir(os.path.join(config, "neomoon", "roles"))}
+    except OSError:
+        local = set()
+    return {"manager", "mechanic", "operator", "assistant"} | local
+
+
+def remove_worktree(repo, path):
+    """Without --force, so git looks once more. The workspace above it goes only when empty."""
+    git(f"--git-dir={repo}", "worktree", "remove", path)
+    above = os.path.dirname(path)
+    rel = os.path.relpath(above, claude_dir())
+    if rel in {".", ".build"} | role_folders():
+        return
+    try:
+        s = os.stat(above)
+        if (s.st_dev, s.st_ino) not in held_files():
+            os.rmdir(above)
+    except OSError:
+        pass  # not empty
+
+
+def clean_worktrees(apply):
+    repos = bare_repos()
+    if not repos:
+        return
+    lock = os.open(os.path.join(claude_dir(), ".bare"), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        if apply:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("another clean is at work")
+                return
+        whole = sees_all()
+        if not whole:
+            print("worktrees: not every process is seen from here, so --apply here removes none")
+        for repo in repos:
+            try:
+                entries = worktrees(repo)
+            except (OSError, subprocess.SubprocessError) as err:
+                print(f"keep {repo}: cannot be read ({err})")
+                continue
+            for entry in entries:
+                path = entry["worktree"]
+                try:
+                    why = why_kept(repo, entry)
+                    if why is None and apply and not whole:
+                        why = "not every process is seen from here"
+                    if why is None and apply:
+                        remove_worktree(repo, path)
+                except (OSError, subprocess.SubprocessError, UnicodeError) as err:
+                    why = f"cannot be checked ({getattr(err, 'stderr', None) or err})".replace("\n", " ")
+                if why:
+                    print(f"keep worktree {path}: {why}")
+                else:
+                    print(f"{'removed' if apply else 'would remove'} worktree {path}")
+    finally:
+        os.close(lock)
+
+
+def idle_projects():
+    """The folders of ~/claude, and of its role folders, in which nothing changed for PROJECT_IDLE_DAYS. Listed
+    only: nothing removes a project."""
+    def folders(path):
+        try:
+            return sorted(e.path for e in os.scandir(path)
+                          if e.is_dir(follow_symlinks=False) and not e.name.startswith("."))
+        except OSError:
+            return []
+
+    since = time.time() - PROJECT_IDLE_DAYS * 86400
+    roles, found = role_folders(), []
+    for top in folders(claude_dir()):
+        name = os.path.basename(top)
+        if name not in KEPT_TOPS:
+            found += folders(top) if name in roles else [top]
+    return [p for p in found if newest_in(p, since) <= since]
+
+
 def build_sizes():
     b = os.path.join(claude_dir(), ".build")
     if not os.path.isdir(b):
@@ -271,6 +497,7 @@ def audit(as_json):
         "build": build_sizes(),
         "snapshots": len(snaps),
         "old_pre_recreate": old_pre,
+        "idle_projects": idle_projects(),
     }
     if as_json:
         print(json.dumps(rep))
@@ -280,6 +507,8 @@ def audit(as_json):
           + (" RED" if rep["red"] else ""))
     for b in rep["build"][:8]:
         print(f"build {b['bytes'] / gb:.1f} GB {b['path']}")
+    for p in rep["idle_projects"]:
+        print(f"idle project {p} (nothing changed for {PROJECT_IDLE_DAYS} days)")
     for s in old_pre:
         print(f"old pre-recreate snapshot {s['sub']}/{s['id']} ({s['age_days']} days): "
               "on the host, `just snap-prune keep-pre=N` keeps the newest N")
@@ -301,6 +530,11 @@ def remove(base, path):
 
 
 def clean(apply, build_hours=None):
+    clean_worktrees(apply)  # first: what they built is orphaned then
+    clean_builds(apply, build_hours)
+
+
+def clean_builds(apply, build_hours):
     total = 0
     if apply:
         try:  # held until this process ends; no link is followed out of .build

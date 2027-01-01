@@ -1,7 +1,9 @@
 """bin/claude-disk-hygiene against a temp ~/claude: only orphaned and idle build dirs go."""
 
 import isolate  # noqa: F401, I001
+import contextlib
 import fcntl
+import io
 import os
 import subprocess
 import tempfile
@@ -148,6 +150,130 @@ class CargoBuildDirs(unittest.TestCase):
         self.assertTrue(d.exists())
         self.run_clean("--apply", "--build-idle-hours", "5")
         self.assertFalse(d.exists())
+
+
+class Worktrees(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(os.path.realpath(tmp.name)) / "claude"
+        self.repo = self.root / ".bare/r.git"
+        env = {"CLAUDE_DIR": str(self.root), "XDG_CONFIG_HOME": str(self.root.parent / "config"),
+               "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t.invalid",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t.invalid"}
+        patched = mock.patch.dict(os.environ, env)
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.repo.mkdir(parents=True)
+        self.git(self.repo, "init", "-q", "--bare", "-b", "main")
+        seed = self.worktree("seed", "--orphan", "-b", "main")
+        (seed / ".gitignore").write_text("target/\n")
+        self.commit(seed, ".gitignore")
+        self.git(self.repo, "worktree", "remove", str(seed))
+        seed.parent.rmdir()
+        self.hygiene = load("hygiene", BIN)
+
+    def git(self, where, *args):
+        subprocess.run(["git", "-C", str(where), *args], check=True, capture_output=True)
+
+    def worktree(self, name, *args):
+        path = self.root / name / "repo"
+        self.git(self.repo, "worktree", "add", "-q", *(args or ("-b", name.replace("/", "-"))), str(path),
+                 *(() if args else ("main",)))
+        return path
+
+    def commit(self, wt, name):
+        (wt / name).touch(exist_ok=True)
+        self.git(wt, "add", name)
+        self.git(wt, "commit", "-qm", name)
+
+    def age(self, days=3):
+        t = (time.time() - days * 86400,) * 2
+        for p in [self.root, *self.root.rglob("*")]:
+            os.utime(p, t, follow_symlinks=False)
+
+    def clean(self, apply=True, whole=True):
+        out = io.StringIO()
+        with mock.patch.object(self.hygiene, "sees_all", lambda: whole), contextlib.redirect_stdout(out):
+            self.hygiene.clean_worktrees(apply)
+        return out.getvalue()
+
+    def test_only_finished_worktrees_go(self):
+        landed = self.worktree("landed")
+        self.commit(landed, "a")
+        (landed / "target").mkdir()
+        (landed / "target/out").write_text("ignored")
+        # a landing rebases: main has the patch under another commit
+        main = self.root / "seed/repo"
+        self.git(self.repo, "worktree", "add", "-q", str(main), "main")
+        self.commit(main, "other")
+        self.git(main, "cherry-pick", "--allow-empty", "landed")
+        self.git(self.repo, "worktree", "remove", str(main))
+        main.parent.rmdir()
+        role = self.worktree("operator/item")
+        beside = self.worktree("beside")
+        (beside.parent / "notes").write_text("mine")
+        kept = {}
+        kept["commits that are not on main"] = self.worktree("unlanded")
+        self.commit(kept["commits that are not on main"], "b")
+        dirty = self.worktree("dirty")
+        (dirty / ".gitignore").write_text("changed\n")
+        untracked = self.worktree("untracked")
+        (untracked / "new").write_text("")
+        hidden = self.worktree("hidden")
+        self.git(hidden, "update-index", "--assume-unchanged", ".gitignore")
+        kept["detached head"] = self.worktree("detached", "--detach")
+        kept["locked"] = self.worktree("locked")
+        self.git(self.repo, "worktree", "lock", str(kept["locked"]))
+        kept["holds a repository of its own"] = self.worktree("nested")
+        (kept["holds a repository of its own"] / "target/clone/.git").mkdir(parents=True)
+        kept["under _tools"] = self.worktree("_tools/own")
+        kept["a process has it open"] = self.worktree("used")
+        at_work = subprocess.Popen(["sleep", "60"], cwd=kept["a process has it open"])
+        self.addCleanup(at_work.wait)
+        self.addCleanup(at_work.kill)
+        self.age()
+        kept["changed within 2 days"] = self.worktree("recent")
+
+        finished = (landed, role, beside)
+        self.assertEqual(self.clean(apply=False).count("would remove worktree "), 3)
+        self.assertIn("removes none", self.clean(whole=False))
+        self.assertTrue(all(p.exists() for p in finished))
+
+        out = self.clean()
+        for p in finished:
+            self.assertIn(f"removed worktree {p}\n", out)
+            self.assertFalse(p.exists())
+        self.assertFalse(landed.parent.exists())
+        self.assertFalse(role.parent.exists())
+        self.assertTrue((self.root / "operator").is_dir())
+        self.assertTrue((beside.parent / "notes").exists())
+        for why, p in [*kept.items(), ("uncommitted or untracked", dirty), ("uncommitted or untracked", untracked),
+                       ("told to pass over", hidden)]:
+            self.assertRegex(out, f"keep worktree {p}: .*{why}")
+            self.assertTrue(p.exists(), why)
+
+    def test_a_config_that_runs_programs_and_a_planted_git_file_keep(self):
+        planted, filtered = self.worktree("planted"), self.worktree("filtered")
+        (planted / ".git").write_text(f"gitdir: {self.root}/elsewhere\n")
+        self.git(self.repo, "config", "filter.x.clean", "false")
+        self.age()
+        out = self.clean()
+        self.assertIn(f"keep worktree {planted}: its .git and the repository do not name each other", out)
+        self.assertIn(f"keep worktree {filtered}: the repository's config has filter.x.clean", out)
+
+    def test_a_host_without_the_folders(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_DIR": str(self.root / "none")}):
+            self.assertEqual(self.clean(), "")
+
+    def test_idle_projects_are_listed_not_removed(self):
+        for name in ("old", "operator/older", "new", "design/x"):
+            (self.root / name).mkdir(parents=True)
+        self.age(61)
+        os.utime(self.root / "new")
+        with mock.patch.dict(os.environ, {"CLAUDE_DIR": str(self.root)}):
+            found = self.hygiene.idle_projects()
+        self.assertEqual(found, [str(self.root / "old"), str(self.root / "operator/older")])
 
 
 if __name__ == "__main__":
