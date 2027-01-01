@@ -349,7 +349,16 @@
 
       checks = forAllSystems (pkgs: {
         games = import ./nix/games-check.nix pkgs;
-        home = import ./nix/home-check.nix pkgs { module = self.homeManagerModules.default; package = neomoon-v2 pkgs; };
+        # `home.from <flake>` starts the machine from that commit's module and package (dev/batch)
+        home =
+          let
+            check = older: import ./nix/home-check.nix pkgs ({ module = self.homeManagerModules.default; package = neomoon-v2 pkgs; } // older);
+          in
+          check { } // {
+            from = flake: check {
+              older = { module = flake.homeManagerModules.default; package = flake.packages.${pkgs.stdenv.hostPlatform.system}.neomoon-v2; };
+            };
+          };
         v2-trial = import ./nix/v2-trial-check.nix pkgs { module = import ./nix/v2-trial.nix self; package = neomoon-v2 pkgs; };
         board = import ./nix/board-check.nix pkgs { module = import ./nix/board.nix self; board = board pkgs; };
         # From a card that Backlog.md wrote to the line on a role's bus, with the programs of this tree

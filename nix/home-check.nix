@@ -2,13 +2,19 @@
 # .#checks.x86_64-linux.home` (about 4 minutes without KVM). A user activates it, goes to an older generation and back, and again.
 # Not here: the containers (no podman, so the host service only has to stay up), the editor (neomacs = true
 # fetches it), a GPU, a Claude sign-in. The units' own behaviour is ./v2-trial-check.nix and ./board-check.nix.
+# `older` is what the machine starts from: dev/batch passes the installed commit's, whose own options these
+# settings must fit (one that a commit adds is set and checked for the new generation alone).
 pkgs:
-{ module, package }:
+{
+  module,
+  package,
+  older ? { inherit module package; },
+}:
 let
   home = "/home/me";
 
   generation =
-    ports:
+    module: ports:
     (import "${pkgs.home-manager.src}/modules" {
       inherit pkgs;
       configuration = {
@@ -46,8 +52,8 @@ let
     board = 6431;
     pages = 6432;
   };
-  current = generation ports;
-  older = generation olderPorts;
+  current = generation module ports;
+  previous = generation older.module olderPorts;
 in
 pkgs.testers.runNixOSTest {
   name = "neomoon-home";
@@ -66,8 +72,9 @@ pkgs.testers.runNixOSTest {
     virtualisation.memorySize = 2048;
     virtualisation.additionalPaths = [
       current
-      older
+      previous
       package
+      older.package
     ];
   };
 
@@ -85,9 +92,9 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"test -z \"$({me}systemctl --user list-jobs --no-legend)\"", timeout=300)
 
 
-    def works(ports, gone):
+    def works(ports, gone, generation="1"):
         board, pages = ports
-        machine.wait_until_succeeds(f"""{ask} | jq -e '.ok and .generation == "1"'""", timeout=600)
+        machine.wait_until_succeeds(f"""{ask} | jq -e '.ok and .generation == "{generation}"'""", timeout=600)
         machine.wait_until_succeeds(f"curl -sf -m 60 http://127.0.0.1:{board}/api/tasks", timeout=600)
         machine.wait_until_succeeds(f"curl -sf -m 60 http://127.0.0.1:{pages}/in.txt | grep -qx inside", timeout=600)
         status = machine.succeed(f"curl -s -m 60 -o /dev/null -w '%{{http_code}}' http://127.0.0.1:{pages}/out.txt")
@@ -111,33 +118,36 @@ pkgs.testers.runNixOSTest {
 
     current = ("${toString ports.board}", "${toString ports.pages}")
     older = ("${toString olderPorts.board}", "${toString olderPorts.pages}")
+    # the generation of 2.0 that the second add makes, if it is not the first one again
+    newest = "${if older.package.outPath == package.outPath then "1" else "2"}"
 
     machine.wait_for_unit("user@1000.service")
     user("mkdir -p ${home}/claude/design")
     user("sh -c 'echo inside >${home}/claude/design/in.txt; echo outside >${home}/out.txt'")
     user("ln -s ${home}/out.txt ${home}/claude/design/out.txt")
 
-    with subtest("a first activation"):
+    with subtest("a first activation, of what is installed"):
+        activate("${previous}")
+        user("${home}/.nix-profile/bin/neomoon-v2-add ${older.package}")
+        works(older, current)
+
+    with subtest("from there to this one"):
         activate("${current}")
         user("${home}/.nix-profile/bin/neomoon-v2-add ${package}")
-        works(current, older)
+        works(current, older, newest)
 
-    with subtest("an older generation"):
-        activate("${older}")
-        works(older, current)
+    with subtest("back to the older one"):
+        activate("${previous}")
+        works(older, current, newest)
 
-    with subtest("from the older one to this one"):
+    with subtest("and to this one again"):
         activate("${current}")
-        works(current, older)
-
-    with subtest("and back to the older one"):
-        activate("${older}")
-        works(older, current)
+        works(current, older, newest)
 
     with subtest("the same activation again changes nothing and restarts nothing"):
         before = snapshot()
-        activate("${older}")
-        works(older, current)
+        activate("${current}")
+        works(current, older, newest)
         for was, now in zip(before, snapshot()):
             assert was == now, f"before: {was - now}\nafter: {now - was}"
   '';
