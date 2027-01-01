@@ -422,7 +422,7 @@ container can suppress or force a build): a launcher update that does not touch 
 builds nothing, a build of the same inputs that still runs is left alone, a failed one leaves no
 stamp and the next switch tries again. `systemctl --user start neomoon-apk` builds again by hand.
 The first build fetches the Android SDK and NDK and builds Emacs and the iroh client: long, at
-nice 19 (the dev shell is kept as a GC root in `~/.cache/neomoon-apk/dev-shell`, the work tree under
+nice 19, but for what a Nix daemon builds, as the iroh client (the dev shell is kept as a GC root in `~/.cache/neomoon-apk/dev-shell`, the work tree under
 `~/.cache/neomoon-apk/tmp`). With `units = false` the option only warns: nothing builds the APK.
 
 Two hosts that each serve a phone need two app ids, or the phone overwrites one app with the other
