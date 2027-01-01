@@ -73,10 +73,12 @@ class LinkTests(unittest.TestCase):
         git(self.repo, "init", "-q", "-b", "main")
         git(self.repo, "commit", "-q", "--allow-empty", "-m", "one")
         git(self.repo, "branch", "secret")
+        self.dotfiles = self.top / "dotfiles"  # none until a test makes one
         (self.top / "remote-run").mkdir()
         self.unit = Unit(self.top / "remote-run/sock")
         self.addCleanup(self.unit.server.close)
         for p in (mock.patch.object(link, "REPO", self.repo), mock.patch.object(link, "SERVICES", self.top),
+                  mock.patch.object(link, "DOTFILES", self.dotfiles),
                   mock.patch.object(link, "SOCKET", self.top / "remote-run/sock"),
                   mock.patch.dict(os.environ, CLAUDE_SERVICES_DIR=str(self.top))):
             p.start()
@@ -87,11 +89,36 @@ class LinkTests(unittest.TestCase):
         threading.Thread(target=there.serve_one, daemon=True).start()
         self.assertTrue(self.unit.came.wait(10))
 
-    def test_a_fetch_gets_main_and_sees_no_other_branch(self):
+    def offering(self):
+        """Make dotfiles on a branch of their own; its commit."""
+        git(self.top, "init", "-q", "-b", "mine", str(self.dotfiles))
+        git(self.dotfiles, "commit", "-q", "--allow-empty", "-m", "dots")
+        git(self.dotfiles, "branch", "private")
+        git(self.dotfiles, "pack-refs", "--all")
+        return git(self.dotfiles, "rev-parse", "mine")
+
+    def test_a_host_is_shown_main_and_the_dotfiles_and_nothing_else(self):
+        self.offering()
         self.serve()
-        out = subprocess.run(["git", "-c", "protocol.ext.allow=always", "ls-remote", f"ext::{sys.executable} -I {LINK} pipe desktop", "refs/heads/*"],
+        out = subprocess.run(["git", "-c", "protocol.ext.allow=always", "ls-remote", f"ext::{sys.executable} -I {LINK} pipe desktop"],
                              capture_output=True, text=True, timeout=30)
-        self.assertEqual([line.split()[1] for line in out.stdout.splitlines()], ["refs/heads/main"], out.stderr)
+        self.assertEqual(sorted(line.split()[1] for line in out.stdout.splitlines()),
+                         ["HEAD", "refs/dotfiles/head", "refs/heads/main"], out.stderr)
+
+    def test_the_dotfiles_arrive_and_an_older_one_offers_main_alone(self):
+        offered = self.offering()
+        there = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(there)
+        there.REPO, there.SOCKET, there.DOTFILES = self.repo, link.SOCKET, self.dotfiles
+        self.serve(there)
+        self.assertNotIn("fetch", link.fetch("desktop", {}))
+        # the host's user reads the dotfiles' commits from there
+        self.assertEqual(git(self.dotfiles, "ls-remote", str(link.fetched()), "refs/dotfiles/*").split(), [offered, "refs/dotfiles/desktop"])
+
+        there.SHOWN = ["-c", "transfer.hideRefs=refs/", "-c", "transfer.hideRefs=!refs/heads/main"]
+        self.serve(there)
+        self.assertEqual(link.fetch("desktop", {})["theirs"], git(self.repo, "rev-parse", "main"))
+        self.assertFalse((link.fetched() / "refs/dotfiles/desktop").exists())
 
     def test_a_fetch_goes_into_the_links_own_repository_and_the_clone_stays_as_it_was(self):
         before = sorted(str(p) for p in self.repo.rglob("*"))

@@ -17,8 +17,9 @@ commits within minutes (docs/host-commits.md), a role can send a role of another
   link.py check         only name what is missing here for `loop`
 
 All go through the socket of the host's unit neomoon-run, which alone reaches the other hosts and lets
-them in. It passes bytes on; git runs only here. A host sees main and no other branch. The checkout is
-only read, its objects and the commit of main: no config, hook or program that it names is used.
+them in. It passes bytes on; git runs only here. A host sees main and the branch checked
+out in the dotfiles, where there are some, and nothing else. Of the two checkouts only
+objects and those commits are read: no config, hook or program that they name is used.
 state.json has for each host what was fetched last, and why a fetch failed.
 """
 
@@ -42,6 +43,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SERVICES = Path(os.environ.get("CLAUDE_SERVICES_DIR") or Path.home() / "claude/.services")
 REPO = Path(os.environ.get("REPO") or Path.home() / "claude/_tools/neomoon")
+DOTFILES = Path(os.environ.get("DOTFILES") or Path.home() / "claude/_tools/dotfiles")
 SOCKET = SERVICES / "remote-run/sock"
 ROLES = "/opt/neomoon/roles.json"  # where nothing merged the host's own names and roles into it
 EVERY = 120
@@ -63,7 +65,9 @@ HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # as neom-land has it
 COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 # git gets no config but the link's own, and fetches nothing that a repository says is elsewhere
 GIT = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_NO_LAZY_FETCH": "1"}
-MAIN_ONLY = ["-c", "transfer.hideRefs=refs/", "-c", "transfer.hideRefs=!refs/heads/main"]
+# what a host is shown, as the served repository names it; it may have no dotfiles
+OFFERED = ("refs/heads/main", "refs/dotfiles/head")
+SHOWN = ["-c", "transfer.hideRefs=refs/", *(arg for name in OFFERED for arg in ("-c", f"transfer.hideRefs=!{name}"))]
 
 
 def unit(request):
@@ -102,11 +106,17 @@ def answer(s, end=None):
         raise ValueError("too deep") from None
 
 
-def clone():
-    """Where the checkout keeps its git data. Found by hand, as is main: roles can write there, and git would do what the
-    config and the hooks in it say."""
-    at = REPO / ".git"
-    return at.resolve() if at.is_dir() else (REPO / at.read_text().removeprefix("gitdir:").strip()).resolve().parents[1]
+def gitdir(repo):
+    at = repo / ".git"
+    return at.resolve() if at.is_dir() else (repo / at.read_text().removeprefix("gitdir:").strip()).resolve()
+
+
+def clone(repo=None):
+    """Where a checkout, the launcher's unless REPO is another, keeps its git data. Found by hand, as are its refs: roles
+    can write there, and git would do what the config and the hooks in it say."""
+    repo = repo or REPO
+    at = gitdir(repo)
+    return at if (repo / ".git").is_dir() else at.parents[1]
 
 
 def commit(text):
@@ -115,36 +125,66 @@ def commit(text):
     return text
 
 
+def ref(refs, name):
+    """The commit that the ref NAME is at in the git data REFS, or None."""
+    with suppress(FileNotFoundError):
+        return commit((refs / name).read_text())
+    for line in (refs / "packed-refs").read_text().splitlines():
+        if line.endswith(f" {name}"):
+            return commit(line.split()[0])
+    return None
+
+
 def main():
     """The commit that the checkout's main is at."""
-    refs = clone()
-    with suppress(FileNotFoundError):
-        return commit((refs / "refs/heads/main").read_text())
-    for line in (refs / "packed-refs").read_text().splitlines():
-        if line.endswith(" refs/heads/main"):
-            return commit(line.split()[0])
+    if found := ref(clone(), "refs/heads/main"):
+        return found
     raise ValueError("the checkout has no main")
 
 
+def dotfiles():
+    """The commit of the branch checked out in the dotfiles, or None where there is none that can be read."""
+    with suppress(OSError, ValueError, IndexError):
+        head = (gitdir(DOTFILES) / "HEAD").read_text().strip()
+        if head.startswith("ref: refs/heads/"):
+            return ref(clone(DOTFILES), head.removeprefix("ref: "))
+    return None
+
+
 def lay(at):
-    """Make AT a bare repository that has all of the clone's objects."""
+    """Make AT a bare repository that has all of the objects of the two checkouts."""
     for sub in ("objects/info", "refs/heads"):
         (at / sub).mkdir(parents=True, exist_ok=True)
     (at / "HEAD").write_text("ref: refs/heads/main\n")
     (at / "config").write_text("[core]\n\trepositoryformatversion = 0\n\tbare = true\n")
-    (at / "objects/info/alternates").write_text(f"{clone() / 'objects'}\n")
+    objects = [clone() / "objects"]
+    with suppress(OSError, IndexError):
+        if (found := clone(DOTFILES) / "objects").is_dir():
+            objects.append(found)
+    (at / "objects/info/alternates").write_text("".join(f"{path}\n" for path in objects))
+
+
+def set_ref(at, name, value):
+    """Set the ref NAME of the repository AT to the commit VALUE, in one step."""
+    (at / name).parent.mkdir(parents=True, exist_ok=True)
+    whole = at / "new"  # not among the refs, where git would take it for one
+    whole.write_text(f"{value}\n")
+    whole.replace(at / name)
 
 
 def scratch():
-    """A repository for one run of git, which has the checkout's main and no one else's config."""
+    """A repository for one run of git, which has what is offered of the checkouts and no one else's config."""
     own = tempfile.TemporaryDirectory(prefix="host-commits-")
     lay(Path(own.name))
-    Path(own.name, "refs/heads/main").write_text(f"{main()}\n")
+    for name, value in zip(OFFERED, (main(), dotfiles())):
+        if value:
+            set_ref(Path(own.name), name, value)
     return own
 
 
 def fetched():
-    """The link's own repository: refs/heads/<host> is that host's main, which the service take-in takes in."""
+    """The link's own repository. refs/heads/<host> is that host's main, which the service take-in takes in;
+    refs/dotfiles/<host> is its dotfiles' commit, for the user's own command that switches a computer."""
     at = SERVICES / "host-commits/hosts.git"
     if not (at / "objects/info/alternates").exists():
         lay(at)
@@ -176,7 +216,7 @@ def serve_one():
         if answer(s) is None:
             raise ConnectionError("the unit went away")
         own = scratch()
-        p = subprocess.Popen(["git", *MAIN_ONLY, "upload-pack", "--strict", "--timeout=60", own.name], stdin=s, stdout=s, env=os.environ | GIT)
+        p = subprocess.Popen(["git", *SHOWN, "upload-pack", "--strict", "--timeout=60", own.name], stdin=s, stdout=s, env=os.environ | GIT)
 
     def end():
         p.wait()
@@ -661,18 +701,25 @@ def hosts():
 
 
 def fetch(host, last):
-    """Fetch HOST's main into the link's repository. LAST is this function's last answer for it; the new one."""
+    """Fetch what HOST offers into the link's repository. LAST is this function's last answer for it; the new one."""
     with scratch() as own:
         r = subprocess.run(["git", "--git-dir", own, "-c", "protocol.ext.allow=always", "-c", "fetch.fsckObjects=true",
                             "-c", "maintenance.auto=false", "fetch", "-q", "--no-tags", "--no-write-fetch-head",
-                            f"ext::python3 -I {HERE / 'link.py'} pipe {host}", "+refs/heads/main:refs/heads/theirs"],
+                            f"ext::python3 -I {HERE / 'link.py'} pipe {host}", "+refs/*:refs/theirs/*"],
                            env=os.environ | GIT | {"GIT_OBJECT_DIRECTORY": str(fetched() / "objects")}, capture_output=True, text=True, timeout=700)
         if r.returncode:
             return {**last, "fetch": r.stderr.strip()[-300:]}
-        theirs = commit(Path(own, "refs/heads/theirs").read_text())
-    whole = fetched() / f"{host}.new"  # not among the refs, where git would take it for one
-    whole.write_text(f"{theirs}\n")
-    whole.replace(fetched() / "refs/heads" / host)
+        got = {}
+        for name in OFFERED:
+            with suppress(FileNotFoundError):  # an older host offers main alone
+                got[name] = commit(Path(own, "refs/theirs", name.removeprefix("refs/")).read_text())
+    theirs = got["refs/heads/main"]
+    for name in OFFERED:
+        kept = f"{name.rpartition('/')[0]}/{host}"
+        if name in got:
+            set_ref(fetched(), kept, got[name])
+        else:
+            (fetched() / kept).unlink(missing_ok=True)
     return {"theirs": theirs, "fetched": int(time.time())}
 
 

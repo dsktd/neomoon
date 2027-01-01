@@ -340,7 +340,7 @@ def docs(base):
 
 
 def host_commits(base):
-    """The link between the user's hosts. It reads the clone, the roles' names and who reads the bus; it writes its own folder
+    """The link between the user's hosts. It reads the clone, the dotfiles' git data, the roles' names and who reads the bus; it writes its own folder
     and the roles' boxes. Wider than any role: the socket of neomoon-run, by which it reads the other hosts and sends them notes
     under any role's name, and the socket of every session here, which would take more than the reading it passes on."""
     if not (SERVICES / "take-in/run").exists():  # handed over before that, nothing would take in what it fetches
@@ -355,9 +355,9 @@ def host_commits(base):
         rw.append(box)
         ro += ours(f"bus/{box.name}/user", f"bus/{box.name}/user-state")
     sockets, pipes = streams(base)
-    checkout = CLAUDE / "_tools/neomoon"
-    if (checkout / ".git").exists():
-        ro += dict.fromkeys((checkout / ".git", clone_of(checkout)))
+    for checkout in (CLAUDE / "_tools/neomoon", CLAUDE / "_tools/dotfiles"):  # their git data alone, no file of theirs
+        if (checkout / ".git").exists():
+            ro += dict.fromkeys((checkout / ".git", clone_of(checkout)))
     return {
         "ro": [str(real(path)) for path in ro] + [str(path) for path in sockets] + masks + pipes,
         "rw": [str(real(path)) for path in rw],

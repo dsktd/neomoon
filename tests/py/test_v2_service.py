@@ -1110,6 +1110,13 @@ class HostCommits(Row):
         for none in (checkout, self.claude, self.svc, self.svc / "take-in", self.svc / "mechanic"):
             self.assertNotIn(str(none), ro)
 
+    def test_of_the_dotfiles_it_has_the_git_data_alone(self):
+        dotfiles = self.claude / "_tools/dotfiles"
+        (dotfiles / ".git").mkdir(parents=True)
+        ro = self.made()["ro"]
+        self.assertIn(str(dotfiles / ".git"), ro)
+        self.assertNotIn(str(dotfiles), ro)
+
     def test_a_host_without_a_checkout_has_the_notes_all_the_same(self):
         shutil.rmtree(self.claude / "_tools")
         self.assertNotIn(".bare", " ".join(self.made()["ro"]))

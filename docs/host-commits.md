@@ -4,14 +4,24 @@ Each host has its own launcher checkout and a mechanic that lands on it. With th
 host is on the main of the others a few minutes later. GitHub stays the public copy: nothing here
 reads or writes it.
 
+## What travels
+
+A host offers the others, where it has them:
+
+- `main` of its launcher checkout, which they take in (below);
+- the branch checked out in its dotfiles, `~/claude/_tools/dotfiles`. Nothing here takes it in: it waits in `hosts.git` as
+  `refs/dotfiles/<host>` for the user's own command that switches a computer, which merges it from there.
+
+A host without such a checkout, or with an older Neomoon, offers `main` alone.
+
 ## What happens
 
 Two services of the manager's container do it on every host:
 
-- `host-commits`, the link, has the socket of the host's unit. It serves this main to the others, and every 2 minutes it
-  fetches theirs into a bare repository of its own, `~/claude/.services/host-commits/hosts.git` (`refs/heads/<host>`),
-  which it makes anew at each start. Of the checkout it only reads the objects and the commit of main: git never runs in
-  it, so nothing that its config or hooks name is run. 2.0 can run it (`docs/operating.md`, "A service in 2.0").
+- `host-commits`, the link, has the socket of the host's unit. It serves what this host offers to the others, and every
+  2 minutes it fetches theirs into a bare repository of its own, `~/claude/.services/host-commits/hosts.git` (`refs/heads/<host>`),
+  which it makes anew at each start. Of the two checkouts it only reads objects and those commits: git never runs in
+  them, so nothing that its config or hooks name is run. 2.0 can run it (`docs/operating.md`, "A service in 2.0").
 - `take-in` has no part in the link. After each fetch it brings what is new into `refs/remotes/hosts/<host>` of the
   checkout and takes it in with `bin/neom-land take <host>`, through the lease and the gate of any landing. The gate runs
   code of the other host, which is why this is a service of its own. 2.0 can run it too, and gives the gate a sandbox of its own.
@@ -54,11 +64,12 @@ fetched, and why a fetch failed.
 The user's unit `neomoon-run` (`docs/remote-run.md`) carries it, encrypted end to end over iroh, each
 host known by its public key. Its key and its config are in no container, so a role can neither let a
 host in nor pose as one. The unit only passes bytes on: git runs in the containers at both ends, never
-on the host, because containers write the repository and its config. A host is shown main and no other
-branch. It can only read here; nothing is pushed.
+on the host, because containers write the repository and its config. A host is shown those two branches and no
+other. It can only read here; nothing is pushed.
 
 What a host with `commits` lands is taken in here after the gate and then runs here, without anyone
-reading it first. So set it only between hosts whose roles you trust alike.
+reading it first. The dotfiles' commits reach the user's computer when they update it. So set it only between hosts
+whose roles you trust alike.
 
 ## Setting it up
 
