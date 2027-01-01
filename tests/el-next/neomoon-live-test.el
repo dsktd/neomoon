@@ -232,6 +232,7 @@ neomoon-rlt-c defines the function neomoon-rlt-f."
   (should (neomoon-heal-user-input-p '(user-error "Nope") ""))
   (should (neomoon-heal-user-input-p '(mark-inactive) nil))
   (should (neomoon-heal-user-input-p '(error "Kill ring is empty") ""))
+  (should (neomoon-heal-user-input-p '(error "No surrounding delimiters found") ""))
   (should (neomoon-heal-user-input-p '(buffer-read-only) ""))
   (should-not (neomoon-heal-user-input-p '(user-error "Nope") "Error running timer"))
   (should-not (neomoon-heal-user-input-p '(error "Kill ring is empty") "Error running timer"))

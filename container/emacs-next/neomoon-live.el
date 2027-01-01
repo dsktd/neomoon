@@ -798,16 +798,16 @@ missed the sleeps of 12-28 and 12-29."
   "Non-nil when the error DATA of CONTEXT is the user's input, not a bug.
 A quit is C-g; a read-only error or a stray input event from a command the
 user ran (CONTEXT empty) is a refused edit.  So is a `user-error', a
-`mark-inactive' and the plain error of an empty kill ring.  The same errors of
-a timer or a process filter are real."
+`mark-inactive', an empty kill ring and evil's text object not around point.
+The same errors of a timer or a process filter are real."
   (or (memq (car-safe data) '(quit minibuffer-quit))
-      (and (memq (car-safe data) '(text-read-only buffer-read-only
-                                    beginning-of-buffer end-of-buffer
-                                    beginning-of-line end-of-line ; evil's
-                                    user-error mark-inactive))
-           (member context '(nil "")))
       (and (member context '(nil ""))
-           (equal (error-message-string data) "Kill ring is empty"))
+           (or (memq (car-safe data) '(text-read-only buffer-read-only
+                                        beginning-of-buffer end-of-buffer
+                                        beginning-of-line end-of-line ; evil's
+                                        user-error mark-inactive))
+               (member (error-message-string data)
+                       '("Kill ring is empty" "No surrounding delimiters found" "No quoted string found"))))
       (string-match-p "Non-character input-event" (error-message-string data))))
 
 (defvar neomoon-heal-mend-functions nil
