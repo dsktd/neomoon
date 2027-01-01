@@ -21,7 +21,7 @@
     (should (string-match-p "echo \"a b\"" text))
     (should (neomoon-command-test--faced-p "\"a b" text)))
   (when (executable-find "shfmt")
-    (should (equal (substring-no-properties (neomoon-command-text "cd /x; ls   -l; pwd")) "cd /x\nls -l\npwd")))
+    (should (equal (substring-no-properties (let ((neomoon-command-wait t)) (neomoon-command-text "cd /x; ls   -l; pwd"))) "cd /x\nls -l\npwd")))
   ;; what shfmt cannot read, or no shfmt (the phone), is shown as it is
   (should (equal (substring-no-properties (neomoon-command-text "echo 'open")) "echo 'open"))
   (should (equal (neomoon-command-test--plain "a;   b") "a;   b")))
@@ -118,5 +118,36 @@
       (should (= made 1050))
       (show 1)
       (should (= made 1051)))))
+
+(defvar neomoon-command-test--drawn nil "The commands drawn, the last first.")
+
+(neomoon-defview command-test
+  :nodes (lambda (_) '(("a" . "x;  y") ("b" . "z")))
+  :draw (lambda (command _) (push command neomoon-command-test--drawn) (concat (neomoon-command-text command) "\n")))
+
+(ert-deftest neomoon-command-a-draw-does-not-wait-for-the-formatter ()
+  "It shows the text as written; the answer draws the rows it changes, once."
+  (let* ((dir (make-temp-file "neomoon-command-test" t)) (go (expand-file-name "go" dir)) (program (expand-file-name "fmt" dir))
+         (neomoon-command--shown (make-hash-table :test #'equal)) (neomoon-command--shown-before (make-hash-table :test #'equal))
+         (neomoon-command--formatters `((sh ,program))) neomoon-command-test--drawn
+         (wait (lambda (pred) (let ((end (+ (float-time) 10)))
+                                (while (and (not (funcall pred)) (< (float-time) end)) (accept-process-output nil 0.02) (sit-for 0.02))
+                                (should (funcall pred))))))
+    (write-region (format "#!/bin/sh\nwhile [ ! -e '%s' ]; do sleep 0.01; done\nsed 's/;  /\\n/'\n" go) nil program nil 'silent)
+    (set-file-modes program #o755)
+    (save-window-excursion
+      (unwind-protect
+          (with-current-buffer (neomoon-view-open 'command-test)
+            (switch-to-buffer (current-buffer))
+            (should (equal (buffer-substring-no-properties (point-min) (point-max)) "x;  y\nz\n"))
+            (write-region "" nil go nil 'silent)
+            (funcall wait (lambda () (string-prefix-p "x\ny\n" (buffer-string))))
+            (funcall wait (lambda () (null neomoon-command--jobs)))
+            (neomoon-view-flush)
+            (let ((n (length neomoon-command-test--drawn)))   ; what is known is not drawn or asked again
+              (neomoon-view-mark-dirty) (neomoon-view-flush)
+              (should (= n (length neomoon-command-test--drawn))))
+            (should-not (text-property-not-all (point-min) (point-max) 'neomoon-command-waits nil)))
+        (delete-directory dir t)))))
 
 ;;; neomoon-command-test.el ends here

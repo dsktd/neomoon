@@ -151,7 +151,7 @@ One that another runs, as `sudo' does, is there too."
         (buffer-string)))))
 
 (defconst neomoon-command--formatters
-  '((sh "shfmt" "-ln" "bash" "-i" "2" "-ci" "-bn") (python "ruff" "format" "--isolated" "--line-length" "100" "-"))
+  '((sh "shfmt" "-ln" "bash" "-i" "2" "-ci" "-bn") (python "ruff" "format" "--quiet" "--isolated" "--line-length" "100" "-"))
   "Each (LANGUAGE PROGRAM ARGUMENT...), which lays out its standard input.")
 
 (defun neomoon-command--nu-skip ()
@@ -199,17 +199,64 @@ One that is too wide has each step of its pipeline on its own."
         (end-statement)))
     (buffer-string)))
 
+(defvar neomoon-command-wait nil
+  "Non-nil to wait for a formatter: for one command that somebody asked for.
+A draw never waits (the user's typing would): it shows the text as it was
+written, and is done again for the rows that the formatter's answer changes.")
+
+(defconst neomoon-command--jobs-max 2 "Formatters that may run at once.")
+(defvar neomoon-command--jobs nil "The (LANGUAGE . TEXT) being laid out or still to be, the oldest first.")
+(defvar neomoon-command--running 0 "How many of `neomoon-command--jobs' run: the first ones.")
+(defvar neomoon-command--waits nil "The jobs that the text being made waits for.")
+
 (defun neomoon-command--format (text language)
   "TEXT laid out as LANGUAGE.
-As it is where its formatter is absent or cannot read it."
-  (pcase-let ((`(,program . ,args) (alist-get language neomoon-command--formatters)))
-    (if (not (and program (executable-find program))) (if (eq language 'nu) (neomoon-command--format-nu text) text)
-      (with-temp-buffer
-        (insert text)
-        (let ((default-directory "/"))
-          (if (eql 0 (ignore-errors (apply #'call-process-region nil nil program t '(t nil) nil args)))
-              (string-trim-right (buffer-string))
-            text))))))
+As it is where its formatter is absent, cannot read it or has yet to answer."
+  (let ((program (car (alist-get language neomoon-command--formatters))) (job (cons language text)))
+    (cond ((eq language 'nu) (neomoon-command--format-nu text))
+          ((not (and program (executable-find program))) text)
+          ((neomoon-command--kept (cons 'laid-out job)))
+          (neomoon-command-wait
+           (let (answer)
+             (neomoon-command--lay-out job (lambda (laid) (setq answer laid)))
+             (while (not answer) (accept-process-output nil 0.01))
+             (neomoon-command--keep (cons 'laid-out job) (lambda () answer))))
+          (t (push job neomoon-command--waits)
+             (unless (member job neomoon-command--jobs)
+               (setq neomoon-command--jobs (append neomoon-command--jobs (list job)))
+               (neomoon-defer #'neomoon-command--pump 0 'neomoon-command))
+             text))))
+
+(defun neomoon-command--lay-out (job callback)
+  "Run the formatter of JOB; CALLBACK gets its text laid out, or as it was."
+  (pcase-let* ((`(,language . ,text) job) (default-directory "/")
+               (coding-system-for-read 'utf-8-unix) (coding-system-for-write 'utf-8-unix)
+               (proc (neomoon-proc-run (alist-get language neomoon-command--formatters)
+                                       (lambda (code out) (funcall callback (if (eq code 0) (string-trim-right out) text))) 5)))
+    (ignore-errors (process-send-string proc text) (process-send-eof proc))))   ; gone already: the callback knows
+
+(defun neomoon-command--pump ()
+  "Start the formatters there is room for."
+  (while (and (< neomoon-command--running neomoon-command--jobs-max) (nth neomoon-command--running neomoon-command--jobs))
+    (let ((job (nth neomoon-command--running neomoon-command--jobs)))
+      (cl-incf neomoon-command--running)
+      (neomoon-command--lay-out job (lambda (text) (neomoon-command--laid-out job text))))))
+
+(defun neomoon-command--laid-out (job text)
+  "Keep TEXT, the answer for JOB, draw the rows that wait for it, go on."
+  (cl-decf neomoon-command--running)
+  (setq neomoon-command--jobs (remove job neomoon-command--jobs))
+  (neomoon-command--keep (cons 'laid-out job) (lambda () text))
+  (dolist (buf (neomoon-view-buffers))
+    (with-current-buffer buf
+      (let ((pos (point-min)))
+        (while (< pos (point-max))
+          (when (member job (get-text-property pos 'neomoon-command-waits))
+            (when-let* ((cell (neomoon-view-cell (neomoon-view-key-at pos)))) (setf (nth 1 cell) 'neomoon-view-stale))
+            (neomoon-view-mark-dirty))
+          (setq pos (next-single-property-change pos 'neomoon-command-waits nil (point-max)))))))
+  (neomoon-defer #'neomoon-view-flush 0 'neomoon-command-draw)
+  (neomoon-command--pump))
 
 
 ;;;; Reading the shell
@@ -470,15 +517,21 @@ A shell with options of its own is not that: they change what the code does."
 (setq neomoon-command--shown (make-hash-table :test #'equal)   ; new with each load of this file
       neomoon-command--shown-before (make-hash-table :test #'equal))
 
+(defun neomoon-command--kept (key)
+  "The text kept for KEY, or nil."
+  (or (gethash key neomoon-command--shown) (gethash key neomoon-command--shown-before)))
+
 (defun neomoon-command--keep (key make)
   "The text KEY is shown as: the one kept, else what the function MAKE returns.
-The last 500 to 1000 looked at are kept; the others are unlikely to be opened."
+The last 500 to 1000 looked at are kept; the others are unlikely to be opened.
+One that waits for a formatter is not: its text says which."
   (or (gethash key neomoon-command--shown)
-      (let ((text (or (gethash key neomoon-command--shown-before) (funcall make))))
-        (when (>= (hash-table-count neomoon-command--shown) 500)
-          (setq neomoon-command--shown-before neomoon-command--shown
-                neomoon-command--shown (make-hash-table :test #'equal)))
-        (puthash key text neomoon-command--shown))))
+      (let* ((neomoon-command--waits nil) (text (or (neomoon-command--kept key) (funcall make))))
+        (if neomoon-command--waits (propertize text 'neomoon-command-waits neomoon-command--waits)
+          (when (>= (hash-table-count neomoon-command--shown) 500)
+            (setq neomoon-command--shown-before neomoon-command--shown
+                  neomoon-command--shown (make-hash-table :test #'equal)))
+          (puthash key text neomoon-command--shown)))))
 
 (defun neomoon-command-text (command)
   "The shell COMMAND laid out and coloured, the code inside it too.

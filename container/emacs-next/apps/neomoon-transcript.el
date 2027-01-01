@@ -2993,7 +2993,7 @@ the cut text stays."
       (neomoon-transcript-output-mode)
       (let ((inhibit-read-only t) (text (or (alist-get 'text result) "")))
         (erase-buffer)
-        (insert (neomoon-command-text command) "\n")
+        (insert (let ((neomoon-command-wait t)) (neomoon-command-text command)) "\n")
         (setq neomoon-transcript-output--info (list (point) (neomoon-transcript-output--lines text) (and cut neomoon-transcript-output-cut))
               neomoon-transcript-output--from (cons from row)
               display-line-numbers-offset (- (1- (line-number-at-pos)))
