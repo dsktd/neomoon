@@ -778,6 +778,134 @@ while True:
         self.assertEqual(set(service.ROWS) - set(listed), set(service.SLOTS))
 
 
+# in the node's mounts: it starts, and what it can read and write is looked at
+NODE = """
+import json, os, subprocess, sys
+from pathlib import Path
+run, services = sys.argv[1], Path(sys.argv[2])
+subprocess.run(["sh", run, "check"], check=True)
+server = subprocess.Popen(["sh", run], stderr=subprocess.PIPE, text=True)
+for line in server.stderr:
+    if line.startswith("neomoon-iroh: node "):
+        break
+server.terminate()
+seen = []
+for folder, _, files in os.walk(services.parent):
+    for file in (Path(folder, name) for name in files):
+        if file.is_file() and b"SECRET" in file.read_bytes():
+            seen.append(str(file))
+for name in ("neomoon-iroh", "neomoon-gateway/pair", "neomoon-gateway", "neomoon-gateway/devices", "proxy/fwd", "proxy", "."):
+    try:
+        (services / name / "made").touch()
+    except OSError:
+        pass
+print(json.dumps({"line": line, "secrets": seen}))
+"""
+
+
+class Iroh(Row):
+    """What the tunnel's node reaches."""
+
+    def setUp(self):
+        super().setUp()
+        self.own = self.svc / "neomoon-iroh"
+        self.own.mkdir()
+        shutil.copy(ROOT / "container/services/neomoon-iroh/run", self.own)
+
+    def made(self, **remote):
+        (self.home / "host.json").write_text(json.dumps({"remote": remote}))
+        made = service.iroh(self.base)
+        self.mounted(made["ro"] + made["rw"])
+        return made
+
+    def test_its_port_is_the_one_the_host_names(self):
+        made = self.made(iroh=True, iroh_port=47614)
+        self.assertEqual((made["lan_ports"], made["env"]["NEOMOON_IROH_PORT"]), ({"udp": [47614]}, "47614"))
+        for remote in ({"iroh": True}, {"iroh": False, "iroh_port": 47614}, {"iroh_port": "47614"}, {"iroh_port": 70000}):
+            made = self.made(**remote)
+            self.assertNotIn("lan_ports", made)
+            self.assertNotIn("NEOMOON_IROH_PORT", made["env"])
+
+    def test_only_fixed_addresses_are_taken_from_what_any_role_can_write(self):
+        (self.own / "env").write_text("NEOMOON_IROH_ADDRS=192.0.2.1:47614,[2001:db8::1]:5\nNEOMOON_IROH_GATEWAY=/x\n")
+        self.assertEqual(self.made()["env"], {"NEOMOON_IROH_ADDRS": "192.0.2.1:47614,[2001:db8::1]:5"})
+        (self.own / "env").write_text("NEOMOON_IROH_ADDRS=$(id)\n")
+        self.assertEqual(self.made()["env"], {})
+
+    @unittest.skipUnless(shutil.which("bwrap") and shutil.which("neomoon-iroh"), "no bwrap or no neomoon-iroh")
+    def test_it_starts_with_its_key_and_reaches_no_other(self):
+        self.made()  # makes the folders
+        key = "5e" * 32
+        (self.own / "secret").write_text(key)
+        for name in ("neomoon-gateway/devices/phone.json", "neomoon-gateway/env", "proxy/users", "bus/mechanic/user/x"):
+            (self.svc / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.svc / name).write_text("# SECRET")
+        made = self.made()
+        made["network"] = False  # its start does not wait for a relay forever
+        command = ["sh", "-c", 'cd "$1" && shift && exec "$@"', "sh", str(self.own), sys.executable, "-I", "-c", NODE]
+        done = self.inside(made, *command, "/opt/neomoon/services/neomoon-iroh/run", str(self.svc))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        said = json.loads(done.stdout.splitlines()[-1])
+        self.assertIn((self.own / "node-id").read_text().strip(), said["line"])
+        self.assertEqual(said["secrets"], [])
+        wrote = {str(file.parent.relative_to(self.svc)) for file in self.svc.rglob("made")}
+        self.assertEqual(wrote, {"neomoon-iroh", "neomoon-gateway/pair"})
+        self.assertEqual((self.own / "secret").read_text(), key)
+
+
+class IrohHandover(unittest.TestCase):
+    """The same for the tunnel's node, which has to reach a relay and takes the host's port from the container's relay."""
+
+    name, box, side = "neomoon-iroh", "claude-manager", None
+    run_text = RUN.replace("exec sleep 60", "cat says; exec sleep 60")
+    text, in_container, in_2_0, calls = Handover.text, Handover.in_container, Handover.in_2_0, Handover.calls
+
+    def setUp(self):
+        Handover.setUp(self)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind(("0.0.0.0", 0))
+            self.port = sock.getsockname()[1]
+        for name in ("systemctl", "pkill"):
+            (self.w / "bin" / name).write_text(f'#!/bin/sh\necho "{name} $*" >>"$W/calls"\n')
+            (self.w / "bin" / name).chmod(0o755)
+        (self.w / "host.json").write_text(json.dumps({"remote": {"iroh": True, "iroh_port": self.port}}))
+        patch = mock.patch.object(service.trial, "HOST_CONFIG", self.w / "host.json")
+        patch.start()
+        self.addCleanup(patch.stop)
+        (self.own / "says").write_text("neomoon-iroh: node a, clients from b\n")
+
+    def refused(self, why):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
+            service.main(self.name)
+        self.assertIn(f"neomoon-iroh: {why}", err.getvalue())
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, None))
+
+    def test_the_relay_ends_before_the_new_copy_starts(self):
+        service.main(self.name)
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (False, True, "2.0"))
+        calls = self.calls()
+        stopped = calls.index(f"systemctl --user stop claude-port-claude-manager-in-udp-{self.port}-*.service")
+        self.assertLess(stopped, calls.index("neomoon start"))
+        service.main(self.name, "stop")
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, None))
+
+    def test_a_port_that_another_program_holds_leaves_it_with_the_container(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind(("0.0.0.0", self.port))
+            self.refused(f"another program of this host holds the UDP port {self.port}")
+        self.assertNotIn("neomoon start", self.calls())
+
+    def test_a_node_that_reaches_no_relay_goes_back_but_one_that_2_0_has_stays(self):
+        says = (self.own / "says").read_text()
+        (self.own / "says").write_text(f"neomoon-iroh: no home relay yet: the ticket names no relay\n{says}")
+        self.refused("it reaches no relay")
+        (self.own / "says").write_text(says)
+        service.main(self.name)
+        (self.own / "says").write_text(f"neomoon-iroh: no home relay yet: the ticket names no relay\n{says}")
+        service.main(self.name)  # an update while the host is offline
+        self.assertEqual((self.in_container(), self.in_2_0()), (False, True))
+
+
 class Status(unittest.TestCase):
     def test_a_service_that_2_0_runs_is_up(self):
         """Else the gateway alarms that the phone's link is down (linkDown in devlog.go)."""

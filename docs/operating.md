@@ -381,7 +381,7 @@ that holds all of `.services` or of its `bus` is refused.
 
 The remote Neomoon (a paired phone or laptop, [`docs/neomoon.md`](neomoon.md)) needs the
 `neomoon-gateway` service in the editor's container, and a client on no shared network the
-`neomoon-iroh` node in the Manager's ([`docs/iroh-tunnel.md`](iroh-tunnel.md)). Both ship
+`neomoon-iroh` node in the Manager's ([`docs/iroh-tunnel.md`](iroh-tunnel.md)), or both in 2.0 ("A service in 2.0"). Both ship
 `disabled`. Declare them in home-manager:
 
 ```nix
@@ -406,7 +406,7 @@ and `neom remote open` does from then on
 the iroh tunnel").
 
 `remote.iroh.port = <port>` (host config key `remote.iroh_port`, unset by default) gives a phone or
-laptop on the host's LAN a direct path to the node: that UDP port is relayed from every interface,
+laptop on the host's LAN a direct path to the node: that UDP port leads to it from every interface,
 and the host service keeps the node told of the host's current addresses. Allow it in the host's
 firewall. Details: [`docs/iroh-tunnel.md`](iroh-tunnel.md), "A direct path on the LAN".
 
@@ -460,9 +460,8 @@ so a lost key means uninstalling the app and pairing again.
 unlist the services a paired iroh device may reach besides the gateway (`+service` words on its
 line of `~/claude/.services/neomoon-iroh/allowed`; how it works and what it exposes:
 `docs/iroh-tunnel.md`, "Service forwards"). What every paired device may reach, as the board, needs no
-grant and is not in the list. They run `neomoon-iroh forward ...` in the manager and
-need the manager and a `neomoon-iroh` build that has it (`claude-services restart neomoon-iroh`
-rebuilds). Granting is the user's, not an agent's.
+grant and is not in the list. They run `neomoon-iroh forward ...` in the manager's container, which has to run, also
+while 2.0 has the node. Granting is the user's, not an agent's.
 
 ## Piping output to a role
 
@@ -1146,6 +1145,23 @@ It is wider than a role's sandbox: it speaks as the user, and it reaches `shim.s
 `NEOMOON_DOWNLOAD_MAX_MB` count, at the time of the command. Give the command again when a role is new, or the phone cannot reach
 it, and after a switch that brings other packages without a new generation. `neom device add|del`, `neom move` and
 `claude-mechanic-request link restart neomoon-gateway` give it by themselves.
+
+```nu
+neom restart neomoon-iroh   # hand it to 2.0, or restart it there
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py neomoon-iroh stop   # and back
+```
+
+`neomoon-iroh` (`iroh()`) is the tunnel by which a phone or the user's other computer reaches the gateway ([`docs/iroh-tunnel.md`](iroh-tunnel.md)). Its
+key, `ticket` and `allowed` stay in its folder, so nothing pairs again and the other end needs no change. Both ways a device
+loses its connection for some seconds, up to half a minute, and connects again by itself. 2.0 has it once the node is up and, at a handover, has
+reached a relay; if not within 60 s, or while the host is offline, it goes back to the container. A restart of one that 2.0 has asks for no relay.
+
+It has the network and writes its folder and the gateway's open pairings (`pair/`), which it uses up. It reads the gateway's folder, for the
+socket `tunnel`, without the devices' keys (`devices/`) and its `env`, and `proxy/fwd`, where the services' sockets are; nothing else of
+`~/claude`. Of its own `env` only `NEOMOON_IROH_ADDRS` counts. With `remote.iroh.port` its sandbox holds that UDP port: the
+handover ends the relay into the container, and the host service starts that again within a minute of the way back. A changed port
+takes effect with the next `neom restart neomoon-iroh`. The links between the user's hosts (`on`, notes, commits, packages) do not use it: they
+go through `neomoon-run`, which has a node of its own.
 
 To move another service of Neomoon's: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
 One of your own needs neither ("Your own services").

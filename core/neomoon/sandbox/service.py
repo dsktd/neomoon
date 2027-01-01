@@ -64,6 +64,11 @@ def shipped(name):
     return [file for file in files if file.is_file()]
 
 
+def way_back(name):
+    """The same of a service whose `env` is covered, without the files that are written from outside."""
+    return [file for file in shipped(name) if file.name not in ("env", "only", "disabled")]
+
+
 def ours(*names):
     """Folders of .services, made where they are missing: one that comes later would not be in the sandbox."""
     folders = [SERVICES / name for name in names]
@@ -569,8 +574,19 @@ def haiku_fails(own):
     return why + (f". The sign-in may have ended: {SIGN_IN_AGAIN}, then this again" if ended else "")
 
 
+def no_env(own, base):
+    """The mask over a service's `env`, which any role can write and the container's start runs as a script."""
+    (base / "nothing").touch()
+    os.close(os.open(real(own / "env"), os.O_CREAT | os.O_NOFOLLOW, 0o666))
+    return f"{base}/nothing:{own}/env"
+
+
+def plain_settings(own, names, value="[A-Za-z0-9.-]+"):
+    """What counts of that file all the same: these names alone, and only as plain words."""
+    return dict(re.findall(f"^({names})=({value})$", (own / "env").read_text(errors="replace"), re.M))
+
+
 GATEWAY = "neomoon-gateway"
-# of its `env`, which any role can write and the container's start runs as a script: these alone, and only as plain words
 GATEWAY_SETTINGS = "NEOMOON_DEVICE_LINK_HOST|NEOMOON_UPLOAD_MAX_MB|NEOMOON_DOWNLOAD_MAX_MB"
 # in the editor's packages: the libraries that a device gets with Neomoon's own (bundleLibs in bundle.go)
 ELPA = "share/emacs/site-lisp/elpa"
@@ -623,10 +639,9 @@ def gateway(base):
     shown, and not the transcripts, the keys of the other ways in or a Claude sign-in."""
     packages = editor_set(base)
     own, uploads, bus, answers = ours(GATEWAY, "uploads", "bus", "approve/answers")
-    (base / "nothing").touch()
     (base / "empty").mkdir(exist_ok=True)
-    os.close(os.open(real(own / "env"), os.O_CREAT | os.O_NOFOLLOW, 0o666))
-    settings = dict(re.findall(f"^({GATEWAY_SETTINGS})=([A-Za-z0-9.-]+)$", (own / "env").read_text(errors="replace"), re.M))
+    covered = no_env(own, base)
+    settings = plain_settings(own, GATEWAY_SETTINGS)
 
     rw, ro = words_of_2_0()
     there = {entry.split(":")[1] for entry in rw}
@@ -651,9 +666,8 @@ def gateway(base):
     ro += [bus, stage, *ours("status")]  # status: whether what carries the phone's link is up (devlog.go)
     for file in (SERVICES / "proxy/root.crt", SERVICES / "identities/roles.json"):
         ro += [file] if file.exists() else []
-    # what the container would start on the way back; the other two are written from the host
-    ro += [file for file in shipped(GATEWAY) if file.name not in ("env", "only", "disabled")]
-    masks = [f"{LAUNCHER}/container:/opt/neomoon", f"{base}/nothing:{own}/env"]
+    ro += way_back(GATEWAY)
+    masks = [f"{LAUNCHER}/container:/opt/neomoon", covered]
     for folder in (uploads, *logs):  # an executable `run` in one would be started in the manager's container
         os.close(os.open(real(folder / "run"), os.O_CREAT | os.O_NOFOLLOW, 0o666))
         masks.append(f"{base}/nothing:{folder}/run")
@@ -701,6 +715,50 @@ def http_answers(own):
         conn.sendall(b"GET /roles HTTP/1.0\r\n\r\n")  # without a key it is refused, which is an answer
         return conn.recv(5) == b"HTTP/"
     return False
+
+
+IROH = "neomoon-iroh"
+
+
+def iroh_port():
+    """The UDP port of the host by which a device on the same network reaches the node, None without one (lib/lan.nu)."""
+    remote = trial.host_config().get("remote") or {}
+    port = remote.get("iroh_port")
+    return port if remote.get("iroh") is not False and type(port) is int and 0 < port < 65536 else None
+
+
+def iroh(base):
+    """The tunnel's node (docs/iroh-tunnel.md), on the internet. It has its own folder, where its key and the list of the devices
+    are; the gateway's, for the socket `tunnel`, without the devices' keys; the open pairings, which it uses up; and the sockets
+    of the services that a device may reach. Folders, as a service that starts again makes a new socket."""
+    own, door, forwards = ours(IROH, GATEWAY, "proxy/fwd")
+    for folder in (door / "pair", door / "devices"):
+        real(folder).mkdir(mode=0o700, exist_ok=True)
+    (base / "empty").mkdir(exist_ok=True)
+    masks = [no_env(own, base), no_env(door, base), f"{base}/empty:{door}/devices"]
+    settings = plain_settings(own, "NEOMOON_IROH_ADDRS", r"[0-9a-f.:,\[\]]+")
+    port = iroh_port()
+    return {
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in (door, forwards, *way_back(IROH))), *masks],
+        "rw": [str(real(own)), str(door / "pair")],
+        "env": settings | ({"NEOMOON_IROH_PORT": str(port)} if port else {}),
+        "limits": {"memory": "512M", "tasks": 128, "cpus": "0-1"},
+    } | ({"lan_ports": {"udp": [port]}} if port else {})
+
+
+def free_port(port):
+    """End the relay that leads this port of the host into the container (lib/ports.nu), as only one can have it. The host
+    service makes it again within a minute, unless 2.0 has the node by then. Whether the port is free now."""
+    subprocess.run(["systemctl", "--user", "stop", f"claude-port-{home(IROH)[0]}-in-udp-{port}-*.service"])
+    subprocess.run(["pkill", "-f", f"claude-ns relay [0-9]+ inbound udp {port} "])  # the unit ends only its first process
+
+    def free():
+        with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind(("0.0.0.0", port))
+            return True
+        return False
+
+    return wait(free, 5)
 
 
 def gpu():
@@ -845,7 +903,7 @@ ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_go
 ROWS |= {"agentstats": agentstats, "host-commits": host_commits, "take-in": take_in, "haiku": haiku}
 ROWS |= {"metrics": metrics, "schedules": schedules, "graphs": graphs}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
-ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()} | {GATEWAY: gateway}
+ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()} | {GATEWAY: gateway, IROH: iroh}
 OWN = {name: functools.partial(own_service, name) for name in trial.host_config().get("services", {}) if name not in ROWS}
 ROWS |= OWN
 
@@ -1003,6 +1061,8 @@ def start(name):
             ready.unlink(missing_ok=True)
             if not theirs:
                 frames(name)
+            elif name == IROH and iroh_port() and not free_port(iroh_port()):
+                return f"another program of this host holds the UDP port {iroh_port()}"
             # it ends 2.0's copy, where that runs
             with contextlib.nullcontext() if theirs else between(own):
                 if not theirs:  # what a handover that was cut off left in the container, or a later sign-in there
@@ -1033,6 +1093,12 @@ def start(name):
         if name in (GATEWAY, "graphs") or asked_for(name).get("page"):
             wait(lambda: http_answers(own) or ended(), PATIENCE)
             return None if http_answers(own) else "it does not answer on its socket"
+        if name == IROH:
+            wait(lambda: "\nneomoon-iroh: node " in log_from(log, size) or ended(), PATIENCE)
+            if "\nneomoon-iroh: node " not in log_from(log, size):
+                return "its node does not start"
+            # a host that is offline keeps what it has: nothing says yet that the node can work there
+            return "it reaches no relay" if theirs and "no home relay yet" in log_from(log, size) else None
         return haiku_fails(own) if name == "haiku" else None
 
     def works(back):

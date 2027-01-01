@@ -17,13 +17,15 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
 ## The parts
 
 - **`neomoon-iroh`** (service `container/services/neomoon-iroh/`, Rust on the `iroh` crate, its
-  source in `src/` there; shipped disabled, the manager's container). It accepts iroh
+  source in `src/` there; shipped disabled). The program comes with the host's Nix package, and nothing is compiled
+  when it starts. It runs in the manager's container, or in a sandbox of its own once 2.0 has it
+  (`neom restart neomoon-iroh`; `docs/operating.md`, "A service in 2.0"). It accepts iroh
   connections with dumbpipe's protocol, so a laptop needs no program of ours, and pairing
   connections (below). Its directory
   `~/claude/.services/neomoon-iroh/` holds `secret` (the node's key, 0600), `ticket` and `node-id`
   (written at each start, no secret in them), `lan-addrs` (the direct path, below) and `allowed`.
-- **A direct path on the LAN.** The service's UDP socket is inside the container (pasta, its
-  own 10.0.2.x address), so without help every client, even one on the host's own Wi-Fi, goes
+- **A direct path on the LAN.** The service's UDP socket is inside the container or sandbox (pasta, its
+  own address), so without help every client, even one on the host's own Wi-Fi, goes
   through the public relay, which is slow for the APK. One host option opens the path, with no
   address to write by hand:
 
@@ -32,12 +34,15 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   networking.firewall.allowedUDPPorts = [ 47614 ];        # NixOS; any other firewall must allow it too
   ```
 
-  After a switch and a recreate of the Manager's container (`neom restart`):
+  In 2.0, after a switch and `neom restart neomoon-iroh`, the sandbox holds that port itself and the node binds the same
+  number; there is no relay. In the container, after a switch and a recreate of it (`neom restart`):
   - the node binds the port after it inside the container (47615; `NEOMOON_IROH_PORT`, and a value in
     the service's `env` wins, so leave it out there): pasta sends from the same port number on the
     host, where the relay holds the configured one, and would drop what the node sends;
-  - every new container gets its relay, from every IPv4 interface (0.0.0.0), as `neom port add
-<port>:<port + 1>/udp --lan` would;
+  - the host service keeps a relay to it from every IPv4 interface (0.0.0.0), as `neom port add
+<port>:<port + 1>/udp --lan` would, for as long as the container has the node (`lib/ports.nu`).
+
+  On both:
   - the host service writes the host's current addresses to `lan-addrs` in the service directory,
     one `ip:port` a line, within about 30 s of a change of network (and removes the file when the
     option goes). It takes the global IPv4 addresses of interfaces that are up, not loopback,
@@ -126,8 +131,8 @@ answered`, or an error) on stdout, within 15 s. The gateway treats it as any req
 
 ## Pairing the phone
 
-1. On the host, once: `claude-services start neomoon-iroh` (remove its `disabled` marker). Its
-   first start builds it and writes `ticket`.
+1. On the host, once: `programs.neomoon.remote.iroh.enable = true`, or `claude-services start neomoon-iroh` in
+   the manager's container (remove its `disabled` marker). Its first start writes `ticket`.
 2. On the desktop, `M-x neomoon-devices-pair`. With the service's `ticket` present, the QR code's
    stamped APK link carries `ticket=` beside the HTTPS fields (the install steps are in
    `container/emacs-next/remote/INSTALL.md`).
@@ -182,9 +187,10 @@ list of a line is the user's to change, never an agent's:
     neom device forward del <device> <service>
     neom device forward show [<device>]
 
-(host commands in Nushell; they run `neomoon-iroh forward add|del|list` in the manager, which
+(host commands in Nushell; they run `neomoon-iroh forward add|del|list` in the manager's container, also while 2.0 has
+the node, as the proxy is there; that
 edits `allowed` in one step, keeping comments and other lines, and runs
-`claude-services proxy-config`. In the manager the same `bin/neomoon-iroh forward ...` works in
+`claude-services proxy-config`. There the same `neomoon-iroh forward ...` works in
 `~/claude/.services/neomoon-iroh/`; if the proxy did not follow, run `claude-services proxy-config`.)
 
 How it is held (tracker 642): a client on ALPN `neomoon/1` opens one stream per local connection
