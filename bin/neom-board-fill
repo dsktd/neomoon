@@ -323,13 +323,17 @@ def switch(context, needs_you):
         if not tracker.is_symlink():
             if history.exists() and not history.samefile(tracker):
                 sys.exit(f"{history} is there from before: put it elsewhere first, nothing is changed")
+            before = tracker.read_bytes()
             files = convert(read(context), needs_you)
             if wrong := differences(context, files):
                 sys.exit("\n".join([*wrong[:20], f"{len(wrong)} differences: nothing is switched"]))
             fill(board, files)
+            if tracker.read_bytes() != before:  # an editor takes no lock
+                sys.exit(f"{tracker} was changed in the middle: nothing is switched, try again")
             if not history.exists():
                 os.link(tracker, history)
-            link = context / f".tracker.{os.getpid()}"
+            link = context / ".tracker.new"
+            link.unlink(missing_ok=True)  # of a switch that was cut off
             link.symlink_to(HISTORY)
             os.replace(link, tracker)
         for path in (history, context / "archive.org"):
@@ -352,10 +356,11 @@ def main():
     asked = asked.parse_args()
     if asked.switch:
         return switch(asked.context, asked.needs_you or set())
-    if (asked.context / "tracker.org").is_symlink():
-        sys.exit("the board is the tracker now: nothing is changed")
-    items = read(asked.context)
-    fill(asked.context / "backlog", convert(items, asked.needs_you or set()))
+    with held(asked.context / "tracker.org"):  # no switch in the middle, whose cards this would replace
+        if (asked.context / "tracker.org").is_symlink():
+            sys.exit("the board is the tracker now: nothing is changed")
+        items = read(asked.context)
+        fill(asked.context / "backlog", convert(items, asked.needs_you or set()))
     print(f"{len(items)} items are on the board")
 
 
