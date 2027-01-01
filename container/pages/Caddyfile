@@ -23,6 +23,9 @@ http:// {
 		@other not host pages.localhost localhost 127.0.0.1
 		respond @other 403
 
+		# where a paired device's open link leads (neomoon-iroh: /<service>/)
+		redir /pages/ /
+
 		@hidden path_regexp /\.
 		respond @hidden 404
 
