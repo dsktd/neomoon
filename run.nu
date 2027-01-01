@@ -1817,8 +1817,8 @@ def bus-notice [text: string] {
     try { ^sh ($SCRIPT_DIR | path join bin neom-msg) send (roles speaker) watch $text out+err> /dev/null }
 }
 
-# A mount reaches only the manager's container: whether a role reads that (a session here, not on 2.0)
-def mounts-seen []: nothing -> bool { (roles has-manager) and $roles.PRIMARY not-in (roles on-v2) }
+# A mount and a port reach the manager's container: whether a role reads that (a session here, not on 2.0)
+def manager-in-container []: nothing -> bool { (roles has-manager) and $roles.PRIMARY not-in (roles on-v2) }
 
 # host paths bound into the container
 def --env --wrapped "main mount" [...words: string] { if ($words | is-empty) { cli { main mount show } } else { group-help mount $words } }
@@ -1829,7 +1829,7 @@ def --env --wrapped "main mount" [...words: string] { if ($words | is-empty) { c
 def --env "main mount add" [path: string, mode?: string, --for: string, --forever] {
     cli {
         host-only
-        if not (mounts-seen) {
+        if not (manager-in-container) {
             error make {msg: r#'Nothing was mounted: no role on this host would see it. A file: `cp <path> ~/claude/operator/` (manager: `~/claude/assistant/`) and tell the role.
 Text: `open --raw <path> | neom in "<note>" --to <role>` tells it too.
 A folder for good: `session.folders` of the role (docs/operating.md), `just home`, `neom container restart <role>`.'#}
@@ -1853,7 +1853,7 @@ def --env "main mount del" [path: string, --force] {
         host-only
         busy guard $force $NAME $"neom mount del ($path)"
         mounts remove $NAME ($path | path expand)
-        if (mounts-seen) { bus-notice $"The user unmounted ($path | path expand)." }
+        if (manager-in-container) { bus-notice $"The user unmounted ($path | path expand)." }
     }
 }
 
@@ -1870,7 +1870,8 @@ def --env "main port add" [spec: string, --from-host, --lan] {
     cli {
         host-only
         ports open-port $NAME $spec (if $from_host { "host" } else { "container" }) (if $lan { "lan" } else { "host" })
-        bus-notice $"The user opened port ($spec)."
+        print "the manager's container's port; no role on 2.0 gets it"
+        if (manager-in-container) { bus-notice $"The user opened port ($spec)." }
     }
 }
 
@@ -1882,7 +1883,7 @@ def --env "main port del" [spec: string, --from-host, --force] {
         host-only
         busy guard $force $NAME $"neom port del ($spec)"
         ports close $spec (if $from_host { "host" } else { "container" })
-        bus-notice $"The user closed port ($spec)."
+        if (manager-in-container) { bus-notice $"The user closed port ($spec)." }
     }
 }
 

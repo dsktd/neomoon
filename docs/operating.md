@@ -446,7 +446,9 @@ left out.
 To give a role a path: `cp <path> ~/claude/operator/` (manager: `~/claude/assistant/`) and tell it, or
 `open --raw <path> | neom in "<note>" --to <role>`; a folder for good is `session.folders` of the role (below), then
 `just home` and `neom container restart <role>`. `mount add` is 1.0 only: it mounts into the manager's container and
-refuses on a host whose manager runs on 2.0 or has no session.
+refuses on a host whose manager runs on 2.0 or has no session. `port add` opens the manager's container's port there
+too, for the services in it, and tells no role. A role on 2.0 gets a port only from the host's configuration:
+`hostServices` ("Services on the host").
 
 ```nu
 neom mount add <path> [ro|rw] [--for 7d | --forever]    # same path inside, read-only unless rw

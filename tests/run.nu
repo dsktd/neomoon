@@ -521,6 +521,7 @@ def test-ports []: nothing -> list<record> {
                 assert-ok (launch $sb port add 8080:3000)
                 assert-called $sb $"systemctl --user stop (port-unit in tcp 8080 3000).service"
                 assert-called $sb (relay-call $sb in tcp 8080 3000)
+                assert-called $sb "neomoond msg send manager watch The user opened port 8080:3000."
                 assert equal (saved $sb port) [{host: 8080, container: 3000, proto: tcp, from: container, scope: host}]
             })
             (check "port open ... from host relays outbound" {
@@ -635,7 +636,24 @@ def test-ports []: nothing -> list<record> {
                 assert equal (saved $sb port | get host) [8081]
             })
         ]
-    })
+    }) | append ([v2 manager-false] | each {|case| with-sandbox {|sb|
+        let moved = $sb.home | path join .local state neomoon-v2 moved
+        mkdir $moved ($sb.home | path join .config claude)
+        if $case == v2 { touch ($moved | path join manager) } else { {manager: false} | to json | save ($sb.home | path join .config claude config.json) }
+        touch ($sb.env.FAKE_STATE | path join running)
+
+        [
+            (check $"port add and del tell no role: ($case)" {
+                let r = launch $sb port add 8080:3000
+                assert-ok $r
+                assert ("the manager's container's port" in $r.stdout) $r.stdout
+                assert equal (saved $sb port | get host) [8080]
+                assert-ok (launch $sb port del 8080:3000)
+                assert equal (saved $sb port) []
+                assert equal (calls-starting-with $sb "neomoond msg") []
+            })
+        ]
+    } } | flatten)
 }
 
 # --- 7. host-only guard --------------------------------------------------------

@@ -98,8 +98,9 @@ This section goes when the containers go. There the manager is in `claude-manage
   `~/claude/.build/cores` cores (`build-cores N`).
 - Mounts and ports are the user's (**host**). `neom mount add <path> [ro|rw]` reaches the
   manager's container only. `neom port add <host>:<container> [--from-host] [--lan]`: ask for
-  `--lan` only in front of something that authenticates. More in `docs/operating.md`, "Mounts and
-  ports" and "A container engine for a role".
+  `--lan` only in front of something that authenticates. A role on 2.0 gets a port only from the
+  host's configuration (`hostServices`). More in `docs/operating.md`, "Mounts and ports" and "A
+  container engine for a role".
 - A service is `~/claude/.services/<name>/` with an executable `run`, managed by
   `claude-services` (`reference/services.md`, with the proxy, edge, sharing, `display`, `haiku`
   and sign-in). Bind `127.0.0.1` only, work under a path prefix, name it by function, never touch
