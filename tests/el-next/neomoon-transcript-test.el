@@ -1267,10 +1267,12 @@ makes the session hold those replies, an (ID . STATE) one in STATE, and flushes.
 (ert-deftest neomoon-transcript-replies-are-read-only-as-far-as-their-end-is-on-screen ()
   (neomoon-transcript-seen-test--with
     (setq below '("r2"))
+    (set-window-point (selected-window) (neomoon-view-pos "r1"))   ; at the chat's end nothing is below
     (arrive "r1" "r2")
     (should (equal (neomoon-transcript-seen-test--marker) "r1")))
   (neomoon-transcript-seen-test--with
     (setq below '("r4"))
+    (set-window-point (selected-window) (neomoon-view-pos "r1"))
     (arrive "r1" "r2" "r3" "r4")
     (should (equal (neomoon-transcript-seen-test--marker) "r3"))))
 
@@ -1291,6 +1293,9 @@ last line, so what is within a window's height above it will be seen."
           (setq lines 30)
           (should-not (neomoon-transcript--visible-p 2 (selected-window)))
           (setq lines 5)
+          (set-window-start (selected-window) 3 t)   ; it ends above the window
+          (should-not (neomoon-transcript--visible-p 2 (selected-window)))
+          (set-window-start (selected-window) 1 t)
           (set-window-point (selected-window) 1)   ; a reader above: nothing scrolls to the end
           (should-not (neomoon-transcript--visible-p 2 (selected-window))))))))
 

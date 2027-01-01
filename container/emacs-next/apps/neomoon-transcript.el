@@ -1680,11 +1680,14 @@ the focus, nor the daemon's own."
 (defun neomoon-transcript--visible-p (pos window)
   "Whether POS is in WINDOW as the next redisplay shows it, this buffer just drawn.
 A draw can push point, resting on the chat's end, below the window: redisplay
-then puts it on the last line (`scroll-conservatively')."
+then puts it on the last line (`scroll-conservatively').  There only the lines
+from POS to point are laid out: asking for a position lays out the whole window,
+inside the flush (117 ms on 2027-01-01)."
   (let ((point (window-point window)))
-    (cond ((pos-visible-in-window-p point window) (pos-visible-in-window-p pos window))
-          ((= point (neomoon-transcript--middle))
-           (and (<= pos point) (< (count-screen-lines pos point nil window) (1- (window-body-height window))))))))
+    (if (= point (neomoon-transcript--middle))
+        (and (<= (window-start window) pos point)
+             (< (count-screen-lines pos point nil window) (1- (window-body-height window))))
+      (and (pos-visible-in-window-p point window) (pos-visible-in-window-p pos window)))))
 
 (defun neomoon-transcript--end-visible-p (id window)
   "Whether the last line of the reply whose node is ID is visible in WINDOW."
