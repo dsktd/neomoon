@@ -918,7 +918,7 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 
 A service of the manager's container moves by `neom restart <service>` on the host, and back by another command. `errwatch`, `usage-db`,
 `budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs`,
-`schedules`, `agentstats`, `metrics`, `host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
+`schedules`, `graphs`, `agentstats`, `metrics`, `host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
 `neomoon-gateway`, which the first editor slot's container has, can at any time too.
 
 ```nu
@@ -1017,6 +1017,17 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 `sched/fire` and the scheduler's folder (not the channel token), where `schedule.org` is replaced. In 2.0 it serves its page on
 the socket `sock` in its folder, to which the manager's proxy routes `/schedules/`. The manager's container must have been
 restarted once with that in it, or the command is refused.
+
+```nu
+neom restart graphs   # hand it to 2.0
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py graphs stop   # and back
+```
+
+`graphs` (`graphs()`) is Grafana: the program and its two plugins come with the generation, so nothing is installed when it
+starts, and its dashboards and data sources are the generation's too. It reads `usage-db`, `agentstats` and the host's
+status; it writes its folder, and the metrics store and `keyboard`, whose databases SQLite may have to write beside. The
+history stays in those databases. It serves `/graphs/` on the socket `sock` in its folder, to which the manager's proxy
+routes. As for `schedules`, the manager's container must have been restarted once with that in it.
 
 ```nu
 neom restart docs   # hand it to 2.0

@@ -1,11 +1,11 @@
 #!/usr/bin/env sh
-# graphs: Grafana on 127.0.0.1:PORT with the SQLite datasource plugin, showing
-# usage.sqlite (usage-db), agents.sqlite (agentstats) and the metrics store as live dashboards, plus the
-# status service's live /status.json (Infinity datasource), at /graphs/ through the proxy.
-# Everything is provisioned from provisioning/ and dashboards/ next to this
-# script (copied from the wrapper on every start of the container). grafana.db holds nothing else, so it is
-# made anew in memory at every start and never keeps a folder or source that is gone; the logs and the
-# plugin links stay under this directory.
+# graphs: Grafana with the SQLite datasource plugin, showing usage.sqlite (usage-db), agents.sqlite
+# (agentstats) and the metrics store as live dashboards, plus the status service's /status.json
+# (Infinity datasource), at /graphs/ through the proxy. 2.0 runs it on the socket GRAPHS_SOCKET
+# (core/neomoon/sandbox/service.py), with Grafana and its plugins from the generation and the
+# dashboards and provisioning read-only beside this script; 1.0's container runs it on 127.0.0.1:PORT.
+# grafana.db holds nothing else than what is provisioned, so it is made anew in memory at every start
+# and never keeps a folder or source that is gone. The history is in the databases it reads.
 # Config is all GF_* environment variables: the proxy passes /graphs/ through
 # unstripped (the keep-prefix marker; stripped, serve_from_sub_path redirected
 # / to /graphs/ forever) and root_url makes Grafana's own links carry the prefix. Access is anonymous
@@ -13,44 +13,72 @@
 # basic auth is off: the proxy forwards its Authorization header, which Grafana
 # would otherwise check as a Grafana login and answer 401 (and admin:admin works). Dashboards are
 # read-only files, so nothing edited in the UI persists.
+# `run check` only names what is missing in 2.0's sandbox.
 set -u
-cd "$(dirname "$0")" || exit
-here=$(pwd)
-# Both are installed once and kept (instant, offline starts), pinned to the version first fetched:
-# grafana into the persistent profile (`nix profile upgrade --profile /nix/var/nix/profiles/default grafana`),
-# the plugin as a GC-rooted link (delete plugins/frser-sqlite-datasource to fetch the current one)
-command -v grafana >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#grafana || exit
-data=/dev/shm/neomoon-graphs
-rm -rf data "$data"
-mkdir -p plugins logs "$data"
-for p in frser-sqlite-datasource yesoreyeram-infinity-datasource; do
-  [ -e plugins/$p ] || nix build --out-link plugins/$p nixpkgs#grafanaPlugins.$p || exit
-done
+here=$(cd "$(dirname "$0")" && pwd)
+services=$HOME/claude/.services
+
+# the plugins of the generation's Grafana (flake.nix, neomoon-v2-tools) are beside its bin/
+farm_plugins() {
+  found=$(command -v grafana) && found=$(dirname "$(dirname "$found")")/plugins && [ -d "$found" ] && echo "$found"
+}
+
+check() {
+  missing=
+  farm_plugins >/dev/null || missing="$missing; Grafana of the generation"
+  [ -w . ] || missing="$missing; $(pwd), writable"
+  [ -r "$services/usage-db" ] || missing="$missing; $services/usage-db"
+  [ -z "$missing" ] || { echo "graphs: missing: ${missing#; }" >&2; return 1; }
+}
+[ "${1:-}" != check ] || { check; exit; }
+
+if ! plugins=$(farm_plugins); then
+  # 1.0's container, until it goes: installed once and kept, pinned to the version first fetched
+  # (`nix profile upgrade --profile /nix/var/nix/profiles/default grafana`; delete a link in plugins/
+  # to fetch the current one)
+  command -v grafana >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#grafana || exit
+  plugins=$here/plugins
+  mkdir -p "$plugins"
+  for p in frser-sqlite-datasource yesoreyeram-infinity-datasource; do
+    [ -e "$plugins/$p" ] || nix build --out-link "$plugins/$p" "nixpkgs#grafanaPlugins.$p" || exit
+  done
+fi
 home=$(dirname "$(dirname "$(readlink -f "$(command -v grafana)")")")/share/grafana
+data=/dev/shm/neomoon-graphs
+rm -rf "$data"
+mkdir -p "$data"
 
 # Read by provisioning/*.yaml. Opened mode=ro: usage-db uses the default
 # rollback journal (not WAL), so a reader only holds a shared lock for the
 # length of a query, and can never write or create files next to the database.
-GRAPHS_DB=${GRAPHS_DB:-$HOME/claude/.services/usage-db/usage.sqlite}
+GRAPHS_DB=${GRAPHS_DB:-$services/usage-db/usage.sqlite}
 GRAPHS_DASHBOARDS=$here/dashboards
 # The Moonlander key-usage database of moonlander-leds (host daemon, same path on the host).
 # Created empty with the schema when missing, so mode=ro opens and the panels answer empty
 # until the daemon fills it.
-KEYBOARD_DB=${KEYBOARD_DB:-$HOME/claude/.services/keyboard/usage.sqlite}
+KEYBOARD_DB=${KEYBOARD_DB:-$services/keyboard/usage.sqlite}
 if [ ! -e "$KEYBOARD_DB" ]; then
   mkdir -p "$(dirname "$KEYBOARD_DB")"
   python3 -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).executescript(open(sys.argv[2]).read())' "$KEYBOARD_DB" "$here/keyboard-schema.sql"
 fi
 # The metrics store (container/neomoon_findings.py); a start is a row of its own, so it exists
-METRICS_DB=${METRICS_DB:-$HOME/claude/.services/metrics/metrics.sqlite}
+METRICS_DB=${METRICS_DB:-$services/metrics/metrics.sqlite}
 NEOMOON_METRICS_DB=$METRICS_DB python3 -I /opt/neomoon/neomoon_findings.py metric graphs_starts 1
-# What agents improved, written by the agentstats service; one pass of it creates a missing one
-AGENTS_DB=${AGENTS_DB:-$HOME/claude/.services/agentstats/agents.sqlite}
-[ -e "$AGENTS_DB" ] || AGENTSTATS_DB=$AGENTS_DB python3 -I "$here/../agentstats/collect.py" once
+# What agents improved, written by the agentstats service; in 1.0 one pass of it creates a missing one
+AGENTS_DB=${AGENTS_DB:-$services/agentstats/agents.sqlite}
+[ -e "$AGENTS_DB" ] || [ -n "${GRAPHS_SOCKET:-}" ] || AGENTSTATS_DB=$AGENTS_DB python3 -I "$here/../agentstats/collect.py" once
 export GRAPHS_DB GRAPHS_DASHBOARDS KEYBOARD_DB METRICS_DB AGENTS_DB
 
-export GF_PATHS_DATA=$data GF_PATHS_LOGS=$here/logs GF_PATHS_PLUGINS=$here/plugins GF_PATHS_PROVISIONING=$here/provisioning
-export GF_SERVER_HTTP_ADDR=127.0.0.1 GF_SERVER_HTTP_PORT=${PORT:-8423}
+export GF_PATHS_DATA=$data GF_PATHS_LOGS=$data/logs GF_PATHS_PLUGINS="$plugins" GF_PATHS_PROVISIONING=$here/provisioning
+if [ -n "${GRAPHS_SOCKET:-}" ]; then
+  export GF_SERVER_PROTOCOL=socket GF_SERVER_SOCKET="$GRAPHS_SOCKET" GF_SERVER_SOCKET_MODE=0600
+  rm -f "$GRAPHS_SOCKET"
+  # The status service listens on the manager's container's loopback, which the sandbox does not have:
+  # its status.json, which it writes every 30 s, is served at the same address on the sandbox's own
+  python3 -I -m http.server 8421 --bind 127.0.0.1 --directory "$services/status" >/dev/null 2>&1 &
+else
+  export GF_SERVER_HTTP_ADDR=127.0.0.1 GF_SERVER_HTTP_PORT=${PORT:-8423}
+fi
 export GF_SERVER_ROOT_URL="http://127.0.0.1:8080/graphs/" GF_SERVER_SERVE_FROM_SUB_PATH=true
 export GF_AUTH_BASIC_ENABLED=false GF_AUTH_ANONYMOUS_ENABLED=true GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer GF_AUTH_DISABLE_LOGIN_FORM=true
 export GF_ANALYTICS_REPORTING_ENABLED=false GF_ANALYTICS_CHECK_FOR_UPDATES=false GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false GF_ANALYTICS_FEEDBACK_LINKS_ENABLED=false

@@ -993,6 +993,23 @@ finally:
         self.assertNotIn(f"unix/{self.svc}/schedules/sock", routes())
         (self.svc / "schedules/only").write_text("2.0\n")
         self.assertIn(f"reverse_proxy unix/{self.svc}/schedules/sock", routes())
+        # Grafana serves under its name itself, on a socket too
+        shutil.copytree(ROOT / "container/services/graphs", self.svc / "graphs")
+        (self.svc / "graphs/only").write_text("2.0\n")
+        self.assertIn(f"\thandle /graphs/* {{\n\t\treverse_proxy unix/{self.svc}/graphs/sock", routes())
+
+
+class Graphs(Row):
+    """The folders of Grafana's sandbox."""
+
+    def test_it_takes_grafana_from_the_generation_and_writes_no_database_that_others_make(self):
+        shutil.copytree(ROOT / "container/services/graphs", self.svc / "graphs")
+        made = service.graphs(self.base)
+        self.mounted(made["ro"] + made["rw"])
+        self.assertEqual(made["rw"], [str(self.svc / name) for name in ("graphs", "keyboard", "metrics")])
+        self.assertEqual((made["packages"], made["network"]), ("grafana", False))
+        for path in ("usage-db", "agentstats", "status", "graphs/run"):
+            self.assertIn(str(self.svc / path), made["ro"])
 
 
 # stands in for `neomoond session docs <folder>`; `both` is written when another copy is at work beside it

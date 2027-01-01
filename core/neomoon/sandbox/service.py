@@ -309,6 +309,26 @@ def schedules(base):
     }
 
 
+def graphs(_):
+    """Grafana, which serves its pages on the socket in its folder, where the proxy finds it. It reads the databases that its
+    dashboards show and the host's status; it writes its folder, the metrics store and the keyboard's, whose database it
+    makes where there is none."""
+    installed = SERVICES / "graphs/run"  # the container's start brings it, with the proxy's route to the socket
+    if not installed.is_file() or "GRAPHS_SOCKET" not in installed.read_text():
+        sys.exit("the manager's container has no graphs for 2.0 yet: neom restart services, then this again")
+    own, keyboard = ours("graphs", "keyboard")
+    store, kept = metrics_store()
+    ro = [*ours("usage-db", "agentstats", "status"), *shipped("graphs"), *kept]
+    return {
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in ro)],
+        "rw": [str(real(path)) for path in (own, keyboard, store)],
+        "network": False,  # the proxy reaches its socket by the path
+        "packages": "grafana",
+        "env": {"GRAPHS_SOCKET": str(real(own) / "sock")},
+        "limits": {"memory": "1G", "tasks": 256, "cpus": "0-1"},
+    }
+
+
 def host_roles(base):
     """This host's role files, for container/roles-merge.sh: the mount and the variable that names it."""
     roles = base / "host/neomoon-roles"
@@ -669,7 +689,7 @@ def gateway(base):
     }
 
 
-def gateway_answers(own):
+def http_answers(own):
     with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as conn:
         conn.settimeout(5)
         conn.connect(str(own / "sock"))
@@ -766,7 +786,7 @@ def editor(slot, base):
 
 ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler, "docs": docs}
 ROWS |= {"agentstats": agentstats, "host-commits": host_commits, "take-in": take_in, "haiku": haiku}
-ROWS |= {"metrics": metrics, "schedules": schedules}
+ROWS |= {"metrics": metrics, "schedules": schedules, "graphs": graphs}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
 ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()} | {GATEWAY: gateway}
 
@@ -776,9 +796,9 @@ def spec(name, base, mode):
     base.mkdir(parents=True, exist_ok=True)
     file = base / "role.json.new"
     more = ROWS[name](base)
-    # a row that builds has a Nix store of its own, and in its PATH the tools that `store` names
+    # a row that builds has a Nix store of its own, and in its PATH the tools that `store` names, as those that `packages` does
     store = more.pop("store", "")
-    tools = f"runtime util-linux gawk procps {store}"
+    tools = f"runtime util-linux gawk procps {store} {more.pop('packages', '')}"
     inside = "claude" if more.pop("with_claude", False) else "1"
     run("sh", HERE / "test-role.sh", base, mode, PROGRAM=inside, STORE=store, PACKAGES=tools, SPEC=str(file))
     made = json.loads(file.read_text())
@@ -948,9 +968,9 @@ def start(name):
                 return "its daemon ended before it answered"
             if not answers():
                 return f"its daemon does not answer on its socket after {ANSWER} s"
-        if name == GATEWAY:
-            wait(lambda: gateway_answers(own) or ended(), PATIENCE)
-            return None if gateway_answers(own) else "it does not answer on its socket"
+        if name in (GATEWAY, "graphs"):
+            wait(lambda: http_answers(own) or ended(), PATIENCE)
+            return None if http_answers(own) else "it does not answer on its socket"
         return haiku_fails(own) if name == "haiku" else None
 
     def works(back):

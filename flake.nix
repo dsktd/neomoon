@@ -186,6 +186,12 @@
         glibc = pkgs.glibc.out;
         libseccomp = pkgs.libseccomp.lib;
         runtime = runtime pkgs;
+        # of the service graphs (container/services/graphs/run), with its plugins beside bin/
+        grafana = pkgs.linkFarm "neomoon-grafana" {
+          "bin/grafana" = "${pkgs.grafana}/bin/grafana";
+          "plugins/frser-sqlite-datasource" = pkgs.grafanaPlugins.frser-sqlite-datasource;
+          "plugins/yesoreyeram-infinity-datasource" = pkgs.grafanaPlugins.yesoreyeram-infinity-datasource;
+        };
       });
       # One generation of 2.0: the program and what its sessions are made of, which are the scripts that make their
       # sandboxes, with the tools, the guides, the plugin and the hooks in container/, and what the service take-in lands with
