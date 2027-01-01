@@ -592,15 +592,16 @@ home's also goes to the file `failed' and the gateway."
     (mapcar (lambda (name) (format "%d=%s" (setq next (1+ next)) name)) neomoon-boot-tunnel-forwards)))
 
 (defun neomoon-boot-forwards ()
-  "The forwards the client serves, from its forwards.json, or nil.
+  "The forwards the client serves, from its forwards.json, in port order, or nil.
 Each is (NAME :port N :url URL)."
   (let ((text (nm-boot--read (expand-file-name "forwards.json" (neomoon-boot-tunnel-dir)))))
     (when (and text (not (string-empty-p text)))
       (ignore-errors
         (let ((all (json-parse-string text :object-type 'alist)))
-          (mapcar (lambda (e) (list (symbol-name (car e)) :port (alist-get 'port (cdr e))
-                                    :url (alist-get 'url (cdr e))))
-                  all))))))
+          (sort (mapcar (lambda (e) (list (symbol-name (car e)) :port (alist-get 'port (cdr e))
+                                          :url (alist-get 'url (cdr e))))
+                        all)
+                (lambda (a b) (< (plist-get (cdr a) :port) (plist-get (cdr b) :port)))))))))
 
 (defun neomoon-boot-tunnel-forwards-sync ()
   "Ask the gateway for this device's forwards; restart the client on a change.
@@ -618,8 +619,9 @@ says one line.  Non-nil when the client was restarted."
              (link (if (null answer) neomoon-boot-tunnel-link
                      (let ((l (alist-get 'link answer)))
                        (and (stringp l) (string-match-p "\\`https://[a-z0-9.-]+/d/\\'" l) l))))
-             (names (seq-filter (lambda (n) (and (stringp n) (string-match-p "\\`[a-z0-9][a-z0-9_-]\\{0,31\\}\\'" n)))
-                                (append got nil)))
+             (names (if (null answer) neomoon-boot-tunnel-forwards
+                      (seq-filter (lambda (n) (and (stringp n) (string-match-p "\\`[a-z0-9][a-z0-9_-]\\{0,31\\}\\'" n)))
+                                  (append got nil))))
              (link-changed (not (equal link neomoon-boot-tunnel-link))))
         (setq neomoon-boot-tunnel-link link)
         (if (equal names neomoon-boot-tunnel-forwards)
@@ -942,7 +944,11 @@ a device with no version fetches one first; when nothing starts, the
 failure is said."
   (interactive)
   (condition-case err
-      (let* ((_tunnel (neomoon-boot-tunnel-start))
+      (let* ((_tunnel (progn
+                        ;; the last run's until the gateway answers: a start without them would
+                        ;; end their keys, and the browser's open tabs with those
+                        (setq neomoon-boot-tunnel-forwards (mapcar #'car (neomoon-boot-forwards)))
+                        (neomoon-boot-tunnel-start)))
              (held (nm-boot-pointer "current"))
              (version (progn
                         (unless (and held (not (plist-get nm-boot-conf :code)))

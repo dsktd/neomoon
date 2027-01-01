@@ -104,13 +104,15 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   `connect <port>=<service> ...` also serves each listed service on its own port (`connect 18443
 18444=graphs`): one iroh connection over ALPN `neomoon/1` for all of them, a stream per TCP
   connection that opens with `neomoon 1 <service>` and is answered `ok` or `no <reason>`. A service
-  port has its own random key; a browser opens `http://<service>.localhost:<port>/.neomoon/open?k=<key>`,
+  port has its own random key, which lasts over restarts of the client and of the app until the service
+  goes off the device's list; a browser opens `http://<service>.localhost:<port>/.neomoon/open?k=<key>`,
   which the client answers with a redirect to `/<service>/` and a cookie `neomoon_fwd`, and later
   requests pass with that cookie or the `X-Neomoon-Key` header. The cookie is `SameSite=Lax`: the
   browser sends it when another app or site opens a page of the service (this is how Neomoon opens it),
   and with nothing else that another site asks for. The links and keys are in
-  `forwards.json` beside the secret (`{"<service>": {"port", "key", "url"}}`, 0600) and printed as
-  `forward <service> <url>`. Against an older host (no `neomoon/1`) only the gateway port works, over
+  `forwards.json` beside the secret (`{"<service>": {"port", "key", "url"}}`, 0600) and in no output of the client;
+  each start takes the keys from there. The app starts the client with the services of that file and
+  asks the gateway for the list after it. Against an older host (no `neomoon/1`) only the gateway port works, over
   dumbpipe's protocol as before; service ports are closed with a log line. The client reconnects
   with backoff when the connection ends and keeps its ports.
   `act deny <id>` is the Deny button of a push notification (`NeomoonPush.java`), which runs with
@@ -252,7 +254,11 @@ What an attacker may hold, and what it gets:
   reads that user's files has the client itself anyway.
 - **Another program on the client machine.** On the phone, every other app can open
   `127.0.0.1:18443`; the APK's client carries nothing without the local key, which lives only in
-  the app's private files and in its process's environment. A laptop's `dumbpipe` has no such
+  the app's private files and in its process's environment. A service's port opens with that service's
+  own key, which the browser then holds as a cookie. Browsers send a cookie to every port of a name:
+  an app that listens on a port of its own and opens `http://board.localhost:<its port>/` in the
+  browser is sent that key, and has the service with it until the service goes off the device's list.
+  A laptop's `dumbpipe` has no such
   check: any local user of that machine can use its port, so run it only on a machine of your
   own.
 - **An allowed client that misbehaves.** The gateway's API as that device, the services for every

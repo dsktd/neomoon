@@ -38,7 +38,8 @@ use crate::{
 
 /// The host's ticket, kept once a pairing went through.
 const HOST_TICKET: &str = "host-ticket";
-/// What `connect` leaves for the device's Emacs: its service forwards, in the client's directory.
+/// What `connect` leaves for the device's Emacs and its own next start: its service forwards, in the
+/// client's directory.
 const FORWARDS: &str = "forwards.json";
 
 fn host(ticket: &str) -> Result<EndpointAddr> {
@@ -192,8 +193,9 @@ impl Port {
 }
 
 /// The ports of connect's arguments: `<port>` is the gateway, `<port>=<service>` a service.
-/// The gateway's key is the caller's; each service's is a fresh random one.
-fn ports(args: &[&str], gateway_key: &str) -> Result<Vec<Port>> {
+/// The gateway's key is the caller's; a service's is the one it has in KEPT, the last start's
+/// `forwards.json`, so a browser's open tabs last over a restart, else a fresh random one.
+fn ports(args: &[&str], gateway_key: &str, kept: &serde_json::Value) -> Result<Vec<Port>> {
     let mut all: Vec<Port> = Vec::new();
     for arg in args {
         let (port, target) = arg.split_once('=').unwrap_or((arg, GATEWAY));
@@ -212,7 +214,10 @@ fn ports(args: &[&str], gateway_key: &str) -> Result<Vec<Port>> {
         let key = if target == GATEWAY {
             gateway_key.to_owned()
         } else {
-            random_key()
+            kept[target]["key"]
+                .as_str()
+                .filter(|key| key.len() == 32)
+                .map_or_else(random_key, str::to_owned)
         };
         all.push(Port {
             port,
@@ -231,8 +236,17 @@ fn random_key() -> String {
         .collect()
 }
 
-/// `forwards.json` in DIR, for the device's Emacs: each service's name to its port, key and the
-/// link to open it with. Written (0600, atomically) before `listening` is printed.
+/// The `forwards.json` of DIR, null when there is none.
+fn read_forwards(dir: &Path) -> serde_json::Value {
+    fs::read(dir.join(FORWARDS))
+        .ok()
+        .and_then(|text| serde_json::from_slice(&text).ok())
+        .unwrap_or_default()
+}
+
+/// `forwards.json` in DIR: each service's name to its port, key and the link to open it with. A
+/// service that is not among PORTS loses its key. Written (0600, atomically) before `listening` is
+/// printed.
 fn write_forwards(dir: &Path, ports: &[Port]) -> Result<()> {
     let map: serde_json::Map<_, _> = ports
         .iter()
@@ -497,14 +511,13 @@ pub async fn act(key: SecretKey, dir: &Path, id: &str) -> Result<()> {
 }
 
 /// Serve 127.0.0.1 on each of ARGS, `<port>` (the gateway) or `<port>=<service>`, for the host DIR's
-/// ticket names. A service's open link is printed as `forward <service> <url>` and kept, with its key,
-/// in `forwards.json`.
+/// ticket names. A service's open link is kept, with its key, in `forwards.json` and nowhere else.
 pub async fn connect(key: SecretKey, dir: &Path, args: &[&str]) -> Result<()> {
     let ticket = fs::read_to_string(dir.join(HOST_TICKET))
         .with_context(|| format!("not paired: no {HOST_TICKET} in {}", dir.display()))?;
     let addr = host(&ticket)?;
     let local = env::var("NEOMOON_TUNNEL_KEY").unwrap_or_default();
-    let ports: &'static [Port] = ports(args, &local)?.leak();
+    let ports: &'static [Port] = ports(args, &local, &read_forwards(dir))?.leak();
     ensure!(
         local.len() >= 16 || ports.iter().all(|p| p.target != GATEWAY),
         "NEOMOON_TUNNEL_KEY is not set: no local caller could be checked"
@@ -524,9 +537,6 @@ pub async fn connect(key: SecretKey, dir: &Path, args: &[&str]) -> Result<()> {
     for (p, listener) in ports.iter().zip(listeners) {
         // the line the starter waits for before it sends a request
         println!("listening 127.0.0.1:{} for {}", p.port, addr.id);
-        if p.target != GATEWAY {
-            println!("forward {} {}", p.target, p.url());
-        }
         tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
                 tokio::spawn(async move {
@@ -610,7 +620,8 @@ mod tests {
 
     #[test]
     fn arguments_name_the_gateway_and_services() {
-        let all = ports(&["18443", "18444=graphs", "18445=design"], KEY).unwrap();
+        let none = serde_json::Value::Null;
+        let all = ports(&["18443", "18444=graphs", "18445=design"], KEY, &none).unwrap();
         assert_eq!(all[0].target, GATEWAY);
         assert_eq!(all[0].key, KEY);
         assert_eq!((all[1].port, all[1].target.as_str()), (18444, "graphs"));
@@ -631,8 +642,27 @@ mod tests {
             &["1="],
             &[],
         ] {
-            assert!(ports(bad, KEY).is_err(), "{bad:?}");
+            assert!(ports(bad, KEY, &none).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_service_keeps_its_key_over_restarts_until_it_is_off_the_list() {
+        let dir = env::temp_dir().join(format!("nm-iroh-forwards-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let start = |args: &[&str]| {
+            let all = ports(args, KEY, &read_forwards(&dir)).unwrap();
+            write_forwards(&dir, &all).unwrap();
+            all.last().unwrap().key.clone()
+        };
+        let first = start(&["1", "2=graphs"]);
+        assert_eq!(start(&["1", "2=design", "3=graphs"]), first);
+        start(&["1", "2=design"]);
+        assert_ne!(start(&["1", "2=graphs"]), first);
+        // no key is taken that a caller could show by guessing
+        fs::write(dir.join(FORWARDS), r#"{"graphs":{"key":""}}"#).unwrap();
+        assert_eq!(start(&["2=graphs"]).len(), 32);
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

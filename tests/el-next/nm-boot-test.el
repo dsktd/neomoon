@@ -390,24 +390,30 @@ The ports in `taken' are another program's; the machine's own do not count."
       (should-not (nm-boot-failed)))))
 
 (ert-deftest neomoon-boot-tunnel-forwards-with-no-such-route-change-nothing ()
-  "An older gateway answers 404: the client keeps running as it was, with no error filed."
+  "No list (an older gateway's 404, no link): the client keeps running as it was, with no error filed."
   (neomoon-boot-test--tunnel 0
     (neomoon-boot-tunnel-pair "endpointabc" "0123456789abcdef.s3cret")
-    (let ((proc neomoon-boot-tunnel--process) (neomoon-boot-tunnel-forwards nil)
+    (let ((proc neomoon-boot-tunnel--process) (neomoon-boot-tunnel-forwards '("graphs"))
           (nm-boot-get-function (lambda (path &rest _) (error "The gateway answered 404: %s" path))))
       (should-not (neomoon-boot-tunnel-forwards-sync))
       (should (eq proc neomoon-boot-tunnel--process))
-      (should-not neomoon-boot-tunnel-forwards)
+      (should (equal neomoon-boot-tunnel-forwards '("graphs")))
       (should-not (nm-boot-failed)))))
 
 (ert-deftest neomoon-boot-forwards-read-the-clients-file ()
+  "The file's forwards come in port order, and the app's start runs the client with them at once."
   (neomoon-boot-test--tunnel 0
-    (make-directory (neomoon-boot-tunnel-dir) t)
+    (neomoon-boot-tunnel-pair "endpointabc" "0123456789abcdef.s3cret")
     (should-not (neomoon-boot-forwards))
     (nm-boot--write (expand-file-name "forwards.json" (neomoon-boot-tunnel-dir))
-                    "{\"graphs\":{\"port\":18444,\"key\":\"k\",\"url\":\"http://graphs.localhost:18444/.neomoon/open?k=k\"}}")
+                    "{\"board\":{\"port\":18445,\"key\":\"k\",\"url\":\"b\"},\"graphs\":{\"port\":18444,\"key\":\"k\",\"url\":\"g\"}}")
     (should (equal (neomoon-boot-forwards)
-                   '(("graphs" :port 18444 :url "http://graphs.localhost:18444/.neomoon/open?k=k"))))))
+                   '(("graphs" :port 18444 :url "g") ("board" :port 18445 :url "b"))))
+    (neomoon-boot-tunnel--stop)
+    (let ((neomoon-boot-tunnel-forwards nil))
+      (nm-boot)
+      (should (equal (string-trim (neomoon-source-text (concat env ".args")))
+                     "connect 18443 18444=graphs 18445=board")))))
 
 (ert-deftest neomoon-boot-tunnel-setup-pairs-from-a-link-or-adopts-an-old-key ()
   "A link pairs; a key file and a ticket file keep the node id, the block is the same."
