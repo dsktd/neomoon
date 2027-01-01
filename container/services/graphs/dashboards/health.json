@@ -1121,6 +1121,240 @@
         "cellHeight": "sm"
       },
       "id": 11
+    },
+    {
+      "type": "timeseries",
+      "title": "Batches",
+      "description": "Merges tested together in the test machine, a day, by outcome. A flaky one passed on its second run.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "time series",
+          "queryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(case when json_extract(labels, '$.state') = 'passed' then value end) as \"passed\", sum(case when json_extract(labels, '$.state') = 'failed' then value end) as \"failed\", sum(case when json_extract(labels, '$.state') = 'flaky' then value end) as \"flaky\", sum(case when json_extract(labels, '$.state') = 'could-not-test' then value end) as \"could-not-test\" from metrics where name = 'batch_outcome' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(case when json_extract(labels, '$.state') = 'passed' then value end) as \"passed\", sum(case when json_extract(labels, '$.state') = 'failed' then value end) as \"failed\", sum(case when json_extract(labels, '$.state') = 'flaky' then value end) as \"flaky\", sum(case when json_extract(labels, '$.state') = 'could-not-test' then value end) as \"could-not-test\" from metrics where name = 'batch_outcome' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "passed"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Passed"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "failed"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Failed"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E24D42"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "flaky"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Flaky"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2A900"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "could-not-test"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Could not test"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 12
+    },
+    {
+      "type": "timeseries",
+      "title": "Merges waiting",
+      "description": "Age of the oldest merge not yet tested, after each batch, the highest of the day.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "time series",
+          "queryText": "select (ts - 18000)/86400*86400 + 18000 as time, max(value) as waiting from metrics where name = 'batch_waiting_s' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select (ts - 18000)/86400*86400 + 18000 as time, max(value) as waiting from metrics where name = 'batch_waiting_s' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 39,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing in this time",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": 10800000,
+            "axisBorderShow": false,
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "unit": "s"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "waiting"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Oldest waiting"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3B8EEA"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 13
     }
   ]
 }
