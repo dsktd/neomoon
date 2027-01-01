@@ -1123,6 +1123,420 @@
       "id": 11
     },
     {
+      "type": "bargauge",
+      "title": "Memory now",
+      "description": "What each service holds at the last reading, the ten largest.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "table",
+          "queryText": "with names(unit, label) as (values ('agentstats', 'Agent statistics'), ('budget-governor', 'Budget'), ('claude-neomacs', 'Editor'), ('claude-neomacs-b', 'Editor, development'), ('clean', 'Clean-up'), ('docs', 'Documents'), ('errwatch', 'Error watch'), ('graphs', 'Grafana'), ('host', 'Host service'), ('neomoon-gateway', 'Phone gateway'), ('pueue', 'Job queue'), ('schedules', 'Schedules page'), ('usage-db', 'Usage import')) select coalesce(label, upper(substr(unit, 1, 1)) || replace(substr(unit, 2), '-', ' ')) as \"Service\", value as \"Memory\" from (select json_extract(labels, '$.unit') as unit, value from metrics where name = 'unit_memory_bytes' and ts = (select max(ts) from metrics where name = 'unit_memory_bytes')) left join names using (unit) order by value desc limit 10",
+          "rawQueryText": "with names(unit, label) as (values ('agentstats', 'Agent statistics'), ('budget-governor', 'Budget'), ('claude-neomacs', 'Editor'), ('claude-neomacs-b', 'Editor, development'), ('clean', 'Clean-up'), ('docs', 'Documents'), ('errwatch', 'Error watch'), ('graphs', 'Grafana'), ('host', 'Host service'), ('neomoon-gateway', 'Phone gateway'), ('pueue', 'Job queue'), ('schedules', 'Schedules page'), ('usage-db', 'Usage import')) select coalesce(label, upper(substr(unit, 1, 1)) || replace(substr(unit, 2), '-', ' ')) as \"Service\", value as \"Memory\" from (select json_extract(labels, '$.unit') as unit, value from metrics where name = 'unit_memory_bytes' and ts = (select max(ts) from metrics where name = 'unit_memory_bytes')) left join names using (unit) order by value desc limit 10",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 9,
+        "h": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not measured yet",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "unit": "bytes",
+          "decimals": 1,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#3B8EEA",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "left",
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 20,
+        "minVizWidth": 8,
+        "reduceOptions": {
+          "values": true,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        }
+      },
+      "id": 14
+    },
+    {
+      "type": "timeseries",
+      "title": "Memory",
+      "description": "The five services that held the most, and all others together, an average each hour.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "time series",
+          "queryText": "with names(unit, label) as (values ('agentstats', 'Agent statistics'), ('budget-governor', 'Budget'), ('claude-neomacs', 'Editor'), ('claude-neomacs-b', 'Editor, development'), ('clean', 'Clean-up'), ('docs', 'Documents'), ('errwatch', 'Error watch'), ('graphs', 'Grafana'), ('host', 'Host service'), ('neomoon-gateway', 'Phone gateway'), ('pueue', 'Job queue'), ('schedules', 'Schedules page'), ('usage-db', 'Usage import')), r as (select ts, json_extract(labels, '$.unit') as unit, value from metrics where name = 'unit_memory_bytes' and ts between $__from/1000 and $__to/1000), top as (select unit from r group by unit order by max(value) desc limit 5), g as (select ts, case when unit in (select unit from top) then unit else '' end as unit, sum(value) as v from r group by 1, 2) select ts/3600*3600 as time, case unit when '' then 'All others' else coalesce(label, upper(substr(unit, 1, 1)) || replace(substr(unit, 2), '-', ' ')) end as service, avg(v) as memory from g left join names using (unit) group by 1, 2 order by 1",
+          "rawQueryText": "with names(unit, label) as (values ('agentstats', 'Agent statistics'), ('budget-governor', 'Budget'), ('claude-neomacs', 'Editor'), ('claude-neomacs-b', 'Editor, development'), ('clean', 'Clean-up'), ('docs', 'Documents'), ('errwatch', 'Error watch'), ('graphs', 'Grafana'), ('host', 'Host service'), ('neomoon-gateway', 'Phone gateway'), ('pueue', 'Job queue'), ('schedules', 'Schedules page'), ('usage-db', 'Usage import')), r as (select ts, json_extract(labels, '$.unit') as unit, value from metrics where name = 'unit_memory_bytes' and ts between $__from/1000 and $__to/1000), top as (select unit from r group by unit order by max(value) desc limit 5), g as (select ts, case when unit in (select unit from top) then unit else '' end as unit, sum(value) as v from r group by 1, 2) select ts/3600*3600 as time, case unit when '' then 'All others' else coalesce(label, upper(substr(unit, 1, 1)) || replace(substr(unit, 2), '-', ' ')) end as service, avg(v) as memory from g left join names using (unit) group by 1, 2 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 9,
+        "y": 39,
+        "w": 15,
+        "h": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not measured yet",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "showPoints": "never",
+            "axisBorderShow": false,
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 70,
+            "spanNulls": 10800000,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "displayName": "${__field.labels.service}"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*All others.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#6E6E6E"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 15
+    },
+    {
+      "type": "bargauge",
+      "title": "Processor time",
+      "description": "How long each service kept a processor busy in the time shown, the ten busiest.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "table",
+          "queryText": "with names(unit, label) as (values ('agentstats', 'Agent statistics'), ('budget-governor', 'Budget'), ('claude-neomacs', 'Editor'), ('claude-neomacs-b', 'Editor, development'), ('clean', 'Clean-up'), ('docs', 'Documents'), ('errwatch', 'Error watch'), ('graphs', 'Grafana'), ('host', 'Host service'), ('neomoon-gateway', 'Phone gateway'), ('pueue', 'Job queue'), ('schedules', 'Schedules page'), ('usage-db', 'Usage import')) select coalesce(label, upper(substr(unit, 1, 1)) || replace(substr(unit, 2), '-', ' ')) as \"Service\", used as \"Processor time\" from (select json_extract(labels, '$.unit') as unit, sum(value) as used from metrics where name = 'unit_cpu_s' and ts between $__from/1000 and $__to/1000 group by 1) left join names using (unit) order by used desc limit 10",
+          "rawQueryText": "with names(unit, label) as (values ('agentstats', 'Agent statistics'), ('budget-governor', 'Budget'), ('claude-neomacs', 'Editor'), ('claude-neomacs-b', 'Editor, development'), ('clean', 'Clean-up'), ('docs', 'Documents'), ('errwatch', 'Error watch'), ('graphs', 'Grafana'), ('host', 'Host service'), ('neomoon-gateway', 'Phone gateway'), ('pueue', 'Job queue'), ('schedules', 'Schedules page'), ('usage-db', 'Usage import')) select coalesce(label, upper(substr(unit, 1, 1)) || replace(substr(unit, 2), '-', ' ')) as \"Service\", used as \"Processor time\" from (select json_extract(labels, '$.unit') as unit, sum(value) as used from metrics where name = 'unit_cpu_s' and ts between $__from/1000 and $__to/1000 group by 1) left join names using (unit) order by used desc limit 10",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 9,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not measured yet",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "unit": "s",
+          "decimals": 1,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#3B8EEA",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "left",
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 20,
+        "minVizWidth": 8,
+        "reduceOptions": {
+          "values": true,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        }
+      },
+      "id": 16
+    },
+    {
+      "type": "table",
+      "title": "Crashes and restarts",
+      "description": "Services that failed, or that the system started again by itself, in the time shown. A restart by hand does not count.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "table",
+          "queryText": "with names(unit, label) as (values ('agentstats', 'Agent statistics'), ('budget-governor', 'Budget'), ('claude-neomacs', 'Editor'), ('claude-neomacs-b', 'Editor, development'), ('clean', 'Clean-up'), ('docs', 'Documents'), ('errwatch', 'Error watch'), ('graphs', 'Grafana'), ('host', 'Host service'), ('neomoon-gateway', 'Phone gateway'), ('pueue', 'Job queue'), ('schedules', 'Schedules page'), ('usage-db', 'Usage import')), r as (select ts, name, json_extract(labels, '$.unit') as unit, value from metrics where name in ('unit_restarts', 'unit_failed') and ts between $__from/1000 and $__to/1000), down as (select unit from r where name = 'unit_failed' and ts = (select max(ts) from metrics where name like 'unit_%')) select coalesce(label, upper(substr(unit, 1, 1)) || replace(substr(unit, 2), '-', ' ')) as \"Service\", case when unit in (select unit from down) then 'Failed now' when max(name = 'unit_failed') then 'Failed, then ran again' else 'Restarted' end as \"What happened\", cast(sum(case when name = 'unit_restarts' then value else 0 end) as integer) as \"Restarts\", max(ts) * 1000 as \"Last seen\" from r left join names using (unit) group by unit order by unit in (select unit from down) desc, max(ts) desc",
+          "rawQueryText": "with names(unit, label) as (values ('agentstats', 'Agent statistics'), ('budget-governor', 'Budget'), ('claude-neomacs', 'Editor'), ('claude-neomacs-b', 'Editor, development'), ('clean', 'Clean-up'), ('docs', 'Documents'), ('errwatch', 'Error watch'), ('graphs', 'Grafana'), ('host', 'Host service'), ('neomoon-gateway', 'Phone gateway'), ('pueue', 'Job queue'), ('schedules', 'Schedules page'), ('usage-db', 'Usage import')), r as (select ts, name, json_extract(labels, '$.unit') as unit, value from metrics where name in ('unit_restarts', 'unit_failed') and ts between $__from/1000 and $__to/1000), down as (select unit from r where name = 'unit_failed' and ts = (select max(ts) from metrics where name like 'unit_%')) select coalesce(label, upper(substr(unit, 1, 1)) || replace(substr(unit, 2), '-', ' ')) as \"Service\", case when unit in (select unit from down) then 'Failed now' when max(name = 'unit_failed') then 'Failed, then ran again' else 'Restarted' end as \"What happened\", cast(sum(case when name = 'unit_restarts' then value else 0 end) as integer) as \"Restarts\", max(ts) * 1000 as \"Last seen\" from r left join names using (unit) group by unit order by unit in (select unit from down) desc, max(ts) desc",
+          "timeColumns": []
+        }
+      ],
+      "gridPos": {
+        "x": 9,
+        "y": 49,
+        "w": 15,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing crashed or restarted",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#D8D9DA",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "filterable": false,
+            "minWidth": 50
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "What happened"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Failed now": {
+                        "color": "#E5484D",
+                        "index": 0
+                      },
+                      "Failed, then ran again": {
+                        "color": "#F2A900",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Restarts"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last seen"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "time:D MMM HH:mm"
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 17
+    },
+    {
+      "type": "timeseries",
+      "title": "Freed by clean-up",
+      "description": "Disk space the daily clean-up gave back.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "metrics"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "metrics"
+          },
+          "queryType": "time series",
+          "queryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(value) as freed from metrics where name = 'clean_freed_bytes' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "rawQueryText": "select (ts - 18000)/86400*86400 + 18000 as time, sum(value) as freed from metrics where name = 'clean_freed_bytes' and ts between $__from/1000 and $__to/1000 group by 1 order by 1",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No clean-up in this time",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3B8EEA"
+          },
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "showPoints": "never",
+            "axisBorderShow": false,
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "barWidthFactor": 0.7
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "freed"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Freed"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 18
+    },
+    {
       "type": "timeseries",
       "title": "Batches",
       "description": "Merges tested together in the test machine, a day, by outcome. A flaky one passed on its second run.",
@@ -1147,7 +1561,7 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 39,
+        "y": 64,
         "w": 12,
         "h": 8
       },
@@ -1292,7 +1706,7 @@
       ],
       "gridPos": {
         "x": 12,
-        "y": 39,
+        "y": 64,
         "w": 12,
         "h": 8
       },

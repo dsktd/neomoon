@@ -79,6 +79,8 @@ def metrics_db(path):
     rows = [(n, '{"daemon": "stable"}') for n in ("emacs_freezes", "emacs_cpu_pct", "emacs_rss_mb")]
     rows += [("disk_free_pct", "{}"), ("land_outcome", '{"state": "landed"}')]
     rows += [("batch_outcome", '{"state": "passed"}'), ("batch_waiting_s", "{}")]
+    rows += [(n, '{"unit": "errwatch"}') for n in ("unit_memory_bytes", "unit_cpu_s", "unit_restarts", "unit_failed")]
+    rows += [("clean_freed_bytes", "{}")]
     con.executemany("insert into metrics values (strftime('%s','now'), ?, ?, 1)", rows)
     con.commit()
     con.close()
