@@ -171,6 +171,8 @@ An agent record without a description is titled by its type."
          (how (alist-get 'resume (neomoon-board-detail-find (downcase (concat "agent-" id)) (neomoon-board-detail-tasks)))))
     (list (or (neomoon-transcript-tools-str input 'description) id)
           (cons "Type" (neomoon-agent-type-name (alist-get 'type agent))) (cons "State" (alist-get 'state agent))
+          (cons "Card" (when-let* ((n (alist-get 'item agent)) (title (neomoon-get "tracker" 'tracker (intern (format "%s" n)) 'title)))
+                         (format "#%s %s" n title)))
           (cons "Model" (or (alist-get 'model how) (neomoon-transcript-tools-str input 'model)))
           (cons "Worktree" (and (alist-get 'worktree how)
                                 (concat (alist-get 'worktree how)
@@ -386,6 +388,7 @@ document: the session's task list has its description and start too."
           :label (neomoon-agent-type-name label) :type (alist-get 'type agent)
           :model (or (neomoon-transcript-tools-str input 'model) "") :since (or (alist-get 'started parent) (alist-get 'first_seen todo))
           :state (if (equal (alist-get 'state agent) "queued") "queued" "running") :target (cons role id) :wait wait
+          :item (or (alist-get 'item agent) (alist-get 'item record))
           :record (alist-get 'id record)
           :latest (if wait (concat "waits on " wait) (car (split-string (or (alist-get 'step record) "") "\n"))))))
 
@@ -402,7 +405,7 @@ Such a title is one word, and the record has no brief (an agent's agent)."
   (list :key (concat "task/" (alist-get 'id task)) :depth depth :kind (intern (or (alist-get 'kind task) "task"))
         :label (or (neomoon-board--task-title task) (alist-get 'kind task) "task") :type (neomoon-board--task-type task) :model "" :since (alist-get 'started task)
         :state (alist-get 'state task) :target (cons role (alist-get 'id task))
-        :progress (alist-get 'progress task) :record (alist-get 'id task)
+        :progress (alist-get 'progress task) :record (alist-get 'id task) :item (alist-get 'item task)
         :latest (let ((exit (alist-get 'exit (alist-get 'result task))))
                   (string-join (delq nil (list (if exit (format "exit %s" exit) (neomoon-board-detail-progress task))
                                                (alist-get 'note task)))
@@ -545,6 +548,10 @@ The tasks are in the order they began, each with all below it."
              collect (list (concat "live/" (plist-get row :key)) 'widget #'neomoon-board-middle-draw
                            (append (list :kind kind :type (plist-get row :type) :label (plist-get row :label) :task task :queued (equal (plist-get row :state) "queued")
                                          :role role :began began
+                                         ;; the card it works on: its number and title, never one alone
+                                         :card (when-let* (((eq kind 'agent)) (n (plist-get row :item))
+                                                          (card (neomoon-get "tracker" 'tracker (intern (format "%s" n)) 'title)))
+                                                 (cons (format "#%s" n) card))
                                          :detail (and (or (eq kind 'agent) (plist-get row :job)) (plist-get row :key))   ; RET or a click opens it
                                          :ago (neomoon-board-detail-ago (plist-get row :since)) :room (neomoon-widget-room)   ; a resize redraws
                                          :kids (cl-loop for r in (cdr tail) while (> (plist-get r :depth) (plist-get row :depth))
@@ -639,12 +646,20 @@ waits on them, grey while it is queued or has been quiet."
            (ago (propertize (plist-get row :ago) 'face 'neomoon-time))
            (owner (if neomoon-transcript-owner (concat neomoon-transcript-owner " ") ""))
            (room (- (neomoon-widget-room) (neomoon-transcript-token :cols :text))) (cw (+ 2 (string-width type)))
-           (title (plist-get row :label)) (purpose (or (plist-get row :purpose) title type))
+           ;; the card says its number, so a "#N" that opens another text goes
+           (number (car (plist-get row :card))) (card (cdr (plist-get row :card)))
+           (bare (lambda (text) (if (and card text) (replace-regexp-in-string (format "\\`[ \t]*%s\\(?:\\'\\|[: \t]+\\)" number) "" text) text)))
+           (title (funcall bare (plist-get row :label)))
+           (purpose (or (neomoon-board--text (funcall bare (plist-get row :purpose)) title) type))
            (untitled (and (equal purpose type) (plist-get row :step)))   ; its pill has the type: what it does now, once
            (purpose (or untitled purpose))
-           (heading (and (neomoon-board--text title) (not (equal title type)) (not (equal title purpose))   ; the same text: once
+           (named (and card (equal purpose card)))   ; the purpose is the card's title: the number goes before it
+           (heading (and (neomoon-board--text title) (not (equal title type)) (not (equal title purpose)) (not (equal title card))   ; the same text: once
                          (concat (neomoon-board--fit title (- room 1) (neomoon-transcript-face 'heading)) "\n")))
-           (purpose (concat purpose (and (> kids 0) (format " · %d agents" kids))))
+           (heading (if (or named (not card)) heading
+                      (concat (propertize (concat number " ") 'face 'neomoon-time)
+                              (neomoon-board--fit card (- room (string-width number) 2) 'neomoon-time) "\n" heading)))
+           (purpose (concat (and named (concat number " ")) purpose (and (> kids 0) (format " · %d agents" kids))))
            (face (and (equal (plist-get row :wait) "user") 'neomoon-pending))   ; waits on the user: the warning colour
            (step (and (not untitled) (plist-get row :step))) (sface (and (plist-get row :stale) 'shadow))
            (stepped (lambda (width) (and step (concat "  " (neomoon-transcript-glyph :step) " " (neomoon-board--fit step (- width 4) sface))))))

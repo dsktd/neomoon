@@ -644,6 +644,33 @@ wait and next from the record; stale after a quiet spell."
       (should (equal (plist-get (neomoon-board-live-item '((title . "t"))) :purpose) "t"))
       (should (equal (plist-get (neomoon-board-live-item (cons '(wait . "user") agent)) :wait) "user")))))
 
+(ert-deftest neomoon-board-middle-shows-the-card-an-agent-works-on ()
+  "Number and title on a row of an agent with a card, one of the session document's (2.0, no
+record) or of a record; a narrow row cuts the title, never the number; nothing without a card."
+  (let ((neomoon-widget-renderer 'text) (neomoon-state--docs (make-hash-table :test #'equal))
+        (neomoon-state--dirty nil) (neomoon-state--subs nil))
+    (neomoon-board-test--tracker '(((id . "364") (title . "See the card an agent works on, wherever it runs and however long its title is"))
+                                    ((id . "365") (title . "Link to the card"))))
+    (neomoon-state-load
+     "session/r"
+     '((blocks ((id . "c1") (type . "tool_use") (use_id . "u1") (input (description . "#364 Draw the number")))
+               ((id . "c2") (type . "tool_use") (use_id . "u2") (input (description . "#999 Unknown card"))))
+       (agents ((id . "a1") (state . "running") (parent_block . "c1") (item . 364))
+               ((id . "a2") (state . "running") (parent_block . "c2") (item . 999)))))
+    (neomoon-board-test--tasks '(((id . "agent-f") (kind . "agent") (title . "Link to the card") (item . 365) (state . "running") (where . "r"))))
+    (dolist (neomoon-region-shape '(wide narrow))
+      (cl-letf (((symbol-function 'neomoon-widget-room) (lambda () (if (eq neomoon-region-shape 'wide) 120 44))))
+        (let* ((rows (mapcar (lambda (w) (neomoon-test-visible (funcall (nth 2 w) (nth 3 w) "r"))) (cdr (neomoon-board-middle "r"))))
+               (all (string-join rows)))
+          (should (string-match-p "^#364 See the card an" all))
+          (should (eq (not (string-match-p "its title is$" all)) (eq neomoon-region-shape 'narrow)))
+          (should (string-match-p "Draw the number" all))
+          (should-not (string-match-p "#364 Draw" all))
+          ;; the purpose is the card's title: said once, the number before it
+          (should (string-match-p "#365 Link to the card" all))
+          (should (= (cl-count-if (lambda (l) (string-match-p "Link to the card" l)) (split-string all "\n")) 1))
+          (should (string-match-p "#999 Unknown card" all)))))))
+
 (ert-deftest neomoon-board-middle-lifts-a-wait-on-the-user ()
   "An item waiting on the user is first."
   (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
