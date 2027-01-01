@@ -877,7 +877,7 @@ collector, and going back a generation goes back with it.
 
 `neomoon-pueue.service`, on with the starter, runs a [Pueue](https://github.com/Nukesor/pueue) daemon that holds the places
 of builds and of agents. `neomoon-pueue` on the host is `pueue` with its configuration (`neomoon-pueue status`),
-and your own Pueue is not touched. Group `builds` has one place, set at each start; `agents` is made with one place and paused, as
+and your own Pueue is not touched. Group `builds` has one place, set at each start (more until then: `neomoon-pueue parallel --group builds 3`); `agents` is made with one place and paused, as
 its agents are only counted yet. Of the builds that wait, those you start on the host come before the roles'. After a restart, a crash or a boot the waiting tasks are still there and a group is paused only if it
 was before; what ran is ended and not run again. Who reaches the socket runs any command as you: it lies with the state and the log
 of tasks in `~/.local/state/neomoon-v2/state/pueue` (0700, no network port), and a 2.0 sandbox with a mount that overlaps that `state`
@@ -895,8 +895,8 @@ neomoon-pueue start --group builds
 ```
 
 A task there is a place, never the build: killing one stops no build, and a place that is lost is asked for again within 5 minutes.
-To stop a build, stop its command. What lets one build run is the lock `~/claude/.services/locks/build.lock`, which `neom-turn` takes
-once its place has come. When the queue is down or has 50 builds in it, or the host has not answered for 5 minutes, it says so and
+To stop a build, stop its command. Builds with a place share the lock `~/claude/.services/locks/build.lock`; one that goes by the
+lock alone has it for itself. When the queue is down or has 50 builds in it, or the host has not answered for 5 minutes, it says so and
 goes by the lock alone, also during a pause; on a host without 2.0 it always goes by the lock. From a container or a sandbox the place is asked
 for by a request of kind `build` to the host service, which carries a ticket's name and no command. A role can keep the place, or the
 lock, for as long as it likes: the queue orders those who ask, it does not stop one who does not.

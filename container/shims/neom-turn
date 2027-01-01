@@ -3,13 +3,13 @@
 
   neom-turn -- <command> [<argument> ...]
 
-One build runs at a time on a host. The command runs in the place of this program, below neomoon-track where that is
+One build runs at a time on a host, or as many as its queue has places for. The command runs in the place of this program, below neomoon-track where that is
 beside it: so the board shows the build and what it waits for, and its output and exit code are its own. Inside another
 turn it runs at once. While it waits, a line on stderr says for whose builds, a new one when that changes, and the
 last when its turn has come.
 
-Pueue on the host gives the order and the pause, and the file locks/build.lock lets one build run: only this program
-takes it, after its place has come. Where the queue does not answer, the lock alone is waited for.
+Pueue on the host gives the order, the pause and how many run. Builds with a place share the file locks/build.lock; where
+the queue does not answer, a build waits until it has that lock for itself.
 
 On the host, for the queue:
   neom-turn ask <ticket>     put the ticket into the queue, unless it is there; prints the tickets before it
@@ -233,21 +233,22 @@ def take_turn():
     fcntl.flock(mine, fcntl.LOCK_EX)
     lock = os.open("build.lock", os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644, dir_fd=locks)
     keep(ticket, builds)
-    waited = False
+    waited, how = False, fcntl.LOCK_EX
     try:
         waited = wait_for_place(ticket, inside=who != "host")
+        how = fcntl.LOCK_SH
     except Refused as why:
         if str(why) != NO_QUEUE:
             say(f"{why}: goes by the lock alone")
     for _ in range(10):  # the build before it may be ending
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, how | fcntl.LOCK_NB)
             break
         except BlockingIOError:
             time.sleep(0.1)
     else:
         say("waits for the build that runs")
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        fcntl.flock(lock, how)
         waited = True
     if waited:
         say("builds now")

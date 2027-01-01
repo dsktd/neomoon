@@ -1,4 +1,4 @@
-"""container/shims/neom-turn: never two builds, never a build that waits for itself, and nothing a role wrote reaches the
+"""container/shims/neom-turn: no more builds than the queue has places for, never a build that waits for itself, and nothing a role wrote reaches the
 shell of the host's queue."""
 
 import json
@@ -43,14 +43,19 @@ class Turn(unittest.TestCase):
         out, err = build.communicate(timeout=30)
         return build.returncode, out, err
 
-    def test_one_at_a_time_also_past_the_queue(self):
+    def test_as_many_as_have_a_place_and_one_alone_past_the_queue(self):
         log = self.home / "log"
-        script = f"echo in >>{log}; sleep 0.5; echo out >>{log}"
+        script = f"echo in >>{log}; sleep 1; echo out >>{log}"
         without = {"PATH": os.environ["PATH"], "CLAUDE_ROLE": "mechanic"}  # and no host that answers
-        builds = [self.start("--", "sh", "-c", script, **env) for env in ({}, without, {})]
-        for build in builds:
-            build.communicate(timeout=30)
-        self.assertEqual(log.read_text().split(), ["in", "out"] * 3)
+        for envs, seen in (
+            (({}, {}), ["in", "in", "out", "out"]),
+            ((without, without), ["in", "out"] * 2),
+            (({}, without), ["in", "out"] * 2),
+        ):
+            log.unlink(missing_ok=True)
+            for build in [self.start("--", "sh", "-c", script, **env) for env in envs]:
+                build.communicate(timeout=30)
+            self.assertEqual(log.read_text().split(), seen)
 
     def test_the_command_is_as_it_would_be_alone(self):
         self.assertEqual(self.turn("--", "sh", "-c", "echo a; echo b >&2; exit 37"), (37, "a\n", "b\n"))
