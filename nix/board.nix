@@ -20,14 +20,17 @@ let
     set -eu
     # Every role can write in the folder above, and a link there would show the page any folder of the home: what counts is
     # what is mounted here by now
-    while read -r _ _ _ from at _; do [ "$at" != ${folder} ] || mounted=$from; done </proc/self/mountinfo
-    case ''${mounted-} in
-    */context/backlog) ;;
-    *)
-      echo "${folder} is no folder but leads to ''${mounted-nothing}: put the folder itself there" >&2
-      exit 1
-      ;;
-    esac
+    declare -A mounted
+    while read -r _ _ _ from at _; do mounted[$at]=$from; done </proc/self/mountinfo
+    for folder; do
+      case ''${mounted[$folder]-} in
+      */context/"''${folder#${context}/}") ;;
+      *)
+        echo "$folder is no folder but leads to ''${mounted[$folder]-nothing}: put the folder itself there" >&2
+        exit 1
+        ;;
+      esac
+    done
     [ -e ${folder}/config.yml ] || echo "$(<${../container/board.yml})" >${folder}/config.yml
 
     ${board}/bin/backlog browser --no-open --non-interactive --host 127.0.0.1 --port ${port} 3<&- 4<&- &
@@ -48,11 +51,29 @@ let
   '';
   # Not systemd's own walls: for a user's unit it goes on without the one around the network where it cannot make it
   serve = pkgs.writeShellScript "neomoon-board-walls" ''
+    set -euf
     ${pkgs.coreutils}/bin/mkdir -p ${folder}
+    # The projects, as Backlog.md writes them into the board's settings: each a folder beside it, with a board of its own.
+    # Every role can write there too, so nothing else is taken
+    folders=(${folder})
+    if [ -f ${folder}/config.yml ]; then
+      while read -r key names || [ "$key" ]; do
+        [ "$key" = projects: ] || continue
+        for name in ''${names//[][\"\',]/ }; do
+          if [[ ! $name =~ ^\./[A-Za-z0-9_-]+$ ]]; then
+            echo "${folder}/config.yml: the project $name is no folder beside the board's" >&2
+            exit 1
+          fi
+          folders+=("${context}/''${name#./}/backlog")
+        done
+      done <${folder}/config.yml
+    fi
+    binds=()
+    for folder in "''${folders[@]}"; do binds+=(--bind "$folder" "$folder"); done
     exec ${pkgs.bubblewrap}/bin/bwrap --unshare-all --unshare-user --disable-userns --die-with-parent --new-session \
       --clearenv --setenv HOME /tmp --setenv BACKLOG_CWD ${context} \
       --ro-bind /nix/store /nix/store --proc /proc --dev /dev --tmpfs /tmp \
-      --bind ${folder} ${folder} --remount-ro / --chdir ${context} ${inside}
+      "''${binds[@]}" --remount-ro / --chdir ${context} ${inside} "''${folders[@]}"
   '';
 in
 {

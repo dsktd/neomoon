@@ -155,5 +155,32 @@ pkgs.testers.runNixOSTest {
         machine.execute(f"curl -s -m 5 {page}/api/tasks")
         machine.wait_until_succeeds("journalctl _UID=1000 | grep 'is no folder but leads to /home/me/private'", timeout=60)
         assert user("ls -A ${home}/private") == ""
+        user(f"rm {folder}")
+        user(f"mv {folder}.away {folder}")
+
+    with subtest("two projects are on one page, each in a folder of its own, and no other folder is a project"):
+        context = "${home}/claude/context"
+        for name, prefix in (("neomoon", "task"), ("wow", "wow")):
+            user(f"mkdir -p {context}/{name}/backlog")
+            user(f"sed 's/^task_prefix:.*/task_prefix: {prefix}/; s/^project_name:.*/project_name: {name}/; w {context}/{name}/backlog/config.yml' {folder}/config.yml")
+        user("backlog workspace add neomoon wow")
+        user("backlog --project wow task create two -s Ideas")
+        user("systemctl --user restart neomoon-board.service")
+        listed = f"curl -sf -m 60 {page}/api/workspace"
+        machine.wait_until_succeeds(f"{listed} | grep -q wow", timeout=180)
+        machine.succeed(f"curl -sf '{page}/projects/wow/api/tasks' | grep -q WOW-1")
+        main = machine.succeed("pgrep -x bun").strip()
+        assert machine.succeed(f"ls -A /proc/{main}/root{context}").split() == ["backlog", "neomoon", "wow"]
+
+        user("systemctl --user stop neomoon-board.service")
+        user(f"mv {context}/wow {context}/wow.away")
+        user("mkdir -p ${home}/private/backlog")
+        user(f"ln -s ${home}/private {context}/wow")
+        machine.execute(f"curl -s -m 5 {page}/api/workspace")
+        machine.wait_until_succeeds("journalctl _UID=1000 | grep 'wow/backlog is no folder but leads to /home/me/private/backlog'", timeout=60)
+        user("systemctl --user stop neomoon-board.service")
+        user(f"sed -i 's|./wow|../../private|' {folder}/config.yml")
+        machine.execute(f"curl -s -m 5 {page}/api/workspace")
+        machine.wait_until_succeeds("journalctl _UID=1000 | grep 'the project ../../private is no folder beside'", timeout=60)
   '';
 }
