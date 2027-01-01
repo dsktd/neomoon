@@ -588,7 +588,7 @@ def gateway(base):
     boxes, logs = chats()
     rw += logs
     ro += ours("approve/requests", "tasks/records", "docs", "remote-run", "signin", "emacs/next", "downloads/files", "editor")
-    ro += [bus, stage]
+    ro += [bus, stage, *ours("status")]  # status: whether what carries the phone's link is up (devlog.go)
     for file in (SERVICES / "proxy/root.crt", SERVICES / "identities/roles.json"):
         ro += [file] if file.exists() else []
     # what the container would start on the way back; the other two are written from the host

@@ -650,6 +650,9 @@ class Gateway(WithPackages):
         for name, shown in {"design": 1, "trial": 1, "shared": 1, "secrets": 0, "_tools/other": 0, ".private": 0}.items():
             self.assertEqual(ro.count(str(self.claude / name)), shown, name)
 
+    def test_it_sees_whether_the_phones_link_is_up(self):
+        self.assertIn(str(self.svc / "status"), self.made()["ro"])
+
     def test_it_can_make_no_service_for_the_managers_container(self):
         (self.svc / "box").mkdir()
         box = {"box": {"chat": "@root/.services/box/sock"}}
