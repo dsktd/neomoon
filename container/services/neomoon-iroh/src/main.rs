@@ -25,8 +25,9 @@
 //! tunnel socket behind a line naming the device, which the gateway trusts instead of a key. On
 //! `neomoon/1` (NEOMOON_ALPN) one connection carries any number of streams, each opened with the
 //! line `neomoon 1 <target>` and answered `ok` or `no <reason>`: `gateway` goes the same way, a
-//! service its line lists (`+name`) to that service's own socket `<name>.sock` in the proxy's
-//! `fwd/` directory, nothing else anywhere (allow.rs, `target`). `allowed` is read again for
+//! service with a socket `<name>.sock` in the proxy's `fwd/all/` there, whatever its line says, one
+//! its line lists (`+name`) to that service's own socket in `fwd/`, nothing else anywhere
+//! (allow.rs, `target`). `allowed` is read again for
 //! every stream and every few seconds while a connection is open, so a changed or removed line
 //! ends that connection. Nothing else is reachable through this node, but for pairing (pair.rs):
 //! any node may send one pairing code, which adds it to `allowed` when the code is good.
@@ -38,14 +39,14 @@
 //!   neomoon-iroh connect <port>[=<service>] ...  the client's end of the tunnel (client.rs)
 //!   neomoon-iroh act deny <id>          deny a permission prompt once, then exit (client.rs)
 //!   neomoon-iroh forward add|del <device> <service>   list or unlist a service (`+name`) on a device
-//!   neomoon-iroh forward list [<device>]              what each device may reach besides the gateway
+//!   neomoon-iroh forward list [<device>]              the services that each device's line lists
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
     io::Write,
     net::SocketAddr,
-    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::{FileTypeExt, OpenOptionsExt},
     path::{Path, PathBuf},
     str::FromStr,
     sync::{Arc, Mutex},
@@ -275,10 +276,19 @@ async fn stream(
             .map_err(|_| anyhow!("no target within 5 s"))??
     };
     let entry = ctx.allowed.device(id);
-    let target = entry.as_ref().map_or(Target::Refuse, |e| e.target(&name));
+    let every = |name: &str| ctx.fwd.join("all").join(format!("{name}.sock"));
+    // what is no socket, a link too, is for nobody
+    let all =
+        |name: &str| fs::symlink_metadata(every(name)).is_ok_and(|m| m.file_type().is_socket());
+    let target = entry
+        .as_ref()
+        .map_or(Target::Refuse, |e| e.target(&name, all));
     let sock = match (&target, &entry) {
         (Target::Gateway, Some(e)) => gateway(&ctx.gateway, &e.device).await,
         (Target::Service(s), _) => UnixStream::connect(ctx.fwd.join(format!("{s}.sock")))
+            .await
+            .with_context(|| format!("service {s}")),
+        (Target::Every(s), _) => UnixStream::connect(every(s))
             .await
             .with_context(|| format!("service {s}")),
         _ => Err(anyhow!("{name:?} refused")),

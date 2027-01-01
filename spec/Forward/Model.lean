@@ -7,7 +7,8 @@ node, its device, its flags and the services (`+name` words) it may reach beside
 line with a word the parser does not know is ignored, and a node's entry is its first line that
 parses. A stream comes on the old ALPN (dumbpipe's, which names no target and is the gateway's) or
 on `neomoon/1` with a target name; it goes to the gateway's socket, to the socket of one service in
-the proxy's `fwd/` directory, or nowhere. A connection keeps the entry it was opened with, and its
+the proxy's `fwd/` directory, to one in its `fwd/all/`, which holds those for every node with an
+entry, or nowhere. A connection keeps the entry it was opened with, and its
 watcher, on each tick, closes it when the node's entry in the file is no longer that one.
 
 Names are lists of characters (so the kernel can evaluate them); node ids are numbers.
@@ -81,20 +82,25 @@ def lookup (file : List Raw) (n : Node) : Option Line :=
 inductive Target where
   | gateway
   | service (s : Name)
+  /-- A service that every node with an entry may reach. -/
+  | every (s : Name)
   | refuse
 deriving DecidableEq, Repr
 
-/-- `Entry::target`: where a stream of the line's node that asks for `name` goes. -/
-def Line.target (l : Line) (name : Name) : Target :=
+/-- `Entry::target`: where a stream of the line's node that asks for `name` goes, when `all` are the
+names of the sockets in `fwd/all/`. -/
+def Line.target (l : Line) (all : List Name) (name : Name) : Target :=
   if name = gateway then .gateway
-  else if serviceName name && name ∈ l.services then .service name
+  else if serviceName name = false then .refuse
+  else if name ∈ all then .every name
+  else if name ∈ l.services then .service name
   else .refuse
 
 /-- `allow::target`. -/
-def target (file : List Raw) (n : Node) (name : Name) : Target :=
+def target (all : List Name) (file : List Raw) (n : Node) (name : Name) : Target :=
   match lookup file n with
   | none => .refuse
-  | some l => l.target name
+  | some l => l.target all name
 
 /-- What a stream starts with. -/
 inductive Ask where
@@ -104,30 +110,32 @@ inductive Ask where
   | neomoon (name : Name)
 deriving DecidableEq, Repr
 
-/-- What the server dials: the gateway's tunnel socket, or a socket of the proxy's `fwd/`. There is
-no other kind of address: no TCP, no path a client names. -/
+/-- What the server dials: the gateway's tunnel socket, or a socket of the proxy's `fwd/` or of its
+`fwd/all/`. There is no other kind of address: no TCP, no path a client names. -/
 inductive Addr where
   | gatewaySock
   | fwd (s : Name)
+  | fwdAll (s : Name)
 deriving DecidableEq, Repr
 
 /-- A server: where a stream goes, what it dials for that, when the watcher keeps a connection
 open, and what a pairing makes of the file. -/
 structure Impl where
-  route : List Raw → Node → Ask → Target
+  route : List Name → List Raw → Node → Ask → Target
   dial : Target → Option Addr
   /-- Keep a connection of the node, opened with this entry, open under the file? -/
   keep : List Raw → Node → Line → Bool
   /-- The file after the node pairs as the device with the flags. -/
   pair : List Raw → Node → Name → List Name → List Raw
 
-def route (file : List Raw) (n : Node) : Ask → Target
-  | .dumbpipe => target file n gateway
-  | .neomoon name => target file n name
+def route (all : List Name) (file : List Raw) (n : Node) : Ask → Target
+  | .dumbpipe => target all file n gateway
+  | .neomoon name => target all file n name
 
 def dial : Target → Option Addr
   | .gateway => some .gatewaySock
   | .service s => some (.fwd s)
+  | .every s => some (.fwdAll s)
   | .refuse => none
 
 /-- A line `pair::allow` keeps when node `n` pairs as device `d`: one of another node and another

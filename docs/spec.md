@@ -165,33 +165,37 @@ are what the theorems are for, and `test_takers_of_a_void_lease_have_one_winner`
 The third model, with the same files (`Model`, `Spec`, `Verified`, `Proofs/Target`, `Controls`,
 `Vectors`), of what a stream of a remote client may reach over iroh (tracker 642):
 `container/services/neomoon-iroh`, `allow.rs` (an `allowed` line with its `+service` words,
-`target`) and `serve` of `main.rs` (the ALPNs, the dial, the watcher), and `pair::allow`. The test
+`target`; `all` are the names of the sockets in `fwd/all/`) and `serve` of `main.rs` (the ALPNs,
+the dial, the watcher), and `pair::allow`. The test
 `allow::tests::traces_of_the_lean_model_replay` there replays `tests/contract/forward-traces.json`
 through `parse_line` and `target`.
 
 1. `OnlyListed`: a stream reaches a service only when it asked for it by name on `neomoon/1` and
    the node's entry lists it.
 2. `GatewayOnlyByDefault`: a node with no entry reaches nothing; one whose entry lists no service
-   reaches the gateway or nothing.
+   reaches the gateway or nothing when nothing is for every node.
 3. `OldAlpnGatewayOnly`: a stream on dumbpipe's ALPN goes to the gateway when the node has an
    entry, else nowhere, whatever the entry lists.
-4. `DialIsNameOnly`: what is dialed is the gateway's socket for the gateway, the `fwd/` socket of
-   the very name asked for (a good service name), and nothing for a refusal. An address has no
+4. `DialIsNameOnly`: what is dialed is the gateway's socket for the gateway, the `fwd/` or `fwd/all/`
+   socket of the very name asked for (a good service name), and nothing for a refusal. An address has no
    other form: no TCP, nothing else from the client.
 5. `RevokeWithinTick`: whatever is written to `allowed` and when, after the watcher's next tick a
    connection still open has the entry the file now gives its node.
 6. `PairResets`: a pairing gives the node the device with the pairing's flags and no service, and
    leaves no other node that device.
+7. `EveryEntry`: a service with a socket in `fwd/all/` is reached exactly when a node that has an
+   entry asks for it by its name, whatever the entry lists.
 
 The controls: `routeAny` (serves any good name to an allowed node) fails (1) and (2),
 `dumbpipeOpen` (the old ALPN without the allowlist) (3), `dialShared` (every service through one
-socket, the proxy's) (4), `keepDevice` (a watcher that compares only the device and its flags) (5)
-and `pairAppends` (a pairing that leaves the node's old line first) (6).
+socket, the proxy's) (4), `keepDevice` (a watcher that compares only the device and its flags) (5),
+`pairAppends` (a pairing that leaves the node's old line first) (6) and `everyOpen` (what is for every
+node, without the allowlist) (7).
 
-Holds if: (1) to (4) hold if the server calls `target` with the name of the stream's line (or
+Holds if: (1) to (4) and (7) hold if the server calls `target` with the name of the stream's line (or
 `gateway` on the old ALPN) and dials only what `Target` names, which `stream` of `main.rs` does;
-that the socket `fwd/<name>.sock` serves only that service is the proxy's (step 3), not the
-model's. (5) holds if the watcher ticks (every 5 s) and the connection's entry is compared whole,
+that the socket `fwd/<name>.sock` serves only that service is the proxy's (step 3), and one in
+`fwd/all/` its app's, not the model's. (5) holds if the watcher ticks (every 5 s) and the connection's entry is compared whole,
 services included; between an edit and the tick a stream already open goes on, but a new stream
 reads the file again, so it follows the edit at once. (6) holds if the device name and flags of
 the pairing are good, which `redeem` checks. Left out: the wire (the line, its length, its

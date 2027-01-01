@@ -15,6 +15,8 @@ namespace Forward.Vectors
 structure Trace where
   name : String
   lines : List (Node × List String)
+  /-- The names of the sockets in `fwd/all/`. -/
+  all : List String := []
   asks : List (Node × String)
 
 def traces : List Trace :=
@@ -42,7 +44,12 @@ def traces : List Trace :=
      lines := [(0, ["a234567890123456789012345678901b", "+a234567890123456789012345678901b"]),
        (1, ["a234567890123456789012345678901bc"]),
        (2, ["tab", "+a234567890123456789012345678901bc"])],
-     asks := [(0, "a234567890123456789012345678901b"), (1, "gateway"), (2, "gateway")] }]
+     asks := [(0, "a234567890123456789012345678901b"), (1, "gateway"), (2, "gateway")] },
+   { name := "a service for every node is for each that has an entry, listed or not",
+     lines := [(0, ["phone", "readonly"]), (1, ["laptop", "+board", "+graphs"]), (2, ["pad", "+Bad"])],
+     all := ["board", "gateway", "Bad", "../x"],
+     asks := [(0, "board"), (0, "graphs"), (0, "gateway"), (0, "Bad"), (0, "../x"), (1, "board"),
+       (1, "graphs"), (2, "board"), (3, "board"), (3, "gateway")] }]
 
 def str (n : Name) : String := String.ofList n
 
@@ -61,15 +68,17 @@ def lineJson (r : Raw) : String :=
 def targetStr : Target → String
   | .gateway => "gateway"
   | .service s => "service " ++ str s
+  | .every s => "every " ++ str s
   | .refuse => "refuse"
 
 def traceJson (t : Trace) : String :=
   let file : List Raw := t.lines.map fun (n, ws) => ⟨n, ws.map String.toList⟩
   let asks := t.asks.map fun (n, name) =>
     s!"\{\"node\": {n}, \"name\": {quote name}, \"target\": " ++
-      quote (targetStr (target file n name.toList)) ++ "}"
+      quote (targetStr (target (t.all.map String.toList) file n name.toList)) ++ "}"
   "    {\"name\": \"" ++ t.name ++ "\",\n      \"lines\": [\n        " ++
-    ",\n        ".intercalate (file.map lineJson) ++ "],\n      \"asks\": [\n        " ++
+    ",\n        ".intercalate (file.map lineJson) ++ "],\n      \"all\": [" ++
+    ", ".intercalate (t.all.map quote) ++ "],\n      \"asks\": [\n        " ++
     ",\n        ".intercalate asks ++ "]}"
 
 def json : String :=

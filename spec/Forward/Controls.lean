@@ -17,12 +17,13 @@ def plain : List Raw := [⟨0, [dev]⟩]
 
 /-- Serves any good service name to a node that has an entry, listed or not. -/
 def routeAny : Impl :=
-  { server with route := fun file n a => match a with
-    | .neomoon s => if (lookup file n).isSome && serviceName s then .service s else route file n a
-    | .dumbpipe => route file n a }
+  { server with route := fun all file n a => match a with
+    | .neomoon s =>
+      if (lookup file n).isSome && serviceName s then .service s else route all file n a
+    | .dumbpipe => route all file n a }
 
 theorem onlyListed : ¬ OnlyListed routeAny := fun h => by
-  have := (h plain 0 (.neomoon svc) svc (by decide)).2
+  have := (h [] plain 0 (.neomoon svc) svc (by decide)).2
   obtain ⟨l, hl, hs⟩ := this
   have : l = ⟨0, dev, [], []⟩ := by
     have e : lookup plain 0 = some ⟨0, dev, [], []⟩ := by decide
@@ -30,17 +31,17 @@ theorem onlyListed : ¬ OnlyListed routeAny := fun h => by
   subst this; simp at hs
 
 theorem gatewayOnlyByDefault : ¬ GatewayOnlyByDefault routeAny := fun h => by
-  have := (h plain 0 (.neomoon svc)).2 ⟨0, dev, [], []⟩ (by decide) rfl
+  have := (h [] plain 0 (.neomoon svc)).2 ⟨0, dev, [], []⟩ (by decide) rfl rfl
   revert this; decide
 
 /-- Gives dumbpipe's ALPN the gateway without asking the allowlist (no Gate). -/
 def dumbpipeOpen : Impl :=
-  { server with route := fun file n a => match a with
+  { server with route := fun all file n a => match a with
     | .dumbpipe => .gateway
-    | .neomoon s => route file n (.neomoon s) }
+    | .neomoon s => route all file n (.neomoon s) }
 
 theorem oldAlpnGatewayOnly : ¬ OldAlpnGatewayOnly dumbpipeOpen := fun h => by
-  have := h [] 0
+  have := h [] [] 0
   revert this; decide
 
 /-- Dials one shared socket for every service (the proxy's, which serves them all). -/
@@ -50,9 +51,10 @@ def dialShared : Impl :=
     | t => dial t }
 
 theorem dialIsNameOnly : ¬ DialIsNameOnly dialShared := fun h => by
-  rcases h granted 0 (.neomoon svc) (.fwd ['p']) (by decide) with ⟨h1, _⟩ | ⟨s, hs, ha, _⟩
+  rcases h [] granted 0 (.neomoon svc) (.fwd ['p']) (by decide) with ⟨h1, _⟩ | ⟨s, hs | hs, ha, _⟩
   · cases h1
   · cases hs; cases ha
+  · cases hs
 
 /-- A watcher that only looks at the device's name and flags, not its services. -/
 def keepDevice : Impl :=
@@ -68,6 +70,16 @@ def pairAppends : Impl :=
 
 theorem pairResets : ¬ PairResets pairAppends := fun h => by
   have := (h granted 0 dev [] (by decide) (by simp)).1
+  revert this; decide
+
+/-- Serves what is for every node before it asks the allowlist. -/
+def everyOpen : Impl :=
+  { server with route := fun all file n a => match a with
+    | .neomoon s => if serviceName s && s ∈ all then .every s else route all file n a
+    | .dumbpipe => route all file n a }
+
+theorem everyEntry : ¬ EveryEntry everyOpen := fun h => by
+  have := ((h [svc] [] 0 (.neomoon svc) svc).1 (by decide)).2.2.2
   revert this; decide
 
 end Forward.Control

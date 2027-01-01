@@ -2,9 +2,9 @@
 //! network (spec/Forward/ is the model, tests/contract/forward-traces.json its vectors).
 //!
 //! A line is `<node id> <device> [flags] [+service ...]`: the device's rights, then the services
-//! it may reach besides the gateway (tracker 642). A line with a word this binary does not know is
-//! ignored, so an older binary refuses a node whose line names a service (it reads `+graphs` as an
-//! unknown flag): a rollback fails closed.
+//! it may reach besides the gateway (tracker 642) and those that every allowed node may. A line with
+//! a word this binary does not know is ignored, so an older binary refuses a node whose line names a
+//! service (it reads `+graphs` as an unknown flag): a rollback fails closed.
 
 use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, path::Path, str::FromStr};
 
@@ -30,6 +30,8 @@ pub enum Target {
     Gateway,
     /// The service's own socket in the proxy's `fwd/` directory, by its name alone.
     Service(String),
+    /// The same in `fwd/all/`, whose services are for every allowed node.
+    Every(String),
     Refuse,
 }
 
@@ -56,11 +58,16 @@ impl Entry {
         self.device.split(' ').next().unwrap_or(&self.device)
     }
 
-    /// Where a stream that asks for NAME goes.
-    pub fn target(&self, name: &str) -> Target {
+    /// Where a stream that asks for NAME goes. ALL is asked of a good service name only: whether
+    /// that one is for every allowed node. It comes before the line, which may still list it.
+    pub fn target(&self, name: &str, all: impl FnOnce(&str) -> bool) -> Target {
         if name == GATEWAY {
             Target::Gateway
-        } else if service_name(name) && self.services.iter().any(|s| s == name) {
+        } else if !service_name(name) {
+            Target::Refuse
+        } else if all(name) {
+            Target::Every(name.to_owned())
+        } else if self.services.iter().any(|s| s == name) {
             Target::Service(name.to_owned())
         } else {
             Target::Refuse
@@ -179,9 +186,11 @@ mod tests {
     use super::*;
     use iroh::SecretKey;
 
-    /// Where a stream of NODE that asks for NAME goes, by the allowlist TEXT.
-    fn target(text: &str, node: &EndpointId, name: &str) -> Target {
-        lookup(text, node, |_, _| {}).map_or(Target::Refuse, |e| e.target(name))
+    /// Where a stream of NODE that asks for NAME goes, by the allowlist TEXT, when ALL are for
+    /// every node.
+    fn target(text: &str, all: &[&str], node: &EndpointId, name: &str) -> Target {
+        lookup(text, node, |_, _| {})
+            .map_or(Target::Refuse, |e| e.target(name, |s| all.contains(&s)))
     }
 
     fn node(i: u8) -> EndpointId {
@@ -260,21 +269,21 @@ mod tests {
     fn a_node_reaches_the_gateway_and_its_listed_services_only() {
         let (a, b) = (node(0), node(1));
         let text = format!("{a} laptop +graphs\n{b} tab\n{a} laptop +design\n");
-        assert_eq!(target(&text, &a, "gateway"), Target::Gateway);
+        assert_eq!(target(&text, &[], &a, "gateway"), Target::Gateway);
         assert_eq!(
-            target(&text, &a, "graphs"),
+            target(&text, &[], &a, "graphs"),
             Target::Service("graphs".into())
         );
         assert_eq!(
-            target(&text, &a, "design"),
+            target(&text, &[], &a, "design"),
             Target::Refuse,
             "the first line counts"
         );
-        assert_eq!(target(&text, &b, "graphs"), Target::Refuse);
-        assert_eq!(target(&text, &b, "gateway"), Target::Gateway);
-        assert_eq!(target(&text, &node(2), "gateway"), Target::Refuse);
+        assert_eq!(target(&text, &[], &b, "graphs"), Target::Refuse);
+        assert_eq!(target(&text, &[], &b, "gateway"), Target::Gateway);
+        assert_eq!(target(&text, &[], &node(2), "gateway"), Target::Refuse);
         for bad in ["", "Graphs", "../graphs", "graphs.sock", "graphs/x"] {
-            assert_eq!(target(&text, &a, bad), Target::Refuse, "{bad:?}");
+            assert_eq!(target(&text, &[], &a, bad), Target::Refuse, "{bad:?}");
         }
     }
 
@@ -319,11 +328,18 @@ mod tests {
                 text.push_str(&line);
                 text.push('\n');
             }
+            let all: Vec<&str> = t["all"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap())
+                .collect();
             for q in t["asks"].as_array().unwrap() {
                 let want = q["target"].as_str().unwrap();
-                let got = match target(&text, &id(&q["node"]), q["name"].as_str().unwrap()) {
+                let got = match target(&text, &all, &id(&q["node"]), q["name"].as_str().unwrap()) {
                     Target::Gateway => "gateway".to_owned(),
                     Target::Service(s) => format!("service {s}"),
+                    Target::Every(s) => format!("every {s}"),
                     Target::Refuse => "refuse".to_owned(),
                 };
                 assert_eq!(got, want, "{name}: {q}");

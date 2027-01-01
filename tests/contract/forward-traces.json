@@ -5,6 +5,7 @@
       "lines": [
         {"node": 0, "words": ["neomoon-phone"], "parsed": {"device": "neomoon-phone -", "services": []}},
         {"node": 1, "words": ["laptop", "readonly", "alarms"], "parsed": {"device": "laptop readonly,alarms", "services": []}}],
+      "all": [],
       "asks": [
         {"node": 0, "name": "gateway", "target": "gateway"},
         {"node": 0, "name": "graphs", "target": "refuse"},
@@ -15,6 +16,7 @@
       "lines": [
         {"node": 0, "words": ["laptop", "+graphs", "secrets", "+design", "approve"], "parsed": {"device": "laptop secrets,approve", "services": ["graphs", "design"]}},
         {"node": 1, "words": ["tab", "+graphs"], "parsed": {"device": "tab -", "services": ["graphs"]}}],
+      "all": [],
       "asks": [
         {"node": 0, "name": "gateway", "target": "gateway"},
         {"node": 0, "name": "graphs", "target": "service graphs"},
@@ -33,6 +35,7 @@
         {"node": 5, "words": ["Laptop"], "parsed": null},
         {"node": 6, "words": [], "parsed": null},
         {"node": 7, "words": ["ok", "+a_b-9", "+0"], "parsed": {"device": "ok -", "services": ["a_b-9", "0"]}}],
+      "all": [],
       "asks": [
         {"node": 0, "name": "gateway", "target": "refuse"},
         {"node": 1, "name": "gateway", "target": "refuse"},
@@ -47,6 +50,7 @@
     {"name": "a target name is only ever a listed service's",
       "lines": [
         {"node": 0, "words": ["laptop", "+graphs"], "parsed": {"device": "laptop -", "services": ["graphs"]}}],
+      "all": [],
       "asks": [
         {"node": 0, "name": "", "target": "refuse"},
         {"node": 0, "name": "Graphs", "target": "refuse"},
@@ -62,6 +66,7 @@
         {"node": 0, "words": ["bad", "+Nope"], "parsed": null},
         {"node": 0, "words": ["laptop", "+graphs"], "parsed": {"device": "laptop -", "services": ["graphs"]}},
         {"node": 0, "words": ["laptop", "+design"], "parsed": {"device": "laptop -", "services": ["design"]}}],
+      "all": [],
       "asks": [
         {"node": 0, "name": "graphs", "target": "service graphs"},
         {"node": 0, "name": "design", "target": "refuse"},
@@ -71,8 +76,26 @@
         {"node": 0, "words": ["a234567890123456789012345678901b", "+a234567890123456789012345678901b"], "parsed": {"device": "a234567890123456789012345678901b -", "services": ["a234567890123456789012345678901b"]}},
         {"node": 1, "words": ["a234567890123456789012345678901bc"], "parsed": null},
         {"node": 2, "words": ["tab", "+a234567890123456789012345678901bc"], "parsed": null}],
+      "all": [],
       "asks": [
         {"node": 0, "name": "a234567890123456789012345678901b", "target": "service a234567890123456789012345678901b"},
         {"node": 1, "name": "gateway", "target": "refuse"},
-        {"node": 2, "name": "gateway", "target": "refuse"}]}]
+        {"node": 2, "name": "gateway", "target": "refuse"}]},
+    {"name": "a service for every node is for each that has an entry, listed or not",
+      "lines": [
+        {"node": 0, "words": ["phone", "readonly"], "parsed": {"device": "phone readonly", "services": []}},
+        {"node": 1, "words": ["laptop", "+board", "+graphs"], "parsed": {"device": "laptop -", "services": ["board", "graphs"]}},
+        {"node": 2, "words": ["pad", "+Bad"], "parsed": null}],
+      "all": ["board", "gateway", "Bad", "../x"],
+      "asks": [
+        {"node": 0, "name": "board", "target": "every board"},
+        {"node": 0, "name": "graphs", "target": "refuse"},
+        {"node": 0, "name": "gateway", "target": "gateway"},
+        {"node": 0, "name": "Bad", "target": "refuse"},
+        {"node": 0, "name": "../x", "target": "refuse"},
+        {"node": 1, "name": "board", "target": "every board"},
+        {"node": 1, "name": "graphs", "target": "service graphs"},
+        {"node": 2, "name": "board", "target": "refuse"},
+        {"node": 3, "name": "board", "target": "refuse"},
+        {"node": 3, "name": "gateway", "target": "refuse"}]}]
 }

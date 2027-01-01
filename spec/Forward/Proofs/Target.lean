@@ -10,55 +10,30 @@ theorem lookup_parse {file n l} (h : lookup file n = some l) : l.node = n := by
   simpa using this
 
 theorem onlyListed : OnlyListed server := by
-  intro file n a s h
-  cases a with
-  | dumbpipe =>
-    simp only [server, route, target, Line.target] at h
-    split at h <;> simp_all
-  | neomoon name =>
-    simp only [server, route, target, Line.target] at h
-    split at h
-    · simp at h
-    · rename_i l hl
-      split at h
-      · simp at h
-      · split at h
-        · simp at h; grind
-        · simp at h
+  intro all file n a s h
+  cases a <;> simp only [server, route, target, Line.target] at h <;> grind
+
+theorem everyEntry : EveryEntry server := by
+  intro all file n a s
+  have hg : serviceName gateway = false := by decide
+  cases a <;> simp only [server, route, target, Line.target] <;> cases lookup file n <;> grind
 
 theorem gatewayOnlyByDefault : GatewayOnlyByDefault server := by
-  intro file n a
+  intro all file n a
   constructor
   · intro h
     cases a <;> simp [server, route, target, h]
-  · intro l hl hs
-    cases a <;> simp [server, route, target, hl, Line.target, hs] <;> grind
+  · intro l hl hs ha
+    cases a <;> simp only [server, route, target, hl, Line.target, hs, ha] <;> grind
 
 theorem oldAlpnGatewayOnly : OldAlpnGatewayOnly server := by
-  intro file n
+  intro all file n
   simp only [server, route, target]
   split <;> simp_all [Line.target]
 
 theorem dialIsNameOnly : DialIsNameOnly server := by
-  intro file n a addr h
-  simp only [server] at *
-  cases a with
-  | dumbpipe =>
-    simp only [route, target, Line.target] at *
-    split at h <;> simp_all [dial]
-  | neomoon name =>
-    simp only [route, target, Line.target] at *
-    split at h
-    · simp [dial] at h
-    · split at h
-      · simp_all [dial]
-      · split at h
-        · rename_i hv
-          simp [dial] at h
-          right
-          refine ⟨name, h.symm, rfl, ?_⟩
-          simp_all
-        · simp [dial] at h
+  intro all file n a addr h
+  cases a <;> simp only [server, route, target, Line.target] at * <;> grind [dial]
 
 theorem revokeWithinTick : RevokeWithinTick server := by
   intro c es l h
