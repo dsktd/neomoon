@@ -1,5 +1,6 @@
-"""bin/neom-board-fill: the tracker's items as cards, and a board that has cards of its own stays as it is."""
+"""bin/neom-board-fill: the tracker's items as cards, a board that has cards of its own stays as it is, and the switch to it."""
 
+import os
 import subprocess
 import tempfile
 import unittest
@@ -25,7 +26,8 @@ The text.
 *** NEXT Paint it
 :PROPERTIES:
 :ID: 2
-:BRIEF: paint
+:BRIEF: paint, twice
+:GO: t
 :END:
 ** DONE Old
 CLOSED: [2020-01-01 Wed 10:00]
@@ -43,8 +45,19 @@ class Fill(unittest.TestCase):
 
     def fill(self, text=TRACKER):
         self.tracker.write_text(text)
-        asked = [FILL, "--needs-you", "1", "--tracker", self.tracker, "--board", self.board]
-        return subprocess.run(asked, capture_output=True, text=True)
+        return self.run_it()
+
+    def run_it(self, *more):
+        """PATH has the made up commands of a test first."""
+        bin = self.tracker.parent / "bin"
+        asked = [FILL, "--needs-you", "1", "--context", self.tracker.parent, *more]
+        return subprocess.run(asked, env=os.environ | {"PATH": f"{bin}:{os.environ['PATH']}"}, capture_output=True, text=True)
+
+    def command(self, name, script):
+        file = self.tracker.parent / "bin" / name
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(f"#!/bin/sh\n{script}\n")
+        file.chmod(0o755)
 
     def cards(self):
         return sorted(str(path.relative_to(self.board)) for path in self.board.glob("*/*.md"))
@@ -64,7 +77,12 @@ class Fill(unittest.TestCase):
             self.assertIn(line, one.splitlines())
         self.assertIn("The text.\n- - -\n", one)  # a rule would end the card's head
         self.assertLess(one.index("the first"), one.index("the second\n- a point of it"))
-        for line in ('parent_task_id: "TASK-1"', "ordinal: 1000", 'brief: "paint"', 'labels: ["repo:launcher", "next"]'):
+        for line in (
+            'parent_task_id: "TASK-1"',
+            "ordinal: 1000",
+            'references: ["brief:paint%2C twice"]',
+            'labels: ["repo:launcher", "next", "now"]',
+        ):
             self.assertIn(line, two.splitlines())
 
     def test_a_second_fill_follows_the_tracker_and_says_that_it_is_a_copy(self):
@@ -79,6 +97,29 @@ class Fill(unittest.TestCase):
         (self.board / "tasks/task-9 - Mine.md").touch()
         self.assertNotEqual(self.fill().returncode, 0)
         self.assertEqual(self.cards(), ["tasks/task-9 - Mine.md"])
+
+    def test_the_switch_leaves_a_link_and_an_old_list_that_no_one_writes(self):
+        self.command("backlog", "")
+        item = '{"id": 1, "state": "WAIT", "order": null, "title": "%s"}'
+        # one that reads the cards otherwise than the list
+        self.command("tracker", f"""[ -L "$TRACKER_FILE" ] && echo '[{item % "b"}]' || echo '[{item % "a"}]'""")
+        self.fill()
+        done = self.run_it("--switch")
+        self.assertIn("#1 title: 'a', as a card 'b'", done.stderr)
+        self.assertEqual((done.returncode, self.tracker.is_symlink()), (1, False))
+        self.command("tracker", f"echo '[{item % 'a'}]'")
+        for _ in range(2):
+            self.assertEqual(self.run_it("--switch").returncode, 0)
+        history = self.tracker.with_name("tracker-history.org")
+        self.assertEqual(os.readlink(self.tracker), history.name)
+        self.assertEqual((history.read_text(), history.stat().st_mode & 0o777), (TRACKER, 0o444))
+        self.assertIn('project_name: "Neomoon"', (self.board / "config.yml").read_text())
+        (self.board / "tasks/task-9 - Mine.md").touch()
+        cards = self.cards()
+        for more in ((), ("--switch",)):
+            self.run_it(*more)
+            self.assertEqual(self.cards(), cards)
+        self.assertEqual(self.run_it().returncode, 1)
 
 
 if __name__ == "__main__":

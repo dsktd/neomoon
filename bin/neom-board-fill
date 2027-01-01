@@ -1,27 +1,38 @@
 #!/usr/bin/env python3
-"""Fill the board (docs/operating.md, "The board") with a copy of the tracker.
+"""Fill the board (docs/operating.md, "The board") with a copy of the tracker, or make it the tracker.
 
-neom-board-fill [--needs-you 17,18] [--tracker FILE ...] [--board DIR]
+neom-board-fill [--needs-you 17,18] [--switch] [--context DIR]
 
 The cards of ~/claude/context/backlog become those of ~/claude/context/tracker.org and archive.org, with their numbers,
 notes and parents. What was changed on the board since the last fill is lost, which the name it gets there says. It
 refuses a board with cards of its own. An item that waits (WAIT) goes to Ideas with the label `wait`, or to "Needs you" if
 --needs-you names it; NEXT goes to Ideas with the label `next`, its order kept. Times are read in this machine's zone.
+
+With --switch the cards are the items from then on. It fills the board a last time, while no one can write the tracker,
+compares what `tracker` says of both, and only when that is the same puts a link in the place of tracker.org, by which
+every program knows: `tracker` goes on with the cards, and one from before the board refuses to read or write. The old list
+stays as tracker-history.org, read only. Run again, it does what is left to do. The way back is
+`mv tracker-history.org tracker.org`, without what was changed on the board since.
 """
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 CONTEXT = Path.home() / "claude/context"
 CONFIG = Path(__file__).resolve().parents[1] / "container/board.yml"
 COPY = "COPY of the tracker, changes here are lost"
+HISTORY = "tracker-history.org"
 
 HEADING = re.compile(r"^(\*+) +(.*)$")
 HEAD = re.compile(r"^(?:(TODO|NEXT|DOING|WAIT|DONE|DROP) +)?(?:\[#([A-Z])\] +)?(.*?)(?:[ \t]+:([\w@#%:]+):)?[ \t]*$")
@@ -31,9 +42,8 @@ PRIORITY = {"A": "high", "B": "medium", "C": "low"}
 COLUMNS = {"DONE": "Done", "DROP": "Done", "DOING": "Running"}  # the others are Ideas
 LABELS = {"DROP": "dropped", "WAIT": "wait", "NEXT": "next"}
 OLD_DAYS = 14  # closed longer ago than this: off the board, in completed/
-# Backlog.md does not know these and keeps them as they are
-EXTRA = ("BRIEF", "AGENT", "MODEL", "GO", "WORKSPACE", "QUEUE", "ORDER")
-KNOWN = {"ID", "CREATED", "OWNER", "MILESTONE", *EXTRA}
+# a field of the card, a label or its place; each other property is a reference `name:value`
+KNOWN = {"ID", "CREATED", "OWNER", "MILESTONE", "GO", "ORDER"}
 
 
 def dedent(lines):
@@ -135,6 +145,11 @@ def guard(text):
     return re.sub(r"(?m)^[ \t]*---[ \t]*$", "- - -", text)
 
 
+def reference(key, value):
+    """As container/tracker/src/board.rs reads it: the command that writes the cards splits such a list at commas."""
+    return f"{key.lower()}:{value.replace('%', '%25').replace(',', '%2C')}"
+
+
 def scalar(value):
     """JSON is YAML too, but for some control characters."""
     return re.sub("[\x7f-\x9f\u2028\u2029]", lambda found: "\\u%04x" % ord(found[0]), json.dumps(value, ensure_ascii=False))
@@ -155,9 +170,12 @@ def card(item, place, milestones, needs_you):
     if times:
         front["updated_date"] = max(times)
     front["labels"] = [f"repo:{item['repo']}", *item["tags"], *([LABELS[state]] if state in LABELS else [])]
+    front["labels"] += ["now"] if "GO" in props else []
     if props.get("MILESTONE"):
         front["milestone"] = milestones[props["MILESTONE"]]
     front["dependencies"] = []
+    if more := [reference(key, value) for key, value in props.items() if key not in KNOWN and value]:
+        front["references"] = more
     if item["parent"]:
         front["parent_task_id"] = f"TASK-{item['parent']}"
     if item["priority"] in PRIORITY:
@@ -166,11 +184,6 @@ def card(item, place, milestones, needs_you):
         front["ordinal"] = place
     if closed:
         front["workflow_history"] = [{"at": utc(closed), "status": "Done"}]
-        front["closed"] = utc(closed)
-    front["org_state"] = state
-    front |= {key.lower(): props[key] for key in EXTRA if key in props}
-    if more := {key: value for key, value in props.items() if key not in KNOWN}:
-        front["org_properties"] = more
     if item["other"]:
         when = front.get("updated_date") or front.get("created_date", "")
         notes.append((when, "Other logbook lines:\n" + "\n".join(item["other"])))
@@ -229,17 +242,101 @@ def fill(board, files):
             path.unlink()
 
 
-def main():
-    asked = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    asked.add_argument("--needs-you", default="", metavar="IDS", type=lambda ids: set(filter(None, ids.split(","))))
-    asked.add_argument("--tracker", nargs="+", type=Path, default=[CONTEXT / "tracker.org", CONTEXT / "archive.org"])
-    asked.add_argument("--board", type=Path, default=CONTEXT / "backlog")
-    asked = asked.parse_args()
-    items = [item for path in asked.tracker if path.exists() for item in parse(path)]
+def read(context):
+    """The items of tracker.org and archive.org."""
+    items = [item for name in ("tracker.org", "archive.org") if (context / name).exists() for item in parse(context / name)]
     ids = [item["id"] for item in items]
     if not ids or len(set(ids)) < len(ids) or not all(ident.isdigit() for ident in ids):
         sys.exit("no items, or some without a number of their own: nothing is changed")
-    fill(asked.board, convert(items, asked.needs_you or set()))
+    return items
+
+
+@contextlib.contextmanager
+def held(tracker):
+    """The lock that `tracker` takes to write the file."""
+    with open(os.open(f"{tracker}.lock", os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW, 0o644), "a") as lock:
+        for _ in range(100):
+            with contextlib.suppress(BlockingIOError):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                yield
+                return
+            time.sleep(0.1)
+    sys.exit(f"{tracker} is being written for 10 s now: nothing is changed, try again")
+
+
+def listed(tracker):
+    """What `tracker` says of each item in the file, or on the board beside the link in its place."""
+    done = subprocess.run(["tracker", "list"], env=os.environ | {"TRACKER_FILE": str(tracker)}, capture_output=True, text=True)
+    if done.returncode:
+        sys.exit(
+            f"{done.stderr.strip()}\nnothing is switched: this `tracker` may be from before the board, and needs a restart"
+        )
+    items = json.loads(done.stdout)
+    queue = sorted(
+        (item for item in items if item["state"] == "NEXT"), key=lambda item: (item["order"] or sys.maxsize, item["id"])
+    )
+    for place, item in enumerate(queue, 1):  # a number between others is as good as the next
+        item["order"] = place
+    return {item["id"]: item for item in items}
+
+
+def differences(context, files):
+    """What `tracker` says otherwise of the cards in FILES than of the file they are made from."""
+    with tempfile.TemporaryDirectory() as folder:
+        fill(Path(folder, "backlog"), files)
+        Path(folder, "tracker.org").symlink_to(HISTORY)
+        new = listed(Path(folder, "tracker.org"))
+    old = listed(context / "tracker.org")
+    wrong = [
+        f"#{ident} {key}: {value!r}, as a card {new.get(ident, {}).get(key)!r}"
+        for ident, item in old.items()
+        for key, value in item.items()
+        if new.get(ident, {}).get(key) != value
+    ]
+    return wrong
+
+
+def switch(context, needs_you):
+    tracker, history, board = context / "tracker.org", context / HISTORY, context / "backlog"
+    if not shutil.which("backlog"):
+        sys.exit("no command `backlog` here, which writes the cards: nothing is changed")
+    with held(tracker):
+        if not tracker.is_symlink():
+            if history.exists() and not history.samefile(tracker):
+                sys.exit(f"{history} is there from before: put it elsewhere first, nothing is changed")
+            files = convert(read(context), needs_you)
+            if wrong := differences(context, files):
+                sys.exit("\n".join([*wrong[:20], f"{len(wrong)} differences: nothing is switched"]))
+            fill(board, files)
+            if not history.exists():
+                os.link(tracker, history)
+            link = context / f".tracker.{os.getpid()}"
+            link.symlink_to(HISTORY)
+            os.replace(link, tracker)
+        for path in (history, context / "archive.org"):
+            if path.exists():
+                path.chmod(0o444)
+        config = board / "config.yml"
+        text = config.read_text()
+        if f"project_name: {scalar(COPY)}" in text:  # in place: the page has the file mounted with its folder
+            new = config.with_name(".config.new")
+            new.write_text(CONFIG.read_text())
+            os.replace(new, config)
+    print(f"the cards in {board} are the items now; the old list is {history}")
+
+
+def main():
+    asked = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    asked.add_argument("--needs-you", default="", metavar="IDS", type=lambda ids: set(filter(None, ids.split(","))))
+    asked.add_argument("--switch", action="store_true")
+    asked.add_argument("--context", type=Path, default=CONTEXT)
+    asked = asked.parse_args()
+    if asked.switch:
+        return switch(asked.context, asked.needs_you or set())
+    if (asked.context / "tracker.org").is_symlink():
+        sys.exit("the board is the tracker now: nothing is changed")
+    items = read(asked.context)
+    fill(asked.context / "backlog", convert(items, asked.needs_you or set()))
     print(f"{len(items)} items are on the board")
 
 

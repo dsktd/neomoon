@@ -56,7 +56,7 @@ let
 in
 {
   options.programs.neomoon.board = {
-    enable = lib.mkEnableOption "the board, a page with a card for each piece of work (Backlog.md over ~/claude/context/backlog), at http://127.0.0.1:<port>. Until it replaces the tracker it is a try-out. It has no sign-in: every program on this host can read and change the cards";
+    enable = lib.mkEnableOption "the board, a page with a card for each piece of work (Backlog.md over ~/claude/context/backlog), at http://127.0.0.1:<port>. It is a copy of the tracker until `neom-board-fill --switch` makes it the tracker. It has no sign-in: every program on this host can read and change the cards";
     port = lib.mkOption {
       type = lib.types.port;
       default = 6421;

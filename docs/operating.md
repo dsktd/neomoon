@@ -759,15 +759,34 @@ programs.neomoon.board.enable = true;   # `port`, 6421 by default
 
 The board is a page with a card for each piece of work, in the columns Ideas, Needs you, Ready, Running and Done:
 `http://127.0.0.1:6421` in a browser on the host. It is Backlog.md (the flake's package `board`, built from source with
-`nix/board.patch`) over the files in `~/claude/context/backlog`, which is made when it is missing. It is off by default:
-until it replaces the tracker it is a try-out, and `tracker.org` stays the list. This fills it with a copy of the tracker, from
-a role that can write the folder:
+`nix/board.patch`) over the files in `~/claude/context/backlog`, which is made when it is missing. It is off by default.
+Until the switch below, `tracker.org` is the list and the board is a try-out. This fills it with a copy of the tracker, from a
+role that can write the folder:
 
 ```sh
 neom-board-fill    # again for a fresh copy: what was changed on the board since is lost
 ```
 
 The page's name then says that it is a copy. A board with cards of its own is refused.
+
+The switch makes the cards the items, for `tracker`, the editor and every service:
+
+```sh
+neom-board-fill --switch --needs-you 17,18    # those of the waiting items that wait for you
+```
+
+Every container and session has to run a build that knows the board by then: the switch says so when its own `tracker` does
+not. It fills the board a last time, compares what `tracker` says of every item before and after, and changes nothing
+when that differs. Then `tracker.org` is a link to `tracker-history.org`, the old list, which is read only, as is `archive.org`. By
+the link each program knows where the items are; a `tracker` from before refuses it, so nothing is written to the old list.
+Cut off, run it again. The way back is `mv tracker-history.org tracker.org` and `chmod u+w tracker.org archive.org` in
+`~/claude/context`: what was changed since the switch is then on the cards alone, and a new switch is refused until
+`backlog` is put elsewhere.
+
+`tracker` names the columns and labels by its states: `TODO` is Ideas, `NEXT` the label `next` in Ideas or Ready (in the
+order of the column), `WAIT` Needs you, or Ideas with the label `wait`, `DOING` Running, `DONE` Done, and `DROP` Done with the label
+`dropped`. The label `now` is go-now. A card in Ready without `next` is `TODO` with the tag `ready`: nothing starts it. The
+owner is the assignee, and the brief, agent and model are references (`agent:researcher`).
 
 systemd holds the port (`neomoon-board.socket`), and the first visit starts `neomoon-board.service` (`nix/board.nix`). The
 service sees that folder and the Nix store and nothing else of the host, has no network but a loopback of its own, and gets
@@ -779,10 +798,12 @@ anything (`frame-ancestors 'none'`, and a check of `Host` and `Origin`). But eve
 and change the cards there, as can each role that reaches the port. A card with a picture from another site has your browser
 fetch it.
 
-On 2.0 each role that can write `~/claude/context` has the command `backlog`, which works on the same files wherever it is
-called (`backlog task list --json`, `backlog task edit 12 -s Running`; `--help` has them all); the page shows the change at
-once. Of two that write the same card at the same moment one is refused with "is being modified by another process" and exit
-code 1, with nothing written: try again. Roles reach the page itself as the host service `board` ("Services on the host").
+Every role has the command `backlog` (`backlog task list --json`, `backlog task edit 12 -s Running`; `--help` has them all),
+and the page shows its change at once. On 2.0 it works on the same files wherever it is called, for a role that can write
+`~/claude/context`; in a container of 1.0 use `tracker`, or put `BACKLOG_CWD=~/claude/context` before it. Of two that write
+the same card at the same moment one is refused with "is being modified by another process" and exit code 1, with nothing
+written: try again, as `tracker` does by itself for 15 s. Roles reach the page itself as the host service `board`
+("Services on the host").
 Roles get both from their next `neom container restart` with a generation that has them.
 
 `journalctl --user -u neomoon-board` says why it does not start. `enable = false` and a switch takes the page away; the

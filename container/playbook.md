@@ -67,7 +67,7 @@ What you read stays in your context, and every later step pays for it again.
 
 - Search first (`grep -n`), then read the lines around the hit; a whole file only when you need all of it. Do not
   read again what you have read and no one has changed.
-- The tracker by query: `tracker show <id>`, `tracker list state NEXT`, never the whole `tracker.org`. Of a log or a
+- The tracker by query: `tracker show <id>`, `tracker list state NEXT`, never all its files. Of a log or a
   `.jsonl` the end or the matching lines.
 - A search over many files or a long log goes to an agent on a small model that returns the answer with its places,
   not the text.
