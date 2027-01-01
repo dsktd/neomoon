@@ -509,12 +509,12 @@ in
     };
     remote = {
       gateway.enable = lib.mkEnableOption "the remote Neomoon's gateway (the neomoon-gateway service in the editor's container): the host config key remote.gateway, which removes its `disabled` marker and starts it at every start of that container. Off writes nothing: the marker stays as `neom device add|del` or the user left it";
-      iroh.enable = lib.mkEnableOption "the iroh node (the neomoon-iroh service in the Manager's container, docs/iroh-tunnel.md) for remote clients on no shared network: the host config key remote.iroh, which removes its `disabled` marker at every start of that container. Off writes nothing. Its `allowed` lines stay the user's";
+      iroh.enable = lib.mkEnableOption "the iroh node (the neomoon-iroh service, docs/iroh-tunnel.md) for remote clients on no shared network: the host config key remote.iroh, which removes its `disabled` marker at every start of that container. Off writes nothing. Its `allowed` lines stay the user's";
       iroh.port = lib.mkOption {
         type = lib.types.nullOr (lib.types.ints.between 1 65535);
         default = null;
         example = 47614;
-        description = "UDP port of the iroh node's direct path on the LAN (docs/iroh-tunnel.md): the host config key remote.iroh_port. The launcher relays it from every IPv4 interface to the port after it in the Manager's container, which the node binds, and the host service writes the host's current LAN addresses for the node to offer, so it follows the network. It listens on every network the machine joins, and the host's firewall must allow it. null opens nothing";
+        description = "UDP port of the iroh node's direct path on the LAN (docs/iroh-tunnel.md): the host config key remote.iroh_port. It leads to the node from every IPv4 interface: 2.0's sandbox holds it, or the host service relays it to the port after it in the Manager's container. The host service writes the host's current LAN addresses for the node to offer, so it follows the network. It listens on every network the machine joins, and the host's firewall must allow it. null opens nothing";
       };
       apk = {
         enable = lib.mkEnableOption "the phone APK of this host: the flake's package `apk` is built with the home generation, and activation signs it and publishes it into the gateway's apk/ directory, which serves it to paired phones as a runtime update. x86_64 only";

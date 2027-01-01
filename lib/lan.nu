@@ -1,6 +1,6 @@
 # The phone's direct LAN path to the iroh node (docs/iroh-tunnel.md): with the host config key
-# remote.iroh_port, the launcher relays that UDP port from every interface and the host service
-# writes the host's LAN addresses where the node reads them.
+# remote.iroh_port, that UDP port leads to the node from every interface (a relay of lib/ports.nu, or
+# 2.0's sandbox) and the host service writes the host's LAN addresses where the node reads them.
 
 use hostcfg.nu
 

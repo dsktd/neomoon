@@ -177,5 +177,23 @@ def main [] {
     assert equal (ports $sb "ports heal claude-mechanic") ["5000:5000/tcp: not running"]
     print "ok   a role without live mounts gets the relays of the host services and no others"
 
+    # The iroh node's port: the container's until 2.0 runs the node, whose sandbox then holds it, and again once it is given back.
+    # A relay that an older launcher saved for it does not count
+    {remote: {iroh_port: 47614}, ports: [{host: 8443, container: 8443, scope: lan}]} | to json | save -f ($sb.dir | path join config.json)
+    {port: [{host: 47614, container: 47615, proto: udp, from: container, scope: lan}]} | to toml | save -f ($sb.dir | path join neomoon.toml)
+    let node = $sb.env.HOME | path join claude .services neomoon-iroh
+    mkdir $node
+    let specs = {|| ports $sb "ports list claude-manager" | get spec }
+    assert equal (do $specs) ["8443:8443/tcp" "47614:47615/udp"]
+    assert ("47614:47615/udp: not running" in (ports $sb "ports heal claude-manager"))
+    assert str contains (calls $sb systemd-run | last) "inbound udp 47614 47615 0.0.0.0"
+    "2.0\n" | save ($node | path join only)
+    assert equal (do $specs) ["8443:8443/tcp"]
+    rm ($sb.env.FAKE_STATE | path join "claude-port-claude-manager-in-udp-47614-47615.service")
+    assert ("47614:47615/udp: not running" not-in (ports $sb "ports heal claude-manager"))
+    rm ($node | path join only)
+    assert ("47614:47615/udp: not running" in (ports $sb "ports heal claude-manager"))
+    print "ok   the iroh node's port is relayed unless 2.0 runs the node"
+
     rm -rf $sb.dir
 }

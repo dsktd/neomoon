@@ -3,6 +3,8 @@ use hostcfg.nu
 use homuncfg.nu
 use roles.nu
 use mounts.nu
+use lan.nu
+use slots.nu
 
 # A relay is `from container` (the host's port reaches the container's, the
 # default) or `from host` (the container's port reaches the host's). Its
@@ -126,13 +128,21 @@ def load []: nothing -> list {
     let saved = homuncfg read port [] | each { upgrade }
     # Ports the host config declares are always there and win over a saved relay of the same unit
     let declared = declared
-    $declared | append ($saved | where {|s| (slug $s) not-in ($declared | each { slug $in }) })
+    $declared | append ($saved | where {|s| (slug $s) not-in ($declared | each { slug $in }) and not ($s | to-node) })
 }
 
-# The relays the host config declares (the Nix module's option `ports`), marked `nix`
+# The relays the host config declares, marked `nix`: the Nix module's option `ports`, and the iroh node's (lib/lan.nu),
+# which an entry of `ports` for the same port replaces. While 2.0 runs the node its sandbox has that port, and no relay may
 def declared []: nothing -> list {
-    hostcfg value ports [] | each { default tcp proto | default container from | upgrade | insert nix true }
+    let all = hostcfg value ports [] | each { default tcp proto | default container from | upgrade | insert nix true }
+    if (slots on-v2 {service: neomoon-iroh}) { return ($all | where {|p| not ($p | to-node) }) }
+    let port = lan port
+    if $port == null or ($all | any { to-node }) { return $all }
+    $all | append {host: $port, container: (lan inside $port), proto: udp, from: container, scope: lan, nix: true}
 }
+
+# Whether the relay holds the host's port of the iroh node
+def to-node []: record -> bool { $in.host == (lan port) and $in.proto == udp and $in.from == container }
 
 def refuse-declared [port: record] {
     if (slug $port) in (declared | each { slug $in }) {

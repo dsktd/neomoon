@@ -343,8 +343,7 @@ def wayland-link [] {
     }
 }
 
-# Relays every new Manager container gets: the proxy service's port (container/services/proxy/env),
-# and with remote.iroh_port set the iroh node's UDP port, from every interface (ensure-container)
+# Relays every new Manager container gets: the proxy service's port (container/services/proxy/env)
 const DEFAULT_PORTS = ["8080"]
 
 # Left by `just snap-enable`: a snapshot of ~/claude is taken before every container recreate
@@ -1051,10 +1050,6 @@ def --env ensure-container [plan: record] {
                 if $"($port):($port)/tcp" not-in $declared {
                     try { ports open-port $name $port container host } catch {|err| log warning $"port ($port): ($err.msg)" }
                 }
-            }
-            let iroh = lan port
-            if $iroh != null and not ($declared | any { ($in | str starts-with $"($iroh):") and ($in | str ends-with "/udp") }) {
-                try { ports open-port $name $"($iroh):(lan inside $iroh)/udp" container lan } catch {|err| log warning $"port ($iroh)/udp: ($err.msg)" }
             }
         }
         # A relay that cannot start is told, never fails the start; the supervisor tries again
@@ -2118,15 +2113,12 @@ def --env "main device add" [name: string, --secrets, --readonly, --alarms] {
 # the services a paired device may reach over the iroh tunnel besides the gateway: none unless listed (docs/iroh-tunnel.md)
 def --env --wrapped "main device forward" [...words: string] { group-help "device forward" $words }
 
-# run neomoon-iroh's forward command in the manager, which edits the allowed file there and has the proxy follow
+# run neomoon-iroh's forward command in the manager, which edits the allowed file and has the proxy there follow, also while 2.0 runs the node
 def iroh-forward [...args: string] {
     if not (is-running) { error make {msg: "the manager container is not running: `neom start` first"} }
     let dir = root | path join .services neomoon-iroh
-    let out = podman exec -w $dir $NAME bin/neomoon-iroh forward ...$args | complete
-    if $out.exit_code != 0 {
-        let said = $"($out.stderr)($out.stdout)" | str trim
-        error make {msg: $"($said)\nIf the iroh service has no `forward` yet: `claude-services restart neomoon-iroh` in the manager rebuilds it."}
-    }
+    let out = podman exec -w $dir $NAME neomoon-iroh forward ...$args | complete
+    if $out.exit_code != 0 { error make {msg: ($"($out.stderr)($out.stdout)" | str trim)} }
     print ($out.stdout | str trim --right)
 }
 
