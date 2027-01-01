@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::hash::BuildHasher;
 use std::hash::RandomState;
 use std::io::ErrorKind;
+use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -424,7 +425,12 @@ fn files(dir: &Path) -> Result<Vec<(PathBuf, String)>> {
             }
             match crate::existing(&path) {
                 Ok(None) => gone = true,
-                Ok(Some(file)) => found.push((path, std::io::read_to_string(file)?)),
+                // One odd byte in one card is no reason to have none of them
+                Ok(Some(mut file)) => {
+                    let mut text = Vec::new();
+                    file.read_to_end(&mut text).with_context(about)?;
+                    found.push((path, String::from_utf8_lossy(&text).into_owned()));
+                }
                 Err(e) => eprintln!("tracker: {e:#}"),
             }
         }
@@ -785,6 +791,23 @@ the second
         );
         let notes: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
         assert_eq!(notes, ["@agent: the second\n- a point", "the first"]);
+    }
+
+    #[test]
+    fn a_file_that_is_no_card_costs_no_other() {
+        let dir = std::env::temp_dir().join(format!("tracker-cards-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("tasks")).unwrap();
+        for (name, text) in [
+            ("7 - a", CARD.as_bytes()),
+            ("8 - b", b"---\nid: TASK-8\ntitle: \xff\n---\n"),
+            ("9 - c", b"---\nid: [\n---\n"),
+        ] {
+            std::fs::write(dir.join(format!("tasks/task-{name}.md")), text).unwrap();
+        }
+        let board = Board { dir };
+        let ids: Vec<u64> = board.items().unwrap().iter().map(|i| i.id).collect();
+        assert_eq!(ids, [7, 8]);
+        std::fs::remove_dir_all(&board.dir).unwrap();
     }
 
     #[test]
