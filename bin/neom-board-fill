@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""Fill the board (docs/operating.md, "The board") with a copy of the tracker.
+
+neom-board-fill [--needs-you 17,18] [--tracker FILE ...] [--board DIR]
+
+The cards of ~/claude/context/backlog become those of ~/claude/context/tracker.org and archive.org, with their numbers,
+notes and parents. What was changed on the board since the last fill is lost, which the name it gets there says. It
+refuses a board with cards of its own. An item that waits (WAIT) goes to Ideas with the label `wait`, or to "Needs you" if
+--needs-you names it; NEXT goes to Ideas with the label `next`, its order kept. Times are read in this machine's zone.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+CONTEXT = Path.home() / "claude/context"
+CONFIG = Path(__file__).resolve().parents[1] / "container/board.yml"
+COPY = "COPY of the tracker, changes here are lost"
+
+HEADING = re.compile(r"^(\*+) +(.*)$")
+HEAD = re.compile(r"^(?:(TODO|NEXT|DOING|WAIT|DONE|DROP) +)?(?:\[#([A-Z])\] +)?(.*?)(?:[ \t]+:([\w@#%:]+):)?[ \t]*$")
+PROP = re.compile(r"^[ \t]*:([^:\s]+):(?:[ \t]+(.*?))?[ \t]*$")
+NOTE = re.compile(r"^( *)- Note taken on (\[[^]]*\]) \\\\$")
+PRIORITY = {"A": "high", "B": "medium", "C": "low"}
+COLUMNS = {"DONE": "Done", "DROP": "Done", "DOING": "Running"}  # the others are Ideas
+LABELS = {"DROP": "dropped", "WAIT": "wait", "NEXT": "next"}
+OLD_DAYS = 14  # closed longer ago than this: off the board, in completed/
+# Backlog.md does not know these and keeps them as they are
+EXTRA = ("BRIEF", "AGENT", "MODEL", "GO", "WORKSPACE", "QUEUE", "ORDER")
+KNOWN = {"ID", "CREATED", "OWNER", "MILESTONE", *EXTRA}
+
+
+def dedent(lines):
+    least = min((len(line) - len(line.lstrip(" \t")) for line in lines if line.strip()), default=0)
+    return "\n".join(line[least:] for line in lines).strip("\n").rstrip()
+
+
+def drawer(lines, name):
+    """The lines of the first drawer NAME and the lines around it."""
+    start = next((n for n, line in enumerate(lines) if line.strip() == f":{name}:"), None)
+    if start is None:
+        return [], lines
+    end = next((n for n in range(start + 1, len(lines)) if lines[n].strip() == ":END:"), len(lines))
+    return lines[start + 1 : end], lines[:start] + lines[end + 1 :]
+
+
+def notes_of(lines):
+    """The notes, newest first as they stand there, and the other lines. A note runs to the next bullet at its indentation."""
+    notes, other, depth = [], [], None
+    for line in lines:
+        bullet = NOTE.match(line)
+        if bullet:
+            depth = len(bullet[1])
+            notes.append((bullet[2], []))
+        elif depth is not None and (not line.strip() or len(line) - len(line.lstrip(" ")) > depth):
+            notes[-1][1].append(line)
+        elif line.strip():
+            depth = None
+            other.append(line.strip())
+    return [(time, dedent(text)) for time, text in notes], other
+
+
+def parse(path):
+    """The items of an org file: the headings with an ID."""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    starts = [n for n, line in enumerate(lines) if HEADING.match(line)]
+    above, items = [], []
+    for start, end in zip(starts, [*starts[1:], len(lines)]):
+        stars, rest = HEADING.match(lines[start]).groups()
+        state, priority, title, tags = HEAD.match(rest).groups()
+        own, closed = lines[start + 1 : end], None
+        if own and own[0].lstrip().startswith(("CLOSED:", "SCHEDULED:", "DEADLINE:")):
+            found = re.search(r"CLOSED: (\[[^]]*\])", own.pop(0))
+            closed = found and found[1]
+        props = {}
+        if own and own[0].strip() == ":PROPERTIES:":
+            inside, own = drawer(own, "PROPERTIES")
+            props = {found[1].upper(): found[2] or "" for found in map(PROP.match, inside) if found}
+        log, own = drawer(own, "LOGBOOK")
+        notes, other = notes_of(log)
+        while above and above[-1][0] >= len(stars):
+            above.pop()
+        item = {
+            "id": props.get("ID"),
+            "state": state,
+            "priority": priority,
+            "title": title,
+            "tags": tags.split(":") if tags else [],
+            "closed": closed,
+            "props": props,
+            "notes": notes,
+            "other": other,
+            "body": dedent(own).strip(),
+            "repo": above[0][1]["title"] if above else title,
+            "parent": next((up["id"] for _, up in reversed(above) if up["id"]), None),
+        }
+        above.append((len(stars), item))
+        if item["id"]:
+            items.append(item)
+    return items
+
+
+def utc(stamp):
+    """`[2026-12-28 Mon 09:13]` in local time as `2026-12-28T14:13:00Z`."""
+    parts = stamp.strip("[]<>").split()
+    time = next((part for part in parts if ":" in part), "00:00")
+    local = datetime.strptime(f"{parts[0]} {time}", "%Y-%m-%d %H:%M").astimezone()
+    return local.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def old(item):
+    if item["state"] not in ("DONE", "DROP") or not item["closed"]:
+        return False
+    closed = datetime.strptime(utc(item["closed"]), "%Y-%m-%dT%H:%M:%SZ")
+    return (datetime.now(UTC).replace(tzinfo=None) - closed).days > OLD_DAYS
+
+
+def file_name(title):
+    """As Backlog.md names the file, cut to what a file system takes."""
+    name = re.sub(r'[<>:"/\\|?*]', "-", title)
+    name = re.sub(r"['(),!@#$%^&+=\[\]{};]", "", name)
+    name = re.sub(r"-+", "-", re.sub(r"\s+", "-", name)).strip("-") or "untitled"
+    return name.encode()[:180].decode("utf-8", "ignore")
+
+
+def guard(text):
+    """The lines that Backlog.md takes for its own marks, changed so that it does not."""
+    text = re.sub(r"<!--(?=\s*(?:SECTION|COMMENTS?|AC|DOD):)", "<!- -", text)
+    return re.sub(r"(?m)^[ \t]*---[ \t]*$", "- - -", text)
+
+
+def scalar(value):
+    """JSON is YAML too, but for some control characters."""
+    return re.sub("[\x7f-\x9f\u2028\u2029]", lambda found: "\\u%04x" % ord(found[0]), json.dumps(value, ensure_ascii=False))
+
+
+def card(item, place, milestones, needs_you):
+    props, state, closed = item["props"], item["state"], item["closed"]
+    notes = [(utc(time), text) for time, text in reversed(item["notes"]) if text.strip()]
+    times = [time for time, _ in notes] + ([utc(closed)] if closed else [])
+    front = {
+        "id": f"TASK-{item['id']}",
+        "title": item["title"],
+        "status": "Needs you" if state == "WAIT" and item["id"] in needs_you else COLUMNS.get(state, "Ideas"),
+        "assignee": [props["OWNER"]] if props.get("OWNER") else [],
+    }
+    if props.get("CREATED"):
+        front["created_date"] = utc(props["CREATED"])
+    if times:
+        front["updated_date"] = max(times)
+    front["labels"] = [f"repo:{item['repo']}", *item["tags"], *([LABELS[state]] if state in LABELS else [])]
+    if props.get("MILESTONE"):
+        front["milestone"] = milestones[props["MILESTONE"]]
+    front["dependencies"] = []
+    if item["parent"]:
+        front["parent_task_id"] = f"TASK-{item['parent']}"
+    if item["priority"] in PRIORITY:
+        front["priority"] = PRIORITY[item["priority"]]
+    if place:
+        front["ordinal"] = place
+    if closed:
+        front["workflow_history"] = [{"at": utc(closed), "status": "Done"}]
+        front["closed"] = utc(closed)
+    front["org_state"] = state
+    front |= {key.lower(): props[key] for key in EXTRA if key in props}
+    if more := {key: value for key, value in props.items() if key not in KNOWN}:
+        front["org_properties"] = more
+    if item["other"]:
+        when = front.get("updated_date") or front.get("created_date", "")
+        notes.append((when, "Other logbook lines:\n" + "\n".join(item["other"])))
+
+    text = ["---", *(f"{key}: {scalar(value)}" for key, value in front.items()), "---"]
+    if item["body"]:
+        text += ["", "## Description", "", "<!-- SECTION:DESCRIPTION:BEGIN -->", guard(item["body"])]
+        text += ["<!-- SECTION:DESCRIPTION:END -->"]
+    if notes:
+        comments = [f"created: {time}\n\n---\n\n{guard(note).strip()}\n\n---" for time, note in notes]
+        text += ["", "## Comments", "", "<!-- COMMENTS:BEGIN -->", "\n\n".join(comments), "<!-- COMMENTS:END -->"]
+    return "\n".join(text) + "\n"
+
+
+def convert(items, needs_you):
+    """The files of the board by their paths in it."""
+    names = sorted({item["props"]["MILESTONE"] for item in items if item["props"].get("MILESTONE")})
+    milestones = {name: f"m-{n}" for n, name in enumerate(names)}
+    files = {
+        f"milestones/{ident} - {file_name(name)}.md": f"---\nid: {ident}\ntitle: {scalar(name)}\n---\n\n## Description\n\nMilestone: {name}\n"
+        for name, ident in milestones.items()
+    }
+    queue = [item for item in items if item["state"] == "NEXT"]
+    queue.sort(key=lambda item: (int(item["props"].get("ORDER") or sys.maxsize), int(item["id"])))
+    places = {item["id"]: (n + 1) * 1000 for n, item in enumerate(queue)}
+    for item in items:
+        folder = "completed" if old(item) else "tasks"
+        path = f"{folder}/task-{item['id']} - {file_name(item['title'])}.md"
+        files[path] = card(item, places.get(item["id"]), milestones, needs_you)
+    return files
+
+
+def fill(board, files):
+    """Each file in its place and the others gone. The folders stay: the page's service has them mounted and watches them."""
+    folders = [board / name for name in ("tasks", "completed", "milestones")]
+    for folder in (board, *folders):
+        folder.mkdir(parents=True, exist_ok=True)
+        if folder.is_symlink():
+            sys.exit(f"{folder} is a link: remove it")
+    there = [path for folder in folders for path in folder.glob("*.md")]
+    config = board / "config.yml"
+    name = f"project_name: {scalar(COPY)}"
+    if any(path.parent.name != "milestones" for path in there) and name not in config.read_text().split("\n"):
+        sys.exit(f"{board} is no copy of the tracker: nothing is changed")
+    files = {"config.yml": re.sub("(?m)^project_name: .*$", name, CONFIG.read_text())} | files
+    new = Path(tempfile.mkdtemp(prefix=".fill-", dir=board))
+    try:
+        for path, text in files.items():
+            if not (board / path).is_file() or (board / path).read_text(encoding="utf-8") != text:
+                (new / "file").write_text(text, encoding="utf-8")
+                os.replace(new / "file", board / path)
+    finally:
+        shutil.rmtree(new)
+    for path in there:
+        if str(path.relative_to(board)) not in files:
+            path.unlink()
+
+
+def main():
+    asked = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    asked.add_argument("--needs-you", default="", metavar="IDS", type=lambda ids: set(filter(None, ids.split(","))))
+    asked.add_argument("--tracker", nargs="+", type=Path, default=[CONTEXT / "tracker.org", CONTEXT / "archive.org"])
+    asked.add_argument("--board", type=Path, default=CONTEXT / "backlog")
+    asked = asked.parse_args()
+    items = [item for path in asked.tracker if path.exists() for item in parse(path)]
+    ids = [item["id"] for item in items]
+    if not ids or len(set(ids)) < len(ids) or not all(ident.isdigit() for ident in ids):
+        sys.exit("no items, or some without a number of their own: nothing is changed")
+    fill(asked.board, convert(items, asked.needs_you or set()))
+    print(f"{len(items)} items are on the board")
+
+
+if __name__ == "__main__":
+    main()

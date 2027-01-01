@@ -751,6 +751,43 @@ Its name and pronouns are filled into its voice when the spec is made.
 The operator's guide, the playbook, the hooks and the plugin are those of the generation that made its spec, so what is merged
 holds after `neomoon-v2-add` and a restart of the role; its voice in `.services/identities` is read at each start of its session.
 
+### The board
+
+```nix
+programs.neomoon.board.enable = true;   # `port`, 6421 by default
+```
+
+The board is a page with a card for each piece of work, in the columns Ideas, Needs you, Ready, Running and Done:
+`http://127.0.0.1:6421` in a browser on the host. It is Backlog.md (the flake's package `board`, built from source with
+`nix/board.patch`) over the files in `~/claude/context/backlog`, which is made when it is missing. It is off by default:
+until it replaces the tracker it is a try-out, and `tracker.org` stays the list. This fills it with a copy of the tracker, from
+a role that can write the folder:
+
+```sh
+neom-board-fill    # again for a fresh copy: what was changed on the board since is lost
+```
+
+The page's name then says that it is a copy. A board with cards of its own is refused.
+
+systemd holds the port (`neomoon-board.socket`), and the first visit starts `neomoon-board.service` (`nix/board.nix`). The
+service sees that folder and the Nix store and nothing else of the host, has no network but a loopback of its own, and gets
+nothing of your session's environment. A link in the folder's place is refused. The program runs no other program: the
+commands that a card or the board's settings can name are taken out, and it has no `PATH`. It uses no git.
+
+The page has no sign-in. Another machine cannot reach it, and a page of another site can neither frame it nor ask it
+anything (`frame-ancestors 'none'`, and a check of `Host` and `Origin`). But every program on the host, of any user, can read
+and change the cards there, as can each role that reaches the port. A card with a picture from another site has your browser
+fetch it.
+
+On 2.0 each role that can write `~/claude/context` has the command `backlog`, which works on the same files wherever it is
+called (`backlog task list --json`, `backlog task edit 12 -s Running`; `--help` has them all); the page shows the change at
+once. Of two that write the same card at the same moment one is refused with "is being modified by another process" and exit
+code 1, with nothing written: try again. Roles reach the page itself as the host service `board` ("Services on the host").
+Roles get both from their next `neom container restart` with a generation that has them.
+
+`journalctl --user -u neomoon-board` says why it does not start. `enable = false` and a switch takes the page away; the
+cards stay. Check of the whole on a real systemd (wants KVM): `nix build .#checks.x86_64-linux.board`.
+
 ### The editor's packages
 
 With `v2Trial.enable` and `neomacs` both on, a switch also builds what 2.0's editor will run with and links it at
