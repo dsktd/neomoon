@@ -29,7 +29,7 @@ class BatchTests(unittest.TestCase):
         (self.tmp / "check").write_text(CHECK)
         (self.tmp / "sent").write_text("")
         (self.tmp / "neomoond").write_text('#!/bin/sh\necho "$@" >>"$T/sent"\n')
-        (self.tmp / "backlog").write_text('#!/bin/sh\necho "# TASK-$2 - Title of $2"\necho "Assignee: @manager"\n')
+        (self.tmp / "backlog").write_text('#!/bin/sh\ncase $2 in *-*) id=$2 ;; *) id=TASK-$2 ;; esac\necho "# $id - Title of $2"\necho "Assignee: @manager"\n')
         for name in ("check", "neomoond", "backlog"):
             (self.tmp / name).chmod(0o755)
         self.env = {**os.environ, "T": str(self.tmp), "REPO": str(self.repo), "PATH": f"{self.tmp}:{os.environ['PATH']}",
@@ -60,12 +60,12 @@ class BatchTests(unittest.TestCase):
         return self.git("rev-parse", "tested")
 
     def test_pass_moves_the_ref_and_takes_what_came_in_meanwhile(self):
-        self.merge("a", "Task: 5")
+        self.merge("a", "Task: 5, WOW-9")
         (self.tmp / "hold").touch()
         self.batch("test")
         self.assertEqual(self.passed(), self.git("rev-parse", "main"))
         self.assertEqual(self.git("log", "-1", "--format=%s", "tested^"), "late")
-        self.assertEqual(self.batch("changes", "main~5", "main"), "Title of 5\n1 other commit\n")
+        self.assertEqual(self.batch("changes", "main~5", "main"), "Title of 5\nTitle of WOW-9\n1 other commit\n")
 
     def test_the_merge_that_broke_it_is_named_and_its_owner_told_once(self):
         before = self.passed()

@@ -206,8 +206,8 @@ class LandTests(unittest.TestCase):
         from loadbin import load
 
         mod = load("neom_land", BIN.resolve())
-        commits = [("a1", "one", "why\n\nFixes: #12\nTask: 7, #8"), ("b2", "two", "no ids, mentions #99 inline")]
-        self.assertEqual(mod.tracker_ids("feature/x", commits), {"12": ("a1", "one"), "7": ("a1", "one"), "8": ("a1", "one")})
+        commits = [("a1", "one", "why\n\nFixes: #12\nTask: 7, #8, WOW-9"), ("b2", "two", "no ids, mentions #99 inline")]
+        self.assertEqual(mod.tracker_ids("feature/x", commits), {"12": ("a1", "one"), "7": ("a1", "one"), "8": ("a1", "one"), "WOW-9": ("a1", "one")})
         self.assertEqual(mod.tracker_ids("fix/45-thing", commits)["45"], ("b2", "two"))
         self.assertEqual(mod.tracker_ids("feature/x", [("c3", "s", "")]), {})
 

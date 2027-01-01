@@ -28,7 +28,8 @@ DIR = Path(os.environ.get("NEOMOON_MERGE_QUEUE") or SERVICES / "neomoon/merge-qu
 STATE = DIR / "batch.state"
 CHECKS = ("home", "board")
 LANDING = re.compile(r"plugin \d+\.\d+\.\d+")  # the commit that ends each landing (bin/neom-land)
-TASK = re.compile(r"^Task:?\s+(#?\d+(?:\s*,\s*#?\d+)*)\s*$", re.M)
+CARD = r"(?:[A-Za-z]+-)?\d+"  # 12, and of a project with its own prefix WOW-99
+TASK = re.compile(rf"^Task:?\s+(#?{CARD}(?:\s*,\s*#?{CARD})*)\s*$", re.M)
 # What says that the machine failed and no test did. Looked for outside the log that a failed build quotes
 NOT_TESTED = re.compile(r"No space left on device|lack of free disk space|cannot connect to (socket|daemon)|daemon disconnected"
                         r"|unexpected end-of-file|database .*is (busy|locked)|Cannot allocate memory|Could not resolve host"
@@ -121,16 +122,16 @@ def card(n):
         text = subprocess.run(["backlog", "task", n, "--plain"], capture_output=True, text=True, env=env, timeout=60).stdout
     except (OSError, subprocess.SubprocessError):
         text = ""
-    title = re.search(rf"^# TASK-{n} - (.*)$", text, re.M | re.I)
+    title = re.search(rf"^# (?:TASK-)?{n} - (.*)$", text, re.M | re.I)
     owner = re.search(r"Assignee: @?([^|\n]+)", text)
     return title[1].strip() if title else "", owner[1].strip() if owner else ""
 
 
 def cards(span):
-    """The commits of SPAN but the version bumps, as (subject, card numbers)."""
+    """The commits of SPAN but the version bumps, as (subject, card ids)."""
     out = git("log", "--reverse", "--format=%s%x01%b%x02", span)
     commits = [record.strip("\n").split("\x01") for record in out.split("\x02") if record.strip()]
-    return [(s, [n for m in TASK.finditer(body) for n in re.findall(r"\d+", m[1])]) for s, body in commits if not LANDING.fullmatch(s)]
+    return [(s, [n for m in TASK.finditer(body) for n in re.findall(CARD, m[1])]) for s, body in commits if not LANDING.fullmatch(s)]
 
 
 def tell(check, commit, span, tip):

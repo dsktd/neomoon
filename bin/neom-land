@@ -184,19 +184,20 @@ def bump(wt):
     run(["git", "-c", "user.name=neom-land", "-c", "user.email=neom-land@localhost", "commit", "-q", "-m", f"plugin {v}"], wt)
 
 
-TRACKER_LINE = re.compile(r"^\s*(?:Fixes|Task):?\s+#?(\d+(?:\s*,\s*#?\d+)*)\s*$", re.I | re.M)
+CARD = r"(?:[A-Za-z]+-)?\d+"  # 12, and of a project with its own prefix WOW-99
+TRACKER_LINE = re.compile(rf"^\s*(?:Fixes|Task):?\s+#?({CARD}(?:\s*,\s*#?{CARD})*)\s*$", re.I | re.M)
 BRANCH_ID = re.compile(r"^fix/(\d+)-")
 
 
 def tracker_ids(branch, commits):
     """Tracker ids a landing closes: {id: (sha, subject)} from the branch name fix/<N>-... (the last commit)
-    and `Fixes: #N` / `Task: N` lines in commit bodies. COMMITS is a list of (sha, subject, body), oldest first."""
+    and `Fixes: #N` / `Task: N` / `Task: WOW-N` lines in commit bodies. COMMITS is a list of (sha, subject, body), oldest first."""
     ids = {}
     if (m := BRANCH_ID.match(branch)) and commits:
         ids[m[1]] = commits[-1][:2]
     for sha, subject, body in commits:
         for m in TRACKER_LINE.finditer(body):
-            for n in re.findall(r"\d+", m[1]):
+            for n in re.findall(CARD, m[1]):
                 ids[n] = (sha, subject)
     return ids
 
