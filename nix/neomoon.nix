@@ -899,6 +899,8 @@ in
           };
           Install.WantedBy = [ "timers.target" ];
         };
+        # Scratch by age, cleaned by systemd's own timer. `e` only cleans a folder that is there
+        systemd.user.tmpfiles.rules = [ "e ${home}/claude/.build/in - - - 14d" ];
       })
     ]
   );

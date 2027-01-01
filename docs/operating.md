@@ -489,6 +489,9 @@ changed for 2 days and it is not locked. `git worktree remove` takes it, without
 when empty; the branch stays. Any other is listed with the reason, as are all under `_tools`, `.services`, `context` and
 `design`. Projects are never removed: `audit` lists those in which nothing changed for 60 days.
 
+Scratch goes by age, by a `systemd.user.tmpfiles` rule under the same option: what is in `~/claude/.build/in` after
+14 days.
+
 ## Snapshots
 
 ```nu

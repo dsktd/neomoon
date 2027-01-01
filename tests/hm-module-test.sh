@@ -26,6 +26,7 @@ ev() {
 	      systemd.user.sockets = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
 	      nix.settings = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = { }; };
 	      systemd.user.timers = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
+	      systemd.user.tmpfiles.rules = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ ]; };
 	      systemd.user.systemctlPath = lib.mkOption { type = lib.types.str; default = \"/bin/systemctl\"; };
 	      lib = lib.mkOption { type = lib.types.attrs; default = { }; };
 	      programs.nushell.extraConfig = lib.mkOption { type = lib.types.lines; default = \"\"; };
@@ -89,14 +90,18 @@ echo "$out" | grep -q '"allow"' && fail "the host config says allow without the 
 ok "neomoon-host and neom-follow conflict with the units' old names"
 
 out=$(ev '' '{ svc = eval.config.systemd.user.services.neomoon-clean.Service;
-	   timer = eval.config.systemd.user.timers.neomoon-clean; }') || fail "the daily clean: $out"
+	   timer = eval.config.systemd.user.timers.neomoon-clean;
+	   scratch = eval.config.systemd.user.tmpfiles.rules; }') || fail "the daily clean: $out"
 echo "$out" | grep -q '"ExecStart":"/nix/store/[^"]*/bin/python3 -I /nix/store/[^"]*-claude-disk-hygiene clean --apply"' || fail "the daily clean runs something else: $out"
 echo "$out" | grep -q '"Nice":19' || fail "the daily clean is not niced: $out"
 echo "$out" | grep -q '"IOSchedulingClass":"idle"' || fail "the daily clean has no idle IO: $out"
 echo "$out" | grep -q '"OnCalendar":"daily","Persistent":true' || fail "the daily clean is not daily and persistent: $out"
 echo "$out" | grep -q '"WantedBy":\["timers.target"\]' || fail "the daily clean's timer is not started: $out"
+echo "$out" | grep -q '"scratch":\["e /home/sample/claude/.build/in - - - 14d"\]' || fail "scratch is not aged out: $out"
 out=$(ev 'cleanup.enable = false;' 'builtins.attrNames eval.config.systemd.user.services ++ builtins.attrNames eval.config.systemd.user.timers') || fail "cleanup off: $out"
 echo "$out" | grep -q neomoon-clean && fail "cleanup.enable = false still declares the clean: $out"
+out=$(ev 'cleanup.enable = false;' 'eval.config.systemd.user.tmpfiles.rules') || fail "cleanup off: $out"
+echo "$out" | grep -q build && fail "cleanup.enable = false still ages scratch out: $out"
 ok "the daily clean is a persistent, niced user timer, on by default and off with cleanup.enable"
 
 out=$(ev 'fromStore = true; autoFollow.dotfiles = "o/d";' \
