@@ -450,12 +450,14 @@
           # The store has no git: the launcher's rev (lib/rev.nu) comes from here. A tree with no
           # commit (dirty, or a path: input) has the first 12 of its narHash, stable per content.
           rev = self.rev or ("nar-" + builtins.replaceStrings [ "/" "+" ] [ "_" "-" ] (builtins.substring 7 12 self.narHash));
+          # what people install: the source without the tools that make it (dev/)
+          source = with pkgs.lib.fileset; toSource { root = ./.; fileset = difference ./. ./dev; };
           neom = pkgs.writeShellApplication {
             name = "neom";
             runtimeInputs = deps pkgs;
             text = ''
               export NEOMOON_FLAKE=1 NEOMOON_REV=${rev} NEOMOON_RUNTIME_STORE=${runtime pkgs}
-              exec nu ${self}/run.nu "$@"
+              exec nu ${source}/run.nu "$@"
             '';
           };
         in pkgs.symlinkJoin {
