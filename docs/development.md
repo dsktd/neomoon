@@ -63,8 +63,8 @@ The service errwatch tells the mechanic when a merge has waited three hours, onc
 ## Landing gate and release check
 
 - `bin/neom-gate [<dir>] fast` is the landing gate: conflict markers, `sh -n`, py_compile, nu-check, JSON of the changed files, the old name in the editor tree, a commit that grows `container/emacs-next/` by over 30 lines net without a `Grows: <why>` line, and `dev/neomoon-next-check` (in full, byte-compile and the `tests/el-next` files, when `container/emacs-next/`, `tests/el-next/` or `tests/contract/` changed). Plain `neom-gate` adds the Python unit tests. `neom-gate flaky` sums up the `gate_excused` series of the metrics store, the failures a landing excused.
-- `bin/neom-release-check [<dir>]` runs the tests listed in `tests/release-check.list` in parallel, once, before a release. Put a test that guards a lot there; leaving one off deletes nothing.
-- `bin/neom-release` pushes the dotfiles' nixnixnix as it is; that checkout must be clean and on that branch.
+- `dev/neom-release-check [<dir>]` runs the tests listed in `dev/release-check.list` in parallel, once, before a release. Put a test that guards a lot there; leaving one off deletes nothing.
+- `dev/neom-release` pushes the dotfiles' nixnixnix as it is; that checkout must be clean and on that branch.
 
 ## The repair lease (editing the launcher checkout)
 

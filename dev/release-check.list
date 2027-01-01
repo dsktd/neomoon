@@ -1,4 +1,4 @@
-# The tests `bin/neom-release-check` runs at the end of a release's landings, before it is released.
+# The tests `dev/neom-release-check` runs at the end of a release's landings, before it is released.
 # One path per line, relative to the repository root (a .py runs with python3, a .sh with sh); # comments.
 # The landing gate runs no tests: keep this list short and to the tests that guard the most.
 tests/py/test_land.py

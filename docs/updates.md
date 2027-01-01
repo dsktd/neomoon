@@ -28,7 +28,7 @@ roll that failed twice, is not tried again by itself for the same commit
 (`~/.config/claude/sync-failed`): `neom host sync` retries by hand, in the foreground, and goes on
 where a roll stopped.
 
-**`neom release [--dry-run]`** (maintainer, the manager's container; `bin/neom-release` through the flake
+**`neom release [--dry-run]`** (maintainer, the manager's container; `dev/neom-release` through the flake
 app `release`, its tools pinned by Nix) does the whole chain: publish Neomoon (main's new commits on top
 of what is published, to origin and tangled, under the lease; never squashed, never forced),
 `just update neomoon` and a plain push of the dotfiles' nixnixnix to their origin,

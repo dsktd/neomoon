@@ -1,5 +1,5 @@
 #!/bin/sh
-# bin/neom-release dry-run: it prints the plan and pushes nothing.
+# dev/neom-release dry-run: it prints the plan and pushes nothing.
 # Run alone: sh tests/release-test.sh
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,7 +14,7 @@ for r in neomoon dotfiles; do
 done
 git -C "$tmp/neomoon" push -q origin main
 before=$(git -C "$tmp/origin.git" rev-parse main)
-out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/bin/neom-release" dry-run 2>&1) || fail "dry-run: $out"
+out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/dev/neom-release" dry-run 2>&1) || fail "dry-run: $out"
 for w in publish bump 'CI runs' publish-close; do echo "$out" | grep -q "$w" || fail "the plan lacks '$w': $out"; done
 [ "$(git -C "$tmp/origin.git" rev-parse main)" = "$before" ] || fail "dry-run pushed"
 echo "ok   neom-release dry-run: the plan, no push"
@@ -24,13 +24,13 @@ step_line() { echo "$out" | grep -E "^$1\." || true; }
 step_line 1 | grep -q 'skip' || fail "step 1 should skip: origin main has main's tree: $out"
 echo "ok   neom-release dry-run: published Neomoon is skipped"
 echo changed > "$tmp/neomoon/f"; git -C "$tmp/neomoon" commit -q -am changed
-out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/bin/neom-release" dry-run 2>&1) || fail "dry-run 2: $out"
+out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/dev/neom-release" dry-run 2>&1) || fail "dry-run 2: $out"
 step_line 1 | grep -q 'skip' && fail "step 1 must run when main's tree is not on origin: $out"
 step_line 2 | grep -q 'skip' && fail "step 2 must run without a matching pin: $out"
 echo "ok   neom-release dry-run: unpublished Neomoon is not skipped"
 # The org token file is picked up by default, and only its path is shown
 mkdir -p "$tmp/.config/gh"; echo secret-token-value > "$tmp/.config/gh/dsktd.token"
-out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/bin/neom-release" dry-run 2>&1) || fail "dry-run 3: $out"
+out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/dev/neom-release" dry-run 2>&1) || fail "dry-run 3: $out"
 echo "$out" | grep -q 'dsktd.token' || fail "the default org token file is not named: $out"
 echo "$out" | grep -q 'secret-token-value' && fail "the token was printed"
 echo "ok   neom-release dry-run: default org token"
@@ -43,7 +43,7 @@ echo one > "$g/neomoon/f"; git -C "$g/neomoon" add f; git -C "$g/neomoon" commit
 git -C "$g/neomoon" push -q origin main
 echo one > "$g/dots/f"; git -C "$g/dots" add f; git -C "$g/dots" commit -q -m one
 git -C "$g/dots" branch -m nixnixnix; git -C "$g/dots" push -q origin nixnixnix
-gcheck() { HOME="$tmp" NEOMOON_RELEASE_REPO="$g/neomoon" NEOMOON_RELEASE_DOTFILES="$g/dots" nu "$here/bin/neom-release" guard 2>&1; }
+gcheck() { HOME="$tmp" NEOMOON_RELEASE_REPO="$g/neomoon" NEOMOON_RELEASE_DOTFILES="$g/dots" nu "$here/dev/neom-release" guard 2>&1; }
 out=$(gcheck) || fail "guard refused a remote the history has: $out"
 echo "ok   neom-release guard: a published tree this history has passes"
 # somebody published work the history never had
@@ -60,7 +60,7 @@ git -C "$g/hother" add morefile; git -C "$g/hother" commit -q -m more; git -C "$
 if out=$(gcheck); then fail "guard let a Neomoon origin through that main never had: $out"; fi
 echo "$out" | grep -q 'morefile' || fail "the Neomoon refusal does not name the path: $out"
 echo "ok   neom-release guard: Neomoon origin with unknown work is refused"
-out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$g/neomoon" NEOMOON_RELEASE_DOTFILES="$g/dots" nu "$here/bin/neom-release" dry-run 2>&1) || fail "dry-run: $out"
+out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$g/neomoon" NEOMOON_RELEASE_DOTFILES="$g/dots" nu "$here/dev/neom-release" dry-run 2>&1) || fail "dry-run: $out"
 echo "$out" | grep -q 'guard' || fail "dry-run shows no guard verdict: $out"
 echo "ok   neom-release dry-run: shows the guard verdict"
 
@@ -70,7 +70,7 @@ pc() { echo "$1" > "$p/repo/f"; git -C "$p/repo" add -A; git -C "$p/repo" commit
 pc private; pc one
 squash=$(git -C "$p/repo" commit-tree 'HEAD^{tree}' -m squash); git -C "$p/repo" push -q origin "$squash:refs/heads/main"
 pc two; git -C "$p/repo" commit -q --amend --no-edit --author 'other <o@example.invalid>' --date '2026-01-02T03:04:05+02:00'; pc three
-publish() { HOME="$tmp" nu -c "source '$here/bin/neom-release'; push '$p/repo' origin (next-publish '$p/repo' (remote-head '$p/repo' origin main) main) main" 2>&1; }
+publish() { HOME="$tmp" nu -c "source '$here/dev/neom-release'; push '$p/repo' origin (next-publish '$p/repo' (remote-head '$p/repo' origin main) main) main" 2>&1; }
 subjects() { git -C "$p/remote.git" log --format=%s main | tr '\n' ' '; }
 out=$(publish) || fail "publish onto a squash: $out"
 [ "$(subjects)" = "three two squash " ] || fail "published history: $(subjects)"
@@ -94,7 +94,7 @@ jc f private; jc f one; jg branch theirs
 jg checkout -q --orphan pub; jg commit -q -m published; jg push -q origin HEAD:refs/heads/main; jg branch -f main; jg checkout -q main
 jc mine ours; jg checkout -q theirs; jc yours theirs; jg checkout -q main
 jg merge -q --allow-unrelated-histories -m join theirs
-jpublish() { HOME="$tmp" nu -c "source '$here/bin/neom-release'; push '$j/repo' origin (next-publish '$j/repo' (remote-head '$j/repo' origin main) main) main" 2>&1; }
+jpublish() { HOME="$tmp" nu -c "source '$here/dev/neom-release'; push '$j/repo' origin (next-publish '$j/repo' (remote-head '$j/repo' origin main) main) main" 2>&1; }
 out=$(jpublish) || fail "publish a join: $out"
 [ "$(git -C "$j/remote.git" log --format=%s main | sort | tr '\n' ' ')" = "join ours published theirs " ] || fail "a join published: $(git -C "$j/remote.git" log --format=%s main | tr '\n' ' ')"
 [ "$(git -C "$j/remote.git" rev-parse 'main^{tree}')" = "$(jg rev-parse 'main^{tree}')" ] || fail "the published join has another tree"
@@ -105,7 +105,7 @@ echo "ok   neom-release: a join with another host publishes none of its private 
 # an ignored file that a later commit removes would still be in the published history
 echo local.nix > "$p/repo/.gitignore"; echo secret > "$p/repo/local.nix"; git -C "$p/repo" add -f local.nix; pc leak
 git -C "$p/repo" rm -q --cached local.nix; pc removed
-out=$(HOME="$tmp" nu -c "source '$here/bin/neom-release'; leaks '$p/repo' origin main main Neomoon | get text" 2>&1) || fail "leaks: $out"
+out=$(HOME="$tmp" nu -c "source '$here/dev/neom-release'; leaks '$p/repo' origin main main Neomoon | get text" 2>&1) || fail "leaks: $out"
 echo "$out" | grep -q 'REFUSED.*local.nix' || fail "a leak in between is not seen: $out"
 echo "ok   neom-release guard: an ignored file in a commit that goes out refuses"
 
@@ -113,9 +113,9 @@ echo "ok   neom-release guard: an ignored file in a commit that goes out refuses
 echo local.nix > "$tmp/dotfiles/.gitignore"; echo secret > "$tmp/dotfiles/local.nix"
 git -C "$tmp/dotfiles" add .gitignore; git -C "$tmp/dotfiles" add -f local.nix; git -C "$tmp/dotfiles" commit -q -m leak
 git -C "$tmp/dotfiles" branch -f nixnixnix HEAD
-out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/bin/neom-release" guard 2>&1) && fail "guard passed with an ignored file: $out"
+out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/dev/neom-release" guard 2>&1) && fail "guard passed with an ignored file: $out"
 echo "$out" | grep -q 'REFUSED, nixnixnix contains ignored local files: local.nix' || fail "no leak verdict: $out"
 echo "ok   neom-release guard: an ignored file in the tree refuses"
-out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/bin/neom-release" 2>&1) && fail "released with the dotfiles on another branch: $out"
+out=$(HOME="$tmp" NEOMOON_RELEASE_REPO="$tmp/neomoon" NEOMOON_RELEASE_DOTFILES="$tmp/dotfiles" nu "$here/dev/neom-release" 2>&1) && fail "released with the dotfiles on another branch: $out"
 echo "$out" | grep -q 'dotfiles is not on nixnixnix' || fail "the wrong branch is not named: $out"
 echo "ok   neom-release: a checkout on another branch refuses"

@@ -2,7 +2,7 @@
 """Run the curated tests that guard a release.
 
 neom-release-check [<dir>]
-    Run every test listed in <dir>/tests/release-check.list (default: the current directory, a checkout
+    Run every test listed in <dir>/dev/release-check.list (default: the current directory, a checkout
     of the launcher), in parallel, one process each, and print one `<test>: failed: <last lines>` line per
     failure. Nothing else runs: the landing gate (`neom-gate fast`) runs no tests, so this is where a
     release's stack of landings is tested, once, before it is released. Edit the list to change the set;
@@ -36,7 +36,7 @@ def main(argv):
         return 0 if argv else 2
     root = Path(argv[0] if argv else ".").resolve()
     try:
-        lines = (root / "tests/release-check.list").read_text().splitlines()
+        lines = (root / "dev/release-check.list").read_text().splitlines()
     except OSError as e:
         print(f"neom-release-check: {e}", file=sys.stderr)
         return 2
