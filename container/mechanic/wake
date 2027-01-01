@@ -54,13 +54,19 @@ def manager():
     return f"heartbeat {age} s old"
 
 
+def batch():
+    """Whether what was merged is tested (docs/development.md, "Batches"); nothing where there is no checkout."""
+    tool = CHECKOUT / "dev/batch"
+    return run("python3", str(tool), "status") if tool.exists() else "no checkout"
+
+
 def forecast():
     f = json.loads((SERVICES / "usage-db/forecast.json").read_text())
     week = f["seven_day"]
     return f"{f['mode']}, {f['slots']} agent slots; week {week['used']:.0f} % used, {week['projected_at_reset']:.0f} % projected"
 
 
-for part in (notes, gauge, checkout, repairs, containers, manager, forecast):
+for part in (notes, gauge, checkout, repairs, batch, containers, manager, forecast):
     try:
         text = part()
     except (OSError, ValueError, KeyError, TypeError) as e:
