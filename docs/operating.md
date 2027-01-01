@@ -738,8 +738,8 @@ After an update that needs no command: once a new generation has proved good (te
 session that runs an older one, after the services ("A service in 2.0") and one at a time, when it is idle: no turn (a question
 to you that is open in one counts), no agent, background command, monitor or workflow, no message on its way to claude, and nothing
 written by claude for 5 minutes. One that works or rests is looked at again every minute. Each is tried once for a generation; one that
-fails goes back to the generation it ran, and the agent you talk to is told (`role-old`). Left alone are that agent itself (the
-manager: `neom restart manager`) and a role that you stopped, or put back by `neom undo` while it waited. A change of the
+fails goes back to the generation it ran, and the agent you talk to is told (`role-old`). Left alone are the manager
+(`neom restart manager`) and a role that you stopped, or put back by `neom undo` while it waited. A change of the
 configuration alone makes no generation, so it still needs `neom restart <role>`.
 
 Nothing said to a role during the restart is lost: what claude has not taken up goes to the new run. A message that it took up

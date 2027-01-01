@@ -19,7 +19,7 @@
 #     is recreated by a second sync once it has been quiet for 5 minutes (the manager: when it says so).
 #   - starts the services and the roles' sessions that 2.0 runs again on a new generation, once that has
 #     proved good (`renew`, looked for once a minute): one a tick, each tried once, a session when it is
-#     idle; not the editor slots, nor the agent that the user talks to.
+#     idle; not the editor slots, nor the manager.
 # Everything it does is a line on stdout, so in the journal: journalctl --user -u neomoon-host.
 #
 #   neom-host run          the loop
@@ -254,10 +254,10 @@ def restart-on-v2 [name: string]: nothing -> record {
     {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"restarted ($name) on 2.0" } else { $"restart of ($name) on 2.0 failed: ($back | default --empty [(last-line $r.stderr)] | str join '; ')" })}
 }
 
-# What 2.0 runs from an older generation, {name, kind, version}: services, then roles' sessions. Not the agent that the user
-# talks to: whether that may restart by itself is not decided, and it is told of an update (`update-ready`)
+# What 2.0 runs from an older generation, {name, kind, version}: services, then roles' sessions. Not the manager
+# (whether that may restart by itself is not decided, and it is told of an update: `update-ready`)
 def old-on-v2 []: nothing -> list<record> {
-    let sessions = roles on-v2 | where {|r| $r != (roles speaker) }
+    let sessions = roles on-v2 | where {|r| $r != $roles.PRIMARY }
     [...(services-on-v2 | each {|n| {name: $n, kind: service} }) ...($sessions | each {|n| {name: $n, kind: role} })]
     | where {|t| gens is-old $t } | insert version {|t| gens version $t }
 }
