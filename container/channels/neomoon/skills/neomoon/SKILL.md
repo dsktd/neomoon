@@ -1,6 +1,6 @@
 ---
 name: neomoon
-description: How to work under Neomoon, which runs Claude Code sessions as roles, in a sandbox on the host (2.0) or a rootless Podman container (1.0). Use when you are a Neomoon role or on a Neomoon host and need to get a path or port, run or reach a service, request an update, take the repair lease, land a branch, reload live Emacs code, brief a subagent, use the emacs MCP tools or the Stage, add a role, file or follow a Neomoon bug with `neom-report`, or decide what you may do alone.
+description: How to work under Neomoon, which runs Claude Code sessions as roles, in a sandbox on the host (2.0) or a rootless Podman container (1.0). Use when you are a Neomoon role or on a Neomoon host and need to get a path or port, run or reach a service, request an update, brief a subagent, use the emacs MCP tools or the Stage, add a role, file or follow a Neomoon bug with `neom-report`, or decide what you may do alone.
 ---
 
 # Working under Neomoon
@@ -123,12 +123,13 @@ This section goes when the containers go. There the manager is in `claude-manage
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | Services and the proxy, the edge, sharing, the sign-in broker, the `haiku` service, host services                                                              | [`reference/services.md`](reference/services.md)     |
 | The bus (`neom-msg`), the event log, the task list and `neomoon-task`, cmd API, wake events and the user's words, remote Neomoons, session mode, host terminal | [`reference/bus.md`](reference/bus.md)               |
-| Doctor, updating and rolls, the landing gate, the repair lease, routines, secrets, roles, `neom-report`, the mechanic's queue and takeover                     | [`reference/operations.md`](reference/operations.md) |
+| Doctor, updating and rolls, routines, secrets, roles, `neom-report`, the mechanic's queue and takeover                                                         | [`reference/operations.md`](reference/operations.md) |
 | Neomoon's Emacs (`container/emacs-next`): stable and dev slots, apps, git and emacs MCP tools, two versions side by side, Emacs flavours, the Stage, eval log  | [`reference/emacs.md`](reference/emacs.md)           |
 | What Neomoon shows: the frame, the board, the transcript, compose and ops, the inbox, fences and widgets in a reply, the phone                                 | [`reference/ui.md`](reference/ui.md)                 |
 | Error monitor, hotfix agent, errwatch, live patches and the repair wisps                                                                                       | [`reference/repair.md`](reference/repair.md)         |
 | Drawing a mock-up in Penpot, where the user declared it as a host service                                                                                      | [`reference/penpot.md`](reference/penpot.md)         |
 | Wisps and GPU effects (`neomoon-fx`, the presence apps)                                                                                                        | [`reference/wisps.md`](reference/wisps.md)           |
 
-More: the launcher's `AGENTS.md` (the index of the topic docs), `docs/development.md`,
+More: the launcher's `AGENTS.md` (the index of the topic docs),
+`docs/development.md` (changing Neomoon: landing, the repair lease, live reload),
 `docs/custom-roles.md`, `container/<role>/CLAUDE.md` (a role's own duties) and `manager/ROLES.md`.

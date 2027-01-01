@@ -51,5 +51,3 @@ An `alarm="host-message"` is a note a role on another of the user's hosts sent w
 ## Asking the Mechanic for a repair
 
 `claude-mechanic-request` asks for one and hands it the repair lease; while the lease names `mechanic`, do not edit the launcher, wait for its report.
-
-FriendSLOP work runs as your own `friendslop-dev` agents; the `cumsauce-watch` service alarms you on red CI and stale PRs.

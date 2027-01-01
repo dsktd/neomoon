@@ -37,7 +37,7 @@ flags, and the paragraphs below say what each one is for and where its tests are
 - **`neomoond session relay`** (`core/neomoond/src/session/relay.rs`): start.sh runs the manager's `claude` inside this pty relay (raw passthrough, SIGWINCH, exit status, TERM/INT/HUP forwarded; no tty means claude runs directly).
 - `tracker` (`container/tracker`, Rust, static musl, `/usr/local/bin/tracker`; usage with `tracker help`): the issue tracker, the only work queue. Where `${TRACKER_FILE:-~/claude/context/tracker.org}` is a link the items are the cards of the board beside it (`container/tracker/src/board.rs`: read from the files, written by the command `backlog`; [operating.md](operating.md), "The board"). Else it is an Org file, a heading per repo, an entry per issue with `:ID:`, `#+TODO: TODO NEXT DOING WAIT | DONE DROP`. It reads and edits that file itself (`container/tracker/src/org.rs`): a write takes an exclusive `flock` on `<file>.lock`, changes only the lines it needs and renames a temp file over the original. It waits 10 s for the lock, then fails; anything but a regular file in the place of the tracker file, and a link too in that of `archive.org`, the `.ops` file or the lock is refused, as every role can write that folder. `tracker start ID` makes the workspace `~/claude/<id>-<slug>` with a worktree per repo on `feature/<ws>` (refusing the launcher repo `homun`, `dotfiles` and `treebundel`: `NO_WORKSPACE` in `main.rs`), `tracker done ID` removes it only when every worktree is clean and merged, `tracker archive` moves entries closed over 14 days ago to `archive.org` (on the board: Clean Up in the column Done). The **burn log** is the tag `burn` with `BURN_*` properties set by `tracker set`; the manager's procedure is in `manager/CLAUDE.md`.
 - `bin/claude-registry list|show|check`: the inventory of every system the manager runs, `~/claude/.services/registry/<kind>/<name>/info` of `key: value` lines (kinds service, database, table, dashboard, schedule, alarm, role, log; required keys kind, name, owner, purpose, produces, how; `checked_by` repeatable). Tests: `tests/py/test_registry.py`.
-- `bin/neom-land <branch> [<worktree>] [wait <s>] [as <role>] [tree <run> <node>] | queue` is the merge queue onto the launcher checkout's main; the header of the script and the skill's `reference/operations.md` have the flow. A submit writes one entry to `~/claude/.services/neomoon/merge-queue/` (`NEOMOON_MERGE_QUEUE`) and waits up to `wait` seconds (default 7200); every waiting submitter tries a non-blocking flock and the holder lands all entries oldest first (lease, rebase, `bin/neom-gate fast`, a `plugin.json` bump as a commit of its own, ff-merge, release). A conflict or a failed gate leaves main and the branch as they were. Tests: `tests/py/test_land.py`.
+- `bin/neom-land <branch> [<worktree>] [wait <s>] [as <role>] [tree <run> <node>] | queue` is the merge queue onto the launcher checkout's main; the header of the script and "The repair lease" below have the flow. A submit writes one entry to `~/claude/.services/neomoon/merge-queue/` (`NEOMOON_MERGE_QUEUE`) and waits up to `wait` seconds (default 7200); every waiting submitter tries a non-blocking flock and the holder lands all entries oldest first (lease, rebase, `bin/neom-gate fast`, a `plugin.json` bump as a commit of its own, ff-merge, release). A conflict or a failed gate leaves main and the branch as they were. Tests: `tests/py/test_land.py`.
 
 `just test` (`nu tests/run.nu`; with group names, like `nu tests/run.nu ports mounts`, only those) lints every script and drives run.nu's subcommands, `container/start.sh` and `bin/claude-attach` in a throwaway HOME against `tests/fake` standing in for `podman`, `systemd-run`, `systemctl`, `git`, `claude` and `claude-update`, plus `container/services.sh` against a fake `~/claude/.services`, the `usage-db` importer, and the proxy's Caddyfile generation. `container/request-update.sh` is tested end to end with start.sh as PID 1 under `unshare -Urpf --mount-proc`. `NEOMOON_CONTAINERENV` points `host-only` at a different marker file, so the suite also runs inside the container. Run only what a change touches.
 
@@ -59,6 +59,46 @@ told once. A full disk or a silent Nix daemon is "could not test": nothing moves
 Only what is `tested` is to be installed. `dev/batch status` says where it stands, `dev/batch changes installed tested`
 what is new. State: `batch.state` and `batch.log` in the merge queue's spool.
 The service errwatch tells the mechanic when a merge has waited three hours, once a day.
+
+## Landing gate and release check
+
+- `bin/neom-gate [<dir>] fast` is the landing gate: conflict markers, `sh -n`, py_compile, nu-check, JSON of the changed files, the old name in the editor tree, a commit that grows `container/emacs-next/` by over 30 lines net without a `Grows: <why>` line, and `bin/neomoon-next-check` (in full, byte-compile and the `tests/el-next` files, when `container/emacs-next/`, `tests/el-next/` or `tests/contract/` changed). Plain `neom-gate` adds the Python unit tests. `neom-gate flaky` sums up the `gate_excused` series of the metrics store, the failures a landing excused.
+- `bin/neom-release-check [<dir>]` runs the tests listed in `tests/release-check.list` in parallel, once, before a release. Put a test that guards a lot there; leaving one off deletes nothing.
+- `bin/neom-release` pushes the dotfiles' nixnixnix as it is; that checkout must be clean and on that branch.
+
+## The repair lease (editing the launcher checkout)
+
+The launcher checkout is edited by at most one session at a time (in 1.0 the manager and the
+mechanic both commit to its `main`; on 2.0 the manager only reads it). Before editing it, run
+`python3 ~/claude/_tools/neomoon/bin/neom-lease take <role> "<what you change>" [wait <seconds>]`: it
+creates `~/claude/.services/mechanic/lease` (`{"holder","since","scope"}`) atomically and fails
+if another holder has it under 2 hours old (`wait` polls). When your change is committed run
+`neom-lease release <role>`; it deletes the lease only if it still names you, so never remove the
+file by hand. `neom-lease show` prints it. A lease older than 2 hours whose holder's heartbeat is
+stale is void and `take` replaces it. Work on a branch in your own worktree and land it with
+`python3 ~/claude/_tools/neomoon/bin/neom-land <branch> [<worktree>] [wait <seconds>] [as <role>]`: it
+queues the branch in the merge queue and waits for the result (exit 0 landed, 1 with the reason:
+`conflict`, `gate-failed`, `failed`; `neom-land queue` lists the entries), so parallel landers never
+race on a rebase. Entries land one at a time, oldest first: each takes the lease, rebases the branch onto `main`, runs `bin/neom-gate fast` on it (static checks only; it refuses a failure main's own gate does not have; a failure main has is pre-existing, one gone on a single retry is flaky, and both are recorded as `gate_excused` metrics), bumps the plugin version as a commit of its own (do not bump it on your branch), fast-forwards `main`, asks for a live sync and always releases; on a
+conflict it aborts the rebase and stops, so resolve in the worktree, re-test and run it again.
+Where the user set `programs.neomoon.hosts.<name>.commits`, main also takes in what the other hosts landed, by
+itself and within minutes (`neom-land take <host>`, run by the service `take-in`), and they take in yours: a
+commit `join <a> and <b>` on main is that. `git log main..hosts/<name>` is what has not come in yet. The mechanic of
+the host that landed last resolves a conflict (`docs/host-commits.md`). Hosts with `packages` set fetch from
+each other what one has built with Nix; root's builds only with the flake's NixOS module (`docs/host-packages.md`).
+You cannot push, so say what needs pushing (the user pushes from the host).
+
+## Live reload
+
+Landed Elisp reaches a running daemon through `live reload` (`neomoon-reload` of
+`container/emacs-next/neomoon-live.el`: the changed files in dependency order, then every view drawn
+again): in a 1.0 container call `live_reload`, then read `live_result` (state, files loaded, errors,
+milliseconds). The 2.0 operator runs `python3 /opt/neomoon/mechanic/editor reload` (`errors` prints
+the error list); the 2.0 manager asks the operator. `live reload` goes to the slots with live code; the
+stable slot takes main checked, by itself or at that `editor reload` (`bin/neomoon-promote`, `docs/emacs-next.md`). Do not
+load landed files one by one.
+
+**Editor bugs**: every Neomoon Emacs bug gets a tracker entry: `tracker add repo <repo> title "<title>" tags editor-bug,errorwatch` (`errorwatch` for those the error watch caught). When the fix lands, add a note with the commit (`tracker note <id> "<commit>: <what>"`). Close it (`tracker state <id> DONE`) only after a live check: `live_result` clean and the behaviour seen, or the focused test run in the live daemon.
 
 ## Architecture
 

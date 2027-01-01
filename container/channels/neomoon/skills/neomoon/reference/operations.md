@@ -1,4 +1,4 @@
-# Operating: doctor, updates, landing, lease, routines, roles, reports
+# Operating: doctor, updates, routines, roles, reports
 
 ## Doctor: is everything healthy?
 
@@ -61,49 +61,11 @@ brings no new code. Everything in the container ends, background jobs too, and y
 `--continue`: save your work and tell the user first. It waits up to 10 minutes for a running build
 job, so run it in the background.
 
-### Live reload
-
-Landed Elisp reaches a running daemon through `live reload` (`neomoon-reload` of
-`container/emacs-next/neomoon-live.el`: the changed files in dependency order, then every view drawn
-again): in a 1.0 container call `live_reload`, then read `live_result` (state, files loaded, errors,
-milliseconds). The 2.0 operator runs `python3 /opt/neomoon/mechanic/editor reload` (`errors` prints
-the error list); the 2.0 manager asks the operator. `live reload` goes to the slots with live code; the
-stable slot takes main checked, by itself or at that `editor reload` (`bin/neomoon-promote`, `docs/emacs-next.md`). Do not
-load landed files one by one.
-
-## Landing gate and release check
-
-- `bin/neom-gate [<dir>] fast` is the landing gate: conflict markers, `sh -n`, py_compile, nu-check, JSON of the changed files, the old name in the editor tree, a commit that grows `container/emacs-next/` by over 30 lines net without a `Grows: <why>` line, and `bin/neomoon-next-check` (in full, byte-compile and the `tests/el-next` files, when `container/emacs-next/`, `tests/el-next/` or `tests/contract/` changed). Plain `neom-gate` adds the Python unit tests. `neom-gate flaky` sums up the `gate_excused` series of the metrics store, the failures a landing excused.
-- `bin/neom-release-check [<dir>]` runs the tests listed in `tests/release-check.list` in parallel, once, before a release. Put a test that guards a lot there; leaving one off deletes nothing.
-- `bin/neom-release` pushes the dotfiles' nixnixnix as it is; that checkout must be clean and on that branch.
-
-## The repair lease (editing the launcher checkout)
-
-The launcher checkout is edited by at most one session at a time (in 1.0 the manager and the
-mechanic both commit to its `main`; on 2.0 the manager only reads it). Before editing it, run
-`python3 ~/claude/_tools/neomoon/bin/neom-lease take <role> "<what you change>" [wait <seconds>]`: it
-creates `~/claude/.services/mechanic/lease` (`{"holder","since","scope"}`) atomically and fails
-if another holder has it under 2 hours old (`wait` polls). When your change is committed run
-`neom-lease release <role>`; it deletes the lease only if it still names you, so never remove the
-file by hand. `neom-lease show` prints it. A lease older than 2 hours whose holder's heartbeat is
-stale is void and `take` replaces it. Work on a branch in your own worktree and land it with
-`python3 ~/claude/_tools/neomoon/bin/neom-land <branch> [<worktree>] [wait <seconds>] [as <role>]`: it
-queues the branch in the merge queue and waits for the result (exit 0 landed, 1 with the reason:
-`conflict`, `gate-failed`, `failed`; `neom-land queue` lists the entries), so parallel landers never
-race on a rebase. Entries land one at a time, oldest first: each takes the lease, rebases the branch onto `main`, runs `bin/neom-gate fast` on it (static checks only; it refuses a failure main's own gate does not have; a failure main has is pre-existing, one gone on a single retry is flaky, and both are recorded as `gate_excused` metrics), bumps the plugin version as a commit of its own (do not bump it on your branch), fast-forwards `main`, asks for a live sync and always releases; on a
-conflict it aborts the rebase and stops, so resolve in the worktree, re-test and run it again.
-Where the user set `programs.neomoon.hosts.<name>.commits`, main also takes in what the other hosts landed, by
-itself and within minutes (`neom-land take <host>`, run by the service `take-in`), and they take in yours: a
-commit `join <a> and <b>` on main is that. `git log main..hosts/<name>` is what has not come in yet. The mechanic of
-the host that landed last resolves a conflict (`docs/host-commits.md`). Hosts with `packages` set fetch from
-each other what one has built with Nix; root's builds only with the flake's NixOS module (`docs/host-packages.md`).
-You cannot push, so say what needs pushing (the user pushes from the host).
-
 ## Routines for any session
 
+Work on Neomoon itself (landing, the gate, the repair lease, live reload) is in its `docs/development.md`.
 The rules themselves are the playbook's. Never take `locks/build.lock` yourself.
 
-- **Editor bugs.** Every Neomoon Emacs bug gets a tracker entry: `tracker add repo <repo> title "<title>" tags editor-bug,errorwatch` (`errorwatch` for those the error watch caught). When the fix lands, add a note with the commit (`tracker note <id> "<commit>: <what>"`). Close it (`tracker state <id> DONE`) only after a live check: `live_result` clean and the behaviour seen, or the focused test run in the live daemon.
 - **The work queue.** A queued item is a prepared agent: a tracker NEXT entry with `:AGENT:` (type: implementer, researcher, triforce-lab, ...), `:BRIEF:` (the brief text, or the path of `~/claude/briefs/<id>.md`) and optional `:MODEL:`. The tracker is the one source of waiting work: Neomoon's Next view (`neomoon-board-next`) shows every NEXT entry, each with its owner (`:OWNER:`, else the manager), one line each until an agent takes one (`task: <id>` in its brief) or it turns DOING. The user opens a queued agent's brief with B (P pins the focus), orders with M-k/M-j or M-up/M-down, S marks one go-now (top of the queue and the flag `:GO:`), x drops (`docs/emacs-ui.md` and the skill's `ui.md` have the keys). They go as soon as they can: the budget governor's `budget` alarm with `+N slots` ends its first line with `next: #ID title` and its second line is that entry as JSON (the `tracker next` entry, brief included); an entry marked go-now alarms within 20 s (`go now (the user asked for it); next: #ID title`), slots or not. The `budget` alarm comes when more slots are free than the manager was told of (the usage forecast's slots less the agents at work), and again every 15 minutes while they stay free and work is queued. `tracker next` prints the manager's queue in order as JSON (entries another role owns, the mechanic's, are left out) (each entry has `agent`, `brief` (the text; `brief-file` names the file), `model`, `go`); `tracker go <id>` flags go-now and moves it to the top; `tracker move <id> up|down|top|bottom` reorders; `tracker state <id> next` puts an entry last and any other state clears its order.
   **Your routine on a slots (or go now) alarm naming a queued item:** take the JSON of the alarm (or run `tracker next` and use its first entry), launch a subagent of the entry's `agent` type (with its `model` when set) whose prompt is the `brief` text plus a line `task: <id>`; the agent hook sets the entry DOING (it leaves the queue and the live agent row, with its wisp, takes its place). Launch one item per slot advised; with no `agent` use implementer.
 - **The board.** Where the user has switched on `programs.neomoon.board`, `~/claude/context/backlog` holds cards (Backlog.md) that they see at `http://127.0.0.1:6421`. `readlink ~/claude/context/tracker.org` says what they are. It prints a name: the cards are the items, and `tracker` reads and writes them with the same verbs; never edit a card's file by hand. Where its `config.yml` has `projects:`, each project has its own cards: an id is `12` or whole, `WOW-99`, for `tracker`, `Task:` lines and `backlog task <id> --plain`, but a change with `backlog` names the project, also with a whole id: `backlog --project neomoon task edit 12 ...`. It prints nothing: `tracker.org` is the list, `neom-board-fill` makes the board a fresh copy of it, and changes made on the board are lost then. A card given to a role, an answer to its question and a new card without an owner (to the operator for Neomoon and the dotfiles, else the manager) reach that role as the alarm `board` within a minute, with the cards' numbers only; its own changes do not. The states as columns and labels, the switch and the way back: `docs/operating.md`, "The board".
