@@ -484,9 +484,9 @@ for 48 hours, and finished worktrees (below). What it did is in `journalctl --us
 removes nothing. Switch it off with `programs.neomoon.cleanup.enable = false`.
 
 A worktree of a repository in `~/claude/.bare` is finished when every commit of its branch is on main by patch,
-it has nothing uncommitted or untracked (ignored files go with it), no process has anything in it open, nothing in it
-changed for 2 days and it is not locked. `git worktree remove` takes it, without `--force`, then the workspace above it
-when empty; the branch stays. Any other is listed with the reason, as are all under `_tools`, `.services`, `context` and
+it has nothing uncommitted or untracked, no ignored file but build output (`target`, `node_modules` and the like, which
+goes with it), no process has anything in it open, nothing in it changed for 2 days and it is not locked. `git worktree remove` takes it, without `--force`, then the workspace above it
+when empty; the branch stays. Any other is listed with the reason, as are all under `_tools`, `.build`, `.services`, `context` and
 `design`. Projects are never removed: `audit` lists those in which nothing changed for 60 days.
 
 Scratch goes by age, by a `systemd.user.tmpfiles` rule under the same option: what is in `~/claude/.build/in` after

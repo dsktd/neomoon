@@ -167,7 +167,7 @@ class Worktrees(unittest.TestCase):
         self.repo.mkdir(parents=True)
         self.git(self.repo, "init", "-q", "--bare", "-b", "main")
         seed = self.worktree("seed", "--orphan", "-b", "main")
-        (seed / ".gitignore").write_text("target/\n")
+        (seed / ".gitignore").write_text("target/\nruns/\nresult\n")
         self.commit(seed, ".gitignore")
         self.git(self.repo, "worktree", "remove", str(seed))
         seed.parent.rmdir()
@@ -179,7 +179,7 @@ class Worktrees(unittest.TestCase):
     def worktree(self, name, *args):
         path = self.root / name / "repo"
         self.git(self.repo, "worktree", "add", "-q", *(args or ("-b", name.replace("/", "-"))), str(path),
-                 *(() if args else ("main",)))
+                 *(() if "--orphan" in args or "--detach" in args else ("main",)))
         return path
 
     def commit(self, wt, name):
@@ -203,6 +203,7 @@ class Worktrees(unittest.TestCase):
         self.commit(landed, "a")
         (landed / "target").mkdir()
         (landed / "target/out").write_text("ignored")
+        (landed / "result").symlink_to("/nix/store/x")
         # a landing rebases: main has the patch under another commit
         main = self.root / "seed/repo"
         self.git(self.repo, "worktree", "add", "-q", str(main), "main")
@@ -228,6 +229,10 @@ class Worktrees(unittest.TestCase):
         kept["holds a repository of its own"] = self.worktree("nested")
         (kept["holds a repository of its own"] / "target/clone/.git").mkdir(parents=True)
         kept["under _tools"] = self.worktree("_tools/own")
+        kept["ignored files that are not build output"] = self.worktree("results")
+        (kept["ignored files that are not build output"] / "runs").mkdir()
+        (kept["ignored files that are not build output"] / "runs/1.json").write_text("the only copy")
+        kept["under .build"] = self.worktree(".build/own", "-b", "own")
         kept["a process has it open"] = self.worktree("used")
         at_work = subprocess.Popen(["sleep", "60"], cwd=kept["a process has it open"])
         self.addCleanup(at_work.wait)

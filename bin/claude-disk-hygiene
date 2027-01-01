@@ -10,8 +10,8 @@
 
 A worktree of a repository in ~/claude/.bare is finished, and `git worktree remove` (never --force) takes it and the
 then empty workspace above it, when it is on a branch whose every commit is on main by patch, has nothing uncommitted
-or untracked (ignored files go with it), no process has anything in it open, nothing in it changed for 2 days and it
-is not locked. Any other stays and is listed with the reason, as is any under _tools, .services, .bare, .build,
+or untracked, no ignored file but build output (BUILT and Nix's links; they go with it), no process has anything in it
+open, nothing in it changed for 2 days and it is not locked. Any other stays and is listed with the reason, as is any under _tools, .services, .bare, .build,
 context or design, and all of them where not every process is seen.
 
 A build dir is ~/claude/.build/cargo/<2 hex>/<14 hex> (one per workspace path, about 10 GB each, nothing else
@@ -39,7 +39,9 @@ PRE_RECREATE_KEEP_DAYS = 3
 WORKTREE_IDLE_DAYS = 2
 PROJECT_IDLE_DAYS = 60
 # of ~/claude: what is not a workspace, and no worktree there is removed
-KEPT_TOPS = {"_tools", ".bare", ".services", "context", "design"}
+KEPT_TOPS = {"_tools", ".bare", ".build", ".services", "context", "design"}
+# ignored by git and made again by a build; any other ignored file may be the only copy of something
+BUILT = re.compile(r"(target/|node_modules/|__pycache__/|\.direnv/|.*\.(elc|pyc))$")
 # the inode of the PID namespace that the machine started with (the kernel's PROC_PID_INIT_INO)
 PID_INIT_NS = 0xEFFFFFFC
 
@@ -370,8 +372,15 @@ def why_kept(repo, entry):
         scope, _, key = line.partition("\t")
         if scope in ("local", "worktree") and UNSAFE_CONFIG.match(key):
             return f"the repository's config has {key}"
-    if git(*at, "status", "--porcelain", "--untracked-files=all", "--ignored=no", "--ignore-submodules=none"):
+    said = git(*at, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching",
+               "--ignore-submodules=none").split("\0")
+    if any(line and not line.startswith("!! ") for line in said):
         return "uncommitted or untracked files"
+    for name in (line[3:] for line in said if line):
+        file = os.path.join(path, name)
+        linked = os.path.islink(file) and os.readlink(file).startswith("/nix/store/")
+        if not linked and not BUILT.match(name[name.rstrip("/").rfind("/") + 1:]):
+            return f"ignored files that are not build output ({name})"
     if any(line[0].islower() or line[0] == "S" for line in git(*at, "ls-files", "-v").splitlines()):
         return "files that git status is told to pass over"
     # a landing rebases: compare by patch. `cherry` leaves merges out, so one is work of its own
@@ -399,7 +408,7 @@ def remove_worktree(repo, path):
     git(f"--git-dir={repo}", "worktree", "remove", path)
     above = os.path.dirname(path)
     rel = os.path.relpath(above, claude_dir())
-    if rel in {".", ".build"} | role_folders():
+    if rel == "." or rel in role_folders():
         return
     try:
         s = os.stat(above)
