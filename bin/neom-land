@@ -172,9 +172,25 @@ def set_version(wt, v):
         run(["git", "add", plugin], wt)
 
 
+APK_CODE = "container/android/version-code"
+APK_INPUTS = ("container/android/", "container/emacs-next/remote/nm-boot.el", "container/emacs/fonts/",
+              "container/services/neomoon-iroh/", "nix/apk.nix", "flake.lock")
+
+
+def apk_code(wt):
+    """The phone app's version code (nix/apk.nix), raised in the index when the landing changes what the
+    APK is made of: to the minute now, and always above the last."""
+    f = Path(wt) / APK_CODE
+    changed = run(["git", "diff", "--name-only", "main...HEAD"], wt).splitlines()
+    if f.exists() and any(c.startswith(APK_INPUTS) for c in changed):
+        f.write_text(f"{max(int(time.time()) // 60, int(f.read_text()) + 1)}\n")
+        run(["git", "add", APK_CODE], wt)
+
+
 def bump(wt):
     """The one plugin.json patch bump of a landing, its own commit on top of the branch. Every plugin.json
-    the checkout has gets the same version: the first one's, plus one."""
+    the checkout has gets the same version: the first one's, plus one. The APK's version code goes with it."""
+    apk_code(wt)
     files = plugin_paths(wt)
     m = files and VERSION.search((Path(wt) / files[0]).read_text())
     if not m:
@@ -251,6 +267,10 @@ def join(wt, mine, theirs):
     if any(versions):
         top = max([int(n) for n in m.group(2, 3, 4)] for m in versions if m)
         set_version(wt, f"{top[0]}.{top[1]}.{top[2] + 1}")
+    if APK_CODE in git_ok(["diff", "--name-only", "--diff-filter=U"], wt).stdout.split():
+        codes = [int(run(["git", "show", f"{c}:{APK_CODE}"], wt)) for c in (mine, theirs)]
+        (Path(wt) / APK_CODE).write_text(f"{max(codes)}\n")
+        run(["git", "add", APK_CODE], wt)
     if conflicted := run(["git", "diff", "--name-only", "--diff-filter=U"], wt).splitlines():
         for name, text in (("MERGE_HEAD", theirs), ("MERGE_MSG", f"join {mine[:12]} and {theirs[:12]}")):
             (Path(wt) / run(["git", "rev-parse", "--git-path", name], wt)).write_text(text + "\n")
