@@ -150,13 +150,7 @@ asks and then sends the shim's `rewind` op with that block's id: the owner resta
 before the message, the words go back into an empty compose box, else onto the kill ring; a refusal such as
 `input disabled` shows on the op's row; see [`docs/session-shim.md`](session-shim.md), "Input"), `neomoon-board-queue` (on a queued row of the board M-k/M-j or M-up/M-down move
 it, S marks it go-now, x drops it after a confirm and B opens its brief, `briefs/ID.md`, made from the entry when
-new, each through the `tracker` CLI; `M-x neomoon-board-next` lists the NEXT entries of every owner (the owner in its role colour) as the view `next`, with the same keys, RET visits the entry; the board's TRAINS
-come from the manager's `~/claude/.services/manager/trains.json` (the document `trains`: trains, `plan` by tracker id, hand-kept `gates`) with
-the documents `tracker` (every entry of the tracker) and `tasks`: a train's items are the tracker entries whose
-milestone is the train (id or name, not DROP), the tasks with a `train` and no `item`, and its gates, in plan order, each
-in the state `bin/neom-trains show tasks` derives (landed > working > lost > failed > queued; `neomoon-board--train-items`
-is the same rule, held equal by a test); the rail shows state, must meter and the open train's items; without the file
-the board falls back to the task records' `train`; a session waiting on a permission says "wait input"; `M-x neomoon-board-queue-done` shows DONE TODAY from the document `tracker`, the view `queue-done`, where r or
+new, each through the `tracker` CLI; `M-x neomoon-board-next` lists the NEXT entries of every owner (the owner in its role colour) as the view `next`, with the same keys, RET visits the entry; a session waiting on a permission says "wait input"; `M-x neomoon-board-queue-done` shows DONE TODAY from the document `tracker`, the view `queue-done`, where r or
 Reopen puts an entry back to TODO), `neomoon-health-doctor` (`M-x neomoon-health-doctor` runs `neomoon-doctor json` with the daemon's
 probe and shows the checks that are not ok as the stage scene `doctor`; API entries `doctor probe` and `doctor
 get`), `neomoon-inbox-questions` (one of the two apps of `apps/neomoon-inbox.el`: `screen.apps.disabled` takes its id, `nm-questions-chain` is an alias, and it needs the owner's CLI, so a remote client does not start it; `M-x neomoon-inbox-questions` answers the pending questions in the minibuffer, one after another),
@@ -245,7 +239,7 @@ board (tasks) and the inbox show it, and the link retries after 1, 2, 4 ... 30 s
 | `profiles`                               | the registry, `identities/<role>.profile.json`, `.svg`     | no (in `look`, by the desktop)   | file                      | in `look`     |
 | `tracker`                                | the tracker file                                           | yes                              | link, else file           | link, gateway |
 | `questions`                              | `claude-question` (ask/pending)                            | yes                              | link, else file           | link, gateway |
-| `usage`, `trains`, `update`, `host/term` | their services                                             | no                               | file                      | link, gateway |
+| `usage`, `update`, `host/term`           | their services                                             | no                               | file                      | link, gateway |
 | `ui/*`                                   | the editor itself                                          | no                               | its own                   | its own       |
 
 `doctor` stays a run of the desktop because the run is fresh and carries the editor's own probe, `look` because the desktop writes it.
@@ -267,7 +261,7 @@ shape (a phone, a slim desktop frame) shows the regions as tabs of one window ov
 (the main region: transcript or detail, with Back and Stop buttons) and Settings in the narrow shape (no Work or
 Inbox: agent switching on a phone gets its own design; until then, without the tab bar, the strip names the role in
 focus and a tap on it steps to the next, gt / gT step the roles and SPC r picks one); the slim shape has Talk, Work
-(the board with the trains), Stage and Inbox (`neomoon-inbox`; on a device a review decision is only the `say` op
+(the board), Stage and Inbox (`neomoon-inbox`; on a device a review decision is only the `say` op
 `[decided ENTRY/DECISION=OPTION]`, which the manager records); `C-c n o` goes to the next tab.
 The strip (beside the tabs, else in the mode line) names every link that is not live with Retry now (the narrow shape: after the role's button, one word for the role in focus, a tap says why), "N for
 you" and, with the `neomoon-transcript-catchup` app (a reader of the unread replies, on where `neomoon-transcript-catchup` is: by default on Android), "N new"; on a touch screen a swipe steps the catch-up (left the next

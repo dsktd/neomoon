@@ -32,8 +32,7 @@
 //!   `/dev/shm/neomoon/roles.json`), the roles' own colours; a remote client fits them to its palette.
 //!
 //! - `tracker`: `{"tracker": {<id>: {"state","title","tags","repo","milestone","closed"}}}`, every entry
-//!   of the tracker; the board draws the trains' items, the milestones' progress and what was done
-//!   today from it.
+//!   of the tracker; the board lists what was done today from it.
 //!
 //! - `questions`: `{"questions": {<id>: <record>}}`, the files of `ask/pending` (`ASK_DIR`, default
 //!   `~/claude/.services/ask/pending`), what waits for an answer, as `claude-question` wrote them.

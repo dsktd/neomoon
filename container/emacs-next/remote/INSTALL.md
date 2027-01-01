@@ -93,7 +93,7 @@ shared code of `container/emacs-next/`:
   A narrow frame on the desktop has the same tabs.
 - **Talk** is the main region: the transcript, or the detail of the row the board's focus names
   (Back, and Stop with two presses for a running agent, which any device that is not read-only may do).
-- **Work** is the board: sessions, running subagents, task records, "N done" folds and the trains;
+- **Work** is the board: sessions, running subagents, task records, "N done" folds;
   in the narrow shape a row is two lines. A tap on a row opens it in Talk.
 - **Inbox** is `neomoon-inbox`: Allow (two presses) and Deny on a permission of the session, the
   decisions of a review (a press sends `[decided ENTRY/DECISION=OPTION]`; the manager records it),

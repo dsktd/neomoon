@@ -528,7 +528,7 @@ A failing subscriber is reported and the others still run."
   '(("tasks" :what "task records" :from "session docs (docs service)" :relay t :docs t)
     ("inbox" :what "unfinished reviews, open permission requests" :from "session docs" :relay t :docs t)
     ("queue" :what "the tracker's NEXT entries" :from "session docs" :relay t :docs t)
-    ("tracker" :what "every tracker entry with an id, for the trains' items" :from "session docs" :relay t :docs t)
+    ("tracker" :what "every tracker entry with an id" :from "session docs" :relay t :docs t)
     ("questions" :what "what waits for an answer" :from "session docs (ask/pending)" :relay t :docs t)
     ("doctor" :what "the doctor's last answer" :from "session docs" :relay t)
     ("look" :what "the desktop's theme, faces and font" :from "app neomoon-devices-look" :relay t)
@@ -537,8 +537,7 @@ A failing subscriber is reported and the others still run."
     ("roles" :what "the roles' display names, as the registry has them" :from "role registry (gateway)" :relay t)
     ("role-colours" :what "the roles' own colours, as the registry has them" :from "role registry (session docs)" :relay t :docs t)
     ("usage" :what "the plan's use" :from "usage-db forecast")
-    ("widget-repairs" :what "widget blocks written again" :from "app neomoon-transcript" :relay t)
-    ("trains" :what "the restart schedule: trains, plan, gates" :from "manager/trains.json"))
+    ("widget-repairs" :what "widget blocks written again" :from "app neomoon-transcript" :relay t))
   "Every document this client holds besides the sessions': what it is, who
 produces it, and how it is followed.  A `:relay t' one is followed through a
 transport that relays (a remote); `bin/neomoon-next-check' holds the names

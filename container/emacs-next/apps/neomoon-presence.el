@@ -2258,12 +2258,9 @@ Return non-nil when asked."
   '((send glow accent 0.5 0.25)
     (agent-done pulse done 1.0 0.35)
     (landing pulse done 1.4 0.45)
-    (ci-green glow done 0.9 0.35)
     (alert pulse bad 1.2 0.4))
   "Each moment: (NAME MARK COLOUR SECONDS STRENGTH).")
 
-(defconst neomoon-presence--moments-green '("landed" "released")
-  "Gate states of the trains data that mean the gate passed.")
 (defvar neomoon-presence--moments-seen (make-hash-table :test #'equal) "What each watched value was last flush.")
 (defvar neomoon-presence--moments-sub nil "The subscription of the app.")
 
@@ -2302,10 +2299,6 @@ Return non-nil when asked."
     (when (and (listp was) (cl-set-difference was now :test #'equal))
       (neomoon-presence-moments-fire 'agent-done role))))
 
-(defun neomoon-presence--moments-green-count ()
-  "How many gates of \"trains\" are green."
-  (cl-count-if (lambda (g) (member (alist-get 'state g) neomoon-presence--moments-green)) (neomoon-get "trains" 'gates)))
-
 (defun neomoon-presence--moments-closed-count ()
   "How many entries of the tracker are closed."
   (cl-count-if (lambda (e) (alist-get 'closed (cdr e))) (neomoon-get "tracker" 'tracker)))
@@ -2317,9 +2310,7 @@ Return non-nil when asked."
           ((equal key "tracker")
            (when (neomoon-presence--moments-grew key (neomoon-presence--moments-closed-count))
              (neomoon-presence-moments-fire 'landing)
-             (neomoon-presence--react-resting 'lift)))
-          ((equal key "trains")
-           (when (neomoon-presence--moments-grew key (neomoon-presence--moments-green-count)) (neomoon-presence-moments-fire 'ci-green))))))
+             (neomoon-presence--react-resting 'lift))))))
 
 (defun neomoon-presence--moments-alert (_record)
   "A new error signature: the alert moment."
@@ -2333,8 +2324,7 @@ Return non-nil when asked."
       (cond ((string-prefix-p "session/" key)
              (puthash (list 'turns key) (length (neomoon-get key 'turns)) neomoon-presence--moments-seen)
              (puthash (list 'agents key) (neomoon-presence--moments-running key) neomoon-presence--moments-seen))
-            ((equal key "tracker") (puthash key (neomoon-presence--moments-closed-count) neomoon-presence--moments-seen))
-            ((equal key "trains") (puthash key (neomoon-presence--moments-green-count) neomoon-presence--moments-seen))))
+            ((equal key "tracker") (puthash key (neomoon-presence--moments-closed-count) neomoon-presence--moments-seen))))
     (setq neomoon-presence--moments-sub (neomoon-subscribe nil #'neomoon-presence--moments-event))))
 
 

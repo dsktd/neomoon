@@ -10,8 +10,8 @@
 ;; The view `board' is a tree of rows built from the replica and nothing else
 ;; (P1, P7): per role a container row, the session's row, then the agents of
 ;; `session/ROLE' (running ones nested under the agent that started them) and the
-;; task records that ran there; finished work gets no row; then the tracker queue
-;; and the trains.  A row is data, (KEY . PLIST), and its cells
+;; task records that ran there; finished work gets no row; then the tracker
+;; queue.  A row is data, (KEY . PLIST), and its cells
 ;; (`neomoon-board-cells') are its columns.  The clock is read when a row is drawn, never
 ;; kept in a row, so an idle board does not redraw (P9).  Columns the session
 ;; document does not carry yet (activity, tokens, where) are empty, not guessed
@@ -24,7 +24,7 @@
 ;;;; Structure:
 
 ;; The package holds the documents the board reads (the sources "queue",
-;; "usage", "trains" and "tracker"; "tasks" comes through the link), the
+;; "usage" and "tracker"; "tasks" comes through the link), the
 ;; detail view, the board and two apps that act on its rows: queue (move, go
 ;; now, drop, brief, and DONE TODAY) and next (the same keys on a view of the NEXT
 ;; entries).  One `neomoon-app' form each, so each switches off alone; :was
@@ -87,7 +87,7 @@ An agent whose parent was stopped goes without a word, so its record stays.")
 (defconst neomoon-board-queue-agent "implementer" "The agent type a new brief sets.")
 
 ;;;; Sources
-;; The files the board reads: the trains and the plan's use, and the tracker
+;; The files the board reads: the plan's use, and the tracker
 ;; until the daemon serves it (the documents "queue" and "tracker" come through
 ;; the link).
 
@@ -95,15 +95,6 @@ An agent whose parent was stopped goes without a word, so its record stays.")
   "The use of the plan in FILE, without the series the forecast carries."
   (let ((doc (neomoon-source-json file)))
     (mapcar (lambda (k) (assq k doc)) '(now mode five_hour seven_day))))
-
-(defun neomoon-board--read-trains (file)
-  "The schedule FILE: {\"trains\": [...], \"plan\": {...}, \"gates\": [...]}.
-The document keeps those three keys; the items of a train come from the
-tracker and the tasks (`neomoon-board--train-items')."
-  (let* ((doc (neomoon-source-json file)) (trains (alist-get 'trains doc)))
-    (unless (listp trains) (error "trains is not a list"))
-    `((trains . ,(append trains nil)) (plan . ,(alist-get 'plan doc))
-      (gates . ,(append (alist-get 'gates doc) nil)))))
 
 (defun neomoon-board--tracker ()
   "The tracker's entries of the document \"tracker\", each with its `id'."
@@ -729,7 +720,7 @@ the rest."
 (defun neomoon-board--status (row)
   "The status cell of ROW: a mark and a word."
   (pcase (plist-get row :kind)
-    ('container "◌ container") ((or 'divider 'train 'item) "")
+    ('container "◌ container") ('divider "")
     ('queued (format "◌ %s %d" (if (plist-get row :go) "go" "queued") (plist-get row :rank)))
     (kind (format "%s %s" (pcase (if (plist-get row :wait) "waiting" (plist-get row :state))
                             ("waiting" (neomoon-transcript-glyph :wait))
@@ -749,102 +740,6 @@ and latest."
 (defun neomoon-board-text ()
   "The rows as lines of cells joined by \" | \", the form of `board get'."
   (mapconcat (lambda (row) (string-join (neomoon-board-cells row) " | ")) (neomoon-board-rows) "\n"))
-
-(defconst neomoon-board--train-marks
-  '(("open" . "●") ("closed" . "▶") ("planned" . "○") ("released" . "✓"))
-  "A train's state, in the order the board lists them, and its mark.")
-
-(defun neomoon-board--item-state (done tasks)
-  "An item's state from its tracker entry being DONE and the TASKS that name it.
-Landed, working (a task runs), lost, failed (the newest failed), else queued;
-the same order as `bin/neom-trains show tasks'."
-  (let ((states (mapcar (lambda (r) (alist-get 'state r)) tasks))
-        (newest (car (sort (copy-sequence tasks) (lambda (a b) (> (or (alist-get 'started a) 0)
-                                                                  (or (alist-get 'started b) 0)))))))
-    (cond (done "landed") ((member "running" states) "working") ((member "lost" states) "lost")
-          ((equal (alist-get 'state newest) "failed") "failed") (t "queued"))))
-
-(defun neomoon-board--train-items (train)
-  "The items of TRAIN in plan order, derived as `neom-trains show tasks' does.
-The tracker entries of its milestone (id or name, not DROP), the tasks that
-name no item but carry the train, and the hand-kept gates; plan fields come
-from the document \"trains\", keyed by tracker id (or task id)."
-  (let* ((plan (neomoon-get "trains" 'plan)) (tasks (neomoon-board-detail-tasks)) (id (format "%s" (alist-get 'id train)))
-         (name (alist-get 'name train))
-         ;; the tasks by item, once: each entry filtered them all (12-12: 222 ms a build)
-         (by-item (let ((h (make-hash-table :test #'equal)))
-                    (dolist (r tasks h) (push r (gethash (format "%s" (alist-get 'item r)) h)))))
-         (mk (lambda (key text kind state p)
-               `((id . ,key) (t . ,text) (kind . ,kind) (state . ,state) (must . ,(and (alist-get 'must p) t))
-                 (order . ,(or (alist-get 'order p) 1000000)))))
-         (own (cl-loop for e in (neomoon-board--tracker)
-                       for key = (alist-get 'id e)
-                       when (and key (member (alist-get 'milestone e) (list id name))
-                                 (not (equal (alist-get 'state e) "DROP")))
-                       collect (funcall mk key (format "#%s %s" key (alist-get 'title e))
-                                        (or (car (alist-get 'tags e)) "work")
-                                        (neomoon-board--item-state
-                                         (equal (alist-get 'state e) "DONE")
-                                         (gethash key by-item))
-                                        (alist-get (intern key) plan))))
-         (loose (cl-loop for r in tasks
-                         when (and (member (alist-get 'item r) '(nil "")) (equal (alist-get 'train r) id))
-                         collect (funcall mk (alist-get 'id r) (or (neomoon-board--task-title r) (alist-get 'id r))
-                                          (alist-get 'kind r) (neomoon-board--item-state nil (list r))
-                                          (or (alist-get (intern (alist-get 'id r)) plan) (alist-get 'plan r)))))
-         (gates (cl-loop for g in (neomoon-get "trains" 'gates)
-                         when (equal (alist-get 'train g) id)
-                         collect (funcall mk "" (alist-get 't g) "gate" (alist-get 'state g) g))))
-    (sort (append own loose gates)
-          (lambda (a b) (let ((x (alist-get 'order a)) (y (alist-get 'order b)))
-                          (or (< x y) (and (= x y) (string< (alist-get 't a) (alist-get 't b)))))))))
-
-(defun neomoon-board--train-rows (train)
-  "The row of TRAIN, an entry of the document \"trains\", and, when open, its items."
-  (let* ((items (neomoon-board--train-items train)) (must (seq-filter (lambda (i) (alist-get 'must i)) items))
-         (landed (seq-count (lambda (i) (equal (alist-get 'state i) "landed")) must))
-         (state (alist-get 'state train)) (id (format "%s" (alist-get 'id train))))
-    (cons (list :key (concat "train/" id) :depth 1 :kind 'train
-                :label (format "%s %s  %s  %d/%d must" (alist-get state neomoon-board--train-marks "○" nil #'equal)
-                               (alist-get 'name train) (or (alist-get 'eta train) "")
-                               (if (equal state "released") (length must) landed) (length must)))
-          (and (equal state "open")
-               (cl-loop for i in items for n from 0
-                        collect (list :key (format "train/%s/%d" id n) :depth 2 :kind 'item
-                                      :label (alist-get 't i) :type (or (alist-get 'kind i) "")
-                                      :latest (or (alist-get 'state i) "")))))))
-
-(defvar neomoon-board--trains-memo nil "(DOCS . ROWS): the trains rows built from the documents DOCS.")
-
-(defun neomoon-board--trains ()
-  "The trains' divider and rows, rebuilt only when a document they read changes.
-Every flush draws the board, and the rows walk the tracker and the tasks."
-  (let ((docs (list (neomoon-get "trains") (neomoon-get "tracker") (neomoon-get "tasks"))))
-    (unless (and neomoon-board--trains-memo (cl-every #'eq docs (car neomoon-board--trains-memo)))
-      (setq neomoon-board--trains-memo (cons docs (neomoon-board--trains-build))))
-    (copy-sequence (cdr neomoon-board--trains-memo))))
-
-(defun neomoon-board--trains-build ()
-  "A divider and the rows of the trains.
-They come from the document \"trains\" (the manager's schedule), else a row
-per train the task records name, with its counts."
-  (if-let*((trains (neomoon-get "trains" 'trains)) ((consp trains)))
-      (let ((rank (lambda (tr) (or (seq-position (mapcar #'car neomoon-board--train-marks) (alist-get 'state tr)) 9))))
-        (cons (list :key "trains" :depth 0 :kind 'divider :label "TRAINS")
-              (mapcan #'neomoon-board--train-rows
-                      (sort (copy-sequence trains) (lambda (a b) (< (funcall rank a) (funcall rank b)))))))
-    (let (groups)
-      (dolist (tk (neomoon-board-detail-tasks))
-        (when (alist-get 'train tk)
-          (push (alist-get 'state tk) (alist-get (alist-get 'train tk) groups nil nil #'equal))))
-      (and groups
-           (cons (list :key "trains" :depth 0 :kind 'divider :label "TRAINS")
-                 (mapcar (lambda (g)
-                           (list :key (concat "train/" (car g)) :depth 1 :kind 'train
-                                 :label (format "%s  %d running, %d of %d done" (car g)
-                                                (seq-count #'neomoon-board--live-p (cdr g))
-                                                (cl-count "done" (cdr g) :test #'equal) (length (cdr g)))))
-                         (nreverse groups)))))))
 
 (defun neomoon-board--use (window)
   "The plan's use over WINDOW, a percentage: the forecast's, else a session's."
@@ -879,7 +774,7 @@ Nil unless ROW is an agent whose peek is open (`neomoon-board-peek')."
                          (cons (cons (intern key) t) open)))))
 
 (defun neomoon-board--nodes (_arg)
-  "The nodes of the board: the usage line, a node per row, then the trains."
+  "The nodes of the board: the usage line, then a node per row."
   (let ((focus (neomoon-get "ui/focus")))
     (cons (cons "usage" (list :kind 'usage :five (neomoon-get "usage" 'five_hour 'used) :seven (neomoon-board--use 'seven_day)))
           (mapcar (lambda (row)
@@ -888,7 +783,7 @@ Nil unless ROW is an agent whose peek is open (`neomoon-board-peek')."
                                      (and (plist-get row :target)
                                           (equal (car (plist-get row :target)) (alist-get 'role focus))
                                           (equal (cdr (plist-get row :target)) (alist-get 'id focus))))))
-                  (append (neomoon-board-rows) (neomoon-board--trains))))))
+                  (neomoon-board-rows)))))
 
 (defconst neomoon-board-optional-columns '(type model age context status latest)
   "The columns of a row that `neomoon-board-toggle-column' can hide.")
@@ -968,7 +863,7 @@ With SHOW, also bring the main region forward where it is a tab."
   (neomoon-board-select))
 
 (neomoon-defview board
-  :reads (lambda (_) (append '(("tasks") ("queue") ("usage") ("trains") ("tracker") ("ui/focus") ("ui/shape") ("ui/peeks") ("role-colours") ("ui/shim/tasks"))
+  :reads (lambda (_) (append '(("tasks") ("queue") ("usage") ("tracker") ("ui/focus") ("ui/shape") ("ui/peeks") ("role-colours") ("ui/shim/tasks"))
                              (mapcan (lambda (r) (mapcar (lambda (seg) (list (concat "session/" r) seg)) '(blocks agents todos session permissions usage))) neomoon-roles))) ; not stream
   :every 1 :nodes #'neomoon-board--nodes
   :draw #'neomoon-board--draw
@@ -1189,7 +1084,7 @@ Agents can write both: a pipe there would block the editor."
   "Show the board in the work region.
 The documents the board reads are followed unless the transport relays them."
   (neomoon-region-default 'work (lambda () (neomoon-view-open 'board)))
-  (dolist (name '("usage" "trains" "tracker"))
+  (dolist (name '("usage" "tracker"))
     (unless (neomoon-source-relayed-p name) (neomoon-source-watch name))))
 
 ;;;; Apps
@@ -1197,8 +1092,7 @@ The documents the board reads are followed unless the transport relays them."
 
 (neomoon-app neomoon-board
   :offers (neomoon-board-row-functions)
-  :sources (("usage" (lambda () (neomoon-service-file "usage-db/forecast.json")) neomoon-board--read-usage)
-            ("trains" (lambda () (neomoon-service-file "manager/trains.json")) neomoon-board--read-trains))
+  :sources (("usage" (lambda () (neomoon-service-file "usage-db/forecast.json")) neomoon-board--read-usage))
   :aliases ((nm-board-context-window . neomoon-board-context-window)
             (nm-board-linger . neomoon-board-linger) (nm-board-peek-lines . neomoon-board-peek-lines)
             (nm-board-hidden-columns . neomoon-board-hidden-columns))

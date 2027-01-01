@@ -203,14 +203,8 @@
 (ert-deftest neomoon-board-a-tap-brings-the-detail-forward-where-main-is-a-tab ()
   (neomoon-board-test--with
    (save-window-excursion
-     (neomoon-board-test--tasks (append (neomoon-board-detail-tasks)
-                                    '(((id . "tr1") (kind . "cmd") (title . "t") (state . "running")
-                                       (where . "manager") (train . "Now")))))
      (neomoon-board-test--start '("manager"))
      (neomoon-region-apply 'wide)
-     (let ((text (with-current-buffer (neomoon-view-open 'board)
-                   (neomoon-view-render) (substring-no-properties (buffer-string)))))
-       (should (string-match-p "^ TRAINS\n Now  1 running, 0 of 1 done" text)))
      (neomoon-region-apply 'slim)
      (neomoon-region-show 'work)
      (with-current-buffer (window-buffer (neomoon-region-window 'work))
@@ -230,50 +224,6 @@
     (should-not (neomoon-board--agent-live-p '((state . "done") (parent_block . "p1")) blocks))
     (should-not (neomoon-board--agent-live-p '((state . "lost") (parent_block . "p1")) blocks))
     (should-not (neomoon-board--agent-live-p '((state . "running") (parent_block . "gone")) blocks))))
-
-(ert-deftest neomoon-board-train-items-agree-with-neom-trains-show-tasks ()
-  ;; the fixture of tests/neom-trains-test.sh: the same entries, tasks, plan and gates
-  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil))
-    (progn
-      (neomoon-state-load
-       "tracker"
-       `((tracker . ,(mapcar (lambda (e) `(,(intern (format "%d" (nth 0 e))) (state . ,(nth 1 e)) (title . ,(nth 2 e))
-                                          (tags . ,(nth 3 e)) (milestone . "R9")))
-                             '((901 "DOING" "Lost one" ("agent")) (902 "DONE" "Landed one" nil)
-                               (903 "DOING" "Running one" nil) (904 "TODO" "Failed one" nil)
-                               (905 "TODO" "Queued one" nil) (906 "DONE" "Landed beats running" nil)
-                               (907 "DROP" "Dropped" nil))))))
-          (neomoon-state-load "trains" '((trains . (((id . "R9") (name . "Drill") (state . "open") (eta . ""))))
-                                    (plan . ((\905 . ((must . t) (order . 1)))))
-                                    (gates . (((train . "R9") (t . "g2") (state . "queued"))))))
-          (neomoon-board-test--tasks '(((id . "a") (kind . "agent") (state . "lost") (item . 901) (started . 1))
-                                   ((id . "b") (kind . "agent") (state . "running") (item . 903) (started . 1))
-                                   ((id . "c") (kind . "agent") (state . "failed") (item . 904) (started . 5))
-                                   ((id . "c2") (kind . "agent") (state . "done") (item . 904) (started . 2))
-                                   ((id . "e") (kind . "agent") (state . "running") (item . 906) (started . 2))
-                                   ((id . "d") (kind . "cmd") (title . "loose") (state . "queued") (train . "R9") (started . 2))))
-          (should (equal (mapcar (lambda (i) (format "[%s] %s" (alist-get 'state i) (alist-get 't i)))
-                                 (neomoon-board--train-items (car (neomoon-get "trains" 'trains))))
-                         '("[queued] #905 Queued one" "[lost] #901 Lost one" "[landed] #902 Landed one"
-                           "[working] #903 Running one" "[failed] #904 Failed one"
-                           "[landed] #906 Landed beats running" "[queued] g2" "[queued] loose"))))))
-
-(ert-deftest neomoon-board-trains-are-rebuilt-only-when-their-documents-change ()
-  (let ((neomoon-state--docs (make-hash-table :test #'equal)) (neomoon-state--dirty nil) (neomoon-state--subs nil)
-        (neomoon-board--trains-memo nil) (builds 0))
-    (neomoon-state-load "trains" '((trains . (((id . "R9") (name . "Drill") (state . "open"))))))
-    (advice-add 'neomoon-board--trains-build :before (lambda () (cl-incf builds)) '((name . count)))
-    (unwind-protect
-        (progn
-          (neomoon-board--trains)
-          (neomoon-state-load "session/manager" '((blocks)))
-          (neomoon-board--trains)
-          (should (= builds 1))
-          (neomoon-board-test--tasks '(((id . "d") (kind . "cmd") (state . "queued") (train . "R9"))))
-          (should (member "queued d" (mapcar (lambda (r) (format "%s %s" (plist-get r :latest) (plist-get r :label)))
-                                               (neomoon-board--trains))))
-          (should (= builds 2)))
-      (advice-remove 'neomoon-board--trains-build 'count))))
 
 (ert-deftest neomoon-board-an-ended-task-lingers-ten-minutes-with-its-exit ()
   (neomoon-board-test--with
@@ -443,15 +393,8 @@ answers, `on' puts point on a row and `asked' collects the confirms."
       (should (equal (reverse ran) '(("move" "9" "up") ("go" "9"))))
       (should-error (neomoon-board-next-key "z") :type 'user-error))))
 
-(ert-deftest neomoon-board-shows-the-schedule-and-who-waits ()
+(ert-deftest neomoon-board-the-session-row-says-who-waits ()
   (neomoon-board-next-test--with
-    (neomoon-state-load "trains" '((trains . (((id . "r1") (name . "Done one") (state . "released") (eta . ""))
-                                         ((id . "r2") (name . "Now") (state . "open") (eta . "21:00"))))
-                              (plan . ((\7 . ((must . t) (order . 1))) (\8 . ((must . t) (order . 2)))))))
-    (neomoon-board-test--tracker '(((id . "6") (state . "DONE") (title . "x") (tags . ("fix")) (milestone . "r1"))
-                               ((id . "7") (state . "DONE") (title . "Fix it") (tags . ("fix")) (milestone . "r2"))
-                               ((id . "8") (state . "DOING") (title . "Add it") (tags . ("feat")) (milestone . "Now"))))
-    (neomoon-board-test--tasks '(((id . "a") (kind . "agent") (state . "running") (item . 8) (started . 1))))
     (neomoon-state-load "session/manager" '((permissions . (((id . "p") (state . "asked"))))))
     (let ((neomoon-roles '("manager")))
       (should (string-match-p "wait input" (plist-get (nth 1 (neomoon-board-rows)) :latest)))
