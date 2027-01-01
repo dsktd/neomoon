@@ -12,7 +12,7 @@
 ;; transcript options", page "7 Combined").  A colour is a role of
 ;; `neomoon-theme-palette' or a mix of two (the tints); the transcript, the board's
 ;; middle and the inbox's card ask for a token by name and write no colour or face
-;; attribute of their own: `bin/neomoon-next-check' refuses one in their code.  A
+;; attribute of their own: `dev/neomoon-next-check' refuses one in their code.  A
 ;; change of the look is an edit of this file and of the snapshots that show it.
 
 ;;; Code:

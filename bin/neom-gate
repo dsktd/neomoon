@@ -8,7 +8,7 @@ neom-gate [<dir>] fast
     against main it checks:
     conflict markers (all tracked text), `sh -n`, py_compile, nu-check and valid JSON; nu-check also covers every
     Nushell file that uses or sources a .nu file the branch changes or deletes. When the new tree,
-    tests/el-next or tests/contract changed it runs bin/neomoon-next-check in full (the tree's byte-compile with
+    tests/el-next or tests/contract changed it runs dev/neomoon-next-check in full (the tree's byte-compile with
     zero warnings and its ERT files, each in its own Emacs), else its static checks. When spec/, the daemon's
     session code (its src/session), neomoon-iroh's src or tests/contract/*-traces.json changed, with or without
     `fast`, it runs bin/neom-spec check (the Lean models of the session shim, the repair lease and service
@@ -23,7 +23,7 @@ neom-gate [<dir>]
       - every shell script under container/ reads with `sh -n`
       - every Python script under container/ and bin/ compiles
       - every Nushell script under container/ and bin/ parses (`nu-check`), when nu is installed
-      - the Elisp tree container/emacs-next: bin/neomoon-next-check (size caps, no timers outside neomoon-core,
+      - the Elisp tree container/emacs-next: dev/neomoon-next-check (size caps, no timers outside neomoon-core,
         no file reads outside it, no app required by core, its byte-compile with zero warnings and its ERT files,
         each in its own Emacs)
       - every tests/py/test_*.py passes, one process each, in parallel (test_gate and test_land are skipped:
@@ -176,7 +176,7 @@ def importers(root, only):
         return set()
     uses = re.compile(r"^\s*(?:overlay use|use|source)\s.*?(?:" + "|".join(map(re.escape, mods)) + r")\b", re.M)
     found = set()
-    for top in ("bin", "container", "lib", "tests"):
+    for top in ("bin", "container", "dev", "lib", "tests"):
         for path in files(root / top):
             if path not in only and "fixtures/regress/" not in str(path) and kind(path) == "nu" and uses.search(path.read_text(errors="replace")):
                 found.add(path)
@@ -219,8 +219,8 @@ def bad_commands(root):
 
 
 def rename_ratchet(root):
-    """bin/neomoon-rename-check: the old names' counts may not rise above the baseline."""
-    script = Path(root) / "bin/neomoon-rename-check"
+    """dev/neomoon-rename-check: the old names' counts may not rise above the baseline."""
+    script = Path(root) / "dev/neomoon-rename-check"
     if not script.is_file() or not (Path(root) / "tests/neomoon-rename-baseline.json").is_file():
         return []
     code, msg = run([sys.executable, script, root])
@@ -263,11 +263,11 @@ def no_old_name(root):
 
 
 def next_check(root, only=None):
-    """bin/neomoon-next-check: the new tree's size caps and rules always; its byte-compile and tests when it changed."""
-    script = Path(root) / "bin/neomoon-next-check"
+    """dev/neomoon-next-check: the new tree's size caps and rules always; its byte-compile and tests when it changed."""
+    script = Path(root) / "dev/neomoon-next-check"
     if not script.is_file() or not (Path(root) / "container/emacs-next").is_dir():
         return []
-    touched = only is None or any(p.relative_to(root).parts[:2] in (("container", "emacs-next"), ("tests", "el-next"), ("bin", "neomoon-next-check"), ("tests", "contract"))
+    touched = only is None or any(p.relative_to(root).parts[:2] in (("container", "emacs-next"), ("tests", "el-next"), ("dev", "neomoon-next-check"), ("tests", "contract"))
                                   for p in only)
     env = dict(os.environ)
     if touched:
@@ -318,7 +318,7 @@ def gate(root, fast=False):
         bad += growth_note(root)
     bad += gateway_say(root, only)
     todo = {"sh": [], "py": [], "nu": []}
-    for top in ("container", "bin"):
+    for top in ("container", "bin", "dev"):
         for path in files(root / top):
             k = kind(path)
             if k in todo and (only is None or path in only):

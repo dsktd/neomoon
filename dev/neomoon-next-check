@@ -26,7 +26,7 @@ Checks, one `file:line: message` line per failure, exit 1 when there is any:
   paths     no user name or /home/ path in the tree (P6).
   compile   every .el byte-compiles without a warning, each in its own Emacs.
   docs      the documents neomoon-source-docs relays are the names of the gateway's docRe (relay.go).
-  tests     every tests/el-next/*-test.el passes in its own Emacs with a temp HOME (bin/neom-ert's load path).
+  tests     every tests/el-next/*-test.el passes in its own Emacs with a temp HOME (dev/neom-ert's load path).
 The Emacs is $NEOMOON_GATE_EMACS, else the suite's (tests/el/emacs.nix); none found is a failure.
 """
 

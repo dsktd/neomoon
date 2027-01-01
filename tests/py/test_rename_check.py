@@ -1,4 +1,4 @@
-"""bin/neomoon-rename-check: a count above the baseline fails, a lower one passes and can be written down."""
+"""dev/neomoon-rename-check: a count above the baseline fails, a lower one passes and can be written down."""
 
 import json
 import subprocess
@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[2] / "bin/neomoon-rename-check"
+SCRIPT = Path(__file__).resolve().parents[2] / "dev/neomoon-rename-check"
 
 
 def run(root, *args):

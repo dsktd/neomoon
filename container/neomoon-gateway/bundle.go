@@ -30,7 +30,7 @@ import (
 //	GET /client/boot.el           nm-boot.el alone: the file the init.el block loads
 //	GET /client/boot              the init.el block; configured (address, device) on the tunnel door
 //
-// The load order is remote/bundle.order, written by bin/neomoon-next-bundle with the dependency
+// The load order is remote/bundle.order, written by dev/neomoon-next-bundle with the dependency
 // sort the desktop's reload uses (neomoon-reload-order) and held current by the gate. The gateway
 // never sorts: a tree whose files and order disagree is not served, because a device loads the
 // whole set in that order. The version is the first 12 hex digits of the SHA-256 of the file
@@ -133,13 +133,13 @@ func (c Client) bundle() (map[string]string, []string, error) {
 	}
 	body, err := os.ReadFile(filepath.Join(c.src, bundleOrder))
 	if err != nil {
-		return nil, nil, errors.New("no load order in " + c.src + ": run bin/neomoon-next-bundle")
+		return nil, nil, errors.New("no load order in " + c.src + ": run dev/neomoon-next-bundle")
 	}
 	order := strings.Fields(string(body))
 	seen := map[string]bool{}
 	for _, n := range order {
 		if _, ok := files[n]; !ok || seen[n] {
-			return nil, nil, fmt.Errorf("the load order names %s, which is no file or is named twice: run bin/neomoon-next-bundle", n)
+			return nil, nil, fmt.Errorf("the load order names %s, which is no file or is named twice: run dev/neomoon-next-bundle", n)
 		}
 		seen[n] = true
 	}
@@ -151,7 +151,7 @@ func (c Client) bundle() (map[string]string, []string, error) {
 			}
 		}
 		sort.Strings(missing)
-		return nil, nil, fmt.Errorf("the load order lacks %s: run bin/neomoon-next-bundle", strings.Join(missing, ", "))
+		return nil, nil, fmt.Errorf("the load order lacks %s: run dev/neomoon-next-bundle", strings.Join(missing, ", "))
 	}
 	// Libraries the client only puts on its load-path (nm-boot-library-p skips loading them).
 	var libs []string

@@ -84,7 +84,7 @@ def main [root: path] {
     mkdir $tree ($home | path join claude .services editor good container emacs-next)
     for p in [container core bin managed-settings.json Containerfile seccomp.json] { cp -r ($root | path join $p) $tree }
     mkdir ($tree | path join tests)
-    cp -r ($root | path join tests el) ($tree | path join tests)  # bin/neom-ert links there
+    cp -r ($root | path join tests el) ($tree | path join tests)  # dev/neom-ert links there
     "\n;; older\n" | save -a ($tree | path join container emacs-next neomoon.el)
     $tree | save -f ($state | path join src)
     for used in [stable dev] {

@@ -35,7 +35,7 @@
 #   - wakes an idle mechanic that has queued items (its NEXT tracker entries): one `queue-next` alarm naming the next
 #     item's id, at most every $MECHANIC_QUEUE_INTERVAL seconds (1800), only when its session has been quiet
 #     $MECHANIC_QUEUE_IDLE seconds (300) or is gone (watch-queue holds the time of the last one).
-#   - once a day runs the nightly ERT sweep in the background (bin/neom-ert-nightly: every test file singly, nice,
+#   - once a day runs the nightly ERT sweep in the background (dev/neom-ert-nightly: every test file singly, nice,
 #     metrics, one alarm per file that passed the night before; ert_nightly(), below; not in `once`), and likewise
 #     the gauge (gauge(), below: silent when green, one `repair` wake when it finds something).
 #   - answers every <dir>/hello/<id> (container/request-update.sh's, before it ends the Manager)
@@ -203,14 +203,14 @@ queue_next() {
 # Once a day (${MECHANIC_ERT_INTERVAL:-86400} s, stamp watch-ert) the ERT sweep, in the background, niced by the
 # script itself; output to <dir>/ert-nightly.log, kept under 1 MB (a full log moves to ert-nightly.log.1).
 ert_nightly() {
-	[ -n "${MECHANIC_ERT_CMD:-}" ] || [ -d "$checkout/bin" ] || return 0 # installed code does not change by itself
+	[ -n "${MECHANIC_ERT_CMD:-}" ] || [ -d "$checkout/dev" ] || return 0 # installed code does not change by itself
 	last=$(age "$dir/watch-ert") && [ "$last" -lt "${MECHANIC_ERT_INTERVAL:-86400}" ] && return 0
 	touch "$dir/watch-ert"
 	log="$dir/ert-nightly.log"
 	[ "$(wc -c <"$log" 2>/dev/null || echo 0)" -lt 1048576 ] || mv -f "$log" "$log.1"
 	(
 		echo "$(date +%s) ert-nightly"
-		${MECHANIC_ERT_CMD:-python3 "$tools/neom-ert-nightly"}
+		${MECHANIC_ERT_CMD:-python3 "$checkout/dev/neom-ert-nightly"}
 	) >>"$log" 2>&1 9>&- &
 }
 

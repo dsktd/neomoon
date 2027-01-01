@@ -13,7 +13,7 @@ container `claude-manager`.
   `remote/` and `phone/`), and it builds from this repository alone; its description, apps,
   documents and gate are [`docs/emacs-next.md`](emacs-next.md). Core offers hook points instead of
   requiring an app, starts with an app absent, and a user turns one off with `programs.neomoon.screen.apps.disabled`
-  (Settings). `bin/neomoon-next-check` holds the size caps (one per core module and a total).
+  (Settings). `dev/neomoon-next-check` holds the size caps (one per core module and a total).
   A busy session is a mark, not a sentence: `…` in the run colour on the role's tab (the phone: its
   strip piece) and in the gutter of each message of the user's that waits for it, until it is taken.
   A chat ends with the busy row, your message that waits (what you send meanwhile is added to it) with `Edit`, which takes

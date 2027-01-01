@@ -22,7 +22,7 @@ the check under each rule; a view that fails one is a bug.
    Example: a failed send stays in the compose queue with retry and drop beside it.
    Check: cut the network or the daemon; the view says stale or failed in place within one refresh.
 7. **Emacs furniture.** Header, mode and tab lines, faces, `:box`, display properties; SVG only where it pays. Inherit the theme; no hard-coded colours.
-   Example: the transcript's look is the tokens of `apps/neomoon-transcript-tokens.el`, and `bin/neomoon-next-check` refuses a literal colour in its code.
+   Example: the transcript's look is the tokens of `apps/neomoon-transcript-tokens.el`, and `dev/neomoon-next-check` refuses a literal colour in its code.
    Check: `git grep -nE '"#[0-9a-fA-F]{6}"' container/emacs-next` shows only the palette and documented fallbacks; load a light and a dark theme and read both.
 8. **Composes.** Plain interactive commands, normal major and minor modes, friendly to evil, imenu, outline, embark and consult.
    Check: every action is a `commandp`; `M-x imenu` and `consult-outline` list sections; evil normal state works.
@@ -36,7 +36,7 @@ the check under each rule; a view that fails one is a bug.
 ## Timers and viewport
 
 No bare timers: every deferred or idle job goes through `neomoon-defer` or `neomoon-idle` of neomoon-core,
-and `bin/neomoon-next-check` refuses a timer anywhere else. A long view renders only the nodes in or near
+and `dev/neomoon-next-check` refuses a timer anywhere else. A long view renders only the nodes in or near
 its windows (`neomoon-transcript-viewport`) and leaves a row for the rest; never render a whole transcript
 to show one screen.
 

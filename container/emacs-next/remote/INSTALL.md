@@ -126,7 +126,7 @@ the device's name) and the two calls that load `~/.emacs.d/nm-remote/nm-boot.el`
   `neomoon-bundle 1 <version>` and a `<sha256> <name> <length>` line per file, in load order, and
   `GET /client/bundle[?files=a.el,b.el]` is the files, framed. The version is the first 12 hex
   digits of the SHA-256 of the file lines. The load order is `remote/bundle.order`, written by
-  `bin/neomoon-next-bundle` with the dependency sort of the desktop's live reload
+  `dev/neomoon-next-bundle` with the dependency sort of the desktop's live reload
   (`neomoon-reload-order`); the gate fails when it is stale, and the gateway serves nothing when it and
   the files disagree.
 - **A start** loads the current version, every file in manifest order, and starts `neomoon-remote`.

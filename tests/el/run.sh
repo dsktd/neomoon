@@ -1,7 +1,7 @@
 #!/bin/sh
 # The ERT suite of container/emacs-next (tests/el-next, or only the test files named as arguments),
 # headless, with the Emacs of tests/el/emacs.nix (also the one the gate byte-compiles with); no
-# daemon, a temp HOME. SEL is the ERT selector (default t). Focused run, also bin/neom-ert:
+# daemon, a temp HOME. SEL is the ERT selector (default t). Focused run, also dev/neom-ert:
 #   SEL='"regexp"' tests/el/run.sh tests/el-next/neomoon-core-test.el [more-test.el...]
 set -eu
 root=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)

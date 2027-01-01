@@ -93,12 +93,12 @@ Checks:
 - `bin/neom-gate fast` and the test file of what you changed; the full suite is `nu tests/run.nu`.
 - What needs a host is tested in a test machine built from Nix (`docs/development.md`, "Batches"): Neomoon works without
   anyone's dotfiles. Host changes are collected into one `just home`.
-- Focused ERT: `bin/neom-ert tests/el-next/<name>-test.el [...]` (optional `SEL='"regexp"'`). It builds
+- Focused ERT: `dev/neom-ert tests/el-next/<name>-test.el [...]` (optional `SEL='"regexp"'`). It builds
   the suite's Emacs and packages from `tests/el/emacs.nix`, uses a temp HOME and the right
   load-path; do not hand-roll `nix shell nixpkgs#emacs-nox`.
 - Neomacs is not built on a laptop without the user's word.
 
-The editor (`container/emacs-next/`; `bin/neomoon-next-check` holds its rules and the gate runs it):
+The editor (`container/emacs-next/`; `dev/neomoon-next-check` holds its rules and the gate runs it):
 
 - Live Emacs code reaches an editor (the slot named DEV) only through the daemon (`live reload`), never by loading
   single files, and you look that it is in. Talk to Emacs through Neomoon's emacs MCP tools, never raw `emacsclient`;

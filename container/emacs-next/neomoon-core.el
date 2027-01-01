@@ -21,7 +21,7 @@
 ;; Roles and the API registry, in that order, each using only what comes
 ;; before it.  The link (`neomoon-link') writes the replica; a source is the
 ;; only reader of a file; `neomoon-sched' makes every timer there is, and
-;; bin/neomoon-next-check fails the gate on a timer or a file read anywhere
+;; dev/neomoon-next-check fails the gate on a timer or a file read anywhere
 ;; else.
 
 
@@ -540,7 +540,7 @@ A failing subscriber is reported and the others still run."
     ("widget-repairs" :what "widget blocks written again" :from "app neomoon-transcript" :relay t))
   "Every document this client holds besides the sessions': what it is, who
 produces it, and how it is followed.  A `:relay t' one is followed through a
-transport that relays (a remote); `bin/neomoon-next-check' holds the names
+transport that relays (a remote); `dev/neomoon-next-check' holds the names
 equal to the gateway's `docRe' (one `(\"name\" ... :relay t)' per line).  A
 `:docs t' one is followed through the link on the desktop too, from the
 socket of `session docs'.  The others are files, read by their source.")

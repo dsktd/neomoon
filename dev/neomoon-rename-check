@@ -19,7 +19,7 @@ BASELINE = "tests/neomoon-rename-baseline.json"
 EXEMPT_PREFIX = ("design/",)
 EXEMPT = {
     BASELINE,
-    "bin/neomoon-rename-check",
+    "dev/neomoon-rename-check",
     # rename compat: the programs.homun.* option aliases of the home-manager module
     "nix/compat.nix",
     # rename compat: the user units' old names, for Conflicts= and the old installed files

@@ -1,4 +1,4 @@
-"""bin/neom-ert-nightly: a fake runner, no Emacs."""
+"""dev/neom-ert-nightly: a fake runner, no Emacs."""
 
 import isolate  # noqa: F401, I001
 from loadbin import load
@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-nightly = load("ert_nightly", ROOT / "bin/neom-ert-nightly")
+nightly = load("ert_nightly", ROOT / "dev/neom-ert-nightly")
 
 A, B = str(ROOT / "tests/el/a-test.el"), str(ROOT / "tests/el/b-test.el")
 

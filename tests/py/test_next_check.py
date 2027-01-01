@@ -1,4 +1,4 @@
-"""bin/neomoon-next-check static: the size caps, the timer, file-read, writer and app rules of the new tree."""
+"""dev/neomoon-next-check static: the size caps, the timer, file-read, writer and app rules of the new tree."""
 
 import json
 import subprocess
@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[2] / "bin/neomoon-next-check"
+SCRIPT = Path(__file__).resolve().parents[2] / "dev/neomoon-next-check"
 CAPS = {"total": 100, "modules": {"nm-a.el": 10, "neomoon-core.el": 10, "neomoon-link.el": 10}}
 
 

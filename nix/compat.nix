@@ -1,7 +1,7 @@
 # Rename compat (step 10): every programs.homun.* option is an alias of its programs.neomoon.*
 # option, with a deprecation warning, for downstream hosts not yet renamed. The old
 # programs.homun.cockpit.* options (before step 6) go straight to the new names too.
-# Exempt from bin/neomoon-rename-check; removed with the other aliases in step 13.
+# Exempt from dev/neomoon-rename-check; removed with the other aliases in step 13.
 { lib, ... }:
 let
   renamed = from: to: lib.mkRenamedOptionModule ([ "programs" "homun" ] ++ from) ([ "programs" "neomoon" ] ++ to);

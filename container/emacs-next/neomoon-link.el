@@ -22,7 +22,7 @@
 ;;;; Structure:
 
 ;; Transports, the Shim protocol, the Local transport, Ops, relayed Sources.
-;; Only here and core write the replica (bin/neomoon-next-check).  Hello lists
+;; Only here and core write the replica (dev/neomoon-next-check).  Hello lists
 ;; the kinds of `neomoon-shim-handlers' and `neomoon-state-ops'.  A lost socket
 ;; opens again after 1, 2, 4 ... 30 s.  `neomoon-shim-earlier': an old turn.
 

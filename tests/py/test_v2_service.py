@@ -1383,7 +1383,7 @@ class TakeIn(Row):
 
         (self.work / ".gitattributes").write_text("* filter=evil\n")
         (self.work / "bin").mkdir()
-        (self.work / "bin/neomoon-next-check").write_text(INTRUDER)
+        (self.work / "dev/neomoon-next-check").write_text(INTRUDER)
         (self.work / "container/emacs-next").mkdir(parents=True)
         (self.work / "container/emacs-next/a.el").write_text(";;; a\n")
         self.commit("two")
@@ -1394,7 +1394,7 @@ class TakeIn(Row):
         self.assertIn("took in 1 commit(s)", done.stdout)
         self.assertFalse(ran.exists(), ran.exists() and ran.read_text())
         self.assertEqual((self.clone / "refs/heads/main").read_text().strip(), self.git(self.work, "rev-parse", "main"))
-        self.assertTrue((self.checkout / "bin/neomoon-next-check").exists())
+        self.assertTrue((self.checkout / "dev/neomoon-next-check").exists())
         self.assertFalse((self.claude / "operator/joins/desktop").exists())
         self.assertFalse((self.svc / "mechanic/lease").exists())
 
