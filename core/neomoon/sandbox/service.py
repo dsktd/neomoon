@@ -594,6 +594,9 @@ def gateway(base):
     # what the container would start on the way back; the other two are written from the host
     ro += [file for file in shipped(GATEWAY) if file.name not in ("env", "only", "disabled")]
     masks = [f"{LAUNCHER}/container:/opt/neomoon", f"{base}/nothing:{own}/env"]
+    for folder in (uploads, *logs):  # an executable `run` in one would be started in the manager's container
+        os.close(os.open(real(folder / "run"), os.O_CREAT | os.O_NOFOLLOW, 0o666))
+        masks.append(f"{base}/nothing:{folder}/run")
     # `editor/active` has to lead somewhere, but not to a daemon's own socket, which would run any code: `neomoond rpc` falls
     # back to that
     masks += [f"{base}/empty:{SERVICES}/{name}" for name in SLOTS]

@@ -650,6 +650,15 @@ class Gateway(WithPackages):
         for name, shown in {"design": 1, "trial": 1, "shared": 1, "secrets": 0, "_tools/other": 0, ".private": 0}.items():
             self.assertEqual(ro.count(str(self.claude / name)), shown, name)
 
+    def test_it_can_make_no_service_for_the_managers_container(self):
+        (self.svc / "box").mkdir()
+        box = {"box": {"chat": "@root/.services/box/sock"}}
+        (self.config / "neomoon/roles/box.json").write_text(json.dumps(box))
+        made = self.made()
+        for folder in (Path(entry) for entry in made["rw"] if ":" not in entry):
+            if folder.parent == self.svc:
+                self.assertTrue([e for e in made["ro"] if e.split(":")[-1] == f"{folder}/run"], folder)
+
     def test_the_editors_own_sockets_are_covered(self):
         ro = self.made()["ro"]
         for name in service.SLOTS:
