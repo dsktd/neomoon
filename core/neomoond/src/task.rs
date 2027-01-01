@@ -22,6 +22,7 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::str::FromStr;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -106,6 +107,26 @@ pub struct Progress {
     pub eta_s: Option<u64>,
 }
 
+/// A tracker item's id as `tracker` prints it: a number, or all of it for a card of another project, `WOW-99`.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(untagged)]
+pub enum ItemId {
+    Number(u64),
+    Whole(String),
+}
+
+impl FromStr for ItemId {
+    type Err = anyhow::Error;
+
+    fn from_str(text: &str) -> Result<ItemId> {
+        let (prefix, n) = text.rsplit_once('-').unwrap_or(("TASK", text));
+        let n = n.parse().ok().filter(|_| !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_alphabetic()));
+        let n: u64 = n.context("item is a tracker id")?;
+        let prefix = prefix.to_uppercase();
+        Ok(if prefix == "TASK" { ItemId::Number(n) } else { ItemId::Whole(format!("{prefix}-{n}")) })
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Record {
     pub v: u32,
@@ -117,7 +138,7 @@ pub struct Record {
     pub owner: Option<String>,
     /// The tracker item (its id) this run works on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub item: Option<u32>,
+    pub item: Option<ItemId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<Resume>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -173,7 +194,7 @@ impl Record {
         match field {
             "title" => self.title = value.into(),
             "owner" => self.owner = Some(value.into()),
-            "item" => self.item = Some(value.parse().context("item is a tracker id")?),
+            "item" => self.item = Some(value.parse()?),
             "log" => self.log = Some(value.into()),
             "note" => self.note = Some(value.into()),
             "step" => self.step = Some(value.into()).filter(|v: &String| !v.is_empty()),
@@ -237,7 +258,7 @@ pub struct Store {
     pub place: String,
     pub epoch: String,
     /// The tracker item a new task is filed under (`NEOMOON_TASK_ITEM`).
-    pub item: Option<u32>,
+    pub item: Option<ItemId>,
     /// The event log the changes are announced on; without one the records are still written.
     pub events: Option<Events>,
 }
@@ -365,7 +386,7 @@ impl Store {
                 title: title.into(),
                 state: State::Running,
                 owner: None,
-                item: self.item,
+                item: self.item.clone(),
                 resume: None,
                 progress: None,
                 log: None,
@@ -647,7 +668,7 @@ fn pairs(args: &[String]) -> Result<Vec<(&str, &str)>> {
 }
 
 /// The durable list of running work. The fields are `title owner log note` (text),
-/// `pid beat item` (numbers), `state` (queued or running), `resume progress` (JSON).
+/// `pid beat` (numbers), `item` (a tracker id), `state` (queued or running), `resume progress` (JSON).
 #[derive(clap::Subcommand)]
 pub enum Cmd {
     /// A task runs (again): print its record
@@ -683,7 +704,7 @@ pub enum Cmd {
     Sweep,
     /// Move tasks that ended over 7 days ago, with their briefs, to archive/YYYY-MM; print the ids
     Archive,
-    /// Set a task's tracker item (`item`, a number) in any state, leaving state and heartbeat
+    /// Set a task's tracker item (`item`, its id) in any state, leaving state and heartbeat
     /// alone; an empty value clears it
     Set {
         id: String,
@@ -943,8 +964,9 @@ mod tests {
         let mut tasks = store(&root, "manager", "e1");
         tasks.start("cmd-a", Kind::Cmd, "t", &[], 100).unwrap();
         let ended = tasks.end("cmd-a", false, None, 105).unwrap();
+        assert_eq!(tasks.set("cmd-a", "item", "wow-9").unwrap().item, Some(ItemId::Whole("WOW-9".into())));
         let filed = tasks.set("cmd-a", "item", "369").unwrap();
-        assert_eq!((filed.item, filed.state, filed.updated), (Some(369), State::Done, ended.updated));
+        assert_eq!((filed.item.clone(), filed.state, filed.updated), (Some(ItemId::Number(369)), State::Done, ended.updated));
         assert!(tasks.set("cmd-a", "note", "x").is_err());
         assert!(tasks.set("nobody", "item", "1").is_err());
         // a record from before, with fields that are gone, still loads
@@ -953,14 +975,14 @@ mod tests {
         old["plan"] = json!({"must": true});
         assert_eq!(serde_json::from_value::<Record>(old).unwrap(), filed);
         tasks.start("cmd-a", Kind::Cmd, "t", &[], 106).unwrap();
-        assert_eq!(tasks.update("cmd-a", &[("note", "n")], 110).unwrap().item, Some(369));
-        assert_eq!(tasks.get("cmd-a").unwrap().unwrap().item, Some(369));
+        assert_eq!(tasks.update("cmd-a", &[("note", "n")], 110).unwrap().item, Some(ItemId::Number(369)));
+        assert_eq!(tasks.get("cmd-a").unwrap().unwrap().item, Some(ItemId::Number(369)));
         assert_eq!(tasks.set("cmd-a", "item", "").unwrap().item, None);
         assert!(tasks.set("cmd-a", "item", "x").is_err());
-        tasks.item = Some(7);
-        assert_eq!(tasks.start("build-a", Kind::Build, "b", &[], 120).unwrap().item, Some(7));
+        tasks.item = Some(ItemId::Number(7));
+        assert_eq!(tasks.start("build-a", Kind::Build, "b", &[], 120).unwrap().item, Some(ItemId::Number(7)));
         let fields = [("item", "8")];
-        assert_eq!(tasks.start("build-b", Kind::Build, "b", &fields, 120).unwrap().item, Some(8));
+        assert_eq!(tasks.start("build-b", Kind::Build, "b", &fields, 120).unwrap().item, Some(ItemId::Number(8)));
     }
 
     #[test]

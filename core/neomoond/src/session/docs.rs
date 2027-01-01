@@ -12,7 +12,7 @@
 //! - `queue`: `{"queue": {<id>: <entry>}}`, the `NEXT` entries of the tracker (title, repo, id,
 //!   order, agent, model, go, owner when it has one); the client sorts by `order`, then id. This and
 //!   `tracker` are what `tracker list` says, run when the items' files change: the Org file, and the
-//!   folders of the board, which are watched from when they are there.
+//!   folders of the board and of its projects, which are watched from when they are there.
 //! - `doctor`: `{"info": {"state": {"where"}}, "checks": {<id>: <check>}}` from `neomoon-doctor json`,
 //!   run every 30 s in a thread of its own.
 //!
@@ -196,8 +196,8 @@ impl Speaker for Doc {
 struct Sources {
     fd: fs::File,
     dirs: HashMap<i32, PathBuf>,
-    /// Directories that come and go: each event looks for them again.
-    board: Vec<PathBuf>,
+    /// The folder beside which the board is, whose folders come and go: each event looks for them again.
+    board: Option<PathBuf>,
     docs: Vec<Source>,
 }
 
@@ -215,12 +215,21 @@ impl Sources {
             return Err(std::io::Error::last_os_error());
         }
         // SAFETY: `fd` is a fresh, open descriptor nobody else owns.
-        Ok(Sources { fd: unsafe { fs::File::from_raw_fd(fd) }, dirs: HashMap::new(), board: Vec::new(), docs: Vec::new() })
+        Ok(Sources { fd: unsafe { fs::File::from_raw_fd(fd) }, dirs: HashMap::new(), board: None, docs: Vec::new() })
     }
 
     fn watch(
         &mut self,
         dir: &Path,
+    ) -> std::io::Result<()> {
+        self.watch_as(dir, dir)
+    }
+
+    /// Watch `dir`; its events count as those of the trigger `name`.
+    fn watch_as(
+        &mut self,
+        dir: &Path,
+        name: &Path,
     ) -> std::io::Result<()> {
         const EVENTS: u32 = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_MOVED_FROM | libc::IN_CREATE | libc::IN_DELETE;
         let path = CString::new(dir.as_os_str().as_bytes())?;
@@ -229,7 +238,7 @@ impl Sources {
         if wd < 0 {
             return Err(std::io::Error::last_os_error());
         }
-        self.dirs.insert(wd, dir.to_path_buf());
+        self.dirs.insert(wd, name.to_path_buf());
         Ok(())
     }
 
@@ -269,8 +278,7 @@ impl Sources {
         let file = file_of(tracker);
         fs::create_dir_all(file.0)?;
         self.watch(file.0)?;
-        let folders = ["tasks", "completed"].map(|name| file.0.join("backlog").join(name));
-        self.board.extend(folders.iter().cloned());
+        self.board = Some(file.0.to_path_buf());
         self.look_again();
         let docs = [Doc::new(queue_doc(&[])), Doc::new(tracker_doc(&[]))];
         let [queue, all] = docs.clone();
@@ -282,14 +290,19 @@ impl Sources {
             Err(e) => eprintln!("session docs: tracker list: {e}"),
         };
         rebuild();
-        self.source(&[file, (&folders[0], None), (&folders[1], None)], rebuild);
+        self.source(&[file, (&file.0.join("backlog"), None)], rebuild);
         Ok(docs)
     }
 
-    /// Watch the folders of the board that are there now: another one in the place of one, too.
+    /// Watch the folders of the board that are there now, those of each project too: another one in the
+    /// place of one, too.
     fn look_again(&mut self) {
-        for dir in self.board.clone() {
-            let _ = self.watch(&dir);
+        let Some(top) = self.board.clone() else { return };
+        let projects = fs::read_dir(&top).into_iter().flatten().flatten().map(|e| e.path());
+        for dir in projects.chain([top.clone()]) {
+            for name in ["tasks", "completed"] {
+                let _ = self.watch_as(&dir.join("backlog").join(name), &top.join("backlog"));
+            }
         }
     }
 
@@ -393,7 +406,12 @@ fn by_id(
     items: &[Value],
     pick: impl Fn(&Value) -> Option<Value>,
 ) -> Value {
-    Value::Object(items.iter().filter_map(|i| Some((i["id"].as_u64()?.to_string(), pick(i)?))).collect())
+    Value::Object(items.iter().filter_map(|i| Some((id_of(i)?, pick(i)?))).collect())
+}
+
+/// The id of `item` as text: a number, or of a card of another project `WOW-99`.
+fn id_of(item: &Value) -> Option<String> {
+    item["id"].as_str().map(str::to_owned).or_else(|| Some(item["id"].as_u64()?.to_string()))
 }
 
 /// The fields `keys` of `item`, without those it has no value for.
@@ -409,10 +427,8 @@ fn fields(
 fn queue_doc(items: &[Value]) -> Value {
     let entry = |item: &Value| {
         let mut entry = fields(item, &["title", "repo", "agent", "model", "owner"]);
-        for key in ["id", "order"] {
-            if let Some(n) = item[key].as_i64() {
-                entry.insert(key.to_owned(), n.to_string().into());
-            }
+        for (key, text) in [("id", id_of(item)), ("order", item["order"].as_i64().map(|n| n.to_string()))] {
+            entry.extend(text.map(|t| (key.to_owned(), t.into())));
         }
         if item["go"] == true {
             entry.insert("go".to_owned(), true.into());
@@ -784,6 +800,16 @@ mod tests {
         fs::write(&said, json!([item]).to_string()).unwrap();
         fs::write(tasks.join("task-9 - Plain.md"), "").unwrap();
         assert_eq!(told.next().unwrap()["value"], done);
+        // a project with cards of its own
+        let theirs = dir.join("wow/backlog/tasks");
+        fs::create_dir_all(&theirs).unwrap();
+        fs::write(&said, json!([item, {"id": "WOW-9", "state": "TODO"}]).to_string()).unwrap();
+        // the folder is found with the next event
+        fs::write(dir.join("other"), "").unwrap();
+        thread::sleep(Duration::from_millis(200));
+        fs::write(theirs.join("wow-9 - a.md"), "").unwrap();
+        let new = told.next().unwrap();
+        assert_eq!((&new["path"], &new["value"]), (&json!("/tracker/WOW-9"), &json!({"state": "TODO"})));
         let q = dir.join("pending");
         fs::create_dir_all(&q).unwrap();
         fs::write(q.join("a1.json"), r#"{"id":"a1","text":"?"}"#).unwrap();

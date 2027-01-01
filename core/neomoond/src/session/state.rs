@@ -22,6 +22,7 @@ use serde_json::json;
 use super::text::{fifo_user, fifo_users, tail};
 use super::trouble::Kind as TroubleKind;
 use super::trouble::Trouble;
+use crate::task::ItemId;
 
 pub const VERSION: u32 = 1;
 
@@ -221,14 +222,14 @@ pub struct Agent {
     pub tokens: Option<u64>,
     /// The tracker item its call names, by [`item_of`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub item: Option<u64>,
+    pub item: Option<ItemId>,
 }
 
-/// The tracker item an agent's call names: `#<n>` opening its description, else a `task: <n>` line of
+/// The tracker item an agent's call names: `#<id>` opening its description, else a `task: <id>` line of
 /// its brief (as `neomoon-task` and `session_agents.py` read them).
-fn item_of(input: &Value) -> Option<u64> {
+fn item_of(input: &Value) -> Option<ItemId> {
     let opening = str_at(input, "description").trim_start().strip_prefix('#').and_then(|rest| {
-        rest[..rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len())].parse().ok()
+        rest[..rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '-').unwrap_or(rest.len())].parse().ok()
     });
     opening.or_else(|| {
         str_at(input, "prompt").lines().find_map(|line| {
@@ -1327,7 +1328,7 @@ pub fn schema() -> Value {
             "permission": object(json!({"id": s, "block": s, "tool": s, "input": {},
                 "state": {"enum": ["asked", "allowed", "denied", "expired"]}, "by": s, "at": n})),
             "todo": object(json!({"id": s, "text": s, "state": s, "first_seen": n, "kind": s, "agent": s})),
-            "agent": object(json!({"id": s, "parent_block": s, "type": s, "state": s, "task_id": s, "model": s, "effort": s, "tokens": {"type": "integer"}, "item": {"type": "integer"}})),
+            "agent": object(json!({"id": s, "parent_block": s, "type": s, "state": s, "task_id": s, "model": s, "effort": s, "tokens": {"type": "integer"}, "item": {"type": ["integer", "string"]}})),
             "usage": object(json!({"context_tokens": {"type": "integer"}, "context_window": {"type": "integer"}, "compacted": n, "cost_usd": n,
                 "rate_limits": {"type": "object"}, "at": n})),
         },
@@ -1680,10 +1681,11 @@ mod tests {
             call("toolu_1", json!({"description": "#364 Show the card", "prompt": "task: 5"})),
             call("toolu_2", json!({"description": "Show it", "prompt": "Brief.\ntask: #365\n"})),
             call("toolu_3", json!({"description": "Fix #7", "prompt": "the task: 7 of them"})),
+            call("toolu_4", json!({"description": "#wow-99: a card of a project"})),
         ]);
         fold_in_place(&mut state, &json!({"type": "assistant", "message": {"id": "m1", "content": calls}}));
-        let items: Vec<_> = state.agents.iter().map(|a| a.item).collect();
-        assert_eq!(items, [Some(364), Some(365), None]);
+        let items: Vec<_> = state.agents.iter().map(|a| a.item.clone()).collect();
+        assert_eq!(items, [Some(ItemId::Number(364)), Some(ItemId::Number(365)), None, Some(ItemId::Whole("WOW-99".into()))]);
     }
 
     #[test]
