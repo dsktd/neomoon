@@ -47,6 +47,24 @@ let
         else
           lib.mapAttrs (_: lib.filterAttrs (_: v: v != null)) cfg.hostServices;
       role_services = if cfg.roleServices == [ ] then null else cfg.roleServices;
+      services =
+        if cfg.services == { } then
+          null
+        else
+          lib.mapAttrs (
+            name: s:
+            s
+            // {
+              packages =
+                if s.packages == [ ] then
+                  null
+                else
+                  "${pkgs.buildEnv {
+                    name = "neomoon-service-${name}";
+                    paths = s.packages;
+                  }}";
+            }
+          ) cfg.services;
       # a host service's port is a relay from the host (lib/ports.nu), declared like the others
       ports = map (p: lib.filterAttrs (_: v: v != null) p) (
         cfg.ports
@@ -385,7 +403,51 @@ in
       type = lib.types.listOf (lib.types.strMatching "[A-Za-z0-9_-]{1,40}");
       default = [ ];
       example = [ "my-project" ];
-      description = "Services of the Manager's container that the manager and the mechanic may start, stop and restart on 2.0, by name. Such a service runs outside their sandbox: a restart runs the code they last wrote for it.";
+      description = "Services of the Manager's container, or of `services`, that the manager and the mechanic may start, stop and restart on 2.0, by name. Such a service runs outside their sandbox: a restart runs the code they last wrote for it.";
+    };
+    services = lib.mkOption {
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            folders = lib.mkOption {
+              type = lib.types.listOf mountType;
+              default = [ ];
+              description = "What it sees of this host beside its own folder, each at its own path; `~` is the home.";
+            };
+            internet = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "Whether it reaches the internet. This host's own ports it never reaches.";
+            };
+            packages = lib.mkOption {
+              type = lib.types.listOf lib.types.package;
+              default = [ ];
+              example = lib.literalExpression "[ (pkgs.python3.withPackages (p: [ p.numpy ])) ]";
+              description = "Programs for its PATH, before Neomoon's own (a shell, coreutils, git, Python).";
+            };
+            memory = lib.mkOption {
+              type = lib.types.strMatching "[1-9][0-9]*[MG]";
+              default = "4G";
+              description = "The most memory it may take.";
+            };
+            page = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "Whether it has a page: it serves HTTP on the Unix socket `sock` in its folder, and the proxy gives that out as /<name>/.";
+            };
+          };
+        }
+      );
+      default = { };
+      example = lib.literalExpression ''
+        {
+          my-project = {
+            folders = [ { path = "~/claude/my-project"; mode = "rw"; } ];
+            internet = true;
+          };
+        }
+      '';
+      description = "Your own services on 2.0, by name: each the executable `run` in ~/claude/.services/<name>, in a sandbox with that folder and what is named here. `neom restart <name>` starts it there, also after a change of this (docs/operating.md, \"Your own services\").";
     };
     mounts = lib.mkOption {
       type = lib.types.listOf mountType;
@@ -546,6 +608,12 @@ in
 
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
+      {
+        assertions = map (name: {
+          assertion = !(cfg.services ? ${name});
+          message = "programs.neomoon.services.${name}: Neomoon has a service of that name";
+        }) (lib.attrNames (builtins.readDir ../container/services));
+      }
       {
         # `<command> | neom in` tells the role the command too: a pipe does not show it, and the plain
         # history is written only after it ends. Only a line with `neom in` is kept, for that line alone

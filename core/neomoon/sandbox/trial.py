@@ -195,20 +195,31 @@ def workdir(role):
 
 
 def declared(role):
-    """The folders this host gives the role beside its own, (`rw`, `ro`), and those of them with programs for its PATH:
-    `session.folders` of its manifest. None is made: one that is missing is a wrong path."""
-    file = config() / "roles" / f"{role}.json"
+    """The folders this host gives the role beside its own: `session.folders` of its manifest."""
+    return folders(manifest(role).get("session", {}).get("folders", []), f"{config()}/roles/{role}.json, session.folders")
+
+
+def folders(asked, where):
+    """Those that the host's configuration names there, (`rw`, `ro`), and those of them with programs for the PATH. None is
+    made: one that is missing is a wrong path."""
     found = {"rw": [], "ro": []}
     tools = []
-    for folder in manifest(role).get("session", {}).get("folders", []):
+    for folder in asked:
         path = Path(folder["path"]).expanduser()
         if not path.is_absolute() or not path.is_dir():
-            fault(f"{file}: no folder {path}: make it, or take it out of session.folders")
+            fault(f"{where}: no folder {path}: make it, or take it out there")
             continue
         found[folder.get("mode", "ro")].append(real(path))
         if folder.get("tools"):
             tools.append(path)
     return found["rw"], found["ro"], tools
+
+
+def hooks(rw):
+    """What the user's own git on the host obeys of a repository in one of these folders, or one below it: its hooks, each with
+    the folder it lies in, and its settings, as masks."""
+    found = [(top, git) for top in rw for git in (top / ".git", *top.glob("*/.git")) if git.is_dir()]
+    return [(top, git / "hooks") for top, git in found], [str(real(git / "config")) for _, git in found]
 
 
 HOST_CONFIG = Path(os.environ.get("NEOMOON_CONFIG") or Path.home() / ".config/claude/config.json")
@@ -291,10 +302,8 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, alone=False):
     bus = SERVICES / "bus"
     more_rw, more_ro, tools = declared(role)
     rw, ro, fixed, masks = [*rw, *more_rw], [*([] if alone else [bus]), *ro, *more_ro], [*fixed], [*masks]
-    # the hooks and settings of a repository in a declared folder, or one below it, which the user's own git on the host obeys
-    for top, git in [(top, git) for top in more_rw for git in (top / ".git", *top.glob("*/.git")) if git.is_dir()]:
-        fixed.append((top, git / "hooks"))
-        masks.append(str(real(git / "config")))
+    for known, more in zip((fixed, masks), hooks(more_rw)):
+        known += more
     # the bus: a message goes into a box that is there; the user's words are read-only, also in the box of a role that
     # has none yet, and no box can be made for a later one
     for box in sorted(bus.iterdir()):

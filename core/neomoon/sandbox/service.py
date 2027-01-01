@@ -1,6 +1,6 @@
 # python3 -I service.py <service> [start | stop | spec <folder>] | list: on the host, a service of a container that 2.0 runs in a
 # sandbox instead: one of the manager's container, an editor slot, by the name of its folder (claude-neomacs-b is dev), or
-# neomoon-gateway, which the first slot's container has.
+# neomoon-gateway, which the first slot's container has, or a service of the user's own (programs.neomoon.services).
 # `start` hands it over: the container's copy is stopped only once the new one has said that it can work, and runs on if it
 # cannot. On a service that 2.0 has it is a restart, with a new spec; if that copy cannot work, the spec before is started
 # again, and the container has the service only when that fails too. `stop` gives it back. `spec` only makes the spec, for a
@@ -42,6 +42,7 @@ _loader.exec_module(start_watch)
 
 SIDE = "2.0"
 PATIENCE = 60  # seconds for the new copy to say that it can work
+STEADY = 5  # that a service of the user's own has to run after its start
 NOTE = 45  # for what a service has under way to end: a note of host-commits takes less
 ANSWER = 90  # for an editor's daemon to answer: more than start-watch gives it, which then has written down what it waits for
 
@@ -600,13 +601,17 @@ def chats():
     return sockets, logs
 
 
-def device_store(packages):
-    """What of the editor's packages a device gets, the fonts and the libraries, each at its own place in the store."""
+def closure(packages):
+    """The packages and all they need, each at its own place in the store."""
     asked = ["nix-store", "--query", "--requisites", str(packages)]
-    paths = map(Path, subprocess.run(asked, stdout=subprocess.PIPE, text=True, check=True).stdout.split())
+    return [Path(path) for path in subprocess.run(asked, stdout=subprocess.PIPE, text=True, check=True).stdout.split()]
+
+
+def device_store(packages):
+    """What of the editor's packages a device gets, the fonts and the libraries."""
     return [
         path
-        for path in paths
+        for path in closure(packages)
         if (path / "share/fonts").is_dir() or any(any(path.glob(f"{ELPA}/{name}-[0-9]*")) for name in DEVICE_LIBS)
     ]
 
@@ -784,11 +789,65 @@ def editor(slot, base):
     }
 
 
+def asked_for(name):
+    """What the host's configuration says of a service of the user's own; nothing of Neomoon's."""
+    return trial.host_config().get("services", {}).get(name, {})
+
+
+def own_service(name, base):
+    """One of the user's own, from the host's configuration alone: its folder, what that names, and the internet if it says so.
+    Its program is the `run` in its folder, as in the container. What any sandbox of a role keeps from writing, it does too:
+    the user's words, the hooks of a repository, and what the manager's container starts."""
+    asked, where = asked_for(name), f"programs.neomoon.services.{name}"
+    own = ours(name)[0]
+    if not os.access(real(own / "run"), os.X_OK):
+        sys.exit(f"{where}: no program {own}/run")
+    rw, ro, tools = trial.folders(asked.get("folders", []), f"{where}.folders")
+    for whole in (SERVICES, SERVICES / "bus"):
+        if trial.within(whole, [*rw, *ro]):
+            sys.exit(f"{where}.folders: one holds all of {whole}, with sockets that take orders: name those in it that it needs")
+    (base / "nothing").touch()
+    fixed, masks = trial.hooks(rw)
+    for box in [path for path in rw if path.parent == SERVICES / "bus"]:
+        fixed += [(box, path) for path in ours(*words(box.name))]
+    for folder in [path for path in rw if path.parent == SERVICES and path != own]:
+        os.close(os.open(real(folder / "run"), os.O_CREAT | os.O_NOFOLLOW, 0o666))
+        masks.append(f"{base}/nothing:{folder}/run")
+    for top, path in fixed:
+        path.mkdir(exist_ok=True)
+        rw += map(Path, trial.below(top, path))
+    path, env = [str(tool) for tool in tools], trial.stand_in()
+    store = asked.get("packages")
+    if store:
+        keep_set(base, store)
+        path.append(f"{store}/bin")
+        env["NEOMOON_PACKAGES"] = store
+    if asked.get("page"):  # the proxy's route, which goes to the socket `sock` while 2.0 has the service (services.sh)
+        with open(own / "env", "a+", opener=no_link) as file:
+            file.seek(0)
+            text = file.read()
+            if not re.search("^(PORT|SOCKET)=", text, re.M):
+                file.write(("" if text.endswith("\n") or not text else "\n") + "SOCKET=sock\n")
+    return {
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", str(own / "run"), *masks]
+        + [str(real(path)) for path in [*ro, *(path for _, path in fixed)]]
+        + [str(path) for path in (closure(store) if store else [])],
+        "rw": list(dict.fromkeys(str(path) for path in [own, *rw])),
+        "network": asked.get("internet", False),
+        "path": path,
+        "run": HERE / "own.sh",
+        "env": env,
+        "limits": {"memory": asked.get("memory", "4G"), "tasks": 1024, "cpus": f"0-{os.cpu_count() - 1}"},
+    }
+
+
 ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler, "docs": docs}
 ROWS |= {"agentstats": agentstats, "host-commits": host_commits, "take-in": take_in, "haiku": haiku}
 ROWS |= {"metrics": metrics, "schedules": schedules, "graphs": graphs}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
 ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()} | {GATEWAY: gateway}
+OWN = {name: functools.partial(own_service, name) for name in trial.host_config().get("services", {}) if name not in ROWS}
+ROWS |= OWN
 
 
 def spec(name, base, mode):
@@ -812,10 +871,11 @@ def spec(name, base, mode):
     if "run" in more:  # one of its own
         made["ro"].append(f"{real(more.pop('run'))}:/opt/run.sh")
         program = "/opt/run.sh"
+    made["ro"] = list(dict.fromkeys(made["ro"]))  # packages of the user's may be tools of the generation too
     made["rw"] = (made["rw"] if store else []) + more.pop("rw")
     made["links"] |= more.pop("links", {})
     made["links"]["/usr/bin/env"] = str(Path(made["tools"]["cat"]).with_name("env"))
-    made["env"]["PATH"] = f"/opt/neomoon/shims:{made['env']['PATH']}"
+    made["env"]["PATH"] = ":".join(["/opt/neomoon/shims", *more.pop("path", []), made["env"]["PATH"]])
     made["env"] |= more.pop("env", {})
     home = base / "home/claude"
     if not home.is_symlink():
@@ -968,7 +1028,9 @@ def start(name):
                 return "its daemon ended before it answered"
             if not answers():
                 return f"its daemon does not answer on its socket after {ANSWER} s"
-        if name in (GATEWAY, "graphs"):
+        if name in OWN and wait(ended, STEADY):  # its `run` has no `check`, which would have said so
+            return "it ended at once"
+        if name in (GATEWAY, "graphs") or asked_for(name).get("page"):
             wait(lambda: http_answers(own) or ended(), PATIENCE)
             return None if http_answers(own) else "it does not answer on its socket"
         return haiku_fails(own) if name == "haiku" else None
@@ -994,7 +1056,8 @@ def start(name):
         new.write_text(before)
         size = log.stat().st_size if log.exists() else 0
         if works("the container"):
-            packages = json.loads(before)["env"].get("NEOMOON_EDITOR")
+            env = json.loads(before)["env"]
+            packages = env.get("NEOMOON_EDITOR") or env.get("NEOMOON_PACKAGES")
             if packages:
                 keep_set(base, packages)
             sys.exit(1)

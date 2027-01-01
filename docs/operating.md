@@ -347,8 +347,35 @@ names (`session.host_services = [ "penpot" ]`, `docs/custom-roles.md`), a servic
 read from the host config when the spec is made, so a new service holds from the role's next `neom restart`. Without
 `claude-services` there, the manager and the mechanic start and stop one with `python3 -I /opt/neomoon/host-service ask <name> start|stop`.
 
-A project's own service in the Manager's container they can start, stop and restart the same way when the user lists it:
+A project's own service, in the Manager's container or on 2.0 (below), they can start, stop and restart the same way when the user lists it:
 `programs.neomoon.roleServices = [ "my-project" ];`. It runs outside their sandbox, so a restart runs the code they last wrote for it.
+
+## Your own services
+
+A service of your own is a folder `~/claude/.services/<name>` with an executable `run`, which stays in the foreground. 2.0 runs it in a
+sandbox of its own once your configuration says what it may use:
+
+```nix
+programs.neomoon.services.my-project = {
+  folders = [
+    { path = "~/claude/my-project"; mode = "rw"; }
+    { path = "/srv/data"; }               # read-only
+  ];
+  internet = true;                        # off by default
+  packages = [ pkgs.ffmpeg ];             # for its PATH, before Neomoon's own
+  memory = "8G";                          # 4G by default
+  page = true;                            # it serves HTTP on the socket `sock` in its folder: /my-project/ of the proxy
+};
+```
+
+After the switch `neom restart my-project` hands it over from the Manager's container, or starts it again with a changed
+entry; from then on it follows each new version like Neomoon's own (["A service in 2.0"](#a-service-in-20), also for the way back). One that ends within
+5 seconds goes back to the copy before, or to the container. Before you remove an entry: `neom stop my-project`.
+
+It sees its own folder and those named, each at its own path, and nothing else of the host: no port of it, no display, no
+sign-in. `HOME` is a folder that only it has, with `claude` in it. To send a note to a role it needs that role's box,
+`~/claude/.services/bus/<role>`, with `mode = "rw"`; the user's words in it stay read-only, as do the hooks and settings of a git repository. A folder
+that holds all of `.services` or of its `bus` is refused.
 
 ## Remote access
 
@@ -1120,7 +1147,8 @@ It is wider than a role's sandbox: it speaks as the user, and it reaches `shim.s
 it, and after a switch that brings other packages without a new generation. `neom device add|del`, `neom move` and
 `claude-mechanic-request link restart neomoon-gateway` give it by themselves.
 
-To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
+To move another service of Neomoon's: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
+One of your own needs neither ("Your own services").
 
 ### An editor slot in 2.0
 

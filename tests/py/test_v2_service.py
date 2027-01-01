@@ -1012,6 +1012,104 @@ class Graphs(Row):
             self.assertIn(str(self.svc / path), made["ro"])
 
 
+class Own(Row):
+    """A service of the user's own, of which only the host's configuration knows."""
+
+    def setUp(self):
+        super().setUp()
+        self.own = self.svc / "demo"
+        self.own.mkdir()
+        (self.own / "run").write_text("#!/bin/sh\n")
+        (self.own / "run").chmod(0o755)
+        self.project, self.game = self.claude / "project", self.home / "a game (x86)"
+        for folder in (self.project, self.game):
+            folder.mkdir()
+
+    def made(self, *folders, **more):
+        asked = {"folders": [{"path": str(path), "mode": mode} for path, mode in folders], **more}
+        (self.home / "host.json").write_text(json.dumps({"services": {"demo": asked}}))
+        return service.own_service("demo", self.base)
+
+    def test_it_has_what_is_declared_and_no_more(self):
+        made = self.made((self.project, "rw"), (self.game, "ro"))
+        self.mounted(made["ro"] + made["rw"])
+        self.assertEqual(made["rw"], [str(self.own), str(self.project)])
+        self.assertEqual(made["ro"][1:], [str(self.own / "run"), str(self.game)])
+        self.assertEqual((made["network"], made["limits"]["memory"]), (False, "4G"))
+        made = self.made(internet=True, memory="1G")
+        self.assertEqual((made["network"], made["limits"]["memory"]), (True, "1G"))
+
+    def test_what_would_reach_further_is_refused_or_covered(self):
+        for whole in (self.claude, self.svc, self.svc / "bus"):
+            whole.mkdir(exist_ok=True)
+            for mode in ("ro", "rw"):
+                with self.subTest(whole, mode=mode), self.assertRaises(SystemExit):
+                    self.made((whole, mode))
+        # what another service starts in the container, and what the user's git runs
+        (self.project / ".git").mkdir()
+        (self.project / ".git/config").touch()
+        made = self.made((self.svc / "status", "rw"), (self.project, "rw"))
+        self.assertIn(f"{self.base}/nothing:{self.svc}/status/run", made["ro"])
+        for path in (".git/hooks", ".git/config"):
+            self.assertIn(str(self.project / path), made["ro"])
+
+    def test_it_cannot_speak_as_the_user(self):
+        def row(base):
+            self.assertEqual(base, self.base)
+            return self.made((self.svc / "bus/mechanic", "rw"))
+
+        self.forges(row)
+
+    def test_its_packages_come_first_in_its_path(self):
+        with (
+            mock.patch.object(service, "keep_set") as kept,
+            mock.patch.object(service, "closure", lambda packages: [Path(packages), Path("/nix/store/lib")]),
+        ):
+            made = self.made(packages="/nix/store/set")
+        kept.assert_called_once_with(self.base, "/nix/store/set")
+        self.assertEqual(made["path"], ["/nix/store/set/bin"])
+        self.assertEqual(made["ro"][-2:], ["/nix/store/set", "/nix/store/lib"])
+
+    def test_a_page_gets_a_route_and_its_settings_stay(self):
+        for before, after in (("", "SOCKET=sock\n"), ("A=1", "A=1\nSOCKET=sock\n"), ("PORT=80\n", "PORT=80\n")):
+            (self.own / "env").write_text(before)
+            self.made(page=True)
+            self.assertEqual((self.own / "env").read_text(), after)
+
+    def test_the_command_knows_it_from_the_configuration(self):
+        (self.home / "host.json").write_text('{"services": {"demo": {}}}')
+        command = [sys.executable, "-I", str(SANDBOX / "service.py"), "list"]
+        env = os.environ | {"NEOMOON_CONFIG": str(self.home / "host.json")}
+        done = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
+        self.assertIn("demo", done.stdout.split())
+
+
+class OwnHandover(unittest.TestCase):
+    """The same, by own.sh: its `run` has no `check`."""
+
+    name, box, side, run_text = "demo", "claude-manager", None, "#!/bin/sh\n[ ! -e broken ] || exit 3\nexec sleep 60\n"
+    text, in_container, in_2_0 = Handover.text, Handover.in_container, Handover.in_2_0
+
+    def setUp(self):
+        Handover.setUp(self)
+        own = (self.w / "neomoon").read_text().replace('"$W/svc/$NAME/run"', f'"{SANDBOX}/own.sh"')
+        (self.w / "neomoon").write_text(own)
+        for name, value in {"OWN": {self.name: None}, "STEADY": 1}.items():
+            patch = mock.patch.object(service, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_one_that_ends_at_once_goes_back(self):
+        (self.own / "broken").touch()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
+            service.main(self.name)
+        self.assertIn("it ended at once", err.getvalue())
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, None))
+        (self.own / "broken").unlink()
+        service.main(self.name)
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (False, True, "2.0"))
+
+
 # stands in for `neomoond session docs <folder>`; `both` is written when another copy is at work beside it
 SESSION_DOCS = """#!/usr/bin/env python3
 import os, socket, sys, threading, time

@@ -170,4 +170,8 @@ connection even while the service is down and then closes it: only an answer mea
 manager and the operator start and stop it with
 `python3 -I /opt/neomoon/host-service ask <name> start|stop` (exit 0 when the host took it, which is
 before the service answers), and with `ask <name> start|stop|restart` change a service of the
-manager's container that the user listed in `programs.neomoon.roleServices`.
+manager's container, or of 2.0, that the user listed in `programs.neomoon.roleServices`.
+
+A service of the user's own (`~/claude/.services/<name>/run`) runs in a sandbox of 2.0 once the user declares it in
+`programs.neomoon.services.<name>`, with the folders it may use, `internet`, `packages`, `memory` and `page`
+(`docs/operating.md`, "Your own services"). You cannot declare one: tell the user the entry. `only` in its folder says `2.0` when it runs there.

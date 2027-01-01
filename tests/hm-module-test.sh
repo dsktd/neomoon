@@ -151,6 +151,13 @@ echo "$out" | grep -q '"host_services":{"quiet":{"unit":"quiet.service"},"tool":
 echo "$out" | grep -q '"ports":\[{"container":9001,"from":"host","host":9001[^]{]*}\]' || fail "a host service's port is not a relay from the host: $out"
 ok "hostServices writes the units and a relay from the host for each port"
 
+out=$(ev 'services.demo = { folders = [ { path = "~/claude/demo"; mode = "rw"; } ]; internet = true; packages = [ pkgs.hello ]; }; services.quiet = { };' 'builtins.fromJSON (builtins.unsafeDiscardStringContext eval.config.xdg.configFile."claude/config.json".text)') || fail "services: $out"
+echo "$out" | grep -q '"demo":{"folders":\[{"mode":"rw","path":"~/claude/demo"}\],"internet":true,"memory":"4G","packages":"/nix/store/[^"]*-neomoon-service-demo","page":false}' || fail "host config lacks a declared service: $out"
+echo "$out" | grep -q '"quiet":{"folders":\[\],"internet":false,"memory":"4G","packages":null,"page":false}' || fail "a service gets more than is declared: $out"
+out=$(ev 'services.haiku = { };' 'map (a: a.message) (lib.filter (a: !a.assertion) eval.config.assertions)') || fail "services: $out"
+echo "$out" | grep -q 'services.haiku: Neomoon has' || fail "a service may take the name of one of Neomoon's: $out"
+ok "services reach the host config with what is declared, and take no name of Neomoon's"
+
 out=$(ev 'board.enable = true;' '{ cfg = builtins.fromJSON eval.config.xdg.configFile."claude/config.json".text;
 	   listen = eval.config.systemd.user.sockets.neomoon-board.Socket.ListenStream; }') || fail "board: $out"
 echo "$out" | grep -q '"host_services":{"board":{"port":6421,"unit":"neomoon-board.service"}}' || fail "the board is no host service: $out"
