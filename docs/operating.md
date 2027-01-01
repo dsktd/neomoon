@@ -587,6 +587,10 @@ spec. `verdicts.json` there says which are bad and why. Switching the option off
 ends its units and removes the commands; `~/.local/state/neomoon-v2` stays, with its garbage
 collector's roots, until you delete it.
 
+The Claude Code of a generation is nixpkgs' `claude-code`, from the `flake.lock` that built it: your own where your flake
+has neomoon's `nixpkgs` follow yours, Neomoon's where you add a checkout. A new version comes with a newer nixpkgs there,
+and it does not update itself. The containers of 1.0 still install their own.
+
 The socket is `~/.local/state/neomoon-v2/state/neomoon.sock`, and a line `{"ask":"health"}` to it is
 answered with the generation that runs, its checks and the sessions it keeps running. Sessions are
 units of their own, which a restart or a stop of the starter leaves running. Check of the whole on a

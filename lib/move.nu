@@ -81,10 +81,6 @@ def examine [pending: list<string>]: nothing -> record {
         $faults ++= ["this user cannot make namespaces, which the sandbox needs: see docs/upgrading.md, \"Moving to 2.0\""]
     }
     if not (ok test -c /dev/net/tun) { $faults ++= ["no /dev/net/tun, which the sandbox's network needs: `sudo modprobe tun`"] }
-    let versions = $env.HOME | path join .local share claude versions
-    if not (($versions | path exists) and (ls $versions | is-not-empty)) and not (ok podman volume inspect claude-code) {
-        $faults ++= ["no claude binary: neither ~/.local/share/claude/versions nor the containers' volume claude-code"]
-    }
     let services = roles primary-name
     if not (ok podman exec $services neomoond session follow --help) {
         $faults ++= [$"the container ($services) is not running, or its image is too old: `neom host show`, then `neom start manager`"]

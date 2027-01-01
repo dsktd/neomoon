@@ -1,10 +1,9 @@
 #!/bin/sh
 # sh test-role.sh <folder> [plain]: make what the test role needs under <folder> and write its spec,
 # <folder>/role.json. `plain` is for a container (no pasta, no systemd). Neomoon's own state goes to
-# a folder beside these, such as <folder>/state. CLAUDE names the claude binary if not the newest
-# installed one, PACKAGES more tools for its PATH, SPEC another file for the spec. PROGRAM=1
-# is for service.py, which puts a program in claude's place: no claude is looked for (PROGRAM=claude does look: that program
-# starts it), and no store made unless STORE is set.
+# a folder beside these, such as <folder>/state. PACKAGES names more tools for its PATH, SPEC another
+# file for the spec. PROGRAM=1 is for service.py, which puts a program in claude's place: it gets no
+# claude (PROGRAM=claude does: that program starts it), and no store is made unless STORE is set.
 #
 # The tools are those of the generation that this file is in (flake.nix, neomoon-v2-tools), and stay as long as it does.
 set -eu
@@ -12,25 +11,6 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 mkdir -p "$1"
 w=$(cd "$1" && pwd -P)
 mode=${2:-unit}
-
-claude=${CLAUDE:-}
-[ "${PROGRAM:-}" != 1 ] || claude=/dev/null
-if [ -z "$claude" ]; then
-	for c in "$HOME"/.local/share/claude/versions/*; do [ -f "$c" ] && claude=$c; done
-fi
-# a host without its own has the one of 1.0's containers. A copy, as they update and can write it; find
-# follows no link they may have put there
-if [ -z "$claude" ] && v=$(podman volume inspect --format '{{.Mountpoint}}' claude-code 2>/dev/null); then
-	newest=$(find "$v/versions" -maxdepth 1 -type f | sort -V | tail -n1)
-	if [ -n "$newest" ]; then
-		claude=$w/claude
-		cp "$newest" "$claude.new"
-		chmod 755 "$claude.new"
-		mv "$claude.new" "$claude"
-	fi
-fi
-[ -n "$claude" ] || { echo "no claude binary: set CLAUDE" >&2; exit 2; }
-claude=$(readlink -f "$claude")
 
 mkdir -p "$w/home" "$w/etc/nix"
 tool() { readlink -e "$here/../../../tools/$1" || { echo "no tool $1 beside $here: run the copy in a generation" >&2; exit 2; }; }
@@ -43,6 +23,11 @@ bwrap=$bubblewrap/bin/bwrap
 pasta=$(tool passt)/bin/pasta
 libseccomp=$(tool libseccomp)/lib/libseccomp.so.2
 python=$(tool python3)/bin/python3
+claude=/dev/null
+if [ "${PROGRAM:-}" != 1 ]; then
+	claude=$(tool claude)/bin/claude
+	PACKAGES="claude ${PACKAGES:-}"
+fi
 tools= path=
 for name in bash coreutils nix curl cacert glibc gitMinimal gnugrep gnused findutils ${PACKAGES:-}; do
 	t=$(tool "$name") # what the name leads to: the role could turn a link elsewhere

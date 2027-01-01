@@ -178,6 +178,12 @@
         # its tests run from the checkout; adding a generation must not wait for them
         doCheck = false;
       };
+      # Claude Code as the agents of 2.0 run it. Its version is that of nixpkgs in the flake.lock that builds this, a
+      # host's own where its flake has neomoon follow it. nixpkgs marks it unfree, which is allowed for it alone
+      claude-code = pkgs: (import nixpkgs {
+        inherit (pkgs.stdenv.hostPlatform) system;
+        config.allowUnfreePredicate = p: nixpkgs.lib.getName p == "claude-code";
+      }).claude-code;
       # The tools of 2.0's sandboxes, each under the name that core/neomoon/sandbox/test-role.sh knows
       neomoon-v2-tools = pkgs: pkgs.linkFarm "neomoon-v2-tools" (builtins.mapAttrs (_: pkgs.lib.getBin) {
         inherit (pkgs) bash coreutils nix curl cacert gitMinimal gnugrep gnused findutils gawk util-linux diffutils procps which
@@ -185,6 +191,7 @@
       } // {
         glibc = pkgs.glibc.out;
         libseccomp = pkgs.libseccomp.lib;
+        claude = claude-code pkgs;
         runtime = runtime pkgs;
         # of the service graphs (container/services/graphs/run), with its plugins beside bin/
         grafana = pkgs.linkFarm "neomoon-grafana" {

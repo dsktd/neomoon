@@ -313,7 +313,7 @@ pkgs.testers.runNixOSTest {
         launcher = f"{generations}/1/share/neomoon"
         made = "${home}/made"
         flakes = "NIX_CONFIG='experimental-features = nix-command flakes'"
-        user(f"env {flakes} CLAUDE=/bin/sh {launcher}/tools/python3/bin/python3 -I {launcher}/core/neomoon/sandbox/trial.py spec {made}")
+        user(f"env {flakes} {launcher}/tools/python3/bin/python3 -I {launcher}/core/neomoon/sandbox/trial.py spec {made}")
         # by this it is known that the role needs the generation
         machine.succeed(f"grep -F ${package}/share/ {made}/role.json")
 
