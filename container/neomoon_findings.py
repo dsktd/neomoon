@@ -13,7 +13,6 @@ import importlib.util
 import json
 import os
 import re
-import sqlite3
 import subprocess
 import sys
 import time
@@ -134,6 +133,8 @@ def record(rows, ts=None, keep_days=90):
     rows of a name older than KEEP_DAYS go. Where the store cannot be written, as in a role's sandbox, they go to metrics.jsonl in
     the merge queue's folder, from which the service errwatch takes them. Never raises: a failure is one stderr line per
     process. Whether they are in the store."""
+    import sqlite3  # here: the host's python3 may be the minimal one, without it, and dev/batch runs there
+
     global _metrics_failed
     ts = int(ts or time.time())
     try:
