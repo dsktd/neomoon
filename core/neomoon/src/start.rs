@@ -3,6 +3,7 @@
 //! as a unit is wanted from then on, until it is stopped: `serve` starts it again when it ends.
 
 use std::collections::BTreeMap;
+use std::env;
 use std::fs;
 use std::fs::File;
 use std::fs::OpenOptions;
@@ -119,6 +120,34 @@ fn alive_lock(
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// The host's configuration, under the home of who runs this. home-manager makes it.
+const HOST_CONFIG: &str = ".config/claude/config.json";
+
+/// The text of the host's configuration, which says what may be opened to the LAN. Only Nix's store will do: no sandbox
+/// writes there, while a file elsewhere, or a link to one, may lie in a folder that some role was given.
+pub fn host_config(file: &Path) -> Result<String> {
+    let name = file.display();
+    let real = fs::canonicalize(file)
+        .with_context(|| format!("lan_ports: {name}, which names the ports that may be opened"))?;
+    ensure!(
+        real.starts_with("/nix/store"),
+        "lan_ports: {name} is {}, not in /nix/store: only a configuration made by Nix may open a port",
+        real.display()
+    );
+    Ok(fs::read_to_string(real)?)
+}
+
+/// Refuse to start what must not be: made by an older version, or with a port on the LAN that the host does not name. A
+/// run that is alive is not asked again.
+fn may_start(spec: &Spec) -> Result<()> {
+    spec.startable()?;
+    if spec.on_lan() {
+        let home = env::var_os("HOME").context("HOME is not set")?;
+        spec.lan_named(&host_config(&Path::new(&home).join(HOST_CONFIG))?)?;
+    }
+    Ok(())
 }
 
 /// Refuse a device that this host does not have as it is named: a folder, or a character device.
@@ -252,7 +281,7 @@ impl Store {
         spec_file: &Path,
     ) -> Result<bool> {
         let spec = self.load_spec(spec_file)?;
-        spec.startable()?;
+        may_start(&spec)?;
         let path = self.session_dir(session).join("alive.lock");
         let (lock, free, said) = alive_lock(&path, Duration::ZERO)?;
         if free && said.starts_with("plain ") {
@@ -365,7 +394,7 @@ impl Store {
         mode: Mode,
     ) -> Result<()> {
         let spec = self.load_spec(new.unwrap_or(spec_file))?;
-        spec.startable()?;
+        may_start(&spec)?;
         let alive = match new {
             Some(new) => {
                 fs::rename(new, spec_file)?;

@@ -596,9 +596,17 @@ range, no word such as `all`), each at the same number on its own loopback. One 
 that nothing listens on yet opens a connection that closes at once, and answers as soon as something does. pasta keeps the address
 that was asked for: `::1` and the rest of `127.0.0.0/8` lead to the host's own at that number, where another program may listen.
 
+A spec with `program` may also name `lan_ports`, `{"tcp": [8443], "udp": [47614]}`: each answers on every IPv4 interface of the
+host (0.0.0.0) and leads to the same number inside. What the program sends from such a UDP port leaves the host from that
+number too, as long as no other program of the host holds it. A start is refused, and nothing is stopped for it, unless the host's
+configuration names each port: an entry of `programs.neomoon.ports` with `scope = "lan"` (its `host` and `proto` count), or for UDP
+`programs.neomoon.remote.iroh.port`. That is read at each start from `~/.config/claude/config.json`, which has to be a link into
+`/nix/store`, where no sandbox writes. A run that is alive keeps its ports until it ends. The host's firewall must allow them too.
+A generation from before this key refuses such a spec.
+
 A spec with `program` may say `"network": false`: the program then has a loopback of its own and nothing else, with `--plain` too.
-Unix sockets that have a path go on working where their folder is a mount; abstract ones do not. With `ports` or `host_ports`
-that name any it is refused. A generation from before this key refuses such a spec. When the starter goes back to one, what
+Unix sockets that have a path go on working where their folder is a mount; abstract ones do not. With `ports`, `host_ports`
+or `lan_ports` that name any it is refused. A generation from before this key refuses such a spec. When the starter goes back to one, what
 runs runs on, but a service that ends then, or after a boot, is not started again until `service.py <service>` of the running
 generation makes its spec anew, or `service.py <service> stop` gives it back. The other way round, a spec without the key keeps its network under
 a newer generation, until it is made anew.

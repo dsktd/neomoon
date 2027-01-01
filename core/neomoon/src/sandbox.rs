@@ -112,6 +112,10 @@ pub struct Spec {
     ports: Vec<u16>,
     /// Ports on the host's loopback that answer on the sandbox's own.
     host_ports: Vec<u16>,
+    /// Ports on every IPv4 interface of the host that a program's own answer, each at its number: only ones that the host's
+    /// configuration names (`lan_named`).
+    lan_tcp: Vec<u16>,
+    lan_udp: Vec<u16>,
     /// Without it a program has a loopback of its own and nothing else, in a container too.
     network: bool,
     memory: String,
@@ -156,6 +160,7 @@ impl Spec {
             "rest",
             "program",
             "host_ports",
+            "lan_ports",
             "network",
             "devices",
             "optional",
@@ -198,13 +203,33 @@ impl Spec {
                 "host_ports: {port} is named twice, or in ports too"
             );
         }
+        let lan = match top.get("lan_ports") {
+            None => Map::new(),
+            Some(lan) => object(lan, "lan_ports", &["tcp", "udp"])?.clone(),
+        };
+        let (lan_tcp, lan_udp) = (port_list(&lan, "tcp")?, port_list(&lan, "udp")?);
+        for (n, port) in lan_tcp.iter().enumerate() {
+            ensure!(
+                !lan_tcp[..n].contains(port) && !ports.contains(port) && !host_ports.contains(port),
+                "lan_ports: tcp {port} is named twice, or in ports or host_ports too"
+            );
+        }
+        for (n, port) in lan_udp.iter().enumerate() {
+            ensure!(
+                !lan_udp[..n].contains(port),
+                "lan_ports: udp {port} is named twice"
+            );
+        }
         let network = match top.get("network") {
             None => true,
             Some(network) => network.as_bool().context("network: not true or false")?,
         };
         ensure!(
-            network || (ports.is_empty() && host_ports.is_empty()),
-            "network: false, but ports or host_ports name some"
+            network
+                || [&ports, &host_ports, &lan_tcp, &lan_udp]
+                    .iter()
+                    .all(|p| p.is_empty()),
+            "network: false, but ports, host_ports or lan_ports name some"
         );
         let env = strings(top, "env")?;
         ensure!(!env.contains_key("HOME"), "env: HOME is {HOME}");
@@ -253,6 +278,10 @@ impl Spec {
                     !top.contains_key("devices"),
                     "devices: only a program is given one"
                 );
+                ensure!(
+                    !top.contains_key("lan_ports"),
+                    "lan_ports: only a program is given one"
+                );
                 ensure!(!top.contains_key("network"), "network: claude has one");
                 let model = field(top, "model")?;
                 check_name(&model)?;
@@ -291,6 +320,8 @@ impl Spec {
             optional: paths("optional")?,
             ports,
             host_ports,
+            lan_tcp,
+            lan_udp,
             network,
             memory: field(&limits, "memory")?,
             tasks: limits
@@ -328,6 +359,46 @@ impl Spec {
             "{} is not in the sandbox, read-only: make the spec anew",
             self.bwrap
         );
+        Ok(())
+    }
+
+    /// Whether it asks for a port on the LAN.
+    pub(crate) fn on_lan(&self) -> bool {
+        !self.lan_tcp.is_empty() || !self.lan_udp.is_empty()
+    }
+
+    /// Refuse a port on the LAN that the host's configuration, the JSON `config`, does not name.
+    pub fn lan_named(
+        &self,
+        config: &str,
+    ) -> Result<()> {
+        let config: Value =
+            serde_json::from_str(config).context("the host's configuration is not JSON")?;
+        let entries = config["ports"].as_array().map_or(&[][..], Vec::as_slice);
+        let declared = |proto: &str, port: u16| {
+            entries.iter().any(|entry| {
+                entry["host"] == port
+                    && entry["scope"] == "lan"
+                    && entry["proto"].as_str().unwrap_or("tcp") == proto
+                    && entry["from"].as_str().unwrap_or("container") == "container"
+            })
+        };
+        let remote = &config["remote"];
+        for &port in &self.lan_tcp {
+            ensure!(
+                declared("tcp", port),
+                "lan_ports: this host does not open tcp {port}: name it in programs.neomoon.ports with scope lan"
+            );
+        }
+        for &port in &self.lan_udp {
+            // as lib/lan.nu reads it
+            let iroh = remote["iroh"] != false && remote["iroh_port"] == port;
+            ensure!(
+                iroh || declared("udp", port),
+                "lan_ports: this host does not open udp {port}: name it in programs.neomoon.ports with proto udp and scope lan, \
+                 or as programs.neomoon.remote.iroh.port"
+            );
+        }
         Ok(())
     }
 
@@ -523,19 +594,28 @@ impl Spec {
     ) -> Vec<String> {
         let mut args = Vec::new();
         if mode == Mode::Unit && self.network {
-            let forward = |address: &str, ports: &[u16]| {
-                let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
-                if ports.is_empty() {
-                    "none".to_owned()
-                } else {
-                    format!("{address}{}", ports.join(","))
+            let forward = |flag: &str, lists: &[(&str, &[u16])]| {
+                let mut said = Vec::new();
+                for (address, ports) in lists.iter().filter(|(_, ports)| !ports.is_empty()) {
+                    let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
+                    said.extend([flag.to_owned(), format!("{address}{}", ports.join(","))]);
                 }
+                if said.is_empty() {
+                    said = strs(&[flag, "none"]);
+                }
+                said
             };
-            let (inward, outward) = (forward("127.0.0.1/", ports), forward("", host_ports));
+            let lan = "0.0.0.0/";
             // without -T and -U pasta hands all of the host's loopback ports in; --no-map-gw: the
             // gateway's address would be the host
-            args = strs(&[&self.pasta, "--config-net", "--quiet", "-t", &inward]);
-            args.extend(strs(&["-u", "none", "-T", &outward, "-U", "none"]));
+            args = strs(&[&self.pasta, "--config-net", "--quiet"]);
+            args.extend(forward(
+                "-t",
+                &[("127.0.0.1/", ports), (lan, &self.lan_tcp)],
+            ));
+            args.extend(forward("-u", &[(lan, &self.lan_udp)]));
+            args.extend(forward("-T", &[("", host_ports)]));
+            args.extend(strs(&["-U", "none"]));
             args.extend(strs(&["--no-map-gw", "--dns-forward", "169.254.1.1", "--"]));
         }
         args.extend(strs(&[

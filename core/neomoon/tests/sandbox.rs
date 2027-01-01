@@ -6,6 +6,7 @@ use std::path::Path;
 use neomoon::Mode;
 use neomoon::Spec;
 use neomoon::Store;
+use neomoon::host_config;
 use neomoon::host_device;
 use serde_json::Value;
 use serde_json::json;
@@ -326,6 +327,128 @@ fn a_program_has_the_same_walls_and_nothing_of_claude() {
     for network in [true, false] {
         assert!(parse(claude.clone(), json!(network)).is_err());
     }
+}
+
+fn on_lan(ports: Value) -> Value {
+    let mut spec = program();
+    spec["lan_ports"] = ports;
+    spec
+}
+
+#[test]
+fn a_program_is_given_the_lan_ports_it_names() {
+    let inward = |spec: Value, mode| {
+        let spec = Spec::parse(&spec.to_string()).unwrap();
+        let args = spec.args(mode, "u.service", "/s/1.input", "/s/1.journal", None);
+        let from = args.iter().position(|a| a == "-t")?;
+        let to = args.iter().position(|a| a == "-T").unwrap();
+        Some(args[from..to].join(" "))
+    };
+    let both = on_lan(json!({"tcp": [8443, 8080], "udp": [47614]}));
+    assert_eq!(
+        inward(both.clone(), Mode::Unit).unwrap(),
+        "-t 127.0.0.1/47312,47313 -t 0.0.0.0/8443,8080 -u 0.0.0.0/47614"
+    );
+    assert_eq!(inward(both, Mode::Plain), None);
+    let mut alone = on_lan(json!({"udp": [47614]}));
+    alone["ports"] = json!([]);
+    assert_eq!(
+        inward(alone, Mode::Unit).unwrap(),
+        "-t none -u 0.0.0.0/47614"
+    );
+    for wrong in [
+        json!([47614]),
+        json!({"sctp": [1]}),
+        json!({"udp": ["all"]}),
+        json!({"udp": [47614, 47614]}),
+        json!({"tcp": [0]}),
+        json!({"tcp": [47312]}), // in ports
+    ] {
+        let why = Spec::parse(&on_lan(wrong.clone()).to_string()).unwrap_err();
+        assert!(
+            !why.to_string().contains("unknown key \"lan_ports\""),
+            "{wrong}: {why}"
+        );
+    }
+    let mut offline = on_lan(json!({"udp": [47614]}));
+    offline["ports"] = json!([]);
+    offline["network"] = json!(false);
+    assert!(Spec::parse(&offline.to_string()).is_err());
+}
+
+#[test]
+fn a_role_that_asks_for_a_lan_port_is_refused() {
+    for ports in [json!({"udp": [47614]}), json!({})] {
+        let mut role = sample();
+        role["lan_ports"] = ports;
+        let why = Spec::parse(&role.to_string()).unwrap_err().to_string();
+        assert_eq!(why, "lan_ports: only a program is given one");
+    }
+}
+
+#[test]
+fn a_lan_port_that_the_host_does_not_name_is_refused() {
+    let named = |ports: Value, config: Value| {
+        Spec::parse(&on_lan(ports).to_string())
+            .unwrap()
+            .lan_named(&config.to_string())
+            .map_err(|e| e.to_string())
+    };
+    let (tcp, udp) = (json!({"tcp": [8443]}), json!({"udp": [47614]}));
+    let entry = |more: Value| {
+        let mut entry = json!({"host": 8443, "container": 8443, "scope": "lan"});
+        entry
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        json!({"ports": [entry]})
+    };
+    named(tcp.clone(), entry(json!({}))).unwrap();
+    named(json!({"udp": [8443]}), entry(json!({"proto": "udp"}))).unwrap();
+    named(udp.clone(), json!({"remote": {"iroh_port": 47614}})).unwrap();
+
+    for config in [
+        json!({}),
+        entry(json!({"scope": "host"})),
+        entry(json!({"proto": "udp"})),
+        entry(json!({"from": "host"})),
+        entry(json!({"host": 8080})),
+        json!({"ports": [{"host": 8443, "container": 8443}]}), // the scope is host without one
+        json!({"remote": {"iroh_port": 8443}}),                // that one is UDP
+    ] {
+        let why = named(tcp.clone(), config.clone()).expect_err(&config.to_string());
+        assert!(
+            why.contains("tcp 8443") && why.contains("programs.neomoon.ports"),
+            "{why}"
+        );
+    }
+    for config in [
+        json!({"remote": {"iroh_port": 47615}}),
+        json!({"remote": {"iroh": false, "iroh_port": 47614}}),
+        json!({"ports": [{"host": 47614, "container": 47614, "scope": "lan"}]}),
+    ] {
+        let why = named(udp.clone(), config.clone()).expect_err(&config.to_string());
+        assert!(
+            why.contains("udp 47614") && why.contains("programs.neomoon.remote.iroh.port"),
+            "{why}"
+        );
+    }
+}
+
+#[test]
+fn a_list_of_lan_ports_outside_the_nix_store_is_refused() {
+    let dir = std::env::temp_dir().join(format!("neomoon-lan-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("config.json");
+    assert!(host_config(&file).is_err());
+    fs::write(&file, r#"{"remote": {"iroh_port": 47614}}"#).unwrap();
+    std::os::unix::fs::symlink(&file, dir.join("link.json")).unwrap();
+    for name in ["config.json", "link.json"] {
+        let why = host_config(&dir.join(name)).unwrap_err().to_string();
+        assert!(why.contains("not in /nix/store"), "{why}");
+    }
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

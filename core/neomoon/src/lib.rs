@@ -70,6 +70,7 @@ pub use say::NEOMOON;
 pub use say::envelope;
 pub use server::checks;
 pub use server::serve;
+pub use start::host_config;
 pub use start::host_device;
 pub use tell::mention;
 pub use tell::tell;
