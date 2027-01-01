@@ -83,6 +83,7 @@ use super::uuid4;
 
 const RING: usize = 2048;
 const DOCTOR_EVERY: Duration = Duration::from_secs(30);
+const LIST_WAIT: Duration = Duration::from_secs(10);
 /// Far above any source; what is longer is cut off.
 const SOURCE_MAX: u64 = 16 << 20;
 
@@ -196,8 +197,8 @@ impl Speaker for Doc {
 struct Sources {
     fd: fs::File,
     dirs: HashMap<i32, PathBuf>,
-    /// Directories that are not there yet: each event looks for them again.
-    later: Vec<PathBuf>,
+    /// Directories that come and go: each event looks for them again.
+    board: Vec<PathBuf>,
     docs: Vec<Source>,
 }
 
@@ -215,7 +216,7 @@ impl Sources {
             return Err(std::io::Error::last_os_error());
         }
         // SAFETY: `fd` is a fresh, open descriptor nobody else owns.
-        Ok(Sources { fd: unsafe { fs::File::from_raw_fd(fd) }, dirs: HashMap::new(), later: Vec::new(), docs: Vec::new() })
+        Ok(Sources { fd: unsafe { fs::File::from_raw_fd(fd) }, dirs: HashMap::new(), board: Vec::new(), docs: Vec::new() })
     }
 
     fn watch(
@@ -270,7 +271,7 @@ impl Sources {
         fs::create_dir_all(file.0)?;
         self.watch(file.0)?;
         let folders = ["tasks", "completed"].map(|name| file.0.join("backlog").join(name));
-        self.later.extend(folders.iter().cloned());
+        self.board.extend(folders.iter().cloned());
         self.look_again();
         let docs = [Doc::new(queue_doc(&[])), Doc::new(tracker_doc(&[]))];
         let [queue, all] = docs.clone();
@@ -286,11 +287,10 @@ impl Sources {
         Ok(docs)
     }
 
+    /// Watch the folders of the board that are there now: another one in the place of one, too.
     fn look_again(&mut self) {
-        for dir in std::mem::take(&mut self.later) {
-            if self.watch(&dir).is_err() {
-                self.later.push(dir);
-            }
+        for dir in self.board.clone() {
+            let _ = self.watch(&dir);
         }
     }
 
@@ -377,7 +377,12 @@ pub fn inbox_doc(
 
 /// What `tracker list` says of every item in the file `tracker`, or on the board beside it.
 fn tracker_list(tracker: &Path) -> Result<Vec<Value>, String> {
-    let out = std::process::Command::new("tracker").arg("list").env("TRACKER_FILE", tracker).output().map_err(|e| e.to_string())?;
+    let mut list = std::process::Command::new("tracker");
+    list.arg("list").env("TRACKER_FILE", tracker);
+    // One thread makes all documents: a list that hangs must not stop the questions and the tasks
+    let (told, out) = std::sync::mpsc::channel();
+    thread::spawn(move || told.send(list.output()));
+    let out = out.recv_timeout(LIST_WAIT).map_err(|_| format!("no answer in {LIST_WAIT:?}"))?.map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
     }
