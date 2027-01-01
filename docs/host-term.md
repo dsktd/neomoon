@@ -56,7 +56,7 @@ renamed into place. The launcher's plan (`run.nu`) mounts the
 default directory read only, at the same path, into the manager's container and Neomoon's (the
 editor slots, where the term API entries run), and creates it on the host when it is missing; a
 custom `NEOMOON_TERM_MIRROR` is not mounted. A container started before that plan sees no screen
-or state, only `requests/` in the spool, until `neom container restart`. A view of the mirror is a
+or state, only `requests/` in the spool, until `neom restart`. A view of the mirror is a
 convenience and never a gate.
 
 ## In the containers

@@ -13,12 +13,12 @@ Neomoon is an Emacs daemon: Neomacs by default, unless the host config key `neom
 `~/claude/.services/emacs/socket`) otherwise, and as the backup. Both run the same Elisp, the launcher's
 `container/emacs-next/`, in the `claude-emacs` container; every other Neomacs slot (dev, `claude-neomacs-b`) runs in
 its own, `claude-emacs-b` for dev (same mounts, `NEOMOON_SLOT=<id>`, no GNU Emacs, gateway or phone notifier;
-`neom container start|stop|restart editor` covers them all). Their `only`
+`neom start|stop|restart editor` covers them all). Their `only`
 file is `editor` in both containers; their sockets work from every container through the shared
 `~/claude`. From the manager you cannot start or restart either; on the host:
 `podman exec claude-emacs claude-services restart <name>`. A slot whose `only` says `2.0` runs in a sandbox on the host
 instead (`docs/operating.md`, "An editor slot in 2.0"): same folder and socket, no container, no Nix daemon and no
-`claude-services`; the user restarts it with `service.py <service>`. `neom editor use <slot>|gnu` on the
+`claude-services`; the user restarts it with `neom restart <service>`. `neom editor use <slot>|gnu` on the
 host persists the choice, `container/editor-socket` resolves it for every entry point (host frames,
 `neomoond rpc call`, the MCP emacs tools). Calls never fall back to the other daemon: a chosen daemon that
 does not answer fails them (`~/claude/.services/editor/log`, a failed doctor row, which also names the
@@ -168,7 +168,7 @@ Emacs itself comes in two flavours for the GNU backup: plain (stock Emacs starte
 Doom build of the user's own Doom directory, when the host config names it in `neomoon.config` (home-manager:
 `programs.neomoon.config`), whose `local.el` slot starts the tree. The Neomacs slots run the
 plain packages. The user's configuration is theirs: do not edit it, and put nothing personal into
-`container/emacs-next/`. Changing the key or rebuilding is the user's (`neom container restart editor`).
+`container/emacs-next/`. Changing the key or rebuilding is the user's (`neom restart editor`).
 
 ### Explaining with the Stage
 
@@ -191,4 +191,4 @@ Every raw `emacsclient --eval` and every `rpc` call is logged; the log, its fiel
 
 ## Stable and dev slots
 
-The two slots, how main reaches the stable one (`bin/neomoon-promote`), what is held and the way back (`neom editor back` on the host): `docs/emacs-next.md`, "Stable and dev".
+The two slots, how main reaches the stable one (`bin/neomoon-promote`), what is held and the way back (`neom undo stable` on the host): `docs/emacs-next.md`, "Stable and dev".

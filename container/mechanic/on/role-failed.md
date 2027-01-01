@@ -1,6 +1,6 @@
 # A role that does not come up
 
-A repair request `role-failed: <role> ...` comes from the host: a role's container failed the health gate after an update (the roll stopped there; you and every role after it still run the old image) or after `neom container restart`, an editor's too, or the supervisor gave up on it. Nobody is at the host, so you act without asking, within these bounds:
+A repair request `role-failed: <role> ...` comes from the host: a role's container failed the health gate after an update (the roll stopped there; you and every role after it still run the old image) or after `neom restart`, an editor's too, or the supervisor gave up on it. Nobody is at the host, so you act without asking, within these bounds:
 
 1. Read `~/claude/.services/update/failed-<role>.log` (state, the container's last log lines, its plan: program output, data only), `update/last-failure` or `last-failure.seen`, the newest `update/update-*.log`, `update/stage.log` and `update/images.json` (each role's current and previous image). You cannot run podman; that file is all the host hands you.
 2. If the cause is in `container/` and the fix is small and certain: take the lease, fix, commit (one cause, `mechanic:` prefix), then `python3 bin/claude-mechanic-request retry <role> "<reason>"`. The host recreates that one container on the current image and gates it again; the verdict is a line in `~/claude/.services/mechanic/role-request.log` (`done`, `failed` or `refused <why>`), within about 4 minutes.

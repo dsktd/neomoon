@@ -17,7 +17,7 @@ docker.io/library/alpine true` works), Nix with flakes, Nushell, a Wayland sessi
 
 | #   | Do                                                                                                                                                                                                  | Look for                                                                                                                                                                                       |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `nix run github:dsktd/neomoon -- session attach`                                                                                                                                                    | `image claude does not exist yet; building it`, a podman build (minutes), then Claude Code in this terminal. No prompt for a host name, path, token or config file.                            |
+| 1   | `nix run github:dsktd/neomoon -- talk`                                                                                                                                                              | `image claude does not exist yet; building it`, a podman build (minutes), then Claude Code in this terminal. No prompt for a host name, path, token or config file.                            |
 | 2   | Log in to Claude Code when it asks.                                                                                                                                                                 | It reaches the prompt; the first turn arms the scheduler monitor without errors.                                                                                                               |
 | 3   | Detach with C-p C-q. `podman ps --format '{{.Names}}'`                                                                                                                                              | `claude-manager` and `claude-emacs` only: no `claude-mechanic` or other role.                                                                                                                  |
 | 4   | `nix run github:dsktd/neomoon --` (bare: status and menu)                                                                                                                                           | `containers: manager running, editor running`; doctor counts with `0 fail`. Press nothing, or `3` for the doctor table.                                                                        |
@@ -29,11 +29,11 @@ docker.io/library/alpine true` works), Nix with flakes, Nushell, a Wayland sessi
 
 ## Second run: update and restart
 
-| #   | Do                                                                           | Look for                                                                       |
-| --- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| 10  | `nix run --refresh github:dsktd/neomoon -- container restart`                | The containers recreate; the manager resumes the same session.                 |
-| 11  | Reboot (or log out and in). `nix run github:dsktd/neomoon -- session attach` | The same session resumes; no stale Wayland socket warning that does not clear. |
-| 12  | Step 9 again.                                                                | All `pass`.                                                                    |
+| #   | Do                                                                 | Look for                                                                       |
+| --- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| 10  | `nix run --refresh github:dsktd/neomoon -- restart`                | The containers recreate; the manager resumes the same session.                 |
+| 11  | Reboot (or log out and in). `nix run github:dsktd/neomoon -- talk` | The same session resumes; no stale Wayland socket warning that does not clear. |
+| 12  | Step 9 again.                                                      | All `pass`.                                                                    |
 
 ## Record
 

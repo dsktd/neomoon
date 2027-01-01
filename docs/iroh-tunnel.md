@@ -32,7 +32,7 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   networking.firewall.allowedUDPPorts = [ 47614 ];        # NixOS; any other firewall must allow it too
   ```
 
-  After a switch and a recreate of the Manager's container (`neom container restart`):
+  After a switch and a recreate of the Manager's container (`neom restart`):
   - the node binds the port after it inside the container (47615; `NEOMOON_IROH_PORT`, and a value in
     the service's `env` wins, so leave it out there): pasta sends from the same port number on the
     host, where the relay holds the configured one, and would drop what the node sends;

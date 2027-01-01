@@ -35,12 +35,12 @@ host before moving.
 
 Only for a host with a role on 2.0. The scripts, guides, plugin and tools of its session come from the newest generation, no
 longer from the launcher, and one that was added before has none: after the switch and without step 1,
-`neom container restart <role>` fails for such a role once its container is recreated, and its session runs on. On the host:
+`neom restart <role>` fails for such a role once its container is recreated, and its session runs on. On the host:
 
 1. `neomoon-v2-add <launcher>`: its checkout, best before the switch, as the command that is there does it too. Without a
    checkout after the switch, with the folder that the failed restart names.
 2. Switch.
-3. `neom container restart <role>` for each role on 2.0, and `service.py` (`docs/operating.md`, "A service in 2.0") for each
+3. `neom restart <name>` for each role on 2.0 and for each
    service there.
 4. The links in `~/.local/state/neomoon-v2/<role>/roots` (`services/<name>/roots` for a service) keep the old tools from the
    garbage collector. Delete that folder only where step 3 went through: a session with its old spec cannot start without
@@ -71,11 +71,11 @@ Nothing to do for a host that keeps it: its containers are planned as before. To
 (`docs/operating.md`, "A host without the manager's session"):
 
 1. Let what the manager does come to an end, then set `programs.neomoon.manager = false;` and switch.
-2. `neom container restart`: every container gets the new setting. It refuses while the manager works. The
+2. `neom restart`: every container gets the new setting. It asks when the manager works. The
    editors restart too, so open frames close.
 3. `neom doctor`.
 
-Back: remove the line, switch, `neom container restart`. The manager's session goes on where it ended.
+Back: remove the line, switch, `neom restart`. The manager's session goes on where it ended.
 
 ## The home, status and issues pages are gone
 
@@ -102,7 +102,7 @@ What changes (`docs/emacs-next.md`, "The slot table"):
   (`bin/neomoon-promote`) it starts on it and takes no live reloads; until then it runs the live tree as before.
 - A file `stable` made by hand in `claude-neomacs-b` still overrides it to promoted code. With it no slot takes
   live code and `live reload` is refused: remove the file.
-- The image and the host's launcher must both be new (`neom container restart`): `editor/use` now holds `stable`
+- The image and the host's launcher must both be new (`neom restart`): `editor/use` now holds `stable`
   or `dev`, which an older launcher or an older good checkout reads as stable.
 
 ## The iroh node's direct LAN path is one option
@@ -117,7 +117,7 @@ programs.neomoon.remote.iroh.port = 47614;
 
 Then delete both lines from the service's `env` (a port there still wins, and a hand-written
 address stays offered after the host's address changes) and recreate the Manager's container
-(`neom container restart`). The `neom port add` is no longer needed. The host's firewall must allow
+(`neom restart`). The `neom port add` is no longer needed. The host's firewall must allow
 the UDP port as before (`docs/iroh-tunnel.md`, "A direct path on the LAN").
 
 ## Identity files only set the voice
@@ -146,7 +146,7 @@ update (docs/operating.md, "A role's Claude settings"); what was there is kept o
 ## Neomacs is the default editor
 
 A host that never set `neomoon.neomacs` now gets Neomacs: at the next editor start (after
-`neom container restart` or a switch that recreates `claude-emacs`) the shipped `claude-neomacs`
+`neom restart` or a switch that recreates `claude-emacs`) the shipped `claude-neomacs`
 service is enabled and builds Neomacs and Mesa in its directory on its first start (long). GNU
 Emacs stays the backup, and `neom editor use gnu` keeps it active. To stay on GNU Emacs only, opt
 out before the restart:
@@ -176,7 +176,7 @@ Then on the host:
 
 ```nu
 home-manager switch                  # builds neomoon-sign with neomoon-askd, installs and starts both units
-neom container restart               # the manager's container gets /run/neomoon and /run/neomoon/ask
+neom restart               # the manager's container gets /run/neomoon and /run/neomoon/ask
 systemctl --user status neomoon-ask neomoon-sign   # both active (running)
 neom doctor --all                      # the row "Allow verifier" must read: askd answers, its verdicts are read-only here
 ```
@@ -185,7 +185,7 @@ Use your own switch command in place of `home-manager switch` (a NixOS host that
 home-manager: `nixos-rebuild switch`). Without the module, put `"allow": true` in the host
 config and run `neom host systemd add allow` in place of the switch (it builds the two programs
 into the flake's `deps` once, a few minutes).
-`neom container restart` ends the manager's session (it resumes), so run it when no work is
+`neom restart` ends the manager's session (it resumes), so run it when no work is
 running; the plan of that container changed, so any later recreate does the same.
 
 If `neomoon-sign` is `failed` with exit status 4, a container could still make input on the
@@ -204,7 +204,7 @@ the update:
 
 ```nu
 neom emacs                           # writes and starts the user unit neomoon-wayland, swaps the socket
-neom container restart --with-editor   # drops the connections made on the old socket
+neom restart services editor   # drops the connections made on the old socket
 neom doctor --all                      # the row "Wayland socket" must read: filtered
 ```
 
@@ -300,7 +300,7 @@ gpu = true;   # /dev/dri, and kvm = true for /dev/kvm
 Before switching, drop the imperative copies (`neom mount del <path>`, `neom port del <spec>`):
 after the switch `del` refuses a declared path or relay. A saved copy left behind is harmless (the
 declared entry wins) but stays saved. The new mounts apply
-at the next start of the manager's container (`neom container restart`).
+at the next start of the manager's container (`neom restart`).
 
 ## Role identities in home-manager (option `roleSettings`)
 
@@ -324,7 +324,7 @@ roleSettings = {   # in the module's options
 ```
 
 An `identity` text is put before the role's identity file, so set it only for a role that has
-none. Then switch and run `neom container restart`, so each session starts with its new identity.
+none. Then switch and run `neom restart <role>` for each, so its session starts with its new identity.
 
 ## The edge domain is a host config key (option `edgeDomain`)
 
@@ -338,7 +338,7 @@ it before the switch, or sends and shares stop working:
 programs.neomoon.edgeDomain = "example.net";   # file.share.example.net, page.share.example.net, test.example.net
 ```
 
-Then switch and run `neom container restart`, so the containers get `NEOMOON_EDGE_DOMAIN`. A
+Then switch and run `neom restart`, so the containers get `NEOMOON_EDGE_DOMAIN`. A
 `~/claude/.services/edge/names` file still overrides single names.
 
 Stopgap or alternative: while the containers have no `NEOMOON_EDGE_DOMAIN` (before the switch and
@@ -378,7 +378,7 @@ programs.neomoon.screen.slots = {
 };
 ```
 
-Then switch and run `neom container restart`. A `roles` file written by hand is not read any more: declare those
+Then switch and run `neom restart`. A `roles` file written by hand is not read any more: declare those
 roles, or the slot follows the manager alone. Only look-and-feel settings can be changed in the editor; give their
 defaults in `screen.settings` and switch apps off with `screen.apps.disabled`. Other values a slot had saved are
 ignored, and each project you had trusted asks once more.

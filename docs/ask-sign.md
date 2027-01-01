@@ -157,7 +157,7 @@ exist, so nothing pops up) and makes the hook's own checks of the verdict direct
 askd answers and the hook takes its verdicts, `fail` when the verdicts can be written from the
 container or their directory is not the launcher's read-only mount at its own path (a symlink,
 a directory that only refuses writes), `warn` when askd does not answer or the
-container predates the mounts (`neom container restart`). Without the host config key `allow`
+container predates the mounts (`neom restart`). Without the host config key `allow`
 those two are no fault: the row reads `off`, as `unknown`. A role other than the primary has no
 row.
 

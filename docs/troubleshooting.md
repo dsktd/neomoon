@@ -3,10 +3,10 @@
 Start with `neom doctor`, then `podman ps` and
 `podman logs claude-manager`.
 
-**`neom session attach` shows a shell or nothing, not Claude Code.** Check the container first:
+**`neom talk` shows a shell or nothing, not Claude Code.** Check the container first:
 
 1. `podman ps`, then `podman logs claude-manager`.
-2. `neom session attach` attaches to the container's main process (`container/start.sh`, which
+2. `neom talk` attaches to the container's main process (`container/start.sh`, which
    runs `claude`); if this shows Claude Code, the container is fine.
 3. If the container keeps exiting, read `podman logs claude-manager`: the entrypoint could not
    install Claude Code (network), or another session holds the role lock
@@ -54,14 +54,14 @@ nothing.
    `neom host sync --force` moves it over local commits: discarding them is the user's call, so
    ask first. On a `just install` host, `just update` pulls with `--ff-only` instead.
 3. After the checkout moved, the host service builds and rolls (`journalctl --user -u
-neomoon-host`, `~/claude/.services/update/stage.log`); `neom container restart` for
+neomoon-host`, `~/claude/.services/update/stage.log`); `neom restart` for
    a change of plan. Restarts requested from inside are only granted for a clean checkout at
    the pinned commit.
-4. `neom internal image show` tells a staged image from the running one.
+4. `neom` marks what runs an older image or plan.
 
 **An editor slot does not come up after a boot.** The daemon can hang before its socket exists or just
 after. Its service watches for that (`container/start-watch`): after 60 s without a reply it writes what every
 thread waits for to `hung-<time>.txt` in the slot's service directory (`~/claude/.services/claude-neomacs`
 or `claude-neomacs-b`), files a repair request for the mechanic (`editor-hung: ...`) and starts the
 daemon again. The wait doubles after each start in a row that never answered, to at most 8 minutes, and after two the
-stable slot starts with the commit before. By hand: `neom editor back` (the code), `neom container restart editor-stable`.
+stable slot starts with the commit before. By hand: `neom undo stable` (the code), `neom restart editor-stable`.

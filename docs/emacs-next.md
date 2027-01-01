@@ -382,7 +382,7 @@ programs.neomoon.screen.slots = {
 
 `code` is `live` or `good` (stable is `good`, the others `live`). An added name is 1 to 24 of `a-z`, `0-9` and
 `-`, a letter first and no shipped word; the module refuses any other. Service (`claude-neomacs-<name>`), bus name
-(`<name>`) and container (`claude-emacs-<name>`) follow from the name. `neom container restart` then creates the
+(`<name>`) and container (`claude-emacs-<name>`) follow from the name. `neom restart` then creates the
 container, which copies slot b's `run` into the new service directory at each start. `neom editor use <slot>`,
 `neom emacs <slot>`, `neom container <verb> editor-<slot>`, `neomoond rpc call --target <slot>` and a tool's
 `neomacs_slot` take any name.
@@ -435,4 +435,4 @@ an alarm says. A pass that was cut off leaves `editor/loading`, and the next one
 
 Before each start `neomoon-promote --first` makes the checkout whole at nm-good. After two starts in a row that never answered
 (`hung-count`, kept by `container/start-watch`) it goes back to the commit before, once, and holds the other. By hand:
-`neom editor back`, which stays there until main has newer editor code. Test: `tests/py/test_promote.py`.
+`neom undo stable`, which stays there until main has newer editor code. Test: `tests/py/test_promote.py`.

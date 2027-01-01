@@ -38,7 +38,7 @@ The reference files also describe the containers of 1.0: what needs one is liste
   nothing (a role with `session.recycle = false` stays): keep what matters in files.
 - The manager and the operator start and stop a host service with
   `python3 -I /opt/neomoon/host-service ask <name> start|stop`.
-- `neom container restart <role>` (**host**) restarts your session, with the conversation; it
+- `neom restart <role>` (**host**) restarts your session, with the conversation; it
   cuts your turn and background jobs.
 
 ## ~/claude
@@ -67,7 +67,7 @@ To get a path, ask the user for one of these (**host**):
 - A file: `cp <path> ~/claude/operator/` (manager: `~/claude/assistant/`), then they tell you.
 - Text: `open --raw <path> | neom in "<note>" --to <role>`, which tells you.
 - A folder for good: `session.folders` of the role (`docs/operating.md`), `just home`,
-  `neom container restart <role>`.
+  `neom restart <role>`.
 
 To see a host command's output, give the user the line ending in `| neom in` (Nushell with
 stderr: `o+e>| neom in`): it arrives as their message with the path of a file in
@@ -84,7 +84,7 @@ intent after the language: ` ```sh example `, ` ```nu later ` (`reference/ui.md`
 written Emacs style (C-c n ...).
 
 `neom <object> <verb> [<operand>] [--flag]`: `--help` at each level lists what there is.
-Destructive verbs refuse while work runs unless given `--force`. `neom session attach [<role>]`
+`restart`, `stop` and `undo` name the work they cut and ask the user; they refuse without a terminal. `neom talk [<role>]`
 (**host**) is the user's way into a session when Neomoon is broken.
 
 ## Only in a 1.0 container

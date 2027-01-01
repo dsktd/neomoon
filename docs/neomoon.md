@@ -29,7 +29,7 @@ container `claude-manager`.
   `neomoon-defer` job that draws this row alone, while a window shows it.
   Before a container restart the strip says so, whoever asked for it: once the update is built (with the step), in a
   moment, now (which containers, and whether this one is among them), or once the roles that work are quiet. It is
-  filled when the restart is seconds away; a click opens the view Update. `neom container restart` names what it
+  filled when the restart is seconds away; a click opens the view Update. `neom restart` names what it
   is about to recreate in `~/claude/.services/update/restarting.json`.
   `M-x neomoon-timeline` shows what you and all agents of this host said in one flow by time, what they ask and what they run; `r` answers a message, and the line at the foot switches each agent on and off and has the notices and the usage in place of the tab bar. It opens at the first unread reply.
   When claude cannot use the API the row says so before anything but a permission: a chip (`offline`, `API down`,
@@ -74,7 +74,7 @@ container `claude-manager`.
   note to the user. `apps/neomoon-inbox.el` of `container/emacs-next` draws it with the permission cards and
   the questions (`M-x neomoon-inbox-open`, and on the phone the same list). A decision button records
   the choice and sends the manager `[decided ENTRY/DECISION=OPTION]`.
-- **The terminal view is `neom session attach`**: it starts the
+- **The terminal view is `neom talk`**: it starts the
   containers and attaches this terminal to the manager's Claude Code over podman
   (`bin/claude-attach`); detach with C-p C-q, the containers keep running. It is the way in when the
   Neomoon is broken.

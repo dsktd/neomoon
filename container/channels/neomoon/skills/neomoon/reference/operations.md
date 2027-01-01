@@ -20,7 +20,7 @@ one: the host's user unit `neomoon-wayland` has the compositor listen there as a
 (`wp_security_context_v1`), so no client in a container can bind the virtual pointer or keyboard,
 screen copy or an input method. Do not look for a way around it. The row `neomoon.wayland`
 (`/opt/neomoon/wayland-globals` lists the globals behind the socket) fails when one of them is offered; then
-tell the user to run `neom emacs` and `neom container restart --with-editor` on the host. A
+tell the user to run `neom emacs` and `neom restart services editor` on the host. A
 compositor without the protocol gives no socket at all (no frames; the tty and the phone still
 work) unless the user sets the host config key `wayland_unfiltered`
 (`docs/operating.md`, "The containers' Wayland socket").
@@ -29,7 +29,7 @@ The row `neomoon.allow` ("Allow verifier", in the manager's container only) is t
 hook's view of askd, the host's verifier of permission requests: `ok` when askd answers on
 `/run/neomoon/ask.sock` and its verdicts in `/run/neomoon/ask` are read-only, `warn` when askd
 does not answer (the user: `systemctl --user status neomoon-ask` on the host) or the container
-predates the mounts (`neom container restart`), `fail` when the verdicts can be written from the
+predates the mounts (`neom restart`), `fail` when the verdicts can be written from the
 container or are not the launcher's read-only mount at that path, which makes the hook refuse every allow. It is off by default (the host config key
 `allow`, the module's `programs.neomoon.allow`): the row then reads `off`, as `unknown`, and that
 is the user's choice, not something to repair. Under `warn` and `fail` nothing is broken for
@@ -110,7 +110,7 @@ The rules themselves are the playbook's. Never take `locks/build.lock` yourself.
 
 ### What the user runs without a Claude in the loop
 
-On the host, with `neom`: `neom doctor`, `neom cpu [full|half|low|<N>|<CPUSET>]` (the role containers' CPU limit, changed live in the cgroup, no restart; the host service holds them at `low` while a game runs; doctor row `host.cpu`; the user's, builds at a bad time are answered with it), `neom version` (also `neom --version`: the checkout's rev and date, and whether it matches the host's pin; `pin unknown` in a container, which has none), `neom editor [use|roles]`, `neom container restart|start|stop [<role>]` and `neom session attach [<role>] [--shell]`. The programs behind it are run by path: `bin/neom-land <branch> [<worktree>] [wait <s>] [as <role>]` and `bin/neom-land queue`, `tracker list|add|state|note ...` (on every 2.0 role's PATH as in the containers; words, no `--flags`: `tracker list state NEXT repo <repo>`, `tracker state <id> done`, `tracker note <id> "<text>"`; `tracker help` has them all), `container/neomoon-task` (the durable task list), `bin/neom-review` (the review inbox) and an edit of `~/claude/context/decisions.org` (the decision log, newest entry on top; never a secret). The board and `live reload` are the editor's API entries.
+On the host, with `neom`: `neom doctor`, `neom cpu [full|half|low|<N>|<CPUSET>]` (the role containers' CPU limit, changed live in the cgroup, no restart; the host service holds them at `low` while a game runs; doctor row `host.cpu`; the user's, builds at a bad time are answered with it), `neom` (what runs, in which version, and what is wrong), `neom --version` (the checkout's rev and date, and whether it matches the host's pin; `pin unknown` in a container, which has none), `neom editor [use|roles]`, `neom restart [<name>...]` (without a name all that is older), `neom start|stop|undo|log <name>` (an agent, service, `stable`, `dev`, `phone`) and `neom talk [<role>] [--shell]`. The programs behind it are run by path: `bin/neom-land <branch> [<worktree>] [wait <s>] [as <role>]` and `bin/neom-land queue`, `tracker list|add|state|note ...` (on every 2.0 role's PATH as in the containers; words, no `--flags`: `tracker list state NEXT repo <repo>`, `tracker state <id> done`, `tracker note <id> "<text>"`; `tracker help` has them all), `container/neomoon-task` (the durable task list), `bin/neom-review` (the review inbox) and an edit of `~/claude/context/decisions.org` (the decision log, newest entry on top; never a secret). The board and `live reload` are the editor's API entries.
 
 ## Roles
 
@@ -135,7 +135,7 @@ host prints the plan to compare.
   at every container start. Permission lists add up and are rebuilt each time, so a rule added
   inside a container does not last; ask for it in one of the two files (docs/operating.md).
 - **Host**: write or delete the file `~/.config/neomoon/roles/<key>.json` (template in
-  `docs/custom-roles.md`), `neom container start|stop|restart <key>` and `neom session attach <key>`
+  `docs/custom-roles.md`), `neom start|stop|restart <key>` and `neom talk <key>`
   (any role with a container of its own).
 - **How a role's session starts** is data in its manifest, not code: `session` (plate name,
   `model`, `first_prompt`, `relay`, `rotate`, `recycle`, `boot_record`, `mode`), `wake` (its
@@ -151,13 +151,13 @@ host prints the plan to compare.
 build` refuses none or two; a host-local file that sets `primary` otherwise is refused (by
   `neom role`, `bin/claude-roles` and the container's merge, which drops it).
   A role with `"seat": {"kind": "pane", "in": "<role>"}` has no container of its own:
-  `neom session attach <key>` starts its session inside that role's container. To change how a
+  `neom talk <key>` starts its session inside that role's container. To change how a
   role starts, edit its manifest (or its host-local file) and ask for a restart of that role;
   do not edit `start.sh`.
 - **Box seats**: `"seat": {"kind": "box"}` plus a `box` table (see `docs/custom-roles.md`) is an
   isolated container that runs one program and nothing of Neomoon's: no `~/claude`, Claude
   state, bus or session. It has only the mounts and secrets the table lists, an internal network
-  and, for `box.egress` hosts, its proxy container `<name>-egress`. `neom container start|stop|restart
+  and, for `box.egress` hosts, its proxy container `<name>-egress`. `neom start|stop|restart
 <key>` and `neom container plan <key>` (and `<key>-egress`) work as for any role; the program
   follows a release link, so a deploy is a new build behind the link.
   `box.chat`, the host path of the program's JSON-lines control socket (`{"cmd":"chat","session",

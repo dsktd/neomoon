@@ -22,7 +22,7 @@ has been quiet for 5 minutes (`~/claude/.services/update/held.json`, shown on th
 is never taken by that timer while its session answers (a heartbeat under 10 minutes old), as no probe sees all it
 started: it gets an `update-ready` alarm and recreates itself with `request-update.sh`. A running stable editor (a slot with promoted code) is not
 recreated by a switch at all: it is noted in `update/waiting.json`, its strip says "Update waits for your restart", and
-it takes the image with `neom container restart editor-stable` or at the next boot. `neom host sync --force` recreates all at once, over that work. A roll that stops is tried once more by
+it takes the image with `neom restart editor-stable` or at the next boot. `neom host sync --force` recreates all at once, over that work. A roll that stops is tried once more by
 itself after 30 s, leaving alone the roles that are up on the new image. A build that failed, or a
 roll that failed twice, is not tried again by itself for the same commit
 (`~/.config/claude/sync-failed`): `neom host sync` retries by hand, in the foreground, and goes on
@@ -85,13 +85,13 @@ just update             # git pull --ff-only, then the same bin/claude-update sy
 What is left on the command line acts on the images as they are:
 
 ```nu
-neom internal image show              # staged and running image, each role's current and previous image
-neom internal image retry <role>      # recreate one role's container on the current image, gated
-neom internal image rollback <role>   # recreate one role's container on its previous image, gated
-neom container restart       # recreate the containers on the current image, gated
+neom                  # what runs, and what runs an older version
+neom restart <role>   # recreate one role's container on the current image, gated
+neom undo <role>      # recreate one role's container on its previous image, gated
+neom restart          # the same for every container with an older image or plan, and 2.0's sessions and services
 ```
 
-There is one session engine, `neomoond session`; no manifest key selects an older one. A session fault is rolled back with the image pin (`neom internal image rollback`).
+There is one session engine, `neomoond session`; no manifest key selects an older one. A session fault is rolled back with the image pin (`neom undo <role>`).
 
 A recreate is a roll (`lib/roll.nu`): the manager first, then the editor's containers, one a slot (dev's
 `claude-emacs-b` and stable's `claude-emacs`, keys `editor-b` and `editor-a`, an added slot's `editor-<name>`; the old key `editor` still names the first slot for `claude-update retry|rollback`; its image record starts again under `editor-a`), idle ones first: those
@@ -117,19 +117,19 @@ acts only on published code: a clean checkout at its pin, or the Nix package's s
 mechanic itself fails, or its session is not up (no heartbeat for 10 minutes, or in 1.0 its container is off), the role goes back to its previous image automatically,
 once. `bin/claude-supervise` hands a role it gave up on to the same path. Nothing loops: when the
 attempts are used up the manager is told (`update-failed`), or the user by a desktop notification
-when the manager is down. `neom internal image show` lists each role's current and previous image
-(`~/.config/claude/images.json`; the previous image is tagged `claude:previous-<role>` so pruning
+when the manager is down. Each role's current and previous image are in
+`~/.config/claude/images.json` (the previous image is tagged `claude:previous-<role>` so pruning
 keeps it).
 
 The gate is the container's podman health check only. The host service (`neom host systemd add`, or the host's home-manager module)
 must be running for any of the automatic repair to happen.
 
-A restart of several roles (`neom container restart`, the roll) is staggered: preflight and the
+A restart of several roles (`neom restart`, the roll) is staggered: preflight and the
 snapshot once, the mechanic and any other agent checked, then the manager alone until it passes the
 health gate (`roll gate`), then the rest. Without another agent among them, the containers go in one wave. A
-manager that fails the gate leaves the others running. `neom container restart` gates every container it
-recreates, the editors' too, records the image it runs and escalates a failure as the roll does (the
-mechanic, else the previous image). `--no-gate` is for a caller that checks by itself: the roll and
+manager that fails the gate leaves the others running. `neom restart` gates every container it
+recreates, the editors' too, records the image it runs and puts one that fails on its previous image, else escalates as the roll does (the
+mechanic). Programs use `neom internal recreate`, which only escalates; its `--no-gate` is for a caller that checks by itself: the roll and
 `bin/claude-supervise`.
 
 ## The host service

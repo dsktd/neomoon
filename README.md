@@ -11,7 +11,7 @@ host unless the user mounts it.
 Needs Linux, a normal user, rootless Podman and Nix with flakes. Then:
 
 ```nu
-nix run github:dsktd/neomoon -- session attach
+nix run github:dsktd/neomoon -- talk
 ```
 
 That builds the image, starts the containers with one primary agent and attaches this terminal to
@@ -28,22 +28,23 @@ the app pairs itself. Device keys by hand: `neom device add <name>`.
 
 `neom` is the launcher, a Nushell script (`run.nu`): `neom <object> <verb> [<operand>] [--flag]`.
 `neom --help` lists every command, `neom <object> --help` the verbs of an object and
-`neom <command> --help` its parameters. With no words it prints the status and, on a terminal, a
-menu.
+`neom <command> --help` its parameters. With no words it says what runs, in which version,
+and what is wrong.
 
-| Words                                                    | What                                                                      |
-| -------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `neom doctor [--all] [--json]`                           | the health of every container, service and component                      |
-| `neom emacs [stable\|dev] [<file> [<line>]]`             | a frame of the editor                                                     |
-| `neom session attach [<role>] [--shell]`                 | this terminal into a role's Claude, or a shell in its container           |
-| `neom container start\|stop\|restart [<role>] [--force]` | the containers; `plan [<role>]` prints what a start would run             |
-| `neom role show\|mode\|enable\|disable`                  | the roles and how their session runs                                      |
-| `neom editor use [stable\|dev\|gnu]`                     | which daemon is active (slots and their roles are declared in Nix)        |
-| `neom editor back`                                      | the stable editor's code back to that before its last load                |
-| `neom host show\|sync\|pin\|systemd`                     | the host service that follows the pin and keeps the containers up         |
-| `neom mount`, `neom port`                                | host paths and ports into the manager's container (1.0)                   |
-| `neom device add\|del\|show`                             | the keys of paired devices                                                |
-| `<command> \| neom in [<note>] [--to <role>]`            | a command's output, however large, to a role as a file                    |
-| `neom cmd`, `neom sign`, `neom version`, `neom release`  | host scripts, the permission popup, the version, the maintainer's publish |
+| Words                                         | What                                                                               |
+| --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `neom doctor [--all] [--json]`                | the health of every container, service and component                               |
+| `neom emacs [stable\|dev] [<file> [<line>]]`  | a frame of the editor                                                              |
+| `neom talk [<name>] [--shell]`                | follow an agent and write to it, or a shell in its container                       |
+| `neom restart\|start\|stop <name>`            | an agent, service, editor slot or `phone`; `neom restart` alone: all that is older |
+| `neom undo <name>`                            | back to the version before (`stable`: the code before its last load)               |
+| `neom log <name>`                             | its log                                                                            |
+| `neom role show\|mode\|enable\|disable`       | the roles and how their session runs                                               |
+| `neom editor use [stable\|dev\|gnu]`          | which daemon is active (slots and their roles are declared in Nix)                 |
+| `neom host show\|sync\|pin\|systemd`          | the host service that follows the pin and keeps the containers up                  |
+| `neom mount`, `neom port`                     | host paths and ports into the manager's container (1.0)                            |
+| `neom device add\|del\|show`                  | the keys of paired devices                                                         |
+| `<command> \| neom in [<note>] [--to <role>]` | a command's output, however large, to a role as a file                             |
+| `neom cmd`, `neom sign`, `neom release`       | host scripts, the permission popup, the maintainer's publish                       |
 
 Setup, operation and troubleshooting: [`AGENTS.md`](AGENTS.md), the index of the docs under `docs/`.

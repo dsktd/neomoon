@@ -34,7 +34,7 @@ The fields are those of `container/roles.json` (`name`, `status`, `emoji`, `colo
   the manager included. It adds to the role's identity file or shipped default and replaces neither.
   Identity texts set the voice; the working rules are appended whatever they say.
 - `container`: `true` runs the role in a container of its own, `homun-<key>`, through the same path
-  as the mechanic's: it starts with every `neom container restart`, the host supervisor keeps it up,
+  as the mechanic's: it starts with every `neom restart`, the host supervisor keeps it up,
   and `CLAUDE_ROLE=<key>` makes `container/is-role.sh <key>` true inside it. Its guide, start-up and
   settings may still come from `container/<key>/` (`CLAUDE.md`, `start.sh`) like a built-in role's.
 - `seat`, `session`, `access`, `health`, `restart`: what that container is built from, the same
@@ -59,7 +59,7 @@ starts in `~/claude/<key>`, and its first prompt says it is such a worker and to
 Each right is given by setting its field in the role's file.
 
 - `"seat": {"kind": "pane", "in": "manager"}` instead of a container: the role's session runs
-  inside that role's container, started with `neom session attach <key>`.
+  inside that role's container, started with `neom talk <key>`.
 
 A new role, for example:
 
@@ -164,8 +164,8 @@ data from it and never a command. Or leave the role on 1.0.
 1. `neom move check tester`: a `FAULT` stops the move; a `note` names what the role had and will not have. Declare what
    it needs, switch, check again.
 2. `neom move tester`. `neom move` without a name moves every role that can; to leave one on 1.0, name the others one by one.
-3. Test: `neom session attach tester`, and let it list its workspace, write a file there and run each of its tools.
-4. A folder is missing: declare it, switch, `neom container restart tester`.
+3. Test: `neom talk tester`, and let it list its workspace, write a file there and run each of its tools.
+4. A folder is missing: declare it, switch, `neom restart tester`.
 5. Back: `neom move back tester`. It has its container, all of `~/claude` and its old conversation again; what was said on 2.0
    is not in it, the files are.
 
@@ -179,7 +179,7 @@ container that runs one program and nothing of Neomoon's. It gets none of the ro
 `~/claude`, Claude state, claude-code volumes, bus or inbox, roles directory, host config, GPU,
 display or notifications, and no session or `CLAUDE_ROLE`. The root file system is read-only
 (`/tmp` is a tmpfs), all capabilities are dropped, and it is limited to 256 processes and 512 MB.
-It starts with `neom container start <key>` or `neom container restart`, and the manifest's `health`
+It starts with `neom start <key>` or `neom restart`, and the manifest's `health`
 and the supervisor keep it up as for any role. The `box` table says what it gets (paths start
 with `@root`, `@home` or `@state`):
 
@@ -253,8 +253,8 @@ Commands, on the host:
 
 ```nu
 neom role show            # every role; `local` says override or new
-neom container start reviewer    # also stop, restart (any role with a container)
-neom session attach reviewer     # its Claude, or --shell for a shell in its container
+neom start reviewer    # also stop, restart (any role with a container)
+neom talk reviewer     # its Claude, or --shell for a shell in its container
 ```
 
 `bin/claude-roles list|show` merge the same files; `bin/claude-roles doc` stays on the shipped

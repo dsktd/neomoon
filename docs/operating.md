@@ -8,22 +8,40 @@ updates and the host service in [`docs/updates.md`](updates.md).
 
 ## Operating it
 
-Run these on the host. Destructive verbs (`container stop|restart`,
-`mount del`, `port del`) refuse while work is running (`claude-busy` in the Manager's container or a held deploy lock)
-unless `--force` is added. `container stop|restart <role>` for a role other than the manager reads only that
-role's own container (its `claude-busy`, no deploy locks); `container stop|restart editor` (`editor-<slot>`, such as `editor-stable` or `editor-dev`: one container; `editor-a` and `editor-b` still work) never refuse. Do not add `--force`
+Run these on the host. `restart`, `stop` and `undo` name the work they cut (an agent's turn, its subagents and background
+commands, a held deploy lock) and ask `Go on? [y/N]`; without a terminal they refuse, and there is no `--force`.
+`mount del` and `port del` refuse while work is running unless `--force` is added. Do not add `--force`
 without the user's say-so.
 
 | Task                                                                      | Command                                     |
 | ------------------------------------------------------------------------- | ------------------------------------------- |
-| Start the manager's container                                             | `neom container start`                      |
-| Recreate containers after a change of image or plan                       | `neom container restart`                    |
-| Attach this terminal to Claude Code (the way in if broken)                | `neom session attach`                       |
-| A shell in the manager's container                                        | `neom session attach --shell`               |
+| What runs, in which version, and what is wrong                            | `neom`                                      |
+| Start again all that runs an older version than the newest                | `neom restart`                              |
+| Start again what is named                                                 | `neom restart <name> ...`                   |
+| Stop it until it is started; start it                                     | `neom stop <name>`, `neom start <name>`     |
+| Back to the version before, until the next restart                        | `neom undo <name>`                          |
+| Follow its log                                                            | `neom log <name>`                           |
+| Start the containers of this host                                         | `neom start`                                |
+| Follow an agent and write to it from this terminal                        | `neom talk [<name>]`                        |
+| A shell in its container                                                  | `neom talk [<name>] --shell`                |
 | Print one role's container plan as plain lines, to diff                   | `neom container plan [<role>]`              |
 | Limit the role containers' CPU, now, no restart (or show it)              | `neom cpu [full\|half\|low\|<N>\|<CPUSET>]` |
 | Check the health of every container, service and component                | `neom doctor [--all] [--json]`              |
-| Print the launcher's commit and date, and whether it is the published one | `neom version` (`neom --version`, `-V`)     |
+| Print the launcher's commit and date, and whether it is the published one | `neom --version` (`-V`)                     |
+
+A name is an agent's name or role key (`manager`), an editor slot (`stable`, `dev`; `editor` is all of them), a service
+(`errwatch`), `phone` for the gateway, or `services` for the manager's container with the services in it. Case does not matter, and
+the start of a name is enough when it is the only one.
+
+`neom restart` waits until each thing answers and says what runs then: a container when its health check passes, a session when it
+has stayed up for 10 seconds and 2.0 looks after it (nothing is said to it, as that would cost a turn), a service by its own check.
+What does not answer goes back to the version before: a session to the generation it ran, a container to its previous image, a
+service to its container. Without a name it also hands the services of the manager's container to 2.0, once the agent you talk to is
+there.
+
+`neom undo` of something on 2.0 starts it from the newest good generation older than its own; `neom undo stable` loads the
+code before the last load; of a container it is the previous image. The next `neom restart` takes the newest again. A
+service that runs in a container has the version of that container.
 
 ## CPU limit
 
@@ -70,7 +88,7 @@ container's next start.
 
 ## Version
 
-`neom version` (also `neom --version` and `-V`) prints the launcher checkout's commit (12
+`neom --version` (also `-V`) prints the launcher checkout's commit (12
 characters) and date, then `matches the pin` when it is the commit the host follows
 (`lib/pin.nu`), `pin is <rev>` when it is not, so a stale host copy shows, or `pin unknown` where
 no pin file exists, as inside a container. It works on the host and in a container.
@@ -126,7 +144,7 @@ every client that connects as sandboxed and hides those protocols from it; niri 
   `warn` under the opt-out or without a socket. By hand, in a container:
   `nix shell nixpkgs#wayland-utils -c wayland-info | grep -c virtual` prints 0.
 - A client that connected before the socket was filtered keeps what it had: recreate the containers
-  once after the change (`neom container restart --with-editor`).
+  once after the change (`neom restart services editor`).
 
 ## Allowing a permission request from the desktop
 
@@ -160,8 +178,8 @@ Built-in roles are neutral role words, one table each in `roles/roles.toml` (des
 container is built from (`seat`, `session`, `access`, `health`, `restart`; the fields are described
 at the top of `lib/roles.nu`): the launcher and the host supervisor read every container from
 there. The mechanic has its own container (`claude-mechanic`,
-`neom container start|stop|restart mechanic`, `neom session attach mechanic`, `neom role enable|disable mechanic`).
-The editor is not a role; its container has `neom container start|stop|restart editor` and `neom session attach editor`.
+`neom start|stop|restart mechanic`, `neom talk mechanic`, `neom role enable|disable mechanic`).
+The editor is not a role; its container has `neom start|stop|restart editor` and `neom talk editor`.
 Every Neomacs slot after the first has a container of its own beside it, `claude-emacs-<id>` (dev:
 `claude-emacs-b`, `neom container plan editor-dev`; an added slot: `claude-emacs-<name>`; the same mounts, Wayland
 and notify, `NEOMOON_SLOT=<id>`, and only its `claude-neomacs-<id>` service): `neom container
@@ -183,7 +201,7 @@ wake channel, no `access` beyond `~/claude` and its own state, its own workspace
 and a first prompt that says to wait. Exactly one role is primary: the one `roles/roles.toml`
 marks `primary = true` (`bin/claude-roles build` and `roles load` check it, and the doctor row
 `roles.primary` fails on none or two); a host-local file cannot change that. A role whose
-`seat` is `{"kind": "pane", "in": "<role>"}` has no container: `neom session attach <key>` starts
+`seat` is `{"kind": "pane", "in": "<role>"}` has no container: `neom talk <key>` starts
 its session with the same launcher inside the container of the role it names (no built-in
 role uses one now). Hooks that belong to the session Neomoon opens on ask
 `container/is-role.sh primary`, never a role key. After editing a manifest run
@@ -198,7 +216,7 @@ Claude Code settings of your own for a role go in one file per role on the host:
 or in the home-manager module's option `claudeSettings.<role>`, which writes that file. It is
 mounted read-only into that role's container alone (`/run/claude-settings.json`), and every
 container start lays it over the settings the launcher ships for the role (`container/role-settings`),
-so a new file needs one `neom container restart <role>`:
+so a new file needs one `neom restart <role>`:
 
 - Permission lists (`allow`, `deny`, `ask`) add up: your file adds rules, it cannot drop a shipped
   deny. Any other field of your file wins.
@@ -228,7 +246,7 @@ programs.neomoon.manager = false;
   (`container/services-container.sh`). Its health check then asks for the service supervisor.
 - The mechanic always runs. It gets what is sent to the manager (alarms, notes from other hosts, a
   device's messages): every container has `NEOMOON_SPEAKER=mechanic`, which the bus door reads. The editor's slots show it
-  in the manager's place, `neom session attach` and `neom in` go to it, and its watch looks for no manager's heartbeat.
+  in the manager's place, `neom talk` and `neom in` go to it, and its watch looks for no manager's heartbeat.
 - The manager's sign-in stays in use: the service `haiku` needs it, in the container or in 2.0 ("A service in 2.0").
 - The secrets inbox and the popup that allows permission requests (`allow`) belong to the manager's container:
   no session uses them while the manager's is off.
@@ -252,8 +270,8 @@ neom role mode <key> terminal    # and back: the same session in Claude Code's i
 
 A flip needs no recreate: the role's `start.sh` ends its claude and resumes the same session id
 in the other mode within a few seconds (the turn in progress is interrupted). A container
-started before its `start.sh` knew the modes needs one restart first (`neom container restart <key>`,
-for the manager `neom container restart manager`); `neom role mode <key>` then prints
+started before its `start.sh` knew the modes needs one restart first (`neom restart <key>`,
+for the manager `neom restart manager`); `neom role mode <key>` then prints
 the running mode instead of `unknown`. If a headless session will not start, flip back to
 `terminal`; if the container itself is down, set the file and start it:
 `"terminal
@@ -297,7 +315,7 @@ build by its store path instead, repoints to it whenever it changes, and builds 
 `neom editor use stable` points the entry points at it. A host's own `claude-neomacs` directory is left alone.
 
 The directory is mounted read-only into `claude-emacs` and `claude-emacs-b` at the same path. After changing the
-key: `neom container restart editor`; the GNU service then builds the other flavour at its next start
+key: `neom restart editor`; the GNU service then builds the other flavour at its next start
 (minutes for Doom; `claude-services logs emacs` inside shows it) and keeps the old build when that fails. A Doom
 build whose `local.el` is not the checkout's is built again at its start; after changing the Doom directory
 itself, remove `~/claude/.services/emacs/flavour` and start the service again.
@@ -326,7 +344,7 @@ the unit, a recreate of the container does not, and a unit stopped on the host s
 
 On 2.0 the manager and the mechanic reach those ports too, at the same address; a role of the host's own only those of the services it
 names (`session.host_services = [ "penpot" ]`, `docs/custom-roles.md`), a service and the trial role none. The list is
-read from the host config when the spec is made, so a new service holds from the role's next `neom container restart`. Without
+read from the host config when the spec is made, so a new service holds from the role's next `neom restart`. Without
 `claude-services` there, the manager and the mechanic start and stop one with `python3 -I /opt/neomoon/host-service ask <name> start|stop`.
 
 A project's own service in the Manager's container they can start, stop and restart the same way when the user lists it:
@@ -352,7 +370,7 @@ services, whose starts remove the service's `disabled` marker and start it (`tru
 marker back (`false`, for a hand-written host config). Without the key nothing changes: the marker
 stays as `neom device add` (which enables the gateway) and `neom device del` of the last device (which
 disables it) or the user left it, so a host that enabled them by hand keeps working. A changed key
-applies when those containers are recreated (`neom container restart`, whose plan includes the env).
+applies when those containers are recreated (`neom restart`, whose plan includes the env).
 Pairing, device keys and the iroh `allowed` lines stay the user's.
 
 On the other machine (a laptop), `neom remote open '<pairing link>'` opens the client over iroh,
@@ -445,7 +463,7 @@ left out.
 
 To give a role a path: `cp <path> ~/claude/operator/` (manager: `~/claude/assistant/`) and tell it, or
 `open --raw <path> | neom in "<note>" --to <role>`; a folder for good is `session.folders` of the role (below), then
-`just home` and `neom container restart <role>`. `mount add` is 1.0 only: it mounts into the manager's container and
+`just home` and `neom restart <role>`. `mount add` is 1.0 only: it mounts into the manager's container and
 refuses on a host whose manager runs on 2.0 or has no session. `port add` opens the manager's container's port there
 too, for the services in it, and tells no role. A role on 2.0 gets a port only from the host's configuration:
 `hostServices` ("Services on the host").
@@ -669,14 +687,14 @@ The operator needs no container then. This line on a host where 2.0 runs it and 
 programs.neomoon.roleSettings.mechanic.seat.kind = "none";  # beside session.v2 or a finished `neom move`
 ```
 
-From the switch on its container is not made, supervised, rolled or missed; `neom container stop mechanic` ends one that still
-runs. `neom container restart mechanic` restarts the session alone, and `roles` keeps the `mechanic`. What only the container did
+From the switch on its container is not made, supervised, rolled or missed; `podman rm -f claude-mechanic` ends one that still
+runs. `neom restart mechanic` restarts the session alone, and `roles` keeps the `mechanic`. What only the container did
 ends: the daily gauge, the nightly ERT sweep, the takeover of the manager's duties and the alarms for its stale heartbeat, its failed
 boot and a stale lease. The rest is done elsewhere: the loop beside each editor promotes,
 serves the operator's requests and cleans, and the budget governor names the next job. A session of 2.0 that failed to start three
 times in a row, the operator's too, is told of on the desktop and in `~/.local/state/neomoon-v2/state/starter-failure`, and is tried
 again; for the operator's own nobody else is told, and you repair it from the host (`journalctl --user -u 'neomoon-mechanic-*'`).
-Back: take the line out, switch, `neom container start mechanic`.
+Back: take the line out, switch, `neom start claude-mechanic`.
 
 Without that line a role with `session.v2` and a container of its own keeps the container: its watchers and the other background
 programs run there as before, and it starts no Claude session. This needs the container's next start. Its
@@ -709,13 +727,13 @@ programs.neomoon.screen.slots.dev.roles = [ "manager" "mechanic" "trial" ];
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/trial.py   # of the running generation: makes it, signs it in once, (re)starts it
 ```
 
-`neom container restart <role>` also restarts the 2.0 session of a role that is
+`neom restart <role>` restarts the 2.0 session of a role that is
 signed in there; a turn it is in is cut, and the conversation goes on. The new spec is made first, by the newest good
 generation: if that refuses it, or is one from before generations had the scripts (the message names the `neomoon-v2-add`
-that helps), the session runs on with its old spec and the command fails. An update of the images, the phone's recreate
-and a restart of all containers leave that session alone.
+that helps), the session runs on with its old spec and the command fails; one that does not stay up goes back to the generation it ran. An update of the images, the phone's recreate
+and `neom start` leave that session alone.
 
-`neom session attach <role>` for such a role prints what its session does and says each line you type to it as your
+`neom talk <role>` for such a role prints what its session does and says each line you type to it as your
 words (C-d leaves). It runs on the host alone.
 2.0 has no session modes and no sign-in from the editor yet, and `session-view` takes no words for such a role:
 `neom role mode`, the sign-in view and `session-view` say so.
@@ -740,7 +758,7 @@ before. Nothing else can be asked.
 For the assistant it makes a sandbox too, with the folders in `MANAGER_WRITES` and `MANAGER_READS` of the script.
 Neomoon and the dotfiles are read-only there: the operator reads `~/claude/assistant`, takes finished work from it and lands it.
 It can file requests to the host (`neom-report`, a restart) and write scripts in `~/claude/.bin` for `neom cmd`. The git data of every other clone in `.bare` is writable but for its `config` and `hooks`, and it does not rest.
-What one host adds for its role is declared there, and holds from the next start of its 2.0 session (`neom container restart manager`):
+What one host adds for its role is declared there, and holds from the next start of its 2.0 session (`neom restart manager`):
 
 ```nix
 programs.neomoon.roleSettings.manager.session.folders = [ { path = "~/claude/my-project"; mode = "rw"; } ];  # `ro` without a mode
@@ -806,7 +824,7 @@ and the page shows its change at once. On 2.0 it works on the same files whereve
 the same card at the same moment one is refused with "is being modified by another process" and exit code 1, with nothing
 written: try again, as `tracker` does by itself for 15 s. Roles reach the page itself as the host service `board`
 ("Services on the host").
-Roles get both from their next `neom container restart` with a generation that has them.
+Roles get both from their next `neom restart` with a generation that has them.
 
 `journalctl --user -u neomoon-board` says why it does not start. `enable = false` and a switch takes the page away; the
 cards stay. Check of the whole on a real systemd (wants KVM): `nix build .#checks.x86_64-linux.board`.
@@ -862,15 +880,18 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 
 ### A service in 2.0
 
-A service of the manager's container moves by one command on the host, and back by another. `errwatch`, `usage-db`,
+A service of the manager's container moves by `neom restart <service>` on the host, and back by another command. `errwatch`, `usage-db`,
 `budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs`,
 `schedules`, `agentstats`, `metrics`, `host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
 `neomoon-gateway`, which the first editor slot's container has, can at any time too.
 
 ```nu
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
+neom restart errwatch   # hand it to 2.0, or restart it there
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch stop   # give it back to the container
 ```
+
+While the agent you talk to is still on 1.0, `neom restart <service>` restarts it in the container; `service.py <service>` without
+`stop` moves one all the same. One that was given back is handed to 2.0 again by the next `neom restart`.
 
 `<n>` is the running generation. It needs no restart of the container. The new copy starts first and says whether
 it can work (`run check`); only then the container's copy is stopped. If it cannot, or the old copy does not stop,
@@ -896,7 +917,7 @@ the mechanic's `repairs.jsonl`; it writes its own folder, where the scheduler an
 `forecast.json`.
 
 ```nu
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py usage-db        # hand it to 2.0
+neom restart usage-db   # hand it to 2.0
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py usage-db stop   # and back
 ```
 
@@ -905,7 +926,7 @@ there) is not imported any more, but for the transcripts its hook brings at the 
 `claude agents`, nor the runs of its subagents. What was imported stays, and on the way back the import goes on where it was.
 
 ```nu
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py agentstats        # hand it to 2.0
+neom restart agentstats   # hand it to 2.0
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py agentstats stop   # and back
 ```
 
@@ -915,7 +936,7 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 `stream`. The checkout must be a worktree of a clone in `~/claude/.bare`.
 
 ```nu
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py metrics        # hand it to 2.0
+neom restart metrics   # hand it to 2.0
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py metrics stop   # and back
 ```
 
@@ -930,9 +951,9 @@ of a schedule due meanwhile the fire comes a few seconds later, once. A copy tha
 and its state, at the end of that pass, sends that one again.
 
 ```nu
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py scheduler             # hand it to 2.0
+neom restart scheduler   # hand it to 2.0
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py scheduler stop        # and back
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py budget-governor       # hand it to 2.0
+neom restart budget-governor   # hand it to 2.0
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py budget-governor stop  # and back
 ```
 
@@ -944,7 +965,7 @@ manager's box. It takes up a changed table within 5 s, whoever changed it. Its p
 `schedules`, which fires nothing on time.
 
 ```nu
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py schedules        # hand it to 2.0
+neom restart schedules   # hand it to 2.0
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py schedules stop   # and back
 ```
 
@@ -954,7 +975,7 @@ the socket `sock` in its folder, to which the manager's proxy routes `/schedules
 restarted once with that in it, or the command is refused.
 
 ```nu
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py docs        # hand it to 2.0
+neom restart docs   # hand it to 2.0
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py docs stop   # and back
 ```
 
@@ -965,7 +986,7 @@ before. Its `neomoond` is the running generation's. The role colours are merged 
 empty there, so the phone shows no checks: the doctor would report on the sandbox.
 
 ```nu
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py host-commits        # hand it to 2.0
+neom restart host-commits   # hand it to 2.0
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py host-commits stop   # and back
 ```
 
@@ -982,7 +1003,7 @@ sandbox's. A role that is new since then has no session or notes over the link u
 which `claude-mechanic-request link restart host-commits` gives too.
 
 ```nu
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py take-in        # hand it to 2.0
+neom restart take-in   # hand it to 2.0
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py take-in stop   # and back
 ```
 
@@ -999,7 +1020,7 @@ clone and the other joins, nothing of `.services`, and it has the network. The s
 `claude-mechanic-request link restart take-in` restarts it there.
 
 ```nu
-python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py haiku        # hand it to 2.0
+neom restart haiku   # hand it to 2.0
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py haiku stop   # and back
 ```
 
@@ -1059,7 +1080,7 @@ packages, give the command again. Without that folder it is refused. The Elisp i
 promoted one, and `live reload` works as before.
 
 While 2.0 has a slot (`only` in its folder says `2.0`), the supervisor, the rolls and the doctor leave its container alone and
-`neom container start|stop|restart editor-dev` refuses. The container that ran it stays up without a daemon until it is stopped or the
+`neom restart dev` restarts the sandbox. The container that ran it stays up without a daemon until it is stopped or the
 machine restarts. The first slot's container always stays, for the gateway. If the slot is given back while its container is down, the host
 service starts that.
 
@@ -1070,7 +1091,7 @@ daemon: `nix develop`, `nix build` and language servers that are not in the pack
 
 Give the command again when a role was declared for 2.0 or the host's configuration changed: the sandbox holds the folders
 and settings that there were. `neom move` does it by itself. After a role was declared so, a slot that is given back also needs
-`neom container restart editor-dev`: its old container has not got the folder for the words to that role.
+`neom restart editor-dev`: its old container has not got the folder for the words to that role.
 
 ## `neom-report`
 

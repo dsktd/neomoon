@@ -25,7 +25,7 @@ yourself (the list is `deps` in `flake.nix`). There is no X11 path.
 **The one command** (a new host with Nix with flakes and rootless Podman, nothing else set up):
 
 ```nu
-nix run github:dsktd/neomoon -- session attach
+nix run github:dsktd/neomoon -- talk
 ```
 
 It runs the launcher from the Nix store with its tools, builds the image `claude` (minutes), starts
@@ -92,19 +92,19 @@ neom
 On a new host this, in order: builds the image `claude` when it is missing (`podman build`, a
 few minutes), creates `~/claude` and the state directories, seeds `~/claude/CLAUDE.md` from
 `manager/CLAUDE.md` (an existing copy is never overwritten), starts `claude-emacs` and
-`claude-manager` (`neom session attach` does this and attaches this terminal to Claude Code; the bare
+`claude-manager` (`neom talk` does this and attaches this terminal to Claude Code; the bare
 `neom` shows the status and menu, choose 2 to attach). Inside the container the entrypoint installs
 Claude Code with its official installer and the tools of `container/tools` into a Nix profile;
 both persist in Podman volumes.
 
 Then, once:
 
-1. Log in to Claude: Neomoon opens the view "Sign in to Claude" for each role that has no login (open the page, approve, type the code it shows). Without Neomoon: `/login` in the role's terminal (`neom session attach`).
-2. For GitHub access, run `gh auth login` in a container shell (`neom session attach --shell`) with a
+1. Log in to Claude: Neomoon opens the view "Sign in to Claude" for each role that has no login (open the page, approve, type the code it shows). Without Neomoon: `/login` in the role's terminal (`neom talk`).
+2. For GitHub access, run `gh auth login` in a container shell (`neom talk --shell`) with a
    fine-grained token limited to the repositories the user chooses. Its state persists.
 3. Add repositories: the manager clones them itself (`git clone --bare <url> ~/claude/.bare/<name>.git`, then the fetch refspec `+refs/heads/*:refs/remotes/origin/*` and `git fetch origin`); to do it by hand, run the same in `~/claude/.bare`.
 4. Open Neomoon: `neom emacs`. Its first start installs Emacs into a Nix profile and takes
-   a while; `claude-services logs emacs` in the `claude-emacs` container (`neom session attach editor`)
+   a while; `claude-services logs emacs` in the `claude-emacs` container (`neom talk editor`)
    shows progress. A new host gets the plain configuration: stock Emacs (GNU, the backup) with Neomoon's commands on C-c n; Neomacs is the default (opt out with `neomoon.neomacs = false`). See "Neomoon's configuration" in [`docs/operating.md`](operating.md) for the user's own.
 
 Optional, host side:
