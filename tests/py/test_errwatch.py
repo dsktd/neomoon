@@ -319,10 +319,10 @@ class ErrwatchTest(unittest.TestCase):
         (e,) = self.state()["seen"].values()
         self.assertEqual((e["count"], e["id"]), (3, "bbbbbb"))
 
-    def rec(self, kind, source, message, file=None):
+    def rec(self, kind, source, message, file=None, count=1):
         self.clock = getattr(self, "clock", 1_800_000_000) + 1
         ts = datetime.fromtimestamp(self.clock, timezone.utc).isoformat()
-        return json.dumps({"ts": ts, "kind": kind, "source": source, "message": message, "file": file}) + "\n"
+        return json.dumps({"ts": ts, "kind": kind, "source": source, "message": message, "file": file, "count": count}) + "\n"
 
     def test_trimmed_file_is_not_recounted(self):
         old = self.rec("timer", "f", "bad")
@@ -335,6 +335,13 @@ class ErrwatchTest(unittest.TestCase):
         self.scan()
         state = json.loads((self.root / "errwatch/state.json").read_text())
         self.assertEqual([e["count"] for e in state["seen"].values()], [1])
+
+    def test_a_slow_redraw_is_news_at_its_tenth_time(self):
+        self.append("emacs/errors.jsonl", self.rec("timer", "f", "bad"))
+        self.scan()
+        for count, alarms in ((1, 0), (10, 1), (100, 1)):  # so far
+            self.append("emacs/errors.jsonl", self.rec("slow-flush", "view", f"a flush took 10{count} ms", count=count))
+            self.assertEqual(len([x for x in self.scan() if "slow-flush" in x]), alarms, count)
 
     def test_agent_stall_once_per_episode(self):
         sub = self.root / "proj/p/S/subagents"

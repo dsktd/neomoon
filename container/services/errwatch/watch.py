@@ -374,6 +374,8 @@ def emacs(offsets):
             kind, message = str(r.get("kind")), str(r.get("message"))
             if stamp(r) <= mark or "warning" in kind or USER.search(message):
                 continue
+            if kind == "slow-flush" and (r.get("count") or 1) < 10:
+                continue  # one redraw just over the limit is no fault; a longer one is a stall, which has its own alarm
             warn = kind == "command" and not COCKPIT.search(str(r.get("file")))
             text = f"{kind} {r.get('source')}: {message}"
             found.append(("emacs", text, [text, " ".join(r.get("frames") or [])[:300], f"error: {r.get('id')}"], warn))
