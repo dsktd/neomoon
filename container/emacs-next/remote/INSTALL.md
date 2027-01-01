@@ -18,7 +18,7 @@ used up, so press "New code" and scan again.
 
 Over iroh (no VPN, no LAN): declare `programs.neomoon.remote.iroh.enable = true` on the host
 (`docs/operating.md`, "Remote access"), or start the `neomoon-iroh` service by hand once
-(`claude-services start neomoon-iroh` in the Manager's container; its first start builds it). The
+(`claude-services start neomoon-iroh` in the Manager's container). The
 gateway itself is `remote.gateway.enable`, or the first `neom device add`. The QR code then carries the
 service's ticket and the APK pairs over iroh with the same code; the steps and the threat model
 are in `docs/iroh-tunnel.md`. Without the service the APK pairs over HTTPS. Over iroh the proxy needs no

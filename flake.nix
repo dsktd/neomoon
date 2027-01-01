@@ -218,8 +218,12 @@
       neomoon-iroh = pkgs: cross: rust pkgs ({
         pname = "neomoon-iroh";
         crate = ./container/services/neomoon-iroh;
-        src = ./container/services/neomoon-iroh;
-        # as the gateway's: the service compares it with the source that runs
+        # without the service's `run`: a change of that is no other program
+        src = with pkgs.lib.fileset; let dir = ./container/services/neomoon-iroh; in toSource {
+          root = dir;
+          fileset = unions [ (dir + "/Cargo.toml") (dir + "/Cargo.lock") (dir + "/src") ];
+        };
+        # which client an APK has (container/android/build.sh)
         postInstall = ''
           install -d $out/share/neomoon
           cat Cargo.toml Cargo.lock src/*.rs | sha256sum >$out/share/neomoon/neomoon-iroh.built-from

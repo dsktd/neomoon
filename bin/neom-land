@@ -174,7 +174,7 @@ def set_version(wt, v):
 
 APK_CODE = "container/android/version-code"
 APK_INPUTS = ("container/android/", "container/emacs-next/remote/nm-boot.el", "container/emacs/fonts/",
-              "container/services/neomoon-iroh/", "nix/apk.nix", "flake.lock")
+              "container/services/neomoon-iroh/src/", "container/services/neomoon-iroh/Cargo.", "nix/apk.nix", "flake.lock")
 
 
 def apk_code(wt):
