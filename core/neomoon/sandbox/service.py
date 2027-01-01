@@ -1,5 +1,6 @@
 # python3 -I service.py <service> [start | stop | spec <folder>]: on the host, a service of a container that 2.0 runs in a
-# sandbox instead: one of the manager's container, or an editor slot, by the name of its folder (claude-neomacs-b is dev).
+# sandbox instead: one of the manager's container, an editor slot, by the name of its folder (claude-neomacs-b is dev), or
+# neomoon-gateway, which the first slot's container has.
 # `start` hands it over: the container's copy is stopped only once the new one has said that it can work, and runs on if it
 # cannot. On a service that 2.0 has it is a restart, with a new spec. `stop` gives it back. `spec` only makes the spec, for a
 # container (`neomoon start --plain`).
@@ -513,6 +514,132 @@ def haiku_fails(own):
     return why + (f". The sign-in may have ended: {SIGN_IN_AGAIN}, then this again" if ended else "")
 
 
+GATEWAY = "neomoon-gateway"
+# of its `env`, which any role can write and the container's start runs as a script: these alone, and only as plain words
+GATEWAY_SETTINGS = "NEOMOON_DEVICE_LINK_HOST|NEOMOON_UPLOAD_MAX_MB|NEOMOON_DOWNLOAD_MAX_MB"
+# in the editor's packages: the libraries that a device gets with Neomoon's own (bundleLibs in bundle.go)
+ELPA = "share/emacs/site-lisp/elpa"
+DEVICE_LIBS = ("evil", "goto-chg")
+
+
+def pictures():
+    """The folders of ~/claude that roles write in, for the pictures their replies show. Not the checkouts, and nothing whose
+    name begins with a dot."""
+    folders = [CLAUDE / name for name in ("assistant", "context", "design", "operator", "trial")]
+    for role in sorted(file.stem for file in (trial.config() / "roles").glob("*.json")):
+        given = trial.manifest(role).get("session", {}).get("folders", [])
+        written = [Path(folder["path"]).expanduser() for folder in given if folder.get("mode") == "rw"]
+        folders += [trial.workspace(role), *(path for path in written if trial.in_claude(path))]
+    return [path for path in dict.fromkeys(folders) if path.is_dir() and path.resolve() == path]
+
+
+def chats():
+    """The box roles that a device can talk to (container/neomoon-gateway/boxchat.go): the folder of each one's socket, where
+    that is in ~/claude, and the log of the talk."""
+    sockets, logs = [], []
+    for file in sorted((trial.config() / "roles").glob("*.json")):
+        chat = trial.manifest(file.stem).get("box", {}).get("chat")
+        folder = Path(chat.replace("@root", str(CLAUDE), 1)).parent if chat else CLAUDE
+        if CLAUDE in folder.parents and folder != SERVICES and folder.is_dir():
+            sockets.append(real(folder))
+            logs += ours(f"{file.stem}-chat")
+    return sockets, logs
+
+
+def device_store(packages):
+    """What of the editor's packages a device gets, the fonts and the libraries, each at its own place in the store."""
+    asked = ["nix-store", "--query", "--requisites", str(packages)]
+    paths = map(Path, subprocess.run(asked, stdout=subprocess.PIPE, text=True, check=True).stdout.split())
+    return [
+        path
+        for path in paths
+        if (path / "share/fonts").is_dir() or any(any(path.glob(f"{ELPA}/{name}-[0-9]*")) for name in DEVICE_LIBS)
+    ]
+
+
+def gateway(base):
+    """The door of the user's phone: on the internet for the notifications it pushes, with no port. What comes in comes
+    through the two sockets in its own folder. It speaks as the user: it writes their words to every role, denials, and the
+    requests that only they may make, and reaches every session and the editor's calls. Of ~/claude it reads what a device is
+    shown, and not the transcripts, the keys of the other ways in or a Claude sign-in."""
+    packages = editor_set(base)
+    own, uploads, bus, answers = ours(GATEWAY, "uploads", "bus", "approve/answers")
+    (base / "nothing").touch()
+    (base / "empty").mkdir(exist_ok=True)
+    os.close(os.open(real(own / "env"), os.O_CREAT | os.O_NOFOLLOW, 0o666))
+    settings = dict(re.findall(f"^({GATEWAY_SETTINGS})=([A-Za-z0-9.-]+)$", (own / "env").read_text(errors="replace"), re.M))
+
+    rw, ro = words_of_2_0()
+    there = {entry.split(":")[1] for entry in rw}
+    for box in sorted(path for path in bus.iterdir() if path.name not in ("user", "editor") and not path.is_symlink()):
+        if (box / "user").is_dir() or (box / "inbox.jsonl").is_file():
+            rw.append(box)
+            ro += ours(f"bus/{box.name}/user-state") if str(box / "user") not in there else []
+    journal = SERVICES / "approve/journal.jsonl"  # only ever appended to
+    real(journal).touch()
+    stage, widgets = CLAUDE / ".homun/state/stage", CLAUDE / ".homun/state/widgets"
+    for folder in (stage, widgets):
+        folder.mkdir(parents=True, exist_ok=True)
+    rw += [own, uploads, answers, journal, widgets]
+    asks = SERVICES / "host/requests/cockpit"  # the host service makes it: without one nobody would answer
+    rw += [asks] if asks.is_dir() else []
+
+    sockets, pipes = streams(base)
+    boxes, logs = chats()
+    rw += logs
+    ro += ours("approve/requests", "tasks/records", "docs", "remote-run", "signin", "emacs/next", "downloads/files", "editor")
+    ro += [bus, stage]
+    for file in (SERVICES / "proxy/root.crt", SERVICES / "identities/roles.json"):
+        ro += [file] if file.exists() else []
+    # what the container would start on the way back; the other two are written from the host
+    ro += [file for file in shipped(GATEWAY) if file.name not in ("env", "only", "disabled")]
+    masks = [f"{LAUNCHER}/container:/opt/neomoon", f"{base}/nothing:{own}/env"]
+    # `editor/active` has to lead somewhere, but not to a daemon's own socket, which would run any code: `neomoond rpc` falls
+    # back to that
+    masks += [f"{base}/empty:{SERVICES}/{name}" for name in SLOTS]
+    key = SERVICES / "neomoon-iroh/secret"
+    if key.exists():  # beside the files that say how a device comes in, which are replaced whole
+        ro.append(key.parent)
+        masks.append(f"{base}/nothing:{key}")
+    shutil.copyfile(editor_slots.screen_file(), base / "screen.json")
+    masks.append(f"{base}/screen.json:{editor_slots.MOUNT}")
+    roles, env = host_roles(base)
+
+    state = Path.home() / ".local/state"
+    words, mirror = state / "neomoon/words", state / "neomoon-term/mirror"
+    for folder in (words, mirror):
+        folder.mkdir(parents=True, exist_ok=True)
+    # one that is gone at a later start keeps the phone from nothing else. The folder that roles share files in may be a tmpfs,
+    # empty after a boot: uploads go to the other one then
+    gone = [*sockets, *boxes, *pictures()]
+    tree = CLAUDE / "_tools/neomoon/container/emacs-next"  # for a device that follows the checkout
+    gone += [real(tree)] if tree.is_dir() else []
+    if (CLAUDE / ".tmp").is_dir():
+        shared = CLAUDE / ".tmp/shared"
+        shared.mkdir(exist_ok=True)
+        rw.append(shared)
+        gone.append(shared)
+    ro += [path for path in gone if path not in rw]
+    return {
+        "ro": [*(str(path) if isinstance(path, str) else str(real(path)) for path in ro), *masks, *pipes, roles]
+        + [f"{words}:/run/neomoon-words", str(mirror), *map(str, [packages, *device_store(packages)])],
+        "rw": [str(path) if isinstance(path, str) else str(real(path)) for path in rw],
+        "optional": [str(path) for path in gone],
+        # the paths that it tells a role or a device are the host's, as they were
+        "env": settings | env | trial.stand_in() | {"NEOMOON_ROOT": str(CLAUDE), "NEOMOON_EDITOR": str(packages)},
+        "limits": {"memory": "2G", "tasks": 256, "cpus": "0-1"},
+    }
+
+
+def gateway_answers(own):
+    with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as conn:
+        conn.settimeout(5)
+        conn.connect(str(own / "sock"))
+        conn.sendall(b"GET /roles HTTP/1.0\r\n\r\n")  # without a key it is refused, which is an answer
+        return conn.recv(5) == b"HTTP/"
+    return False
+
+
 def gpu():
     """The device nodes that this host has of what an editor draws with, and what mesa reads about them."""
     nodes = [str(path) for path in (Path("/dev/dri"), Path("/dev/udmabuf")) if path.exists()]
@@ -602,7 +729,7 @@ def editor(slot, base):
 ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler, "docs": docs}
 ROWS |= {"agentstats": agentstats, "host-commits": host_commits, "take-in": take_in, "haiku": haiku, "schedules": schedules}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
-ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()}
+ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()} | {GATEWAY: gateway}
 
 
 def spec(name, base, mode):
@@ -669,9 +796,15 @@ def locked(turn):
     return True
 
 
+def its_slot(name):
+    """The editor slot whose container has the service, None for one of the manager's."""
+    return next(iter(SLOTS.values())) if name == GATEWAY else SLOTS.get(name)
+
+
 def home(name):
     """The container that has the service when 2.0 has not, and what `only` says then."""
-    return (SLOTS[name]["container"], "editor") if name in SLOTS else ("claude-manager", None)
+    slot = its_slot(name)
+    return (slot["container"], "editor") if slot else ("claude-manager", None)
 
 
 def is_down(name):
@@ -774,6 +907,9 @@ def start(name):
                 return "its daemon ended before it answered"
             if not answers():
                 return f"its daemon does not answer on its socket after {ANSWER} s"
+        if name == GATEWAY:
+            wait(lambda: gateway_answers(own) or ended(), PATIENCE)
+            return None if gateway_answers(own) else "it does not answer on its socket"
         return haiku_fails(own) if name == "haiku" else None
 
     try:
@@ -804,7 +940,8 @@ def stop(name):
         if said(own / "pid") == SIDE:
             (own / "pid").unlink()
     if is_down(name):
-        word = f"editor-{SLOTS[name]['name']}" if name in SLOTS else "manager"
+        slot = its_slot(name)
+        word = f"editor-{slot['name']}" if slot else "manager"
         print(
             f"{name} is {its}'s again, which is down: the host service starts it within a minute, or `neom container start {word}`"
         )

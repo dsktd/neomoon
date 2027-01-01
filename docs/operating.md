@@ -805,6 +805,7 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 A service of the manager's container moves by one command on the host, and back by another. `errwatch`, `usage-db`,
 `budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs`,
 `schedules`, `agentstats`, `host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
+`neomoon-gateway`, which the first editor slot's container has, can at any time too.
 
 ```nu
 python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py errwatch        # hand it to 2.0, or restart it there
@@ -821,7 +822,7 @@ the container's copy runs, and holds a lock (`turn`) while it works, by which `c
 `only` says `2.0` and nothing runs there, the service stands still: 2.0 tries again with its pauses and tells of the third failure,
 and for `errwatch` the mechanic's gauge finds that no scan worked.
 
-None of them but `take-in` and `haiku` has a network there. `host-commits` still reaches the other hosts, through the socket of
+None of them but `take-in`, `haiku` and `neomoon-gateway` has a network there. `host-commits` still reaches the other hosts, through the socket of
 `neomoon-run`.
 
 Its sandbox (`errwatch()` in the script) has the logs of the services one by one, never their folders, which hold keys. A
@@ -942,6 +943,28 @@ The command ends with one short call of the model, as only that shows whether th
 the sign-in go back to the container. When the sign-in ends later, repairs stop and the service's `log` says so: `stop`, sign the manager in (S in Neomoon's
 menu), then the command again. While 2.0 has the sign-in, a sign-in for the manager's container is refused with that hint. Before `neom move back manager`
 give `haiku stop`, or the 1.0 session finds no sign-in.
+
+```nu
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py neomoon-gateway        # hand it to 2.0
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py neomoon-gateway stop   # and back
+```
+
+`neomoon-gateway` (`gateway()`) is the door of the user's phone. Its sockets, `sock` for the proxy and `tunnel` for
+`neomoon-iroh`, stay in its folder, so neither is restarted and no phone pairs again. Both ways the phone loses its connection
+for some seconds and connects again by itself. 2.0 has it once it answers on `sock`; if it does not within 60 s, the container
+gets it back. It needs the editor's packages (`~/.config/neomoon/editor`), for the fonts and libraries that a phone gets.
+
+It has the network, for the notifications it pushes, and no port. It writes its folder, the user's words to every role, the
+boxes of the bus, `uploads`, `~/claude/.tmp/shared`, denials, the answers to widgets, and the host's requests that only the user
+may make. It reads what a phone is shown: the sessions' `stream` folders, the documents, the task records, the terminal's
+mirror, and for pictures the folders that roles write in (`pictures()`). It has neither the transcripts, `edge`, a Claude
+sign-in, the tunnel's key nor of `proxy` more than `root.crt`. A picture that lies in `_tools`, in a folder whose name begins with a dot or in
+one that no role has is not shown.
+
+It is wider than a role's sandbox: it speaks as the user, and it reaches `shim.sock` of every session and the editor's calls
+(`bus/editor/rpc`). Of its `env`, which any role can write, only `NEOMOON_DEVICE_LINK_HOST`, `NEOMOON_UPLOAD_MAX_MB` and
+`NEOMOON_DOWNLOAD_MAX_MB` count, at the time of the command. Give the command again when a role is new, or the phone cannot reach
+it, and after a switch that brings other packages or a new generation.
 
 To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
 

@@ -5,6 +5,7 @@ runs, whatever its files say. systemd, podman and the sandbox are scripts here; 
 import isolate  # noqa: I001
 import contextlib
 import errno
+import hashlib
 import importlib.util
 import io
 import json
@@ -473,10 +474,8 @@ class Errwatch(Row):
         self.assertNotIn("/w/nix:/nix", made["rw"])
 
 
-class Editor(Row):
-    """The folders of an editor slot's sandbox."""
-
-    slot = {"name": "dev", "id": "b", "service": "claude-neomacs-b", "container": "claude-emacs-b"}
+class WithPackages(Row):
+    """A host with the editor's packages and a home of its own."""
 
     def setUp(self):
         super().setUp()
@@ -492,11 +491,21 @@ class Editor(Row):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def made(self):
+    def packages(self):
         packages = self.home / "store/set"
         packages.mkdir(parents=True, exist_ok=True)
         if not (self.config / "neomoon/editor").is_symlink():
             (self.config / "neomoon/editor").symlink_to(packages)
+        return packages
+
+
+class Editor(WithPackages):
+    """The folders of an editor slot's sandbox."""
+
+    slot = {"name": "dev", "id": "b", "service": "claude-neomacs-b", "container": "claude-emacs-b"}
+
+    def made(self):
+        self.packages()
         made = service.editor(self.slot, self.base)
         self.mounted([entry for entry in made["ro"] if not entry.startswith(("/nix", "/sys"))] + made["rw"])
         return made
@@ -552,6 +561,167 @@ class Editor(Row):
             self.assertIn(f"{words}/user:{box}/user", made["rw"])
             self.assertIn(f"{words}/user-state:{box}/user-state", made["ro"])
         self.assertNotIn("words/other", " ".join(made["rw"]))
+
+
+# in the gateway's mounts: a phone pairs and says something to a role of each side; then every file is looked at
+PHONE = """
+import hashlib, http.client, json, os, socket, subprocess, sys, time
+from pathlib import Path
+run, claude = sys.argv[1:]
+subprocess.run(["sh", run, "check"], check=True)
+server = subprocess.Popen(["sh", run])
+
+def ask(method, path, body=None, **headers):
+    conn = http.client.HTTPConnection("gateway")
+    conn.sock = socket.socket(socket.AF_UNIX)
+    conn.sock.connect("sock")
+    conn.request(method, path, body and json.dumps(body), headers)
+    reply = conn.getresponse()
+    return reply.status, reply.read()
+
+try:
+    for _ in range(100):
+        try:
+            ask("GET", "/roles")
+            break
+        except OSError:
+            time.sleep(0.1)
+    key = {"X-Neomoon-Key": json.loads(ask("POST", "/pair", {"code": "a" * 16 + ".word"})[1])["key"]}
+    told = {}
+    for role in ("mechanic", "trial"):
+        act = {"id": role, "kind": "compose", "args": {"role": role, "text": f"to {role}"}}
+        told[role] = json.loads(ask("POST", "/act", act, **key)[1])
+    got = {path: ask("GET", path, **key)[0] for path in ("/client/bundle", "/fonts", "/ca.crt")}
+finally:
+    server.terminate()
+
+seen, marks = [], []
+for folder, _, files in os.walk(claude):
+    for name in files:
+        file = Path(folder, name)
+        if file.is_file() and b"SECRET" in file.read_bytes():
+            seen.append(str(file))
+for role in ("mechanic", "trial"):
+    try:
+        Path(claude, ".services/bus", role, "user-state/forged").touch()
+        marks.append(role)
+    except OSError:
+        pass
+print(json.dumps({"told": told, "got": got, "secrets": seen, "marks": marks}))
+"""
+
+
+class Gateway(WithPackages):
+    """What the door of the user's phone reaches."""
+
+    def setUp(self):
+        super().setUp()
+        self.own = self.svc / "neomoon-gateway"
+        shutil.copytree(ROOT / "container/services/neomoon-gateway", self.own)
+        (self.config / "neomoon/roles/trial.json").write_text('{"session": {"v2": true}}')
+        (self.svc / "bus/mechanic").mkdir(parents=True)
+        (self.svc / "bus/mechanic/inbox.jsonl").touch()
+        (self.claude / "trial").mkdir()
+        patch = mock.patch.object(service, "device_store", lambda _: [])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def made(self):
+        self.packages()
+        made = service.gateway(self.base)
+        self.mounted([entry for entry in made["ro"] if not entry.startswith("/nix")] + made["rw"])
+        return made
+
+    def test_only_plain_settings_are_taken_from_what_any_role_can_write(self):
+        (self.own / "env").write_text("NEOMOON_UPLOAD_MAX_MB=50\nNEOMOON_DEVICE_LINK_HOST=$(id)\nNEOMOON_EMACS=sh\n")
+        made = self.made()
+        self.assertEqual(made["env"]["NEOMOON_UPLOAD_MAX_MB"], "50")
+        self.assertNotIn("NEOMOON_DEVICE_LINK_HOST", made["env"])
+        self.assertNotIn("NEOMOON_EMACS", made["env"])
+        self.assertIn(f"{self.base}/nothing:{self.own}/env", made["ro"])
+
+    def test_a_picture_folder_is_one_that_a_role_writes_in(self):
+        for name in ("design", "secrets", "shared", "_tools/other", ".private"):
+            (self.claude / name).mkdir()
+        folders = [{"path": str(self.claude / name), "mode": "rw"} for name in ("shared", "_tools/other", ".private")]
+        folders.append({"path": str(self.claude / "secrets"), "mode": "ro"})
+        (self.config / "neomoon/roles/trial.json").write_text(json.dumps({"session": {"v2": True, "folders": folders}}))
+        ro = self.made()["ro"]
+        for name, shown in {"design": 1, "trial": 1, "shared": 1, "secrets": 0, "_tools/other": 0, ".private": 0}.items():
+            self.assertEqual(ro.count(str(self.claude / name)), shown, name)
+
+    def test_the_editors_own_sockets_are_covered(self):
+        ro = self.made()["ro"]
+        for name in service.SLOTS:
+            self.assertIn(f"{self.base}/empty:{self.svc}/{name}", ro)
+
+    @unittest.skipUnless(shutil.which("bwrap") and shutil.which("neomoon-gateway"), "no bwrap or no neomoon-gateway")
+    def test_a_phone_pairs_and_speaks_and_no_secret_is_in_reach(self):
+        fonts = self.packages() / "packages/share/fonts"
+        names = ("JetBrainsMono-Regular.ttf", "JetBrainsMono-Bold.ttf", "NerdFonts/Symbols/SymbolsNerdFontMono-Regular.ttf")
+        for name in (*(f"truetype/{name}" for name in names), "noto/NotoSansSymbols.ttf"):
+            (fonts / name).parent.mkdir(parents=True, exist_ok=True)
+            (fonts / name).write_text("a font")
+        for name in (
+            *("edge/key", "proxy/users", "proxy/caddy/root.key", "neomoon-iroh/secret", "neomoon-gateway/env"),
+            *("mechanic/channel-token", "claude-neomacs/socket.txt", "manager/transcript.jsonl", "usage-db/env"),
+        ):
+            (self.svc / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.svc / name).write_text("# SECRET")
+        for name in (".private/key", "_tools/neomoon/key"):
+            (self.claude / name).parent.mkdir(exist_ok=True)
+            (self.claude / name).write_text("SECRET")
+        (self.svc / "proxy/root.crt").write_text("a certificate")
+        (self.own / "pair").mkdir()
+        pairing = {"name": "phone", "sha256": hashlib.sha256(b"word").hexdigest(), "expires": int(time.time()) + 600}
+        (self.own / "pair" / f"{'a' * 16}.json").write_text(json.dumps(pairing))
+
+        made = self.made()
+        made["ro"] = [entry.replace(":/run/", ":/mnt/") for entry in made["ro"]]  # `inside` has the machine's /run
+        env = {"NEOMOON_ROLES_DIR": "/mnt/neomoon-roles", "NEOMOOND": isolate.NEOMOOND}
+        run = "/opt/neomoon/services/neomoon-gateway/run"
+        command = ["sh", "-c", 'cd "$1" && shift && exec "$@"', "sh", str(self.own), sys.executable, "-I", "-c", PHONE]
+        done = self.inside(made, *command, run, str(self.claude), **env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        said = json.loads(done.stdout.splitlines()[-1])
+        self.assertEqual({role: reply["ok"] for role, reply in said["told"].items()}, {"mechanic": True, "trial": True})
+        self.assertEqual(said["got"], {"/client/bundle": 200, "/fonts": 200, "/ca.crt": 200})
+        self.assertEqual((said["secrets"], said["marks"]), ([], []))
+        for role, box in (("mechanic", self.svc / "bus/mechanic/user"), ("trial", self.v2 / "words/trial/user")):
+            self.assertEqual([file.read_text() for file in (box / "phone").iterdir()], [f"to {role}"])
+
+
+class GatewayHandover(unittest.TestCase):
+    """The same for the phone's gateway, which the first slot's container has and which has to answer."""
+
+    name, box, side = "neomoon-gateway", "claude-emacs", "editor"
+    run_text = RUN.replace("exec sleep 60", 'exec python3 "$W/daemon.py" "$PWD/sock" "$(cat reply)"')
+    setUp, text, in_container, in_2_0 = Handover.setUp, Handover.text, Handover.in_container, Handover.in_2_0
+
+    def test_it_is_handed_over_once_it_answers_and_else_given_back(self):
+        (self.w / "daemon.py").write_text("""
+import os, socket, sys
+if os.path.lexists(sys.argv[1]):
+    os.remove(sys.argv[1])
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1])
+s.listen()
+while True:
+    c, _ = s.accept()
+    c.recv(100)
+    c.sendall(sys.argv[2].encode())
+    c.close()
+""")
+        (self.own / "reply").write_text("nothing of HTTP")
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
+            service.main(self.name)
+        self.assertIn("does not answer on its socket", err.getvalue())
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, "editor"))
+        (self.own / "reply").write_text("HTTP/1.0 401 Unauthorized")
+        service.main(self.name)
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (False, True, "2.0"))
+        service.main(self.name, "stop")
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, "editor"))
 
 
 class UsageDb(Row):

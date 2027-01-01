@@ -508,11 +508,17 @@ def manager(base):
     }  # it waits for its agents, and a rested session forgets them
 
 
+def in_claude(path):
+    """Whether it is a folder of ~/claude where neither others work nor what the host runs is kept."""
+    if CLAUDE not in path.parents:
+        return False
+    return not any(part.startswith(".") or part == "_tools" for part in path.relative_to(CLAUDE).parts)
+
+
 def workspace(role):
-    """The one folder of ~/claude that is the role's own: its workdir, unless that is where others work or what the host
-    runs is kept."""
+    """The one folder of ~/claude that is the role's own: its workdir, if it can be."""
     work = workdir(role)
-    if CLAUDE in work.parents and not any(part.startswith(".") or part == "_tools" for part in work.relative_to(CLAUDE).parts):
+    if in_claude(work):
         return work
     NOTES.append(f"session.workdir is {work}, which is no workspace of its own: it gets {CLAUDE / role}")
     return CLAUDE / role

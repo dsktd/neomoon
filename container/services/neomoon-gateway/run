@@ -7,8 +7,11 @@
 # name as a symlink to this directory). Shipped disabled: the first `device add` enables it. The
 # binary is the one on PATH (the runtime from the host, or the image's), or built here from the live
 # source with Nix's Go when there is none or it is of another source.
+# Started in this folder by claude-services, or by 2.0 with the code elsewhere (core/neomoon/sandbox/service.sh): there
+# NEOMOON_EDITOR names the editor's packages, and nothing is built. `run check` only names what is missing.
 set -u
-cd "$(dirname "$0")" || exit
+# a sandbox has a home of its own, and its user's ~/claude at the path that the host has it at
+[ -z "${NEOMOON_ROOT:-}" ] || export HOME="${NEOMOON_ROOT%/*}"
 export GATEWAY_DIR=$PWD GATEWAY_BUS=$HOME/claude/.services/bus PATH=/opt/neomoon/shims:$PATH
 # the client the remotes fetch is the stable editor's: the known-good line (bin/neomoon-promote keeps
 # editor/good on nm-good), else the image's tree; NEOMOON_ELISP in env wins
@@ -21,7 +24,8 @@ fi
 # can draw, unlike the CFF .otf), and Noto Emoji (monochrome glyf outlines, 2 MB: the phone cannot
 # draw Android's colour emoji); not the 10 MB colour emoji
 src=/opt/neomoon/neomoon-gateway
-f=$HOME/claude/.services/claude-neomacs/neomoon/share/fonts
+f=${NEOMOON_EDITOR:+$NEOMOON_EDITOR/packages}
+f=${f:-$HOME/claude/.services/claude-neomacs/neomoon}/share/fonts
 export NEOMOON_FONTS=$f/truetype/JetBrainsMono-Regular.ttf:$f/truetype/JetBrainsMono-Bold.ttf:$f/truetype/NerdFonts/Symbols/SymbolsNerdFontMono-Regular.ttf:$f/noto/NotoSansSymbols.ttf:${src%/*}/emacs/fonts/NeomoonSymbols.ttf:${src%/*}/emacs/fonts/NotoEmoji.ttf
 bin=$(command -v neomoon-gateway)
 # A Nix package says which source it was built from (flake.nix): its files all have mtime 1. The
@@ -33,6 +37,26 @@ if [ -n "$bin" ] && [ -f "$stamp" ]; then
 elif [ -n "$bin" ] && [ -n "$(find "$src" -newer "$bin" -name '*.go' 2>/dev/null)" ]; then
 	bin=
 fi
+check() {
+	missing=
+	[ -w . ] || missing="$missing; $PWD, writable"
+	[ -n "$bin" ] || missing="$missing; a neomoon-gateway of this source"
+	for tool in neomoond neom-msg; do command -v "$tool" >/dev/null || missing="$missing; $tool"; done
+	[ -r "${NEOMOON_ELISP:-/opt/neomoon/emacs-next}/remote/bundle.order" ] || missing="$missing; the client's Elisp"
+	fonts=$NEOMOON_FONTS:
+	while [ -n "$fonts" ]; do
+		[ -r "${fonts%%:*}" ] || missing="$missing; ${fonts%%:*}"
+		fonts=${fonts#*:}
+	done
+	[ -z "$missing" ] || {
+		echo "neomoon-gateway: missing: ${missing#; }" >&2; return 1
+	}
+}
+[ "${1:-}" != check ] || {
+	check; exit
+}
+# the names of the roles, merged as a container's start does it, where nothing has done so
+[ -z "${NEOMOON_EDITOR:-}" ] || . /opt/neomoon/roles-merge.sh
 if [ -z "$bin" ]; then
 	if [ ! -x bin/neomoon-gateway ] || [ -n "$(find "$src" -newer bin/neomoon-gateway -name '*.go' 2>/dev/null)" ]; then
 		mkdir -p bin && (cd "$src" && CGO_ENABLED=0 GOCACHE=$GATEWAY_DIR/.gocache nix shell nixpkgs#go -c go build -trimpath -ldflags=-s -o "$GATEWAY_DIR/bin/neomoon-gateway" .) || exit
