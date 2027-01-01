@@ -95,15 +95,17 @@ def decide [r: record, s: record]: nothing -> string {
 
 def act [r: record, action: string]: nothing -> record {
     let run = ($ROOT | path join run.nu)
+    # `editor` means every slot's container there, and only this one is down
+    let key = if $r.role == editor { $"editor-(slots load | first | get id)" } else { $r.role }
     let out = match $action {
         start => {
             # The container still exists: start it as it was planned; else build it again. A box's
             # proxy (<name>-egress, its only way out) is stopped with it and is not a role: start it first
             ^podman start $"($r.name)-egress" | complete | ignore
             let c = ^podman start $r.name | complete
-            if $c.exit_code == 0 { $c } else { ^nu $run internal recreate $r.role --force --no-gate | complete }
+            if $c.exit_code == 0 { $c } else { ^nu $run internal recreate $key --force --no-gate | complete }
         }
-        recreate => { ^nu $run internal recreate $r.role --force --no-gate | complete }
+        recreate => { ^nu $run internal recreate $key --force --no-gate | complete }
         # request-update.sh asked for it: the same recreate claude-attach runs
         update => { ^nu ($ROOT | path join bin claude-update) recreate | complete }
         restart => { ^podman restart --time 20 $r.name | complete }
