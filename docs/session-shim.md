@@ -119,9 +119,10 @@ device's own gateway actions, fire and forget, deduped by id). Not ops: the docu
 is the one writer of, `ui/folds`, `ui/focus`, `ui/shape`, `ui/regions`, `ui/tab`, `ui/widgets` (a
 value before it is sent), `ui/draft`, `ui/decided`, `ui/peeks`, `ui/catchup`,
 `ui/history`, `ui/settings`, `ui/apps` and the desktop's own `ui/stage` and `ui/topics` (it writes
-the stage that the gateway relays). Nor the read mark (`neomoon-shim-read`): `read` goes to the
-session's owner once, with no record and no Retry, and shows at once in this editor's replica; an owner
-that refuses it or does not know it is no error, and an editor that is not connected sends none.
+the stage that the gateway relays). Nor the read mark (`neomoon-shim-read`): it is no op record and
+has no Retry. It shows at once in this editor, and the newest one of each role is kept in `ui/reads`
+(over a restart too) and sent as `read` whenever the role's connection opens, until the owner answers
+`ok`, `unknown block` or `not a reply`.
 
 The lifecycle follows the model (step P1 of tracker 513): a pending op stays pending across a lost
 link, a retry (`neomoon-shim-retry`, the remote link's wake nudge), an absent document

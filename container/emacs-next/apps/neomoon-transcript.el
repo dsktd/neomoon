@@ -3127,7 +3127,7 @@ every flush."
 
 (defun neomoon-transcript--catchup-marker (role)
   "The id of the newest reply of ROLE that was read, on any screen, or nil."
-  (neomoon-get (concat "session/" role) 'session 'read))
+  (neomoon-shim-read-mark role))
 
 (defun neomoon-transcript--catchup-mark (role &optional id)
   "Move the read mark of ROLE forward to the reply ID, default its newest.

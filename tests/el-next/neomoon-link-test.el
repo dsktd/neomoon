@@ -839,6 +839,55 @@ Its scheduled jobs (reopen, retry) must not trip over a changed layout."
       (should (equal signals '(op-late)))
       (remove-hook 'neomoon-report-functions (car neomoon-report-functions)))))
 
+;;;; Read marks
+
+(defconst neomoon-read-test--doc
+  "{\"session\":{\"v\":1,\"read\":\"a\"},\"blocks\":[{\"id\":\"a\"},{\"id\":\"b\"},{\"id\":\"c\"}]}")
+
+(defun neomoon-read-test--sent ()
+  "The blocks of the `read' ops the stub got, oldest first."
+  (nreverse (cl-loop for m in neomoon-stub-got
+                     when (equal (alist-get 'op m) "read") collect (alist-get 'block m))))
+
+(defun neomoon-read-test--answer (ok &optional error)
+  "Answer the last `read' with OK or ERROR, and wait until it is taken."
+  (let ((id (alist-get 'id (seq-find (lambda (m) (equal (alist-get 'op m) "read")) neomoon-stub-got))))
+    (neomoon-stub-say (json-serialize `((type . "ack") (id . ,id) (ok . ,(or ok :false)) ,@(and error `((error . ,error))))))
+    (neomoon-stub-wait (lambda () (not (assoc id (neomoon-shim--conn-acks (gethash "r" neomoon-shim--conns))))))))
+
+(ert-deftest neomoon-shim-a-read-mark-made-unconnected-goes-once-connected ()
+  (neomoon-op-test--with
+    (neomoon-op-restore)
+    (neomoon-state-load "session/r" (neomoon-state-decode neomoon-read-test--doc))
+    (neomoon-shim-read "r" "c")
+    (neomoon-shim-read "r" "b")                 ; an older one does not replace it
+    (should (equal (neomoon-shim-read-mark "r") "c"))
+    ;; kept over a restart
+    (should (string-match-p "\"c\"" (with-temp-buffer (insert-file-contents (neomoon-ui-file "reads")) (buffer-string))))
+    (neomoon-stub-join sock neomoon-read-test--doc)
+    (neomoon-stub-wait (lambda () (and (>= (neomoon-stub-seq) 0) (neomoon-read-test--sent))))
+    ;; the owner's snapshot is behind: the reply stays read
+    (should (equal (neomoon-get "session/r" 'session 'read) "a"))
+    (should (equal (neomoon-shim-read-mark "r") "c"))
+    (should (equal (neomoon-read-test--sent) '("c")))
+    (neomoon-read-test--answer t)
+    (should-not (neomoon-get "ui/reads"))))
+
+(ert-deftest neomoon-shim-a-read-mark-is-kept-over-a-broken-link-and-dropped-when-unknown ()
+  (neomoon-op-test--with
+    (neomoon-stub-join sock neomoon-read-test--doc)
+    (neomoon-stub-wait (lambda () (>= (neomoon-stub-seq) 0)))
+    (neomoon-shim-read "r" "b")
+    (neomoon-stub-wait (lambda () (neomoon-read-test--sent)))
+    (neomoon-shim-lost (gethash "r" neomoon-shim--conns) "gone")
+    (should (equal (neomoon-shim--kept-read "r") "b"))
+    (setq neomoon-stub-got nil neomoon-stub-client nil)
+    (neomoon-shim-retry "r")
+    (neomoon-stub-wait (lambda () (and neomoon-stub-client (neomoon-read-test--sent))))
+    (should (equal (neomoon-read-test--sent) '("b")))
+    (neomoon-read-test--answer nil "unknown block")
+    (should-not (neomoon-get "ui/reads"))))
+
 ;;;; Host browser
 
 (ert-deftest neomoon-browse-portal-calls-open-uri-through-gdbus ()

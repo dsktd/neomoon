@@ -448,6 +448,7 @@ A resume is live at once: the owner sends only what came after the cursor."
         (neomoon-shim--write conn `((op . "hello") (v . [,neomoon-shim-version])
                                (kinds . ,(vconcat (neomoon-shim-kinds))) (schema . ,neomoon-shim-schema)
                                ,@(and window `((window . ,window))) ,@(and since `((since . ,since)))))
+        (neomoon-shim--send-read (neomoon-shim--conn-role conn))
         ;; a failed resume comes back as a loss (12-14: the phone's link said down for good)
         (when (and since (neomoon-shim--conn-closer conn) (not (neomoon-role-host (neomoon-shim--conn-role conn))))
           (neomoon-shim--note conn 'live)))
@@ -533,14 +534,52 @@ without acting); without one it is numbered here.  Returns the id."
       (neomoon-op--log (if local 'sent-socket 'sent) `((id . ,id) (role . ,role) ,@op))
       id))))
 
+;; A mark the owner has not answered is kept by role in ui/reads (`neomoon-op-restore' keeps
+;; that in a file) and sent again whenever the role's connection opens.
+
+(defun neomoon-shim--kept-read (role)
+  "The block ROLE was read up to here and its owner has not answered, or nil."
+  (alist-get role (neomoon-get "ui/reads") nil nil #'equal))
+
+(defun neomoon-shim--keep-read (role block)
+  "Keep BLOCK as ROLE's unanswered read mark; with nil, keep none."
+  (let ((rest (assoc-delete-all role (copy-alist (neomoon-get "ui/reads")))))
+    (neomoon-ui-set "reads" (if block (cons (cons role block) rest) rest))))
+
+(defun neomoon-shim--read-at (role block)
+  "Where BLOCK is among the blocks held of ROLE's session, -1 when it is not."
+  (let ((key (concat "session/" role)))
+    (or (seq-position (append (neomoon-get key 'older) (neomoon-get key 'blocks)) block
+                      (lambda (b id) (equal (alist-get 'id b) id)))
+        -1)))
+
+(defun neomoon-shim-read-mark (role)
+  "The newest reply of ROLE that was read, by its owner or here, or nil."
+  (let ((read (neomoon-get (concat "session/" role) 'session 'read))
+        (kept (neomoon-shim--kept-read role)))
+    (if (and kept (> (neomoon-shim--read-at role kept) (neomoon-shim--read-at role read))) kept read)))
+
+(defun neomoon-shim--send-read (role)
+  "Send ROLE's kept read mark, if it has one and a connection.
+It is dropped once the owner has it or says it never will."
+  (when-let* ((block (neomoon-shim--kept-read role)))
+    (neomoon-shim-send role `((op . "read") (block . ,block))
+                       (lambda (ok err)
+                         (when (and (or ok (member err '("unknown block" "not a reply")))
+                                    (equal block (neomoon-shim--kept-read role)))
+                           (neomoon-shim--keep-read role nil))))))
+
 (defun neomoon-shim-read (role block)
   "Move ROLE's read mark to the reply BLOCK.
 The owner keeps the mark (`session.read'); it is here at once, for what reads it
-next, and the owner's delta or snapshot says what it kept.  Unconnected, nothing
-moves.  An owner that refuses or does not know the op is no error."
-  (when (neomoon-shim-send role `((op . "read") (block . ,block)) #'ignore)
-    (neomoon-state-apply (concat "session/" role) 'set '("session" "read") block)
-    (neomoon-state-flush)))
+next, and is kept until the owner answers, over a connection that is not there."
+  (let ((key (concat "session/" role)) (kept (neomoon-shim--kept-read role)))
+    (unless (and kept (> (neomoon-shim--read-at role kept) (neomoon-shim--read-at role block)))
+      (neomoon-shim--keep-read role block)
+      (when (assq 'session (neomoon-get key))
+        (neomoon-state-apply key 'set '("session" "read") block)
+        (neomoon-state-flush))
+      (neomoon-shim--send-read role))))
 
 ;; What the user says to a role of another host goes to this host's unit through a socket that only the editor's
 ;; containers have (docs/session-shim.md); there an editor puts it in the role's box.
@@ -927,6 +966,7 @@ claim; else nil, dropped here only."
   "Load ui/ops from its file; what was in flight is sent again.
 A pending op goes again with its id (`neomoon-op-unreplayed' ones are refused)."
   (neomoon-state-persist "ui/ops" (neomoon-ui-file "ops"))
+  (neomoon-state-persist "ui/reads" (neomoon-ui-file "reads"))
   (neomoon-ui-set "ops" (mapcar (lambda (rec)
                              (if (eq (alist-get 'state rec) 'pending) (neomoon-op--lose rec nil) rec))
                            (neomoon-get "ui/ops")))
