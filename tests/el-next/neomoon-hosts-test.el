@@ -168,7 +168,16 @@ A client's lines are pushed on `heard'; `answer' is a function of (PROC LINE)."
         ;; one that is never read fails here; nothing is written to a box of this host
         (neomoon-op--sweep "laptop:mechanic" id)
         (should (equal (alist-get 'error (car (neomoon-get "ui/ops"))) "expired"))
-        (should-not (file-exists-p (neomoon-service-file "bus")))))))
+        (should-not (file-exists-p (neomoon-service-file "bus"))))
+      ;; a button's message is only in the other host's box too: dim until the session there holds it
+      (neomoon-ui-set "ops" nil)
+      (let ((id (neomoon-op-say "laptop:mechanic" "yes" "click u/a")))
+        (should (neomoon-hosts-test--until (lambda () (not (gethash id neomoon-op--inflight)))))
+        (should (eq (alist-get 'state (neomoon-op-at "click u/a")) 'queued))
+        (should (string-match-p "… Yes" (neomoon-widget-op-button "click u/a" "Yes" 'secondary #'ignore)))
+        (neomoon-state-load "session/laptop:mechanic" '((blocks ((id . "b") (type . "user") (text . "yes")))) '(:epoch "e" :seq 5))
+        (neomoon-op--sweep "laptop:mechanic")
+        (should-not (neomoon-op-at "click u/a"))))))
 
 (ert-deftest neomoon-hosts-a-refusal-fails-the-message-and-a-lost-link-keeps-it ()
   (neomoon-hosts-test--words

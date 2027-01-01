@@ -845,8 +845,8 @@ a queued ID expires."
 
 (defun neomoon-op-at (place)
   "The record of the op made at PLACE (a string), or nil once settled.
-Its `state' is `pending' or `failed' (with an `error'): what that place of
-the UI shows.  An op sent from a place replaces an older one of it."
+Its `state' is `pending', `queued' or `failed' (with an `error'): what that
+place of the UI shows.  An op sent from a place replaces an older one of it."
   (seq-find (lambda (r) (equal (alist-get 'place r) place)) (neomoon-get "ui/ops")))
 
 (defun neomoon-op--done (id ok err)
@@ -856,7 +856,7 @@ the UI shows.  An op sent from a place replaces an older one of it."
   (neomoon-op--edit id (lambda (rec)
                     (neomoon-op--log (if ok 'acked-ok 'acked-error) rec err)
                     (neomoon-op--finish rec (cond (ok (run-hook-with-args 'neomoon-op-settled-functions rec)
-                              (when (and (equal (alist-get 'op rec) "say") (not (alist-get 'place rec))
+                              (when (and (equal (alist-get 'op rec) "say") (or (not (alist-get 'place rec)) (neomoon-role-host (alist-get 'role rec))) ; another host's OK: only in its box
                                          (<= (neomoon-op--taken rec) (alist-get 'seen rec 0)))
                                 (neomoon-op--expire rec)
                                 (neomoon-op--field rec 'state 'queued)))

@@ -984,14 +984,14 @@ A GUARD: PLACE answered within 2 s, with no op left at it, is not sent again."
 
 (defun neomoon-widget-op-button (place label role action &rest keys)
   "The button LABEL of ROLE running ACTION, which makes an op at PLACE.
-While that op is pending it is dim and inert; once refused it is the button
-as it was, with the reason after it (see `neomoon-op-at')."
-  (let* ((rec (neomoon-op-at place)) (pending (eq (alist-get 'state rec) 'pending)))
-    (if pending
+While that op is pending or queued it is dim and inert; once refused it is the
+button as it was, with the reason after it (see `neomoon-op-at')."
+  (let ((rec (neomoon-op-at place)))
+    (if (and rec (not (eq (alist-get 'state rec) 'failed)))
         (neomoon-widget-button (concat "… " label) 'disabled nil)
       (concat (apply #'neomoon-widget-button label role
                      ;; a press drawn before the op was made does not make a second
-                     (and action (lambda () (unless (eq (alist-get 'state (neomoon-op-at place)) 'pending) (funcall action))))
+                     (and action (lambda () (unless (memq (alist-get 'state (neomoon-op-at place)) '(pending queued)) (funcall action))))
                      keys)
               (and rec (propertize (format " ✗ %s" (alist-get 'error rec)) 'face 'neomoon-error))))))
 
