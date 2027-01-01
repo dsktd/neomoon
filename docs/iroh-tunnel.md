@@ -106,7 +106,7 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   connection that opens with `neomoon 1 <service>` and is answered `ok` or `no <reason>`. A service
   port has its own random key, which lasts over restarts of the client and of the app until the service
   goes off the device's list; a browser opens `http://<service>.localhost:<port>/.neomoon/open?k=<key>`,
-  which the client answers with a redirect to `/<service>/` and a cookie `neomoon_fwd`, and later
+  which the client answers with a redirect to `/<service>/` and a cookie `neomoon_fwd_<port>`, and later
   requests pass with that cookie or the `X-Neomoon-Key` header. The cookie is `SameSite=Lax`: the
   browser sends it when another app or site opens a page of the service (this is how Neomoon opens it),
   and with nothing else that another site asks for. The links and keys are in

@@ -113,9 +113,6 @@ fn has_key(head: &[u8], key: &str) -> bool {
     })
 }
 
-/// The cookie a service's port sets once its open link was followed.
-const COOKIE: &str = "neomoon_fwd";
-
 /// What a local connection's first request gets.
 #[derive(Debug, PartialEq)]
 enum Door {
@@ -148,7 +145,9 @@ impl Port {
             return Door::Deny;
         }
         let text = String::from_utf8_lossy(head);
-        let ours = format!("{COOKIE}={}", self.key);
+        // named for the port: a browser keeps one jar for all ports of a name, and a second app on
+        // the device, another host's, has the same services
+        let ours = format!("neomoon_fwd_{}={}", self.port, self.key);
         let cookie = headers(&text).any(|(name, value)| {
             name.eq_ignore_ascii_case("cookie")
                 && value
@@ -578,12 +577,12 @@ mod tests {
         assert!(pass(get("/graphs/", &format!("X-Neomoon-Key: {KEY}\r\n"))));
         assert!(pass(get(
             "/graphs/",
-            &format!("Cookie: a=b; neomoon_fwd={KEY}\r\n")
+            &format!("Cookie: a=b; neomoon_fwd_18444={KEY}\r\n")
         )));
         for bad in [
             get("/graphs/", ""),
-            get("/graphs/", "Cookie: neomoon_fwd=other\r\n"),
-            get("/graphs/", &format!("Cookie: xneomoon_fwd={KEY}\r\n")),
+            get("/graphs/", "Cookie: neomoon_fwd_18444=other\r\n"),
+            get("/graphs/", &format!("Cookie: xneomoon_fwd_18444={KEY}\r\n")),
             get("/graphs/?x=/.neomoon/open?k=", ""),
         ] {
             let Door::Reply(r) = p.door(bad.as_bytes()) else {
@@ -599,7 +598,7 @@ mod tests {
             "{r}"
         );
         assert!(r.contains(&format!(
-            "Set-Cookie: neomoon_fwd={KEY}; HttpOnly; SameSite=Lax; Path=/"
+            "Set-Cookie: neomoon_fwd_18444={KEY}; HttpOnly; SameSite=Lax; Path=/"
         )));
         let wrong = get("/.neomoon/open?k=nope", "");
         assert!(matches!(p.door(wrong.as_bytes()), Door::Reply(r) if r.contains("403")));
@@ -614,7 +613,7 @@ mod tests {
         };
         let with = format!("GET / HTTP/1.1\r\nX-Neomoon-Key: {KEY}\r\n\r\n");
         assert_eq!(g.door(with.as_bytes()), Door::Pass);
-        let cookie = format!("GET / HTTP/1.1\r\nCookie: neomoon_fwd={KEY}\r\n\r\n");
+        let cookie = format!("GET / HTTP/1.1\r\nCookie: neomoon_fwd_1={KEY}\r\n\r\n");
         assert_eq!(g.door(cookie.as_bytes()), Door::Deny);
     }
 
