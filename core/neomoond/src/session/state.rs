@@ -219,6 +219,23 @@ pub struct Agent {
     /// The tokens it used, as its task events count them; none before the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<u64>,
+    /// The tracker item its call names, by [`item_of`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<u64>,
+}
+
+/// The tracker item an agent's call names: `#<n>` opening its description, else a `task: <n>` line of
+/// its brief (as `neomoon-task` and `session_agents.py` read them).
+fn item_of(input: &Value) -> Option<u64> {
+    let opening = str_at(input, "description").trim_start().strip_prefix('#').and_then(|rest| {
+        rest[..rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len())].parse().ok()
+    });
+    opening.or_else(|| {
+        str_at(input, "prompt").lines().find_map(|line| {
+            let n = line.trim().strip_prefix("task:")?.trim_start();
+            n.strip_prefix('#').unwrap_or(n).parse().ok()
+        })
+    })
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -816,6 +833,7 @@ impl Fold<'_> {
                         model: String::new(),
                         effort: String::new(),
                         tokens: None,
+                        item: item_of(input),
                     };
                     self.emit(Op::Add, "/agents".into(), json!(agent));
                 }
@@ -1309,7 +1327,7 @@ pub fn schema() -> Value {
             "permission": object(json!({"id": s, "block": s, "tool": s, "input": {},
                 "state": {"enum": ["asked", "allowed", "denied", "expired"]}, "by": s, "at": n})),
             "todo": object(json!({"id": s, "text": s, "state": s, "first_seen": n, "kind": s, "agent": s})),
-            "agent": object(json!({"id": s, "parent_block": s, "type": s, "state": s, "task_id": s, "model": s, "effort": s, "tokens": {"type": "integer"}})),
+            "agent": object(json!({"id": s, "parent_block": s, "type": s, "state": s, "task_id": s, "model": s, "effort": s, "tokens": {"type": "integer"}, "item": {"type": "integer"}})),
             "usage": object(json!({"context_tokens": {"type": "integer"}, "context_window": {"type": "integer"}, "compacted": n, "cost_usd": n,
                 "rate_limits": {"type": "object"}, "at": n})),
         },
@@ -1651,6 +1669,21 @@ mod tests {
         let end = feed(json!({"type": "shim_effort", "effort": "low", "agent": null}));
         assert_eq!((end.agents[0].model.as_str(), end.agents[0].effort.as_str()), ("claude-haiku-4-5", "max"));
         assert_eq!(end.session.effort, "low");
+    }
+
+    /// An agent without a task record has its card only from its call.
+    #[test]
+    fn an_agents_call_names_its_tracker_item() {
+        let mut state = State::new("manager", "claude", Mode::Headless, "e1");
+        let call = |id: &str, input: Value| json!({"type": "tool_use", "id": id, "name": "Agent", "input": input});
+        let calls = json!([
+            call("toolu_1", json!({"description": "#364 Show the card", "prompt": "task: 5"})),
+            call("toolu_2", json!({"description": "Show it", "prompt": "Brief.\ntask: #365\n"})),
+            call("toolu_3", json!({"description": "Fix #7", "prompt": "the task: 7 of them"})),
+        ]);
+        fold_in_place(&mut state, &json!({"type": "assistant", "message": {"id": "m1", "content": calls}}));
+        let items: Vec<_> = state.agents.iter().map(|a| a.item).collect();
+        assert_eq!(items, [Some(364), Some(365), None]);
     }
 
     #[test]
