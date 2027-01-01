@@ -23,6 +23,8 @@ esac
 '
 
 def restart [root: path, busy: string]: nothing -> record {
+    # the tree of a past revision has the word of then
+    let recreate = if (open --raw ($root | path join run.nu) | str contains "main internal recreate") { [internal recreate] } else { [container restart] }
     let dir = mktemp -d
     let bin = $dir | path join bin
     let state = $dir | path join state
@@ -44,7 +46,7 @@ def restart [root: path, busy: string]: nothing -> record {
         CLAUDE_PROXY_ADMIN: "127.0.0.1:2919", DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus"
         PATH: ($env.PATH | prepend $bin), FAKE_LOG: ($dir | path join calls.log), FAKE_STATE: $state
     } {
-        ^timeout 60 nu ($root | path join run.nu) container restart editor-b --force | complete
+        ^timeout 60 nu ($root | path join run.nu) ...$recreate editor-b --force | complete
     }
     let up = $state | path join up | path exists
     rm -rf $dir

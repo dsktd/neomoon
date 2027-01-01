@@ -19,6 +19,8 @@ esac
 
 def main [root: path] {
     let root = $root | path expand
+    # the tree of a past revision has the word of then
+    let recreate = if (open --raw ($root | path join run.nu) | str contains "main internal recreate") { [internal recreate] } else { [container restart] }
     let dir = mktemp -d
     let bin = $dir | path join bin
     let state = $dir | path join state
@@ -50,7 +52,7 @@ def main [root: path] {
         }
         rm -f ($state | path join $"c-($off)")
         for n in $sick { touch ($state | path join $"sick-($n)") }
-        let r = with-env $env_ { ^timeout 40 nu ($root | path join run.nu) container restart $role --force | complete }
+        let r = with-env $env_ { ^timeout 40 nu ($root | path join run.nu) ...$recreate $role --force | complete }
         {code: $r.exit_code, runs: (open --raw ($state | path join runs) | lines), out: $"($r.stdout)($r.stderr)"}
     }
     let asked = {|| try { open --raw $env_.FAKE_LOG | lines | where $it starts-with "neomoond msg send mechanic repair role-failed: " | length } catch { 0 } }

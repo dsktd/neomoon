@@ -77,10 +77,6 @@ def speaker []: nothing -> string { if (has-manager) { "manager" } else { "mecha
 
 # --- Containers: only the host sees podman ---
 
-def start-line [role: string]: nothing -> string {
-    match $role { manager => "neom container start", _ => $"neom container start ($role)" }
-}
-
 def container-log [role: string]: nothing -> any {
     let failed = at update $"failed-($role).log"
     if ($failed | path exists) { return $failed }
@@ -102,7 +98,7 @@ def containers [st: any, age: any]: nothing -> list<record> {
             (if $c.supervised > 0 { $"($c.supervised) supervisor actions in 30 min" })
             (if $age > 300 { $"as of (span $age) ago" })
         ] | compact | str join ", "
-        let hint = if $age > 300 { "the snapshot is old: see the host service below" } else if not $up and $c.stopped { $"stopped on purpose; on the host: (start-line $c.role)" } else if not $up { $"on the host: (start-line $c.role), then podman logs ($c.name)" } else { $"on the host: podman logs ($c.name), then neom container restart ($c.role)" }
+        let hint = if $age > 300 { "the snapshot is old: see the host service below" } else if not $up and $c.stopped { $"stopped on purpose; on the host: neom start ($c.name)" } else if not $up { $"on the host: neom start ($c.name), then podman logs ($c.name)" } else { $"on the host: podman logs ($c.name), then neom restart ($c.name)" }
         check Containers $"container.($c.role)" $c.role $status $facts $hint --open (container-log $c.role)
     }
 }
@@ -159,7 +155,7 @@ def host [st: any, age: any]: nothing -> list<record> {
         match ($state | first) {
             "done" => (check Host host.update "last update" ok $"done (span $when) ago(if ($state | length) > 2 { ' (' + ($state | skip 2 | str join ' ') + ')' } else { '' })")
             "running" => (check Host host.update "last update" (if $when > 1200 { "warn" } else { "ok" }) $"running for (span $when)" "an update that runs over 20 minutes is stuck: read ~/claude/.services/update/stage.log" --open ($update | path join stage.log))
-            "failed" => (check Host host.update "last update" fail $"failed (span $when) ago(if ($state | length) > 2 { ': ' + ($state | skip 2 | str join ' ') } else { '' })" $"read ~/claude/.services/update/failed-<role>.log; on the host: neom internal image retry <role>" --open (container-log ($state | get -o 2 | default manager)))
+            "failed" => (check Host host.update "last update" fail $"failed (span $when) ago(if ($state | length) > 2 { ': ' + ($state | skip 2 | str join ' ') } else { '' })" $"read ~/claude/.services/update/failed-<role>.log; on the host: neom restart <role>" --open (container-log ($state | get -o 2 | default manager)))
             _ => (check Host host.update "last update" unknown "none recorded")
         }
     }
@@ -336,7 +332,7 @@ def scheduler [rows: list<record>]: nothing -> list<record> {
     }
     let who = speaker
     let beat = file-age (at $who heartbeat)
-    let channel = check Services scheduler.channel "scheduler channel" (by-age $beat 180 600) (if $beat == null { $"the ($who)'s listener never beat" } else { $"the ($who)'s listener beat (span $beat) ago" }) $"the ($who)'s session is down or its channel is not connected: neom session attach, then /mcp" --open (container-log $who)
+    let channel = check Services scheduler.channel "scheduler channel" (by-age $beat 180 600) (if $beat == null { $"the ($who)'s listener never beat" } else { $"the ($who)'s listener beat (span $beat) ago" }) $"the ($who)'s session is down or its channel is not connected: neom talk, then /mcp" --open (container-log $who)
     [$registry $fire $channel]
 }
 
@@ -424,9 +420,9 @@ def wayland-rows []: nothing -> list<record> {
     } else if ($found | is-empty) {
         check Neomoon neomoon.wayland $name ok $"filtered: ($r.stdout | lines | length) globals, no virtual input, no screen copy"
     } else if $unfiltered {
-        check Neomoon neomoon.wayland $name warn $"unfiltered on purpose \(wayland_unfiltered): a container can make input and read the screen \(($found | first 2 | str join ', '))" "remove wayland_unfiltered from the host config once the compositor has wp_security_context_v1, then neom container restart --with-editor"
+        check Neomoon neomoon.wayland $name warn $"unfiltered on purpose \(wayland_unfiltered): a container can make input and read the screen \(($found | first 2 | str join ', '))" "remove wayland_unfiltered from the host config once the compositor has wp_security_context_v1, then neom restart services editor"
     } else {
-        check Neomoon neomoon.wayland $name fail $"unfiltered: a container can make input and read the screen \(($found | first 2 | str join ', '))" "the containers hold the compositor's own socket; on the host: neom emacs replaces it with the filtered one, then neom container restart --with-editor drops the connections made before"
+        check Neomoon neomoon.wayland $name fail $"unfiltered: a container can make input and read the screen \(($found | first 2 | str join ', '))" "the containers hold the compositor's own socket; on the host: neom emacs replaces it with the filtered one, then neom restart services editor drops the connections made before"
     })]
 }
 
@@ -483,15 +479,15 @@ def allow-rows []: nothing -> list<record> {
     } else if $said == "ok" {
         check Neomoon neomoon.allow $name ok "askd answers, its verdicts are read-only here"
     } else if $said == "writable" {
-        check Neomoon neomoon.allow $name fail $"askd's verdicts can be written from the container, so the hook refuses every allow: ($prompt)" $"($dir)/ask must be a read-only mount of the host's ~/.local/state/neomoon/ask; remove the mount that makes it writable \(neom mount show), then on the host: neom container restart"
+        check Neomoon neomoon.allow $name fail $"askd's verdicts can be written from the container, so the hook refuses every allow: ($prompt)" $"($dir)/ask must be a read-only mount of the host's ~/.local/state/neomoon/ask; remove the mount that makes it writable \(neom mount show), then on the host: neom restart services"
     } else if ($said | str starts-with "untrusted: ") {
-        check Neomoon neomoon.allow $name fail $"the hook takes no allow from here \(($said | str replace 'untrusted: ' '' | str substring 0..<120)): ($prompt)" $"($dir)/ask must itself be the launcher's read-only mount of the host's ~/.local/state/neomoon/ask, reached through no symlink; on the host: neom container restart"
+        check Neomoon neomoon.allow $name fail $"the hook takes no allow from here \(($said | str replace 'untrusted: ' '' | str substring 0..<120)): ($prompt)" $"($dir)/ask must itself be the launcher's read-only mount of the host's ~/.local/state/neomoon/ask, reached through no symlink; on the host: neom restart services"
     } else if not $on {
         check Neomoon neomoon.allow $name unknown $"off: ($prompt)" "to turn it on: the home-manager module's `allow = true` (or, without the module, the host config key `allow` and neom host systemd add allow), then the steps in docs/upgrading.md"
     } else if $said == "absent" {
-        check Neomoon neomoon.allow $name warn $"not mounted, the container predates it: ($prompt)" "on the host: neom container restart"
+        check Neomoon neomoon.allow $name warn $"not mounted, the container predates it: ($prompt)" "on the host: neom restart services"
     } else {
-        check Neomoon neomoon.allow $name warn $"askd does not answer \(($said | str replace 'silent: ' '' | str substring 0..<80)): ($prompt)" "on the host: systemctl --user status neomoon-ask (the home-manager module's `allow`, or neom host systemd add allow, installs it); if it runs, the mount is stale: neom container restart"
+        check Neomoon neomoon.allow $name warn $"askd does not answer \(($said | str replace 'silent: ' '' | str substring 0..<80)): ($prompt)" "on the host: systemctl --user status neomoon-ask (the home-manager module's `allow`, or neom host systemd add allow, installs it); if it runs, the mount is stale: neom restart services"
     })]
 }
 
@@ -543,7 +539,7 @@ def neomoon [p: record]: nothing -> list<record> {
     let dir = at emacs
     let log = $dir | path join log
     let daemon = if ($p.down? != null) {
-        check Neomoon neomoon.daemon daemon fail $"does not answer: ($p.down)" "on the host: neom container restart editor" --open $log
+        check Neomoon neomoon.daemon daemon fail $"does not answer: ($p.down)" "on the host: neom restart editor" --open $log
     } else if ($p.unknown? != null) {
         check Neomoon neomoon.daemon daemon unknown $p.unknown --open $log
     } else if ($p.old? != null) {
@@ -600,7 +596,7 @@ def roles [rows: list<record>]: nothing -> list<record> {
     let mechanic = if $beat == null {
         check Roles mechanic.heartbeat "mechanic heartbeat" unknown "no heartbeat: the mechanic is not enabled here"
     } else {
-        check Roles mechanic.heartbeat "mechanic heartbeat" (by-age $beat 600 1800) $"(span $beat) ago" "on the host: neom container restart mechanic" --open ($m | path join watch.log)
+        check Roles mechanic.heartbeat "mechanic heartbeat" (by-age $beat 600 1800) $"(span $beat) ago" "on the host: neom restart mechanic" --open ($m | path join watch.log)
     }
     let newest = try { ls ($m | path join reports) | where type == file | sort-by name | last } catch { null }
     let report = if $newest == null {

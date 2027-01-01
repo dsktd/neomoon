@@ -25,7 +25,7 @@ def main [] {
         NEOMOON_CONTAINERENV: ($dir | path join no), NEOMOON_CONFIG: ($home | path join .config claude config.json), DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus"
         PATH: ($env.PATH | prepend $bin), FAKE_LOG: ($dir | path join calls.log), FAKE_STATE: $dir, FAKE_PID: ($nu.pid | into string)
     }
-    let neom = {|...args| with-env $env_ { ^timeout 60 $nu.current-exe ($ROOT | path join run.nu) ...$args | complete } }
+    let neom = {|...args| with-env $env_ { "" | ^timeout 60 $nu.current-exe ($ROOT | path join run.nu) ...$args | complete } }
     let plan = {|r| do $neom container plan $r | get stdout | lines }
     let words = $home | path join .local state neomoon-v2 words
     let bus = $home | path join claude .services bus
@@ -93,11 +93,11 @@ def main [] {
     rm ($local | path join manager.json)
     print "ok   the usage database reads a moved manager's new state too"
 
-    # attach: the stream without control characters, and typed lines as the user's words
+    # talk: the stream without control characters, and typed lines as the user's words
     let stream = $home | path join claude .services trial stream
     mkdir $stream
     [{type: assistant, message: {content: [{type: text, text: $"(char -u "1b")]0;x(char -u "7")answer"}]}}] | each { to json -r } | str join "\n" | $"($in)\n" | save ($stream | path join stream.jsonl)
-    let typed = {|vars| "typed\n" | with-env $vars { ^sh -c '(sleep 2; cat) | timeout 60 "$0" "$1" session attach trial' $nu.current-exe ($ROOT | path join run.nu) | complete } }
+    let typed = {|vars| "typed\n" | with-env $vars { ^sh -c '(sleep 2; cat) | timeout 60 "$0" "$1" talk trial' $nu.current-exe ($ROOT | path join run.nu) | complete } }
     let r = do $typed $env_
     assert equal $r.exit_code 0 $r.stderr
     assert ($r.stdout has "]0;xanswer") $r.stdout
@@ -107,7 +107,7 @@ def main [] {
     touch ($dir | path join containerenv)
     assert ((do $typed ($env_ | upsert NEOMOON_CONTAINERENV ($dir | path join containerenv))).exit_code != 0)
     assert equal (glob $"($words)/trial/user/host/*" | length) $before
-    print "ok   attach follows it and says what is typed, on the host alone"
+    print "ok   talk follows it and says what is typed, on the host alone"
 
     assert ((do $neom role mode trial headless).stderr has "2.0")
     print "ok   a session mode is refused for it"
@@ -117,7 +117,26 @@ def main [] {
     mv $"($new)-moved" $new
     rm ($bin | path join podman)
     ln -s ($ROOT | path join tests fake) ($bin | path join podman)
-    $"#!/bin/sh\ncase \"$*\" in */generations/1/*/trial.py*\) echo \"trial $3 $4\" >> \"$FAKE_LOG\" ;; *\) exec (which python3 | get 0.path) \"$@\" ;; esac\n" | save ($bin | path join python3)
+    # the sandbox's scripts: what is asked of which generation, and the session's beat. $FAKE_STATE/dies names one whose session ends at once
+    '#!/bin/sh
+case "$*" in
+*/generations/*)
+	gen=${2#*/generations/}; gen=${gen%%/*}
+	echo "$(basename "$2" .py) $3 $4 $gen" >>"$FAKE_LOG"
+	[ "$3" != list ] || echo docs
+	[ "$4" = start ] || exit 0
+	echo "$gen" >"$FAKE_STATE/up"
+	mkdir -p "$HOME/claude/.services/$3"; : >"$HOME/claude/.services/$3/heartbeat"
+	case $(basename "$2") in trial.py) spec=$HOME/.local/state/neomoon-v2/$3 ;; *) spec=$HOME/.local/state/neomoon-v2/services/$3 ;; esac
+	mkdir -p "$spec"; echo "{\"ro\":[\"${2%%/share/*}/share\"]}" >"$spec/role.json" ;;
+*) exec "$REAL_PYTHON" "$@" ;;
+esac
+' | save ($bin | path join python3)
+    rm ($bin | path join systemctl)
+    "#!/bin/sh\n[ \"$2\" != is-active ] || { [ -e \"$FAKE_STATE/up\" ] && [ \"$(cat \"$FAKE_STATE/up\")\" != \"$(cat \"$FAKE_STATE/dies\" 2>/dev/null)\" ]; }\n" | save ($bin | path join systemctl)
+    chmod +x ($bin | path join systemctl)
+    let env_ = $env_ | merge {REAL_PYTHON: (which python3 | get 0.path), NEOMOON_MOVE_WAIT: "0"}
+    let neom = {|...args| with-env $env_ { "" | ^timeout 60 $nu.current-exe ($ROOT | path join run.nu) ...$args | complete } }
     chmod +x ($bin | path join python3)
     # of the generation's copy
     let sandbox = $home | path join .local state neomoon-v2 generations 1 share neomoon core neomoon sandbox
@@ -125,19 +144,51 @@ def main [] {
     touch ($sandbox | path join trial.py)
     let restarted = {|...how: string|
         "" | save -f ($dir | path join calls.log)
-        let r = do $neom ...[container restart ...$how --force]
+        let r = do $neom ...[internal recreate ...$how --force]
         assert equal $r.exit_code 0 $r.stderr
         open --raw ($dir | path join calls.log) | lines | where $it starts-with "trial " | str trim
     }
-    assert equal (do $restarted mechanic) ["trial mechanic start"]
+    assert equal (do $restarted mechanic) ["trial mechanic start 1"]
     assert equal (do $restarted mechanic "--no-gate") []
     print "ok   a restart asked for by its name restarts its 2.0 session, a roll does not"
     let gens = $home | path join .local state neomoon-v2 generations
     cp -r ($gens | path join 1) ($gens | path join 10)
-    assert equal (do $restarted mechanic) []
+    assert equal (do $restarted mechanic) ["trial mechanic start 10"]
     {bad: {"10": {reason: "x", time: 1}}, good: [1]} | to json | save ($gens | path join verdicts.json)
-    assert equal (do $restarted mechanic) ["trial mechanic start"]
+    assert equal (do $restarted mechanic) ["trial mechanic start 1"]
     print "ok   the newest generation makes it, but none that is marked bad"
+
+    # the user's words for it
+    rm ($gens | path join verdicts.json)
+    let said_of = {|...args: string|
+        "" | save -f ($dir | path join calls.log)
+        let r = do $neom ...$args
+        $r | insert calls (open --raw ($dir | path join calls.log) | lines | where $it starts-with "trial " | str trim)
+    }
+    "10" | save ($dir | path join dies)
+    let fell = do $said_of restart mechanic
+    assert ($fell.exit_code != 0 and $fell.stderr has "back on version 1") $fell.stderr
+    assert equal $fell.calls ["trial mechanic start 10" "trial mechanic start 1"]
+    rm ($dir | path join dies)
+    print "ok   one that ends at once goes back to the version before"
+    assert equal (do $said_of restart mechanic).calls ["trial mechanic start 10"]
+    let back = do $said_of undo mechanic
+    assert equal [$back.exit_code $back.calls] [0 ["trial mechanic start 1"]] $back.stderr
+    assert ((do $said_of undo mechanic).stderr has "no good version before")
+    print "ok   undo starts it from the generation before, and says when there is none"
+    let store = $home | path join .local state neomoon-v2 state store.sqlite
+    mkdir ($store | path dirname)
+    [{id: mechanic, state: running}] | into sqlite $store --table-name sessions
+    [{session: mechanic, what: "reads a log"}] | into sqlite $store --table-name agents
+    [{session: other, what: make, listed: 1, kind: local_bash}] | into sqlite $store --table-name jobs
+    for verb in [restart stop] {
+        "10" | save -f ($dir | path join up)
+        let r = do $said_of $verb mechanic
+        assert ($r.exit_code != 0 and $r.calls == []) $"($verb): ($r)"
+        assert ($r.stderr has "a turn" and $r.stderr has "agent: reads a log" and $r.stderr has "no terminal" and $r.stderr not-has make) $r.stderr
+    }
+    rm $store
+    print "ok   what would cut its work names it, and does nothing without a terminal"
     rm ($new | path join .credentials.json)
     assert equal (do $restarted mechanic) []
     print "ok   one that is not signed in is left alone"
@@ -150,20 +201,13 @@ def main [] {
     assert equal (do $plans) $before
     assert equal (do $neom internal roles | get stdout | lines | where $it has mechanic) []
     assert equal (with-env $env_ { ^$nu.current-exe ($ROOT | path join bin claude-supervise) show } | lines | where $it has mechanic) []
-    assert equal (do $restarted mechanic) ["trial mechanic start"]
+    assert equal (do $restarted mechanic) ["trial mechanic start 10"]
     assert (open --raw ($dir | path join calls.log) | lines | all {|l| $l not-has claude-mechanic })
-    assert equal (do $restarted) []
-    assert (open --raw ($dir | path join calls.log) | lines | all {|l| $l not-has claude-mechanic })
-    assert ((do $neom container start mechanic).stderr has "neom container restart mechanic")
-    touch ($dir | path join running)
-    let stopped = do $neom container stop mechanic "--force"
-    assert equal $stopped.exit_code 0 $stopped.stderr
-    assert ((open --raw ($dir | path join calls.log)) has "podman stop claude-mechanic")
     let hello = do $said mechanic
     assert equal $hello.exit_code 0 $hello.stderr
     assert equal (glob $"($words)/mechanic/user/host/*" | length) 1
     rm ($new | path join .credentials.json)
-    let refused = do $neom container restart mechanic
+    let refused = do $neom restart mechanic
     assert ($refused.exit_code != 0 and $refused.stderr has "not signed in") $refused.stderr
     print "ok   without its container it is restarted, spoken to and read as before, and nothing makes or misses the container"
     rm -rf $dir

@@ -31,7 +31,7 @@
 #
 # A recreate asks y/N first when work is running (lib/busy.nu) and refuses without a terminal.
 # The launch comes in CLAUDE_CONTAINER, NEOMOON_DIR, NEOMOON_ARGS and NEOMOON_UPDATING
-# when run.nu starts this (`neom internal image ...`); run alone, the defaults below stand in.
+# when run.nu starts this (`neom undo`); run alone, the defaults below stand in.
 #
 # The staged record is ~/.config/claude/staged.json (host-only, what a recreate trusts); a copy in
 # ~/claude/.services/update/staged.json is what the sessions read. A sync that failed leaves its
@@ -229,7 +229,7 @@ def stage [] {
     }
     $env.CLAUDE_UPDATE_LOG = $dir | path join stage.log
     "" | save -f $env.CLAUDE_UPDATE_LOG
-    print $"building the next image; log: ($env.CLAUDE_UPDATE_LOG); `neom internal image show` from another pane for progress"
+    print $"building the next image; log: ($env.CLAUDE_UPDATE_LOG); stage-state beside it has the progress"
     $env.CLAUDE_STAGE_STATE = $state
     $env.CLAUDE_STAGE_START = $now
     $"building ($now) 0/0\n" | save -f $state

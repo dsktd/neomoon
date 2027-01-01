@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What an operator in 2.0's sandbox may have done in the editor (the user's choice, 2026-12-29), what is done beside the
-editor, and `neom editor back`.
+editor, and `neom undo stable`.
 
     editor reload     load main's changed code: into DEV as it is, into STABLE checked (bin/neomoon-promote); print what
                       was said

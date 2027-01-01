@@ -58,7 +58,7 @@ use ($ROOT | path join lib hostcfg.nu)
 use ($ROOT | path join lib lan.nu)
 use ($ROOT | path join lib linger.nu)
 use ($ROOT | path join lib mounts.nu)
-use ($ROOT | path join lib move.nu)
+use ($ROOT | path join lib gens.nu)
 use ($ROOT | path join lib pin.nu)
 use ($ROOT | path join lib ports.nu)
 use ($ROOT | path join lib request.nu)
@@ -138,12 +138,12 @@ def verdict [r: record]: nothing -> record {
     {ok: ($r.exit_code == 0 and $word in [granted done]), text: (if $line == "" { last-line $r.stderr } else { $line | split row " " | skip 1 | str join " " })}
 }
 
-# Recreate one side role's container, or the 2.0 session of one without (never the manager's), as `neom container restart <role>`
+# Recreate one side role's container, or the 2.0 session of one without (never the manager's)
 def restart-side [action: any, role: any]: nothing -> record {
     if $action != restart { return {ok: false, text: "refused: the only action is restart"} }
     if ($role | describe) != string or not ($role =~ '^[a-z][a-z0-9-]{0,19}$') { return {ok: false, text: "refused: not a role name"} }
     if $role == $roles.PRIMARY or $role not-in [...(roles seated | get role) ...(roles on-v2)] { return {ok: false, text: $"refused: ($role) is not a side role with a container or a session on 2.0"} }
-    let r = ^nu ($ROOT | path join run.nu) ...($env.NEOMOON_ARGS? | default "[]" | from json) container restart $role --force | complete
+    let r = ^nu ($ROOT | path join run.nu) ...($env.NEOMOON_ARGS? | default "[]" | from json) internal recreate $role --force | complete
     let said = last-line $"($r.stdout)\n($r.stderr)"
     {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"restarted ($role)" } else { $"restart of ($role) failed: ($said)" })}
 }
@@ -236,7 +236,7 @@ def service-in [role: string, action: string, name: string]: nothing -> record {
 
 # Restart a service that 2.0 runs; one that cannot work there goes back to its container
 def restart-on-v2 [name: string]: nothing -> record {
-    let r = move service $name | complete
+    let r = gens service $name | complete
     let back = $r.stderr | lines | where {|l| $l has "back to the container" }
     {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"restarted ($name) on 2.0" } else { $"restart of ($name) on 2.0 failed: ($back | append (last-line $r.stderr) | first)" })}
 }

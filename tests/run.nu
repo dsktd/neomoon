@@ -268,7 +268,7 @@ def test-detach []: nothing -> list<record> {
         toml $sb {mount: [{path: $mounted, mode: ro}], port: [{host: 8080, container: 3000, proto: tcp, from: container, scope: host} {host: 8443, container: 8443, proto: tcp, from: container, scope: lan}]} | ignore
         {ports: [{host: 9443, container: 9443, scope: lan}]} | to json | save ($config | path join config.json)
 
-        let r = launch $sb container start
+        let r = launch $sb start
         let pid = $sb.env.FAKE_PID
         let socket = $sb.env.XDG_RUNTIME_DIR | path join homun-bus bus
 
@@ -319,36 +319,36 @@ def test-detach []: nothing -> list<record> {
                 assert-called-with $sb systemd-run [$"--unit=claude-port-($NAME)-in-tcp-9443-9443" "inbound tcp 9443 9443 0.0.0.0"]
             })
             (check "--detach does nothing when the container is already running" {
-                assert-ok (launch $sb container start)
+                assert-ok (launch $sb start)
                 assert equal (calls-starting-with $sb "podman run " | where ($it | str contains $"--name=($NAME)") | length) 1
             })
             (check "--detach keeps the container (no --rm) and replaces a stopped one" {
                 assert-not-called $sb "podman run --detach --interactive --tty --rm"
                 rm ($sb.env.FAKE_STATE | path join running)
-                assert-ok (launch $sb container start)
+                assert-ok (launch $sb start)
                 assert-called $sb $"podman rm --ignore ($NAME)"
                 assert equal (calls-starting-with $sb "podman run " | where ($it | str contains $"--name=($NAME)") | length) 2
             })
             (check "--restart-container stops and removes the running container first" {
-                assert-ok (launch $sb container restart)
+                assert-ok (launch $sb restart manager)
                 assert-called $sb $"podman stop ($NAME)"
                 assert equal (calls-starting-with $sb "podman run " | where ($it | str contains $"--name=($NAME)") | length) 3
                 let order = calls $sb | where ($it | str contains $NAME) | where ($it | str starts-with "podman stop ") or ($it | str starts-with "podman rm ") or ($it | str starts-with "podman run ") | last 4 | each { split words | first 2 | str join " " }
                 assert equal $order ["podman stop" "podman rm" "podman rm" "podman run"] "expected stop, rm, rm (ensure-container's), run"
             })
-            (check "container restart takes a role and --force" {
+            (check "a recreate takes a role and --force" {
                 for args in [[manager --force] [--when-changed manager]] {
-                    assert-ok (launch $sb container restart ...$args)
+                    assert-ok (launch $sb internal recreate ...$args)
                 }
-                assert-fails (launch $sb container restart nosuchrole)
-                assert-fails (launch $sb container restart manager mechanic)
+                assert-fails (launch $sb internal recreate nosuchrole)
+                assert-fails (launch $sb internal recreate manager mechanic)
             })
         ]
     } | append (with-sandbox {|sb|
         # Ports saved before `from`/`scope`: `from_host: bool` and no scope
         toml $sb {port: [{host: 8080, container: 3000, proto: tcp, from_host: false} {host: 5432, container: 5433, proto: udp, from_host: true}]} | ignore
 
-        let r = launch $sb container start
+        let r = launch $sb start
 
         [
             (check "--detach forgets ports saved in the old from_host shape" {
@@ -362,7 +362,7 @@ def test-detach []: nothing -> list<record> {
         let config = $sb.home | path join .config claude
         mkdir $config
         {remote: {iroh_port: 47614}} | to json | save ($config | path join config.json)
-        let r = launch $sb container start
+        let r = launch $sb start
         [
             (check "remote.iroh_port relays its udp port from every interface and passes it to the node" {
                 assert-ok $r
@@ -483,7 +483,7 @@ def test-mounts []: nothing -> list<record> {
             })
             (check "a start mounts the declared mount and saves nothing" {
                 rm ($sb.env.FAKE_STATE | path join running)
-                assert-ok (launch $sb container start)
+                assert-ok (launch $sb start)
                 assert-called $sb $"podman unshare claude-ns mount ($pid) ($nixed) ($nixed)"
                 assert ((try { saved $sb mount } catch { [] }) | is-empty) "declared mount saved"
             })
@@ -820,10 +820,10 @@ def test-resilience []: nothing -> list<record> {
         let events = $sb.home | path join claude .services events log.jsonl
         mkdir ($sb.home | path join claude .services events) ($sb.home | path join claude .services update)
         [
-            (check "container restart starts a stopped editor" {
+            (check "a restart without a name starts a stopped editor" {
                 touch ($sb.env.FAKE_STATE | path join running) ($sb.env.FAKE_STATE | path join exists)
                 do $state $sb claude-emacs "exited  143"
-                assert-ok (launch $sb container restart)
+                assert-ok (launch $sb restart)
                 assert ((open --raw ($sb.env.FAKE_STATE | path join c-claude-emacs)) | str starts-with running) "editor not started"
             })
             (check "the role containers get a restart policy (not the Manager) and a health check" {
@@ -1484,7 +1484,7 @@ def test-emacs-frame []: nothing -> list<record> {
         let socket = $services | path join claude-neomacs socket
         [
             (check "neom emacs opens the frame in the editor's container while the host sees no socket" {
-                assert-ok (launch $sb container start)
+                assert-ok (launch $sb start)
                 assert-ok (launch $sb emacs)
                 assert-not-called $sb "neomacsclient"
                 let opened = calls $sb | where {|c| 'exec "$c" "$@"' in $c and $"-s ($socket) -n -c" in $c }

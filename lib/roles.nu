@@ -62,7 +62,7 @@
 # the repo. A file whose key is a shipped role overrides that role's fields (name,
 # pronouns, emoji, colour, identity, model, ...); any other key is a new role with the same fields.
 # `"container": true` gives a new role its own container (short for `seat: {kind: container}`),
-# started like the mechanic's (`neom container start <key>`) and with every `container restart`. The
+# started like the mechanic's (`neom start <key>`). The
 # files are mounted read-only at /run/homun-roles, one at a time with links resolved (home-manager
 # links them into the host store, which a container has not).
 

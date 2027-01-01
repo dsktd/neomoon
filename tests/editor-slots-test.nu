@@ -43,7 +43,8 @@ def main [] {
     let bin = $home | path join bin
     mkdir $bin
     "#!/bin/sh\necho \"podman $*\" >>\"$PODMAN_LOG\"\n[ \"$1\" != inspect ] || echo 'exited 0 '\n" | save ($bin | path join podman)
-    chmod +x ($bin | path join podman)
+    "#!/bin/sh\nexit 3\n" | save ($bin | path join systemctl)
+    chmod +x ($bin | path join podman) ($bin | path join systemctl)
     let log = $home | path join podman.log
     let env_ = {
         HOME: $home, XDG_CONFIG_HOME: ($home | path join .config), XDG_RUNTIME_DIR: $home, NEOMOON_CONTAINERENV: ($home | path join not-a-container)
@@ -66,10 +67,10 @@ def main [] {
     assert ("claude-emacs" in $after.0) "the first slot's container has the gateway"
     assert not ($after.1 | str contains "editor-b") $after.1
     rm -f $log
-    for verb in [start stop restart] {
-        let r = do $neom container $verb editor-dev
-        assert ($r.exit_code != 0) $verb
-        assert ($r.stderr | str contains "2.0 runs the editor dev") $r.stderr
+    for cmd in [[start dev] [restart dev] [internal recreate editor-dev]] {
+        let r = do $neom ...$cmd
+        assert ($r.exit_code != 0) ($cmd | str join " ")
+        assert ($r.stderr | str contains (if $cmd.0 == internal { "2.0 runs the editor dev" } else { "no good generation" })) $r.stderr
     }
     assert not (($log | path exists) and (open --raw $log | str contains "claude-emacs-b")) "its container was touched"
     # the first slot: its container stays for the gateway, and is not judged by a daemon that is not in it

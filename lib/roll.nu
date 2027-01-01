@@ -22,7 +22,7 @@
 # update/held.json) and goes on by itself later (bin/neom-host), unless the roll is forced.
 # A promoted editor slot (STABLE) that runs is never recreated by a switch: it is written to
 # ~/claude/.services/update/waiting.json ([{role, name, since}]), which its strip shows, and takes the
-# image when the user restarts it (`neom container restart editor-stable`), or at the next boot.
+# image when the user restarts it (`neom restart stable`), or at the next boot.
 # Nothing here loops: one recreate, one gate, at most one rollback per call.
 
 const ROOT = path self | path expand | path dirname | path dirname
@@ -224,6 +224,11 @@ def serves [r: record]: nothing -> bool {
     } catch { false }
 }
 
+# Whether the container `r` runs this image and launcher. A checkout changes in place under it
+export def current [r: record]: nothing -> bool {
+    (state $r.name).image == (current-image) and ((tree-of $r.name) == $ROOT or (serves $r))
+}
+
 # Whether a switch leaves the role's container as it is: same plan (its label is run.nu's plan-hash), and `serves`
 def stays [r: record]: nothing -> bool {
     if (is-editor $r) or (state $r.name).status != running { return false }
@@ -239,7 +244,7 @@ def recreate [r: record, image: any, when_changed: bool]: nothing -> record {
     let when = if $when_changed { [--when-changed] } else { [] }
     say $"recreating ($r.name)(if $image != null { $' on image (short $image)' } else { '' })"
     let out = with-env (if $image != null { {NEOMOON_IMAGE: $image} } else { {} }) {
-        launcher container restart $r.role ...$when --force --no-gate
+        launcher internal recreate $r.role ...$when --force --no-gate
     }
     if ($env.CLAUDE_UPDATE_LOG? | is-not-empty) { $"($out.stdout)($out.stderr)" | save -a $env.CLAUDE_UPDATE_LOG }
     let after = state $r.name
@@ -433,7 +438,7 @@ def pass [again: bool, wait: bool, keep: bool]: nothing -> any {
         }
         let stay = $keep and (stays $r)
         if $stay { not-waiting $r.name } else if $keep and $wait and (is-stable $r) and (state $r.name).status == running {
-            say $"($r.name) stays: the new image waits for its restart \(neom container restart editor-stable)"
+            say $"($r.name) stays: the new image waits for its restart \(neom restart stable)"
             leave-waiting $r
             continue
         }

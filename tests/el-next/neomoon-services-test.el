@@ -224,7 +224,7 @@
     (delete-directory neomoon-services-term-mirror t)
     (neomoon-services-term-refresh)
     (should (string-match-p "host terminal not shared" (view)))
-    (should (string-match-p "neom container restart" (view)))
+    (should (string-match-p "neom restart" (view)))
     (let ((reply (neomoon-api-call '("term" "read"))))
       (should (string-prefix-p "err refused\n" reply))
       (should (string-match-p "host terminal not shared" reply)))

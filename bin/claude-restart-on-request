@@ -2,7 +2,7 @@
 # The host's side of the mechanic's restart request (~/claude/design/mechanic-design/DESIGN.md,
 # section 4), run by the host service (bin/neom-host) for a `restart` request of its spool. It
 # takes the request ({"ts","reason","by","force"}, from bin/claude-mechanic-request restart), decides, and
-# when granted recreates the Manager's container alone (`run.nu container restart manager`,
+# when granted recreates the Manager's container alone (`run.nu internal recreate manager`,
 # the checkout this file is in), so the mechanic who asked keeps its session and sees the result.
 # Nothing in the request becomes an argument: the reason is only logged and shown to the user.
 #
@@ -97,7 +97,7 @@ def --env main [file: path] {
     request grant (grants-file) ($req | select reason by)
     record granted $verdict.why $req
     cd ($env.HOME | path join claude)
-    let run = ^nu ($ROOT | path join run.nu) container restart manager --force | complete
+    let run = ^nu ($ROOT | path join run.nu) internal recreate manager --force | complete
     if $run.exit_code != 0 {
         record failed $"run.nu exited ($run.exit_code): ($run.stderr | str trim | lines | last 1 | append '' | first)" $req
         return

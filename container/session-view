@@ -365,7 +365,7 @@ class Talker:
 
     def say(self, text: str) -> str | None:
         if self.runs_on_v2():
-            return "not sent: 2.0 takes no words from here yet; on the host: neom session attach <role>"
+            return "not sent: 2.0 takes no words from here yet; on the host: neom talk <role>"
         stamp = datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z")
         turn = f'<channel source="cal" ts="{stamp}">{text}</channel>'
         content = [{"type": "text", "text": turn}]

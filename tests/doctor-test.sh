@@ -80,7 +80,7 @@ is() { # is <id> <status> [<text in the summary or hint>]
 is container.manager ok "running healthy, image 111111111111 at aaaaaaaaaaaa, up 60 min, 0 restarts"
 is container.editor warn "starting"
 is roles.primary ok "is the one primary"
-is container.mechanic fail "neom container start mechanic"
+is container.mechanic fail "neom start claude-mechanic"
 is host.service ok "pid 7, up 2 h, last tick 20 s ago"
 is host.pin warn "bbbbbbbbbbbb pinned, aaaaaaaaaaaa checked out: uncommitted changes"
 is host.staged warn "222222222222 at cccccccccccc, built 10 min ago, not applied"

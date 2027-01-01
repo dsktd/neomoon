@@ -123,7 +123,7 @@ def "main frame" [
         # Every slot waits until it is ready, so a frame right after a restart or a reboot needs no
         # retry by hand (tracker 499; the user, 12-14: `neom emacs` always ends in a frame)
         if not (editor-ready $runs $dir) {
-            fail --hold $"the editor is not ready after 5 min: `claude-services logs ($dir | path basename)` in ($runs); as a last resort run `neom container restart`"
+            fail --hold $"the editor is not ready after 5 min: `claude-services logs ($dir | path basename)` in ($runs); as a last resort run `neom restart editor`"
         }
         let client = if $old { $env.HOME | path join claude neomacs neomacs target release neomacsclient } else { "" }
         let script = 'd=$1; c=$2; shift 2
@@ -154,6 +154,6 @@ def "main frame" [
         ^emacsclient -s $socket -n -c ...$gui ...$named ...$target | complete
     }
     if $r.exit_code != 0 {
-        fail --hold $"no frame: the client failed: ($r.stderr | str trim)\nAs a last resort run `neom container restart`"
+        fail --hold $"no frame: the client failed: ($r.stderr | str trim)\nAs a last resort run `neom restart editor`"
     }
 }

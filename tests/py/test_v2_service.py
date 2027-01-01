@@ -315,7 +315,7 @@ class SlotHandover(Handover):
         self.said()
         code, out, _ = self.said("stop")
         self.assertEqual((code, self.text("only")), (0, "editor"))
-        self.assertIn("neom container start editor-dev", out)
+        self.assertIn("neom start dev", out)
 
 
 class Row(unittest.TestCase):

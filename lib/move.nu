@@ -1,8 +1,9 @@
 # `neom move` (docs/operating.md): a host from 1.0 to 2.0, role by role, and back. Nothing is stopped before every
 # check has passed, 2.0 is built from this launcher and the role is signed in there. Each step can be done again, so a
-# run that was cut off goes on where it stopped. Specs are trial.py's, in the newest generation.
+# run that was cut off goes on where it stopped. What runs on 2.0 is lib/gens.nu's.
 
 use busy.nu
+use gens.nu
 use homuncfg.nu
 use hostcfg.nu
 use linger.nu
@@ -16,7 +17,6 @@ const MOVABLE = [mechanic manager]
 const HELLO = "You were just moved to Neomoon 2.0. Answer with one short line."
 const NIX = [--extra-experimental-features "nix-command flakes"]
 
-def v2 []: nothing -> path { $env.HOME | path join .local state neomoon-v2 }
 def claude-dir []: nothing -> path { $env.HOME | path join claude }
 
 # The host's mark of a role: null, moving, switched (the screens are not restarted yet) or done
@@ -33,10 +33,8 @@ def set-mark [role: string, value: string] {
 
 def declared [role: string]: nothing -> bool { (roles load | get -o $role | get -o session.v2) == true }
 
-def signed-in [role: string]: nothing -> bool { v2 | path join $role home .claude .credentials.json | path exists }
-
 # 2.0 runs it and it can: there is nothing to do for it
-def moved [role: string]: nothing -> bool { ((declared $role) or (mark $role) in [switched done]) and (signed-in $role) }
+def moved [role: string]: nothing -> bool { ((declared $role) or (mark $role) in [switched done]) and (gens signed-in $role) }
 
 # null once the host config has switched the container off
 def container [role: string]: nothing -> any { roles seated | where role == $role | get -o 0.name }
@@ -66,38 +64,6 @@ def chosen [role: any]: nothing -> list<string> {
 
 def --wrapped neom [...args: string] { ^$nu.current-exe ($ROOT | path join run.nu) ...$args }
 
-# The folders of the generations, the newest last
-def generations []: nothing -> list<path> {
-    glob (v2 | path join generations "*") | where {|f| ($f | path basename) =~ '^[0-9]+$' } | sort-by {|f| $f | path basename | into int }
-}
-
-# The folder of the newest generation that the starter has not marked bad, which is the one it runs. Verdicts that
-# cannot be read count as none, as they do for the starter
-def newest []: nothing -> path {
-    let bad = try { open (v2 | path join generations verdicts.json) | get -o bad | default {} | columns } catch { [] }
-    let good = generations | where {|f| ($f | path basename) not-in $bad }
-    if ($good | is-empty) { error make {msg: $"2.0 has no good generation: `neomoon-v2-add ($ROOT)`"} }
-    $good | last
-}
-
-# 2.0's program
-def --wrapped neomoon [...args: string] { ^(newest | path join bin neomoon) ...$args }
-
-# The newest generation's trial.py, which makes the role's session of what is in that generation
-export def trial [role: string, verb: string] { sandbox trial.py $role $verb }
-
-# A service that 2.0 runs starts again there, with a new sandbox of what this host has now
-export def service [name: string] { sandbox service.py $name start }
-
-def sandbox [file: string, name: string, verb: string] {
-    let gen = newest
-    let script = $gen | path join share neomoon ...($TRIAL | drop) $file
-    if not ($script | path exists) {
-        error make {msg: $"generation ($gen | path basename) of 2.0 has only the program and cannot make a sandbox: `neomoon-v2-add ($ROOT)`, then again"}
-    }
-    ^python3 -I $script $name $verb
-}
-
 def --wrapped ok [...cmd: string]: nothing -> bool { try { (run-external ($cmd | first) ...($cmd | skip 1) | complete).exit_code == 0 } catch { false } }
 
 # Everything that would stop the move, and what the user should know before it; nothing is changed
@@ -121,7 +87,7 @@ def examine [pending: list<string>]: nothing -> record {
     }
     let services = roles primary-name
     if not (ok podman exec $services neomoond session follow --help) {
-        $faults ++= [$"the container ($services) is not running, or its image is too old: `neom host show`, then `neom container start manager`"]
+        $faults ++= [$"the container ($services) is not running, or its image is too old: `neom host show`, then `neom start manager`"]
     }
     for role in $pending {
         if (container $role) == null { $faults ++= [$"($role): its container is off \(`seat.kind` in the host config), so there is nothing to move: take that out, or sign it in with trial.py"]; continue }
@@ -168,7 +134,7 @@ export def check [role: any] {
 
 # The journals of the role's session in 2.0's store
 def journals [role: string]: nothing -> list<path> {
-    let dir = v2 | path join state sessions $role
+    let dir = gens home | path join state sessions $role
     if ($dir | path exists) { ls $dir | get name | where {|f| $f ends-with .journal } } else { [] }
 }
 
@@ -229,17 +195,17 @@ def switch [role: string, force: bool] {
     set-mark $role moving
     # a refused or failed restart may have left the old session running: it is then given back without force
     try {
-        neom container restart $role --no-gate ...(if $force { [--force] } else { [] })
+        neom internal recreate $role --no-gate ...(if $force { [--force] } else { [] })
     } catch {|err| back-out $role $err.msg false }
     try {
-        let carried = trial $role carry | complete
+        let carried = gens trial $role carry | complete
         if $carried.exit_code != 0 { error make {msg: $"its conversation could not be brought: ($carried.stderr | str trim)"} }
         let conversation = $carried.stdout | lines | where {|l| $l != "" } | get -o 0 | default ""
         rm -f (claude-dir | path join .services $role heartbeat)
         let before = journals $role
         print $"($role): starting on 2.0"
-        neomoon say (v2 | path join state) $role $HELLO --from neomoon --role $role
-        trial $role start
+        gens neomoon say (gens home | path join state) $role $HELLO --from neomoon --role $role
+        gens trial $role start
         follow-start $role
         let id = await-answer $role $before
         if $conversation != "" {
@@ -260,10 +226,9 @@ def back-out [role: string, why: string, force: bool] {
 # Give a role back to its 1.0 container. `force` for one whose old session is known to have ended: what runs in its
 # container then is no conversation
 def undo [role: string, force: bool] {
-    # with a bad generation too, where there is no other: a session left running would work beside the old one
+    # a session left running would work beside the old one
     try {
-        let gen = try { newest } catch { generations | last }
-        ^($gen | path join bin neomoon) stop (v2 | path join state) $role
+        gens stop $role
     } catch { print $"($role): no 2.0 session to stop" }
     # it holds the socket that the old session shows itself on, and would start again with its container
     let follow = claude-dir | path join .services $"($role)-follow" run
@@ -272,26 +237,26 @@ def undo [role: string, force: bool] {
         rm -f $follow
     }
     rm -f (roles v2-mark $role)
-    neom container restart $role --no-gate ...(if $force { [--force] } else { [] })
+    neom internal recreate $role --no-gate ...(if $force { [--force] } else { [] })
 }
 
 # The editor's containers get, or lose, the folders for the words to the moved roles. The services' container gets
 # their Claude state when it has no 1.0 session that this would cut, and was not just restarted itself
 def screens [changed: list<string>] {
     print "screens: the editor closes and comes back; a phone drops out for a moment"
-    neom container restart editor
+    neom internal recreate editor
     # one that 2.0 has already gets them with a new sandbox. Its idle container has not got them: a slot given back gets a new one
     for s in (slots load | where {|s| slots on-v2 $s }) {
         if (slots role-key $s) != editor { ^podman rm --force --ignore $s.container | complete | ignore }
     }
     # the phone's gateway too writes those words
     for name in (slots load | get service | append neomoon-gateway | where {|n| slots on-v2 {service: $n} }) {
-        try { service $name } catch {
-            print $"($name) has no new sandbox \(why: above): what you say there to a moved role is lost until `service.py ($name)` works"
+        try { gens service $name } catch {
+            print $"($name) has no new sandbox \(why: above): what you say there to a moved role is lost until `neom restart ($name)` works"
         }
     }
     if "manager" not-in $changed and (not (roles has-manager) or "manager" in (roles on-v2)) {
-        neom container restart manager --no-gate
+        neom internal recreate manager --no-gate
     }
 }
 
@@ -305,8 +270,8 @@ export def main [role: any, force: bool] {
         ^nix ...$NIX run $"(if ($ROOT | str starts-with /nix/store/) { 'path:' } else { '' })($ROOT)#neomoon-v2-add" -- $ROOT
         print "2/3 sign in; the old sessions still work"
         for r in $pending {
-            trial $r login
-            if not (signed-in $r) { error make {msg: $"($r) is not signed in; nothing was switched. Run `neom move` again"} }
+            gens trial $r login
+            if not (gens signed-in $r) { error make {msg: $"($r) is not signed in; nothing was switched. Run `neom move` again"} }
         }
         print "3/3 the sessions move"
     }
@@ -333,7 +298,7 @@ export def main [role: any, force: bool] {
 export def back [role: any] {
     let asked = if $role == null { roles v2-marked } else { [$role] }
     let fixed = $asked | where {|r| (declared $r) or ((mark $r) != null and (container $r) == null) }
-    for r in $fixed { print $"($r): the host config declares `session.v2` or switched its container off: take that out and switch, then `neom container restart ($r)`" }
+    for r in $fixed { print $"($r): the host config declares `session.v2` or switched its container off: take that out and switch, then `neom restart ($r)`" }
     let back_ = $asked | where {|r| $r not-in $fixed and (mark $r) != null }
     if ($back_ | is-empty) { print "Nothing to move back."; return }
     for r in $back_ {

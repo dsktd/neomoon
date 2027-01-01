@@ -65,7 +65,7 @@ if [ -d "$HOME/.config/gh" ] && [ ! -L "$HOME/.local/share/gh" ]; then
 	ln -s "$HOME/.config/gh/data" "$HOME/.local/share/gh"
 fi
 
-# Shell history: the `neom session attach --shell` Nushell keeps it on ~/claude so it survives a recreate
+# Shell history: the `neom talk --shell` Nushell keeps it on ~/claude so it survives a recreate
 # (~/.config/nushell is in the container's own layer). Shells of other roles share the file.
 hist="$HOME/claude/.services/shell"
 if mkdir -p "$hist" "$HOME/.config/nushell" 2>/dev/null; then

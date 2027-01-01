@@ -23,6 +23,6 @@ such as Penpot (the skill's `reference/services.md`). Alarms and the user's word
 before. Schedules are changed with `neomoond sched`; the service sees it within seconds, and `neomoond sched fire <name>` has it fire one now. For a push, a pull request or a
 command on the host ask the user (a script in .bin is run by them with `neom cmd <name>`), and file a bug with
 `neom-report`; for a restart, a service or live Emacs code ask the Operator. `request-update.sh`
-is not for you here. On an `update-ready` alarm save your work and ask the user for `neom container restart
+is not for you here. On an `update-ready` alarm save your work and ask the user for `neom restart
 manager`: it cuts your turn and your background jobs, and the conversation goes on.
 Where your guide speaks of `--continue`, a rotation, prompts, ports or your container, this section holds instead.

@@ -1,9 +1,9 @@
-# python3 -I service.py <service> [start | stop | spec <folder>]: on the host, a service of a container that 2.0 runs in a
+# python3 -I service.py <service> [start | stop | spec <folder>] | list: on the host, a service of a container that 2.0 runs in a
 # sandbox instead: one of the manager's container, an editor slot, by the name of its folder (claude-neomacs-b is dev), or
 # neomoon-gateway, which the first slot's container has.
 # `start` hands it over: the container's copy is stopped only once the new one has said that it can work, and runs on if it
 # cannot. On a service that 2.0 has it is a restart, with a new spec. `stop` gives it back. `spec` only makes the spec, for a
-# container (`neomoon start --plain`).
+# container (`neomoon start --plain`). `list` names the services of the manager's container. `neom restart <service>` calls it.
 #
 # Which side has it is said by the service's `only` file, and service.sh keeps a second copy from running. A service that
 # moves needs a function here that names its folders, and a `run` that knows the word `check`. An editor has taken its turn
@@ -216,7 +216,7 @@ def metrics(_):
     kernel."""
     store, kept = metrics_store()
     if not kept:
-        sys.exit("the manager's container has no service `metrics` yet: neom container restart, then this again")
+        sys.exit("the manager's container has no service `metrics` yet: neom restart services, then this again")
     return {
         "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in [*ours("host"), *kept])],
         "rw": [str(real(store))],
@@ -264,7 +264,7 @@ def scheduler(base):
     bin/claude-usage of the checkout; it writes its own folder, the event log and the manager's box."""
     follows("scheduler")  # a fire is `missed` by the beat that 2.0 keeps
     if not (SERVICES / "schedules/run").exists():  # handed over before that, the page would be gone
-        sys.exit("the manager's container has no service `schedules` yet: neom container restart, then this again")
+        sys.exit("the manager's container has no service `schedules` yet: neom restart services, then this again")
     rw = ours("scheduler", "bus/events", f"bus/{speaker()}", "sched/fire")  # fire: the requests to fire one now
     token = no_token(base)
     checkout = CLAUDE / "_tools/neomoon"
@@ -284,7 +284,7 @@ def schedules(base):
     is, the scheduler's, for schedule.org is replaced whole there, and the requests to fire."""
     installed = SERVICES / "schedules/serve.py"  # the container's start brings it, with the proxy's route to the socket
     if not installed.is_file() or "SCHEDULES_SOCKET" not in installed.read_text():
-        sys.exit("the manager's container has no page for 2.0 yet: neom container restart, then this again")
+        sys.exit("the manager's container has no page for 2.0 yet: neom restart services, then this again")
     own, state, fire = ours("schedules", "scheduler", "sched/fire")
     beat = SERVICES / speaker() / "heartbeat"
     ro = [*ours("sched", "usage-db"), *([beat] if beat.exists() else [])]
@@ -334,7 +334,7 @@ def host_commits(base):
     and the roles' boxes. Wider than any role: the socket of neomoon-run, by which it reads the other hosts and sends them notes
     under any role's name, and the socket of every session here, which would take more than the reading it passes on."""
     if not (SERVICES / "take-in/run").exists():  # handed over before that, nothing would take in what it fetches
-        sys.exit("the manager's container has no service `take-in` yet: neom container restart, then this again")
+        sys.exit("the manager's container has no service `take-in` yet: neom restart services, then this again")
     (own, bus, *read) = ours("host-commits", "bus", "remote-run", "identities")
     (base / "empty").mkdir(exist_ok=True)
     roles, env = host_roles(base)
@@ -951,7 +951,7 @@ def start(name):
             print(f"  {line}", file=sys.stderr)
         stop(name)
         sys.exit(1)
-    print(f"2.0 runs {name}; `service.py {name} stop` gives it back")
+    print(f"2.0 runs {name}")
 
 
 def stop(name):
@@ -968,9 +968,9 @@ def stop(name):
             (own / "pid").unlink()
     if is_down(name):
         slot = its_slot(name)
-        word = f"editor-{slot['name']}" if slot else "manager"
+        word = slot["name"] if slot else "services"
         print(
-            f"{name} is {its}'s again, which is down: the host service starts it within a minute, or `neom container start {word}`"
+            f"{name} is {its}'s again, which is down: the host service starts it within a minute, or `neom start {word}`"
         )
         return
     if not container("start", name):
@@ -993,6 +993,8 @@ def main(*args):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["list"]:
+        sys.exit(print(*(name for name in ROWS if its_slot(name) is None), sep="\n"))
     if sys.argv[1:] and sys.argv[1] not in ROWS:
         sys.exit(f"{sys.argv[1]} has not moved: 2.0 can run {', '.join(ROWS)}")
     main(*sys.argv[1:])

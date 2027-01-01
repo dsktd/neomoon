@@ -401,7 +401,7 @@ def asked():
     requests = SERVICES / "host/requests"
     theirs = [(requests, folder) for folder in requests.glob("*") if folder.is_dir()]
     if not theirs:
-        fault(f"no folder in {requests}: the launcher makes it, so start the containers first (`neom container start`)")
+        fault(f"no folder in {requests}: the launcher makes it, so start the containers first (`neom start`)")
     return requests, theirs
 
 

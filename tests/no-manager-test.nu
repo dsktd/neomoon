@@ -53,7 +53,7 @@ def main [] {
     assert str contains (do $neom internal roles).stdout "mechanic claude-mechanic"
     print "ok   every other container learns who speaks, and the mechanic runs without being listed"
 
-    let attach = do $neom session attach manager
+    let attach = do $neom talk manager
     assert not equal $attach.exit_code 0
     assert str contains $attach.stderr "no session on this host"
     let said = "hello" | with-env $env_ { ^$nu.current-exe ($ROOT | path join run.nu) in | complete }

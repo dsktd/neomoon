@@ -168,8 +168,8 @@
                                         nil)))
                 (alist-get 'roles doc))
       ,@(and (alist-get 'waiting doc)
-             '(("waiting" . ("The stable editor keeps running; for its update, on the host: neom container restart editor-stable" . neomoon-pending))))
-      ("how" . ("Recreate on the current image: on the host, neom container restart" . neomoon-time)))))
+             '(("waiting" . ("The stable editor keeps running; for its update, on the host: neom restart editor-stable" . neomoon-pending))))
+      ("how" . ("Recreate on the current image: on the host, neom restart" . neomoon-time)))))
 
 (defun neomoon-services--update-draw (data _arg)
   "The line DATA, (TEXT . FACE)."
@@ -435,7 +435,7 @@ A reply for a role the view has left since is dropped."
 (defconst neomoon-services-term-languages '("nu" "nushell" "sh" "bash")
   "The fence languages whose one-line block gets Run on host.")
 (defconst neomoon-services-term-not-shared
-  "host terminal not shared: the containers mount its mirror from the next home-manager switch and neom container restart"
+  "host terminal not shared: the containers mount its mirror from the next home-manager switch and neom restart"
   "What is shown and answered while the mirror is not mounted.")
 
 (defun neomoon-services--term-spool ()

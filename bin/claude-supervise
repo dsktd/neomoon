@@ -2,7 +2,7 @@
 # Host supervisor, run every 30 s by the host service (bin/neom-host, `neom host systemd add`). For each container this host keeps up (the primary role's, Neomoon's, every other enabled role's: lib/roles.nu) that is
 # missing, stopped or unhealthy, it starts or restarts it, so a restart that went wrong or a crash is
 # not left down for hours. It leaves alone:
-#   - a role stopped on purpose (`neom ... stop` leaves ~/.config/claude/stopped-<container>)
+#   - a role stopped on purpose (`neom stop` leaves ~/.config/claude/stopped-<container>)
 #   - everything while an update or restart runs (update/state `running` under 20 min and since the boot, or such a process)
 #   - the Manager's exit 75 while a terminal attach (claude-attach) is there to run its recreate;
 #     a headless session has none, so the recreate is run here
@@ -59,7 +59,7 @@ def inspect [name: string]: nothing -> record {
 def hold []: nothing -> string {
     let why = updating
     if $why != null { return $why }
-    if (^pgrep -f 'run.nu container restart' | complete).exit_code == 0 { return "a restart is running" }
+    if (^pgrep -f 'run\.nu (restart|start|undo|internal recreate)' | complete).exit_code == 0 { return "a restart is running" }
     ""
 }
 
@@ -101,9 +101,9 @@ def act [r: record, action: string]: nothing -> record {
             # proxy (<name>-egress, its only way out) is stopped with it and is not a role: start it first
             ^podman start $"($r.name)-egress" | complete | ignore
             let c = ^podman start $r.name | complete
-            if $c.exit_code == 0 { $c } else if $r.role == $roles.PRIMARY { ^nu $run container restart $r.role --force --no-gate | complete } else { ^nu $run container start $r.role | complete }
+            if $c.exit_code == 0 { $c } else { ^nu $run internal recreate $r.role --force --no-gate | complete }
         }
-        recreate => { ^nu $run container restart $r.role --force --no-gate | complete }
+        recreate => { ^nu $run internal recreate $r.role --force --no-gate | complete }
         # request-update.sh asked for it: the same recreate claude-attach runs
         update => { ^nu ($ROOT | path join bin claude-update) recreate | complete }
         restart => { ^podman restart --time 20 $r.name | complete }

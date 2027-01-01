@@ -1,9 +1,11 @@
 # fixes: a6a38df container restart, roll: recreate the manager alone first, gated, before the mechanic
-# With a mechanic, `container restart` brings the manager back before it stops the mechanic, so
+# With a mechanic, a restart of both brings the manager back before it stops the mechanic, so
 # an agent is always up to repair a manager that does not come back (the fake manager here never
 # passes the gate, so the mechanic must not be stopped before it is started).
 def main [root: path] {
     let root = $root | path expand
+    # the tree of a past revision has the word of then
+    let restart = if (open --raw ($root | path join run.nu) | str contains "main internal recreate") { [restart manager mechanic] } else { [container restart --force] }
     let dir = mktemp -d
     let bin = $dir | path join bin
     let state = $dir | path join state
@@ -24,7 +26,7 @@ def main [root: path] {
         PATH: ($env.PATH | prepend $bin), FAKE_LOG: $log, FAKE_STATE: $state, FAKE_PID: ($nu.pid | into string)
         NEOMOON_GATE_SECONDS: "5", NEOMOON_GATE_POLL: "0"
     } {
-        ^timeout 15 nu ($root | path join run.nu) container restart --force | complete | ignore
+        ^timeout 15 nu ($root | path join run.nu) ...$restart | complete | ignore
     }
     let calls = open --raw $log | lines | enumerate
     let up = $calls | where {|c| $c.item =~ '^podman (run|start) .*claude-manager' } | get -o 0.index

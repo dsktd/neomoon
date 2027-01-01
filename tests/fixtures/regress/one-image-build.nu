@@ -3,6 +3,8 @@
 # for that build and uses its image.
 def main [root: path] {
     let root = $root | path expand
+    # the tree of a past revision has the word of then
+    let start = if (open --raw ($root | path join run.nu) | str contains "main internal recreate") { [start] } else { [container start] }
     let dir = mktemp -d
     let bin = $dir | path join bin
     let home = $dir | path join home
@@ -19,7 +21,7 @@ def main [root: path] {
         NEOMOON_CONTAINERENV: ($dir | path join no), NEOMOON_FLAKE: "1", DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus"
         PATH: ($env.PATH | prepend $bin), FAKE_LOG: $log, FAKE_STATE: $dir
     } {
-        [1 2] | par-each { ^timeout 30 nu ($root | path join run.nu) container start manager | complete } | ignore
+        [1 2] | par-each { ^timeout 30 nu ($root | path join run.nu) ...$start manager | complete } | ignore
     }
     let builds = try { open --raw $log | lines | where $it =~ '^just .*build' | length } catch { 0 }
     rm -rf $dir

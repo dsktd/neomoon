@@ -12,6 +12,7 @@ const LIB = $SCRIPT_DIR | path join lib
 use ($LIB | path join busy.nu)
 use ($LIB | path join cpu.nu)
 use ($LIB | path join games.nu)
+use ($LIB | path join gens.nu)
 use ($LIB | path join hostcfg.nu)
 use ($LIB | path join homuncfg.nu)
 use ($LIB | path join lan.nu)
@@ -113,16 +114,16 @@ def editor [slot?: record]: nothing -> record {
 def editor-keys []: nothing -> list<string> { slots load | each {|s| slots role-key $s } }
 
 # The containers next to the primary's, by their `neom <object>`: the editor's (the slots in their order), then every other role's
-def side-roles [--off]: nothing -> record {
+def side-roles []: nothing -> record {
     let editors = slots load | reduce -f {} {|s, acc| $acc | insert (slots role-key $s) (editor $s) }
-    $editors | merge (role-containers --off=$off | reject $roles.PRIMARY)
+    $editors | merge (role-containers | reject $roles.PRIMARY)
 }
 
 # The roles that 2.0 runs and that have no container: a restart of one is a restart of its session
 def session-only []: nothing -> list<string> { roles on-v2 | where {|r| $r not-in (role-containers | columns) } }
 
 # Left by `neom role enable <role>` (host-only config, never mounted): while it exists a bare
-# `neom` and `container restart` also take care of that role's container
+# `neom start` and `neom restart` also take care of that role's container
 def role-marker [role: string]: nothing -> path { roles marker $role }
 
 # A slot's container is kept up as `slots enabled` says (the first always), a role's when enabled
@@ -225,13 +226,13 @@ def service-add [] {
     systemctl --user enable $SERVICE_UNIT
     let told = linger ensure
     if $told != null { log info $told }
-    log info $"($SERVICE_UNIT) installed and enabled; `systemctl --user start ($SERVICE_UNIT)` or a bare `neom` starts it"
+    log info $"($SERVICE_UNIT) installed and enabled; `systemctl --user start ($SERVICE_UNIT)` or `neom start` starts it"
 }
 
 def service-del [] {
     systemctl --user disable $SERVICE_UNIT | complete | ignore
     unit-remove $SERVICE_UNIT
-    log info $"($SERVICE_UNIT) removed; a running container stays until `neom container restart` or a logout"
+    log info $"($SERVICE_UNIT) removed; a running container stays until `neom restart` or a logout"
 }
 
 def service-show []: nothing -> record {
@@ -257,7 +258,7 @@ def --env allow-add [] {
     systemctl --user daemon-reload
     systemctl --user enable ...$ALLOW_UNITS
     systemctl --user restart ...$ALLOW_UNITS
-    log info "neomoon-ask and neomoon-sign installed and started; `neom container restart` gives the manager's container askd's socket, and `neom doctor` (the row \"Allow verifier\") says whether its hook reaches it"
+    log info "neomoon-ask and neomoon-sign installed and started; `neom restart` gives the manager's container askd's socket, and `neom doctor` (the row \"Allow verifier\") says whether its hook reaches it"
 }
 
 def allow-del [] {
@@ -338,7 +339,7 @@ def --env wayland-heal [] {
 def wayland-link [] {
     wayland-relink
     for name in (wayland-stale) {
-        log warning $"($name) sees a stale Wayland socket \(its mount predates this login): run `neom container restart` to refresh it"
+        log warning $"($name) sees a stale Wayland socket \(its mount predates this login): run `neom restart ($name)` to refresh it"
     }
 }
 
@@ -506,17 +507,6 @@ def v2-words-mounts []: nothing -> list<record> {
 }
 # Where the host finds and leaves the user's words to a role
 def words-dir [role: string]: nothing -> path { if $role in (roles on-v2) { v2-words $role } else { bus-root | path join $role } | path join user }
-# A restart of a role that 2.0 runs is one of its session there too. Only of a signed-in one: the start of another
-# would ask for a sign-in, and nothing may answer (the host service restarts for the phone)
-def v2-restart [role: string] {
-    if $role not-in (roles on-v2) { return }
-    if not ($env.HOME | path join .local state neomoon-v2 $role home .claude .credentials.json | path exists) {
-        if $role not-in (session-only) { return }
-        error make {msg: $"($role) is not signed in on 2.0, so there is no session to restart; sign it in: python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/trial.py ($role)"}
-    }
-    log info $"Restarting the 2.0 session of ($role)"
-    move trial $role start
-}
 # Those with a session the user can write to
 def talk-roles []: nothing -> list<string> { bus-roles | where {|r| $r != editor and ($r != $roles.PRIMARY or (roles has-manager)) } }
 def bus-dirs []: nothing -> list<path> {
@@ -925,7 +915,7 @@ def is-running [name: string = $NAME]: nothing -> bool {
     (podman ps --filter $'name=^($name)$' --format '{{.Names}}' | str trim) == $name
 }
 
-# Left by an explicit `neom ... stop`, removed by any start: bin/claude-supervise leaves a
+# Left by `neom stop`, removed by any start: bin/claude-supervise leaves a
 # container its user stopped on purpose alone
 def stopped-marker [name: string]: nothing -> path { config | path join $"stopped-($name)" }
 
@@ -1114,7 +1104,8 @@ def agent-role [key: string]: nothing -> bool {
 # mechanic is up to repair while the manager is recreated, and the other way round). One
 # that does not come up healthy is noted and not waited for again: it is not up to be protected.
 def await-agents [plans: list<record>] {
-    if not ($plans | any {|p| agent-role $p.role }) { return }
+    # one that is down already takes none away
+    if not ($plans | any {|p| (agent-role $p.role) and (is-running $p.name) }) { return }
     let mine = $plans | get name
     let others = [{role: manager, name: $NAME} ...(enabled-roles)]
         | where {|r| $r.name not-in $mine and (agent-role $r.role) and (is-running $r.name) }
@@ -1197,7 +1188,7 @@ def editor-service [verb: string, name: string] {
 
 def gateway-service [verb: string] {
     if not (slots on-v2 {service: $GATEWAY}) { return (editor-service $verb $GATEWAY) }
-    let why = try { move service $GATEWAY | complete | if $in.exit_code == 0 { "" } else { $in.stderr | str trim } } catch {|err| $err.msg }
+    let why = try { gens service $GATEWAY | complete | if $in.exit_code == 0 { "" } else { $in.stderr | str trim } } catch {|err| $err.msg }
     if $why != "" { print -e $"the gateway did not start again in 2.0: ($why)" }
 }
 
@@ -1278,21 +1269,27 @@ def role-names [role: string]: nothing -> list<string> {
     [$agent $own (roles load | get -o $role | get -o name) $role] | compact --empty | uniq --ignore-case
 }
 
-# The role the user means by WORD: any of its names in any case, the start of one, or one letter off
-def role-called [word: string]: nothing -> string {
+# Those of KNOWN, each with its `names`, that the user means by WORD: by a name in any case, the start of one, or one letter off
+def called [word: string, known: list<record>]: nothing -> list<record> {
     let want = $word | str trim | str lowercase
-    let known = talk-roles | each {|r| {role: $r, names: (role-names $r | str lowercase)} }
     let tests = [
         {|n| $n == $want }
         {|n| $want != "" and ($n | str starts-with $want) }
         {|n| ($want | str length) >= 4 and ($n | str distance $want) == 1 }
     ]
     for t in $tests {
-        let hits = $known | where {|k| $k.names | any $t } | get role
-        if ($hits | length) == 1 { return $hits.0 }
-        if ($hits | is-not-empty) { break }
+        let hits = $known | where {|k| $k.names | str lowercase | any $t }
+        if ($hits | is-not-empty) { return $hits }
     }
-    usage-fail $"--to ($word): which role? One of: ($known.role | each { role-names $in | str join ' / ' } | str join ', ')"
+    []
+}
+
+# The role with a session that the user means by WORD
+def role-called [word: string]: nothing -> string {
+    let known = talk-roles | each {|r| {role: $r, names: (role-names $r)} }
+    let hits = called $word $known
+    if ($hits | length) == 1 { return $hits.0.role }
+    usage-fail $"($word): which role? One of: ($known.names | each { str join ' / ' } | str join ', ')"
 }
 
 # The role the user wrote to last, by the names (nanoseconds) of their messages; the primary one without any
@@ -1321,8 +1318,10 @@ def task-door [...words: string] {
 }
 
 # Stop the given roles' containers and start them again. One role failing to start must not leave
-# the others down: start every one, then report
-def recreate-wave [plans: list<record>, gated: bool] {
+# the others down: start every one, then report. `back`: one that fails goes to its previous image, before any repair
+def recreate-wave [plans: list<record>, gated: bool, back: bool = false] {
+    # lib/roll.nu keeps the first slot by the name it has beside the others
+    let plans = $plans | each {|p| $p | upsert role (if $p.role == editor { first-key } else { $p.role }) }
     if $gated { for p in $plans { roll adopt $p } }
     $plans | par-each {|p| stop-container $p.name } | ignore
     mut started = []
@@ -1342,7 +1341,10 @@ def recreate-wave [plans: list<record>, gated: bool] {
     # The mechanic first: once it is back it can repair the others
     let failed = $done | where why != null | sort-by {|r| $r.role != mechanic }
     if ($failed | is-empty) { return }
-    let ends = $failed | each {|r| $"($r.why) \((roll escalate $r $r.why))" }
+    let ends = $failed | each {|r|
+        let returned = $back and (roll rollback $r) == null
+        $"($r.why) \((if $returned { 'back on its previous image' } else { roll escalate $r $r.why }))"
+    }
     error make {msg: ($ends | str join "; ")}
 }
 
@@ -1393,211 +1395,339 @@ def top-usage [group?: string]: nothing -> string {
 # What an object word prints: its commands, or an error for a word that is none of them
 def group-help [group: string, words: list<string>] {
     if ($words | is-empty) or $words.0 in [--help -h] { return (print (top-usage $group)) }
-    usage-fail $"unknown command '($group) ($words | str join ' ')'; `neom ($group) --help` lists the commands"
+    unknown-command [$group ...$words]
 }
 
-# The compact status a bare `neom` prints: containers, editor, pin, doctor counts, update state
-def home-status []: nothing -> string {
-    let doc = try { with-env {NEOM_NESTED: 1} { ^$nu.current-exe $SELF doctor --json } | complete | get stdout | from json } catch { null }
-    let check = {|id| $doc | get -o checks | default [] | where {|c| $c.id | str ends-with $id } | last | get -o summary | default "unknown" }
-    let pinned = try { pin read | get -o rev | default "" | str substring 0..6 } catch { "" }
-    let counts = $doc | get -o counts
-    let health = if $counts == null { "doctor:     unavailable" } else { $"doctor:     ($counts.ok) ok, ($counts.warn) warn, ($counts.fail) fail" }
-    let running = {|name| try { if (is-running $name) { "running" } else { "stopped" } } catch { "unknown" } }
+# The words of before, each with the one that took its place
+const NOW = [
+    [old now];
+    ["container restart" "neom restart"]
+    ["container start" "neom start"]
+    ["container stop" "neom stop"]
+    ["session" "neom talk"]
+    ["editor back" "neom undo stable"]
+    ["version" "neom"]
+    ["internal image retry" "neom restart"]
+    ["internal image rollback" "neom undo"]
+    ["internal image" "neom"]
+]
+
+def unknown-command [words: list<string>] {
+    let said = $words | str join ' '
+    let row = $NOW | where {|r| $"($said) " starts-with $"($r.old) " } | get -o 0
+    if $row != null { usage-fail $"`neom ($row.old)` is now `($row.now)`; nothing was done" }
+    usage-fail $"unknown command '($said)'; `neom --help` lists the commands"
+}
+
+# What can be named on this host: {name, names, kind, v2, box, slot}. `names` are the words for it, the first one shown.
+# `kind`: a `role`, whose session 2.0 runs, a `service`, or a `container`, of which `box` is the record: the one a role's
+# session or an editor slot runs in, or one that only keeps services (`services` is the manager's)
+def things []: nothing -> list<record> {
+    let moved = roles on-v2
+    let slots = slots load | each {|s| $s | insert names [...(slots words $s) ...(slots words $s | each { $"editor-($in)" }) $s.service] }
+    let boxes = [(manager) ...(side-roles | values)] | each {|r|
+        let slot = $slots | where {|s| ($r.editor? | default false) and $s.container == $r.name } | get -o 0
+        let own = if $slot != null { not (slots on-v2 $slot) } else { $r.role not-in $moved and ($r.role != $roles.PRIMARY or (roles has-manager)) }
+        let names = [
+            ...(if not $own { [] } else if $slot != null { $slot.names } else { role-names $r.role })
+            ...(if $r.role == $roles.PRIMARY { [services] } else { [] })
+            $r.name
+        ]
+        # the container of a slot that 2.0 runs stands idle, but the first one's has the phone's gateway
+        if $own or $slot == null or $r.role == editor { {name: $r.name, names: $names, kind: container, v2: false, box: $r, slot: (if $own { $slot })} }
+    } | compact
+    let service = {|name, names, slot| {name: $name, names: $names, kind: service, v2: (slots on-v2 {service: $name}), box: null, slot: $slot} }
+    let known = [...($slots | get service) $GATEWAY ...(roles load | columns)]
+    let services = glob ($"(root)/.services/*/run" | into glob)
+        | where {|f| ($f | path dirname | path type) == dir and ($f | path dirname | path basename) not-in $known and (ls -l $f | get 0.mode) has x }
+        | each {|f| $f | path dirname | path basename } | sort
     [
-        $"containers: manager (do $running $NAME), (slots load | each {|s| $'(slots role-key $s | str replace '-' ' ') (if (slots on-v2 $s) { 'on 2.0' } else { do $running $s.container })' } | str join ', ')"
-        $"editor:     (do $check .editor | str replace -r ' \(.*' '')"
-        $"version:    pin (if $pinned == '' { '-' } else { $pinned })"
-        $health
-        $"update:     (do $check host.update)"
+        ...$boxes
+        ...($moved | each {|r| {name: $r, names: (role-names $r), kind: role, v2: true, box: null, slot: null} })
+        ...($slots | where {|s| slots on-v2 $s } | each {|s| do $service $s.service $s.names $s })
+        (do $service $GATEWAY [phone $GATEWAY] null)
+        ...($services | each {|n| do $service $n [$n] null })
+    ]
+}
+
+# What the user means by WORD; `editor` is every slot
+def named [word: string]: nothing -> list<record> {
+    let all = things
+    let hits = if $word == editor { $all | where slot != null } else { called $word $all }
+    if $word != editor and ($hits | length) != 1 {
+        usage-fail $"($word): which one? One of: ($all | each { $in.names.0 } | str join ', ')"
+    }
+    $hits
+}
+
+def shown [list: list<record>]: nothing -> string { $list | each { $in.names.0 } | str join ', ' }
+
+# This host keeps the container up
+def kept [box: record]: nothing -> bool { $box.role == $roles.PRIMARY or (role-enabled $box.role) }
+
+# The services of a container that 2.0 can run, once the role the user talks to is there
+def to-hand-over []: nothing -> list<string> {
+    if (roles speaker) in (roles on-v2) { try { gens services } catch { [] } } else { [] }
+}
+
+# Whether it runs something older than the newest version; what the user stopped does not run
+def is-old [t: record]: nothing -> bool {
+    if $t.v2 { return ((gens wanted $t.name) and (gens version $t) != (gens newest)) }
+    if $t.box == null or not (kept $t.box) or (stopped-marker $t.name | path exists) { return false }
+    not (is-running $t.name) or (plan-changed (side-plan $t.box (planned-notify-socket))) or not (roll current $t.box)
+}
+
+# The work that ends with it
+def work-of [t: record]: nothing -> list<string> {
+    let work = if $t.kind == role { gens work $t.name } else if $t.box == null or ($t.box.editor? | default false) { [] } else { busy ongoing $t.name --own=($t.box.role != $roles.PRIMARY) }
+    $work | each {|w| $"($t.names.0): ($w | plain | str replace -a (char nl) ' ' | str substring 0..<160)" }
+}
+
+# Name the work that is about to be cut and ask; without a terminal it is refused. Whether there was any
+def may-cut [work: list<string>]: nothing -> bool {
+    if ($work | is-empty) { return false }
+    print -e $"This cuts:\n($work | each { $'  ($in)' } | str join (char nl))"
+    if not (is-terminal --stdin) { error make {msg: "there is no terminal to ask on; nothing was changed"} }
+    if (input "Go on? [y/N] ") not-in [y Y] { error make {msg: "nothing was changed"} }
+    true
+}
+
+# Have the container of a service that 2.0 does not run start, stop or restart it
+def container-service [verb: string, name: string] {
+    let dir = root | path join .services $name
+    let only = try { open --raw ($dir | path join only) | str trim } catch { "" }
+    let r = ^podman exec (if $only == editor { slots load | first | get container } else { $NAME }) claude-services $verb $name | complete
+    if $r.exit_code != 0 { error make {msg: $"($name): ($r.stdout)($r.stderr)"} }
+    if $verb == stop { return }
+    # one that crashes starts again after 2 s, with another number
+    let pid = {|| try { open --raw ($dir | path join pid) | str trim } catch { "" } }
+    sleep 1sec
+    let first = do $pid
+    sleep 3sec
+    if $first == "" or (do $pid) != $first { error make {msg: $"($name) does not stay up: neom log ($name)"} }
+}
+
+# Start what is no container, or start it again, and say what runs then
+def begin [t: record, verb: string, at?: path] {
+    if $t.v2 or ($verb == restart and $t.name in (to-hand-over)) {
+        print $"($t.names.0) runs, version (gens start $t $at) of 2.0"
+    } else {
+        container-service $verb $t.name
+        print $"($t.names.0) runs, in its container"
+    }
+}
+
+# Recreate containers and begin the others, each for itself; an error names those that failed
+def --env again [list: list<record>, verb: string, cut: bool] {
+    mut failed = []
+    let boxes = $list | where box != null
+    if ($boxes | is-not-empty) {
+        $failed ++= [(try { recreate ($boxes | get box) --back --force=$cut; print $"(shown $boxes): up and healthy"; null } catch {|err| $err.msg })]
+    }
+    for t in ($list | where box == null) { $failed ++= [(try { begin $t $verb; null } catch {|err| $err.msg })] }
+    let failed = $failed | compact
+    if ($failed | is-not-empty) { error make {msg: ($failed | str join (char nl))} }
+}
+
+# What runs on this host, its version and what the doctor finds wrong
+def status []: nothing -> string {
+    let rows = things | where {|t| $t.v2 or ($t.box != null and (kept $t.box)) } | each {|t|
+        let state = try {
+            if $t.box != null { if (is-running $t.name) { "runs" } else { "stopped" } } else if (gens runs $t.name) { "runs" } else if (gens wanted $t.name) { "rests" } else { "stopped" }
+        } catch { "unknown" }
+        let version = try {
+            if $t.v2 { $"2.0 version (gens version $t | path basename)" } else { roll load | get (if $t.box.role == editor { first-key } else { $t.box.role }) | $"1.0 ($in.current.rev | str substring 0..11)" }
+        } catch { "-" }
+        {name: $t.names.0, state: $state, version: $version, note: (if (try { is-old $t } catch { false }) { "older: neom restart" } else { "" })}
+    }
+    let wide = {|col| $rows | get $col | each { str length } | math max }
+    let doctor = try { with-env {NEOM_NESTED: 1} { ^$nu.current-exe $SELF doctor --json } | complete | get stdout | from json } catch { null }
+    let wrong = $doctor | get -o checks | default [] | where status in [fail warn] | each {|c| $"  ($c.status)  ($c.name): ($c.summary)" }
+    [
+        $"Neomoon (version-line)"
+        ""
+        ...($rows | each {|r| $"  ($r.name | fill -w (do $wide name))  ($r.state | fill -w (do $wide state))  ($r.version | fill -w (do $wide version))  ($r.note)" | str trim --right })
+        ""
+        ...(if $doctor == null { ["neom doctor does not answer"] } else if ($wrong | is-empty) { ["Nothing is wrong."] } else { ["Wrong (neom doctor says what to do):" ...$wrong] })
     ] | str join "\n"
 }
 
-# Print the status; on a terminal then a numbered menu, and one key picks the action
-def --env home-menu [] {
-    print (home-status)
-    if not (is-terminal --stdin) { return }
-    print "\n  1) open Emacs   2) attach the terminal   3) doctor   4) restart the editor   5) help"
-    print -n "key: "
-    let key = input listen --types [key] | get code
-    print ""
-    match $key {
-        "1" => { main emacs }
-        "2" => { main session attach }
-        "3" => { main doctor }
-        "4" => { main container restart editor }
-        "5" => { print (top-usage) }
-        _ => {}
-    }
+# The commit and date of this launcher, and whether it is the published one that the host follows
+def version-line []: nothing -> string {
+    let rev = rev
+    let pinned = pin read | get -o rev
+    let state = if ($env.NEOMOON_REV? | default "") != "" { "from the store" } else if $pinned == null { "pin unknown" } else if $pinned == $rev { "matches the pin" } else { $"pin is ($pinned | str substring 0..11)" }
+    let date = ^git -C $SCRIPT_DIR log -1 --format=%cs | complete | if $in.exit_code == 0 { $in.stdout | str trim } else { "" }
+    [($rev | str substring 0..11) $date] | where {|w| $w != "" } | str join " " | $"($in), ($state)"
 }
 
-# The launcher: no words show the status and a menu; `neom --help` lists the commands, `neom <object> --help`
-# an object's verbs and `neom <object> <verb> --help` one verb's parameters. Wrapped, so that --help is ours
+# The launcher: no words say what runs; `neom --help` lists the commands, `neom <object> --help` an object's verbs and
+# `neom <object> <verb> --help` one verb's parameters. Wrapped, so that --help is ours
 def --env --wrapped main [--version (-V), ...argv: string] {
     cli {
-        if $version { return (main version) }
-        if ($argv | is-empty) { home-menu; return }
+        if $version { return (print (version-line)) }
+        if ($argv | is-empty) { return (print (status)) }
         if $argv.0 in [--help -h] { return (print (top-usage)) }
-        usage-fail $"unknown command '($argv | str join ' ')'; `neom --help` lists the commands"
+        unknown-command $argv
     }
 }
 
-# show the checkout's commit and date
+# start again what is named, or all that runs an older version
 #
-# the checkout's commit and date, and whether it is the published commit the host follows (`neom --version`, `-V`); inside a container the pin is often unknown
-def --env "main version" [] {
+# start again what is named: an agent (by its name or role), a service, an editor slot (`stable`, `dev`; `editor` is all), `phone` or `services` (the container of the services); without a name all that runs an older version than the newest good one. It names the work this cuts and asks, waits until each answers, and what does not goes back to the version before. A service that 2.0 can run is handed to it
+def --env "main restart" [...name: string] {
     cli {
-        let rev = rev
-        let pinned = pin read | get -o rev
-        let state = if ($env.NEOMOON_REV? | default "") != "" { "from the store" } else if $pinned == null { "pin unknown" } else if $pinned == $rev { "matches the pin" } else { $"pin is ($pinned | str substring 0..11)" }
-        let date = ^git -C $SCRIPT_DIR log -1 --format=%cs | complete | if $in.exit_code == 0 { $in.stdout | str trim } else { "" }
-        print ([($rev | str substring 0..11) $date] | where {|w| $w != "" } | str join " " | $"($in), ($state)")
+        host-only
+        let old = if ($name | is-empty) {
+            let hand = to-hand-over
+            things | where {|t| (is-old $t) or (not $t.v2 and $t.kind == service and $t.name in $hand) }
+        }
+        let list = $old | default { $name | each {|n| named $n } | flatten | uniq-by name kind }
+        if ($list | is-empty) { print "Everything runs the newest version."; return }
+        if $old != null { print $"Older than the newest version: (shown $old)" }
+        # one who names an editor knows that it closes
+        let frames = $old | default [] | where {|t| $t.slot != null and (if $t.box != null { is-running $t.name } else { gens runs $t.name }) } | each {|t| $"($t.names.0): its open frames" }
+        let cut = may-cut [...($list | each {|t| work-of $t } | flatten) ...$frames]
+        bus-notice $"The user restarts (shown $list)."
+        again $list restart $cut
     }
 }
 
-# the containers: start, stop and recreate them (the manager's, the editor's, the mechanic's or a local role's), print the plan of one
+# start what is named, or the containers of this host
+#
+# start what is named (the same names as restart) and wait until it answers; without a name every container that this host keeps up, as on a new machine
+def --env "main start" [...name: string] {
+    cli {
+        host-only
+        if ($name | is-empty) {
+            bus-notice "The user started the containers."
+            try { report check }
+            return (up)
+        }
+        let list = $name | each {|n| named $n } | flatten | uniq-by name kind
+        let on = $list | where {|t| if $t.box != null { is-running $t.name } else { $t.v2 and (gens runs $t.name) } }
+        if ($on | is-not-empty) { print $"(shown $on): runs already" }
+        again ($list | where {|t| $t.name not-in ($on | get name) }) start true
+    }
+}
+
+# stop what is named until it is started again
+#
+# stop what is named (the same names as restart) until `neom start <name>`; it names the work this cuts and asks
+def --env "main stop" [name: string, ...more: string] {
+    cli {
+        host-only
+        let list = [$name ...$more] | each {|n| named $n } | flatten | uniq-by name kind
+        may-cut ($list | each {|t| work-of $t } | flatten) | ignore
+        bus-notice $"The user stops (shown $list)."
+        for t in $list {
+            if $t.box != null { stop-on-purpose $t.name } else if $t.v2 { gens stop $t.name } else { container-service stop $t.name }
+            print $"($t.names.0) is stopped: neom start ($t.names.0 | str lowercase)"
+        }
+    }
+}
+
+# put what is named back to the version before
+#
+# put what is named back to the version before: of 2.0 to the newest good generation older than the one it runs, a container to its previous image, the stable editor to the code before its last load. It names the work this cuts and asks, and holds until the next restart
+def --env "main undo" [name: string] {
+    cli {
+        host-only
+        let list = named $name
+        if ($list | length) != 1 { usage-fail $"one at a time: (shown $list)" }
+        let t = $list.0
+        if $t.slot?.code? == good { exec python3 -I ($SCRIPT_DIR | path join container mechanic editor) back }
+        if $t.box != null {
+            may-cut (work-of $t) | ignore
+            need podman
+            update-env
+            exec nu ($SCRIPT_DIR | path join bin claude-update) rollback $t.box.role force
+        }
+        if not $t.v2 { error make {msg: $"($t.names.0) runs in a container and has its version: neom undo services"} }
+        let back = gens older $t
+        if $back == null { error make {msg: $"($t.names.0) has no good version before (gens version $t | default '?' | path basename)"} }
+        may-cut (work-of $t) | ignore
+        begin $t restart $back
+        print $"Until the next: neom restart ($t.names.0 | str lowercase)"
+    }
+}
+
+# follow the log of what is named
+#
+# follow the log of what is named (the same names as restart): its journal on 2.0, with the file a service writes itself; C-c leaves
+def --env "main log" [name: string] {
+    cli {
+        host-only
+        for t in (named $name | first 1) {
+            if $t.box != null and $t.slot == null { exec podman logs --follow --tail 200 $t.name }
+            let file = root | path join .services ($t.slot?.service? | default $t.name) log
+            let own = {|| ^tail -n 200 -F $file | lines | each {|l| print ($l | plain) } | ignore }
+            if not $t.v2 { do $own; return }
+            if $t.kind == service { job spawn $own }
+            ^journalctl --user --follow --lines 200 --unit (gens unit $t.name)
+        }
+    }
+}
+
+# print the plan of a container
 def --env --wrapped "main container" [...words: string] { group-help container $words }
 
 # The containers a role word names: `manager`, `editor` (every slot's), `editor-<slot>` (one), the
 # mechanic and any local role with a container
-def role-targets [word: string, --off]: nothing -> list<record> {
+def role-targets [word: string]: nothing -> list<record> {
     let key = editor-word $word
     if $key == manager { return [(manager)] }
     if $key == editor { return (editors) }
     if $key == (first-key) { return [(editor)] }
-    let seated = side-roles --off=$off | reject editor
+    let seated = side-roles | reject editor
     if $key not-in ($seated | columns) {
-        if $key in (session-only) { error make {msg: $"2.0 runs ($key), and it has no container; its session: neom container restart ($key)"} }
         let slot_words = slots names | each {|n| $"editor-($n)" }
         error make {msg: $"no container for '($word)'; one of: manager, editor, ($slot_words | str join ', '), (side-roles | reject ...(editor-keys) | columns | str join ', ')"}
     }
     # its container would only stand idle beside the sandbox
     for s in (slots load | where {|s| (slots role-key $s) == $key and (slots on-v2 $s) }) {
-        error make {msg: $"2.0 runs the editor ($s.name), not its container; `service.py ($s.service) stop` gives it back \(docs/operating.md, \"An editor slot in 2.0\"\)"}
+        error make {msg: $"2.0 runs the editor ($s.name), not its container: neom restart ($s.name)"}
     }
     [($seated | get $key)]
 }
 
-# One of start, stop or restart on a role's container, told to the manager over the bus before and after
-def --env side-verb [role: record, verb: string] {
-    let what = $"the ($role.role) container \(($role.name)\)"
-    let past = {start: started, stop: stopped, restart: restarted} | get $verb
-    bus-notice $"The user ($past) ($what)."
-    side-verb-run $role $verb
-    if not ($verb == stop and $role.role == $roles.PRIMARY) { bus-notice $"Done: ($verb) of ($what)." }
-}
-
-def --env side-verb-run [role: record, verb: string] {
-    let name = $role.name
-    if $verb != stop { runtime-ready }
-    match $verb {
-        start => { ensure-container (side-plan $role (side-notify $role)) }
-        stop => { stop-on-purpose $name }
-        restart => {
-            if ($role.editor? | default false) { wayland-await }
-            let plan = side-plan $role (side-notify $role)
-            preflight $plan
-            await-agents [$plan]
-            stop-container $name
-            ensure-container $plan
+# Recreate containers, the manager's first and the others once it is healthy. Each must come up healthy: one that does not
+# goes the way of a failed roll (lib/roll.nu), with `--back` first to its previous image. `--force`: over their work
+def --env recreate [boxes: list<record>, --when-changed, --no-gate, --force, --back] {
+    if not $force { for b in ($boxes | where {|b| not ($b.editor? | default false) }) { busy guard false $b.name --own=($b.role != $roles.PRIMARY) } }
+    # Preflight all, stop all, only then start them, so they follow the same wrapper update
+    runtime-ready
+    let notify = ensure-notify-proxy
+    wayland-link
+    let plans = $boxes | each {|b| side-plan $b $notify } | where {|p| (not $when_changed) or not (is-running $p.name) or (plan-changed $p) }
+    if ($plans | is-empty) { log info "Nothing to recreate: running with an unchanged plan"; return }
+    log info $"Recreating: ($plans | get name | str join ', ')"
+    if ($plans | any {|p| $p.role in (editor-keys) }) { wayland-await }
+    $plans | each {|p| preflight $p }
+    snapshot-before-recreate
+    # Staggered, so that an agent always answers: with another agent (the mechanic)
+    # among them, the manager alone first, and only once it is healthy the rest. A manager that does
+    # not come back leaves the others running. Before the first wave every agent outside it must be
+    # healthy (await-agents): one that is up to repair what does not come back.
+    let first = $plans | where role == manager
+    let rest = $plans | where role != manager
+    let staged = ($first | is-not-empty) and ($rest | any {|p| agent-role $p.role })
+    await-agents (if $staged { $first } else { $plans })
+    # The build queue's running job ends first, or is noted to run again (busy drain)
+    if ($first | is-not-empty) {
+        busy drain $NAME (if $force { 0 } else { $busy.DRAIN_S })
+        if not $force {
+            if (busy ongoing $NAME | is-not-empty) { busy drain $NAME off }
+            busy guard false $NAME
         }
     }
-}
-
-# Refuse a stop or restart of ROLE's container while it has work, unless forced: the manager's
-# also counts the deploy locks, a role's own container only its claude-busy, the editor's never
-def busy-guard [role: record, force: bool, line: string] {
-    if ($role.editor? | default false) { return }
-    if $role.role == $roles.PRIMARY { busy guard $force $role.name $line } else { busy guard --own $force $role.name $line }
-}
-
-# start the containers
-#
-# make sure the containers run: all of them with no role, else the manager's, the editor's (every slot's; `editor-<slot>` for one), the mechanic's or a local role's with a container
-def --env "main container start" [role?: string] {
-    cli {
-        if $role != null { for r in (role-targets $role) { side-verb $r start }; return }
-        bus-notice "The user started the manager container (claude-manager)."
-        try { report check }
-        up
+    restart-word ($plans | get role)
+    if $staged {
+        try { recreate-wave $first true $back } catch {|err| error make {msg: $"($err.msg); left running: ($rest | get name | str join ', ')"} }
+        log info $"($NAME) is healthy; recreating: ($rest | get name | str join ', ')"
     }
-}
-
-# stop a container
-#
-# stop a container, the manager's by default (the same roles as start); refused while work is ongoing (claude-busy or a held lock), unless --force; the editor's never is
-def --env "main container stop" [role?: string, --force] {
-    cli {
-        let key = $role | default manager
-        let targets = role-targets --off $key # one that still runs after the host config switched it off
-        for r in $targets { busy-guard $r $force $"neom container stop ($key)" }
-        for r in $targets { side-verb $r stop }
-    }
-}
-
-# recreate the containers on a rebuilt image
-#
-# recreate the containers so a rebuilt image applies, without attaching: all of them with no role, else one (manager, mechanic, a local role, `editor` for every slot or `editor-<slot>` for one); the editor's only when its planned mounts/env changed or it is down, or with --with-editor, and always when named; each must come up healthy, else the mechanic is woken to repair it or it goes back to its previous image (--no-gate: the caller checks that); --when-changed leaves a running container with an unchanged plan alone; refused while work is ongoing, unless --force (the editor's never is)
-def --env "main container restart" [role?: string, --with-editor, --when-changed, --no-gate, --force] {
-    cli {
-        let only = editor-word ($role | default all)
-        if $only not-in [all (first-key)] and ($only | str starts-with "editor-") { role-targets $only | ignore }
-        let valid = [all manager editor (first-key) ...(enabled-roles | get role) ...(session-only)] | uniq
-        if $only not-in $valid { error make {msg: $"'($only)' is not a container to restart; one of: ($valid | str join ', ')"} }
-        if $only in (session-only) {
-            if not $no_gate { bus-notice $"The user restarted the session of ($only)."; v2-restart $only }
-            return
-        }
-        let line = $"neom container restart ($only | if $in == all { '' } else { $in })" | str trim
-        if $only in [all manager] { busy guard $force $NAME $line }
-        for r in (side-roles | reject ...(editor-keys) | values | where {|r| ($only in [all $r.role]) and (role-enabled $r.role) }) { busy guard --own $force $r.name $line }
-        bus-notice (if $only == all { "The user restarted all containers." } else { $"The user restarted the ($only) container." })
-        # Preflight all, stop all, only then start the Manager and the enabled side roles, so
-        # they follow the same wrapper update. The editor (the user's Emacs) is recreated only when
-        # asked (`editor`, --with-editor), when its planned arguments changed or when it is down
-        # (a restart used to leave a stopped editor stopped).
-        runtime-ready
-        let notify = ensure-notify-proxy
-        wayland-link
-        let editors = editors | each {|e| side-plan $e $notify }
-        let plans = (if $only in [all manager] { [(side-plan (manager) $notify)] } else { [] })
-            | append (if $only == all { enabled-roles | where {|r| not ($r.editor? | default false) } | each {|r| side-plan $r $notify } } else { [] })
-            | append (if $only not-in [all manager editor (first-key) ...(editor-keys)] { [(side-plan (side-roles | get $only) $notify)] } else { [] })
-            | append ($editors | where {|p| $only in [editor $p.role] or ($only == (first-key) and $p.role == editor) or $with_editor or ($only == all and (not (is-running $p.name) or (plan-changed $p))) })
-            | where {|p| (not $when_changed) or not (is-running $p.name) or (plan-changed $p) }
-        if ($plans | is-empty) { log info "Nothing to recreate: running with an unchanged plan"; return }
-        log info $"Recreating: ($plans | get name | str join ', ')"
-        if ($plans | any {|p| $p.role in (editor-keys) }) { wayland-await }
-        $plans | each {|p| preflight $p }
-        snapshot-before-recreate
-        # Staggered, so that an agent always answers: with another agent (the mechanic)
-        # among them, the manager alone first, and only once it is healthy the rest. A manager that does
-        # not come back leaves the others running. Before the first wave every agent outside it must be
-        # healthy (await-agents): one that is up to repair what does not come back. Every container is
-        # gated after its recreate, and a failure takes the way out of a failed roll (lib/roll.nu).
-        let first = $plans | where role == manager
-        let rest = $plans | where role != manager
-        let agents = $rest | where {|p| agent-role $p.role }
-        let staged = ($first | is-not-empty) and ($agents | is-not-empty)
-        await-agents (if $staged { $first } else { $plans })
-        # The build queue's running job ends first, or is noted to run again (busy drain)
-        if ($first | is-not-empty) {
-            busy drain $NAME (if $force { 0 } else { $busy.DRAIN_S })
-            if not $force {
-                if (busy ongoing $NAME | is-not-empty) { busy drain $NAME off }
-                busy guard false $NAME $line
-            }
-        }
-        restart-word ($plans | get role)
-        if $staged {
-            try { recreate-wave $first true } catch {|err| error make {msg: $"($err.msg); left running: ($rest | get name | str join ', ')"} }
-            log info $"($NAME) is healthy; recreating: ($rest | get name | str join ', ')"
-        }
-        recreate-wave (if $staged { $rest } else { $plans }) (not $no_gate)
-        restart-word []
-        # a roll and the supervisor (--no-gate) and a restart of all mean the containers: they cut no turn on 2.0
-        if not $no_gate and $only != all { for p in $plans { v2-restart $p.role } }
-    }
+    recreate-wave (if $staged { $rest } else { $plans }) (not $no_gate) $back
+    restart-word []
 }
 
 # print what a start of a container would run, starting nothing
@@ -1607,11 +1737,10 @@ def --env "main container plan" [role?: string] {
     cli { print (plan-text ($role | default manager)) }
 }
 
-# the terminal of the manager's Claude, over podman: attach
-def --env --wrapped "main session" [...words: string] { group-help session $words }
+# Text that containers can write, without what would control the terminal
+def plain []: string -> string { str replace -ra '[\x00-\x08\x0b-\x1f\x7f-\x{9f}]' '' }
 
-# What of a line of a 2.0 session's stream is shown, null for nothing. Containers can write that file, so no control
-# character of it reaches the terminal
+# What of a line of a 2.0 session's stream is shown, null for nothing
 def v2-line [line: string]: nothing -> any {
     let text = try {
         let e = $line | from json
@@ -1621,13 +1750,12 @@ def v2-line [line: string]: nothing -> any {
         let said = $blocks | each {|b| match $b.type { text => $b.text, tool_use => $"[($b.name)]", _ => null } } | compact | str join "\n"
         match $e.type { assistant => $said, user => (if ($e | get -o isReplay) == true { $said }), result => "---" }
     }
-    if $text in [null ""] { return null }
-    $text | str replace -ra '[\x00-\x08\x0b-\x1f\x7f-\x{9f}]' ''
+    if $text in [null ""] { null } else { $text | plain }
 }
 
-# `neom session attach` for a role that 2.0 runs: its stream, and each line typed as the user's word, by the way of
+# `neom talk` for a role that 2.0 runs: its stream, and each line typed as the user's word, by the way of
 # `neom in`. On the host alone, as the folder for those words is in no container but the editor's
-def v2-attach [role: string] {
+def v2-talk [role: string] {
     host-only
     let stream = root | path join .services $role stream stream.jsonl
     print $"($role) runs on 2.0. A line you type goes to it as your words; C-d leaves."
@@ -1636,15 +1764,15 @@ def v2-attach [role: string] {
     job kill $follow
 }
 
-# attach this terminal to a role's Claude
+# follow an agent and write to it from this terminal
 #
-# attach this terminal to a role's Claude (the manager's by default; starts the containers first), or with --shell to a plain shell in its container; a role whose seat is a pane has its session started in the container it lives in; detach with C-p C-q. A role that 2.0 runs has no terminal of its own: its session is followed, and what you type is said to it (host only, C-d leaves)
-def --env "main session attach" [role?: string, --shell] {
+# follow an agent and write to it from this terminal, the manager without a name. On 2.0 its session is followed and each line you type is said to it (C-d leaves); on 1.0 this is the terminal of its Claude, whose container is started first (C-p C-q leaves). --shell: a plain shell in its container, also in `editor`'s
+def --env "main talk" [name?: string, --shell] {
     cli {
-        let key = $role | default (roles speaker)
-        if $key in (roles on-v2) and not $shell { v2-attach $key; return }
+        let key = if $name == null { roles speaker } else if $name in (roles load | columns) or (editor-word $name) in [editor ...(editor-keys) (first-key)] { $name } else { role-called $name }
+        if $key in (roles on-v2) and not $shell { v2-talk $key; return }
         if $key == manager and not $shell and not (roles has-manager) {
-            error make {msg: "the manager has no session on this host (`manager = false` in its config); a shell in its container: neom session attach manager --shell"}
+            error make {msg: "the manager has no session on this host (`manager = false` in its config); a shell in its container: neom talk manager --shell"}
         }
         if $key != manager and (pane-role $key) != null {
             # A role whose seat is a pane: its session is the launcher every role starts with, run
@@ -1668,8 +1796,24 @@ def --env "main session attach" [role?: string, --shell] {
 # run  the ExecStart of neomoon.service (`neom host systemd add session`): start the containers
 def --env "main service run" [] { cli { service-run } }
 
-# Plumbing for the programs of this checkout, left out of `neom --help`: `internal roles`, `internal bridge`, `internal image`
+# Plumbing for the programs of this checkout, left out of `neom --help`
 def --env --wrapped "main internal" [...words: string] { group-help internal $words }
+
+# recreate a role's container, for a program that has asked or decided already
+#
+# recreate a role's container (`editor`: every slot's) and start its 2.0 session again, for a program that has asked or decided already (lib/roll.nu, lib/move.nu, bin/claude-supervise, bin/neom-host); a role without a container has its session alone. Refused while it works, unless --force; --when-changed leaves one that runs with an unchanged plan; --no-gate: the caller checks that it comes up, and the 2.0 session is left alone
+def --env "main internal recreate" [role: string, --when-changed, --no-gate, --force] {
+    cli {
+        let boxes = if $role in (session-only) { [] } else { role-targets $role | where {|b| kept $b } }
+        if $role not-in (session-only) and ($boxes | is-empty) { error make {msg: $"this host keeps no container for '($role)'"} }
+        if ($boxes | is-not-empty) { recreate $boxes --when-changed=$when_changed --no-gate=$no_gate --force=$force }
+        # not signed in there, and with a container: its session is not in 2.0 yet
+        if not $no_gate and $role in (roles on-v2) and (($boxes | is-empty) or (gens signed-in $role)) {
+            log info $"Restarting the 2.0 session of ($role)"
+            gens start {name: $role, kind: role} | ignore
+        }
+    }
+}
 
 # list the role containers a restart covers
 #
@@ -1693,20 +1837,6 @@ def --env "main internal bridge" [] {
     cli {
         host-only
         ensure-notify-proxy | ignore
-    }
-}
-
-# show or roll back the images of the roles
-#
-# the staged and the running image, each role's current and previous image; retry recreates one role's container on the current image and checks it against the health gate, rollback on its previous image (the last one that passed). New code and a new image come with a home-manager switch, never from here; this is recovery by hand (bin/claude-update)
-def --env "main internal image" [verb: string, role?: string, --force] {
-    cli {
-        host-only
-        let ok = if $verb == show { $role == null and not $force } else { $verb in [retry rollback] and $role != null }
-        if not $ok { usage-fail "usage: neom internal image show | retry|rollback <role> [--force]" }
-        need podman
-        update-env
-        nu ($SCRIPT_DIR | path join bin claude-update) $verb ...(if $role == null { [] } else { [$role] }) ...(if $force { [force] } else { [] })
     }
 }
 
@@ -1838,7 +1968,7 @@ def --env "main mount add" [path: string, mode?: string, --for: string, --foreve
         if not (manager-in-container) {
             error make {msg: r#'Nothing was mounted: no role on this host would see it. A file: `cp <path> ~/claude/operator/` (manager: `~/claude/assistant/`) and tell the role.
 Text: `open --raw <path> | neom in "<note>" --to <role>` tells it too.
-A folder for good: `session.folders` of the role (docs/operating.md), `just home`, `neom container restart <role>`.'#}
+A folder for good: `session.folders` of the role (docs/operating.md), `just home`, `neom restart <role>`.'#}
         }
         let mode = $mode | default "ro"
         if $mode not-in $mounts.MODES { error make {msg: $"mount mode must be one of ($mounts.MODES | str join '|'), not '($mode)'"} }
@@ -2070,14 +2200,14 @@ def --env "main role mode" [role: string, mode?: string] {
 
 # start a role's container with the Manager's
 #
-# start that role's container with the Manager's and recreate it with every `container restart` (the mechanic's, for example)
+# start that role's container with the Manager's and recreate it with the Manager's (the mechanic's, for example)
 def --env "main role enable" [role: string] {
     cli {
         host-only
         let target = role-targets $role | first
         mkdir (config)
         touch (role-marker $target.role)
-        log info $"($target.name) now starts with the Manager's container and follows its restarts; run `neom container start ($target.role)` to start it now"
+        log info $"($target.name) now starts with the Manager's container and follows its restarts; run `neom start ($target.role)` to start it now"
     }
 }
 
@@ -2089,11 +2219,11 @@ def --env "main role disable" [role: string] {
         host-only
         let target = role-targets $role | first
         rm -f (role-marker $target.role)
-        log info $"($target.name) no longer starts with the Manager's container; `neom container stop ($target.role)` stops a running one"
+        log info $"($target.name) no longer starts with the Manager's container; `neom stop ($target.role)` stops a running one"
     }
 }
 
-# Neomoon's editor: which daemon is active (`use`); its slots are declared in Nix (screen.slots), its containers are `neom container <verb> editor`, a frame is `neom emacs`
+# Neomoon's editor: which daemon is active (`use`); its slots are declared in Nix (screen.slots), it starts again with `neom restart editor`, a frame is `neom emacs`
 def --env --wrapped "main editor" [...words: string] { group-help editor $words }
 
 # show or set which Emacs daemon is active
@@ -2116,16 +2246,6 @@ def --env "main editor use" [which?: string] {
         ^python3 -I ($SCRIPT_DIR | path join container editor-socket) ...(if $word == null { [show] } else { [use $word] })
         if $slot != null { log info "GNU Emacs stays off from the next editor start (neom editor use gnu turns the backup on)" }
         if $word != null { log info "New calls follow it at once, and the slots within 5 seconds (the slot that becomes active takes the compose drafts, the others go quiet: no alarms, messages or approvals, no animation); open frames stay on their daemon; `neom emacs` opens one on the active slot" }
-    }
-}
-
-# take the editor back to the code before
-#
-# take the stable editor back to the commit it ran before its last load; it stays there until main has newer editor code
-def --env "main editor back" [] {
-    cli {
-        host-only
-        ^python3 -I ($SCRIPT_DIR | path join container mechanic editor) back
     }
 }
 

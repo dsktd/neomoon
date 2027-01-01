@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # claude-attach [--no-update] [podman attach options...] CONTAINER
 #
-# The terminal of a session over podman (`neom session attach`): start the container if it is
+# The terminal of a session over podman (`neom talk`): start the container if it is
 # not running, attach, and exit with its status on a detach or when it stops.
 #
 # Exit 75 is a recreate requested from inside (container/request-update.sh): run

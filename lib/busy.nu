@@ -73,8 +73,8 @@ export def settle [name: string]: nothing -> list<string> {
     $work
 }
 
-# Refuse (exit 1) naming the work and the forcing command, unless forced
-export def guard [force: bool, name: string, cmd: string, --own] {
+# Refuse (exit 1) naming the work, and the command that can be forced where there is one, unless forced
+export def guard [force: bool, name: string, cmd: string = "", --own] {
     let work = if $force { [] } else if $own { ongoing $name --own } else { ongoing $name }
-    if ($work | is-not-empty) { print -e $"work ongoing: ($work | first 3 | str join '; '); to force: ($cmd) --force"; exit 1 }
+    if ($work | is-not-empty) { print -e $"work ongoing: ($work | first 3 | str join '; ')(if $cmd == '' { '; nothing was changed' } else { $'; to force: ($cmd) --force' })"; exit 1 }
 }
