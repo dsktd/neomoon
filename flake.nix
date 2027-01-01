@@ -185,6 +185,7 @@
       } // {
         glibc = pkgs.glibc.out;
         libseccomp = pkgs.libseccomp.lib;
+        backlog = board pkgs;
         runtime = runtime pkgs;
       });
       # One generation of 2.0: the program and what its sessions are made of, which are the scripts that make their

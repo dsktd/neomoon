@@ -141,6 +141,13 @@ class Custom(unittest.TestCase):
         self.assertEqual(made["model"], "sonnet")
         self.assertIn(bench, made["path"])
 
+    def test_a_role_that_writes_the_boards_folder_has_its_command(self):
+        context = self.claude / "context"
+        context.mkdir()
+        for mode, env in (("ro", None), ("rw", str(context))):
+            made = self.made(session={"folders": [{"path": str(context), "mode": mode}]})
+            self.assertEqual(made["env"].get("BACKLOG_CWD"), env)
+
     def host(self, **config):
         file = self.home / ".config/claude/config.json"
         file.parent.mkdir(parents=True, exist_ok=True)

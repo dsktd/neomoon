@@ -347,7 +347,7 @@ def moved(role, base, *, rw, ro, fixed, masks, texts, env, alone=False):
         + [f"{LAUNCHER}/container:/opt/neomoon", settings(base, "low")],
         "rw": list(dict.fromkeys(str(p) for p in rw)),
         "limits": {"memory": "16G", "tasks": 4096, "cpus": f"0-{max(1, os.cpu_count() // 2) - 1}"},
-        "env": {"CLAUDE_ROLE": role, "NEOMOON_ROLE": role} | cargo(rw) | git_settings() | env,
+        "env": {"CLAUDE_ROLE": role, "NEOMOON_ROLE": role} | cargo(rw) | board(rw) | git_settings() | env,
         "path": [
             "/opt/neomoon/shims",
             "/opt/neomoon/cmd",
@@ -370,6 +370,12 @@ def cargo(rw):
         "CARGO_BUILD_TARGET_DIR": f"{out}/target",
         "CARGO_PROFILE_DEV_DEBUG": "line-tables-only",
     }
+
+
+def board(rw):
+    """The command `backlog` of a role that can write the board's cards works on them, wherever it is called."""
+    context = CLAUDE / "context"
+    return {"BACKLOG_CWD": str(context)} if within(context, rw) else {}
 
 
 def git_settings(**more):
@@ -601,14 +607,16 @@ def spec(role, base, mode):
     """The test role's spec, with what makes it this role on 1.0's screens, beside role.json: one that runs is in use. It
     names files of this generation, by which nix/v2-add.sh knows that the role needs it."""
     file = base / "role.json.new"
-    run("sh", HERE / "test-role.sh", base, mode, PACKAGES="" if role == "trial" else PACKAGES, SPEC=str(file))
+    (base / "home").mkdir(parents=True, exist_ok=True)
+    more = ROLES[role](base)
+    packages = "" if role == "trial" else PACKAGES + (" backlog" if "BACKLOG_CWD" in more["env"] else "")
+    run("sh", HERE / "test-role.sh", base, mode, PACKAGES=packages, SPEC=str(file))
     for folder in (SERVICES / role / "stream", SERVICES / "bus" / role):
         folder.mkdir(parents=True, exist_ok=True)
     words = V2 / "words" / role
     for folder in ("user/host", "user/neomoon-desktop", "user-state"):
         (words / folder).mkdir(parents=True, exist_ok=True)
     made = json.loads(file.read_text())
-    more = ROLES[role](base)
     for key in ("ro", "rw"):
         made[key] += more.pop(key)
     made["env"] |= more.pop("env", {})
