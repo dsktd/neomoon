@@ -559,7 +559,7 @@ as the settings page does: through its :set (evil follows
     (concat (format "%-20s" (car d))
             (mapconcat (lambda (svc) (concat " " svc " " (neomoon-widget-button "Link" 'secondary (lambda () (neomoon-devices-link svc)))))
                        (cdr d) "")
-            (unless (cdr d) " gateway only")
+            (unless (cdr d) " none of its own")
             "\n")))
 
 (neomoon-defview device-forwards

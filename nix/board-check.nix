@@ -59,7 +59,7 @@ pkgs.testers.runNixOSTest {
     folder = "${home}/claude/context/backlog"
     page = "http://127.0.0.1:6421"
     # as the iroh node brings a paired device's browser, with what that sends
-    device = "--unix-socket ${home}/claude/.services/proxy/fwd/board.sock"
+    device = "--unix-socket ${home}/claude/.services/proxy/fwd/all/board.sock"
     site = "http://board.localhost:18444"
 
 
@@ -95,7 +95,7 @@ pkgs.testers.runNixOSTest {
         assert status(f"-H 'Origin: {page}'", f"{page}/api/tasks") == "200"
 
     with subtest("a paired device reaches it by the socket, under its own name there and no other"):
-        assert machine.succeed("stat -c '%U %a' ${home}/claude/.services/proxy/fwd/board.sock").split() == ["me", "600"]
+        assert machine.succeed("stat -c '%U %a' ${home}/claude/.services/proxy/fwd/all/board.sock").split() == ["me", "600"]
         machine.fail(f"runuser -u nobody -- curl -s -m 5 {device} {site}/api/tasks")
         for path in ("/board/", "/api/tasks"):
             assert status(device, f"-H 'Origin: {site}'", f"{site}{path}") == "200", path

@@ -397,7 +397,8 @@ forward_names() {
 # The Caddy sites of the forwards: for each listed service that has a route, a site on its own
 # Unix socket proxy/fwd/<name>.sock (mode 0600) with that service's route alone, / sent to it and
 # everything else a 404: plain HTTP, no login (the iroh node is the check), no other service. Caddy
-# removes a socket when its site goes; others there are not the proxy's (the board's, nix/board.nix).
+# removes a socket when its site goes. Those in fwd/all/ are not the proxy's: whoever declares an app
+# for every paired device puts its socket there (the board's, nix/board.nix).
 # Prints the sites.
 forward_sites() {
 	fwd=$pd/fwd

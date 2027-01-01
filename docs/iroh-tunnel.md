@@ -69,7 +69,7 @@ Emacs --http--> 127.0.0.1:<port>                 neomoon-iroh --unix--> neomoon-
   composes). The file is read for every connection and every 5 s while a stream is open: a
   removed line refuses the node at once and ends its open streams within 5 s. A line that does
   not parse is logged and ignored. A `+service` word lists a service the device may reach besides
-  the gateway (see "Service forwards").
+  the gateway and what every device may (see "Service forwards").
 - **The gateway's tunnel door** (`container/neomoon-gateway/tunnel.go`): a second Unix socket,
   `~/claude/.services/neomoon-gateway/tunnel`, mode 0600. Every connection starts with one line
   from `neomoon-iroh`, `neomoon-tunnel 1 <device> <flags>`, and goes on as plain HTTP. A request
@@ -162,9 +162,17 @@ node id, which is also a way to read a new client's id.
 
 ## Service forwards
 
-A device may reach, besides the gateway, the services its line of `allowed` lists as `+name`
-words: `<node id> laptop readonly +graphs +design`. None by default; a pairing (or a pairing again)
-resets the line to the gateway only. The list is the user's to change, never an agent's:
+A device may reach, besides the gateway, two kinds of services:
+
+- **Those for every paired device**: each with a socket `~/claude/.services/proxy/fwd/all/<name>.sock`. No
+  command, no grant: a device has them from its pairing on, a `readonly` one too. Whoever declares such
+  an app puts its socket there and takes it away again; the proxy makes and removes nothing in `all/`.
+  The board is one (below).
+- **Those its line of `allowed` lists** as `+name` words: `<node id> laptop readonly +graphs +design`. None
+  by default; a pairing (or a pairing again) takes them off the line.
+
+A name that is both goes to the socket in `all/`. A node that is not in `allowed` reaches neither. The
+list of a line is the user's to change, never an agent's:
 
     neom device forward add <device> <service>
     neom device forward del <device> <service>
@@ -177,30 +185,32 @@ edits `allowed` in one step, keeping comments and other lines, and runs
 
 How it is held (tracker 642): a client on ALPN `neomoon/1` opens one stream per local connection
 and names its target in the first line, `neomoon 1 <target>`; `gateway` is always allowed for an
-allowed node, any other name only when it is on the node's line. The node never dials TCP for a
-forward: it dials the Unix socket `~/claude/.services/proxy/fwd/<name>.sock`, a site the proxy's
+allowed node, any other name only when `all/` has a socket of it or it is on the node's line. The
+node never dials TCP for a forward: it dials the socket in `all/`, or for a listed service the Unix
+socket `~/claude/.services/proxy/fwd/<name>.sock`, a site the proxy's
 Caddyfile (`claude-services proxy-config`) makes for each listed service that has a proxy route,
 mode 0600, plain HTTP, serving that service's own route alone (`/` redirects to it, everything
 else is 404: no other service, no `/downloads/`, no login page). The service sees an anonymous
 local caller. Taking a name off the line ends that device's streams within 5 s, and the next
 `proxy-config` ends its site and socket when no line lists it. The gateway answers a device its own list
-at `GET /client/forwards` (`{"forwards":["graphs","design"]}`). DUMBPIPEV0 clients (the shipped
-APK) reach the gateway only. A stolen device key gets the gateway and the services on its line
-until the line changes: keep lists short.
+at `GET /client/forwards` (`{"forwards":["graphs","board"]}`): what its line lists, then what every
+device has. DUMBPIPEV0 clients reach the gateway only. A stolen device key gets the gateway, what
+every device has and the services on its line, until the line changes: keep lists short, and put in
+`all/` only what each of your devices may use.
 
 ### The board
 
-`board` is the one service that needs no proxy: on a host with `programs.neomoon.board.enable`, systemd itself holds
-`proxy/fwd/board.sock` (the second listener of `neomoon-board.socket`, mode 0600) from the switch on, and the proxy leaves it
-alone. Nobody reaches it from outside before the grant:
+`board` is for every paired device and needs no proxy: on a host with `programs.neomoon.board.enable`, systemd itself holds
+`proxy/fwd/all/board.sock` (the second listener of `neomoon-board.socket`, mode 0600) from the switch on. A device that is not
+paired is refused at the handshake, and nothing opens on the LAN.
 
-    neom device forward add <device> board
-
-The phone asks for its list when the app starts: close the app and open it again, then Settings has the button Board, which
-opens the board in the phone's browser. The bytes pass as the browser sends them, so the board sees
+The phone asks for its list when the app starts: after the board was switched on, close the app and open it again, then
+Settings has the button Board, which opens the board in the phone's browser. The bytes pass as the browser sends them, so the board sees
 `Host: board.localhost:<port>` and that `Origin`. It takes this name beside the loopback ones, and still refuses every other
-name and every `Origin` that is not the page's own; its WebSocket passes the same check. A device with the grant can read and
-change every card, a read-only one too: `readonly` is the gateway's.
+name and every `Origin` that is not the page's own; its WebSocket passes the same check.
+
+**Every paired device can read and change every card, a read-only one too**: `readonly` is a rule of the gateway, and the
+board does not know who asks. To keep a device from the board, remove the device.
 
 ### Device links
 
@@ -210,9 +220,9 @@ bare host name); a page there, served outside this repository, answers every pat
 that offers `neomoon://d/<service>`. The gateway adds `"link": "https://<host>/d/"` to
 `GET /client/forwards`. On a device that has the service forwarded, a Neomoon client opens that
 link, or `neomoon://d/<service>` (the phone's intent), as the forward's own URL: it takes only the
-exact forms, no path, query or other host. A device without the grant is told how to get it
+exact forms, no path, query or other host. A device that may not reach the service is told how to get it
 (`neom device forward add <device> <service>`). Making a link grants nothing and is no
-credential: the grant on the device's line and the per-forward key are. `claude-services link
+credential: the device's place in `allowed` and the per-forward key are. `claude-services link
 <service>` prints the link (it refuses without a host); `M-x neomoon-devices-link` copies it; the
 Settings Forwards group and `M-x neomoon-devices-forwards` have a Link button per service.
 
@@ -243,8 +253,8 @@ What an attacker may hold, and what it gets:
   the app's private files and in its process's environment. A laptop's `dumbpipe` has no such
   check: any local user of that machine can use its port, so run it only on a machine of your
   own.
-- **An allowed client that misbehaves.** The gateway's API as that device and nothing more: the
-  stream goes to the tunnel socket only, so the proxy's other routes (`/downloads/`, other
+- **An allowed client that misbehaves.** The gateway's API as that device, the services for every
+  device and those on its line, and nothing more: a stream goes to one of those sockets only, so the proxy's other routes (`/downloads/`, other
   services) are not reachable, and a request cannot name another device because the device comes
   from the line `neomoon-iroh` writes ahead of the client's bytes, never from a header.
 - **A request through the proxy** (the phone's path). Unchanged: it needs a device key. The
@@ -253,7 +263,8 @@ What an attacker may hold, and what it gets:
 - **A process in a container that mounts `~/claude` and runs as its owner.** It can open the
   tunnel socket and be any device, and it can edit `allowed`. This is not new: the same process
   can already write a device of its own into the gateway's `devices/`, or type into the editor.
-  The socket and `allowed` are held to the same bar as `devices/` (owner only), no lower. A
+  It can also put a socket in `proxy/fwd/all/`, which every paired device then reaches.
+  The sockets and `allowed` are held to the same bar as `devices/` (owner only), no lower. A
   boundary between the containers' own processes is the host verifier's job (`docs/ask-sign.md`), not
   this service's. It reaches further where another host has set `devices` for this one
   (`docs/remote-run.md`, "The devices of another host"): as a device such a process reads the sessions

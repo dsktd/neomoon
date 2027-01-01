@@ -440,7 +440,8 @@ again. The hand build (`container/emacs-next/remote/INSTALL.md`) is the fallback
 `neom device forward add <device> <service>`, `del <device> <service>` and `show [<device>]` list or
 unlist the services a paired iroh device may reach besides the gateway (`+service` words on its
 line of `~/claude/.services/neomoon-iroh/allowed`; how it works and what it exposes:
-`docs/iroh-tunnel.md`, "Service forwards"). They run `neomoon-iroh forward ...` in the manager and
+`docs/iroh-tunnel.md`, "Service forwards"). What every paired device may reach, as the board, needs no
+grant and is not in the list. They run `neomoon-iroh forward ...` in the manager and
 need the manager and a `neomoon-iroh` build that has it (`claude-services restart neomoon-iroh`
 rebuilds). Granting is the user's, not an agent's.
 
@@ -813,10 +814,10 @@ systemd holds the port and the socket for paired devices (`neomoon-board.socket`
 nothing of your session's environment. A link in the folder's place is refused. The program runs no other program: the
 commands that a card or the board's settings can name are taken out, and it has no `PATH`. It uses no git.
 
-On a paired phone it opens once you grant it: `neom device forward add <device> board`, then close the app and open it
-again, and its Settings have the button Board (`docs/iroh-tunnel.md`, "The board").
+Every paired device has it, with nothing to grant: close the phone's app and open it again, and its Settings have the
+button Board (`docs/iroh-tunnel.md`, "The board"). Each of them can change the cards, a read-only device too.
 
-The page has no sign-in. Another machine cannot reach it, but for a device with that grant, and a page of another site
+The page has no sign-in. Another machine cannot reach it, but for your paired devices, and a page of another site
 can neither frame it nor ask it anything (`frame-ancestors 'none'`, and a check of `Host` and `Origin`). But every program on the host, of any user, can read
 and change the cards there, as can each role that reaches the port. A card with a picture from another site has your browser
 fetch it.

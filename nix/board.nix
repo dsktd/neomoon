@@ -1,5 +1,5 @@
 # The board (docs/operating.md, "The board"): Backlog.md over ~/claude/context/backlog, as a page on this host's loopback.
-# It has no sign-in, so the page is for this machine alone, and for a paired device that was granted it, which the iroh node
+# It has no sign-in, so the page is for this machine alone, and for every paired device, which the iroh node
 # brings to the Unix socket (docs/iroh-tunnel.md, "Service forwards"). systemd holds the port and that socket, and the first
 # visit starts the service, which has a loopback of its own and no other network.
 self:
@@ -74,12 +74,13 @@ in
     systemd.user.sockets.${name} = {
       Unit = {
         Description = "Neomoon: the board's port, and its socket for paired devices";
-        X-SwitchMethod = "restart";
+        # stopped before systemd reads the new unit: one that names another socket would leave this one's file there
+        X-SwitchMethod = "stop-start";
       };
       Socket = {
         ListenStream = [
           "127.0.0.1:${port}"
-          "${config.home.homeDirectory}/claude/.services/proxy/fwd/board.sock"
+          "${config.home.homeDirectory}/claude/.services/proxy/fwd/all/board.sock"
         ];
         SocketMode = "0600";
         DirectoryMode = "0700";
