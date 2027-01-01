@@ -349,6 +349,7 @@
 
       checks = forAllSystems (pkgs: {
         games = import ./nix/games-check.nix pkgs;
+        home = import ./nix/home-check.nix pkgs { module = self.homeManagerModules.default; package = neomoon-v2 pkgs; };
         v2-trial = import ./nix/v2-trial-check.nix pkgs { module = import ./nix/v2-trial.nix self; package = neomoon-v2 pkgs; };
         board = import ./nix/board-check.nix pkgs { module = import ./nix/board.nix self; board = board pkgs; };
         # The tests of 2.0's crate, which its package leaves out. control.rs's "a full disk loses no line"
