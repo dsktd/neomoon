@@ -84,7 +84,9 @@ export def work [role: string]: nothing -> list<string> {
         let turn = ask "SELECT 1 FROM sessions WHERE id = ? AND state = 'running'" $role | each { "a turn" }
         let agents = ask "SELECT what FROM agents WHERE session = ?" $role | each {|r| $"agent: ($r.what)" }
         let commands = ask "SELECT what FROM jobs WHERE session = ? AND listed = 1 AND kind = 'local_bash'" $role | each {|r| $"command: ($r.what)" }
-        [...$turn ...$agents ...$commands]
+        # a monitor or a workflow has no row of its own, claude only counts it
+        let others = ask "SELECT tasks - (SELECT count(*) FROM jobs WHERE session = ?1 AND listed = 1) AS n FROM live WHERE session = ?1" $role | where n > 0 | each {|r| $"($r.n) more in the background" }
+        [...$turn ...$agents ...$commands ...$others]
     } catch {|err| [$"unknown: ($err.msg)"] }
 }
 

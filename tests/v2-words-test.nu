@@ -183,11 +183,12 @@ esac
     [{id: mechanic, state: running}] | into sqlite $store --table-name sessions
     [{session: mechanic, what: "reads a log"}] | into sqlite $store --table-name agents
     [{session: other, what: make, listed: 1, kind: local_bash}] | into sqlite $store --table-name jobs
+    [{session: mechanic, tasks: 2} {session: other, tasks: 1}] | into sqlite $store --table-name live
     for verb in [restart stop] {
         "10" | save -f ($dir | path join up)
         let r = do $said_of $verb mechanic
         assert ($r.exit_code != 0 and $r.calls == []) $"($verb): ($r)"
-        assert ($r.stderr has "a turn" and $r.stderr has "agent: reads a log" and $r.stderr has "no terminal" and $r.stderr not-has make) $r.stderr
+        assert ($r.stderr has "a turn" and $r.stderr has "agent: reads a log" and $r.stderr has "2 more in the background" and $r.stderr has "no terminal" and $r.stderr not-has make) $r.stderr
     }
     rm $store
     print "ok   what would cut its work names it, and does nothing without a terminal"
