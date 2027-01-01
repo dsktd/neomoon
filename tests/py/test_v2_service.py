@@ -592,6 +592,7 @@ try:
         act = {"id": role, "kind": "compose", "args": {"role": role, "text": f"to {role}"}}
         told[role] = json.loads(ask("POST", "/act", act, **key)[1])
     got = {path: ask("GET", path, **key)[0] for path in ("/client/bundle", "/fonts", "/ca.crt")}
+    apps = json.loads(ask("GET", "/client/forwards", **key)[1])["forwards"]
 finally:
     server.terminate()
 
@@ -607,7 +608,8 @@ for role in ("mechanic", "trial"):
         marks.append(role)
     except OSError:
         pass
-print(json.dumps({"told": told, "got": got, "secrets": seen, "marks": marks}))
+proxy = sorted(str(path) for path in Path(claude, ".services/proxy").rglob("*"))
+print(json.dumps({"told": told, "got": got, "secrets": seen, "marks": marks, "apps": apps, "proxy": proxy}))
 """
 
 
@@ -684,6 +686,13 @@ class Gateway(WithPackages):
             (self.claude / name).parent.mkdir(exist_ok=True)
             (self.claude / name).write_text("SECRET")
         (self.svc / "proxy/root.crt").write_text("a certificate")
+        (self.svc / "neomoon-iroh/allowed").write_text(f"{'a' * 64} phone\n")
+        proxy = [self.svc / "proxy" / name for name in ("fwd", "fwd/all", "fwd/all/board.sock", "root.crt")]
+        proxy[1].mkdir(parents=True)
+        for place in (proxy[2], self.svc / "proxy/fwd/graphs.sock"):
+            app = socket.socket(socket.AF_UNIX)
+            self.addCleanup(app.close)
+            app.bind(str(place))
         (self.own / "pair").mkdir()
         pairing = {"name": "phone", "sha256": hashlib.sha256(b"word").hexdigest(), "expires": int(time.time()) + 600}
         (self.own / "pair" / f"{'a' * 16}.json").write_text(json.dumps(pairing))
@@ -699,6 +708,7 @@ class Gateway(WithPackages):
         self.assertEqual({role: reply["ok"] for role, reply in said["told"].items()}, {"mechanic": True, "trial": True})
         self.assertEqual(said["got"], {"/client/bundle": 200, "/fonts": 200, "/ca.crt": 200})
         self.assertEqual((said["secrets"], said["marks"]), ([], []))
+        self.assertEqual((said["apps"], said["proxy"]), (["board"], [str(path) for path in proxy]))
         for role, box in (("mechanic", self.svc / "bus/mechanic/user"), ("trial", self.v2 / "words/trial/user")):
             self.assertEqual([file.read_text() for file in (box / "phone").iterdir()], [f"to {role}"])
 

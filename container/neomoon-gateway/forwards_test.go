@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,30 @@ func TestForwardsAreTheDevicesPlusWords(t *testing.T) {
 	}
 	if rec := do(t, s, "", "GET", "/client/forwards", ""); rec.Code != 401 {
 		t.Fatalf("no key: %d", rec.Code)
+	}
+}
+
+func TestForwardsNameWhatIsForEveryPairedDeviceOnce(t *testing.T) {
+	s, path := tunnelSetup(t)
+	dir := t.TempDir()
+	s.irohAllowed, s.irohAll = filepath.Join(dir, "allowed"), dir
+	id := strings.Repeat("a", 64)
+	os.WriteFile(s.irohAllowed, []byte(id+" laptop +graphs +board\n"+id+" phone readonly\n"+id+" bad junk\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "file.sock"), nil, 0o600)
+	for _, name := range []string{"board.sock", "about.sock", "gateway.sock", "Bad.sock", "other"} {
+		l, err := net.Listen("unix", filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+	}
+	os.Symlink("board.sock", filepath.Join(dir, "link.sock"))
+	for hello, want := range map[string]string{
+		"phone readonly": `["about","board"]`, "laptop -": `["graphs","board","about"]`, "bad -": `[]`, "nobody -": `[]`,
+	} {
+		if _, body := tunnelGet(t, path, "neomoon-tunnel 1 "+hello+"\n", "GET", "/client/forwards"); body != `{"forwards":`+want+`}` {
+			t.Errorf("%s: %q", hello, body)
+		}
 	}
 }
 

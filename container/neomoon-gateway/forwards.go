@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -26,16 +27,29 @@ func deviceLink() string {
 	return "https://" + host + "/d/"
 }
 
+// socketNames are the services with a socket <name>.sock in dir, sorted.
+func socketNames(dir string) (names []string) {
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		name, ok := strings.CutSuffix(f.Name(), ".sock")
+		if ok && f.Type() == os.ModeSocket && name != "gateway" && serviceWord.MatchString("+"+name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // GET /client/forwards answers the services the device may reach over iroh besides this gateway:
-// the `+service` words of its lines in neomoon-iroh's allowed file ({"forwards":["graphs","design"]},
-// [] when none), and "link", the device link prefix, when NEOMOON_DEVICE_LINK_HOST is set. A line the node itself would ignore (a bad id, an unknown word) lists nothing, as
-// allow.rs parses it.
+// the `+service` words of its lines in neomoon-iroh's allowed file, then the services that every
+// device with a line there may reach, each once ({"forwards":["graphs","design"]}, [] when none), and
+// "link", the device link prefix, when NEOMOON_DEVICE_LINK_HOST is set. A line the node itself would
+// ignore (a bad id, an unknown word) is none, as allow.rs parses it.
 func (s *Server) forwardsRoute(w http.ResponseWriter, r *http.Request) {
 	dev, ok := s.auth(w, r)
 	if !ok {
 		return
 	}
-	out := []string{}
+	out, paired := []string{}, false
 	text, _ := os.ReadFile(s.irohAllowed)
 	for _, line := range strings.Split(string(text), "\n") {
 		line, _, _ = strings.Cut(line, "#")
@@ -54,7 +68,14 @@ func (s *Server) forwardsRoute(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if valid {
-			out = append(out, got...)
+			out, paired = append(out, got...), true
+		}
+	}
+	if paired {
+		for _, name := range socketNames(s.irohAll) {
+			if !slices.Contains(out, name) {
+				out = append(out, name)
+			}
 		}
 	}
 	answer := map[string]any{"forwards": out}

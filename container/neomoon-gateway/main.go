@@ -62,6 +62,7 @@ type Server struct {
 	treeMu      sync.Mutex // one writer of treeFile
 	irohPaths   string     // neomoon-iroh's paths.json: how each connected device reaches the host (path.go)
 	irohAllowed string     // neomoon-iroh's allowed: its devices and their +services (forwards.go)
+	irohAll     string     // the folder of the sockets that neomoon-iroh has for every device
 	journal     *Journal
 	actor       *Actor
 	beat        time.Duration
@@ -258,6 +259,7 @@ func serve(here, home, bus string) error {
 		hosts:       Hosts{file: filepath.Join(here, "hosts.json")},
 		irohPaths:   envOr("NEOMOON_IROH_PATHS", filepath.Join(filepath.Dir(here), "neomoon-iroh/paths.json")),
 		irohAllowed: envOr("NEOMOON_IROH_ALLOWED", filepath.Join(filepath.Dir(here), "neomoon-iroh/allowed")),
+		irohAll:     filepath.Join(envOr("NEOMOON_IROH_FORWARDS", filepath.Join(filepath.Dir(here), "proxy/fwd")), "all"),
 		devSrc:      envOr("NEOMOON_ELISP_DEV", filepath.Join(home, "claude/_tools/neomoon/container/emacs-next")),
 		client: Client{libs: bundleLibs, src: envOr("NEOMOON_ELISP", "/opt/neomoon/emacs-next"), ca: filepath.Join(home, "claude/.services/proxy/root.crt"),
 			fonts: filepath.SplitList(envOr("NEOMOON_FONTS", ""))},
