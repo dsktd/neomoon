@@ -37,7 +37,8 @@ state) and, when landed, elisp_lines; per gate run gate_s and gate_failures (lab
 
 There is no lander service: the queue is a spool of one JSON file per entry, and whichever
 waiting submitter holds the spool's flock lands every queued entry, so a queue with a waiter
-always drains and a lander that died leaves its entry to the next one. The launcher checkout
+always drains and a lander that died leaves its entry to the next one. A drain that landed something starts
+`dev/batch test`, where the checkout has it (output in batch.log beside the spool). The launcher checkout
 is always ~/claude/_tools/neomoon; REPO overrides it, LEASE_FILE the lease, NEOMOON_MERGE_QUEUE the
 spool (tests). Exit: 0 landed, 1 failed, 2 usage.
 """
@@ -438,6 +439,17 @@ def elisp_lines():
     return sum(Path(REPO, n).read_bytes().count(b"\n") for n in p.stdout.decode().split("\0") if n and Path(REPO, n).is_file())
 
 
+def test_batch():
+    """Have what landed tested together (dev/batch), detached: a landing neither waits for it nor fails by it."""
+    if (REPO / "dev/batch").exists():
+        try:
+            with open(SPOOL.parent / "batch.log", "a") as log:
+                subprocess.Popen([sys.executable, REPO / "dev/batch", "test"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                 start_new_session=True)
+        except OSError as err:
+            print(f"neom-land: dev/batch not started: {err}", file=sys.stderr)
+
+
 def drain():
     """Land every queued entry, oldest first; the caller holds the spool lock."""
     now = time.time()
@@ -446,6 +458,7 @@ def drain():
             write(p, {**e, "state": "queued"})
         elif e["state"] in FINAL and now - e.get("done", now) > KEEP:
             p.unlink(missing_ok=True)
+    landed = False
     while queued := [(p, e) for p, e in entries() if e["state"] == "queued"]:
         queued.sort(key=lambda pe: not pe[1].get("priority"))  # stable: submit order within each class
         p, e = queued[0]
@@ -457,9 +470,12 @@ def drain():
         except Failed as err:
             e = {**e, "state": err.state, "reason": str(err)}
         write(p, {**e, "done": time.time()})
+        landed = landed or e["state"] == "landed"
         outcome = {"state": e["state"]}
         shared.record([("land_wait_s", start - e["submitted"], {}), ("land_s", time.time() - start, outcome), ("land_outcome", 1, outcome),
                        ("elisp_lines", elisp_lines() if e["state"] == "landed" else None, {})])
+    if landed:
+        test_batch()
 
 
 def submit(branch, worktree, holder, wait, tree, priority=False):
