@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Test merged changes together in the test machine, and say which of them may be installed (docs/development.md).
+
+batch test                  test main's tip; on a pass move refs/heads/tested there, else name the merge that broke it
+batch status                one line
+batch changes <from> <to>   the titles of the cards that the commits close, and how many other commits there are
+
+REPO is the checkout (else ~/claude/_tools/neomoon), NEOMOON_BATCH_CHECK a fake for the check (tests).
+"""
+
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "container"))
+import neomoon_findings as shared  # noqa: E402
+
+REPO = Path(os.environ.get("REPO") or Path.home() / "claude/_tools/neomoon").resolve()
+SERVICES = Path.home() / "claude/.services"
+DIR = Path(os.environ.get("NEOMOON_MERGE_QUEUE") or SERVICES / "neomoon/merge-queue").parent
+STATE = DIR / "batch.json"
+CHECKS = ("home", "board")
+LANDING = re.compile(r"plugin \d+\.\d+\.\d+")  # the commit that ends each landing (bin/neom-land)
+TASK = re.compile(r"^Task:?\s+(#?\d+(?:\s*,\s*#?\d+)*)\s*$", re.M)
+# What says that the machine failed and no test did. Looked for outside the log that a failed build quotes
+NOT_TESTED = re.compile(r"No space left on device|lack of free disk space|cannot connect to (socket|daemon)|daemon disconnected"
+                        r"|unexpected end-of-file|database .*is (busy|locked)|Cannot allocate memory|Could not resolve host"
+                        r"|unable to download|nothing is built")  # fmt: skip
+
+
+class CouldNotTest(Exception):
+    pass
+
+
+def git(*a):
+    return subprocess.run(["git", "-C", str(REPO), *a], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def ref(name):
+    try:
+        return git("rev-parse", "-q", "--verify", f"{name}^{{commit}}")
+    except subprocess.CalledProcessError:
+        return ""
+
+
+def load():
+    try:
+        return json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save(**changes):
+    DIR.mkdir(parents=True, exist_ok=True)
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({**load(), **changes}))
+    tmp.rename(STATE)
+
+
+def untested(tip):
+    """The landings since `tested`, oldest first, and the tip; without `tested` the tip alone."""
+    tested = ref("refs/heads/tested")
+    if not tested:
+        return [tip]
+    log = git("log", "--first-parent", "--reverse", "--format=%H %s", f"{tested}..{tip}").splitlines()
+    got = [line.split()[0] for line in log if LANDING.fullmatch(line.partition(" ")[2])]
+    return got if not log or (got and got[-1] == tip) else [*got, tip]
+
+
+def waiting_s(tip):
+    left = untested(tip) if tip != ref("refs/heads/tested") else []
+    return len(left), time.time() - int(git("log", "-1", "--format=%ct", left[0])) if left else 0
+
+
+def command(check, commit):
+    if fake := os.environ.get("NEOMOON_BATCH_CHECK"):
+        return [fake, check, commit]
+    url, system = f"git+file://{REPO}?rev=", "x86_64-linux"
+    what = [f"{url}{commit}#checks.{system}.{check}"]
+    if check == "home" and (installed := ref("refs/heads/installed")):  # from what is installed to this one
+        flake = 'builtins.getFlake "{}"'.format
+        what = ["--expr", f"({flake(url + commit)}).checks.{system}.home.from ({flake(url + installed)})"]
+    return [sys.executable, "-I", str(HERE.parent / "container/shims/neom-turn"), "--",
+            "nix", "--extra-experimental-features", "nix-command flakes", "build", "--no-link",
+            "--option", "system-features", "nixos-test kvm benchmark big-parallel", *what]  # fmt: skip
+
+
+def run_check(check, commit):
+    print(f"batch: {check} at {commit[:12]}", flush=True)
+    p = subprocess.run(command(check, commit), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    print(p.stdout, end="", flush=True)
+    own = "\n".join(line for line in p.stdout.splitlines() if not re.match(r"\s*(\S*)> ", line))
+    if p.returncode < 0 or (p.returncode and NOT_TESTED.search(own)):
+        found = NOT_TESTED.search(own)
+        raise CouldNotTest(f"{check}: {found[0] if found else f'killed by signal {-p.returncode}'}")
+    return p.returncode == 0
+
+
+def passes(check, commit):
+    """Whether CHECK passes on COMMIT; a failure that is gone on a second run is flaky, recorded, and passes."""
+    if run_check(check, commit):
+        return True
+    if not run_check(check, commit):
+        return False
+    save(flaky=[*load().get("flaky", []), {"check": check, "commit": commit}][-20:])
+    shared.record([("batch_outcome", 1, {"state": "flaky"})])
+    return True
+
+
+def card(n):
+    """The title and the assignee of the card N, "" for what is not to be had."""
+    env = {"BACKLOG_CWD": str(Path.home() / "claude/context"), **os.environ}
+    try:
+        text = subprocess.run(["backlog", "task", n, "--plain"], capture_output=True, text=True, env=env, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        text = ""
+    title = re.search(rf"^# TASK-{n} - (.*)$", text, re.M | re.I)
+    owner = re.search(r"Assignee: @?([^|\n]+)", text)
+    return title[1].strip() if title else "", owner[1].strip() if owner else ""
+
+
+def cards(span):
+    """The commits of SPAN but the version bumps, as (subject, card numbers)."""
+    out = git("log", "--reverse", "--format=%s%x01%b%x02", span)
+    commits = [record.strip("\n").split("\x01") for record in out.split("\x02") if record.strip()]
+    return [(s, [n for m in TASK.finditer(body) for n in re.findall(r"\d+", m[1])]) for s, body in commits if not LANDING.fullmatch(s)]
+
+
+def tell(check, commit, span, tip):
+    commits = cards(span)
+    subject = commits[0][0] if commits else commit[:12]
+    save(broken={"tip": tip, "commit": commit, "check": check, "subject": subject})
+    if commit in load().get("told", []):
+        return
+    try:
+        names = json.loads((SERVICES / "identities/roles.json").read_text())
+    except (OSError, ValueError):
+        names = {}
+    roles = {said.lower(): key for key, v in names.items() for said in (key, v.get("name", key))}
+    owners = (card(n)[1].lower() for _, ids in commits for n in ids)
+    role = next((roles.get(o, o) for o in owners if o in roles or o in ("manager", "mechanic")), "mechanic")
+    text = f"the merge '{subject}' ({commit[:12]}) breaks the {check} check of the test machine; nothing after `tested` is installed until it is fixed"
+    if subprocess.run(["sh", str(HERE.parent / "bin/neom-msg"), "send", role, "batch", text], capture_output=True, timeout=60).returncode:
+        subprocess.run(["python3", str(HERE.parent / "bin/claude-mechanic-request"), "repair", f"batch: {text}"[:480]],
+                       capture_output=True, timeout=60)  # fmt: skip
+    save(told=[*load().get("told", []), commit][-50:])
+
+
+def batch(tip):
+    old = ref("refs/heads/tested")
+    for check in CHECKS:
+        if passes(check, tip):
+            continue
+        candidates = untested(tip)
+        low, high = 0, len(candidates) - 1
+        while low < high:
+            middle = (low + high) // 2
+            if passes(check, candidates[middle]):
+                low = middle + 1
+            else:
+                high = middle
+        since = candidates[low - 1] if low else old
+        tell(check, candidates[low], f"{since}..{candidates[low]}" if since else f"{candidates[low]}^!", tip)
+        return "failed"
+    git("update-ref", "refs/heads/tested", tip, old or "0" * 40)
+    save(broken=None)
+    return "passed"
+
+
+def test():
+    DIR.mkdir(parents=True, exist_ok=True)
+    while True:  # looked at again after each batch, and after the unlock: a merge may have found it locked
+        tip = ref("refs/heads/main")
+        if tip in (ref("refs/heads/tested"), (load().get("broken") or {}).get("tip")):
+            return 0
+        with open(DIR / "batch.lock", "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return 0  # the one that runs takes the new merges too
+            start = time.time()
+            try:
+                state = batch(tip)
+                save(error=None)
+            except CouldNotTest as err:
+                state = "could-not-test"
+                save(error=str(err))
+            shared.record([("batch_s", time.time() - start, {"state": state}), ("batch_outcome", 1, {"state": state}),
+                           ("batch_waiting_s", waiting_s(ref("refs/heads/main"))[1], {})])  # fmt: skip
+        if state == "could-not-test":
+            return 1
+
+
+def status():
+    tested, tip, state = ref("refs/heads/tested"), ref("refs/heads/main"), load()
+    n, age = waiting_s(tip)
+    parts = [f"tested {tested[:12] or 'nothing'}", f"{n} waiting" + (f", the oldest {int(age // 60)} min" if n else "")]
+    DIR.mkdir(parents=True, exist_ok=True)
+    with open(DIR / "batch.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parts.append("running")
+    if n and (broken := state.get("broken")):
+        parts.append(f"{broken['check']} broken by '{broken['subject']}' ({broken['commit'][:12]})")
+    if n and state.get("error"):
+        parts.append(f"could not test: {state['error']}")
+    print("; ".join(parts))
+
+
+def changes(old, new):
+    commits = cards(f"{old}..{new}")
+    for n in dict.fromkeys(n for _, ids in commits for n in ids):
+        print(card(n)[0] or f"card {n}")
+    if others := sum(not ids for _, ids in commits):
+        print(f"{others} other commit{'s' * (others > 1)}")
+
+
+def main(argv):
+    match argv:
+        case ["test"]:
+            return test()
+        case ["status"]:
+            status()
+        case ["changes", old, new]:
+            changes(old, new)
+        case _:
+            print(__doc__.strip())
+            return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
