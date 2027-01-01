@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -33,6 +34,7 @@ CONTEXT = Path.home() / "claude/context"
 CONFIG = Path(__file__).resolve().parents[1] / "container/board.yml"
 COPY = "COPY of the tracker, changes here are lost"
 HISTORY = "tracker-history.org"
+OTHER = "Other logbook lines:"
 
 HEADING = re.compile(r"^(\*+) +(.*)$")
 HEAD = re.compile(r"^(?:(TODO|NEXT|DOING|WAIT|DONE|DROP) +)?(?:\[#([A-Z])\] +)?(.*?)(?:[ \t]+:([\w@#%:]+):)?[ \t]*$")
@@ -186,7 +188,7 @@ def card(item, place, milestones, needs_you):
         front["workflow_history"] = [{"at": utc(closed), "status": "Done"}]
     if item["other"]:
         when = front.get("updated_date") or front.get("created_date", "")
-        notes.append((when, "Other logbook lines:\n" + "\n".join(item["other"])))
+        notes.append((when, OTHER + "\n" + "\n".join(item["other"])))
 
     text = ["---", *(f"{key}: {scalar(value)}" for key, value in front.items()), "---"]
     if item["body"]:
@@ -265,13 +267,22 @@ def held(tracker):
 
 
 def listed(tracker):
-    """What `tracker` says of each item in the file, or on the board beside the link in its place."""
-    done = subprocess.run(["tracker", "list"], env=os.environ | {"TRACKER_FILE": str(tracker)}, capture_output=True, text=True)
-    if done.returncode:
-        sys.exit(
-            f"{done.stderr.strip()}\nnothing is switched: this `tracker` may be from before the board, and needs a restart"
-        )
-    items = json.loads(done.stdout)
+    """What `tracker` says of each item in the file, or on the board beside the link in its place, its text and notes too."""
+
+    def ask(*words):
+        done = subprocess.run(["tracker", *words], env=os.environ | {"TRACKER_FILE": str(tracker)}, capture_output=True, text=True)
+        if done.returncode:
+            raise SystemExit(
+                f"{done.stderr.strip()}\nnothing is switched: this `tracker` may be from before the board, and needs a restart"
+            )
+        return json.loads(done.stdout)
+
+    items = ask("list")
+    with ThreadPoolExecutor() as pool:
+        for item, shown in zip(items, pool.map(lambda item: ask("show", str(item["id"])), items)):
+            item["body"] = guard(shown["body"]).strip()
+            notes = ((note["time"], guard(note["text"]).strip()) for note in shown["notes"])
+            item["notes"] = [(time, text) for time, text in notes if text and not text.startswith(OTHER)]
     queue = sorted(
         (item for item in items if item["state"] == "NEXT"), key=lambda item: (item["order"] or sys.maxsize, item["id"])
     )
@@ -286,14 +297,22 @@ def differences(context, files):
         fill(Path(folder, "backlog"), files)
         Path(folder, "tracker.org").symlink_to(HISTORY)
         new = listed(Path(folder, "tracker.org"))
-    old = listed(context / "tracker.org")
-    wrong = [
+    old = {}
+    for name in ("archive.org", "tracker.org"):
+        if (context / name).exists():
+            old |= listed(context / name)
+    for ident, item in old.items():  # of a note the file's reader leaves out a list in it, which the card has
+        notes = new.get(ident, {}).get("notes", [])
+        if len(notes) == len(item["notes"]) and all(
+            time == was and f"{text}\n".startswith(f"{part}\n") for (time, text), (was, part) in zip(notes, item["notes"])
+        ):
+            item["notes"] = notes
+    return [
         f"#{ident} {key}: {value!r}, as a card {new.get(ident, {}).get(key)!r}"
         for ident, item in old.items()
         for key, value in item.items()
         if new.get(ident, {}).get(key) != value
     ]
-    return wrong
 
 
 def switch(context, needs_you):

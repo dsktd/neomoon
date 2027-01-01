@@ -100,14 +100,16 @@ class Fill(unittest.TestCase):
 
     def test_the_switch_leaves_a_link_and_an_old_list_that_no_one_writes(self):
         self.command("backlog", "")
-        item = '{"id": 1, "state": "WAIT", "order": null, "title": "%s"}'
-        # one that reads the cards otherwise than the list
-        self.command("tracker", f"""[ -L "$TRACKER_FILE" ] && echo '[{item % "b"}]' || echo '[{item % "a"}]'""")
+        listed = """[ $1 = list ] && echo '[{"id": 1, "state": "WAIT", "order": null}]' && exit\n"""
+        shown = """echo '{"body": "%s", "notes": [{"time": "[2026-12-28 Mon 09:13]", "text": "%s"}]}'"""
         self.fill()
-        done = self.run_it("--switch")
-        self.assertIn("#1 title: 'a', as a card 'b'", done.stderr)
-        self.assertEqual((done.returncode, self.tracker.is_symlink()), (1, False))
-        self.command("tracker", f"echo '[{item % 'a'}]'")
+        # one that reads the text or a note of a card otherwise than of the list; a note may be longer there
+        for body, note, said in (("b", "n", "#1 body: 'a', as a card 'b'"), ("a", "m", "#1 notes: "), ("a", "n\\n- a point", "")):
+            self.command("tracker", f'{listed}[ -L "$TRACKER_FILE" ] && {shown % (body, note)} || {shown % ("a", "n")}')
+            if said:
+                done = self.run_it("--switch")
+                self.assertIn(said, done.stderr)
+                self.assertEqual((done.returncode, self.tracker.is_symlink()), (1, False))
         for _ in range(2):
             self.assertEqual(self.run_it("--switch").returncode, 0)
         history = self.tracker.with_name("tracker-history.org")
