@@ -233,6 +233,7 @@ in
         MemoryMax = "4G";
         MemorySwapMax = 0;
         Environment = [
+          "NEOMOON_TURN_NAME=main" # not the user's own build, which goes first
           "PATH=${
             lib.makeBinPath [
               pkgs.bubblewrap

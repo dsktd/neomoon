@@ -227,7 +227,8 @@ def take_turn():
     """Return when it is this build's turn, with the ticket that says so."""
     contained = os.path.exists("/run/.containerenv")
     who = os.environ.get("CLAUDE_ROLE") or ("manager" if contained else "host")
-    ticket = f"{who}-{secrets.token_hex(4)}"
+    name = os.environ.get("NEOMOON_TURN_NAME", who) if who == "host" else who  # a service builds under a name of its own
+    ticket = f"{name}-{secrets.token_hex(4)}"
     locks, builds = folder("locks", make=True), folder("locks", "builds", make=True)
     mine = os.open(ticket, os.O_CREAT | os.O_EXCL | os.O_RDONLY, 0o644, dir_fd=builds)
     fcntl.flock(mine, fcntl.LOCK_EX)

@@ -888,7 +888,7 @@ collector, and going back a generation goes back with it.
 `neomoon-pueue.service`, on with the starter, runs a [Pueue](https://github.com/Nukesor/pueue) daemon that holds the places
 of builds and of agents. `neomoon-pueue` on the host is `pueue` with its configuration (`neomoon-pueue status`),
 and your own Pueue is not touched. Group `builds` has one place, set at each start; `agents` is made with one place and paused, as
-its agents are only counted yet. Of the builds that wait, those you start on the host come before the roles'. After a restart, a crash or a boot the waiting tasks are still there and a group is paused only if it
+its agents are only counted yet. Of the builds that wait, those you start on the host come before the roles' and before the one of main after each landing, which is named `main`. After a restart, a crash or a boot the waiting tasks are still there and a group is paused only if it
 was before; what ran is ended and not run again. Who reaches the socket runs any command as you: it lies with the state and the log
 of tasks in `~/.local/state/neomoon-v2/state/pueue` (0700, no network port), and a 2.0 sandbox with a mount that overlaps that `state`
 folder does not start. The containers of 1.0 see it only if you mount a folder that holds it (`neom mount add`): do not.
