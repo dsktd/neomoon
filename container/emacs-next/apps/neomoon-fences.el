@@ -298,7 +298,8 @@ so when code editing is off."
   (let ((drawn (and draw (funcall draw lang body))))
     (cond ((string-empty-p (string-trim body)) drawn)
           ((null drawn) (concat (propertize body 'face 'neomoon-code) "\n" (neomoon-fences--buttons-row lang body)))
-          ((not (memq 'neomoon-code (ensure-list (get-text-property 0 'face drawn)))) drawn)
+          ;; a line break has no face: the first character of the text says what it is
+          ((not (memq 'neomoon-code (ensure-list (get-text-property (or (string-match "[^\n]" drawn) 0) 'face drawn)))) drawn)
           ;; code that already ends in a button: the row goes on
           ((get-text-property (1- (length drawn)) 'neomoon-widget drawn)
            (concat drawn " " (neomoon-fences--buttons-row lang body)))

@@ -118,6 +118,8 @@ LABEL of the drawn string TEXT; `seen' is TEXT as a reader sees it."
     (should (equal (seen (neomoon-md-render "```elisp\n(+ 1 2)\n```")) "(+ 1 2)\n Copy"))
     (let ((neomoon-widget-context '("manager" . "u1")))
       (should (equal (seen (neomoon-md-render "```python\nx\n```")) "x\n Copy")))
+    ;; coloured code whose first line is blank
+    (should (equal (seen (neomoon-md-render "```elisp\n\n(+ 1 2)\n```")) "\n(+ 1 2)\n Copy"))
     ;; an empty block has nothing to copy
     (should (equal (seen (neomoon-md-render "a\n```\n```\nb")) "a\nb"))))
 
