@@ -44,6 +44,8 @@ use crate::item;
 use crate::item::Item;
 use crate::item::New;
 use crate::item::Note;
+use crate::item::Question;
+use crate::item::Said;
 use crate::item::Store;
 use crate::item::check_tags;
 use crate::item::letter;
@@ -83,11 +85,15 @@ impl Board {
             .collect())
     }
 
-    /// The roles' names by their keys. They are kept with the cards, since not everyone who
-    /// reads these sees the host's own file.
+    /// The roles' names by their keys: a copy kept with the cards, since not everyone who reads
+    /// these sees the host's own file, else that file.
     fn names(&self) -> Result<BTreeMap<String, String>> {
-        let path = self.dir.join("roles.json");
-        let text = crate::text(&path)?;
+        let mut path = self.dir.join("roles.json");
+        let mut text = crate::text(&path)?;
+        if text.is_empty() {
+            path = crate::home()?.join("claude/.services/identities/roles.json");
+            text = crate::text(&path)?;
+        }
         if text.is_empty() {
             return Ok(BTreeMap::new());
         }
@@ -554,13 +560,28 @@ fn card(
         tags.push(READY.to_owned());
     }
     let done = column == "Done";
+    let history = front["workflow_history"].as_sequence();
+    let history: Vec<&Value> = history.into_iter().flatten().collect();
+    let author = |entry: &Value| one(&entry["author"]).map(|name| role(&name, names));
+    // Only the entry of a card that is made has a state and none before it
+    let made = history
+        .first()
+        .filter(|m| m["from"].is_null() && !m["status"].is_null());
+    let created_by = made.and_then(|m| author(m));
+    let given = history.iter().rfind(|m| m["assignee"].is_sequence());
+    let owner = many(&front["assignee"]).first().map(|o| role(o, names));
+    let owner_by = match given {
+        _ if owner.is_none() => None,
+        Some(entry) => author(entry),
+        // Given to someone else since it was made, by a program that does not say who did it
+        None if !front["field_updated_at"]["assignee"].is_null() => None,
+        None => created_by.clone(),
+    };
     let updated = one(&front["updated_date"]).unwrap_or_default();
     let closed = done.then(|| {
-        let moves = front["workflow_history"]
-            .as_sequence()
-            .into_iter()
-            .flatten();
-        let ends = moves.filter(|m| one(&m["status"]).as_deref() == Some("Done"));
+        let ends = history
+            .iter()
+            .filter(|m| one(&m["status"]).as_deref() == Some("Done"));
         ends.filter_map(|m| one(&m["at"]))
             .last()
             .unwrap_or(updated.clone())
@@ -583,7 +604,7 @@ fn card(
             .to_owned(),
         parent: one(&front["parent_task_id"]).and_then(|id| number(&id)),
         tags,
-        owner: many(&front["assignee"]).first().map(|o| role(o, names)),
+        owner,
         queue: property("queue"),
         workspace: property("workspace"),
         milestone: one(&front["milestone"]).map(|m| milestones.get(&m).cloned().unwrap_or(m)),
@@ -594,6 +615,9 @@ fn card(
         go: has("now"),
         created: one(&front["created_date"]).map(|t| local(&t)),
         closed: closed.map(|t| local(&t)),
+        created_by,
+        owner_by,
+        questions: Some(questions(&text, names)),
         done,
         clone: None,
         body,
@@ -659,6 +683,42 @@ fn sections(text: &str) -> (String, Vec<Note>) {
     }
     notes.reverse();
     (body.to_owned(), notes)
+}
+
+/// The questions of a card. Their texts are quoted, so a line that begins otherwise is Backlog.md's own.
+fn questions(
+    text: &str,
+    names: &BTreeMap<String, String>,
+) -> Vec<Question> {
+    let section = text
+        .rsplit_once("\n<!-- SECTION:QUESTIONS:BEGIN -->\n")
+        .map_or("", |(_, rest)| rest);
+    let said = |line: &str| {
+        let (at, by) = match line.split_once(" by ") {
+            Some((at, by)) => (at, Some(role(by.trim(), names))),
+            None => (line, None),
+        };
+        Said { by, at: local(at) }
+    };
+    let mut found: Vec<Question> = Vec::new();
+    for line in section.lines() {
+        if line == "<!-- SECTION:QUESTIONS:END -->" {
+            break;
+        } else if let Some(number) = line.strip_prefix("### Q") {
+            found.extend(number.trim().parse().ok().map(|number| Question {
+                number,
+                asked: Said::default(),
+                answers: Vec::new(),
+            }));
+        } else if let Some(last) = found.last_mut() {
+            if let Some(rest) = line.strip_prefix("Asked ") {
+                last.asked = said(rest);
+            } else if let Some(rest) = line.strip_prefix("Answered ") {
+                last.answers.push(said(rest));
+            }
+        }
+    }
+    found
 }
 
 fn priority_flag(text: &str) -> Result<String> {
@@ -834,6 +894,69 @@ the second
         );
         let notes: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
         assert_eq!(notes, ["@agent: the second\n- a point", "the first"]);
+    }
+
+    #[test]
+    fn a_card_says_who_asked_and_who_gave_it_to_whom() {
+        let by = |history: &str| {
+            let item = read(&CARD.replace("workflow_history:\n", &format!("{history}\n"))).item;
+            (item.created_by, item.owner_by)
+        };
+        let ada = || Some("mechanic".to_owned());
+        let made = "workflow_history:
+  - at: '2026-12-28T14:13:00Z'
+    author: '@Ada'
+    status: Ideas";
+        assert_eq!(by(made), (ada(), ada()));
+        assert_eq!(by("workflow_history:").0, None, "its start is not known");
+        let given = format!("{made}\n  - at: '2026-12-28T14:14:00Z'\n    assignee:\n      - Ada");
+        assert_eq!(by(&given), (ada(), None), "given on the page");
+        let older = format!("field_updated_at:\n  assignee: '2026-12-28T14:14:00Z'\n{made}");
+        assert_eq!(by(&older), (ada(), None), "no one wrote down who");
+
+        assert_eq!(read(CARD).item.questions, Some(Vec::new()));
+        let asked = "
+## Questions & answers
+
+<!-- SECTION:QUESTIONS:BEGIN -->
+### Q1
+
+Asked 2027-01-01T16:52:24Z by @Ada
+
+> Answered 2027-01-01T16:52:24Z by @Eve
+
+Answered 2027-01-01T19:17:24Z
+
+> yes
+
+### Q3
+
+Asked 2027-01-01T19:18:25Z by @Someone
+
+> and now?
+<!-- SECTION:QUESTIONS:END -->
+";
+        let found = read(&format!("{CARD}{asked}")).item.questions.unwrap();
+        let said = |by: Option<&str>, at| Said {
+            by: by.map(str::to_owned),
+            at: local(at),
+        };
+        let question = |number, asked, answers| Question {
+            number,
+            asked,
+            answers,
+        };
+        assert_eq!(
+            found,
+            [
+                question(
+                    1,
+                    said(Some("mechanic"), "2027-01-01T16:52:24Z"),
+                    vec![said(None, "2027-01-01T19:17:24Z")]
+                ),
+                question(3, said(Some("Someone"), "2027-01-01T19:18:25Z"), vec![]),
+            ]
+        );
     }
 
     #[test]

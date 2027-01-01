@@ -68,7 +68,10 @@ Reads print JSON, writes the entry's id. The file is $TRACKER_FILE, default
 ~/claude/context/tracker.org. Where a link is in its place the items are the
 cards of the board, the folder backlog beside it, written by `backlog`. There
 a card in Ready has the tag ready, and one in Needs you is WAIT. The property OWNER
-is a role's key here, and its name on the card (roles.json in that folder).";
+is a role's key here, and its name on the card (roles.json in that folder, else
+~/claude/.services/identities/roles.json). Only a card has created_by, owner_by (who
+gave it to its owner) and questions: [{number, by, at, answers: [{by, at}]}]; no
+`by` is the user, or someone who gave no name.";
 
 /// Repositories whose work happens elsewhere, with the reason `start` gives.
 const NO_WORKSPACE: [(&str, &str); 3] = [

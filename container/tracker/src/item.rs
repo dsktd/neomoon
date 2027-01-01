@@ -28,6 +28,15 @@ pub struct Item {
     pub go: bool,
     pub created: Option<String>,
     pub closed: Option<String>,
+    /// The role whose command made it, and the one whose command gave it its owner. None: the
+    /// user, or nothing says who.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_by: Option<String>,
+    /// None where the store keeps no questions, nor who changed an item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub questions: Option<Vec<Question>>,
     #[serde(skip)]
     pub done: bool,
     /// The bare clone of its project, where that has another name than the repo.
@@ -38,6 +47,22 @@ pub struct Item {
     /// Newest first.
     #[serde(skip)]
     pub notes: Vec<Note>,
+}
+
+/// A question on an item, without its text. It is open while it has no answer.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Question {
+    pub number: u64,
+    #[serde(flatten)]
+    pub asked: Said,
+    pub answers: Vec<Said>,
+}
+
+/// Who said something, a role by its key, and when. `by` is None for who gave no name: the user.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Said {
+    pub by: Option<String>,
+    pub at: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
