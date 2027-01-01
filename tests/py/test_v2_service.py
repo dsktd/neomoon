@@ -1734,6 +1734,112 @@ class Agentstats(Row):
             self.assertTrue(con.execute(f"select count(*) from {table}").fetchone()[0], table)
 
 
+class Metrics(Row):
+    """What the host counts, into the store that other sandboxes write too."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(ROOT / "container/services/metrics", self.svc / "metrics")
+        (self.svc / "host").mkdir()
+        self.now = int(time.time()) - 1000
+
+    def reading(self, ago, *units):
+        keys = ("unit", "run", "cpu_ns", "restarts", "memory", "failed")
+        rows = [dict(zip(keys, unit, strict=True)) for unit in units] + [{"unit": "neomoon-clean.timer"}]
+        (self.svc / "host/status.json").write_text(json.dumps({"ts": self.now + ago, "units": rows}))
+
+    def once(self):
+        env = {**os.environ, "CLAUDE_SERVICES_DIR": str(self.svc)}
+        program = ROOT / "container/services/metrics/run"
+        done = subprocess.run(["sh", str(program), "once"], env=env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def rows(self):
+        con = sqlite3.connect(self.svc / "metrics/metrics.sqlite")
+        self.addCleanup(con.close)
+        asked = "select ts, name, json_extract(labels, '$.unit'), value from metrics order by ts, name, 3"
+        return [(ts - self.now, *row) for ts, *row in con.execute(asked)]
+
+    def test_what_starts_in_the_container_is_read_only_wherever_the_store_is_written(self):
+        made = service.metrics(self.base)
+        self.mounted(made["ro"] + made["rw"])
+        self.assertEqual(made["rw"], [str(self.svc / "metrics")])
+        self.assertIs(made["network"], False)
+        for row in (made, service.errwatch(self.base), service.take_in(self.base)):
+            self.assertIn(str(self.svc / "metrics/run"), row["ro"])
+        (self.svc / "metrics/run").unlink()
+        (self.svc / "metrics/collect.py").unlink()
+        service.errwatch(self.base)
+        with self.assertRaises(SystemExit):  # the container was not restarted since it has the service
+            service.metrics(self.base)
+
+    def test_counters_become_differences_and_nothing_goes_in_twice(self):
+        session, second = "neomoon-docs-0123456789abcdef.service", 10**9
+        self.once()  # the host has written nothing yet
+        self.reading(0, (session, "a", 50 * second, 1, 10, False))
+        self.once()
+        self.once()
+        self.assertEqual(self.rows(), [(0, "unit_memory_bytes", "docs", 10)])
+
+        # `new` was not there before; the session began again and has passed its old count
+        self.reading(300, (session, "b", 60 * second, 2, 20, False), ("neomoon-new.service", "c", 2 * second, 0, None, True))
+        runs = self.svc / "host/clean.jsonl"
+        line = {"ts": self.now + 100, "freed": 7, "worktrees_removed": 1, "worktrees_kept": 2, "seconds": 1.5}
+        runs.write_text(json.dumps(line) + '\n{"ts": ')
+        self.once()
+        self.once()
+        clean = [("clean_freed_bytes", 7), ("clean_s", 1.5), ("clean_worktrees_kept", 2), ("clean_worktrees_removed", 1)]
+        self.assertEqual(
+            self.rows()[1:],
+            [(100, name, None, value) for name, value in clean]
+            + [
+                (300, "unit_cpu_s", "docs", 60),
+                (300, "unit_cpu_s", "new", 2),
+                (300, "unit_failed", "new", 1),
+                (300, "unit_memory_bytes", "docs", 20),
+                (300, "unit_restarts", "docs", 1),
+            ],
+        )
+
+        # a store that takes nothing: the time until then is in the next difference
+        before, store = self.rows(), self.svc / "metrics/metrics.sqlite"
+        self.reading(600, (session, "b", 61 * second, 2, 20, False))
+        lock = sqlite3.connect(store)
+        lock.execute("begin immediate")
+        self.once()
+        lock.close()
+        self.assertEqual(self.rows(), before)
+        (self.svc / "host/status.json").write_text('{"ts": ')
+        self.once()
+        self.reading(900, (session, "b", 63 * second, 2, 20, False))
+        self.once()
+        self.assertEqual(self.rows()[len(before) :], [(900, "unit_cpu_s", "docs", 3), (900, "unit_memory_bytes", "docs", 20)])
+
+    def test_two_sandboxes_write_the_store_at_once(self):
+        if not shutil.which("bwrap"):
+            self.skipTest("no bwrap")
+        shutil.rmtree(self.svc / "metrics/__pycache__", ignore_errors=True)
+        made = service.metrics(self.base) | {"env": {}}
+        self.assertEqual(self.inside(made, "sh", str(self.svc / "metrics/run"), "check").returncode, 0)
+        write = "import sys; sys.path.insert(0, '/opt/neomoon'); import neomoon_findings as f\n"
+        write += "sys.exit(not all([f.record([(sys.argv[1], n, {})]) for n in range(200)]))"
+        done = {}
+
+        def writer(name):
+            done[name] = self.inside(made, sys.executable, "-I", "-c", write, name)
+
+        threads = [threading.Thread(target=writer, args=(name,)) for name in ("a", "b")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual([(d.returncode, d.stderr) for d in done.values()], [(0, "")] * 2)
+        self.assertEqual(len(self.rows()), 400)
+        con = sqlite3.connect(self.svc / "metrics/metrics.sqlite")
+        self.addCleanup(con.close)
+        self.assertEqual(con.execute("pragma integrity_check").fetchone(), ("ok",))
+
+
 class Alarms(Row):
     """The two that wake the manager: the folders of their sandboxes, and their `run` there."""
 

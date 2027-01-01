@@ -130,7 +130,7 @@ def metrics_db():
 
 def record(rows, ts=None, keep_days=90):
     """Append (name, value, labels) ROWS to metrics.sqlite, the one store Grafana's metrics datasource reads;
-    rows of a name older than KEEP_DAYS go. Never raises: a failure is one stderr line per process."""
+    rows of a name older than KEEP_DAYS go. Never raises: a failure is one stderr line per process. Whether they are in."""
     global _metrics_failed
     ts = int(ts or time.time())
     try:
@@ -145,10 +145,12 @@ def record(rows, ts=None, keep_days=90):
                 con.executemany("delete from metrics where name = ? and ts < ?", {(r[1], ts - keep_days * 86400) for r in rows})
         finally:
             con.close()
+        return True
     except (OSError, sqlite3.Error, TypeError, ValueError) as e:
         if not _metrics_failed:
             print(f"metrics: {e}", file=sys.stderr)
         _metrics_failed = True
+        return False
 
 
 if __name__ == "__main__":

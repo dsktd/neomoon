@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# metrics: every 5 minutes what the host says of its systemd units and of its daily clean goes into the metrics store,
+# which nothing on the host writes (collect.py). Its folder is the store's. Started there by claude-services, or by 2.0 with
+# the code elsewhere (core/neomoon/sandbox/service.sh). No port. `run check` only names what is missing.
+set -u
+exec python3 -I "$(dirname "$0")/collect.py" "${1:-loop}"

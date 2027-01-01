@@ -480,8 +480,8 @@ not (the unit is down or the socket is stale: `systemctl --user status` of the u
 
 The host's user timer `neomoon-clean` runs `claude-disk-hygiene clean --apply` once a day, at low CPU and IO priority;
 a machine that was off catches up. It removes cargo build dirs under `~/claude/.build/cargo` that are orphaned or idle
-for 48 hours, and finished worktrees (below). What it did is in `journalctl --user -u neomoon-clean`; `claude-disk-hygiene clean` prints the plan and
-removes nothing. Switch it off with `programs.neomoon.cleanup.enable = false`.
+for 48 hours, and finished worktrees (below). What it did is in `journalctl --user -u neomoon-clean`, and in numbers, a line per run, in
+`~/claude/.services/host/clean.jsonl`; `claude-disk-hygiene clean` prints the plan and removes nothing. Switch it off with `programs.neomoon.cleanup.enable = false`.
 
 A worktree of a repository in `~/claude/.bare` is finished when every commit of its branch is on main by patch,
 it has nothing uncommitted or untracked, no ignored file but build output (`target`, `node_modules` and the like, which
@@ -864,7 +864,7 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 
 A service of the manager's container moves by one command on the host, and back by another. `errwatch`, `usage-db`,
 `budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs`,
-`schedules`, `agentstats`, `host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
+`schedules`, `agentstats`, `metrics`, `host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
 `neomoon-gateway`, which the first editor slot's container has, can at any time too.
 
 ```nu
@@ -913,6 +913,17 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 `tasks/records`, `~/claude/context`, the merge queue and `usage-db`; it writes its folder, where `graphs` reads
 `agents.sqlite`. It has no work tree (`~/claude/.services/worktree/tree`), so there its commits have no `node` or
 `stream`. The checkout must be a worktree of a clone in `~/claude/.bare`.
+
+```nu
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py metrics        # hand it to 2.0
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py metrics stop   # and back
+```
+
+`metrics` (`metrics()`) reads the folder `host`, where the host service writes what systemd counts of each unit (`status.json`) and the
+daily clean its runs (`clean.jsonl`), and records both every 5 minutes; the names and labels are in the header of its `collect.py`. It
+writes its own folder, which is that of the metrics store: nothing on the host writes the store. `errwatch` and `take-in` write
+the store too, but not what the container starts from that folder; one that was handed over before the container had `metrics` is
+handed over again for that. The container must have been restarted once with `metrics` in it, or the command is refused.
 
 `budget-governor` and `scheduler` wake the manager, the governor also the operator (`queue-next`). Both go on from the state in their folder, so a handover only delays a wake:
 of a schedule due meanwhile the fire comes a few seconds later, once. A copy that is killed between the line on the bus

@@ -69,6 +69,12 @@ def ours(*names):
     return folders
 
 
+def metrics_store():
+    """The folder of the metrics store, to write, and in it, to read, what the container starts there as the service
+    `metrics`, once it has that."""
+    return ours("metrics")[0], [file for file in shipped("metrics") if file.exists()]
+
+
 def words(role=None):
     """The user's, in the box that a service writes its alarms to: this role's, else the speaker's."""
     role = role or speaker()
@@ -129,8 +135,9 @@ def errwatch(base):
     writes its own folder, the metrics, and its alarms to the manager and the operator."""
     # whether an agent of a 1.0 session is stuck is seen by its processes, which only the container has
     follows("errwatch")
-    rw = ours("errwatch", "metrics", *dict.fromkeys((f"bus/{speaker()}", "bus/mechanic")))
-    ro = ours("host", "tasks/records", "neomoon/merge-queue", *words(), *words("mechanic"))
+    store, kept = metrics_store()
+    rw = [*ours("errwatch", *dict.fromkeys((f"bus/{speaker()}", "bus/mechanic"))), store]
+    ro = [*ours("host", "tasks/records", "neomoon/merge-queue", *words(), *words("mechanic")), *kept]
     # a file by itself where its folder holds more: these are only ever appended to or cut in place
     errors = SERVICES / "emacs/errors.jsonl"
     logs = [run.with_name("log") for run in sorted(SERVICES.glob("*/run")) if os.access(run, os.X_OK)]
@@ -200,6 +207,21 @@ def agentstats(base):
         # git is asked at the clone, where only our settings are
         "env": {"NEOMOON_REPO": str(clone), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"},
         "limits": {"memory": "1G", "tasks": 128, "cpus": "0-1"},
+    }
+
+
+def metrics(_):
+    """It reads the host's status and the runs of its daily clean, both replaced whole in their folder; it writes its own
+    folder, which is the store's: SQLite in WAL mode needs all of it, and locks it across the sandboxes, as they have one
+    kernel."""
+    store, kept = metrics_store()
+    if not kept:
+        sys.exit("the manager's container has no service `metrics` yet: neom container restart, then this again")
+    return {
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", *(str(real(path)) for path in [*ours("host"), *kept])],
+        "rw": [str(real(store))],
+        "network": False,
+        "limits": {"memory": "512M", "tasks": 128, "cpus": "0-1"},
     }
 
 
@@ -379,14 +401,15 @@ def take_in(base):
     clone = clone_of(checkout)
     joins = CLAUDE / "operator/joins"  # where the operator's sandbox has them
     joins.mkdir(parents=True, exist_ok=True)
-    own, queue, metrics, mechanic, box = ours("take-in", "neomoon/merge-queue", "metrics", "mechanic", "bus/mechanic")
+    own, queue, mechanic, box = ours("take-in", "neomoon/merge-queue", "mechanic", "bus/mechanic")
+    metrics, kept = metrics_store()
     (base / "nothing").touch()
     (base / "empty").mkdir(exist_ok=True)
     (mechanic / "run").touch()  # an executable one is started in the manager's container
     masks = [f"{base}/nothing:{file}" for file in (mechanic / "run", *mechanic.glob("*-token"))]
     if (mechanic / "stream").is_dir():  # a pipe takes requests through a read-only mount too
         masks.append(f"{base}/empty:{mechanic}/stream")
-    ro = [*ours("host-commits", *words("mechanic")), *shipped("take-in")]
+    ro = [*ours("host-commits", *words("mechanic")), *shipped("take-in"), *kept]
     beat = SERVICES / "manager/heartbeat"  # a lease that is old is void unless its holder lives
     ro += [beat] if beat.exists() else []
     return {
@@ -730,7 +753,8 @@ def editor(slot, base):
 
 
 ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_governor, "scheduler": scheduler, "docs": docs}
-ROWS |= {"agentstats": agentstats, "host-commits": host_commits, "take-in": take_in, "haiku": haiku, "schedules": schedules}
+ROWS |= {"agentstats": agentstats, "host-commits": host_commits, "take-in": take_in, "haiku": haiku}
+ROWS |= {"metrics": metrics, "schedules": schedules}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
 ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()} | {GATEWAY: gateway}
 
