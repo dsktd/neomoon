@@ -40,10 +40,10 @@ longer from the launcher, and one that was added before has none: after the swit
 1. `neomoon-v2-add <launcher>`: its checkout, best before the switch, as the command that is there does it too. Without a
    checkout after the switch, with the folder that the failed restart names.
 2. Switch.
-3. `neom restart <name>` for each role on 2.0 and for each
-   service there.
+3. `neom restart <name>` for each role on 2.0 and for each editor slot there. Its services follow by themselves about ten
+   minutes later.
 4. The links in `~/.local/state/neomoon-v2/<role>/roots` (`services/<name>/roots` for a service) keep the old tools from the
-   garbage collector. Delete that folder only where step 3 went through: a session with its old spec cannot start without
+   garbage collector. Delete that folder only where step 3 went through (for a service, where `neom` shows the new version): a session with its old spec cannot start without
    them. Never delete `generations/roots`.
 
 Back to an older Neomoon: after the switch restart these roles before you add a generation. The older `neomoon-v2-add` does

@@ -904,6 +904,14 @@ it can work (`run check`); only then the container's copy is stopped. If it cann
 the container keeps the service and the command fails. At a restart in 2.0 the old copy ends first; when the new one cannot
 work the old one is started again, and only when that fails too the container has the service.
 
+After an update nothing is to be restarted by hand: once a new generation has proved good (ten minutes), the host service
+starts each service that 2.0 runs again on it, one every half minute, those of the phone and the links too. Each is tried once for a
+generation: one that fails goes on as the copy before, and the agent you talk to is told (`service-old`), also when it had to go
+back to the container, from where only `neom restart <service>` hands it to 2.0 again. Left alone are the
+editor slots, the roles' sessions, and a service that was given back, stopped, or put back by `neom undo` since. Which
+generation a service runs is read from the paths in its spec (`~/.local/state/neomoon-v2/services/<name>/role.json`); what was
+done is in `~/.config/claude/services-renewed.json`. The mechanic restarts any of them, but no editor slot, by `claude-mechanic-request link restart <service>`.
+
 Which side has it is said by the file `only` in the service's folder: `2.0`, or none for the container, whose
 `claude-services` goes by the same file, at its next start too. 2.0's copy starts nothing while the file says otherwise or
 the container's copy runs, and holds a lock (`turn`) while it works, by which `claude-services start` is refused even when `only` is lost. When
@@ -950,8 +958,7 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 `metrics` (`metrics()`) reads the folder `host`, where the host service writes what systemd counts of each unit (`status.json`) and the
 daily clean its runs (`clean.jsonl`), and records both every 5 minutes; the names and labels are in the header of its `collect.py`. It
 writes its own folder, which is that of the metrics store: nothing on the host writes the store. `errwatch` and `take-in` write
-the store too, but not what the container starts from that folder; one that was handed over before the container had `metrics` is
-handed over again for that. The container must have been restarted once with `metrics` in it, or the command is refused.
+the store too, but not what the container starts from that folder. The container must have been restarted once with `metrics` in it, or the command is refused.
 
 `budget-governor` and `scheduler` wake the manager, the governor also the operator (`queue-next`). Both go on from the state in their folder, so a handover only delays a wake:
 of a schedule due meanwhile the fire comes a few seconds later, once. A copy that is killed between the line on the bus
@@ -1016,7 +1023,7 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 
 `take-in` (`take_in()`) writes the checkout, its clone, the merge queue, the metrics, `~/claude/operator/joins`, the mechanic's folder, where the lease
 is, and its box of the bus, not the user's words in it; it has no stream and no socket. `neom-land` and what it runs are the generation's: a change of them reaches it
-with a new generation and another call of the command. Its git sees the clone without the clone's config, hooks and attributes, so nothing
+with a new generation. Its git sees the clone without the clone's config, hooks and attributes, so nothing
 that they name runs. The checkout has to be a worktree of a clone in `~/claude/.bare`. A join that is under way is waited for 45 s,
 then cut off, and the next copy makes it again.
 
@@ -1024,7 +1031,6 @@ The gate runs code of the other host before that is on main, so it has walls of 
 That code writes the join's worktree, the sandbox's Nix store, a home that only the gate has and `/tmp`. It reads the checkout, the
 clone and the other joins, nothing of `.services`, and it has the network. The store lies beside the spec, in
 `~/.local/state/neomoon-v2/services/take-in/store`, and grows; with the service given back it can be deleted.
-`claude-mechanic-request link restart take-in` restarts it there.
 
 ```nu
 neom restart haiku   # hand it to 2.0
@@ -1063,7 +1069,7 @@ one that no role has is not shown.
 It is wider than a role's sandbox: it speaks as the user, and it reaches `shim.sock` of every session and the editor's calls
 (`bus/editor/rpc`). Of its `env`, which any role can write, only `NEOMOON_DEVICE_LINK_HOST`, `NEOMOON_UPLOAD_MAX_MB` and
 `NEOMOON_DOWNLOAD_MAX_MB` count, at the time of the command. Give the command again when a role is new, or the phone cannot reach
-it, and after a switch that brings other packages or a new generation. `neom device add|del`, `neom move` and
+it, and after a switch that brings other packages without a new generation. `neom device add|del`, `neom move` and
 `claude-mechanic-request link restart neomoon-gateway` give it by themselves.
 
 To move another service: a function in `service.py` that names its folders, and a `run` that takes the word `check`.

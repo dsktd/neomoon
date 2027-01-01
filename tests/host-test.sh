@@ -301,7 +301,7 @@ once
 grep -q "podman exec claude-manager claude-services restart neomoon-iroh" "$tmp/log" || fail "link: the iroh node was not restarted: $(grep 'podman exec' "$tmp/log")"
 has k1 'restarted neomoon-gateway' "link: the gateway was not restarted"
 grep -q "podman exec claude-emacs claude-services restart neomoon-gateway" "$tmp/log" || fail "link: not in the editor's container: $(grep 'podman exec' "$tmp/log")"
-has k2 'the links are' "link: a service that is no link was restarted"
+has k2 'none of the links' "link: a service that is no link was restarted"
 has k3 'only the mechanic' "link: another role restarted one"
 echo 2.0 > "$s/neomoon-gateway/only"
 gen=$home/.local/state/neomoon-v2/generations/1/share/neomoon/core/neomoon/sandbox
@@ -314,7 +314,58 @@ grep -q "^service.py neomoon-gateway start" "$tmp/log" || fail "link: not by the
 ask "$host/requests" k5 "\"kind\":\"link\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"name\":\"neomoon-gateway\"}"
 FAIL="no set" once
 has k5 '"ok":false,"text":"restart of neomoon-gateway on 2.0 failed: no set"' "link: a failure on 2.0 is not told"
-rm -r "$home/.local/state/neomoon-v2"
+
+# --- 2.0's services follow a generation that proved good: each tried once, no slot, none that was given back ---
+v2=$home/.local/state/neomoon-v2
+mkdir -p "$v2/state" "$tmp/store"
+for n in 1 2 3; do mkdir -p "$tmp/store/$n"; cp -r "$v2/generations/1/share" "$tmp/store/$n/"; done
+rm -r "$v2/generations/1"; for n in 1 2; do ln -s "$tmp/store/$n" "$v2/generations/$n"; done
+# it makes the spec as the real one does, but for the service named in $FAIL
+for n in 1 2 3; do cat > "$tmp/store/$n/share/neomoon/core/neomoon/sandbox/service.py" <<'EOF'
+import os, pathlib, sys
+if sys.argv[1] == "list":
+    sys.exit(print("docs", "errwatch", "haiku", "metrics", sep="\n"))
+name, here = sys.argv[1], pathlib.Path(__file__).parents[5]
+print("service.py", here.name, name, file=open(os.environ["FAKE_LOG"], "a"))
+if name == os.environ.get("FAIL"):
+    sys.exit(f"{name}: it cannot work there; back to the copy before")
+(pathlib.Path.home() / ".local/state/neomoon-v2/services" / name / "role.json").write_text(f"{here}/bin")
+EOF
+done
+spec() { mkdir -p "$v2/services/$1" "$s/$1"; echo "$tmp/store/$2/bin" > "$v2/services/$1/role.json"; echo "$3" > "$s/$1/only"; }
+spec docs 1 2.0; spec errwatch 1 2.0; spec haiku 2 2.0; spec metrics 1 ""; spec claude-neomacs-b 1 2.0; spec neomoon-gateway 1 2.0
+python3 -I - "$v2/state/store.sqlite" <<'EOF'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("CREATE TABLE wanted (session TEXT PRIMARY KEY, spec TEXT)")
+    names = ("docs", "errwatch", "haiku", "metrics", "claude-neomacs-b", "neomoon-gateway")
+    db.executemany("INSERT INTO wanted VALUES (?, '')", [(name,) for name in names])
+EOF
+renewed() { : > "$tmp/log"; for _ in 1 2 3 4 5; do once; cat "$tmp/out" >> "$tmp/said"; done; grep '^service.py' "$tmp/log" | sort | tr '\n' ' ' || true; }
+echo '{"bad":{},"good":[1]}' > "$v2/generations/verdicts.json"
+[ "$(renewed)" = "" ] || fail "renew: a generation that has not proved good was taken: $(cat "$tmp/log")"
+echo '{"bad":{},"good":[1,2]}' > "$v2/generations/verdicts.json"
+FAIL=errwatch; export FAIL; : > "$tmp/said"
+got=$(renewed)
+[ "$got" = "service.py 2 docs service.py 2 errwatch service.py 2 neomoon-gateway " ] || fail "renew: $got | $(cat "$tmp/said")"
+unset FAIL
+grep -q "generation 2: restart of errwatch on 2.0 failed: errwatch: it cannot work there; back to the copy before" "$tmp/said" || fail "renew: a failure is not said: $(cat "$tmp/said")"
+[ "$(grep -c "^neomoond .*service-old: errwatch" "$tmp/log")" = 1 ] || fail "renew: a failure is not told once: $(cat "$tmp/log" "$tmp/said")"
+spec docs 1 2.0 # as by neom undo
+[ "$(renewed)" = "" ] || fail "renew: tried again for the same generation: $(cat "$tmp/log")"
+ln -s "$tmp/store/3" "$v2/generations/3"; echo '{"bad":{},"good":[1,2,3]}' > "$v2/generations/verdicts.json"
+got=$(renewed)
+[ "$got" = "service.py 3 docs service.py 3 errwatch service.py 3 haiku service.py 3 neomoon-gateway " ] || fail "renew: the next generation: $got"
+ok "2.0's services start again once on a generation that proved good; a failure is told once; no slot, none that was given back"
+
+for n in docs metrics claude-neomacs-b; do ask "$host/requests" "v-$n" "\"kind\":\"link\",\"from\":\"mechanic\",\"ts\":$(now),\"args\":{\"name\":\"$n\"}"; done
+ask "$host/requests" v-other "\"kind\":\"link\",\"from\":\"manager\",\"ts\":$(now),\"args\":{\"name\":\"docs\"}"
+once
+has v-docs 'restarted docs on 2.0' "link: the mechanic could not restart a service of 2.0"
+has v-metrics 'refused' "link: a service that was given back was restarted"
+has v-claude-neomacs-b 'refused' "link: an editor slot was restarted"
+has v-other 'only the mechanic' "link: another role restarted a service of 2.0"
+rm -r "$v2"; for n in docs errwatch haiku metrics claude-neomacs-b; do rm -r "$s/$n"; done
 ok "link: the mechanic restarts the services between machines, each where it runs, and no other"
 
 ask "$host/requests" mechanic-00000001 "\"kind\":\"build\",\"from\":\"mechanic\",\"ts\":$(now)"

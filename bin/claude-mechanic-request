@@ -23,9 +23,9 @@ claude-mechanic-request retry <role> "<reason>" | rollback <role> "<reason>"
                                               (A host without the spool gets <dir>/restart-request and
                                               <dir>/role-request, as before.)
 claude-mechanic-request link restart <service>
-                                              restart a service that carries a link between machines
-                                              (neomoon-iroh, neomoon-gateway, host-commits or take-in): a `link` request
-                                              in the same spool; the host refuses any other name
+                                              restart a service that 2.0 runs, or one that carries a link between
+                                              machines (neomoon-iroh, neomoon-gateway, host-commits or take-in): a `link`
+                                              request in the same spool; the host refuses any other name, an editor slot too
 claude-mechanic-request queue add bugfix|feature|chore "<title>" [<detail>]
                                               add a tracker entry (`tracker`, project neomoon, priority a|b|c,
                                               OWNER mechanic, state NEXT) and print its id (the manager adds)

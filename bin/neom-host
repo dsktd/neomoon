@@ -17,6 +17,8 @@
 #     in the background, once per start and per `sync` request; a commit whose sync failed is not
 #     tried again until `neom host sync`). A role that worked meanwhile keeps its container and
 #     is recreated by a second sync once it has been quiet for 5 minutes (the manager: when it says so).
+#   - starts the services that 2.0 runs again on a new generation, once that has proved good (`renew`,
+#     looked for once a minute): one a tick, each tried once; not the editor slots.
 # Everything it does is a line on stdout, so in the journal: journalctl --user -u neomoon-host.
 #
 #   neom-host run          the loop
@@ -37,8 +39,8 @@
 #                                    service (host_services, programs.neomoon.hostServices), or start, stop or
 #                                    restart a service of the manager's container that it names (role_services)
 #   service   {action, name}         restart one service of the manager's container
-#   link      {name}                 restart one of the services that carry the links between machines
-#                                    (LINKS below), where it runs, in a container or 2.0: the mechanic's, its operator
+#   link      {name}                 restart a service that 2.0 runs, but no editor slot, or one that carries the links
+#                                    between machines (LINKS below), in its container too: the mechanic's, their operator
 #   build     {}                     a place in the queue of builds for the ticket that is the request's id
 #                                    (container/shims/neom-turn, which checks it)
 #   side      {action, role}         restart one side role's container (the mechanic's: nothing of the
@@ -92,6 +94,8 @@ def state-file []: nothing -> path { host-dir | path join state.json }
 def status-file []: nothing -> path { host-dir | path join status.json }
 # Host-only: what a container could change must not be what a handler reads
 def taken-dir []: nothing -> path { ($env.XDG_STATE_HOME? | default ($env.HOME | path join .local state)) | path join neomoon host }
+# The generation that the services of 2.0 were last started again for, and those still to come: {generation, left}
+def renewed-file []: nothing -> path { $env.HOME | path join .config claude services-renewed.json }
 def failed-file []: nothing -> path { $env.HOME | path join .config claude sync-failed }
 
 # bin/claude-update; $NEOMOON_UPDATE_SCRIPT stands in for it in tests/host-test.sh
@@ -176,10 +180,10 @@ def --env dispatch [req: record, file: path]: nothing -> record {
         side => { restart-side ($a.action? | default "") ($a.role? | default "") }
         link => {
             let name = $a.name? | default ""
-            # `from` is only what the file says: the list, not the sender, is what bounds this
+            # `from` is only what the file says: the lists, not the sender, are what bounds this
             if $req.from != mechanic { return {ok: false, text: "refused: only the mechanic restarts a link"} }
-            if $name not-in $LINKS { return {ok: false, text: $"refused: the links are ($LINKS | str join ', ')"} }
-            if (slots on-v2 {service: $name}) { return (restart-on-v2 $name) }
+            if $name in (services-on-v2) { return (restart-on-v2 $name) }
+            if $name not-in $LINKS { return {ok: false, text: $"refused: no service of 2.0 and none of the links \(($LINKS | str join ', '))"} }
             let only = services | path join $name only
             service-in (if ($only | path exists) { open --raw $only | str trim } else { $roles.PRIMARY }) restart $name
         }
@@ -234,11 +238,41 @@ def service-in [role: string, action: string, name: string]: nothing -> record {
     {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"($did) ($name)" } else { $"($action) of ($name) failed: ($said)" })}
 }
 
-# Restart a service that 2.0 runs; one that cannot work there goes back to its container
+# The services that 2.0 runs, without the editor slots
+def services-on-v2 []: nothing -> list<string> {
+    [...$LINKS ...(try { gens services } catch { [] })] | uniq | where {|n| slots on-v2 {service: $n} }
+}
+
+# Restart a service that 2.0 runs; one that cannot work goes back to the copy before (service.py)
 def restart-on-v2 [name: string]: nothing -> record {
     let r = gens service $name | complete
-    let back = $r.stderr | lines | where {|l| $l has "back to the container" }
-    {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"restarted ($name) on 2.0" } else { $"restart of ($name) on 2.0 failed: ($back | append (last-line $r.stderr) | first)" })}
+    let back = $r.stderr | lines | where {|l| $l starts-with $"($name): " }
+    {ok: ($r.exit_code == 0), text: (if $r.exit_code == 0 { $"restarted ($name) on 2.0" } else { $"restart of ($name) on 2.0 failed: ($back | default --empty [(last-line $r.stderr)] | str join '; ')" })}
+}
+
+# Start the services of 2.0 again on a generation that has proved good: one a tick, as each holds this loop. The list is made
+# once for a generation, so none is tried twice, and one that `neom undo` put back stays back
+def --env renew [] {
+    let now = request now
+    if $now - ($env.NEOMOON_HOST_RENEWED? | default 0) < 60 { return }
+    $env.NEOMOON_HOST_RENEWED = $now
+    let gen = gens proved
+    if $gen == null { return }
+    let gen = $gen | path basename
+    let old = {|n| gens is-old {name: $n, kind: service} }
+    let was = store json load (renewed-file)
+    let left = if $was.generation? == $gen { $was.left } else { services-on-v2 | where $old }
+    if ($left | is-empty) and $was.generation? == $gen { return }
+    if (request updating) != null { return }
+    # written first: one that ends this service too is not tried again
+    {generation: $gen, left: ($left | skip 1)} | store json (renewed-file)
+    if ($left | is-empty) { return }
+    $env.NEOMOON_HOST_RENEWED = 0
+    let name = $left | first
+    if $name not-in (services-on-v2) or not (do $old $name) { return }
+    let r = restart-on-v2 $name
+    say $"generation ($gen): ($r.text)"
+    if not $r.ok { request alarm service-old $"service-old: ($name) is not on generation ($gen) of 2.0 and is not tried again by itself: ($r.text)" }
 }
 
 # Take one request file out of the spool and answer it
@@ -551,6 +585,7 @@ def --env ticks [last: record, started: int]: nothing -> record {
         try { ^neomoond task sweep | complete | ignore }
         write-state $started
         try { write-status $started } catch {|err| say $"status failed: ($err.msg)" }
+        if ($env.NEOMOON_HOST_MOVED? | default "") == "" { try { renew } catch {|err| say $"services of 2.0: ($err.msg)" } }
     }
     if $now - $last.report >= $REPORT_S {
         $last.report = $now

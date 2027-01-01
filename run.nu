@@ -1473,7 +1473,7 @@ def to-hand-over []: nothing -> list<string> {
 
 # Whether it runs something older than the newest version; what the user stopped does not run
 def is-old [t: record]: nothing -> bool {
-    if $t.v2 { return ((gens wanted $t.name) and (gens version $t) != (gens newest)) }
+    if $t.v2 { return (gens is-old $t) }
     if $t.box == null or not (kept $t.box) or (stopped-marker $t.name | path exists) { return false }
     not (is-running $t.name) or (plan-changed (side-plan $t.box (planned-notify-socket))) or not (roll current $t.box)
 }

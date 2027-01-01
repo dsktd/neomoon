@@ -18,9 +18,15 @@ def known []: nothing -> list<path> {
 
 def number [gen: path]: nothing -> int { $gen | path basename | into int }
 
-# Those that the starter has not marked bad. Verdicts that cannot be read count as none, as they do for the starter
+# What the starter found, {bad, good}. Verdicts that cannot be read count as none, as they do for the starter
+def verdicts []: nothing -> record {
+    let said = try { open (home | path join generations verdicts.json) } catch { {} }
+    {bad: ($said.bad? | default {}), good: ($said.good? | default [])}
+}
+
+# Those that the starter has not marked bad
 def good []: nothing -> list<path> {
-    let bad = try { open (home | path join generations verdicts.json) | get -o bad | default {} | columns } catch { [] }
+    let bad = (verdicts).bad | columns
     known | where {|f| ($f | path basename) not-in $bad }
 }
 
@@ -29,6 +35,12 @@ export def newest []: nothing -> path {
     let good = good
     if ($good | is-empty) { error make {msg: $"2.0 has no good generation: `neomoon-v2-add ($ROOT)`"} }
     $good | last
+}
+
+# The same once it has proved good (ten minutes after it began), null before that
+export def proved []: nothing -> any {
+    let last = good | last 1 | get -o 0
+    if $last != null and (number $last) in (verdicts).good { $last }
 }
 
 # 2.0's program, of a bad generation too where there is no other: what runs must be stopped then as well
@@ -83,6 +95,9 @@ export def version [t: record]: nothing -> any {
     let text = open --raw $spec
     known | where {|g| $text has $"($g | path expand)/" } | last 1 | get -o 0
 }
+
+# Whether it shall run and its spec is from another generation than the newest good one
+export def is-old [t: record]: nothing -> bool { (wanted $t.name) and (version $t) != (newest) }
 
 # The newest good generation before the one it runs, null where there is none
 export def older [t: record]: nothing -> any {
