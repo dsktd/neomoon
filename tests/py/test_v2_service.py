@@ -32,7 +32,7 @@ SPEC = importlib.util.spec_from_file_location("service", SANDBOX / "service.py")
 service = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(service)
 RUN = """#!/bin/sh
-[ "${1:-}" != check ] || exec [ ! -e broken ]
+[ "${1:-}" != check ] || exec [ ! -e broken -a ! -e "$W/$(cat "$W/role.json" 2>/dev/null)-is-bad" ]
 echo $$ >>runs
 exec sleep 60
 """
@@ -41,6 +41,7 @@ NEOMOON = """#!/bin/sh
 echo "neomoon $1" >>"$W/calls"
 case $1 in
 start) [ ! -e "$W/refused" ] || exit 1
+	"$0" stop; [ ! -e "$6" ] || mv "$6" "$4"
 	setsid sh "$SERVICE" "$W/svc/$NAME" "$W/svc/$NAME/run" >"$W/unit.log" 2>&1 & echo $! >"$W/unit" ;;
 stop) p=$(cat "$W/unit" 2>/dev/null) || exit 1; rm "$W/unit"; kill -- "-$p" 2>/dev/null
 	while kill -0 -- "-$p" 2>/dev/null; do sleep 0.05; done ;;
@@ -137,10 +138,30 @@ class Handover(unittest.TestCase):
     def test_a_second_start_is_a_restart(self):
         service.main(self.name)
         (self.w / "calls").unlink()
-        subprocess.run([str(self.w / "neomoon"), "stop"], check=True)  # `start --new` ends the unit itself
         service.main(self.name)
         self.assertTrue(self.in_2_0())
         self.assertNotIn("claude-services", " ".join(self.calls()))
+
+    def test_a_restart_that_fails_goes_back_to_the_copy_before(self):
+        role, new = self.w / "role.json", self.w / "role.json.new"
+        old = json.dumps({"env": {}})
+        service.main(self.name)
+        role.write_text(old)
+        new.write_text("new")
+        (self.w / "new-is-bad").touch()
+        with self.assertRaises(SystemExit) as end, contextlib.redirect_stderr(io.StringIO()) as err:
+            service.main(self.name)
+        self.assertEqual(end.exception.code, 1)
+        self.assertIn("back to the copy before", err.getvalue())
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (False, True, "2.0"))
+        self.assertEqual(role.read_text(), old)
+        # and to the container when that one cannot work any more either
+        new.write_text("new")
+        (self.own / "broken").touch()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
+            service.main(self.name)
+        self.assertIn("back to the container", err.getvalue())
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, self.side))
 
     def test_one_that_cannot_start_leaves_the_old_copy_alone(self):
         for why in ("refused", f"svc/{self.name}/broken"):
@@ -292,7 +313,6 @@ class SlotHandover(Handover):
     def test_one_that_dies_at_a_restart_gives_it_back_too(self):
         self.said()
         (self.own / "mode").write_text("dies")
-        subprocess.run([str(self.w / "neomoon"), "stop"], check=True)
         code, _, err = self.said()
         self.assertEqual((code, self.in_container(), self.text("only")), (1, True, "editor"))
         self.assertIn("no display", err)
@@ -1474,8 +1494,7 @@ class HaikuHandover(unittest.TestCase):
         for file, text in {
             w / "bin/podman": LINK_PODMAN,
             w / "bin/claude": ROTATING_CLAUDE,
-            # a restart ends the copy that runs, as the real one does
-            w / "neomoon": NEOMOON.replace("start) ", 'start) "$0" stop; ').replace("setsid", f'HOME="{self.sandbox}" setsid'),
+            w / "neomoon": NEOMOON.replace("setsid", f'HOME="{self.sandbox}" setsid'),
         }.items():
             file.write_text(text)
             file.chmod(0o755)

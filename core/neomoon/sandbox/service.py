@@ -2,7 +2,8 @@
 # sandbox instead: one of the manager's container, an editor slot, by the name of its folder (claude-neomacs-b is dev), or
 # neomoon-gateway, which the first slot's container has.
 # `start` hands it over: the container's copy is stopped only once the new one has said that it can work, and runs on if it
-# cannot. On a service that 2.0 has it is a restart, with a new spec. `stop` gives it back. `spec` only makes the spec, for a
+# cannot. On a service that 2.0 has it is a restart, with a new spec; if that copy cannot work, the spec before is started
+# again, and the container has the service only when that fails too. `stop` gives it back. `spec` only makes the spec, for a
 # container (`neomoon start --plain`). `list` names the services of the manager's container. `neom restart <service>` calls it.
 #
 # Which side has it is said by the service's `only` file, and service.sh keeps a second copy from running. A service that
@@ -116,6 +117,11 @@ def words_of_2_0():
     return rw, ro
 
 
+def keep_set(base, packages):
+    """As long as the spec names them, also when the home generation that brought them is gone."""
+    run("nix-store", "--realise", packages, "--add-root", base / "editor")
+
+
 def editor_set(base):
     """What the home generation brought for 2.0's editor, as it is now."""
     config = trial.config()
@@ -125,8 +131,7 @@ def editor_set(base):
             'programs.neomoon (docs/operating.md, "The editor\'s packages")'
         )
     packages = (config / "editor").resolve()
-    # as long as the spec names them, also when the home generation that brought them is gone
-    run("nix-store", "--realise", packages, "--add-root", base / "editor")
+    keep_set(base, packages)
     return packages
 
 
@@ -892,6 +897,8 @@ def start(name):
     only, pid, ready, log = own / "only", own / "pid", own / "ready", own / "log"
     neomoon, base = program(), V2 / "services" / name
     new = spec(name, base, "unit")
+    role = new.with_name("role.json")
+    before = role.read_text() if said(only) == SIDE and role.exists() else None
     size = log.stat().st_size if log.exists() else 0
 
     def ended():
@@ -914,7 +921,7 @@ def start(name):
             with contextlib.nullcontext() if theirs else between(own):
                 if not theirs:  # what a handover that was cut off left in the container, or a later sign-in there
                     pass_sign_in(name, True)
-                run(neomoon, "start", STATE, name, new.with_name("role.json"), "--new", new)
+                run(neomoon, "start", STATE, name, role, "--new", new)
             if not wait(ready.exists, PATIENCE):
                 return "it cannot work there"
             if theirs:
@@ -940,19 +947,33 @@ def start(name):
             return None if gateway_answers(own) else "it does not answer on its socket"
         return haiku_fails(own) if name == "haiku" else None
 
-    try:
-        failed = hand_over()
-    except KeyboardInterrupt:  # else a daemon that hangs would keep the slot
-        failed = "interrupted"
-    except OSError as error:
-        failed = str(error)
-    if failed:
-        print(f"{name}: {failed}; back to the container (why: journalctl --user -u 'neomoon-{name}-*' -n 20)", file=sys.stderr)
-        for line in log_from(log, size).splitlines()[-5:]:
-            print(f"  {line}", file=sys.stderr)
-        stop(name)
-        sys.exit(1)
-    print(f"2.0 runs {name}")
+    def works(back):
+        """Hand it over; if that fails, say why and what it goes `back` to."""
+        try:
+            failed = hand_over()
+        except KeyboardInterrupt:  # else a daemon that hangs would keep the slot
+            failed = "interrupted"
+        except OSError as error:
+            failed = str(error)
+        if failed:
+            print(f"{name}: {failed}; back to {back} (why: journalctl --user -u 'neomoon-{name}-*' -n 20)", file=sys.stderr)
+            for line in log_from(log, size).splitlines()[-5:]:
+                print(f"  {line}", file=sys.stderr)
+        return not failed
+
+    if works("the copy before" if before else "the container"):
+        print(f"2.0 runs {name}")
+        return
+    if before:
+        new.write_text(before)
+        size = log.stat().st_size if log.exists() else 0
+        if works("the container"):
+            packages = json.loads(before)["env"].get("NEOMOON_EDITOR")
+            if packages:
+                keep_set(base, packages)
+            sys.exit(1)
+    stop(name)
+    sys.exit(1)
 
 
 def stop(name):

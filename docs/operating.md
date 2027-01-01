@@ -35,8 +35,8 @@ the start of a name is enough when it is the only one.
 
 `neom restart` waits until each thing answers and says what runs then: a container when its health check passes, a session when it
 has stayed up for 10 seconds and 2.0 looks after it (nothing is said to it, as that would cost a turn), a service by its own check.
-What does not answer goes back to the version before: a session to the generation it ran, a container to its previous image, a
-service to its container. Without a name it also hands the services of the manager's container to 2.0, once the agent you talk to is
+What does not answer goes back to the version before: a session or a service of 2.0 to the generation it ran, a container to its
+previous image, and a service that was only now handed over to its container. Without a name it also hands the services of the manager's container to 2.0, once the agent you talk to is
 there.
 
 `neom undo` of something on 2.0 starts it from the newest good generation older than its own; `neom undo stable` loads the
@@ -901,7 +901,8 @@ While the agent you talk to is still on 1.0, `neom restart <service>` restarts i
 
 `<n>` is the running generation. It needs no restart of the container. The new copy starts first and says whether
 it can work (`run check`); only then the container's copy is stopped. If it cannot, or the old copy does not stop,
-the container keeps the service and the command fails.
+the container keeps the service and the command fails. At a restart in 2.0 the old copy ends first; when the new one cannot
+work the old one is started again, and only when that fails too the container has the service.
 
 Which side has it is said by the file `only` in the service's folder: `2.0`, or none for the container, whose
 `claude-services` goes by the same file, at its next start too. 2.0's copy starts nothing while the file says otherwise or
@@ -1038,7 +1039,7 @@ A sandbox that is killed keeps the sign-in in its home, `~/.local/state/neomoon-
 given again; where both sides have a sign-in then, the later one is kept.
 
 The command ends with one short call of the model, as only that shows whether the sign-in still holds. Without an answer the service and
-the sign-in go back to the container. When the sign-in ends later, repairs stop and the service's `log` says so: `stop`, sign the manager in (S in Neomoon's
+the sign-in go back to the container (at a restart, once the copy before does not answer either). When the sign-in ends later, repairs stop and the service's `log` says so: `stop`, sign the manager in (S in Neomoon's
 menu), then the command again. While 2.0 has the sign-in, a sign-in for the manager's container is refused with that hint. Before `neom move back manager`
 give `haiku stop`, or the 1.0 session finds no sign-in.
 
@@ -1049,8 +1050,8 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 
 `neomoon-gateway` (`gateway()`) is the door of the user's phone. Its sockets, `sock` for the proxy and `tunnel` for
 `neomoon-iroh`, stay in its folder, so neither is restarted and no phone pairs again. Both ways the phone loses its connection
-for some seconds and connects again by itself. 2.0 has it once it answers on `sock`; if it does not within 60 s, the container
-gets it back. It needs the editor's packages (`~/.config/neomoon/editor`), for the fonts and libraries that a phone gets.
+for some seconds and connects again by itself. 2.0 has it once it answers on `sock`; if it does not within 60 s, the copy
+before gets it back, at a handover the container. It needs the editor's packages (`~/.config/neomoon/editor`), for the fonts and libraries that a phone gets.
 
 It has the network, for the notifications it pushes, and no port. It writes its folder, the user's words to every role, the
 boxes of the bus, `uploads`, `~/claude/.tmp/shared`, denials, the answers to widgets, and the host's requests that only the user
@@ -1079,7 +1080,7 @@ python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/
 
 The open frames of that slot close, both ways; `neom emacs dev` opens one again. State, socket, errors and settings stay in the slot's
 folder. The daemon has the slot only once it answers on its socket. When it ends before that or has not answered after 90 s, the
-container gets the slot back by itself, and the command prints why with the end of the slot's `log`.
+sandbox before, or at a handover the container, gets the slot back by itself, and the command prints why with the end of the slot's `log`.
 
 It runs from `~/.config/neomoon/editor` as that was at the command and builds nothing: after a switch that brings other
 packages, give the command again. Without that folder it is refused. The Elisp is that of the slot as before, live from the checkout or the
