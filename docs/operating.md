@@ -369,7 +369,7 @@ programs.neomoon.services.my-project = {
 ```
 
 After the switch `neom restart my-project` hands it over from the Manager's container, or starts it again with a changed
-entry; from then on it follows each new version like Neomoon's own (["A service in 2.0"](#a-service-in-20), also for the way back). One that ends within
+entry, and the proxy of 2.0 with it when its page is new; from then on it follows each new version like Neomoon's own (["A service in 2.0"](#a-service-in-20), also for the way back). One that ends within
 5 seconds goes back to the copy before, or to the container. Before you remove an entry: `neom stop my-project`.
 
 It sees its own folder and those named, each at its own path, and nothing else of the host: no port of it, no display, no
@@ -512,7 +512,7 @@ only from the host's configuration: `hostServices` ("Services on the host").
 
 A manager whose session is still in its container gets a mount there at once (`--role manager`), and each new container
 mounts it again until its time is over. Ports are forgotten at a recreate. Mounts and ports the host config declares (the module's options `mounts` and `ports`, keys of `config.json`) are permanent and never saved with the others: `show` marks them `(nix)`, `del` and `add` refuse them. Relays are per container, each in a transient unit `claude-port-<container>-<out|in>-<proto>-<host>-<container port>`: a relay `--from-host` runs for every live container (the manager's and a role's with live mounts; the other roles get only the ports of `hostServices`), one from the container holds a host port and runs for the manager's container only. A container's start (`reset`, `apply`) never touches another container's relays, and a relay that cannot start is logged while the others still open. The host service starts a dead relay or a lost mount again; the doctor has a row `ports.<spec>` or `mounts.<path>` for each. Port 8080
-(the in-container proxy) is opened again at every start. Semantics and when `--lan` is
+(the in-container proxy) is opened again at every start. While 2.0 runs the proxy or the iroh node, its sandbox has their ports and no relay does. Semantics and when `--lan` is
 acceptable: the skill.
 
 ### A container engine for a role
@@ -949,7 +949,7 @@ python3 ~/claude/_tools/neomoon/container/session_agents.py    # role and descri
 A service of the manager's container moves by `neom restart <service>` on the host, and back by another command. `errwatch`, `usage-db`,
 `budget-governor` and `scheduler` can, once the manager's session has (on a host without one, the mechanic's); `docs`,
 `schedules`, `graphs`, `agentstats`, `metrics`, `host-commits` and `take-in` can at any time; `haiku` once the manager's session has, or on a host without one.
-`neomoon-gateway`, which the first editor slot's container has, can at any time too.
+`neomoon-gateway`, which the first editor slot's container has, can at any time too. `proxy` comes after the pages that it gives out.
 
 ```nu
 neom restart errwatch   # hand it to 2.0, or restart it there
@@ -978,7 +978,7 @@ the container's copy runs, and holds a lock (`turn`) while it works, by which `c
 `only` says `2.0` and nothing runs there, the service stands still: 2.0 tries again with its pauses and tells of the third failure,
 and for `errwatch` the mechanic's gauge finds that no scan worked.
 
-None of them but `take-in`, `haiku` and `neomoon-gateway` has a network there. `host-commits` still reaches the other hosts, through the socket of
+None of them but `take-in`, `haiku`, `neomoon-gateway`, `neomoon-iroh` and `proxy` has a network there. `host-commits` still reaches the other hosts, through the socket of
 `neomoon-run`.
 
 Its sandbox (`errwatch()` in the script) has the logs of the services one by one, never their folders, which hold keys. A
@@ -1162,6 +1162,32 @@ socket `tunnel`, without the devices' keys (`devices/`) and its `env`, and `prox
 handover ends the relay into the container, and the host service starts that again within a minute of the way back. A changed port
 takes effect with the next `neom restart neomoon-iroh`. The links between the user's hosts (`on`, notes, commits, packages) do not use it: they
 go through `neomoon-run`, which has a node of its own.
+
+```nu
+neom restart proxy   # hand it to 2.0, or restart it there
+python3 -I ~/.local/state/neomoon-v2/generations/<n>/share/neomoon/core/neomoon/sandbox/service.py proxy stop   # and back
+```
+
+`proxy` (`proxy()`) is Caddy, from the generation, on the host's ports: the phone app's download while a pairing code is live, and the
+pages behind the login. Without a password (`claude-services proxy-password` in the Manager's container) everything but that download
+is 403. Its authority stays in `proxy/data`, so a paired phone trusts it as before. Its configuration is made by the command, outside
+`~/claude`; it has no admin port, and Caddy's sandbox sees its own folder and those of the services below, of the gateway's not the
+devices' keys nor the open pairings.
+
+Its sandbox holds the ports that `programs.neomoon.ports` leads to 8080 and 8443 of the container, and without an entry for 8080
+that one on the host's loopback. The handover ends the relays into the container, and the host service starts them again within a minute of the way
+back. A port opened with `neom port add` alone is not taken along: declare it. 2.0 has the proxy once it answers on each port, else it goes back.
+
+It reaches sockets, never a port in the container. So it gives out the gateway, `graphs`, `schedules` and your own services with `page = true`, each
+while it serves on `sock` in its folder:
+
+- One that 2.0 has, or moves there later, needs no restart of the proxy. Given back to the container, where it listens on a port, its page
+  answers 502 until it is in 2.0 again. A service of your own that serves on `sock` in the container too is reached there as well.
+- Any other service with a `PORT`, and the paths of `claude-services route add`, have no page while 2.0 has the proxy. The handover names those
+  that a browser loses, and is refused while a paired device has one of them (`neom device forward`).
+- Each page also has its socket in `proxy/fwd` for the tunnel, so `neom device forward add|del` needs no restart. The tunnel's node decides who may open it.
+
+After a change of the login in the container (`proxy-password`, `proxy-open`, `proxy-rotate-session`) or of `proxy/hosts` or the declared ports, give `neom restart proxy`.
 
 To move another service of Neomoon's: a function in `service.py` that names its folders, and a `run` that takes the word `check`.
 One of your own needs neither ("Your own services").

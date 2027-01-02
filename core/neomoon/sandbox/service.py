@@ -15,6 +15,7 @@
 import contextlib
 import fcntl
 import functools
+import http.client
 import importlib.machinery
 import importlib.util
 import json
@@ -22,6 +23,7 @@ import os
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -746,15 +748,243 @@ def iroh(base):
     } | ({"lan_ports": {"udp": [port]}} if port else {})
 
 
-def free_port(port):
-    """End the relay that leads this port of the host into the container (lib/ports.nu), as only one can have it. The host
-    service makes it again within a minute, unless 2.0 has the node by then. Whether the port is free now."""
-    subprocess.run(["systemctl", "--user", "stop", f"claude-port-{home(IROH)[0]}-in-udp-{port}-*.service"])
-    subprocess.run(["pkill", "-f", f"claude-ns relay [0-9]+ inbound udp {port} "])  # the unit ends only its first process
+PROXY = "proxy"
+# where it listens in the container, without and with TLS: the host's `ports` say by which ports of the host that is reached
+PLAIN, TLS = 8080, 8443
+
+
+def proxy_ports():
+    """The host's ports that lead to the proxy, as (port, which of its two, scope): those its configuration names, and 8080 on the
+    loopback, which each manager's container gets too (run.nu, DEFAULT_PORTS)."""
+    named = [{"proto": "tcp", "from": "container", "scope": "host"} | entry for entry in trial.host_config().get("ports", [])]
+    named = [entry for entry in named if (entry["proto"], entry["from"]) == ("tcp", "container")]
+    found = [(entry["host"], entry["container"], entry["scope"]) for entry in named if entry["container"] in (PLAIN, TLS)]
+    return found if any(entry["host"] == PLAIN for entry in named) else [*found, (PLAIN, PLAIN, "host")]
+
+
+def pages():
+    """The services with a page on the socket `sock` in their folder while 2.0 has them: Neomoon's own, and those of the user's."""
+    theirs = trial.host_config().get("services", {})
+    return ["graphs", "schedules", *sorted(name for name in theirs if theirs[name].get("page"))]
+
+
+def out_of_reach():
+    """The services that the container's proxy gives out and 2.0's cannot, as they listen on a port in the container."""
+    found = []
+    for env in sorted(SERVICES.glob("*/env")):
+        name = env.parent.name
+        ported = re.search("^PORT=", env.read_text(errors="replace"), re.M) and (env.parent / "run").exists()
+        if ported and name != PROXY and not (name in pages() and said(env.with_name("only")) == SIDE):
+            found.append(name)
+    return found
+
+
+def given():
+    """The services that a line of the tunnel's `allowed` names for a device (allow.rs)."""
+    allowed = SERVICES / IROH / "allowed"
+    lines = allowed.read_text(errors="replace").splitlines() if allowed.exists() else []
+    return {word[1:] for line in lines for word in line.partition("#")[0].split()[2:] if word.startswith("+")}
+
+
+def proxy_login(own):
+    """What of a request to a page is asked, as Caddy's directives; None where nobody is let in. The password's hash and the cookie are
+    what `claude-services` made (proxy-password, proxy-open, proxy-rotate-session), each taken only in its plain form."""
+    if (own / "open").exists():
+        return ""
+    users, secret = real(own / "users"), real(own / "session-secret")
+    known = users.read_text(errors="replace") if users.exists() else ""
+    accounts = re.findall(r"^[A-Za-z0-9_.@-]+ \$2[aby]\$[0-9]+\$[./A-Za-z0-9]+$", known, re.M)
+    if not accounts:
+        return None
+    if not re.fullmatch("[0-9a-f]{64}", said(secret)):
+        secret.unlink(missing_ok=True)
+        with open(os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as made:
+            made.write(os.urandom(32).hex())
+    cookie = f"claude_session={said(secret)}"
+    itself = " ".join(f"/{name}/*" for name in door_names())  # the gateway checks every request itself
+    return f"""\t@nosession {{
+\t\tnot header Cookie *{cookie}*
+\t\tnot path {itself}
+\t}}
+\troute {{
+\t\tbasic_auth @nosession {{
+{"".join(f"\t\t\t{account}\n" for account in accounts)}\t\t}}
+\t\theader @nosession +Set-Cookie "{cookie}; Path=/; Max-Age=7776000; HttpOnly; Secure; SameSite=Lax"
+\t}}
+"""
+
+
+def door_names():
+    """The gateway's, with the one that phones paired long ago still ask for."""
+    return [GATEWAY, *(LAUNCHER / "container/services" / GATEWAY / "replaces").read_text().split()]
+
+
+def caddyfile(own):
+    """What 2.0's proxy serves, all from Unix sockets: on its ports the pages behind the login, and without one only the download
+    that a live pairing code opens; and each page by itself on a socket in `fwd`, where the tunnel's node, which knows what a
+    device may open, finds it."""
+    plain, tls = ([port for port, inside, _ in proxy_ports() if inside == which] or [which] for which in (PLAIN, TLS))
+
+    def page(name, service=None):
+        folder = SERVICES / (service or name)
+        handle = "handle" if (folder / "keep-prefix").exists() else "handle_path"  # it serves under its name itself
+        return f"\tredir /{name} /{name}/\n\t{handle} /{name}/* {{\n\t\treverse_proxy unix/{folder}/sock\n\t}}\n"
+
+    nothing = "\thandle {\n\t\trespond 404\n\t}\n"
+    login, hosts = proxy_login(own), []
+    if login is None:
+        site = f"""\thandle /{GATEWAY}/client/pair/* {{
+\t\turi strip_prefix /{GATEWAY}
+\t\treverse_proxy unix/{SERVICES}/{GATEWAY}/sock
+\t}}
+\trespond "No proxy password is set." 403
+"""
+    else:
+        names = real(own / "hosts")
+        hosts = re.findall("^[A-Za-z0-9._-]+$", names.read_text(errors="replace") if names.exists() else "", re.M)
+        hosts = [host for host in hosts if host not in ("127.0.0.1", "localhost")]
+        index = "".join(f'<li><a href="/{name}/">{name}</a></li>' for name in pages())
+        site = "".join([login, *(page(name, GATEWAY) for name in door_names()), *map(page, pages())])
+        site += f"""\t@index path / /services /services/
+\thandle @index {{
+\t\theader Content-Type "text/html; charset=utf-8"
+\t\trespond `<!doctype html><meta charset="utf-8"><title>Neomoon</title><ul>{index}</ul>` 200
+\t}}
+{nothing}"""
+    # with names, a certificate for each, and the first one's for a client that dials an address and names none: that needs a
+    # server of TLS alone, and no certificate made on demand, which Caddy would prefer for the address
+    secure = ", ".join(f"https://{host}:{port}" for port in tls for host in hosts or [""])
+    issuer = "issuer internal {\n\t\t\tlifetime 720h\n\t\t}" if hosts else "issuer internal\n\t\ton_demand"
+    forwards = ""
+    for name in pages():
+        forwards += f"""
+http://:80 {{
+\tbind unix/{own}/fwd/{name}.sock|0600
+\tredir / /{name}/
+{page(name)}{nothing}}}
+"""
+    # the authority's root stays in `data`, and its long intermediate has a phone see the same certificate for weeks. HTTP/3 is
+    # UDP, which no port here is
+    return f"""{{
+\tadmin off
+\tpersist_config off
+\tskip_install_trust
+\tauto_https disable_redirects
+\tgrace_period 5s
+{f"\tdefault_sni {hosts[0]}\n" if hosts else ""}\torder route after redir
+\tpki {{
+\t\tca local {{
+\t\t\tintermediate_lifetime 8760h
+\t\t}}
+\t}}
+\tservers {{
+\t\tprotocols h1 h2
+\t}}
+}}
+
+(site) {{
+\t@insecure {{
+\t\tprotocol http
+\t\tnot host 127.0.0.1 localhost
+\t}}
+\tredir @insecure https://{{host}}:{tls[0]}{{uri}} 308
+{site}}}
+
+{", ".join(f"http://:{port}" for port in plain)} {{
+\timport site
+}}
+
+{secure} {{
+\ttls {{
+\t\t{issuer}
+\t}}
+\timport site
+}}
+{forwards}"""
+
+
+def proxy(base):
+    """Caddy, on the host's ports that its configuration names: on the LAN, and so with a network. It has its own folder, with its
+    authority's key, and those of the services that it gives out, which it reaches by their sockets; of the gateway's not the
+    devices' keys nor the open pairings. Its configuration is made here, where no role writes, for all pages that there can be:
+    one that moves, and a device that is given one, needs no other."""
+    own, forwards, all_devices, door, *shown = ours(PROXY, "proxy/fwd", "proxy/fwd/all", GATEWAY, *pages())
+    real(forwards).chmod(0o700)
+    away = out_of_reach() if said(own / "only") != SIDE else []
+    lost = [name for name in away if name in given() and not (all_devices / f"{name}.sock").exists()]
+    if lost:
+        sys.exit(
+            f"a paired device opens {', '.join(lost)}, by a port in the manager's container that 2.0's proxy cannot reach: move it "
+            "first (neom restart <service>; one of your own by programs.neomoon.services), or take it from the device "
+            "(neom device forward del)"
+        )
+    if away and proxy_login(own) is not None:
+        print(f"{PROXY}: no longer in a browser, as it stays in the manager's container: {', '.join(away)}", flush=True)
+    (base / "empty").mkdir(exist_ok=True)
+    config = base / "Caddyfile"
+    config.unlink(missing_ok=True)
+    with open(os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as made:
+        made.write(caddyfile(own))
+    masks = [no_env(own, base), no_env(door, base), f"{base}/empty:{all_devices}"]
+    for folder in (door / "devices", door / "pair"):
+        real(folder).mkdir(mode=0o700, exist_ok=True)
+        masks.append(f"{base}/empty:{folder}")
+    shown = [str(real(path)) for path in shown]
+    ports = {scope: sorted({port for port, _, its in proxy_ports() if its == scope}) for scope in ("host", "lan")}
+    return {
+        "ro": [f"{LAUNCHER}/container:/opt/neomoon", f"{config}:/opt/Caddyfile", *masks]
+        + [*shown, *(str(real(path)) for path in (door, *way_back(PROXY)))],
+        "rw": [str(real(own))],
+        "optional": shown,  # a service that was removed since then keeps the others' pages
+        "env": {"PROXY_CONFIG": "/opt/Caddyfile"},
+        "ports": ports["host"],
+        "lan_ports": {"tcp": ports["lan"]},
+        "limits": {"memory": "512M", "tasks": 128, "cpus": "0-1"},
+    }
+
+
+def proxy_answers():
+    """Whether it does on each of its ports, as the host reaches them. Any status is an answer."""
+    unchecked = ssl.create_default_context()
+    unchecked.check_hostname, unchecked.verify_mode = False, ssl.CERT_NONE
+    for port, inside, _ in proxy_ports():
+        secure = {"context": unchecked} if inside == TLS else {}
+        kind = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+        with contextlib.closing(kind("127.0.0.1", port, timeout=5, **secure)) as conn:
+            try:
+                conn.request("GET", "/")
+                conn.getresponse()
+            except (OSError, http.client.HTTPException):
+                return False
+    return True
+
+
+def shows(name):
+    """Whether 2.0's proxy gives out the page of this service, or there is no such proxy or page."""
+    if said(SERVICES / PROXY / "only") != SIDE or not asked_for(name).get("page"):
+        return True
+    return str(SERVICES / name) in json.loads((V2 / "services" / PROXY / "role.json").read_text())["ro"]
+
+
+def relayed(name):
+    """The host's ports that a relay leads into the container while that has the service (lib/ports.nu)."""
+    if name == PROXY:
+        return [("tcp", port, "0.0.0.0" if scope == "lan" else "127.0.0.1") for port, _, scope in proxy_ports()]
+    return [("udp", iroh_port(), "0.0.0.0")] if name == IROH and iroh_port() else []
+
+
+def free_port(name, proto, port, address):
+    """End the relay of this port, as only one can have it. The host service makes it again within a minute, unless 2.0 has the
+    service by then. Whether the port is free now."""
+    subprocess.run(["systemctl", "--user", "stop", f"claude-port-{home(name)[0]}-in-{proto}-{port}-*.service"])
+    subprocess.run(["pkill", "-f", f"claude-ns relay [0-9]+ inbound {proto} {port} "])  # the unit ends only its first process
 
     def free():
-        with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.bind(("0.0.0.0", port))
+        kind = socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM
+        with contextlib.suppress(OSError), socket.socket(socket.AF_INET, kind) as sock:
+            if proto == "tcp":  # past connections that have ended, but no program that listens
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((address, port))
             return True
         return False
 
@@ -903,7 +1133,7 @@ ROWS = {"errwatch": errwatch, "usage-db": usage_db, "budget-governor": budget_go
 ROWS |= {"agentstats": agentstats, "host-commits": host_commits, "take-in": take_in, "haiku": haiku}
 ROWS |= {"metrics": metrics, "schedules": schedules, "graphs": graphs}
 SLOTS = {slot["service"]: slot for slot in editor_slots.load()}
-ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()} | {GATEWAY: gateway, IROH: iroh}
+ROWS |= {name: functools.partial(editor, slot) for name, slot in SLOTS.items()} | {GATEWAY: gateway, IROH: iroh, PROXY: proxy}
 OWN = {name: functools.partial(own_service, name) for name in trial.host_config().get("services", {}) if name not in ROWS}
 ROWS |= OWN
 
@@ -1061,8 +1291,10 @@ def start(name):
             ready.unlink(missing_ok=True)
             if not theirs:
                 frames(name)
-            elif name == IROH and iroh_port() and not free_port(iroh_port()):
-                return f"another program of this host holds the UDP port {iroh_port()}"
+            else:
+                for proto, port, address in relayed(name):
+                    if not free_port(name, proto, port, address):
+                        return f"another program of this host holds the {proto.upper()} port {port}"
             # it ends 2.0's copy, where that runs
             with contextlib.nullcontext() if theirs else between(own):
                 if not theirs:  # what a handover that was cut off left in the container, or a later sign-in there
@@ -1093,6 +1325,9 @@ def start(name):
         if name in (GATEWAY, "graphs") or asked_for(name).get("page"):
             wait(lambda: http_answers(own) or ended(), PATIENCE)
             return None if http_answers(own) else "it does not answer on its socket"
+        if name == PROXY:
+            wait(lambda: proxy_answers() or ended(), PATIENCE)
+            return None if not ended() and proxy_answers() else "it does not answer on its ports"
         if name == IROH:
             wait(lambda: "\nneomoon-iroh: node " in log_from(log, size) or ended(), PATIENCE)
             if "\nneomoon-iroh: node " not in log_from(log, size):
@@ -1170,6 +1405,8 @@ def main(*args):
         stop(args[0])
     else:
         start(args[0])
+        if not shows(args[0]):  # a page that is new in the host's configuration
+            start(PROXY)
 
 
 if __name__ == "__main__":

@@ -193,6 +193,9 @@ edits `allowed` in one step, keeping comments and other lines, and runs
 `claude-services proxy-config`. There the same `neomoon-iroh forward ...` works in
 `~/claude/.services/neomoon-iroh/`; if the proxy did not follow, run `claude-services proxy-config`.)
 
+While 2.0 runs the proxy (`docs/operating.md`, "A service in 2.0") there is nothing to follow: it has a socket in `proxy/fwd` for each page that it
+can reach, listed or not, and the node alone decides, by the line. A service that only has a port in the container is not among them.
+
 How it is held (tracker 642): a client on ALPN `neomoon/1` opens one stream per local connection
 and names its target in the first line, `neomoon 1 <target>`; `gateway` is always allowed for an
 allowed node, any other name only when `all/` has a socket of it or it is on the node's line. The

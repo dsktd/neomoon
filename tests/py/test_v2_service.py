@@ -6,6 +6,7 @@ import isolate  # noqa: I001
 import contextlib
 import errno
 import hashlib
+import http.server
 import importlib.util
 import io
 import json
@@ -14,6 +15,7 @@ import select
 import shutil
 import signal
 import socket
+import socketserver
 import sqlite3
 import subprocess
 import sys
@@ -877,7 +879,7 @@ class IrohHandover(unittest.TestCase):
     def refused(self, why):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
             service.main(self.name)
-        self.assertIn(f"neomoon-iroh: {why}", err.getvalue())
+        self.assertIn(f"{self.name}: {why}", err.getvalue())
         self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, None))
 
     def test_the_relay_ends_before_the_new_copy_starts(self):
@@ -904,6 +906,280 @@ class IrohHandover(unittest.TestCase):
         (self.own / "says").write_text(f"neomoon-iroh: no home relay yet: the ticket names no relay\n{says}")
         service.main(self.name)  # an update while the host is offline
         self.assertEqual((self.in_container(), self.in_2_0()), (False, True))
+
+
+ALLOWED = f"{'a' * 64} phone +graphs +board  # +nothing\n"
+HASH = "$2a$04$rdLUKnHQoWTmsk8o7lZOlO4o3UaBlo5u7MvevfX.4/vOILqNChTK."  # of "a word"
+
+
+# in the proxy's mounts: it starts, a phone asks for the app, and every file is looked at
+VISITOR = """
+import json, os, ssl, subprocess, sys, time, urllib.error, urllib.request
+run, services, at, *paths = sys.argv[1:]
+subprocess.run(["sh", run, "check"], check=True, stderr=subprocess.DEVNULL)
+server = subprocess.Popen(["sh", run], stderr=subprocess.DEVNULL)
+unchecked = ssl.create_default_context()
+unchecked.check_hostname, unchecked.verify_mode = False, ssl.CERT_NONE
+
+def ask(path):
+    for _ in range(100):
+        try:
+            return urllib.request.urlopen(at + path, context=unchecked).status
+        except urllib.error.HTTPError as error:
+            return error.code
+        except OSError:
+            time.sleep(0.1)
+
+got = [ask(path) for path in paths]
+server.terminate()
+seen = []
+for folder, _, files in os.walk(services):
+    for file in (os.path.join(folder, name) for name in files):
+        if os.path.isfile(file) and b"SECRET" in open(file, "rb").read():
+            seen.append(file)
+print(json.dumps([got, seen]))
+"""
+
+
+class Proxy(Row):
+    """What 2.0's proxy serves and reaches, by a real Caddy where there is one."""
+
+    def setUp(self):
+        super().setUp()
+        self.own = self.svc / "proxy"
+        (self.own / "users").unlink()
+        shutil.copytree(ROOT / "container/services/proxy", self.own, dirs_exist_ok=True)
+        shutil.copytree(ROOT / "container/services/graphs", self.svc / "graphs")
+        self.ports = []
+        for _ in range(2):
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                self.ports.append(sock.getsockname()[1])
+        self.host()
+
+    def host(self, **more):
+        plain, tls = self.ports
+        ports = [{"host": plain, "container": 8080, "scope": "lan"}, {"host": tls, "container": 8443, "scope": "lan"}]
+        ports.append({"host": 8080, "container": 3000})  # of another service
+        (self.home / "host.json").write_text(json.dumps({"ports": ports} | more))
+
+    def moved(self, *names):
+        for name in names:
+            (self.svc / name).mkdir(exist_ok=True)
+            (self.svc / name / "only").write_text("2.0\n")
+
+    def test_its_ports_are_those_the_host_names(self):
+        self.moved("graphs")
+        made = service.proxy(self.base)
+        self.mounted(made["ro"] + made["rw"])
+        self.assertEqual((made["lan_ports"], made["ports"]), ({"tcp": sorted(self.ports)}, []))
+        (self.home / "host.json").write_text("{}")
+        made = service.proxy(self.base)
+        self.assertEqual((made["lan_ports"], made["ports"]), ({"tcp": []}, [8080]))
+
+    def test_it_reaches_no_key_of_a_device_and_its_configuration_is_the_hosts(self):
+        made = service.proxy(self.base)
+        for name in ("neomoon-gateway/devices", "neomoon-gateway/pair", "proxy/fwd/all"):
+            self.assertIn(f"{self.base}/empty:{self.svc}/{name}", made["ro"])
+        self.assertIn(str(self.own / "run"), made["ro"])
+        self.assertEqual(made["rw"], [str(self.own)])
+        self.assertEqual((self.base / "Caddyfile").stat().st_mode & 0o777, 0o600)
+
+    def test_it_takes_no_page_from_a_paired_device(self):
+        (self.svc / "neomoon-iroh").mkdir()
+        (self.svc / "neomoon-iroh/allowed").write_text(ALLOWED)
+        with self.assertRaises(SystemExit) as end:
+            service.proxy(self.base)
+        self.assertIn("a paired device opens graphs,", end.exception.code)
+        self.moved("graphs")
+        service.proxy(self.base)
+        # one that is given back later keeps no new version of the proxy from starting
+        self.moved("proxy")
+        (self.svc / "graphs/only").unlink()
+        service.proxy(self.base)
+
+    def test_what_any_role_can_write_adds_nothing_to_the_configuration(self):
+        (self.own / "users").write_text(f"me {HASH}\nyou {HASH} }} respond /x\n")
+        (self.own / "hosts").write_text("a.example\nb.example { respond }\n")
+        (self.own / "session-secret").write_text("* { }")
+        text = service.caddyfile(self.own)
+        self.assertEqual((text.count(HASH), "b.example" in text, "{ }" in text), (1, False, False))
+        self.assertRegex((self.own / "session-secret").read_text(), "^[0-9a-f]{64}$")
+
+    def test_a_new_page_of_the_users_restarts_it(self):
+        self.moved("proxy")
+        role = self.v2 / "services/proxy/role.json"
+        role.parent.mkdir(parents=True)
+        for page, shown, more in ((True, [], ["proxy"]), (True, [f"{self.svc}/demo"], []), (False, [], [])):
+            self.host(services={"demo": {"page": page}})
+            role.write_text(json.dumps({"ro": shown}))
+            with mock.patch.object(service, "start") as start:
+                service.main("demo")
+            self.assertEqual([call.args[0] for call in start.call_args_list], ["demo", *more])
+
+    def serve(self, folder, answer):
+        """What a service answers on its socket, with the path that it was asked for."""
+
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(f"{answer} {self.path}".encode())
+
+            def log_message(self, *_):
+                pass
+
+            def address_string(self):
+                return ""
+
+        folder.mkdir(exist_ok=True)
+        server = socketserver.ThreadingUnixStreamServer(str(folder / "sock"), Page)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+    def up(self):
+        """The program of the service, with the configuration made for it; its end."""
+        made = service.proxy(self.base)
+        env = {**os.environ, "PROXY_CONFIG": str(self.base / "Caddyfile"), "HOME": str(self.home)}
+        self.assertEqual(made["env"], {"PROXY_CONFIG": "/opt/Caddyfile"})
+        subprocess.run(["sh", "run", "check"], cwd=self.own, env=env, check=True, capture_output=True, timeout=30)
+        log = open(self.home / "log", "w")
+        self.addCleanup(log.close)
+        ran = subprocess.Popen(["sh", "run"], cwd=self.own, env=env, stdout=log, stderr=log, start_new_session=True)
+
+        def end(how=signal.SIGTERM):
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(ran.pid, how)
+            ran.wait(30)
+
+        self.addCleanup(end, signal.SIGKILL)
+        known = self.own / "root.crt"  # it follows a moment later
+        self.assertTrue(service.wait(lambda: service.proxy_answers() and known.exists(), 30), (self.home / "log").read_text())
+        return end
+
+    def ask(self, path, *more, tls=True):
+        at = f"https://127.0.0.1:{self.ports[1]}" if tls else "http://localhost"
+        args = ["curl", "-sk", "--path-as-is", "-w", "\n%{http_code}", *more, at + path]
+        body, _, code = subprocess.run(args, capture_output=True, text=True, timeout=30, check=False).stdout.rpartition("\n")
+        return int(code), body
+
+    def app(self, name, path):
+        """As the tunnel's node asks, for a device that may open the service."""
+        return self.ask(path, "--unix-socket", str(self.own / "fwd" / f"{name}.sock"), tls=False)
+
+    @unittest.skipUnless(all(map(shutil.which, ("bwrap", "caddy", "neomoon-gateway"))), "no bwrap, caddy or neomoon-gateway")
+    def test_in_its_mounts_a_live_code_opens_the_download_and_nothing_else(self):
+        door = self.svc / "neomoon-gateway"
+        for name in ("neomoon-gateway/devices/phone.json", "neomoon-gateway/env", "usage-db/env", "mechanic/token"):
+            (self.svc / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.svc / name).write_text("# SECRET")
+        for folder in (door / "apk", door / "pair"):
+            folder.mkdir()
+        (door / "apk/neomoon.apk").write_text("an app")
+        pairing = {"name": "phone", "sha256": hashlib.sha256(b"word").hexdigest(), "expires": int(time.time()) + 600}
+        (door / "pair" / f"{'a' * 16}.json").write_text(json.dumps(pairing))
+        env = {**os.environ, "HOME": str(self.home), "GATEWAY_DIR": str(door), "NEOMOOND": isolate.NEOMOOND}
+        gateway = subprocess.Popen(["neomoon-gateway", "serve"], cwd=door, env=env, stderr=subprocess.DEVNULL)
+        self.addCleanup(gateway.wait)
+        self.addCleanup(gateway.kill)
+        self.assertTrue(service.wait(lambda: service.http_answers(door), 30))
+        made = service.proxy(self.base)
+        app = f"/neomoon-gateway/client/pair/neomoon.apk?link=neomoon%3A%2F%2Fpair%3Fcode%3D{'a' * 16}."
+        paths = [f"{app}word", f"{app}other", "/", "/neomoon-gateway/roles", "/neomoon-gateway/client/apk/neomoon.apk"]
+        command = ["sh", "-c", 'cd "$1" && shift && exec "$@"', "sh", str(self.own), sys.executable, "-I", "-c", VISITOR]
+        command += ["/opt/neomoon/services/proxy/run", str(self.svc), f"https://127.0.0.1:{self.ports[1]}", *paths]
+        done = self.inside(made, *command)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), [[200, 403, 403, 403, 403], []])
+
+    @unittest.skipUnless(shutil.which("caddy") and shutil.which("curl"), "no caddy or no curl")
+    def test_without_a_password_only_the_pairing_download_and_the_tunnels_pages(self):
+        self.moved("graphs")
+        self.host(services={"demo": {"page": True}, "quiet": {}})
+        for name in ("neomoon-gateway", "graphs", "demo"):
+            self.serve(self.svc / name, name)
+        end = self.up()
+        pair = "/neomoon-gateway/client/pair/"
+        self.assertEqual(self.ask(f"{pair}neomoon.apk?link=x"), (200, "neomoon-gateway /client/pair/neomoon.apk?link=x"))
+        for path in ("/", "/graphs/", "/demo/", "/neomoon-gateway/roles", f"{pair}../../roles", f"{pair}%2e%2e/%2e%2e/roles"):
+            self.assertEqual(self.ask(path)[0], 403, path)
+        # in the clear a name of the host is only sent on to TLS
+        code, _ = self.ask(pair, "--connect-to", f"::127.0.0.1:{self.ports[0]}", "-H", "Host: desk.lan", tls=False)
+        self.assertEqual(code, 308)
+        self.assertEqual(self.app("graphs", "/graphs/d/1"), (200, "graphs /graphs/d/1"))  # it knows its name
+        self.assertEqual(self.app("demo", "/demo/x"), (200, "demo /x"))
+        # a phone dials the address of the host and names none
+        self.assertEqual(self.ask(pair, "--connect-to", f"::127.0.0.2:{self.ports[1]}")[0], 200)
+        self.assertEqual((self.app("demo", "/graphs/")[0], self.app("schedules", "/schedules/")[0]), (404, 502))
+        self.assertFalse((self.own / "fwd/quiet.sock").exists())
+        root = (self.own / "root.crt").read_text()
+        # the next one has the same authority, also after one that left its sockets behind
+        for how in (signal.SIGTERM, signal.SIGKILL):
+            end(how)
+            end = self.up()
+            self.assertEqual(self.app("demo", "/demo/")[0], 200)
+            self.assertEqual((self.own / "root.crt").read_text(), root)
+            checked = ["curl", "-s", "--cacert", str(self.own / "root.crt"), "-o", "/dev/null", "-w", "%{http_code}"]
+            checked.append(f"https://127.0.0.1:{self.ports[1]}/")
+            self.assertEqual(subprocess.run(checked, capture_output=True, text=True, timeout=30, check=False).stdout, "403")
+
+    @unittest.skipUnless(shutil.which("caddy") and shutil.which("curl"), "no caddy or no curl")
+    def test_with_a_password_a_browser_has_the_pages_and_stays_signed_in(self):
+        self.moved("graphs")
+        (self.own / "users").write_text(f"me {HASH}\n")
+        (self.own / "hosts").write_text("desk.lan\n")
+        for name in ("neomoon-gateway", "graphs"):
+            self.serve(self.svc / name, name)
+        self.up()
+        desk = ["--connect-to", f"desk.lan:443:127.0.0.1:{self.ports[1]}", "--cacert", str(self.own / "root.crt")]
+
+        def ask(path, *more):
+            args = ["curl", "-s", "-i", *desk, *more, f"https://desk.lan{path}"]
+            return subprocess.run(args, capture_output=True, text=True, timeout=30, check=False).stdout
+
+        self.assertIn("401", ask("/graphs/").splitlines()[0])
+        said = ask("/graphs/", "-u", "me:a word")
+        self.assertIn("graphs /graphs/", said)
+        cookie = next(line for line in said.splitlines() if line.lower().startswith("set-cookie")).split(": ")[1].split(";")[0]
+        self.assertIn("graphs /graphs/", ask("/graphs/", "-b", cookie))
+        self.assertIn('href="/graphs/"', ask("/", "-b", cookie))
+        self.assertIn("404", ask("/nothing", "-b", cookie).splitlines()[0])
+        # a phone that is paired over this port has its own key, under the old name of the gateway too
+        for name in ("neomoon-gateway", "cockpit-gateway"):
+            self.assertIn("neomoon-gateway /roles", ask(f"/{name}/roles"))
+
+
+class ProxyHandover(unittest.TestCase):
+    """The same for the proxy, which has to answer on the ports that it takes from the container's relays."""
+
+    name, box, side = "proxy", "claude-manager", None
+    run_text = RUN.replace("exec sleep 60", 'exec python3 -m http.server --bind 127.0.0.1 "$(cat port)"')
+    text, in_container, in_2_0, calls = Handover.text, Handover.in_container, Handover.in_2_0, Handover.calls
+    refused = IrohHandover.refused
+
+    def setUp(self):
+        IrohHandover.setUp(self)
+        entry = {"host": self.port, "container": 8080, "scope": "lan"}
+        (self.w / "host.json").write_text(json.dumps({"ports": [entry, {"host": 8080, "container": 1}]}))
+        (self.own / "port").write_text(str(self.port))
+
+    def test_the_ports_go_there_and_it_goes_back(self):
+        service.main(self.name)
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (False, True, "2.0"))
+        calls = self.calls()
+        stopped = calls.index(f"systemctl --user stop claude-port-claude-manager-in-tcp-{self.port}-*.service")
+        self.assertLess(stopped, calls.index("neomoon start"))
+        service.main(self.name, "stop")
+        self.assertEqual((self.in_container(), self.in_2_0(), self.text("only")), (True, False, None))
+
+    def test_one_that_does_not_answer_or_gets_no_port_stays_with_the_container(self):
+        with socket.socket() as sock:
+            sock.bind(("0.0.0.0", self.port))
+            sock.listen()
+            self.refused(f"another program of this host holds the TCP port {self.port}")
+        (self.own / "port").write_text("0")
+        self.refused("it does not answer on its ports")
 
 
 class Status(unittest.TestCase):

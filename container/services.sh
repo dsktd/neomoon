@@ -323,11 +323,17 @@ session_secret() {
 	cat "$sf"
 }
 
+# After a change of the login
+proxy_login() {
+	proxy_config || return
+	here "$root/proxy" || echo "claude-services: 2.0 runs the proxy: \`neom restart proxy\` on the host brings it the change" >&2
+}
+
 # Make a new session secret, which logs every browser out, and reload
 proxy_rotate_session() {
 	[ -d "$root/proxy" ] || { echo 'claude-services: no proxy service installed' >&2; return 1; }
 	rm -f "$root/proxy/session-secret"
-	proxy_config
+	proxy_login
 }
 
 # One service's proxy route, printed for the Caddyfile: the redir and the handle or handle_path to
@@ -552,7 +558,7 @@ proxy_password() {
 	umask 077
 	{ awk -v u="$user" '$1 != u' "$pd/users" 2>/dev/null; echo "$user $hash"; } >"$pd/users.new" \
 		&& mv -f "$pd/users.new" "$pd/users" && chmod 600 "$pd/users" || return 1
-	proxy_config
+	proxy_login
 }
 
 # proxy-open on|off: the marker proxy/open drops the login entirely (on also removes the
@@ -565,7 +571,7 @@ proxy_open() {
 		off) rm -f "$pd/open" ;;
 		*) echo 'usage: claude-services proxy-open on|off' >&2; return 2 ;;
 	esac
-	proxy_config
+	proxy_login
 }
 
 # route add|rm|list: edit `proxy/routes` atomically, then regenerate the Caddyfile
