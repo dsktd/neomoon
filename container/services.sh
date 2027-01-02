@@ -545,9 +545,8 @@ proxy_password() {
 		IFS= read -r pw
 	fi
 	[ -n "$pw" ] || { echo 'claude-services: empty password' >&2; return 1; }
-	command -v caddy >/dev/null || flock /tmp/claude-nix-profile.lock nix profile install --profile /nix/var/nix/profiles/default nixpkgs#caddy || return 1
 	hash=$(printf '%s\n' "$pw" | caddy hash-password) && [ -n "$hash" ] \
-		|| { echo 'claude-services: caddy hash-password failed' >&2; return 1; }
+		|| { echo "claude-services: caddy hash-password failed; caddy comes with the host's Neomoon package" >&2; return 1; }
 	pd=$root/proxy
 	mkdir -p "$pd" || return 1
 	umask 077
