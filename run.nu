@@ -1045,7 +1045,7 @@ def --env ensure-container [plan: record] {
         ports reset $name
         if $plan.role == $roles.PRIMARY {
             # The host config's declared relays come back (apply); a default it declares keeps its scope
-            let declared = ports list $name | get spec
+            let declared = ports known | each {|p| $"($p.host):($p.container)/($p.proto)" }
             for port in $DEFAULT_PORTS {
                 if $"($port):($port)/tcp" not-in $declared {
                     try { ports open-port $name $port container host } catch {|err| log warning $"port ($port): ($err.msg)" }

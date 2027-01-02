@@ -195,5 +195,20 @@ def main [] {
     assert ("47614:47615/udp: not running" in (ports $sb "ports heal claude-manager"))
     print "ok   the iroh node's port is relayed unless 2.0 runs the node"
 
+    # The proxy's two, of which 8080 is one that a start of the container saved: it comes back too
+    {ports: [{host: 8443, container: 8443, scope: lan} {host: 9000, container: 9000}]} | to json | save -f ($sb.dir | path join config.json)
+    {port: [{host: 8080, container: 8080, proto: tcp, from: container, scope: host}]} | to toml | save -f ($sb.dir | path join neomoon.toml)
+    let proxy = $sb.env.HOME | path join claude .services proxy
+    mkdir $proxy
+    assert equal (do $specs) ["8443:8443/tcp" "9000:9000/tcp" "8080:8080/tcp"]
+    "2.0\n" | save ($proxy | path join only)
+    assert equal (do $specs) ["9000:9000/tcp"]
+    let relays = calls $sb systemd-run | length
+    ports $sb "ports open-port claude-manager 8080 container host; []" | ignore
+    assert equal (calls $sb systemd-run | length) $relays
+    rm ($proxy | path join only)
+    assert equal (do $specs) ["8443:8443/tcp" "9000:9000/tcp" "8080:8080/tcp"]
+    print "ok   the proxy's ports are relayed unless 2.0 runs it"
+
     rm -rf $sb.dir
 }

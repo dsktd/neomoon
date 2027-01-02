@@ -6,6 +6,9 @@ use mounts.nu
 use lan.nu
 use slots.nu
 
+# Where the proxy listens in the container, without and with TLS (container/services.sh)
+const PROXY = [8080 8443]
+
 # A relay is `from container` (the host's port reaches the container's, the
 # default) or `from host` (the container's port reaches the host's). Its
 # `scope` is where the host side of a `from container` relay listens: `host`
@@ -25,12 +28,14 @@ export def --env open-port [container: string, spec: string, from: string, scope
     let port = parse-spec $spec $from | merge {scope: $scope}
     refuse-declared $port
 
-    load
+    known
     | where { |p| (slug $p) != (slug $port) }
     | append $port
     | store
 
-    if (running $container) and (serves $port $container) {
+    if ($port | on-v2) {
+        print -e $"(format-spec $port): 2.0 runs the service there, so this relay waits until the container has it again"
+    } else if (running $container) and (serves $port $container) {
         stop $port $container
         start $port $container (ns pid $container)
     }
@@ -42,7 +47,7 @@ export def close [spec: string, from: string] {
 
     for container in (live) { stop $port $container }
 
-    load
+    known
     | where { |p| (slug $p) != (slug $port) }
     | store
 }
@@ -124,7 +129,11 @@ def format-spec [port: record]: nothing -> string {
     $"($port.host):($port.container)/($port.proto)"
 }
 
-def load []: nothing -> list {
+# The relays that there should be now
+def load []: nothing -> list { known | where {|p| not ($p | on-v2) } }
+
+# And those that wait until the container has their service again
+export def known []: nothing -> list {
     let saved = homuncfg read port [] | each { upgrade }
     # Ports the host config declares are always there and win over a saved relay of the same unit
     let declared = declared
@@ -132,10 +141,9 @@ def load []: nothing -> list {
 }
 
 # The relays the host config declares, marked `nix`: the Nix module's option `ports`, and the iroh node's (lib/lan.nu),
-# which an entry of `ports` for the same port replaces. While 2.0 runs the node its sandbox has that port, and no relay may
+# which an entry of `ports` for the same port replaces
 def declared []: nothing -> list {
     let all = hostcfg value ports [] | each { default tcp proto | default container from | upgrade | insert nix true }
-    if (slots on-v2 {service: neomoon-iroh}) { return ($all | where {|p| not ($p | to-node) }) }
     let port = lan port
     if $port == null or ($all | any { to-node }) { return $all }
     $all | append {host: $port, container: (lan inside $port), proto: udp, from: container, scope: lan, nix: true}
@@ -143,6 +151,12 @@ def declared []: nothing -> list {
 
 # Whether the relay holds the host's port of the iroh node
 def to-node []: record -> bool { $in.host == (lan port) and $in.proto == udp and $in.from == container }
+
+# Whether the relay leads to a service that 2.0 runs, the iroh node or the proxy: its sandbox has the host's port then, and no relay may
+def on-v2 []: record -> bool {
+    let to_proxy = $in.proto == tcp and $in.from == container and $in.container in $PROXY
+    (($in | to-node) and (slots on-v2 {service: neomoon-iroh})) or ($to_proxy and (slots on-v2 {service: proxy}))
+}
 
 def refuse-declared [port: record] {
     if (slug $port) in (declared | each { slug $in }) {
